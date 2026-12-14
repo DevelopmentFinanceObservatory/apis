@@ -265,7 +265,7 @@ def select_family(
 ) -> Family:
     if refs := provenance_refs(doc):
         # A composite chooses its anchor family without inheriting the table's invariants.
-        # The legacy importer must still hold an unverified composite.
+        # The legacy importer cannot publish an unverified composite.
         if allow_composite and len(refs) == 1:
             anchors = [family for family in families if refs <= family.composite_sources]
             if len(anchors) == 1:

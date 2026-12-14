@@ -1,0 +1,1526 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://raw.githubusercontent.com/DevelopmentFinanceObservatory/spec-kit/main/schemas/registry/code-registry.schema.json",
+  "title": "Platform code registry",
+  "description": "Language-neutral registry of permanent warning and refusal codes across every API surface. See schemas/registry/README.md for field semantics, the addition rule, and the endpoint/door/channel vocabulary.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "format_version",
+    "entries"
+  ],
+  "properties": {
+    "format_version": {
+      "description": "The registry format's own version. Pinned to the version this schema validates; a registry claiming a different format_version must validate against that version's own schema instead.",
+      "const": 2
+    },
+    "entries": {
+      "description": "The registered codes, sorted by `code`.",
+      "type": "array",
+      "items": {
+        "$ref": "#/$defs/entry"
+      }
+    }
+  },
+  "$defs": {
+    "entry": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "code",
+        "classification",
+        "definition",
+        "owning_contract",
+        "owner",
+        "introduced_in",
+        "mappings",
+        "lifecycle"
+      ],
+      "properties": {
+        "code": {
+          "description": "The unique, lower-snake-case code spelling. Permanent once published: a changed meaning gets a new code, never a rewritten definition under the same spelling.",
+          "type": "string",
+          "pattern": "^[a-z][a-z0-9]*(_[a-z0-9]+)*$"
+        },
+        "classification": {
+          "description": "refusal is a request that cannot be answered. It appears in an MCP tool result's refusal envelope, in a non-2xx problem-details body, a 200 no_data reason, a 200 unsupported reason, or a 200 no_data response's flagged_match.gate. warning is a diagnostic attached to an otherwise-answered request. It appears in diagnostics.warnings, the SSE stream's terminal done event, a Datasets manifest's warnings array, a Datasets options envelope's warnings array, or a Skills API list or skill body's warnings array.",
+          "enum": [
+            "refusal",
+            "warning"
+          ]
+        },
+        "definition": {
+          "description": "The stable semantic definition: one to three sentences, present tense, no implementation detail (no function or variable names).",
+          "type": "string",
+          "minLength": 1
+        },
+        "owning_contract": {
+          "description": "The short name of the normative contract document that defines this code's meaning.",
+          "type": "string",
+          "minLength": 1
+        },
+        "owner": {
+          "description": "The team accountable for this code's meaning.",
+          "type": "string",
+          "minLength": 1
+        },
+        "introduced_in": {
+          "description": "The owning contract's version that first defined this code.",
+          "type": "string",
+          "minLength": 1
+        },
+        "mappings": {
+          "description": "Every endpoint/door/channel combination this code is allowed to appear on. An MCP tool result may also carry a platform code presentation-mcp forwards, and the website proxy's surface is in proxy-codes.json; see schemas/registry/README.md.",
+          "type": "array",
+          "minItems": 1,
+          "items": {
+            "$ref": "#/$defs/mapping"
+          }
+        },
+        "lifecycle": {
+          "description": "active: in current use. retired: no longer emitted, spelling permanently reserved and never reused for a different meaning. A published entry may otherwise not be deleted; the one exception is a narrow, explicitly named allowance in tools/validate_registry.py for a code whose producing engine was removed before it was ever actually emitted.",
+          "enum": [
+            "active",
+            "retired"
+          ]
+        }
+      }
+    },
+    "mapping": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "endpoint",
+        "channel"
+      ],
+      "properties": {
+        "endpoint": {
+          "description": "The contract endpoint this code can appear on.",
+          "enum": [
+            "search.resolve",
+            "search.options",
+            "search.catalogue",
+            "presentation.write",
+            "presentation.render",
+            "presentation.shares",
+            "presentation.frames",
+            "presentation.component_read",
+            "presentation.component_data",
+            "datasets.register",
+            "datasets.mint",
+            "datasets.definition",
+            "datasets.options",
+            "datasets.members",
+            "datasets.snapshot",
+            "datasets.files",
+            "datasets.description",
+            "datasets.observations",
+            "datasets.pin",
+            "datasets.publish",
+            "datasets.recipe",
+            "datasets.refresh",
+            "datasets.operations",
+            "datasets.analysis",
+            "datasets.exports",
+            "datasets.export_link",
+            "datasets.heads",
+            "graph.node",
+            "graph.nodes",
+            "graph.members",
+            "graph.roots",
+            "graph.documentation",
+            "graph.sources",
+            "graph.resolve",
+            "graph.variables",
+            "graph.schema",
+            "graph.schema_node",
+            "graph.schema_check",
+            "platform.any",
+            "platform.codes",
+            "skills.list",
+            "skills.fetch",
+            "skills.resource",
+            "mcp.tools"
+          ]
+        },
+        "operations": {
+          "description": "The HTTP operations of the endpoint this mapping applies to, each its method and its path as the published OpenAPI document spells it, sorted. Required on every endpoint other than platform.any and mcp.tools, which name no route, and drawn from the endpoint's own operations.",
+          "type": "array",
+          "minItems": 1,
+          "uniqueItems": true,
+          "items": {
+            "type": "string",
+            "pattern": "^(DELETE|GET|PATCH|POST|PUT) /\\S*$"
+          }
+        },
+        "doors": {
+          "description": "The request doors this mapping applies to. Omitted when the code applies regardless of door.",
+          "type": "array",
+          "minItems": 1,
+          "uniqueItems": true,
+          "items": {
+            "enum": [
+              "raw_text",
+              "parsed",
+              "dataset_resubmit",
+              "options"
+            ]
+          }
+        },
+        "channel": {
+          "description": "problem_details is a non-2xx RFC 9457 body. no_data_reason is the 200 no_data status's `reason`. unsupported_code is the 200 unsupported status's `code`. diagnostics_warning is an entry in the response envelope's diagnostics.warnings, or, for a code whose definition names the part, in the warnings of the part it concerns (parts[].warnings). done_event_warning is an entry in the SSE stream's terminal done event, for trailing work that finishes after the response event has shipped. manifest_warning is an entry in the warnings array of a Datasets manifest, options envelope or analysis result. flagged_match_gate is the failed quality-gate code in a 200 no_data response's `flagged_match.gate`, naming why the nearest real match was flagged in place of a confident answer. skills_warning is an entry in a Skills API list body's or skill body's warnings array. observations_omission_reason is a returned Spec's `observations.omitted.reason`, the 200 response's own explanation for why that Spec's observations preview carries no series. The Datasets observations body carries the same `omitted` object. mcp_refusal is the refusal envelope in an MCP tool result's structured content, a `code` with a `retry_mode`, a `message` and a `fix`, plus `retry_after_s`, `upstream_code` and `capability_version` where a server sends them, which has no HTTP status.",
+          "enum": [
+            "problem_details",
+            "no_data_reason",
+            "unsupported_code",
+            "diagnostics_warning",
+            "done_event_warning",
+            "manifest_warning",
+            "flagged_match_gate",
+            "skills_warning",
+            "observations_omission_reason",
+            "mcp_refusal"
+          ]
+        },
+        "http_status": {
+          "description": "The non-2xx HTTP status. Present only when channel is problem_details.",
+          "type": "integer",
+          "minimum": 400,
+          "maximum": 599
+        }
+      },
+      "allOf": [
+        {
+          "if": {
+            "properties": {
+              "channel": {
+                "const": "problem_details"
+              }
+            },
+            "required": [
+              "channel"
+            ]
+          },
+          "then": {
+            "required": [
+              "http_status"
+            ]
+          },
+          "else": {
+            "not": {
+              "required": [
+                "http_status"
+              ]
+            }
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "endpoint": {
+                "const": "mcp.tools"
+              }
+            },
+            "required": [
+              "endpoint"
+            ]
+          },
+          "then": {
+            "properties": {
+              "channel": {
+                "const": "mcp_refusal"
+              }
+            }
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "channel": {
+                "const": "mcp_refusal"
+              }
+            },
+            "required": [
+              "channel"
+            ]
+          },
+          "then": {
+            "properties": {
+              "endpoint": {
+                "const": "mcp.tools"
+              }
+            }
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "endpoint": {
+                "const": "search.resolve"
+              }
+            },
+            "required": [
+              "endpoint"
+            ]
+          },
+          "then": {
+            "properties": {
+              "doors": {
+                "items": {
+                  "enum": [
+                    "raw_text",
+                    "parsed",
+                    "dataset_resubmit"
+                  ]
+                }
+              }
+            }
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "endpoint": {
+                "const": "search.options"
+              }
+            },
+            "required": [
+              "endpoint"
+            ]
+          },
+          "then": {
+            "properties": {
+              "doors": {
+                "items": {
+                  "const": "options"
+                },
+                "maxItems": 1
+              }
+            }
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "endpoint": {
+                "enum": [
+                  "search.catalogue",
+                  "presentation.write",
+                  "presentation.render",
+                  "presentation.shares",
+                  "presentation.frames",
+                  "presentation.component_read",
+                  "presentation.component_data",
+                  "datasets.register",
+                  "datasets.mint",
+                  "datasets.definition",
+                  "datasets.options",
+                  "datasets.members",
+                  "datasets.snapshot",
+                  "datasets.files",
+                  "datasets.description",
+                  "datasets.observations",
+                  "datasets.pin",
+                  "datasets.publish",
+                  "datasets.recipe",
+                  "datasets.refresh",
+                  "datasets.operations",
+                  "datasets.analysis",
+                  "datasets.exports",
+                  "datasets.export_link",
+                  "datasets.heads",
+                  "graph.node",
+                  "graph.nodes",
+                  "graph.members",
+                  "graph.roots",
+                  "graph.documentation",
+                  "graph.sources",
+                  "graph.resolve",
+                  "graph.variables",
+                  "graph.schema",
+                  "graph.schema_node",
+                  "graph.schema_check",
+                  "platform.any",
+                  "platform.codes",
+                  "skills.list",
+                  "skills.fetch",
+                  "skills.resource",
+                  "mcp.tools"
+                ]
+              }
+            },
+            "required": [
+              "endpoint"
+            ]
+          },
+          "then": {
+            "not": {
+              "required": [
+                "doors"
+              ]
+            }
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "endpoint": {
+                "const": "search.resolve"
+              }
+            },
+            "required": [
+              "endpoint"
+            ]
+          },
+          "then": {
+            "required": [
+              "operations"
+            ],
+            "properties": {
+              "operations": {
+                "items": {
+                  "enum": [
+                    "POST /api/search/resolve"
+                  ]
+                }
+              }
+            }
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "endpoint": {
+                "const": "search.options"
+              }
+            },
+            "required": [
+              "endpoint"
+            ]
+          },
+          "then": {
+            "required": [
+              "operations"
+            ],
+            "properties": {
+              "operations": {
+                "items": {
+                  "enum": [
+                    "POST /api/search/options"
+                  ]
+                }
+              }
+            }
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "endpoint": {
+                "const": "search.catalogue"
+              }
+            },
+            "required": [
+              "endpoint"
+            ]
+          },
+          "then": {
+            "required": [
+              "operations"
+            ],
+            "properties": {
+              "operations": {
+                "items": {
+                  "enum": [
+                    "GET /api/search/catalogue"
+                  ]
+                }
+              }
+            }
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "endpoint": {
+                "const": "presentation.write"
+              }
+            },
+            "required": [
+              "endpoint"
+            ]
+          },
+          "then": {
+            "required": [
+              "operations"
+            ],
+            "properties": {
+              "operations": {
+                "items": {
+                  "enum": [
+                    "PATCH /api/presentation/components/{component_id}",
+                    "POST /api/presentation/components"
+                  ]
+                }
+              }
+            }
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "endpoint": {
+                "const": "presentation.render"
+              }
+            },
+            "required": [
+              "endpoint"
+            ]
+          },
+          "then": {
+            "required": [
+              "operations"
+            ],
+            "properties": {
+              "operations": {
+                "items": {
+                  "enum": [
+                    "GET /api/presentation/components/{component_id}/revisions/{revision}/render/data",
+                    "POST /api/presentation/components/{component_id}/revisions/{revision}/render"
+                  ]
+                }
+              }
+            }
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "endpoint": {
+                "const": "presentation.shares"
+              }
+            },
+            "required": [
+              "endpoint"
+            ]
+          },
+          "then": {
+            "required": [
+              "operations"
+            ],
+            "properties": {
+              "operations": {
+                "items": {
+                  "enum": [
+                    "DELETE /api/presentation/shares/{share_id}",
+                    "GET /api/presentation/share-sample",
+                    "GET /api/presentation/shares/{share_id}",
+                    "GET /api/presentation/shares/{share_id}/history",
+                    "GET /api/presentation/shares/{share_id}/slots/{slot}",
+                    "GET /api/presentation/shares/{share_id}/slots/{slot}/data",
+                    "POST /api/presentation/shares",
+                    "POST /api/presentation/shares/{share_id}/snapshot",
+                    "PUT /api/presentation/shares/{share_id}",
+                    "PUT /api/presentation/shares/{share_id}/import"
+                  ]
+                }
+              }
+            }
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "endpoint": {
+                "const": "presentation.frames"
+              }
+            },
+            "required": [
+              "endpoint"
+            ]
+          },
+          "then": {
+            "required": [
+              "operations"
+            ],
+            "properties": {
+              "operations": {
+                "items": {
+                  "enum": [
+                    "GET /api/presentation/frames/{spec_id}",
+                    "GET /api/presentation/frames/{spec_id}/{content_version}"
+                  ]
+                }
+              }
+            }
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "endpoint": {
+                "const": "presentation.component_read"
+              }
+            },
+            "required": [
+              "endpoint"
+            ]
+          },
+          "then": {
+            "required": [
+              "operations"
+            ],
+            "properties": {
+              "operations": {
+                "items": {
+                  "enum": [
+                    "GET /api/presentation/components/{component_id}"
+                  ]
+                }
+              }
+            }
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "endpoint": {
+                "const": "presentation.component_data"
+              }
+            },
+            "required": [
+              "endpoint"
+            ]
+          },
+          "then": {
+            "required": [
+              "operations"
+            ],
+            "properties": {
+              "operations": {
+                "items": {
+                  "enum": [
+                    "GET /api/presentation/components/{component_id}/revisions/{revision}/data"
+                  ]
+                }
+              }
+            }
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "endpoint": {
+                "const": "datasets.register"
+              }
+            },
+            "required": [
+              "endpoint"
+            ]
+          },
+          "then": {
+            "required": [
+              "operations"
+            ],
+            "properties": {
+              "operations": {
+                "items": {
+                  "enum": [
+                    "POST /api/datasets/register"
+                  ]
+                }
+              }
+            }
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "endpoint": {
+                "const": "datasets.mint"
+              }
+            },
+            "required": [
+              "endpoint"
+            ]
+          },
+          "then": {
+            "required": [
+              "operations"
+            ],
+            "properties": {
+              "operations": {
+                "items": {
+                  "enum": [
+                    "POST /api/datasets"
+                  ]
+                }
+              }
+            }
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "endpoint": {
+                "const": "datasets.definition"
+              }
+            },
+            "required": [
+              "endpoint"
+            ]
+          },
+          "then": {
+            "required": [
+              "operations"
+            ],
+            "properties": {
+              "operations": {
+                "items": {
+                  "enum": [
+                    "GET /api/datasets/{id}"
+                  ]
+                }
+              }
+            }
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "endpoint": {
+                "const": "datasets.options"
+              }
+            },
+            "required": [
+              "endpoint"
+            ]
+          },
+          "then": {
+            "required": [
+              "operations"
+            ],
+            "properties": {
+              "operations": {
+                "items": {
+                  "enum": [
+                    "GET /api/datasets/{id}/options",
+                    "POST /api/datasets/{id}/options"
+                  ]
+                }
+              }
+            }
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "endpoint": {
+                "const": "datasets.members"
+              }
+            },
+            "required": [
+              "endpoint"
+            ]
+          },
+          "then": {
+            "required": [
+              "operations"
+            ],
+            "properties": {
+              "operations": {
+                "items": {
+                  "enum": [
+                    "POST /api/datasets/{id}/members"
+                  ]
+                }
+              }
+            }
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "endpoint": {
+                "const": "datasets.snapshot"
+              }
+            },
+            "required": [
+              "endpoint"
+            ]
+          },
+          "then": {
+            "required": [
+              "operations"
+            ],
+            "properties": {
+              "operations": {
+                "items": {
+                  "enum": [
+                    "GET /api/datasets/derived/{id}/{content_version}",
+                    "GET /api/datasets/{id}/renderings/{content_version}",
+                    "GET /api/datasets/{id}/versions",
+                    "GET /api/datasets/{id}/{content_version}"
+                  ]
+                }
+              }
+            }
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "endpoint": {
+                "const": "datasets.files"
+              }
+            },
+            "required": [
+              "endpoint"
+            ]
+          },
+          "then": {
+            "required": [
+              "operations"
+            ],
+            "properties": {
+              "operations": {
+                "items": {
+                  "enum": [
+                    "GET /api/datasets/derived/{id}/{content_version}/file",
+                    "GET /api/datasets/derived/{id}/{content_version}/files/{digest}",
+                    "GET /api/datasets/{id}/{content_version}/file",
+                    "GET /api/datasets/{id}/{content_version}/files/{digest}"
+                  ]
+                }
+              }
+            }
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "endpoint": {
+                "const": "datasets.description"
+              }
+            },
+            "required": [
+              "endpoint"
+            ]
+          },
+          "then": {
+            "required": [
+              "operations"
+            ],
+            "properties": {
+              "operations": {
+                "items": {
+                  "enum": [
+                    "GET /api/datasets/{id}/{content_version}/description",
+                    "GET /api/datasets/{id}/{content_version}/description/values"
+                  ]
+                }
+              }
+            }
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "endpoint": {
+                "const": "datasets.observations"
+              }
+            },
+            "required": [
+              "endpoint"
+            ]
+          },
+          "then": {
+            "required": [
+              "operations"
+            ],
+            "properties": {
+              "operations": {
+                "items": {
+                  "enum": [
+                    "GET /api/datasets/{id}/{content_version}/observations"
+                  ]
+                }
+              }
+            }
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "endpoint": {
+                "const": "datasets.pin"
+              }
+            },
+            "required": [
+              "endpoint"
+            ]
+          },
+          "then": {
+            "required": [
+              "operations"
+            ],
+            "properties": {
+              "operations": {
+                "items": {
+                  "enum": [
+                    "POST /api/datasets/{id}/{content_version}/pin"
+                  ]
+                }
+              }
+            }
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "endpoint": {
+                "const": "datasets.publish"
+              }
+            },
+            "required": [
+              "endpoint"
+            ]
+          },
+          "then": {
+            "required": [
+              "operations"
+            ],
+            "properties": {
+              "operations": {
+                "items": {
+                  "enum": [
+                    "POST /api/datasets/frames/publish"
+                  ]
+                }
+              }
+            }
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "endpoint": {
+                "const": "datasets.recipe"
+              }
+            },
+            "required": [
+              "endpoint"
+            ]
+          },
+          "then": {
+            "required": [
+              "operations"
+            ],
+            "properties": {
+              "operations": {
+                "items": {
+                  "enum": [
+                    "GET /api/datasets/frames/{spec_id}/{content_version}/recipe",
+                    "GET /api/datasets/recipes/replays/{replay_key}",
+                    "PUT /api/datasets/frames/{spec_id}/{content_version}/recipe"
+                  ]
+                }
+              }
+            }
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "endpoint": {
+                "const": "datasets.refresh"
+              }
+            },
+            "required": [
+              "endpoint"
+            ]
+          },
+          "then": {
+            "required": [
+              "operations"
+            ],
+            "properties": {
+              "operations": {
+                "items": {
+                  "enum": [
+                    "POST /api/datasets/frames/refresh"
+                  ]
+                }
+              }
+            }
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "endpoint": {
+                "const": "datasets.operations"
+              }
+            },
+            "required": [
+              "endpoint"
+            ]
+          },
+          "then": {
+            "required": [
+              "operations"
+            ],
+            "properties": {
+              "operations": {
+                "items": {
+                  "enum": [
+                    "GET /api/datasets/operations/{operation_id}"
+                  ]
+                }
+              }
+            }
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "endpoint": {
+                "const": "datasets.analysis"
+              }
+            },
+            "required": [
+              "endpoint"
+            ]
+          },
+          "then": {
+            "required": [
+              "operations"
+            ],
+            "properties": {
+              "operations": {
+                "items": {
+                  "enum": [
+                    "POST /api/datasets/analysis",
+                    "POST /api/datasets/analysis/anchor"
+                  ]
+                }
+              }
+            }
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "endpoint": {
+                "const": "datasets.exports"
+              }
+            },
+            "required": [
+              "endpoint"
+            ]
+          },
+          "then": {
+            "required": [
+              "operations"
+            ],
+            "properties": {
+              "operations": {
+                "items": {
+                  "enum": [
+                    "POST /api/datasets/exports"
+                  ]
+                }
+              }
+            }
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "endpoint": {
+                "const": "datasets.export_link"
+              }
+            },
+            "required": [
+              "endpoint"
+            ]
+          },
+          "then": {
+            "required": [
+              "operations"
+            ],
+            "properties": {
+              "operations": {
+                "items": {
+                  "enum": [
+                    "GET /api/datasets/exports/{export_id}"
+                  ]
+                }
+              }
+            }
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "endpoint": {
+                "const": "datasets.heads"
+              }
+            },
+            "required": [
+              "endpoint"
+            ]
+          },
+          "then": {
+            "required": [
+              "operations"
+            ],
+            "properties": {
+              "operations": {
+                "items": {
+                  "enum": [
+                    "GET /api/datasets/heads"
+                  ]
+                }
+              }
+            }
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "endpoint": {
+                "const": "graph.node"
+              }
+            },
+            "required": [
+              "endpoint"
+            ]
+          },
+          "then": {
+            "required": [
+              "operations"
+            ],
+            "properties": {
+              "operations": {
+                "items": {
+                  "enum": [
+                    "GET /api/graph/node/{dcid}"
+                  ]
+                }
+              }
+            }
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "endpoint": {
+                "const": "graph.nodes"
+              }
+            },
+            "required": [
+              "endpoint"
+            ]
+          },
+          "then": {
+            "required": [
+              "operations"
+            ],
+            "properties": {
+              "operations": {
+                "items": {
+                  "enum": [
+                    "POST /api/graph/nodes"
+                  ]
+                }
+              }
+            }
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "endpoint": {
+                "const": "graph.members"
+              }
+            },
+            "required": [
+              "endpoint"
+            ]
+          },
+          "then": {
+            "required": [
+              "operations"
+            ],
+            "properties": {
+              "operations": {
+                "items": {
+                  "enum": [
+                    "GET /api/graph/node/{dcid}/members"
+                  ]
+                }
+              }
+            }
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "endpoint": {
+                "const": "graph.roots"
+              }
+            },
+            "required": [
+              "endpoint"
+            ]
+          },
+          "then": {
+            "required": [
+              "operations"
+            ],
+            "properties": {
+              "operations": {
+                "items": {
+                  "enum": [
+                    "GET /api/graph/roots"
+                  ]
+                }
+              }
+            }
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "endpoint": {
+                "const": "graph.variables"
+              }
+            },
+            "required": [
+              "endpoint"
+            ]
+          },
+          "then": {
+            "required": [
+              "operations"
+            ],
+            "properties": {
+              "operations": {
+                "items": {
+                  "enum": [
+                    "GET /api/graph/variables"
+                  ]
+                }
+              }
+            }
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "endpoint": {
+                "const": "graph.documentation"
+              }
+            },
+            "required": [
+              "endpoint"
+            ]
+          },
+          "then": {
+            "required": [
+              "operations"
+            ],
+            "properties": {
+              "operations": {
+                "items": {
+                  "enum": [
+                    "GET /api/graph/documentation/{dcid}"
+                  ]
+                }
+              }
+            }
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "endpoint": {
+                "const": "graph.sources"
+              }
+            },
+            "required": [
+              "endpoint"
+            ]
+          },
+          "then": {
+            "required": [
+              "operations"
+            ],
+            "properties": {
+              "operations": {
+                "items": {
+                  "enum": [
+                    "GET /api/graph/sources"
+                  ]
+                }
+              }
+            }
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "endpoint": {
+                "const": "graph.resolve"
+              }
+            },
+            "required": [
+              "endpoint"
+            ]
+          },
+          "then": {
+            "required": [
+              "operations"
+            ],
+            "properties": {
+              "operations": {
+                "items": {
+                  "enum": [
+                    "POST /api/graph/resolve"
+                  ]
+                }
+              }
+            }
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "endpoint": {
+                "const": "graph.schema"
+              }
+            },
+            "required": [
+              "endpoint"
+            ]
+          },
+          "then": {
+            "required": [
+              "operations"
+            ],
+            "properties": {
+              "operations": {
+                "items": {
+                  "enum": [
+                    "GET /api/graph/schema",
+                    "GET /api/graph/schema/search",
+                    "GET /api/graph/schema/terms",
+                    "GET /api/graph/schema/terms/un_system",
+                    "GET /api/graph/schema/usage",
+                    "GET /api/graph/schema/usage/base",
+                    "GET /api/graph/schema/usage/un_system"
+                  ]
+                }
+              }
+            }
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "endpoint": {
+                "const": "graph.schema_node"
+              }
+            },
+            "required": [
+              "endpoint"
+            ]
+          },
+          "then": {
+            "required": [
+              "operations"
+            ],
+            "properties": {
+              "operations": {
+                "items": {
+                  "enum": [
+                    "GET /api/graph/schema/node/{dcid}"
+                  ]
+                }
+              }
+            }
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "endpoint": {
+                "const": "graph.schema_check"
+              }
+            },
+            "required": [
+              "endpoint"
+            ]
+          },
+          "then": {
+            "required": [
+              "operations"
+            ],
+            "properties": {
+              "operations": {
+                "items": {
+                  "enum": [
+                    "POST /api/graph/schema/check"
+                  ]
+                }
+              }
+            }
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "endpoint": {
+                "const": "platform.any"
+              }
+            },
+            "required": [
+              "endpoint"
+            ]
+          },
+          "then": {
+            "not": {
+              "required": [
+                "operations"
+              ]
+            }
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "endpoint": {
+                "const": "platform.codes"
+              }
+            },
+            "required": [
+              "endpoint"
+            ]
+          },
+          "then": {
+            "required": [
+              "operations"
+            ],
+            "properties": {
+              "operations": {
+                "items": {
+                  "enum": [
+                    "GET /codes/{code}"
+                  ]
+                }
+              }
+            }
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "endpoint": {
+                "const": "skills.list"
+              }
+            },
+            "required": [
+              "endpoint"
+            ]
+          },
+          "then": {
+            "required": [
+              "operations"
+            ],
+            "properties": {
+              "operations": {
+                "items": {
+                  "enum": [
+                    "GET /api/skills"
+                  ]
+                }
+              }
+            }
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "endpoint": {
+                "const": "skills.fetch"
+              }
+            },
+            "required": [
+              "endpoint"
+            ]
+          },
+          "then": {
+            "required": [
+              "operations"
+            ],
+            "properties": {
+              "operations": {
+                "items": {
+                  "enum": [
+                    "GET /api/skills/{skill_id}"
+                  ]
+                }
+              }
+            }
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "endpoint": {
+                "const": "skills.resource"
+              }
+            },
+            "required": [
+              "endpoint"
+            ]
+          },
+          "then": {
+            "required": [
+              "operations"
+            ],
+            "properties": {
+              "operations": {
+                "items": {
+                  "enum": [
+                    "GET /api/skills/{skill_id}/resources/{path}"
+                  ]
+                }
+              }
+            }
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "endpoint": {
+                "const": "mcp.tools"
+              }
+            },
+            "required": [
+              "endpoint"
+            ]
+          },
+          "then": {
+            "not": {
+              "required": [
+                "operations"
+              ]
+            }
+          }
+        }
+      ]
+    }
+  }
+}

@@ -6,6 +6,7 @@ import asyncio
 import base64
 import gzip
 import hashlib
+import itertools
 import json
 import time
 from collections.abc import Awaitable, Callable, Generator
@@ -17,13 +18,18 @@ from unittest.mock import patch
 
 import httpx
 
+# Let the watchdog fire before Search's internal cutoffs, including the
+# three-second reserve for a UN pass. Still bound workers after cancellation.
+CASE_SECONDS = 600
+READ_SECONDS = CASE_SECONDS + 10
+
 
 def _recoverable_refusal(request: httpx.Request, response: httpx.Response) -> bool:
     """Keep the refusals that Graph handles by splitting the batch."""
     from dfo_data_tools.datacommons.graph.transport import NODE_PATH, is_front_door_refusal
 
     path = request.url.path
-    if not (
+    if not response.headers.get("content-type", "").startswith("text/html") or not (
         (request.method == "POST" and path.endswith(NODE_PATH))
         or (request.method == "GET" and path.endswith("/v2/observation"))
     ):
@@ -94,6 +100,22 @@ def neutral(value: object) -> object:
 
 class BankError(RuntimeError):
     """A missing or unusable input, even if an engine fallback swallows the error."""
+
+
+class _CaptureStream(httpx.SyncByteStream):
+    """Check raw chunks even when compression buffers the decoded bytes."""
+
+    def __init__(self, stream: httpx.SyncByteStream, check: Callable[[], None]) -> None:
+        self.stream = stream
+        self.check = check
+
+    def __iter__(self) -> Generator[bytes]:
+        for chunk in self.stream:
+            self.check()
+            yield chunk
+
+    def close(self) -> None:
+        self.stream.close()
 
 
 class Bank:
@@ -205,12 +227,28 @@ class Bank:
     ) -> httpx.Response:
         key = read_key(request)
         if self.recording:
+            from dfo_data_tools.platform.runtime.request_deadline import bounded_deadline
+
+            stop = bounded_deadline(time.monotonic() + READ_SECONDS)
+            assert stop is not None
+
+            def check() -> None:
+                if time.monotonic() >= stop:
+                    self.fail(f"capture deadline on {key}")
+
             with self._lock:
                 flight = self._requests.setdefault(key, Lock())
-            with flight:
+            if not flight.acquire(timeout=max(0, stop - time.monotonic())):
+                self.fail(f"capture deadline on {key}")
+            try:
+                check()
                 saved = self.lookup(key)
                 if saved is None:
-                    saved = self.remember(key, self._capture(key, request, fetch))
+                    captured = self._capture(key, request, fetch, check)
+                    check()
+                    saved = self.remember(key, captured)
+            finally:
+                flight.release()
         else:
             saved = self.lookup(key)
         return httpx.Response(
@@ -220,23 +258,37 @@ class Bank:
         )
 
     def _capture(
-        self, key: str, request: httpx.Request, fetch: Callable[[], httpx.Response]
+        self,
+        key: str,
+        request: httpx.Request,
+        fetch: Callable[[], httpx.Response],
+        check: Callable[[], None],
     ) -> dict[str, object]:
         # These are read-only graph and SDMX requests. A transient failure
         # must neither enter the archive nor force a restart of the corpus.
         for delay in (0, 1, 3):
+            check()
             if delay:
                 time.sleep(delay)
+                check()
             try:
                 response = fetch()
                 try:
                     if response.is_server_error:
                         failure = f"upstream HTTP {response.status_code} on {key}"
                         continue
-                    if response.status_code in {401, 429} or (
-                        response.status_code == 403 and not _recoverable_refusal(request, response)
-                    ):
+                    if response.status_code in {401, 429}:
                         self.fail(f"upstream HTTP {response.status_code} on {key}")
+                    # Capture reads the body before the Graph and SDMX stream guards.
+                    assert isinstance(response.stream, httpx.SyncByteStream)
+                    response.stream = _CaptureStream(response.stream, check)
+                    check()
+                    if response.status_code == 403:
+                        try:
+                            if not _recoverable_refusal(request, response):
+                                self.fail(f"upstream HTTP 403 on {key}")
+                        except httpx.HTTPError:
+                            self.fail(f"unreadable HTTP 403 on {key}")
                     body = response.read()
                     break
                 finally:
@@ -268,10 +320,13 @@ def data_reads(bank: Bank) -> Generator[None]:
 
     from dfo_apis.search.retrieval.clients import sdmx_cache
     from dfo_apis.search.retrieval.clients.graph_client import LiveGraphClient
+    from dfo_apis.search.runtime.errors import GraphInfraError
     from dfo_data_tools.datacommons.graph.client import GraphClient
+    from dfo_data_tools.datacommons.graph.errors import GraphCapExceededError, GraphReadError
     from dfo_data_tools.datacommons.graph.reads import node_arcs
     from dfo_data_tools.indexes.entity_resolution import admission, resolver
     from dfo_data_tools.materialise.reads import default_presence, place_scope
+    from dfo_data_tools.platform.runtime.request_deadline import bounded_deadline, request_deadline
     from dfo_data_tools.platform.single_flight_cache import SingleFlightCache
 
     # Shared caches turn a batch into a race-dependent subset of its items.
@@ -306,6 +361,59 @@ def data_reads(bank: Bank) -> Generator[None]:
     # A settled variable can also remove its entire list before the node
     # batches form. Both modules reference the same scope cache.
     scopes = cachetools.TLRUCache(maxsize=1, ttu=expire)
+    batches = itertools.count()
+
+    def batch_scope(scope: frozenset[str] | None) -> str:
+        # A probe already running for another batch costs nothing towards the
+        # interactive cap. Separate batches so timing cannot
+        # change which variables fit. Identical HTTP reads still share the bank.
+        return f"{place_scope.scope_digest(scope)}:{next(batches)}"
+
+    every_place = default_presence.every_place
+
+    def capture_places(*args: Any, deadline: float, **kwargs: Any) -> place_scope.Outcome:
+        # The settle pool detaches from the request. Forward the settle deadline
+        # through to the recorder, including time spent waiting for a duplicate.
+        with request_deadline(deadline):
+            return every_place(*args, deadline=deadline, **kwargs)
+
+    await_outcomes = default_presence.await_outcomes
+    check_lists = default_presence.check_lists
+    probe_outcome = place_scope._probe_outcome  # noqa: SLF001 - isolated eval process only
+    read_errors = (GraphInfraError, GraphReadError, GraphCapExceededError, TimeoutError)
+
+    def bounded_probe(*args: Any, window: float, **kwargs: Any) -> frozenset[str] | None:
+        # A queued check cannot inspect its deadline until a slot opens.
+        bound = bounded_deadline(window)
+        assert bound is not None
+        return probe_outcome(*args, window=bound, **kwargs)
+
+    def complete_listings(*args: Any, **kwargs: Any) -> dict[str, place_scope.Outcome]:
+        try:
+            outcomes = await_outcomes(*args, **kwargs)
+        except read_errors:
+            bank.fail("incomplete place listing")
+        # Only the selected reads reach this join. Probes beyond the cap
+        # deliberately use countries and are absent from this mapping.
+        if place_scope.Fallback.TRANSIENT in outcomes.values():
+            bank.fail("incomplete place listing")
+        return outcomes
+
+    def complete_checks(*args: Any, **kwargs: Any) -> dict[str, frozenset[str] | None]:
+        deadline = bounded_deadline(kwargs.get("deadline"))
+        try:
+            if deadline is None:
+                checks = check_lists(*args, **kwargs)
+            else:
+                with request_deadline(deadline):
+                    checks = check_lists(*args, **kwargs)
+        except read_errors:
+            # Search can otherwise keep its elected answer after an alternate fails.
+            bank.fail("incomplete place node check")
+        if None in checks.values():
+            bank.fail("incomplete place node check")
+        return checks
+
     live = httpx.HTTPTransport.handle_request
 
     def handle(transport: httpx.HTTPTransport, request: httpx.Request) -> httpx.Response:
@@ -322,5 +430,19 @@ def data_reads(bank: Bank) -> Generator[None]:
         patch.object(place_scope, "_checks", place_checks),
         patch.object(place_scope, "memo", scopes),
         patch.object(default_presence, "memo", scopes),
+        # A late availability list changes every subsequent typeOf chunk.
+        # Join both phases under the case watchdog, as for other auxiliary
+        # reads in bank_cli. Keep the per-read transport limits and probe cap.
+        patch.object(default_presence, "scope_digest", batch_scope),
+        patch.object(
+            default_presence, "every_place", capture_places if bank.recording else every_place
+        ),
+        # Warming unselected scopes serves no later case with the memo off.
+        patch.object(default_presence, "MAX_QUEUED_SETTLES", 0),
+        patch.object(default_presence, "await_outcomes", complete_listings),
+        patch.object(default_presence, "check_lists", complete_checks),
+        patch.object(place_scope, "_probe_outcome", bounded_probe),
+        patch.object(default_presence, "EVERY_PLACE_SECONDS", READ_SECONDS),
+        patch.object(place_scope, "PLACE_CHECK_SECONDS", READ_SECONDS),
     ):
         yield

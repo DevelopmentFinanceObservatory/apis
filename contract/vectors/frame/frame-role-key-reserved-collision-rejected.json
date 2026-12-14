@@ -1,0 +1,16 @@
+{
+  "format_version": 2,
+  "name": "frame-role-key-reserved-collision-rejected",
+  "description": "A declared role key equal to a reserved column name (here, time_period) is refused before any column is derived, since it would place that name in two positions of the columns array.",
+  "kind": "frame",
+  "classification": "negative",
+  "coverage": [
+    "columns.reserved-collision"
+  ],
+  "role_keys": [
+    "provider",
+    "time_period"
+  ],
+  "rows": [],
+  "failure_category": "schema_violation"
+}

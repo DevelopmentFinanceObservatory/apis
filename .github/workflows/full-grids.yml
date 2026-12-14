@@ -52,30 +52,6 @@ jobs:
         with:
           persist-credentials: false
 
-      # The vector suite comes from the exact commit pyproject.toml pins, as in
-      # ci.yml.
-      - name: Resolve the pinned dfo-spec-kit revision
-        id: spec-kit-rev
-        run: |
-          rev=$(python3 - <<'PY'
-          import re, sys
-          text = open("pyproject.toml").read()
-          match = re.search(r'^dfo-spec-kit = .*rev = "([0-9a-f]+)"', text, re.MULTILINE)
-          if not match:
-              sys.exit("could not resolve the dfo-spec-kit pin from pyproject.toml")
-          print(match.group(1))
-          PY
-          )
-          echo "rev=$rev" >> "$GITHUB_OUTPUT"
-
-      - name: Check out the identity vector suite
-        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          persist-credentials: false
-          repository: DevelopmentFinanceObservatory/spec-kit
-          ref: ${{ steps.spec-kit-rev.outputs.rev }}
-          path: .spec-kit
-
       - name: Install uv
         uses: astral-sh/setup-uv@2a39bcff78b189a5800d31cfcf0205c7a3e8381e # v10.4.1
         with:
@@ -88,8 +64,6 @@ jobs:
 
       - name: Run the grids over their full products
         env:
-          DFO_SPEC_KIT_DIR: ${{ github.workspace }}/.spec-kit
-          DFO_SPEC_KIT_REQUIRED: "1"
           DFO_FULL_GRIDS: "1"
         # bash with pipefail, so the step fails when pytest does.
         shell: bash

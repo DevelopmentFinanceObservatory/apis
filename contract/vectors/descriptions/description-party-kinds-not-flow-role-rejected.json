@@ -1,0 +1,149 @@
+{
+  "id": "description-party-kinds-not-flow-role-rejected",
+  "description": "A `party_kinds` on a sector dimension, a property the flow role-axis registry does not list, passes the schema and breaks the structure rule that only a flow role counts party kinds.",
+  "schema": "description",
+  "input": {
+    "describes": {
+      "kind": "dataset_version",
+      "id": "spec_91d7345eec81a029629938b3d0ffd775",
+      "content_version": "cv_b785befb9f87471de96eb31cd7c56f5c"
+    },
+    "title": "Gross disbursements to Nigeria",
+    "about": {
+      "measure": {
+        "label": "gross disbursements",
+        "definition": null
+      },
+      "fixed": [
+        {
+          "property": {
+            "ref": "financingRecipient",
+            "label": "recipient"
+          },
+          "value": {
+            "ref": "country/NGA",
+            "label": "Nigeria"
+          }
+        },
+        {
+          "property": {
+            "ref": "financialFlowType",
+            "label": "flow type"
+          },
+          "value": {
+            "ref": "Disbursement",
+            "label": "disbursement",
+            "definition": "The placing of resources at the recipient's disposal."
+          }
+        },
+        {
+          "property": {
+            "ref": "nettingBasis",
+            "label": "netting basis"
+          },
+          "value": {
+            "ref": "Gross",
+            "label": "gross",
+            "definition": "An amount counted in full, with nothing offset."
+          }
+        }
+      ],
+      "varies": [
+        {
+          "property": {
+            "ref": "crsPurpose",
+            "label": "sector"
+          },
+          "count": 6,
+          "top": [
+            {
+              "ref": "country/FRA",
+              "label": "France",
+              "variables": 2
+            },
+            {
+              "ref": "country/DEU",
+              "label": "Germany",
+              "variables": 2
+            }
+          ],
+          "more": 4,
+          "values": "/api/datasets/spec_91d7345eec81a029629938b3d0ffd775/cv_b785befb9f87471de96eb31cd7c56f5c/description/values?property=crsPurpose",
+          "party_kinds": {
+            "party": 3,
+            "total": 3,
+            "residual": 0,
+            "example_total": {
+              "ref": "DACCountriesTotal",
+              "label": "DAC countries"
+            }
+          }
+        }
+      ],
+      "variables": {
+        "admitted_at_mint": 505,
+        "with_data": 154
+      },
+      "series": 523,
+      "period": {
+        "start": "1995",
+        "end": "2024",
+        "grain": "year"
+      },
+      "unit": {
+        "ref": "CurrencyUSD",
+        "prices": "current",
+        "label": "US dollars"
+      }
+    },
+    "sources": [
+      {
+        "ref": "provenance/OECDCreditorReportingSystem",
+        "label": "OECD Creditor Reporting System (CRS)",
+        "publisher": "OECD",
+        "licence": "OECD Terms and Conditions",
+        "series": 523,
+        "documentation": "/api/graph/documentation/provenance/OECDCreditorReportingSystem"
+      }
+    ],
+    "freshness": {
+      "prepared": "2026-09-28",
+      "latest_period": "2024",
+      "series_reaching_it": 146,
+      "source_release": null,
+      "source_downloaded_at_mint": null,
+      "source_downloaded_since": "2026-10-08",
+      "next_release": "2026-09",
+      "estimated_values": null,
+      "provisional_values": null,
+      "partial_periods": null
+    },
+    "steps": [],
+    "caveats": [],
+    "cite": {
+      "title": "Gross disbursements to Nigeria for health",
+      "text": "OECD Creditor Reporting System (CRS) (2026), via the Development Finance Observatory",
+      "id": "spec_91d7345eec81a029629938b3d0ffd775",
+      "content_version": "cv_b785befb9f87471de96eb31cd7c56f5c",
+      "retrieved": "2026-09-28",
+      "data": "/api/datasets/spec_91d7345eec81a029629938b3d0ffd775/cv_b785befb9f87471de96eb31cd7c56f5c"
+    },
+    "gaps": [
+      "about.measure.definition",
+      "freshness.source_release",
+      "freshness.source_downloaded_at_mint",
+      "freshness.estimated_values",
+      "freshness.provisional_values",
+      "steps.source_pipeline"
+    ],
+    "built_from": {
+      "facts_schema": 2,
+      "vocabulary": "voc_4bdc32f1628b438ec3f4329e1c96e48a"
+    }
+  },
+  "error": {
+    "by": "structure",
+    "reason": "party_kinds_not_flow_role",
+    "step": null
+  }
+}

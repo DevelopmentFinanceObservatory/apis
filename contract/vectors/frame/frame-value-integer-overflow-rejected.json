@@ -1,0 +1,22 @@
+{
+  "format_version": 2,
+  "name": "frame-value-integer-overflow-rejected",
+  "description": "A value supplied as an integer too large to convert to a finite IEEE-754 double (10**309) is refused as non_finite_number rather than surfaced as an implementation-level overflow error.",
+  "kind": "frame",
+  "classification": "negative",
+  "coverage": [
+    "cell-domains.value-integer-overflow"
+  ],
+  "role_keys": [
+    "provider"
+  ],
+  "rows": [
+    {
+      "stat_var": "dcid:MalariaGrantDisbursements",
+      "provider": "country/FRA",
+      "time_period": "2015",
+      "value": 1000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000
+    }
+  ],
+  "failure_category": "non_finite_number"
+}

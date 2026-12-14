@@ -1,0 +1,17 @@
+{
+ "country/KEN": {"id": "country/KEN", "kind": "place", "label": "Kenya", "origin": "base", "coverage": {"from": 1960, "to": 2023}},
+ "country/TCD": {"id": "country/TCD", "kind": "place", "label": "Chad", "origin": "base", "coverage": {"from": 1960, "to": 2023}},
+ "country/DEU": {"id": "country/DEU", "kind": "place", "label": "Germany", "origin": "base"},
+ "country/GBR": {"id": "country/GBR", "kind": "place", "label": "United Kingdom", "origin": "base"},
+ "country/ETH": {"id": "country/ETH", "kind": "place", "label": "Ethiopia", "origin": "base"},
+ "country/COG": {"id": "country/COG", "kind": "place", "label": "Republic of the Congo", "origin": "base"},
+ "country/COD": {"id": "country/COD", "kind": "place", "label": "Democratic Republic of the Congo", "origin": "base"},
+ "country/UGA": {"id": "country/UGA", "kind": "place", "label": "Uganda", "origin": "base"},
+ "dc/g/DAC": {"id": "dc/g/DAC", "kind": "group", "label": "DAC members", "origin": "dfo", "members": {"includes": [{"id": "country/DEU", "label": "Germany"}, {"id": "country/GBR", "label": "United Kingdom"}]}},
+ "dc/g/SubSaharanAfrica": {"id": "dc/g/SubSaharanAfrica", "kind": "group", "label": "Sub-Saharan Africa", "origin": "base"},
+ "dc/s/OECD_DAC2a": {"id": "dc/s/OECD_DAC2a", "kind": "source", "label": "OECD DAC2a", "origin": "dfo", "documentation": "Aid disbursements by donor and recipient, annual, from the OECD Development Assistance Committee table DAC2a."},
+ "dc/s/OECD_CRS": {"id": "dc/s/OECD_CRS", "kind": "source", "label": "OECD CRS", "origin": "dfo", "documentation": "The OECD Creditor Reporting System: one record per aid activity, with sector, channel and policy markers."},
+ "dc/s/UN_IGME": {"id": "dc/s/UN_IGME", "kind": "source", "label": "UN IGME", "origin": "base", "documentation": "UN Inter-agency Group for Child Mortality Estimation. Modelled estimates, revised each year."},
+ "dc/s/WorldBank_IDS": {"id": "dc/s/WorldBank_IDS", "kind": "source", "label": "World Bank International Debt Statistics", "origin": "base", "documentation": "External debt stocks and flows of low- and middle-income countries, annual."},
+ "Mortality_Rate_Under5": {"id": "Mortality_Rate_Under5", "kind": "indicator", "label": "Under-five mortality rate", "origin": "base", "coverage": {"places": 195, "from": 1950, "to": 2023}}
+}

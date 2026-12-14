@@ -1,0 +1,73 @@
+{
+  "format_version": 2,
+  "name": "frame-multi-role-unicode-order",
+  "description": "Three role columns, including a non-ASCII role name, ordered by Unicode code point of the NFC form -- not by declaration or insertion order.",
+  "kind": "frame",
+  "classification": "positive",
+  "coverage": [
+    "frame.column-order.roles-unicode"
+  ],
+  "role_keys": [
+    "recipient",
+    "provider",
+    "état"
+  ],
+  "rows": [
+    {
+      "stat_var": "dcid:MalariaGrantDisbursements",
+      "provider": "country/FRA",
+      "recipient": "country/TGO",
+      "état": "country/FRA",
+      "time_period": "2015",
+      "value": 10.0
+    }
+  ],
+  "expected_columns": [
+    "stat_var",
+    "provider",
+    "recipient",
+    "état",
+    "time_period",
+    "value",
+    "unit",
+    "measurementMethod",
+    "provenance",
+    "status"
+  ],
+  "canonical_bytes": "7b22636f6c756d6e73223a5b22737461745f766172222c2270726f7669646572222c22726563697069656e74222c22c3a9746174222c2274696d655f706572696f64222c2276616c7565222c22756e6974222c226d6561737572656d656e744d6574686f64222c2270726f76656e616e6365222c22737461747573225d2c226672616d655f76657273696f6e223a226672616d6531222c22726f7773223a5b5b22646369643a4d616c617269614772616e7444697362757273656d656e7473222c22636f756e7472792f465241222c22636f756e7472792f54474f222c22636f756e7472792f465241222c2232303135222c31302c6e756c6c2c6e756c6c2c6e756c6c2c6e756c6c5d5d7d",
+  "expected_document": {
+    "columns": [
+      "stat_var",
+      "provider",
+      "recipient",
+      "état",
+      "time_period",
+      "value",
+      "unit",
+      "measurementMethod",
+      "provenance",
+      "status"
+    ],
+    "frame_version": "frame1",
+    "rows": [
+      [
+        "dcid:MalariaGrantDisbursements",
+        "country/FRA",
+        "country/TGO",
+        "country/FRA",
+        "2015",
+        10,
+        null,
+        null,
+        null,
+        null
+      ]
+    ]
+  },
+  "expected_frame_sha256": "73a5d5f59fa4b62a35ae8dc4b8d9c3fd95ef284296e327b1d6398746d8cbac9e",
+  "expected_preimage": {
+    "identity_version": "cv2",
+    "frame_sha256": "73a5d5f59fa4b62a35ae8dc4b8d9c3fd95ef284296e327b1d6398746d8cbac9e"
+  },
+  "expected_content_version": "cv_e30b3b7a05d3283a93cf2af45c9d052d"
+}

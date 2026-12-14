@@ -1,0 +1,11 @@
+{
+  "format_version": 1,
+  "name": "parse-named-denominator-is-other",
+  "description": "A ratio that states no count base stays its own ref.",
+  "classification": "parse",
+  "ref": "PersonPerSquareKilometer",
+  "expected": {
+    "kind": "other",
+    "ref": "PersonPerSquareKilometer"
+  }
+}

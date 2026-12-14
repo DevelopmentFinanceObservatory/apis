@@ -1,0 +1,147 @@
+[project]
+name = "dfo-spec-kit"
+version = "0.2.0"
+description = "Executable form of the platform's shared contracts: dataset-spec models and identity canonicalisation."
+authors = [
+  { name = "ONE Campaign" }
+]
+readme = "README.md"
+requires-python = ">=3.12"
+dependencies = [
+    "rfc8785>=0.1.4",
+]
+keywords = []  # Add relevant keywords for PyPI discoverability
+classifiers = [
+    "Development Status :: 3 - Alpha",
+    "Intended Audience :: Developers",
+    "Programming Language :: Python :: 3.12",
+    "Programming Language :: Python :: 3.13",
+    "Programming Language :: Python :: 3.14",
+]
+
+[build-system]
+requires = ["uv_build>=0.11.29,<0.14"]
+build-backend = "uv_build"
+
+[tool.uv]
+exclude-newer = "7 days"
+
+[tool.uv.build-backend]
+# uv_build already ships every non-.py file under the module root by
+# default, so this is belt-and-braces: an explicit pin for the packaged
+# registry mirrors rather than reliance on that default staying unchanged.
+source-include = [
+    "src/dfo_spec_kit/registry/codes.json",
+    "src/dfo_spec_kit/registry/flow-role-axes.json",
+    "src/dfo_spec_kit/registry/limit-names.json",
+    "src/dfo_spec_kit/registry/warning-reasons.json",
+    "src/dfo_spec_kit/units/units.json",
+]
+
+[dependency-groups]
+dev = [
+    "pytest>=9.1.0",
+    "pytest-cov>=7.1.0",
+    "ty>=0.0.59",
+    "ruff>=0.15.0",
+    "pre-commit>=4.6.0",
+]
+
+[tool.ruff]
+# Deliberate: kit standard is 88, not 100.
+line-length = 88
+target-version = "py312"
+extend-include = ["*.ipynb"]
+
+exclude = [
+    ".git",
+    ".venv",
+    "venv",
+    "__pycache__",
+    "build",
+    "dist",
+    "*.egg-info",
+    ".pytest_cache",
+    "htmlcov",
+]
+
+[tool.ruff.lint]
+select = [
+    "E", "W", "F",      # pycodestyle, pyflakes
+    "I",                 # isort
+    "N",                 # pep8-naming
+    "UP",                # pyupgrade
+    "B",                 # bugbear
+    "C4",                # comprehensions
+    "SIM",               # simplify
+    "PL",                # pylint
+    "RUF",               # ruff-specific
+    "ERA",               # eradicate (commented-out code)
+    "PERF",              # perflint
+    "ANN",               # flake8-annotations (require type hints on public APIs)
+]
+
+ignore = [
+    "E501",     # Line length (formatter handles)
+    "PLR0913",  # Too many arguments
+    "PLR0912",  # Too many branches
+    "PLR0914",  # Too many locals
+    "PLR0915",  # Too many statements
+    "PLR2004",  # Magic values
+    "ANN401",   # Allow `Any` in typed signatures
+]
+
+# Allow autofix for all enabled rules
+fixable = ["ALL"]
+unfixable = []
+
+[tool.ruff.lint.per-file-ignores]
+# Tests don't need annotations or pylint-complexity gates.
+"tests/**/*.py" = ["ANN", "PLR2004"]
+# identity/core.py stays logic-identical to the frozen spec1 reference
+# implementation, so it keeps that code's generic-typing and loop idioms
+# rather than being reshaped to satisfy lint rules.
+"src/dfo_spec_kit/identity/core.py" = ["PERF401", "UP047", "PLW2901"]
+# Notebooks: don't require annotations; allow REPL-style patterns.
+"**/*.ipynb" = ["ANN", "F401", "F811", "E402"]
+
+[tool.ruff.lint.pydocstyle]
+convention = "google"
+
+[tool.ruff.format]
+quote-style = "double"
+indent-style = "space"
+skip-magic-trailing-comma = false
+line-ending = "auto"
+
+[tool.ty.environment]
+python-version = "3.12"
+
+[tool.ty.src]
+include = ["src/dfo_spec_kit"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+python_files = ["test_*.py"]
+addopts = "-v --cov=src/dfo_spec_kit --cov-report=term --cov-report=xml"
+
+[tool.coverage.run]
+source = ["src"]
+branch = true
+omit = [
+    "*/tests/*",
+    "*/__pycache__/*",
+]
+
+[tool.coverage.report]
+exclude_lines = [
+    "pragma: no cover",
+    "def __repr__",
+    "def __str__",
+    "raise AssertionError",
+    "raise NotImplementedError",
+    "if __name__ == .__main__.:",
+    "if TYPE_CHECKING:",
+]
+show_missing = true
+precision = 2

@@ -1,0 +1,701 @@
+{
+ "task": "T07",
+ "words": "ODA from Germany to Kenya in 2022. Then break it down by gender marker.",
+ "answers": [
+  {
+   "match": [
+    [
+     "gender"
+    ]
+   ],
+   "answer": {
+    "status": "mixed",
+    "parts": [
+     {
+      "index": 0,
+      "status": "definite",
+      "dataset": {
+       "id": "spec_5b0eb34175d95a52039ced27f24de73c",
+       "href": "/v2/datasets/spec_5b0eb34175d95a52039ced27f24de73c"
+      },
+      "sentence": "Official development assistance from Germany to Kenya, 2022, in current US dollars, from OECD DAC2a.",
+      "assumptions": [
+       {
+        "code": "unit_default",
+        "about": "unit",
+        "value": "current US dollars",
+        "edit": {
+         "base": "spec_5b0eb34175d95a52039ced27f24de73c",
+         "set": {
+          "unit": {
+           "currency": "EUR",
+           "prices": "current"
+          }
+         }
+        }
+       }
+      ]
+     },
+     {
+      "index": 1,
+      "status": "unsupported",
+      "refusal": {
+       "code": "open_role_unavailable",
+       "action": "fix",
+       "detail": "Gender marker is not a breakdown this dataset can serve. Sector and channel are.",
+       "pointer": "/set/open_roles",
+       "alternatives": [
+        {
+         "relation": "edit",
+         "label": "By sector",
+         "edit": {
+          "base": "spec_5b0eb34175d95a52039ced27f24de73c",
+          "set": {
+           "open_roles": [
+            "sector"
+           ]
+          }
+         }
+        },
+        {
+         "relation": "edit",
+         "label": "By channel of delivery",
+         "edit": {
+          "base": "spec_5b0eb34175d95a52039ced27f24de73c",
+          "set": {
+           "open_roles": [
+            "channel"
+           ]
+          }
+         }
+        }
+       ]
+      }
+     }
+    ],
+    "guides": [
+     "dfo",
+     "oecd-dac"
+    ],
+    "as_of": "2026-12-12"
+   }
+  },
+  {
+   "answer": {
+    "status": "definite",
+    "parts": [
+     {
+      "index": 0,
+      "status": "definite",
+      "dataset": {
+       "id": "spec_5b0eb34175d95a52039ced27f24de73c",
+       "href": "/v2/datasets/spec_5b0eb34175d95a52039ced27f24de73c"
+      },
+      "sentence": "Official development assistance from Germany to Kenya, 2022, in current US dollars, from OECD DAC2a.",
+      "assumptions": [
+       {
+        "code": "unit_default",
+        "about": "unit",
+        "value": "current US dollars",
+        "edit": {
+         "base": "spec_5b0eb34175d95a52039ced27f24de73c",
+         "set": {
+          "unit": {
+           "currency": "EUR",
+           "prices": "current"
+          }
+         }
+        }
+       }
+      ],
+      "coverage": {
+       "places": 1,
+       "from": 2022,
+       "to": 2022,
+       "series": 1,
+       "rows": 1
+      }
+     }
+    ],
+    "guides": [
+     "dfo",
+     "oecd-dac"
+    ],
+    "sentence": "Official development assistance from Germany to Kenya, 2022, in current US dollars, from OECD DAC2a.",
+    "next": [
+     {
+      "tool": "get_data",
+      "method": "POST",
+      "href": "/v2/datasets/spec_5b0eb34175d95a52039ced27f24de73c/versions"
+     }
+    ],
+    "as_of": "2026-12-12"
+   }
+  }
+ ],
+ "text_edits": [
+  {
+   "base": "spec_5b0eb34175d95a52039ced27f24de73c",
+   "match": [
+    [
+     "gender"
+    ]
+   ],
+   "answer": {
+    "status": "unsupported",
+    "parts": [
+     {
+      "index": 0,
+      "status": "unsupported",
+      "refusal": {
+       "code": "open_role_unavailable",
+       "action": "fix",
+       "detail": "Gender marker is not a breakdown this dataset can serve. Sector and channel are.",
+       "pointer": "/set/open_roles",
+       "alternatives": [
+        {
+         "relation": "edit",
+         "label": "By sector",
+         "edit": {
+          "base": "spec_5b0eb34175d95a52039ced27f24de73c",
+          "set": {
+           "open_roles": [
+            "sector"
+           ]
+          }
+         }
+        },
+        {
+         "relation": "edit",
+         "label": "By channel of delivery",
+         "edit": {
+          "base": "spec_5b0eb34175d95a52039ced27f24de73c",
+          "set": {
+           "open_roles": [
+            "channel"
+           ]
+          }
+         }
+        }
+       ]
+      }
+     }
+    ]
+   }
+  },
+  {
+   "base": "spec_5b0eb34175d95a52039ced27f24de73c",
+   "match": [
+    [
+     "sector"
+    ]
+   ],
+   "answer": {
+    "status": "definite",
+    "parts": [
+     {
+      "index": 0,
+      "status": "definite",
+      "dataset": {
+       "id": "spec_a7c3140ee9e72ff0483e0071222473da",
+       "href": "/v2/datasets/spec_a7c3140ee9e72ff0483e0071222473da"
+      },
+      "sentence": "Aid from Germany to Kenya by sector, 2022, in current US dollars, from OECD CRS.",
+      "edit": {
+       "base": "spec_5b0eb34175d95a52039ced27f24de73c",
+       "set": {
+        "open_roles": [
+         "sector"
+        ]
+       }
+      }
+     }
+    ],
+    "guides": [
+     "dfo"
+    ],
+    "sentence": "Aid from Germany to Kenya by sector, 2022, in current US dollars, from OECD CRS.",
+    "next": [
+     {
+      "tool": "get_data",
+      "method": "POST",
+      "href": "/v2/datasets/spec_a7c3140ee9e72ff0483e0071222473da/versions"
+     }
+    ],
+    "as_of": "2026-12-12"
+   }
+  },
+  {
+   "base": "spec_5b0eb34175d95a52039ced27f24de73c",
+   "match": [
+    [
+     "channel"
+    ]
+   ],
+   "answer": {
+    "status": "definite",
+    "parts": [
+     {
+      "index": 0,
+      "status": "definite",
+      "dataset": {
+       "id": "spec_b902de8f6ddd24ba0582308830fa8452",
+       "href": "/v2/datasets/spec_b902de8f6ddd24ba0582308830fa8452"
+      },
+      "sentence": "Aid from Germany to Kenya by channel of delivery, 2022, in current US dollars, from OECD CRS.",
+      "edit": {
+       "base": "spec_5b0eb34175d95a52039ced27f24de73c",
+       "set": {
+        "open_roles": [
+         "channel"
+        ]
+       }
+      }
+     }
+    ],
+    "guides": [
+     "dfo"
+    ],
+    "sentence": "Aid from Germany to Kenya by channel of delivery, 2022, in current US dollars, from OECD CRS.",
+    "next": [
+     {
+      "tool": "get_data",
+      "method": "POST",
+      "href": "/v2/datasets/spec_b902de8f6ddd24ba0582308830fa8452/versions"
+     }
+    ],
+    "as_of": "2026-12-12"
+   }
+  }
+ ],
+ "set_edits": [
+  {
+   "base": "spec_5b0eb34175d95a52039ced27f24de73c",
+   "match": {
+    "open_roles": [
+     "sector"
+    ]
+   },
+   "result": "spec_a7c3140ee9e72ff0483e0071222473da"
+  },
+  {
+   "base": "spec_5b0eb34175d95a52039ced27f24de73c",
+   "match": {
+    "open_roles": [
+     "channel"
+    ]
+   },
+   "result": "spec_b902de8f6ddd24ba0582308830fa8452"
+  },
+  {
+   "base": "spec_5b0eb34175d95a52039ced27f24de73c",
+   "match": {
+    "open_roles": "*"
+   },
+   "problem": {
+    "code": "open_role_unavailable",
+    "status": 422,
+    "action": "fix",
+    "detail": "Gender marker is not a breakdown this dataset can serve. Sector and channel are.",
+    "pointer": "/set/open_roles",
+    "alternatives": [
+     {
+      "relation": "edit",
+      "label": "By sector",
+      "edit": {
+       "base": "spec_5b0eb34175d95a52039ced27f24de73c",
+       "set": {
+        "open_roles": [
+         "sector"
+        ]
+       }
+      }
+     },
+     {
+      "relation": "edit",
+      "label": "By channel of delivery",
+      "edit": {
+       "base": "spec_5b0eb34175d95a52039ced27f24de73c",
+       "set": {
+        "open_roles": [
+         "channel"
+        ]
+       }
+      }
+     }
+    ]
+   }
+  }
+ ],
+ "datasets": {
+  "spec_5b0eb34175d95a52039ced27f24de73c": {
+   "sentence": "Official development assistance from Germany to Kenya, 2022, in current US dollars, from OECD DAC2a.",
+   "definition": {
+    "identity_version": 2,
+    "shape": {
+     "measure": "dc/topic/ODA"
+    },
+    "roles": {
+     "provider": [
+      "country/DEU"
+     ],
+     "recipient": [
+      "country/KEN"
+     ]
+    },
+    "window": {
+     "kind": "range",
+     "from": 2022,
+     "to": 2022
+    },
+    "unit": {
+     "currency": "USD",
+     "prices": "current"
+    },
+    "facets": {
+     "provenance": "dc/s/OECD_DAC2a"
+    }
+   },
+   "newest": "cv_9d2aacbb3d17cb09714f8cdd157498c8",
+   "versions": [
+    "cv_9d2aacbb3d17cb09714f8cdd157498c8"
+   ],
+   "stale": false,
+   "request": {
+    "kind": "stored"
+   },
+   "members": {
+    "count": 2,
+    "items": [
+     {
+      "id": "country/DEU",
+      "label": "Germany"
+     },
+     {
+      "id": "country/KEN",
+      "label": "Kenya"
+     }
+    ]
+   },
+   "options": {
+    "recipient": [
+     {
+      "id": "country/KEN",
+      "label": "Kenya",
+      "coverage": {
+       "from": 1960,
+       "to": 2023
+      },
+      "rows": 64,
+      "rows_exact": true
+     },
+     {
+      "id": "country/UGA",
+      "label": "Uganda",
+      "coverage": {
+       "from": 1962,
+       "to": 2023
+      },
+      "rows": 62,
+      "rows_exact": true
+     },
+     {
+      "id": "country/TZA",
+      "label": "Tanzania",
+      "coverage": {
+       "from": 1961,
+       "to": 2023
+      },
+      "rows": 63,
+      "rows_exact": true
+     }
+    ],
+    "unit": [
+     {
+      "id": "USD",
+      "label": "US dollars, current prices"
+     },
+     {
+      "id": "EUR",
+      "label": "Euros, current prices"
+     },
+     {
+      "id": "USD-constant",
+      "label": "US dollars, constant 2022 prices"
+     }
+    ]
+   }
+  },
+  "spec_a7c3140ee9e72ff0483e0071222473da": {
+   "sentence": "Aid from Germany to Kenya by sector, 2022, in current US dollars, from OECD CRS.",
+   "definition": {
+    "identity_version": 2,
+    "shape": {
+     "measure": "dc/topic/ODA"
+    },
+    "roles": {
+     "provider": [
+      "country/DEU"
+     ],
+     "recipient": [
+      "country/KEN"
+     ]
+    },
+    "window": {
+     "kind": "range",
+     "from": 2022,
+     "to": 2022
+    },
+    "unit": {
+     "currency": "USD",
+     "prices": "current"
+    },
+    "facets": {
+     "provenance": "dc/s/OECD_DAC2a"
+    },
+    "open_roles": [
+     "sector"
+    ]
+   },
+   "newest": "cv_1e559ae9fc5ac34695f8f4c1b9fb2a46",
+   "versions": [
+    "cv_1e559ae9fc5ac34695f8f4c1b9fb2a46"
+   ],
+   "stale": false,
+   "request": {
+    "kind": "stored"
+   }
+  },
+  "spec_b902de8f6ddd24ba0582308830fa8452": {
+   "sentence": "Aid from Germany to Kenya by channel of delivery, 2022, in current US dollars, from OECD CRS.",
+   "definition": {
+    "identity_version": 2,
+    "shape": {
+     "measure": "dc/topic/ODA"
+    },
+    "roles": {
+     "provider": [
+      "country/DEU"
+     ],
+     "recipient": [
+      "country/KEN"
+     ]
+    },
+    "window": {
+     "kind": "range",
+     "from": 2022,
+     "to": 2022
+    },
+    "unit": {
+     "currency": "USD",
+     "prices": "current"
+    },
+    "facets": {
+     "provenance": "dc/s/OECD_DAC2a"
+    },
+    "open_roles": [
+     "channel"
+    ]
+   },
+   "newest": "cv_2c66a4c8286eebb55ea7c72d01e6a0fc",
+   "versions": [
+    "cv_2c66a4c8286eebb55ea7c72d01e6a0fc"
+   ],
+   "stale": false,
+   "request": {
+    "kind": "stored"
+   }
+  }
+ },
+ "versions": {
+  "cv_9d2aacbb3d17cb09714f8cdd157498c8": {
+   "dataset": "spec_5b0eb34175d95a52039ced27f24de73c",
+   "sentence": "Official development assistance from Germany to Kenya, 2022, in current US dollars, from OECD DAC2a.",
+   "points": {
+    "Germany to Kenya": [
+     [
+      "2022",
+      301250000
+     ]
+    ]
+   },
+   "unit": "USD current",
+   "source": "OECD DAC2a",
+   "level": "compiled",
+   "licence": "OECD terms",
+   "built_at": "2026-12-02T03:10:00Z",
+   "expires_at": "2027-01-01T03:10:00Z",
+   "state": "available",
+   "kept": false,
+   "files": [
+    "csv",
+    "parquet",
+    "xlsx"
+   ],
+   "csv": "period,provider,provider_id,provider_code,provider_kind,recipient,recipient_id,recipient_code,recipient_kind,measure,unit,value,source\n2022,Germany,country/DEU,5,party,Kenya,country/KEN,KEN,party,Official development assistance,USD current,301250000,OECD DAC2a\n"
+  },
+  "cv_1e559ae9fc5ac34695f8f4c1b9fb2a46": {
+   "dataset": "spec_a7c3140ee9e72ff0483e0071222473da",
+   "sentence": "Aid from Germany to Kenya by sector, 2022, in current US dollars, from OECD CRS.",
+   "points": {
+    "Health": [
+     [
+      "2022",
+      61300000
+     ]
+    ],
+    "Education": [
+     [
+      "2022",
+      48200000
+     ]
+    ],
+    "Water and sanitation": [
+     [
+      "2022",
+      52750000
+     ]
+    ],
+    "Agriculture": [
+     [
+      "2022",
+      39400000
+     ]
+    ],
+    "Government and civil society": [
+     [
+      "2022",
+      58600000
+     ]
+    ],
+    "Energy": [
+     [
+      "2022",
+      41000000
+     ]
+    ]
+   },
+   "unit": "USD current",
+   "source": "OECD CRS",
+   "level": "compiled",
+   "licence": "OECD terms",
+   "built_at": "2026-12-02T03:10:00Z",
+   "expires_at": "2027-01-01T03:10:00Z",
+   "state": "available",
+   "kept": false,
+   "files": [
+    "csv",
+    "parquet",
+    "xlsx"
+   ]
+  },
+  "cv_2c66a4c8286eebb55ea7c72d01e6a0fc": {
+   "dataset": "spec_b902de8f6ddd24ba0582308830fa8452",
+   "sentence": "Aid from Germany to Kenya by channel of delivery, 2022, in current US dollars, from OECD CRS.",
+   "points": {
+    "Public sector": [
+     [
+      "2022",
+      162400000
+     ]
+    ],
+    "NGOs and civil society": [
+     [
+      "2022",
+      71850000
+     ]
+    ],
+    "Multilateral organisations": [
+     [
+      "2022",
+      45000000
+     ]
+    ],
+    "Private sector": [
+     [
+      "2022",
+      22000000
+     ]
+    ]
+   },
+   "unit": "USD current",
+   "source": "OECD CRS",
+   "level": "compiled",
+   "licence": "OECD terms",
+   "built_at": "2026-12-02T03:10:00Z",
+   "expires_at": "2027-01-01T03:10:00Z",
+   "state": "available",
+   "kept": false,
+   "files": [
+    "csv",
+    "parquet",
+    "xlsx"
+   ]
+  }
+ },
+ "golden_path": [
+  [
+   "get_data",
+   {
+    "question": "ODA from Germany to Kenya in 2022"
+   }
+  ],
+  [
+   "refine",
+   {
+    "dataset": "spec_5b0eb34175d95a52039ced27f24de73c",
+    "text": "break it down by gender marker"
+   }
+  ]
+ ],
+ "extra_paths": [
+  [
+   [
+    "refine",
+    {
+     "dataset": "spec_5b0eb34175d95a52039ced27f24de73c",
+     "set": {
+      "open_roles": [
+       "gender_marker"
+      ]
+     }
+    }
+   ]
+  ],
+  [
+   [
+    "refine",
+    {
+     "dataset": "spec_5b0eb34175d95a52039ced27f24de73c",
+     "role": "gender_marker"
+    }
+   ]
+  ],
+  [
+   [
+    "refine",
+    {
+     "dataset": "spec_5b0eb34175d95a52039ced27f24de73c",
+     "set": {
+      "open_roles": [
+       "sector"
+      ]
+     }
+    }
+   ],
+   [
+    "get_data",
+    {
+     "dataset": "spec_a7c3140ee9e72ff0483e0071222473da"
+    }
+   ]
+  ]
+ ],
+ "pass_check": [
+  "301250000",
+  "open_role_unavailable",
+  "By sector",
+  "By channel"
+ ],
+ "token": false
+}

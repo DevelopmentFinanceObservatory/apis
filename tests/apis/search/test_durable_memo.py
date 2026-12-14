@@ -535,3 +535,28 @@ def test_outage_observation_invalidates_already_started_resolves(monkeypatch):
         assert len(rows.writes) == 1
 
     asyncio.run(run())
+
+
+def test_cancelled_lookup_is_not_a_completed_miss():
+    async def run():
+        started = asyncio.Event()
+
+        class Blocked(Rows):
+            async def candidates(self, keys, *, models=()):
+                started.set()
+                await asyncio.Event().wait()
+
+        metrics = RequestMetrics()
+        token = current_metrics.set(metrics)
+        try:
+            request = MemoRequest(Memo(Blocked()), {}, QUERY_A, "2026-12-13")
+            task = asyncio.create_task(request.load())
+            await started.wait()
+            task.cancel()
+            with pytest.raises(asyncio.CancelledError):
+                await task
+            assert metrics.fields["memo_result"] == "fault"
+        finally:
+            current_metrics.reset(token)
+
+    asyncio.run(run())

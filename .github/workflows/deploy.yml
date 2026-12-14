@@ -58,12 +58,12 @@ name: Deploy
 # with nothing new to apply, each reports nothing to apply and exits 0, so
 # every deploy runs both rather than trying to detect whether any is needed.
 # The datasets maintenance job is pointed at the new image after both
-# migrations and left to its Scheduler, and runs `settle` once the apis
+# migrations (and on v2 after the probe) and left to its Scheduler, and runs `settle` once the apis
 # service has moved, then `rewrite-warnings`, `backfill-warnings` and
 # `backfill-descriptions` (see those steps).
 # The deploy stages the new revision with no traffic, probes that revision by
 # name at its tagged URL, and moves traffic to it by name, so its background
-# builds finish before readers arrive and, in production, a revision that
+# builds finish before readers arrive and, in production and v2, a revision that
 # answers an error or does not answer never serves (see the warm step). The
 # environment must set vars.JOB_DATASETS_MAINTENANCE, and the upfront variable
 # check refuses the deploy when it is missing.
@@ -387,7 +387,7 @@ jobs:
       # image expects. The job and its variable come from `infra`, and the
       # upfront variable check refuses the deploy when the variable is missing.
       - name: Point the datasets maintenance job at the new image
-        if: steps.decide.outputs.deploy == 'true'
+        if: steps.decide.outputs.deploy == 'true' && inputs.environment != 'v2'
         run: |
           set -euo pipefail
           gcloud run jobs update "${{ vars.JOB_DATASETS_MAINTENANCE }}" \
@@ -709,7 +709,7 @@ jobs:
       # error everywhere and ends the probe, since a revision that answers no
       # request within its deadline has hung. On dev, a route still slow at
       # its deadline, an answer of 401 or 403, or an unreadable URL or token
-      # warns and the deploy goes on. In production (REQUIRE_PROBE) each of
+      # warns and the deploy goes on. In v2 and production (REQUIRE_PROBE) each of
       # those is an error, so every route must answer 200. Any other status is
       # an error everywhere, except a 404 `origin_not_served` from the UN
       # terms route, which a deployment with the UN origin off answers and
@@ -726,7 +726,7 @@ jobs:
           DEPLOYER: ${{ secrets.WIF_SA }}
           REVISION: ${{ steps.stage.outputs.revision }}
           PROBE_TAG: candidate
-          REQUIRE_PROBE: ${{ inputs.environment == 'production' }}
+          REQUIRE_PROBE: ${{ inputs.environment == 'production' || inputs.environment == 'v2' }}
         run: .github/scripts/deploy_warm.sh
 
       # Traffic moves on `warm`, and on dev also on `slow`, `forbidden` or
@@ -736,7 +736,7 @@ jobs:
         if: steps.decide.outputs.deploy == 'true'
         env:
           WARM_STATUS: ${{ steps.warm.outputs.status }}
-          REQUIRE_PROBE: ${{ inputs.environment == 'production' }}
+          REQUIRE_PROBE: ${{ inputs.environment == 'production' || inputs.environment == 'v2' }}
         run: |
           set -euo pipefail
           echo "warm status: $WARM_STATUS"
@@ -765,8 +765,18 @@ jobs:
       # config via lifecycle.ignore_changes on the container image.
       - name: Point the datasets worker at the new image
         if: steps.decide.outputs.deploy == 'true'
+        env:
+          DEPLOY_ENVIRONMENT: ${{ inputs.environment }}
         run: |
           set -euo pipefail
+          # Keep scheduled cleanup on the serving image if the v2 probe fails.
+          if [[ "$DEPLOY_ENVIRONMENT" == v2 ]]; then
+            gcloud run jobs update "${{ vars.JOB_DATASETS_MAINTENANCE }}" \
+              --image="${{ steps.image.outputs.image }}" \
+              --region="${{ vars.REGION }}" \
+              --project="${{ vars.PROJECT_ID }}" \
+              --quiet
+          fi
           gcloud run services update "${{ vars.SERVICE_WORKER }}" \
             --image="${{ steps.image.outputs.image }}" \
             --region="${{ vars.REGION }}" \

@@ -22,7 +22,7 @@ from an injected `VocabularySource`. `stamp_envelope` places it in the envelope.
   `freshness`, `warnings` or `citation`, and each `source_ref` names a
   `description.sources[].ref`.
 
-These cases run against the catalogue bundle of the kit checkout `DFO_SPEC_KIT_DIR` names.
+These cases run against the catalogue bundle in the workspace.
 """
 
 from __future__ import annotations

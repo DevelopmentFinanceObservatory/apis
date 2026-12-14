@@ -1,0 +1,75 @@
+{
+  "format_version": 2,
+  "name": "frame-composed-unit-ref-over-stat-var",
+  "description": "A composed unit cell whose numerator is a unit ref and whose denominator is a StatVar part serialises as the closed {numerator, denominator} object, the StatVar part as {stat_var}.",
+  "kind": "frame",
+  "classification": "positive",
+  "coverage": [
+    "frame.cell-domains.composed-unit",
+    "frame.cell-domains.composed-unit.stat-var-part"
+  ],
+  "role_keys": [
+    "provider"
+  ],
+  "rows": [
+    {
+      "stat_var": "dcid:MalariaGrantDisbursements",
+      "provider": "country/FRA",
+      "time_period": "2020",
+      "value": 2.5,
+      "unit": {
+        "numerator": "USDollar",
+        "denominator": {
+          "stat_var": "dcid:Count_Person"
+        }
+      }
+    }
+  ],
+  "expected_columns": [
+    "stat_var",
+    "provider",
+    "time_period",
+    "value",
+    "unit",
+    "measurementMethod",
+    "provenance",
+    "status"
+  ],
+  "canonical_bytes": "7b22636f6c756d6e73223a5b22737461745f766172222c2270726f7669646572222c2274696d655f706572696f64222c2276616c7565222c22756e6974222c226d6561737572656d656e744d6574686f64222c2270726f76656e616e6365222c22737461747573225d2c226672616d655f76657273696f6e223a226672616d6531222c22726f7773223a5b5b22646369643a4d616c617269614772616e7444697362757273656d656e7473222c22636f756e7472792f465241222c2232303230222c322e352c7b2264656e6f6d696e61746f72223a7b22737461745f766172223a22646369643a436f756e745f506572736f6e227d2c226e756d657261746f72223a225553446f6c6c6172227d2c6e756c6c2c6e756c6c2c6e756c6c5d5d7d",
+  "expected_document": {
+    "columns": [
+      "stat_var",
+      "provider",
+      "time_period",
+      "value",
+      "unit",
+      "measurementMethod",
+      "provenance",
+      "status"
+    ],
+    "frame_version": "frame1",
+    "rows": [
+      [
+        "dcid:MalariaGrantDisbursements",
+        "country/FRA",
+        "2020",
+        2.5,
+        {
+          "denominator": {
+            "stat_var": "dcid:Count_Person"
+          },
+          "numerator": "USDollar"
+        },
+        null,
+        null,
+        null
+      ]
+    ]
+  },
+  "expected_frame_sha256": "7f062d6e126e4aae9db86a76bd76c8876224ac1ff9dab7caeee7a16e3003b6df",
+  "expected_preimage": {
+    "identity_version": "cv2",
+    "frame_sha256": "7f062d6e126e4aae9db86a76bd76c8876224ac1ff9dab7caeee7a16e3003b6df"
+  },
+  "expected_content_version": "cv_b4c3ab0585f8009c8020843b84470eae"
+}

@@ -1,0 +1,643 @@
+{
+  "format_version": 1,
+  "codes": [
+    {
+      "code": "allowance_exhausted",
+      "action": "wait_for_reset"
+    },
+    {
+      "code": "artifact_expired",
+      "action": "take_newest_version"
+    },
+    {
+      "code": "artifact_not_found",
+      "action": "check_id"
+    },
+    {
+      "code": "binding_invalid",
+      "action": "fix_request"
+    },
+    {
+      "code": "binding_mismatch",
+      "action": "ask_data_question",
+      "gap_kind": "no_data"
+    },
+    {
+      "code": "breakdown_label_ambiguous",
+      "action": "fix_request"
+    },
+    {
+      "code": "caller_over_share",
+      "action": "report"
+    },
+    {
+      "code": "capability_unavailable",
+      "action": "fix_request"
+    },
+    {
+      "code": "children_anchor_ambiguous",
+      "action": "fix_request"
+    },
+    {
+      "code": "children_anchor_required",
+      "action": "fix_request"
+    },
+    {
+      "code": "code_not_found",
+      "action": "check_id"
+    },
+    {
+      "code": "collection_probe_ceiling",
+      "action": "fix_request"
+    },
+    {
+      "code": "column_not_droppable",
+      "action": "fix_request"
+    },
+    {
+      "code": "column_unknown",
+      "action": "fix_request"
+    },
+    {
+      "code": "compare_no_key_matched",
+      "action": "fix_request"
+    },
+    {
+      "code": "comparison_periods_disjoint",
+      "action": "fix_request"
+    },
+    {
+      "code": "composed_unit_sum_unsupported",
+      "action": "fix_request"
+    },
+    {
+      "code": "conflicting_requested_options",
+      "action": "fix_request"
+    },
+    {
+      "code": "constraint_violation",
+      "action": "fix_request"
+    },
+    {
+      "code": "coverage_insufficient",
+      "action": "fix_request"
+    },
+    {
+      "code": "cross_frame_facet_mismatch",
+      "action": "fix_request"
+    },
+    {
+      "code": "cross_frame_unit_mismatch",
+      "action": "fix_request"
+    },
+    {
+      "code": "cross_frame_unit_unbound",
+      "action": "fix_request"
+    },
+    {
+      "code": "default_facet_undefined",
+      "action": "fix_request"
+    },
+    {
+      "code": "definition_not_reproducible",
+      "action": "fix_request"
+    },
+    {
+      "code": "denominator_not_available",
+      "action": "ask_data_question",
+      "gap_kind": "no_data"
+    },
+    {
+      "code": "derived_input_ordinal",
+      "action": "fix_request"
+    },
+    {
+      "code": "derived_input_unusable",
+      "action": "fix_request"
+    },
+    {
+      "code": "directional_children_unsupported",
+      "action": "fix_request"
+    },
+    {
+      "code": "door_not_implemented",
+      "action": "report"
+    },
+    {
+      "code": "edit_conflict",
+      "action": "fix_request"
+    },
+    {
+      "code": "entity_ambiguous",
+      "action": "choose",
+      "gap_kind": "choice"
+    },
+    {
+      "code": "entity_not_resolved",
+      "action": "ask_data_question",
+      "gap_kind": "not_understood"
+    },
+    {
+      "code": "entity_role_not_admitted",
+      "action": "ask_data_question",
+      "gap_kind": "unsupported"
+    },
+    {
+      "code": "entity_set_too_large",
+      "action": "ask_data_question",
+      "gap_kind": "unsupported"
+    },
+    {
+      "code": "exact_binding_unsupported",
+      "action": "fix_request"
+    },
+    {
+      "code": "excel_illegal_character",
+      "action": "fix_request"
+    },
+    {
+      "code": "excel_limit",
+      "action": "fix_request"
+    },
+    {
+      "code": "excluded_by_registry",
+      "action": "fix_request"
+    },
+    {
+      "code": "facet_binding_unsupported",
+      "action": "fix_request"
+    },
+    {
+      "code": "facet_heterogeneous",
+      "action": "fix_request"
+    },
+    {
+      "code": "facet_not_available",
+      "action": "fix_request",
+      "gap_kind": "no_data"
+    },
+    {
+      "code": "facet_probe_ceiling",
+      "action": "fix_request"
+    },
+    {
+      "code": "filter_predicate_type_mismatch",
+      "action": "fix_request"
+    },
+    {
+      "code": "filter_unit_conversion_unsupported",
+      "action": "fix_request"
+    },
+    {
+      "code": "frame_expired",
+      "action": "take_newest_version"
+    },
+    {
+      "code": "frame_not_refreshable",
+      "action": "fix_request"
+    },
+    {
+      "code": "frame_not_served",
+      "action": "check_id"
+    },
+    {
+      "code": "frame_too_large",
+      "action": "fix_request"
+    },
+    {
+      "code": "frame_unavailable",
+      "action": "check_id"
+    },
+    {
+      "code": "growth_gap_year",
+      "action": "fix_request"
+    },
+    {
+      "code": "identity_collision",
+      "action": "report"
+    },
+    {
+      "code": "identity_quarantined",
+      "action": "report"
+    },
+    {
+      "code": "internal_error",
+      "action": "report"
+    },
+    {
+      "code": "invalid_role_ref",
+      "action": "fix_request"
+    },
+    {
+      "code": "join_no_common_key_columns",
+      "action": "fix_request"
+    },
+    {
+      "code": "join_output_collision",
+      "action": "fix_request"
+    },
+    {
+      "code": "licence_not_redistributable",
+      "action": "stop"
+    },
+    {
+      "code": "member_not_resolvable",
+      "action": "fix_request"
+    },
+    {
+      "code": "members_not_held",
+      "action": "report"
+    },
+    {
+      "code": "method_not_allowed",
+      "action": "upgrade"
+    },
+    {
+      "code": "mixed_peers_anchor_types",
+      "action": "fix_request"
+    },
+    {
+      "code": "mixed_time_grain",
+      "action": "fix_request"
+    },
+    {
+      "code": "no_matching_slice",
+      "action": "ask_data_question",
+      "gap_kind": "no_data"
+    },
+    {
+      "code": "no_observations",
+      "action": "ask_data_question",
+      "gap_kind": "no_data"
+    },
+    {
+      "code": "node_not_held",
+      "action": "check_id"
+    },
+    {
+      "code": "non_finite_result",
+      "action": "fix_request"
+    },
+    {
+      "code": "not_found",
+      "action": "check_id"
+    },
+    {
+      "code": "observations_unavailable",
+      "action": "fix_request"
+    },
+    {
+      "code": "op_spec_invalid",
+      "action": "fix_request"
+    },
+    {
+      "code": "open_role_unavailable",
+      "action": "fix_request"
+    },
+    {
+      "code": "operation_failed",
+      "action": "report"
+    },
+    {
+      "code": "operation_not_found",
+      "action": "check_id"
+    },
+    {
+      "code": "operation_uncovered",
+      "action": "fix_request"
+    },
+    {
+      "code": "option_target_invalid",
+      "action": "fix_request"
+    },
+    {
+      "code": "over_ceiling",
+      "action": "fix_request"
+    },
+    {
+      "code": "parquet_size_bound",
+      "action": "fix_request"
+    },
+    {
+      "code": "payload_too_large",
+      "action": "fix_request"
+    },
+    {
+      "code": "pivot_not_homogeneous",
+      "action": "fix_request"
+    },
+    {
+      "code": "pivot_not_unique",
+      "action": "fix_request"
+    },
+    {
+      "code": "pivot_over_cell_cap",
+      "action": "fix_request"
+    },
+    {
+      "code": "pivot_over_column_cap",
+      "action": "fix_request"
+    },
+    {
+      "code": "place_levels_mixed",
+      "action": "fix_request"
+    },
+    {
+      "code": "population_empty",
+      "action": "fix_request"
+    },
+    {
+      "code": "provenance_unavailable",
+      "action": "stop"
+    },
+    {
+      "code": "provider_ambiguous",
+      "action": "fix_request"
+    },
+    {
+      "code": "publish_conflict",
+      "action": "fix_request"
+    },
+    {
+      "code": "publish_not_permitted",
+      "action": "request_scope"
+    },
+    {
+      "code": "qualifier_not_bound",
+      "action": "ask_data_question",
+      "gap_kind": "not_understood"
+    },
+    {
+      "code": "query_too_long",
+      "action": "fix_request"
+    },
+    {
+      "code": "quotient_of_no_key_matched",
+      "action": "fix_request"
+    },
+    {
+      "code": "quotient_of_side_unit_unsupported",
+      "action": "fix_request"
+    },
+    {
+      "code": "quotient_of_zero_denominator",
+      "action": "fix_request"
+    },
+    {
+      "code": "rate_coverage_gap",
+      "action": "fix_request",
+      "gap_kind": "no_data"
+    },
+    {
+      "code": "recipe_frozen",
+      "action": "fix_request"
+    },
+    {
+      "code": "recipe_not_declared",
+      "action": "fix_request"
+    },
+    {
+      "code": "recipe_not_found",
+      "action": "check_id"
+    },
+    {
+      "code": "recipe_not_migrated",
+      "action": "report"
+    },
+    {
+      "code": "refresh_not_permitted",
+      "action": "request_scope"
+    },
+    {
+      "code": "release_mismatch",
+      "action": "upgrade"
+    },
+    {
+      "code": "render_target_mismatch",
+      "action": "fix_request"
+    },
+    {
+      "code": "rendering_not_recorded",
+      "action": "fix_request"
+    },
+    {
+      "code": "request_invalid",
+      "action": "fix_request"
+    },
+    {
+      "code": "requested_option_unavailable",
+      "action": "fix_request"
+    },
+    {
+      "code": "resolution_ambiguous",
+      "action": "fix_request"
+    },
+    {
+      "code": "resource_exhausted",
+      "action": "fix_request"
+    },
+    {
+      "code": "role_ambiguous",
+      "action": "fix_request"
+    },
+    {
+      "code": "role_incompatible",
+      "action": "fix_request",
+      "gap_kind": "unsupported"
+    },
+    {
+      "code": "role_not_resolved",
+      "action": "choose",
+      "gap_kind": "choice"
+    },
+    {
+      "code": "role_signature_incompatible",
+      "action": "fix_request",
+      "gap_kind": "unsupported"
+    },
+    {
+      "code": "rolling_anchor_unresolved",
+      "action": "fix_request"
+    },
+    {
+      "code": "rolling_grain_unsupported",
+      "action": "fix_request"
+    },
+    {
+      "code": "rolling_populations_differ",
+      "action": "fix_request"
+    },
+    {
+      "code": "rollup_not_summable",
+      "action": "fix_request"
+    },
+    {
+      "code": "schema_invalid",
+      "action": "fix_request"
+    },
+    {
+      "code": "scope_too_broad",
+      "action": "fix_request"
+    },
+    {
+      "code": "service_unavailable",
+      "action": "report"
+    },
+    {
+      "code": "several_members",
+      "action": "fix_request"
+    },
+    {
+      "code": "shape_mismatch",
+      "action": "fix_request"
+    },
+    {
+      "code": "share_id_taken",
+      "action": "fix_request"
+    },
+    {
+      "code": "share_import_not_permitted",
+      "action": "request_scope"
+    },
+    {
+      "code": "share_not_replaceable",
+      "action": "fix_request"
+    },
+    {
+      "code": "share_of_grain_mismatch",
+      "action": "fix_request"
+    },
+    {
+      "code": "share_of_key_unknown",
+      "action": "fix_request"
+    },
+    {
+      "code": "share_of_key_unmatched",
+      "action": "fix_request"
+    },
+    {
+      "code": "share_of_zero_denominator",
+      "action": "fix_request"
+    },
+    {
+      "code": "skill_not_found",
+      "action": "check_id"
+    },
+    {
+      "code": "skill_resource_not_found",
+      "action": "check_id"
+    },
+    {
+      "code": "snapshot_not_found",
+      "action": "check_id"
+    },
+    {
+      "code": "snapshot_revoked",
+      "action": "take_newest_version"
+    },
+    {
+      "code": "source_ambiguous",
+      "action": "choose",
+      "gap_kind": "choice"
+    },
+    {
+      "code": "source_code_ambiguous",
+      "action": "choose",
+      "gap_kind": "choice"
+    },
+    {
+      "code": "source_code_not_held",
+      "action": "ask_data_question",
+      "gap_kind": "no_data"
+    },
+    {
+      "code": "source_code_shares_variable",
+      "action": "ask_data_question",
+      "gap_kind": "unsupported"
+    },
+    {
+      "code": "source_not_resolved",
+      "action": "ask_data_question",
+      "gap_kind": "not_understood"
+    },
+    {
+      "code": "spec_id_mismatch",
+      "action": "fix_request"
+    },
+    {
+      "code": "spec_not_exportable",
+      "action": "fix_request"
+    },
+    {
+      "code": "spec_not_found",
+      "action": "check_id"
+    },
+    {
+      "code": "stat_var_unresolved",
+      "action": "fix_request"
+    },
+    {
+      "code": "sum_of_no_key_matched",
+      "action": "fix_request"
+    },
+    {
+      "code": "timed_out",
+      "action": "ask_data_question",
+      "gap_kind": "timed_out"
+    },
+    {
+      "code": "timeout",
+      "action": "report"
+    },
+    {
+      "code": "unit_heterogeneous",
+      "action": "fix_request"
+    },
+    {
+      "code": "unit_not_resolved",
+      "action": "ask_data_question",
+      "gap_kind": "not_understood"
+    },
+    {
+      "code": "unsupported_children_anchor_type",
+      "action": "fix_request"
+    },
+    {
+      "code": "unsupported_peers_anchor_type",
+      "action": "fix_request"
+    },
+    {
+      "code": "unsupported_schema_version",
+      "action": "upgrade"
+    },
+    {
+      "code": "upstream_error",
+      "action": "report"
+    },
+    {
+      "code": "upstream_version_changed",
+      "action": "report"
+    },
+    {
+      "code": "variable_not_resolved",
+      "action": "ask_data_question",
+      "gap_kind": "not_understood"
+    },
+    {
+      "code": "verify_not_permitted",
+      "action": "request_scope"
+    },
+    {
+      "code": "write_refused",
+      "action": "request_scope"
+    },
+    {
+      "code": "write_token_invalid",
+      "action": "stop"
+    },
+    {
+      "code": "write_token_required",
+      "action": "fix_request"
+    }
+  ]
+}

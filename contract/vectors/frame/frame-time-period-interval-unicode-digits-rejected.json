@@ -1,0 +1,22 @@
+{
+  "format_version": 2,
+  "name": "frame-time-period-interval-unicode-digits-rejected",
+  "description": "An interval time_period whose start uses non-ASCII Unicode decimal digits (Arabic-Indic ٢٠١٨/2022) is refused, as for a point.",
+  "kind": "frame",
+  "classification": "negative",
+  "coverage": [
+    "cell-domains.time-period-interval"
+  ],
+  "role_keys": [
+    "provider"
+  ],
+  "rows": [
+    {
+      "stat_var": "dcid:MalariaGrantDisbursements",
+      "provider": "country/FRA",
+      "time_period": "٢٠١٨/2022",
+      "value": 5000
+    }
+  ],
+  "failure_category": "invalid_time_period"
+}

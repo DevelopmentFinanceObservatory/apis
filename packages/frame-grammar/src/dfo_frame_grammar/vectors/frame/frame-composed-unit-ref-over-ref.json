@@ -1,0 +1,71 @@
+{
+  "format_version": 2,
+  "name": "frame-composed-unit-ref-over-ref",
+  "description": "A composed unit cell whose numerator and denominator are both unit refs.",
+  "kind": "frame",
+  "classification": "positive",
+  "coverage": [
+    "frame.cell-domains.composed-unit",
+    "frame.cell-domains.composed-unit.ref-part"
+  ],
+  "role_keys": [
+    "provider"
+  ],
+  "rows": [
+    {
+      "stat_var": "dcid:MalariaGrantDisbursements",
+      "provider": "country/FRA",
+      "time_period": "2020",
+      "value": 2.5,
+      "unit": {
+        "numerator": "USDollar",
+        "denominator": "Euro"
+      }
+    }
+  ],
+  "expected_columns": [
+    "stat_var",
+    "provider",
+    "time_period",
+    "value",
+    "unit",
+    "measurementMethod",
+    "provenance",
+    "status"
+  ],
+  "canonical_bytes": "7b22636f6c756d6e73223a5b22737461745f766172222c2270726f7669646572222c2274696d655f706572696f64222c2276616c7565222c22756e6974222c226d6561737572656d656e744d6574686f64222c2270726f76656e616e6365222c22737461747573225d2c226672616d655f76657273696f6e223a226672616d6531222c22726f7773223a5b5b22646369643a4d616c617269614772616e7444697362757273656d656e7473222c22636f756e7472792f465241222c2232303230222c322e352c7b2264656e6f6d696e61746f72223a224575726f222c226e756d657261746f72223a225553446f6c6c6172227d2c6e756c6c2c6e756c6c2c6e756c6c5d5d7d",
+  "expected_document": {
+    "columns": [
+      "stat_var",
+      "provider",
+      "time_period",
+      "value",
+      "unit",
+      "measurementMethod",
+      "provenance",
+      "status"
+    ],
+    "frame_version": "frame1",
+    "rows": [
+      [
+        "dcid:MalariaGrantDisbursements",
+        "country/FRA",
+        "2020",
+        2.5,
+        {
+          "denominator": "Euro",
+          "numerator": "USDollar"
+        },
+        null,
+        null,
+        null
+      ]
+    ]
+  },
+  "expected_frame_sha256": "c4a1ca832beaa23573073fff15cd07982a8d0c74e259930ca0bc40e020192aab",
+  "expected_preimage": {
+    "identity_version": "cv2",
+    "frame_sha256": "c4a1ca832beaa23573073fff15cd07982a8d0c74e259930ca0bc40e020192aab"
+  },
+  "expected_content_version": "cv_c88e5cdced9772a701048b33091acd9f"
+}

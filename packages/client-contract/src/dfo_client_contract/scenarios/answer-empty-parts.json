@@ -1,0 +1,112 @@
+{
+  "format_version": 1,
+  "name": "answer-empty-parts",
+  "description": "A resolution with no parts, which the served schema gives at least one, raises ContractError contract_violation at /parts.",
+  "origin": {
+    "kind": "synthetic",
+    "derived_from": "search-place-ambiguous",
+    "edit": "The answer's parts become []."
+  },
+  "call": [
+    {
+      "op": "search",
+      "question": "ODA disbursements from Germany to Congo in 2018"
+    }
+  ],
+  "exchanges": [
+    {
+      "request": {
+        "method": "POST",
+        "path": "/search/resolve",
+        "json": {
+          "schema_version": 1,
+          "input": {
+            "kind": "raw_text",
+            "query": "ODA disbursements from Germany to Congo in 2018"
+          }
+        }
+      },
+      "response": {
+        "status": 200,
+        "headers": {
+          "content-type": "application/json",
+          "x-dfo-trace-id": "8e398c99dd8d4d2791ba7f17fcc244d4"
+        },
+        "json": {
+          "schema_version": 1,
+          "query_echo": {
+            "entry_path": "raw_text",
+            "raw_query": "ODA disbursements from Germany to Congo in 2018",
+            "normalized_query": "ODA disbursements from Germany to Congo in 2018",
+            "extract_skipped": false
+          },
+          "diagnostics": {
+            "engine_build": "878b296db47924891d0f19ad88e2adb790e2ddc5",
+            "trace_id": "8e398c99dd8d4d2791ba7f17fcc244d4",
+            "warnings": [],
+            "timing_ms": {
+              "total": 1797,
+              "by_step": {
+                "coverage": 0,
+                "extract": 960,
+                "exclusion_read": 475,
+                "sources": 0,
+                "cache_lookup": 0
+              }
+            },
+            "llm_usage": {
+              "input_tokens": 3750,
+              "output_tokens": 210,
+              "cached_tokens": 0,
+              "jev_input_tokens": 802,
+              "jev_output_tokens": 134
+            },
+            "timed_out": false
+          },
+          "kind": "resolution",
+          "parts": [],
+          "rendered_sentence": "\"Congo\" matches more than one entity: \"Congo [DRC]\" and \"Congo [Republic]\". Be more specific.",
+          "sentence_plan": [
+            {
+              "kind": "text",
+              "text": "\"",
+              "segment": "heading",
+              "entity_refs": [],
+              "states": [],
+              "part_index": 0
+            },
+            {
+              "kind": "slot",
+              "text": "Congo",
+              "axis": "where",
+              "segment": "heading",
+              "role": "destination",
+              "entity_choice": 0,
+              "entity_refs": [],
+              "states": [],
+              "part_index": 0
+            },
+            {
+              "kind": "text",
+              "text": "\" matches more than one entity: \"Congo [DRC]\" and \"Congo [Republic]\". Be more specific.",
+              "segment": "heading",
+              "entity_refs": [],
+              "states": [],
+              "part_index": 0
+            }
+          ],
+          "status": "no_data"
+        }
+      }
+    }
+  ],
+  "expect": [
+    {
+      "error": {
+        "class": "ContractError",
+        "code": "contract_violation",
+        "trace_id": "8e398c99dd8d4d2791ba7f17fcc244d4"
+      }
+    }
+  ]
+}

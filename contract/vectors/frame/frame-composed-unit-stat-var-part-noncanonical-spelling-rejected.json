@@ -1,0 +1,28 @@
+{
+  "format_version": 2,
+  "name": "frame-composed-unit-stat-var-part-noncanonical-spelling-rejected",
+  "description": "A StatVar part naming its StatVar without the dcid: prefix is refused under the stat_var column's own rule, as invalid_unit because the cell at fault is the unit cell.",
+  "kind": "frame",
+  "classification": "negative",
+  "coverage": [
+    "cell-domains.composed-unit-stat-var-spelling"
+  ],
+  "role_keys": [
+    "provider"
+  ],
+  "rows": [
+    {
+      "stat_var": "dcid:MalariaGrantDisbursements",
+      "provider": "country/FRA",
+      "time_period": "2020",
+      "value": 2.5,
+      "unit": {
+        "numerator": "USDollar",
+        "denominator": {
+          "stat_var": "Count_Person"
+        }
+      }
+    }
+  ],
+  "failure_category": "invalid_unit"
+}

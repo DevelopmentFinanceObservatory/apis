@@ -1,0 +1,22 @@
+{
+  "format_version": 2,
+  "name": "frame-empty-string-cell-rejected",
+  "description": "A role cell holding the empty string is refused: a ref names something, so an empty string is refused rather than laundered into a distinct, permanent identity-bearing value.",
+  "kind": "frame",
+  "classification": "negative",
+  "coverage": [
+    "cell-domains.empty-string"
+  ],
+  "role_keys": [
+    "provider"
+  ],
+  "rows": [
+    {
+      "stat_var": "dcid:MalariaGrantDisbursements",
+      "provider": "",
+      "time_period": "2015",
+      "value": 1000
+    }
+  ],
+  "failure_category": "schema_violation"
+}

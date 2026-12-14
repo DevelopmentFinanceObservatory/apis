@@ -1,0 +1,2121 @@
+"""Fixture-backed mock of the DFO /v2 contract (openapi.yaml) for the contract trial.
+
+Run: python mock_server.py --port 8765 [--capture-bodies]
+
+Every path starts with a world prefix, `/w/<task>-<label>/v2/...`. The task id picks the
+fixture in fixtures/, the whole world string keys the state (version reads, jobs, components,
+counts), so runs never share state. Hrefs in bodies and Location headers carry the prefix.
+Files are served under `/w/<world>/storage/...`, GET only, with a signature over the method.
+Every request is appended to runs/<world>/http.jsonl. With --capture-bodies the log also
+holds the response headers and the JSON body (validate_mock.py and replay_journeys.py use it).
+A request the world has no fixture for answers 501 with code mock_miss.
+A fixture with `"apply_edits": true` applies an edit (set, clear or both) to its base definition
+when no `set_edits` rule matches, so roles merge by key as the contract design section 5 says. Route 4 answers
+the problem named in an `X-Mock-Fault` header (capacity_exhausted or model_unavailable) so a
+replay can see the two 503s of journey (i), which the mock has no load or model to cause.
+"""
+
+from __future__ import annotations
+
+import argparse
+import copy
+import hashlib
+import hmac
+import io
+import json
+import re
+import struct
+import time
+import zipfile
+import zlib
+from collections import Counter, deque
+from dataclasses import dataclass, field
+from datetime import UTC, datetime, timedelta
+from pathlib import Path
+from typing import Any
+from urllib.parse import urlencode
+
+import jsonschema
+import yaml
+from fastapi import FastAPI, Request
+from fastapi.responses import Response
+from referencing import Registry, Resource
+
+HERE = Path(__file__).resolve().parent
+FIXTURES = HERE / "fixtures"
+RUNS = HERE / "runs"
+SPEC = yaml.safe_load((HERE / "openapi.yaml").read_text())
+SCHEMAS = SPEC["components"]["schemas"]
+REGISTRY = {k: v for k, v in SPEC["x-problem-registry"].items() if isinstance(v, dict)}
+REGISTRY["mock_miss"] = {"status": 501, "action": "stop"}
+REGISTRY["share_of_key_unmatched"] = {"status": 422, "action": "fix"}
+SCHEMA_REGISTRY = Registry().with_resource(
+    "urn:dfo",
+    Resource.from_contents({"$schema": "https://json-schema.org/draft/2020-12/schema", **SPEC}),
+)
+RELEASE = "rel-20261212-004"
+COMMIT = "contract-trial-mock"  # x-dfo-commit, on every response (the contract design section 7)
+NOW = datetime(2026, 12, 12, 12, 0, 0)
+FRESH_BUILD = timedelta(hours=1)
+CACHE = {
+    "stored": "public, max-age=86400",
+    "short": "public, max-age=0, must-revalidate, s-maxage=60",
+    "no-store": "no-store",
+}
+SIGNING_KEY = b"contract-trial-storage"
+PROBLEM_TYPE = "application/problem+json"
+ANON_ROWS, ANY_ROWS, XLSX_ROWS = 100_000, 2_000_000, 1_048_576
+CROCKFORD = "0123456789ABCDEFGHJKMNPQRSTVWXYZ"
+CAPTURE = False
+
+ID_GRAMMAR = {
+    "spec": re.compile(r"^spec_[0-9a-f]{32}$"),
+    "cv": re.compile(r"^cv_[0-9a-f]{32}$"),
+    "job": re.compile(r"^job_[0-9A-HJKMNP-TV-Z]{26}$"),
+    "component": re.compile(r"^comp_[0-9A-HJKMNP-TV-Z]{26}$"),
+}
+
+
+# ------------------------------------------------------------------ helpers
+
+
+def num(v: Any) -> Any:
+    """Whole floats print as integers, as a stored frame would hold them."""
+    if isinstance(v, float) and v.is_integer():
+        return int(v)
+    if isinstance(v, float):
+        return round(v, 6)
+    return v
+
+
+def iso(dt: datetime) -> str:
+    return dt.strftime("%Y-%m-%dT%H:%M:%SZ")
+
+
+def parse_iso(s: str) -> datetime:
+    return datetime.strptime(s, "%Y-%m-%dT%H:%M:%SZ")
+
+
+def sha(text: str) -> str:
+    return hashlib.sha256(text.encode()).hexdigest()
+
+
+def canonical(obj: Any) -> str:
+    return json.dumps(obj, sort_keys=True, separators=(",", ":"), ensure_ascii=False)
+
+
+def digest_tag(content: bytes) -> str:
+    """A component's ETag: the quoted hex digest of the response body (the contract design section 5)."""
+    return f'"{hashlib.sha256(content).hexdigest()}"'
+
+
+def ulid(prefix: str, seed: str) -> str:
+    digest = int(sha(seed), 16)
+    tail = "".join(CROCKFORD[(digest >> (5 * i)) & 31] for i in range(22))
+    return f"{prefix}01JF{tail}"
+
+
+def schema_errors(instance: Any, name: str) -> str | None:
+    """None when valid, else the JSON pointer of the first offending member."""
+    validator = jsonschema.Draft202012Validator(
+        {"$ref": f"urn:dfo#/components/schemas/{name}"}, registry=SCHEMA_REGISTRY
+    )
+    error = jsonschema.exceptions.best_match(validator.iter_errors(instance))
+    if error is None:
+        return None
+    return pointer_of(error)
+
+
+def pointer_of(error: jsonschema.ValidationError) -> str:
+    path = "".join(f"/{p}" for p in error.absolute_path)
+    if error.validator == "additionalProperties" and isinstance(error.instance, dict):
+        allowed = set(error.schema.get("properties", {}))
+        extra = sorted(set(error.instance) - allowed)
+        if extra:
+            return f"{path}/{extra[0]}"
+    return path
+
+
+def tiny_png(seed: str) -> bytes:
+    """A real 8x8 PNG, its colour taken from the seed."""
+    r, g, b = bytes.fromhex(sha(seed)[:6])
+    raw = b"".join(b"\x00" + bytes([r, g, b]) * 8 for _ in range(8))
+
+    def chunk(kind: bytes, data: bytes) -> bytes:
+        return (
+            struct.pack(">I", len(data)) + kind + data + struct.pack(">I", zlib.crc32(kind + data))
+        )
+
+    header = struct.pack(">IIBBBBB", 8, 8, 8, 2, 0, 0, 0)
+    return (
+        b"\x89PNG\r\n\x1a\n"
+        + chunk(b"IHDR", header)
+        + chunk(b"IDAT", zlib.compress(raw))
+        + chunk(b"IEND", b"")
+    )
+
+
+# ------------------------------------------------------------------ world state
+
+
+@dataclass
+class World:
+    name: str
+    task: str
+    fixture: dict
+    file_cache: dict[tuple[str, str], bytes] = field(default_factory=dict)
+    issued_pages: set[tuple[str, str]] = field(default_factory=set)
+    reads: Counter = field(default_factory=Counter)
+    jobs: dict = field(default_factory=dict)
+    built: set = field(default_factory=set)
+    stored: set = field(default_factory=set)
+    derived: dict = field(default_factory=dict)
+    derived_versions: dict = field(default_factory=dict)
+    components: dict = field(default_factory=dict)
+    cited: set = field(default_factory=set)
+    component_seq: int = 0
+    conflicted: bool = False
+    answer_times: deque = field(default_factory=deque)
+    answers_today: int = 0
+    builds_today: int = 0
+    components_today: int = 0
+
+    def dataset(self, sid: str) -> dict | None:
+        return self.fixture["datasets"].get(sid) or self.derived.get(sid)
+
+    def version(self, vid: str) -> dict | None:
+        return self.fixture["versions"].get(vid) or self.derived_versions.get(vid)
+
+
+WORLDS: dict[str, World] = {}
+SHARED_NODES = json.loads((FIXTURES / "nodes.json").read_text())
+SERVICE = json.loads((FIXTURES / "service.json").read_text())
+
+
+def world_for(name: str) -> World | None:
+    if name in WORLDS:
+        return WORLDS[name]
+    task = name.split("-", 1)[0]
+    path = FIXTURES / f"{task}.json"
+    if not re.fullmatch(r"[A-Z][0-9]{0,2}", task) or not path.exists():
+        return None
+    WORLDS[name] = World(name=name, task=task, fixture=json.loads(path.read_text()))
+    return WORLDS[name]
+
+
+# ------------------------------------------------------------------ request context
+
+
+@dataclass
+class Ctx:
+    world: World
+    request: Request
+    query: dict
+    multi: dict
+    body: bytes
+    trace_id: str
+    log_code: str | None = None
+
+    @property
+    def prefix(self) -> str:
+        return f"/w/{self.world.name}"
+
+    @property
+    def token(self) -> bool:
+        return self.request.headers.get("authorization", "").lower().startswith("bearer ")
+
+    def rewrite(self, obj: Any) -> Any:
+        """Give every /v2 href the world prefix."""
+        if isinstance(obj, dict):
+            return {k: self.rewrite(v) for k, v in obj.items()}
+        if isinstance(obj, list):
+            return [self.rewrite(v) for v in obj]
+        if isinstance(obj, str) and (
+            obj == "/v2" or obj.startswith("/v2/") or obj.startswith("/v2?")
+        ):
+            return self.prefix + obj
+        return obj
+
+    def headers(self, cache: str, extra: dict | None = None) -> dict:
+        out = {
+            "Cache-Control": CACHE[cache],
+            "Trace-Id": self.trace_id,
+            "X-Robots-Tag": "noindex",
+            "Server-Timing": "total;dur=1",
+            "x-dfo-commit": COMMIT,
+        }
+        for k, v in (extra or {}).items():
+            out[k] = (
+                self.prefix + v
+                if k in ("Location", "Content-Location") and v.startswith("/v2")
+                else str(v)
+            )
+        return out
+
+    def json(
+        self,
+        body: Any,
+        *,
+        status: int = 200,
+        cache: str = "no-store",
+        headers: dict | None = None,
+        etag: str | None = None,
+        digest: bool = False,
+    ) -> Response:
+        """`digest` sets the ETag to the digest of the body sent, as a component read has it."""
+        content = json.dumps(self.rewrite(body), ensure_ascii=False).encode()
+        extra = dict(headers or {})
+        if digest:
+            etag = digest_tag(content)
+        if cache in ("stored", "short"):
+            tag = etag or f'"{hashlib.sha256(content).hexdigest()[:20]}"'
+            extra["ETag"] = tag
+            if self.request.headers.get("if-none-match") == tag:
+                return Response(status_code=304, headers=self.headers(cache, extra))
+        elif etag:
+            extra["ETag"] = etag
+        return Response(
+            content,
+            status_code=status,
+            media_type="application/json",
+            headers=self.headers(cache, extra),
+        )
+
+    def problem(self, code: str, detail: str | None = None, **members: Any) -> Response:
+        reg = REGISTRY.get(code, {"status": 500, "action": "retry"})
+        status = members.pop("status", None) or reg["status"]
+        body: dict = {
+            "type": f"https://docs.developmentfinance.org/codes/{code}",
+            "title": code.replace("_", " ").capitalize(),
+            "status": status,
+            "code": code,
+            "action": members.pop("action", None) or reg["action"],
+        }
+        if detail:
+            body["detail"] = detail
+        body.update({k: v for k, v in members.items() if v not in (None, [], {})})
+        body["trace_id"] = self.trace_id
+        extra = {}
+        if "retry_after" in body:
+            extra["Retry-After"] = str(body["retry_after"])
+        self.log_code = code
+        content = json.dumps(self.rewrite(body), ensure_ascii=False).encode()
+        return Response(
+            content,
+            status_code=status,
+            media_type=PROBLEM_TYPE,
+            headers=self.headers("no-store", extra),
+        )
+
+    def miss(self, detail: str) -> Response:
+        return self.problem(
+            "mock_miss",
+            f"The mock has no fixture for this request in world {self.world.name}: {detail}",
+        )
+
+    def body_json(self) -> tuple[Any, Response | None]:
+        try:
+            return json.loads(self.body or b"null"), None
+        except json.JSONDecodeError:
+            return None, self.problem("request_invalid", "The body is not JSON.", pointer="")
+
+
+# ------------------------------------------------------------------ facts
+
+
+def series_of(label: str, points: list[list], unit: str) -> dict:
+    pts = [(p, num(v)) for p, v in points]
+    first, latest = pts[0], pts[-1]
+    lowest = min(pts, key=lambda t: t[1])
+    highest = max(pts, key=lambda t: t[1])
+    change_value = num(round(latest[1] - first[1], 6))
+    change = round((latest[1] - first[1]) / first[1], 3) if first[1] > 0 else None
+    return {
+        "label": label,
+        "unit": unit,
+        "first": {"period": first[0], "value": first[1]},
+        "latest": {"period": latest[0], "value": latest[1]},
+        "lowest": {"period": lowest[0], "value": lowest[1]},
+        "highest": {"period": highest[0], "value": highest[1]},
+        "change": change,
+        "change_value": change_value,
+    }
+
+
+def frame_rows(entry: dict) -> list[dict]:
+    return [
+        {"period": p, "series": label, "value": num(v)}
+        for label, pts in entry["points"].items()
+        for p, v in pts
+    ]
+
+
+def csv_text(entry: dict) -> str:
+    if entry.get("csv"):
+        return entry["csv"]
+    lines = ["period,series,unit,value,source"]
+    for row in frame_rows(entry):
+        label = '"' + row["series"].replace('"', '""') + '"'
+        lines.append(f"{row['period']},{label},{entry['unit']},{row['value']},{entry['source']}")
+    return "\n".join(lines) + "\n"
+
+
+def file_bytes(world: World, vid: str, entry: dict, fmt: str) -> bytes:
+    key = (vid, fmt)
+    if key in world.file_cache:
+        return world.file_cache[key]
+    rows = frame_rows(entry)
+    if fmt == "csv":
+        data = csv_text(entry).encode()
+    elif fmt == "parquet":
+        import pyarrow as pa
+        import pyarrow.parquet as pq
+
+        table = pa.table(
+            {
+                "period": [r["period"] for r in rows],
+                "series": [r["series"] for r in rows],
+                "value": [float(r["value"]) for r in rows],
+            }
+        )
+        buf = io.BytesIO()
+        pq.write_table(table, buf)
+        data = buf.getvalue()
+    elif fmt == "xlsx":
+        from openpyxl import Workbook
+
+        book = Workbook()
+        sheet = book.active
+        sheet.append(["period", "series", "unit", "value", "source"])
+        for r in rows:
+            sheet.append([r["period"], r["series"], entry["unit"], r["value"], entry["source"]])
+        buf = io.BytesIO()
+        book.save(buf)
+        data = buf.getvalue()
+    else:  # bundle
+        buf = io.BytesIO()
+        with zipfile.ZipFile(buf, "w") as z:
+            z.writestr(f"{vid}.csv", csv_text(entry))
+            z.writestr("CITATION.cff", f"cff-version: 1.2.0\ntitle: {entry['sentence']}\n")
+            z.writestr("SOURCES.md", f"# Sources\n\n- {entry['source']} ({entry['licence']})\n")
+            z.writestr(
+                "datapackage.json", json.dumps({"name": vid, "resources": [{"path": f"{vid}.csv"}]})
+            )
+        data = buf.getvalue()
+    world.file_cache[key] = data
+    return data
+
+
+def rows_sha256(entry: dict) -> str:
+    """The SHA-256 of the canonical row bytes alone, so it ignores ids and labels."""
+    rows = sorted((r["period"], r["series"], str(r["value"])) for r in frame_rows(entry))
+    return hashlib.sha256(json.dumps(rows, separators=(",", ":")).encode()).hexdigest()
+
+
+def data_href(sid: str, vid: str, fmt: str) -> str:
+    return f"/v2/datasets/{sid}/versions/{vid}/data?format={fmt}"
+
+
+def facts(world: World, vid: str, entry: dict) -> dict:
+    sid = entry["dataset"]
+    series = [series_of(label, pts, entry["unit"]) for label, pts in entry["points"].items()]
+    periods = sorted({p for pts in entry["points"].values() for p, _ in pts})
+    rows = frame_rows(entry)
+    coverage = {
+        "places": entry.get("places", 1),
+        "from": int(periods[0][:4]),
+        "to": int(periods[-1][-4:]),
+        "series": len(series),
+        "rows": entry.get("rows", len(rows)),
+        "gaps_known": False,
+    }
+    if entry.get("held_back"):
+        coverage["held_back"] = entry["held_back"]
+    files: dict = {}
+    for fmt in entry["files"]:
+        if fmt in ("csv", "parquet"):
+            data = file_bytes(world, vid, entry, fmt)
+            files[fmt] = {
+                "href": data_href(sid, vid, fmt),
+                # A world may declare more rows than its fixture holds. The size follows the declared count.
+                "bytes": len(data) * max(1, coverage["rows"] // max(1, len(rows))),
+                "sha256": hashlib.sha256(data).hexdigest(),
+            }
+        else:
+            files[fmt] = {"href": data_href(sid, vid, fmt)}
+    out = {
+        "id": vid,
+        "dataset": sid,
+        "built_at": entry["built_at"],
+        "release": RELEASE,
+        "sentence": entry["sentence"],
+        "rows_sha256": rows_sha256(entry),
+        "coverage": coverage,
+        "series": series[:500],
+        "series_total": len(series),
+        "preview": [
+            {"period": r["period"], "place": r["series"], "value": r["value"]} for r in rows[:50]
+        ],
+        "citation": [
+            {"source": entry["source"], "level": entry["level"], "licence": entry["licence"]}
+        ],
+        "files": files,
+        "dimensions": [
+            {"name": "period", "type": "string"},
+            {"name": "series", "type": "string"},
+            {"name": "value", "type": "number", "unit": entry["unit"]},
+        ],
+        "trace": {
+            "release": RELEASE,
+            "sources": [{"source": entry["source"], "revision": "2026-11", "known_by": "release"}],
+        },
+        "warnings": entry.get("warnings", []),
+        "next": [{"tool": "run_steps", "method": "POST", "href": "/v2/datasets"}],
+    }
+    if len(series) > 500:
+        out["next_page_token"] = "500"
+    if entry.get("inputs"):
+        out["inputs"] = entry["inputs"]
+        if entry.get("resolved_periods"):
+            out["resolved_periods"] = entry["resolved_periods"]
+    return out
+
+
+def series_chunk(world: World, vid: str, entry: dict, token: str) -> dict:
+    """The series of a version beyond the first 500, as route 10 pages them with page_token."""
+    body = facts(world, vid, entry)
+    start = int(token)
+    series = [series_of(label, pts, entry["unit"]) for label, pts in entry["points"].items()]
+    body["series"] = series[start : start + 500]
+    if start + 500 < len(series):
+        body["next_page_token"] = str(start + 500)
+    else:
+        body.pop("next_page_token", None)
+    return body
+
+
+def with_retention(world: World, vid: str, entry: dict, body: dict) -> dict:
+    """Route 8 adds the members that change after the build: kept, expires_at, file state."""
+    ref = version_ref(world, vid, entry)
+    recent = NOW - parse_iso(entry["built_at"]) <= FRESH_BUILD
+    files = {}
+    for fmt, f in body["files"].items():
+        pending = (
+            fmt == "xlsx" and recent and world.reads[vid] < entry.get("xlsx_ready_after_reads", 0)
+        )
+        files[fmt] = {**f, "state": "pending" if pending else "stored"}
+        if pending:
+            files[fmt]["ready_in"] = 20
+    retention = {k: ref[k] for k in ("kept", "permanent", "expires_at") if k in ref}
+    return {**body, "files": files, **retention}
+
+
+def version_ref(world: World, vid: str, entry: dict) -> dict:
+    ds = world.dataset(entry["dataset"]) or {}
+    is_newest = newest_of(world, entry["dataset"]) == vid
+    holders = [
+        c
+        for c in world.components.values()
+        if c.get("owner")
+        and c["revs"][-1].get("drawn_on", {}).get("version") == vid
+        and not c.get("withdrawn")
+    ]
+    # A citation makes a version permanent, and it stays when the citation is withdrawn.
+    permanent = entry.get("permanent", False) or vid in world.cited
+    out = {
+        "version": vid,
+        "built_at": entry["built_at"],
+        "release": RELEASE,
+        "stale": bool(ds.get("stale")) and is_newest,
+        "kept": entry.get("kept", False) or permanent or bool(holders),
+        "permanent": permanent,
+        "expires_at": entry["expires_at"],
+        "href": f"/v2/datasets/{entry['dataset']}/versions/{vid}",
+    }
+    if permanent:
+        del out["expires_at"]
+    return out
+
+
+def newest_of(world: World, sid: str) -> str | None:
+    ds = world.dataset(sid)
+    if ds is None:
+        return None
+    if ds.get("newest"):
+        return ds["newest"]
+    req = ds.get("request", {})
+    if sid in world.built and req.get("version"):
+        return req["version"]
+    return None
+
+
+# ------------------------------------------------------------------ answers
+
+
+def matches(entry: dict, text: str) -> bool:
+    groups = entry.get("match")
+    if not groups:
+        return True
+    text = text.lower()
+    hits = sum(any(w.lower() in text for w in group) for group in groups)
+    return hits >= entry.get("min", len(groups))
+
+
+def rate_limit(ctx: Ctx) -> Response | None:
+    world = ctx.world
+    now = time.monotonic()
+    while world.answer_times and now - world.answer_times[0] > 60:
+        world.answer_times.popleft()
+    limit = 60 if ctx.token else 20
+    if len(world.answer_times) >= limit:
+        wait = int(60 - (now - world.answer_times[0])) + 1
+        who = "callers with a token" if ctx.token else "callers without a token"
+        return ctx.problem("rate_limited", f"{limit} answers a minute for {who}.", retry_after=wait)
+    world.answer_times.append(now)
+    world.answers_today += 1
+    return None
+
+
+def answer_for(ctx: Ctx, q: str) -> dict | None:
+    for entry in ctx.world.fixture["answers"]:
+        if matches(entry, q):
+            body = copy.deepcopy(entry["answer"])
+            return {"release": RELEASE, "question": q, **body}
+    return None
+
+
+def answer_status(parts: list[dict]) -> str:
+    """The part status when every part agrees, else `mixed`. Parts keep their own."""
+    statuses = {p["status"] for p in parts}
+    return statuses.pop() if len(statuses) == 1 else "mixed"
+
+
+STUDIO_OFFER = {"mode": "offer", "probability": 0.41}
+
+
+def answer_response(ctx: Ctx, body: dict, *, route: bool = False) -> Response:
+    """The answer, buffered or as the five-event stream. `route` is the request's `"route": true`,
+    which adds the Studio offer to the answer and to the `interpretation` event."""
+    if body["status"] != "declined" and body["status"] != answer_status(body["parts"]):
+        raise ValueError(f"answer status {body['status']!r} does not follow its parts")
+    if route:
+        body = {**body, "route": STUDIO_OFFER}
+    if "text/event-stream" not in ctx.request.headers.get("accept", ""):
+        return ctx.json(body)
+    body = ctx.rewrite(body)
+    interpretation: dict = {
+        "parts": [
+            {"index": p["index"], "question": p.get("question", body["question"])}
+            for p in body["parts"]
+        ]
+    }
+    if route:
+        interpretation["route"] = STUDIO_OFFER
+    events = [
+        ("accepted", {"release": RELEASE, "trace_id": ctx.trace_id}),
+        ("interpretation", interpretation),
+    ]
+    events += [("part", p) for p in body["parts"]]
+    events.append(("result", body))
+    text = "".join(
+        f"event: {name}\ndata: {json.dumps(data, ensure_ascii=False)}\n\n" for name, data in events
+    )
+    return Response(text.encode(), media_type="text/event-stream", headers=ctx.headers("no-store"))
+
+
+FAULTS = {
+    "capacity_exhausted": ("Interpretation capacity is full.", 4),
+    "model_unavailable": ("The model that reads questions is unavailable.", 30),
+}
+
+
+def post_answers(ctx: Ctx) -> Response:
+    if (
+        ctx.request.headers.get("content-type", "").split(";", 1)[0].strip().lower()
+        != "application/json"
+    ):
+        return ctx.problem("request_invalid", "Send an application/json body.", pointer="")
+    if fault := FAULTS.get(ctx.request.headers.get("x-mock-fault", "")):
+        code = ctx.request.headers["x-mock-fault"]
+        return ctx.problem(code, fault[0], retry_after=fault[1])
+    data, bad = ctx.body_json()
+    if bad:
+        return bad
+    if (pointer := schema_errors(data, "AnswerRequest")) is not None:
+        return ctx.problem(
+            "request_invalid", "The body does not match the answer request schema.", pointer=pointer
+        )
+    # `skip_cache` is for first-party callers, and v2 refuses it from any other caller with
+    # 403 forbidden. The mock knows only whether a token was sent, not the caller's tier, and
+    # serves fixed answers with no cache, so it accepts the flag and ignores it.
+    if "base" in data:
+        if not ctx.world.dataset(data["base"]):
+            return dataset_unknown(ctx, data["base"])
+        if limited := rate_limit(ctx):
+            return limited
+        for entry in ctx.world.fixture.get("text_edits", []):
+            if entry["base"] == data["base"] and matches(entry, data["text"]):
+                return answer_response(
+                    ctx,
+                    {
+                        "release": RELEASE,
+                        "question": data["text"],
+                        **copy.deepcopy(entry["answer"]),
+                    },
+                    route=bool(data.get("route")),
+                )
+        return ctx.miss(f"no text edit of {data['base']} matches {data['text']!r}")
+    if limited := rate_limit(ctx):
+        return limited
+    if "question" in data:
+        body = answer_for(ctx, data["question"])
+        return (
+            answer_response(ctx, body, route=bool(data.get("route")))
+            if body
+            else ctx.miss(f"no answer matches question={data['question']!r}")
+        )
+    parts = []
+    for i, asked in enumerate(data["parts"]):
+        found = next(
+            (e for e in ctx.world.fixture.get("part_answers", []) if matches(e, asked["text"])),
+            None,
+        )
+        if found is None:
+            single = answer_for(ctx, asked["text"])
+            if single is None or len(single["parts"]) != 1:
+                return ctx.miss(f"no part answer matches {asked['text']!r}")
+            found = {"part": single["parts"][0]}
+        parts.append({**copy.deepcopy(found["part"]), "index": i, "question": asked["text"]})
+    status = answer_status(parts)
+    body = {
+        "release": RELEASE,
+        "question": " / ".join(p["text"] for p in data["parts"]),
+        "status": status,
+        "parts": parts,
+        "guides": ["dfo"],
+        "as_of": "2026-12-12",
+    }
+    if status == "definite" and len(parts) == 1:
+        body["next"] = [
+            {
+                "tool": "get_data",
+                "method": "POST",
+                "href": f"/v2/datasets/{parts[0]['dataset']['id']}/versions",
+            }
+        ]
+    return answer_response(ctx, body, route=bool(data.get("route")))
+
+
+# ------------------------------------------------------------------ datasets
+
+
+def dataset_unknown(ctx: Ctx, sid: str) -> Response:
+    return ctx.problem(
+        "dataset_unknown",
+        f"No stored definition has the id {sid}. Store the definition again to get the same id.",
+        next=[{"method": "POST", "href": "/v2/datasets"}],
+    )
+
+
+def dataset_body(ctx: Ctx, sid: str) -> dict:
+    ds = ctx.world.dataset(sid)
+    body: dict = {
+        "id": sid,
+        "kind": "derived" if "derive" in ds else "base",
+        "sentence": ds["sentence"],
+        "definition": ds.get("derive") or ds["definition"],
+    }
+    if ds.get("members"):
+        body["members"] = ds["members"]
+    newest = newest_of(ctx.world, sid)
+    entry = ctx.world.version(newest) if newest else None
+    body["latest_version"] = version_ref(ctx.world, newest, entry) if entry else None
+    body["expires_at"] = iso(NOW + timedelta(days=365))
+    body["links"] = {
+        "versions": f"/v2/datasets/{sid}/versions",
+        "options": f"/v2/datasets/{sid}/options",
+    }
+    return body
+
+
+def check_spec(ctx: Ctx, sid: str) -> Response | None:
+    if not ID_GRAMMAR["spec"].match(sid):
+        return ctx.problem("not_found", f"{sid} is not a dataset id (spec_ and 32 hex).")
+    if not ctx.world.dataset(sid):
+        return dataset_unknown(ctx, sid)
+    return None
+
+
+def get_dataset(ctx: Ctx, id: str) -> Response:
+    if bad := check_spec(ctx, id):
+        return bad
+    return ctx.json(dataset_body(ctx, id), cache="short")
+
+
+def get_options(ctx: Ctx, id: str) -> Response:
+    if bad := check_spec(ctx, id):
+        return bad
+    role = ctx.query.get("role")
+    if not role:
+        return ctx.problem("request_invalid", "role is required.", pointer="/role")
+    items = ctx.world.dataset(id).get("options", {}).get(role, [])
+    size = int(ctx.query.get("page_size", 50))
+    start = int(ctx.query.get("page_token") or 0)
+    page: dict = {"items": items[start : start + size]}
+    if start + size < len(items):
+        page["next_page_token"] = str(start + size)
+    return ctx.json(page, cache="short")
+
+
+def set_matches(rule: dict, set_: dict) -> bool:
+    for path, want in rule.items():
+        value: Any = set_
+        for key in path.split("."):
+            value = value.get(key) if isinstance(value, dict) else None
+        if value is None:
+            return False
+        if want == "*":
+            continue
+        if isinstance(want, dict) and "min" in want:
+            if not isinstance(value, (int, float)) or value < want["min"]:
+                return False
+        elif value != want:
+            return False
+    return True
+
+
+def store(ctx: Ctx, sid: str) -> Response:
+    status = 200 if sid in ctx.world.stored else 201
+    ctx.world.stored.add(sid)
+    headers = {"Location": f"/v2/datasets/{sid}"} if status == 201 else None
+    return ctx.json(dataset_body(ctx, sid), status=status, headers=headers)
+
+
+def post_datasets(ctx: Ctx) -> Response:
+    data, bad = ctx.body_json()
+    if bad:
+        return bad
+    if (pointer := schema_errors(data, "DatasetCreateRequest")) is not None:
+        return ctx.problem(
+            "request_invalid",
+            "The body does not match the dataset request schema.",
+            pointer=pointer,
+        )
+    if "definition" in data:
+        for sid, ds in ctx.world.fixture["datasets"].items():
+            if canonical(ds["definition"]) == canonical(data["definition"]):
+                return store(ctx, sid)
+        return ctx.miss("no fixture dataset has this definition")
+    if "base" in data:
+        if not ctx.world.dataset(data["base"]):
+            return dataset_unknown(ctx, data["base"])
+        for rule in ctx.world.fixture.get("set_edits", []):
+            if (
+                rule["base"] == data["base"]
+                and sorted(rule.get("clear", [])) == sorted(data.get("clear", []))
+                and set_matches(rule["match"], data.get("set", {}))
+            ):
+                if "problem" in rule:
+                    p = dict(rule["problem"])
+                    return ctx.problem(p.pop("code"), p.pop("detail", None), **p)
+                return store(ctx, rule["result"])
+        if ctx.world.fixture.get("apply_edits"):
+            return store_edit(ctx, data)
+        return ctx.miss(f"no edit of {data['base']} matches {canonical(data)}")
+    return store_derive(ctx, data["derive"])
+
+
+def apply_edit(definition: dict, edit: dict) -> dict:
+    """The definition after an edit. roles and facets merge by key, window, unit and open_roles
+    are replaced whole, and clear returns the paths it names to unstated (the contract design section 5)."""
+    out = copy.deepcopy(definition)
+    for key, value in edit.get("set", {}).items():
+        if key in ("roles", "facets"):
+            out.setdefault(key, {}).update(value)
+        else:
+            out[key] = value
+    for path in edit.get("clear", []):
+        group, _, name = path.partition(".")
+        if group == "open_roles":
+            out["open_roles"] = [r for r in out.get("open_roles", []) if r != name]
+            if not out["open_roles"]:
+                del out["open_roles"]
+        else:
+            out.get(group, {}).pop(name, None)
+            if group in out and not out[group]:
+                del out[group]
+    return out
+
+
+def store_edit(ctx: Ctx, edit: dict) -> Response:
+    base = ctx.world.dataset(edit["base"])
+    definition = apply_edit(base["definition"], edit)
+    sid = "spec_" + sha(canonical({"definition": definition}))[:32]
+    if sid not in ctx.world.derived:
+        labels = ctx.world.fixture.get("labels", {})
+        roles = definition.get("roles", {})
+        members = [
+            {"id": node_id, "label": labels.get(node_id, node_id.rsplit("/", 1)[-1])}
+            for role in ("provider", "recipient", "place")
+            for node_id in roles.get(role, [])
+        ]
+        wording = "; ".join(
+            f"{role} {', '.join(i['label'] for i in members if i['id'] in ids)}"
+            for role, ids in roles.items()
+        )
+        ctx.world.derived[sid] = {
+            "definition": definition,
+            "sentence": f"Edit of {base['sentence'].rstrip('.')}: {wording}.",
+            "members": {"count": len(members), "items": members},
+            "request": {"kind": "stored"},
+        }
+    return store(ctx, sid)
+
+
+# ------------------------------------------------------------------ derive
+
+
+OPS_SERVED = {"rank", "growth", "share", "aggregate", "filter"}
+COMPARISONS = {
+    ">": lambda a, b: a > b,
+    ">=": lambda a, b: a >= b,
+    "<": lambda a, b: a < b,
+    "<=": lambda a, b: a <= b,
+    "=": lambda a, b: a == b,
+    "!=": lambda a, b: a != b,
+}
+
+
+def store_derive(ctx: Ctx, derive: dict) -> Response:
+    names = set(derive["inputs"])
+    for inp in derive["inputs"].values():
+        sid = inp if isinstance(inp, str) else inp["dataset"]
+        if not ctx.world.dataset(sid):
+            return dataset_unknown(ctx, sid)
+    for i, step in enumerate(derive["steps"]):
+        if step.get("input") not in names:
+            return ctx.problem(
+                "request_invalid",
+                f"Step {step['as']} reads {step.get('input')!r}, which is no "
+                "input and no earlier step.",
+                pointer=f"/derive/steps/{i}/input",
+            )
+        if step["op"] == "share" and step.get("of") not in names:
+            return ctx.problem(
+                "request_invalid",
+                "share needs `of`, an input or an earlier step.",
+                pointer=f"/derive/steps/{i}/of",
+            )
+        if step["op"] not in OPS_SERVED:
+            return ctx.miss(
+                f"the mock computes rank, growth, share, aggregate and filter, not {step['op']}"
+            )
+        if step["op"] == "aggregate":
+            if "operation" in step:
+                return ctx.miss("The trial has no defined aggregate operations")
+            # These fixtures carry one label per entity, with no hierarchy for rollups.
+            by = step["by"]
+            if isinstance(by, list) and len(by) == 1:
+                by = by[0]
+            if not isinstance(by, str):
+                return ctx.miss("No hierarchy or multiple role columns in this fixture")
+        if step["op"] == "filter":
+            where = step["where"]
+            column = where["column"]
+            if column not in ("series", "period", "value"):
+                return ctx.problem(
+                    "request_invalid",
+                    "Choose series, period or value.",
+                    pointer=f"/derive/steps/{i}/where/column",
+                )
+            numeric = isinstance(where.get("value"), (float, int))
+            if numeric != (column == "value"):
+                return ctx.problem(
+                    "filter_predicate_type_mismatch",
+                    "Compare value with a number, or series and period with text codes.",
+                    pointer=f"/derive/steps/{i}/where",
+                )
+        names.add(step["as"])
+    sid = "spec_" + sha(canonical({"derive": derive}))[:32]
+    if sid not in ctx.world.derived:
+        ctx.world.derived[sid] = {
+            "derive": derive,
+            "sentence": derive_sentence(ctx.world, derive),
+            "request": {"kind": "derive"},
+        }
+    return store(ctx, sid)
+
+
+def filter_matches(where: dict, cell: Any) -> bool:
+    if cell is None:
+        return False
+    if "in" in where:
+        return cell in where["in"]
+    return COMPARISONS[where["comparison"]](cell, where["value"])
+
+
+def derive_sentence(world: World, derive: dict) -> str:
+    def source(name: str) -> str:
+        inp = derive["inputs"].get(name)
+        if inp is None:
+            return phrases.get(name, name)
+        sid = inp if isinstance(inp, str) else inp["dataset"]
+        return world.dataset(sid)["sentence"].rstrip(".")
+
+    phrases: dict[str, str] = {}
+    for step in derive["steps"]:
+        base = source(step["input"])
+        op = step["op"]
+        if op == "rank":
+            word = "Top" if step.get("order", "desc") == "desc" else "Bottom"
+            phrase = f"{word} {step.get('limit', 10)} by value, {step.get('period', 'latest')}, of: {base}"
+        elif op == "growth":
+            how = "Relative change" if step.get("operation") == "relative" else "Change"
+            span = step.get("period", {})
+            start = span.get("from", "the first year")
+            end = span.get("to", "the latest year")
+            phrase = f"{how} from {start} to {end} of: {base}"
+        elif op == "filter":
+            w = step["where"]
+            predicate = (
+                "in " + ", ".join(w["in"]) if "in" in w else f"{w['comparison']} {w['value']}"
+            )
+            phrase = f"Rows where {w['column']} {predicate} of: {base}"
+        elif op == "share":
+            how = "divided by" if step.get("operation") == "quotient" else "as a share of"
+            phrase = f"{base}, {how} {source(step['of'])}, in percent"
+        else:
+            phrase = f"Total of: {base}"
+        phrases[step["as"]] = phrase
+    return phrases[derive["steps"][-1]["as"]] + "."
+
+
+def half1(frames: dict[str, dict]) -> tuple[str | None, list[dict]]:
+    """The rule half1: the newest period that at least half of the series of every input
+    hold, and the series that hold no value at it."""
+    held: set[str] | None = None
+    for frame in frames.values():
+        series = frame["points"]
+        counts: dict[str, int] = {}
+        for pts in series.values():
+            for period in {pt[0] for pt in pts}:
+                counts[period] = counts.get(period, 0) + 1
+        mine = {period for period, n in counts.items() if 2 * n >= len(series)}
+        held = mine if held is None else held & mine
+    if not held:
+        return None, []
+    period = max(held, key=lambda p: (len(p), p))
+    left_out = [
+        {"input": name, "label": label}
+        for name, frame in frames.items()
+        for label, pts in frame["points"].items()
+        if all(pt[0] != period for pt in pts)
+    ]
+    return period, left_out
+
+
+def is_relative(period: Any) -> bool:
+    return period == "latest" or (
+        isinstance(period, dict) and ("latest" in period or "last" in period)
+    )
+
+
+def point_at(points: list[list], period: Any, anchor: str | None = None) -> list | None:
+    """A relative period counts from the tree's anchor when there is one."""
+    if not points:
+        return None
+    if period in (None, "latest"):
+        if anchor is None:
+            return points[-1]
+        period = anchor
+    elif isinstance(period, dict) and "latest" in period:
+        if anchor is None:
+            k = -1 + period["latest"]
+            return points[k] if -len(points) <= k else None
+        period = str(int(anchor) + period["latest"])
+    for p in points:
+        if p[0] == str(period):
+            return p
+    return None
+
+
+def run_derive(ctx: Ctx, sid: str) -> tuple[dict | None, Response | None]:
+    """Compute a derived version entry from its inputs' newest versions."""
+    derive = ctx.world.derived[sid]["derive"]
+    frames: dict[str, dict] = {}
+    inputs: dict[str, str] = {}
+    places = 1
+    for name, inp in derive["inputs"].items():
+        dsid = inp if isinstance(inp, str) else inp["dataset"]
+        vid = inp["version"] if isinstance(inp, dict) else newest_of(ctx.world, dsid)
+        vid = vid or ctx.world.dataset(dsid).get("request", {}).get("version")
+        entry = ctx.world.version(vid) if vid else None
+        if entry is None:
+            return None, ctx.miss(f"input {name} has no version to build on")
+        if entry["dataset"] != dsid:
+            return None, dataset_unknown(ctx, dsid)
+        if entry["state"] != "available":
+            return None, version_gone(ctx, dsid, vid, entry)
+        frames[name] = {
+            "roles": ctx.world.dataset(dsid).get("definition", {}).get("open_roles", []),
+            "points": entry["points"],
+            "unit": entry["unit"],
+            "source": entry["source"],
+        }
+        inputs[name] = vid
+        places = max(places, entry.get("places", 1))
+    anchor, left_out = half1(frames)
+    uses_anchor = False
+    for i, step in enumerate(derive["steps"]):
+        src = frames[step["input"]]
+        op = step["op"]
+        if op == "rank":
+            uses_anchor |= step.get("period") is None or is_relative(step["period"])
+            # RankStep.by selects the metric. Fixture labels already identify each entity.
+            if step["by"] != "value":
+                return None, ctx.problem(
+                    "request_invalid", "Rank by value.", pointer=f"/derive/steps/{i}/by"
+                )
+            if isinstance(step.get("period"), dict) and "last" in step["period"]:
+                return None, ctx.miss(
+                    "A multi-period ranking needs an aggregation the fixture does not model."
+                )
+            scored = []
+            for label, pts in src["points"].items():
+                if (pt := point_at(pts, step.get("period"), anchor)) is not None:
+                    scored.append((label, pt))
+            scored.sort(key=lambda t: t[1][1], reverse=step.get("order", "desc") == "desc")
+            out = {label: [pt] for label, pt in scored[: step.get("limit", 10)]}
+            frames[step["as"]] = {**src, "points": out}
+        elif op == "growth":
+            out, unit = {}, src["unit"]
+            relative = step.get("operation") == "relative"
+            span = step.get("period") or {}
+            uses_anchor |= is_relative(span.get("from")) or is_relative(span.get("to", "latest"))
+            for label, pts in src["points"].items():
+                first = point_at(pts, span["from"], anchor) if "from" in span else pts[0]
+                last = point_at(pts, span.get("to", "latest"), anchor)
+                if first is None or last is None:
+                    return None, ctx.problem(
+                        "growth_gap_year",
+                        f"Missing growth endpoint for {label}.",
+                        pointer=f"/derive/steps/{i}/period",
+                    )
+                if relative and not first[1]:
+                    return None, ctx.problem(
+                        "non_finite_result",
+                        "Relative change requires a nonzero starting value.",
+                        pointer=f"/derive/steps/{i}",
+                    )
+                change = (last[1] - first[1]) / first[1] if relative else last[1] - first[1]
+                out[label] = [[last[0], num(round(change, 6))]]
+                unit = f"{src['unit']}, {'relative ' if relative else ''}change from {first[0]} to {last[0]}"
+            frames[step["as"]] = {**src, "points": out, "unit": "ratio" if relative else unit}
+        elif op == "filter":
+            where = step["where"]
+            column = {"value": 1, "period": 0}.get(where["column"])
+            out = {}
+            for label, pts in src["points"].items():
+                if where["column"] == "series":
+                    kept = pts if filter_matches(where, label) else []
+                else:
+                    kept = [p for p in pts if filter_matches(where, p[column])]
+                if kept:
+                    out[label] = kept
+            frames[step["as"]] = {**src, "points": out}
+        elif op == "share":
+            of = frames[step["of"]]
+            if "by" in step:
+                role = step["by"]
+                if role not in src["roles"] or role not in of["roles"]:
+                    return None, ctx.problem(
+                        "request_invalid",
+                        "Choose a shared open role for by. To divide by a single "
+                        "series without matching labels, omit by and use operation quotient.",
+                        pointer=f"/derive/steps/{i}/by",
+                    )
+                if src["roles"] != [role] or of["roles"] != [role]:
+                    return None, ctx.miss("No multi-role matching in this fixture")
+            quotient = step.get("operation") == "quotient"
+            out = {}
+            for label, pts in src["points"].items():
+                if label in of["points"]:
+                    denominator = of["points"][label]
+                elif quotient and len(of["points"]) == 1:
+                    denominator = next(iter(of["points"].values()))
+                else:
+                    break
+                d = dict(denominator)
+                if any(p not in d for p, _ in pts):
+                    break
+                if any(not d[p] for p, _ in pts):
+                    return None, ctx.miss("No defined share for a zero denominator")
+                out[label] = [[p, round(v / d[p] * 100, 4)] for p, v in pts]
+            if len(out) != len(src["points"]):
+                single = dict(next(iter(of["points"].values()))) if len(of["points"]) == 1 else {}
+                if quotient or not all(
+                    single.get(period) for pts in src["points"].values() for period, _ in pts
+                ):
+                    return None, ctx.problem(
+                        "share_of_key_unmatched",
+                        "Align the series and periods of both inputs, or narrow the denominator "
+                        "to one nonzero series covering every requested period.",
+                        pointer=f"/derive/steps/{i}",
+                    )
+                body = copy.deepcopy(derive)
+                body["steps"][i]["operation"] = "quotient"
+                body["steps"][i].pop("by", None)
+                return None, ctx.problem(
+                    "share_of_key_unmatched",
+                    f"Step {step['as']} could not match every key of {step['input']} to "
+                    f"{step['of']}. To divide one by the other, use operation quotient.",
+                    pointer=f"/derive/steps/{i}",
+                    next=[
+                        {
+                            "tool": "run_steps",
+                            "method": "POST",
+                            "href": "/v2/datasets",
+                            "body": {"derive": body},
+                        }
+                    ],
+                )
+            frames[step["as"]] = {**src, "points": out, "unit": "percent"}
+        else:  # aggregate
+            by = step["by"]
+            role = by[0] if isinstance(by, list) else by
+            if role not in src["roles"]:
+                return None, ctx.problem(
+                    "request_invalid",
+                    "Choose an open role from the input.",
+                    pointer=f"/derive/steps/{i}/by",
+                )
+            if len(src["roles"]) != 1:
+                return None, ctx.miss("No role mapping for this aggregation")
+            # With one label per member there are no other roles to reduce.
+            frames[step["as"]] = src
+        if not frames[step["as"]]["points"]:
+            return None, ctx.problem("population_empty", "The step returned no matching rows.")
+    last = frames[derive["steps"][-1]["as"]]
+    entry = {
+        "dataset": sid,
+        "sentence": ctx.world.derived[sid]["sentence"],
+        "points": last["points"],
+        "unit": last["unit"],
+        "source": "DFO (derived)",
+        "level": "derived",
+        "licence": "as inputs",
+        "built_at": iso(NOW),
+        "expires_at": iso(NOW + timedelta(days=30)),
+        "state": "available",
+        "kept": False,
+        "places": min(places, len(last["points"])),
+        "files": ["csv", "parquet"],
+        "inputs": inputs,
+    }
+    if uses_anchor and anchor is not None:
+        entry["resolved_periods"] = {
+            "period": anchor,
+            "rule": "half1",
+            "left_out": left_out,
+        }
+    identity = [sid, inputs, entry.get("resolved_periods"), last["points"]]
+    vid = "cv_" + sha(canonical(identity))[:32]
+    ctx.world.derived_versions[vid] = entry
+    return {"vid": vid, **entry}, None
+
+
+# ------------------------------------------------------------------ versions
+
+
+def prefer_wait(ctx: Ctx, default: int) -> int:
+    m = re.match(r"wait=(\d+)", ctx.request.headers.get("prefer", ""))
+    return min(int(m.group(1)), 60) if m else default
+
+
+def version_gone(ctx: Ctx, sid: str, vid: str, entry: dict) -> Response:
+    state = entry["state"]
+    if state == "expired":
+        return ctx.problem(
+            "version_expired",
+            f"This version expired on {entry['expires_at'][:10]}.",
+            next=[
+                {
+                    "tool": "get_data",
+                    "method": "POST",
+                    "href": f"/v2/datasets/{sid}/versions?rebuild={vid}",
+                }
+            ],
+        )
+    if state == "replaced":
+        new = entry["replaced_by"]
+        return ctx.problem(
+            "version_replaced",
+            "This version was corrected.",
+            next=[
+                {"tool": "get_data", "method": "GET", "href": f"/v2/datasets/{sid}/versions/{new}"}
+            ],
+        )
+    return ctx.problem("version_withdrawn", "This version was withdrawn. It cannot be served.")
+
+
+def new_job(ctx: Ctx, sid: str, req: dict, rows: int) -> dict:
+    jid = ulid("job_", f"{ctx.world.name}/{sid}/{len(ctx.world.jobs)}")
+    job = {
+        "id": jid,
+        "kind": "build",
+        "dataset": sid,
+        "status": "running",
+        "reads": 0,
+        "finish_on_read": req.get("finish_on_read", 2),
+        "version": req.get("version"),
+        "result_extra": req.get("result_extra", {}),
+        "rows_estimated": rows,
+        "created_at": iso(NOW),
+        "retry_after": req.get("retry_after", 3),
+    }
+    ctx.world.jobs[jid] = job
+    return job
+
+
+def job_body(job: dict) -> dict:
+    done = job["status"] == "succeeded"
+    share = 1 if done else min(job["reads"] / job["finish_on_read"], 0.9)
+    body = {
+        "id": job["id"],
+        "kind": "build",
+        "dataset": job["dataset"],
+        "status": job["status"],
+        "progress": {
+            "rows_written": int(job["rows_estimated"] * share),
+            "rows_estimated": job["rows_estimated"],
+        },
+        "created_at": job["created_at"],
+    }
+    if done:
+        body["result"] = {
+            "version": job["version"],
+            "href": f"/v2/datasets/{job['dataset']}/versions/{job['version']}",
+            **job.get("result_extra", {}),
+        }
+    return body
+
+
+def job_accepted(ctx: Ctx, job: dict, wait: int) -> Response:
+    return ctx.json(
+        job_body(job),
+        status=202,
+        headers={
+            "Location": f"/v2/jobs/{job['id']}",
+            "Retry-After": job["retry_after"],
+            "Preference-Applied": f"wait={wait}",
+        },
+    )
+
+
+def rebuild_members(world: World, requested: str, vid: str) -> dict:
+    """requested, rows_changed and changed: only a rebuild that lands on another cv_ has them."""
+    if requested == vid:
+        return {}
+    out: dict = {"requested": requested}
+    if (old := world.version(requested)) and "points" in old:
+        out["rows_changed"] = rows_sha256(old) != rows_sha256(world.version(vid))
+    out["changed"] = world.version(vid).get("changed", [])
+    return out
+
+
+def post_versions(ctx: Ctx, id: str) -> Response:
+    if (
+        ctx.request.headers.get("content-type", "").split(";", 1)[0].strip().lower()
+        != "application/json"
+    ):
+        return ctx.problem("request_invalid", "Send the JSON body {}.", pointer="")
+    data, bad = ctx.body_json()
+    if bad:
+        return bad
+    if (pointer := schema_errors(data, "VersionRequest")) is not None:
+        return ctx.problem("request_invalid", "Send the JSON body {}.", pointer=pointer)
+    if bad := check_spec(ctx, id):
+        return bad
+    fmt = ctx.query.get("format")
+    if fmt is not None and fmt not in ("csv", "parquet", "xlsx", "bundle"):
+        return ctx.problem(
+            "request_invalid",
+            f"format {fmt!r} is not csv, parquet, xlsx or bundle.",
+            pointer="/format",
+        )
+    world, ds = ctx.world, ctx.world.dataset(id)
+    wait = prefer_wait(ctx, 25)
+    req = ds.get("request", {"kind": "stored"})
+    rebuild = ctx.query.get("rebuild")
+    if rebuild and (not world.version(rebuild) or world.version(rebuild)["dataset"] != id):
+        return dataset_unknown(ctx, id)
+    if rebuild and req.get("version"):
+        req = {**req, "result_extra": rebuild_members(world, rebuild, req["version"])}
+    world.builds_today += 1
+    if req["kind"] == "problem":
+        p = dict(req["problem"])
+        return ctx.problem(p.pop("code"), p.pop("detail", None), **p)
+    rows = ds.get("rows_estimated", 0)
+    if rows > ANY_ROWS:
+        return ctx.problem(
+            "too_many_rows",
+            f"This build is about {rows:,} rows. Every build stops at 2,000,000 "
+            "rows or 800 source requests.",
+        )
+    if rows > ANON_ROWS and not ctx.token:
+        return ctx.problem(
+            "unauthenticated",
+            f"This build is about {rows:,} rows. A build without a token stops at "
+            "100,000 rows or 40 source requests. Sign in on developmentfinance.org and send its token.",
+        )
+    if ctx.query.get("priority") == "background":
+        return job_accepted(ctx, new_job(ctx, id, {**req, "finish_on_read": 2}, rows), 0)
+
+    status = 200
+    if req["kind"] == "derive":
+        entry, bad = run_derive(ctx, id)
+        if bad:
+            return bad
+        vid = entry.pop("vid")
+        status = 200 if id in world.built else 201
+        world.built.add(id)
+    elif req["kind"] == "job" and id not in world.built:
+        running = next(
+            (
+                j
+                for j in world.jobs.values()
+                if j["dataset"] == id
+                and j["status"] == "running"
+                and j["result_extra"] == req.get("result_extra", {})
+            ),
+            None,
+        )
+        return job_accepted(ctx, running or new_job(ctx, id, req, rows), wait)
+    elif req["kind"] == "build" and id not in world.built:
+        world.built.add(id)
+        vid, status = req["version"], 201
+    else:
+        vid = newest_of(world, id)
+        if vid is None:
+            return ctx.miss(f"dataset {id} has no stored version in this world")
+    entry = world.version(vid)
+    if entry["state"] != "available":
+        return version_gone(ctx, id, vid, entry)
+    world.reads[vid] += 1
+    href = f"/v2/datasets/{id}/versions/{vid}"
+    body = {
+        **with_retention(world, vid, entry, facts(world, vid, entry)),
+        **(rebuild_members(world, rebuild, vid) if rebuild else {}),
+    }
+    if fmt:
+        return Response(
+            status_code=303,
+            headers=ctx.headers("no-store", {"Location": f"{href}/data?format={fmt}"}),
+        )
+    if body.get("next_page_token"):
+        world.issued_pages.add((vid, body["next_page_token"]))
+    if status == 201:
+        return ctx.json(
+            body,
+            status=201,
+            headers={"Location": href, "Preference-Applied": f"wait={wait}"},
+        )
+    return ctx.json(body, headers={"Content-Location": href})
+
+
+def list_versions(ctx: Ctx, id: str) -> Response:
+    if bad := check_spec(ctx, id):
+        return bad
+    ds = ctx.world.dataset(id)
+    vids = list(ds.get("versions", []))
+    vids += [v for v, e in ctx.world.derived_versions.items() if e["dataset"] == id]
+    if (
+        (req := ds.get("request", {})).get("version")
+        and id in ctx.world.built
+        and req["version"] not in vids
+    ):
+        vids.append(req["version"])
+    entries = [(v, ctx.world.version(v)) for v in vids]
+    entries = [
+        (v, e)
+        for v, e in entries
+        if e
+        and e["state"] == "available"
+        and (
+            v != ds.get("request", {}).get("version")
+            or id in ctx.world.built
+            or ds.get("newest") == v
+        )
+    ]
+    if version := ctx.query.get("version"):
+        entries = [(v, e) for v, e in entries if v == version]
+    since = ctx.query.get("since")
+    if since:
+        base = ctx.world.version(since)
+        if base is None:
+            return ctx.problem("not_found", f"{since} is not a version of {id}.")
+        entries = [(v, e) for v, e in entries if e["built_at"] > base["built_at"]]
+    entries.sort(key=lambda t: t[1]["built_at"], reverse=True)
+    return ctx.json({"items": [version_ref(ctx.world, v, e) for v, e in entries]}, cache="short")
+
+
+def version_or_problem(ctx: Ctx, id: str, cv: str) -> tuple[dict | None, Response | None]:
+    if not ID_GRAMMAR["spec"].match(id) or not ID_GRAMMAR["cv"].match(cv):
+        return None, ctx.problem(
+            "not_found", "The dataset or version id does not follow its grammar."
+        )
+    entry = ctx.world.version(cv)
+    if entry is None or entry["dataset"] != id:
+        return None, ctx.problem("not_found", f"{cv} is not a version of {id}.")
+    if entry["state"] != "available":
+        return None, version_gone(ctx, id, cv, entry)
+    return entry, None
+
+
+def get_version(ctx: Ctx, id: str, cv: str) -> Response:
+    entry, bad = version_or_problem(ctx, id, cv)
+    if bad:
+        return bad
+    ctx.world.reads[cv] += 1
+    token = ctx.query.get("page_token")
+    if token is not None and (cv, token) not in ctx.world.issued_pages:
+        return ctx.problem(
+            "request_invalid", "page_token is not one this version gave.", pointer="/page_token"
+        )
+    body = series_chunk(ctx.world, cv, entry, token) if token else facts(ctx.world, cv, entry)
+    if body.get("next_page_token"):
+        ctx.world.issued_pages.add((cv, body["next_page_token"]))
+    return ctx.json(body, cache="stored", etag=digest_tag(canonical(body).encode()))
+
+
+def sign(world: str, name: str, expires: int) -> str:
+    return hmac.new(
+        SIGNING_KEY, f"GET\n/w/{world}/storage/{name}\n{expires}".encode(), "sha256"
+    ).hexdigest()[:32]
+
+
+def storage_url(ctx: Ctx, name: str) -> str:
+    expires = int(time.time()) + 300
+    query = urlencode({"expires": expires, "signature": sign(ctx.world.name, name, expires)})
+    return f"{ctx.prefix}/storage/{name}?{query}"
+
+
+def get_data_file(ctx: Ctx, id: str, cv: str) -> Response:
+    entry, bad = version_or_problem(ctx, id, cv)
+    if bad:
+        return bad
+    fmt = ctx.query.get("format", "csv")
+    if fmt not in ("csv", "parquet", "xlsx", "bundle", "json"):
+        return ctx.problem("request_invalid", f"format {fmt!r} is not offered.", pointer="/format")
+    if fmt == "json":
+        rows = frame_rows(entry)
+        size = min(int(ctx.query.get("page_size", 50)), 500)
+        start = int(ctx.query.get("page_token") or 0)
+        page: dict = {"items": rows[start : start + size]}
+        if start + size < len(rows):
+            page["next_page_token"] = str(start + size)
+        return ctx.json(page, cache="short")
+    total = entry.get("rows", len(frame_rows(entry)))
+    if fmt == "xlsx" and total > XLSX_ROWS:
+        return ctx.problem(
+            "too_many_rows",
+            f"This version has {total:,} rows, over the 1,048,576 rows of a sheet.",
+            next=[{"method": "GET", "href": data_href(id, cv, "parquet")}],
+        )
+    if fmt == "xlsx" and ctx.world.reads[cv] < entry.get("xlsx_ready_after_reads", 0):
+        return ctx.problem(
+            "service_unavailable",
+            "The xlsx file is still being written.",
+            cause="file_pending",
+            retry_after=20,
+        )
+    return Response(
+        status_code=302,
+        headers=ctx.headers("no-store", {"Location": storage_url(ctx, f"{cv}.{fmt}")}),
+    )
+
+
+# ------------------------------------------------------------------ jobs and nodes
+
+
+def get_job(ctx: Ctx, id: str) -> Response:
+    job = ctx.world.jobs.get(id)
+    if not ID_GRAMMAR["job"].match(id) or job is None:
+        return ctx.problem("not_found", f"No job has the id {id}.")
+    job["reads"] += 1
+    if job["status"] == "running" and job["reads"] >= job["finish_on_read"]:
+        job["status"] = "succeeded"
+        ctx.world.built.add(job["dataset"])
+    extra = (
+        {"Preference-Applied": f"wait={prefer_wait(ctx, 0)}"}
+        if "prefer" in ctx.request.headers
+        else None
+    )
+    return ctx.json(job_body(job), headers=extra)
+
+
+def node(ctx: Ctx, nid: str) -> dict | None:
+    return ctx.world.fixture.get("nodes", {}).get(nid) or SHARED_NODES.get(nid)
+
+
+def all_nodes(ctx: Ctx) -> dict:
+    return {**SHARED_NODES, **ctx.world.fixture.get("nodes", {})}
+
+
+def short_node(n: dict) -> dict:
+    return {k: n[k] for k in ("id", "kind", "label", "origin")}
+
+
+def get_nodes(ctx: Ctx) -> Response:
+    modes = [m for m in ("id", "name", "kind") if m in ctx.multi]
+    if len(modes) != 1:
+        return ctx.problem(
+            "request_invalid", "Pass exactly one of id, name or kind.", pointer="/id"
+        )
+    mode = modes[0]
+    values = ctx.multi[mode]
+    if mode == "id":
+        found = [node(ctx, v) for v in values]
+        if None in found:
+            return ctx.miss("a node id the fixture does not hold")
+        return ctx.json({"items": [short_node(n) for n in found]}, cache="short")
+    if mode == "name":
+        items = []
+        for name in values:
+            hits = [n for n in all_nodes(ctx).values() if name.lower() in n["label"].lower()]
+            if not hits:
+                return ctx.miss(f"no fixture node is named {name!r}")
+            if len(hits) == 1:
+                items.append({"name": name, "status": "found", "node": short_node(hits[0])})
+            else:
+                items.append(
+                    {"name": name, "status": "ambiguous", "choices": [short_node(n) for n in hits]}
+                )
+        return ctx.json({"items": items}, cache="short")
+    kind = values[0]
+    if kind == "indicator" and ctx.query.get("format") == "parquet":
+        return Response(
+            status_code=302,
+            headers=ctx.headers("no-store", {"Location": storage_url(ctx, "indicators.parquet")}),
+        )
+    items = [short_node(n) for n in all_nodes(ctx).values() if n["kind"] == kind]
+    return ctx.json({"items": items}, cache="short")
+
+
+def get_node_detail(ctx: Ctx) -> Response:
+    nid = ctx.query.get("id")
+    if not nid:
+        return ctx.problem("request_invalid", "id is required.", pointer="/id")
+    n = node(ctx, nid)
+    if n is None:
+        return ctx.miss(f"node {nid} is not in the fixture")
+    body = short_node(n)
+    for key in ("documentation", "coverage", "neighbours"):
+        if key in n:
+            body[key] = n[key]
+    return ctx.json(body, cache="short")
+
+
+def get_node_members(ctx: Ctx) -> Response:
+    nid, relation = ctx.query.get("id"), ctx.query.get("relation")
+    if not nid or relation not in ("includes", "child", "code", "variable", "dataset"):
+        return ctx.problem(
+            "request_invalid", "id and a relation are required.", pointer="/relation"
+        )
+    n = node(ctx, nid)
+    if n is None or relation not in n.get("members", {}):
+        return ctx.miss(f"node {nid} has no {relation} members in the fixture")
+    return ctx.json({"items": n["members"][relation]}, cache="short")
+
+
+# ------------------------------------------------------------------ components
+
+
+def component_view(component: dict, revision: int | None = None) -> dict:
+    body = copy.deepcopy(component["revs"][(revision or component["revision"]) - 1])
+    body["revisions"] = [
+        {"revision": r["revision"], "created_at": r["created_at"]}
+        | ({"version": r["drawn_on"]["version"]} if "drawn_on" in r else {})
+        for r in component["revs"][: body["revision"]]
+    ]
+    return body
+
+
+def draw(ctx: Ctx, req: dict) -> tuple[dict | None, Response | None]:
+    """The drawn part of a component: drawn_on, payload, links."""
+    src = req.get("source")
+    if not src:
+        return {}, None
+    sid = src["dataset"]
+    if not ctx.world.dataset(sid):
+        return None, dataset_unknown(ctx, sid)
+    vid = src.get("version") or newest_of(ctx.world, sid)
+    if vid is None:
+        return None, ctx.problem(
+            "not_found",
+            f"Dataset {sid} has no stored version to draw on. Get its data first.",
+            next=[{"tool": "get_data", "method": "POST", "href": f"/v2/datasets/{sid}/versions"}],
+        )
+    entry, bad = version_or_problem(ctx, sid, vid)
+    if bad:
+        return None, bad
+    limit = (req.get("select") or {}).get("limit", 10)
+    labels = list(entry["points"])[:limit]
+    rows = [r for r in frame_rows(entry) if r["series"] in labels][:50]
+    return {
+        "drawn_on": {"version": vid, "fallback": None},
+        "payload": {"rows": rows},
+        "links": {"data": data_href(sid, vid, "csv")},
+        "_expires": entry["expires_at"],
+    }, None
+
+
+def post_components(ctx: Ctx) -> Response:
+    data, bad = ctx.body_json()
+    if bad:
+        return bad
+    if (pointer := schema_errors(data, "ComponentCreateRequest")) is not None:
+        return ctx.problem(
+            "request_invalid", "The body does not match the component schema.", pointer=pointer
+        )
+    owner = "user_trial" if ctx.token else None
+    if data.get("cite") and not owner:
+        return ctx.problem(
+            "request_invalid",
+            "A citation needs a signed-in caller's token or key.",
+            pointer="/cite",
+        )
+    key = canonical({"owner": owner, "body": data})
+    for component in ctx.world.components.values():
+        if component["key"] == key and not component.get("withdrawn"):
+            return ctx.json(component_view(component), digest=True)
+    if not owner and ctx.world.components_today >= 50:
+        return ctx.problem(
+            "allowance_exhausted",
+            "50 components a day for callers without a token.",
+            retry_after=43200,
+        )
+    for item in data.get("items", []):
+        if item not in ctx.world.components:
+            return ctx.problem("not_found", f"No component has the id {item}.")
+    drawn, bad = draw(ctx, data)
+    if bad:
+        return bad
+    ctx.world.component_seq += 1
+    cid = ulid("comp_", f"{ctx.world.name}/{ctx.world.component_seq}")
+    expires = drawn.pop("_expires", None)
+    body = {
+        "id": cid,
+        "kind": data["kind"],
+        "revision": 1,
+        **{k: data[k] for k in ("title", "text", "source", "select", "items", "cite") if k in data},
+        **drawn,
+        "published": data.get("published", True),
+        "listed": False,
+        "created_at": iso(NOW),
+    }
+    body.setdefault("links", {})["image"] = f"/v2/components/{cid}?format=png"
+    if not owner and drawn:
+        body["warnings"] = [
+            {
+                "code": "not_kept",
+                "severity": "warn",
+                "detail": (
+                    f"Made without a token, this component keeps nothing. Version {drawn['drawn_on']['version']} expires on "
+                    f"{expires[:10]}. A signed-in caller's component keeps it."
+                ),
+                "params": {"version": drawn["drawn_on"]["version"], "expires_at": expires},
+            }
+        ]
+    component = {"id": cid, "owner": owner, "key": key, "revision": 1, "revs": [body]}
+    ctx.world.components[cid] = component
+    if data.get("cite"):
+        ctx.world.cited.add(drawn["drawn_on"]["version"])
+    if not owner:
+        ctx.world.components_today += 1
+    response = ctx.json(
+        component_view(component),
+        status=201,
+        headers={"Location": f"/v2/components/{cid}"},
+        digest=True,
+    )
+    if (
+        ctx.world.fixture.get("components", {}).get("conflict_once")
+        and not ctx.world.conflicted
+        and owner
+    ):
+        # Another session of the same owner revises the component once, so the next PATCH meets 412.
+        ctx.world.conflicted = True
+        later = {**copy.deepcopy(body), "revision": 2, "text": "Edited in another session."}
+        component["revs"].append(later)
+        component["revision"] = 2
+    return response
+
+
+def component_or_problem(ctx: Ctx, id: str) -> tuple[dict | None, Response | None]:
+    component = ctx.world.components.get(id)
+    if not ID_GRAMMAR["component"].match(id) or component is None:
+        return None, ctx.problem("not_found", f"No component has the id {id}.")
+    if component.get("withdrawn"):
+        return None, ctx.problem("component_withdrawn", "The component was withdrawn.")
+    return component, None
+
+
+def get_component(ctx: Ctx, id: str) -> Response:
+    component, bad = component_or_problem(ctx, id)
+    if bad:
+        return bad
+    rev = ctx.query.get("revision")
+    revision = int(rev) if rev and rev.isdigit() else None
+    if revision is not None and not 1 <= revision <= component["revision"]:
+        return ctx.problem("not_found", f"The component has no revision {rev}.")
+    body = component_view(component, revision)
+    published = body.get("published", True)
+    if not published and not (ctx.token and component["owner"]):
+        return ctx.problem("not_found", f"No component has the id {id}.")
+    cache = "no-store" if not published else ("stored" if revision else "short")
+    if ctx.query.get("format") == "png":
+        image = tiny_png(f"{id}/{body['revision']}")
+        headers = ctx.headers(cache, {"ETag": digest_tag(image)})
+        return Response(image, media_type="image/png", headers=headers)
+    if ctx.query.get("expand") == "items" and body.get("items"):
+        body["items"] = [
+            component_view(ctx.world.components[i])
+            for i in body["items"]
+            if i in ctx.world.components
+        ]
+    return ctx.json(body, cache=cache, digest=True)
+
+
+def plain_etag(ctx: Ctx, component: dict) -> str:
+    """The ETag of the plain JSON read of a component, the one If-Match takes."""
+    return digest_tag(
+        json.dumps(ctx.rewrite(component_view(component)), ensure_ascii=False).encode()
+    )
+
+
+def guard_write(ctx: Ctx, id: str) -> tuple[dict | None, Response | None]:
+    if not ctx.token:
+        return None, ctx.problem(
+            "unauthenticated", "Revising or withdrawing a component needs its owner's token."
+        )
+    component, bad = component_or_problem(ctx, id)
+    if bad:
+        return None, bad
+    if component["owner"] is None:
+        return None, ctx.problem(
+            "forbidden", "A component made without a token has no owner and cannot be changed."
+        )
+    match = ctx.request.headers.get("if-match")
+    if not match:
+        return None, ctx.problem(
+            "precondition_required", "Send If-Match with the ETag of the revision you change."
+        )
+    current = plain_etag(ctx, component)
+    if match != current:
+        return None, ctx.problem(
+            "edit_conflict",
+            "The component changed since you read it. Read it again, then send the change.",
+            current=current,
+            next=[{"tool": "describe", "method": "GET", "href": f"/v2/components/{id}"}],
+        )
+    return component, None
+
+
+def patch_component(ctx: Ctx, id: str) -> Response:
+    component, bad = guard_write(ctx, id)
+    if bad:
+        return bad
+    data, bad = ctx.body_json()
+    if bad:
+        return bad
+    if (pointer := schema_errors(data, "ComponentPatch")) is not None:
+        return ctx.problem(
+            "request_invalid",
+            "The patch does not match the component patch schema.",
+            pointer=pointer,
+        )
+    body = copy.deepcopy(component["revs"][-1])
+    if data.get("kind", body["kind"]) != body["kind"]:
+        return ctx.problem(
+            "request_invalid", "A revise cannot change the kind of a component.", pointer="/kind"
+        )
+    if data.pop("fix", None) and body.get("source") and body.get("drawn_on"):
+        # A live component becomes a fixed one on the version it draws.
+        body["source"] = {**body["source"], "version": body["drawn_on"]["version"]}
+    for k, v in data.items():
+        if v is None:
+            body.pop(k, None)
+        else:
+            body[k] = v
+    if "source" in data or "select" in data:
+        drawn, bad = draw(ctx, body)
+        if bad:
+            return bad
+        drawn.pop("_expires", None)
+        body.update(drawn)
+    body["revision"] = component["revision"] + 1
+    body["created_at"] = iso(NOW)
+    if body.get("cite"):
+        if "version" not in body["source"] or body.get("published") is False:
+            return ctx.problem(
+                "request_invalid",
+                "A citation is a fixed, published source component.",
+                pointer="/cite",
+            )
+        ctx.world.cited.add(body["drawn_on"]["version"])
+    component["revs"].append(body)
+    component["revision"] = body["revision"]
+    return ctx.json(component_view(component), digest=True)
+
+
+def delete_component(ctx: Ctx, id: str) -> Response:
+    component, bad = guard_write(ctx, id)
+    if bad:
+        return bad
+    component["withdrawn"] = True
+    return Response(status_code=204, headers=ctx.headers("no-store"))
+
+
+def list_components(ctx: Ctx) -> Response:
+    if ctx.query.get("owner") == "me":
+        if not ctx.token:
+            return ctx.problem("unauthenticated", "owner=me needs a token.")
+        items = [
+            component_view(c)
+            for c in ctx.world.components.values()
+            if c["owner"] and not c.get("withdrawn")
+        ]
+        return ctx.json({"items": items})
+    if ctx.query.get("listed") == "true":
+        return ctx.json({"items": []}, cache="short")
+    return ctx.problem("request_invalid", "Pass owner=me or listed=true.", pointer="/owner")
+
+
+# ------------------------------------------------------------------ service, mcp
+
+
+def get_service(ctx: Ctx) -> Response:
+    return ctx.json({"release": RELEASE, **SERVICE}, cache="short")
+
+
+def get_openapi(ctx: Ctx) -> Response:
+    return ctx.json(SPEC, cache="short")
+
+
+def post_mcp(ctx: Ctx) -> Response:
+    return ctx.miss("MCP is stood in for by dfo_tool.py in this trial")
+
+
+def get_mcp(ctx: Ctx) -> Response:
+    return ctx.problem(
+        "method_not_allowed",
+        "GET on the MCP endpoint answers 405. The server opens no standing stream.",
+    )
+
+
+ID = r"(?P<id>[^/]+)"
+ROUTES: list[tuple[str, re.Pattern, Any]] = [
+    (m, re.compile(p), h)
+    for m, p, h in [
+        ("GET", r"", get_service),
+        ("GET", r"/openapi\.json", get_openapi),
+        ("POST", r"/search/resolve", post_answers),
+        ("POST", r"/datasets", post_datasets),
+        ("GET", rf"/datasets/{ID}", get_dataset),
+        ("GET", rf"/datasets/{ID}/options", get_options),
+        ("POST", rf"/datasets/{ID}/versions", post_versions),
+        ("GET", rf"/datasets/{ID}/versions", list_versions),
+        ("GET", rf"/datasets/{ID}/versions/(?P<cv>[^/]+)", get_version),
+        ("GET", rf"/datasets/{ID}/versions/(?P<cv>[^/]+)/data", get_data_file),
+        ("GET", rf"/jobs/{ID}", get_job),
+        ("GET", r"/graph/node", get_nodes),
+        ("GET", r"/graph/node/detail", get_node_detail),
+        ("GET", r"/graph/node/members", get_node_members),
+        ("POST", r"/components", post_components),
+        ("GET", r"/components", list_components),
+        ("GET", rf"/components/{ID}", get_component),
+        ("PATCH", rf"/components/{ID}", patch_component),
+        ("DELETE", rf"/components/{ID}", delete_component),
+        ("POST", r"/mcp", post_mcp),
+        ("GET", r"/mcp", get_mcp),
+    ]
+]
+
+
+def dispatch(ctx: Ctx, method: str, rest: str) -> Response:
+    if not (rest == "v2" or rest.startswith("v2/")):
+        return ctx.problem("not_found", f"No route at /{rest}.")
+    if "page_size" in ctx.query:
+        raw = ctx.query["page_size"]
+        if not re.fullmatch(r"[0-9]{1,3}", raw) or not 1 <= int(raw) <= 500:
+            return ctx.problem(
+                "request_invalid", "Use a page size from 1 to 500.", pointer="/page_size"
+            )
+    if "page_token" in ctx.query and not re.fullmatch(r"[0-9]{1,10}", ctx.query["page_token"]):
+        return ctx.problem("request_invalid", "Use the issued token.", pointer="/page_token")
+    sub = rest[2:]
+    allowed = []
+    for m, pattern, handler in ROUTES:
+        hit = pattern.fullmatch(sub)
+        if hit:
+            if m == method:
+                return handler(ctx, **hit.groupdict())
+            allowed.append(m)
+    if allowed:
+        response = ctx.problem(
+            "method_not_allowed", f"{method} is not allowed here. Allowed: {', '.join(allowed)}."
+        )
+        response.headers["Allow"] = ", ".join(allowed)
+        return response
+    return ctx.problem("not_found", f"No route at /{rest}.")
+
+
+def storage(world: World, request: Request, name: str) -> Response:
+    expires = request.query_params.get("expires", "0")
+    good = hmac.compare_digest(
+        request.query_params.get("signature", ""), sign(world.name, name, int(expires or 0))
+    )
+    if request.method != "GET" or not good or int(expires or 0) < time.time():
+        xml = (
+            "<?xml version='1.0' encoding='UTF-8'?><Error><Code>SignatureDoesNotMatch</Code><Message>The request "
+            "signature we calculated does not match the signature you provided. The signature covers the method "
+            f"(GET); this request used {request.method}.</Message></Error>"
+        )
+        return Response(xml, status_code=403, media_type="application/xml")
+    if name == "indicators.parquet":
+        return Response(b"PAR1-indicator-list-PAR1", media_type="application/vnd.apache.parquet")
+    vid, fmt = name.rsplit(".", 1)
+    entry = world.version(vid)
+    if entry is None:
+        return Response(
+            "<Error><Code>NoSuchKey</Code></Error>", status_code=404, media_type="application/xml"
+        )
+    media = {
+        "csv": "text/csv",
+        "parquet": "application/vnd.apache.parquet",
+        "xlsx": "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+        "bundle": "application/zip",
+    }
+    data = file_bytes(world, vid, entry, fmt)
+    return Response(
+        data,
+        media_type=media[fmt],
+        headers={
+            "Content-Disposition": f'attachment; filename="{name}"',
+            "x-goog-hash": "md5="
+            + __import__("base64").b64encode(hashlib.md5(data).digest()).decode(),
+        },
+    )
+
+
+# ------------------------------------------------------------------ app and log
+
+app = FastAPI(title="DFO /v2 contract-trial mock", docs_url=None, redoc_url=None, openapi_url=None)
+LOGGED_HEADERS = ("prefer", "if-match", "if-none-match", "content-type", "accept", "authorization")
+
+
+def log(
+    world_name: str,
+    request: Request,
+    path: str,
+    response: Response,
+    code: str | None,
+    started: float,
+) -> None:
+    folder = RUNS / world_name
+    folder.mkdir(parents=True, exist_ok=True)
+    headers = {h: request.headers[h] for h in LOGGED_HEADERS if h in request.headers}
+    if "authorization" in headers:
+        headers["authorization"] = "Bearer (present)"
+    record = {
+        "time": datetime.now(UTC).strftime("%Y-%m-%dT%H:%M:%S.%f")[:-3] + "Z",
+        "method": request.method,
+        "path": path,
+        "query": request.url.query,
+        "headers": headers,
+        "status": response.status_code,
+        "code": code,
+        "response_bytes": len(response.body or b""),
+        "ms": round((time.perf_counter() - started) * 1000, 1),
+    }
+    if "location" in response.headers:
+        record["location"] = response.headers["location"]
+    if CAPTURE:
+        record["response_headers"] = dict(response.headers)
+        media = response.headers.get("content-type", "")
+        if "json" in media and response.body:
+            record["body"] = json.loads(response.body)
+    with (folder / "http.jsonl").open("a") as f:
+        f.write(json.dumps(record, ensure_ascii=False) + "\n")
+
+
+@app.api_route(
+    "/w/{world}/{rest:path}", methods=["GET", "POST", "PATCH", "DELETE", "PUT", "HEAD", "OPTIONS"]
+)
+async def handle(world: str, rest: str, request: Request) -> Response:
+    started = time.perf_counter()
+    body = await request.body()
+    state = world_for(world)
+    trace_id = sha(f"{world}/{time.time_ns()}")[:32]
+    if state is None:
+        response = Response(
+            json.dumps(
+                {
+                    "type": "https://docs.developmentfinance.org/codes/mock_miss",
+                    "status": 501,
+                    "code": "mock_miss",
+                    "action": "stop",
+                    "detail": f"No fixture for world {world!r}.",
+                    "trace_id": trace_id,
+                }
+            ),
+            status_code=501,
+            media_type=PROBLEM_TYPE,
+        )
+        return response
+    if rest.startswith("storage/"):
+        response = storage(state, request, rest.removeprefix("storage/"))
+        log(world, request, "/" + rest, response, None, started)
+        return response
+    multi: dict[str, list[str]] = {}
+    for k, v in request.query_params.multi_items():
+        multi.setdefault(k, []).append(v)
+    ctx = Ctx(
+        world=state,
+        request=request,
+        query=dict(request.query_params),
+        multi=multi,
+        body=body,
+        trace_id=trace_id,
+    )
+    try:
+        response = dispatch(ctx, request.method, rest)
+    except Exception as e:  # a mock bug answers as the contract's 500, and is logged
+        response = ctx.problem("internal_error", f"The mock failed: {type(e).__name__}: {e}")
+    log(world, request, "/" + rest, response, ctx.log_code, started)
+    return response
+
+
+def main() -> None:
+    global CAPTURE
+    parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
+    parser.add_argument("--port", type=int, default=8765)
+    parser.add_argument("--fd", type=int)
+    parser.add_argument("--host", default="127.0.0.1")
+    parser.add_argument("--capture-bodies", action="store_true")
+    args = parser.parse_args()
+    CAPTURE = args.capture_bodies
+    import uvicorn
+
+    if args.fd is not None:
+        import socket
+
+        with socket.socket(fileno=args.fd) as listener:
+            uvicorn.Server(uvicorn.Config(app, log_level="warning")).run(sockets=[listener])
+    else:
+        uvicorn.run(app, host=args.host, port=args.port, log_level="warning")
+
+
+if __name__ == "__main__":
+    main()

@@ -1,0 +1,1883 @@
+{
+  "format_version": 1,
+  "name": "fetch-spec-poll-refused",
+  "description": "A retryable refused poll other than a 429 spends one of the two retries, and a poll that answers restores them, so two 503s in a row after an answered poll are polled again too. A refused poll changes no pacing: the poll after it waits what the refused one waited.",
+  "origin": {
+    "kind": "synthetic",
+    "derived_from": "mint-async-build",
+    "edit": "As fetch-spec-async-build, with a 503 service_unavailable answering the first poll, and two answering the third."
+  },
+  "call": [
+    {
+      "op": "fetch",
+      "spec": {
+        "spec_id": "spec_1d7dc3133fa5679ab60c42d624abe89d",
+        "definition": {
+          "schema_version": 1,
+          "spec_id": "spec_1d7dc3133fa5679ab60c42d624abe89d",
+          "identity": {
+            "identity_version": "spec1",
+            "shape": {
+              "kind": "statvar_schema",
+              "population_type": "FinancialFlow",
+              "measured_property": "amount",
+              "stat_type": "measuredValue",
+              "measurement_qualifier": "Nominal"
+            },
+            "slots": [
+              {
+                "property": "dac2aAidType",
+                "binding": {
+                  "state": "value",
+                  "ref": "DAC2aAidType206"
+                }
+              },
+              {
+                "property": "dacTypeOfFinance",
+                "binding": {
+                  "state": "unbound"
+                }
+              },
+              {
+                "property": "financialFlowType",
+                "binding": {
+                  "state": "value",
+                  "ref": "Disbursement"
+                }
+              },
+              {
+                "property": "nettingBasis",
+                "binding": {
+                  "state": "value",
+                  "ref": "Gross"
+                }
+              }
+            ],
+            "entities": {
+              "destination": [
+                "country/AFG",
+                "country/AGO",
+                "country/ARE",
+                "country/ARG",
+                "country/ATG",
+                "country/AZE",
+                "country/BDI",
+                "country/BEN",
+                "country/BFA",
+                "country/BGD",
+                "country/BHR",
+                "country/BHS",
+                "country/BLZ",
+                "country/BOL",
+                "country/BRA",
+                "country/BRB",
+                "country/BRN",
+                "country/BTN",
+                "country/BWA",
+                "country/CAF",
+                "country/CHL",
+                "country/CHN",
+                "country/CIV",
+                "country/CMR",
+                "country/COD",
+                "country/COG",
+                "country/COL",
+                "country/COM",
+                "country/CPV",
+                "country/CRI",
+                "country/CUB",
+                "country/DJI",
+                "country/DMA",
+                "country/DOM",
+                "country/DZA",
+                "country/ECU",
+                "country/EGY",
+                "country/ERI",
+                "country/ETH",
+                "country/FJI",
+                "country/FSM",
+                "country/GAB",
+                "country/GHA",
+                "country/GIN",
+                "country/GMB",
+                "country/GNB",
+                "country/GNQ",
+                "country/GRD",
+                "country/GTM",
+                "country/GUY",
+                "country/HND",
+                "country/HTI",
+                "country/IDN",
+                "country/IND",
+                "country/IRN",
+                "country/IRQ",
+                "country/JAM",
+                "country/JOR",
+                "country/KEN",
+                "country/KHM",
+                "country/KIR",
+                "country/KNA",
+                "country/KWT",
+                "country/LAO",
+                "country/LBN",
+                "country/LBR",
+                "country/LBY",
+                "country/LCA",
+                "country/LKA",
+                "country/LSO",
+                "country/MAR",
+                "country/MDG",
+                "country/MDV",
+                "country/MHL",
+                "country/MLI",
+                "country/MMR",
+                "country/MNG",
+                "country/MOZ",
+                "country/MRT",
+                "country/MUS",
+                "country/MWI",
+                "country/MYS",
+                "country/NAM",
+                "country/NER",
+                "country/NGA",
+                "country/NIC",
+                "country/NPL",
+                "country/NRU",
+                "country/OMN",
+                "country/PAK",
+                "country/PAN",
+                "country/PER",
+                "country/PHL",
+                "country/PNG",
+                "country/PRK",
+                "country/PRY",
+                "country/QAT",
+                "country/RWA",
+                "country/SAU",
+                "country/SDN",
+                "country/SEN",
+                "country/SGP",
+                "country/SLB",
+                "country/SLE",
+                "country/SLV",
+                "country/SOM",
+                "country/SSD",
+                "country/STP",
+                "country/SUR",
+                "country/SWZ",
+                "country/SYC",
+                "country/SYR",
+                "country/TCD",
+                "country/TGO",
+                "country/THA",
+                "country/TJK",
+                "country/TKM",
+                "country/TLS",
+                "country/TON",
+                "country/TTO",
+                "country/TUN",
+                "country/TZA",
+                "country/UGA",
+                "country/URY",
+                "country/VCT",
+                "country/VEN",
+                "country/VNM",
+                "country/VUT",
+                "country/WSM",
+                "country/YEM",
+                "country/ZAF",
+                "country/ZMB",
+                "country/ZWE"
+              ],
+              "origin": [
+                "country/AUS",
+                "country/AUT",
+                "country/BEL",
+                "country/CAN",
+                "country/CHE",
+                "country/CZE",
+                "country/DEU",
+                "country/DNK",
+                "country/ESP",
+                "country/EST",
+                "country/FIN",
+                "country/FRA",
+                "country/GBR",
+                "country/GRC",
+                "country/HUN",
+                "country/IRL",
+                "country/ISL",
+                "country/ITA",
+                "country/JPN",
+                "country/KOR",
+                "country/LTU",
+                "country/LUX",
+                "country/LVA",
+                "country/NLD",
+                "country/NOR",
+                "country/NZL",
+                "country/POL",
+                "country/PRT",
+                "country/SVK",
+                "country/SVN",
+                "country/SWE",
+                "country/USA"
+              ]
+            },
+            "requested_window": {
+              "kind": "range",
+              "start_year": 1974,
+              "end_year": 2024
+            },
+            "facets": {
+              "provenance": {
+                "state": "value",
+                "ref": "provenance/ONEDAC2aBilateral"
+              }
+            }
+          }
+        },
+        "sentence": "Gross disbursements (bilateral flows) to the 133 Group of 77 members from the 32 OECD Development Assistance Committee members for official development assistance, 1974 to 2024. Current US dollars · OECD DAC2a.",
+        "entity_groups": {
+          "destination": {
+            "label": "Group of 77",
+            "group_id": "groups/G77"
+          },
+          "origin": {
+            "label": "OECD Development Assistance Committee",
+            "group_id": "groups/OECD.DAC",
+            "sum_differs": true
+          }
+        }
+      },
+      "party_totals": true
+    }
+  ],
+  "exchanges": [
+    {
+      "request": {
+        "method": "POST",
+        "path": "/datasets",
+        "json": {
+          "schema_version": 1,
+          "input": {
+            "kind": "spec_id",
+            "spec_id": "spec_1d7dc3133fa5679ab60c42d624abe89d",
+            "definition": {
+              "schema_version": 1,
+              "spec_id": "spec_1d7dc3133fa5679ab60c42d624abe89d",
+              "identity": {
+                "identity_version": "spec1",
+                "shape": {
+                  "kind": "statvar_schema",
+                  "population_type": "FinancialFlow",
+                  "measured_property": "amount",
+                  "stat_type": "measuredValue",
+                  "measurement_qualifier": "Nominal"
+                },
+                "slots": [
+                  {
+                    "property": "dac2aAidType",
+                    "binding": {
+                      "state": "value",
+                      "ref": "DAC2aAidType206"
+                    }
+                  },
+                  {
+                    "property": "dacTypeOfFinance",
+                    "binding": {
+                      "state": "unbound"
+                    }
+                  },
+                  {
+                    "property": "financialFlowType",
+                    "binding": {
+                      "state": "value",
+                      "ref": "Disbursement"
+                    }
+                  },
+                  {
+                    "property": "nettingBasis",
+                    "binding": {
+                      "state": "value",
+                      "ref": "Gross"
+                    }
+                  }
+                ],
+                "entities": {
+                  "destination": [
+                    "country/AFG",
+                    "country/AGO",
+                    "country/ARE",
+                    "country/ARG",
+                    "country/ATG",
+                    "country/AZE",
+                    "country/BDI",
+                    "country/BEN",
+                    "country/BFA",
+                    "country/BGD",
+                    "country/BHR",
+                    "country/BHS",
+                    "country/BLZ",
+                    "country/BOL",
+                    "country/BRA",
+                    "country/BRB",
+                    "country/BRN",
+                    "country/BTN",
+                    "country/BWA",
+                    "country/CAF",
+                    "country/CHL",
+                    "country/CHN",
+                    "country/CIV",
+                    "country/CMR",
+                    "country/COD",
+                    "country/COG",
+                    "country/COL",
+                    "country/COM",
+                    "country/CPV",
+                    "country/CRI",
+                    "country/CUB",
+                    "country/DJI",
+                    "country/DMA",
+                    "country/DOM",
+                    "country/DZA",
+                    "country/ECU",
+                    "country/EGY",
+                    "country/ERI",
+                    "country/ETH",
+                    "country/FJI",
+                    "country/FSM",
+                    "country/GAB",
+                    "country/GHA",
+                    "country/GIN",
+                    "country/GMB",
+                    "country/GNB",
+                    "country/GNQ",
+                    "country/GRD",
+                    "country/GTM",
+                    "country/GUY",
+                    "country/HND",
+                    "country/HTI",
+                    "country/IDN",
+                    "country/IND",
+                    "country/IRN",
+                    "country/IRQ",
+                    "country/JAM",
+                    "country/JOR",
+                    "country/KEN",
+                    "country/KHM",
+                    "country/KIR",
+                    "country/KNA",
+                    "country/KWT",
+                    "country/LAO",
+                    "country/LBN",
+                    "country/LBR",
+                    "country/LBY",
+                    "country/LCA",
+                    "country/LKA",
+                    "country/LSO",
+                    "country/MAR",
+                    "country/MDG",
+                    "country/MDV",
+                    "country/MHL",
+                    "country/MLI",
+                    "country/MMR",
+                    "country/MNG",
+                    "country/MOZ",
+                    "country/MRT",
+                    "country/MUS",
+                    "country/MWI",
+                    "country/MYS",
+                    "country/NAM",
+                    "country/NER",
+                    "country/NGA",
+                    "country/NIC",
+                    "country/NPL",
+                    "country/NRU",
+                    "country/OMN",
+                    "country/PAK",
+                    "country/PAN",
+                    "country/PER",
+                    "country/PHL",
+                    "country/PNG",
+                    "country/PRK",
+                    "country/PRY",
+                    "country/QAT",
+                    "country/RWA",
+                    "country/SAU",
+                    "country/SDN",
+                    "country/SEN",
+                    "country/SGP",
+                    "country/SLB",
+                    "country/SLE",
+                    "country/SLV",
+                    "country/SOM",
+                    "country/SSD",
+                    "country/STP",
+                    "country/SUR",
+                    "country/SWZ",
+                    "country/SYC",
+                    "country/SYR",
+                    "country/TCD",
+                    "country/TGO",
+                    "country/THA",
+                    "country/TJK",
+                    "country/TKM",
+                    "country/TLS",
+                    "country/TON",
+                    "country/TTO",
+                    "country/TUN",
+                    "country/TZA",
+                    "country/UGA",
+                    "country/URY",
+                    "country/VCT",
+                    "country/VEN",
+                    "country/VNM",
+                    "country/VUT",
+                    "country/WSM",
+                    "country/YEM",
+                    "country/ZAF",
+                    "country/ZMB",
+                    "country/ZWE"
+                  ],
+                  "origin": [
+                    "country/AUS",
+                    "country/AUT",
+                    "country/BEL",
+                    "country/CAN",
+                    "country/CHE",
+                    "country/CZE",
+                    "country/DEU",
+                    "country/DNK",
+                    "country/ESP",
+                    "country/EST",
+                    "country/FIN",
+                    "country/FRA",
+                    "country/GBR",
+                    "country/GRC",
+                    "country/HUN",
+                    "country/IRL",
+                    "country/ISL",
+                    "country/ITA",
+                    "country/JPN",
+                    "country/KOR",
+                    "country/LTU",
+                    "country/LUX",
+                    "country/LVA",
+                    "country/NLD",
+                    "country/NOR",
+                    "country/NZL",
+                    "country/POL",
+                    "country/PRT",
+                    "country/SVK",
+                    "country/SVN",
+                    "country/SWE",
+                    "country/USA"
+                  ]
+                },
+                "requested_window": {
+                  "kind": "range",
+                  "start_year": 1974,
+                  "end_year": 2024
+                },
+                "facets": {
+                  "provenance": {
+                    "state": "value",
+                    "ref": "provenance/ONEDAC2aBilateral"
+                  }
+                }
+              }
+            }
+          },
+          "options": {
+            "format": "parquet",
+            "bundle": false
+          }
+        }
+      },
+      "response": {
+        "status": 202,
+        "headers": {
+          "content-type": "application/json",
+          "location": "/api/datasets/operations/op_4ce8fcc01fb3d0cb0a5ad8cc978c9cff45ea5c05b321da9bc3c76152b3406cb4",
+          "retry-after": "2",
+          "x-dfo-trace-id": "fc4ebc4493f548d498bb3e339c12c7c5"
+        },
+        "json": {
+          "operation": {
+            "operation_id": "op_4ce8fcc01fb3d0cb0a5ad8cc978c9cff45ea5c05b321da9bc3c76152b3406cb4",
+            "status": "pending",
+            "poll": "/api/datasets/operations/op_4ce8fcc01fb3d0cb0a5ad8cc978c9cff45ea5c05b321da9bc3c76152b3406cb4",
+            "retry_after_ms": 1500
+          }
+        }
+      }
+    },
+    {
+      "request": {
+        "method": "GET",
+        "path": "/datasets/operations/op_4ce8fcc01fb3d0cb0a5ad8cc978c9cff45ea5c05b321da9bc3c76152b3406cb4"
+      },
+      "response": {
+        "status": 503,
+        "headers": {
+          "content-type": "application/problem+json"
+        },
+        "json": {
+          "type": "/codes/service_unavailable",
+          "title": "Service Unavailable",
+          "status": 503,
+          "detail": "The service is busy.",
+          "code": "service_unavailable",
+          "trace_id": "00000000000000000000000000000000",
+          "capability_version": "synthetic",
+          "retryable": true
+        }
+      }
+    },
+    {
+      "request": {
+        "method": "GET",
+        "path": "/datasets/operations/op_4ce8fcc01fb3d0cb0a5ad8cc978c9cff45ea5c05b321da9bc3c76152b3406cb4"
+      },
+      "response": {
+        "status": 200,
+        "headers": {
+          "content-type": "application/json",
+          "retry-after": "2",
+          "x-dfo-trace-id": "48ddcc3dff7d47d1ba30742b5787adb9"
+        },
+        "json": {
+          "operation": {
+            "operation_id": "op_4ce8fcc01fb3d0cb0a5ad8cc978c9cff45ea5c05b321da9bc3c76152b3406cb4",
+            "status": "pending",
+            "poll": "/api/datasets/operations/op_4ce8fcc01fb3d0cb0a5ad8cc978c9cff45ea5c05b321da9bc3c76152b3406cb4",
+            "retry_after_ms": 1500,
+            "progress": {
+              "rows_written": 0,
+              "estimate_rows": 101441
+            }
+          }
+        }
+      }
+    },
+    {
+      "request": {
+        "method": "GET",
+        "path": "/datasets/operations/op_4ce8fcc01fb3d0cb0a5ad8cc978c9cff45ea5c05b321da9bc3c76152b3406cb4"
+      },
+      "response": {
+        "status": 200,
+        "headers": {
+          "content-type": "application/json",
+          "retry-after": "2",
+          "x-dfo-trace-id": "b0a3dbd1e2c64281abbf999b8ae5c723"
+        },
+        "json": {
+          "operation": {
+            "operation_id": "op_4ce8fcc01fb3d0cb0a5ad8cc978c9cff45ea5c05b321da9bc3c76152b3406cb4",
+            "status": "pending",
+            "poll": "/api/datasets/operations/op_4ce8fcc01fb3d0cb0a5ad8cc978c9cff45ea5c05b321da9bc3c76152b3406cb4",
+            "retry_after_ms": 1500,
+            "progress": {
+              "rows_written": 0,
+              "estimate_rows": 101441
+            }
+          }
+        }
+      }
+    },
+    {
+      "request": {
+        "method": "GET",
+        "path": "/datasets/operations/op_4ce8fcc01fb3d0cb0a5ad8cc978c9cff45ea5c05b321da9bc3c76152b3406cb4"
+      },
+      "response": {
+        "status": 503,
+        "headers": {
+          "content-type": "application/problem+json"
+        },
+        "json": {
+          "type": "/codes/service_unavailable",
+          "title": "Service Unavailable",
+          "status": 503,
+          "detail": "The service is busy.",
+          "code": "service_unavailable",
+          "trace_id": "00000000000000000000000000000000",
+          "capability_version": "synthetic",
+          "retryable": true
+        }
+      }
+    },
+    {
+      "request": {
+        "method": "GET",
+        "path": "/datasets/operations/op_4ce8fcc01fb3d0cb0a5ad8cc978c9cff45ea5c05b321da9bc3c76152b3406cb4"
+      },
+      "response": {
+        "status": 503,
+        "headers": {
+          "content-type": "application/problem+json"
+        },
+        "json": {
+          "type": "/codes/service_unavailable",
+          "title": "Service Unavailable",
+          "status": 503,
+          "detail": "The service is busy.",
+          "code": "service_unavailable",
+          "trace_id": "00000000000000000000000000000000",
+          "capability_version": "synthetic",
+          "retryable": true
+        }
+      }
+    },
+    {
+      "request": {
+        "method": "GET",
+        "path": "/datasets/operations/op_4ce8fcc01fb3d0cb0a5ad8cc978c9cff45ea5c05b321da9bc3c76152b3406cb4"
+      },
+      "response": {
+        "status": 200,
+        "headers": {
+          "content-type": "application/json",
+          "retry-after": "2",
+          "x-dfo-trace-id": "1d7cc9218b8345c695be026783e25b4f"
+        },
+        "json": {
+          "operation": {
+            "operation_id": "op_4ce8fcc01fb3d0cb0a5ad8cc978c9cff45ea5c05b321da9bc3c76152b3406cb4",
+            "status": "pending",
+            "poll": "/api/datasets/operations/op_4ce8fcc01fb3d0cb0a5ad8cc978c9cff45ea5c05b321da9bc3c76152b3406cb4",
+            "retry_after_ms": 1500,
+            "progress": {
+              "rows_written": 0,
+              "estimate_rows": 101441
+            }
+          }
+        }
+      }
+    },
+    {
+      "request": {
+        "method": "GET",
+        "path": "/datasets/operations/op_4ce8fcc01fb3d0cb0a5ad8cc978c9cff45ea5c05b321da9bc3c76152b3406cb4"
+      },
+      "response": {
+        "status": 200,
+        "headers": {
+          "content-type": "application/json",
+          "retry-after": "2",
+          "x-dfo-trace-id": "c82af07862784d8c946f4b5d15a46880"
+        },
+        "json": {
+          "operation": {
+            "operation_id": "op_4ce8fcc01fb3d0cb0a5ad8cc978c9cff45ea5c05b321da9bc3c76152b3406cb4",
+            "status": "pending",
+            "poll": "/api/datasets/operations/op_4ce8fcc01fb3d0cb0a5ad8cc978c9cff45ea5c05b321da9bc3c76152b3406cb4",
+            "retry_after_ms": 1751,
+            "progress": {
+              "rows_written": 0,
+              "estimate_rows": 101441
+            }
+          }
+        }
+      }
+    },
+    {
+      "request": {
+        "method": "GET",
+        "path": "/datasets/operations/op_4ce8fcc01fb3d0cb0a5ad8cc978c9cff45ea5c05b321da9bc3c76152b3406cb4"
+      },
+      "response": {
+        "status": 200,
+        "headers": {
+          "content-type": "application/json",
+          "retry-after": "3",
+          "x-dfo-trace-id": "6b51cbc8d0904788a124bb597e879b01"
+        },
+        "json": {
+          "operation": {
+            "operation_id": "op_4ce8fcc01fb3d0cb0a5ad8cc978c9cff45ea5c05b321da9bc3c76152b3406cb4",
+            "status": "pending",
+            "poll": "/api/datasets/operations/op_4ce8fcc01fb3d0cb0a5ad8cc978c9cff45ea5c05b321da9bc3c76152b3406cb4",
+            "retry_after_ms": 2259,
+            "progress": {
+              "rows_written": 0,
+              "estimate_rows": 101441
+            }
+          }
+        }
+      }
+    },
+    {
+      "request": {
+        "method": "GET",
+        "path": "/datasets/operations/op_4ce8fcc01fb3d0cb0a5ad8cc978c9cff45ea5c05b321da9bc3c76152b3406cb4"
+      },
+      "response": {
+        "status": 200,
+        "headers": {
+          "content-type": "application/json",
+          "retry-after": "3",
+          "x-dfo-trace-id": "0074a091b65c446dba22e3b4bef6f3d6"
+        },
+        "json": {
+          "operation": {
+            "operation_id": "op_4ce8fcc01fb3d0cb0a5ad8cc978c9cff45ea5c05b321da9bc3c76152b3406cb4",
+            "status": "pending",
+            "poll": "/api/datasets/operations/op_4ce8fcc01fb3d0cb0a5ad8cc978c9cff45ea5c05b321da9bc3c76152b3406cb4",
+            "retry_after_ms": 2860,
+            "progress": {
+              "rows_written": 0,
+              "estimate_rows": 101441
+            }
+          }
+        }
+      }
+    },
+    {
+      "request": {
+        "method": "GET",
+        "path": "/datasets/operations/op_4ce8fcc01fb3d0cb0a5ad8cc978c9cff45ea5c05b321da9bc3c76152b3406cb4"
+      },
+      "response": {
+        "status": 200,
+        "headers": {
+          "content-type": "application/json",
+          "retry-after": "4",
+          "x-dfo-trace-id": "e0b05b5ab12143a283c80db1fded0365"
+        },
+        "json": {
+          "operation": {
+            "operation_id": "op_4ce8fcc01fb3d0cb0a5ad8cc978c9cff45ea5c05b321da9bc3c76152b3406cb4",
+            "status": "pending",
+            "poll": "/api/datasets/operations/op_4ce8fcc01fb3d0cb0a5ad8cc978c9cff45ea5c05b321da9bc3c76152b3406cb4",
+            "retry_after_ms": 3612,
+            "progress": {
+              "rows_written": 0,
+              "estimate_rows": 101441
+            }
+          }
+        }
+      }
+    },
+    {
+      "request": {
+        "method": "GET",
+        "path": "/datasets/operations/op_4ce8fcc01fb3d0cb0a5ad8cc978c9cff45ea5c05b321da9bc3c76152b3406cb4"
+      },
+      "response": {
+        "status": 200,
+        "headers": {
+          "content-type": "application/json",
+          "retry-after": "5",
+          "x-dfo-trace-id": "80cff9fb46924bc080777933c693e051"
+        },
+        "json": {
+          "operation": {
+            "operation_id": "op_4ce8fcc01fb3d0cb0a5ad8cc978c9cff45ea5c05b321da9bc3c76152b3406cb4",
+            "status": "pending",
+            "poll": "/api/datasets/operations/op_4ce8fcc01fb3d0cb0a5ad8cc978c9cff45ea5c05b321da9bc3c76152b3406cb4",
+            "retry_after_ms": 4571,
+            "progress": {
+              "rows_written": 0,
+              "estimate_rows": 101441
+            }
+          }
+        }
+      }
+    },
+    {
+      "request": {
+        "method": "GET",
+        "path": "/datasets/operations/op_4ce8fcc01fb3d0cb0a5ad8cc978c9cff45ea5c05b321da9bc3c76152b3406cb4"
+      },
+      "response": {
+        "status": 200,
+        "headers": {
+          "content-type": "application/json",
+          "retry-after": "6",
+          "x-dfo-trace-id": "3aee909005504cbc945f42a827db7fb9"
+        },
+        "json": {
+          "operation": {
+            "operation_id": "op_4ce8fcc01fb3d0cb0a5ad8cc978c9cff45ea5c05b321da9bc3c76152b3406cb4",
+            "status": "pending",
+            "poll": "/api/datasets/operations/op_4ce8fcc01fb3d0cb0a5ad8cc978c9cff45ea5c05b321da9bc3c76152b3406cb4",
+            "retry_after_ms": 5770,
+            "progress": {
+              "rows_written": 0,
+              "estimate_rows": 101441
+            }
+          }
+        }
+      }
+    },
+    {
+      "request": {
+        "method": "GET",
+        "path": "/datasets/operations/op_4ce8fcc01fb3d0cb0a5ad8cc978c9cff45ea5c05b321da9bc3c76152b3406cb4"
+      },
+      "response": {
+        "status": 200,
+        "headers": {
+          "content-type": "application/json",
+          "retry-after": "8",
+          "x-dfo-trace-id": "ee68b5c719914e0bade49987cc955fae"
+        },
+        "json": {
+          "operation": {
+            "operation_id": "op_4ce8fcc01fb3d0cb0a5ad8cc978c9cff45ea5c05b321da9bc3c76152b3406cb4",
+            "status": "pending",
+            "poll": "/api/datasets/operations/op_4ce8fcc01fb3d0cb0a5ad8cc978c9cff45ea5c05b321da9bc3c76152b3406cb4",
+            "retry_after_ms": 7272,
+            "progress": {
+              "rows_written": 0,
+              "estimate_rows": 101441
+            }
+          }
+        }
+      }
+    },
+    {
+      "request": {
+        "method": "GET",
+        "path": "/datasets/operations/op_4ce8fcc01fb3d0cb0a5ad8cc978c9cff45ea5c05b321da9bc3c76152b3406cb4"
+      },
+      "response": {
+        "status": 200,
+        "headers": {
+          "content-type": "application/json",
+          "retry-after": "8",
+          "x-dfo-trace-id": "137638e82286402daaa0fe030d92b56b"
+        },
+        "json": {
+          "operation": {
+            "operation_id": "op_4ce8fcc01fb3d0cb0a5ad8cc978c9cff45ea5c05b321da9bc3c76152b3406cb4",
+            "status": "pending",
+            "poll": "/api/datasets/operations/op_4ce8fcc01fb3d0cb0a5ad8cc978c9cff45ea5c05b321da9bc3c76152b3406cb4",
+            "retry_after_ms": 8000,
+            "progress": {
+              "rows_written": 0,
+              "estimate_rows": 101441
+            }
+          }
+        }
+      }
+    },
+    {
+      "request": {
+        "method": "GET",
+        "path": "/datasets/operations/op_4ce8fcc01fb3d0cb0a5ad8cc978c9cff45ea5c05b321da9bc3c76152b3406cb4"
+      },
+      "response": {
+        "status": 200,
+        "headers": {
+          "content-type": "application/json",
+          "retry-after": "8",
+          "x-dfo-trace-id": "669d90909d954cbbb06bba52f0d554d8"
+        },
+        "json": {
+          "operation": {
+            "operation_id": "op_4ce8fcc01fb3d0cb0a5ad8cc978c9cff45ea5c05b321da9bc3c76152b3406cb4",
+            "status": "running",
+            "poll": "/api/datasets/operations/op_4ce8fcc01fb3d0cb0a5ad8cc978c9cff45ea5c05b321da9bc3c76152b3406cb4",
+            "retry_after_ms": 8000,
+            "progress": {
+              "rows_written": 101441,
+              "estimate_rows": 101441
+            }
+          }
+        }
+      }
+    },
+    {
+      "request": {
+        "method": "GET",
+        "path": "/datasets/operations/op_4ce8fcc01fb3d0cb0a5ad8cc978c9cff45ea5c05b321da9bc3c76152b3406cb4"
+      },
+      "response": {
+        "status": 200,
+        "headers": {
+          "content-type": "application/json",
+          "x-dfo-trace-id": "7d28e821c7974fec8de765f8ec6348ae"
+        },
+        "json": {
+          "operation": {
+            "operation_id": "op_4ce8fcc01fb3d0cb0a5ad8cc978c9cff45ea5c05b321da9bc3c76152b3406cb4",
+            "status": "done"
+          },
+          "manifest": {
+            "schema_version": 1,
+            "definition": {
+              "schema_version": 1,
+              "spec_id": "spec_1d7dc3133fa5679ab60c42d624abe89d",
+              "identity": {
+                "shape": {
+                  "kind": "statvar_schema",
+                  "stat_type": "measuredValue",
+                  "population_type": "FinancialFlow",
+                  "measured_property": "amount",
+                  "measurement_qualifier": "Nominal"
+                },
+                "slots": [
+                  {
+                    "binding": {
+                      "ref": "DAC2aAidType206",
+                      "state": "value"
+                    },
+                    "property": "dac2aAidType"
+                  },
+                  {
+                    "binding": {
+                      "state": "unbound"
+                    },
+                    "property": "dacTypeOfFinance"
+                  },
+                  {
+                    "binding": {
+                      "ref": "Disbursement",
+                      "state": "value"
+                    },
+                    "property": "financialFlowType"
+                  },
+                  {
+                    "binding": {
+                      "ref": "Gross",
+                      "state": "value"
+                    },
+                    "property": "nettingBasis"
+                  }
+                ],
+                "facets": {
+                  "provenance": {
+                    "ref": "provenance/ONEDAC2aBilateral",
+                    "state": "value"
+                  }
+                },
+                "entities": {
+                  "origin": [
+                    "country/AUS",
+                    "country/AUT",
+                    "country/BEL",
+                    "country/CAN",
+                    "country/CHE",
+                    "country/CZE",
+                    "country/DEU",
+                    "country/DNK",
+                    "country/ESP",
+                    "country/EST",
+                    "country/FIN",
+                    "country/FRA",
+                    "country/GBR",
+                    "country/GRC",
+                    "country/HUN",
+                    "country/IRL",
+                    "country/ISL",
+                    "country/ITA",
+                    "country/JPN",
+                    "country/KOR",
+                    "country/LTU",
+                    "country/LUX",
+                    "country/LVA",
+                    "country/NLD",
+                    "country/NOR",
+                    "country/NZL",
+                    "country/POL",
+                    "country/PRT",
+                    "country/SVK",
+                    "country/SVN",
+                    "country/SWE",
+                    "country/USA"
+                  ],
+                  "destination": [
+                    "country/AFG",
+                    "country/AGO",
+                    "country/ARE",
+                    "country/ARG",
+                    "country/ATG",
+                    "country/AZE",
+                    "country/BDI",
+                    "country/BEN",
+                    "country/BFA",
+                    "country/BGD",
+                    "country/BHR",
+                    "country/BHS",
+                    "country/BLZ",
+                    "country/BOL",
+                    "country/BRA",
+                    "country/BRB",
+                    "country/BRN",
+                    "country/BTN",
+                    "country/BWA",
+                    "country/CAF",
+                    "country/CHL",
+                    "country/CHN",
+                    "country/CIV",
+                    "country/CMR",
+                    "country/COD",
+                    "country/COG",
+                    "country/COL",
+                    "country/COM",
+                    "country/CPV",
+                    "country/CRI",
+                    "country/CUB",
+                    "country/DJI",
+                    "country/DMA",
+                    "country/DOM",
+                    "country/DZA",
+                    "country/ECU",
+                    "country/EGY",
+                    "country/ERI",
+                    "country/ETH",
+                    "country/FJI",
+                    "country/FSM",
+                    "country/GAB",
+                    "country/GHA",
+                    "country/GIN",
+                    "country/GMB",
+                    "country/GNB",
+                    "country/GNQ",
+                    "country/GRD",
+                    "country/GTM",
+                    "country/GUY",
+                    "country/HND",
+                    "country/HTI",
+                    "country/IDN",
+                    "country/IND",
+                    "country/IRN",
+                    "country/IRQ",
+                    "country/JAM",
+                    "country/JOR",
+                    "country/KEN",
+                    "country/KHM",
+                    "country/KIR",
+                    "country/KNA",
+                    "country/KWT",
+                    "country/LAO",
+                    "country/LBN",
+                    "country/LBR",
+                    "country/LBY",
+                    "country/LCA",
+                    "country/LKA",
+                    "country/LSO",
+                    "country/MAR",
+                    "country/MDG",
+                    "country/MDV",
+                    "country/MHL",
+                    "country/MLI",
+                    "country/MMR",
+                    "country/MNG",
+                    "country/MOZ",
+                    "country/MRT",
+                    "country/MUS",
+                    "country/MWI",
+                    "country/MYS",
+                    "country/NAM",
+                    "country/NER",
+                    "country/NGA",
+                    "country/NIC",
+                    "country/NPL",
+                    "country/NRU",
+                    "country/OMN",
+                    "country/PAK",
+                    "country/PAN",
+                    "country/PER",
+                    "country/PHL",
+                    "country/PNG",
+                    "country/PRK",
+                    "country/PRY",
+                    "country/QAT",
+                    "country/RWA",
+                    "country/SAU",
+                    "country/SDN",
+                    "country/SEN",
+                    "country/SGP",
+                    "country/SLB",
+                    "country/SLE",
+                    "country/SLV",
+                    "country/SOM",
+                    "country/SSD",
+                    "country/STP",
+                    "country/SUR",
+                    "country/SWZ",
+                    "country/SYC",
+                    "country/SYR",
+                    "country/TCD",
+                    "country/TGO",
+                    "country/THA",
+                    "country/TJK",
+                    "country/TKM",
+                    "country/TLS",
+                    "country/TON",
+                    "country/TTO",
+                    "country/TUN",
+                    "country/TZA",
+                    "country/UGA",
+                    "country/URY",
+                    "country/VCT",
+                    "country/VEN",
+                    "country/VNM",
+                    "country/VUT",
+                    "country/WSM",
+                    "country/YEM",
+                    "country/ZAF",
+                    "country/ZMB",
+                    "country/ZWE"
+                  ]
+                },
+                "identity_version": "spec1",
+                "requested_window": {
+                  "kind": "range",
+                  "end_year": 2024,
+                  "start_year": 1974
+                }
+              }
+            },
+            "content_version": "cv_0e9b6bbb5ebecd8573b746f8e72d123c",
+            "prepared_at": "2026-12-05T08:37:14Z",
+            "coverage": {
+              "rows": 101441,
+              "dimensions": [
+                {
+                  "label": "financingProvider",
+                  "count": 32,
+                  "axis": "origin",
+                  "noun": {
+                    "singular": "provider",
+                    "plural": "providers"
+                  }
+                },
+                {
+                  "label": "financingRecipient",
+                  "count": 133,
+                  "axis": "destination",
+                  "noun": {
+                    "singular": "recipient",
+                    "plural": "recipients"
+                  }
+                },
+                {
+                  "label": "years",
+                  "count": 51
+                }
+              ],
+              "window": {
+                "kind": "range",
+                "origin": "query",
+                "end_year": 2024,
+                "start_year": 1974
+              },
+              "held_back": [
+                {
+                  "kind": "partial",
+                  "served": false,
+                  "source": "provenance/OECDDAC2A",
+                  "source_name": "OECD DAC2A",
+                  "start_year": 2025,
+                  "end_year": 2025,
+                  "reported_share": {
+                    "basis": "value",
+                    "share": 0.006970033889122854,
+                    "against": 2024
+                  }
+                }
+              ]
+            },
+            "citation": {
+              "text": "OECD DAC2A (2026), via the Development Finance Observatory",
+              "sources": [
+                {
+                  "ref": "provenance/OECDDAC2A",
+                  "label": "OECD DAC2A",
+                  "license": "OECD Terms and Conditions",
+                  "license_type": "OECDTermsAndConditions",
+                  "license_url": "https://www.oecd.org/en/about/terms-conditions.html",
+                  "url": "https://data-explorer.oecd.org/vis?tm=dac2a&pg=0&snb=1&df[ds]=dsDisseminateFinalDMZ&df[id]=DSD_DAC2%40DF_DAC2A&df[ag]=OECD.DCD.FSD&df[vs]=1.6&dq=.DPGC.206.USD.Q&lom=LASTNPERIODS&lo=5&to[TIME_PERIOD]=false&isAvailabilityDisabled=false&page=0",
+                  "source": {
+                    "ref": "dc/s/OrganisationForEconomicCo-operationAndDevelopmentOecd",
+                    "label": "Organisation for Economic Co-operation and Development (OECD)"
+                  },
+                  "data_commons": {
+                    "id": "dfo",
+                    "label": "Development Finance Observatory"
+                  },
+                  "documentation": {
+                    "publisher": "Organisation for Economic Co-operation and Development (OECD)",
+                    "description": "DAC2A is the OECD Development Assistance Committee's table of ODA disbursements by donor and recipient country or region. It covers bilateral donors and multilateral agencies reporting their own outflows, and includes the OECD's estimate of each donor's core multilateral contributions attributed to recipients.",
+                    "source_data_url": "https://webfs-dcd.oecd.org/files/dotStat/DSD_DAC2/Table2a_Data.zip",
+                    "attribution": "OECD (2026), OECD DAC2A, OECD Data Explorer, https://webfs-dcd.oecd.org/files/dotStat/DSD_DAC2/Table2a_Data.zip (accessed on 2026-10-12)",
+                    "update_cadence": "Quarterly",
+                    "last_update": "2026-10-29",
+                    "years_covered": "1960-2025",
+                    "granularity": "Annual, by provider and recipient",
+                    "currencies": [
+                      "USD"
+                    ],
+                    "transformation_log": [
+                      {
+                        "transformation": "Download the source data",
+                        "description": "The OECD publishes DAC2A in April, June, September and December. The complete table is downloaded from the OECD each time it is republished, and replaces the previous copy, so the data reflects the OECD's latest release."
+                      },
+                      {
+                        "transformation": "Mark the partial year",
+                        "description": "The OECD publishes data for a year as donors report it, and its final release in December of the following year covers every donor. Until then, the year is partial. The pipeline publishes it, and the import's provenance names it in `partialObservationDate`."
+                      },
+                      {
+                        "transformation": "Standardise providers and recipients",
+                        "description": "Provider and recipient codes are standardised to Data Commons IDs used across the platform, so data can be compared across datasets. The totals DAC2A reports for groups of providers, such as all DAC countries, and for groups of recipients, such as regions and income groups, are included as providers and recipients of their own. Where two provider codes name the same organisation and report the same figures, the figures are counted once. Where two recipient codes name the same organisation, such as IDA and IDA's Multilateral Debt Relief Initiative, their flows are added."
+                      },
+                      {
+                        "transformation": "Select figures",
+                        "description": "Only figures in current US dollars are included, not constant US dollars. Only flows to recipients on Part I of the DAC List are included: the developing countries, and the multilateral organisations DAC2A reports as recipients, such as development banks and UN agencies. Flows to Part II recipients, the countries in transition, are excluded."
+                      },
+                      {
+                        "transformation": "Convert to whole units",
+                        "description": "DAC2A reports amounts in millions, which are converted to whole units. ODA per person and ODA as a share of GNI are kept as reported."
+                      },
+                      {
+                        "transformation": "Select dimensions",
+                        "description": "Each figure is reported by year, provider, recipient and type of aid, such as grants, repayments, interest received, or debt forgiven or rescheduled. DAC2A is a table of disbursements, so every figure, repayments and interest included, is recorded as a disbursement. Figures are marked as gross or net, except where DAC2A does not say which, and as grants or non-grants where the type of aid is wholly one or the other. Imputed multilateral ODA, the OECD's estimate of each provider's share of multilateral organisations' ODA, is marked as modelled. ODA as a share of GNI records the recipient's GNI as its denominator, and ODA per person records the recipient's population."
+                      }
+                    ],
+                    "version_history": [
+                      {
+                        "date": "2026-10-29",
+                        "title": "Partial year published, marked as partial",
+                        "changes": [
+                          {
+                            "kind": "changed",
+                            "note": "The partial year, which only some donors have reported ahead of the OECD's final release in December, is included, and the import's provenance marks it with `partialObservationDate`."
+                          }
+                        ]
+                      },
+                      {
+                        "date": "2026-10-15",
+                        "title": "Partial year excluded",
+                        "changes": [
+                          {
+                            "kind": "changed",
+                            "note": "The partial year, which only some donors have reported ahead of the OECD's final release in December, is excluded."
+                          }
+                        ]
+                      },
+                      {
+                        "date": "2026-10-14",
+                        "title": "First release",
+                        "changes": [
+                          {
+                            "kind": "added",
+                            "note": "ODA disbursements by donor and recipient country or region, including the OECD's imputed multilateral contributions, and ODA per person and as a share of recipient GNI."
+                          }
+                        ]
+                      }
+                    ]
+                  },
+                  "licence": "OECD Terms and Conditions",
+                  "licence_type": "OECDTermsAndConditions",
+                  "licence_url": "https://www.oecd.org/en/about/terms-conditions.html"
+                }
+              ]
+            },
+            "trace": {
+              "facets": [
+                {
+                  "ref": "provenance/ONEDAC2aBilateral",
+                  "axis": "provenance",
+                  "basis": "bound",
+                  "default_policy": null,
+                  "selection_reason": "the composite OECD DAC2a",
+                  "dispatch_facet_id": "provenance/ONEDAC2aBilateral",
+                  "default_policy_version": null
+                },
+                {
+                  "ref": null,
+                  "axis": "measurementMethod",
+                  "basis": "deployment_fallback",
+                  "default_policy": "dfo/facet-policy/most-observations",
+                  "selection_reason": "absent_on_selected_facet",
+                  "dispatch_facet_id": "1962969911839422253",
+                  "default_policy_version": "1"
+                },
+                {
+                  "ref": "CurrencyUSD",
+                  "axis": "unit",
+                  "basis": "deployment_fallback",
+                  "default_policy": "dfo/facet-policy/most-observations",
+                  "selection_reason": "sole_candidate",
+                  "dispatch_facet_id": "1962969911839422253",
+                  "default_policy_version": "1"
+                }
+              ],
+              "components": [
+                {
+                  "role": "bilateral",
+                  "rows": 101441,
+                  "facets": [
+                    {
+                      "ref": "provenance/OECDDAC2A",
+                      "axis": "provenance",
+                      "basis": "deployment_fallback",
+                      "default_policy": "dfo/facet-policy/most-observations",
+                      "selection_reason": "sole_candidate",
+                      "dispatch_facet_id": "1962969911839422253",
+                      "default_policy_version": "1"
+                    },
+                    {
+                      "ref": null,
+                      "axis": "measurementMethod",
+                      "basis": "deployment_fallback",
+                      "default_policy": "dfo/facet-policy/most-observations",
+                      "selection_reason": "absent_on_selected_facet",
+                      "dispatch_facet_id": "1962969911839422253",
+                      "default_policy_version": "1"
+                    },
+                    {
+                      "ref": "CurrencyUSD",
+                      "axis": "unit",
+                      "basis": "deployment_fallback",
+                      "default_policy": "dfo/facet-policy/most-observations",
+                      "selection_reason": "sole_candidate",
+                      "dispatch_facet_id": "1962969911839422253",
+                      "default_policy_version": "1"
+                    }
+                  ],
+                  "periods": [
+                    [
+                      1974,
+                      2024
+                    ]
+                  ],
+                  "warnings": [],
+                  "stat_vars": [
+                    "dcid:Amount_FinancialFlow_Gross_Disbursement_DAC2aAidType206_Nominal"
+                  ],
+                  "zero_rows": 0,
+                  "provenance": "provenance/OECDDAC2A",
+                  "dropped_years": [],
+                  "content_version": "cv_4dbbfe419f39f6ded6384a191a69e0ea"
+                }
+              ],
+              "applied_window": {
+                "kind": "range",
+                "origin": "query",
+                "end_year": 2024,
+                "start_year": 1974
+              },
+              "graph_revision": "dfo-dev-dc-datacommons-service-00310-zgp",
+              "normalisations": [],
+              "code_index_stamp": {
+                "exported_at": "2026-12-04T00:39:56Z",
+                "content_hash": "ed5a4337b74b4e6e8ef1e0ea6a31426b6392973336e2adf4308952de7ac9baec",
+                "graph_endpoint": "graph_release"
+              },
+              "source_revisions": [
+                {
+                  "source": "provenance/OECDDAC2A",
+                  "revision": "2026-10-29"
+                }
+              ],
+              "capability_version": "dset_c8880e9f19fef787",
+              "materialiser_build": "878b296db47924891d0f19ad88e2adb790e2ddc5",
+              "resolved_stat_vars": [
+                {
+                  "ref": "dcid:Amount_FinancialFlow_Gross_Disbursement_DAC2aAidType206_Nominal",
+                  "roles": [
+                    "financingProvider",
+                    "financingRecipient"
+                  ],
+                  "observation_count": 101441
+                }
+              ],
+              "family_member_count": null,
+              "family_member_digest": null,
+              "frame_grammar_version": "1.3.0",
+              "origin_catalogue_build_id": "20261203T133501Z-e1926125",
+              "served_from": "materialise",
+              "confirmed_at": "2026-12-05T08:37:14.685109+00:00"
+            },
+            "warnings": [],
+            "diagnostics": [
+              {
+                "code": "processing_level_undeclared",
+                "severity": "info",
+                "message": "A source StatVar lacks a processing-level declaration; the citation credits the source and omits the processing qualifier."
+              }
+            ],
+            "artifacts": [
+              {
+                "artifact_digest": "sha256:cc0b1e161439852ca17a8ce945c96198e3cc6a4645704bb8a772e2e473056f32",
+                "rendering": {
+                  "bundle": false,
+                  "format": "parquet",
+                  "layout": 5
+                },
+                "bytes": 449506,
+                "media_type": "application/vnd.apache.parquet",
+                "created_at": "2026-12-05T08:37:16.408041+00:00",
+                "tier": "working",
+                "url": "/api/datasets/spec_1d7dc3133fa5679ab60c42d624abe89d/cv_0e9b6bbb5ebecd8573b746f8e72d123c/files/sha256:cc0b1e161439852ca17a8ce945c96198e3cc6a4645704bb8a772e2e473056f32",
+                "enrichment_stamp": "0105897a691f7cf06ab46a6e6d945f4da02cdbc07e1e5e545a0bafc4e88d5d37"
+              },
+              {
+                "artifact_digest": "sha256:e636e66269aaa57038ac0bea4f110ce9f4e1cf3a29e5891c8ce5c944a7c48f3f",
+                "rendering": {
+                  "statistics": "series"
+                },
+                "bytes": 146583,
+                "media_type": "application/vnd.apache.parquet",
+                "created_at": "2026-12-05T08:37:14.294668+00:00",
+                "tier": "working",
+                "url": "/api/datasets/spec_1d7dc3133fa5679ab60c42d624abe89d/cv_0e9b6bbb5ebecd8573b746f8e72d123c/files/sha256:e636e66269aaa57038ac0bea4f110ce9f4e1cf3a29e5891c8ce5c944a7c48f3f"
+              }
+            ],
+            "series_count": 3654,
+            "output_options": {
+              "capability_version": "dset_c8880e9f19fef787",
+              "columns": [
+                {
+                  "name": "stat_var",
+                  "kind": "grain",
+                  "droppable": false,
+                  "distinct": 1
+                },
+                {
+                  "name": "financingProvider",
+                  "kind": "role",
+                  "droppable": false,
+                  "distinct": 32
+                },
+                {
+                  "name": "financingRecipient",
+                  "kind": "role",
+                  "droppable": false,
+                  "distinct": 133
+                },
+                {
+                  "name": "time_period",
+                  "kind": "grain",
+                  "droppable": false,
+                  "distinct": 51
+                },
+                {
+                  "name": "value",
+                  "kind": "value",
+                  "droppable": true
+                },
+                {
+                  "name": "unit",
+                  "kind": "unit",
+                  "droppable": false,
+                  "distinct": 1
+                },
+                {
+                  "name": "measurementMethod",
+                  "kind": "facet",
+                  "droppable": true,
+                  "distinct": 1
+                },
+                {
+                  "name": "provenance",
+                  "kind": "facet",
+                  "droppable": false,
+                  "distinct": 1
+                },
+                {
+                  "name": "status",
+                  "kind": "status",
+                  "droppable": true
+                }
+              ],
+              "formats": [
+                {
+                  "name": "csv",
+                  "state": "available"
+                },
+                {
+                  "name": "xlsx",
+                  "state": "available"
+                },
+                {
+                  "name": "parquet",
+                  "state": "available"
+                }
+              ],
+              "bundle": {
+                "state": "available"
+              },
+              "enrichments": [
+                {
+                  "column": "financingProvider",
+                  "field": "iso3",
+                  "token": "financingProvider_iso3",
+                  "state": "available",
+                  "coverage": {
+                    "entities": 32,
+                    "covered": 32
+                  },
+                  "missing": [],
+                  "truncated": false,
+                  "in_long_layout": false
+                },
+                {
+                  "column": "financingProvider",
+                  "field": "iso2",
+                  "token": "financingProvider_iso2",
+                  "state": "available",
+                  "coverage": {
+                    "entities": 32,
+                    "covered": 32
+                  },
+                  "missing": [],
+                  "truncated": false,
+                  "in_long_layout": false
+                },
+                {
+                  "column": "financingProvider",
+                  "field": "label",
+                  "token": "financingProvider_label",
+                  "state": "available",
+                  "coverage": {
+                    "entities": 32,
+                    "covered": 32
+                  },
+                  "missing": [],
+                  "truncated": false,
+                  "in_long_layout": true
+                },
+                {
+                  "column": "financingProvider",
+                  "field": "type",
+                  "token": "financingProvider_type",
+                  "state": "available",
+                  "coverage": {
+                    "entities": 32,
+                    "covered": 32
+                  },
+                  "missing": [],
+                  "truncated": false,
+                  "in_long_layout": false
+                },
+                {
+                  "column": "financingProvider",
+                  "field": "party_kind",
+                  "token": "financingProvider_party_kind",
+                  "state": "available",
+                  "coverage": {
+                    "entities": 32,
+                    "covered": 32
+                  },
+                  "missing": [],
+                  "truncated": false,
+                  "in_long_layout": true
+                },
+                {
+                  "column": "financingProvider",
+                  "field": "party_class",
+                  "token": "financingProvider_party_class",
+                  "state": "available",
+                  "coverage": {
+                    "entities": 32,
+                    "covered": 32
+                  },
+                  "missing": [],
+                  "truncated": false,
+                  "in_long_layout": true
+                },
+                {
+                  "column": "financingProvider",
+                  "field": "party_whole",
+                  "token": "financingProvider_party_whole",
+                  "state": "available",
+                  "coverage": {
+                    "entities": 32,
+                    "covered": 32
+                  },
+                  "missing": [],
+                  "truncated": false,
+                  "in_long_layout": true
+                },
+                {
+                  "column": "financingRecipient",
+                  "field": "iso3",
+                  "token": "financingRecipient_iso3",
+                  "state": "available",
+                  "coverage": {
+                    "entities": 133,
+                    "covered": 133
+                  },
+                  "missing": [],
+                  "truncated": false,
+                  "in_long_layout": false
+                },
+                {
+                  "column": "financingRecipient",
+                  "field": "iso2",
+                  "token": "financingRecipient_iso2",
+                  "state": "partial",
+                  "reason": "enrichment_unavailable",
+                  "coverage": {
+                    "entities": 133,
+                    "covered": 132
+                  },
+                  "missing": [
+                    {
+                      "ref": "country/SSD",
+                      "label": "South Sudan"
+                    }
+                  ],
+                  "truncated": false,
+                  "in_long_layout": false
+                },
+                {
+                  "column": "financingRecipient",
+                  "field": "label",
+                  "token": "financingRecipient_label",
+                  "state": "available",
+                  "coverage": {
+                    "entities": 133,
+                    "covered": 133
+                  },
+                  "missing": [],
+                  "truncated": false,
+                  "in_long_layout": true
+                },
+                {
+                  "column": "financingRecipient",
+                  "field": "type",
+                  "token": "financingRecipient_type",
+                  "state": "available",
+                  "coverage": {
+                    "entities": 133,
+                    "covered": 133
+                  },
+                  "missing": [],
+                  "truncated": false,
+                  "in_long_layout": false
+                },
+                {
+                  "column": "financingRecipient",
+                  "field": "party_kind",
+                  "token": "financingRecipient_party_kind",
+                  "state": "available",
+                  "coverage": {
+                    "entities": 133,
+                    "covered": 133
+                  },
+                  "missing": [],
+                  "truncated": false,
+                  "in_long_layout": true
+                },
+                {
+                  "column": "financingRecipient",
+                  "field": "party_class",
+                  "token": "financingRecipient_party_class",
+                  "state": "available",
+                  "coverage": {
+                    "entities": 133,
+                    "covered": 133
+                  },
+                  "missing": [],
+                  "truncated": false,
+                  "in_long_layout": true
+                },
+                {
+                  "column": "financingRecipient",
+                  "field": "party_whole",
+                  "token": "financingRecipient_party_whole",
+                  "state": "available",
+                  "coverage": {
+                    "entities": 133,
+                    "covered": 133
+                  },
+                  "missing": [],
+                  "truncated": false,
+                  "in_long_layout": true
+                }
+              ],
+              "long_layout_defaults": [
+                "financingProvider_label",
+                "financingProvider_kind",
+                "financingRecipient_label",
+                "financingRecipient_kind"
+              ],
+              "long_layout_totals": [],
+              "pivots": [
+                {
+                  "index": "financingProvider",
+                  "columns": "financingRecipient",
+                  "state": "unavailable",
+                  "reason": "pivot_not_unique",
+                  "varying": [
+                    {
+                      "column": "time_period",
+                      "distinct": 51
+                    }
+                  ]
+                },
+                {
+                  "index": "financingProvider",
+                  "columns": "time_period",
+                  "state": "unavailable",
+                  "reason": "pivot_not_unique",
+                  "varying": [
+                    {
+                      "column": "financingRecipient",
+                      "distinct": 133
+                    }
+                  ]
+                },
+                {
+                  "index": "financingRecipient",
+                  "columns": "financingProvider",
+                  "state": "unavailable",
+                  "reason": "pivot_not_unique",
+                  "varying": [
+                    {
+                      "column": "time_period",
+                      "distinct": 51
+                    }
+                  ]
+                },
+                {
+                  "index": "financingRecipient",
+                  "columns": "time_period",
+                  "state": "unavailable",
+                  "reason": "pivot_not_unique",
+                  "varying": [
+                    {
+                      "column": "financingProvider",
+                      "distinct": 32
+                    }
+                  ]
+                },
+                {
+                  "index": "time_period",
+                  "columns": "financingProvider",
+                  "state": "unavailable",
+                  "reason": "pivot_not_unique",
+                  "varying": [
+                    {
+                      "column": "financingRecipient",
+                      "distinct": 133
+                    }
+                  ]
+                },
+                {
+                  "index": "time_period",
+                  "columns": "financingRecipient",
+                  "state": "unavailable",
+                  "reason": "pivot_not_unique",
+                  "varying": [
+                    {
+                      "column": "financingProvider",
+                      "distinct": 32
+                    }
+                  ]
+                }
+              ],
+              "groupby": {
+                "state": "available",
+                "axes": []
+              }
+            },
+            "series_coverage_stamp": "f11c1f2dee6ecfc2b065184da77b9afd858c338afc975b60aa45e64cccef65ae",
+            "retention": {
+              "pinned": false,
+              "held_until": "2027-01-04T08:37:14.294884Z"
+            }
+          }
+        }
+      }
+    },
+    {
+      "request": {
+        "method": "GET",
+        "origin_path": "/api/datasets/spec_1d7dc3133fa5679ab60c42d624abe89d/cv_0e9b6bbb5ebecd8573b746f8e72d123c/files/sha256:cc0b1e161439852ca17a8ce945c96198e3cc6a4645704bb8a772e2e473056f32"
+      },
+      "response": {
+        "status": 302,
+        "headers": {
+          "content-type": "text/html",
+          "location": "https://storage.googleapis.com/dev-fin-observatory-datasets-working/sha256%3Acc0b1e161439852ca17a8ce945c96198e3cc6a4645704bb8a772e2e473056f32?X-Goog-Signature=redacted",
+          "x-dfo-trace-id": "3cc56f236fe14574a465dccc85a321c7"
+        }
+      }
+    },
+    {
+      "request": {
+        "method": "GET",
+        "url": "https://storage.googleapis.com/dev-fin-observatory-datasets-working/sha256%3Acc0b1e161439852ca17a8ce945c96198e3cc6a4645704bb8a772e2e473056f32?X-Goog-Signature=redacted"
+      },
+      "response": {
+        "status": 200,
+        "headers": {
+          "content-type": "application/vnd.apache.parquet"
+        },
+        "body_file": "mint-async-build.parquet"
+      }
+    }
+  ],
+  "expect": [
+    {
+      "dataset": {
+        "rows": 101441,
+        "columns": [
+          "time_period",
+          "financingProvider_label",
+          "financingRecipient_label",
+          "value",
+          "unit_label",
+          "provenance_label",
+          "financingProvider",
+          "financingRecipient",
+          "stat_var_label",
+          "financingProvider_kind",
+          "financingRecipient_kind",
+          "unit",
+          "currency",
+          "price_basis",
+          "base_year",
+          "measurementMethod",
+          "measurementMethod_label",
+          "provenance",
+          "stat_var"
+        ],
+        "complete": true,
+        "members": [
+          {
+            "parts": [],
+            "spec_id": "spec_1d7dc3133fa5679ab60c42d624abe89d",
+            "content_version": "cv_0e9b6bbb5ebecd8573b746f8e72d123c",
+            "sentence": "Gross disbursements (bilateral flows) to the 133 Group of 77 members from the 32 OECD Development Assistance Committee members for official development assistance, 1974 to 2024. Current US dollars · OECD DAC2a."
+          }
+        ],
+        "missing": [],
+        "long_builds": [
+          {
+            "operation_id": "op_4ce8fcc01fb3d0cb0a5ad8cc978c9cff45ea5c05b321da9bc3c76152b3406cb4",
+            "poll_waits": [
+              1.5,
+              1.5,
+              1.5,
+              1.5,
+              1.5,
+              1.5,
+              1.5,
+              1.751,
+              2.259,
+              2.86,
+              3.612,
+              4.571,
+              5.77,
+              7.272,
+              8.0,
+              8.0
+            ],
+            "resubmissions": 0
+          }
+        ]
+      }
+    }
+  ]
+}

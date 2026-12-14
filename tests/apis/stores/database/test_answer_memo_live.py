@@ -89,6 +89,25 @@ def test_priority_retention_replacement_and_purge(store):
     asyncio.run(run())
 
 
+def test_candidate_order_and_metadata_survive_binary_and_empty_payloads(store):
+    async def run():
+        versions = {"engine": "v1"}
+        binary = bytes(range(256)) * 512
+        async with aclosing(AnswerMemo()) as memo:
+            assert await memo.observe(versions, expected={})
+            await memo.put(UNDATED, binary, question="one", datasets=())
+            await memo.put(DATED, b"", question="one", datasets=())
+            assert await memo.candidates((DATED, EXTRACTION, UNDATED), models=("engine",)) == (
+                [b"", binary],
+                0,
+                versions,
+            )
+            assert purge(store, question="one", dataset=None) == 2
+            assert await memo.candidates((UNDATED, DATED), models=("engine",)) == ([], 1, versions)
+
+    asyncio.run(run())
+
+
 def test_cleanup_handles_batches(store):
     with store.transaction() as tx:
         tx.execute("""
@@ -314,5 +333,32 @@ def test_dataset_purge_removes_earlier_untagged_readings(store):
             assert purge(store, question=None, dataset="spec_a") == 2
             assert await memo.get((DATED, EXTRACTION)) is None
             assert await memo.get((UNDATED,)) == b"other"
+
+    asyncio.run(run())
+
+
+def test_memo_commit_lost_reply_discards_connection_without_retry(store, monkeypatch):
+    from dfo_apis.stores.database.errors import DatasetStoreConnectionError
+
+    original = pg8000.legacy.Connection.commit
+    commits = []
+
+    def lost_reply(conn):
+        result = original(conn)
+        commits.append(conn)
+        if len(commits) == 1:
+            raise RuntimeError("lost commit reply")
+        return result
+
+    monkeypatch.setattr(pg8000.legacy.Connection, "commit", lost_reply)
+
+    async def run():
+        async with aclosing(AnswerMemo()) as memo:
+            with pytest.raises(DatasetStoreConnectionError, match="commit outcome unknown"):
+                await memo.put(DATED, b"saved", question="one", datasets=())
+            assert len(commits) == 1
+            assert await memo.get((DATED,)) == b"saved"
+            assert len(commits) == 2
+            assert commits[0] is not commits[1]
 
     asyncio.run(run())

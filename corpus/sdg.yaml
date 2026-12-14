@@ -179,6 +179,7 @@
 - id: co2-emissions-sdg-kenya
   query: CO2 emissions from fuel combustion in Kenya
   why: The UN SDG copy holds CO2 emissions from fuel combustion for Kenya (2000 to 2021), so undata/sdg/EN_ATM_CO2 answers.
+  tier: core
   tags:
     directional_flow: na
     conjunction: none
@@ -216,36 +217,42 @@
       entities: []
 - id: forest-area-compare
   query: compare forest cover in Kenya and Tanzania
-  why: Comparing forest cover in Kenya and Tanzania offers the forest area share undata/sdg/AG_LND_FRST and the forest area undata/sdg/AG_LND_FRSTN as candidates.
+  why: Forest cover in Kenya and Tanzania is the SDG forest share of land or forest area; either answers alone, or both come as candidates.
+  tier: core
   tags:
     directional_flow: na
     conjunction: none
   expect:
+    entities:
+    - dcid: country/KEN
+      role: observationAbout
+    - dcid: country/TZA
+      role: observationAbout
+    operations: []
+    definite:
+      measure: {family: [un.sdg_forest_share, un.sdg_forest_area]}
     candidates:
       measure:
         stat_vars: [undata/sdg/AG_LND_FRST, undata/sdg/AG_LND_FRSTN]
-      entities:
-      - dcid: country/KEN
-        role: observationAbout
-      - dcid: country/TZA
-        role: observationAbout
-      operations: []
 - id: forest-area-ethiopia
   query: forest area in Ethiopia
-  why: Forest area in Ethiopia offers the forest area share undata/sdg/AG_LND_FRST and the forest area undata/sdg/AG_LND_FRSTN as candidates.
+  why: Forest area in Ethiopia is the SDG forest area or forest share of land; either answers alone, or both come as candidates.
   tags:
     directional_flow: na
     conjunction: none
   expect:
+    entities:
+    - dcid: country/ETH
+      role: observationAbout
+    definite:
+      measure: {family: [un.sdg_forest_area, un.sdg_forest_share]}
     candidates:
       measure:
         stat_vars: [undata/sdg/AG_LND_FRST, undata/sdg/AG_LND_FRSTN]
-      entities:
-      - dcid: country/ETH
-        role: observationAbout
 - id: kenya-external-debt
   query: external debt of Kenya
   why: External debt of Kenya resolves to Amount_FinancialPosition_AmountOutstanding_Nominal with Kenya as destination; the per-person series is refused as an alternate.
+  tier: core
   tags:
     directional_flow: na
     conjunction: none
@@ -282,22 +289,13 @@
       entities: []
 - id: maternal-mortality
   query: maternal mortality ratio
-  why: Maternal mortality ratio with no place resolves to undata/sdg/SH_STA_MORT.SEX--F; the word ratio pins the SDG rate over the raw count.
+  why: The word ratio pins the rate over the raw count, which the SDG database and UNICEF both publish, so either answers with no place bound.
   tags:
     directional_flow: na
     conjunction: none
   expect:
     definite:
-      measure:
-        shape:
-          population_type: undata/sdg/SERIES-SH_STA_MORT
-          measured_property: value
-          stat_type: measuredValue
-          measurement_qualifier: null
-          measurement_denominator: null
-        bound:
-          undataSex: undata/SEX-F
-        stat_vars: [undata/sdg/SH_STA_MORT.SEX--F]
+      measure: {family: [un.sdg_maternal_mortality, un.unicef_maternal_mortality]}
       entities: []
 - id: maternal-mortality-compare-nigeria-india
   query: compare maternal mortality in Nigeria and India
@@ -449,11 +447,14 @@
         role: observationAbout
 - id: pre-primary-enrollment
   query: pre-primary school enrollment rate
-  why: When the DFO and base paths end no_data for pre-primary enrolment, the UN System Data Commons offers two indicators as candidates.
+  why: Pre-primary enrolment is SDG 4.2.2 participation in organised learning or UNICEF pre-primary attendance; either answers alone, or both come as candidates.
+  tier: core
   tags:
     directional_flow: na
     conjunction: none
   expect:
+    definite:
+      measure: {family: [un.sdg_preprimary_participation, un.unicef_preprimary_attendance]}
     candidates:
       measure:
         stat_vars:
@@ -488,9 +489,6 @@
     conjunction: none
   expect:
     definite:
-      measure:
-        family: [un.sdg_renewable_energy_share, base.renewable_energy_share]
-    candidates:
       measure:
         family: [un.sdg_renewable_energy_share, base.renewable_energy_share]
 - id: sanitation-access-bangladesh
@@ -554,12 +552,17 @@
         role: observationAbout
 - id: synth-poverty-bangladesh-what
   query: poverty in Bangladesh
-  why: Poverty in Bangladesh names no measure, so it offers the international and national poverty lines as candidates.
+  why: Poverty in Bangladesh names no line, so the SDG international or national line rate answers alone, or both lines come as candidates.
+  tier: core
   tags:
     directional_flow: na
     conjunction: none
-  known_failure: {issue: 1156, checks: [measure]}
   expect:
+    definite:
+      measure: {family: [un.sdg_extreme_poverty, un.sdg_national_poverty]}
+      entities:
+      - dcid: country/BGD
+        role: observationAbout
     candidates:
       measure:
         stat_vars: [undata/sdg/SI_POV_DAY1, undata/sdg/SI_POV_NAHC]
@@ -568,21 +571,14 @@
         role: observationAbout
 - id: synth-poverty-rate-bangladesh
   query: poverty headcount ratio in Bangladesh
-  why: Poverty headcount ratio in Bangladesh resolves to undata/sdg/SI_POV_DAY1, the standard name for the international line.
+  why: Poverty headcount ratio in Bangladesh names no line, so the SDG international or national poverty line rate answers.
   tags:
     directional_flow: na
     conjunction: none
-  known_failure: {issue: 1156, checks: [disposition]}
   expect:
     definite:
       measure:
-        shape:
-          population_type: undata/sdg/SERIES-SI_POV_DAY1
-          measured_property: value
-          stat_type: measuredValue
-          measurement_qualifier: null
-          measurement_denominator: null
-        stat_vars: [undata/sdg/SI_POV_DAY1]
+        family: [un.sdg_extreme_poverty, un.sdg_national_poverty]
       entities:
       - dcid: country/BGD
         role: observationAbout
@@ -665,6 +661,7 @@
 - id: terrestrial-protected-area-ghana
   query: terrestrial protected area in Ghana
   why: Terrestrial protected area in Ghana resolves to undata/sdg/ER_PTD_TERR; the marine indicator is a distinct scope.
+  tier: core
   tags:
     directional_flow: na
     conjunction: none
@@ -703,10 +700,13 @@
       entities: []
 - id: women-parliament-global-current
   query: current global share of women in national parliaments
-  why: Current global share of women in national parliaments resolves to undata/sdg/SG_GEN_PARL.SEX--F with no place bound.
+  why: The SDG database publishes the world share of parliamentary seats held by women, so the global question reads the World aggregate for the latest year.
+  tier: core
   tags:
     directional_flow: na
     conjunction: none
+  # Known failure: answers with every country's share and no World value.
+  known_failure: {issue: 708, checks: [entities]}
   expect:
     definite:
       measure:
@@ -719,7 +719,8 @@
         bound:
           undataSex: undata/SEX-F
         stat_vars: [undata/sdg/SG_GEN_PARL.SEX--F]
-      entities: []
+      entities: [{dcid: Earth, role: observationAbout}]
+      window: {kind: latest}
 - id: women-parliament-kenya
   query: proportion of women in parliament in Kenya in 2020
   why: Proportion of women in parliament in Kenya in 2020 resolves to undata/sdg/SG_GEN_PARL.SEX--F; the year is a date window.

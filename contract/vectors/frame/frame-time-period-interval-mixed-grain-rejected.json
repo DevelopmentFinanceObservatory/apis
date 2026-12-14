@@ -1,0 +1,22 @@
+{
+  "format_version": 2,
+  "name": "frame-time-period-interval-mixed-grain-rejected",
+  "description": "An interval time_period whose ends differ in grain (2018/2022-12) is refused: both ends share one grain.",
+  "kind": "frame",
+  "classification": "negative",
+  "coverage": [
+    "cell-domains.time-period-interval"
+  ],
+  "role_keys": [
+    "provider"
+  ],
+  "rows": [
+    {
+      "stat_var": "dcid:MalariaGrantDisbursements",
+      "provider": "country/FRA",
+      "time_period": "2018/2022-12",
+      "value": 5000
+    }
+  ],
+  "failure_category": "invalid_time_period"
+}

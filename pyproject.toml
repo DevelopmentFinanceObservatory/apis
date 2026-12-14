@@ -196,7 +196,7 @@ default-groups = ["lint", "typecheck", "test"]
 # cutoff from the current time only when it resolves. Locked versions stay put
 # until a resolution moves them (`uv lock --upgrade`, `--upgrade-package`, a
 # new dependency), and `uv lock --check` and `uv sync --frozen` stay stable as
-# time passes. Git sources such as dfo-spec-kit are not subject to the gate.
+# time passes. Git sources such as dfo-evals are not subject to the gate.
 # A relative span needs uv 0.9.17 and the `false` exemption below needs 0.10.0,
 # hence `required-version`.
 #
@@ -217,216 +217,12 @@ members = ["packages/*"]
 [tool.uv.sources]
 dfo-data-tools = { workspace = true }
 dfo-analysis-engine = { workspace = true }
-# dfo-data-tools's own pyproject.toml pins dfo-spec-kit-frame-grammar,
-# dfo-spec-kit-components, dfo-spec-kit-provenance-docs, and
-# dfo-spec-kit-descriptions to this same
-# commit; frame-grammar's pyproject.toml in turn declares its `dfo-spec-kit`
-# dependency as an intra-repo path source (`{ path = "../spec-kit" }`), which
-# uv resolves relative to frame-grammar's own pinned commit -- so this
-# project's own `dfo-spec-kit` source MUST resolve to that identical commit,
-# or `uv lock` refuses with "conflicting URLs for package dfo-spec-kit"
-# (confirmed live). All ten pins move together as a single rev: dfo-data-tools's
-# `dfo-spec-kit` and these four, this project's `dfo-spec-kit` and
-# `dfo-spec-kit-client-contract`, and dfo-analysis-engine's `dfo-spec-kit`,
-# `dfo-spec-kit-frame-grammar` and `dfo-spec-kit-client-contract`. uv does not force the
-# contract package onto this commit; tests/apis/contract/test_client_contract.py
-# checks that its rev equals `dfo-spec-kit`'s. This rev's
-# registry schema has no `spec_resubmit` door: a code with a raise site in
-# this repo maps to `dataset_resubmit` instead. `entity_set_too_large` is
-# mapped on `search.resolve` for the `raw_text` and `parsed` doors, which serve
-# it as a no-data reason.
-# `observations_omitted`'s registry row lists `dataset_resubmit` as one of its
-# doors, since assemble.py's candidates-part builder fires it identically on
-# every resolve door through the shared conjoin._build_part. This rev also
-# carries the `exact` slot binding state, the denotation rule for
-# `value`/`set`/`exact` (docs/identity-v1.md), the slot-ref dcid grammar
-# guard, and the `exact_binding_unsupported` registry entry this repo's own
-# SEARCH_REFUSAL_CODES and SEARCH_CODE_CATALOGUE serve. This rev also
-# registers `operation_failed` on `datasets.operations` (`http_status: 500`),
-# the code `dfo_apis.datasets.doors.meta`'s operations route emits for a failed
-# operation, alongside `operation_not_found`. It registers the search.resolve
-# warnings `slot_defaulted` (a declared default fixed a slot the query names),
-# `family_total_absent` (an answer names a member that is not its family's
-# total), `alternates_unevaluated` (an answer left an alternate unread), and
-# `membership_unverified` (a role-bearing answer whose members the role-class
-# walk did not settle). It maps `capability_unavailable` (501) and
-# `upstream_version_changed` (503) onto search.resolve on the raw_text, parsed,
-# and dataset_resubmit doors, the two codes Search raises when a conversion
-# table fails to load or moves under a request. It also lets a
-# `measurementMethod` or `unit` facet binding take `"ref": null`, the facets
-# that declare no value on that axis.
-# The frame grammar derives a content version from a trace's one-entry
-# `conversion` array as well as from the bare record. It registers the
-# `skills.list` warning `skill_frontmatter_invalid`, and maps
-# `skill_content_absent`, `skill_content_too_large`,
-# `skill_content_undecodable` and `skills_corpus_budget_exhausted` onto
-# `skills.list` only. The frame grammar's `time_period` also takes a closed
-# same-grain interval (`2018/2022`), parsed by `parse_time_period`, and the
-# envelope's provenance source takes an optional graph `ref`. The registry
-# retires `constraint_filter_fell_back`, `multi_recipient_truncated`,
-# `child_places_clamped` and `standard_probe_places_clamped`, which Search does
-# not raise.
-# It also registers `observations_unavailable` (404) on the `datasets.observations`
-# endpoint, which `dfo_apis.datasets.doors.stored.observations` serves, and maps the snapshot
-# refusals and `service_unavailable` onto it.
-# It releases the catalogue as `2026.10.0`: the intent schema takes a relative
-# period (`{"anchor": "latest", "offset": n}`) in a window bound or a change
-# basis, `dfo_frame_grammar.rolling` resolves it, and the registry adds
-# `datasets.refresh`, `datasets.recipe`, and `presentation.render` with the codes
-# `frame_not_refreshable`, `rendering_not_recorded`, `refresh_not_permitted`,
-# `render_target_mismatch`, and `recipe_not_found`.
-# The frame grammar's `unit` cell takes a composed unit,
-# `{"numerator": part, "denominator": part}`, for a quotient of two measures,
-# and the components catalogue's `unit` slot takes the matching `composed_unit`.
-# It registers the search.resolve warnings `denominator_unverified`,
-# `artifact_pair_stale`, `catalogue_index_drift`, and `slot_default_not_applied`,
-# and retires `starved_axis_binding_restored`.
-# The descriptions package ships the step and description schemas, the operation
-# list, `check_steps`, `steps_bytes` (a stored step list's RFC 8785 bytes) and
-# `MAX_CITE_TEXT_LENGTH`. The components envelope admits a card's `description`,
-# keeps provenance to lineage, and its catalogue manifest digests the description
-# and step schemas it references. The identity core binds a unit to each place's
-# national currency (`national_currency`) and refuses a conversion `recipe` in a
-# unit request. The frame grammar is 1.1.0: each unit ref is typed, and a
-# converted unit cell may carry its conversion `recipe`; a frame with no recipe
-# keeps the 1.0.0 unit layout, and every stored layout reads. The registry maps every
-# refusal on `datasets.description`, registers the Graph list, documentation, and
-# description routes, and maps `node_not_held` on the Graph members route.
-# A card's description `about` holds the measure, the fixed values the measure
-# does not name, and the drawn dimensions' values, each with its definition.
-# `check_description` requires a drawn dimension's `values` to hold exactly its
-# `count` of distinct refs.
-# The operation list marks compare as writing a variable of its own, and a compare
-# step records in `sides` the entities each input holds; `check_steps` refuses a
-# compare without `sides` (`missing_sides`) or keyed by other roles than its
-# inputs (`sides_roles_mismatch`).
-# The registry refuses a part's `source_code` on search.resolve with
-# `source_code_not_held`, `source_code_ambiguous`, and
-# `source_code_shares_variable`.
-# The pin is spec-kit 536168b, the squash of spec-kit#126, whose code registry is at format
-# version 2, binding each code to the HTTP operations it is raised on. It contains 8cb1969,
-# whose client contract is recorded at dfo-apis 70c2157aa, where each answered Search part
-# carries `asked.question`. It contains 47958e7, whose
-# frame grammar counts and lists the periods a window spans at a frame's grain
-# (`dfo_frame_grammar.count_periods`, `period_sequence`), which `dfo_data_tools.assembler.intents.bind` and
-# `dfo_data_tools.assembler.pipeline.candidate` read, and whose client contract posts every part a
-# several-part choice leaves as the part's own `entry`. It contains cca44be, whose served document carries each Search
-# part's `sources`, `entry` and `asked`, and whose `search-sources-offered` scenario
-# replays a `follow_source` click on an offered row. It contains 7955fef, which keeps a relative growth a fraction under the unit
-# `RelativeChange`, removes `PercentChange`, `PercentagePoints` and `recipe_outdated`, and
-# holds analysis summary vectors recorded at engine 0.9.2. It contains b9cdf02, which declares
-# `pooled_parties` on rank summaries, and 8f0a748, whose `check_description` refuses a
-# description stating `reporters_combined` beside `reporters_summed` (`reporter_kinds_mixed`)
-# or twice (`reporters_combined_repeated`), whose `check_steps` refuses `reporters_combined` on
-# a step other than the last (`reporters_combined_not_last`), which registers the
-# `reporters_combined` warning on the five Datasets manifest-warning endpoints, adds its counted
-# caveat kind and the member counting it on a computed frame's last step, and holds the
-# 2026.12.1 components catalogue. It contains 8a3b452,
-# which places `financingExtender` on the origin axis, maps and describes
-# `reporters_summed`, and holds the 2026.11.4 components catalogue. It contains 5dcc661, which holds the bounded summary envelopes and
-# the checks the wire fit uses (`fit_summary`, `check_wire_summary`), whose
-# `check_wire_summary` refuses a list cut's malformed `time_period`, a keyed
-# share past its per-key period cap and a negative exclusion count, registers
-# `recipe_not_migrated` (503) and
-# `recipe_frozen` (422) on datasets.analysis and holds 1226d7f, which maps
-# `compare_no_key_matched` and `sum_of_no_key_matched` to `mcp.tools`, lists the
-# `params.why` reasons of
-# `bilateral_reading_unavailable` (`WARNING_REASONS`), registers that warning on
-# search.resolve and the organisation reading codes,
-# defining the tie between them by the role the query's reading states,
-# and the Presentation limit names
-# (`LIMIT_NAMES`), publishes `resource_exhausted` as `correct_and_retry`,
-# maps `internal_error` (500) on datasets.pin,
-# adds the unit registry's `rate` kind, reads the
-# withdrawn ANG, BGN and ZWL as currency codes, and
-# includes dev's 5132aa0, the share import route's refusal codes. It adds ref format 2 (derived
-# members) with roots that may carry the groupby DFO read them with, `mv_`
-# minted variable names, the output-digest and analysis rule vectors, the
-# datasets.analysis and presentation.shares endpoints and their refusal codes.
-# It registers slot_default_not_applied, the three source-code
-# refusals, whole_total_available and the scope-choice refusals
-# requested_option_unavailable and conflicting_requested_options, retires
-# starved_axis_binding_restored, and holds the
-# client contract `dfo-spec-kit-client-contract` reads, whose ref format admits
-# a `without_party_totals` rendering and whose warning codes include
-# `ref_digest_changed`, and it registers the `timed_out` no_data reason. The
-# client contract reads the website proxy's refusals as problem documents and
-# refuses a 202 that reads `done`. Its registry maps the Presentation write
-# refusals at the write routes' statuses, and its client contract leaves party
-# totals out by default, orders a dataset's
-# columns and rows for reading, and states the client-identity, base-URL and
-# role-keys rules. The client contract also holds the file-selector rule, which
-# names the format, bundle and layout of a file request, and compares values
-# across every column, flat or nested, by `same_value`. Its registry maps the
-# analysis engine's refusal codes and the Datasets codes the datasets.analysis
-# route serves, each at its status. Its frame grammar is 1.3.0, which adds the optional
-# `reporting_organisation` column; 1.2.0 added `deflation_basis`,
-# and its steps schema's `simple_unit` and components catalogue's `structured_unit`
-# carry `deflation_basis` too, under components catalogue release 2026.11.0. It also adds the
-# `order` member, under catalogue release 2026.11.1. Its description schema adds
-# `freshness.partial_periods`, under catalogue release 2026.11.2, and the optional
-# `lead` sentence, under catalogue release 2026.11.3. Its identity core
-# accepts an optional `include` (`partial`, `projected`) on every `requested_window` kind.
-# It maps the share routes' refusals on presentation.shares at the statuses the
-# presentation write and components routes use, adds `payload_too_large` (413)
-# for a share body over the routes' limit, maps `timeout` (504) on
-# datasets.analysis, and retires `pin_not_permitted`. The client contract adds
-# the `payload_too_large` action row and the `series_left_out` warning.
-# Its registry maps `allowance_exhausted` (429) on presentation.write and says
-# its problem document reads `retryable: false`. Its output-digest rule is
-# `out2`, whose document names each value's `stat_var` and reads a variable that
-# compare, sum_of, share_of or quotient_of writes under a name built from its
-# verb and its inputs' variables. Its registry maps the share import route's
-# refusals on presentation.shares, `share_id_taken` (409) and
-# `share_import_not_permitted` (403), and the client contract adds their action
-# rows.
-# It maps the exports routes' refusals on datasets.exports and datasets.export_link,
-# maps `snapshot_revoked` (410) on the export link,
-# maps on datasets.exports, at their datasets.definition statuses, the refusals
-# a rebuild of a bare `spec_id`'s newest version can raise,
-# registers `provenance_unavailable` and `licence_not_redistributable`, and adds the
-# mcp_refusal channel with the MCP tool refusals on mcp.tools.
-# It adds presentation.frames, presentation.component_read and
-# presentation.component_data for the Presentation read routes, maps
-# `unsupported_schema_version` (422) on presentation.render and
-# presentation.shares, maps `binding_invalid` (400) on
-# presentation.component_data, and states how a pin refuses a derived frame's
-# recipe.
-# It retires `entities_unbound`, which nothing raises, and drops the Datasets
-# mappings no route raises: `resolution_ambiguous` on datasets.mint,
-# datasets.definition and datasets.options, `role_incompatible` on
-# datasets.definition and datasets.options, and `invalid_role_ref` on
-# datasets.definition.
-# It registers the `organisation_read_as_source` and `organisation_read_as_party`
-# warnings on search.resolve's raw_text door.
-# Its client contract adds the timeout-and-retries rule, roots the cache at `dfo`
-# with the legacy readerkit directory read, adds the `fetched/` cache entry,
-# the FormatError and BundleError client codes, the `party_totals_left_out`
-# outcome and the saved-file schema, takes `party_totals: false` as the
-# request spelling of the cut, is recorded at dfo-apis 7af2d8dd, and its
-# role-keys rule names the frame party columns of each role key.
-# It holds `dfo_spec_kit.registry.FLOW_ROLE_AXES`, the map of graph role names to the
-# `origin` and `destination` flow axes that `dfo_data_tools.platform.vocabulary.roles.ROLE_AXES` reads.
-# It maps the share slot reads' frame refusals on presentation.shares,
-# `frame_not_served` (404) and `frame_expired` (410), and the client contract
-# adds their action rows.
-# Its client contract states the
-# bounded analysis summary (`dfo_client_contract.analysis_summary`: `bound_summary`,
-# `SUMMARY_TABLE`, list cap 20, named cap 5, period cap 100), which the analysis
-# engine applies, with `same_stat_var_cell_count` on compare, sum_of and their paired
-# forms. Its frame-grammar
-# hashes canonical frame bytes a column at a time, with bytes and digests identical to
-# the per-row path, and exports the canonical slice bound, 16,384 rows
-# (`CANONICAL_SLICE_ROWS`), which `dfo_data_tools.materialise.output.formats.write_frame1` slices by.
-# Its frame grammar is 1.3.0, whose optional `reporting_organisation` column names
-# the member provenance that reported a row of a declared dataset, outside the
-# grain. Its registry holds the `reporters_summed` warning on the Datasets mint,
-# definition, options and snapshot routes.
-# Follow-up: move all ten to a real spec-kit tag once one is cut, so a future
-# force-push or GC on spec-kit's dev can't silently break this lock.
-dfo-spec-kit = { git = "https://github.com/DevelopmentFinanceObservatory/spec-kit.git", rev = "d8ffbc5b5a15afa349a2b832b81fe7ff09fe51a8", subdirectory = "python/spec-kit" }
-dfo-spec-kit-client-contract = { git = "https://github.com/DevelopmentFinanceObservatory/spec-kit.git", rev = "d8ffbc5b5a15afa349a2b832b81fe7ff09fe51a8", subdirectory = "python/client-contract" }
-# Pinned to a release tag; the evals repository protects v* tags from moving.
+dfo-spec-kit = { workspace = true }
+dfo-spec-kit-client-contract = { workspace = true }
+dfo-spec-kit-components = { workspace = true }
+dfo-spec-kit-descriptions = { workspace = true }
+dfo-spec-kit-frame-grammar = { workspace = true }
+dfo-spec-kit-provenance-docs = { workspace = true }
 dfo-evals = { git = "https://github.com/DevelopmentFinanceObservatory/evals.git", tag = "v0.1.0" }
 
 [tool.pytest.ini_options]
@@ -458,7 +254,7 @@ markers = [
 # noise rather than defects; pytest is what guards the tests. promptlab is a
 # development tool, not shipped (see [tool.uv.build-backend]), but it is
 # still real source worth checking.
-include = ["src", "packages/dfo-data-tools/src", "packages/dfo-analysis-engine/src", "promptlab"]
+include = ["src", "packages/dfo-data-tools/src", "packages/dfo-analysis-engine/src", "packages/spec-kit/src", "packages/frame-grammar/src", "packages/descriptions/src", "packages/provenance-docs/src", "packages/client-contract/src", "packages/dfo-spec-kit-components/src", "promptlab"]
 
 [tool.ty.environment]
 # Resolve imports against the project venv (python 3.12 + engine extras) rather

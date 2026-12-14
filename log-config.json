@@ -17,6 +17,9 @@
     "handlers": ["stdout"]
   },
   "loggers": {
+    "dfo_data_tools.platform.web.request_metrics": {
+      "level": "INFO"
+    },
     "dfo_platform.request": {
       "level": "INFO"
     },

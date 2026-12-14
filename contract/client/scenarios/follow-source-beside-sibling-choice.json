@@ -1,0 +1,2266 @@
+{
+  "format_version": 1,
+  "name": "follow-source-beside-sibling-choice",
+  "description": "After \"Congo [DRC]\" is chosen on part 1, a click on part 1's first offered other row posts the row's request unchanged, which carries part 0's entry, still awaiting its choice, as Search built it, and the refusal raises ServerError.",
+  "origin": {
+    "kind": "synthetic",
+    "derived_from": "choose-place-two-parts",
+    "edit": "The choice's answer has no sentence_plan, and its part 1's spec no scope_choices, slot_options or sentence_plan and unit_conversion null; Search refuses the click 503 not retryable."
+  },
+  "call": [
+    {
+      "op": "search",
+      "question": "Congo's GDP, and ODA disbursements from Germany to Congo"
+    },
+    {
+      "op": "choose",
+      "part": 1,
+      "option": "Congo [DRC]"
+    },
+    {
+      "op": "follow_source",
+      "part": 1,
+      "source": "provenance/OECDCreditorReportingSystem"
+    }
+  ],
+  "exchanges": [
+    {
+      "request": {
+        "method": "POST",
+        "path": "/search/resolve",
+        "json": {
+          "schema_version": 1,
+          "input": {
+            "kind": "raw_text",
+            "query": "Congo's GDP, and ODA disbursements from Germany to Congo"
+          }
+        }
+      },
+      "response": {
+        "status": 200,
+        "headers": {
+          "content-type": "application/json",
+          "x-dfo-trace-id": "e43f043bbbc84272b691e720b151525e"
+        },
+        "json": {
+          "schema_version": 1,
+          "query_echo": {
+            "entry_path": "raw_text",
+            "raw_query": "Congo's GDP, and ODA disbursements from Germany to Congo",
+            "normalized_query": "Congo's GDP, and ODA disbursements from Germany to Congo",
+            "extract_skipped": false
+          },
+          "diagnostics": {
+            "engine_build": "878b296db47924891d0f19ad88e2adb790e2ddc5",
+            "trace_id": "e43f043bbbc84272b691e720b151525e",
+            "warnings": [],
+            "timing_ms": {
+              "total": 13,
+              "by_step": {
+                "coverage": 0,
+                "extract": 1,
+                "exclusion_read": 0,
+                "sources": 0,
+                "cache_lookup": 1
+              }
+            },
+            "llm_usage": {
+              "input_tokens": 0,
+              "output_tokens": 0,
+              "cached_tokens": 0
+            },
+            "timed_out": false
+          },
+          "kind": "resolution",
+          "parts": [
+            {
+              "variable_text": "GDP",
+              "warnings": [],
+              "timing_ms": {
+                "total": 4,
+                "by_step": {
+                  "recall": 4,
+                  "phase_resolve_places": 0,
+                  "phase_check_entities": 0
+                }
+              },
+              "rendered_sentence": "\"Congo's\" matches more than one entity: \"Congo [DRC]\" and \"Congo [Republic]\". Be more specific.",
+              "sentence_plan": [
+                {
+                  "kind": "text",
+                  "text": "\"",
+                  "segment": "heading",
+                  "entity_refs": [],
+                  "states": []
+                },
+                {
+                  "kind": "slot",
+                  "text": "Congo's",
+                  "axis": "where",
+                  "segment": "heading",
+                  "entity_choice": 0,
+                  "entity_refs": [],
+                  "states": []
+                },
+                {
+                  "kind": "text",
+                  "text": "\" matches more than one entity: \"Congo [DRC]\" and \"Congo [Republic]\". Be more specific.",
+                  "segment": "heading",
+                  "entity_refs": [],
+                  "states": []
+                }
+              ],
+              "restatement": {
+                "variable_text": "GDP",
+                "entities": [
+                  {
+                    "text": "Congo's",
+                    "name": "Congo"
+                  }
+                ],
+                "sources": [],
+                "operations": []
+              },
+              "entity_refs": [
+                {
+                  "text": "Congo's",
+                  "refs": []
+                }
+              ],
+              "operations": [],
+              "departures": [],
+              "assumptions": [],
+              "entry": {
+                "entry_kind": "placeholder",
+                "variable_text": "GDP",
+                "status": "no_data",
+                "reason": "entity_ambiguous",
+                "operations": [],
+                "restatement": {
+                  "variable_text": "GDP",
+                  "entities": [
+                    {
+                      "text": "Congo's",
+                      "name": "Congo"
+                    }
+                  ],
+                  "sources": [],
+                  "operations": []
+                },
+                "form": {
+                  "variable_text": "GDP",
+                  "entities": [
+                    {
+                      "text": "Congo's",
+                      "name": "Congo"
+                    }
+                  ],
+                  "sources": [],
+                  "operations": []
+                }
+              },
+              "status": "no_data",
+              "no_data": {
+                "reason": "entity_ambiguous",
+                "category": "unresolved",
+                "message": "\"Congo's\" matches more than one entity: \"Congo [DRC]\" and \"Congo [Republic]\". Be more specific.",
+                "entity_terms": [
+                  "Congo's"
+                ],
+                "ambiguous_entities": [
+                  {
+                    "text": "Congo's",
+                    "candidates": [
+                      {
+                        "ref": "country/COD",
+                        "label": "Congo [DRC]",
+                        "kind": "country"
+                      },
+                      {
+                        "ref": "country/COG",
+                        "label": "Congo [Republic]",
+                        "kind": "country"
+                      }
+                    ]
+                  }
+                ],
+                "source_terms": [],
+                "ambiguous_sources": [],
+                "unbound_qualifiers": [],
+                "options": [
+                  {
+                    "mentions": [
+                      "Congo's"
+                    ],
+                    "label": "Congo [DRC]",
+                    "data_query": {
+                      "kind": "parsed",
+                      "parts": [
+                        {
+                          "variable_text": "GDP",
+                          "entities": [
+                            {
+                              "text": "Congo's",
+                              "dcid": "country/COD"
+                            }
+                          ],
+                          "sources": [],
+                          "operations": []
+                        }
+                      ]
+                    },
+                    "entity_choice": 0
+                  },
+                  {
+                    "mentions": [
+                      "Congo's"
+                    ],
+                    "label": "Congo [Republic]",
+                    "data_query": {
+                      "kind": "parsed",
+                      "parts": [
+                        {
+                          "variable_text": "GDP",
+                          "entities": [
+                            {
+                              "text": "Congo's",
+                              "dcid": "country/COG"
+                            }
+                          ],
+                          "sources": [],
+                          "operations": []
+                        }
+                      ]
+                    },
+                    "entity_choice": 0
+                  }
+                ]
+              }
+            },
+            {
+              "variable_text": "ODA disbursements",
+              "warnings": [],
+              "timing_ms": {
+                "total": 4,
+                "by_step": {
+                  "recall": 4,
+                  "phase_resolve_places": 0,
+                  "phase_check_entities": 0
+                }
+              },
+              "rendered_sentence": "\"Congo's\" matches more than one entity: \"Congo [DRC]\" and \"Congo [Republic]\". Be more specific.",
+              "sentence_plan": [
+                {
+                  "kind": "text",
+                  "text": "\"",
+                  "segment": "heading",
+                  "entity_refs": [],
+                  "states": []
+                },
+                {
+                  "kind": "slot",
+                  "text": "Congo's",
+                  "axis": "where",
+                  "segment": "heading",
+                  "role": "destination",
+                  "entity_choice": 0,
+                  "entity_refs": [],
+                  "states": []
+                },
+                {
+                  "kind": "text",
+                  "text": "\" matches more than one entity: \"Congo [DRC]\" and \"Congo [Republic]\". Be more specific.",
+                  "segment": "heading",
+                  "entity_refs": [],
+                  "states": []
+                }
+              ],
+              "restatement": {
+                "variable_text": "ODA disbursements",
+                "entities": [
+                  {
+                    "text": "Germany",
+                    "role_text": "from"
+                  },
+                  {
+                    "text": "Congo's",
+                    "name": "Congo",
+                    "role_text": "to"
+                  }
+                ],
+                "sources": [],
+                "operations": []
+              },
+              "entity_refs": [
+                {
+                  "text": "Germany",
+                  "refs": [
+                    "country/DEU"
+                  ]
+                },
+                {
+                  "text": "Congo's",
+                  "refs": []
+                }
+              ],
+              "operations": [],
+              "departures": [],
+              "assumptions": [],
+              "entry": {
+                "entry_kind": "placeholder",
+                "variable_text": "ODA disbursements",
+                "status": "no_data",
+                "reason": "entity_ambiguous",
+                "operations": [],
+                "restatement": {
+                  "variable_text": "ODA disbursements",
+                  "entities": [
+                    {
+                      "text": "Germany",
+                      "role_text": "from"
+                    },
+                    {
+                      "text": "Congo's",
+                      "name": "Congo",
+                      "role_text": "to"
+                    }
+                  ],
+                  "sources": [],
+                  "operations": []
+                },
+                "form": {
+                  "variable_text": "ODA disbursements",
+                  "entities": [
+                    {
+                      "text": "Germany",
+                      "role_text": "from"
+                    },
+                    {
+                      "text": "Congo's",
+                      "name": "Congo",
+                      "role_text": "to"
+                    }
+                  ],
+                  "sources": [],
+                  "operations": []
+                }
+              },
+              "status": "no_data",
+              "no_data": {
+                "reason": "entity_ambiguous",
+                "category": "unresolved",
+                "message": "\"Congo's\" matches more than one entity: \"Congo [DRC]\" and \"Congo [Republic]\". Be more specific.",
+                "entity_terms": [
+                  "Congo's"
+                ],
+                "ambiguous_entities": [
+                  {
+                    "text": "Congo's",
+                    "candidates": [
+                      {
+                        "ref": "country/COD",
+                        "label": "Congo [DRC]",
+                        "kind": "country"
+                      },
+                      {
+                        "ref": "country/COG",
+                        "label": "Congo [Republic]",
+                        "kind": "country"
+                      }
+                    ]
+                  }
+                ],
+                "source_terms": [],
+                "ambiguous_sources": [],
+                "unbound_qualifiers": [],
+                "options": [
+                  {
+                    "mentions": [
+                      "Congo's"
+                    ],
+                    "label": "Congo [DRC]",
+                    "data_query": {
+                      "kind": "parsed",
+                      "parts": [
+                        {
+                          "variable_text": "ODA disbursements",
+                          "entities": [
+                            {
+                              "text": "Germany",
+                              "role_text": "from",
+                              "dcid": "country/DEU"
+                            },
+                            {
+                              "text": "Congo's",
+                              "role_text": "to",
+                              "dcid": "country/COD"
+                            }
+                          ],
+                          "sources": [],
+                          "operations": []
+                        }
+                      ]
+                    },
+                    "entity_choice": 0
+                  },
+                  {
+                    "mentions": [
+                      "Congo's"
+                    ],
+                    "label": "Congo [Republic]",
+                    "data_query": {
+                      "kind": "parsed",
+                      "parts": [
+                        {
+                          "variable_text": "ODA disbursements",
+                          "entities": [
+                            {
+                              "text": "Germany",
+                              "role_text": "from",
+                              "dcid": "country/DEU"
+                            },
+                            {
+                              "text": "Congo's",
+                              "role_text": "to",
+                              "dcid": "country/COG"
+                            }
+                          ],
+                          "sources": [],
+                          "operations": []
+                        }
+                      ]
+                    },
+                    "entity_choice": 0
+                  }
+                ]
+              }
+            }
+          ],
+          "rendered_sentence": "\"Congo's\" matches more than one entity: \"Congo [DRC]\" and \"Congo [Republic]\". Be more specific. \"Congo's\" matches more than one entity: \"Congo [DRC]\" and \"Congo [Republic]\". Be more specific.",
+          "sentence_plan": [
+            {
+              "kind": "text",
+              "text": "\"",
+              "segment": "heading",
+              "entity_refs": [],
+              "states": [],
+              "part_index": 0
+            },
+            {
+              "kind": "slot",
+              "text": "Congo's",
+              "axis": "where",
+              "segment": "heading",
+              "entity_choice": 0,
+              "entity_refs": [],
+              "states": [],
+              "part_index": 0
+            },
+            {
+              "kind": "text",
+              "text": "\" matches more than one entity: \"Congo [DRC]\" and \"Congo [Republic]\". Be more specific.",
+              "segment": "heading",
+              "entity_refs": [],
+              "states": [],
+              "part_index": 0
+            },
+            {
+              "kind": "text",
+              "text": " ",
+              "segment": "heading",
+              "entity_refs": [],
+              "states": []
+            },
+            {
+              "kind": "text",
+              "text": "\"",
+              "segment": "heading",
+              "entity_refs": [],
+              "states": [],
+              "part_index": 1
+            },
+            {
+              "kind": "slot",
+              "text": "Congo's",
+              "axis": "where",
+              "segment": "heading",
+              "role": "destination",
+              "entity_choice": 0,
+              "entity_refs": [],
+              "states": [],
+              "part_index": 1
+            },
+            {
+              "kind": "text",
+              "text": "\" matches more than one entity: \"Congo [DRC]\" and \"Congo [Republic]\". Be more specific.",
+              "segment": "heading",
+              "entity_refs": [],
+              "states": [],
+              "part_index": 1
+            }
+          ],
+          "status": "no_data"
+        }
+      }
+    },
+    {
+      "request": {
+        "method": "POST",
+        "path": "/search/resolve",
+        "json": {
+          "schema_version": 1,
+          "input": {
+            "kind": "dataset_resubmit",
+            "entries": [
+              {
+                "entry_kind": "placeholder",
+                "variable_text": "GDP",
+                "status": "no_data",
+                "reason": "entity_ambiguous",
+                "operations": [],
+                "restatement": {
+                  "variable_text": "GDP",
+                  "entities": [
+                    {
+                      "text": "Congo's",
+                      "name": "Congo"
+                    }
+                  ],
+                  "sources": [],
+                  "operations": []
+                },
+                "form": {
+                  "variable_text": "GDP",
+                  "entities": [
+                    {
+                      "text": "Congo's",
+                      "name": "Congo"
+                    }
+                  ],
+                  "sources": [],
+                  "operations": []
+                }
+              },
+              {
+                "entry_kind": "parsed",
+                "part": {
+                  "variable_text": "ODA disbursements",
+                  "entities": [
+                    {
+                      "text": "Germany",
+                      "role_text": "from",
+                      "dcid": "country/DEU"
+                    },
+                    {
+                      "text": "Congo's",
+                      "role_text": "to",
+                      "dcid": "country/COD"
+                    }
+                  ],
+                  "sources": [],
+                  "operations": []
+                }
+              }
+            ]
+          }
+        }
+      },
+      "response": {
+        "status": 200,
+        "headers": {
+          "content-type": "application/json",
+          "x-dfo-trace-id": "d8d593e195f54ad4980145662d662f29"
+        },
+        "json": {
+          "schema_version": 1,
+          "query_echo": {
+            "entry_path": "dataset_resubmit",
+            "extract_skipped": true
+          },
+          "diagnostics": {
+            "engine_build": "878b296db47924891d0f19ad88e2adb790e2ddc5",
+            "trace_id": "d8d593e195f54ad4980145662d662f29",
+            "warnings": [],
+            "timing_ms": {
+              "total": 1541,
+              "by_step": {
+                "coverage": 0,
+                "confirm_pins": 0,
+                "interpret_parts": 0,
+                "resolve_entities": 2,
+                "sources": 64
+              }
+            },
+            "llm_usage": {
+              "input_tokens": 0,
+              "output_tokens": 0,
+              "cached_tokens": 0,
+              "jev_input_tokens": 8812,
+              "jev_output_tokens": 1772
+            },
+            "timed_out": false
+          },
+          "kind": "resolution",
+          "parts": [
+            {
+              "variable_text": "GDP",
+              "warnings": [],
+              "timing_ms": {
+                "total": 2,
+                "by_step": {
+                  "recall": 2,
+                  "phase_resolve_places": 0,
+                  "phase_check_entities": 0
+                }
+              },
+              "rendered_sentence": "\"Congo's\" matches more than one entity: \"Congo [DRC]\" and \"Congo [Republic]\". Be more specific.",
+              "sentence_plan": [
+                {
+                  "kind": "text",
+                  "text": "\"",
+                  "segment": "heading",
+                  "entity_refs": [],
+                  "states": []
+                },
+                {
+                  "kind": "slot",
+                  "text": "Congo's",
+                  "axis": "where",
+                  "segment": "heading",
+                  "entity_choice": 0,
+                  "entity_refs": [],
+                  "states": []
+                },
+                {
+                  "kind": "text",
+                  "text": "\" matches more than one entity: \"Congo [DRC]\" and \"Congo [Republic]\". Be more specific.",
+                  "segment": "heading",
+                  "entity_refs": [],
+                  "states": []
+                }
+              ],
+              "restatement": {
+                "variable_text": "GDP",
+                "entities": [
+                  {
+                    "text": "Congo's",
+                    "name": "Congo"
+                  }
+                ],
+                "sources": [],
+                "operations": []
+              },
+              "entity_refs": [
+                {
+                  "text": "Congo's",
+                  "refs": []
+                }
+              ],
+              "operations": [],
+              "departures": [],
+              "assumptions": [],
+              "entry": {
+                "entry_kind": "placeholder",
+                "variable_text": "GDP",
+                "status": "no_data",
+                "reason": "entity_ambiguous",
+                "operations": [],
+                "restatement": {
+                  "variable_text": "GDP",
+                  "entities": [
+                    {
+                      "text": "Congo's",
+                      "name": "Congo"
+                    }
+                  ],
+                  "sources": [],
+                  "operations": []
+                },
+                "form": {
+                  "variable_text": "GDP",
+                  "entities": [
+                    {
+                      "text": "Congo's",
+                      "name": "Congo"
+                    }
+                  ],
+                  "sources": [],
+                  "operations": []
+                }
+              },
+              "status": "no_data",
+              "no_data": {
+                "reason": "entity_ambiguous",
+                "category": "unresolved",
+                "message": "\"Congo's\" matches more than one entity: \"Congo [DRC]\" and \"Congo [Republic]\". Be more specific.",
+                "entity_terms": [
+                  "Congo's"
+                ],
+                "ambiguous_entities": [
+                  {
+                    "text": "Congo's",
+                    "candidates": [
+                      {
+                        "ref": "country/COD",
+                        "label": "Congo [DRC]",
+                        "kind": "country"
+                      },
+                      {
+                        "ref": "country/COG",
+                        "label": "Congo [Republic]",
+                        "kind": "country"
+                      }
+                    ]
+                  }
+                ],
+                "source_terms": [],
+                "ambiguous_sources": [],
+                "unbound_qualifiers": [],
+                "options": [
+                  {
+                    "mentions": [
+                      "Congo's"
+                    ],
+                    "label": "Congo [DRC]",
+                    "data_query": {
+                      "kind": "parsed",
+                      "parts": [
+                        {
+                          "variable_text": "GDP",
+                          "entities": [
+                            {
+                              "text": "Congo's",
+                              "dcid": "country/COD"
+                            }
+                          ],
+                          "sources": [],
+                          "operations": []
+                        }
+                      ]
+                    },
+                    "entity_choice": 0
+                  },
+                  {
+                    "mentions": [
+                      "Congo's"
+                    ],
+                    "label": "Congo [Republic]",
+                    "data_query": {
+                      "kind": "parsed",
+                      "parts": [
+                        {
+                          "variable_text": "GDP",
+                          "entities": [
+                            {
+                              "text": "Congo's",
+                              "dcid": "country/COG"
+                            }
+                          ],
+                          "sources": [],
+                          "operations": []
+                        }
+                      ]
+                    },
+                    "entity_choice": 0
+                  }
+                ]
+              }
+            },
+            {
+              "variable_text": "ODA disbursements",
+              "warnings": [
+                {
+                  "code": "retrieval_score_weak",
+                  "severity": "info",
+                  "message": "the chosen reading's match to the query is weak; treat it with less confidence than a strong match."
+                },
+                {
+                  "code": "time_window_defaulted",
+                  "severity": "warn",
+                  "message": "No years were given, so the answer covers every year with data."
+                }
+              ],
+              "timing_ms": {
+                "total": 1533,
+                "by_step": {
+                  "recall": 3,
+                  "phase_resolve_places": 0,
+                  "phase_check_entities": 0,
+                  "shape_arcs": 1,
+                  "shape_probe_coverage": 5,
+                  "shape_probe": 6,
+                  "shape_groups": 80,
+                  "shape_labels": 1,
+                  "shape_admission": 11,
+                  "phase_derive_shapes": 0,
+                  "shape_denominators": 1,
+                  "shape_quantity": 70,
+                  "shape_rank": 60,
+                  "shape": 270,
+                  "phase_prune_and_rank": 0,
+                  "jev_bind": 104,
+                  "bind": 219,
+                  "phase_bind": 138,
+                  "phase_settle": 6,
+                  "phase_place_bindings": 505,
+                  "phase_facet_requests": 0,
+                  "phase_unit_hold_shape": 0,
+                  "materialise": 23,
+                  "phase_materialise": 5,
+                  "answer": 10,
+                  "options": 28,
+                  "phase_outcome": 222,
+                  "composite_plans": 0
+                }
+              },
+              "restatement": {
+                "variable_text": "ODA disbursements",
+                "entities": [
+                  {
+                    "text": "Germany",
+                    "role_text": "from",
+                    "dcid": "country/DEU"
+                  },
+                  {
+                    "text": "Congo's",
+                    "role_text": "to",
+                    "dcid": "country/COD"
+                  }
+                ],
+                "sources": [],
+                "operations": []
+              },
+              "entity_refs": [
+                {
+                  "text": "Germany",
+                  "refs": [
+                    "country/DEU"
+                  ]
+                },
+                {
+                  "text": "Congo's",
+                  "refs": [
+                    "country/COD"
+                  ]
+                }
+              ],
+              "operations": [],
+              "departures": [],
+              "assumptions": [],
+              "entry": {
+                "entry_kind": "identity",
+                "variable_text": "ODA disbursements",
+                "identity": {
+                  "identity_version": "spec1",
+                  "shape": {
+                    "kind": "statvar_schema",
+                    "population_type": "FinancialFlow",
+                    "measured_property": "amount",
+                    "stat_type": "measuredValue",
+                    "measurement_qualifier": "Nominal"
+                  },
+                  "slots": [
+                    {
+                      "property": "dac2aAidType",
+                      "binding": {
+                        "state": "value",
+                        "ref": "DAC2aAidType206"
+                      }
+                    },
+                    {
+                      "property": "dacTypeOfFinance",
+                      "binding": {
+                        "state": "unbound"
+                      }
+                    },
+                    {
+                      "property": "financialFlowType",
+                      "binding": {
+                        "state": "value",
+                        "ref": "Disbursement"
+                      }
+                    },
+                    {
+                      "property": "nettingBasis",
+                      "binding": {
+                        "state": "value",
+                        "ref": "Net"
+                      }
+                    }
+                  ],
+                  "entities": {
+                    "destination": [
+                      "country/COD"
+                    ],
+                    "origin": [
+                      "country/DEU"
+                    ]
+                  },
+                  "requested_window": {
+                    "kind": "all"
+                  },
+                  "facets": {
+                    "provenance": {
+                      "state": "value",
+                      "ref": "provenance/ONEDAC2aBilateral"
+                    }
+                  }
+                },
+                "operations": [],
+                "assumptions": [],
+                "asked": {
+                  "measure": [
+                    {
+                      "axis": "populationType",
+                      "value": "FinancialFlow",
+                      "kind": "elected"
+                    },
+                    {
+                      "axis": "measuredProperty",
+                      "value": "amount",
+                      "kind": "elected"
+                    },
+                    {
+                      "axis": "measurementQualifier",
+                      "value": "Nominal",
+                      "kind": "elected"
+                    },
+                    {
+                      "axis": "financialFlowType",
+                      "value": "Disbursement",
+                      "kind": "named"
+                    },
+                    {
+                      "axis": "nettingBasis",
+                      "value": "Net",
+                      "kind": "elected"
+                    }
+                  ],
+                  "window": "all",
+                  "excluded_datasets": [],
+                  "exclusions": [],
+                  "warnings": [
+                    {
+                      "code": "retrieval_score_weak",
+                      "on": "part",
+                      "severity": "info",
+                      "message": "the chosen reading's match to the query is weak; treat it with less confidence than a strong match.",
+                      "measure": "measure_846999976ffa2a0a3299b323514f5152"
+                    }
+                  ],
+                  "question": {
+                    "members_in_words": false,
+                    "entity_words": {
+                      "country/DEU": "Germany",
+                      "country/COD": "Congo's"
+                    },
+                    "named_sides": [
+                      "origin",
+                      "destination"
+                    ],
+                    "whole_sides": [],
+                    "dataset": "provenance/OECDDAC2A",
+                    "named_sets": [],
+                    "whole_named": [],
+                    "noted_words": [
+                      "oda"
+                    ]
+                  }
+                }
+              },
+              "status": "definite",
+              "spec": {
+                "spec_id": "spec_bd72a89e859771ac04e1082c6bdbede3",
+                "definition": {
+                  "schema_version": 1,
+                  "spec_id": "spec_bd72a89e859771ac04e1082c6bdbede3",
+                  "identity": {
+                    "identity_version": "spec1",
+                    "shape": {
+                      "kind": "statvar_schema",
+                      "population_type": "FinancialFlow",
+                      "measured_property": "amount",
+                      "stat_type": "measuredValue",
+                      "measurement_qualifier": "Nominal"
+                    },
+                    "slots": [
+                      {
+                        "property": "dac2aAidType",
+                        "binding": {
+                          "state": "value",
+                          "ref": "DAC2aAidType206"
+                        }
+                      },
+                      {
+                        "property": "dacTypeOfFinance",
+                        "binding": {
+                          "state": "unbound"
+                        }
+                      },
+                      {
+                        "property": "financialFlowType",
+                        "binding": {
+                          "state": "value",
+                          "ref": "Disbursement"
+                        }
+                      },
+                      {
+                        "property": "nettingBasis",
+                        "binding": {
+                          "state": "value",
+                          "ref": "Net"
+                        }
+                      }
+                    ],
+                    "entities": {
+                      "destination": [
+                        "country/COD"
+                      ],
+                      "origin": [
+                        "country/DEU"
+                      ]
+                    },
+                    "requested_window": {
+                      "kind": "all"
+                    },
+                    "facets": {
+                      "provenance": {
+                        "state": "value",
+                        "ref": "provenance/ONEDAC2aBilateral"
+                      }
+                    }
+                  }
+                },
+                "resolved": {
+                  "shape": {
+                    "shape_id": "financialflow_amount_measuredvalue_nominal_family_f096b1ba",
+                    "label": "net disbursements (official development assistance)",
+                    "population_type": {
+                      "ref": "FinancialFlow",
+                      "label": "financial flow"
+                    },
+                    "measured_property": {
+                      "ref": "amount",
+                      "label": "amount"
+                    },
+                    "stat_type": {
+                      "ref": "measuredValue",
+                      "label": "measuredValue"
+                    },
+                    "measurement_qualifier": {
+                      "ref": "Nominal",
+                      "label": "Nominal"
+                    },
+                    "measurement_denominator_unresolved": false,
+                    "slot_keys": [
+                      {
+                        "axis": "how",
+                        "property": {
+                          "ref": "dac2aAidType",
+                          "label": "DAC 2a aid type"
+                        },
+                        "label": "aid type"
+                      },
+                      {
+                        "axis": "how",
+                        "property": {
+                          "ref": "dacTypeOfFinance",
+                          "label": "DAC type of finance"
+                        },
+                        "label": "DAC type of finance"
+                      },
+                      {
+                        "axis": "how",
+                        "property": {
+                          "ref": "financialFlowType",
+                          "label": "financial flow type"
+                        },
+                        "label": "financial flow type"
+                      },
+                      {
+                        "axis": "how",
+                        "property": {
+                          "ref": "nettingBasis",
+                          "label": "netting basis"
+                        },
+                        "label": "netting basis"
+                      },
+                      {
+                        "axis": "where",
+                        "label": "place"
+                      },
+                      {
+                        "axis": "when",
+                        "label": "time window"
+                      },
+                      {
+                        "axis": "source",
+                        "label": "data source"
+                      }
+                    ],
+                    "member_count": 1,
+                    "member_digest": "c2d373442ac21a31377df76cd343f156c72a530649757c399c6661cbf56c9a71",
+                    "refine_supported": true,
+                    "data_commons": [
+                      {
+                        "id": "dfo",
+                        "label": "Development Finance Observatory"
+                      }
+                    ]
+                  },
+                  "slots": [
+                    {
+                      "key": {
+                        "axis": "how",
+                        "property": {
+                          "ref": "dac2aAidType",
+                          "label": "DAC 2a aid type"
+                        },
+                        "label": "aid type"
+                      },
+                      "binding": {
+                        "kind": "value",
+                        "value": {
+                          "ref": {
+                            "ref": "DAC2aAidType206",
+                            "label": "official development assistance"
+                          },
+                          "value_kind": "enum_value"
+                        }
+                      },
+                      "summable": false
+                    },
+                    {
+                      "key": {
+                        "axis": "how",
+                        "property": {
+                          "ref": "dacTypeOfFinance",
+                          "label": "DAC type of finance"
+                        },
+                        "label": "DAC type of finance"
+                      },
+                      "binding": {
+                        "kind": "unbound"
+                      },
+                      "summable": false
+                    },
+                    {
+                      "key": {
+                        "axis": "how",
+                        "property": {
+                          "ref": "financialFlowType",
+                          "label": "financial flow type"
+                        },
+                        "label": "financial flow type"
+                      },
+                      "binding": {
+                        "kind": "value",
+                        "value": {
+                          "ref": {
+                            "ref": "Disbursement",
+                            "label": "disbursement"
+                          },
+                          "value_kind": "enum_value"
+                        }
+                      },
+                      "summable": false
+                    },
+                    {
+                      "key": {
+                        "axis": "how",
+                        "property": {
+                          "ref": "nettingBasis",
+                          "label": "netting basis"
+                        },
+                        "label": "netting basis"
+                      },
+                      "binding": {
+                        "kind": "value",
+                        "value": {
+                          "ref": {
+                            "ref": "Net",
+                            "label": "net"
+                          },
+                          "value_kind": "enum_value"
+                        }
+                      },
+                      "summable": false
+                    },
+                    {
+                      "key": {
+                        "axis": "where",
+                        "label": "place"
+                      },
+                      "binding": {
+                        "kind": "value",
+                        "value": {
+                          "ref": {
+                            "ref": "country/COD",
+                            "label": "Democratic Republic of the Congo"
+                          },
+                          "value_kind": "entity"
+                        }
+                      },
+                      "summable": false
+                    },
+                    {
+                      "key": {
+                        "axis": "when",
+                        "label": "time window"
+                      },
+                      "binding": {
+                        "kind": "value",
+                        "value": {
+                          "value_kind": "time_window",
+                          "time_window": {
+                            "start_year": 1960,
+                            "end_year": 2024
+                          }
+                        }
+                      },
+                      "summable": false
+                    },
+                    {
+                      "key": {
+                        "axis": "source",
+                        "label": "data source"
+                      },
+                      "binding": {
+                        "kind": "unbound"
+                      },
+                      "summable": false
+                    }
+                  ],
+                  "inapplicable_slots": [
+                    "dacTypeOfFinance",
+                    "financialObligationType"
+                  ],
+                  "unresolved_slots": [],
+                  "stat_vars": {
+                    "member_count": 1,
+                    "member_count_exact": true,
+                    "served_count": 1,
+                    "sums_components": true,
+                    "data_date_range": {
+                      "start": "1960",
+                      "end": "2024"
+                    }
+                  },
+                  "entities": [
+                    {
+                      "ref": "country/COD",
+                      "label": "Democratic Republic of the Congo",
+                      "entity_type": "Country",
+                      "role": "destination",
+                      "party_kind": "party",
+                      "party_class": "official"
+                    },
+                    {
+                      "ref": "country/DEU",
+                      "label": "Germany",
+                      "entity_type": "Country",
+                      "role": "origin",
+                      "party_kind": "party",
+                      "party_class": "official",
+                      "multilateral": false
+                    }
+                  ],
+                  "coverage": {
+                    "kind": "exact",
+                    "has_data": true,
+                    "observation_count": 65,
+                    "evidence": "facet_metadata",
+                    "window": {
+                      "start_year": 1960,
+                      "end_year": 2024
+                    }
+                  },
+                  "headline": {
+                    "year": 2024,
+                    "year_named": false,
+                    "observations": 1,
+                    "series": 1,
+                    "role_counts": {
+                      "financingProvider": 1,
+                      "financingRecipient": 1
+                    },
+                    "recent_years": [
+                      {
+                        "year": 2024,
+                        "observations": 1,
+                        "series": 1,
+                        "role_counts": {
+                          "financingProvider": 1,
+                          "financingRecipient": 1
+                        }
+                      },
+                      {
+                        "year": 2023,
+                        "observations": 1,
+                        "series": 1,
+                        "role_counts": {
+                          "financingProvider": 1,
+                          "financingRecipient": 1
+                        }
+                      },
+                      {
+                        "year": 2022,
+                        "observations": 1,
+                        "series": 1,
+                        "role_counts": {
+                          "financingProvider": 1,
+                          "financingRecipient": 1
+                        }
+                      }
+                    ]
+                  },
+                  "download": {
+                    "rows": 65,
+                    "rows_exact": false,
+                    "series": 1,
+                    "window": {
+                      "start_year": 1960,
+                      "end_year": 2024
+                    },
+                    "licence": {
+                      "label": "OECD Terms and Conditions"
+                    }
+                  },
+                  "coverage_stamp": "f11c1f2dee6ecfc2b065184da77b9afd858c338afc975b60aa45e64cccef65ae",
+                  "facets": {
+                    "provenance": {
+                      "basis": "bound",
+                      "ref": "provenance/ONEDAC2aBilateral",
+                      "label": "OECD DAC2a (bilateral flows)",
+                      "source": {
+                        "ref": "dc/s/OrganisationForEconomicCo-operationAndDevelopmentOecd",
+                        "label": "Organisation for Economic Co-operation and Development (OECD)"
+                      },
+                      "data_commons": {
+                        "id": "dfo",
+                        "label": "Development Finance Observatory"
+                      },
+                      "account": "provider"
+                    },
+                    "unit": {
+                      "basis": "fallback",
+                      "ref": "CurrencyUSD",
+                      "label": "US Dollar",
+                      "currency": "USD",
+                      "prices": [
+                        "current"
+                      ],
+                      "stated_prices": [
+                        "current"
+                      ]
+                    }
+                  },
+                  "entity_options": [],
+                  "facet_options": [
+                    {
+                      "axis": "provenance",
+                      "options": [
+                        {
+                          "value": {
+                            "ref": {
+                              "ref": "provenance/OECDDAC2A",
+                              "label": "OECD DAC2A"
+                            },
+                            "value_kind": "source"
+                          }
+                        }
+                      ],
+                      "truncated": false,
+                      "source": "observed"
+                    },
+                    {
+                      "axis": "unit",
+                      "options": [
+                        {
+                          "value": {
+                            "ref": {
+                              "ref": "CurrencyUSD",
+                              "label": "US Dollar"
+                            },
+                            "value_kind": "enum_value"
+                          }
+                        }
+                      ],
+                      "truncated": false,
+                      "source": "observed"
+                    }
+                  ],
+                  "rendered_sentence": "Germany's net disbursements (bilateral flows) to Democratic Republic of the Congo for official development assistance, 1960 to 2024. Current US dollars · OECD DAC2a.",
+                  "trace": {
+                    "resolved_entities": [
+                      {
+                        "ref": "country/COD",
+                        "label": "Democratic Republic of the Congo"
+                      },
+                      {
+                        "ref": "country/DEU",
+                        "label": "Germany"
+                      }
+                    ],
+                    "resolved_sources": [
+                      {
+                        "ref": "provenance/OECDDAC2A",
+                        "label": "OECD DAC2a",
+                        "source": {
+                          "ref": "dc/s/OrganisationForEconomicCo-operationAndDevelopmentOecd",
+                          "label": "Organisation for Economic Co-operation and Development (OECD)"
+                        },
+                        "data_commons": {
+                          "id": "dfo",
+                          "label": "Development Finance Observatory"
+                        },
+                        "documentation": "/api/graph/documentation/provenance/OECDDAC2A"
+                      }
+                    ],
+                    "slot_filters": [
+                      {
+                        "key": {
+                          "axis": "how",
+                          "property": {
+                            "ref": "dac2aAidType",
+                            "label": "DAC 2a aid type"
+                          },
+                          "label": "aid type"
+                        },
+                        "binding_kind": "value",
+                        "refs": [
+                          {
+                            "ref": "DAC2aAidType206",
+                            "label": "official development assistance"
+                          }
+                        ],
+                        "provenance": "text_recognized"
+                      },
+                      {
+                        "key": {
+                          "axis": "how",
+                          "property": {
+                            "ref": "dacTypeOfFinance",
+                            "label": "DAC type of finance"
+                          },
+                          "label": "DAC type of finance"
+                        },
+                        "binding_kind": "unbound",
+                        "refs": [],
+                        "provenance": "binder"
+                      },
+                      {
+                        "key": {
+                          "axis": "how",
+                          "property": {
+                            "ref": "financialFlowType",
+                            "label": "financial flow type"
+                          },
+                          "label": "financial flow type"
+                        },
+                        "binding_kind": "value",
+                        "refs": [
+                          {
+                            "ref": "Disbursement",
+                            "label": "disbursement"
+                          }
+                        ],
+                        "provenance": "text_recognized"
+                      },
+                      {
+                        "key": {
+                          "axis": "how",
+                          "property": {
+                            "ref": "nettingBasis",
+                            "label": "netting basis"
+                          },
+                          "label": "netting basis"
+                        },
+                        "binding_kind": "value",
+                        "refs": [
+                          {
+                            "ref": "Net",
+                            "label": "net"
+                          }
+                        ],
+                        "provenance": "measure_elected"
+                      },
+                      {
+                        "key": {
+                          "axis": "where",
+                          "label": "place"
+                        },
+                        "binding_kind": "value",
+                        "refs": [
+                          {
+                            "ref": "country/COD",
+                            "label": "Democratic Republic of the Congo"
+                          }
+                        ],
+                        "provenance": "binder"
+                      },
+                      {
+                        "key": {
+                          "axis": "when",
+                          "label": "time window"
+                        },
+                        "binding_kind": "unbound",
+                        "refs": [],
+                        "provenance": "binder"
+                      },
+                      {
+                        "key": {
+                          "axis": "source",
+                          "label": "data source"
+                        },
+                        "binding_kind": "unbound",
+                        "refs": [],
+                        "provenance": "binder"
+                      }
+                    ],
+                    "query_qualifiers": [
+                      {
+                        "text": "ODA",
+                        "named": [
+                          {
+                            "ref": "DAC2aAidType206",
+                            "label": "official development assistance"
+                          }
+                        ],
+                        "slot": "dac2aAidType",
+                        "disposition": "bound",
+                        "selected": [],
+                        "held_by": []
+                      }
+                    ],
+                    "capability_version": "cap_2be596a43fdb9259",
+                    "default_reading": {
+                      "applied": true,
+                      "removed_stat_vars": []
+                    }
+                  },
+                  "confidence": "high",
+                  "available_at_place": true,
+                  "alternative_measures": [],
+                  "measure_label": "net disbursements (bilateral flows)",
+                  "measure_label_axes": [
+                    "populationType",
+                    "measuredProperty",
+                    "measurementQualifier",
+                    "financialFlowType",
+                    "nettingBasis"
+                  ],
+                  "measure_axis_values": [
+                    {
+                      "axis": "populationType",
+                      "value": {
+                        "ref": "FinancialFlow",
+                        "label": "financial flow"
+                      }
+                    },
+                    {
+                      "axis": "measuredProperty",
+                      "value": {
+                        "ref": "amount",
+                        "label": "amount"
+                      }
+                    },
+                    {
+                      "axis": "measurementQualifier",
+                      "value": {
+                        "ref": "Nominal",
+                        "label": "nominal"
+                      }
+                    },
+                    {
+                      "axis": "financialFlowType",
+                      "value": {
+                        "ref": "Disbursement",
+                        "label": "disbursement"
+                      }
+                    },
+                    {
+                      "axis": "nettingBasis",
+                      "value": {
+                        "ref": "Net",
+                        "label": "net"
+                      }
+                    }
+                  ],
+                  "concept_label": "official development assistance",
+                  "published_tables": "OECD DAC2a",
+                  "unit_conversion": null,
+                  "price_bases": [
+                    {
+                      "prices": "current",
+                      "via": "served"
+                    },
+                    {
+                      "prices": "constant",
+                      "via": "unit_request"
+                    }
+                  ]
+                }
+              },
+              "asked": {
+                "measure": [
+                  {
+                    "axis": "populationType",
+                    "value": "FinancialFlow",
+                    "kind": "elected"
+                  },
+                  {
+                    "axis": "measuredProperty",
+                    "value": "amount",
+                    "kind": "elected"
+                  },
+                  {
+                    "axis": "measurementQualifier",
+                    "value": "Nominal",
+                    "kind": "elected"
+                  },
+                  {
+                    "axis": "financialFlowType",
+                    "value": "Disbursement",
+                    "kind": "named"
+                  },
+                  {
+                    "axis": "nettingBasis",
+                    "value": "Net",
+                    "kind": "elected"
+                  }
+                ],
+                "window": "all",
+                "excluded_datasets": [],
+                "exclusions": [],
+                "warnings": [
+                  {
+                    "code": "retrieval_score_weak",
+                    "on": "part",
+                    "severity": "info",
+                    "message": "the chosen reading's match to the query is weak; treat it with less confidence than a strong match.",
+                    "measure": "measure_846999976ffa2a0a3299b323514f5152"
+                  }
+                ],
+                "question": {
+                  "members_in_words": false,
+                  "entity_words": {
+                    "country/DEU": "Germany",
+                    "country/COD": "Congo's"
+                  },
+                  "named_sides": [
+                    "origin",
+                    "destination"
+                  ],
+                  "whole_sides": [],
+                  "dataset": "provenance/OECDDAC2A",
+                  "named_sets": [],
+                  "whole_named": [],
+                  "noted_words": [
+                    "oda"
+                  ]
+                }
+              },
+              "sources": [
+                {
+                  "key": "provenance/OECDCreditorReportingSystem",
+                  "label": "OECD Creditor Reporting System (CRS)",
+                  "kind": "equivalent",
+                  "current": false,
+                  "status": "offered",
+                  "measure_label": "net disbursements",
+                  "measure_differs": false,
+                  "years": {
+                    "first": 1973,
+                    "last": 2024
+                  },
+                  "series": 84,
+                  "request": {
+                    "kind": "dataset_resubmit",
+                    "entries": [
+                      {
+                        "entry_kind": "placeholder",
+                        "variable_text": "GDP",
+                        "status": "no_data",
+                        "reason": "entity_ambiguous",
+                        "operations": [],
+                        "restatement": {
+                          "variable_text": "GDP",
+                          "entities": [
+                            {
+                              "text": "Congo's",
+                              "name": "Congo"
+                            }
+                          ],
+                          "sources": [],
+                          "operations": []
+                        },
+                        "form": {
+                          "variable_text": "GDP",
+                          "entities": [
+                            {
+                              "text": "Congo's",
+                              "name": "Congo"
+                            }
+                          ],
+                          "sources": [],
+                          "operations": []
+                        }
+                      },
+                      {
+                        "entry_kind": "identity",
+                        "variable_text": "ODA disbursements",
+                        "identity": {
+                          "identity_version": "spec1",
+                          "shape": {
+                            "kind": "statvar_schema",
+                            "population_type": "FinancialFlow",
+                            "measured_property": "amount",
+                            "stat_type": "measuredValue",
+                            "measurement_qualifier": "Nominal"
+                          },
+                          "slots": [
+                            {
+                              "property": "crsCooperationModality",
+                              "binding": {
+                                "state": "unbound"
+                              }
+                            },
+                            {
+                              "property": "crsPurpose",
+                              "binding": {
+                                "state": "unbound"
+                              }
+                            },
+                            {
+                              "property": "crsTypeOfFinance",
+                              "binding": {
+                                "state": "unbound"
+                              }
+                            },
+                            {
+                              "property": "crsTypeOfFlow",
+                              "binding": {
+                                "state": "value",
+                                "ref": "CRSTypeOfFlow10"
+                              }
+                            },
+                            {
+                              "property": "financialFlowType",
+                              "binding": {
+                                "state": "value",
+                                "ref": "Disbursement"
+                              }
+                            },
+                            {
+                              "property": "nettingBasis",
+                              "binding": {
+                                "state": "value",
+                                "ref": "Net"
+                              }
+                            }
+                          ],
+                          "entities": {
+                            "destination": [
+                              "country/COD"
+                            ],
+                            "origin": [
+                              "country/DEU"
+                            ]
+                          },
+                          "requested_window": {
+                            "kind": "all"
+                          }
+                        },
+                        "operations": [],
+                        "origin": {
+                          "identity": {
+                            "identity_version": "spec1",
+                            "shape": {
+                              "kind": "statvar_schema",
+                              "population_type": "FinancialFlow",
+                              "measured_property": "amount",
+                              "stat_type": "measuredValue",
+                              "measurement_qualifier": "Nominal"
+                            },
+                            "slots": [
+                              {
+                                "property": "dac2aAidType",
+                                "binding": {
+                                  "state": "value",
+                                  "ref": "DAC2aAidType206"
+                                }
+                              },
+                              {
+                                "property": "dacTypeOfFinance",
+                                "binding": {
+                                  "state": "unbound"
+                                }
+                              },
+                              {
+                                "property": "financialFlowType",
+                                "binding": {
+                                  "state": "value",
+                                  "ref": "Disbursement"
+                                }
+                              },
+                              {
+                                "property": "nettingBasis",
+                                "binding": {
+                                  "state": "value",
+                                  "ref": "Net"
+                                }
+                              }
+                            ],
+                            "entities": {
+                              "destination": [
+                                "country/COD"
+                              ],
+                              "origin": [
+                                "country/DEU"
+                              ]
+                            },
+                            "requested_window": {
+                              "kind": "all"
+                            },
+                            "facets": {
+                              "provenance": {
+                                "state": "value",
+                                "ref": "provenance/ONEDAC2aBilateral"
+                              }
+                            }
+                          },
+                          "assumptions": [],
+                          "asked": {
+                            "measure": [
+                              {
+                                "axis": "populationType",
+                                "value": "FinancialFlow",
+                                "kind": "elected"
+                              },
+                              {
+                                "axis": "measuredProperty",
+                                "value": "amount",
+                                "kind": "elected"
+                              },
+                              {
+                                "axis": "measurementQualifier",
+                                "value": "Nominal",
+                                "kind": "elected"
+                              },
+                              {
+                                "axis": "financialFlowType",
+                                "value": "Disbursement",
+                                "kind": "named"
+                              },
+                              {
+                                "axis": "nettingBasis",
+                                "value": "Net",
+                                "kind": "elected"
+                              }
+                            ],
+                            "window": "all",
+                            "excluded_datasets": [],
+                            "exclusions": [],
+                            "warnings": [
+                              {
+                                "code": "retrieval_score_weak",
+                                "on": "part",
+                                "severity": "info",
+                                "message": "the chosen reading's match to the query is weak; treat it with less confidence than a strong match.",
+                                "measure": "measure_846999976ffa2a0a3299b323514f5152"
+                              }
+                            ],
+                            "question": {
+                              "members_in_words": false,
+                              "entity_words": {
+                                "country/DEU": "Germany",
+                                "country/COD": "Congo's"
+                              },
+                              "named_sides": [
+                                "origin",
+                                "destination"
+                              ],
+                              "whole_sides": [],
+                              "dataset": "provenance/OECDDAC2A",
+                              "named_sets": [],
+                              "whole_named": [],
+                              "noted_words": [
+                                "oda"
+                              ]
+                            }
+                          },
+                          "publishers": [
+                            {
+                              "ref": "provenance/OECDDAC2A",
+                              "label": "OECD DAC2A"
+                            }
+                          ],
+                          "offers": [
+                            "spec_2c98704b45e0d8747f3f238935b48f77",
+                            "spec_0be2ed0ffcae797853d7ef3c5b233692"
+                          ]
+                        }
+                      }
+                    ]
+                  }
+                },
+                {
+                  "key": "provenance/OECDDAC1",
+                  "label": "OECD DAC1",
+                  "kind": "equivalent",
+                  "current": false,
+                  "status": "greyed",
+                  "reason": "role_not_published",
+                  "measure_differs": false
+                },
+                {
+                  "key": "provenance/OECDDAC2A",
+                  "label": "OECD DAC2a",
+                  "kind": "equivalent",
+                  "current": true,
+                  "status": "offered",
+                  "measure_label": "net disbursements (bilateral flows)",
+                  "measure_differs": false,
+                  "years": {
+                    "first": 1960,
+                    "last": 2024
+                  },
+                  "series": 1
+                },
+                {
+                  "key": "provenance/OECDDAC2B",
+                  "label": "OECD DAC2b",
+                  "kind": "equivalent",
+                  "current": false,
+                  "status": "greyed",
+                  "reason": "no_counterpart",
+                  "measure_differs": false
+                },
+                {
+                  "key": "dataset/InternationalAidTransparencyInitiative",
+                  "label": "IATI",
+                  "kind": "equivalent",
+                  "current": false,
+                  "status": "greyed",
+                  "reason": "no_data",
+                  "measure_differs": false,
+                  "caveats": [
+                    "overlapping_reporters"
+                  ]
+                }
+              ]
+            }
+          ],
+          "rendered_sentence": "Answered 1 of 2 parts. \"Congo's\" matches more than one entity: \"Congo [DRC]\" and \"Congo [Republic]\". Be more specific. Germany's net disbursements (bilateral flows) to Democratic Republic of the Congo for official development assistance, 1960 to 2024. Current US dollars · OECD DAC2a.",
+          "status": "mixed"
+        }
+      }
+    },
+    {
+      "request": {
+        "method": "POST",
+        "path": "/search/resolve",
+        "json": {
+          "schema_version": 1,
+          "input": {
+            "kind": "dataset_resubmit",
+            "entries": [
+              {
+                "entry_kind": "placeholder",
+                "variable_text": "GDP",
+                "status": "no_data",
+                "reason": "entity_ambiguous",
+                "operations": [],
+                "restatement": {
+                  "variable_text": "GDP",
+                  "entities": [
+                    {
+                      "text": "Congo's",
+                      "name": "Congo"
+                    }
+                  ],
+                  "sources": [],
+                  "operations": []
+                },
+                "form": {
+                  "variable_text": "GDP",
+                  "entities": [
+                    {
+                      "text": "Congo's",
+                      "name": "Congo"
+                    }
+                  ],
+                  "sources": [],
+                  "operations": []
+                }
+              },
+              {
+                "entry_kind": "identity",
+                "variable_text": "ODA disbursements",
+                "identity": {
+                  "identity_version": "spec1",
+                  "shape": {
+                    "kind": "statvar_schema",
+                    "population_type": "FinancialFlow",
+                    "measured_property": "amount",
+                    "stat_type": "measuredValue",
+                    "measurement_qualifier": "Nominal"
+                  },
+                  "slots": [
+                    {
+                      "property": "crsCooperationModality",
+                      "binding": {
+                        "state": "unbound"
+                      }
+                    },
+                    {
+                      "property": "crsPurpose",
+                      "binding": {
+                        "state": "unbound"
+                      }
+                    },
+                    {
+                      "property": "crsTypeOfFinance",
+                      "binding": {
+                        "state": "unbound"
+                      }
+                    },
+                    {
+                      "property": "crsTypeOfFlow",
+                      "binding": {
+                        "state": "value",
+                        "ref": "CRSTypeOfFlow10"
+                      }
+                    },
+                    {
+                      "property": "financialFlowType",
+                      "binding": {
+                        "state": "value",
+                        "ref": "Disbursement"
+                      }
+                    },
+                    {
+                      "property": "nettingBasis",
+                      "binding": {
+                        "state": "value",
+                        "ref": "Net"
+                      }
+                    }
+                  ],
+                  "entities": {
+                    "destination": [
+                      "country/COD"
+                    ],
+                    "origin": [
+                      "country/DEU"
+                    ]
+                  },
+                  "requested_window": {
+                    "kind": "all"
+                  }
+                },
+                "operations": [],
+                "origin": {
+                  "identity": {
+                    "identity_version": "spec1",
+                    "shape": {
+                      "kind": "statvar_schema",
+                      "population_type": "FinancialFlow",
+                      "measured_property": "amount",
+                      "stat_type": "measuredValue",
+                      "measurement_qualifier": "Nominal"
+                    },
+                    "slots": [
+                      {
+                        "property": "dac2aAidType",
+                        "binding": {
+                          "state": "value",
+                          "ref": "DAC2aAidType206"
+                        }
+                      },
+                      {
+                        "property": "dacTypeOfFinance",
+                        "binding": {
+                          "state": "unbound"
+                        }
+                      },
+                      {
+                        "property": "financialFlowType",
+                        "binding": {
+                          "state": "value",
+                          "ref": "Disbursement"
+                        }
+                      },
+                      {
+                        "property": "nettingBasis",
+                        "binding": {
+                          "state": "value",
+                          "ref": "Net"
+                        }
+                      }
+                    ],
+                    "entities": {
+                      "destination": [
+                        "country/COD"
+                      ],
+                      "origin": [
+                        "country/DEU"
+                      ]
+                    },
+                    "requested_window": {
+                      "kind": "all"
+                    },
+                    "facets": {
+                      "provenance": {
+                        "state": "value",
+                        "ref": "provenance/ONEDAC2aBilateral"
+                      }
+                    }
+                  },
+                  "assumptions": [],
+                  "asked": {
+                    "measure": [
+                      {
+                        "axis": "populationType",
+                        "value": "FinancialFlow",
+                        "kind": "elected"
+                      },
+                      {
+                        "axis": "measuredProperty",
+                        "value": "amount",
+                        "kind": "elected"
+                      },
+                      {
+                        "axis": "measurementQualifier",
+                        "value": "Nominal",
+                        "kind": "elected"
+                      },
+                      {
+                        "axis": "financialFlowType",
+                        "value": "Disbursement",
+                        "kind": "named"
+                      },
+                      {
+                        "axis": "nettingBasis",
+                        "value": "Net",
+                        "kind": "elected"
+                      }
+                    ],
+                    "window": "all",
+                    "excluded_datasets": [],
+                    "exclusions": [],
+                    "warnings": [
+                      {
+                        "code": "retrieval_score_weak",
+                        "on": "part",
+                        "severity": "info",
+                        "message": "the chosen reading's match to the query is weak; treat it with less confidence than a strong match.",
+                        "measure": "measure_846999976ffa2a0a3299b323514f5152"
+                      }
+                    ],
+                    "question": {
+                      "members_in_words": false,
+                      "entity_words": {
+                        "country/DEU": "Germany",
+                        "country/COD": "Congo's"
+                      },
+                      "named_sides": [
+                        "origin",
+                        "destination"
+                      ],
+                      "whole_sides": [],
+                      "dataset": "provenance/OECDDAC2A",
+                      "named_sets": [],
+                      "whole_named": [],
+                      "noted_words": [
+                        "oda"
+                      ]
+                    }
+                  },
+                  "publishers": [
+                    {
+                      "ref": "provenance/OECDDAC2A",
+                      "label": "OECD DAC2A"
+                    }
+                  ],
+                  "offers": [
+                    "spec_2c98704b45e0d8747f3f238935b48f77",
+                    "spec_0be2ed0ffcae797853d7ef3c5b233692"
+                  ]
+                }
+              }
+            ]
+          }
+        }
+      },
+      "response": {
+        "status": 503,
+        "headers": {
+          "content-type": "application/problem+json"
+        },
+        "json": {
+          "type": "/codes/service_unavailable",
+          "title": "Service Unavailable",
+          "status": 503,
+          "detail": "Search is unavailable.",
+          "code": "service_unavailable",
+          "trace_id": "00000000000000000000000000000000",
+          "capability_version": "synthetic",
+          "retryable": false
+        }
+      }
+    }
+  ],
+  "expect": [
+    {
+      "answer": {
+        "kind": "resolution",
+        "status": "no_data",
+        "sentence": "\"Congo's\" matches more than one entity: \"Congo [DRC]\" and \"Congo [Republic]\". Be more specific. \"Congo's\" matches more than one entity: \"Congo [DRC]\" and \"Congo [Republic]\". Be more specific.",
+        "complete": false,
+        "specs": [],
+        "gaps": [
+          {
+            "part": 0,
+            "kind": "choice",
+            "options": 2
+          },
+          {
+            "part": 1,
+            "kind": "choice",
+            "options": 2
+          }
+        ]
+      }
+    },
+    {
+      "answer": {
+        "kind": "resolution",
+        "status": "mixed",
+        "sentence": "Answered 1 of 2 parts. \"Congo's\" matches more than one entity: \"Congo [DRC]\" and \"Congo [Republic]\". Be more specific. Germany's net disbursements (bilateral flows) to Democratic Republic of the Congo for official development assistance, 1960 to 2024. Current US dollars · OECD DAC2a.",
+        "complete": false,
+        "specs": [
+          "spec_bd72a89e859771ac04e1082c6bdbede3"
+        ],
+        "gaps": [
+          {
+            "part": 0,
+            "kind": "choice",
+            "options": 2
+          }
+        ],
+        "chosen": {
+          "changed_parts": []
+        }
+      }
+    },
+    {
+      "error": {
+        "class": "ServerError",
+        "code": "service_unavailable",
+        "trace_id": "00000000000000000000000000000000"
+      }
+    }
+  ]
+}

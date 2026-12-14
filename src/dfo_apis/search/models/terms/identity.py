@@ -581,7 +581,7 @@ class BaseIdentity(_IdentityVersion):
         def __get_pydantic_json_schema__(
             cls, core_schema: CoreSchema, handler: GetJsonSchemaHandler
         ) -> JsonSchemaValue:
-            """Describe the same wire forms in OpenAPI and Search's own schema."""
+            """Describe the same wire forms in OpenAPI and Search's schema."""
             legacy = handler.resolve_ref_schema(handler(core_schema))
             props = legacy["properties"]
             props["identity_version"] = {"const": "spec1", "default": "spec1"}

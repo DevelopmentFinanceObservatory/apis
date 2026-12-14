@@ -53,7 +53,7 @@ class Step(Closed):
 
 class Rank(Step):
     op: Literal["rank"]
-    by: Name
+    by: Literal["value"]
     order: NotRequired[Literal["asc", "desc"]]
     limit: NotRequired[Annotated[int, Field(ge=1)]]
     period: NotRequired[Bound | Last]
@@ -161,7 +161,7 @@ def canonical_derived(document: dict, *, aliases: Mapping[str, str]) -> bytes:
         if step["as"] in available:
             raise invalid("Duplicate input or step name")
         available.add(step["as"])
-        if isinstance(step.get("by"), str):
+        if step["op"] != "rank" and isinstance(step.get("by"), str):
             step["by"] = column_name(step["by"], aliases)
         match step["op"]:
             case "rank":
