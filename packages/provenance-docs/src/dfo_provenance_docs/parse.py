@@ -34,12 +34,12 @@ type _InlineRule = Callable[[StateInline, bool], bool]
 def _record_offset(rule: _InlineRule) -> _InlineRule:
     """Record where in its inline source the token a rule pushes starts.
 
-    Inline tokens carry no line map, and a code span's content turns its
+    Inline tokens lack a line map, and a code span's content turns its
     line breaks into spaces, so the line of an inline token cannot be
     recovered from the tokens before it. The offset is read as
     `token.meta["offset"]`, and counts from the start of the source the
     token was parsed from: the block's inline content, or the alt text of
-    the image that holds it.
+    the image that contains it.
     """
 
     def recorded(state: StateInline, silent: bool) -> bool:
@@ -53,8 +53,8 @@ def _record_offset(rule: _InlineRule) -> _InlineRule:
 
 
 _PARSER = MarkdownIt("commonmark")
-# The rules that push the inline tokens a document may not hold, and the
-# image rule, whose alt text holds inline tokens of its own: html_inline
+# The rules that push the inline tokens a document may not contain, and the
+# image rule, whose alt text includes inline tokens: html_inline
 # pushes raw HTML, and newline and escape push hard breaks.
 for _name in ("html_inline", "newline", "escape", "image"):
     _PARSER.inline.ruler.at(_name, _record_offset(getattr(rules_inline, _name)))
@@ -67,7 +67,7 @@ MAX_CONTAINER_DEPTH = 8
 
 # markdown-it stops tokenising block content at `maxNesting` token levels
 # and leaves it out of the token stream, while the verbatim copy of the
-# enclosing block would still carry it. A block quote adds one token level
+# enclosing block would still contain it. A block quote adds one token level
 # and a list item two (the list, then the item), so the container that
 # breaks the depth limit opens at level 2 * MAX_CONTAINER_DEPTH + 1 or
 # lower. Keeping that below the cutoff means every rejected container is
@@ -79,12 +79,12 @@ assert _PARSER.options["maxNesting"] > 2 * MAX_CONTAINER_DEPTH + 1
 
 _CONTAINER_OPEN = frozenset({"blockquote_open", "list_item_open"})
 _CONTAINER_CLOSE = frozenset({"blockquote_close", "list_item_close"})
-# Unicode categories a heading may not hold: control characters (C0, C1 and
+# Unicode categories a heading may not contain: control characters (C0, C1 and
 # DEL), the line separator and the paragraph separator.
 _NOT_PLAIN_TEXT = frozenset({"Cc", "Zl", "Zp"})
 
 # Body blocks allowed in transformation steps and methodology. Paragraphs
-# serialise with soft wraps joined; the rest serialise as source lines.
+# serialise with soft wraps joined. The rest serialise as source lines.
 _VERBATIM_BLOCKS = frozenset(
     {"bullet_list", "ordered_list", "fence", "code_block", "blockquote"}
 )
@@ -215,7 +215,7 @@ def parse_changelog(markdown: str) -> tuple[ChangelogRelease, ...]:
     """Parse a changelog document into its releases.
 
     The document is one or more `## YYYY-MM-DD <title>` releases, newest
-    first, with unique dates. Each release holds one or more `###` groups
+    first, with unique dates. Each release contains one or more `###` groups
     named after a Keep a Changelog kind, each kind at most once, and each
     group is exactly one bullet list whose items are one paragraph each.
 
@@ -423,10 +423,10 @@ def _check_inline(parent: Token, *, line: int) -> None:
     """Reject raw HTML and hard breaks among `parent`'s inline children.
 
     `parent` is a block's inline token or an image, and `line` is the line
-    its source starts on. Its content holds that source with a line break
+    its source starts on. Its content contains that source with a line break
     per source line, including block quote and list item continuations, so
     a child's line is `line` plus the breaks before the child's offset. An
-    image's alt text starts on the image's own line and is checked the same
+    image's alt text starts on the image's line and is checked the same
     way, at any depth.
     """
     for child in parent.children or ():

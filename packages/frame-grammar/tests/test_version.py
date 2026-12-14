@@ -1,4 +1,4 @@
-"""`FRAME_GRAMMAR_VERSION` -- the published grammar document's own semver,
+"""`FRAME_GRAMMAR_VERSION` -- the published grammar document's semver,
 and its independence from `grammar.FRAME_VERSION`, the byte-rule domain
 separator.
 """
@@ -22,8 +22,8 @@ def test_frame_grammar_version_is_a_three_component_semver_string() -> None:
 
 def test_major_component_matches_the_frame1_generation() -> None:
     # grammar.FRAME_VERSION == "frame1" implies major version 1 -- the rule
-    # this document's own "Document versioning" section pins. A future
-    # frame2 generation would imply major 2, and this test's own literal
+    # this document's "Document versioning" section pins. A future
+    # frame2 generation would imply major 2, and this test's literal
     # would need updating alongside that generation change, not silently
     # drift out of sync with it.
     assert grammar.FRAME_VERSION == "frame1"

@@ -1,6 +1,6 @@
 """The provenance documentation grammar.
 
-Decodes the MCF-escaped Markdown documents a Provenance node carries and
+Decodes the MCF-escaped Markdown documents a Provenance node contains and
 parses each against its template: transformations, changelog, methodology
 and notes. Every function is pure. Each raises `DocumentError`, whose
 `reason` is drawn from `DocumentErrorReason`, when its input breaks the

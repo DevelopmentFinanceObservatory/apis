@@ -4,26 +4,26 @@ window, so for every window they accept the count equals the listing's
 length, and every window one refuses the other refuses with it.
 
 A window is two `time_period` cells, `start` and `end`, both inclusive, with
-`start` no later than `end`. A frame either holds one point grain (`year`,
+`start` no later than `end`. A frame either contains one point grain (`year`,
 `month` or `day`), and the window spans every period of that grain from
-`start` to `end`, or holds rows that all share one span, an interval cell
+`start` to `end`, or contains rows that all share one span, an interval cell
 such as `2018/2022`, and the window binds that span as its only period.
 Each listed period is a zero-padded `time_period` cell: year 999 lists as
 `0999`.
 
-Day windows follow the grammar's own rule for day cells: `parse_time_period`
-accepts any day from 01 to 31 in any month, so a frame may hold a day the
+Day windows follow the grammar's rule for day cells: `parse_time_period`
+accepts any day from 01 to 31 in any month, so a frame may contain a day the
 calendar lacks, such as `2024-02-30`. A day window spans every calendar day
-from `start` to `end` plus every observed period, a day the frame holds,
+from `start` to `end` plus every observed period, a day the frame contains,
 that falls between `start` and `end` as strings. An invalid bound is not a
 calendar day: an invalid `start` begins the calendar days on the next real
 day, an invalid `end` ends them on the last real day of its month, and
-either joins the window only when the frame holds it. Only observed periods
+either joins the window only when the frame contains it. Only observed periods
 from `start` to `end`, compared as strings, join the window, whatever
 calendar day an outside one would clamp to. An observed period outside the
 window is never read, so a malformed one, such as a day in year `0000`,
 does not refuse the window. Day windows start at `0001-01-01`, the first day
-`datetime.date` holds; a window bound in year `0000` raises `ValueError`.
+`datetime.date` supports. A window bound in year `0000` raises `ValueError`.
 """
 
 from __future__ import annotations
@@ -56,10 +56,10 @@ def count_periods(
         end: The window's last period, inclusive.
         grain: The frame's grain: `year`, `month` or `day`. A span frame's
             grain is the grain of its span's ends.
-        observed: The periods the frame holds. On a point frame each must be
-            a point at `grain`; at day grain a held day the calendar lacks
+        observed: The periods the frame contains. On a point frame each must be
+            a point at `grain`. At day grain an observed day the calendar lacks
             joins the window. Not read on a span frame.
-        span: The one span every row of a span frame holds, or `None` for a
+        span: The one span every row of a span frame contains, or `None` for a
             point frame.
 
     Returns:
@@ -70,7 +70,7 @@ def count_periods(
             frame, a window bound or an `observed` entry that is not a point
             at `grain`, a day in year `0000`, or `end` before `start`; on a
             span frame, a span or bound at another grain, or a window that
-            does not cover the span. The message names the value refused.
+            excludes the span. The message gives the rejected value.
     """
     plan = _plan(start=start, end=end, grain=grain, observed=observed, span=span)
     if plan.span is not None:
@@ -93,10 +93,10 @@ def period_sequence(
         end: The window's last period, inclusive.
         grain: The frame's grain: `year`, `month` or `day`. A span frame's
             grain is the grain of its span's ends.
-        observed: The periods the frame holds. On a point frame each must be
-            a point at `grain`; at day grain a held day the calendar lacks
+        observed: The periods the frame contains. On a point frame each must be
+            a point at `grain`. At day grain an observed day the calendar lacks
             joins the window. Not read on a span frame.
-        span: The one span every row of a span frame holds, or `None` for a
+        span: The one span every row of a span frame contains, or `None` for a
             point frame.
 
     Returns:
@@ -256,8 +256,8 @@ def _real_day(period: str) -> datetime.date | None:
 def _day_grain_bounds(*, start: str, end: str) -> tuple[datetime.date, datetime.date]:
     """Return the first and last calendar days within `start`..`end`.
 
-    An invalid start advances past its clamped day; an invalid end takes the
-    clamp. The first day falls after the last when the window holds no
+    An invalid start advances past its clamped day. An invalid end takes the
+    clamp. The first day falls after the last when the window lacks
     calendar day, which leaves an empty ordinal range. An invalid day is
     never 31 December, so the advance stays within `datetime.date`.
     """

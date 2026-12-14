@@ -73,7 +73,7 @@ def _combined(values: pa.Array | pa.ChunkedArray) -> pa.Array:
 
 @dataclass(frozen=True, slots=True)
 class UnitCodes:
-    """One dense integer code per row: rows that share a code hold
+    """One dense integer code per row: rows that share a code contain
     identical values.
 
     Attributes:
@@ -99,7 +99,7 @@ def _dense(key: pa.Array) -> pa.Array:
 
 
 def _leaf_codes(values: pa.Array) -> pa.Array:
-    """Dense codes for one non-struct array, null its own code.
+    """Dense codes for one non-struct array, with a separate code for null.
 
     Floats are coded by bit pattern, so `-0.0` and `0.0` stay distinct as
     they are in `to_pylist`. A type outside the hashed set gets one code per
@@ -151,13 +151,13 @@ def _combine_codes(left: pa.Array, right: pa.Array) -> pa.Array:
 
 def _row_codes(values: pa.Array) -> pa.Array:
     if isinstance(values, pa.DictionaryArray):
-        # `take` decodes any value type; Arrow has no cast from a
+        # `take` decodes any value type. Arrow has no cast from a
         # dictionary of structs or lists to its value type.
         return _row_codes(array_kernel("take", values.dictionary, values.indices))
     if not pa.types.is_struct(values.type):
         return _leaf_codes(values)
     assert isinstance(values, pa.StructArray)
-    # `flatten` carries the struct's own nulls into each child, and the
+    # `flatten` propagates the struct's nulls into every child, and the
     # validity code separates a null struct from one whose children are
     # all null.
     codes = _dense(array_kernel("is_valid", values))
@@ -176,7 +176,7 @@ def unit_codes(unit: pa.Array | pa.ChunkedArray) -> UnitCodes:
     PyArrow cannot `dictionary_encode`, `unique`, or `group_by` a struct
     column, so this combines the dictionary codes of every leaf column, and
     each struct level's validity, into one key per row. Two rows share a
-    code exactly when every leaf holds the same value and the same nulls.
+    code exactly when every leaf contains the same value and the same nulls.
     Float leaves compare by bit pattern: `-0.0` and `0.0` get separate
     codes, and NaNs with the same bits share one. A leaf of a type outside
     the hashed set (null, boolean, integer, floating, string, binary) gets
@@ -277,7 +277,7 @@ def _unit_payload(unit: pa.Array) -> pa.Array:
     composed unit, or empty for a null unit. Within one rank, byte order is
     the grammar's code-point order.
 
-    The `composed` member already holds the JCS text, so only request rows
+    The `composed` member already contains the JCS text, so only request rows
     reach Python, once per distinct request."""
     refs, requests, composed = (
         array_kernel("struct_field", unit, member)
@@ -311,7 +311,7 @@ def collation_keys(values: pa.Array | pa.ChunkedArray) -> tuple[pa.Array, pa.Arr
     grammar's `cell_sort_key` order over `values`.
 
     A string column ranks null (0) before any string (1), with the payload
-    the string itself or `""` for null; Arrow compares strings by UTF-8
+    the string itself or `""` for null. Arrow compares strings by UTF-8
     bytes, which is code-point order. A canonical `unit` column ranks null
     (0), then a ref (1), then a unit request (2), then a composed unit
     (3), with the payload its UTF-8 ref or the JCS bytes of the request or
@@ -362,7 +362,7 @@ def _grain_columns(columns: Sequence[str]) -> list[str]:
 def _is_constant(values: pa.Array) -> bool:
     """Whether every element of `values` is equal.
 
-    Collation key arrays hold no nulls: the rank comes from `if_else` over
+    Collation key arrays are non-null: the rank comes from `if_else` over
     non-null scalars and the payload passes through `fill_null`.
     """
     if len(values) < 2:
@@ -374,7 +374,7 @@ def _is_constant(values: pa.Array) -> bool:
 def _varying_keys(table: pa.Table, columns: Sequence[str]) -> list[pa.Array]:
     """The rank and payload arrays of each grain column that varies, in order.
 
-    A grain column holding one value in every row neither orders nor
+    A grain column containing one value in every row neither orders nor
     separates rows, so its keys are left out.
     """
     keys: list[pa.Array] = []

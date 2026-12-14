@@ -45,7 +45,7 @@ __all__ = [
     "widen_frame_table",
 ]
 
-# The most rows one piece of `stream_canonical_frame_bytes` holds.
+# The most rows one piece of `stream_canonical_frame_bytes` contains.
 #
 # Rows are keyed and serialised this many at a time across chunk boundaries,
 # whatever the chunk sizes, so one piece and the Python objects behind it never
@@ -124,13 +124,13 @@ def canonical_frame_schema(
 ) -> pa.Schema:
     """Return the physical schema of a frame table with `columns`.
 
-    The `unit` column's `request` struct carries the `recipe` and
+    The `unit` column's `request` struct contains the `recipe` and
     `deflation_basis` children only when `recipe` is true. A frame whose
-    cells carry neither member has the default schema, the one frame grammar
+    cells contain neither member has the default schema, the one frame grammar
     `1.0.0` reads, and a frame with either in some cell has the schema with
     `recipe=True`, the recipe layout. A writer that fixes its Parquet schema
     before it has seen every chunk passes `recipe=True` when its cells may
-    carry either member, and puts each chunk's table in that layout with
+    contain either member, and puts each chunk's table in that layout with
     `widen_frame_table(table, recipe=True)`.
     """
     fields: list[pa.Field] = []
@@ -149,7 +149,7 @@ def canonical_frame_schema(
 
 def unit_cell_array(cell: grammar.UnitCell | None, length: int) -> pa.Array:
     """`length` rows of `cell` in the canonical `unit` column type, the
-    column a frame whose every row holds `cell` carries: the recipe layout
+    column type for a frame with `cell` in every row. Use the recipe layout
     when `cell` is a `grammar.UnitRequest` with a `recipe` or a
     `deflation_basis`, the layout without them otherwise.
 
@@ -172,12 +172,12 @@ def widen_frame_table(table: pa.Table, *, recipe: bool = False) -> pa.Table:
     with its `unit` column in the current layout.
 
     The `unit` column may come in any layout a release stored: the
-    two-member `struct<ref, request>`, which holds no composed unit, or the
-    three-member struct whose `request` lacks the conversion children, holds
-    `recipe` alone (frame grammar `1.1.0`), or holds `recipe` and
+    two-member `struct<ref, request>`, which lacks a composed unit, or the
+    three-member struct whose `request` lacks the conversion children, includes
+    `recipe` alone (frame grammar `1.1.0`), or contains `recipe` and
     `deflation_basis`. The result has the recipe layout,
     `canonical_frame_schema(columns, recipe=True)`, when `recipe` is true or
-    some cell carries a recipe or a deflation basis, and
+    some cell contains a recipe or a deflation basis, and
     the default `canonical_frame_schema(columns)` otherwise. A table already
     under that schema is returned as it is; every cell is unchanged, so the
     canonical bytes are too. `Frame.from_table` applies this with `recipe`
@@ -277,7 +277,7 @@ class Frame:
         """Every row as a tuple of Python cells in `columns` order.
 
         Materialises the whole table as Python objects on every access, at
-        several times the table's own memory. Columnar consumers read
+        several times the table's memory. Columnar consumers read
         `table` instead.
         """
         return _python_rows(self.columns, self.table)
@@ -299,7 +299,7 @@ class Frame:
         rows, read by position with `table.slice` and converted as `rows`
         converts them.
 
-        Equal frames hold equal cells at every position whatever their
+        Equal frames contain equal cells at every position whatever their
         chunking, so they hash equal. Frames of one shape that differ in
         a sampled row hash apart. Reads three rows, not the table.
         """
@@ -314,16 +314,16 @@ class Frame:
 
     @classmethod
     def from_table(cls, *, columns: tuple[str, ...], table: pa.Table) -> Frame:
-        """Wrap a table that already holds a canonical frame.
+        """Wrap a table that already contains a canonical frame.
 
         Only for a table this package built that the caller stored and has
         verified since, such as `frame.table` written to Parquet by the
         same service and read back after its object checksum matched. The
-        table must carry `canonical_frame_schema(columns)` with its `unit`
+        table must contain `canonical_frame_schema(columns)` with its `unit`
         column in any layout a release stored, and `columns` must be a
-        derived column tuple; nothing else is checked. The frame holds the
+        derived column tuple. Nothing else is checked. The frame stores the
         table as `widen_frame_table` gives it: the recipe layout exactly
-        when some cell carries a recipe.
+        when some cell contains a recipe.
         Cell contents are trusted: a null grain cell, a non-NFC string, or
         a NaN or `-0.0` value passes here and serialises wrongly. A `unit`
         cell outside its forms, such as a struct with no variant or more
@@ -338,7 +338,7 @@ class Frame:
 
         Raises:
             FrameError: `schema_violation` when `columns` is not what
-                `grammar.derive_columns` gives for its own role columns, with
+                `grammar.derive_columns` gives for its role columns, with
                 or without `reporting_organisation`, or
                 the table's schema differs from `canonical_frame_schema` in
                 anything but the `unit` layout.
@@ -359,7 +359,7 @@ class Frame:
     def _from_validated(cls, *, columns: tuple[str, ...], table: pa.Table) -> Frame:
         """`from_table` for this package's builders, whose `columns` come
         from `grammar.derive_columns` already, and whose `unit` column has
-        the recipe layout exactly when a cell carries a recipe."""
+        the recipe layout exactly when a cell contains a recipe."""
         recipe = _holds_recipe(table.column(grammar.UNIT_COLUMN))
         if table.schema != canonical_frame_schema(columns, recipe=recipe):
             raise ValueError("validated frame table does not have the canonical schema")
@@ -374,8 +374,8 @@ class Frame:
     ) -> Frame:
         """Validate mapping rows and finish in the canonical Arrow schema.
 
-        The frame carries the `reporting_organisation` column when any row
-        holds the key, with `None` in the rows that lack it; otherwise its
+        The frame includes the `reporting_organisation` column when any row
+        includes the key, with `None` in the rows that lack it. Otherwise its
         columns are those `grammar.derive_columns(role_keys)` gives.
 
         The rows go into one table as given, which `columnar.collation_sort_keys`
@@ -486,7 +486,7 @@ def canonical_frame_bytes(frame: Frame) -> bytes:
         FrameError: `row_key_not_increasing` when the table's rows are not
             in strictly increasing `columnar.collation_sort_keys` order,
             which is `row_sort_key` order. `Frame.build` and
-            `build_frame_from_arrow` sort by those keys; only a table
+            `build_frame_from_arrow` sort by those keys. Only a table
             wrapped by `Frame.from_table` or the `Frame` constructor can
             break the order.
     """
@@ -501,13 +501,13 @@ def stream_canonical_frame_bytes(chunks: Iterable[Frame]) -> Iterator[bytes]:
 
     Rows are keyed and serialised in slices of `CANONICAL_SLICE_ROWS`, read
     when the stream starts, that span chunk boundaries. The pieces are the
-    document's prefix, one piece per slice holding that slice's rows, and
+    document's prefix, one piece per slice containing that slice's rows, and
     the closing ``]}``, plus a lone ``,`` before a `value` refusal. No piece
-    holds more than `CANONICAL_SLICE_ROWS` rows, whatever the chunk sizes: a
+    contains more than `CANONICAL_SLICE_ROWS` rows, whatever the chunk sizes: a
     chunk larger than a slice yields several pieces. Chunk tables are
-    buffered until they hold a full slice or the input ends, so at most one
+    buffered until they contain a full slice or the input ends, so at most one
     slice of rows exists as Python objects at once, and the buffered Arrow
-    tables hold fewer than `CANONICAL_SLICE_ROWS` rows plus one chunk. A
+    tables contain fewer than `CANONICAL_SLICE_ROWS` rows plus one chunk. A
     chunk's rows can therefore be yielded after later chunks have been read.
     Every row before a refused one is still checked and yielded before the
     refusal.
@@ -518,7 +518,7 @@ def stream_canonical_frame_bytes(chunks: Iterable[Frame]) -> Iterator[bytes]:
     int/float convergence) exactly once, rather than a second path that
     could drift from them.
 
-    Chunks may hold the `unit` column in either layout; the buffered
+    Chunks may contain the `unit` column in either layout. The buffered
     tables take the recipe layout together when one of them has it.
 
     A later chunk whose `columns` differs from the first chunk's raises
@@ -529,9 +529,9 @@ def stream_canonical_frame_bytes(chunks: Iterable[Frame]) -> Iterator[bytes]:
     greater than the previous row's -- checked both within a chunk and
     across a chunk boundary, so a chunk assembled by some means other than
     the builders cannot silently produce out-of-order or duplicate-keyed
-    streamed bytes -- raises `FrameError("row_key_not_increasing", ...)`;
-    equal keys refuse, the same rule `Frame.build` applies to one frame's
-    own rows, extended across the whole stream. An empty ``chunks``
+    streamed bytes -- raises `FrameError("row_key_not_increasing", ...)`.
+    Equal keys fail the same check `Frame.build` applies to one frame's
+    rows, extended across the whole stream. An empty ``chunks``
     iterable raises `FrameError("schema_violation", ...)`: with zero
     chunks there is no frame whose `columns` this function could emit.
 
@@ -540,12 +540,12 @@ def stream_canonical_frame_bytes(chunks: Iterable[Frame]) -> Iterator[bytes]:
     ``rfc8785.dumps({...,"rows":[]})`` minus its closing ``]}`` is exactly
     the prefix every row byte sequence is appended after, and JCS
     serialises each array element independently, so a row is ``[``, its
-    cells' own JCS texts joined by commas, and ``]``. Each slice is
+    cells' JCS texts joined by commas, and ``]``. Each slice is
     serialised a column at a time (`_cell_bytes`) and its rows joined with
     Arrow string kernels, so the bytes are those `rfc8785.dumps` gives for
     each row's list of cells as `to_pylist` reads them, the `unit` cell in
     its JSON form. A NaN or infinite `value`, which only a table wrapped by
-    `Frame.from_table` or the `Frame` constructor can hold, raises
+    `Frame.from_table` or the `Frame` constructor can accept, raises
     `rfc8785.FloatDomainError` once the rows before it are yielded.
     """
     slice_rows = CANONICAL_SLICE_ROWS
@@ -565,7 +565,7 @@ def stream_canonical_frame_bytes(chunks: Iterable[Frame]) -> Iterator[bytes]:
                 }
             )
             # Sorted top-level keys put "rows" last, so the empty-rows
-            # document always ends in the two bytes `]}`; stripping them
+            # document always ends in the two bytes `]}`. Stripping them
             # leaves the exact prefix every row byte sequence is appended
             # after (see this function's docstring).
             assert prefix.endswith(b"]}")
@@ -687,7 +687,7 @@ def _first_disorder(keys: pa.Table, last_key: pa.Table | None) -> _Refusal | Non
     pairs = compared.num_rows - 1
     if pairs < 1:
         return None
-    # A row follows the one before it; without `last_key` the first pair
+    # A row follows the one before it. Without `last_key` the first pair
     # ends at the slice's second row.
     offset = 0 if last_key is not None else 1
     increasing: pa.Array = pa.repeat(pa.scalar(False), pairs)
@@ -723,7 +723,7 @@ def _cell_bytes(
     `value` takes `_float64_cells` and `status` is `null` on every row. The
     `unit` and string columns run `rfc8785.dumps` once per distinct value,
     by `unit_codes` and `dictionary_encode`. Only a non-finite `value`
-    refuses; `_concat_frame_tables` has checked the column types.
+    refuses. `_concat_frame_tables` has checked the column types.
 
     Raises:
         FrameError: For a `unit` value outside the cell's forms, as

@@ -1,5 +1,5 @@
 """The six component schemas (`schemas/component/*.schema.json`) each
-declare their own `$defs`, and several names recur across more than one
+declare their `$defs`, and several names recur across more than one
 schema (`period`, `structured_unit`, `unit`, ...) because there is no
 shared schema to `$ref` into yet. Until that factoring happens, every
 copy of a given `$defs` name must describe the same shape -- a schema
@@ -88,9 +88,9 @@ _SOURCE_BEARING = ("bar_chart", "line_chart", "source_card", "table")
 
 
 def test_every_source_bearing_schema_declares_the_source_ref_def() -> None:
-    """A member schema states its own `source_ref` and references nothing
+    """A member schema states its `source_ref` and references nothing
     outside itself, so it resolves with the member schemas alone. The
-    identity check above holds the copies equal; this one finds a schema
+    identity check above compares the copies. This test finds a schema
     that dropped its copy."""
     assert sorted(_component_defs()["source_ref"]) == list(_SOURCE_BEARING)
 

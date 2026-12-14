@@ -32,7 +32,7 @@ _REASON = {
 }
 
 # Repo root is four levels up from this file (tests/ -> spec-kit -> python ->
-# repo root); the canonical registry is always present in-repo.
+# repo root). The canonical registry is always present in-repo.
 _REPO_ROOT = Path(__file__).resolve().parents[3] / "contract"
 _CANONICAL_PATH = _REPO_ROOT / "registries" / "codes.json"
 _MIRROR_PATH = (
@@ -157,7 +157,7 @@ def test_flagged_match_gate_codes_carry_the_extended_channel() -> None:
 
 
 def test_load_registry_returns_an_independent_equivalent_instance() -> None:
-    """load_registry() re-parses the packaged JSON on every call; a second
+    """load_registry() re-parses the packaged JSON on every call. A second
     call must agree with the module-level REGISTRY without being the same
     object."""
     reloaded = load_registry()

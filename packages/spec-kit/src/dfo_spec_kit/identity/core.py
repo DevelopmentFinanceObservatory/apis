@@ -1,7 +1,7 @@
 """The canonical implementation of the spec1 identity scheme: parse,
 validate, normalise, canonicalise, mint.
 
-The identity vector suite (`vectors/identity/*.json`; see
+The identity vector suite (`vectors/identity/*.json`. See
 `schemas/vectors/README.md` for the record format and the frozen
 failure-category vocabulary) is this scheme's executable specification.
 Where this module and the vectors disagree, the vectors win until the
@@ -29,7 +29,7 @@ literal's exact spelling do not survive parsing), while nesting depth and
 string length are checked on both entry points, since both are properties of
 the parsed value itself. On the bytes path, nesting depth is checked twice:
 a raw-bytes pre-scan ahead of `json.loads` bounds depth before the decoder's
-own per-level recursion can exhaust the interpreter's recursion limit, then
+per-level recursion can exhaust the interpreter's recursion limit, then
 the ordinary value-level check re-confirms it on the parsed result, same as
 the value-path entry point. The schema limits (max slots, entity roles,
 values per role, set members, facet axes) are checked at schema-validation
@@ -38,7 +38,7 @@ time, on the input as written, before de-duplication.
 Every walk over a parsed JSON value in this module (nesting depth, lone
 surrogates, string length) is iterative, not recursive: a value handed in
 directly on the value path never passed through `json.loads`, so nothing
-upstream bounds how deep it can be, and Python's own recursion limit is far
+upstream bounds how deep it can be, and Python's recursion limit is far
 lower than the depths a malicious input can reach.
 """
 
@@ -60,7 +60,7 @@ IDENTITY_VERSION = "spec1"
 _MAX_SAFE_INTEGER = 2**53 - 1
 
 # The published structural and schema input limits. Structural limits
-# bound the raw definition; schema limits bound the identity core's own
+# bound the raw definition. Schema limits bound the identity core's
 # collections. Every one of these raises
 # `input_limit_exceeded` -- one shared category for any limit, structural or
 # schema, per the vector suite's failure-category vocabulary.
@@ -75,7 +75,7 @@ _MAX_SET_MEMBERS = 1_024
 _MAX_FACET_AXES = 3
 
 # Bound in `_require_type`/`_require_member` so a validated `object` narrows
-# to the caller-requested type instead of staying `object` afterward.
+# to the caller-requested type instead of staying `object` afterwards.
 _T = TypeVar("_T")
 
 _TOP_LEVEL_KEYS = frozenset(
@@ -95,15 +95,15 @@ _FACET_AXES = frozenset({"provenance", "measurementMethod", "unit"})
 _FACET_BINDING_KEYS = frozenset(
     {"state", "ref", "refs", "request", "national_currency"}
 )
-# Axes whose `value` binding may carry `"ref": null`: the ask for facets that
+# Axes whose `value` binding may contain `"ref": null`: to select facets that
 # declare no value on the axis. Data Commons omits a facet's
-# measurementMethod or unit when it declares none, while every facet carries
+# measurementMethod or unit when it declares none, while every facet contains
 # a provenance, so a null provenance ref names nothing and refuses.
 _NULLABLE_REF_FACET_AXES = frozenset({"measurementMethod", "unit"})
 _UNIT_REQUEST_KEYS = frozenset({"currency", "prices", "base_year"})
 _PRICES_VALUES = frozenset({"current", "constant"})
 _CURRENCY_ROLE_KEYS = frozenset({"role"})
-# The spec's own entity role keys a currency role may name -- deliberately
+# The spec's entity role keys a currency role may name -- deliberately
 # not the shape-declared role vocabulary (which is open, see
 # `_build_entities`): a currency role is legal only if it is also declared
 # by the spec's shape, but that check is a consumer's concern against the
@@ -112,7 +112,7 @@ _CURRENCY_ROLES = frozenset({"observationAbout", "origin", "destination"})
 # The two flow roles `open_roles` may name, whose members a source can publish
 # beside a total. The set is closed, and the `entities` keys are open.
 _OPEN_ROLES = frozenset({"origin", "destination"})
-# `include` opts a window in to row classes a read otherwise holds back.
+# Use `include` to select row classes that a read otherwise excludes.
 _WINDOW_INCLUDE_MEMBERS = frozenset({"partial", "projected"})
 _WINDOW_SIMPLE_KEYS = frozenset({"kind", "include"})
 _WINDOW_RANGE_KEYS = frozenset({"kind", "start_year", "end_year", "include"})
@@ -184,7 +184,7 @@ def _parse_constant(token: str) -> float:
 
 def _parse_int(token: str) -> int:
     """Reject an integer literal spelled longer than the maximum number
-    length (checked first -- length needs no value interpretation), then
+    length before interpreting the value, then
     reject one outside I-JSON's safely representable range (|n| > 2**53 - 1),
     distinct from a value that is non-finite by construction."""
     if len(token) > _MAX_NUMBER_LENGTH:
@@ -204,7 +204,7 @@ def _parse_int(token: str) -> int:
 
 def _parse_float(token: str) -> float:
     """Reject a literal spelled longer than the maximum number length first
-    (length needs no value interpretation), then decimal/exponent-form
+    (before interpreting the value), then decimal/exponent-form
     literals that overflow to +/-inf on conversion (e.g. `1e400`) -- a
     magnitude failure distinct from a literal NaN/Infinity token, which never
     reaches this hook. Also reject a finite but out-of-safe-range magnitude
@@ -384,7 +384,7 @@ def parse_identity_bytes(data: bytes) -> object:
     `parse_int`/`parse_float` hooks below).
 
     Does not run the identity_version gate or schema validation -- callers
-    that already hold a parsed JSON value (e.g. from a wire body a framework
+    that already contain a parsed JSON value (e.g. from a wire body a framework
     already decoded) start at `validate_identity_core` or `build_projection`
     instead. Max definition bytes and max number length are checked only
     here: a definition's byte size and a number literal's exact spelling do
@@ -436,13 +436,13 @@ def parse_identity_bytes(data: bytes) -> object:
 # stage-equivalent checks (nesting depth, lone surrogates, string length; see
 # the comment on `_build` itself), so an unsupported version is refused ahead
 # of every schema check on both entry points. (The vector suite's vocabulary
-# files `unsupported_identity_version` under its strict-parse stage; that
+# files `unsupported_identity_version` under its strict-parse stage. That
 # ordering promise is what the gate-first call here discharges.)
 #
 # One internal builder (`_build`) does validation and normalisation together
 # in a single tree walk: it is the one place that knows the identity core's
 # shape, so `validate_identity_core` and `build_projection` can't drift apart
-# by construction. `validate_identity_core` just discards the built value.
+# by construction. `validate_identity_core` discards the built value.
 
 
 def _is_object(value: object) -> TypeGuard[dict[str, object]]:
@@ -456,7 +456,7 @@ def _require_object(value: object, description: str) -> dict[str, object]:
 
 
 def _is_number(value: object) -> TypeGuard[int | float]:
-    # bool is a subclass of int in Python; JSON true/false must never satisfy
+    # bool is a subclass of int in Python. JSON true/false must never satisfy
     # a numeric check.
     return isinstance(value, (int, float)) and not isinstance(value, bool)
 
@@ -646,7 +646,7 @@ def _build_entities(entities: object) -> dict:
         for dcid in dcids:
             _require_type(dcid, str, f"entities[{role_key!r}] member")
         # Byte-identical duplicate keys are already caught pre-NFC at the
-        # strict-parse stage (_object_pairs_hook); this catches two
+        # strict-parse stage (_object_pairs_hook). This catches two
         # byte-distinct raw keys that NFC-normalise to the same key. Both
         # refuse as `duplicate_keys`, never merged: a repeated key after
         # normalisation is refused, not merged.
@@ -664,10 +664,11 @@ def _build_entities(entities: object) -> dict:
 
 
 def _build_open_roles(open_roles: object, entities: dict[str, list[str]]) -> list[str]:
-    """Build `open_roles`, sorted and de-duplicated: the roles the request asks
-    for every member of. A role absent from `entities` asks for the total
-    instead. A role both open and bound in `entities` refuses, since the two
-    asks contradict each other."""
+    """Sort and deduplicate roles for which the caller requests every member.
+
+    Omitting a role from both lists selects its total. A role cannot appear
+    in both `open_roles` and `entities`.
+    """
     open_roles = _require_type(open_roles, list, "open_roles")
     for role in open_roles:
         role = _require_type(role, str, "open_roles member")
@@ -689,7 +690,7 @@ def _build_currency(currency: object) -> str | dict:
     ISO 4217 string (unchanged), or a role object naming one of the spec's
     entity role keys (`observationAbout`, `origin`, `destination`) --
     meaning the currency issued by the entity bound to that role, resolved
-    per row. Whether the named role is one the spec's shape actually
+    per row. Whether the named role is one the spec's shape
     declares is a consumer's concern, checked against the shape rather than
     here.
     """
@@ -765,7 +766,7 @@ def _build_facet_binding(axis: str, binding: object) -> dict:
 
     # 'request' and 'national_currency' are part of the union's known
     # vocabulary (the unit axis's conversion request and its ask for each
-    # entity's own currency), so either on any other axis is a
+    # entity's currency), so either on any other axis is a
     # wrong-shape-for-declared-state defect, not an unknown member.
     for member, present in (
         ("request", has_request),
@@ -815,7 +816,7 @@ def _build_facet_binding(axis: str, binding: object) -> dict:
     if state == "set":
         # A set of conversion requests has no use case, and a set admits any
         # listed unit at every entity, so it cannot pair an entity with its
-        # own currency; both forms appear in value form only.
+        # national currency. Both forms appear in value form only.
         if has_request or has_national_currency:
             raise IdentityError(
                 "invalid_binding_shape",
@@ -846,7 +847,7 @@ def _build_facet_binding(axis: str, binding: object) -> dict:
     # 'exact' is a slot-binding-only state (see _build_slot_binding and
     # docs/identity-v1.md): a facet has no hierarchical-code denotation to
     # narrow, so it falls through this catch-all like any other unrecognised
-    # state rather than gaining its own arm here.
+    # state rather than gaining its arm here.
     raise IdentityError(
         "schema_violation", f"unrecognised facet binding state: {state!r}"
     )
@@ -857,7 +858,7 @@ def _build_facets(facets: object) -> dict:
     # Axis validity is checked before the axis count, the one place this
     # module reverses its usual count-before-per-member order. The axis
     # vocabulary is closed at exactly _MAX_FACET_AXES names, so an
-    # over-limit facets object must carry an unknown axis, and refusing
+    # over-limit facets object must contain an unknown axis, and refusing
     # that as `unknown_member` is the reading the vector suite's coverage
     # plan states: inventing a fourth axis name "would test the
     # closed-object/unknown-member rule instead of a limit rule", which is
@@ -869,7 +870,7 @@ def _build_facets(facets: object) -> dict:
     for axis in facets:
         if axis not in _FACET_AXES:
             raise IdentityError("unknown_member", f"unknown facet axis: {axis!r}")
-    # Unreachable while the vocabulary stays closed at three axes; kept as
+    # Unreachable while the vocabulary stays closed at three axes. Kept as
     # the guard for the day an additive fourth axis makes it expressible.
     if len(facets) > _MAX_FACET_AXES:
         raise IdentityError(
@@ -884,7 +885,7 @@ def _build_facets(facets: object) -> dict:
 
 def _build_window_include(include: object) -> list[str]:
     """Build a window's `include`, sorted and de-duplicated. Members come from
-    the closed set `_WINDOW_INCLUDE_MEMBERS`; the caller drops an empty result."""
+    the closed set `_WINDOW_INCLUDE_MEMBERS`. The caller drops an empty result."""
     include = _require_type(include, list, "requested_window.include")
     if len(include) > _MAX_SET_MEMBERS:
         raise IdentityError(
@@ -958,7 +959,7 @@ def _check_dcid_grammar(value: str, description: str) -> str:
     """NFC-normalise a bare dcid string, then enforce the identity core's
     dcid grammar: non-empty, within the existing string-length cap, no
     Unicode whitespace, no control/format characters (Unicode categories Cc
-    or Cf), and no ':' -- identity carries bare dcids, so a `dcid:`-prefixed
+    or Cf), and no ':' -- identity contains bare dcids, so a `dcid:`-prefixed
     spelling refuses loudly rather than being silently stripped."""
     normalized = _nfc(value)
     if not normalized:
@@ -1042,7 +1043,7 @@ def _build_shape(value: object) -> dict:
     """Build the closed two-arm `shape` union: the described ask
     (`kind: "statvar_schema"`, up to five sparse schema members) or the
     pinned ask (`kind: "stat_var"`, a single required dcid `id`). Unknown
-    members within either arm refuse, as does an arm carrying a `kind`
+    members within either arm refuse, as does an arm containing a `kind`
     outside this two-member vocabulary."""
     shape = _require_object(value, "shape")
     kind = _require_member(shape, "kind", str)
@@ -1056,7 +1057,7 @@ def _build_shape(value: object) -> dict:
 def _build(value: object) -> dict:
     # Mirrors parse_identity_bytes's ordering (strict-parse-stage checks --
     # nesting depth, lone surrogates, string length -- before the version
-    # gate) so the value-path entry point refuses on the same terms; for the
+    # gate) so the value-path entry point refuses on the same terms. For the
     # bytes path this makes these walks run twice, which is fine since
     # they're idempotent and cheap. Number length and definition-size are not
     # repeated here -- both are properties of the input's raw bytes or a
@@ -1125,7 +1126,7 @@ def _build(value: object) -> dict:
     if "open_roles" in value:
         open_roles = _build_open_roles(value["open_roles"], entities)
         if open_roles and shape["kind"] == "stat_var":
-            # A pinned StatVar already fixes which roles it carries, so an
+            # A pinned indicator already fixes which roles it contains, so an
             # open role would give one request two spellings.
             raise IdentityError(
                 "schema_violation",
@@ -1140,7 +1141,7 @@ def _build(value: object) -> dict:
         facets = _build_facets(value["facets"])
         # Sparse rule: an explicit `facets: {}` and an omitted member both
         # mean "no axis bound" and must produce identical bytes, so both
-        # collapse to leaving the member out entirely.
+        # collapse to leaving the member out.
         if facets:
             projection["facets"] = facets
 
@@ -1149,7 +1150,7 @@ def _build(value: object) -> dict:
 
 def validate_identity_core(value: object) -> None:
     """Run the identity_version gate and schema validation. Raises
-    `IdentityError` on any violation; returns nothing on success."""
+    `IdentityError` on any violation. Returns nothing on success."""
     _build(value)
 
 
