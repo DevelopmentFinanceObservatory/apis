@@ -26,7 +26,7 @@ the pins before the first mirror release if the step is backed out.
 
 ## Implementation results, 14 December 2026
 
-**Gate open.** The five Step 2 implementation PRs remain drafts. The v1 prerequisite merged into dev. The owner approved the protections below. No production release, runtime flag or mirror setting changed. Step 3 has its own checkout. Wait for the [Step 1 gate](step-1.md) before integration.
+**Integration in progress.** Jorge approved merging Step 2 into v2 while the [Step 1 performance gate](step-1.md) remains open. This exception to section 8 covers v2 integration only. Keep the memo off. No promotion into dev, production release or mirror activation. [Sync #826](https://github.com/DevelopmentFinanceObservatory/apis/pull/826) brings the v1 prerequisite from dev into v2. The fold retains workspace sources in the three manifests and lockfile.
 
 | Order | Change | Tested revision and dependency |
 | --- | --- | --- |
