@@ -133,18 +133,23 @@ summary from a producer that predates them stays valid. A checker that predates 
 refuses every summary stating them (`field_undeclared`), so a consumer that runs
 `check_wire_summary` takes this rule before any producer it reads states the points.
 It refuses (`series_points_invalid`) points stated beside no list; an empty list of
-points, one of more than `LIST_CAP` keys or one naming a key twice; a point missing a
-member or holding an entry of another key; a count below the distinct entries its
-point names or below the entries the list shows of its key, and counts that do not add
-up to the list's count; a point whose `first` and `latest` periods do not bound its
+points, one of more than `LIST_CAP` keys or one naming a key twice; points beside a
+`key_count` above `LIST_CAP`; a point missing a member or holding an entry of another
+key; a count below the distinct entries its point names or below the entries the list
+shows of its key, and counts that do not add up to the list's count; a point whose `first` and `latest` periods do not bound its
 four periods, or whose `lowest` and `highest` measures do not bound its four measures;
 a shown entry of a key the points do not name, of another shape than the points'
 entries, or outside its key's `first` and `latest` periods or its `lowest` and
 `highest` measures; a largest measure in magnitude among the points other than the
 largest shown, which a `largest` cut always keeps, per key for a `share_of`'s
-`key_periods` cut; and, when the list is whole, points other than those the list
-gives. A cut list hides how many entries each key holds beyond those it shows, so
-counts moved between keys within those bounds pass.
+`key_periods` cut; for a keyed `share_of`, a `count` other than the key's
+`key_share_counts` count; when the list is whole, points other than those the list
+gives; and, for a key whose `count` is the number of entries the list shows of it, a
+point other than the one those entries give. A key the cut hides entries of is checked
+only against the entries shown, since a hidden entry may tie a shown one for its
+period and be the point. A cut list other than a keyed `share_of`'s hides how many
+entries each key holds beyond those it shows, so counts moved between keys within
+those bounds pass.
 
 A `compare` or `sum_of`, paired or not, states `same_stat_var_cell_count` whole: the
 number of the result's cells whose left row and right row carry the same StatVar. A cell
@@ -1981,7 +1986,8 @@ class _Point:
 def _check_series_points(bounded: Mapping[str, Any], bound: FieldBound) -> None:
     """Refuse `series_points` unless they are points some cut of the list gives (see
     "Series points" in the module docstring) and, when the list is whole, the points
-    the list gives."""
+    the list gives, and for each key the list shows whole, the point its entries
+    give."""
     assert bound.series is not None and bound.measure is not None
     assert bound.count is not None
     name = SERIES_POINTS_MEMBER
@@ -1991,6 +1997,13 @@ def _check_series_points(bounded: Mapping[str, Any], bound: FieldBound) -> None:
     if not _is_list(points) or not 1 <= len(points) <= LIST_CAP:
         raise _MalformedError(
             (name,), f"{name} is an array of 1 to {LIST_CAP} keys' points"
+        )
+    if (
+        "key_count" in bounded
+        and (key_count := _count(bounded["key_count"], ("key_count",))) > LIST_CAP
+    ):
+        raise _MalformedError(
+            (name,), f"{name} are stated for at most {LIST_CAP} of {key_count} keys"
         )
     read: dict[KeyPairs, _Point] = {}
     for position, point in enumerate(points):
@@ -2012,11 +2025,76 @@ def _check_series_points(bounded: Mapping[str, Any], bound: FieldBound) -> None:
             (name,), f"{name} name the key of every entry {bound.name} shows"
         )
     _check_points_hold_shown(listed, cells, read, bound)
+    if bound.rule == "key_periods":
+        _check_keyed_share_points(bounded, read)
     if len(listed) == whole:
         stated = _series_points(listed, cells)
         if stated.get(name) != _plain(points):
             raise _MalformedError(
                 (name,), f"{name} are the points the whole {bound.name} gives"
+            )
+    _check_whole_key_points(points, listed, cells, read)
+
+
+def _check_keyed_share_points(
+    bounded: Mapping[str, Any], read: Mapping[KeyPairs, _Point]
+) -> None:
+    """Refuse a keyed share_of's points that contradict its counts: a point for a key
+    `key_share_counts` does not name, or no point for one it names; and a point whose
+    count is not its key's `key_share_counts` count."""
+    counts = _cut_list(bounded.get("key_share_counts", []), ("key_share_counts",))
+    if not counts:
+        return
+    counted: set[KeyPairs] = set()
+    for position, entry in enumerate(counts):
+        loc = ("key_share_counts", position)
+        if not isinstance(entry, Mapping):
+            raise _MalformedError(loc, "a key's share count is an object")
+        key = _key(entry.get("key"), (*loc, "key"))
+        counted.add(key)
+        point = read.get(key)
+        if point is None:
+            raise _MalformedError(
+                (SERIES_POINTS_MEMBER,), "series_points name every key counted"
+            )
+        if point.count != _count(entry.get("count"), (*loc, "count")):
+            raise _MalformedError(
+                (SERIES_POINTS_MEMBER, point.position, "count"),
+                "a key's count is its key_share_counts count",
+            )
+    for key, point in read.items():
+        if key not in counted:
+            raise _MalformedError(
+                (SERIES_POINTS_MEMBER, point.position, "key"),
+                "series_points name only keys key_share_counts counts",
+            )
+
+
+def _check_whole_key_points(
+    points: Sequence[Any],
+    listed: Sequence[Any],
+    cells: Sequence[_Cell],
+    read: Mapping[KeyPairs, _Point],
+) -> None:
+    """Refuse a key's point other than the one its shown entries give, when the list
+    shows every entry the point counts. The shown entries are then the key's whole
+    series in list order, so `_series_points` gives its point by the same tie rules as
+    the bound. A key the cut hides entries of is checked only against the shown
+    entries, by `_check_points_hold_shown`, since a hidden entry may tie a shown one."""
+    by_key: dict[KeyPairs, list[int]] = {}
+    for position, cell in enumerate(cells):
+        by_key.setdefault(cell[0], []).append(position)
+    for key, positions in by_key.items():
+        point = read[key]
+        if point.count != len(positions):
+            continue
+        (own,) = _series_points(
+            [listed[at] for at in positions], [cells[at] for at in positions]
+        )[SERIES_POINTS_MEMBER]
+        if own != _plain(points[point.position]):
+            raise _MalformedError(
+                (SERIES_POINTS_MEMBER, point.position),
+                "a key whose entries are all shown has the points they give",
             )
 
 

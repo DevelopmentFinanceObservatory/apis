@@ -488,6 +488,47 @@ def test_series_points_tie_to_the_earliest_period() -> None:
     )
 
 
+def test_a_latest_share_the_cut_drops_from_an_unordered_key_passes(
+    fulls: dict[str, dict[str, Any]],
+) -> None:
+    """A key whose shares are out of period order may lose its latest period to the
+    cut, and its points still state it."""
+    full = copy.deepcopy(fulls["share-of-keyed-monthly"])
+    shares = full["result"]["period_shares"]
+    first_key = shares[0]["key"]
+    run = [at for at, share in enumerate(shares) if share["key"] == first_key]
+    latest = max(run, key=lambda at: shares[at]["time_period"])
+    moved = shares.pop(latest)
+    shares.insert(run[2], moved)
+
+    bounded = bound_summary(full)
+    shown = bounded[BOUNDED_MEMBER]["period_shares"]
+
+    assert moved not in shown
+    assert check_wire_summary(bounded) == "normal"
+
+
+def test_a_latest_share_tied_and_cut_passes(
+    fulls: dict[str, dict[str, Any]],
+) -> None:
+    """Two shares of a key tie for its latest period, and the cut hides the earlier
+    one in the list, which the points state as the latest."""
+    full = copy.deepcopy(fulls["share-of-keyed-monthly"])
+    shares = full["result"]["period_shares"]
+    first_key = shares[0]["key"]
+    run = [at for at, share in enumerate(shares) if share["key"] == first_key]
+    latest = shares[run[-1]]["time_period"]
+    tied = shares[run[2]]
+    tied["time_period"] = latest
+
+    bounded = bound_summary(full)
+    (point, _) = bounded[BOUNDED_MEMBER][SERIES_POINTS_MEMBER]
+
+    assert point["latest"] == tied
+    assert tied not in bounded[BOUNDED_MEMBER]["period_shares"]
+    assert check_wire_summary(bounded) == "normal"
+
+
 @pytest.mark.parametrize("vector", _FITTED, ids=[v["name"] for v in _FITTED])
 def test_a_stamped_summary_past_the_ceiling_is_fitted(vector: dict[str, Any]) -> None:
     stamped = expand(vector["stamped"])
@@ -801,6 +842,12 @@ def _skew_shares(summary: dict[str, Any]) -> None:
             "series_points_invalid",
             (BOUNDED_MEMBER, SERIES_POINTS_MEMBER),
         ),
+        (
+            "share-of-keyed-review",
+            lambda s: _set(s, LIST_CAP + 1, BOUNDED_MEMBER, "key_count"),
+            "series_points_invalid",
+            (BOUNDED_MEMBER, SERIES_POINTS_MEMBER),
+        ),
     ],
     ids=[
         "normal-states-warning-count",
@@ -838,6 +885,7 @@ def _skew_shares(summary: dict[str, Any]) -> None:
         "series-points-miss-an-entry",
         "series-points-period-not-a-string",
         "series-points-highest-past-the-largest-shown",
+        "keyed-share-points-past-the-key-cap",
     ],
 )
 def test_a_summary_off_the_rule_is_refused_at_its_member(
