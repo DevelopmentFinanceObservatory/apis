@@ -1,0 +1,2956 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://raw.githubusercontent.com/DevelopmentFinanceObservatory/spec-kit/main/python/client-contract/src/dfo_client_contract/rules/rules.schema.json",
+  "title": "Client rule vectors",
+  "description": "One file per rule, each holding the vectors an implementation of that rule must reproduce: a client's for the client rules, DFO's for the analysis and publication rules. rules/README.md states each rule.",
+  "type": "object",
+  "oneOf": [
+    {
+      "$ref": "#/$defs/key_format"
+    },
+    {
+      "$ref": "#/$defs/credentials_path"
+    },
+    {
+      "$ref": "#/$defs/credentials_file"
+    },
+    {
+      "$ref": "#/$defs/key_lookup"
+    },
+    {
+      "$ref": "#/$defs/base_url"
+    },
+    {
+      "$ref": "#/$defs/timeout_and_retries"
+    },
+    {
+      "$ref": "#/$defs/cache_dir"
+    },
+    {
+      "$ref": "#/$defs/cache_layout"
+    },
+    {
+      "$ref": "#/$defs/reading_order"
+    },
+    {
+      "$ref": "#/$defs/client_identity"
+    },
+    {
+      "$ref": "#/$defs/role_keys"
+    },
+    {
+      "$ref": "#/$defs/output_digest"
+    },
+    {
+      "$ref": "#/$defs/output_comparison"
+    },
+    {
+      "$ref": "#/$defs/operation_outputs"
+    },
+    {
+      "$ref": "#/$defs/rolling_composition"
+    },
+    {
+      "$ref": "#/$defs/publication"
+    },
+    {
+      "$ref": "#/$defs/series_left_out"
+    },
+    {
+      "$ref": "#/$defs/file_selector"
+    },
+    {
+      "$ref": "#/$defs/analysis_summary"
+    }
+  ],
+  "$defs": {
+    "one_line": {
+      "description": "Text without a newline. Python's `re.search` lets an anchored pattern's `$` match before a final newline, so every pattern here anchored with `$` refers to this as well.",
+      "not": {
+        "pattern": "\\n"
+      }
+    },
+    "name": {
+      "type": "string",
+      "pattern": "^[a-z0-9]+(-[a-z0-9]+)*$",
+      "$ref": "#/$defs/one_line"
+    },
+    "platform": {
+      "enum": [
+        "linux",
+        "macos",
+        "windows"
+      ]
+    },
+    "env": {
+      "description": "The environment variables set for the vector. A variable not listed is unset.",
+      "type": "object",
+      "propertyNames": {
+        "pattern": "^[A-Z][A-Z0-9_]*$",
+        "$ref": "#/$defs/one_line"
+      },
+      "additionalProperties": {
+        "type": "string"
+      }
+    },
+    "path": {
+      "type": "string",
+      "minLength": 1
+    },
+    "rendering": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "format",
+        "bundle"
+      ],
+      "properties": {
+        "format": {
+          "enum": [
+            "csv",
+            "xlsx",
+            "parquet"
+          ]
+        },
+        "bundle": {
+          "type": "boolean"
+        },
+        "layout": {
+          "const": "frame"
+        },
+        "without_party_totals": {
+          "description": "Present, and true, for a rendering with party totals left out, the spelling every server rendering carries.",
+          "const": true
+        },
+        "party_totals": {
+          "description": "Present, and false, for a rendering with party totals left out, the request spelling. It says the same cut as `without_party_totals`.",
+          "const": false
+        }
+      }
+    },
+    "file_error": {
+      "enum": [
+        "outside_table",
+        "duplicate_table",
+        "duplicate_key",
+        "invalid_line"
+      ]
+    },
+    "suite": {
+      "type": "object",
+      "required": [
+        "format_version",
+        "rule",
+        "vectors"
+      ],
+      "properties": {
+        "format_version": {
+          "const": 1
+        },
+        "vectors": {
+          "type": "array",
+          "minItems": 1
+        }
+      }
+    },
+    "key_format": {
+      "$ref": "#/$defs/suite",
+      "additionalProperties": false,
+      "properties": {
+        "format_version": true,
+        "rule": {
+          "const": "key-format"
+        },
+        "vectors": {
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "name",
+              "key",
+              "verdict"
+            ],
+            "properties": {
+              "name": {
+                "$ref": "#/$defs/name"
+              },
+              "key": {
+                "type": "string",
+                "minLength": 1
+              },
+              "verdict": {
+                "enum": [
+                  "pass",
+                  "warn"
+                ]
+              },
+              "reason": {
+                "enum": [
+                  "unknown_prefix",
+                  "not_base62",
+                  "checksum_mismatch"
+                ]
+              }
+            },
+            "if": {
+              "properties": {
+                "verdict": {
+                  "const": "warn"
+                }
+              }
+            },
+            "then": {
+              "required": [
+                "reason"
+              ]
+            },
+            "else": {
+              "not": {
+                "required": [
+                  "reason"
+                ]
+              }
+            }
+          }
+        }
+      }
+    },
+    "credentials_path": {
+      "$ref": "#/$defs/suite",
+      "additionalProperties": false,
+      "properties": {
+        "format_version": true,
+        "rule": {
+          "const": "credentials-path"
+        },
+        "vectors": {
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "name",
+              "platform",
+              "home",
+              "env",
+              "path"
+            ],
+            "properties": {
+              "name": {
+                "$ref": "#/$defs/name"
+              },
+              "platform": {
+                "$ref": "#/$defs/platform"
+              },
+              "home": {
+                "$ref": "#/$defs/path"
+              },
+              "env": {
+                "$ref": "#/$defs/env"
+              },
+              "path": {
+                "$ref": "#/$defs/path"
+              }
+            }
+          }
+        }
+      }
+    },
+    "credentials_file": {
+      "$ref": "#/$defs/suite",
+      "additionalProperties": false,
+      "properties": {
+        "format_version": true,
+        "rule": {
+          "const": "credentials-file"
+        },
+        "vectors": {
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "name",
+              "text"
+            ],
+            "oneOf": [
+              {
+                "required": [
+                  "profiles"
+                ]
+              },
+              {
+                "required": [
+                  "error"
+                ]
+              }
+            ],
+            "properties": {
+              "name": {
+                "$ref": "#/$defs/name"
+              },
+              "text": {
+                "type": "string"
+              },
+              "profiles": {
+                "type": "object",
+                "additionalProperties": {
+                  "type": "object",
+                  "additionalProperties": {
+                    "type": "string"
+                  }
+                }
+              },
+              "error": {
+                "type": "object",
+                "additionalProperties": false,
+                "required": [
+                  "reason",
+                  "line"
+                ],
+                "properties": {
+                  "reason": {
+                    "$ref": "#/$defs/file_error"
+                  },
+                  "line": {
+                    "type": "integer",
+                    "minimum": 1
+                  }
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "key_lookup": {
+      "$ref": "#/$defs/suite",
+      "additionalProperties": false,
+      "properties": {
+        "format_version": true,
+        "rule": {
+          "const": "key-lookup"
+        },
+        "vectors": {
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "name",
+              "env",
+              "file"
+            ],
+            "oneOf": [
+              {
+                "required": [
+                  "source",
+                  "key"
+                ]
+              },
+              {
+                "required": [
+                  "error"
+                ]
+              }
+            ],
+            "properties": {
+              "name": {
+                "$ref": "#/$defs/name"
+              },
+              "api_key": {
+                "description": "The api_key argument: a key string, the empty string a client refuses, or false to force anonymous use. Absent when the caller passes none.",
+                "oneOf": [
+                  {
+                    "type": "string"
+                  },
+                  {
+                    "const": false
+                  }
+                ]
+              },
+              "env": {
+                "$ref": "#/$defs/env"
+              },
+              "file": {
+                "description": "The text of the credentials file at the credentials path, or null when no file exists there.",
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "source": {
+                "enum": [
+                  "argument",
+                  "environment",
+                  "credentials_file",
+                  "anonymous"
+                ]
+              },
+              "key": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "error": {
+                "type": "object",
+                "additionalProperties": false,
+                "required": [
+                  "reason"
+                ],
+                "properties": {
+                  "reason": {
+                    "enum": [
+                      "key_empty",
+                      "profile_not_found",
+                      "profile_without_key",
+                      "credentials_file_invalid"
+                    ]
+                  }
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "base_url": {
+      "$ref": "#/$defs/suite",
+      "additionalProperties": false,
+      "properties": {
+        "format_version": true,
+        "rule": {
+          "const": "base-url"
+        },
+        "vectors": {
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "name",
+              "env"
+            ],
+            "oneOf": [
+              {
+                "required": [
+                  "source",
+                  "url"
+                ]
+              },
+              {
+                "required": [
+                  "error"
+                ]
+              }
+            ],
+            "properties": {
+              "name": {
+                "$ref": "#/$defs/name"
+              },
+              "base_url": {
+                "description": "The base URL argument of the call or constructor, which may be the empty string a client refuses. Absent when the caller passes none.",
+                "type": "string"
+              },
+              "env": {
+                "$ref": "#/$defs/env"
+              },
+              "source": {
+                "enum": [
+                  "argument",
+                  "environment",
+                  "default"
+                ]
+              },
+              "url": {
+                "type": "string",
+                "minLength": 1
+              },
+              "error": {
+                "type": "object",
+                "additionalProperties": false,
+                "required": [
+                  "reason"
+                ],
+                "properties": {
+                  "reason": {
+                    "const": "base_url_invalid"
+                  }
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "timeout_and_retries": {
+      "$ref": "#/$defs/suite",
+      "additionalProperties": false,
+      "properties": {
+        "format_version": true,
+        "rule": {
+          "const": "timeout-and-retries"
+        },
+        "vectors": {
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "name",
+              "variable",
+              "env"
+            ],
+            "allOf": [
+              {
+                "oneOf": [
+                  {
+                    "required": [
+                      "source",
+                      "resolved"
+                    ],
+                    "not": {
+                      "required": [
+                        "error"
+                      ]
+                    }
+                  },
+                  {
+                    "required": [
+                      "error"
+                    ],
+                    "not": {
+                      "anyOf": [
+                        {
+                          "required": [
+                            "source"
+                          ]
+                        },
+                        {
+                          "required": [
+                            "resolved"
+                          ]
+                        }
+                      ]
+                    }
+                  }
+                ]
+              },
+              {
+                "oneOf": [
+                  {
+                    "properties": {
+                      "variable": {
+                        "const": "DFO_TIMEOUT"
+                      },
+                      "resolved": {
+                        "description": "The bound the call runs under, in seconds, or null for none.",
+                        "oneOf": [
+                          {
+                            "type": "number",
+                            "exclusiveMinimum": 0
+                          },
+                          {
+                            "type": "null"
+                          }
+                        ]
+                      }
+                    },
+                    "required": [
+                      "call"
+                    ]
+                  },
+                  {
+                    "properties": {
+                      "variable": {
+                        "const": "DFO_MAX_RETRIES"
+                      },
+                      "resolved": {
+                        "type": "integer",
+                        "minimum": 0,
+                        "maximum": 10
+                      },
+                      "source": {
+                        "enum": [
+                          "argument",
+                          "environment",
+                          "default"
+                        ]
+                      },
+                      "error": {
+                        "properties": {
+                          "source": {
+                            "enum": [
+                              "argument",
+                              "environment"
+                            ]
+                          }
+                        }
+                      }
+                    },
+                    "not": {
+                      "anyOf": [
+                        {
+                          "required": [
+                            "call"
+                          ]
+                        },
+                        {
+                          "required": [
+                            "call_argument"
+                          ]
+                        }
+                      ]
+                    }
+                  }
+                ]
+              }
+            ],
+            "properties": {
+              "name": {
+                "$ref": "#/$defs/name"
+              },
+              "variable": {
+                "description": "The environment variable of the setting the vector resolves.",
+                "enum": [
+                  "DFO_TIMEOUT",
+                  "DFO_MAX_RETRIES"
+                ]
+              },
+              "call": {
+                "description": "The call that runs, whose own default applies when no source sets a timeout. `search` waits 60 s and `fetch` without a bound.",
+                "enum": [
+                  "search",
+                  "fetch"
+                ]
+              },
+              "argument": {
+                "description": "The client's argument, `timeout` or `max_retries`, absent when the caller passes none. An argument as the caller passes it, in seconds for a timeout: a number, null, or a boolean a client refuses.",
+                "type": [
+                  "number",
+                  "boolean",
+                  "null"
+                ]
+              },
+              "call_argument": {
+                "description": "The call's own `timeout`, absent when the call passes none. An argument as the caller passes it, in seconds for a timeout: a number, null, or a boolean a client refuses.",
+                "type": [
+                  "number",
+                  "boolean",
+                  "null"
+                ]
+              },
+              "env": {
+                "$ref": "#/$defs/env"
+              },
+              "source": {
+                "enum": [
+                  "call",
+                  "argument",
+                  "environment",
+                  "default"
+                ]
+              },
+              "resolved": true,
+              "error": {
+                "type": "object",
+                "additionalProperties": false,
+                "required": [
+                  "class",
+                  "code",
+                  "source"
+                ],
+                "properties": {
+                  "class": {
+                    "const": "InvalidRequestError"
+                  },
+                  "code": {
+                    "const": "invalid_argument"
+                  },
+                  "source": {
+                    "description": "The source whose value the client refuses, which the message names.",
+                    "enum": [
+                      "call",
+                      "argument",
+                      "environment"
+                    ]
+                  }
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "cache_dir": {
+      "$ref": "#/$defs/suite",
+      "additionalProperties": false,
+      "properties": {
+        "format_version": true,
+        "rule": {
+          "const": "cache-dir"
+        },
+        "vectors": {
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "name",
+              "platform",
+              "home",
+              "env",
+              "root",
+              "directory",
+              "legacy_directory"
+            ],
+            "properties": {
+              "name": {
+                "$ref": "#/$defs/name"
+              },
+              "platform": {
+                "$ref": "#/$defs/platform"
+              },
+              "home": {
+                "$ref": "#/$defs/path"
+              },
+              "cache_dir": {
+                "$ref": "#/$defs/path"
+              },
+              "env": {
+                "$ref": "#/$defs/env"
+              },
+              "root": {
+                "$ref": "#/$defs/path"
+              },
+              "directory": {
+                "$ref": "#/$defs/path"
+              },
+              "legacy_directory": {
+                "description": "The cache directory under the legacy readerkit root, which a client reads and never writes, or null when an explicit root is set.",
+                "oneOf": [
+                  {
+                    "$ref": "#/$defs/path"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
+              },
+              "legacy_reads": {
+                "description": "Entries a client reads from the legacy directory and copies to the same path in its cache directory, an artifact or a manifest each. Present only beside a legacy directory.",
+                "type": "array",
+                "minItems": 1,
+                "items": {
+                  "type": "object",
+                  "additionalProperties": false,
+                  "required": [
+                    "from",
+                    "to"
+                  ],
+                  "properties": {
+                    "from": {
+                      "$ref": "#/$defs/path"
+                    },
+                    "to": {
+                      "$ref": "#/$defs/path"
+                    }
+                  }
+                }
+              }
+            },
+            "if": {
+              "properties": {
+                "legacy_directory": {
+                  "type": "null"
+                }
+              }
+            },
+            "then": {
+              "not": {
+                "required": [
+                  "legacy_reads"
+                ]
+              }
+            }
+          }
+        }
+      }
+    },
+    "cache_layout": {
+      "$ref": "#/$defs/suite",
+      "additionalProperties": false,
+      "properties": {
+        "format_version": true,
+        "rule": {
+          "const": "cache-layout"
+        },
+        "vectors": {
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "name",
+              "entry",
+              "path"
+            ],
+            "oneOf": [
+              {
+                "properties": {
+                  "entry": {
+                    "const": "file"
+                  }
+                },
+                "required": [
+                  "digest"
+                ],
+                "not": {
+                  "anyOf": [
+                    {
+                      "required": [
+                        "spec_id"
+                      ]
+                    },
+                    {
+                      "required": [
+                        "content_version"
+                      ]
+                    },
+                    {
+                      "required": [
+                        "rendering"
+                      ]
+                    },
+                    {
+                      "required": [
+                        "fetched_at"
+                      ]
+                    },
+                    {
+                      "required": [
+                        "content"
+                      ]
+                    }
+                  ]
+                }
+              },
+              {
+                "properties": {
+                  "entry": {
+                    "const": "manifest"
+                  }
+                },
+                "required": [
+                  "spec_id",
+                  "content_version",
+                  "rendering"
+                ],
+                "not": {
+                  "anyOf": [
+                    {
+                      "required": [
+                        "digest"
+                      ]
+                    },
+                    {
+                      "required": [
+                        "fetched_at"
+                      ]
+                    },
+                    {
+                      "required": [
+                        "content"
+                      ]
+                    }
+                  ]
+                }
+              },
+              {
+                "properties": {
+                  "entry": {
+                    "const": "fetched"
+                  }
+                },
+                "required": [
+                  "digest",
+                  "fetched_at",
+                  "content"
+                ],
+                "not": {
+                  "anyOf": [
+                    {
+                      "required": [
+                        "spec_id"
+                      ]
+                    },
+                    {
+                      "required": [
+                        "content_version"
+                      ]
+                    },
+                    {
+                      "required": [
+                        "rendering"
+                      ]
+                    }
+                  ]
+                }
+              }
+            ],
+            "properties": {
+              "name": {
+                "$ref": "#/$defs/name"
+              },
+              "entry": {
+                "enum": [
+                  "file",
+                  "manifest",
+                  "fetched"
+                ]
+              },
+              "digest": {
+                "type": "string",
+                "pattern": "^sha256:[0-9a-f]{64}$",
+                "$ref": "#/$defs/one_line"
+              },
+              "spec_id": {
+                "type": "string",
+                "pattern": "^spec_[0-9a-f]{32}$",
+                "$ref": "#/$defs/one_line"
+              },
+              "content_version": {
+                "type": "string",
+                "pattern": "^cv_[0-9a-f]{32}$",
+                "$ref": "#/$defs/one_line"
+              },
+              "rendering": {
+                "$ref": "#/$defs/rendering"
+              },
+              "fetched_at": {
+                "description": "When the artifact's bytes left the server, as an RFC 3339 time with an offset, or null when the client does not know, as for an artifact copied from the legacy directory.",
+                "oneOf": [
+                  {
+                    "type": "string",
+                    "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}(\\.[0-9]+)?(Z|[+-][0-9]{2}:[0-9]{2})$",
+                    "$ref": "#/$defs/one_line"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
+              },
+              "path": {
+                "type": "string",
+                "pattern": "^[a-z]+(/[A-Za-z0-9_.-]+)+$",
+                "$ref": "#/$defs/one_line"
+              },
+              "content": {
+                "description": "The entry's text, or null when the client writes no entry.",
+                "oneOf": [
+                  {
+                    "type": "string",
+                    "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}Z$",
+                    "$ref": "#/$defs/one_line"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
+              }
+            }
+          }
+        }
+      }
+    },
+    "client_identity": {
+      "$ref": "#/$defs/suite",
+      "additionalProperties": false,
+      "required": [
+        "header",
+        "pattern"
+      ],
+      "properties": {
+        "format_version": true,
+        "rule": {
+          "const": "client-identity"
+        },
+        "header": {
+          "const": "X-DFO-Client"
+        },
+        "pattern": {
+          "description": "A regular expression every well-formed header value matches in full.",
+          "type": "string",
+          "minLength": 1
+        },
+        "vectors": {
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "name"
+            ],
+            "oneOf": [
+              {
+                "required": [
+                  "client",
+                  "version",
+                  "runtime",
+                  "value"
+                ],
+                "not": {
+                  "anyOf": [
+                    {
+                      "required": [
+                        "via"
+                      ]
+                    },
+                    {
+                      "required": [
+                        "headers"
+                      ]
+                    },
+                    {
+                      "required": [
+                        "verdict"
+                      ]
+                    }
+                  ]
+                }
+              },
+              {
+                "required": [
+                  "via",
+                  "headers",
+                  "verdict"
+                ],
+                "not": {
+                  "anyOf": [
+                    {
+                      "required": [
+                        "client"
+                      ]
+                    },
+                    {
+                      "required": [
+                        "version"
+                      ]
+                    },
+                    {
+                      "required": [
+                        "runtime"
+                      ]
+                    },
+                    {
+                      "required": [
+                        "value"
+                      ]
+                    }
+                  ]
+                }
+              }
+            ],
+            "if": {
+              "properties": {
+                "verdict": {
+                  "const": "refuse"
+                }
+              },
+              "required": [
+                "verdict"
+              ]
+            },
+            "then": {
+              "required": [
+                "reason"
+              ]
+            },
+            "else": {
+              "not": {
+                "required": [
+                  "reason"
+                ]
+              }
+            },
+            "properties": {
+              "name": {
+                "$ref": "#/$defs/name"
+              },
+              "client": {
+                "enum": [
+                  "dfo-python",
+                  "dfo-ts"
+                ]
+              },
+              "version": {
+                "description": "The package version as the package states it.",
+                "type": "string",
+                "pattern": "^[0-9A-Za-z.+-]+$",
+                "$ref": "#/$defs/one_line"
+              },
+              "runtime": {
+                "description": "The runtime's name and its full version, or `browser` or `other` with no version.",
+                "type": "object",
+                "additionalProperties": false,
+                "required": [
+                  "name"
+                ],
+                "properties": {
+                  "name": {
+                    "type": "string",
+                    "pattern": "^[A-Za-z]+$",
+                    "$ref": "#/$defs/one_line"
+                  },
+                  "version": {
+                    "type": "string",
+                    "pattern": "^[0-9]+\\.[0-9]+"
+                  }
+                },
+                "if": {
+                  "properties": {
+                    "name": {
+                      "enum": [
+                        "browser",
+                        "other"
+                      ]
+                    }
+                  }
+                },
+                "then": {
+                  "not": {
+                    "required": [
+                      "version"
+                    ]
+                  }
+                },
+                "else": {
+                  "required": [
+                    "version"
+                  ]
+                }
+              },
+              "value": {
+                "description": "The X-DFO-Client value the client sends.",
+                "type": "string",
+                "minLength": 1
+              },
+              "via": {
+                "description": "Where the caller's headers come from: the client's headers argument, or the header provider it calls before each request.",
+                "enum": [
+                  "argument",
+                  "provider"
+                ]
+              },
+              "headers": {
+                "description": "The caller's headers, by name as the caller writes it.",
+                "type": "object",
+                "additionalProperties": {
+                  "type": "string"
+                }
+              },
+              "verdict": {
+                "enum": [
+                  "accept",
+                  "refuse"
+                ]
+              },
+              "reason": {
+                "const": "header_invalid"
+              }
+            }
+          }
+        }
+      }
+    },
+    "reading_order": {
+      "$ref": "#/$defs/suite",
+      "additionalProperties": false,
+      "required": [
+        "reading_columns"
+      ],
+      "properties": {
+        "format_version": true,
+        "rule": {
+          "const": "reading-order"
+        },
+        "reading_columns": {
+          "description": "The reading slots in order. Each slot lists the column names that fill it, each long layout's label before its frame layout's code; the first name a dataset holds fills the slot.",
+          "type": "array",
+          "minItems": 1,
+          "items": {
+            "type": "array",
+            "minItems": 1,
+            "items": {
+              "type": "string",
+              "minLength": 1,
+              "$ref": "#/$defs/one_line"
+            },
+            "uniqueItems": true
+          }
+        },
+        "vectors": {
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "name",
+              "members",
+              "columns",
+              "rows"
+            ],
+            "properties": {
+              "name": {
+                "$ref": "#/$defs/name"
+              },
+              "members": {
+                "description": "The members a dataset stacks, in member order, each its served table: its `part` value when the dataset has several members, its columns and its rows in the order the server wrote them.",
+                "type": "array",
+                "minItems": 1,
+                "items": {
+                  "type": "object",
+                  "additionalProperties": false,
+                  "required": [
+                    "columns",
+                    "rows"
+                  ],
+                  "properties": {
+                    "part": {
+                      "type": "string",
+                      "minLength": 1
+                    },
+                    "columns": {
+                      "type": "array",
+                      "items": {
+                        "type": "string",
+                        "minLength": 1,
+                        "$ref": "#/$defs/one_line"
+                      },
+                      "uniqueItems": true
+                    },
+                    "rows": {
+                      "type": "array",
+                      "items": {
+                        "type": "array",
+                        "items": {
+                          "type": [
+                            "string",
+                            "number",
+                            "boolean",
+                            "null",
+                            "array",
+                            "object"
+                          ]
+                        }
+                      }
+                    }
+                  }
+                }
+              },
+              "columns": {
+                "type": "array",
+                "items": {
+                  "type": "string",
+                  "minLength": 1,
+                  "$ref": "#/$defs/one_line"
+                },
+                "uniqueItems": true,
+                "description": "The columns a client presents, in its order."
+              },
+              "rows": {
+                "type": "array",
+                "items": {
+                  "type": "array",
+                  "items": {
+                    "type": [
+                      "string",
+                      "number",
+                      "boolean",
+                      "null",
+                      "array",
+                      "object"
+                    ]
+                  }
+                },
+                "description": "The rows a client presents, in its order, each in the presented column order."
+              }
+            }
+          }
+        }
+      }
+    },
+    "role_keys": {
+      "$ref": "#/$defs/suite",
+      "additionalProperties": false,
+      "required": [
+        "keys",
+        "flow_keys",
+        "columns"
+      ],
+      "properties": {
+        "format_version": true,
+        "rule": {
+          "const": "role-keys"
+        },
+        "keys": {
+          "description": "Each key a caller types in entities=, to the wire role it posts as.",
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "place",
+            "origin",
+            "destination"
+          ],
+          "properties": {
+            "place": {
+              "const": "observationAbout"
+            },
+            "origin": {
+              "const": "origin"
+            },
+            "destination": {
+              "const": "destination"
+            }
+          }
+        },
+        "flow_keys": {
+          "description": "The flow directions. A spec that names one takes both.",
+          "const": [
+            "origin",
+            "destination"
+          ]
+        },
+        "columns": {
+          "description": "A party-totals entry's role column, the column of a frame that names a party role, to the caller key of the role it fills. A column the table does not name has no role key.",
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "provider",
+            "creditor",
+            "source",
+            "financingProvider",
+            "financingExtender",
+            "recipient",
+            "debtor",
+            "target",
+            "financingRecipient"
+          ],
+          "properties": {
+            "provider": {
+              "enum": [
+                "origin",
+                "destination"
+              ]
+            },
+            "creditor": {
+              "enum": [
+                "origin",
+                "destination"
+              ]
+            },
+            "source": {
+              "enum": [
+                "origin",
+                "destination"
+              ]
+            },
+            "financingProvider": {
+              "enum": [
+                "origin",
+                "destination"
+              ]
+            },
+            "financingExtender": {
+              "enum": [
+                "origin",
+                "destination"
+              ]
+            },
+            "recipient": {
+              "enum": [
+                "origin",
+                "destination"
+              ]
+            },
+            "debtor": {
+              "enum": [
+                "origin",
+                "destination"
+              ]
+            },
+            "target": {
+              "enum": [
+                "origin",
+                "destination"
+              ]
+            },
+            "financingRecipient": {
+              "enum": [
+                "origin",
+                "destination"
+              ]
+            }
+          }
+        },
+        "vectors": {
+          "items": {
+            "oneOf": [
+              {
+                "type": "object",
+                "additionalProperties": false,
+                "required": [
+                  "name",
+                  "identity",
+                  "roles"
+                ],
+                "oneOf": [
+                  {
+                    "not": {
+                      "anyOf": [
+                        {
+                          "required": [
+                            "entities"
+                          ]
+                        },
+                        {
+                          "required": [
+                            "posted"
+                          ]
+                        },
+                        {
+                          "required": [
+                            "error"
+                          ]
+                        }
+                      ]
+                    }
+                  },
+                  {
+                    "required": [
+                      "entities",
+                      "posted"
+                    ],
+                    "not": {
+                      "required": [
+                        "error"
+                      ]
+                    }
+                  },
+                  {
+                    "required": [
+                      "entities",
+                      "error"
+                    ],
+                    "not": {
+                      "required": [
+                        "posted"
+                      ]
+                    }
+                  }
+                ],
+                "properties": {
+                  "name": {
+                    "$ref": "#/$defs/name"
+                  },
+                  "identity": {
+                    "description": "The spec's definition.identity members that name roles, by wire role.",
+                    "type": "object",
+                    "additionalProperties": false,
+                    "properties": {
+                      "entities": {
+                        "type": "object",
+                        "propertyNames": {
+                          "enum": [
+                            "observationAbout",
+                            "origin",
+                            "destination"
+                          ]
+                        },
+                        "additionalProperties": {
+                          "type": "array",
+                          "minItems": 1,
+                          "items": {
+                            "type": "string",
+                            "minLength": 1
+                          }
+                        }
+                      },
+                      "open_roles": {
+                        "type": "array",
+                        "items": {
+                          "enum": [
+                            "observationAbout",
+                            "origin",
+                            "destination"
+                          ]
+                        },
+                        "uniqueItems": true
+                      }
+                    }
+                  },
+                  "roles": {
+                    "description": "The caller keys the spec takes, in order, each to the dcids it binds or null: Spec.roles in Python, specRoles(spec) in TypeScript.",
+                    "type": "object",
+                    "propertyNames": {
+                      "enum": [
+                        "place",
+                        "origin",
+                        "destination"
+                      ]
+                    },
+                    "additionalProperties": {
+                      "oneOf": [
+                        {
+                          "type": "array",
+                          "minItems": 1,
+                          "items": {
+                            "type": "string",
+                            "minLength": 1
+                          }
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ]
+                    }
+                  },
+                  "entities": {
+                    "description": "The caller's entities=, each key to dcids or to null, which drops the role.",
+                    "type": "object",
+                    "minProperties": 1,
+                    "additionalProperties": {
+                      "oneOf": [
+                        {
+                          "type": "array",
+                          "minItems": 1,
+                          "items": {
+                            "type": "string",
+                            "minLength": 1
+                          }
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ]
+                    }
+                  },
+                  "posted": {
+                    "description": "The build's scope.entities, by wire role.",
+                    "type": "object",
+                    "additionalProperties": {
+                      "type": "array",
+                      "minItems": 1,
+                      "items": {
+                        "type": "string",
+                        "minLength": 1
+                      }
+                    }
+                  },
+                  "error": {
+                    "type": "object",
+                    "additionalProperties": false,
+                    "required": [
+                      "reason",
+                      "names"
+                    ],
+                    "properties": {
+                      "reason": {
+                        "const": "invalid_argument"
+                      },
+                      "names": {
+                        "description": "The keys the message names: the key typed, then the spec's caller keys, or place for observationAbout on a spec that names no role.",
+                        "type": "array",
+                        "minItems": 2,
+                        "items": {
+                          "type": "string",
+                          "minLength": 1
+                        }
+                      }
+                    }
+                  }
+                }
+              },
+              {
+                "type": "object",
+                "additionalProperties": false,
+                "required": [
+                  "name",
+                  "column",
+                  "role_key"
+                ],
+                "properties": {
+                  "name": {
+                    "$ref": "#/$defs/name"
+                  },
+                  "column": {
+                    "type": "string",
+                    "minLength": 1
+                  },
+                  "role_key": {
+                    "description": "The caller key `columns` gives the column, or null for a column it does not name.",
+                    "enum": [
+                      "origin",
+                      "destination",
+                      null
+                    ]
+                  }
+                }
+              }
+            ]
+          }
+        }
+      }
+    },
+    "output_digest": {
+      "$ref": "#/$defs/suite",
+      "additionalProperties": false,
+      "properties": {
+        "format_version": true,
+        "rule": {
+          "const": "output-digest"
+        },
+        "vectors": {
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "name",
+              "frame",
+              "document",
+              "digest"
+            ],
+            "dependentRequired": {
+              "variables": [
+                "name_documents"
+              ]
+            },
+            "properties": {
+              "name": {
+                "$ref": "#/$defs/name"
+              },
+              "frame": {
+                "type": "object",
+                "additionalProperties": false,
+                "required": [
+                  "columns",
+                  "rows"
+                ],
+                "properties": {
+                  "columns": {
+                    "description": "The frame's columns in the frame grammar's order.",
+                    "type": "array",
+                    "minItems": 1,
+                    "uniqueItems": true,
+                    "items": {
+                      "type": "string",
+                      "minLength": 1,
+                      "$ref": "#/$defs/one_line"
+                    }
+                  },
+                  "rows": {
+                    "type": "array",
+                    "items": {
+                      "type": "array",
+                      "items": {
+                        "type": [
+                          "string",
+                          "number",
+                          "null",
+                          "object"
+                        ]
+                      }
+                    }
+                  }
+                },
+                "description": "A frame as docs/frame-grammar-v1.md defines it, each row in its column order."
+              },
+              "variables": {
+                "description": "The name of each variable an operation of the frame's recipe wrote, keyed by the operation's ops_ id, which the frame's stat_var cells spell after dcid:.",
+                "type": "object",
+                "propertyNames": {
+                  "pattern": "^ops_[0-9a-f]{32}$"
+                },
+                "additionalProperties": {
+                  "type": "string",
+                  "pattern": "^mv_[0-9a-f]{32}$"
+                }
+              },
+              "name_documents": {
+                "description": "The name document of each name in variables and of each mv_ name those documents hold, as the UTF-8 text the name hashes, keyed by the name.",
+                "type": "object",
+                "minProperties": 1,
+                "propertyNames": {
+                  "pattern": "^mv_[0-9a-f]{32}$"
+                },
+                "additionalProperties": {
+                  "type": "string",
+                  "minLength": 1
+                }
+              },
+              "document": {
+                "description": "The output digest document, as the UTF-8 text the digest hashes.",
+                "type": "string",
+                "minLength": 1
+              },
+              "digest": {
+                "type": "string",
+                "pattern": "^out_[0-9a-f]{32}$"
+              }
+            }
+          }
+        }
+      }
+    },
+    "output_comparison": {
+      "$ref": "#/$defs/suite",
+      "additionalProperties": false,
+      "properties": {
+        "format_version": true,
+        "rule": {
+          "const": "output-comparison"
+        },
+        "vectors": {
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "name",
+              "left",
+              "right",
+              "equal",
+              "same_data"
+            ],
+            "properties": {
+              "name": {
+                "$ref": "#/$defs/name"
+              },
+              "left": {
+                "$ref": "../dataset-ref.schema.json"
+              },
+              "right": {
+                "$ref": "../dataset-ref.schema.json"
+              },
+              "equal": {
+                "description": "Whether the refs name the same versions, recipes and renderings: `==` in Python, `equals` in TypeScript.",
+                "type": "boolean"
+              },
+              "same_data": {
+                "description": "Whether the refs hold the same output: `same_data` in Python, `sameData` in TypeScript.",
+                "type": "boolean"
+              }
+            }
+          }
+        }
+      }
+    },
+    "operation_outputs": {
+      "$ref": "#/$defs/suite",
+      "additionalProperties": false,
+      "properties": {
+        "format_version": true,
+        "rule": {
+          "const": "operation-outputs"
+        },
+        "vectors": {
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "name",
+              "description",
+              "verb",
+              "arguments",
+              "data"
+            ],
+            "properties": {
+              "name": {
+                "$ref": "#/$defs/name"
+              },
+              "description": {
+                "type": "string",
+                "minLength": 1
+              },
+              "verb": {
+                "enum": [
+                  "share_of",
+                  "join",
+                  "compare",
+                  "sum_of",
+                  "growth"
+                ]
+              },
+              "arguments": {
+                "type": "object",
+                "additionalProperties": false,
+                "required": [],
+                "properties": {
+                  "on": {
+                    "description": "Each role of data, to the role of other it pairs with.",
+                    "type": "object",
+                    "minProperties": 1,
+                    "additionalProperties": {
+                      "type": "string",
+                      "minLength": 1
+                    }
+                  },
+                  "by": {
+                    "type": "array",
+                    "minItems": 1,
+                    "uniqueItems": true,
+                    "items": {
+                      "type": "string",
+                      "minLength": 1
+                    }
+                  },
+                  "window": {
+                    "type": "array",
+                    "minItems": 2,
+                    "maxItems": 2,
+                    "items": {
+                      "type": "string",
+                      "pattern": "^[0-9]{4}$"
+                    }
+                  },
+                  "change": {
+                    "enum": [
+                      "relative",
+                      "absolute"
+                    ]
+                  }
+                }
+              },
+              "data": {
+                "type": "array",
+                "items": {
+                  "type": "object",
+                  "required": [
+                    "time_period",
+                    "value",
+                    "unit"
+                  ],
+                  "properties": {
+                    "stat_var": {
+                      "type": "string",
+                      "pattern": "^dcid:."
+                    },
+                    "time_period": {
+                      "type": "string",
+                      "minLength": 1
+                    },
+                    "value": {
+                      "type": "number"
+                    },
+                    "unit": {
+                      "type": [
+                        "string",
+                        "number",
+                        "null",
+                        "object"
+                      ]
+                    }
+                  },
+                  "additionalProperties": {
+                    "type": "string",
+                    "minLength": 1
+                  }
+                },
+                "description": "The rows of the first reading, each its frame row by column name."
+              },
+              "other": {
+                "type": "array",
+                "items": {
+                  "type": "object",
+                  "required": [
+                    "time_period",
+                    "value",
+                    "unit"
+                  ],
+                  "properties": {
+                    "stat_var": {
+                      "type": "string",
+                      "pattern": "^dcid:."
+                    },
+                    "time_period": {
+                      "type": "string",
+                      "minLength": 1
+                    },
+                    "value": {
+                      "type": "number"
+                    },
+                    "unit": {
+                      "type": [
+                        "string",
+                        "number",
+                        "null",
+                        "object"
+                      ]
+                    }
+                  },
+                  "additionalProperties": {
+                    "type": "string",
+                    "minLength": 1
+                  }
+                },
+                "description": "The rows of the second reading, for an operation that takes one."
+              },
+              "rows": {
+                "type": "array",
+                "items": {
+                  "type": "object",
+                  "required": [
+                    "time_period",
+                    "value",
+                    "unit"
+                  ],
+                  "properties": {
+                    "stat_var": {
+                      "type": "string",
+                      "pattern": "^dcid:."
+                    },
+                    "time_period": {
+                      "type": "string",
+                      "minLength": 1
+                    },
+                    "value": {
+                      "type": "number"
+                    },
+                    "unit": {
+                      "type": [
+                        "string",
+                        "number",
+                        "null",
+                        "object"
+                      ]
+                    }
+                  },
+                  "additionalProperties": {
+                    "type": "string",
+                    "minLength": 1
+                  }
+                },
+                "description": "The output rows, in any order. A row leaves out stat_var when the operation writes a variable of its own."
+              },
+              "error": {
+                "description": "The code the operation refuses with in place of rows.",
+                "enum": [
+                  "quotient_of_side_unit_unsupported",
+                  "role_ambiguous"
+                ]
+              }
+            },
+            "oneOf": [
+              {
+                "required": [
+                  "rows"
+                ]
+              },
+              {
+                "required": [
+                  "error"
+                ]
+              }
+            ]
+          }
+        }
+      }
+    },
+    "rolling_composition": {
+      "$ref": "#/$defs/suite",
+      "additionalProperties": false,
+      "properties": {
+        "format_version": true,
+        "rule": {
+          "const": "rolling-composition"
+        },
+        "vectors": {
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "name",
+              "description",
+              "series",
+              "steps"
+            ],
+            "properties": {
+              "name": {
+                "$ref": "#/$defs/name"
+              },
+              "description": {
+                "type": "string",
+                "minLength": 1
+              },
+              "series": {
+                "description": "Every series of the roots, by its root's spec_id and coordinates, with the periods it holds a row at.",
+                "type": "array",
+                "items": {
+                  "type": "object",
+                  "additionalProperties": false,
+                  "required": [
+                    "spec_id",
+                    "coordinates",
+                    "periods"
+                  ],
+                  "properties": {
+                    "spec_id": {
+                      "type": "string",
+                      "pattern": "^spec_[0-9a-f]{32}$"
+                    },
+                    "coordinates": {
+                      "type": "object",
+                      "additionalProperties": {
+                        "type": "string",
+                        "minLength": 1
+                      }
+                    },
+                    "periods": {
+                      "type": "array",
+                      "uniqueItems": true,
+                      "items": {
+                        "type": "string",
+                        "pattern": "^[0-9]{4}$"
+                      }
+                    }
+                  }
+                }
+              },
+              "steps": {
+                "description": "The rolling steps of one recipe tree, each with the populations it counts the latest period over.",
+                "type": "array",
+                "minItems": 1,
+                "items": {
+                  "type": "object",
+                  "additionalProperties": false,
+                  "required": [
+                    "step",
+                    "population"
+                  ],
+                  "properties": {
+                    "step": {
+                      "type": "string",
+                      "minLength": 1
+                    },
+                    "population": {
+                      "type": "array",
+                      "minItems": 1,
+                      "items": {
+                        "type": "object",
+                        "additionalProperties": false,
+                        "required": [
+                          "spec_id"
+                        ],
+                        "properties": {
+                          "spec_id": {
+                            "type": "string",
+                            "pattern": "^spec_[0-9a-f]{32}$"
+                          },
+                          "bindings": {
+                            "type": "object",
+                            "additionalProperties": {
+                              "type": "array",
+                              "minItems": 1,
+                              "items": {
+                                "type": "string",
+                                "minLength": 1
+                              }
+                            }
+                          }
+                        }
+                      }
+                    }
+                  }
+                }
+              },
+              "period": {
+                "type": "string",
+                "pattern": "^[0-9]{4}$"
+              },
+              "error": {
+                "enum": [
+                  "rolling_populations_differ",
+                  "rolling_anchor_unresolved"
+                ]
+              }
+            },
+            "oneOf": [
+              {
+                "required": [
+                  "period"
+                ]
+              },
+              {
+                "required": [
+                  "error"
+                ]
+              }
+            ]
+          }
+        }
+      }
+    },
+    "publication": {
+      "$ref": "#/$defs/suite",
+      "additionalProperties": false,
+      "properties": {
+        "format_version": true,
+        "rule": {
+          "const": "publication"
+        },
+        "vectors": {
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "name",
+              "description",
+              "steps",
+              "outcomes"
+            ],
+            "properties": {
+              "name": {
+                "$ref": "#/$defs/name"
+              },
+              "description": {
+                "type": "string",
+                "minLength": 1
+              },
+              "steps": {
+                "type": "array",
+                "minItems": 1,
+                "items": {
+                  "oneOf": [
+                    {
+                      "type": "object",
+                      "additionalProperties": false,
+                      "required": [
+                        "op",
+                        "share",
+                        "latest",
+                        "cards"
+                      ],
+                      "properties": {
+                        "op": {
+                          "const": "share"
+                        },
+                        "share": {
+                          "type": "string",
+                          "minLength": 1
+                        },
+                        "latest": {
+                          "type": "boolean"
+                        },
+                        "kind": {
+                          "description": "What the share publishes: `card` holds exactly one card, and `canvas` holds 0 to 24. Absent, the share is a `card` for one card and a `canvas` for more. A tokenless share with more than one card is a `canvas` whatever kind it names. A live `card` share replaced with more than one card becomes a `canvas`, and a `canvas` stays one.",
+                          "enum": [
+                            "card",
+                            "canvas"
+                          ]
+                        },
+                        "cards": {
+                          "type": "array",
+                          "items": {
+                            "type": "string",
+                            "pattern": "^cmp_[0-9a-z]+$"
+                          }
+                        },
+                        "tokenless": {
+                          "description": "The share holds no write token, as a guest's share migrates.",
+                          "const": true
+                        }
+                      },
+                      "if": {
+                        "required": [
+                          "kind"
+                        ],
+                        "properties": {
+                          "kind": {
+                            "const": "canvas"
+                          }
+                        }
+                      },
+                      "else": {
+                        "properties": {
+                          "cards": {
+                            "minItems": 1
+                          }
+                        }
+                      }
+                    },
+                    {
+                      "type": "object",
+                      "additionalProperties": false,
+                      "required": [
+                        "op",
+                        "share",
+                        "cards"
+                      ],
+                      "properties": {
+                        "op": {
+                          "const": "replace"
+                        },
+                        "share": {
+                          "type": "string",
+                          "minLength": 1
+                        },
+                        "cards": {
+                          "type": "array",
+                          "items": {
+                            "type": "string",
+                            "pattern": "^cmp_[0-9a-z]+$"
+                          }
+                        },
+                        "write_token": {
+                          "description": "`held` for the token the share's creation returned, `other` for another; absent sends none.",
+                          "enum": [
+                            "held",
+                            "other"
+                          ]
+                        }
+                      }
+                    },
+                    {
+                      "type": "object",
+                      "additionalProperties": false,
+                      "required": [
+                        "op",
+                        "share"
+                      ],
+                      "properties": {
+                        "op": {
+                          "const": "unshare"
+                        },
+                        "share": {
+                          "type": "string",
+                          "minLength": 1
+                        },
+                        "write_token": {
+                          "description": "`held` for the token the share's creation returned, `other` for another; absent sends none.",
+                          "enum": [
+                            "held",
+                            "other"
+                          ]
+                        }
+                      }
+                    },
+                    {
+                      "type": "object",
+                      "additionalProperties": false,
+                      "required": [
+                        "op",
+                        "share"
+                      ],
+                      "properties": {
+                        "op": {
+                          "const": "read"
+                        },
+                        "share": {
+                          "type": "string",
+                          "minLength": 1
+                        }
+                      }
+                    }
+                  ]
+                }
+              },
+              "outcomes": {
+                "description": "One outcome per step.",
+                "type": "array",
+                "minItems": 1,
+                "items": {
+                  "oneOf": [
+                    {
+                      "type": "object",
+                      "additionalProperties": false,
+                      "required": [
+                        "share"
+                      ],
+                      "properties": {
+                        "share": {
+                          "type": "object",
+                          "additionalProperties": false,
+                          "required": [
+                            "kind",
+                            "latest",
+                            "slots"
+                          ],
+                          "properties": {
+                            "kind": {
+                              "description": "The share's kind after the step.",
+                              "enum": [
+                                "card",
+                                "canvas"
+                              ]
+                            },
+                            "latest": {
+                              "type": "boolean"
+                            },
+                            "slots": {
+                              "type": "array",
+                              "items": {
+                                "type": "object",
+                                "additionalProperties": false,
+                                "required": [
+                                  "slot",
+                                  "card"
+                                ],
+                                "properties": {
+                                  "slot": {
+                                    "type": "integer",
+                                    "minimum": 1
+                                  },
+                                  "card": {
+                                    "oneOf": [
+                                      {
+                                        "type": "string",
+                                        "pattern": "^cmp_[0-9a-z]+$"
+                                      },
+                                      {
+                                        "type": "null"
+                                      }
+                                    ]
+                                  }
+                                }
+                              }
+                            }
+                          }
+                        }
+                      }
+                    },
+                    {
+                      "type": "object",
+                      "additionalProperties": false,
+                      "required": [
+                        "removed"
+                      ],
+                      "properties": {
+                        "removed": {
+                          "const": true
+                        }
+                      }
+                    },
+                    {
+                      "type": "object",
+                      "additionalProperties": false,
+                      "required": [
+                        "error"
+                      ],
+                      "properties": {
+                        "error": {
+                          "enum": [
+                            "write_token_required",
+                            "write_token_invalid",
+                            "share_not_replaceable",
+                            "request_invalid",
+                            "not_found"
+                          ]
+                        }
+                      }
+                    }
+                  ]
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "series_left_out": {
+      "$ref": "#/$defs/suite",
+      "additionalProperties": false,
+      "properties": {
+        "format_version": true,
+        "rule": {
+          "const": "series-left-out"
+        },
+        "vectors": {
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "name",
+              "description",
+              "members",
+              "strict"
+            ],
+            "oneOf": [
+              {
+                "required": [
+                  "warnings"
+                ]
+              },
+              {
+                "required": [
+                  "raises"
+                ]
+              }
+            ],
+            "properties": {
+              "name": {
+                "$ref": "#/$defs/name"
+              },
+              "description": {
+                "type": "string",
+                "minLength": 1,
+                "$ref": "#/$defs/one_line"
+              },
+              "members": {
+                "description": "The left-out series of each derived member one fetch returns, in member order, as its derived manifest serves them.",
+                "type": "array",
+                "minItems": 1,
+                "items": {
+                  "type": "object",
+                  "additionalProperties": false,
+                  "required": [
+                    "left_out",
+                    "left_out_complete"
+                  ],
+                  "oneOf": [
+                    {
+                      "properties": {
+                        "left_out": {
+                          "type": "null"
+                        },
+                        "left_out_complete": {
+                          "type": "null"
+                        }
+                      }
+                    },
+                    {
+                      "properties": {
+                        "left_out": {
+                          "type": "array"
+                        },
+                        "left_out_complete": {
+                          "type": "boolean"
+                        }
+                      }
+                    }
+                  ],
+                  "properties": {
+                    "left_out": {
+                      "description": "Every series a step of the recipe dropped for a data gap; null for a recipe stored without them.",
+                      "type": [
+                        "array",
+                        "null"
+                      ],
+                      "items": {
+                        "type": "object",
+                        "additionalProperties": false,
+                        "required": [
+                          "coordinates",
+                          "step",
+                          "side",
+                          "reason",
+                          "rows"
+                        ],
+                        "properties": {
+                          "coordinates": {
+                            "type": "object",
+                            "minProperties": 1,
+                            "additionalProperties": {
+                              "type": "string",
+                              "minLength": 1
+                            }
+                          },
+                          "step": {
+                            "type": "object",
+                            "additionalProperties": false,
+                            "required": [
+                              "verb",
+                              "node"
+                            ],
+                            "properties": {
+                              "verb": {
+                                "type": "string",
+                                "minLength": 1
+                              },
+                              "node": {
+                                "type": "integer",
+                                "minimum": 0
+                              }
+                            }
+                          },
+                          "side": {
+                            "enum": [
+                              "data",
+                              "other"
+                            ]
+                          },
+                          "reason": {
+                            "type": "string",
+                            "minLength": 1
+                          },
+                          "rows": {
+                            "type": "integer",
+                            "minimum": 1
+                          }
+                        }
+                      }
+                    },
+                    "left_out_complete": {
+                      "description": "False when the steps dropped more series than `left_out` lists; null with a null `left_out`.",
+                      "type": [
+                        "boolean",
+                        "null"
+                      ]
+                    }
+                  }
+                }
+              },
+              "strict": {
+                "type": "boolean"
+              },
+              "warnings": {
+                "description": "The warnings the fetch issues, each once.",
+                "type": "array",
+                "maxItems": 1,
+                "items": {
+                  "enum": [
+                    "series_left_out"
+                  ]
+                }
+              },
+              "raises": {
+                "description": "The warning a strict fetch raises in place of its data.",
+                "enum": [
+                  "series_left_out"
+                ]
+              }
+            }
+          }
+        }
+      }
+    },
+    "file_selector": {
+      "$ref": "#/$defs/suite",
+      "additionalProperties": false,
+      "required": [
+        "query_keys"
+      ],
+      "properties": {
+        "format_version": true,
+        "rule": {
+          "const": "file-selector"
+        },
+        "query_keys": {
+          "description": "The rendering keys the file selector reads, in the order a client writes them into its query. The selector refuses any other key, `without_party_totals` and `party_totals` included, with 400 `request_invalid`.",
+          "type": "array",
+          "minItems": 1,
+          "uniqueItems": true,
+          "items": {
+            "type": "string",
+            "minLength": 1,
+            "$ref": "#/$defs/one_line"
+          }
+        },
+        "vectors": {
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "name",
+              "rendering",
+              "query"
+            ],
+            "properties": {
+              "name": {
+                "$ref": "#/$defs/name"
+              },
+              "rendering": {
+                "$ref": "#/$defs/rendering"
+              },
+              "query": {
+                "description": "The selector's query a client sends for the rendering, without the leading `?`.",
+                "type": "string",
+                "minLength": 1
+              }
+            }
+          }
+        }
+      }
+    },
+    "analysis_summary": {
+      "$ref": "#/$defs/suite",
+      "additionalProperties": false,
+      "properties": {
+        "format_version": true,
+        "rule": {
+          "const": "analysis-summary"
+        },
+        "vectors": {
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "name",
+              "description",
+              "full",
+              "bounded"
+            ],
+            "properties": {
+              "name": {
+                "$ref": "#/$defs/name"
+              },
+              "description": {
+                "type": "string",
+                "minLength": 1,
+                "$ref": "#/$defs/one_line"
+              },
+              "full": {
+                "description": "The full summary, its engine result under `result`. A long value may be an `$expand` object, which the replay builds: `days`, the `count` ISO dates from `start`; `day_counts`, each of those dates paired with `value`; `share_grid`, every share of `keys` keys over `days` days, key by key, the numerator `(key * numerator.key + day * numerator.day) % numerator.modulus + numerator.offset` over the constant `denominator`; and `text`, `prefix` then `repeat` `count` times.",
+                "allOf": [
+                  {
+                    "$ref": "#/$defs/summary"
+                  }
+                ],
+                "required": [
+                  "result"
+                ],
+                "properties": {
+                  "result": {
+                    "type": "object"
+                  }
+                },
+                "not": {
+                  "anyOf": [
+                    {
+                      "required": [
+                        "bounded"
+                      ]
+                    },
+                    {
+                      "required": [
+                        "detail_omitted"
+                      ]
+                    },
+                    {
+                      "required": [
+                        "list_cap"
+                      ]
+                    },
+                    {
+                      "required": [
+                        "named_cap"
+                      ]
+                    },
+                    {
+                      "required": [
+                        "period_cap"
+                      ]
+                    },
+                    {
+                      "required": [
+                        "warnings"
+                      ]
+                    },
+                    {
+                      "required": [
+                        "warning_count"
+                      ]
+                    },
+                    {
+                      "required": [
+                        "role_key_count"
+                      ]
+                    },
+                    {
+                      "required": [
+                        "exclusion_counts"
+                      ]
+                    }
+                  ]
+                }
+              },
+              "bounded": {
+                "description": "The bounded summary `bound_summary` gives for `full`.",
+                "$ref": "#/$defs/bounded_summary"
+              }
+            }
+          }
+        },
+        "fitted": {
+          "description": "Bounded summaries already stamped, each with the summary `fit_summary` gives for it: the summary as given within the byte ceiling, else its omitted envelope, else its minimal one.",
+          "type": "array",
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "name",
+              "description",
+              "stamped",
+              "fitted"
+            ],
+            "properties": {
+              "name": {
+                "$ref": "#/$defs/name"
+              },
+              "description": {
+                "type": "string",
+                "minLength": 1,
+                "$ref": "#/$defs/one_line"
+              },
+              "stamped": {
+                "description": "A bounded summary as a producer stamped it. A long value may be an `$expand` object, as in `full`.",
+                "$ref": "#/$defs/bounded_summary"
+              },
+              "fitted": {
+                "$ref": "#/$defs/bounded_summary"
+              }
+            }
+          }
+        },
+        "refused": {
+          "description": "Summaries `check_wire_summary` refuses, each with the code and the location of the first member that breaks the rule. A summary whose `code` is `envelope_invalid` fails `bounded_summary` too; the others fit it and break what `SUMMARY_TABLE` or the byte ceiling implies.",
+          "type": "array",
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "name",
+              "description",
+              "summary",
+              "code",
+              "loc"
+            ],
+            "properties": {
+              "name": {
+                "$ref": "#/$defs/name"
+              },
+              "description": {
+                "type": "string",
+                "minLength": 1,
+                "$ref": "#/$defs/one_line"
+              },
+              "summary": {
+                "description": "The summary as served. A long value may be an `$expand` object, as in `full`.",
+                "type": "object"
+              },
+              "code": {
+                "enum": [
+                  "envelope_invalid",
+                  "envelope_unexpected",
+                  "cap_stamp_invalid",
+                  "summary_too_large",
+                  "field_undeclared",
+                  "list_cut_invalid",
+                  "partition_cut_invalid",
+                  "rank_totals_invalid",
+                  "series_points_invalid"
+                ]
+              },
+              "loc": {
+                "type": "array",
+                "items": {
+                  "type": [
+                    "string",
+                    "integer"
+                  ]
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "bounded_summary": {
+      "description": "A bounded summary as POST /datasets/analysis serves it, in one of three envelopes that share no summary. Normal: the result under `bounded`, with the three caps. Omitted, past the byte ceiling: every other member with the result's `warnings` and `detail_omitted`. Minimal, past it again: the identity and counts in `MINIMAL_HEADER_MEMBERS`, the first 20 warnings each cut to 200 characters with `warning_count`, `exclusion_counts` in place of `exclusions`, `role_key_count` when the summary states role keys, `detail_omitted` and the caps.",
+      "allOf": [
+        {
+          "$ref": "#/$defs/summary"
+        }
+      ],
+      "required": [
+        "list_cap",
+        "named_cap",
+        "period_cap"
+      ],
+      "properties": {
+        "list_cap": {
+          "const": 20
+        },
+        "named_cap": {
+          "const": 5
+        },
+        "period_cap": {
+          "const": 100
+        },
+        "bounded": {
+          "type": "object"
+        },
+        "detail_omitted": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "code"
+          ],
+          "properties": {
+            "code": {
+              "const": "summary_over_budget"
+            }
+          }
+        },
+        "warnings": {
+          "type": "array"
+        },
+        "exclusion_counts": {
+          "$ref": "#/$defs/exclusion_counts"
+        },
+        "warning_count": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "role_key_count": {
+          "type": "integer",
+          "minimum": 0
+        }
+      },
+      "oneOf": [
+        {
+          "title": "normal",
+          "required": [
+            "bounded"
+          ],
+          "not": {
+            "anyOf": [
+              {
+                "required": [
+                  "result"
+                ]
+              },
+              {
+                "required": [
+                  "detail_omitted"
+                ]
+              },
+              {
+                "required": [
+                  "warnings"
+                ]
+              },
+              {
+                "required": [
+                  "warning_count"
+                ]
+              },
+              {
+                "required": [
+                  "role_key_count"
+                ]
+              },
+              {
+                "required": [
+                  "exclusion_counts"
+                ]
+              }
+            ]
+          }
+        },
+        {
+          "title": "omitted",
+          "required": [
+            "detail_omitted",
+            "warnings"
+          ],
+          "not": {
+            "anyOf": [
+              {
+                "required": [
+                  "result"
+                ]
+              },
+              {
+                "required": [
+                  "bounded"
+                ]
+              },
+              {
+                "required": [
+                  "warning_count"
+                ]
+              },
+              {
+                "required": [
+                  "role_key_count"
+                ]
+              },
+              {
+                "required": [
+                  "exclusion_counts"
+                ]
+              }
+            ]
+          }
+        },
+        {
+          "title": "minimal",
+          "required": [
+            "detail_omitted",
+            "warnings",
+            "warning_count",
+            "exclusion_counts"
+          ],
+          "propertyNames": {
+            "enum": [
+              "verb",
+              "spec_id",
+              "content_version",
+              "frame_content_version",
+              "execution_identity",
+              "rows",
+              "stat_var_count",
+              "dropped_key_count",
+              "right_dropped_key_count",
+              "ranked_before_limit",
+              "detail_omitted",
+              "warnings",
+              "warning_count",
+              "role_key_count",
+              "exclusion_counts",
+              "list_cap",
+              "named_cap",
+              "period_cap"
+            ]
+          }
+        }
+      ]
+    },
+    "exclusion_counts": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "reason",
+          "side",
+          "rows"
+        ],
+        "properties": {
+          "reason": {
+            "type": "string",
+            "minLength": 1
+          },
+          "side": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "rows": {
+            "type": "integer",
+            "minimum": 0
+          }
+        }
+      },
+      "description": "The rows a summary's exclusions leave out, one `{reason, side, rows}` per reason and side in the order each pair first appears."
+    },
+    "summary": {
+      "description": "A verb call's summary as the analysis route states it: its verb, its parameters and the facts beside its engine result.",
+      "type": "object",
+      "required": [
+        "verb"
+      ],
+      "properties": {
+        "verb": {
+          "type": "string",
+          "minLength": 1
+        },
+        "parameters": {
+          "type": "object"
+        }
+      }
+    }
+  }
+}

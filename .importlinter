@@ -3,6 +3,12 @@ root_packages =
     dfo_apis
     dfo_data_tools
     dfo_analysis_engine
+    dfo_spec_kit
+    dfo_client_contract
+    dfo_spec_kit_components
+    dfo_descriptions
+    dfo_frame_grammar
+    dfo_provenance_docs
 include_external_packages = True
 exclude_type_checking_imports = False
 
@@ -13,6 +19,7 @@ layers =
     dfo_apis
     dfo_data_tools
     dfo_analysis_engine
+    dfo_spec_kit : dfo_client_contract : dfo_spec_kit_components : dfo_descriptions : dfo_frame_grammar : dfo_provenance_docs
 
 [importlinter:contract:data-tools-layers]
 name = dfo_data_tools: platform at the bottom, release and assembler on top

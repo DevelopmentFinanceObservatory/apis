@@ -1,0 +1,73 @@
+{
+  "format_version": 2,
+  "name": "frame-basic-single-row",
+  "description": "One fully populated row: every column carries a non-null cell, including a bare string unit and both facet-identity columns.",
+  "kind": "frame",
+  "classification": "positive",
+  "coverage": [
+    "frame.column-order",
+    "frame.cell-domains",
+    "content-version.mint"
+  ],
+  "role_keys": [
+    "provider",
+    "recipient"
+  ],
+  "rows": [
+    {
+      "stat_var": "dcid:MalariaGrantDisbursements",
+      "provider": "country/FRA",
+      "recipient": "country/TGO",
+      "time_period": "2015",
+      "value": 1000.0,
+      "unit": "USD",
+      "measurementMethod": "GrantEquivalent",
+      "provenance": "OECD_DAC2A"
+    }
+  ],
+  "expected_columns": [
+    "stat_var",
+    "provider",
+    "recipient",
+    "time_period",
+    "value",
+    "unit",
+    "measurementMethod",
+    "provenance",
+    "status"
+  ],
+  "canonical_bytes": "7b22636f6c756d6e73223a5b22737461745f766172222c2270726f7669646572222c22726563697069656e74222c2274696d655f706572696f64222c2276616c7565222c22756e6974222c226d6561737572656d656e744d6574686f64222c2270726f76656e616e6365222c22737461747573225d2c226672616d655f76657273696f6e223a226672616d6531222c22726f7773223a5b5b22646369643a4d616c617269614772616e7444697362757273656d656e7473222c22636f756e7472792f465241222c22636f756e7472792f54474f222c2232303135222c313030302c22555344222c224772616e744571756976616c656e74222c224f4543445f4441433241222c6e756c6c5d5d7d",
+  "expected_document": {
+    "columns": [
+      "stat_var",
+      "provider",
+      "recipient",
+      "time_period",
+      "value",
+      "unit",
+      "measurementMethod",
+      "provenance",
+      "status"
+    ],
+    "frame_version": "frame1",
+    "rows": [
+      [
+        "dcid:MalariaGrantDisbursements",
+        "country/FRA",
+        "country/TGO",
+        "2015",
+        1000,
+        "USD",
+        "GrantEquivalent",
+        "OECD_DAC2A",
+        null
+      ]
+    ]
+  },
+  "expected_frame_sha256": "2e1c4c00c64cbb3736431f1144bd08190390dea5967e80f6fb5d97ce07c92eea",
+  "expected_preimage": {
+    "identity_version": "cv2",
+    "frame_sha256": "2e1c4c00c64cbb3736431f1144bd08190390dea5967e80f6fb5d97ce07c92eea"
+  },
+  "expected_content_version": "cv_d45db470e5fef1a2a40f25c211939724"
+}

@@ -1,0 +1,25 @@
+{
+  "format_version": 2,
+  "name": "frame-composed-unit-missing-denominator-rejected",
+  "description": "A composed unit with a numerator and no denominator is refused.",
+  "kind": "frame",
+  "classification": "negative",
+  "coverage": [
+    "cell-domains.composed-unit-missing-member"
+  ],
+  "role_keys": [
+    "provider"
+  ],
+  "rows": [
+    {
+      "stat_var": "dcid:MalariaGrantDisbursements",
+      "provider": "country/FRA",
+      "time_period": "2020",
+      "value": 2.5,
+      "unit": {
+        "numerator": "USDollar"
+      }
+    }
+  ],
+  "failure_category": "invalid_unit"
+}

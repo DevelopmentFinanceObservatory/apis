@@ -1,0 +1,22 @@
+{
+  "format_version": 2,
+  "name": "frame-time-period-interval-reversed-rejected",
+  "description": "An interval time_period whose start is after its end (2022/2018) is refused.",
+  "kind": "frame",
+  "classification": "negative",
+  "coverage": [
+    "cell-domains.time-period-interval"
+  ],
+  "role_keys": [
+    "provider"
+  ],
+  "rows": [
+    {
+      "stat_var": "dcid:MalariaGrantDisbursements",
+      "provider": "country/FRA",
+      "time_period": "2022/2018",
+      "value": 5000
+    }
+  ],
+  "failure_category": "invalid_time_period"
+}
