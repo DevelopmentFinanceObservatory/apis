@@ -19,6 +19,7 @@ from datetime import UTC, datetime, timedelta
 
 import pytest
 
+from dfo_apis.datasets.runtime.delivery import DELIVERY_LOGGER
 from dfo_apis.datasets.serving.heads import current as heads_current
 from dfo_apis.datasets.serving.heads import head_freshness
 from dfo_apis.datasets.serving.operations.dispatch import ENQUEUE_RECOVERY_SECONDS
@@ -424,7 +425,7 @@ def test_a_revalidation_naming_the_etag_answers_304_with_the_same_headers(
     caplog: pytest.LogCaptureFixture,
 ):
     rig = _Rig()
-    with caplog.at_level(logging.INFO, logger="dfo_apis.datasets.runtime.delivery"):
+    with caplog.at_level(logging.INFO, logger=DELIVERY_LOGGER):
         first = rig.get(**_IDENTITY)
         etag = first.headers["etag"]
         assert etag.startswith('"'), etag

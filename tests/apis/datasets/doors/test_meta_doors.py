@@ -24,6 +24,7 @@ from dfo_apis.datasets.doors.meta import (
 from dfo_apis.datasets.identities.adapter import family_basis
 from dfo_apis.datasets.render.renditions import artifact_rendering
 from dfo_apis.datasets.runtime.config import DatasetsBuildSettings
+from dfo_apis.datasets.runtime.delivery import DELIVERY_LOGGER
 from dfo_apis.datasets.serving.operations.dispatch import ENQUEUE_RECOVERY_SECONDS
 from dfo_apis.datasets.serving.operations.lease import LEASE_SECONDS
 from dfo_apis.datasets.serving.operations.store import LiveOperationStore, Operation
@@ -758,8 +759,7 @@ def _delivery_lines(caplog: pytest.LogCaptureFixture) -> list[dict[str, object]]
     return [
         fields
         for record in caplog.records
-        if record.name == "dfo_apis.datasets.runtime.delivery"
-        and (fields := getattr(record, JSON_FIELDS_ATTR, None))
+        if record.name == DELIVERY_LOGGER and (fields := getattr(record, JSON_FIELDS_ATTR, None))
     ]
 
 
@@ -800,7 +800,7 @@ def test_each_poll_of_a_done_operation_logs_a_line_under_its_own_caller_and_admi
     conversation = "conversation:" + "cd" * 16
     vouched = {"x-dfo-caller-principal": "website-secret"}
 
-    with caplog.at_level(logging.INFO, logger="dfo_apis.datasets.runtime.delivery"):
+    with caplog.at_level(logging.INFO, logger=DELIVERY_LOGGER):
         polls = [
             client.get(
                 "/api/datasets/operations/op_done",

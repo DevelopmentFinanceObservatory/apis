@@ -56,7 +56,11 @@ if TYPE_CHECKING:
     from dfo_apis.datasets.wire.models.manifest import Manifest
     from dfo_apis.stores.dataset_records.snapshot import StoredArtifactLocation, StoredVersion
 
-logger = logging.getLogger("dfo_apis.datasets.runtime.delivery")
+DELIVERY_LOGGER = "datasets_api.delivery"
+"""The logger name of the `datasets.delivery` line. The analytics warehouse selects delivery
+lines by this name (`json_payload.logger`), so it stays as written wherever this module lives."""
+
+logger = logging.getLogger(DELIVERY_LOGGER)
 
 MEASURES_CAP = 200
 """The most StatVars one line lists. Cloud Logging drops an entry over 256 KB."""

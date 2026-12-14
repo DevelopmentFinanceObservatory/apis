@@ -61,6 +61,7 @@ from dfo_apis.datasets.doors.deps import DepsCell
 from dfo_apis.datasets.render import renditions
 from dfo_apis.datasets.render.renditions import Frame1PastDecodeBound
 from dfo_apis.datasets.runtime.config import DatasetsBuildSettings, Frame1DecodeSettings
+from dfo_apis.datasets.runtime.delivery import DELIVERY_LOGGER
 from dfo_apis.datasets.versions.storage.version_lister import LiveVersionLister
 from dfo_apis.presentation.reads.newest_frames import DatasetsNewestFrames, NewestPending
 from dfo_apis.stores.dataset_records.snapshot import SnapshotRevoked, StoredArtifactLocation
@@ -601,7 +602,7 @@ class _ReadBlockingSource(FakeRootSource):
 
 _OTHER_TREE = step("aggregate", dataset(AID, AID_V1), aggregation="sum")
 _UNSTORED_TREE = step("aggregate", dataset(POPULATION, POPULATION_V1), aggregation="sum")
-_DELIVERY_LOGGER = "dfo_apis.datasets.runtime.delivery"
+_DELIVERY_LOGGER = DELIVERY_LOGGER
 
 
 def _timing_names(response: Any) -> list[str]:
