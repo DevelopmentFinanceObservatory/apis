@@ -66,7 +66,7 @@ paired mode.
 
 Single mode runs the eligible cases as the corpus dataset through Pydantic Evals: each case's
 task samples and judges it as above, and returns its modal sample's scores, which
-``dfo_apis.search.eval.evaluator.SearchChecks`` labels. With ``--records DIR`` it writes a
+``dfo_apis.search.eval.run.evaluator.SearchChecks`` labels. With ``--records DIR`` it writes a
 ``dfo-evals`` run record under ``DIR/apis-search/<run id>/``: one trial per case, its modal
 sample with every check's verdict, scored by ``answer`` and tagged with its case file. A
 case whose modal sample failed on infrastructure, or whose ``answer`` is not a definite
@@ -93,7 +93,7 @@ head and base apps, and combines their exit codes: 1 if any shard exits 1, else 
 exits 3, else 0. A shard that holds no case exits 0 and its summary says so.
 
 Scoring reads the graph, SDMX and the graph release's coverage view
-(``dfo_apis.search.eval.live_clients``), so the environment needs the same graph settings and
+(``dfo_apis.search.eval.run.live_clients``), so the environment needs the same graph settings and
 ``GRAPH_RELEASE_URI`` as the apps.
 ``just eval-paired`` and ``just eval-run`` wrap the two modes.
 """
@@ -122,16 +122,6 @@ import httpx
 from dfo_evals.records import write_run
 from pydantic_evals.reporting import EvaluationReport
 
-from dfo_apis.search.eval.apis_auth import apis_auth
-from dfo_apis.search.eval.cases import (
-    CHECK_NAMES,
-    DEFAULT_CORPUS_DIR,
-    Case,
-    CorpusError,
-    expectation_hash,
-    ineligibility,
-    load_case_files,
-)
 from dfo_apis.search.eval.checks.base import (
     ANSWER,
     CHECKS,
@@ -143,15 +133,22 @@ from dfo_apis.search.eval.checks.base import (
     answer_result,
     score_with_answer,
 )
-from dfo_apis.search.eval.corpus_dataset import (
+from dfo_apis.search.eval.corpus.cases import (
+    CHECK_NAMES,
+    DEFAULT_CORPUS_DIR,
+    Case,
+    CorpusError,
+    expectation_hash,
+    ineligibility,
+    load_case_files,
+)
+from dfo_apis.search.eval.corpus.corpus_dataset import (
     SUITE,
     CaseInputs,
     CorpusCase,
     corpus_dataset,
     corpus_digest,
 )
-from dfo_apis.search.eval.evaluate import evaluate_or_raise
-from dfo_apis.search.eval.evaluator import ScoredAnswer, SearchChecks, answer_is_infra
 from dfo_apis.search.eval.gate import (
     CONTENT_CHECKS,
     NOT_JUDGED,
@@ -163,9 +160,12 @@ from dfo_apis.search.eval.gate import (
     is_new_case,
     judge,
 )
-from dfo_apis.search.eval.live_clients import score_clients
-from dfo_apis.search.eval.run_record import parse_run_id, record_manifest, run_record
-from dfo_apis.search.eval.runner import (
+from dfo_apis.search.eval.run.apis_auth import apis_auth
+from dfo_apis.search.eval.run.evaluate import evaluate_or_raise
+from dfo_apis.search.eval.run.evaluator import ScoredAnswer, SearchChecks, answer_is_infra
+from dfo_apis.search.eval.run.live_clients import score_clients
+from dfo_apis.search.eval.run.run_record import parse_run_id, record_manifest, run_record
+from dfo_apis.search.eval.run.runner import (
     EVAL_HEADERS,
     CaseRun,
     Sample,
@@ -184,7 +184,7 @@ from dfo_data_tools.indexes.origin_catalogue.serving.service import get_catalogu
 from dfo_data_tools.release.serving.service import ReleaseService, get_release_service
 
 if TYPE_CHECKING:
-    from dfo_apis.search.eval.graph import GraphClient
+    from dfo_apis.search.eval.run.graph import GraphClient
     from dfo_apis.search.retrieval.clients.sdmx import EngineSdmxClient
     from dfo_data_tools.indexes.series_coverage.shared import ServedCoverage
 
@@ -207,10 +207,10 @@ ROUNDS: tuple[Round, ...] = ("head", "base_probe", "base", "confirm_head", "conf
 BASE_ROUNDS: frozenset[Round] = frozenset({"base_probe", "base", "confirm_base"})
 
 # The infrastructure error the runner records for a 504, the app's own deadline or the
-# gateway's (dfo_apis.search.eval.runner._post).
+# gateway's (dfo_apis.search.eval.run.runner._post).
 _TIMEOUT_ERROR = "HTTP 504"
 
-# Above the engine's 45-second request deadline, as in dfo_apis.search.eval.runner.
+# Above the engine's 45-second request deadline, as in dfo_apis.search.eval.run.runner.
 _TIMEOUT_S = 90.0
 
 
@@ -889,7 +889,7 @@ async def run_single(
 ) -> SingleRun:
     """Run every eligible case on one app as head, sampling as the paired head does.
 
-    The eligible cases run as the corpus dataset (``dfo_apis.search.eval.corpus_dataset``), at most
+    The eligible cases run as the corpus dataset (``dfo_apis.search.eval.corpus.corpus_dataset``), at most
     ``concurrency`` at a time, sharing one bound of ``concurrency`` posts and a pool of
     ``concurrency`` scoring threads. Each case's task runs and judges it alone and returns
     its modal sample's scores, which ``SearchChecks`` labels. Every request is built before

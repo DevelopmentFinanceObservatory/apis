@@ -13,8 +13,8 @@ from typing import Any
 
 import pytest
 
-from dfo_apis.search.eval.cases import CheckName
 from dfo_apis.search.eval.checks.base import CHECKS, PART_CHECKS, ScoreContext, Verdict, WireSchema
+from dfo_apis.search.eval.corpus.cases import CheckName
 from dfo_apis.search.eval.gate import Observation, Outcome, judge
 from scripts.sentence_golden import spec_dicts
 from tests.apis.search.eval.checks.conftest import (

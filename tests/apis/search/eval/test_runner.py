@@ -8,11 +8,11 @@ import json
 import httpx
 import pytest
 
-from dfo_apis.search.eval import runner
-from dfo_apis.search.eval.apis_auth import ApisAuth, ApisAuthError, apis_auth
-from dfo_apis.search.eval.cases import Case, validate_case
 from dfo_apis.search.eval.checks.base import MembersRefused
-from dfo_apis.search.eval.runner import (
+from dfo_apis.search.eval.corpus.cases import Case, validate_case
+from dfo_apis.search.eval.run import runner
+from dfo_apis.search.eval.run.apis_auth import ApisAuth, ApisAuthError, apis_auth
+from dfo_apis.search.eval.run.runner import (
     DEGRADED_LEG_HEADER,
     CaseRun,
     Sample,
@@ -297,7 +297,7 @@ def test_a_degraded_answer_is_retried_twice_then_kept_and_marked(body, headers, 
         httpx.Response(200, json=last, headers=headers),
     )
 
-    with caplog.at_level("WARNING", logger="dfo_apis.search.eval.runner"):
+    with caplog.at_level("WARNING", logger="dfo_apis.search.eval.run.runner"):
         run = _run([_case()], script)["case-1"]
 
     assert run.modal is not None

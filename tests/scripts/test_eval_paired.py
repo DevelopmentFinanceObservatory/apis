@@ -26,10 +26,10 @@ from starlette.responses import JSONResponse
 from starlette.routing import Route
 
 import scripts.eval_paired as m
-from dfo_apis.search.eval.cases import Case, asserted_checks, load_cases
 from dfo_apis.search.eval.checks.base import ANSWER, Result, Verdict, answer_result
+from dfo_apis.search.eval.corpus.cases import Case, asserted_checks, load_cases
 from dfo_apis.search.eval.gate import BLOCKING, Judgement, Outcome
-from dfo_apis.search.eval.runner import Sample, run_cases
+from dfo_apis.search.eval.run.runner import Sample, run_cases
 from dfo_apis.search.eval.summary import pr_comment_markdown
 from dfo_apis.search.models.doors.response import RESOLVE_RESPONSE_ADAPTER
 from dfo_apis.search.runtime.errors import GraphReadFailure

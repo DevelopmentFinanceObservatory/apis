@@ -29,7 +29,7 @@ Run by `.github/workflows/bundle-round-trip.yml` on a ready (non-draft) PR touch
 
 ## `eval_corpus.py`
 
-Loads `corpus/*.yaml` with the families in `corpus/families/`, checks them, and prints each case that cannot gate with its reasons. `check` fails on a schema error, a duplicate id, an unknown family, a `why` over 200 characters, or a `known_failure` naming an unknown check. `schema` prints the JSON schema of a case file, generated from `dfo_apis.search.eval.cases.Case`.
+Loads `corpus/*.yaml` with the families in `corpus/families/`, checks them, and prints each case that cannot gate with its reasons. `check` fails on a schema error, a duplicate id, an unknown family, a `why` over 200 characters, or a `known_failure` naming an unknown check. `schema` prints the JSON schema of a case file, generated from `dfo_apis.search.eval.corpus.cases.Case`.
 
 ```bash
 uv run python scripts/eval_corpus.py check     # validate the corpus

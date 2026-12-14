@@ -2,7 +2,7 @@
 
 import pytest
 
-from dfo_apis.search.eval import live_clients
+from dfo_apis.search.eval.run import live_clients
 
 
 class _Closable:

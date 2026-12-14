@@ -36,8 +36,8 @@ from collections.abc import Awaitable, Callable
 from pathlib import Path
 from typing import TYPE_CHECKING
 
-from dfo_apis.search.eval.cases import Case, load_cases
-from dfo_apis.search.eval.runner import build_request
+from dfo_apis.search.eval.corpus.cases import Case, load_cases
+from dfo_apis.search.eval.run.runner import build_request
 from dfo_apis.search.models.doors.request import ResolveRequest
 from dfo_data_tools.indexes.entity_resolution.shared import acquire_shared, release_shared
 
@@ -286,7 +286,7 @@ def main() -> None:
         return
 
     # Delay engine imports until after --dry-run. They bind model settings from the environment.
-    from dfo_apis.search.eval.live_clients import live_engine_clients, skills_index_snapshot
+    from dfo_apis.search.eval.run.live_clients import live_engine_clients, skills_index_snapshot
     from dfo_apis.search.runtime.config import settings
     from dfo_apis.search.service.core import resolve_async
 

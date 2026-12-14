@@ -12,8 +12,6 @@ from dfo_evals.report import run_from_report
 from pydantic_evals import Case as EvalCase
 from pydantic_evals import Dataset
 
-from dfo_apis.search.eval import evaluator as evaluator_module
-from dfo_apis.search.eval.cases import Case, expectation_hash
 from dfo_apis.search.eval.checks.base import (
     ANSWER,
     Result,
@@ -23,8 +21,15 @@ from dfo_apis.search.eval.checks.base import (
     infra_error,
     score_with_answer,
 )
-from dfo_apis.search.eval.corpus_dataset import SUITE, CaseInputs, CorpusCase, case_inputs
-from dfo_apis.search.eval.evaluator import ScoredAnswer, SearchChecks, answer_is_infra, check_label
+from dfo_apis.search.eval.corpus.cases import Case, expectation_hash
+from dfo_apis.search.eval.corpus.corpus_dataset import SUITE, CaseInputs, CorpusCase, case_inputs
+from dfo_apis.search.eval.run import evaluator as evaluator_module
+from dfo_apis.search.eval.run.evaluator import (
+    ScoredAnswer,
+    SearchChecks,
+    answer_is_infra,
+    check_label,
+)
 from tests.apis.search.eval.checks.conftest import make_case, panel
 
 CRS_032_ENTITIES = [

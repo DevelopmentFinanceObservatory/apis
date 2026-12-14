@@ -27,7 +27,7 @@ name: Eval nightly
 # failure opens one issue, or updates its body when it is already open.
 #
 # Every request to the service carries a Cloud Run ID token the eval reader
-# account mints and refreshes for the run (dfo_apis.search.eval.apis_auth). A 401 or 403
+# account mints and refreshes for the run (dfo_apis.search.eval.run.apis_auth). A 401 or 403
 # from the service is a crash (2), which fails the job. An eval the service
 # refuses measures nothing.
 

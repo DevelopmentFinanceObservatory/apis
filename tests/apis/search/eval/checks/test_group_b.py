@@ -10,7 +10,6 @@ from typing import Any
 
 import pytest
 
-from dfo_apis.search.eval.cases import CHECK_NAMES
 from dfo_apis.search.eval.checks.base import (
     CHECKS,
     MODAL_ONLY_CHECKS,
@@ -20,6 +19,7 @@ from dfo_apis.search.eval.checks.base import (
     score,
     score_results,
 )
+from dfo_apis.search.eval.corpus.cases import CHECK_NAMES
 from tests.apis.search.eval.checks.conftest import make_case, panel, response_schema
 from tests.apis.search.eval.conftest import RaisingGraphClient, make_worked_example_response
 from tests.conftest import base_response, minimal_spec

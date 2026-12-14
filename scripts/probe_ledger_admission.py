@@ -19,7 +19,7 @@ A mint that answers 202 ran as an operation and took no inline build, so the sum
 those apart.
 
 The Studio mint needs the secret that vouches for `x-dfo-caller`, read from
-`DFO_CALLER_PRINCIPAL`. The Cloud Run ID token comes from `dfo_apis.search.eval.apis_auth`
+`DFO_CALLER_PRINCIPAL`. The Cloud Run ID token comes from `dfo_apis.search.eval.run.apis_auth`
 (`DFO_APIS_ID_TOKEN`), or point `--base-url` at `gcloud run services proxy` on localhost. The
 probe refuses any base URL other than a dev service (`dfo-dev-` in the host) or localhost, so
 it never runs against production. Every run mints seven new versions on the target.
@@ -44,7 +44,7 @@ from pathlib import Path
 import httpx
 from bench_datasets import DEFAULT_BASE_URL, recorded_shapes, server_timing
 
-from dfo_apis.search.eval.apis_auth import apis_auth
+from dfo_apis.search.eval.run.apis_auth import apis_auth
 
 _OUTSIDE_MINTS = 6
 _SHAPE = "q3"

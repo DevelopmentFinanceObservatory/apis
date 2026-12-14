@@ -19,7 +19,7 @@ from unittest.mock import patch
 
 import httpx
 
-from dfo_apis.search.eval.bank import Bank, BankError, canonical, data_reads, digest, neutral
+from dfo_apis.search.eval.run.bank import Bank, BankError, canonical, data_reads, digest, neutral
 
 _DATA = {"GRAPH_RELEASE_URI": "graph-release-head", "ORIGIN_CATALOGUE_URI": "origin-catalogue"}
 
@@ -93,9 +93,9 @@ def offline(bank: Bank) -> Generator[None]:
 
 def case_requests(case_ids: tuple[str, ...]) -> dict[str, dict[str, Any]]:
     """Use corpus order for both a pilot and a full gate."""
-    from dfo_apis.search.eval.cases import ineligibility, load_cases
     from dfo_apis.search.eval.checks.base import CHECKS
-    from dfo_apis.search.eval.runner import build_request
+    from dfo_apis.search.eval.corpus.cases import ineligibility, load_cases
+    from dfo_apis.search.eval.run.runner import build_request
 
     wanted = set(case_ids)
     if len(wanted) != len(case_ids):
@@ -116,7 +116,7 @@ def case_requests(case_ids: tuple[str, ...]) -> dict[str, dict[str, Any]]:
 async def post_cases(
     bank: Bank, client: httpx.AsyncClient, requests: dict[str, dict[str, Any]], *, concurrency: int
 ) -> dict[str, dict[str, Any]]:
-    from dfo_apis.search.eval.runner import DEGRADED_LEG_HEADER, RESOLVE_PATH
+    from dfo_apis.search.eval.run.runner import DEGRADED_LEG_HEADER, RESOLVE_PATH
 
     if not 1 <= concurrency <= 8:
         raise BankError("concurrency must be between 1 and 8")
@@ -172,7 +172,7 @@ async def run_cases(
 ) -> dict[str, dict[str, Any]]:
     from fastapi import Request
 
-    from dfo_apis.search.eval.bank_model import BankModel
+    from dfo_apis.search.eval.run.bank_model import BankModel
     from dfo_apis.search.service.surface.app import create_app
     from dfo_apis.search.service.surface.deps import SEARCH_DEPS_SLOT
     from dfo_data_tools.materialise.rates.rate_tables import RateTable, RateTableCache
@@ -279,7 +279,11 @@ def run(
             stack.enter_context(offline(bank))
         stack.enter_context(data_reads(bank))
         stack.enter_context(fixed_day(date.fromisoformat(metadata["day"])))
-        from dfo_apis.search.eval.bank_model import decision_reads, finish_samples, stage_versions
+        from dfo_apis.search.eval.run.bank_model import (
+            decision_reads,
+            finish_samples,
+            stage_versions,
+        )
         from dfo_apis.search.retrieval.units.conversion_catalogue import ConversionCatalogueService
         from dfo_data_tools.indexes.binding.release import (
             bound_release_or_none,

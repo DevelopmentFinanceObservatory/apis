@@ -10,7 +10,7 @@ import pytest
 import yaml
 from pydantic import ValidationError
 
-from dfo_apis.search.eval.cases import (
+from dfo_apis.search.eval.corpus.cases import (
     CHECK_NAMES,
     CandidatesExpect,
     Case,

@@ -6,7 +6,6 @@ import copy
 
 import pytest
 
-from dfo_apis.search.eval.cases import CHECK_NAMES
 from dfo_apis.search.eval.checks.base import (
     CHECKS,
     PART_CHECKS,
@@ -24,6 +23,7 @@ from dfo_apis.search.eval.checks.base import (
     score,
     score_results,
 )
+from dfo_apis.search.eval.corpus.cases import CHECK_NAMES
 from dfo_apis.search.eval.gate import Observation, Outcome, judge
 from tests.apis.search.eval.checks.conftest import make_case, panel, response_schema
 

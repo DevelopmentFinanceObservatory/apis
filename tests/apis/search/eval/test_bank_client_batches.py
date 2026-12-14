@@ -2,7 +2,7 @@
 
 import asyncio
 
-from dfo_apis.search.eval.bank import Bank, data_reads
+from dfo_apis.search.eval.run.bank import Bank, data_reads
 from dfo_apis.search.retrieval.clients.sdmx_cache import CachingSdmxClient
 from dfo_data_tools.indexes.entity_resolution.admission import Admission
 from dfo_data_tools.indexes.entity_resolution.resolver import EntityResolver

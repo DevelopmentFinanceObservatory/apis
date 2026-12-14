@@ -42,8 +42,8 @@ sys.path.insert(0, str(_REPO_ROOT / "src"))
 sys.path.insert(0, str(_REPO_ROOT))
 
 from dfo_apis.search.binding.bind import _MEASURING_BIND_SYSTEM_PROMPT  # noqa: E402
-from dfo_apis.search.eval.cases import Case, expectation_hash, load_case_files  # noqa: E402
-from dfo_apis.search.eval.live_clients import live_engine_clients  # noqa: E402
+from dfo_apis.search.eval.corpus.cases import Case, expectation_hash, load_case_files  # noqa: E402
+from dfo_apis.search.eval.run.live_clients import live_engine_clients  # noqa: E402
 from dfo_apis.search.reading.model_reads.extract import _EXTRACTION_SYSTEM_PROMPT  # noqa: E402
 from dfo_apis.search.runtime import config  # noqa: E402
 from dfo_apis.search.runtime.clients.llm import LLM  # noqa: E402

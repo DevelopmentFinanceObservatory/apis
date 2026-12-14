@@ -11,7 +11,7 @@ from collections.abc import Mapping, Sequence
 from langfuse import Evaluation
 
 from dfo_apis.search.binding.bind import menu_denominator
-from dfo_apis.search.eval.runner import Sample, modal_sample
+from dfo_apis.search.eval.run.runner import Sample, modal_sample
 from dfo_apis.search.families.series.facts import read_five_tuple
 from dfo_apis.search.retrieval.clients.graph import EngineGraphClient
 from promptlab.bindmenu import MenuEntry

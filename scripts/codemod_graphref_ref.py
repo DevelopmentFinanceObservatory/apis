@@ -44,7 +44,7 @@ script cannot reproduce stops the run.
 
 YAML. Each evaluation corpus (`corpus` and
 `tests/promptlab/fixtures/structured_door_corpus`) is walked the same way: a top-level
-file as a list of `dfo_apis.search.eval.cases.Case`, whose `resubmit` slots are a posted Search
+file as a list of `dfo_apis.search.eval.corpus.cases.Case`, whose `resubmit` slots are a posted Search
 request, and a file under `families/` as `Family` by id. The script renames each `dcid`
 key in place in the text, so comments and layout stay as written.
 
@@ -52,7 +52,7 @@ Excluded. `ParsedEntity.dcid` (a dcid pinned on a parsed entity's `text`, no dis
 the flat `ref` of the catalogue and the Datasets manifests; `stat_var` columns; the
 recorded graph request logs under `tests/fixtures/requests`, the graph node fixtures and
 every other Data Commons payload, whose `dcid` is the graph's own key; and the expected
-entities of an evaluation case (`dfo_apis.search.eval.cases.ExpectedEntity`), which name what an
+entities of an evaluation case (`dfo_apis.search.eval.corpus.cases.ExpectedEntity`), which name what an
 answer must bind and are never served or posted.
 
 Every Python file the script changes is formatted with ruff afterwards.
@@ -643,7 +643,7 @@ def _yaml_value(node: yaml.Node, loader: yaml.SafeLoader, edits: list[yaml.Mark]
 
 
 def _corpus_types() -> dict[str, Any]:
-    from dfo_apis.search.eval.cases import Case, Family
+    from dfo_apis.search.eval.corpus.cases import Case, Family
 
     return {"cases": list[Case], "families": dict[str, Family]}
 

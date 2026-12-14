@@ -10,7 +10,8 @@ from pydantic_core import to_jsonable_python
 from pydantic_evals import Case as EvalCase
 from pydantic_evals import Dataset
 
-from dfo_apis.search.eval.cases import (
+from dfo_apis.search.eval.checks.base import CHECKS
+from dfo_apis.search.eval.corpus.cases import (
     CHECK_NAMES,
     Case,
     expectation_hash,
@@ -18,8 +19,7 @@ from dfo_apis.search.eval.cases import (
     load_case_files,
     validate_case,
 )
-from dfo_apis.search.eval.checks.base import CHECKS
-from dfo_apis.search.eval.corpus_dataset import (
+from dfo_apis.search.eval.corpus.corpus_dataset import (
     SUITE,
     CaseInputs,
     case_inputs,
