@@ -99,6 +99,8 @@ Keep `run_steps` and `chart`. The small samples do not establish an advantage fo
 
 ### Integration checks and restart approval
 
+[Sync #826](https://github.com/DevelopmentFinanceObservatory/apis/pull/826) merged into v2 at `0b3ecbcf4389131c38bb8df1f4b7bbcdaaef4abe`. The [protected push](https://github.com/DevelopmentFinanceObservatory/apis/actions/runs/49356677160) and migrations passed. The sync-only deploy was cancelled while SQL was stopped. Both #809 and #810 remain ancestors. The synced tree is `8281511ab`.
+
 The protected v2 tip before the sync was `8b49a9285`. Its push CI passed and it contains #809 and #810. The Step 1 team confirmed it will hold #825 and infrastructure changes pending handoff. Jorge approved a separate Step 2 restart on 14 December, within the shared USD 300 ceiling. Allow USD 15 for this window, using the Montréal standing estimate of USD 2.50 per hour in the Step 1 record. Drain within two hours of restart and before 18 December at 17:00 UTC. Jorge owns final disposal.
 
 Restore only the five temporary dev mixer read grants and two existing provider versions for the approved probes. Keep the memo, publication, render-ahead and mirror off. The read-only plan shows those five grants, two service minima and three cleanup schedules, with no replacements or deletions. The existing graph and origin pointers and mixer revision match the Step 1 record. No new data copy.
