@@ -388,7 +388,7 @@ jobs:
       # upfront variable check refuses the deploy when the variable is missing.
       - name: Point the datasets maintenance job at the new image
         if: steps.decide.outputs.deploy == 'true' && inputs.environment != 'v2'
-        run: &update-maintenance |
+        run: |
           set -euo pipefail
           gcloud run jobs update "${{ vars.JOB_DATASETS_MAINTENANCE }}" \
             --image="${{ steps.image.outputs.image }}" \
@@ -751,11 +751,6 @@ jobs:
           echo "::error::The candidate revision answered a probe with an error, or could not be probed where the probe is required. Traffic stays on the previous revision. See the 'Warm the candidate revision' step."
           exit 1
 
-      # Keep scheduled cleanup on the serving image if the v2 probe fails.
-      - name: Move v2 maintenance after the probe
-        if: steps.decide.outputs.deploy == 'true' && inputs.environment == 'v2'
-        run: *update-maintenance
-
       # The async operations worker (the `infra` repository's google_cloud_run_v2_service
       # .datasets_worker) runs the same image as the apis service. It moves
       # onto the new one after the candidate revision passes its probe and
@@ -770,8 +765,18 @@ jobs:
       # config via lifecycle.ignore_changes on the container image.
       - name: Point the datasets worker at the new image
         if: steps.decide.outputs.deploy == 'true'
+        env:
+          DEPLOY_ENVIRONMENT: ${{ inputs.environment }}
         run: |
           set -euo pipefail
+          # Keep scheduled cleanup on the serving image if the v2 probe fails.
+          if [[ "$DEPLOY_ENVIRONMENT" == v2 ]]; then
+            gcloud run jobs update "${{ vars.JOB_DATASETS_MAINTENANCE }}" \
+              --image="${{ steps.image.outputs.image }}" \
+              --region="${{ vars.REGION }}" \
+              --project="${{ vars.PROJECT_ID }}" \
+              --quiet
+          fi
           gcloud run services update "${{ vars.SERVICE_WORKER }}" \
             --image="${{ steps.image.outputs.image }}" \
             --region="${{ vars.REGION }}" \

@@ -483,9 +483,19 @@ def test_maintenance_job_moves_to_the_new_image_after_both_migrations():
     assert names.index("Run the presentation migration job") < names.index(update)
     worker = names.index("Point the datasets worker at the new image")
     probe = names.index("Fail on errors the candidate revision answered while warming")
-    v2 = "Move v2 maintenance after the probe"
-    assert _named(v2)["run"] == run
-    assert names.index(update) < probe < names.index(v2) < worker
+    assert names.index(update) < probe < worker
+
+
+@pytest.mark.parametrize("environment", ["dev", "production", "v2"])
+def test_only_v2_defers_maintenance_until_the_worker_step(tmp_path, environment):
+    step = "Point the datasets worker at the new image"
+    assert _named(step)["env"]["DEPLOY_ENVIRONMENT"] == "${{ inputs.environment }}"
+    ran, calls = _run_step(step, tmp_path, DEPLOY_ENVIRONMENT=environment)
+    assert ran.returncode == 0, ran.stderr
+    expected = ["run services update svc --image=svc"]
+    if environment == "v2":
+        expected.insert(0, "run jobs update svc --image=svc")
+    assert calls == expected
 
 
 def test_the_maintenance_job_settles_then_backfills_once_both_services_run_the_new_image():
@@ -914,7 +924,7 @@ def test_decide_step_runs_gcloud_describe_and_git_diff_and_gates_every_later_ste
 
     steps = _steps()
     later = steps[steps.index(decide) + 1 :]
-    assert len(later) == 32
+    assert len(later) == 31
     for step in later:
         if step.get("name") not in (
             "Follow the latest revision after a failure",
@@ -923,8 +933,6 @@ def test_decide_step_runs_gcloud_describe_and_git_diff_and_gates_every_later_ste
             guard = "steps.decide.outputs.deploy == 'true'"
             if step.get("name") == "Point the datasets maintenance job at the new image":
                 guard += " && inputs.environment != 'v2'"
-            elif step.get("name") == "Move v2 maintenance after the probe":
-                guard += " && inputs.environment == 'v2'"
             assert step["if"] == guard, step
 
 
