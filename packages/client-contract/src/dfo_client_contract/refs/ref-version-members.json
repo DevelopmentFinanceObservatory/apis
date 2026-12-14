@@ -1,0 +1,19 @@
+{
+  "format_version": 1,
+  "name": "ref-version-members",
+  "description": "A format 3 ref to two /v2 dataset versions of different datasets.",
+  "ref": {
+    "format_version": 3,
+    "members": [
+      {
+        "dataset": "spec_67170941f9982e1b0525932d4b816168",
+        "version": "cv_0123456789abcdef0123456789abcdef"
+      },
+      {
+        "dataset": "spec_cb5baa4161de718f18583060674dbca6",
+        "version": "cv_fedcba9876543210fedcba9876543210"
+      }
+    ]
+  },
+  "expect": "accept"
+}

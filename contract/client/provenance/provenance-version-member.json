@@ -1,0 +1,80 @@
+{
+  "format_version": 1,
+  "name": "provenance-version-member",
+  "description": "A provenance record whose ref is a format 3 ref of one /v2 version: its member names the dataset and version as spec_id and content_version, holds no parts, and gives the digest and sentence the ref does not name.",
+  "provenance": {
+    "format_version": 1,
+    "sentence": "Net disbursements to Ethiopia from 96 providers for official development assistance in 2022. Current US dollars · OECD DAC2a.",
+    "citation": {
+      "text": "OECD DAC2A (2026), via the Development Finance Observatory",
+      "sources": [
+        {
+          "ref": "provenance/OECDDAC2A",
+          "label": "OECD DAC2A",
+          "licence": "OECD Terms and Conditions",
+          "licence_url": "https://www.oecd.org/en/about/terms-conditions.html",
+          "url": "https://data-explorer.oecd.org/vis?tm=dac2a&pg=0&snb=1&df[ds]=dsDisseminateFinalDMZ&df[id]=DSD_DAC2%40DF_DAC2A&df[ag]=OECD.DCD.FSD&df[vs]=1.6&dq=.DPGC.206.USD.Q&lom=LASTNPERIODS&lo=5&to[TIME_PERIOD]=false&isAvailabilityDisabled=false&page=0"
+        }
+      ]
+    },
+    "fetched_at": "2026-10-28T22:26:01Z",
+    "question": "top 5 donors to Ethiopia in 2022",
+    "ref": {
+      "format_version": 3,
+      "members": [
+        {
+          "dataset": "spec_67170941f9982e1b0525932d4b816168",
+          "version": "cv_0123456789abcdef0123456789abcdef"
+        }
+      ]
+    },
+    "pinned": false,
+    "held_until": "2026-11-27",
+    "warnings": [
+      {
+        "code": "slot_defaulted",
+        "severity": "warn",
+        "message": "The answer covers official development assistance of every aid type.",
+        "spec_id": null
+      },
+      {
+        "code": "role_scope_defaulted",
+        "severity": "warn",
+        "message": "No provider was named, so the answer covers every provider with data.",
+        "spec_id": null
+      },
+      {
+        "code": "whole_total_available",
+        "severity": "info",
+        "message": "The source publishes the total of every official donor as official donors (DAC); a sum of the listed donors includes private donors and differs from it.",
+        "spec_id": "spec_67170941f9982e1b0525932d4b816168"
+      }
+    ],
+    "complete": true,
+    "missing": [],
+    "members": [
+      {
+        "spec_id": "spec_67170941f9982e1b0525932d4b816168",
+        "content_version": "cv_0123456789abcdef0123456789abcdef",
+        "digest": "sha256:abababababababababababababababababababababababababababababababab",
+        "parts": [],
+        "sentence": "Net disbursements to Ethiopia from 96 providers for official development assistance in 2022. Current US dollars · OECD DAC2a.",
+        "citation": {
+          "text": "OECD DAC2A (2026), via the Development Finance Observatory",
+          "sources": [
+            {
+              "ref": "provenance/OECDDAC2A",
+              "label": "OECD DAC2A",
+              "licence": "OECD Terms and Conditions",
+              "licence_url": "https://www.oecd.org/en/about/terms-conditions.html",
+              "url": "https://data-explorer.oecd.org/vis?tm=dac2a&pg=0&snb=1&df[ds]=dsDisseminateFinalDMZ&df[id]=DSD_DAC2%40DF_DAC2A&df[ag]=OECD.DCD.FSD&df[vs]=1.6&dq=.DPGC.206.USD.Q&lom=LASTNPERIODS&lo=5&to[TIME_PERIOD]=false&isAvailabilityDisabled=false&page=0"
+            }
+          ]
+        },
+        "pinned": false,
+        "held_until": "2026-11-27"
+      }
+    ]
+  },
+  "expect": "accept"
+}

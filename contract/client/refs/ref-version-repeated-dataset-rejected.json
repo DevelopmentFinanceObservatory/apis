@@ -1,0 +1,22 @@
+{
+  "format_version": 1,
+  "name": "ref-version-repeated-dataset-rejected",
+  "description": "A version member names a dataset once; a repeated dataset breaks the ref rules.",
+  "ref": {
+    "format_version": 3,
+    "members": [
+      {
+        "dataset": "spec_67170941f9982e1b0525932d4b816168",
+        "version": "cv_0123456789abcdef0123456789abcdef"
+      },
+      {
+        "dataset": "spec_67170941f9982e1b0525932d4b816168",
+        "version": "cv_fedcba9876543210fedcba9876543210"
+      }
+    ]
+  },
+  "error": {
+    "by": "rule",
+    "reason": "repeated_spec_id"
+  }
+}

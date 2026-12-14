@@ -180,7 +180,7 @@
         ],
         "properties": {
           "spec_id": {
-            "description": "The member's spec_id: a dataset spec's spec_ id, or a derived member's ops_ id.",
+            "description": "The member's spec_id: a dataset spec's spec_ id, a /v2 version member's dataset id, or a derived member's ops_ id.",
             "type": "string"
           },
           "content_version": {
@@ -188,7 +188,7 @@
             "type": "string"
           },
           "digest": {
-            "description": "The SHA-256 digest of the artifact the member's data came from, the ref member's artifact.digest.",
+            "description": "The SHA-256 digest of the artifact the member's data came from, the ref member's artifact.digest. A /v2 version member's ref names no artifact, so the entry holds its digest.",
             "type": "string"
           },
           "parts": {

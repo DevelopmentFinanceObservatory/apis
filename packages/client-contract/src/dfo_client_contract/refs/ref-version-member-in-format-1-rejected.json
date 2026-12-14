@@ -1,0 +1,17 @@
+{
+  "format_version": 1,
+  "name": "ref-version-member-in-format-1-rejected",
+  "description": "A format 1 ref holds dataset members, not version members.",
+  "ref": {
+    "format_version": 1,
+    "members": [
+      {
+        "dataset": "spec_67170941f9982e1b0525932d4b816168",
+        "version": "cv_0123456789abcdef0123456789abcdef"
+      }
+    ]
+  },
+  "error": {
+    "by": "schema"
+  }
+}
