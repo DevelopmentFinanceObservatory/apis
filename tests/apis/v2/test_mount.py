@@ -3,6 +3,7 @@ layers, and with its lifespan inside the app's."""
 
 from __future__ import annotations
 
+import asyncio
 from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager
 
@@ -11,9 +12,29 @@ from fastapi import FastAPI
 from fastapi.testclient import TestClient
 
 import dfo_apis.app as dfo_apis_app
+import dfo_apis.v2.mount as v2_mount
+import search.engine.app as search_app
 from dfo_apis.v2.mount import RouteGroup, build_v2_app, mount_v2
+from dfo_apis.v2.problems import ProblemError
+from dfo_apis.v2.search import bound_search_deps
+from dfo_data_tools.platform.generation.fake import FakeGeneration
+from search.engine.deps import SEARCH_DEPS_SLOT, SearchDeps, SearchDepsCell
 
-_SETTINGS = ("DFO_V2_MOUNT_SERVICE", "DFO_V2_MOUNT_DATASETS", "DFO_V2_MOUNT_JOBS")
+_SETTINGS = (
+    "DFO_V2_MOUNT_SERVICE",
+    "DFO_V2_MOUNT_DATASETS",
+    "DFO_V2_MOUNT_JOBS",
+    "DFO_V2_MOUNT_SEARCH",
+)
+
+
+class _CountedGeneration(FakeGeneration):
+    def __init__(self) -> None:
+        super().__init__()
+        self.refreshes = 0
+
+    async def refresh_if_stale(self, *, timeout_s: float = 1.0) -> None:
+        self.refreshes += 1
 
 
 @pytest.fixture
@@ -21,11 +42,18 @@ def composed(monkeypatch: pytest.MonkeyPatch):
     """`create_app` with a fake Search surface and no `/v2` setting on."""
     from search.engine.app import search_surface
     from tests.apis.search.support._fake_sdmx import FakeSdmxClient
-    from tests.fixtures import FakeGraph, FakeLLM
+    from tests.fixtures import FakeGraph, FakeLLM, make_resolver
 
     def _fake_search_surface(**kwargs: object):
+        graph = FakeGraph()
         return search_surface(
-            graph=FakeGraph(), llm=FakeLLM(), sdmx=FakeSdmxClient(observations={}, availability={})
+            graph=graph,
+            resolver=make_resolver(graph),
+            llm=FakeLLM(),
+            sdmx=FakeSdmxClient(observations={}, availability={}),
+            skills_index=object(),  # type: ignore[arg-type]  # read by no route these tests call
+            generation=_CountedGeneration(),
+            deps_cell=kwargs.get("deps_cell"),  # type: ignore[arg-type]
         )
 
     monkeypatch.setattr(dfo_apis_app, "search_surface", _fake_search_surface)
@@ -86,3 +114,86 @@ def test_the_v2_lifespan_runs_inside_the_app_lifespan() -> None:
     with TestClient(app) as client:
         assert client.get("/v2").status_code == 200
     assert events == ["app enter", "v2 enter", "v2 exit", "app exit"]
+
+
+def test_the_search_group_reads_the_bundle_the_search_lifespan_sets(
+    composed, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    cells: list[SearchDepsCell | None] = []
+    build = v2_mount.build_v2_app
+
+    def recording_build(*args, **kwargs):
+        cells.append(kwargs.get("search_deps"))
+        return build(*args, **kwargs)
+
+    # The Search surface's request scope, which v1 Search requests bind, records each entry.
+    scoped: list[bool] = []
+    request_scope = search_app._request_scope
+
+    def recording_scope(*args):
+        scoped.append(True)
+        return request_scope(*args)
+
+    monkeypatch.setattr(search_app, "_request_scope", recording_scope)
+    monkeypatch.setattr(v2_mount, "build_v2_app", recording_build)
+    monkeypatch.setenv("DFO_V2_MOUNT_SEARCH", "true")
+    app = composed()
+    (cell,) = cells
+    assert cell is not None
+    assert not cell.is_set
+
+    async def bind_one_request() -> SearchDeps:
+        async with bound_search_deps(cell) as deps:
+            return deps
+
+    with TestClient(app) as client:
+        assert client.get("/api/search/json-schema").status_code == 200
+        assert scoped == [True]
+        published = getattr(app.state, SEARCH_DEPS_SLOT.name)
+        assert cell.get() is published
+        refreshes = published.generation.refreshes
+        assert asyncio.run(bind_one_request()) is published
+        assert scoped == [True, True]
+        assert published.generation.refreshes == refreshes + 1
+        # The group declares no route yet.
+        response = client.get("/v2/answers")
+        assert (response.status_code, response.json()["code"]) == (404, "not_found")
+    assert not cell.is_set
+
+
+def test_the_search_group_is_unmounted_without_its_setting(
+    composed, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    cells: list[SearchDepsCell | None] = []
+    build = v2_mount.build_v2_app
+
+    def recording_build(*args, **kwargs):
+        cells.append(kwargs.get("search_deps"))
+        return build(*args, **kwargs)
+
+    monkeypatch.setattr(v2_mount, "build_v2_app", recording_build)
+    monkeypatch.setenv("DFO_V2_MOUNT_SERVICE", "true")
+    with TestClient(composed()) as client:
+        assert client.get("/v2").status_code == 200
+    assert cells == [None]
+
+
+def test_the_search_group_refuses_to_build_without_the_search_cell() -> None:
+    with pytest.raises(RuntimeError, match="search group"):
+        build_v2_app([RouteGroup.SEARCH])
+
+
+def test_the_search_group_fails_startup_before_the_search_lifespan_set_its_cell() -> None:
+    v2 = build_v2_app([RouteGroup.SEARCH], search_deps=SearchDepsCell())
+    with pytest.raises(RuntimeError, match="search group"), TestClient(v2):
+        pass
+
+
+def test_a_search_request_on_an_unset_cell_answers_service_unavailable() -> None:
+    async def bind() -> None:
+        async with bound_search_deps(SearchDepsCell()):
+            pass
+
+    with pytest.raises(ProblemError) as raised:
+        asyncio.run(bind())
+    assert raised.value.code == "service_unavailable"

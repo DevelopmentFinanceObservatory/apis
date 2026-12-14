@@ -1,16 +1,22 @@
 """Dependency bundle built by the Search lifespan and read by routes through `SearchDepsDep`.
 
-`search_deps` applies the same fallbacks to lifespan and test-provided values.
+`search_deps` applies the same fallbacks to lifespan and test-provided values. Routes outside the
+Search surface, such as the `/v2` search group, read the same bundle through a `SearchDepsCell`.
+`pipeline_deps` and `refresh_generation` bind the bundle for one resolve run, for the v1 resolve
+route and for those routes alike.
 """
 
 from __future__ import annotations
 
-from collections.abc import Callable
+import time
+from collections.abc import AsyncGenerator, Callable
+from contextlib import AbstractContextManager, asynccontextmanager
 from dataclasses import dataclass
-from typing import Annotated, NamedTuple
+from typing import Annotated, NamedTuple, NotRequired, TypedDict
 
 from fastapi import Depends
 
+import dfo_apis.search.runtime.clients.llm as _llm_mod
 from dfo_apis.search.retrieval.clients.graph import EngineGraphClient
 from dfo_apis.search.retrieval.clients.sdmx import EngineSdmxClient
 from dfo_apis.search.runtime.clients.llm_clients import SupportsLLM
@@ -136,3 +142,115 @@ SEARCH_DEPS_SLOT: StateSlot[SearchDeps] = StateSlot("search_deps", unset_excepti
 
 # The `Annotated` form keeps the call out of an argument default (ruff B008).
 SearchDepsDep = Annotated[SearchDeps, Depends(SEARCH_DEPS_SLOT)]
+
+
+class PipelineDeps(TypedDict):
+    """The keywords a resolve run passes `resolve_events` and `resolve_async` from `SearchDeps`.
+    The binder is left to `Settings.binder`."""
+
+    graph: EngineGraphClient
+    resolver: EntityResolver
+    admission: Admission | None
+    llm: SupportsLLM
+    # Present only on a parser replay, so an ordinary request calls the pipeline as before.
+    extract_llm: NotRequired[SupportsLLM]
+    sdmx: EngineSdmxClient
+    materialise_graph: GraphReader | None
+    materialise_sdmx: MaterialiseSdmxClient | None
+    rate_cache: RateTableCache | None
+    population_memo: OptionsPopulationMemo | None
+    place_options_pool: PlaceOptionsPool | None
+    shared_skills_index: SharedSkillsIndex | None
+    response_cache: ResponseCache | None
+    shared_memo_loop: NotRequired[bool]
+    part_memo: PartMemo | None
+    generation: GenerationProvider
+
+
+def pipeline_deps(deps: SearchDeps, *, uncached: bool = False) -> PipelineDeps:
+    """The clients, caches and memos one resolve run reads from `deps`.
+
+    An `uncached` run reads and writes no LLM memo, extraction store, cached response or part
+    memo. A durable response cache shares one memo loop.
+    """
+    bound: PipelineDeps = {
+        "graph": deps.graph,
+        "resolver": deps.resolver,
+        "admission": deps.admission,
+        "llm": _llm_mod.uncached(deps.llm) if uncached else deps.llm,
+        "sdmx": deps.sdmx,
+        "materialise_graph": deps.materialise_graph,
+        "materialise_sdmx": deps.materialise_sdmx,
+        "rate_cache": deps.rate_cache,
+        "population_memo": deps.population_memo,
+        "place_options_pool": deps.place_options_pool,
+        "shared_skills_index": deps.skills_index,
+        "response_cache": None if uncached else deps.response_cache,
+        "part_memo": None if uncached else deps.part_memo,
+        "generation": deps.generation,
+    }
+    if getattr(deps.response_cache, "durable", None) is not None:
+        bound["shared_memo_loop"] = True
+    return bound
+
+
+async def refresh_generation(deps: SearchDeps) -> int:
+    """Refresh the generation stamp the caches key on when it is stale, and return the
+    milliseconds the refresh took."""
+    started = time.monotonic()
+    await deps.generation.refresh_if_stale()
+    return round((time.monotonic() - started) * 1000)
+
+
+class SearchDepsCell:
+    """The Search surface's `SearchDeps` and request scope, for routes mounted outside the
+    surface.
+
+    The surface's lifespan sets the cell once it has assembled `SearchDeps` and clears it on
+    exit (`search.engine.app.search_surface`). The request scope is the one the surface binds
+    around each of its own requests: the origin and conversion catalogues' snapshots, the
+    served graph release and the variable breadth reader.
+    """
+
+    def __init__(self) -> None:
+        self._deps: SearchDeps | None = None
+        self._request_scope: Callable[[], AbstractContextManager[object]] | None = None
+
+    @property
+    def is_set(self) -> bool:
+        return self._deps is not None
+
+    def set(
+        self, deps: SearchDeps, *, request_scope: Callable[[], AbstractContextManager[object]]
+    ) -> None:
+        self._deps = deps
+        self._request_scope = request_scope
+
+    def clear(self) -> None:
+        self._deps = None
+        self._request_scope = None
+
+    def get(self) -> SearchDeps:
+        """The bundle the lifespan set.
+
+        Raises:
+            SearchDepsNotSet: The Search surface's lifespan has not set the cell, or has exited.
+        """
+        if self._deps is None:
+            raise SearchDepsNotSet()
+        return self._deps
+
+    @asynccontextmanager
+    async def bound(self) -> AsyncGenerator[SearchDeps]:
+        """Bind one request as the Search surface binds its own: enter the surface's request
+        scope, refresh the generation stamp when stale, and yield the bundle.
+
+        Raises:
+            SearchDepsNotSet: The Search surface's lifespan has not set the cell, or has exited.
+        """
+        deps, request_scope = self._deps, self._request_scope
+        if deps is None or request_scope is None:
+            raise SearchDepsNotSet()
+        with request_scope():
+            await refresh_generation(deps)
+            yield deps

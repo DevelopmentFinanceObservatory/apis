@@ -34,13 +34,14 @@ from collections.abc import AsyncGenerator, AsyncIterator, Callable, Coroutine, 
 from concurrent.futures import Future
 from contextlib import (
     AbstractAsyncContextManager,
+    AbstractContextManager,
     AsyncExitStack,
     ExitStack,
     aclosing,
     asynccontextmanager,
     contextmanager,
 )
-from typing import Annotated, Any, NamedTuple, NotRequired, TypedDict
+from typing import Annotated, Any, NamedTuple
 
 from fastapi import APIRouter, Body, FastAPI, Query, Request
 from fastapi.exceptions import RequestValidationError
@@ -201,8 +202,11 @@ from search.engine.core import (
 from search.engine.deps import (
     SEARCH_DEPS_SLOT,
     SearchDeps,
+    SearchDepsCell,
     SearchDepsDep,
     SearchDocuments,
+    pipeline_deps,
+    refresh_generation,
     search_deps,
 )
 from search.engine.envelope import make_diagnostics, now_ms
@@ -538,29 +542,6 @@ _RESOLVE_RESPONSES: dict[int | str, dict[str, object]] = {
 }
 
 
-class _PipelineDeps(TypedDict):
-    """The keywords `resolve` passes `resolve_events` and `resolve_async` from the
-    app's dependencies and the request. The binder is left to `Settings.binder`."""
-
-    graph: EngineGraphClient
-    resolver: EntityResolver
-    admission: Admission | None
-    llm: SupportsLLM
-    # Present only on a parser replay, so an ordinary request calls the pipeline as before.
-    extract_llm: NotRequired[SupportsLLM]
-    sdmx: EngineSdmxClient
-    materialise_graph: GraphReader | None
-    materialise_sdmx: MaterialiseSdmxClient | None
-    rate_cache: RateTableCache | None
-    population_memo: OptionsPopulationMemo | None
-    place_options_pool: PlaceOptionsPool | None
-    shared_skills_index: SharedSkillsIndex | None
-    response_cache: ResponseCache | None
-    shared_memo_loop: NotRequired[bool]
-    part_memo: PartMemo | None
-    generation: GenerationProvider
-
-
 async def resolve(
     body: Annotated[ResolveRequest, Body(openapi_examples=RESOLVE_BODY)],
     request: Request,
@@ -612,9 +593,7 @@ async def resolve(
     record = ResolveRecord(parser_replay=replay_record)
 
     async def refresh() -> None:
-        started = time.monotonic()
-        await deps.generation.refresh_if_stale()
-        record.refresh_ms = round((time.monotonic() - started) * 1000)
+        record.refresh_ms = await refresh_generation(deps)
 
     if not early:
         await refresh()
@@ -623,26 +602,9 @@ async def resolve(
     # neither reads or writes the LLM memo, the extraction store, a cached response or the
     # part memo. A replay's arm's client parses the query.
     uncached = replay_record is not None or skip_cache
-    pipeline_deps: _PipelineDeps = {
-        "graph": deps.graph,
-        "resolver": deps.resolver,
-        "admission": deps.admission,
-        "llm": _llm_mod.uncached(deps.llm) if uncached else deps.llm,
-        "sdmx": deps.sdmx,
-        "materialise_graph": deps.materialise_graph,
-        "materialise_sdmx": deps.materialise_sdmx,
-        "rate_cache": deps.rate_cache,
-        "population_memo": deps.population_memo,
-        "place_options_pool": deps.place_options_pool,
-        "shared_skills_index": deps.skills_index,
-        "response_cache": None if uncached else deps.response_cache,
-        "part_memo": None if uncached else deps.part_memo,
-        "generation": deps.generation,
-    }
-    if getattr(deps.response_cache, "durable", None) is not None:
-        pipeline_deps["shared_memo_loop"] = True
+    bound = pipeline_deps(deps, uncached=uncached)
     if replay_record is not None:
-        pipeline_deps["extract_llm"] = replay_extraction_llm(replay_record)
+        bound["extract_llm"] = replay_extraction_llm(replay_record)
 
     # The soft deadline and the hard cap share this start.
     budget = request_budget(kind=body.input.kind)
@@ -680,7 +642,7 @@ async def resolve(
         # Constructing the async generator binds this request's clients. No work
         # starts until the producer advances it after the optional first frame.
         stream = resolve_events(
-            body, stream_slot_options=True, budget=budget, record=record, **pipeline_deps
+            body, stream_slot_options=True, budget=budget, record=record, **bound
         )
 
         async def after_accepted() -> AsyncGenerator[Event]:
@@ -712,7 +674,7 @@ async def resolve(
         with request_deadline(budget.hard):
             async with asyncio.timeout(budget.hard - time.monotonic()):
                 result: ResolveResponse = await resolve_async(
-                    body, budget=budget, record=record, **pipeline_deps
+                    body, budget=budget, record=record, **bound
                 )
             # The degraded-leg flag rides in a header so the body contract stays unchanged.
             degraded = record.done is not None and record.done.degraded_leg
@@ -1576,6 +1538,7 @@ def search_surface(
     conversion_catalogue: ConversionCatalogueService | None = None,
     stated_scope_read: bool = False,
     stated_scope_principals: Principals | None = None,
+    deps_cell: SearchDepsCell | None = None,
 ) -> Surface:
     """Build Search's `Surface` and a lifespan that publishes `SearchDeps`.
 
@@ -1583,6 +1546,9 @@ def search_surface(
     names who may call it at
     `STATED_SCOPE_FIRST_PARTY_PATH`: the caller it grants `publish`, which `ai` sends. With none,
     every caller is refused.
+
+    `deps_cell` receives the `SearchDeps` the lifespan publishes, with the request scope each
+    Search request binds, for routes mounted outside the surface. The lifespan clears it on exit.
 
     Arguments inject dependencies. The lifespan builds and releases missing dependencies.
     Injected instances remain caller-owned. `materialise_graph` defaults to the live graph
@@ -1607,6 +1573,9 @@ def search_surface(
     conversions = conversion_catalogue or ConversionCatalogueService()
     # The lifespan sets the reader it builds, so each request binds it (`_request_scope`).
     variable_breadth: VariableBreadthReader | None = None
+
+    def request_scope() -> AbstractContextManager[None]:
+        return _request_scope(catalogue, release, conversions, variable_breadth)
 
     @asynccontextmanager
     async def lifespan(app: FastAPI) -> AsyncGenerator[None]:
@@ -1643,9 +1612,13 @@ def search_surface(
                     await _warm_skills(deps.skills_index, deadline=warm_deadline)
                 SEARCH_DEPS_SLOT.set(app, deps)
                 variable_breadth = deps.variable_breadth
+                if deps_cell is not None:
+                    deps_cell.set(deps, request_scope=request_scope)
                 try:
                     yield
                 finally:
+                    if deps_cell is not None:
+                        deps_cell.clear()
                     variable_breadth = None
                     SEARCH_DEPS_SLOT.clear(app)
                     await drain_resolve_traces()
@@ -1724,7 +1697,7 @@ def search_surface(
                 "/api/search/catalogue": "search.catalogue",
             },
         ),
-        request_scope=lambda: _request_scope(catalogue, release, conversions, variable_breadth),
+        request_scope=request_scope,
     )
 
 

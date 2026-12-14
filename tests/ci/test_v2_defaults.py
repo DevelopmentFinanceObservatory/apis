@@ -31,6 +31,7 @@ _V2_MOUNTS = {
     "DFO_V2_MOUNT_SERVICE": "service",
     "DFO_V2_MOUNT_DATASETS": "datasets",
     "DFO_V2_MOUNT_JOBS": "jobs",
+    "DFO_V2_MOUNT_SEARCH": "search",
 }
 
 

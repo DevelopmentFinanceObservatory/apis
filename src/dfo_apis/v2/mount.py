@@ -22,8 +22,10 @@ from dfo_apis.v2.datasets import datasets_router
 from dfo_apis.v2.jobs import jobs_router
 from dfo_apis.v2.problems import include_routes, install_problem_handlers
 from dfo_apis.v2.runtime import DatasetsRuntime, RuntimeCell, open_live_runtime
+from dfo_apis.v2.search import search_router
 from dfo_apis.v2.service import ServedRelease, service_router
 from dfo_data_tools.platform.web.app import within_prefix
+from search.engine.deps import SearchDepsCell
 
 PREFIX = "/v2"
 
@@ -34,6 +36,7 @@ class RouteGroup(StrEnum):
     SERVICE = "service"
     DATASETS = "datasets"
     JOBS = "jobs"
+    SEARCH = "search"
 
 
 def build_v2_app(
@@ -42,6 +45,7 @@ def build_v2_app(
     release_id: Callable[[], str | None] | None = None,
     datasets: DatasetsRuntime | None = None,
     datasets_deps: object | None = None,
+    search_deps: SearchDepsCell | None = None,
     allowed_origins: Collection[str] = (),
 ) -> FastAPI:
     """The `/v2` app serving `groups`.
@@ -54,6 +58,10 @@ def build_v2_app(
     lifespan builds the live runtime from `datasets_deps`, the Datasets surface's dependency
     cell (`runtime.open_live_runtime`), and its startup fails without one. `allowed_origins` is
     the first-party allow-list route 8's `Origin` check reads.
+
+    The search group reads `search_deps`, the cell the Search surface's lifespan fills. Building
+    the group without a cell raises `RuntimeError`, and so does the app's startup when the cell
+    is unset, since that lifespan runs before this app's (`mount_v2`).
     """
     served: ServedRelease | None = None
     if RouteGroup.SERVICE in groups and release_id is None:
@@ -63,9 +71,17 @@ def build_v2_app(
     origins = frozenset(allowed_origins)
     cell = RuntimeCell(datasets)
     live = builds and datasets is None
+    searches = RouteGroup.SEARCH in groups
+    if searches and search_deps is None:
+        raise RuntimeError("the /v2 search group needs the Search surface's dependency cell")
 
     @asynccontextmanager
     async def lifespan(app: FastAPI) -> AsyncGenerator[None]:
+        if search_deps is not None and searches and not search_deps.is_set:
+            raise RuntimeError(
+                "the /v2 search group starts before the Search surface's lifespan set its "
+                "dependencies"
+            )
         async with AsyncExitStack() as stack:
             if served is not None:
                 await stack.enter_async_context(served.lifespan(app))
@@ -87,6 +103,8 @@ def build_v2_app(
         include_routes(app, datasets_router(cell, allowed_origins=origins))
     if RouteGroup.JOBS in groups:
         include_routes(app, jobs_router(cell))
+    if search_deps is not None and searches:
+        include_routes(app, search_router(search_deps))
     app.state.route_groups = frozenset(groups)
     return app
 

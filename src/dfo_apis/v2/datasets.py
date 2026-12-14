@@ -35,7 +35,7 @@ from fastapi import APIRouter, Depends, Query, Request, Response
 from dfo_apis.datasets.serving.builds.keeping import file_location
 from dfo_apis.stores.database import v2_versions
 from dfo_apis.stores.database.v2_versions import Version, VersionCursor
-from dfo_apis.v2.builds import Served, dataset_unknown, request_version
+from dfo_apis.v2.builds import Served, request_version
 from dfo_apis.v2.caching import CacheClass, cached_response
 from dfo_apis.v2.callers import v2_caller
 from dfo_apis.v2.checks import json_body
@@ -48,6 +48,7 @@ from dfo_apis.v2.jobs import (
     prefer_wait,
     wait_for_job,
 )
+from dfo_apis.v2.known import dataset_unknown, known_dataset
 from dfo_apis.v2.problems import ProblemError, problem_response
 from dfo_apis.v2.runtime import DatasetsRuntime, RuntimeCell
 from dfo_apis.v2.versions import (
@@ -226,8 +227,7 @@ def datasets_router(
                     "request_invalid", detail="The page_token is not one this route issued."
                 ) from None
         with runtime.store.transaction() as tx:
-            if v2_versions.registered_identity_version(tx, dataset_id) is None:
-                raise dataset_unknown(dataset_id)
+            known_dataset(tx, dataset_id)
             if version is not None:
                 one = v2_versions.get_version(tx, version)
                 if one is None or one.dataset_id != dataset_id:

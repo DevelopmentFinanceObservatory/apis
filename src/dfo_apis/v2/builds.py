@@ -55,6 +55,7 @@ from dfo_apis.stores.database import v2_versions
 from dfo_apis.stores.database.v2_versions import Version
 from dfo_apis.v2.callers import V2Caller
 from dfo_apis.v2.contract import code_rules
+from dfo_apis.v2.known import known_dataset
 from dfo_apis.v2.problems import ProblemError
 from dfo_apis.v2.runtime import DatasetsRuntime
 from dfo_apis.v2.versions import version_problem, withdrawal_problem
@@ -85,14 +86,6 @@ class Building:
 
     job: Job
     requested: Version | None
-
-
-def dataset_unknown(dataset_id: str) -> ProblemError:
-    return ProblemError(
-        "dataset_unknown",
-        detail=f"No dataset {dataset_id} is stored. Post its definition to store it.",
-        next_requests=[{"method": "POST", "href": "/v2/datasets"}],
-    )
 
 
 def refusal_problem(exc: BaseException) -> ProblemError:
@@ -268,8 +261,7 @@ def _stored_state(
     """Step 1 and 2: the served latest version, the version a rebuild names, or `None` when
     the request builds the latest version."""
     with runtime.store.transaction() as tx:
-        if v2_versions.registered_identity_version(tx, dataset_id) is None:
-            raise dataset_unknown(dataset_id)
+        known_dataset(tx, dataset_id)
         if rebuild is not None:
             withdrawal = v2_versions.get_withdrawal(tx, rebuild)
             if withdrawal is not None:
@@ -330,7 +322,6 @@ __all__ = [
     "Building",
     "Served",
     "admit",
-    "dataset_unknown",
     "refusal_problem",
     "request_version",
 ]

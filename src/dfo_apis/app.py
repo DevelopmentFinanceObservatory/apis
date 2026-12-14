@@ -2,8 +2,9 @@
 
 Search always mounts. `DFO_DATASETS_SURFACE`, `DFO_GRAPH_SURFACE`,
 `DFO_PRESENTATION_SURFACE`, and `DFO_SKILLS_SURFACE` gate the other surfaces.
-`DFO_V2_MOUNT_SERVICE`, `DFO_V2_MOUNT_DATASETS` and `DFO_V2_MOUNT_JOBS` each mount one `/v2`
-route group (`dfo_apis.v2`). With all three off, `/v2` is not served.
+`DFO_V2_MOUNT_SERVICE`, `DFO_V2_MOUNT_DATASETS`, `DFO_V2_MOUNT_JOBS` and `DFO_V2_MOUNT_SEARCH`
+each mount one `/v2` route group (`dfo_apis.v2`). With all four off, `/v2` is not served. The
+search group reads the `SearchDeps` the Search surface's lifespan sets in a `SearchDepsCell`.
 `build_presentation_surface` builds the Presentation surface for any app that composes it.
 Datasets requires `DATASET_STORE_RUNTIME_DB_USER` and Graph requires
 `GRAPH_DCP_BASE_URL`. Presentation requires its runtime database user and
@@ -42,6 +43,7 @@ from dfo_data_tools.platform.telemetry.cloud_logging import log_event
 from dfo_data_tools.platform.web.app import Surface
 from dfo_data_tools.platform.web.app import create_app as platform_create_app
 from search.engine.app import search_surface
+from search.engine.deps import SearchDepsCell
 
 if TYPE_CHECKING:
     from dfo_apis.datasets.doors.computed.analysis import RunningAnalyses
@@ -219,6 +221,7 @@ _V2_GROUP_FLAGS: tuple[tuple[str, str], ...] = (
     ("v2_mount_service", "service"),
     ("v2_mount_datasets", "datasets"),
     ("v2_mount_jobs", "jobs"),
+    ("v2_mount_search", "search"),
 )
 
 
@@ -245,10 +248,11 @@ def deployed_surfaces(
     *,
     datasets_settings: DatasetsBuildSettings | None = None,
     datasets: DatasetsLink | None = None,
+    search_deps: SearchDepsCell | None = None,
 ) -> list[Surface]:
     """Return enabled surfaces in mount order for `create_app()` to compose. The Datasets
     surface runs under `datasets_settings`, read from the environment when omitted, and shares
-    `datasets`, a new link when omitted."""
+    `datasets`, a new link when omitted. The Search surface's lifespan fills `search_deps`."""
     from dfo_apis.datasets.admission.principals import Principals
     from dfo_apis.datasets.runtime.config import DatasetsBuildSettings
 
@@ -273,6 +277,7 @@ def deployed_surfaces(
             stated_scope_principals=Principals.resolve(
                 settings=datasets_settings or DatasetsBuildSettings.from_env()
             ),
+            deps_cell=search_deps,
         )
     ]
     surfaces.extend(
@@ -341,31 +346,35 @@ def create_app() -> FastAPI:
 
         app = build_worker_app()
     else:
+        groups = v2_route_groups()
         settings: DatasetsBuildSettings | None = None
         link: DatasetsLink | None = None
+        search_deps = SearchDepsCell() if "search" in groups else None
         if flags.datasets_surface:
             from dfo_apis.datasets.runtime.config import DatasetsBuildSettings
 
             settings = DatasetsBuildSettings.from_env()
             link = datasets_link()
         app = platform_create_app(
-            deployed_surfaces(datasets_settings=settings, datasets=link),
+            deployed_surfaces(datasets_settings=settings, datasets=link, search_deps=search_deps),
             caller_settings=settings.caller if settings is not None else None,
             # One `DFO_CORS_ORIGINS` allowlist applies to every mounted surface.
             cors_origins=parse_cors_origins(),
             title="DFO APIs",
             version="1.0",
         )
-        if groups := v2_route_groups():
+        if groups:
             from dfo_apis.v2.mount import RouteGroup, build_v2_app, mount_v2
 
-            # The datasets and jobs groups read the Datasets surface's `Deps`, and route 8's
-            # `Origin` check reads the `DFO_CORS_ORIGINS` allow-list.
+            # The datasets and jobs groups read the Datasets surface's `Deps`, the search group
+            # Search's `SearchDeps`, and route 8's `Origin` check reads the `DFO_CORS_ORIGINS`
+            # allow-list.
             mount_v2(
                 app,
                 build_v2_app(
                     [RouteGroup(group) for group in groups],
                     datasets_deps=link.cell if link is not None else None,
+                    search_deps=search_deps,
                     allowed_origins=parse_cors_origins(),
                 ),
             )
