@@ -466,3 +466,72 @@ def test_recovery_rechecks_a_revision_observed_while_postgres_was_down(monkeypat
         assert await request().load() is None
 
     asyncio.run(run())
+
+
+def test_delayed_old_reply_cannot_clear_an_outage_revision_change(monkeypatch):
+    from dfo_apis.search.runtime import durable_memo
+
+    now = 10.0
+    monkeypatch.setattr(durable_memo, "monotonic", lambda: now)
+
+    async def run():
+        nonlocal now
+        app = Memo(Rows())
+
+        def request():
+            return MemoRequest(app, {"model": "engine"}, QUERY_A, "2026-12-13")
+
+        seed = request()
+        seed.note_model("engine", "v1")
+        await seed.publish(b"{}")
+        assert await request().load() == b"{}"
+        app.back_off()
+        slow, fast = request(), request()
+        assert await slow.load() is None
+        assert await fast.load() is None
+        fast.note_model("engine", "v2")
+        slow.note_model("engine", "v1")
+        now += 2
+        recovered = request()
+        assert await recovered.load() is None
+        recovered.note_model("engine", "v2")
+        await recovered.publish(None)
+        assert not app.unconfirmed
+        assert app.versions == {"engine": "v2"}
+        assert await request().load() is None
+
+    asyncio.run(run())
+
+
+def test_outage_observation_invalidates_already_started_resolves(monkeypatch):
+    from dfo_apis.search.runtime import durable_memo
+
+    now = 10.0
+    monkeypatch.setattr(durable_memo, "monotonic", lambda: now)
+
+    async def run():
+        nonlocal now
+        rows = Rows()
+        app = Memo(rows)
+
+        def request():
+            return MemoRequest(app, {"model": "engine"}, QUERY_A, "2026-12-13")
+
+        seed = request()
+        seed.note_model("engine", "v1")
+        seed.stage_reading("extract", b"v1")
+        await seed.publish(None)
+        reader, writer = request(), request()
+        assert await reader.load() is None
+        assert await writer.reading("extract") == b"v1"
+        app.back_off()
+        live = request()
+        assert await live.load() is None
+        live.note_model("engine", "v2")
+        now += 2
+        assert await reader.reading("extract") is None
+        await writer.publish(b"{}")
+        assert not writer.can_share
+        assert len(rows.writes) == 1
+
+    asyncio.run(run())

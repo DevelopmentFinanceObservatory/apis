@@ -29,6 +29,7 @@ SELECT DATE(timestamp) AS day,
 FROM `dfo_logs._AllLogs`
 WHERE timestamp >= TIMESTAMP_SUB(CURRENT_TIMESTAMP(), INTERVAL 7 DAY)
   AND JSON_VALUE(json_payload.event) = 'graph_release_swapped'
+  AND JSON_VALUE(json_payload.instance_id) IN (SELECT instance FROM lookups)
 GROUP BY day ORDER BY day;
 
 SELECT DATE(timestamp) AS day, JSON_VALUE(json_payload.instance_id) AS instance,
@@ -36,4 +37,5 @@ SELECT DATE(timestamp) AS day, JSON_VALUE(json_payload.instance_id) AS instance,
 FROM `dfo_logs._AllLogs`
 WHERE timestamp >= TIMESTAMP_SUB(CURRENT_TIMESTAMP(), INTERVAL 7 DAY)
   AND JSON_VALUE(json_payload.event) = 'graph_release_swapped'
+  AND JSON_VALUE(json_payload.instance_id) IN (SELECT instance FROM lookups)
 GROUP BY day, instance ORDER BY day, instance;

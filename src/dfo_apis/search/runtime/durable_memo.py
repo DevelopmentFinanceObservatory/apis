@@ -70,7 +70,8 @@ class Memo:
     outage_requests: weakref.WeakValueDictionary[int, MemoRequest] = field(
         default_factory=weakref.WeakValueDictionary
     )
-    unconfirmed: dict[str, str] = field(default_factory=dict)
+    outage_revision: int = 0
+    unconfirmed: dict[str, frozenset[str]] = field(default_factory=dict)
     pending_versions: dict[str, tuple[str | None, str]] = field(default_factory=dict)
     timeout: float = 0.1
     _skills: SkillsIndex | None = None
@@ -153,7 +154,11 @@ class MemoRequest:
 
     @property
     def can_share(self) -> bool:
-        return not self.mixed and (not self.failed or self.unavailable)
+        return not self.mixed and (self.unavailable or (not self.failed and self._current()))
+
+    def _current(self) -> bool:
+        """A conflicting outage reply invalidates older in-flight snapshots."""
+        return self._outage_revision == self.memo.outage_revision
 
     def clock_day(self) -> date:
         """A reader of current membership depends on the full UTC date."""
@@ -186,6 +191,8 @@ class MemoRequest:
     def __post_init__(self) -> None:
         self.versions = self.known_versions()
         self._initial = self.versions.copy()
+        self._outage_revision = self.memo.outage_revision
+        self._outage_versions = self.memo.unconfirmed.copy()
         self._shared: dict[str, str] = {}
         self._observed: dict[str, str] = {}
 
@@ -202,15 +209,24 @@ class MemoRequest:
             # There is no shared snapshot to compare and swap. A conflicting
             # revision after recovery needs a fresh live read before reuse.
             if not cached:
-                self.memo.unconfirmed[model] = version
+                # Response order does not establish revision order. Retain
+                # disagreement until a post-recovery live call resolves it.
+                seen = self.memo.unconfirmed.get(model, frozenset())
+                if version not in seen:
+                    self.memo.unconfirmed[model] = seen.union((version,))
+                    self.memo.outage_revision += 1
             if self._observed.setdefault(model, version) != version:
                 self.failed = self.mixed = True
+            return
+        if not self._current():
+            self.failed = True
             return
         if known not in (None, version) and (cached or known != self._initial.get(model)):
             return
         if not cached:
             self._observed[model] = version
-            self.memo.unconfirmed.pop(model, None)
+            if self.memo.unconfirmed.get(model) is self._outage_versions.get(model):
+                self.memo.unconfirmed.pop(model, None)
             if version != self._shared.get(model):
                 self.memo.pending_versions[model] = (self._shared.get(model), version)
         self.memo.versions[model] = version
@@ -250,6 +266,9 @@ class MemoRequest:
                     keys, models=self.models()
                 )
             self.memo.recovered()
+            if not self._current():
+                self.failed = True
+                return None
             # The first read pins the shared revisions. A concurrent flip invalidates
             # this request's ability to combine old and new readings or publish.
             if self.generation is None:
@@ -257,12 +276,14 @@ class MemoRequest:
                 # A live reply can precede its database observation. Never let
                 # an older snapshot roll this process back in that interval.
                 for model in self.models():
-                    unconfirmed = self.memo.unconfirmed.get(model)
+                    unconfirmed = self.memo.unconfirmed.get(model) or self._outage_versions.get(
+                        model
+                    )
                     if unconfirmed is not None:
-                        if shared.get(model) != unconfirmed:
+                        if unconfirmed != {shared.get(model)}:
                             self.failed = True
                             return None
-                        self.memo.unconfirmed.pop(model)
+                        self.memo.unconfirmed.pop(model, None)
                     pending = self.memo.pending_versions.get(model) or pending_at_lookup.get(model)
                     if pending is None:
                         continue
@@ -326,13 +347,15 @@ class MemoRequest:
         self.pending[key] = payload
 
     async def publish(self, answer: bytes | None) -> None:
-        if self.unavailable:
+        if self.unavailable or not self._current():
             return
         day = self.today if self.dated or self.read_day else None
         try:
             datasets = _datasets(json.loads(answer)) if answer is not None else ()
 
             async def write(reading: str | None, payload: bytes) -> None:
+                if not self._current():
+                    return
                 # UN has no serving revision. Match its daily freshness boundary
                 # for answers while retaining independent extraction readings.
                 as_of = (
