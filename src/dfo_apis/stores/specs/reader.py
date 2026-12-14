@@ -166,8 +166,10 @@ class LiveSpecReader:
             with self._store.transaction() as tx:
                 registered = (
                     tx.fetch_one(
-                        "SELECT 1 FROM datasets.spec_definition WHERE spec_id = %s LIMIT 1",
-                        (spec_id,),
+                        "SELECT 1 FROM datasets.spec_definition "
+                        "JOIN datasets.spec_registry USING (spec_id) "
+                        "WHERE spec_id = %s AND (identity_version = 'spec1' OR %s) LIMIT 1",
+                        (spec_id, mint_version() == 2),
                     )
                     is not None
                 )
@@ -175,8 +177,10 @@ class LiveSpecReader:
                     cast(str, row["served_spec_id"])
                     for row in tx.fetch_all(
                         "SELECT served_spec_id FROM datasets.spec_alias "
-                        "WHERE posted_spec_id = %s ORDER BY bound_at DESC, served_spec_id",
-                        (spec_id,),
+                        "JOIN datasets.spec_registry ON spec_id = served_spec_id "
+                        "WHERE posted_spec_id = %s AND (identity_version = 'spec1' OR %s) "
+                        "ORDER BY bound_at DESC, served_spec_id",
+                        (spec_id, mint_version() == 2),
                     )
                 )
                 quarantined_ids = _quarantined(tx, [spec_id])

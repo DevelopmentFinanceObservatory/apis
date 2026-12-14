@@ -222,7 +222,10 @@ def related_measures(related: Related, elected: BaseIdentity) -> list[RelatedMea
             {"property": prop, "binding": {"state": "value", "ref": value}}
             for prop, value in sorted(member.constraints.items())
         ]
-        spec_id, identity = mint_identity({**base, "shape": shape, "slots": slots})
+        projection = {**base, "shape": shape, "slots": slots}
+        if shape != base["shape"]:
+            projection.pop("family", None)
+        spec_id, identity = mint_identity(projection)
         measures.append(
             RelatedMeasure(
                 stat_var=member.stat_var,

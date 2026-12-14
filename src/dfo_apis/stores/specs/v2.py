@@ -274,7 +274,9 @@ def _v1_input(definition: Mapping[str, Any]) -> tuple[dict, list[str]]:
     return v1, absent
 
 
-def canonical_projection(definition: Mapping[str, Any], *, rules: IdentityRules) -> dict:
+def canonical_projection(
+    definition: Mapping[str, Any], *, rules: IdentityRules, choose_family: bool = False
+) -> dict:
     """Validate and serialise a v2 base definition. Omitted family properties are unbound."""
     if (
         type(definition.get("identity_version")) is not int
@@ -285,6 +287,11 @@ def canonical_projection(definition: Mapping[str, Any], *, rules: IdentityRules)
     v1, absent_input = _v1_input(definition)
     projection = project_v1(v1, rules)
     projection["identity_version"] = IDENTITY_VERSION
+    # Fresh requests still have the unbound slot keys needed to distinguish families.
+    if choose_family and "family" not in definition:
+        families = taxonomy.families_for(projection["shape"])
+        if families:
+            definition = dict(definition, family=select_family(projection, families).id)
     # The v1 projection validates and NFC-normalises every property. Match on those
     # normalised names after its duplicate check, including alias-induced duplicates.
     nfc_absent = [normalize("NFC", prop) for prop in absent_input]

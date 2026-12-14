@@ -533,8 +533,10 @@ class _IdentityVersion(StrictModel):
     # Keep the published v1 validation and JSON schema unchanged when the switch is off.
     if TYPE_CHECKING or mint_version() == 2:
         identity_version: Literal["spec1", 2] = "spec1"
-        family: IdentityString | None = None
-        party_totals: Literal["kept", "left_out"] | None = None
+        family: IdentityString | None = Field(default=None, exclude_if=lambda value: value is None)
+        party_totals: Literal["kept", "left_out"] | None = Field(
+            default=None, exclude_if=lambda value: value is None
+        )
 
         @model_validator(mode="after")
         def _version_fields(self) -> Self:

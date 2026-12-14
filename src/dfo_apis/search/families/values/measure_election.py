@@ -382,6 +382,8 @@ def mint_sibling_identity(
         sibling_slots.append({"property": axis.axis, "binding": binding})
 
     projection = {**base, "shape": sibling_shape, "slots": sibling_slots}
+    if sibling_shape != base["shape"]:
+        projection.pop("family", None)
     if shape is not None and projection.get("identity_version") != 2:
         projection = dict(canonical_identity(get_index(), projection))
     spec_id, identity = mint_identity(projection)

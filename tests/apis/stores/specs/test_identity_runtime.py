@@ -74,6 +74,9 @@ def _check_services():
     ):
         for vector in json.loads((CONTRACT / "vectors.json").read_bytes()):
             public = json.loads(vector["canonical"])
+            restored = recompute_identity(public)
+            assert restored.spec_id == vector["id"]
+            assert recompute_identity(restored.identity) == restored
             if "shape" not in public:
                 continue
             projection = runtime.registry_projection(public, "2")
@@ -91,6 +94,74 @@ def _check_services():
         assert stored.identity["slots"] == []
         assert json.loads(stored.identity_bytes)["shape"]["measure"] == "amount"
         assert recompute_identity(stored.identity) == stored
+        from dfo_apis.datasets.identities.adapter import (
+            SpecNotExportable,
+            resolve_definition_members,
+        )
+        from dfo_apis.search.models.spec.scope import ShapeBinding
+        from dfo_apis.search.scope.edits import _edit_shape
+
+        with pytest.raises(SpecNotExportable, match="v2 data path"):
+            resolve_definition_members(
+                stored.identity,
+                spec_id=spec_id,
+                graph=None,
+                enumerator=None,
+                code_index=None,
+                bounds=None,
+            )
+        with pytest.raises(IdentityError, match="Exact graph role"):
+            recompute_identity(
+                {
+                    "identity_version": 2,
+                    "shape": shape,
+                    "requested_window": {"kind": "all"},
+                    "slots": [],
+                    "entities": {"provider": ["country/FRA"]},
+                }
+            )
+        binding = ShapeBinding(measured_property="other", netting_basis=None, provenance=None)
+        edited = _edit_shape(document, binding, [])
+        assert edited.family is None
+        legacy = BaseIdentity.model_validate(
+            {
+                "identity_version": "spec1",
+                "shape": shape,
+                "requested_window": {"kind": "all"},
+                "slots": [],
+                "entities": {},
+            }
+        )
+        assert _edit_shape(legacy, binding, []).identity_version == "spec1"
+        families = [
+            {
+                "id": key,
+                "five_tuple": "FinancialFlow|amount|measuredValue||",
+                "properties": [key],
+                "key_sets": [[key]],
+                "datasets": [],
+            }
+            for key in ("sector", "type")
+        ]
+        split = runtime.Taxonomy.model_validate({"families": families})
+        with patch.object(
+            runtime,
+            "runtime_rules",
+            return_value=runtime.IdentityRules(
+                baseline=split, working=split, aliases={"later": "amount"}
+            ),
+        ):
+            result = runtime.search_projection(
+                {
+                    "identity_version": 2,
+                    "shape": shape,
+                    "requested_window": {"kind": "all"},
+                    "entities": {},
+                    "slots": [{"property": "sector", "binding": {"state": "unbound"}}],
+                }
+            )
+            assert result["family"] == "sector"
+            assert result["slots"] == []
         pin = build_identity_document(
             StatVarShape(
                 stat_var="dcid:MalariaGrantDisbursements",

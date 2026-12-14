@@ -141,6 +141,8 @@ def _edit_shape(
         measured_property=binding.measured_property,
         netting_basis=binding.netting_basis,
     )
+    if identity.identity_version == 2 and edited["shape"] != identity.shape.model_dump(mode="json"):
+        edited.pop("family", None)
     return _with_source(BaseIdentity.model_validate(edited), binding.provenance, kind="spliced")
 
 

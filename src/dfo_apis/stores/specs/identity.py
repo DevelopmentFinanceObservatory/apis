@@ -10,7 +10,7 @@ from dataclasses import dataclass
 
 from dfo_spec_kit import identity
 
-from dfo_apis.stores.specs.runtime import engine_bytes, registry_projection
+from dfo_apis.stores.specs.runtime import registry_bytes, registry_projection
 from dfo_apis.stores.specs.v2 import _refuse_bound_open_axes
 
 # The adapter receives parsed values, so it enforces the kit's 65,536-byte cap on compact JSON.
@@ -55,7 +55,7 @@ def recompute_identity(identity_definition: object) -> RecomputedIdentity:
         )
 
     if isinstance(identity_definition, dict) and identity_definition.get("identity_version") == 2:
-        canonical = engine_bytes(identity_definition)
+        canonical = registry_bytes(identity_definition)
     else:
         projection = identity.build_projection(identity_definition)
         _refuse_bound_open_axes(projection)

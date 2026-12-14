@@ -201,6 +201,33 @@ class TestMilestoneStatVarSetMintServesACorrectCsvFromASignedUrl:
         )
 
 
+def test_v2_pin_refused_before_registry_or_materialisation(monkeypatch):
+    from dfo_apis.stores.specs import runtime
+
+    taxonomy = runtime.Taxonomy(families=())
+    rules = runtime.IdentityRules(baseline=taxonomy, working=taxonomy, aliases={})
+    monkeypatch.setattr(runtime, "runtime_rules", lambda: rules)
+    monkeypatch.setenv("DFO_V2_IDENTITY", "true")
+    runtime.mint_version.cache_clear()
+    store = FakeDatasetStore()
+    requests = []
+    try:
+        client = _client(artifact_store=FakeArtifactStore(), store=store, sdmx_requests=requests)
+        response = client.post(
+            "/api/datasets",
+            json={
+                "schema_version": 1,
+                "input": {"kind": "statvar_set", "statvars": [_STAT_VAR_REF]},
+            },
+        )
+        assert response.status_code == 409, response.text
+        assert "spec_not_exportable" in response.text
+        assert not store.state.spec_registry
+        assert not requests
+    finally:
+        runtime.mint_version.cache_clear()
+
+
 def test_a_mint_manifest_carries_no_revision_unavailable_warning():
     """The token hashes the frame alone, so no revision read backs it and no manifest warns
     that one is missing."""
