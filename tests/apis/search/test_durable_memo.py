@@ -48,6 +48,7 @@ def resolve(rows, *, query=QUERY_A, disagreeing=None):
     return result, metrics.fields, llm
 
 
+@pytest.mark.usefixtures("_reset_trace_id")
 def test_cross_instance_memo() -> None:
     rows = Rows()
     first, miss, live = resolve(rows)
