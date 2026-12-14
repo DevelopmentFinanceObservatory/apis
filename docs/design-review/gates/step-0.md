@@ -420,10 +420,10 @@ provenance must name that version. Each of the 65 points from 1960 through
 upstream data. The stores disappear on exit. No new ID persists.
 
 [Infra #322](https://github.com/DevelopmentFinanceObservatory/infra/pull/322)
-at `a82569f86` defines the isolated job and registry. The new project
+at `ed857badd` defines the isolated job and registry. The new project
 has a separate state bucket. The job has no public endpoint and its
 runtime account has no project roles. Terraform reported no drift after
-the two bootstrap applies. No production data was copied.
+the workflow identity update. No production data was copied.
 
 The Linux image passed with networking disabled. The same image passed
 in Cloud Run in execution `v2-rehearsal-m5pg9`. Its digest was
@@ -436,12 +436,43 @@ They exclude browser paint and container startup.
 | --- | ---: | ---: | ---: | ---: | ---: |
 | Linux container | 228.7 ms | 123.1 ms | 23.2 ms | 31.1 ms | 406.1 ms |
 | Cloud Run bootstrap | 497.7 ms | 140.3 ms | 47 ms | 55 ms | 740 ms |
+| Cloud Run from v2 push | 389.9 ms | 114.1 ms | 43.4 ms | 42.6 ms | 590 ms |
+
+[APIs #808](https://github.com/DevelopmentFinanceObservatory/apis/pull/808)
+merged into `v2` at `0ce2458c4`. After [push CI](https://github.com/DevelopmentFinanceObservatory/apis/actions/runs/49243793868)
+passed for that commit, [the workflow](https://github.com/DevelopmentFinanceObservatory/apis/actions/runs/49243793972)
+built and deployed the image by digest to `v2-fin-observatory`.
+Execution `v2-rehearsal-tjs9p` passed on its first attempt with all 65 points.
+The image digest was
+`sha256:0695be463245e9a128cd0910ea3760beb18c7db2293ef4685405aea638fbf97c`.
 
 The protected consumer branches started at
 [ai `e0a0626`](https://github.com/DevelopmentFinanceObservatory/ai/pull/498),
 [website `1a1aab3`](https://github.com/DevelopmentFinanceObservatory/website/pull/422)
 and [sdk `286e347`](https://github.com/DevelopmentFinanceObservatory/sdk/pull/87).
 These links track CI setup. No consumer deployment ran in the fixture job.
+
+### Database rollback
+
+[APIs #807](https://github.com/DevelopmentFinanceObservatory/apis/pull/807)
+merged into `dev` at `d688817e1` after the branch cut. This departed from
+the planned order. The rehearsal ran without a persistent database.
+Bring the rollback change into the v2 deployment path before the first
+database rollback drill.
+
+The owner chose manual opt-in and a reviewed checksum for each omitted
+file. Only the Datasets migration `1000_memo.sql` from #806 at `a1190a6a1`
+qualifies. Its raw SHA-256 is
+`f8b08ee886a4a49a277c28d59816b4cb03e58d257da9cda72d11f1be42db33c8`.
+The reviewed SQL adds a table, index and sequence. A disposable PostgreSQL
+16 run applied that SQL, refused the missing file on an ordinary run,
+accepted explicit verification and refused a changed recorded digest.
+All 334 local workflow and migration tests passed. A Search timing check
+failed in CI and passed on rerun without edits.
+[Post-merge CI](https://github.com/DevelopmentFinanceObservatory/apis/actions/runs/49246787712)
+passed. The [dev rollout](https://github.com/DevelopmentFinanceObservatory/apis/actions/runs/49249475418)
+logged `ROLLBACK=false` for both migration jobs. Both passed and the
+released image served. The live rollback drill remains outstanding.
 
 ### Remaining gate
 
