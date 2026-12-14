@@ -63,6 +63,13 @@ PRICES: dict[str, ModelPrice] = {
         max_output_tokens=16,
         assumed=True,
     ),
+    "jev-1.14.0": ModelPrice(
+        input_usd_per_million=Decimal("0.10"),
+        output_usd_per_million=Decimal("0.40"),
+        call_usd=Decimal("0.0001"),
+        max_output_tokens=16,
+        assumed=True,
+    ),
 }
 
 

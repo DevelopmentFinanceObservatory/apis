@@ -49,6 +49,23 @@ def test_every_configured_model_has_a_price_and_an_unknown_one_refuses():
         price_of("unpriced-model")
 
 
+def test_every_model_named_in_search_code_has_a_price():
+    """A model id written as a literal, such as the Studio router's Jev model, is priced too."""
+    import re
+    from pathlib import Path
+
+    import dfo_apis.search
+
+    root = Path(dfo_apis.search.__file__).parent
+    named = {
+        match
+        for path in root.rglob("*.py")
+        for match in re.findall(r'model="((?:jev|gemini)-[^"]+)"', path.read_text(encoding="utf-8"))
+    }
+    assert named, "the scan found no model literals"
+    assert sorted(named - set(PRICES)) == []
+
+
 def test_the_default_ceiling_splits_forty_sixty_with_a_sixth_an_hour(monkeypatch):
     for name in ("CEILING_USD", "ANONYMOUS_SHARE", "ANONYMOUS_HOURLY_FRACTION"):
         monkeypatch.delenv(f"DFO_SPEND_{name}", raising=False)

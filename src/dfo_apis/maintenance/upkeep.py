@@ -1,7 +1,7 @@
 from __future__ import annotations
 
 from collections.abc import Callable
-from datetime import timedelta
+from datetime import UTC, timedelta
 from functools import partial
 from typing import cast
 
@@ -249,6 +249,22 @@ def run_age_operations(
     return 0 if refusals is not None and reads is not None else 1
 
 
+DAILY_COUNT_RETENTION_DAYS = 3
+"""How many UTC days before today a `datasets.daily_count` row is kept. A reservation settles
+in the day it names, so a row that old takes no more writes."""
+
+
+def delete_aged_daily_counts(*, store: DatasetStore, now: Clock = utc_now) -> int:
+    """Delete the `datasets.daily_count` rows of days more than `DAILY_COUNT_RETENTION_DAYS`
+    before the UTC day of `now`, and return how many it deleted."""
+    cutoff = now().astimezone(UTC).date() - timedelta(days=DAILY_COUNT_RETENTION_DAYS)
+    with store.transaction() as tx:
+        rows = tx.fetch_all(
+            "DELETE FROM datasets.daily_count WHERE day < %s RETURNING 1", (cutoff,)
+        )
+    return len(rows)
+
+
 def age_operations() -> int:
     try:
         settings = OperationAgeingSettings()
@@ -269,6 +285,12 @@ def age_operations() -> int:
             emit("datasets_memo_cleanup_failed", severity="ERROR", error=type(exc).__name__)
         else:
             emit("datasets_memo_aged", deleted_memos=removed)
+        try:
+            counts = delete_aged_daily_counts(store=store)
+        except Exception as exc:
+            emit("datasets_daily_count_cleanup_failed", severity="ERROR", error=type(exc).__name__)
+        else:
+            emit("datasets_daily_counts_aged", deleted_daily_counts=counts)
         return status
     finally:
         close_shared_pool()

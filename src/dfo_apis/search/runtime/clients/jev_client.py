@@ -31,6 +31,7 @@ its slots, such as the Studio router (`dfo_apis.search.reading.model_reads.studi
 from __future__ import annotations
 
 import asyncio
+import json
 import threading
 import time
 from collections import deque
@@ -54,6 +55,7 @@ from typesafe_sdk import (
 )
 
 from dfo_apis.search.runtime import durable_memo
+from dfo_apis.search.runtime.clients import spend
 from dfo_apis.search.runtime.clients.jev_split import split_questions
 from dfo_apis.search.runtime.clients.loop_local import LoopLocal
 from dfo_apis.search.runtime.config import JEV_POOL_CONNECTIONS
@@ -381,6 +383,7 @@ async def _ask_chunks(
     semaphores: LoopLocal[asyncio.Semaphore],
     slots: int,
     ceiling: float,
+    attempts: list[_Attempt],
 ) -> list[SystemOneResponse]:
     """Every chunk's response, sent concurrently under one deadline `ceiling` seconds
     away. The first failed chunk cancels the rest and fails the call. A passed deadline
@@ -388,10 +391,10 @@ async def _ask_chunks(
     of a request sent without waiting for its slot, as ``deadline_cut`` where `ceiling` is
     shorter than `Settings.jev_ceiling_s`, unless every chunk had already answered, when
     it returns them: a loop stalled past the deadline can run a response before the
-    deadline's timer, and one chunk's answer without the others' completes nothing."""
+    deadline's timer, and one chunk's answer without the others' completes nothing. A
+    chunk records on its entry in `attempts` whether it was sent."""
     client = _client(settings)
     semaphore = semaphores.get(lambda: asyncio.Semaphore(slots))
-    attempts = [_Attempt() for _ in chunks]
     deadline = asyncio.get_running_loop().time() + ceiling
     tasks: list[asyncio.Task[SystemOneResponse]] = []
     try:
@@ -456,6 +459,11 @@ async def ask(
     None, on `lane`'s breaker and slots, the binder's when None, within `ceiling` seconds
     where that is shorter than `Settings.jev_ceiling_s`.
 
+    Under a spend scope (`spend.active_scope`) a call the breaker admits first reserves two
+    attempts of every chunk, since `_send` retries once, and settles to the usage the
+    chunks report. A call that fails before any chunk was sent releases its reservation,
+    and one that fails after keeps it, since its cost is unknown.
+
     Raises:
         ValueError: `state`, or `state` with one question, exceeds the request budget.
         JevError: The breaker is open, the call failed or overran its ceiling, or a
@@ -470,7 +478,12 @@ async def ask(
     probe = breaker.enter()
     ok: bool | None = None
     started = time.perf_counter()
+    attempts = [_Attempt() for _ in chunks]
+    scope = spend.active_scope()
+    hold: spend.SpendHold | None = None
     try:
+        if scope is not None:
+            hold = await _reserve(scope, state, chunks, model=model or settings.jev_model)
         responses = await _ask_chunks(
             state,
             chunks,
@@ -481,8 +494,16 @@ async def ask(
             ceiling=settings.jev_ceiling_s
             if ceiling is None
             else min(ceiling, settings.jev_ceiling_s),
+            attempts=attempts,
         )
         response = _merge(responses, started=started)
+        if scope is not None and hold is not None:
+            await scope.settle(
+                hold,
+                input_tokens=response.usage.input_tokens,
+                output_tokens=response.usage.output_tokens,
+                calls=response.chunks,
+            )
         if not questions.keys() <= response.nouls.keys() | response.choices.keys():
             raise JevError(None, "unanswered")
         if (memo := durable_memo.current()) is not None:
@@ -492,9 +513,30 @@ async def ask(
         return response
     except JevError as exc:
         ok = False if exc.kind in _HEALTH_KINDS else None
+        if scope is not None and hold is not None and not any(a.sent for a in attempts):
+            await spend.release(scope, hold)
         raise
     finally:
         breaker.leave(ok, probe=probe)
+
+
+async def _reserve(
+    scope: spend.SpendScope,
+    state: JSONContent,
+    chunks: list[dict[str, JevQuestion]],
+    *,
+    model: str,
+) -> spend.SpendHold:
+    """Reserve two attempts of every chunk, with input bounded by the request bodies' length
+    and the model's output-token limit for every question."""
+    body_bytes = sum(len(json.dumps({"state": state, "questions": chunk})) for chunk in chunks)
+    questions = sum(len(chunk) for chunk in chunks)
+    return await scope.reserve(
+        model=model,
+        input_tokens=2 * body_bytes,
+        outputs=2 * questions,
+        calls=2 * len(chunks),
+    )
 
 
 def _merge(responses: list[SystemOneResponse], *, started: float) -> JevResponse:

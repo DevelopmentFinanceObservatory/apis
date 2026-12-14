@@ -898,7 +898,7 @@ exhaustive = True
 layers =
     llm
     jev_client | llm_clients
-    jev_split | loop_local
+    jev_split | loop_local | spend
 
 [importlinter:contract:search-scope-layers]
 name = Search scope: build on top, edits, sources, state, vocabulary at the bottom

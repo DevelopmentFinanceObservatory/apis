@@ -8,6 +8,7 @@ import asyncio
 import json
 import time
 from collections.abc import Awaitable, Callable
+from datetime import date
 from pathlib import Path
 from typing import cast
 
@@ -31,6 +32,10 @@ from dfo_apis.search.runtime.clients.jev_client import (
 )
 from dfo_apis.search.runtime.clients.jev_split import split_questions
 from dfo_apis.search.runtime.clients.loop_local import LoopLocal
+from dfo_apis.v2.callers import Tier, V2Caller
+from dfo_apis.v2.limits.ledger import Reservation, Share, SpendLedger
+from dfo_apis.v2.limits.prices import PRICES, cost_micros
+from dfo_apis.v2.limits.spend import RequestSpend, spending
 
 pytestmark = pytest.mark.usefixtures(
     "_held_families_read_off_the_loop",
@@ -689,3 +694,86 @@ def test_a_call_cut_by_a_caller_s_shorter_ceiling_leaves_the_breaker_closed(jev:
 
     assert jev.ask().nouls == {"control": 0.9}
     assert len(jev.requests) == BREAKER_FAILURES + 1
+
+
+def _ask_spending(jev: _Jev, scope: RequestSpend) -> JevResponse:
+    async def run() -> JevResponse:
+        with spending(scope):
+            return await ask(_STATE, _QUESTIONS, settings=jev.settings)
+
+    return asyncio.run(run())
+
+
+def _scope(events: list) -> RequestSpend:
+    return RequestSpend(ledger=cast(SpendLedger, _SpendLedger(events)), caller=_SIGNED_IN)
+
+
+class _SpendLedger:
+    """A `SpendLedger` double: records reservations and settlements."""
+
+    def __init__(self, events: list) -> None:
+        self.events = events
+
+    def reserve(self, caller: V2Caller, max_cost_micros: int) -> Reservation:
+        self.events.append(("reserve", max_cost_micros))
+        return Reservation(
+            share=Share.OTHER, day=date(2026, 12, 14), hour=None, amount_micros=max_cost_micros
+        )
+
+    def settle(self, reservation: Reservation, actual_cost_micros: int) -> None:
+        self.events.append(("settle", actual_cost_micros))
+
+
+_SIGNED_IN = V2Caller(tier=Tier.SIGNED_IN, key="user:" + "b" * 32)
+
+
+def test_a_scoped_call_reserves_two_attempts_and_settles_to_the_reported_usage(
+    jev: _Jev,
+) -> None:
+    events: list = []
+    jev.serve(_script(503, headers=_NOW))
+    _ask_spending(jev, scope := _scope(events))
+
+    price = PRICES[jev.settings.jev_model]
+    body = len(json.dumps({"state": _STATE, "questions": _QUESTIONS}))
+    reserved = cost_micros(
+        price, input_tokens=2 * body, output_tokens=2 * price.max_output_tokens, calls=2
+    )
+    settled = cost_micros(price, input_tokens=10, output_tokens=2)
+    assert len(jev.requests) == 2
+    assert events == [("reserve", reserved), ("settle", settled)]
+    assert (scope.spent_micros, scope.open_micros) == (settled, 0)
+
+
+def test_a_scoped_call_that_fails_once_sent_keeps_its_reservation(jev: _Jev) -> None:
+    events: list = []
+    jev.serve(_script(400))
+    with pytest.raises(JevError):
+        _ask_spending(jev, scope := _scope(events))
+
+    assert [name for name, _ in events] == ["reserve"]
+    assert scope.open_micros == scope.reserved_micros > 0
+
+
+@pytest.mark.parametrize("unsent", ["breaker_open", "no_key"])
+def test_a_scoped_call_that_sends_nothing_holds_no_reservation(
+    jev: _Jev, monkeypatch: pytest.MonkeyPatch, unsent: str
+) -> None:
+    events: list = []
+    if unsent == "breaker_open":
+        jev.serve(_answers_async)
+        for _ in range(BREAKER_FAILURES):
+            jev_client.BREAKER.leave(False, probe=False)
+    else:
+        monkeypatch.setattr(jev_client, "CLIENT", None)
+        jev.settings = jev.settings.model_copy(update={"jev_api_key": SecretStr("")})
+    with pytest.raises(JevError) as raised:
+        _ask_spending(jev, scope := _scope(events))
+
+    assert raised.value.kind == unsent
+    assert jev.requests == []
+    assert (scope.open_micros, scope.spent_micros) == (0, 0)
+
+
+async def _answers_async(request: httpx2.Request) -> httpx2.Response:
+    return _answers(request)

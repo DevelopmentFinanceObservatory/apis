@@ -10,6 +10,7 @@ from decimal import Decimal
 
 import pytest
 
+from dfo_apis.maintenance.upkeep import delete_aged_daily_counts
 from dfo_apis.stores.database.pool import ConnectionPool
 from dfo_apis.stores.database.store import LiveDatasetStore
 from dfo_apis.v2.callers import Tier, V2Caller
@@ -225,3 +226,14 @@ def test_a_statement_timeout_refuses_the_model_call_with_model_unavailable(ledge
     assert _spend(store, "other", "2026-12-14") == 1_000
     assert _spend(store, "anonymous", "2026-12-14") == 1_000
     assert _count(store, _ANONYMOUS.key) == 1
+
+
+def test_the_daily_sweep_deletes_rows_older_than_the_retention(ledger, store):
+    for day in (10, 11, 14):
+        ledger.reserve(_ANONYMOUS, 1_000, parts=1, now=_NOON.replace(day=day))
+
+    # Three days before the 14th is the 11th: the rows of the 10th go, those of the 11th stay.
+    assert delete_aged_daily_counts(store=store, now=lambda: _NOON) == 3
+    with store.transaction() as tx:
+        days = {str(row["day"]) for row in tx.fetch_all("SELECT day FROM datasets.daily_count")}
+    assert days == {"2026-12-11", "2026-12-14"}
