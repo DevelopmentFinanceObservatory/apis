@@ -70,6 +70,7 @@ class Memo:
     outage_requests: weakref.WeakValueDictionary[int, MemoRequest] = field(
         default_factory=weakref.WeakValueDictionary
     )
+    unconfirmed: dict[str, str] = field(default_factory=dict)
     pending_versions: dict[str, tuple[str | None, str]] = field(default_factory=dict)
     timeout: float = 0.1
     _skills: SkillsIndex | None = None
@@ -198,6 +199,10 @@ class MemoRequest:
         if pinned not in (None, version) or known not in (None, version):
             self.failed = self.mixed = True
         if self.unavailable:
+            # There is no shared snapshot to compare and swap. A conflicting
+            # revision after recovery needs a fresh live read before reuse.
+            if not cached:
+                self.memo.unconfirmed[model] = version
             if self._observed.setdefault(model, version) != version:
                 self.failed = self.mixed = True
             return
@@ -205,6 +210,7 @@ class MemoRequest:
             return
         if not cached:
             self._observed[model] = version
+            self.memo.unconfirmed.pop(model, None)
             if version != self._shared.get(model):
                 self.memo.pending_versions[model] = (self._shared.get(model), version)
         self.memo.versions[model] = version
@@ -251,6 +257,12 @@ class MemoRequest:
                 # A live reply can precede its database observation. Never let
                 # an older snapshot roll this process back in that interval.
                 for model in self.models():
+                    unconfirmed = self.memo.unconfirmed.get(model)
+                    if unconfirmed is not None:
+                        if shared.get(model) != unconfirmed:
+                            self.failed = True
+                            return None
+                        self.memo.unconfirmed.pop(model)
                     pending = self.memo.pending_versions.get(model) or pending_at_lookup.get(model)
                     if pending is None:
                         continue

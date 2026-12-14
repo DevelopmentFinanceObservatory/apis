@@ -369,12 +369,9 @@ class CacheScope:
         self._reads_query_text = binder.reads_query_text
         self._start_ms = start_ms
         self._deadline = deadline
-        # Captured once, here, never re-read: a computation that started
-        # under this stamp publishes under this stamp's key even if the
-        # generation moves on mid-request (see the `dfo_data_tools.platform.generation.stamp`
-        # docstring). `_stamp.key` folds into `_scope` below, and
-        # `_stamp.max_age_s` becomes every entry this request publishes
-        # (`_publish`).
+        # The local cache captures the key and maximum age at entry.
+        # Durable resolves also check for a mixer change before sharing.
+        self._generation = generation
         self._stamp = generation.stamp()
         # The catalogues this request's scope bound, which every answer it computes reads.
         conversion = current_conversion_catalogue()
@@ -504,6 +501,9 @@ class CacheScope:
         """
         if self.durable is not None:
             value = await self.durable.load()
+            if self._generation.stamp().key != self._stamp.key:
+                self.durable.failed = True
+                return None
             assert self._scope is not None
             self._scope["versions"] = self.durable.versions.copy()
             if value is not None:
@@ -888,6 +888,9 @@ class CacheScope:
         absent from the key (`_unkeyed_words`). Entry lifetime comes from the
         generation stamp captured before lookup.
         """
+        if self.durable is not None and self._generation.stamp().key != self._stamp.key:
+            self.durable.failed = True
+            await self._abandon_leases()
         if layer == 1 and self.durable is not None:
             answer = None
             if (

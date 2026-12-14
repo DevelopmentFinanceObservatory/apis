@@ -415,3 +415,54 @@ def test_read_plan_uses_request_year():
         assert current_year() == 2040
     finally:
         active_request.reset(token)
+
+
+def test_mixer_advance_during_resolve_prevents_publication():
+    generation = FakeGeneration(token="first")
+
+    class Advancing(_SeededLLM):
+        async def generate_structured(self, *, prompt, system, schema):
+            generation.advance("second")
+            return await super().generate_structured(prompt=prompt, system=system, schema=schema)
+
+    rows = Rows()
+    cache = ResponseCache()
+    cache.durable = Memo(rows)
+    llm = Advancing(disagreeing=None, store=MemoryExtractionStore(max_bytes=1000000))
+    result = run_resolve(make_request(QUERY_A), llm=llm, cache=cache, generation=generation)
+    assert result.status == "definite"
+    assert not rows.writes and not cache.stats().entries
+
+
+def test_recovery_rechecks_a_revision_observed_while_postgres_was_down(monkeypatch):
+    from dfo_apis.search.runtime import durable_memo
+
+    now = 10.0
+    monkeypatch.setattr(durable_memo, "monotonic", lambda: now)
+
+    async def run():
+        nonlocal now
+        rows = Rows()
+        app = Memo(rows)
+
+        def request():
+            return MemoRequest(app, {"model": "engine"}, QUERY_A, "2026-12-13")
+
+        seed = request()
+        seed.note_model("engine", "v1")
+        await seed.publish(b"{}")
+        assert await request().load() == b"{}"
+        app.back_off()
+        live = request()
+        assert await live.load() is None
+        live.note_model("engine", "v2")
+        await live.publish(None)
+        now += 2
+        recovered = request()
+        assert await recovered.load() is None
+        recovered.note_model("engine", "v2")
+        await recovered.publish(None)
+        assert rows.versions == {"engine": "v2"}
+        assert await request().load() is None
+
+    asyncio.run(run())

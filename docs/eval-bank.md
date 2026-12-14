@@ -113,8 +113,12 @@ release changes with changes in content and the hit rate.
 
 The memo defaults to off. Switch it off to stop lookups and writes.
 The daily `age-operations` task deletes expired rows with the switch off.
-Before rolling back to an image that predates Step 1, drain enabled
-instances and drop `datasets.memo`. Older images lack this cleanup task.
+For the v2 rollback drill, prepare a reviewed push restoring the previous
+application while retaining the deploy caller, migration files and history.
+Switch off the memo, drain enabled instances and empty `datasets.memo`
+before reverting the cleanup task. Keep the table for roll-forward.
+For permanent removal, drop it in a new migration. Never delete applied
+migration records or drop the table during a temporary rollback.
 Use `datasets-maintenance admin purge --question TEXT` or
 `datasets-maintenance admin purge --dataset ID` to remove a wrong answer.
 Use a private shell for questions. The argument can appear in shell history.
