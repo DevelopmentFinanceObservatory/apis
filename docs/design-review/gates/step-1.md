@@ -65,7 +65,7 @@ The GitHub environment accepts only the `v2` branch. Twelve deployment variables
 
 ## Run limits and inputs
 
-The owner set a total ceiling of USD 300. Shut down by 18 December 2026 at 18:00 Paris time (17:00 UTC). Jorge owns disposal. Use only sanitised dev Data Commons records and matching artefacts. Only sanitised weekly questions may go to the existing model providers. Exclude production stores, raw questions, user identities, sessions, tokens and credentials. Use fresh v2 credentials. Confirm access, backup retention and deletion before loading any data. The memo expires after seven days. The dedicated logging bucket and linked v2 dataset are active. The dedicated bucket retains entries for 14 days and the default bucket for 30 days. Record actual backup, default log, trace and query-result expiry at shutdown.
+The owner set a total ceiling of USD 300. Shut down by 18 December 2026 at 18:00 Paris time (17:00 UTC). Jorge owns disposal. Use only sanitised dev Data Commons records and matching artefacts. Only sanitised weekly questions may go to the existing model providers. Exclude production stores, raw questions, user identities, sessions, tokens and credentials. The owner approved reusing dev Gemini and Jev for this replay only. Keep other credentials and application stores isolated. Confirm access, backup retention and deletion before loading any data. The memo expires after seven days. The dedicated logging bucket and linked v2 dataset are active. The dedicated bucket retains entries for 14 days and the default bucket for 30 days. Record actual backup, default log, trace and query-result expiry at shutdown.
 
 For Montréal, reserve USD 2.50 per hour for the standing compute in a planning scenario. This allows USD 1.65 for [Spanner](https://cloud.google.com/spanner/pricing), USD 0.20 for [Cloud SQL](https://cloud.google.com/sql/pricing) and USD 0.65 for [Cloud Run](https://cloud.google.com/run/pricing) at the minimum instance counts. These are allowances. At 48 hours that consumes USD 120 of the budget before jobs, scale-out, network, storage, logs, BigQuery and model calls. Check the remaining budget and teardown path before starting paid compute. Budget alerts cannot enforce the ceiling.
 
@@ -77,11 +77,37 @@ The EU query grouped text requests by their existing keyed digest and assigned e
 
 Production API logs recorded one `graph_release_swapped` event on 7 December and none on 8–13 December. They recorded 40 `graph_release_parts_fetched` events and zero `request_metrics` events in that window. Fetches do not count as swaps. These logs cannot tie swaps to the instances that served the sample. Measure that on v2.
 
+## Local PostgreSQL comparison on the weekly pattern
+
+[APIs #821](https://github.com/DevelopmentFinanceObservatory/apis/pull/821) passed PR CI and merged into v2 at `b05e3e556`. Its tree `3bd5d32f87db668e640dbc008aba6479c5b4f5e0` matches the tested head. The owner deferred promotion into dev across stages. The gate remains open independently of that decision.
+
+A temporary local driver sent the private case map in order through the ASGI resolve route twice. It used the frozen bank clock, graph, and model replies, seed 0, and no outbound connections. Each arm ran serially alongside the other arm. The enabled arm alternated each case between two caches with separate connection pools in one process, sharing a local PostgreSQL 16 database with migration 1000. Local answer storage and part memoisation were disabled. This run used the bank's offline mode for unknown revisions and the ordinary 100 ms memo deadline.
+
+The public cases produced 1,025 text inputs, 116 parsed inputs, and 12 dataset resubmissions. The original sample contained only text requests. The bank has 563 distinct eligible text questions for 589 groups. Interpret these results as a reuse test with substituted inputs. They cannot establish production hit rate or savings.
+
+| Local result | Off | On |
+| --- | ---: | ---: |
+| Requests | 1,153 | 1,153 |
+| HTTP 200 | 1,152 | 1,152 |
+| Expected HTTP 501 resubmission | 1 | 1 |
+| Streams ending in done without timeout | 422 | 422 |
+| Successful and all-request p95, ms | 1,595.630 | 1,281.948 |
+| Reported input plus output tokens | 10,173,394 | 6,825,770 |
+| Missing usage records | 20 | 20 |
+
+All 1,153 statuses and answer digests matched after removing trace ID, timing, extraction-skip status, and model usage. For streams the comparison covered the response event and checked the terminal status separately. It did not compare every intermediate frame. The same 20 requests lacked usage in each arm. These counts come from recorded replies. Both runs emitted the earlier coroutine warning.
+
+Cache A saw 141 hits and 373 misses. Cache B saw 168 hits and 343 misses. Of the 309 hits, 216 followed an initial miss for that case on the other cache. There were 113 stream hits. The 128 non-text requests skipped lookup. Across 1,025 timed lookups, nearest-rank p95 was 10.985 ms. There were no reported faults or backoff skips. This measures local sockets, not Cloud SQL.
+
+All 317 answers and 848 extraction readings had seven-day lifetimes. With the memo off, the cleanup function removed zero fresh rows. After simulated expiry it removed 848 readings, preserved all fresh answers, then removed 317 expired answers. A repeat deleted zero. The temporary server was stopped. The focused memo, key, storage, and weekly SQL tests passed 51 cases.
+
 ## Deployment prerequisites after owner review
 
-The dev Data Commons image checks both a Data Commons key and a Maps key on startup. A missing place description can trigger a Google Places Find Place (Legacy) request. A placeholder does not prevent that request. The isolated project was created on 14 December 2026 and has neither Places API enabled. [Google closed ordinary Legacy activation to new projects in October](https://developers.google.com/maps/documentation/places/web-service/legacy/quick-reference). A key alone cannot enable fallback. Before serving, obtain approval for sanitised place lookups and verify temporary activation or an approved compatible mixer. No activation was requested. The local infra proposal at `438719a` passed five mock tests and a rendered Cloud Run environment check. It orders startup after the artefact grant. It remains unpublished and unapplied. Its mock plans propose 28 resources for empty stores and 36 including serving, superseding the earlier counts if adopted. Verify the approved image, permissions and a real graph read before replay.
+The running dev mixer revision `dfo-dev-dc-datacommons-service-00329-8gl` matches image digest `sha256:a556969ed2c29fa8d9e12a69da39362481400b3a5ed85b24384ad5f598698601`. Its registry tag points to [the startup checks](https://github.com/DevelopmentFinanceObservatory/dcp/blob/32c7f4b/build/cdc_services/run.sh#L29-L37). Both secret references are present. The [mixer](https://github.com/datacommonsorg/mixer/blob/09dc477e893e26ee491cc6f3fbb45e0d414e6ef1/internal/server/recon/find_entities.go#L154-L179) recognises places locally first. Unresolved descriptions can reach Google Places. Enabling the service does not establish how often it was called.
 
-1. Supply separate v2 Gemini and Jev credentials. Confirm the workload scope before interpreting the result. Verify the isolated log link with known events.
+The owner approved read-only use of the existing private dev mixer, including sanitised place lookups. Keep the v2 application stores separate. Do not change the dev graph for a release drill. [Infra #327](https://github.com/DevelopmentFinanceObservatory/infra/pull/327) documents the alternative standalone mixer. It remains a draft and has not been applied. Both integrated infrastructure mock suites passed five tests each. The refreshed live platform plan showed five additions and no changes or deletions.
+
+1. Verify the dev service revision binding and matching published catalogues before replay. The builders normally read Spanner directly. Use only approved artefacts and keep publication to dev disabled. Confirm the isolated log link with known events.
 2. Review refreshed plans with the real predecessor outputs, verify disposal and check the remaining spend before provisioning the stores and services.
 3. Deploy the approved tip. Check both migrations, the mixer and all catalogue builds, authenticated and anonymous access, and the deployed maintenance image. Review and apply a refreshed plan without `gate.tfvars` to activate cleanup before testing a queued worker operation. The placeholder image cannot run maintenance. Budget for 2,030 scheduled cleanup executions per week through drain. Record service revisions, image digests and settings.
 
