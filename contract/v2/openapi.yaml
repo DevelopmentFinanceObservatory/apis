@@ -1459,7 +1459,7 @@ components:
       pattern: "^comp_[0-9A-HJKMNP-TV-Z]{26}$"
     ReleaseId:
       type: string
-      pattern: "^rel-[0-9]{8}-[0-9]{3}$"
+      pattern: "^[0-9a-f]{64}$"
     NodeId:
       type: string
       description: A Data Commons id. Contains slashes.

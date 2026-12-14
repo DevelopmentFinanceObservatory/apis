@@ -11,7 +11,6 @@ from __future__ import annotations
 
 import asyncio
 import json
-import re
 from collections.abc import AsyncGenerator, Callable
 from contextlib import asynccontextmanager
 from typing import TYPE_CHECKING, Any
@@ -64,12 +63,11 @@ def _data_formats() -> list[str]:
 
 
 def service_document(*, release_id: str | None, question_characters: int) -> dict[str, Any]:
-    """The body of `GET /v2`. `release` is left out when `release_id` is `None` or lacks the
-    contract's release grammar (`rel-` plus the date and a three-digit sequence)."""
+    """The body of `GET /v2`. `release` is the served graph release's digest, left out only
+    outside the lifespan, when no release is bound."""
     contract = document()
     body: dict[str, Any] = {"stability": STABILITY}
-    grammar = contract["components"]["schemas"]["ReleaseId"]["pattern"]
-    if release_id is not None and re.fullmatch(grammar, release_id):
+    if release_id is not None:
         body["release"] = release_id
     body["formats"] = _data_formats()
     body["caps"] = {**input_bounds(), "question_characters": question_characters}

@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import asyncio
 import hashlib
+import re
 
 import pytest
 from fastapi import FastAPI
@@ -17,7 +18,7 @@ from dfo_data_tools.release.serving.service import get_release_service, release_
 from scripts.sync_v2_openapi import PACKAGED, SOURCE, render
 from tests.apis.v2.support import contract
 
-RELEASE = "rel-20261212-004"
+RELEASE = "4dcb3e917e70ff659a37e00d544cb1f6e4086fb9acef3613d10849ccf57aa5f8"
 SHORT = contract()["components"]["headers"]["CacheShort"]["schema"]["const"]
 
 
@@ -47,9 +48,11 @@ def test_the_service_document_names_the_release_and_the_contract_figures() -> No
     assert document["limits"]["anonymous"] == contract()["x-limits"]["anonymous"]
 
 
-def test_a_release_id_outside_the_release_grammar_is_left_out() -> None:
-    document = _client(hashlib.sha256(b"release").hexdigest()).get("/v2").json()
-    assert "release" not in document
+def test_route_one_names_the_served_release_in_the_contract_grammar() -> None:
+    release = hashlib.sha256(b"release").hexdigest()
+    document = _client(release).get("/v2").json()
+    assert document["release"] == release
+    assert re.fullmatch(contract()["components"]["schemas"]["ReleaseId"]["pattern"], release)
     assert "release" not in _client(None).get("/v2").json()
 
 
@@ -78,7 +81,10 @@ def test_a_stale_if_none_match_answers_the_body() -> None:
     client = _client()
     etag = client.get("/v2").headers["etag"]
     moved = TestClient(
-        build_v2_app([RouteGroup.SERVICE], release_id=lambda: "rel-20261213-001")
+        build_v2_app(
+            [RouteGroup.SERVICE],
+            release_id=lambda: "8a40550636415936e5f8fa142a210a3c56c2eec6893ecb5cc96e60614b1fe43b",
+        )
     ).get("/v2", headers={"If-None-Match": etag})
     assert moved.status_code == 200
     assert moved.headers["etag"] != etag
