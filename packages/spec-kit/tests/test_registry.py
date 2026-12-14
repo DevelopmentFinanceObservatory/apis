@@ -31,7 +31,7 @@ _REASON = {
     "definition": "A reason.",
 }
 
-# In the API checkout the registry lives under contract. In the mirror it lives at the root.
+# The API checkout stores the registry in contract. The mirror stores it at the root.
 _REPO_ROOT = Path(__file__).resolve().parents[3]
 if (_REPO_ROOT / "contract" / "registries").is_dir():
     _REPO_ROOT = _REPO_ROOT / "contract"
