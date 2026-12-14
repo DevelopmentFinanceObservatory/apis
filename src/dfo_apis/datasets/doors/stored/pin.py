@@ -69,7 +69,7 @@ subject sharing the digest, always succeeds.
 
 With `DFO_V2_KEEPING` on (`keeping.keeping_enabled`), a pin whose path `content_version` is a
 row of `datasets.v2_version` for the path id keeps that version (`keeping.keep`) instead of
-promoting an artefact, with a `share` holder whose id is the reference's principal: the grant
+promoting an artefact, with a `pin` holder whose id is the reference's principal: the grant
 holder's `Principal.label` or the open caller's key. The website's snapshot shares keep their
 version through this route, and the route knows no share id. A keep spends no budget and no
 limit, as a Presentation pin's keep spends none (`dfo_apis.presentation.frames.pins`), writes no
@@ -340,11 +340,8 @@ def keep_v2_version(
     """
     with deps.store.transaction() as tx:
         version = v2_versions.get_version(tx, content_version)
-        withdrawal = v2_versions.get_withdrawal(tx, content_version) if version else None
     if version is None or version.dataset_id != id:
         return None
-    if withdrawal is not None:
-        raise SnapshotRevoked(id=id, content_version=content_version, reason=withdrawal.reason)
     digests = {
         f"sha256:{recorded.sha256}"
         for format_, recorded in version.files.items()
@@ -354,10 +351,12 @@ def keep_v2_version(
         raise ArtifactNotFound(
             id=id, content_version=content_version, artifact_digest=artifact_digest
         )
-    holder = Holder(kind="share", id=principal)
+    holder = Holder(kind="pin", id=principal)
     try:
         with phase("keep"):
             keeping.keep(deps.store, deps.copies, version_id=content_version, holder=holder)
+    except keeping.VersionWithdrawn as exc:
+        raise SnapshotRevoked(id=id, content_version=content_version, reason=exc.reason) from exc
     except (keeping.VersionExpired, keeping.VersionUnknown) as exc:
         raise ArtifactExpired(id=id, content_version=content_version) from exc
     except keeping.KeepUnfinished as exc:

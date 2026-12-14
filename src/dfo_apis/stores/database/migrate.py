@@ -157,7 +157,7 @@ _ROLLBACK_SAFE = {
     (
         _BOOKKEEPING_TABLE,
         "1002_v2_versions.sql",
-    ): "e0ead25ecb330871c9039c0e66c32c8892b60f69a291a283a3623f82c8d943e7",
+    ): "0c163bf5be8cddee3e3561dfd68595b6edee451f340b89d116a1b0a4de99031e",
     (
         _BOOKKEEPING_TABLE,
         "1000_memo.sql",

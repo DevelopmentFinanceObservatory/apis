@@ -386,6 +386,7 @@ def _built(dataset: str, *, read_at: datetime, **fields) -> BuiltVersion:
             "version_id": "cv_" + "a" * 32,
             "read_at": read_at,
             "release": "f" * 64,
+            "release_read_at": read_at,
             "files": {"csv": RecordedFile(object_name="cv/job.1/data.csv", bytes=1, sha256="0")},
             "facts": {"rows": 1, "rows_sha256": "0" * 64},
             "sources": (),

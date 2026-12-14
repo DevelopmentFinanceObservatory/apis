@@ -1,7 +1,7 @@
 """Keeping a v2 version: one function for every holder.
 
-`keep` runs in three steps. A first transaction locks the version row, refuses a version past
-its `expires_at` (`VersionExpired`), and inserts the holder's `hold` row. Then every object the
+`keep` runs in three steps. A first transaction locks the version row, refuses a withdrawn or replaced version
+(`VersionWithdrawn`), refuses a version past its `expires_at` (`VersionExpired`), and inserts the holder's `hold` row. Then every object the
 version's `files` names is copied from the working bucket to the pinned bucket under the same
 name, create-only (`NamedCopies.copy`), so a repeat finds each copy and moves no bytes. A last
 transaction sets `kept_at` and, while a `hold` row is live, clears `expires_at` and `released_at`
@@ -10,9 +10,14 @@ are in the pinned bucket and `kept_at` is set. A version kept before skips the c
 
 A process that dies between the steps leaves a `hold` row on a version with no `kept_at`. The
 `recover` task (`recover_keeps`) finishes such a keep once its oldest `hold` row is
-`KEEP_RETRY_AFTER` old. A source object that has gone answers `VersionExpired`, and the `hold`
-rows waiting on that version end, so no keep of it is ever acknowledged. Any other copy failure
-leaves the `hold` row for the `recover` task (`KeepUnfinished`).
+`KEEP_RETRY_AFTER` old. A source object that has gone, or a source or pinned object whose bytes
+differ from what `files` records (`CopyDiffers`, logged at ERROR), answers `VersionExpired`, and
+the `hold` rows waiting on that version end, so no keep of it is ever acknowledged. Any other copy
+failure leaves the `hold` row for the `recover` task (`KeepUnfinished`). The last transaction
+marks the version kept only while its row still records the files this keep copied: a rebuild
+that gave the expired row new files during the copy answers `KeepUnfinished`, and the `recover`
+task copies the new ones. A keep whose holder released it during the copy leaves the version
+kept with no live hold, so the same transaction starts its expiry as `release` does.
 
 `release` ends a holder's `hold` row. When the last live `hold` row of a kept version ends, the version's
 `released_at` is set, its `expires_at` is `VERSION_LIFETIME` on unless it is cited, and its
@@ -22,9 +27,10 @@ A kept version's files are read from the pinned bucket under the names `files` r
 (`file_location`), and an unkept version's from the working bucket.
 
 `DFO_V2_KEEPING` (`keeping_enabled`, default off) sends Presentation's v1 pin and share doors
-through `keep` and `release` for a v2 version (`dfo_apis.presentation.frames.pins`), and its
-frame loads read a v2 version from its row and files (`dfo_apis.presentation.frames.locate`).
-Presentation reads it when it builds its frame stores and again on each pin and load.
+through `keep` for a v2 version (`dfo_apis.presentation.frames.pins`), and its frame loads read
+a v2 version from its row and files (`dfo_apis.presentation.frames.locate`). Presentation reads
+it on each pin and load. A release of a v2 version goes through `release` with the setting on or
+off, so holds placed while it was on end after it is turned off.
 """
 
 from __future__ import annotations
@@ -40,7 +46,12 @@ from pydantic_settings import BaseSettings, SettingsConfigDict
 
 from dfo_apis.datasets.serving.builds.publication import VERSION_LIFETIME
 from dfo_apis.datasets.serving.operations.jobs import KEEP_RETRY_AFTER
-from dfo_apis.stores.artifacts.named import NamedCopies, NamedReads, SourceObjectMissing
+from dfo_apis.stores.artifacts.named import (
+    CopyDiffers,
+    NamedCopies,
+    NamedReads,
+    SourceObjectMissing,
+)
 from dfo_apis.stores.artifacts.store import Tier
 from dfo_apis.stores.database import v2_versions
 from dfo_apis.stores.database.store import DatasetStore
@@ -97,6 +108,18 @@ class VersionExpired(Exception):
         self.detail = detail
 
 
+class VersionWithdrawn(Exception):
+    """The version is withdrawn or replaced (`datasets.withdrawal`), so no keep of it is made."""
+
+    def __init__(
+        self, version_id: str, replaced_by: str | None, *, reason: str | None = None
+    ) -> None:
+        super().__init__(f"version {version_id!r} is withdrawn")
+        self.version_id = version_id
+        self.replaced_by = replaced_by
+        self.reason = reason
+
+
 class KeepUnfinished(RuntimeError):
     """A copy failed for a reason other than a missing source. The `hold` row stays, and the
     `recover` task or a repeat of the keep finishes it."""
@@ -151,6 +174,7 @@ def keep(store: DatasetStore, copies: NamedCopies, *, version_id: str, holder: H
 
     Raises:
         VersionUnknown: No v2 version row has the id.
+        VersionWithdrawn: The version is withdrawn or replaced.
         VersionExpired: The version is past `expires_at`, or an object it names has gone.
         KeepUnfinished: A copy failed otherwise. The `hold` row stays for the `recover` task.
     """
@@ -158,6 +182,9 @@ def keep(store: DatasetStore, copies: NamedCopies, *, version_id: str, holder: H
         version = v2_versions.lock_version(tx, version_id)
         if version is None:
             raise VersionUnknown(version_id)
+        withdrawal = v2_versions.get_withdrawal(tx, version_id)
+        if withdrawal is not None:
+            raise VersionWithdrawn(version_id, withdrawal.replaced_by, reason=withdrawal.reason)
         now = v2_versions.database_now(tx)
         if version.expires_at is not None and version.expires_at <= now:
             raise VersionExpired(version_id, detail=f"it expired at {version.expires_at}")
@@ -228,25 +255,40 @@ def file_location(version: Version, format_: FileFormat) -> tuple[Tier, str]:
 
 def _finish(store: DatasetStore, copies: NamedCopies, version: Version) -> int:
     """Copy the version's files to the pinned bucket and set `kept_at`. Return how many objects
-    this call copied. A missing source ends the version's live `hold` rows and raises
-    `VersionExpired`. Any other failure raises `KeepUnfinished`."""
+    this call copied. A missing source, or an object whose bytes differ from `files`, ends the
+    version's live `hold` rows and raises `VersionExpired`. A row whose `files` changed during
+    the copy, and any other failure, raise `KeepUnfinished`. With no live `hold` row left, the
+    version's expiry starts (`v2_versions.end_keep`)."""
     copied = 0
     try:
         for recorded in version.files.values():
             copied += copies.copy(recorded.object_name, size=recorded.bytes, sha256=recorded.sha256)
-    except SourceObjectMissing as exc:
+    except (SourceObjectMissing, CopyDiffers) as exc:
+        if isinstance(exc, CopyDiffers):
+            logger.error(
+                "the keep of version %s found gs://%s/%s holding other bytes than its files "
+                "record; its holds end",
+                version.version_id,
+                exc.bucket,
+                exc.object_name,
+            )
+            detail = f"its object {exc.object_name!r} differs from its recorded size or SHA-256"
+        else:
+            detail = f"its object {exc.object_name!r} has gone"
         with store.transaction() as tx:
             if v2_versions.lock_version(tx, version.version_id) is not None:
                 v2_versions.release_unkept_holds(tx, version.version_id)
-        raise VersionExpired(
-            version.version_id, detail=f"its object {exc.object_name!r} has gone"
-        ) from exc
+        raise VersionExpired(version.version_id, detail=detail) from exc
     except Exception as exc:
         raise KeepUnfinished(version.version_id) from exc
     with store.transaction() as tx:
-        v2_versions.lock_version(tx, version.version_id)
-        v2_versions.mark_kept(tx, version.version_id)
-    return copied
+        current = v2_versions.lock_version(tx, version.version_id)
+        if current is not None and current.files == version.files:
+            v2_versions.mark_kept(tx, version.version_id)
+            v2_versions.end_keep(tx, version.version_id, lifetime=VERSION_LIFETIME)
+            return copied
+    # A rebuild gave the expired row other files during the copy.
+    raise KeepUnfinished(version.version_id)
 
 
 __all__ = [
@@ -258,6 +300,7 @@ __all__ = [
     "RecoveredKeeps",
     "VersionExpired",
     "VersionUnknown",
+    "VersionWithdrawn",
     "file_location",
     "is_v2_version",
     "keep",
