@@ -332,7 +332,7 @@ jobs:
       - name: Run the live-gated dataset_store suite against the ephemeral instance
         env:
           DFO_DATASET_STORE_LIVE_DSN: postgresql://dataset_store_migrator:ci-throwaway@localhost:5432/datasets
-        run: uv run pytest -q tests/apis/stores/database/test_answer_memo_live.py tests/apis/search/test_durable_memo_live.py tests/apis/stores/database/test_live.py tests/apis/stores/database/test_warning_formats_live.py tests/apis/maintenance/test_warning_backfill_live.py tests/apis/datasets/test_normalise_recipes_live.py tests/apis/datasets/serving/operations/test_move_facts_sweep_live.py tests/apis/stores/database/test_v2_versions_live.py tests/apis/datasets/serving/operations/test_jobs_live.py tests/apis/datasets/serving/builds/test_build_live.py tests/apis/datasets/serving/builds/test_build_crash_live.py
+        run: uv run pytest -q tests/apis/stores/database/test_answer_memo_live.py tests/apis/search/test_durable_memo_live.py tests/apis/stores/database/test_live.py tests/apis/stores/database/test_warning_formats_live.py tests/apis/maintenance/test_warning_backfill_live.py tests/apis/datasets/test_normalise_recipes_live.py tests/apis/datasets/serving/operations/test_move_facts_sweep_live.py tests/apis/stores/database/test_v2_versions_live.py tests/apis/datasets/serving/operations/test_jobs_live.py tests/apis/datasets/serving/builds/test_build_live.py tests/apis/datasets/serving/builds/test_build_crash_live.py tests/apis/v2/test_versions_live.py
 
   presentation-migrations:
     # Proves presentation_store's own migrations apply forward against an

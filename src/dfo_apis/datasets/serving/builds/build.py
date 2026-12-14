@@ -28,7 +28,7 @@ import logging
 import threading
 from collections.abc import Callable, Generator, Mapping, Sequence
 from contextlib import contextmanager
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 
 from dfo_apis.datasets.admission import pricing
 from dfo_apis.datasets.admission.admission import (
@@ -242,6 +242,25 @@ def build_and_publish(
     )
 
 
+def under_recorded_window(
+    requests: Sequence[MaterialisationRequest], window_end: Mapping[str, object] | None
+) -> tuple[MaterialisationRequest, ...]:
+    """`requests` as a rebuild of a recorded version reads them: a range whose definition left
+    the end unstated ends at the year the version recorded (`window_end`, as `build_and_publish`
+    writes it) in place of the year the clock gives today. Every other window, and every request
+    of a version that recorded no window end, stays as it is."""
+    recorded = window_end.get("window") if window_end is not None else None
+    end_year = recorded.get("end_year") if isinstance(recorded, Mapping) else None
+    if not isinstance(end_year, int):
+        return tuple(requests)
+    return tuple(
+        replace(request, window=replace(request.window, end_year=end_year))
+        if request.window.kind == "range" and request.window.end_unstated
+        else request
+        for request in requests
+    )
+
+
 def version_sources(dependencies: Dependencies) -> tuple[VersionSource, ...]:
     """Each source and rate-table source the build read, with its revision and how the
     revision was known, sorted by source."""
@@ -271,5 +290,6 @@ __all__ = [
     "JobProgress",
     "build_and_publish",
     "memory_fraction",
+    "under_recorded_window",
     "version_sources",
 ]

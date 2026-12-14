@@ -1,0 +1,624 @@
+"""Routes 8 to 12 (`dfo_apis.v2.datasets`, `dfo_apis.v2.jobs`) in process, over a migrated
+Postgres clone: the build core over a fake graph and SDMX feed, files in a directory bucket,
+and the worker played by the test where a build goes there."""
+
+from __future__ import annotations
+
+import contextvars
+import io
+import os
+import threading
+from collections.abc import Iterator
+from contextlib import nullcontext
+from dataclasses import dataclass
+from pathlib import Path
+from urllib.parse import parse_qs, urlsplit
+
+import pyarrow.parquet as pq
+import pytest
+from fastapi.testclient import TestClient
+
+from dfo_apis.datasets.admission.principals import Grant, Principals
+from dfo_apis.datasets.doors.worker.v2_jobs import run_build_job
+from dfo_apis.datasets.runtime.config import DatasetsBuildSettings
+from dfo_apis.datasets.serving.builds.build import BuildServices
+from dfo_apis.datasets.serving.operations.jobs import Job, LiveJobStore
+from dfo_apis.datasets.serving.operations.task_client import FakeTaskClient
+from dfo_apis.datasets.serving.reads.definition_deps import DefinitionDeps
+from dfo_apis.stores.database import v2_versions as v2
+from dfo_apis.stores.database.pool import ConnectionPool
+from dfo_apis.stores.database.store import LiveDatasetStore
+from dfo_apis.v2 import builds
+from dfo_apis.v2.callers import Tier
+from dfo_apis.v2.contract import code_rules
+from dfo_apis.v2.mount import RouteGroup, build_v2_app
+from dfo_apis.v2.runtime import DatasetsRuntime, InlineSlots
+from dfo_data_tools.indexes.series_coverage.coverage_types import Estimate
+from dfo_data_tools.platform.runtime.config import CallerSettings
+from tests.apis.datasets.serving.builds._support import (
+    DirectoryObjects,
+    build_deps,
+    register_definition,
+)
+from tests.apis.stores.database.live_database import (
+    SERVER_DSN,
+    connect_live,
+    connect_live_as,
+    live_database,  # noqa: F401 (fixture)
+)
+
+pytestmark = [
+    pytest.mark.live,
+    pytest.mark.usefixtures("live_database"),
+    pytest.mark.skipif(not SERVER_DSN, reason="set DFO_DATASET_STORE_LIVE_DSN to run live tests"),
+]
+
+_RUNTIME = os.environ.get("DATASET_STORE_RUNTIME_DB_USER")
+_FIRST_PARTY = {"x-dfo-principal": "first-party-secret"}
+_SIGNED_IN = {"x-dfo-caller-principal": "caller-secret", "x-dfo-caller": "user:" + "a" * 32}
+_JSON = {"Content-Type": "application/json"}
+_NO_WAIT = {**_JSON, "Prefer": "wait=0"}
+
+
+class _Files:
+    """Version files in the directory bucket, signed as a URL naming the object and the
+    download name."""
+
+    def __init__(self, objects: DirectoryObjects) -> None:
+        self.objects = objects
+
+    def signed_url(self, object_name: str, *, sha256: str, content_type: str, filename: str) -> str:
+        return f"https://storage.test/{object_name}?ttl=300&filename={filename}&sha256={sha256}"
+
+    def read(self, object_name: str) -> bytes:
+        return (self.objects.root / object_name).read_bytes()
+
+
+@dataclass
+class _Rig:
+    client: TestClient
+    runtime: DatasetsRuntime
+    store: LiveDatasetStore
+    tasks: FakeTaskClient
+    deps: DefinitionDeps
+    dataset: str
+
+    def post(self, query: str = "", headers: dict[str, str] | None = None, body: str = "{}"):
+        return self.client.post(
+            f"/v2/datasets/{self.dataset}/versions{query}",
+            content=body,
+            headers={**_JSON, **(headers or {})},
+        )
+
+    def run_worker(self, job_id: str) -> Job:
+        """Claim the queued job as the worker's delivery would, and build it."""
+        job = self.runtime.job_store.get(job_id)
+        assert job is not None
+        claimed = self.runtime.job_store.claim(job_id, submission_count=job.submission_count)
+        assert claimed is not None
+        run_build_job(
+            job=claimed,
+            job_store=self.runtime.job_store,
+            deps=self.deps,
+            services=self.runtime.build_services,
+        )
+        final = self.runtime.job_store.get(job_id)
+        assert final is not None
+        return final
+
+
+@pytest.fixture
+def store() -> Iterator[LiveDatasetStore]:
+    pool = ConnectionPool(connect=connect_live_as(_RUNTIME) if _RUNTIME else connect_live, size=6)
+    try:
+        yield LiveDatasetStore(connections=pool)
+    finally:
+        pool.close_all()
+
+
+def _rig(
+    store: LiveDatasetStore,
+    tmp_path: Path,
+    *,
+    sync_budget_rows: int = 100_000,
+    slots: int = 4,
+) -> _Rig:
+    objects = DirectoryObjects(tmp_path / "bucket")
+    deps = build_deps(store)
+    settings = DatasetsBuildSettings().model_copy(
+        update={
+            "sync_budget_rows": sync_budget_rows,
+            "caller": CallerSettings.model_construct(
+                caller_principal=_secret("caller-secret"),
+                caller_hmac_key=_secret(""),
+                trusted_proxy_hops=0,
+            ),
+        }
+    )
+    tasks = FakeTaskClient()
+    runtime = DatasetsRuntime(
+        store=store,
+        job_store=LiveJobStore(store=store, backlog_max=50, deadline_seconds=3_600),
+        definition_deps=lambda: deps,
+        build_services=BuildServices(store=store, objects=objects),
+        files=_Files(objects),
+        task_client=tasks,
+        request_scope=nullcontext,
+        settings=settings,
+        principals=Principals(
+            header="x-dfo-principal", secrets=(("first-party-secret", Grant.publish),)
+        ),
+        slots=InlineSlots(slots),
+    )
+    app = build_v2_app(
+        [RouteGroup.DATASETS, RouteGroup.JOBS],
+        datasets=runtime,
+        allowed_origins=["https://developmentfinance.org"],
+    )
+    return _Rig(
+        client=TestClient(app, follow_redirects=False),
+        runtime=runtime,
+        store=store,
+        tasks=tasks,
+        deps=deps,
+        dataset=register_definition(deps),
+    )
+
+
+def _secret(value: str):
+    from pydantic import SecretStr
+
+    return SecretStr(value)
+
+
+def _sql(statement: str, *params: object) -> list[tuple]:
+    connection = connect_live()
+    try:
+        cursor = connection.cursor()
+        cursor.execute(statement, params)
+        rows = cursor.fetchall() if cursor.description else []
+        connection.commit()
+        return [tuple(row) for row in rows]
+    finally:
+        connection.close()
+
+
+def _built(rig: _Rig) -> dict:
+    """Build the dataset's first version inline and return its facts."""
+    response = rig.post()
+    assert response.status_code == 201, response.text
+    return response.json()
+
+
+def _estimate(monkeypatch: pytest.MonkeyPatch, rows: int, requests: int = 1) -> None:
+    monkeypatch.setattr(
+        builds, "sync_estimate", lambda *a, **k: Estimate(rows=rows, requests=requests)
+    )
+
+
+# Route 8
+
+
+def test_an_inline_build_answers_201_then_the_stored_version_200(store, tmp_path):
+    rig = _rig(store, tmp_path)
+
+    created = rig.post()
+
+    assert created.status_code == 201, created.text
+    facts = created.json()
+    cv = facts["id"]
+    assert created.headers["location"] == f"/v2/datasets/{rig.dataset}/versions/{cv}"
+    assert created.headers["preference-applied"] == "wait=25"
+    assert created.headers["cache-control"] == "no-store"
+    assert facts["dataset"] == rig.dataset
+    assert (facts["kept"], facts["permanent"]) == (False, False)
+    assert facts["expires_at"].endswith("Z")
+    assert facts["files"]["csv"]["state"] == "stored"
+    assert facts["files"]["csv"]["href"] == (
+        f"/v2/datasets/{rig.dataset}/versions/{cv}/data?format=csv"
+    )
+    assert rig.runtime.slots.busy == 0
+
+    stored = rig.post()
+
+    assert stored.status_code == 200
+    assert stored.headers["content-location"] == f"/v2/datasets/{rig.dataset}/versions/{cv}"
+    assert stored.json() == facts
+    assert _sql("SELECT count(*) FROM datasets.operation") == [(1,)]
+
+
+def test_format_answers_303_to_the_data_link(store, tmp_path):
+    rig = _rig(store, tmp_path)
+    cv = _built(rig)["id"]
+
+    response = rig.post("?format=parquet")
+
+    assert response.status_code == 303
+    assert response.headers["location"] == (
+        f"/v2/datasets/{rig.dataset}/versions/{cv}/data?format=parquet"
+    )
+
+
+@pytest.mark.parametrize(
+    ("headers", "body", "code"),
+    [
+        ({"Content-Type": "text/plain"}, "{}", "request_invalid"),
+        ({}, '{"rebuild": true}', "request_invalid"),
+        ({"Origin": "https://elsewhere.example"}, "{}", "forbidden"),
+    ],
+)
+def test_route_8_runs_the_request_checks(store, tmp_path, headers, body, code):
+    rig = _rig(store, tmp_path)
+    response = rig.client.post(
+        f"/v2/datasets/{rig.dataset}/versions", content=body, headers={**_JSON, **headers}
+    )
+    assert response.json()["code"] == code
+
+
+def test_an_unregistered_dataset_answers_dataset_unknown_naming_the_definition_post(
+    store, tmp_path
+):
+    rig = _rig(store, tmp_path)
+    response = rig.client.post(
+        f"/v2/datasets/spec_{'0' * 32}/versions", content="{}", headers=_JSON
+    )
+    assert response.status_code == 404
+    problem = response.json()
+    assert (problem["code"], problem["action"]) == ("dataset_unknown", "fix")
+    assert problem["next"] == [{"method": "POST", "href": "/v2/datasets"}]
+
+
+def test_a_worker_build_answers_202_and_the_job_read_waits_for_its_success(store, tmp_path):
+    rig = _rig(store, tmp_path, sync_budget_rows=1)
+
+    accepted = rig.post(headers={"Prefer": "wait=0"})
+
+    assert accepted.status_code == 202, accepted.text
+    job = accepted.json()
+    assert job["status"] == "queued"
+    assert accepted.headers["location"] == f"/v2/jobs/{job['id']}"
+    assert int(accepted.headers["retry-after"]) > 0
+    assert rig.tasks.enqueued == [(job["id"], 0)]
+
+    # The worker thread runs under the test's bound release, as the worker binds one.
+    worker = threading.Thread(
+        target=contextvars.copy_context().run, args=(rig.run_worker, job["id"])
+    )
+    worker.start()
+    read = rig.client.get(f"/v2/jobs/{job['id']}", headers={"Prefer": "wait=20"})
+    worker.join()
+
+    assert read.status_code == 200
+    body = read.json()
+    assert body["status"] == "succeeded", body
+    cv = body["result"]["version"]
+    assert body["result"]["href"] == f"/v2/datasets/{rig.dataset}/versions/{cv}"
+    assert read.headers["preference-applied"] == "wait=20"
+    assert rig.client.get(body["result"]["href"]).status_code == 200
+
+
+def test_two_concurrent_requests_join_one_job(store, tmp_path):
+    rig = _rig(store, tmp_path, sync_budget_rows=1)
+    answers: list[dict] = []
+
+    def request() -> None:
+        answers.append(rig.post(headers={"Prefer": "wait=0"}).json())
+
+    threads = [threading.Thread(target=request) for _ in range(2)]
+    for thread in threads:
+        thread.start()
+    for thread in threads:
+        thread.join()
+
+    assert {answer["id"] for answer in answers} == {answers[0]["id"]}
+    assert _sql("SELECT count(*) FROM datasets.operation") == [(1,)]
+
+
+def test_the_ceiling_refuses_every_caller_before_the_anonymous_cap(store, tmp_path, monkeypatch):
+    rig = _rig(store, tmp_path)
+    _estimate(monkeypatch, rows=2_000_001)
+    for headers in ({}, _FIRST_PARTY):
+        response = rig.post(headers=headers)
+        assert (response.status_code, response.json()["code"]) == (422, "too_many_rows")
+
+    _estimate(monkeypatch, rows=100_001)
+    anonymous = rig.post()
+    assert (anonymous.status_code, anonymous.json()["code"]) == (401, "unauthenticated")
+    assert _sql("SELECT count(*) FROM datasets.operation") == [(0,)]
+
+
+def test_anonymous_background_is_unauthenticated_and_signed_in_background_answers_202(
+    store, tmp_path
+):
+    rig = _rig(store, tmp_path)
+
+    anonymous = rig.post("?priority=background")
+    signed_in = rig.post("?priority=background", headers=_SIGNED_IN)
+
+    assert (anonymous.status_code, anonymous.json()["code"]) == (401, "unauthenticated")
+    assert signed_in.status_code == 202
+    assert signed_in.json()["status"] == "queued"
+    assert "preference-applied" not in signed_in.headers
+
+
+def test_an_anonymous_build_meets_the_kept_slot_and_a_signed_in_one_takes_it(store, tmp_path):
+    rig = _rig(store, tmp_path, slots=2)
+    assert rig.runtime.slots.try_acquire(Tier.SIGNED_IN)
+
+    anonymous = rig.post()
+
+    assert anonymous.status_code == 503
+    problem = anonymous.json()
+    assert (problem["code"], problem["action"]) == ("capacity_exhausted", "retry")
+    assert anonymous.headers["retry-after"] == str(problem["retry_after"])
+    assert rig.post(headers=_FIRST_PARTY).status_code == 201
+
+
+def test_the_fifth_queued_job_of_a_caller_is_rate_limited(store, tmp_path):
+    rig = _rig(store, tmp_path, sync_budget_rows=1)
+    for n in range(4):
+        _sql(
+            "INSERT INTO datasets.operation (id, kind, dataset, fingerprint, request_identity, "
+            "options, coverage_stamp, state, estimate_rows, estimate_requests, rows_written, "
+            "attempt_count, priority, caller, created_at, updated_at) VALUES (%s, 'build', %s, "
+            "%s, %s, '{}', '', 'pending', 1, 1, 0, 0, 'foreground', %s, now(), now())",
+            f"job_{n:026d}",
+            f"spec_{n:032d}",
+            "f",
+            '{"mode": "latest", "build_rule": "r"}',
+            _SIGNED_IN["x-dfo-caller"],
+        )
+
+    response = rig.post(headers={**_SIGNED_IN, "Prefer": "wait=0"})
+
+    assert response.status_code == 429
+    assert (response.json()["code"], response.json()["action"]) == ("rate_limited", "retry")
+
+
+def test_a_rebuild_of_the_same_rows_returns_the_same_version(store, tmp_path):
+    rig = _rig(store, tmp_path)
+    cv = _built(rig)["id"]
+
+    rebuilt = rig.post(f"?rebuild={cv}")
+
+    assert rebuilt.status_code == 201
+    body = rebuilt.json()
+    assert body["id"] == cv
+    assert "requested" not in body and "changed" not in body
+
+
+def test_a_rebuild_that_returns_another_version_says_what_changed(store, tmp_path):
+    rig = _rig(store, tmp_path)
+    cv = _built(rig)["id"]
+    # Give the stored version another id and digest, as one built from other rows.
+    old = "cv_" + "e" * 32
+    _sql("UPDATE datasets.v2_dataset SET latest_version = NULL WHERE dataset_id = %s", rig.dataset)
+    _sql(
+        "INSERT INTO datasets.v2_version (id, dataset_id, built_at, read_at, release, facts, "
+        "files, expires_at) SELECT %s, dataset_id, built_at, read_at, release, "
+        'facts || \'{"rows_sha256": "other"}\', files, expires_at FROM datasets.v2_version '
+        "WHERE id = %s",
+        old,
+        cv,
+    )
+    _sql(
+        "INSERT INTO datasets.version_source (version_id, source, revision, known_by) "
+        "SELECT %s, source, revision, known_by FROM datasets.version_source WHERE version_id = %s",
+        old,
+        cv,
+    )
+
+    rebuilt = rig.post(f"?rebuild={old}")
+
+    assert rebuilt.status_code == 201
+    body = rebuilt.json()
+    assert body["id"] == cv
+    assert (body["requested"], body["rows_changed"], body["changed"]) == (old, True, [])
+
+
+def test_a_rebuild_of_a_version_with_no_row_is_dataset_unknown(store, tmp_path):
+    rig = _rig(store, tmp_path)
+    response = rig.post(f"?rebuild=cv_{'f' * 32}")
+    assert (response.status_code, response.json()["code"]) == (404, "dataset_unknown")
+
+
+# Routes 10 and 11
+
+
+def test_route_10_serves_the_stored_facts_with_a_strong_etag_and_cache_tag(store, tmp_path):
+    rig = _rig(store, tmp_path)
+    live = _built(rig)
+    cv = live["id"]
+    href = f"/v2/datasets/{rig.dataset}/versions/{cv}"
+
+    response = rig.client.get(href)
+
+    assert response.status_code == 200
+    assert response.headers["cache-control"] == "public, max-age=86400"
+    assert response.headers["cache-tag"] == cv
+    etag = response.headers["etag"]
+    assert etag.startswith('"')
+    facts = response.json()
+    assert not {"kept", "permanent", "expires_at"} & facts.keys()
+    assert "state" not in facts["files"]["csv"]
+    assert facts["files"]["csv"]["sha256"] == live["files"]["csv"]["sha256"]
+    not_modified = rig.client.get(href, headers={"If-None-Match": etag})
+    assert (not_modified.status_code, not_modified.content) == (304, b"")
+    assert not_modified.headers["cache-tag"] == cv
+
+
+def test_an_expired_version_answers_410_with_the_rebuild_request(store, tmp_path):
+    rig = _rig(store, tmp_path)
+    cv = _built(rig)["id"]
+    _sql(
+        "UPDATE datasets.v2_version SET expires_at = now() - interval '1 second' WHERE id = %s", cv
+    )
+
+    for path in ("", "/data?format=csv"):
+        response = rig.client.get(f"/v2/datasets/{rig.dataset}/versions/{cv}{path}")
+        assert response.status_code == 410
+        problem = response.json()
+        assert (problem["code"], problem["action"]) == ("version_expired", "fix")
+        assert problem["next"][0]["href"] == f"/v2/datasets/{rig.dataset}/versions?rebuild={cv}"
+
+    # Route 8 builds again, and unchanged rows return the same version.
+    assert rig.post().status_code == 201
+
+
+@pytest.mark.parametrize(
+    ("replaced_by", "code"), [(None, "version_withdrawn"), ("cv_" + "1" * 32, "version_replaced")]
+)
+def test_a_withdrawn_or_replaced_version_answers_its_410(store, tmp_path, replaced_by, code):
+    rig = _rig(store, tmp_path)
+    cv = _built(rig)["id"]
+    _sql(
+        "INSERT INTO datasets.withdrawal (version_id, withdrawn_by, reason, replaced_by) "
+        "VALUES (%s, 'test', 'test', %s)",
+        cv,
+        replaced_by,
+    )
+
+    response = rig.client.get(f"/v2/datasets/{rig.dataset}/versions/{cv}")
+
+    assert response.status_code == 410
+    problem = response.json()
+    assert (problem["code"], problem["action"]) == (code, code_rules()[code].action)
+    if replaced_by is not None:
+        assert problem["next"][0]["href"] == f"/v2/datasets/{rig.dataset}/versions/{replaced_by}"
+
+
+def test_route_11_redirects_a_stored_file_and_pages_json_rows(store, tmp_path):
+    rig = _rig(store, tmp_path)
+    cv = _built(rig)["id"]
+    base = f"/v2/datasets/{rig.dataset}/versions/{cv}/data"
+
+    redirect = rig.client.get(f"{base}?format=parquet")
+
+    assert redirect.status_code == 302
+    assert redirect.headers["cache-control"] == "no-store"
+    query = parse_qs(urlsplit(redirect.headers["location"]).query)
+    assert query["filename"] == [f"{cv}.parquet"]
+    assert query["ttl"] == ["300"]
+    assert rig.client.get(base).headers["location"].startswith("https://storage.test/")
+
+    first = rig.client.get(f"{base}?format=json&page_size=1")
+
+    assert first.status_code == 200
+    assert first.headers["cache-control"] == "public, max-age=0, must-revalidate, s-maxage=60"
+    assert first.headers["cache-tag"] == cv
+    page = first.json()
+    assert len(page["items"]) == 1
+    second = rig.client.get(f"{base}?format=json&page_size=1&page_token={page['next_page_token']}")
+    parquet = rig.runtime.files.read(_version(store, cv).files["parquet"].object_name)
+    table_rows = pq.read_table(io.BytesIO(parquet)).num_rows
+    assert table_rows == 2
+    assert second.json()["items"] != page["items"]
+    assert "next_page_token" not in second.json()
+
+
+@pytest.mark.parametrize("file_format", ["xlsx", "bundle"])
+def test_a_file_not_yet_written_answers_file_pending(store, tmp_path, file_format):
+    rig = _rig(store, tmp_path)
+    cv = _built(rig)["id"]
+    response = rig.client.get(f"/v2/datasets/{rig.dataset}/versions/{cv}/data?format={file_format}")
+    assert response.status_code == 503
+    problem = response.json()
+    assert (problem["code"], problem["cause"], problem["action"]) == (
+        "service_unavailable",
+        "file_pending",
+        "retry",
+    )
+    assert response.headers["retry-after"] == str(problem["retry_after"])
+
+
+def test_a_post_to_the_data_link_is_not_allowed(store, tmp_path):
+    rig = _rig(store, tmp_path)
+    cv = _built(rig)["id"]
+    response = rig.client.post(f"/v2/datasets/{rig.dataset}/versions/{cv}/data")
+    assert response.status_code == 405
+    assert response.headers["allow"] == "GET"
+    assert response.json()["code"] == "method_not_allowed"
+
+
+# Route 9
+
+
+def test_route_9_lists_versions_newest_first_in_pages(store, tmp_path):
+    rig = _rig(store, tmp_path)
+    cv = _built(rig)["id"]
+    older = ["cv_" + str(n) * 32 for n in range(1, 4)]
+    for n, version_id in enumerate(older, start=1):
+        _sql(
+            "INSERT INTO datasets.v2_version (id, dataset_id, built_at, read_at, release, facts, "
+            "files, expires_at) SELECT %s, dataset_id, built_at - make_interval(days => %s), "
+            "read_at, release, facts, files, expires_at FROM datasets.v2_version WHERE id = %s",
+            version_id,
+            n,
+            cv,
+        )
+    href = f"/v2/datasets/{rig.dataset}/versions"
+
+    first = rig.client.get(f"{href}?page_size=2")
+
+    assert first.status_code == 200
+    assert first.headers["cache-control"] == "public, max-age=0, must-revalidate, s-maxage=60"
+    page = first.json()
+    assert [item["version"] for item in page["items"]] == [cv, older[0]]
+    assert {"kept", "permanent", "expires_at", "href"} <= page["items"][0].keys()
+    assert 'rel="next"' in first.headers["link"]
+    rest = rig.client.get(f"{href}?page_size=2&page_token={page['next_page_token']}").json()
+    assert [item["version"] for item in rest["items"]] == older[1:]
+    assert "next_page_token" not in rest
+
+    since = rig.client.get(f"{href}?since={older[1]}").json()
+    assert [item["version"] for item in since["items"]] == [cv, older[0]]
+    one = rig.client.get(f"{href}?version={older[2]}").json()
+    assert [item["version"] for item in one["items"]] == [older[2]]
+    etag = first.headers["etag"]
+    assert rig.client.get(f"{href}?page_size=2", headers={"If-None-Match": etag}).status_code == 304
+
+
+# Route 12
+
+
+def test_a_failed_job_renders_its_problem_from_the_registry(store, tmp_path):
+    rig = _rig(store, tmp_path, sync_budget_rows=1)
+    job = rig.post(headers={"Prefer": "wait=0"}).json()
+    claimed = rig.runtime.job_store.claim(job["id"], submission_count=0)
+    assert claimed is not None
+    # A stored body whose status and action disagree with the registry.
+    rig.runtime.job_store.fail(
+        job["id"],
+        attempt=claimed.attempt_count,
+        problem={"status": 500, "code": "too_many_rows", "action": "retry", "detail": "Big."},
+    )
+
+    body = rig.client.get(f"/v2/jobs/{job['id']}").json()
+
+    assert body["status"] == "failed"
+    rule = code_rules()["too_many_rows"]
+    assert (body["problem"]["status"], body["problem"]["action"]) == (rule.status, rule.action)
+    assert body["problem"]["detail"] == "Big."
+    # A failed job is not joined: a repeat starts a new one.
+    again = rig.post(headers={"Prefer": "wait=0"})
+    assert again.status_code == 202
+    assert again.json()["id"] != job["id"]
+
+
+def test_an_unknown_or_old_job_is_not_found(store, tmp_path):
+    rig = _rig(store, tmp_path, sync_budget_rows=1)
+    job = rig.post(headers={"Prefer": "wait=0"}).json()
+    assert rig.client.get("/v2/jobs/job_" + "0" * 26).status_code == 404
+    assert rig.client.get("/v2/jobs/nonsense").status_code == 404
+    _sql(
+        "UPDATE datasets.operation SET created_at = now() - interval '31 days' WHERE id = %s",
+        job["id"],
+    )
+    assert rig.client.get(f"/v2/jobs/{job['id']}").json()["code"] == "not_found"
+
+
+def _version(store: LiveDatasetStore, version_id: str) -> v2.Version:
+    with store.transaction() as tx:
+        version = v2.get_version(tx, version_id)
+    assert version is not None
+    return version

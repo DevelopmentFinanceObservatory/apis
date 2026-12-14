@@ -1,0 +1,243 @@
+"""What the `/v2` datasets and jobs routes read and write: `DatasetsRuntime`.
+
+The runtime has the dataset store and the job store on it, the build core's deps, the working
+bucket a build writes to, the version files a route signs and reads, the task client a worker
+build is dispatched through, and the request scope that binds one catalogue and one graph
+release. It also counts two things per process: the inline build slots (`InlineSlots`) and each
+caller's open waits (`OpenWaits`).
+
+In the composed app the runtime is built from the Datasets surface's `Deps`
+(`open_live_runtime`), once that surface's lifespan has set them, over a borrow of the shared
+dataset-store pool. A test passes a runtime it builds.
+"""
+
+from __future__ import annotations
+
+import os
+import threading
+from collections import Counter
+from collections.abc import AsyncGenerator, Callable, Generator
+from contextlib import AbstractContextManager, asynccontextmanager, contextmanager
+from dataclasses import dataclass, field
+from datetime import timedelta
+from typing import Protocol
+
+from dfo_apis.datasets.admission.principals import Principals
+from dfo_apis.datasets.runtime.config import DatasetsBuildSettings
+from dfo_apis.datasets.serving.builds.build import BuildServices
+from dfo_apis.datasets.serving.operations.jobs import LiveJobStore
+from dfo_apis.datasets.serving.operations.task_client import TaskClient
+from dfo_apis.datasets.serving.reads.definition_deps import DefinitionDeps
+from dfo_apis.datasets.wire.version import DATASETS_CAPABILITY_VERSION
+from dfo_apis.stores.database.store import DatasetStore
+from dfo_apis.v2.callers import Tier
+
+OPEN_WAITS_PER_CALLER = 3
+SIGNED_URL_TTL = timedelta(minutes=5)
+
+
+class VersionFiles(Protocol):
+    """The recorded files of versions, by object name in the working bucket."""
+
+    def signed_url(self, object_name: str, *, sha256: str, content_type: str, filename: str) -> str:
+        """A GET URL for the object, signed for `SIGNED_URL_TTL`, that downloads as
+        `filename`."""
+        ...
+
+    def read(self, object_name: str) -> bytes:
+        """The object's bytes."""
+        ...
+
+
+def instance_vcpus() -> int:
+    """The vCPUs this process may run on: its CPU affinity where the platform reports one,
+    else the machine's CPU count."""
+    affinity = getattr(os, "sched_getaffinity", None)
+    if affinity is not None:
+        return len(affinity(0))
+    return os.cpu_count() or 1
+
+
+class InlineSlots:
+    """The inline build slots of one instance: one per vCPU. With two slots or more one is kept
+    for signed-in and first-party callers, so an anonymous build takes a slot only while two
+    are free."""
+
+    def __init__(self, slots: int | None = None) -> None:
+        self.slots = slots if slots is not None else instance_vcpus()
+        self.reserved = 1 if self.slots >= 2 else 0
+        self._busy = 0
+        self._lock = threading.Lock()
+
+    def try_acquire(self, tier: Tier) -> bool:
+        """Take a slot for a build of `tier`'s caller, or return `False` when none is free to
+        it."""
+        keep = self.reserved if tier is Tier.ANONYMOUS else 0
+        with self._lock:
+            if self.slots - self._busy <= keep:
+                return False
+            self._busy += 1
+            return True
+
+    def release(self) -> None:
+        with self._lock:
+            self._busy -= 1
+
+    @property
+    def busy(self) -> int:
+        return self._busy
+
+
+class OpenWaits:
+    """Each caller's open waits in this process, at most `limit` at once."""
+
+    def __init__(self, limit: int = OPEN_WAITS_PER_CALLER) -> None:
+        self.limit = limit
+        self._open: Counter[str] = Counter()
+        self._lock = threading.Lock()
+
+    @contextmanager
+    def holding(self, caller: str) -> Generator[bool]:
+        """Open a wait for `caller` for the block. Yields `False`, and counts nothing, when the
+        caller already has `limit` open."""
+        with self._lock:
+            admitted = self._open[caller] < self.limit
+            if admitted:
+                self._open[caller] += 1
+        try:
+            yield admitted
+        finally:
+            if admitted:
+                with self._lock:
+                    self._open[caller] -= 1
+                    if not self._open[caller]:
+                        del self._open[caller]
+
+
+@dataclass(frozen=True, kw_only=True)
+class DatasetsRuntime:
+    """What the routes read. `definition_deps` is called inside `request_scope`, under the
+    bound release. `build_rule` is the build-rule revision in the join key."""
+
+    store: DatasetStore
+    job_store: LiveJobStore
+    definition_deps: Callable[[], DefinitionDeps]
+    build_services: BuildServices
+    files: VersionFiles
+    task_client: TaskClient
+    request_scope: Callable[[], AbstractContextManager[object]]
+    settings: DatasetsBuildSettings
+    principals: Principals
+    build_rule: str = DATASETS_CAPABILITY_VERSION
+    slots: InlineSlots = field(default_factory=InlineSlots)
+    waits: OpenWaits = field(default_factory=OpenWaits)
+
+
+class RuntimeNotStarted(Exception):
+    """A route read the runtime before the `/v2` app's lifespan set it."""
+
+
+class RuntimeCell:
+    def __init__(self, runtime: DatasetsRuntime | None = None) -> None:
+        self._runtime = runtime
+
+    def get(self) -> DatasetsRuntime:
+        if self._runtime is None:
+            raise RuntimeNotStarted("the /v2 datasets runtime is read before its lifespan")
+        return self._runtime
+
+    def set(self, runtime: DatasetsRuntime | None) -> None:
+        self._runtime = runtime
+
+
+class _GcsVersionFiles:
+    def __init__(self, *, artifact_store: object, objects: object) -> None:
+        from dfo_apis.stores.artifacts.named import GcsNamedObjects
+        from dfo_apis.stores.artifacts.store import LiveArtifactStore
+
+        assert isinstance(artifact_store, LiveArtifactStore)
+        assert isinstance(objects, GcsNamedObjects)
+        self._store = artifact_store
+        self._objects = objects
+
+    def signed_url(self, object_name: str, *, sha256: str, content_type: str, filename: str) -> str:
+        from dfo_apis.stores.artifacts.store import Tier as StorageTier
+
+        return self._store.signed_location_url(
+            f"sha256:{sha256}",
+            tier=StorageTier.working,
+            bucket=self._objects.bucket,
+            object_name=object_name,
+            ttl=SIGNED_URL_TTL,
+            response_type=content_type,
+            response_disposition=f'attachment; filename="{filename}"',
+        )
+
+    def read(self, object_name: str) -> bytes:
+        return self._objects.read(object_name)
+
+
+@asynccontextmanager
+async def open_live_runtime(cell: RuntimeCell, *, datasets: object) -> AsyncGenerator[None]:
+    """Set `cell` to the runtime built from the Datasets surface's dependency cell `datasets`
+    (`dfo_apis.datasets.doors.deps.DepsCell`) for the block, over a borrow of the shared
+    dataset-store pool. Call it inside the composed app's lifespan, after the Datasets
+    surface's has set its `Deps`."""
+    from dfo_apis.datasets.doors.deps import DepsCell
+    from dfo_apis.datasets.doors.minting.definition import definition_deps
+    from dfo_apis.stores.artifacts.store import LiveArtifactStore
+    from dfo_apis.stores.artifacts.store import Tier as StorageTier
+    from dfo_apis.stores.database.provider import close_shared_pool, shared_pool
+    from dfo_apis.stores.database.store import LiveDatasetStore
+    from dfo_data_tools.indexes.binding.catalogue import bound_catalogue
+    from dfo_data_tools.indexes.binding.release import bound_served_release
+    from dfo_data_tools.indexes.origin_catalogue.serving.service import get_catalogue_service
+    from dfo_data_tools.release.serving.service import get_release_service
+
+    assert isinstance(datasets, DepsCell)
+    bundle = datasets.bundle()
+    artifact_store = bundle.artifact_store
+    if not isinstance(artifact_store, LiveArtifactStore):
+        raise TypeError("the /v2 datasets routes need the live artefact store")
+    objects = artifact_store.named_objects(StorageTier.working)
+    catalogue = get_catalogue_service()
+    release = get_release_service()
+    store = LiveDatasetStore(connections=shared_pool())
+
+    @contextmanager
+    def request_scope() -> Generator[None]:
+        with bound_catalogue(catalogue.snapshot()), bound_served_release(release):
+            yield
+
+    try:
+        cell.set(
+            DatasetsRuntime(
+                store=store,
+                job_store=LiveJobStore(store=store, settings=bundle.settings),
+                definition_deps=lambda: definition_deps(datasets.get(), deadline=None),
+                build_services=BuildServices(store=store, objects=objects),
+                files=_GcsVersionFiles(artifact_store=artifact_store, objects=objects),
+                task_client=bundle.task_client,
+                request_scope=request_scope,
+                settings=bundle.settings,
+                principals=Principals.resolve(settings=bundle.settings),
+            )
+        )
+        yield
+    finally:
+        cell.set(None)
+        close_shared_pool()
+
+
+__all__ = [
+    "OPEN_WAITS_PER_CALLER",
+    "SIGNED_URL_TTL",
+    "DatasetsRuntime",
+    "InlineSlots",
+    "OpenWaits",
+    "RuntimeCell",
+    "RuntimeNotStarted",
+    "VersionFiles",
+    "instance_vcpus",
+    "open_live_runtime",
+]

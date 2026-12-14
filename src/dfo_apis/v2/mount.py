@@ -11,7 +11,7 @@ HSTS, CORS, compression and the request log) run on `/v2` as they do on v1, and 
 from __future__ import annotations
 
 from collections.abc import AsyncGenerator, Callable, Collection
-from contextlib import asynccontextmanager
+from contextlib import AsyncExitStack, asynccontextmanager
 from enum import StrEnum
 
 from fastapi import FastAPI
@@ -21,6 +21,7 @@ from starlette.types import ASGIApp, Receive, Scope, Send
 from dfo_apis.v2.datasets import datasets_router
 from dfo_apis.v2.jobs import jobs_router
 from dfo_apis.v2.problems import include_routes, install_problem_handlers
+from dfo_apis.v2.runtime import DatasetsRuntime, RuntimeCell, open_live_runtime
 from dfo_apis.v2.service import ServedRelease, service_router
 from dfo_data_tools.platform.web.app import within_prefix
 
@@ -36,32 +37,56 @@ class RouteGroup(StrEnum):
 
 
 def build_v2_app(
-    groups: Collection[RouteGroup], *, release_id: Callable[[], str | None] | None = None
+    groups: Collection[RouteGroup],
+    *,
+    release_id: Callable[[], str | None] | None = None,
+    datasets: DatasetsRuntime | None = None,
+    datasets_deps: object | None = None,
+    allowed_origins: Collection[str] = (),
 ) -> FastAPI:
     """The `/v2` app serving `groups`.
 
     `release_id` returns the id of the graph release the process serves. When it is omitted
     and the service group mounts, the app acquires the process's release service for its
     lifespan and reads the id from it.
+
+    The datasets and jobs groups read `datasets`, the runtime a test passes. Omitted, the app's
+    lifespan builds the live runtime from `datasets_deps`, the Datasets surface's dependency
+    cell (`runtime.open_live_runtime`), and its startup fails without one. `allowed_origins` is
+    the first-party allow-list route 8's `Origin` check reads.
     """
     served: ServedRelease | None = None
     if RouteGroup.SERVICE in groups and release_id is None:
         served = ServedRelease()
         release_id = served.release_id
-    app = FastAPI(
-        openapi_url=None,
-        docs_url=None,
-        redoc_url=None,
-        lifespan=served.lifespan if served is not None else None,
-    )
+    builds = RouteGroup.DATASETS in groups or RouteGroup.JOBS in groups
+    origins = frozenset(allowed_origins)
+    cell = RuntimeCell(datasets)
+    live = builds and datasets is None
+
+    @asynccontextmanager
+    async def lifespan(app: FastAPI) -> AsyncGenerator[None]:
+        async with AsyncExitStack() as stack:
+            if served is not None:
+                await stack.enter_async_context(served.lifespan(app))
+            if live:
+                if datasets_deps is None:
+                    raise RuntimeError(
+                        "the /v2 datasets and jobs groups need the Datasets surface "
+                        "(DFO_DATASETS_SURFACE)"
+                    )
+                await stack.enter_async_context(open_live_runtime(cell, datasets=datasets_deps))
+            yield
+
+    app = FastAPI(openapi_url=None, docs_url=None, redoc_url=None, lifespan=lifespan)
     install_problem_handlers(app)
     if RouteGroup.SERVICE in groups:
         assert release_id is not None  # set above whenever the service group mounts
         include_routes(app, service_router(release_id=release_id))
     if RouteGroup.DATASETS in groups:
-        include_routes(app, datasets_router())
+        include_routes(app, datasets_router(cell, allowed_origins=origins))
     if RouteGroup.JOBS in groups:
-        include_routes(app, jobs_router())
+        include_routes(app, jobs_router(cell))
     app.state.route_groups = frozenset(groups)
     return app
 

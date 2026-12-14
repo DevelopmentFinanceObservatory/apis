@@ -8,6 +8,7 @@ import hashlib
 import io
 import time
 from collections.abc import Mapping
+from dataclasses import dataclass
 from datetime import UTC, datetime
 
 import pyarrow.parquet as pq
@@ -15,13 +16,14 @@ import pytest
 from dfo_frame_grammar import mint_content_version, stream_frame_sha256
 
 from dfo_apis.datasets.doors.worker.v2_jobs import job_problem
-from dfo_apis.datasets.serving.builds.build import JobProgress
+from dfo_apis.datasets.serving.builds.build import JobProgress, under_recorded_window
 from dfo_apis.datasets.serving.builds.files import write_version_files
 from dfo_apis.datasets.serving.builds.version_id import base_version_id
 from dfo_apis.datasets.serving.operations.jobs import Job
 from dfo_apis.stores.artifacts.named import GcsNamedObjects, ObjectNameTaken
 from dfo_data_tools.indexes.series_coverage.coverage_types import Estimate
 from dfo_data_tools.materialise.vocabulary.progress import MaterialisationCancelled
+from dfo_data_tools.materialise.vocabulary.window import RequestedWindow
 from dfo_data_tools.platform.wire.problem import Cause, ProblemSpec
 from tests.apis.datasets._frame_chunks import frame_chunks_of
 from tests.apis.stores.artifacts.conftest import FakeGCSClient
@@ -257,3 +259,29 @@ class TestJobProblem:
         spec = ProblemSpec(status=422, code="over_ceiling", retryable=False)
 
         assert job_problem(spec)["action"] == "fix"
+
+
+@dataclass(frozen=True)
+class _Request:
+    """The one field of a `MaterialisationRequest` `under_recorded_window` reads."""
+
+    window: RequestedWindow
+
+
+@pytest.mark.parametrize(
+    ("window", "recorded", "end_year"),
+    [
+        (
+            RequestedWindow("range", 2000, 2026, end_unstated=True),
+            {"window": {"end_year": 2024}},
+            2024,
+        ),
+        (RequestedWindow("range", 2000, 2026), {"window": {"end_year": 2024}}, 2026),
+        (RequestedWindow("range", 2000, 2026, end_unstated=True), {"window": None}, 2026),
+        (RequestedWindow("latest"), {"window": {"end_year": 2024}}, None),
+    ],
+)
+def test_a_rebuild_reads_an_open_range_to_the_recorded_end(window, recorded, end_year) -> None:
+    (rebuilt,) = under_recorded_window([_Request(window)], recorded)  # ty: ignore[invalid-argument-type]
+    assert rebuilt.window.end_year == end_year
+    assert rebuilt.window.start_year == window.start_year

@@ -9,7 +9,9 @@ claim's attempt. An exception it raises leaves the lease to lapse, and the job's
 
 `run_build_job` resolves the job's dataset to its served definition and requests as a
 retrieval does (`minting.definition.resolve_spec_requests`), then builds and publishes its
-version (`builds.build.build_and_publish`), writing progress every
+version. A `rebuild:cv_...` job reads under the window end the named version recorded
+(`build.under_recorded_window`), so unchanged upstream data return the same `cv_`; a job whose
+version row is gone fails with `404 dataset_unknown`. It builds and publishes (`builds.build.build_and_publish`), writing progress every
 `build.PROGRESS_WRITE_SECONDS`. A refusal fails the job with the problem the synchronous call
 would answer (`job_problem` of `classify_definition_exception`), an unclassified failure with
 `internal_error`. An attempt that lost its job stops at its next chunk and writes nothing more.
@@ -25,15 +27,31 @@ from dfo_apis.datasets.doors.minting.definition import (
     classify_definition_exception,
     resolve_spec_requests,
 )
-from dfo_apis.datasets.serving.builds.build import BuildServices, JobProgress, build_and_publish
+from dfo_apis.datasets.serving.builds.build import (
+    BuildServices,
+    JobProgress,
+    build_and_publish,
+    under_recorded_window,
+)
 from dfo_apis.datasets.serving.builds.publication import Refused, Superseded
 from dfo_apis.datasets.serving.operations.jobs import INTERNAL_ERROR, Job, JobKind, JobStore
 from dfo_apis.datasets.serving.reads.definition_deps import DefinitionDeps
+from dfo_apis.stores.database import v2_versions
 from dfo_data_tools.materialise.vocabulary.progress import MaterialisationCancelled
 from dfo_data_tools.platform.wire.codes import bound_registry_endpoint
 from dfo_data_tools.platform.wire.problem import ProblemSpec, log_problem
 
 logger = logging.getLogger(__name__)
+
+REBUILD_MODE_PREFIX = "rebuild:"
+
+# The problem a rebuild job of a version whose row is gone fails with.
+VERSION_GONE: Mapping[str, object] = {
+    "status": 404,
+    "code": "dataset_unknown",
+    "action": "fix",
+    "detail": "The version to rebuild is no longer stored.",
+}
 
 
 class JobRunner(Protocol):
@@ -62,10 +80,20 @@ def run_build_job(
 ) -> None:
     """Builds and publishes the version a claimed `build` job asks for, as the module
     docstring describes."""
+    window_end: Mapping[str, object] | None = None
+    if job.mode.startswith(REBUILD_MODE_PREFIX):
+        with services.store.transaction() as tx:
+            recorded = v2_versions.get_version(tx, job.mode.removeprefix(REBUILD_MODE_PREFIX))
+        if recorded is None or recorded.dataset_id != job.dataset:
+            job_store.fail(job.id, attempt=job.attempt_count, problem=VERSION_GONE)
+            return
+        window_end = recorded.window_end
     progress = JobProgress(job=job, job_store=job_store)
     try:
         with progress.writing():
             stored, requests = resolve_spec_requests(spec_id=job.dataset, deps=deps)
+            if window_end is not None:
+                requests = under_recorded_window(requests, window_end)
             outcome = build_and_publish(
                 job=job,
                 stored=stored,
@@ -127,4 +155,11 @@ def _fail(job: Job, *, job_store: JobStore, exc: Exception) -> None:
 
 JOB_RUNNERS: Mapping[JobKind, JobRunner] = {"build": run_build_job}
 
-__all__ = ["JOB_RUNNERS", "JobRunner", "job_problem", "run_build_job"]
+__all__ = [
+    "JOB_RUNNERS",
+    "REBUILD_MODE_PREFIX",
+    "VERSION_GONE",
+    "JobRunner",
+    "job_problem",
+    "run_build_job",
+]

@@ -239,16 +239,21 @@ def all_surfaces() -> list[Surface]:
     ]
 
 
-def deployed_surfaces(*, datasets_settings: DatasetsBuildSettings | None = None) -> list[Surface]:
+def deployed_surfaces(
+    *,
+    datasets_settings: DatasetsBuildSettings | None = None,
+    datasets: DatasetsLink | None = None,
+) -> list[Surface]:
     """Return enabled surfaces in mount order for `create_app()` to compose. The Datasets
-    surface runs under `datasets_settings`, read from the environment when omitted."""
+    surface runs under `datasets_settings`, read from the environment when omitted, and shares
+    `datasets`, a new link when omitted."""
     rate_cache = RateTableCache()
     flags = _SurfaceFlags()
     # Reserve the last minute of the startup probe for provisioning and required surfaces.
     deadline = time.monotonic() + 180.0 if flags.warm_cold_fallback else None
     shared = _Shared(
         rate_cache=rate_cache,
-        datasets=datasets_link() if flags.datasets_surface else None,
+        datasets=(datasets or datasets_link()) if flags.datasets_surface else None,
         datasets_settings=datasets_settings,
         warm_before_ready=flags.warm_before_ready,
         graph_cold_on_missing=flags.graph_cold_on_missing,
@@ -328,12 +333,14 @@ def create_app() -> FastAPI:
         app = build_worker_app()
     else:
         settings: DatasetsBuildSettings | None = None
+        link: DatasetsLink | None = None
         if flags.datasets_surface:
             from dfo_apis.datasets.runtime.config import DatasetsBuildSettings
 
             settings = DatasetsBuildSettings.from_env()
+            link = datasets_link()
         app = platform_create_app(
-            deployed_surfaces(datasets_settings=settings),
+            deployed_surfaces(datasets_settings=settings, datasets=link),
             caller_settings=settings.caller if settings is not None else None,
             # One `DFO_CORS_ORIGINS` allowlist applies to every mounted surface.
             cors_origins=parse_cors_origins(),
@@ -343,7 +350,16 @@ def create_app() -> FastAPI:
         if groups := v2_route_groups():
             from dfo_apis.v2.mount import RouteGroup, build_v2_app, mount_v2
 
-            mount_v2(app, build_v2_app([RouteGroup(group) for group in groups]))
+            # The datasets and jobs groups read the Datasets surface's `Deps`, and route 8's
+            # `Origin` check reads the `DFO_CORS_ORIGINS` allow-list.
+            mount_v2(
+                app,
+                build_v2_app(
+                    [RouteGroup(group) for group in groups],
+                    datasets_deps=link.cell if link is not None else None,
+                    allowed_origins=parse_cors_origins(),
+                ),
+            )
         if flags.warm_before_ready:
             _install_readiness(app)
     log_event(
