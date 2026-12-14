@@ -90,6 +90,7 @@ from dfo_apis.search.render.parts.role_scope_warning import role_scope_defaulted
 from dfo_apis.search.render.phrases.labels import join_labels
 from dfo_apis.search.scope.sources import read_provenances
 from dfo_apis.search.scope.tables import ScopeFacts
+from dfo_apis.stores.specs.runtime import legacy_member_document
 from dfo_data_tools.indexes.binding.catalogue import bound_catalogue, pinned_reads, scoped_reads
 from dfo_data_tools.indexes.code_index.model.composites import (
     DECLARED_COMPOSITES,
@@ -276,7 +277,9 @@ def table_document(identity: BaseIdentity, index: CodeIndex) -> dict[str, object
     set on. None for a composite whose components cannot be derived."""
     try:
         return dict(
-            table_identity(index, identity.model_dump(mode="json", exclude_none=True)).identity
+            table_identity(
+                index, legacy_member_document(identity.model_dump(mode="json", exclude_none=True))
+            ).identity
         )
     except CompositeNotServable:
         return None
@@ -376,6 +379,7 @@ def served_components(
     Raises `dfo_data_tools.indexes.code_index.model.composites.CompositeNotServable` as
     `component_identities` does, and `ValueError` for an identity that binds no
     composite."""
+    identity = legacy_member_document(identity)
     components = component_identities(facts.index, identity)
     if components is None:
         raise ValueError("the identity binds no composite provenance")
@@ -903,7 +907,7 @@ def composite_components(identity: BaseIdentity, *, facts: ScopeFacts) -> list[C
     role, the table it reads, the years it serves and its identity; None for an identity
     that binds no composite. Raises `dfo_data_tools.indexes.code_index.model.composites.CompositeNotServable` as
     `component_identities` does."""
-    document = identity.model_dump(mode="json", exclude_none=True)
+    document = legacy_member_document(identity.model_dump(mode="json", exclude_none=True))
     if component_identities(facts.index, document) is None:
         return None
     return _components(served_components(document, facts=facts))
