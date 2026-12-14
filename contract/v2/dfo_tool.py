@@ -267,9 +267,12 @@ def render_problem(api: Api, body: dict) -> str:
         how = ""
     if body["code"] == "version_withdrawn":
         lines.append(WITHDRAWN_NOTE)
-    lines.append(
-        ACTION_LINE[body["action"]].format(retry_after=body.get("retry_after", "?"), how=how)
-    )
+    if body["action"] == "retry" and "retry_after" not in body:
+        lines.append("Action retry: retry later.")
+    else:
+        lines.append(
+            ACTION_LINE[body["action"]].format(retry_after=body.get("retry_after"), how=how)
+        )
     return "\n".join(lines)
 
 
@@ -300,7 +303,7 @@ def departure_line(d: dict, detail: bool) -> str:
 def part_lines(api: Api, p: dict, step: int, shown_part: dict) -> list[str]:
     """The lines of one part. `shown_part` is the part as the MCP page has it."""
     detail = step < 2
-    sentence = p.get("sentence") or ""
+    sentence = p.get("sentence") or p.get("question") or ""
     if step >= 5 and len(sentence) > 160:
         sentence = sentence[:159] + "…"
     head = f"Part {p['index'] + 1} ({p['status']})"
@@ -320,17 +323,24 @@ def part_lines(api: Api, p: dict, step: int, shown_part: dict) -> list[str]:
     else:
         lines += [departure_line(d, detail) for d in departures]
     cands = p.get("candidates") or []
+    shown_candidates = (
+        len(cands)
+        if len(cands) == p.get("candidates_total", len(cands)) and len(cands) > 3 and step == 0
+        else min(3, len(cands))
+    )
     if cands and step >= 3:
         lines.append("  - candidates: " + ", ".join(c["dataset"]["id"] for c in cands[:3]))
     else:
-        for c in cands[:3]:
+        for c in cands[:shown_candidates]:
             reason = f" ({c['reason']})" if c.get("reason") else ""
             lines.append(
                 f"  - candidate {c['dataset']['id']}: {fence(c.get('sentence', ''))}{reason}"
             )
     total = p.get("candidates_total", len(cands))
-    if total > 3:
-        lines.append(f"  - and {total - 3} more candidates ({total} in all)")
+    if total > shown_candidates:
+        lines.append(
+            f"  - and {total - shown_candidates} more candidates ({total} in all). List them with search {compact({'question': sentence})}"
+        )
     if p.get("alternatives"):
         shown = len(shown_part.get("alternatives", []))
         lines.append(
@@ -397,7 +407,10 @@ def render_answer(
                 continue
             counts = []
             if p.get("candidates"):
-                counts.append(f"{p.get('candidates_total', len(p['candidates']))} candidates")
+                subject = p.get("question") or p["sentence"]
+                counts.append(
+                    f"{p.get('candidates_total', len(p['candidates']))} candidates. List them with search {compact({'question': subject})}"
+                )
             counts.append(f"{len(p.get('assumptions') or [])} assumptions")
             one = f"Part {p['index'] + 1} ({p['status']}) {(p.get('dataset') or {}).get('id', '')} {', '.join(counts)}"
             out.append(re.sub(r"\s+", " ", one))
@@ -460,8 +473,10 @@ def mcp_page(ans: dict) -> dict:
         reduced = {"index": part["index"], "status": part["status"]}
         if part.get("dataset"):
             reduced["dataset"] = {"id": part["dataset"]["id"]}
-        if part.get("sentence"):
-            reduced["sentence"] = part["sentence"]
+        for key in ("sentence", "question"):
+            if part.get(key):
+                reduced[key] = part[key]
+                break
         if part.get("alternatives_truncated"):
             reduced["alternatives_truncated"] = True
         page["parts"][i] = reduced
@@ -508,10 +523,11 @@ def series_line(s: dict) -> str:
         for k in ("first", "latest", "lowest", "highest")
         if s.get(k)
     ]
-    change = f"change {s.get('change_value')}" + (
-        f" (relative {s['change']})" if s.get("change") is not None else ""
-    )
-    return f"- {fence(s['label'])}, {s.get('unit', '')}: " + ", ".join(parts) + f", {change}"
+    if s.get("change_value") is not None:
+        parts.append(f"change {s['change_value']}")
+    if s.get("change") is not None:
+        parts.append(f"relative {s['change']}")
+    return f"- {fence(s['label'])}, {s.get('unit', '')}: " + ", ".join(parts)
 
 
 def series_lines(series: list[dict]) -> list[str]:
@@ -530,6 +546,7 @@ def series_lines(series: list[dict]) -> list[str]:
             or end["period"] != last["period"]
             or s.get("lowest") not in (start, end)
             or s.get("highest") not in (start, end)
+            or s.get("change_value") is None
             or s.get("change") is None
         ):
             return [series_line(item) for item in series]
@@ -632,8 +649,8 @@ def rebuild_lines(body: dict) -> list[str]:
         return []
     if body.get("rows_changed") is True:
         lines = [
-            "The expired version was rebuilt. The figures changed.",
-            "The earlier rows were deleted, so individual changes cannot be shown.",
+            "The expired version was rebuilt. The rows differ. DFO cannot tell whether the figures changed.",
+            "A renamed identifier alone can change a row. The earlier rows were deleted, so individual changes cannot be shown.",
         ]
     elif body.get("rows_changed") is False:
         lines = [
@@ -965,9 +982,15 @@ def tool_chart(api: Api, args: dict) -> tuple[str, Any, dict | None]:
             return render_problem(api, read.json()), read.json(), None
         etag = read.headers["etag"]
         if read.json()["revision"] != args["revision"]:
-            raise ToolError(
-                "edit_conflict", "The component changed since you read it.", current=etag
+            err = ToolError(
+                "edit_conflict",
+                f"The component changed. Current revision {read.json()['revision']}.",
+                current=etag,
             )
+            err.body["next"] = [
+                {"method": "GET", "tool": "describe", "href": f"/v2/components/{args['component']}"}
+            ]
+            raise err
         r = api.request(
             "PATCH",
             f"/v2/components/{args['component']}",
@@ -1170,7 +1193,28 @@ def fit(text: str) -> tuple[str, dict | None]:
     note = "\n… cut at 2,000 characters; the rest is in structuredContent."
     lines = text.split("\n")
     while lines and len("\n".join(lines)) + len(note) > LIMIT:
-        lines.pop()
+        # Keep warnings, comparisons, recovery calls and the identity of each choice.
+        for i in reversed(range(len(lines))):
+            if (
+                not lines[i].startswith(
+                    (
+                        "Warning ",
+                        "Stale:",
+                        "Next:",
+                        "Action ",
+                        "Part ",
+                        "The expired version",
+                        "Changed inputs:",
+                        "Dataset ",
+                        "Text in ",
+                    )
+                )
+                and "List them with search" not in lines[i]
+            ):
+                lines.pop(i)
+                break
+        else:
+            raise ToolError("internal_error", "Required guidance exceeds the text limit.")
     out = "\n".join(lines) + note
     return out, {
         "step": "lines",
@@ -1223,13 +1267,23 @@ def main() -> None:
         tool_problem = e.body["code"]
         text, structured = render_problem(api, e.body), e.body
     except httpx.HTTPError as e:
+        tool_problem = "transport_error"
         text, structured = (
             f"Problem service_unavailable (action retry): the service did not answer ({e}).",
             None,
         )
+    except Exception as e:
+        tool_problem = "internal_error"
+        structured = None
+        text = f"Tool failure: {type(e).__name__}: {e}"
     text = visible(text)
-    if ns.tool != "get_skill" and cut is None:
-        text, cut = fit(text)
+    if ns.tool != "get_skill" and len(text) > LIMIT:
+        try:
+            text, cut = fit(text)
+        except ToolError as e:
+            tool_problem = e.body["code"]
+            structured = e.body
+            text = e.body["detail"]
     if "«" not in text:
         text = text.replace(LEGEND + "\n", "")
     print(text)

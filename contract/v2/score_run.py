@@ -67,7 +67,7 @@ def main(world: str) -> dict:
                     "call": i + 1,
                     "tool": t["tool"],
                     "code": t["tool_problem"],
-                    "action": t["structuredContent"]["action"],
+                    "action": (t["structuredContent"] or {}).get("action"),
                     "request": "tool validation after HTTP"
                     if t["http"]
                     else "tool arguments (no HTTP call)",
@@ -117,10 +117,38 @@ def main(world: str) -> dict:
                         too_soon.append({**entry, "retry_after": h["retry_after"]})
                     break
                 waited += tools[j].get("sim_elapsed_s", 0)
+    faults = []
+    if not tools or sum(per_call) != len(http):
+        faults.append("Missing or incomplete tool log")
+    for h in http:
+        code = h.get("code")
+        if code == "internal_error" or (
+            h["status"] >= 500
+            and not (
+                (
+                    h["status"] == 503
+                    and code in {"capacity_exhausted", "model_unavailable"}
+                    and world.startswith("J-")
+                )
+                or (h["status"] == 501 and code == "mock_miss")
+            )
+        ):
+            faults.append(f"Unexpected response {h['status']} {code}")
+    sizes = []
+    for t in tools:
+        size = len(json.dumps(t["structuredContent"], ensure_ascii=False, separators=(",", ":")))
+        sizes.append(size)
+        if size > 6000 or (t["tool"] != "get_skill" and len(t["text"]) > 2000):
+            faults.append("Response exceeds the contract limit")
+        if t.get("tool_problem") in {"internal_error", "transport_error"}:
+            faults.append(t["tool_problem"])
     numbers, dates = figures([t["text"] for t in tools])
     texts = [t["text_length"] for t in tools if t["tool"] != "get_skill"]
     return {
         "world": world,
+        "eligible": not faults and not any(h.get("code") == "mock_miss" for h in http),
+        "faults": faults,
+        "largest_structured": max(sizes, default=0),
         "tool_calls": len(tools),
         "tools": dict(Counter(t["tool"] for t in tools)),
         "http_calls": len(http),
@@ -137,7 +165,9 @@ def main(world: str) -> dict:
         "largest_text_note": "get_skill is exempt from the cap and not counted",
         "texts_over_2000": sum(t["text_length"] > 2000 for t in tools if t["tool"] != "get_skill"),
         "cut_events": [
-            {"call": i + 1, "tool": t["tool"], **t["cut"]} for i, t in enumerate(tools) if t["cut"]
+            {"call": i + 1, "tool": t["tool"], **t["cut"]}
+            for i, t in enumerate(tools)
+            if t.get("cut")
         ],
         "numbers_in_texts": numbers,
         "dates_in_texts": dates,
@@ -147,4 +177,6 @@ def main(world: str) -> dict:
 if __name__ == "__main__":
     if len(sys.argv) != 2:
         sys.exit("usage: score_run.py <world>")
-    print(json.dumps(main(sys.argv[1]), indent=1, ensure_ascii=False))
+    result = main(sys.argv[1])
+    print(json.dumps(result, indent=1, ensure_ascii=False))
+    sys.exit(0 if result["eligible"] else 1)

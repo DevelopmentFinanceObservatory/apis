@@ -4,8 +4,8 @@ info:
   version: 2.0.0-preview
   description: The preview HTTP API for answers, datasets, versions, jobs, nodes, and components.
 externalDocs:
-  description: Original contract design and section references
-  url: https://github.com/DevelopmentFinanceObservatory/apis/blob/6f9e217299c9d69e009b317f5533014b36f2381a/docs/design-review/05-target-contract.md
+  description: Contract design and section references
+  url: https://github.com/DevelopmentFinanceObservatory/apis/blob/6eb790a431499ad90ce1093e3b84aeb150b373a1/docs/design-review/05-target-contract.md
 servers:
   - url: https://api.developmentfinance.org
 x-request-checks:
@@ -1650,6 +1650,11 @@ components:
       - index
       - status
       - candidates
+      anyOf:
+        - required: [question]
+          properties: { question: { type: string, minLength: 1 } }
+        - required: [sentence]
+          properties: { sentence: { type: string, minLength: 1 } }
       properties:
         index: *id001
         question: *id002
@@ -2344,12 +2349,12 @@ components:
       type: object
       additionalProperties: false
       required: [as, op, input, by]
-      description: The first limit members of input by by at period.
+      description: Rank entities identified by the input roles by their measured value at the selected period.
       properties:
         as: { type: string }
         op: { const: rank }
         input: { type: string }
-        by: { type: string }
+        by: { type: string, const: value, description: Rank by measured value. The input roles identify the entities. }
         order: { type: string, enum: [asc, desc] }
         limit: { type: integer, minimum: 1 }
         period: { $ref: "#/components/schemas/DerivePeriod" }

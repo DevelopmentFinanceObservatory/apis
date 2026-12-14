@@ -81,6 +81,7 @@
      {
       "index": 1,
       "status": "candidates",
+      "question": "Debt service for Kenya since 2010",
       "candidates": [
        {
         "dataset": {
@@ -226,6 +227,7 @@
      {
       "index": 4,
       "status": "candidates",
+      "question": "Tax revenue for Kenya since 2010",
       "candidates": [
        {
         "dataset": {
@@ -414,6 +416,7 @@
      {
       "index": 0,
       "status": "candidates",
+      "question": "Debt service for Kenya since 2010",
       "candidates": [
        {
         "dataset": {
@@ -624,6 +627,7 @@
      {
       "index": 0,
       "status": "candidates",
+      "question": "Tax revenue for Kenya since 2010",
       "candidates": [
        {
         "dataset": {
@@ -804,6 +808,7 @@
      {
       "index": 1,
       "status": "candidates",
+      "question": "Debt service for Kenya since 2010",
       "candidates": [
        {
         "dataset": {
@@ -949,6 +954,7 @@
      {
       "index": 4,
       "status": "candidates",
+      "question": "Tax revenue for Kenya since 2010",
       "candidates": [
        {
         "dataset": {
@@ -1119,6 +1125,7 @@
    "part": {
     "index": 1,
     "status": "candidates",
+    "question": "Debt service for Kenya since 2010",
     "candidates": [
      {
       "dataset": {
@@ -1286,6 +1293,7 @@
    "part": {
     "index": 4,
     "status": "candidates",
+    "question": "Tax revenue for Kenya since 2010",
     "candidates": [
      {
       "dataset": {

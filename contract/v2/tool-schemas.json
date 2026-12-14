@@ -463,7 +463,7 @@
                     "input",
                     "by"
                   ],
-                  "description": "The first limit members of input by by at period.",
+                  "description": "Rank entities identified by the input roles by their measured value at the selected period.",
                   "properties": {
                     "as": {
                       "type": "string"
@@ -475,7 +475,9 @@
                       "type": "string"
                     },
                     "by": {
-                      "type": "string"
+                      "type": "string",
+                      "const": "value",
+                      "description": "Rank by measured value. The input roles identify the entities."
                     },
                     "order": {
                       "type": "string",
