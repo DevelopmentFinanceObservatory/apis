@@ -8,7 +8,9 @@ request (one naming each observation group's native currency, which converts no 
 the traced native unit ref with no conversion block, as live does.
 
 The path id resolves to the served ids the registry binds to it, and a version recorded under
-the posted id itself answers too (`doors.snapshot.read_under_served_id`). Refusals follow the
+the posted id itself answers too (`doors.snapshot.read_under_served_id`). A version the v1
+records do not have answers from its `datasets.v2_version` row, its stored frame the row's
+canonical Parquet (`serving.builds.stored_v2`). Refusals follow the
 snapshot door (`read_stored_version`): `spec_not_found`, `identity_quarantined`,
 `snapshot_not_found`, `snapshot_revoked` before expiry, and `artifact_expired` once no listable
 rendering is servable. A derived version (`base_content_version` set: a groupby collapse or a
@@ -72,6 +74,7 @@ from dfo_apis.datasets.render.renditions import (
 )
 from dfo_apis.datasets.runtime.delivery import record_rows_served, record_version
 from dfo_apis.datasets.runtime.timings import door_call, phase, run_with_timings
+from dfo_apis.datasets.serving.builds.stored_v2 import V2FileLocation, read_v2_file, v1_or_v2
 from dfo_apis.datasets.serving.reads.snapshots import (
     read_stored_version,
     read_under_served_id,
@@ -341,7 +344,13 @@ def load_series_reads(
     stay under the reservation, shrunk to them, until the preview is assembled
     (`read_snapshot_observations`)."""
     with phase("frame_load"):
-        data = deps.artifact_store.get(artifact_digest=frame.artifact_digest, tier=Tier(frame.tier))
+        if isinstance(frame, V2FileLocation):
+            assert deps.v2_files is not None, "a v2 location is read only with v2 files bound"
+            data = read_v2_file(deps.v2_files, frame)
+        else:
+            data = deps.artifact_store.get(
+                artifact_digest=frame.artifact_digest, tier=Tier(frame.tier)
+            )
     with phase("frame_decode"):
         columns, rows = stored_frame_rows(
             data, media_type=frame.media_type, digest=frame.artifact_digest
@@ -415,17 +424,24 @@ def _snapshot_observations(
     """`read_snapshot_observations`, its frame read reserved on `reservation`, which the
     caller closes once this returns and the decoded groups are freed."""
     read_at = deps.now()
-    stored = read_under_served_id(
-        id=id,
-        spec_reader=deps.spec_reader,
-        read=lambda subject_id, subject_ids: read_stored_version(
-            id=subject_id,
-            content_version=content_version,
-            spec_reader=None,
-            snapshot_reader=deps.snapshot_reader,
-            now=read_at,
-            revoked_under=subject_ids,
+    stored = v1_or_v2(
+        lambda: read_under_served_id(
+            id=id,
+            spec_reader=deps.spec_reader,
+            read=lambda subject_id, subject_ids: read_stored_version(
+                id=subject_id,
+                content_version=content_version,
+                spec_reader=None,
+                snapshot_reader=deps.snapshot_reader,
+                now=read_at,
+                revoked_under=subject_ids,
+            ),
         ),
+        lambda stored: stored,
+        files=lambda: deps.v2_files,
+        id=id,
+        content_version=content_version,
+        now=lambda: read_at,
     )
     if stored.version.base_content_version is not None:
         raise ObservationsUnavailable(
