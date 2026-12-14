@@ -1,20 +1,17 @@
 """The bounded summary of an analysis answer: the rule that turns the full summary of
 a verb call into the bounded one `POST /datasets/analysis` serves.
 
-A full summary states its engine result under `result`, every list whole. Its bounded
-form (`bound_result`) states the result under `bounded`, each field declared in
-`SUMMARY_TABLE` for the summary's kind and bounded by the field's rule, and carries
-the three caps under `CAP_STAMPS`. A field the table does not declare is not stated,
-so every list in a bounded summary has a declared bound. Every other member of the
-summary is kept as given.
+In a full summary, `result` includes complete lists. `bound_result` replaces
+`result` with `bounded`. It keeps only the fields in `SUMMARY_TABLE` for that
+kind of summary, applies the field rules below and adds the three caps in
+`CAP_STAMPS`. Other summary members stay unchanged.
 
-The caps:
+The caps limit how many entries appear.
 
-- `LIST_CAP` (20) entries of a per-row list, and of a list with one entry per column,
-  role or party;
-- `NAMED_CAP` (5) entries of a list of what a two-sided or paired result leaves out;
-- `PERIOD_CAP` (100) periods of a list with one entry per period, rank blocks
-  included, and shares per key of a keyed `share_of`.
+- `LIST_CAP` (20) applies to lists by row, column, role or party.
+- `NAMED_CAP` (5) limits the omissions shown for two-sided or paired results.
+- `PERIOD_CAP` (100) applies to lists by period, including rank blocks and
+  the shares for a key in a keyed `share_of`.
 
 The rules, each `FieldBound.rule`:
 
@@ -40,7 +37,7 @@ The rules, each `FieldBound.rule`:
   block states its `count` of ranks and shows its first `LIST_CAP`; under
   `partition_by` it shows the ranks `preview_counts` shares across its partitions,
   states `partition_count` and `omitted_partition_count`, and names its first
-  `LIST_CAP` shown and omitted partitions with each one's count. `entity_ranks` holds
+  `LIST_CAP` shown and omitted partitions with each one's count. `entity_ranks` contains
   the ranks the shown blocks show, in list order, and `kept_rank_count` counts the
   ranks within `limit`. When the full result states `entities_summable`
   (`SUMMABLE_MEMBER`), each shown block, and each partition it shows, states the
@@ -60,18 +57,16 @@ Rank totals: a rank's engine states `entities_summable` true when its ranked val
 add up to a total: the measure is additive across entities and no two ranked entities
 overlap. No party total (such as "DAC countries") is ranked beside another party of its
 column, and places sit at one level. One entity overlaps nothing, so a lone party total
-is summable. The
-bound states it nowhere (`dropped`) and gives each shown block and each partition a
-block shows four members, over the ranks the block or partition holds, those past
-`limit` included:
+is summable. The bound drops `entities_summable` and reports four members
+for every visible block and partition. They cover ranks beyond `limit` too.
 
-- `ranked_total`: the correctly rounded sum (`math.fsum`) of the `value` of every rank;
-- `kept_total`: the same sum over the ranks within `limit`;
+- `ranked_total`: the correctly rounded sum (`math.fsum`) of the `value` of every rank.
+- `kept_total`: the same sum over the ranks within `limit`.
 - `ranked_count`: how many ranks `ranked_total` sums. A block's `count` counts its
   ranks within `limit`, so `ranked_count` is at least `count`. A block's ranks are
   (entity, partition) entries, so under `partition_by` one entity may appear in
-  several and count once in each;
-- `negative_count`: how many of those ranks hold a negative `value`.
+  several and count once in each.
+- `negative_count`: how many of those ranks have a negative `value`.
 
 Both totals are null when `entities_summable` is false, and both are null when either
 sum is not a finite number: past the float range, where `math.fsum` raises
@@ -87,8 +82,8 @@ among exactly the values that enter that denominator: across partitions for a bl
 total, within the partition for a partition's. When `ranked_total` is 0, negative or
 null, or `negative_count` is above 0, a reader states the totals without shares.
 
-A result that does not state `entities_summable` gives no block or partition these
-members, so a reader takes an absent member as null. `check_wire_summary` refuses
+Without `entities_summable`, blocks and partitions omit all four members.
+Readers treat absence as null. `check_wire_summary` refuses
 (`rank_totals_invalid`) a block or partition stating some of the four members and not
 the others, a summary where some blocks or partitions state them and others do not,
 totals other than two finite numbers or two nulls, a count other than an integer of at
@@ -98,26 +93,25 @@ equals `ranked_count`, and a `kept_total` below 0 or above `ranked_total` when
 `negative_count` is 0. Both comparisons allow a difference within a relative tolerance
 of 1e-9 or an absolute one of 1e-9.
 
-Series points: a per-period list (`FieldBound.series`) states `series_points` beside
-it, read from the whole list in the pass that cuts it: an aggregate's
-`group_summaries` when it groups by `time_period`, a `compare`'s `period_comparisons`,
-a `sum_of`'s `period_sums`, a `quotient_of`'s `period_quotients`, a `share_of`'s
-`period_shares` and a paired result's `cells`. The entries fall into series by key: an
-entry's `key`, `[]` when it states none, or, for an aggregate, the pairs of its
-`group_key` other than `time_period`. `series_points` holds one object per key, in the
-order the keys first appear in the list:
+Key points. A per-period list (`FieldBound.series`) has a companion
+`series_points` field. The cut computes these points over the full list.
+Eligible lists include an aggregate's `group_summaries` grouped by
+`time_period`, `period_comparisons`, `period_sums`, `period_quotients`,
+`period_shares` and paired `cells`. Each entry groups by `key`, defaulting
+to `[]`. Aggregates group by all `group_key` pairs except `time_period`.
+The field contains one object per key, ordered by first appearance.
 
-- `key`: the series' key;
-- `count`: how many entries of the list the key holds;
-- `first` and `latest`: its entries of the earliest and the latest period;
+- `key`: the grouping key.
+- `count`: the number of entries for this key.
+- `first` and `latest`: its entries of the earliest and the latest period.
 - `lowest` and `highest`: its entries of the least and the greatest measure, signed
   (`value`, `delta`, `quotient` or `percent`).
 
-Each of the four is an entry of the list as the list states it, so a reader prints the
-series' figures however the list is cut, and derives a change from the first and
-latest it prints. Periods compare as strings. An extreme that ties goes to the
-earliest period, as `get_data`'s series statistics pick it, and two entries of one key
-and period to the earlier in the list. The points are stated for 1 to `LIST_CAP` keys
+The four entries retain their original form, so a reader can display the
+values and calculate the change between the first and latest entries even
+when the list is cut. Periods compare as strings. Ties use the earliest
+period, as in `get_data`. For the same key and period the earlier entry
+wins. The points appear for 1 to `LIST_CAP` keys
 and not stated for an empty list, past `LIST_CAP` keys, or for an aggregate that
 groups by no period. An un-keyed `share_of` states `first_share` and `latest_share` as
 well, its list's first and last entries, which are the points' `first` and `latest`
@@ -132,36 +126,36 @@ fewer included.
 summary from a producer that predates them stays valid. A checker that predates them
 refuses every summary stating them (`field_undeclared`), so a consumer that runs
 `check_wire_summary` takes this rule before any producer it reads states the points.
-It refuses (`series_points_invalid`) points stated beside no list; an empty list of
-points, one of more than `LIST_CAP` keys or one naming a key twice; points beside a
-`key_count` above `LIST_CAP`; a point missing a member or holding an entry of another
-key; a count below the distinct entries its point names or below the entries the list
-shows of its key, and counts that do not add up to the list's count; a point whose `first` and `latest` periods do not bound its
-four periods, or whose `lowest` and `highest` measures do not bound its four measures;
-a shown entry of a key the points do not name, of another shape than the points'
-entries, or outside its key's `first` and `latest` periods or its `lowest` and
-`highest` measures; a largest measure in magnitude among the points other than the
-largest shown, which a `largest` cut always keeps, per key for a `share_of`'s
-`key_periods` cut; for a keyed `share_of`, a `count` other than the key's
-`key_share_counts` count; when the list is whole, points other than those the list
-gives; and, for a key whose `count` is the number of entries the list shows of it, a
-point other than the one those entries give. A key the cut hides entries of is checked
-only against the entries shown, since a hidden entry may tie a shown one for its
-period and be the point. A cut list other than a keyed `share_of`'s hides how many
-entries each key holds beyond those it shows, so counts moved between keys within
-those bounds pass.
+The check rejects inconsistent points with `series_points_invalid` in
+any of the following cases.
 
-A `compare` or `sum_of`, paired or not, states `same_stat_var_cell_count` whole: the
-number of the result's cells whose left row and right row carry the same StatVar. A cell
-is one result row, a period of an un-keyed call or a (member, period) of a paired one, so
-the count reads against the result's cell count (`period_comparison_count`,
-`period_sum_count` or `cell_count`): every cell pairs one StatVar with itself when the count
-equals the cell count, none when it is 0, and some otherwise. `left_stat_vars` and `right_stat_vars`
-cannot state it, cut or whole: two sides holding the same StatVars can pair them
-crosswise.
+- The list is absent, the points are empty or keys repeat.
+- The number of keys or `key_count` exceeds `LIST_CAP`.
+- A point lacks a member or includes an entry from another key.
+- A count falls below the number of distinct named entries or visible
+  entries for that key. The counts must also sum to the list's count.
+- First and latest periods or lowest and highest measures exclude one of
+  the four entries or a visible entry.
+- An entry has a different shape or a key absent from the points.
+- The maximum absolute measure differs from the largest visible magnitude
+  for a `largest` cut, or per key for a `key_periods` cut.
+- A keyed `share_of` count differs from `key_share_counts`.
+- Every entry of a key is visible but recomputing its points gives a
+  different result. This includes whole lists.
+
+For partly hidden keys, a hidden entry may tie a visible one and take its
+place. Outside keyed `share_of`, cuts hide the exact omitted count per key.
+Moving counts within the bounds above can therefore pass the check.
+
+For `compare` and `sum_of`, `same_stat_var_cell_count` counts cells where
+both sides use the same indicator. A cell represents a period or, for a
+paired result, a member and period. Compare the count with
+`period_comparison_count`, `period_sum_count` or `cell_count` to see how
+many cells match. Even identical `left_stat_vars` and `right_stat_vars`
+lists can pair different indicators in every cell.
 
 Every list a rule cuts is stated with the length of the whole list under its `count`,
-so a list is cut exactly when it holds fewer entries than its count. A field the full
+so a list is cut exactly when it contains fewer entries than its count. A field the full
 result does not state is not stated, nor its count.
 
 A summary takes one of four envelopes (`envelope_kind`), each defined by the members it
@@ -195,14 +189,14 @@ the two in turn.
 
 `check_wire_summary` validates a summary as served and changes nothing: its envelope,
 its stamps, the ceiling, and what `SUMMARY_TABLE` implies for a normal envelope's
-`bounded` (each list a rule cuts holds the entries the rule gives for its count,
+`bounded` (each list a rule cuts contains the entries the rule gives for its count,
 each rank block shows the partitions and ranks `preview_counts` gives, its rank
-totals follow "Rank totals", and its series points follow "Series points"). A summary
+totals follow "Rank totals", and its key points follow "Key points"). A summary
 `fit_summary` returns passes it by construction.
 
 `bound_result` reads only the field each cut ranks or groups on from the entries it
 leaves out, a rank's `value` when it states totals, and a per-period list's key and
-period, and copies only those it keeps and those its series points name. A list may
+period, and copies only those it keeps and those its key points name. A list may
 be any sequence and an entry any mapping, so a producer can pass views that build an
 entry when it is read.
 """
@@ -255,7 +249,7 @@ NAMED_CAP = 5
 PERIOD_CAP = 100
 SUMMARY_MAX_BYTES = 4 * 1024 * 1024
 
-# The stamps a bounded summary carries, each cap under its name.
+# Cap stamps in a bounded summary.
 CAP_STAMPS: Mapping[str, int] = {
     "list_cap": LIST_CAP,
     "named_cap": NAMED_CAP,
@@ -270,7 +264,7 @@ BOUNDED_MEMBER = "bounded"
 # which each rank block's totals are stated (see "Rank totals" in the module docstring).
 SUMMABLE_MEMBER = "entities_summable"
 
-# The member stating the series points of a per-period list (see "Series points" in
+# The member stating the key points of a per-period list (see "Key points" in
 # the module docstring), and the four entries each point names.
 SERIES_POINTS_MEMBER = "series_points"
 SERIES_POINT_ENTRIES = ("first", "latest", "lowest", "highest")
@@ -322,18 +316,18 @@ type KeyPairs = tuple[tuple[str, str], ...]
 type EnvelopeKind = Literal["full", "normal", "omitted", "minimal"]
 
 # Why a summary is refused, `MalformedSummaryError.code`:
-# - `summary_malformed`: a full result the bound cannot read;
-# - `envelope_invalid`: the summary's members fit no envelope (`envelope_kind`);
-# - `envelope_unexpected`: an envelope the operation does not take;
-# - `cap_stamp_invalid`: a stamp is not its cap (`CAP_STAMPS`);
-# - `summary_too_large`: the summary passes `SUMMARY_MAX_BYTES`;
-# - `field_undeclared`: `bounded` states a field the table does not declare or drops;
-# - `list_cut_invalid`: a cut list holds other than the entries its rule gives;
-# - `partition_cut_invalid`: a rank block shows other partitions than its rule gives;
+# - `summary_malformed`: a full result the bound cannot read.
+# - `envelope_invalid`: the summary's members fit no envelope (`envelope_kind`).
+# - `envelope_unexpected`: an envelope the operation does not take.
+# - `cap_stamp_invalid`: a stamp is not its cap (`CAP_STAMPS`).
+# - `summary_too_large`: the summary passes `SUMMARY_MAX_BYTES`.
+# - `field_undeclared`: `bounded` states a field the table does not declare or drops.
+# - `list_cut_invalid`: the visible entries disagree with the cut rule.
+# - `partition_cut_invalid`: a rank block shows other partitions than its rule gives.
 # - `rank_totals_invalid`: a rank block or partition states its totals in part, or
-#   out of their types (see "Rank totals" in the module docstring);
-# - `series_points_invalid`: a list's series points are out of their shape, or
-#   disagree with the list (see "Series points" in the module docstring).
+#   out of their types (see "Rank totals" in the module docstring).
+# - `series_points_invalid`: a list's key points are out of their shape, or
+#   disagree with the list (see "Key points" in the module docstring).
 type SummaryErrorCode = Literal[
     "summary_malformed",
     "envelope_invalid",
@@ -368,12 +362,12 @@ class MalformedSummaryError(ValueError):
 class FieldBound:
     """How a bounded summary states one field of a result: its `rule` (see the module
     docstring), the member stating the whole list's length (`count`), the most entries
-    the bounded list holds (`cap`), the entry field a `largest` cut ranks on
-    (`measure`), the fields a rule reads beside its own (`source`), an `object`'s own
+    the bounded list contains (`cap`), the entry field a `largest` cut ranks on
+    (`measure`), supporting fields (`source`), nested object
     fields (`fields`), and, for a per-period list, where an entry states its period
     (`series`): in its `time_period`, its key under `key`, or as the `time_period` pair
     of its `group_key`, the other pairs its key. A list with a `series` states its
-    series points beside it (see "Series points" in the module docstring)."""
+    key points beside it (see "Key points" in the module docstring)."""
 
     name: str
     rule: Rule
@@ -425,7 +419,7 @@ def _largest(
 def _series(
     name: str, count: str, measure: str, series: Literal["time_period", "group_key"]
 ) -> tuple[FieldBound, ...]:
-    """A per-period list cut to its `largest` entries, and its stated series points."""
+    """A per-period list cut to its `largest` entries, and its stated key points."""
     return (
         _largest(name, count, measure, series),
         _stated(SERIES_POINTS_MEMBER, name, cap=LIST_CAP),
@@ -492,8 +486,8 @@ _GROWTH = (
     *_whole("entities_left_out"),
 )
 
-# What each side of a `compare` or `sum_of` measures and holds. `same_stat_var_cell_count`
-# counts the result's cells whose two sides carry one StatVar (see the module docstring).
+# Measures and contents of both sides of a `compare` or `sum_of`.
+# `same_stat_var_cell_count` counts cells where both sides use the same indicator.
 _SIDES = (
     *_heads("left_stat_vars", "right_stat_vars"),
     *_whole("same_stat_var_cell_count", "left_entities", "right_entities"),
@@ -755,7 +749,7 @@ def _claimed_kind(summary: Mapping[str, Any]) -> EnvelopeKind | None:
 
 def envelope_kind(summary: Mapping[str, Any]) -> EnvelopeKind:
     """The envelope `summary` takes: `full`, `normal`, `omitted` or `minimal` (see the
-    module docstring). The envelopes share no summary, so at most one fits.
+    module docstring). A summary fits at most one envelope.
 
     Raises:
         MalformedSummaryError: `envelope_invalid`: the summary's members fit no
@@ -835,12 +829,12 @@ def preview_counts(sizes: Sequence[int], cap: int) -> list[int]:
 def bound_result(summary: Mapping[str, Any]) -> dict[str, Any]:
     """`summary`, a full summary, in its normal envelope: its result under `bounded`,
     each field bounded by its rule (see the module docstring), and `CAP_STAMPS`. No
-    byte ceiling applies; `fit_summary` applies it.
+    byte ceiling applies here. `fit_summary` enforces it.
 
     Raises:
         MalformedSummaryError: The summary is no full summary (`envelope_invalid` or
             `envelope_unexpected`), or `summary_malformed`: it names no kind
-            `SUMMARY_TABLE` holds, its result is not an object, the result states a
+            listed in `SUMMARY_TABLE`, its result is not an object, the result states a
             fact only a bounded result states, or a field a cut reads is not of its
             type.
     """
@@ -886,10 +880,9 @@ def fit_summary(summary: Mapping[str, Any]) -> dict[str, Any]:
 
     Raises:
         MalformedSummaryError: The summary is full (`envelope_unexpected`) or fits no
-            envelope (`envelope_invalid`); `summary_too_large`: its minimal envelope
-            still passes the ceiling, its identity members alone; or
-            `summary_malformed`: a member the smaller envelope reads is not of its
-            type.
+            envelope (`envelope_invalid`). A minimal envelope exceeding the ceiling
+            with its identity members alone triggers `summary_too_large`. A member
+            with the wrong type triggers `summary_malformed`.
     """
     kind = envelope_kind(summary)
     if kind == "full":
@@ -928,15 +921,13 @@ def bound_summary(summary: Mapping[str, Any]) -> dict[str, Any]:
 
 
 def check_wire_summary(summary: Mapping[str, Any]) -> EnvelopeKind:
-    """The envelope of `summary`, a bounded summary as served, once it is checked
-    against the rule; it changes nothing. The checks: the envelope (`envelope_kind`),
-    each stamp its cap, `detail_omitted` its code, the byte ceiling, and what
-    `SUMMARY_TABLE` implies for a normal envelope's `bounded` or a minimal envelope's
-    warnings: no field the table does not state, each list a rule cuts holding the
-    entries the rule gives for its count, each rank block showing the partitions
-    and ranks `preview_counts` gives, each rank block and shown partition stating
-    all four rank totals members or none, each of its type (`_check_rank_totals`),
-    and series points, when stated, agreeing with their list (`_check_series_points`).
+    """Check the wire summary without changing it and return its envelope kind.
+
+    Check the stamps, omission code and byte ceiling. Verify the declared
+    fields, list lengths and partition previews against `SUMMARY_TABLE`
+    and `preview_counts`. Rank blocks and visible partitions must supply
+    either all four typed totals or none (`_check_rank_totals`).
+    When present, key points must agree with the list (`_check_series_points`).
 
     Raises:
         MalformedSummaryError: At the first member that breaks the rule, with its
@@ -1298,9 +1289,10 @@ def _series_cells(
     measure: str,
     series: Literal["time_period", "group_key"],
 ) -> list[_Cell] | None:
-    """Each entry's key, period and `measure`, read in one pass, or `None` for a
-    `group_key` list whose first entry's key holds no `time_period` pair: a list grouped
-    by no period, which is no series."""
+    """Read the key, period and measure in one pass.
+
+    Return `None` if the first `group_key` lacks a `time_period` pair.
+    """
     cells: list[_Cell] = []
     for position in range(len(listed)):
         entry = _entry(listed, name, position)
@@ -1327,9 +1319,9 @@ def _series_cells(
 
 
 def _series_points(listed: Sequence[Any], cells: Sequence[_Cell]) -> dict[str, Any]:
-    """The series points of `listed`, whose entries hold `cells`: for each key, in the
+    """Compute key points for `listed` from `cells`. For every key, in the
     order keys first appear, its entry count and its first, latest, lowest and highest
-    entries (see "Series points" in the module docstring). Nothing for an empty list or
+    entries (see "Key points" in the module docstring). Nothing for an empty list or
     one of more than `LIST_CAP` keys."""
     # Per key: its entry count, then the positions of its first, latest, lowest and
     # highest entries.
@@ -1549,7 +1541,7 @@ def _rank_block(
     pairs its named omitted partitions name. Unpartitioned, a block shows its first
     `LIST_CAP` ranks; partitioned, the ranks `preview_counts` shares across its
     partitions, and names the first `LIST_CAP` partitions it omits. `positions` are the
-    block's ranks within `limit` and `ranked` all of them; with `totals` the block and
+    block's ranks within `limit` and `ranked` all of them. With `totals` the block and
     each shown partition state their totals (`_Totals.stated`)."""
     block: dict[str, Any] = {"time_period": period, "count": len(positions)}
     if totals is not None:
@@ -1594,7 +1586,7 @@ def _rule_rank_blocks(
     result: Mapping[str, Any], bound: FieldBound, context: _Context
 ) -> dict[str, Any]:
     """The ranks within `limit` in blocks, one per period under `per_period` and one
-    otherwise; the first block and the latest `PERIOD_CAP - 1` by period are shown."""
+    otherwise. The first block and the latest `PERIOD_CAP - 1` by period are shown."""
     name = bound.name
     ranks = _listed(result, name)
     per_period = result.get("per_period")
@@ -1713,7 +1705,7 @@ def _rule_named_parties(
 def _rule_stated(
     result: Mapping[str, Any], bound: FieldBound, _: _Context
 ) -> dict[str, Any]:
-    """A stated fact with a reading of its own. The others are stated by the rule of
+    """A fact with a separate reading. The other facts follow the rule of
     the field they come from (`key_periods`, `rank_blocks`)."""
     reading = _STATED.get((bound.name, bound.source[0]))
     return {} if reading is None else reading(result)
@@ -1795,9 +1787,9 @@ _RULES: Mapping[
 
 # --- checking a served summary -----------------------------------------------------
 
-# The rules whose lists hold `min(count, cap)` entries: every rule with a count and a
+# The rules whose lists contain `min(count, cap)` entries: every rule with a count and a
 # cap but a keyed share_of's (`key_periods`) and a rank's (`rank_blocks`), whose lists
-# hold a number of entries per key or per block.
+# contain a number of entries per key or per block.
 _HELD_RULES = frozenset(
     {"head", "largest", "period_window", "pairs", "unmatched_periods", "stated"}
 )
@@ -1812,7 +1804,7 @@ _PARTITION_MEMBERS = (
 
 
 def _check_normal(summary: Mapping[str, Any]) -> None:
-    """Refuse a normal envelope's `bounded` unless it holds what the table gives."""
+    """Refuse a normal envelope's `bounded` unless it contains what the table gives."""
     bounded = summary[BOUNDED_MEMBER]
     if not isinstance(bounded, Mapping):
         raise _MalformedError(
@@ -1837,8 +1829,7 @@ def _check_normal(summary: Mapping[str, Any]) -> None:
 
 
 def _check_fields(bounded: Mapping[str, Any], table: Sequence[FieldBound]) -> None:
-    """Refuse a field `table` does not state, and a list a rule cuts holding other
-    than the entries the rule gives for its count."""
+    """Reject undeclared fields and cut lists with the wrong entry count."""
     stated = {bound.name for bound in table if bound.rule != "dropped"} | {
         bound.count for bound in table if bound.count is not None
     }
@@ -1897,7 +1888,7 @@ def _period(value: object, loc: tuple[str | int, ...]) -> str:
 
 
 def _check_held(bounded: Mapping[str, Any], name: str, count: str, cap: int) -> None:
-    """Refuse `name` unless it is stated with `count` and holds `min(count, cap)`
+    """Refuse `name` unless it is stated with `count` and contains `min(count, cap)`
     entries."""
     if name not in bounded and count not in bounded:
         return
@@ -1974,7 +1965,7 @@ _SERIES_POINT_MEMBERS = frozenset({"key", "count", *SERIES_POINT_ENTRIES})
 
 @dataclass(frozen=True, kw_only=True)
 class _Point:
-    """One key's stated series points as the check reads them: its position in
+    """One key's stated key points as the check reads them: its position in
     `series_points`, its count, its four entries and their cells."""
 
     position: int
@@ -1985,7 +1976,7 @@ class _Point:
 
 def _check_series_points(bounded: Mapping[str, Any], bound: FieldBound) -> None:
     """Refuse `series_points` unless they are points some cut of the list gives (see
-    "Series points" in the module docstring) and, when the list is whole, the points
+    "Key points" in the module docstring) and, when the list is whole, the points
     the list gives, and for each key the list shows whole, the point its entries
     give."""
     assert bound.series is not None and bound.measure is not None
@@ -2078,7 +2069,7 @@ def _check_whole_key_points(
 ) -> None:
     """Refuse a key's point other than the one its shown entries give, when the list
     shows every entry the point counts. The shown entries are then the key's whole
-    series in list order, so `_series_points` gives its point by the same tie rules as
+    list in order, so `_series_points` applies the same tie rules as
     the bound. A key the cut hides entries of is checked only against the shown
     entries, by `_check_points_hold_shown`, since a hidden entry may tie a shown one."""
     by_key: dict[KeyPairs, list[int]] = {}
@@ -2101,7 +2092,7 @@ def _check_whole_key_points(
 def _read_point(
     point: object, position: int, bound: FieldBound
 ) -> tuple[KeyPairs, _Point]:
-    """One key's points read and checked on their own: its members, its count, four
+    """Check one key independently. Verify its members, its count, four
     entries of its key, its first and latest periods bounding the four periods and its
     lowest and highest measures bounding the four measures."""
     assert bound.series is not None and bound.measure is not None
@@ -2148,12 +2139,12 @@ def _check_points_hold_shown(
     read: Mapping[KeyPairs, _Point],
     bound: FieldBound,
 ) -> None:
-    """Refuse points no cut of the list could give, in one pass over the shown
-    entries: a shown entry of another shape than the points' entries, or outside its
-    key's first and latest periods or its lowest and highest measures; a key counting
-    fewer entries than it shows; and a largest measure in magnitude among the points
-    other than the largest shown, which a `largest` cut keeps for the list and a
-    `key_periods` cut for each key."""
+    """Reject entries that cannot belong to the stated points.
+
+    Check the shape, period and measure bounds, and the number of entries
+    shown per key. A `largest` cut preserves the largest magnitude overall.
+    A `key_periods` cut preserves the largest magnitude per key.
+    """
     shown: dict[KeyPairs, int] = {}
     largest: dict[KeyPairs, float] = {}
     for position, (key, period, value) in enumerate(cells):
