@@ -119,27 +119,52 @@ from dfo_apis.search.reading.words.unit_text import names_price_basis, names_uni
 from dfo_apis.search.render.facts.departure_fact import DepartureFact
 from dfo_apis.search.render.parts.assumptions import NameCorrection
 from dfo_apis.search.render.parts.no_data import alternate_preserves_bound_role
-from dfo_apis.search.resolve.composite_answer import ComponentReads
+from dfo_apis.search.resolve.answer.composite_answer import ComponentReads
+from dfo_apis.search.resolve.election.rank_bind.phase import holds_words, names_value
+from dfo_apis.search.resolve.election.source_choice import (
+    ContestedOrganisation,
+    organisation_exclusion_warning,
+)
+from dfo_apis.search.resolve.grounding.state import (
+    PartExclusions,
+    exclusion_requirements,
+    qualifier_dropped_warning,
+)
+from dfo_apis.search.resolve.options.place_options import PlaceOptionsPool, replayed_place_options
 from dfo_apis.search.resolve.options.population_memo import OptionsPopulationMemo
+from dfo_apis.search.resolve.parts.assemble import (
+    _surviving_qualifier_warnings,
+    build_no_data_part,
+    skills_index_unavailable_warning,
+    unapplied_qualifier_warnings,
+)
+from dfo_apis.search.resolve.parts.conjoin import VARIABLES_CLAMPED, assemble_region
+from dfo_apis.search.resolve.parts.enrichment import _stream_slot_options
 from dfo_apis.search.resolve.parts.sources.wire import listed_sources, with_entry
-from dfo_apis.search.resolve.phase_rank_bind import holds_words, names_value
-from dfo_apis.search.resolve.place_options import PlaceOptionsPool, replayed_place_options
-from dfo_apis.search.resolve.result import (
+from dfo_apis.search.resolve.records.envelope import (
+    _terminal_events,
+    make_diagnostics,
+    make_query_echo,
+    make_response,
+    now_ms,
+)
+from dfo_apis.search.resolve.records.events import (
+    DoneEvent,
+    DoneTelemetry,
+    Event,
+    InterpretationEvent,
+    LateDepartures,
+    ResponseEvent,
+    RouteEvent,
+    StepEvent,
+)
+from dfo_apis.search.resolve.records.result import (
     RegionResult,
     any_degraded,
     with_departure_facts,
     with_entity_words,
 )
-from dfo_apis.search.resolve.sentence_events import answer_events
-from dfo_apis.search.resolve.source_choice import (
-    ContestedOrganisation,
-    organisation_exclusion_warning,
-)
-from dfo_apis.search.resolve.state import (
-    PartExclusions,
-    exclusion_requirements,
-    qualifier_dropped_warning,
-)
+from dfo_apis.search.resolve.records.sentence_events import answer_events
 from dfo_apis.search.retrieval.clients.graph import EngineGraphClient
 from dfo_apis.search.retrieval.clients.sdmx import EngineSdmxClient
 from dfo_apis.search.retrieval.units.departures import (
@@ -190,33 +215,8 @@ from dfo_data_tools.platform.vocabulary.roles import (
     RoleAxis,
     role_axis_for_text,
 )
-from search.engine.assemble import (
-    _surviving_qualifier_warnings,
-    build_no_data_part,
-    skills_index_unavailable_warning,
-    unapplied_qualifier_warnings,
-)
-from search.engine.conjoin import VARIABLES_CLAMPED, assemble_region
-from search.engine.enrichment import _stream_slot_options
 from search.engine.entry.multi import _stream_combined_regions
 from search.engine.entry.params import EntryParams
-from search.engine.envelope import (
-    _terminal_events,
-    make_diagnostics,
-    make_query_echo,
-    make_response,
-    now_ms,
-)
-from search.engine.events import (
-    DoneEvent,
-    DoneTelemetry,
-    Event,
-    InterpretationEvent,
-    LateDepartures,
-    ResponseEvent,
-    RouteEvent,
-    StepEvent,
-)
 from search.engine.fanout import (
     LegReading,
     PartyReading,

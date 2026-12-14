@@ -34,8 +34,8 @@ from dfo_apis.search.reading.model_reads.extracted import (
 )
 from dfo_apis.search.reading.model_reads.quantity_read import QuantityOutput
 from dfo_apis.search.render.parts.no_data import no_data_phrase
-from dfo_apis.search.resolve.pipeline import resolve_variable
-from dfo_apis.search.resolve.result import RegionResult
+from dfo_apis.search.resolve.parts.pipeline import resolve_variable
+from dfo_apis.search.resolve.records.result import RegionResult
 from dfo_apis.search.retrieval.clients.graph_client import LiveGraphClient
 from dfo_apis.search.retrieval.materialise.dispatch import materialise
 from dfo_apis.search.retrieval.materialise.results import Materialised
@@ -535,7 +535,7 @@ class TestPlaceExpansionEndToEnd:
         with (
             patch.object(llm, "generate_structured", wraps=llm.generate_structured) as bind_call,
             patch(
-                "dfo_apis.search.resolve.materialise_step.materialise",
+                "dfo_apis.search.resolve.grounding.materialise_step.materialise",
                 side_effect=AssertionError("materialise must not run for a named entity miss"),
             ),
         ):

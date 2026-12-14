@@ -332,13 +332,13 @@ def _reference_fields() -> tuple[frozenset[str], frozenset[str]]:
 
 def _search_fields() -> list[tuple[str, Any]]:
     """Each field of the Search wire models and of the engine's results
-    (`dfo_apis.search.resolve.result`, which `RegionResult.elected_stat_vars` and the Specs it
+    (`dfo_apis.search.resolve.records.result`, which `RegionResult.elected_stat_vars` and the Specs it
     carries pass through), with its annotation."""
     # `dfo_apis.search.runtime.config` builds its settings at import and requires a graph base; the
     # script reads only class annotations and makes no request.
     os.environ.setdefault("SEARCH_GRAPH_BASE", "https://graph.invalid")
     import dfo_apis.search.models as models
-    import dfo_apis.search.resolve.result as results
+    import dfo_apis.search.resolve.records.result as results
 
     fields = []
     for module in (models, results):

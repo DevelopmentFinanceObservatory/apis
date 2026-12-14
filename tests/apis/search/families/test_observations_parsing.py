@@ -5,7 +5,7 @@ from __future__ import annotations
 import pytest
 
 from dfo_apis.search.families.shape import ShapeDraft
-from dfo_apis.search.resolve.observations.entities import _observation_entities
+from dfo_apis.search.resolve.grounding.observations.entities import _observation_entities
 from dfo_data_tools.datacommons.graph.wire.facets import parse_ordered_facets
 
 pytestmark = pytest.mark.usefixtures(

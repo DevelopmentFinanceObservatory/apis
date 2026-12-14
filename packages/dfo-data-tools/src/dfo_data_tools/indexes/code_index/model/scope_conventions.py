@@ -14,7 +14,7 @@ published total that counts core contributions as recipients and the population 
 destinations its components read, and `DONOR_ORGANISATIONS` the organisations a published provider
 total counts as providers. `OPTION_LABELS` words the options the rules build from code and group
 labels, and `REGION_READINGS` names the graph regions a DAC dataset counts as the OECD's
-region. `search.scope` reads them all, and `dfo_data_tools.release.parts.declarations` hashes the tables
+region. `dfo_apis.search.scope` reads them all, and `dfo_data_tools.release.parts.declarations` hashes the tables
 beside the other declarations, so a change to one moves the declarations hash and the scope
 rule version.
 """
@@ -394,7 +394,7 @@ class RegionReading:
 
 # The graph regions a summed recipient region on a DAC dataset reads as the OECD's region:
 # its members as the DAC lists them, its regional total and its residual buckets
-# (`dfo_apis.search.resolve.place_roles`). The graph's members differ from the OECD's for sub-
+# (`dfo_apis.search.resolve.places.place_roles`). The graph's members differ from the OECD's for sub-
 # Saharan Africa (Sudan), Asia (Cyprus, Japan, Türkiye), Europe (the OECD lists 13 ODA-eligible
 # countries), the Middle East (the graph's Western Asia: the Caucasus, Cyprus, Türkiye against
 # Iran), North and East Africa (Sudan); Middle and West Africa and South America have the same

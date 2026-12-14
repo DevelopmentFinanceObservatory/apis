@@ -26,7 +26,8 @@ from dfo_apis.search.models.doors.request import (
 from dfo_apis.search.reading.model_reads.extract import Extraction
 from dfo_apis.search.reading.model_reads.extracted import ExtractedEntity
 from dfo_apis.search.reading.model_reads.quantity_read import QuantityOutput
-from dfo_apis.search.resolve.result import RegionResult
+from dfo_apis.search.resolve.records.events import DoneEvent
+from dfo_apis.search.resolve.records.result import RegionResult
 from dfo_apis.search.runtime.budgets.concurrency import scoped_concurrency
 from dfo_apis.search.runtime.config import SEARCH_MAX_PARTS
 from dfo_data_tools.indexes.entity_resolution.admission import Admission
@@ -35,7 +36,6 @@ from dfo_data_tools.indexes.origin_catalogue.tables.origins import DFO
 from dfo_data_tools.indexes.series_coverage.schema import RoleNames
 from search.engine.entry import dataset_resubmit, placeholder_replay
 from search.engine.entry.params import EntryParams
-from search.engine.events import DoneEvent
 from tests.apis.search.support._binders import elected_reply
 from tests.apis.search.support._fake_coverage import empty_coverage_snapshot, patch_coverage
 from tests.apis.search.support._fake_sdmx import FakeSdmxClient

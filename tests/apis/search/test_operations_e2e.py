@@ -41,26 +41,26 @@ from dfo_apis.search.reading.model_reads.extracted import (
     ExtractedOperation,
 )
 from dfo_apis.search.reading.model_reads.quantity_read import QuantityOutput
+from dfo_apis.search.resolve.records.events import ResponseEvent, SentenceEvent
 from search.engine.core import resolve_events
-from search.engine.events import ResponseEvent, SentenceEvent
 from tests.apis.search.binding.test_bind import (
     RESOLVE_DETECT_QUERY,
     RESOLVE_NODES,
     RESOLVE_RESOLVE,
     RESOLVE_SV,
 )
-from tests.apis.search.support._binders import elected_reply
-from tests.apis.search.support._fake_sdmx import FakeSdmxClient
-from tests.apis.search.support._harness import make_request, offline_resolve
-from tests.apis.search.support._quantity import NO_QUANTITY
-from tests.apis.search.test_declared_default_e2e import filter_for
-from tests.apis.search.test_qualifier_suppression_and_provenance import (
+from tests.apis.search.resolve.parts.test_declared_default_e2e import filter_for
+from tests.apis.search.resolve.parts.test_qualifier_suppression_and_provenance import (
     E2E_KEN_DCID,
     E2E_NODES,
     E2E_OBS,
     E2E_SV_DCID,
     e2e_graph_for,
 )
+from tests.apis.search.support._binders import elected_reply
+from tests.apis.search.support._fake_sdmx import FakeSdmxClient
+from tests.apis.search.support._harness import make_request, offline_resolve
+from tests.apis.search.support._quantity import NO_QUANTITY
 from tests.fixtures import FakeGraph
 
 pytestmark = pytest.mark.usefixtures(

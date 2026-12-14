@@ -1,5 +1,5 @@
 {
- "_comment": "Count_Person_Rural at Kenya and Ghana as the dev graph and SDMX served them on 2026-10-04: the StatVar's arcs and constraint value, labels, each place's facets (variable_facets_batch) and every point the SDMX /data read returned under each facet. tests/observations/test_mint_live_parity.py replays it to both the live preview and the mint.",
+ "_comment": "Count_Person_Rural at Kenya and Ghana as the dev graph and SDMX served them on 2026-10-04: the StatVar's arcs and constraint value, labels, each place's facets (variable_facets_batch) and every point the SDMX /data read returned under each facet. tests/apis/search/resolve/parts/test_mint_live_parity.py replays it to both the live preview and the mint.",
  "stat_var": "Count_Person_Rural",
  "places": {
   "country/KEN": "Kenya",

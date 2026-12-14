@@ -61,9 +61,18 @@ from dfo_apis.search.reading.model_reads.extracted import (
     ExtractedEntity,
 )
 from dfo_apis.search.render.tokens import sentence_from_plan
-from dfo_apis.search.resolve.result import RegionResult
-from dfo_apis.search.resolve.sentence_events import _build_shape_event
-from dfo_apis.search.resolve.state import EngineOptions
+from dfo_apis.search.resolve.grounding.state import EngineOptions
+from dfo_apis.search.resolve.records.events import (
+    DoneEvent,
+    InterpretationEvent,
+    PlaceOptionsEvent,
+    ResponseEvent,
+    SentenceEvent,
+    StepEvent,
+)
+from dfo_apis.search.resolve.records.result import RegionResult
+from dfo_apis.search.resolve.records.sentence_events import _build_shape_event
+from dfo_apis.search.resolve.records.spec.spec_build import build_spec
 from dfo_apis.search.retrieval.clients.graph_client import LiveGraphClient
 from dfo_apis.search.runtime.errors import (
     ENGINE_INFRA_ERROR_EVENT,
@@ -78,15 +87,6 @@ from dfo_data_tools.platform.web import refusal
 from dfo_data_tools.platform.wire.problem import Cause, ProblemSpec
 from search.engine.app import _ENVELOPE, classify_search_exception
 from search.engine.core import resolve_async, resolve_events
-from search.engine.events import (
-    DoneEvent,
-    InterpretationEvent,
-    PlaceOptionsEvent,
-    ResponseEvent,
-    SentenceEvent,
-    StepEvent,
-)
-from search.engine.spec_build import build_spec
 from tests.apis.search.support._base_identity import subject_entity
 from tests.apis.search.support._binders import elected_reply
 from tests.apis.search.support._fake_sdmx import FakeSdmxClient
@@ -1263,7 +1263,7 @@ async def _return_after(result: tuple, *, delay: float = 0.0) -> tuple:
 
 def test_drain_reraises_a_non_infra_error_from_a_trailing_task():
     """A programming error from a trailing task propagates to the SSE route."""
-    from search.engine.enrichment import _stream_slot_options
+    from dfo_apis.search.resolve.parts.enrichment import _stream_slot_options
 
     async def _body():
         task = asyncio.create_task(_raise_after(TypeError("bug in a trailing task")))
@@ -1285,8 +1285,8 @@ def test_drain_reraises_a_non_infra_error_from_a_trailing_task():
 
 def test_drain_degrades_a_graph_infra_error_without_suppressing_a_sibling_task(caplog):
     """A trailing `GraphInfraError` is logged while sibling task results still stream."""
+    from dfo_apis.search.resolve.parts.enrichment import _stream_slot_options
     from dfo_apis.search.runtime.errors import GraphInfraError
-    from search.engine.enrichment import _stream_slot_options
 
     async def _body():
         failing_task = asyncio.create_task(_raise_after(GraphInfraError("boom")))
@@ -1318,7 +1318,7 @@ def test_drain_degrades_a_graph_infra_error_without_suppressing_a_sibling_task(c
 
 def test_drain_retrieves_a_sibling_tasks_exception_from_the_same_wait_batch():
     """The drain propagates one task's error and retrieves its sibling's simultaneous error."""
-    from search.engine.enrichment import _stream_slot_options
+    from dfo_apis.search.resolve.parts.enrichment import _stream_slot_options
 
     async def _body():
         loop = asyncio.get_running_loop()
@@ -1359,8 +1359,8 @@ def test_deadline_synthesizes_observations_timed_out_event_for_a_pending_task():
     """A pending observations task yields a timeout omission and warning."""
     from dfo_apis.search.models.parts.warning_codes import OBSERVATIONS_TIMED_OUT
     from dfo_apis.search.models.spec.spec import Spec
-    from search.engine.enrichment import _stream_slot_options
-    from search.engine.events import ObservationsEvent
+    from dfo_apis.search.resolve.parts.enrichment import _stream_slot_options
+    from dfo_apis.search.resolve.records.events import ObservationsEvent
     from tests.conftest import minimal_spec
 
     spec = Spec.model_validate(minimal_spec("s-timeout"))
@@ -1422,9 +1422,14 @@ def test_done_carries_the_departures_a_streamed_read_adds(projected_count, late)
         SeriesStatVarRef,
         SpecObservations,
     )
-    from search.engine.conjoin import assemble_region
-    from search.engine.enrichment import _stream_slot_options
-    from search.engine.events import DoneEvent, DoneTelemetry, ObservationsEvent, serialize_sse
+    from dfo_apis.search.resolve.parts.conjoin import assemble_region
+    from dfo_apis.search.resolve.parts.enrichment import _stream_slot_options
+    from dfo_apis.search.resolve.records.events import (
+        DoneEvent,
+        DoneTelemetry,
+        ObservationsEvent,
+        serialize_sse,
+    )
     from tests.apis.search.support._builders import conjoin_spec, shape_five_tuple
 
     spec = conjoin_spec(shape_five_tuple("Person", "count"), "v", sv_dcid="Test_SV")

@@ -45,18 +45,18 @@ from dfo_apis.search.models.terms.entity import (
 from dfo_apis.search.models.terms.identity import (
     IdentityWindowRange,
 )
-from dfo_apis.search.resolve import resubmit_promote
+from dfo_apis.search.resolve.answer.asked import QuestionInputs, asked_question
+from dfo_apis.search.resolve.resubmit import promote as resubmit_promote
 from dfo_apis.search.runtime.errors import EngineInputError
 from dfo_data_tools.indexes.entity_resolution.shared import shared_memberships
 from dfo_data_tools.indexes.series_coverage.schema import FacetMetadata, RoleNames
-from search.engine.asked import QuestionInputs, asked_question
 from search.engine.entry import dataset_entries, dataset_resubmit
-from tests.apis.search import test_first_answer_place_scenarios as scenarios
 from tests.apis.search import test_whole_total_bind_e2e as world
+from tests.apis.search.resolve.parts import test_first_answer_place_scenarios as scenarios
+from tests.apis.search.resolve.parts.test_same_shape import role_bound_region
 from tests.apis.search.support._fake_coverage import patch_coverage
 from tests.apis.search.support._fake_sdmx import FakeSdmxClient
 from tests.apis.search.support._harness import offline_resolve
-from tests.apis.search.test_same_shape import role_bound_region
 from tests.data_tools.indexes.code_index.aid_identity import CRS_PROVENANCE
 from tests.data_tools.indexes.origin_catalogue.fake_catalogue import listing
 

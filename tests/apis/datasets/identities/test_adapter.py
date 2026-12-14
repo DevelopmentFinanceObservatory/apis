@@ -34,7 +34,7 @@ from dfo_apis.datasets.wire.models.mint import (
     WindowRange,
 )
 from dfo_apis.search.families.series.member_facts import ArcsMemberFacts
-from dfo_apis.search.resolve.observations import fetch
+from dfo_apis.search.resolve.grounding.observations import fetch
 from dfo_apis.stores.specs.identity import recompute_identity
 from dfo_data_tools.indexes.code_index.exchange.loader import parse_index
 from dfo_data_tools.indexes.code_index.model.shared import get_index

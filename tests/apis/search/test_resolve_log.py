@@ -40,6 +40,15 @@ from dfo_apis.search.models.doors.response import (
     UnsupportedPart,
 )
 from dfo_apis.search.reading.words.normalise import normalise_query
+from dfo_apis.search.resolve.records.envelope import make_diagnostics, make_query_echo
+from dfo_apis.search.resolve.records.events import (
+    DoneEvent,
+    DoneTelemetry,
+    ErrorEvent,
+    Event,
+    ResponseEvent,
+    serialize_sse,
+)
 from dfo_apis.search.runtime.errors import EngineInfraError, EngineInputError
 from dfo_apis.search.runtime.response_cache import ResponseCache
 from dfo_data_tools.platform.telemetry.cloud_logging import TRACE_FIELD, JsonFormatter
@@ -57,15 +66,6 @@ from dfo_data_tools.platform.wire.caller import (
 )
 from search.engine.app import _event_source, _served_code
 from search.engine.core import ResolveRecord, _log_resolve, resolve_events, resolve_line
-from search.engine.envelope import make_diagnostics, make_query_echo
-from search.engine.events import (
-    DoneEvent,
-    DoneTelemetry,
-    ErrorEvent,
-    Event,
-    ResponseEvent,
-    serialize_sse,
-)
 from search.engine.resolve_trace import TraceOutcome
 from search.engine.response_cache_flow import CacheScope
 from tests.apis.search.support._fake_sdmx import FakeSdmxClient

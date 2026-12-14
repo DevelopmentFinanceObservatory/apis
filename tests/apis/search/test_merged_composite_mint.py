@@ -25,9 +25,7 @@ from dfo_apis.search.models.doors.response import (
 from dfo_apis.search.models.terms.identity import (
     BaseIdentity,
 )
-from tests.apis.search.support._harness import offline_resolve
-from tests.apis.search.test_aid_dataset_bind_e2e import ScriptedLLM
-from tests.apis.search.test_dac2a_destination_populations import (
+from tests.apis.search.resolve.parts.test_dac2a_destination_populations import (
     AGENCY,
     BILATERAL,
     DAC2A_ATTRIBUTED,
@@ -44,6 +42,8 @@ from tests.apis.search.test_dac2a_destination_populations import (
     ref,
     table_reads,
 )
+from tests.apis.search.support._harness import offline_resolve
+from tests.apis.search.test_aid_dataset_bind_e2e import ScriptedLLM
 from tests.apis.search.test_whole_total_bind_e2e import ALL_RECIPIENTS, whole_total_graph
 from tests.fixtures import FakeGraph
 

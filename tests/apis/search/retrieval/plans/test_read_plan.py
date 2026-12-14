@@ -16,14 +16,14 @@ from dfo_apis.search.models.spec.coverage import CoverageBreadth, CoverageExact
 from dfo_apis.search.models.terms.grammar import TimeWindow
 from dfo_apis.search.models.terms.scope_window import WindowTooLong
 from dfo_apis.search.reading.model_reads.extracted import DateRequest, TrailingSpan
-from dfo_apis.search.resolve.convertibility import _served_keys
-from dfo_apis.search.resolve.facets import FacetAdmission, answer_facets, filter_answer
-from dfo_apis.search.resolve.observations.bulk_role_series import (
+from dfo_apis.search.resolve.facets.convertibility import _served_keys
+from dfo_apis.search.resolve.facets.filters import FacetAdmission, answer_facets, filter_answer
+from dfo_apis.search.resolve.grounding.observations.bulk_role_series import (
     _bulk_role_series,
     _plan_role_bulk_fetch,
 )
-from dfo_apis.search.resolve.observations.fetch import _dispatched_series, _dispatches
-from dfo_apis.search.resolve.option_coverage import RoleServedFilter
+from dfo_apis.search.resolve.grounding.observations.fetch import _dispatched_series, _dispatches
+from dfo_apis.search.resolve.options.coverage import RoleServedFilter
 from dfo_apis.search.retrieval.download import download_facts
 from dfo_apis.search.retrieval.materialise.results import Materialised
 from dfo_apis.search.retrieval.materialise.role_resolve import elect_admitted_role_class, role_plan

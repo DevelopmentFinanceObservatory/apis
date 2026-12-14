@@ -107,7 +107,7 @@ def test_deadline_synthesis_uses_the_same_builtin_type() -> None:
 
 def test_per_pair_index_read_timeout_degrades_to_timed_out_omission(monkeypatch) -> None:
     """If the only pair times out, the preview returns a timed-out omission."""
-    import dfo_apis.search.resolve.observations.fetch as region_fetch
+    import dfo_apis.search.resolve.grounding.observations.fetch as region_fetch
 
     def _boom(*_args, **_kwargs):
         raise _BUILTIN_TIMEOUT("simulated per-pair deadline")
@@ -139,7 +139,7 @@ def test_per_pair_all_fail_mixed_timeout_and_hard_failure_reports_probe_failed(
     """When one pair times out and another fails transport, the omission is
     `observations_probe_failed` and reports 2 dispatched, 1 hard failure.
     """
-    import dfo_apis.search.resolve.observations.fetch as region_fetch
+    import dfo_apis.search.resolve.grounding.observations.fetch as region_fetch
     from dfo_data_tools.datacommons.graph.errors import GraphReadError
 
     timeout_entity = _RECIPIENT
@@ -176,7 +176,7 @@ def test_per_pair_all_fail_mixed_timeout_and_hard_failure_reports_probe_failed(
 
 def test_per_pair_partial_timeout_warns_beside_delivered_series(monkeypatch) -> None:
     """A timed-out pair yields a warning beside the successful series."""
-    import dfo_apis.search.resolve.observations.fetch as region_fetch
+    import dfo_apis.search.resolve.grounding.observations.fetch as region_fetch
 
     first_entity = _RECIPIENT
     second_entity = "country/BRReceiverB"

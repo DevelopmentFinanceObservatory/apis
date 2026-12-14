@@ -34,13 +34,19 @@ from dfo_apis.search.models.parts.assumption import (
 from dfo_apis.search.models.parts.envelope import (
     Warning,
 )
+from dfo_apis.search.resolve.answer.asked import (
+    carried_asked,
+    restated_response_warnings,
+    restated_warnings,
+    restored_question,
+)
+from dfo_apis.search.resolve.grounding.resubmit_request import served_posted_identity
+from dfo_apis.search.resolve.grounding.state import EngineOptions
+from dfo_apis.search.resolve.options.place_options import PlaceOptionsPool
 from dfo_apis.search.resolve.options.population_memo import OptionsPopulationMemo
-from dfo_apis.search.resolve.place_options import PlaceOptionsPool
-from dfo_apis.search.resolve.resubmit import resolve_spec_resubmit
-from dfo_apis.search.resolve.resubmit_request import served_posted_identity
-from dfo_apis.search.resolve.result import RegionResult, any_degraded
-from dfo_apis.search.resolve.state import EngineOptions
-from dfo_apis.search.resolve.whole_totals import stating_wholes
+from dfo_apis.search.resolve.places.wholes.whole_totals import stating_wholes
+from dfo_apis.search.resolve.records.result import RegionResult, any_degraded
+from dfo_apis.search.resolve.resubmit.flow import resolve_spec_resubmit
 from dfo_apis.search.retrieval.clients.graph import EngineGraphClient
 from dfo_apis.search.retrieval.clients.sdmx import EngineSdmxClient
 from dfo_apis.search.runtime.budgets.deadline import (
@@ -59,12 +65,6 @@ from dfo_data_tools.indexes.entity_resolution.resolver import EntityResolver
 from dfo_data_tools.indexes.series_coverage.shared import CoverageSnapshot
 from dfo_data_tools.materialise.rates.rate_tables import RateTableCache
 from dfo_data_tools.materialise.reads.graph import GraphReader
-from search.engine.asked import (
-    carried_asked,
-    restated_response_warnings,
-    restated_warnings,
-    restored_question,
-)
 from search.engine.entry.parsed import confirm_and_interpret, resolve_entities
 from search.engine.fanout import _FanOutResult, _run_variables_streaming
 

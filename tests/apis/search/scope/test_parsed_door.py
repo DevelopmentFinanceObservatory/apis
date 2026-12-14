@@ -25,7 +25,7 @@ from dfo_apis.search.models.spec.scope import (
     SlotBinding,
     TextOrigin,
 )
-from dfo_apis.search.resolve import phase_answer
+from dfo_apis.search.resolve.answer import phase_answer
 from dfo_apis.search.scope import rules as scope_rules
 from dfo_apis.search.scope.state import AxisRecord, ScopeState
 from dfo_apis.search.scope.tables import AxisTable

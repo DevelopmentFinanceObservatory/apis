@@ -54,9 +54,13 @@ from dfo_apis.search.families.values.slot_drafts import (
     SlotBindingDraft,
 )
 from dfo_apis.search.reading.model_reads.quantity_read import QuantityOutput
-from dfo_apis.search.resolve.phase_election import _install_reply, _settle_reply
-from dfo_apis.search.resolve.phase_rank_bind import _elected_index, _HousePolicyStep, _names_base
-from dfo_apis.search.resolve.state import ResolveState
+from dfo_apis.search.resolve.election.phase_election import _install_reply, _settle_reply
+from dfo_apis.search.resolve.election.rank_bind.phase import (
+    _elected_index,
+    _HousePolicyStep,
+    _names_base,
+)
+from dfo_apis.search.resolve.grounding.state import ResolveState
 from dfo_apis.search.retrieval.clients.graph import EngineGraphClient
 from dfo_apis.search.retrieval.clients.sdmx import EngineSdmxClient
 from dfo_apis.search.retrieval.graph_reads.interpret import Recall

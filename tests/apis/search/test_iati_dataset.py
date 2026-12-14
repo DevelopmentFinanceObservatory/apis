@@ -55,11 +55,16 @@ from dfo_apis.search.reading.model_reads.extract import ExtractedDate, Extractio
 from dfo_apis.search.reading.model_reads.extracted import ExtractedEntity
 from dfo_apis.search.render.heading import heading_for
 from dfo_apis.search.render.tokens import plan_words
-from dfo_apis.search.resolve import phase_intake, phase_rank_bind, place_roles
-from dfo_apis.search.resolve import pipeline as pipeline_module
+from dfo_apis.search.resolve.election import phase_intake
+from dfo_apis.search.resolve.election.rank_bind import phase as phase_rank_bind
+from dfo_apis.search.resolve.grounding.state import ResolveState, UnPool
 from dfo_apis.search.resolve.options.population import _widen_hierarchical_slots
-from dfo_apis.search.resolve.result import RegionResult
-from dfo_apis.search.resolve.state import ResolveState, UnPool
+from dfo_apis.search.resolve.parts import pipeline as pipeline_module
+from dfo_apis.search.resolve.parts.conjoin import assemble_region
+from dfo_apis.search.resolve.parts.enrichment import late_departures, part_sources
+from dfo_apis.search.resolve.places import place_roles
+from dfo_apis.search.resolve.records.events import ObservationsEvent, ResponseEvent
+from dfo_apis.search.resolve.records.result import RegionResult
 from dfo_apis.search.retrieval.clients.graph import (
     DetectedSV,
     late_families_of,
@@ -112,10 +117,7 @@ from dfo_data_tools.materialise.output.reshape import (
 )
 from dfo_data_tools.platform.vocabulary.columns import plural_noun, role_noun
 from search.engine import response_cache_flow
-from search.engine.conjoin import assemble_region
 from search.engine.core import ResolveRecord
-from search.engine.enrichment import late_departures, part_sources
-from search.engine.events import ObservationsEvent, ResponseEvent
 from tests.apis.search.support._alternate_replay import assert_stand_in_replays
 from tests.apis.search.support._binders import ReplyBinder
 from tests.apis.search.support._builders import conjoin_spec, shape_five_tuple
@@ -2106,7 +2108,7 @@ def test_oda_to_kenya_in_a_year_no_default_table_holds_moves_to_dac2a(
     )
     llm = _DatedLLM("ODA", date=_IN_2026, entities=(_TO_KENYA,))
     graph = iati_graph("ODA", *members, DAC2A_NET_ODA, broadest, recalled=2)
-    caplog.set_level(logging.INFO, logger="dfo_apis.search.resolve.phase_rank_bind")
+    caplog.set_level(logging.INFO, logger="dfo_apis.search.resolve.election.rank_bind.phase")
 
     response = resolve("ODA to Kenya in 2026", llm, graph)
 

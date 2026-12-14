@@ -35,12 +35,12 @@ from dfo_apis.search.models.terms.grammar import (
 from dfo_apis.search.reading.model_reads.extracted import DateRequest, dates_to_request
 from dfo_apis.search.reading.words.role_text import DoorRole, parsed_directions_contradicted
 from dfo_apis.search.reading.words.time_bind import parse_time_text
-from dfo_apis.search.resolve.result import RegionResult
+from dfo_apis.search.resolve.parts.conjoin import BINDING_FOLDED, assemble_region, combine_regions
+from dfo_apis.search.resolve.records.envelope import now_ms
+from dfo_apis.search.resolve.records.result import RegionResult
 from dfo_data_tools.datacommons.sdmx.client import SdmxClient as MaterialiseSdmxClient
 from dfo_data_tools.materialise.rates.rate_tables import RateTableCache
-from search.engine.conjoin import BINDING_FOLDED, assemble_region, combine_regions
 from search.engine.entry.parsed import _entity_roles_for_part
-from search.engine.envelope import now_ms
 from search.engine.fanout import (
     _date_request_to_time_text,
     _leg_restatement,

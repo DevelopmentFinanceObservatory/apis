@@ -61,13 +61,12 @@ from dfo_apis.search.reading.matches.quantity import (
     serves_every_form,
 )
 from dfo_apis.search.render.facts.departure_fact import DepartureFact
-from dfo_apis.search.resolve import pipeline
-from dfo_apis.search.resolve.result import RegionResult
-from dfo_apis.search.resolve.state import ResolveState
+from dfo_apis.search.resolve.grounding.state import ResolveState
+from dfo_apis.search.resolve.parts import assemble, pipeline
+from dfo_apis.search.resolve.records.events import Event, ResponseEvent, SentenceEvent, ShapeEvent
+from dfo_apis.search.resolve.records.result import RegionResult
 from dfo_apis.search.runtime.errors import EngineInputError
 from dfo_data_tools.materialise.rates.rate_tables import RateTableCache
-from search.engine import assemble
-from search.engine.events import Event, ResponseEvent, SentenceEvent, ShapeEvent
 from search.eval.cases import Case, load_cases
 from search.eval.runner import build_request
 from tests.apis.search.support._fake_sdmx import FakeSdmxClient

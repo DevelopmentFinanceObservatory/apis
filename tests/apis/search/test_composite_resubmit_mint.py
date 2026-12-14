@@ -28,20 +28,17 @@ from dfo_apis.search.models.spec.spec_id import identity_spec_id
 from dfo_apis.search.models.terms.identity import (
     BaseIdentity,
 )
-from dfo_apis.search.resolve.composite_answer import CompositeRelaunch
-from dfo_apis.search.resolve.result import RegionResult
+from dfo_apis.search.resolve.answer.composite_answer import CompositeRelaunch
+from dfo_apis.search.resolve.records.events import ResponseEvent
+from dfo_apis.search.resolve.records.result import RegionResult
 from dfo_data_tools.indexes.code_index.model.composites import table_identity
 from dfo_data_tools.indexes.code_index.model.declarations import DAC2A_INCLUSIVE
 from dfo_data_tools.indexes.code_index.model.shared import get_index
 from search.engine import app as search_app
 from search.engine import core as search_core
 from search.engine.entry import dataset_resubmit
-from search.engine.events import ResponseEvent
-from tests.apis.search.support._fake_sdmx import FakeSdmxClient
-from tests.apis.search.support._harness import offline_events, offline_resolve, walk_arcs
-from tests.apis.search.test_aid_dataset_bind_e2e import ScriptedLLM
-from tests.apis.search.test_composite_mint import headline_coverage, recorded_builds
-from tests.apis.search.test_dac2a_destination_populations import (
+from tests.apis.search.resolve.answer.test_composite_mint import headline_coverage, recorded_builds
+from tests.apis.search.resolve.parts.test_dac2a_destination_populations import (
     AT_TOTAL,
     AT_TOTAL_NET,
     HELD,
@@ -58,13 +55,16 @@ from tests.apis.search.test_dac2a_destination_populations import (
     resolve_resubmit,
     resubmit_request,
 )
-from tests.apis.search.test_promote_shape_sample import (
+from tests.apis.search.resolve.resubmit.steps.test_promote_shape_sample import (
     HEADLINE,
     USA,
     SampleReader,
     composites,
     member_node,
 )
+from tests.apis.search.support._fake_sdmx import FakeSdmxClient
+from tests.apis.search.support._harness import offline_events, offline_resolve, walk_arcs
+from tests.apis.search.test_aid_dataset_bind_e2e import ScriptedLLM
 from tests.apis.search.test_whole_total_bind_e2e import FRA
 from tests.fixtures import FakeGraph
 

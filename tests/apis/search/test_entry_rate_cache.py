@@ -24,7 +24,7 @@ from dfo_apis.search.models.doors.request import (
     ResubmitParsedEntry,
 )
 from dfo_apis.search.reading.model_reads.extract import Extraction, ExtractionResult
-from dfo_apis.search.resolve.result import RegionResult
+from dfo_apis.search.resolve.records.result import RegionResult
 from dfo_apis.search.runtime.budgets.concurrency import scoped_concurrency
 from dfo_apis.search.runtime.config import settings
 from dfo_data_tools.indexes.entity_resolution.admission import Admission

@@ -884,7 +884,7 @@ class TotalGroup:
     total is the figure the source publishes for the group, which can differ from that sum,
     and it counts no residuals. With `declares_providers` true a dataset publishing the total
     declares each member of the group a provider, so search reads a member named without a
-    direction as the provider on that dataset (`dfo_apis.search.resolve.undirected`)."""
+    direction as the provider on that dataset (`dfo_apis.search.resolve.grounding.undirected`)."""
 
     group: str
     residuals: tuple[str, ...] = ()
@@ -1176,7 +1176,7 @@ class ContainingTotal:
 
 
 # The total each dataset serves on a flow side the question leaves open, by dataset and axis
-# (`dfo_apis.search.resolve.whole_totals.containing_reading`). DAC1 publishes provider totals for
+# (`dfo_apis.search.resolve.places.wholes.whole_totals.containing_reading`). DAC1 publishes provider totals for
 # DAC countries, non-DAC countries, multilaterals and official providers. The DAC countries'
 # total is the one a DAC member's figure sits in: a sum over every provider would count each
 # multilateral's outflows on top of the members' core contributions to it, which DAC1's
@@ -1194,7 +1194,7 @@ CONTAINING_TOTALS: Mapping[tuple[str, RoleAxis], ContainingTotal] = {
 # The datasets whose recipients are the DAC List of ODA Recipients alone: its countries, its
 # regions and the DAC's lines of aid allocated to no country. A question naming the DAC's total
 # of developing countries reads the recipient side unnamed on these where they publish no row of
-# that total (`dfo_apis.search.resolve.whole_totals.covers_unpublished`). The CRS and ONE's
+# that total (`dfo_apis.search.resolve.places.wholes.whole_totals.covers_unpublished`). The CRS and ONE's
 # imputed multilateral sectors table report against the List, and the OECD's climate-related
 # development finance and ONE Data Climate Finance, built from the CRS and that table, keep its
 # recipients. The UNFCCC reports name the developing country Parties of the Convention, a
@@ -1211,7 +1211,7 @@ DAC_RECIPIENT_LIST_DATASETS: tuple[str, ...] = (
 # and are published together in one dataset (`dfo_data_tools.indexes.code_index.exchange.loader._check_whole_totals`). `All
 # donors` and `every donor` name the same population as `all donors including private`. The
 # first phrase labels it. On an official-finance measure the population reads its official
-# members alone (`dfo_apis.search.resolve.place_roles.official_members`): DAC2a's ODA reads
+# members alone (`dfo_apis.search.resolve.places.place_roles.official_members`): DAC2a's ODA reads
 # `DACOfficialDonors`.
 WHOLE_TOTAL_SETS: tuple[WholeTotalSet, ...] = (
     WholeTotalSet(

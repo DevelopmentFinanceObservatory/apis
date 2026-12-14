@@ -1473,7 +1473,7 @@ def party_total_members(
 
     A total's members are those the membership policy lists for the group the code index
     declares it the total of (`PartyRow.totals`, `policy_members`), as
-    `search.engine.spec_build.total_members` reads them. A root's data may lack a member that
+    `dfo_apis.search.resolve.records.spec.spec_build.total_members` reads them. A root's data may lack a member that
     publishes on the role's flow axis in a dataset the root reads rows from
     (`ResolvedRoot.datasets`, any dataset when it names none, `PartyRow.publishes`), or that
     the index has no row for, as the mint reads a group's members.

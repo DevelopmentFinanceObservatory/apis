@@ -9,13 +9,13 @@ import pytest
 
 from dfo_apis.search.models.doors.request import RawTextInput, ResolveOptions, ResolveRequest
 from dfo_apis.search.reading.model_reads.extract import _EXTRACTION_SYSTEM_PROMPT, Extraction
-from search.engine.core import resolve_events
-from search.engine.events import (
+from dfo_apis.search.resolve.records.events import (
     ResponseEvent,
     SentenceEvent,
     ShapeEvent,
     StepEvent,
 )
+from search.engine.core import resolve_events
 from tests.apis.search.support._harness import (
     EMPTY_SDMX,
     make_request,

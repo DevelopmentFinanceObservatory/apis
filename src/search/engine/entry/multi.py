@@ -9,23 +9,23 @@ from collections.abc import AsyncGenerator
 from contextlib import aclosing
 
 from dfo_apis.search.models.parts.envelope import QueryEcho, Warning
-from dfo_apis.search.resolve.composite_answer import ComponentReads
-from dfo_apis.search.resolve.decisions import detect_set_ref
-from dfo_apis.search.resolve.option_coverage import _maybe_build_facet_options
+from dfo_apis.search.resolve.answer.composite_answer import ComponentReads
+from dfo_apis.search.resolve.options.coverage import _maybe_build_facet_options
+from dfo_apis.search.resolve.parts.conjoin import combine_regions
+from dfo_apis.search.resolve.parts.enrichment import _reconcile_after_collapse, _stream_slot_options
+from dfo_apis.search.resolve.parts.pipeline import merged_scope_choices
 from dfo_apis.search.resolve.parts.sources.wire import listed_sources
-from dfo_apis.search.resolve.pipeline import merged_scope_choices
-from dfo_apis.search.resolve.result import RegionResult, any_degraded
-from dfo_apis.search.resolve.sentence_events import answer_events
+from dfo_apis.search.resolve.places.decisions import detect_set_ref
+from dfo_apis.search.resolve.records.envelope import now_ms
+from dfo_apis.search.resolve.records.events import DoneEvent, DoneTelemetry, Event, LateDepartures
+from dfo_apis.search.resolve.records.result import RegionResult, any_degraded
+from dfo_apis.search.resolve.records.sentence_events import answer_events
 from dfo_apis.search.retrieval.clients.graph import EngineGraphClient
 from dfo_apis.search.runtime.budgets.deadline import await_bounded, cancel_and_await
 from dfo_apis.search.runtime.clients.llm_clients import sum_usage
 from dfo_data_tools.platform.runtime.build import build_commit
 from dfo_data_tools.platform.telemetry.trace import get_trace_id
-from search.engine.conjoin import combine_regions
-from search.engine.enrichment import _reconcile_after_collapse, _stream_slot_options
 from search.engine.entry.params import EntryParams
-from search.engine.envelope import now_ms
-from search.engine.events import DoneEvent, DoneTelemetry, Event, LateDepartures
 from search.engine.response_cache_flow import CacheScope
 
 

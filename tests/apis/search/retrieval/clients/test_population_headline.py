@@ -16,8 +16,8 @@ from dfo_apis.search.models.terms.grammar import TimeWindow
 from dfo_apis.search.reading.model_reads.extracted import DateRequest
 from dfo_data_tools.datacommons.graph.wire.facets import Facet
 from dfo_data_tools.indexes.series_coverage.schema import ABSENT_ENTITY, RoleNames
-from tests.apis.search import test_role_bearing_pipeline_e2e as role_bearing
-from tests.apis.search import test_role_scope_pipeline_e2e as role_scope
+from tests.apis.search.resolve.parts import test_role_bearing_pipeline_e2e as role_bearing
+from tests.apis.search.resolve.parts import test_role_scope_pipeline_e2e as role_scope
 from tests.apis.search.support._fake_coverage import (
     CoverageRow,
     FakeCoverageService,

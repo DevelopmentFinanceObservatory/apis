@@ -61,7 +61,7 @@ _FIXTURES = Path(__file__).parents[3] / "fixtures"
 _BASE_PATH = _FIXTURES / "answer_invariants_requests_c669cc874.json"
 _UNCOMPARED_PATH = _FIXTURES / "answer_invariants_requests_uncompared.json"
 _OUT_ENV = "ANSWER_INVARIANTS_RECORD_OUT"
-_GRID = "tests/apis/search/test_answer_invariants.py"
+_GRID = "tests/apis/search/resolve/records/test_answer_invariants.py"
 _GRID_TEST = "test_every_cell_holds_every_invariant"
 _FIELDS = ("outcome", "served", "requests", "depth")
 # Recorded only for a door whose nearest-real relaxations, or whose alternates and
@@ -82,7 +82,7 @@ def _write_measurements() -> Iterator[None]:
     if out is None:
         yield
         return
-    from tests.apis.search import test_answer_invariants as grid
+    from tests.apis.search.resolve.records import test_answer_invariants as grid
 
     worker = os.environ.get("PYTEST_XDIST_WORKER", "master")
     with open(f"{out}.{worker}", "w") as handle:
@@ -183,7 +183,7 @@ def dump(doors: Doors) -> str:
 def uncompared(base: Doors, branch: Doors, *, cells: frozenset[str]) -> Doors:
     """The branch doors of `cells` that `i9_latency` holds to neither a door at c669cc874
     nor their own preview-off door."""
-    from tests.apis.search.test_answer_invariants import same_answer
+    from tests.apis.search.resolve.records.test_answer_invariants import same_answer
 
     doors: Doors = {}
     for key, now in branch.items():
@@ -216,7 +216,7 @@ def rerecord(
     Any other such door grows the list: a door not measured, a door added, a door answering
     differently, or a door requesting more or running deeper than its held record allows.
     A door that grows takes its measurement."""
-    from tests.apis.search.test_answer_invariants import (
+    from tests.apis.search.resolve.records.test_answer_invariants import (
         DOOR_KEYS,
         held_grants,
         requests_beyond,
@@ -259,7 +259,7 @@ def write(*, base: Path | None, branch: Path, grow: str | None) -> None:
     """Write the uncompared list from `branch`, and the base fixture from `base` when given."""
     # `dfo_apis.search.runtime.config` needs a graph base at import; `write` reads no graph.
     os.environ.setdefault("SEARCH_GRAPH_BASE", "https://graph.offline.invalid")
-    from tests.apis.search.test_answer_invariants import I9_CELLS
+    from tests.apis.search.resolve.records.test_answer_invariants import I9_CELLS
 
     base_doors = _measured(base) if base is not None else _held(_BASE_PATH)
     if not base_doors:

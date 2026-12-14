@@ -43,7 +43,7 @@ from dfo_apis.search.models.parts.warning_codes import (
     STATED_CHOICE_NOT_APPLIED,
 )
 from dfo_apis.search.models.terms.vocab import NoDataReason
-from dfo_apis.search.resolve.scope_decision import _NOT_OFFERED_WHYS, _withheld_warning
+from dfo_apis.search.resolve.facets.scope_decision import _NOT_OFFERED_WHYS, _withheld_warning
 from dfo_apis.search.runtime.config import SEARCH_RESOLVE_DOORS
 from dfo_apis.search.scope.axes.provider_options import (
     WITHHELD_WHYS,

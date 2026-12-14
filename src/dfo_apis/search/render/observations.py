@@ -501,7 +501,7 @@ def _with_stated_units(
     `stated_units` names for its bare `StatVar` dcid. A bulk read's facets are its plan's
     candidates, which a coverage index may have built with no `statType` in hand, so the
     caller resolves the map: a live preview from each member's `statType`, as a mint of it
-    would state (`dfo_apis.search.resolve.observations.fetch._stated_units`), and a stored
+    would state (`dfo_apis.search.resolve.grounding.observations.fetch._stated_units`), and a stored
     version's read passes an empty map, since its frame has the unit its mint stated. A
     read per indicator needs none: its facets and rows state the unit as they are read
     (`dfo_data_tools.materialise.frames.stated_unit`)."""

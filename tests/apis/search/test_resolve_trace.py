@@ -39,6 +39,8 @@ from dfo_apis.search.models.doors.response import (
     NoDataPart,
     Resolution,
 )
+from dfo_apis.search.resolve.records.envelope import make_diagnostics, make_query_echo
+from dfo_apis.search.resolve.records.events import ResponseEvent
 from dfo_data_tools.platform.telemetry.trace import reset_trace_id, set_trace_id
 from dfo_data_tools.platform.wire.caller import (
     UNRESOLVED_IDENTITY,
@@ -49,8 +51,6 @@ from dfo_data_tools.platform.wire.caller import (
 from search.engine import resolve_trace
 from search.engine.app import _event_source, _served_code
 from search.engine.core import ResolveRecord, resolve_line
-from search.engine.envelope import make_diagnostics, make_query_echo
-from search.engine.events import ResponseEvent
 from tests.apis.search.support._harness import EMPTY_SDMX, make_request, resolve_log_lines
 from tests.apis.search.support._search_app import search_app
 from tests.fixtures import FakeGraph, FakeLLM, make_resolver

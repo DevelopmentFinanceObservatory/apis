@@ -42,18 +42,24 @@ from dfo_apis.search.models.terms.identity import (
     IdentityFacetValueRequest,
 )
 from dfo_apis.search.reading.model_reads.extracted import DateRequest
-from dfo_apis.search.resolve.convertibility import (
+from dfo_apis.search.resolve.facets.convertibility import (
     BoundFacetCombinationsCeilingExceededError,
     bound_facet_refs,
     decide_option_units,
     elected_unit_refs,
 )
-from dfo_apis.search.resolve.options.resolve import ResolvedOptionsTarget
-from dfo_apis.search.resolve.resubmit_request import (
+from dfo_apis.search.resolve.facets.facet_refusals import (
+    RELEVANT_FACET_AXES,
+    facet_satisfies_bindings,
+    facets_satisfy_bindings,
+)
+from dfo_apis.search.resolve.facets.un_system import NO_LABELS, un_unavailable_warning
+from dfo_apis.search.resolve.grounding.resubmit_request import (
     _source_dcids_from_facets_provenance,
     pinned_provenance_scope,
 )
-from dfo_apis.search.resolve.un_system import NO_LABELS, un_unavailable_warning
+from dfo_apis.search.resolve.options.resolve import ResolvedOptionsTarget
+from dfo_apis.search.resolve.records.envelope import make_diagnostics, now_ms
 from dfo_apis.search.retrieval.clients.graph import EngineGraphClient
 from dfo_apis.search.retrieval.clients.materialise_bridge import observation_facets_via_materialise
 from dfo_apis.search.retrieval.plans.coverage import CoverageForm, answer_coverage
@@ -104,12 +110,6 @@ from dfo_data_tools.materialise.vocabulary.errors import (
 from dfo_data_tools.platform.runtime.build import build_commit
 from dfo_data_tools.platform.vocabulary.roles import (
     RoleAxis,
-)
-from search.engine.envelope import make_diagnostics, now_ms
-from search.engine.facet_refusals import (
-    RELEVANT_FACET_AXES,
-    facet_satisfies_bindings,
-    facets_satisfy_bindings,
 )
 
 if TYPE_CHECKING:

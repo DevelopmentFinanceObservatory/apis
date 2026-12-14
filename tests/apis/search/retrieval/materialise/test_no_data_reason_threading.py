@@ -15,7 +15,7 @@ import pytest
 from dfo_apis.search.families.values.slot_drafts import SlotBindingDraft
 from dfo_apis.search.models.parts.warning_codes import NO_MEMBER_ASSERTS_BOUND_PROPERTIES
 from dfo_apis.search.reading.model_reads.quantity_read import QuantityOutput
-from dfo_apis.search.resolve.pipeline import resolve_variable
+from dfo_apis.search.resolve.parts.pipeline import resolve_variable
 from dfo_apis.search.retrieval.materialise.dispatch import materialise as _real_materialise
 from dfo_apis.search.retrieval.materialise.results import NoDataDraft, UnsupportedDraft
 from dfo_apis.search.runtime.clients.llm_clients import parse
@@ -113,9 +113,12 @@ def _run(
 
         assert monkeypatch is not None
         monkeypatch.setattr(
-            "dfo_apis.search.resolve.materialise_step.materialise", _fake_materialise
+            "dfo_apis.search.resolve.grounding.materialise_step.materialise", _fake_materialise
         )
-        monkeypatch.setattr("dfo_apis.search.resolve.candidates.materialise", _fake_materialise)
+        monkeypatch.setattr(
+            "dfo_apis.search.resolve.answer.candidates.build.alternates.materialise",
+            _fake_materialise,
+        )
 
     graph = FakeGraph(
         nodes=_NODES,
