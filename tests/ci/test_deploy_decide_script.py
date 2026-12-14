@@ -19,6 +19,7 @@ _WATCHED_PATHS = (
     "uv.lock",
     ".python-version",
     "Dockerfile",
+    ".dockerignore",
     ".github/workflows/deploy.yml",
     ".github/workflows/deploy-dev.yml",
     ".github/workflows/deploy-prod.yml",

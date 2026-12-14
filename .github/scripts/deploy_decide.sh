@@ -111,7 +111,7 @@ elif ! git cat-file -e "${live}^{commit}" 2>/dev/null; then
   echo "::warning::the serving image tag '$live' on '$SERVICE' is not a commit this checkout knows, so its inputs can't be compared against target $TARGET. Deploying."
   deploy=true
 elif git diff --quiet "$live" "$TARGET" -- \
-  src packages pyproject.toml uv.lock .python-version Dockerfile \
+  src packages pyproject.toml uv.lock .python-version Dockerfile .dockerignore \
   .github/workflows/deploy.yml .github/workflows/deploy-dev.yml .github/workflows/deploy-prod.yml; then
   deploy=false
 else
