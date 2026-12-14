@@ -149,7 +149,15 @@ def _database_ahead(history: list[_Applied], *, on_disk: set[str], missing: set[
 # `spec_registry`, whose rows no image deletes. The v2 job columns on `operation` are nullable
 # or defaulted, and the earlier image names none of them. Its statements accept the v2 rows: the
 # shape check admits every row it writes, and a v2 row's lease sits in the columns it reads.
+# The file job kinds widen the `kind` check only. The earlier image writes `build` rows alone,
+# which the wider check admits, and reads every `kind` value as text. It counts a live file job
+# in its backlog, and its worker fails a file job it claims, for want of a runner, with
+# `internal_error`. A version keeps every file it recorded.
 _ROLLBACK_SAFE = {
+    (
+        _BOOKKEEPING_TABLE,
+        "1005_v2_file_jobs.sql",
+    ): "67937918f7572dfd56bf6f05e08b49e8c72a1c690db3ce0e8b9321d4de2e0e30",
     (
         _BOOKKEEPING_TABLE,
         "1003_v2_jobs.sql",

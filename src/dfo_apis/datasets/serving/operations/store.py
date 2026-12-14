@@ -279,10 +279,14 @@ def _resettable_at(
 
 
 def live_at(now: str, untracked_cutoff: str, deadline_cutoff: str) -> str:
-    """Rows the backlog counts at `now`: everything in flight except an abandoned row.
-    `IS NOT TRUE` counts a row whose lease columns are NULL."""
+    """Rows the backlog counts at `now`: everything in flight except an abandoned row and a
+    v2 file job (`jobs.insert_file_jobs`), which prepares a file of a published version and
+    takes no caller's place. `IS NOT TRUE` counts a row whose lease columns are NULL."""
     abandoned = _abandoned_at(now, untracked_cutoff, deadline_cutoff)
-    return f"(state IN ('pending', 'running') AND {abandoned} IS NOT TRUE)"
+    return (
+        f"(state IN ('pending', 'running') AND {abandoned} IS NOT TRUE "
+        "AND (kind IS NULL OR kind = 'build'))"
+    )
 
 
 # A request identity marker `foreground_waiting` writes into its statement as a literal.

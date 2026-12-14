@@ -38,6 +38,15 @@ lock. Only an insert counts against either cap: a request that joins a live job 
 by them. A queued job makes v1's move facts sweep yield (`foreground_waiting`) only at
 `foreground` priority.
 
+A file job prepares one file of a published version: kind `xlsx` or `bundle`, inserted
+`pending` by the publication transaction (`insert_file_jobs`) with the fingerprint
+`<cv>:<kind>` (`file_fingerprint`), so the join index admits one live row per version and
+kind and a repeat publication of the version finds it. Its mode is `file:<cv>`. It has no
+caller and `background` priority, and v1's backlog count leaves it out (`store.live_at`), so
+it stays out of the caller cap, the backlog cap and `foreground_waiting`. The worker claims it,
+renews its lease and fences its writes exactly as a build's, and the recovery of a lapsed or
+lost row is the same.
+
 Every statement reads the store's clock as `operations.store` does (`_CLOCK`): the database's
 clock, or the instant a test store passes.
 """
@@ -71,12 +80,17 @@ from dfo_apis.datasets.wire.refusals.store_errors import DatasetsStoreUnavailabl
 from dfo_apis.stores.database.store import DatasetStore, Transaction
 from dfo_data_tools.indexes.series_coverage.coverage_types import Estimate
 
-type JobKind = Literal["build"]
+type JobKind = Literal["build", "xlsx", "bundle"]
+type FileKind = Literal["xlsx", "bundle"]
 type JobStatus = Literal["queued", "running", "succeeded", "failed"]
 type JobPriority = Literal["foreground", "background"]
 type Clock = Callable[[], datetime]
 
 JOB_ID_PREFIX = "job_"
+
+# The files the worker prepares after publication, one file job each.
+FILE_KINDS: tuple[FileKind, ...] = ("xlsx", "bundle")
+FILE_MODE_PREFIX = "file:"
 
 # A claim's lease, renewed by every progress write to this many seconds past it.
 JOB_LEASE_SECONDS = 120
@@ -202,6 +216,19 @@ def job_fingerprint(*, kind: JobKind, dataset: str, mode: str, build_rule: str) 
     return hashlib.sha256(canonical.encode()).hexdigest()
 
 
+def ready_in(job: Job) -> int:
+    """The seconds a caller waits before asking again for what `job` makes: 3 once a worker
+    has claimed it, 8 while it is queued. Route 8's `ready_in` of a pending file, route 11's
+    `Retry-After` for it and a `202`'s `Retry-After` all read it. Provisional: no measurement
+    stands behind either figure yet."""
+    return 3 if job.state == "running" else 8
+
+
+def file_fingerprint(*, version_id: str, kind: FileKind) -> str:
+    """The join key of the file job that prepares `version_id`'s `kind` file."""
+    return f"{version_id}:{kind}"
+
+
 @dataclass(frozen=True)
 class Job:
     """One v2 job row.
@@ -244,6 +271,13 @@ class Job:
     @property
     def status(self) -> JobStatus:
         return _STATUS[self.state]
+
+    @property
+    def file_version(self) -> str | None:
+        """The `cv_` a file job prepares a file of, `None` for a build."""
+        if not self.mode.startswith(FILE_MODE_PREFIX):
+            return None
+        return self.mode.removeprefix(FILE_MODE_PREFIX)
 
     def lease_lapsed(self, now: datetime) -> bool:
         """Whether this is a `running` job whose lease ended before `now`."""
@@ -379,6 +413,64 @@ def fail_job(
         ),
         clock=at,
     )
+
+
+def insert_file_jobs(
+    tx: Transaction, *, dataset: str, version_id: str, at: datetime | None = None
+) -> list[Job]:
+    """Inserts a `pending` file job for each of `FILE_KINDS` of `version_id`, inside the
+    publication transaction, and returns every live file job of the version: the ones this
+    call inserted and any a concurrent or earlier publication left live. `at` replaces the
+    database clock in tests."""
+    jobs: list[Job] = []
+    for kind in FILE_KINDS:
+        fingerprint = file_fingerprint(version_id=version_id, kind=kind)
+        identity = {
+            "dataset": dataset,
+            "mode": FILE_MODE_PREFIX + version_id,
+            "build_rule": "",
+        }
+        inserted = _fetch_job(
+            tx,
+            "INSERT INTO datasets.operation (id, kind, dataset, fingerprint, request_identity, "
+            "options, coverage_stamp, state, estimate_rows, estimate_requests, rows_written, "
+            "attempt_count, priority, created_at, updated_at, submitted_at) "
+            "SELECT %s, %s, %s, %s, %s, '{}'::jsonb, '', 'pending', 0, 0, 0, 0, 'background', "
+            f"{_NOW}, {_NOW}, {_NOW} FROM {_CLOCK} WHERE TRUE "
+            f"ON CONFLICT (dataset, fingerprint) WHERE {_JOIN_KEY} DO NOTHING "
+            f"RETURNING {_COLUMNS}, updated_at AS read_at",
+            (new_job_id(), kind, dataset, fingerprint, identity, _STATEMENT_CLOCK),
+            at,
+        )
+        found = inserted or _fetch_job(
+            tx,
+            f"SELECT {_COLUMNS}, {_NOW} AS read_at FROM datasets.operation, {_CLOCK} "
+            f"WHERE dataset = %s AND fingerprint = %s AND {_JOIN_KEY}",
+            (_STATEMENT_CLOCK, dataset, fingerprint),
+            at,
+        )
+        if found is not None:
+            jobs.append(found)
+    return jobs
+
+
+def file_jobs_of(tx: Transaction, *, dataset: str, version_id: str) -> dict[FileKind, Job]:
+    """The newest file job of each kind of `version_id`, by kind. A kind with no row is
+    left out."""
+    rows = tx.fetch_all(
+        f"SELECT {_COLUMNS}, {_NOW} AS read_at FROM datasets.operation, {_CLOCK} "
+        "WHERE dataset = %s AND fingerprint = ANY(%s) ORDER BY created_at, id",
+        (
+            None,
+            dataset,
+            [file_fingerprint(version_id=version_id, kind=kind) for kind in FILE_KINDS],
+        ),
+    )
+    newest: dict[FileKind, Job] = {}
+    for row in rows:
+        job = _job_from_row(row)
+        newest[cast(FileKind, job.kind)] = job
+    return newest
 
 
 class JobStore(Protocol):
@@ -881,6 +973,8 @@ def _caller_queue_full(tx: Transaction, caller: str) -> CallerQueueFull | None:
 __all__ = [
     "BUILD_INTERRUPTED",
     "CALLER_QUEUED_MAX",
+    "FILE_KINDS",
+    "FILE_MODE_PREFIX",
     "INTERNAL_ERROR",
     "JOB_ID_PREFIX",
     "JOB_LEASE_SECONDS",
@@ -891,13 +985,19 @@ __all__ = [
     "QUEUED_REDISPATCH_AFTER",
     "TOO_MANY_ROWS",
     "CallerQueueFull",
+    "FileKind",
     "Job",
+    "JobKind",
     "JobStore",
     "LiveJobStore",
     "complete_job",
     "fail_job",
     "fence_job",
+    "file_fingerprint",
+    "file_jobs_of",
+    "insert_file_jobs",
     "job_fingerprint",
     "new_job_id",
+    "ready_in",
     "rebuild_mode",
 ]

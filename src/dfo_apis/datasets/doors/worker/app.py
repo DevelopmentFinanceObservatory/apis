@@ -100,9 +100,11 @@ from dfo_apis.datasets.runtime.config import (
 from dfo_apis.datasets.runtime.generation import enter_shared_generation, register_place_scope_memo
 from dfo_apis.datasets.runtime.profile_breadth import open_profile_breadth
 from dfo_apis.datasets.serving.builds.build import BuildServices
+from dfo_apis.datasets.serving.operations.dispatch import dispatch_job_if_due
 from dfo_apis.datasets.serving.operations.jobs import (
     INTERNAL_ERROR,
     JOB_ID_PREFIX,
+    Job,
     JobKind,
     JobStore,
     LiveJobStore,
@@ -176,6 +178,16 @@ WORKER_PLACE_SCOPE_MEMO_NAME = "datasets_worker.default_place_scope"
 """The default-scope memo's registration name on the shared graph generation."""
 
 RUN_ROUTE_PATH = "/internal/datasets/operations/{operation_id}/run"
+
+
+def _file_job_dispatch(
+    job_store: LiveJobStore, task_client: TaskClient | None
+) -> Callable[[Job], object] | None:
+    """The dispatch of the file jobs a publication leaves, on `task_client`, or `None`
+    without one, which leaves them to the `recover` task."""
+    if task_client is None:
+        return None
+    return lambda job: dispatch_job_if_due(job, job_store=job_store, task_client=task_client)
 
 
 def live_deps_factory(
@@ -367,8 +379,10 @@ def build_worker_app(
     A task for a `job_` id runs a v2 job: the route claims it through `job_store`
     (`LiveJobStore.claim`) and runs the entry point `job_runners` names for its kind, under the
     catalogue and release a v1 run binds, with the run's deps and `build_services`. `job_store`
-    defaults to a `LiveJobStore` on the lifespan's store, and `build_services` to that store
-    and the working bucket of the lifespan's artefact store (`LiveArtifactStore.named_objects`).
+    defaults to a `LiveJobStore` on the lifespan's store, and `build_services` to that store,
+    the working bucket of the lifespan's artefact store (`LiveArtifactStore.named_objects`) for
+    writes, both buckets for reads, the copies to the pinned bucket, and the dispatch of file
+    jobs on the retry queue's client when the lifespan builds one.
     """
     _settings = settings if settings is not None else DatasetsBuildSettings.from_env()
     _settings.one_holder_fold_max_rows()
@@ -520,7 +534,18 @@ def build_worker_app(
                         get_index()
                     if _build_services is None:
                         _build_services = BuildServices(
-                            store=store, objects=artifact_store.named_objects(Tier.working)
+                            store=store,
+                            objects=artifact_store.named_objects(Tier.working),
+                            reads={
+                                Tier.working: artifact_store.named_objects(Tier.working),
+                                Tier.pinned: artifact_store.named_objects(Tier.pinned),
+                            },
+                            copies=artifact_store.named_copies(
+                                source=Tier.working, target=Tier.pinned
+                            ),
+                            dispatch=_file_job_dispatch(
+                                LiveJobStore(store=store, settings=_settings), live_retry_client
+                            ),
                         )
                     _deps_for_index = live_deps_factory(
                         store=store,

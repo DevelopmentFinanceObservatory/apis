@@ -26,6 +26,7 @@ from typing import TYPE_CHECKING, BinaryIO, Protocol
 from dfo_apis.datasets.admission.principals import Principals
 from dfo_apis.datasets.runtime.config import DatasetsBuildSettings
 from dfo_apis.datasets.serving.builds.build import BuildServices
+from dfo_apis.datasets.serving.operations.dispatch import dispatch_job_if_due
 from dfo_apis.datasets.serving.operations.jobs import LiveJobStore
 from dfo_apis.datasets.serving.operations.task_client import TaskClient
 from dfo_apis.datasets.serving.reads.definition_deps import DefinitionDeps
@@ -239,12 +240,20 @@ async def open_live_runtime(cell: RuntimeCell, *, datasets: object) -> AsyncGene
             with bound_catalogue(catalogue.snapshot()), bound_served_release(release):
                 yield
 
+        job_store = LiveJobStore(store=store, settings=bundle.settings)
+        task_client = bundle.task_client
         cell.set(
             DatasetsRuntime(
                 store=store,
-                job_store=LiveJobStore(store=store, settings=bundle.settings),
+                job_store=job_store,
                 definition_deps=lambda: definition_deps(datasets.get(), deadline=None),
-                build_services=BuildServices(store=store, objects=objects),
+                build_services=BuildServices(
+                    store=store,
+                    objects=objects,
+                    dispatch=lambda job: dispatch_job_if_due(
+                        job, job_store=job_store, task_client=task_client
+                    ),
+                ),
                 files=_GcsVersionFiles(artifact_store=artifact_store),
                 task_client=bundle.task_client,
                 request_scope=request_scope,

@@ -33,7 +33,7 @@ from typing import Any
 from fastapi import APIRouter, Request, Response
 
 from dfo_apis.datasets.serving.operations.dispatch import claim_and_dispatch_job
-from dfo_apis.datasets.serving.operations.jobs import Job
+from dfo_apis.datasets.serving.operations.jobs import Job, ready_in
 from dfo_apis.stores.database import v2_versions
 from dfo_apis.v2.caching import CacheClass
 from dfo_apis.v2.callers import v2_caller
@@ -64,8 +64,8 @@ def job_href(job_id: str) -> str:
 
 
 def job_retry_after(job: Job) -> int:
-    """The `Retry-After` of a `202` with `job`: 3 s for a running build, 8 s for a queued one."""
-    return 3 if job.status == "running" else 8
+    """The `Retry-After` of a `202` with `job` (`jobs.ready_in`)."""
+    return ready_in(job)
 
 
 def job_problem(stored: Mapping[str, object] | None) -> dict[str, Any]:
@@ -125,9 +125,11 @@ def _recovered(runtime: DatasetsRuntime, job: Job) -> Job:
 
 
 async def read_job(runtime: DatasetsRuntime, job_id: str) -> Job | None:
-    """The job row after its recovery, or `None` for an id that names no readable job."""
+    """The job row after its recovery, or `None` for an id that names no readable job. A file
+    job (`jobs.insert_file_jobs`) is the worker's own work and no caller's, so it is not
+    readable here: its file's state is on the version (route 8)."""
     job = await asyncio.to_thread(runtime.job_store.get, job_id)
-    if job is None or job.created_at < job.read_at - JOB_READABLE_FOR:
+    if job is None or job.kind != "build" or job.created_at < job.read_at - JOB_READABLE_FOR:
         return None
     return await asyncio.to_thread(_recovered, runtime, job)
 

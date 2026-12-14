@@ -129,6 +129,10 @@ def test_rollback_denies_unreviewed_sql(run_image, name, digest):
             "0c163bf5be8cddee3e3561dfd68595b6edee451f340b89d116a1b0a4de99031e",
         ),
         ("1003_v2_jobs.sql", "e619632a6bcc7fa6f4951481f91f00f93efff4f398ce3433d4b9d2bd5ec07ad5"),
+        (
+            "1005_v2_file_jobs.sql",
+            "67937918f7572dfd56bf6f05e08b49e8c72a1c690db3ce0e8b9321d4de2e0e30",
+        ),
     ],
 )
 def test_review_is_scoped_to_the_datasets_table(run_image, request, name, digest):

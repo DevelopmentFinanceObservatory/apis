@@ -27,7 +27,12 @@
    cleared when it was set at or before the build's `read_at`, then a new stale mark when a
    source the build knew by the release has another revision in the release the service now
    serves (`release_revision`).
-8. The job, `succeeded` with the `cv_` as its result (`jobs.complete_job`).
+8. The file jobs, when this publication wrote the version row or refreshed it: one `pending`
+   row per prepared file, xlsx and bundle (`jobs.insert_file_jobs`), which the caller
+   dispatches after the commit (`Published.file_jobs`). Route 8 lists those files as
+   `pending` until the worker records them in `files`. A crash between the commit and the
+   dispatch leaves the rows for the `recover` task (`dispatch.recover_jobs`).
+9. The job, `succeeded` with the `cv_` as its result (`jobs.complete_job`).
 """
 
 from __future__ import annotations
@@ -36,7 +41,13 @@ from collections.abc import Mapping, Sequence
 from dataclasses import dataclass, field
 from datetime import datetime, timedelta
 
-from dfo_apis.datasets.serving.operations.jobs import Job, complete_job, fail_job, fence_job
+from dfo_apis.datasets.serving.operations.jobs import (
+    Job,
+    complete_job,
+    fail_job,
+    fence_job,
+    insert_file_jobs,
+)
 from dfo_apis.stores.database import v2_versions
 from dfo_apis.stores.database.store import DatasetStore, Transaction
 from dfo_apis.stores.database.v2_versions import FileFormat, RecordedFile, VersionSource
@@ -71,7 +82,9 @@ class BuiltVersion:
 class Published:
     """The version a job published. `inserted` says whether this publication wrote its row,
     `refreshed` whether it gave an expired row its files, `latest` whether the version is the
-    dataset's latest afterwards, and `stale` whether the dataset is marked stale afterwards."""
+    dataset's latest afterwards, and `stale` whether the dataset is marked stale afterwards.
+    `file_jobs` are the version's live file jobs when this publication wrote or refreshed the
+    row, for the caller to dispatch, and empty otherwise."""
 
     version_id: str
     inserted: bool
@@ -79,6 +92,7 @@ class Published:
     latest: bool
     stale: bool
     job: Job
+    file_jobs: tuple[Job, ...] = ()
 
 
 @dataclass(frozen=True)
@@ -138,6 +152,11 @@ def publish_version(
         )
         now = v2_versions.database_now(tx)
         inserted, refreshed = _write_version(tx, built=built, now=now)
+        file_jobs = (
+            insert_file_jobs(tx, dataset=built.dataset_id, version_id=built.version_id)
+            if inserted or refreshed
+            else []
+        )
         v2_versions.record_version_sources(tx, built.version_id, built.sources)
         rebuild = job.mode != "latest"
         latest = not rebuild and v2_versions.advance_latest_version(
@@ -161,6 +180,7 @@ def publish_version(
             latest=latest,
             stale=dataset is not None and dataset.stale_at is not None,
             job=completed,
+            file_jobs=tuple(file_jobs),
         )
 
 

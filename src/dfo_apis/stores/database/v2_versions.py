@@ -296,6 +296,20 @@ def refresh_expired_version(
     return row is not None
 
 
+def record_file(
+    tx: Transaction, *, version_id: str, file_format: FileFormat, file: RecordedFile
+) -> bool:
+    """Add `file` to the version's `files` under `file_format`, a file prepared after
+    publication. Return whether it did. A version that already records a `file_format` file
+    keeps it."""
+    row = tx.fetch_one(
+        "UPDATE datasets.v2_version SET files = files || %s "
+        "WHERE id = %s AND files -> %s IS NULL RETURNING id",
+        (_files_json({file_format: file}), version_id, file_format),
+    )
+    return row is not None
+
+
 def lock_input_versions(tx: Transaction, version_ids: Sequence[str]) -> list[str]:
     """Lock the rows of the input versions a derived build recorded, `FOR SHARE`, until the
     transaction ends, and return the ids that have a row. Takedown locks the same rows `FOR

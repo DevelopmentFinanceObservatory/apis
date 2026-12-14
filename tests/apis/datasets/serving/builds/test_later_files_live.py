@@ -1,0 +1,364 @@
+"""The xlsx and the bundle a v2 version gets after publication (`builds.later_files`,
+`doors.worker.v2_jobs.run_file_job`) against a migrated Postgres clone: the publication's file
+jobs, the worker that writes and records each file, a kept version's pinned copy, the xlsx row
+ceiling, the licence deny-list, and a crash between the version's commit and the dispatch of its
+file jobs."""
+
+from __future__ import annotations
+
+import csv
+import io
+import json
+import os
+import signal
+import subprocess
+import sys
+import zipfile
+from collections.abc import Iterator
+from datetime import UTC, datetime, timedelta
+from pathlib import Path
+
+import openpyxl
+import pyarrow.parquet as pq
+import pytest
+
+from dfo_apis.datasets.doors.worker import v2_jobs
+from dfo_apis.datasets.doors.worker.v2_jobs import run_build_job, run_file_job
+from dfo_apis.datasets.serving.builds import later_files
+from dfo_apis.datasets.serving.builds.build import BuildServices
+from dfo_apis.datasets.serving.builds.files import attempt_prefix
+from dfo_apis.datasets.serving.builds.keeping import Holder, keep
+from dfo_apis.datasets.serving.builds.later_files import BUNDLE_FILE, XLSX_FILE
+from dfo_apis.datasets.serving.operations.dispatch import recover_jobs
+from dfo_apis.datasets.serving.operations.jobs import (
+    FILE_KINDS,
+    Job,
+    LiveJobStore,
+    file_fingerprint,
+)
+from dfo_apis.datasets.serving.operations.task_client import FakeTaskClient
+from dfo_apis.stores.artifacts.store import Tier
+from dfo_apis.stores.database import v2_versions as v2
+from dfo_apis.stores.database.pool import ConnectionPool
+from dfo_apis.stores.database.store import LiveDatasetStore
+from dfo_data_tools.indexes.series_coverage.coverage_types import Estimate
+from tests.apis.datasets.serving.builds._support import (
+    DirectoryCopies,
+    DirectoryObjects,
+    build_deps,
+    register_definition,
+)
+from tests.apis.stores.database.live_database import (
+    SERVER_DSN,
+    connect_live,
+    connect_live_as,
+    database_name,
+    live_database,  # noqa: F401 (fixture)
+)
+
+pytestmark = [
+    pytest.mark.live,
+    pytest.mark.usefixtures("live_database"),
+    pytest.mark.skipif(not SERVER_DSN, reason="set DFO_DATASET_STORE_LIVE_DSN to run live tests"),
+]
+
+_RUNTIME = os.environ.get("DATASET_STORE_RUNTIME_DB_USER")
+_REPO = Path(__file__).resolve().parents[5]
+_SITE = "https://site.test"
+_BUNDLE_MEMBERS = {
+    "README.md",
+    "SOURCES.md",
+    "CITATION.cff",
+    "datapackage.json",
+    "data/codes.csv",
+    "definition.json",
+    "request.json",
+}
+
+
+class _Clock:
+    """The database clock's instant, moved forward by `ahead`."""
+
+    def __init__(self) -> None:
+        self.ahead = timedelta(0)
+
+    def __call__(self) -> datetime:
+        return datetime.now(UTC) + self.ahead
+
+
+@pytest.fixture
+def store() -> Iterator[LiveDatasetStore]:
+    pool = ConnectionPool(connect=connect_live_as(_RUNTIME) if _RUNTIME else connect_live, size=4)
+    try:
+        yield LiveDatasetStore(connections=pool)
+    finally:
+        pool.close_all()
+
+
+@pytest.fixture
+def clock() -> _Clock:
+    return _Clock()
+
+
+@pytest.fixture
+def jobs(store, clock) -> LiveJobStore:
+    return LiveJobStore(store=store, now=clock, backlog_max=20, deadline_seconds=3_600)
+
+
+@pytest.fixture
+def objects(tmp_path: Path) -> DirectoryObjects:
+    return DirectoryObjects(tmp_path / "bucket")
+
+
+@pytest.fixture
+def copies(objects: DirectoryObjects, tmp_path: Path) -> DirectoryCopies:
+    return DirectoryCopies(objects, tmp_path / "pinned")
+
+
+@pytest.fixture
+def services(store, objects, copies) -> BuildServices:
+    return BuildServices(
+        store=store,
+        objects=objects,
+        reads={Tier.working: objects, Tier.pinned: copies.target},
+        copies=copies,
+        site_url=_SITE,
+    )
+
+
+def _sql(statement: str, *params: object) -> list[tuple]:
+    connection = connect_live()
+    try:
+        cursor = connection.cursor()
+        cursor.execute(statement, params)
+        rows = cursor.fetchall() if cursor.description else []
+        connection.commit()
+        return [tuple(row) for row in rows]
+    finally:
+        connection.close()
+
+
+def _published(store, jobs: LiveJobStore, services: BuildServices) -> tuple[str, str]:
+    """Build and publish the dataset's version through a worker job, and return the dataset
+    and the `cv_`."""
+    dataset = register_definition(build_deps(store))
+    job, _ = jobs.create_or_join(
+        kind="build",
+        dataset=dataset,
+        mode="latest",
+        build_rule="r1",
+        estimate=Estimate(rows=2, requests=1),
+        inline=False,
+    )
+    claimed = jobs.claim(job.id, submission_count=job.submission_count)
+    assert claimed is not None
+    run_build_job(job=claimed, job_store=jobs, deps=build_deps(store), services=services)
+    final = jobs.get(job.id)
+    assert final is not None and final.result_version is not None, final
+    return dataset, final.result_version
+
+
+def _file_jobs(dataset: str, version_id: str) -> dict[str, tuple[str, str, str | None, str]]:
+    rows = _sql(
+        "SELECT kind, id, fingerprint, caller, state FROM datasets.operation "
+        "WHERE dataset = %s AND kind <> 'build'",
+        dataset,
+    )
+    assert all(row[2].startswith(version_id) for row in rows)
+    return {row[0]: (row[1], row[2], row[3], row[4]) for row in rows}
+
+
+def _run_file(jobs: LiveJobStore, store, services: BuildServices, job_id: str) -> Job:
+    job = jobs.get(job_id)
+    assert job is not None
+    claimed = jobs.claim(job_id, submission_count=job.submission_count)
+    assert claimed is not None
+    run_file_job(job=claimed, job_store=jobs, deps=build_deps(store), services=services)
+    final = jobs.get(job_id)
+    assert final is not None
+    return final
+
+
+def _version(store, version_id: str) -> v2.Version:
+    with store.transaction() as tx:
+        version = v2.get_version(tx, version_id)
+    assert version is not None
+    return version
+
+
+def test_publication_leaves_one_pending_file_job_per_file_outside_the_caps(store, jobs, objects):
+    dispatched: list[Job] = []
+    services = BuildServices(store=store, objects=objects, dispatch=dispatched.append)
+
+    dataset, version_id = _published(store, jobs, services)
+
+    rows = _file_jobs(dataset, version_id)
+    assert {kind: rows[kind][1:] for kind in rows} == {
+        kind: (file_fingerprint(version_id=version_id, kind=kind), None, "pending")
+        for kind in FILE_KINDS
+    }
+    assert sorted((job.kind, job.file_version) for job in dispatched) == [
+        ("bundle", version_id),
+        ("xlsx", version_id),
+    ]
+    # The backlog leaves them out: a worker build still fits under a backlog of 1.
+    tight = LiveJobStore(store=store, backlog_max=1, deadline_seconds=3_600)
+    _, inserted = tight.create_or_join(
+        kind="build",
+        dataset=dataset,
+        mode="latest",
+        build_rule="r1",
+        estimate=Estimate(rows=2, requests=1),
+        inline=False,
+        caller="user:a",
+    )
+    assert inserted
+    assert tight.queued_jobs("user:a") == 1
+
+
+def test_the_worker_writes_each_file_and_records_it(store, jobs, objects, services):
+    dataset, version_id = _published(store, jobs, services)
+    rows = _file_jobs(dataset, version_id)
+
+    finals = {kind: _run_file(jobs, store, services, rows[kind][0]) for kind in FILE_KINDS}
+
+    assert {kind: final.status for kind, final in finals.items()} == {
+        "xlsx": "succeeded",
+        "bundle": "succeeded",
+    }
+    version = _version(store, version_id)
+    for kind, name in (("xlsx", XLSX_FILE), ("bundle", BUNDLE_FILE)):
+        recorded = version.files[kind]
+        prefix = attempt_prefix(version_id=version_id, job_id=rows[kind][0], attempt=1)
+        assert recorded.object_name == prefix + name
+        assert recorded.sha256 == objects.sha256(recorded.object_name)
+        assert recorded.bytes == (objects.root / recorded.object_name).stat().st_size
+    csv_text = (objects.root / version.files["csv"].object_name).read_text()
+    csv_rows = list(csv.reader(io.StringIO(csv_text)))
+    sheet = openpyxl.load_workbook(objects.root / version.files["xlsx"].object_name)["data"]
+    cells = [[cell.value for cell in row] for row in sheet.iter_rows()]
+    assert cells[0] == csv_rows[0]
+    assert [row[csv_rows[0].index("recipient_label")] for row in cells[1:]] == ["Kenya", "Kenya"]
+    assert all(isinstance(row[csv_rows[0].index("value")], int | float) for row in cells[1:])
+
+
+def test_the_bundle_has_every_named_member_and_the_codes_the_rows_use(
+    store, jobs, objects, services
+):
+    dataset, version_id = _published(store, jobs, services)
+    _run_file(jobs, store, services, _file_jobs(dataset, version_id)["bundle"][0])
+
+    version = _version(store, version_id)
+    with zipfile.ZipFile(objects.root / version.files["bundle"].object_name) as bundle:
+        names = set(bundle.namelist())
+        codes = list(csv.DictReader(io.StringIO(bundle.read("data/codes.csv").decode())))
+        data = [name for name in names if name.endswith(".csv") and name != "data/codes.csv"]
+        request = json.loads(bundle.read("request.json"))
+        definition = json.loads(bundle.read("definition.json"))
+    assert names >= _BUNDLE_MEMBERS
+    assert len(data) == 1
+    assert request == {
+        "method": "POST",
+        "href": f"/v2/datasets/{dataset}/versions?rebuild={version_id}",
+        "body": {},
+    }
+    assert definition
+    rows = pq.read_table(objects.root / version.files["parquet"].object_name).to_pylist()
+    used = {row[column] for row in rows for column in ("recipient", "stat_var", "provenance")}
+    labels = {entry["code"]: entry["label"] for entry in codes}
+    assert used <= labels.keys()
+    assert labels["country/KEN"] == "Kenya"
+
+
+def test_a_file_written_after_the_keep_goes_to_the_pinned_bucket(
+    store, jobs, objects, copies, services
+):
+    dataset, version_id = _published(store, jobs, services)
+    keep(store, copies, version_id=version_id, holder=Holder(kind="component", id="cmp_a"))
+
+    final = _run_file(jobs, store, services, _file_jobs(dataset, version_id)["xlsx"][0])
+
+    assert final.status == "succeeded"
+    recorded = _version(store, version_id).files["xlsx"]
+    assert copies.target.sha256(recorded.object_name) == recorded.sha256
+
+
+def test_an_xlsx_over_the_row_ceiling_fails_with_too_many_rows(
+    store, jobs, objects, services, monkeypatch
+):
+    dataset, version_id = _published(store, jobs, services)
+    monkeypatch.setattr(later_files, "XLSX_MAX_ROWS", 1)
+
+    final = _run_file(jobs, store, services, _file_jobs(dataset, version_id)["xlsx"][0])
+
+    assert final.status == "failed"
+    assert final.problem is not None
+    assert (final.problem["status"], final.problem["code"]) == (422, "too_many_rows")
+    assert "xlsx" not in _version(store, version_id).files
+    assert not [name for name in objects.names() if name.endswith(XLSX_FILE)]
+
+
+def test_a_bundle_of_a_source_on_the_deny_list_fails_before_any_render(
+    store, jobs, objects, services, monkeypatch
+):
+    dataset, version_id = _published(store, jobs, services)
+    monkeypatch.setattr(v2_jobs, "restricted_sources", lambda: {"OECD_DAC2A": "no resale"})
+
+    final = _run_file(jobs, store, services, _file_jobs(dataset, version_id)["bundle"][0])
+
+    assert final.problem is not None
+    assert (final.problem["status"], final.problem["code"]) == (403, "licence_not_redistributable")
+    assert not [name for name in objects.names() if name.endswith(BUNDLE_FILE)]
+
+
+def test_a_crash_after_the_version_commit_and_before_dispatch_ends_with_both_files(
+    store, jobs, clock, objects, services
+):
+    dataset = register_definition(build_deps(store))
+    job, _ = jobs.create_or_join(
+        kind="build",
+        dataset=dataset,
+        mode="latest",
+        build_rule="r1",
+        estimate=Estimate(rows=2, requests=1),
+        inline=False,
+    )
+    child = subprocess.run(
+        [
+            sys.executable,
+            "-m",
+            "tests.apis.datasets.serving.builds._crash_child",
+            database_name(),
+            str(objects.root),
+            "before_dispatch",
+            dataset,
+            job.id,
+            str(job.submission_count),
+        ],
+        cwd=_REPO,
+        env={"SEARCH_GRAPH_BASE": "https://graph.offline.invalid", **os.environ},
+        capture_output=True,
+        text=True,
+        timeout=180,
+        check=False,
+    )
+    assert child.returncode == -signal.SIGKILL, child.stderr[-4_000:]
+    built = jobs.get(job.id)
+    assert built is not None and built.status == "succeeded" and built.result_version
+    version_id = built.result_version
+    assert set(_file_jobs(dataset, version_id)) == set(FILE_KINDS)
+
+    clock.ahead = timedelta(minutes=11)
+    tasks = FakeTaskClient()
+    recovered = recover_jobs(job_store=jobs, task_client=tasks)
+
+    assert recovered.dispatched == 2
+    clock.ahead = timedelta(0)
+    for job_id, submission in tasks.enqueued:
+        claimed = jobs.claim(job_id, submission_count=submission)
+        assert claimed is not None
+        run_file_job(job=claimed, job_store=jobs, deps=build_deps(store), services=services)
+    version = _version(store, version_id)
+    assert {"xlsx", "bundle"} <= version.files.keys()
+    for kind in FILE_KINDS:
+        assert objects.sha256(version.files[kind].object_name) == version.files[kind].sha256

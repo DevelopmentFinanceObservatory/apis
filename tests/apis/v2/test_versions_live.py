@@ -25,6 +25,7 @@ from dfo_apis.datasets.doors.minting.mint_inventory import MINT_EXCEPTION_EXEMPL
 from dfo_apis.datasets.doors.worker import v2_jobs
 from dfo_apis.datasets.doors.worker.v2_jobs import run_build_job
 from dfo_apis.datasets.runtime.config import DatasetsBuildSettings
+from dfo_apis.datasets.serving.builds import later_files
 from dfo_apis.datasets.serving.builds.build import BuildServices
 from dfo_apis.datasets.serving.operations.jobs import Job, LiveJobStore
 from dfo_apis.datasets.serving.operations.task_client import FakeTaskClient
@@ -35,6 +36,7 @@ from dfo_apis.stores.database import v2_versions as v2
 from dfo_apis.stores.database.pool import ConnectionPool
 from dfo_apis.stores.database.store import LiveDatasetStore
 from dfo_apis.v2 import builds
+from dfo_apis.v2 import datasets as datasets_routes
 from dfo_apis.v2.callers import Tier
 from dfo_apis.v2.contract import code_rules
 from dfo_apis.v2.mount import RouteGroup, build_v2_app
@@ -157,12 +159,18 @@ def _rig(
         }
     )
     tasks = FakeTaskClient()
+    files = _Files(objects)
     runtime = DatasetsRuntime(
         store=store,
         job_store=LiveJobStore(store=store, backlog_max=50, deadline_seconds=3_600),
         definition_deps=lambda: deps,
-        build_services=BuildServices(store=store, objects=objects),
-        files=_Files(objects),
+        build_services=BuildServices(
+            store=store,
+            objects=objects,
+            reads={StorageTier.working: objects, StorageTier.pinned: files.pinned},
+            site_url="https://site.test",
+        ),
+        files=files,
         task_client=tasks,
         request_scope=nullcontext,
         settings=settings,
@@ -246,7 +254,7 @@ def test_an_inline_build_answers_201_then_the_stored_version_200(store, tmp_path
     assert stored.status_code == 200
     assert stored.headers["content-location"] == f"/v2/datasets/{rig.dataset}/versions/{cv}"
     assert stored.json() == facts
-    assert _sql("SELECT count(*) FROM datasets.operation") == [(1,)]
+    assert _sql("SELECT count(*) FROM datasets.operation WHERE kind = 'build'") == [(1,)]
 
 
 def test_format_answers_303_to_the_data_link(store, tmp_path):
@@ -468,7 +476,7 @@ def test_a_caller_at_the_queue_cap_joins_a_live_job_and_is_refused_a_new_one(
     assert joined.json()["id"] == first.json()["id"]
     assert refused.status_code == 429
     assert (refused.json()["code"], refused.json()["action"]) == ("rate_limited", "retry")
-    assert _sql("SELECT count(*) FROM datasets.operation") == [(5,)]
+    assert _sql("SELECT count(*) FROM datasets.operation WHERE kind = 'build'") == [(5,)]
 
 
 def test_a_rebuild_of_the_same_rows_returns_the_same_version(store, tmp_path):
@@ -714,9 +722,17 @@ def test_a_kept_version_serves_route_11_from_the_pinned_bucket(store, tmp_path):
 
 
 @pytest.mark.parametrize("file_format", ["xlsx", "bundle"])
-def test_a_file_not_yet_written_answers_file_pending(store, tmp_path, file_format):
+def test_a_file_not_yet_written_is_pending_on_route_8_and_answers_file_pending(
+    store, tmp_path, file_format
+):
     rig = _rig(store, tmp_path)
-    cv = _built(rig)["id"]
+    facts = _built(rig)
+    cv = facts["id"]
+    assert facts["files"][file_format] == {
+        "href": f"/v2/datasets/{rig.dataset}/versions/{cv}/data?format={file_format}",
+        "state": "pending",
+        "ready_in": 8,
+    }
     response = rig.client.get(f"/v2/datasets/{rig.dataset}/versions/{cv}/data?format={file_format}")
     assert response.status_code == 503
     problem = response.json()
@@ -725,7 +741,83 @@ def test_a_file_not_yet_written_answers_file_pending(store, tmp_path, file_forma
         "file_pending",
         "retry",
     )
-    assert response.headers["retry-after"] == str(problem["retry_after"])
+    assert response.headers["retry-after"] == str(problem["retry_after"]) == "8"
+    (job_id,) = _sql(
+        "SELECT id FROM datasets.operation WHERE kind = %s AND fingerprint = %s",
+        file_format,
+        f"{cv}:{file_format}",
+    )[0]
+    rig.runtime.job_store.claim(job_id, submission_count=0)
+    claimed = rig.client.get(f"/v2/datasets/{rig.dataset}/versions/{cv}/data?format={file_format}")
+    assert claimed.headers["retry-after"] == "3"
+    # A file job is no caller's job: route 12 does not serve it.
+    assert rig.client.get(f"/v2/jobs/{job_id}").status_code == 404
+
+
+def _run_file_jobs(rig: _Rig, cv: str) -> None:
+    for (job_id,) in _sql(
+        "SELECT id FROM datasets.operation WHERE kind <> 'build' AND fingerprint LIKE %s",
+        f"{cv}:%",
+    ):
+        job = rig.runtime.job_store.claim(job_id, submission_count=0)
+        assert job is not None
+        v2_jobs.run_file_job(
+            job=job,
+            job_store=rig.runtime.job_store,
+            deps=rig.deps,
+            services=rig.runtime.build_services,
+        )
+
+
+def test_a_written_file_is_stored_on_route_8_without_digests_and_redirects(store, tmp_path):
+    rig = _rig(store, tmp_path)
+    cv = _built(rig)["id"]
+
+    _run_file_jobs(rig, cv)
+
+    facts = rig.post().json()
+    assert not schema_errors("VersionFacts", facts), schema_errors("VersionFacts", facts)
+    for file_format in ("xlsx", "bundle"):
+        assert facts["files"][file_format] == {
+            "href": f"/v2/datasets/{rig.dataset}/versions/{cv}/data?format={file_format}",
+            "state": "stored",
+        }
+        redirect = rig.client.get(
+            f"/v2/datasets/{rig.dataset}/versions/{cv}/data?format={file_format}"
+        )
+        assert redirect.status_code == 302
+        assert f"filename={cv}.{file_format}" in redirect.headers["location"]
+    stored = rig.client.get(f"/v2/datasets/{rig.dataset}/versions/{cv}").json()
+    assert stored["files"]["xlsx"] == {
+        "href": f"/v2/datasets/{rig.dataset}/versions/{cv}/data?format=xlsx"
+    }
+
+
+def test_an_xlsx_over_the_ceiling_answers_too_many_rows_on_route_11(store, tmp_path, monkeypatch):
+    rig = _rig(store, tmp_path)
+    cv = _built(rig)["id"]
+    monkeypatch.setattr(later_files, "XLSX_MAX_ROWS", 1)
+
+    _run_file_jobs(rig, cv)
+
+    response = rig.client.get(f"/v2/datasets/{rig.dataset}/versions/{cv}/data?format=xlsx")
+    assert response.status_code == 422
+    assert response.json()["code"] == "too_many_rows"
+    assert "xlsx" not in rig.post().json()["files"]
+
+
+def test_a_bundle_of_a_source_on_the_deny_list_answers_403(store, tmp_path, monkeypatch):
+    rig = _rig(store, tmp_path)
+    cv = _built(rig)["id"]
+    monkeypatch.setattr(datasets_routes, "restricted_sources", lambda: {"OECD_DAC2A": "x"})
+
+    response = rig.client.get(f"/v2/datasets/{rig.dataset}/versions/{cv}/data?format=bundle")
+
+    assert response.status_code == 403
+    assert (response.json()["code"], response.json()["action"]) == (
+        "licence_not_redistributable",
+        "stop",
+    )
 
 
 def test_a_post_to_the_data_link_is_not_allowed(store, tmp_path):

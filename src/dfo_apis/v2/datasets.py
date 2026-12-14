@@ -16,8 +16,11 @@
   the row groups of the stored Parquet that hold them (`page_rows`), in the `short` class, with
   a `page_token` bound to the version. A Parquet object the bucket no longer has answers
   `410 version_expired` with the rebuild request. A format the version has not stored answers
-  `503 service_unavailable` with cause `file_pending`. It takes `GET` alone, so a `POST` answers
-  `405` with `Allow: GET`.
+  `503 service_unavailable` with cause `file_pending` and the `Retry-After` its file job gives
+  (`jobs.ready_in`), and a file whose job failed answers that job's problem, such as `422
+  too_many_rows` for an xlsx of too many rows. A bundle of a version with a source on the
+  licence deny-list answers `403 licence_not_redistributable` first. It takes `GET` alone, so a
+  `POST` answers `405` with `Allow: GET`.
 
 Routes 10 and 11 answer a withdrawn, replaced or expired version with its `410`
 (`versions.available_version`). A dataset id outside the `spec_` grammar answers
@@ -35,9 +38,12 @@ from typing import Annotated, Any, BinaryIO, Literal
 import pyarrow.parquet as pq
 from fastapi import APIRouter, Depends, Query, Request, Response
 
+from dfo_apis.datasets.doors.computed.export_files import restricted_sources
 from dfo_apis.datasets.serving.builds.keeping import file_location
+from dfo_apis.datasets.serving.operations.jobs import FILE_KINDS, Job, ready_in
 from dfo_apis.stores.artifacts.named import ObjectMissing
 from dfo_apis.stores.database import v2_versions
+from dfo_apis.stores.database.store import Transaction
 from dfo_apis.stores.database.v2_versions import Version, VersionCursor
 from dfo_apis.v2.builds import Served, dataset_unknown, request_version
 from dfo_apis.v2.caching import CacheClass, cached_response
@@ -59,6 +65,7 @@ from dfo_apis.v2.versions import (
     data_href,
     decode_page_token,
     encode_page_token,
+    later_files,
     live_facts,
     rebuild_changes,
     rebuild_request,
@@ -119,9 +126,9 @@ def _version_response(
                 "Cache-Control": CacheClass.NO_STORE.cache_control,
             },
         )
-    body = live_facts(version)
-    if requested is not None:
-        with runtime.store.transaction() as tx:
+    with runtime.store.transaction() as tx:
+        body = live_facts(version, later=later_files(tx, version))
+        if requested is not None:
             body.update(rebuild_changes(tx, requested, built=version))
     headers["Content-Location" if status_code == 200 else "Location"] = location
     return json_response(body, status_code=status_code, headers=headers)
@@ -276,8 +283,9 @@ def datasets_router(
         _check_version_id(dataset_id, version_id)
         with runtime.store.transaction() as tx:
             found = available_version(tx, dataset_id=dataset_id, version_id=version_id)
+            later = later_files(tx, found)
         offset = 0 if page_token is None else series_offset(page_token, found)
-        body = stored_facts(found, series_from=offset)
+        body = stored_facts(found, later=later, series_from=offset)
         response = cached_response(request, _dumps(body), CacheClass.STORED)
         response.headers["Cache-Tag"] = version_id
         return response
@@ -296,16 +304,14 @@ def datasets_router(
         _check_version_id(dataset_id, version_id)
         with runtime.store.transaction() as tx:
             found = available_version(tx, dataset_id=dataset_id, version_id=version_id)
+            if format == "bundle":
+                _check_licences(tx, found)
+            later = later_files(tx, found) if format in FILE_KINDS else {}
         if format == "json":
             return _json_rows(runtime, request, found, page_size=page_size, page_token=page_token)
         recorded = found.files.get(format)
         if recorded is None:
-            raise ProblemError(
-                "service_unavailable",
-                detail=f"The {format} file of {version_id} is not written yet.",
-                cause="file_pending",
-                retry_after=FILE_PENDING_RETRY_AFTER_SECONDS,
-            )
+            raise _unwritten(found, format, later.get(format))
         tier, object_name = file_location(found, format)
         url = runtime.files.signed_url(
             tier,
@@ -320,6 +326,42 @@ def datasets_router(
         )
 
     return router
+
+
+def _check_licences(tx: Transaction, version: Version) -> None:
+    """Refuse the bundle of a version one of whose sources is on the licence deny-list
+    (`export_files.restricted_sources`), read on every request, so a source added to the list
+    withdraws its bundles' links.
+
+    Raises:
+        ProblemError: `403 licence_not_redistributable`.
+    """
+    restricted = restricted_sources()
+    listed = [
+        f"{source.source} ({restricted[source.source]})"
+        for source in v2_versions.version_sources(tx, version.version_id)
+        if source.source in restricted
+    ]
+    if listed:
+        raise ProblemError(
+            "licence_not_redistributable",
+            detail=f"The licence of {', '.join(listed)} does not allow redistribution, so "
+            f"{version.version_id} has no bundle.",
+        )
+
+
+def _unwritten(version: Version, file_format: str, job: Job | None) -> ProblemError:
+    """The problem of a file `version` has not stored: its file job's problem once the job
+    failed, else `503 service_unavailable` with cause `file_pending` and the job's wait
+    (`jobs.ready_in`)."""
+    if job is not None and job.status == "failed":
+        return stored_problem(job.problem)
+    return ProblemError(
+        "service_unavailable",
+        detail=f"The {file_format} file of {version.version_id} is not written yet.",
+        cause="file_pending",
+        retry_after=FILE_PENDING_RETRY_AFTER_SECONDS if job is None else ready_in(job),
+    )
 
 
 def _token_invalid() -> ProblemError:

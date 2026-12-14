@@ -37,7 +37,7 @@ import logging
 import threading
 from collections.abc import Callable, Generator, Mapping, Sequence
 from contextlib import contextmanager
-from dataclasses import dataclass, replace
+from dataclasses import dataclass, field, replace
 from datetime import UTC, datetime
 
 from dfo_apis.datasets.admission import pricing
@@ -72,7 +72,8 @@ from dfo_apis.datasets.serving.reads.persisted_responses import (
 )
 from dfo_apis.datasets.serving.reads.serve import materialise_definition
 from dfo_apis.datasets.versions.manifests.coverage import year_members
-from dfo_apis.stores.artifacts.named import NamedObjects
+from dfo_apis.stores.artifacts.named import NamedCopies, NamedObjects, NamedReads
+from dfo_apis.stores.artifacts.store import Tier
 from dfo_apis.stores.database.clock import utc_now
 from dfo_apis.stores.database.store import DatasetStore
 from dfo_apis.stores.database.v2_versions import VersionSource
@@ -94,10 +95,20 @@ PROGRESS_WRITE_SECONDS = 1.5
 @dataclass(frozen=True)
 class BuildServices:
     """What a v2 build writes to besides the build core's reads: the dataset store its
-    publication transaction runs on and the working bucket its files go to."""
+    publication transaction runs on and the working bucket its files go to.
+
+    A file job (`later_files`) also reads a version's stored files through `reads`, by the
+    tier `keeping.file_location` gives, copies a kept version's file to the pinned bucket
+    through `copies`, and links its bundle under `site_url`, else under
+    `DFO_PUBLIC_SITE_URL`. `dispatch` creates the task of a file job the publication left
+    `pending` (`dispatch.dispatch_job_if_due`); without it the `recover` task dispatches them."""
 
     store: DatasetStore
     objects: NamedObjects
+    reads: Mapping[Tier, NamedReads] = field(default_factory=dict)
+    copies: NamedCopies | None = None
+    dispatch: Callable[[Job], object] | None = None
+    site_url: str | None = None
 
 
 def memory_fraction() -> float:
