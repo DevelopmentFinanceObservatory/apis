@@ -433,8 +433,9 @@ def test_a_rebuild_that_returns_another_version_says_what_changed(store, tmp_pat
     old = "cv_" + "e" * 32
     _sql("UPDATE datasets.v2_dataset SET latest_version = NULL WHERE dataset_id = %s", rig.dataset)
     _sql(
-        "INSERT INTO datasets.v2_version (id, dataset_id, built_at, read_at, release, facts, "
-        "files, expires_at) SELECT %s, dataset_id, built_at, read_at, release, "
+        "INSERT INTO datasets.v2_version (id, dataset_id, built_at, read_at, release, "
+        "release_read_at, facts, files, expires_at) "
+        "SELECT %s, dataset_id, built_at, read_at, release, release_read_at, "
         'facts || \'{"rows_sha256": "other"}\', files, expires_at FROM datasets.v2_version '
         "WHERE id = %s",
         old,
@@ -501,8 +502,9 @@ def test_route_10_pages_series_past_500_with_a_token_bound_to_the_version(store,
     )
     other = "cv_" + "e" * 32
     _sql(
-        "INSERT INTO datasets.v2_version (id, dataset_id, built_at, read_at, release, facts, "
-        "files, expires_at) SELECT %s, dataset_id, built_at, read_at, release, facts, files, "
+        "INSERT INTO datasets.v2_version (id, dataset_id, built_at, read_at, release, "
+        "release_read_at, facts, files, expires_at) "
+        "SELECT %s, dataset_id, built_at, read_at, release, release_read_at, facts, files, "
         "expires_at FROM datasets.v2_version WHERE id = %s",
         other,
         cv,
@@ -661,9 +663,11 @@ def test_route_9_lists_versions_newest_first_in_pages(store, tmp_path):
     older = ["cv_" + str(n) * 32 for n in range(1, 4)]
     for n, version_id in enumerate(older, start=1):
         _sql(
-            "INSERT INTO datasets.v2_version (id, dataset_id, built_at, read_at, release, facts, "
+            "INSERT INTO datasets.v2_version (id, dataset_id, built_at, read_at, release, "
+            "release_read_at, facts, "
             "files, expires_at) SELECT %s, dataset_id, built_at - make_interval(days => %s), "
-            "read_at, release, facts, files, expires_at FROM datasets.v2_version WHERE id = %s",
+            "read_at, release, release_read_at, facts, files, expires_at "
+            "FROM datasets.v2_version WHERE id = %s",
             version_id,
             n,
             cv,

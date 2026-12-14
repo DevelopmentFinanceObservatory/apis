@@ -364,6 +364,7 @@ def test_a_job_succeeds_with_its_v2_version(jobs, store):
                 built_at=_T0,
                 read_at=_T0,
                 release="rel-1",
+                release_read_at=_T0,
                 facts={},
                 files={},
             ),

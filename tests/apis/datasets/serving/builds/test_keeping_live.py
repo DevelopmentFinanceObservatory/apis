@@ -11,7 +11,7 @@ import os
 import signal
 import subprocess
 import sys
-from collections.abc import Iterator
+from collections.abc import Callable, Iterator
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from typing import cast
@@ -45,12 +45,14 @@ from dfo_apis.stores.dataset_records.snapshot import (
     VersionState,
     manifest_facts_from_document,
 )
+from dfo_apis.v2.versions import retention
 from dfo_data_tools.assembler.catalogue import load_release
 from dfo_data_tools.assembler.core.ports import FrameRef, FrameUnavailable
 from dfo_data_tools.assembler.testing.fakes import FakeReleaseRegistry, FakeRevisionStore
 from dfo_data_tools.indexes.series_coverage.coverage_types import Estimate
 from dfo_data_tools.materialise.output.formats import CANONICAL_FRAME_MEDIA_TYPE
 from dfo_data_tools.platform.web.app import create_app
+from dfo_data_tools.platform.wire.caller import address_key
 from tests.apis.datasets._deps_doubles import fake_deps_cell
 from tests.apis.datasets._snapshot_doubles import (
     FakeSnapshotReader,
@@ -87,6 +89,7 @@ _DATASET = "spec_" + "d" * 32
 _VERSION = "cv_" + "a" * 32
 _FILES = {"parquet": b"PAR1 rows PAR1", "csv": b"recipient,value\ncountry/KEN,1\n"}
 _HOLDER = Holder(kind="component", id="cmp_a")
+_REPLACEMENT = "cv_" + "b" * 32
 
 
 @pytest.fixture
@@ -127,6 +130,7 @@ def _publish(
         built_at=now,
         read_at=now,
         release="0" * 64,
+        release_read_at=now,
         facts={},
         files=files,
         expires_at=expires_at if expires_at is not None else now + timedelta(days=30),
@@ -202,21 +206,28 @@ def test_a_repeat_keep_is_free_and_idempotent(store, working, copies):
     assert sorted(h.holder_id for h in holds) == ["cmp_a", "cmp_b"]
 
 
-@pytest.mark.parametrize("gone", ["expired", "object_missing"])
+@pytest.mark.parametrize("gone", ["expired", "object_missing", "pinned_bytes_differ"])
 def test_a_keep_of_a_gone_version_answers_version_expired_and_acknowledges_no_hold(
-    store, working, copies, gone
+    store, working, copies, gone, caplog
 ):
     if gone == "expired":
         _publish(store, working, expires_at=datetime.now(UTC) - timedelta(minutes=1))
-    else:
+    elif gone == "object_missing":
         published = _publish(store, working)
         (working.root / published.files["csv"].object_name).unlink()
+    else:
+        published = _publish(store, working)
+        pinned = copies.target.root / published.files["parquet"].object_name
+        pinned.parent.mkdir(parents=True)
+        pinned.write_bytes(b"other bytes")
 
     with pytest.raises(VersionExpired) as raised:
         keeping.keep(store, copies, version_id=_VERSION, holder=_HOLDER)
 
     version, holds = _read(store)
     assert (raised.value.code, raised.value.status) == ("version_expired", 410)
+    errors = [r for r in caplog.records if r.levelname == "ERROR" and r.name == keeping.__name__]
+    assert len(errors) == (1 if gone == "pinned_bytes_differ" else 0)
     assert version.kept_at is None
     assert version.expires_at is not None
     assert holds == []
@@ -232,30 +243,44 @@ def test_a_keep_of_a_withdrawn_version_raises_version_withdrawn_and_leaves_no_ho
     _publish(store, working)
     with store.transaction() as tx:
         v2.insert_withdrawal(
-            tx, version_id=_VERSION, withdrawn_by="operator", reason="bad", replaced_by="cv_new"
+            tx, version_id=_VERSION, withdrawn_by="operator", reason="bad", replaced_by=_REPLACEMENT
         )
 
     with pytest.raises(keeping.VersionWithdrawn) as raised:
         keeping.keep(store, copies, version_id=_VERSION, holder=_HOLDER)
 
     version, holds = _read(store)
-    assert raised.value.replaced_by == "cv_new"
+    assert raised.value.replaced_by == _REPLACEMENT
     assert (version.kept_at, holds, copies.copied) == (None, [], [])
 
 
+class _HookedCopies:
+    """`DirectoryCopies` that runs `before` once, ahead of the first copy."""
+
+    def __init__(self, copies: DirectoryCopies, before: Callable[[], None]) -> None:
+        self._copies = copies
+        self._before: Callable[[], None] | None = before
+
+    def copy(self, object_name: str, *, size: int, sha256: str) -> bool:
+        if self._before is not None:
+            before, self._before = self._before, None
+            before()
+        return self._copies.copy(object_name, size=size, sha256=sha256)
+
+
+def _fail() -> None:
+    raise OSError("the pinned bucket did not answer")
+
+
 def test_a_keep_whose_copy_fails_leaves_its_hold_for_recover(store, working, copies):
-    published = _publish(store, working)
-    pinned = copies.target.root / published.files["parquet"].object_name
-    pinned.parent.mkdir(parents=True)
-    pinned.write_bytes(b"other bytes")
+    _publish(store, working)
 
     with pytest.raises(keeping.KeepUnfinished):
-        keeping.keep(store, copies, version_id=_VERSION, holder=_HOLDER)
+        keeping.keep(store, _HookedCopies(copies, _fail), version_id=_VERSION, holder=_HOLDER)
     version, holds = _read(store)
     assert version.kept_at is None
     assert len(holds) == 1
 
-    pinned.unlink()
     recovered = keeping.recover_keeps(store, copies, older_than=timedelta(0))
 
     version, _ = _read(store)
@@ -319,7 +344,14 @@ def test_the_last_release_starts_the_expiry_and_a_new_keep_stops_it(store, worki
     assert not keeping.release(store, version_id=_VERSION, holder=other)
 
     assert (held.expires_at, held.released_at) == (None, None)
+    assert retention(held) == {"kept": True, "permanent": False, "expires_at": None}
     assert holds == []
+    assert released.expires_at is not None
+    assert retention(released) == {
+        "kept": False,
+        "permanent": False,
+        "expires_at": released.expires_at.astimezone(UTC).strftime("%Y-%m-%dT%H:%M:%SZ"),
+    }
     assert released.released_at is not None and released.expires_at is not None
     assert released.expires_at - released.released_at == timedelta(days=30)
     with store.transaction() as tx:
@@ -330,6 +362,95 @@ def test_the_last_release_starts_the_expiry_and_a_new_keep_stops_it(store, worki
     rekept, _ = _read(store)
     assert (again.placed, again.copied) == (True, 0)
     assert (rekept.expires_at, rekept.released_at) == (None, None)
+
+
+def test_a_release_during_the_copy_leaves_the_version_kept_and_expiring(store, working, copies):
+    _publish(store, working)
+
+    def release() -> None:
+        # A first keep's hold is placed, so the release ends it before the mark.
+        assert keeping.release(store, version_id=_VERSION, holder=_HOLDER)
+
+    keeping.keep(store, _HookedCopies(copies, release), version_id=_VERSION, holder=_HOLDER)
+
+    version, holds = _read(store)
+    assert holds == []
+    assert version.kept_at is not None and version.released_at is not None
+    assert version.expires_at == version.released_at + timedelta(days=30)
+    assert retention(version)["kept"] is False
+
+
+def _rebuild(store: LiveDatasetStore, working: DirectoryObjects) -> dict[str, v2.RecordedFile]:
+    """Expire the version, then refresh it with files a second build wrote, as publication
+    does for a rebuild that returns the same `cv_`."""
+    files: dict[v2.FileFormat, v2.RecordedFile] = {}
+    for format_, data in _FILES.items():
+        name = f"{_VERSION}/job_2.1/{format_}"
+        with working.create(name, content_type="") as sink:
+            sink.write(data)
+        files[format_] = v2.RecordedFile(
+            object_name=name, bytes=len(data), sha256=hashlib.sha256(data).hexdigest()
+        )
+    with store.transaction() as tx:
+        tx.execute(
+            "UPDATE datasets.v2_version SET expires_at = now() - interval '1 minute' WHERE id = %s",
+            (_VERSION,),
+        )
+        now = v2.database_now(tx)
+        assert v2.refresh_expired_version(
+            tx,
+            version_id=_VERSION,
+            files=files,
+            manifest=None,
+            built_at=now,
+            expires_at=now + timedelta(days=30),
+        )
+    return files
+
+
+def test_a_rebuild_of_an_expired_once_kept_version_reads_and_keeps_its_new_files(
+    store, working, copies
+):
+    _publish(store, working)
+    keeping.keep(store, copies, version_id=_VERSION, holder=_HOLDER)
+    keeping.release(store, version_id=_VERSION, holder=_HOLDER)
+    files = _rebuild(store, working)
+
+    rebuilt, _ = _read(store)
+    assert (rebuilt.kept_at, rebuilt.released_at, rebuilt.delete_marked_at) == (None, None, None)
+    assert {f: keeping.file_location(rebuilt, f) for f in files} == {
+        f: (Tier.working, recorded.object_name) for f, recorded in files.items()
+    }
+
+    again = keeping.keep(store, copies, version_id=_VERSION, holder=_HOLDER)
+
+    kept, _ = _read(store)
+    assert again.copied == 2
+    assert sorted(copies.copied[-2:]) == sorted(f.object_name for f in files.values())
+    assert _pinned_bytes(copies, kept) == _FILES
+
+
+def test_a_rebuild_during_the_copy_leaves_the_keep_to_recover_the_new_files(store, working, copies):
+    _publish(store, working)
+    rebuilt: dict[str, v2.RecordedFile] = {}
+
+    with pytest.raises(keeping.KeepUnfinished):
+        keeping.keep(
+            store,
+            _HookedCopies(copies, lambda: rebuilt.update(_rebuild(store, working))),
+            version_id=_VERSION,
+            holder=_HOLDER,
+        )
+    unkept, holds = _read(store)
+    assert unkept.kept_at is None and len(holds) == 1
+
+    recovered = keeping.recover_keeps(store, copies, older_than=timedelta(0))
+
+    version, _ = _read(store)
+    assert recovered == keeping.RecoveredKeeps(finished=1, expired=0, failed=0)
+    assert version.kept_at is not None
+    assert sorted(copies.copied[-2:]) == sorted(f.object_name for f in rebuilt.values())
+    assert _pinned_bytes(copies, version) == _FILES
 
 
 def _keeping(store: LiveDatasetStore, copies: DirectoryCopies) -> KeepingDeps:
@@ -354,8 +475,9 @@ def _frame_store(store: LiveDatasetStore, copies: DirectoryCopies) -> LiveFrameS
     )
 
 
+@pytest.mark.parametrize("on_at_release", [True, False])
 def test_a_v1_pin_of_a_v2_version_keeps_it_while_the_setting_is_on(
-    store, working, copies, monkeypatch
+    store, working, copies, monkeypatch, on_at_release
 ):
     _publish(store, working)
     frames = _frame_store(store, copies)
@@ -373,6 +495,9 @@ def test_a_v1_pin_of_a_v2_version_keeps_it_while_the_setting_is_on(
     assert version.kept_at is not None
     assert [(h.holder_kind, h.holder_id) for h in holds] == [("component", "cmp_a")]
 
+    # A hold placed while the setting was on is released after it is turned off.
+    if not on_at_release:
+        monkeypatch.delenv("DFO_V2_KEEPING")
     frames.release_pin(frame_ref=frame_ref, component_id="cmp_a")
     assert _read(store)[1] == []
 
@@ -723,11 +848,21 @@ def _pin_client(store: LiveDatasetStore, copies: DirectoryCopies) -> TestClient:
     return make_client_for_door(door)
 
 
+_HMAC_KEY = "test-caller-key"
+_CLIENT_ADDRESS = "203.0.113.7"
+
+
 def _post_pin(client: TestClient, digest: str, *, granted: bool = True) -> Response:
+    """A pin by the pin principal, or by an open caller at `_CLIENT_ADDRESS` as the load
+    balancer forwards it."""
     return client.post(
         f"/api/datasets/{_DATASET}/{_VERSION}/pin",
         json={"schema_version": 1, "artifact_digest": digest},
-        headers={"x-dfo-principal": _PIN_SECRET} if granted else {},
+        headers=(
+            {"x-dfo-principal": _PIN_SECRET}
+            if granted
+            else {"x-forwarded-for": f"198.51.100.1, {_CLIENT_ADDRESS}"}
+        ),
     )
 
 
@@ -741,6 +876,7 @@ def test_a_pin_door_pin_of_a_v2_version_keeps_it_for_its_caller_at_no_cost(
 ):
     published = _publish(store, working)
     monkeypatch.setenv("DFO_V2_KEEPING", "true")
+    monkeypatch.setenv("DFO_CALLER_HMAC_KEY", _HMAC_KEY)
     client = _pin_client(store, copies)
 
     first = _post_pin(client, _digest(published, format_), granted=granted)
@@ -748,18 +884,20 @@ def test_a_pin_door_pin_of_a_v2_version_keeps_it_for_its_caller_at_no_cost(
 
     version, holds = _read(store)
     assert first.status_code == again.status_code == 200, first.text
-    assert [(h.holder_kind, h.holder_id[:3]) for h in holds] == [
-        ("pin", "sec" if granted else "ip:")
-    ]
-    if granted:
-        assert holds[0].holder_id == Principal(presented=_PIN_SECRET, grants=frozenset()).label
+    holder_id = (
+        Principal(presented=_PIN_SECRET, grants=frozenset()).label
+        if granted
+        else address_key(_CLIENT_ADDRESS, hmac_key=_HMAC_KEY)
+    )
+    assert [(h.holder_kind, h.holder_id) for h in holds] == [("pin", holder_id)]
     assert first.json() == {
+        "schema_version": 1,
         "pinned": {
             "id": _DATASET,
             "content_version": _VERSION,
             "artifact_digest": _digest(published, format_),
             "pinned_at": holds[0].created_at.isoformat(),
-        }
+        },
     }
     # The repeat finds the keep: the same hold, and no copy.
     assert again.json() == first.json()

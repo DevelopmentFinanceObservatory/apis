@@ -3,8 +3,9 @@
 Every function runs inside a caller's `Transaction`, so one publication transaction can
 insert a version, record its sources and move `latest_version` together. The functions contain
 no rule beyond what the SQL states: a version row is written once and only an expired one takes
-a later build's files, `built_at` and `expires_at`, `latest_version` moves only to a version
-that read its sources later, a holder has one live `hold` row on a version, a kept version has
+a later build's files, `built_at` and `expires_at`, as an unkept version, `latest_version`
+moves only to a version built under a release read no earlier and, under one release, read its
+sources later, a holder has one live `hold` row on a version, a kept version has
 no `expires_at` while a `hold` row on it is live and gets one when the last ends, and a
 withdrawal is kept for good. Timestamps the functions write come from the database clock,
 read by `database_now` where a caller passes them.
@@ -51,8 +52,9 @@ class Dataset:
 
 @dataclass(frozen=True)
 class Version:
-    """A v2 version row. `read_at` is when the build began reading its sources, and orders two
-    builds' reads for `latest_version`. `manifest` is the v1 manifest facts the build described
+    """A v2 version row. `release_read_at` is when the graph release the build read under was
+    read (its manifest's `read_timestamp`), and `read_at` when the build began reading its
+    sources. The two, in that order, order two builds' reads for `latest_version`. `manifest` is the v1 manifest facts the build described
     (`dfo_apis.stores.dataset_records.snapshot.manifest_facts_document`), from which
     Presentation's v1 doors load the version, `None` on a version published without one."""
 
@@ -61,6 +63,7 @@ class Version:
     built_at: datetime
     read_at: datetime
     release: str
+    release_read_at: datetime
     facts: Mapping[str, object]
     files: Mapping[FileFormat, RecordedFile]
     window_end: Mapping[str, object] | None = None
@@ -123,7 +126,8 @@ _DATASET_COLUMNS = (
     "dataset_id, identity_version, latest_version, checked_at, last_used_at, stale_at, created_at"
 )
 _VERSION_COLUMNS = (
-    "id, dataset_id, built_at, read_at, release, facts, files, window_end, resolved_periods, "
+    "id, dataset_id, built_at, read_at, release, release_read_at, facts, files, window_end, "
+    "resolved_periods, "
     "inputs, manifest, expires_at, kept_at, released_at, cited_at, delete_marked_at"
 )
 _HOLD_COLUMNS = "id, version_id, holder_kind, holder_id, created_at, released_at"
@@ -166,9 +170,11 @@ def get_dataset(tx: Transaction, dataset_id: str) -> Dataset | None:
 
 
 def advance_latest_version(tx: Transaction, *, dataset_id: str, version_id: str) -> bool:
-    """Make `version_id` the dataset's latest version when it read its sources later than the
-    current latest did, or when the dataset has none. Return whether it is the latest version
-    afterwards.
+    """Make `version_id` the dataset's latest version when the dataset has none, or when its read
+    is later than the current latest's: built under a release read later, or under a release
+    read at the same instant and reading its sources later. A version built against an older
+    release never replaces one built against a newer, whichever claimed its job later. Return
+    whether it is the latest version afterwards.
 
     A first statement locks the dataset row. Under READ COMMITTED the update then
     reads with a snapshot taken after the lock, so it sees the version row of a concurrent
@@ -179,7 +185,8 @@ def advance_latest_version(tx: Transaction, *, dataset_id: str, version_id: str)
         "FROM datasets.v2_version v "
         "WHERE d.dataset_id = %s AND v.id = %s AND v.dataset_id = d.dataset_id "
         "AND (d.latest_version IS NULL OR d.latest_version = v.id "
-        "OR v.read_at > (SELECT l.read_at FROM datasets.v2_version l "
+        "OR (v.release_read_at, v.read_at) > (SELECT l.release_read_at, l.read_at "
+        "FROM datasets.v2_version l "
         "WHERE l.id = d.latest_version)) "
         "RETURNING d.dataset_id",
         (dataset_id, version_id),
@@ -225,7 +232,7 @@ def insert_version(tx: Transaction, version: Version) -> bool:
     existing row stays as it was."""
     row = tx.fetch_one(
         f"INSERT INTO datasets.v2_version ({_VERSION_COLUMNS}) "
-        "VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s) "
+        "VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s) "
         "ON CONFLICT (id) DO NOTHING RETURNING id",
         (
             version.version_id,
@@ -233,6 +240,7 @@ def insert_version(tx: Transaction, version: Version) -> bool:
             version.built_at,
             version.read_at,
             version.release,
+            version.release_read_at,
             dict(version.facts),
             _files_json(version.files),
             None if version.window_end is None else dict(version.window_end),
@@ -268,11 +276,13 @@ def refresh_expired_version(
     expires_at: datetime,
 ) -> bool:
     """Give a version that expired at or before `built_at` the files and manifest a new build
-    wrote, that build's `built_at` and a new `expires_at`. Return whether it did. An unexpired
-    version and a kept or cited one, which has no `expires_at`, stay as they were."""
+    wrote, that build's `built_at` and a new `expires_at`, and clear its `kept_at`,
+    `released_at` and `delete_marked_at`, since the new files are unkept working objects.
+    Return whether it did. An unexpired version and a kept or cited one, which has no
+    `expires_at`, stay as they were."""
     row = tx.fetch_one(
         "UPDATE datasets.v2_version SET files = %s, manifest = %s, built_at = %s, "
-        "expires_at = %s "
+        "expires_at = %s, kept_at = NULL, released_at = NULL, delete_marked_at = NULL "
         "WHERE id = %s AND expires_at IS NOT NULL AND expires_at <= %s RETURNING id",
         (
             _files_json(files),
@@ -359,6 +369,7 @@ def _version(row: Mapping[str, object]) -> Version:
         built_at=cast(datetime, row["built_at"]),
         read_at=cast(datetime, row["read_at"]),
         release=cast(str, row["release"]),
+        release_read_at=cast(datetime, row["release_read_at"]),
         facts=cast("Mapping[str, object]", row["facts"]),
         files={
             format_: RecordedFile(
