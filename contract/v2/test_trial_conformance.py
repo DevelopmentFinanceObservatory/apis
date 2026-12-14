@@ -381,6 +381,26 @@ def test_quickstart_takes_two_http_calls():
     ]
 
 
+def test_quickstart_csv_uses_the_resolved_dataset_and_follows_both_redirects():
+    # Keep the literal URL in the section 3 curl example usable in the V02 world.
+    prefix = f"{base()}/{world('V02')}"
+    answer = httpx.post(
+        f"{prefix}/v2/search/resolve", json={"question": "ODA from Germany to Kenya in 2022"}
+    )
+    dataset = "spec_5b0eb34175d95a52039ced27f24de73c"
+    assert answer.json()["parts"][0]["dataset"]["id"] == dataset
+    response = httpx.post(
+        f"{prefix}/v2/datasets/{dataset}/versions?format=csv", json={}, follow_redirects=True
+    )
+    assert [(r.request.method, r.status_code) for r in [*response.history, response]] == [
+        ("POST", 303),
+        ("GET", 302),
+        ("GET", 200),
+    ]
+    assert response.headers["content-type"].startswith("text/csv")
+    assert "2022,Germany," in response.text and ",301250000," in response.text
+
+
 def test_a_dataset_alone_takes_one_request():
     r = run("get_data", {"dataset": R01["roles"]}, world("R01"))
     assert [(c["method"], c["path"].rsplit("/", 1)[-1]) for c in r.api.calls] == [

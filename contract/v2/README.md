@@ -45,6 +45,6 @@ uses the provider list in T03 and the same points as the original T12 series.
 
 ## Design references
 
-Section numbers in comments refer to the [contract design](https://github.com/DevelopmentFinanceObservatory/apis/blob/affbd88f34e85220a433973a14f8b858a4898d42/docs/design-review/05-target-contract.md).
+Section numbers in comments refer to the [contract design](https://github.com/DevelopmentFinanceObservatory/apis/blob/a360a1ef7216cece315a97a5a7ffb606ac79c98f/docs/design-review/05-target-contract.md).
 The [code register](https://github.com/DevelopmentFinanceObservatory/apis/blob/6f9e217299c9d69e009b317f5533014b36f2381a/docs/design-review/appendix-c-codes.md) records the original problem and warning codes.
 The preview itself is defined in [openapi.yaml](openapi.yaml).
