@@ -1,0 +1,22 @@
+{
+  "format_version": 2,
+  "name": "frame-time-period-interval-duration-rejected",
+  "description": "An interval time_period with an ISO 8601 duration end (2018/P5Y) is refused: both ends must be points.",
+  "kind": "frame",
+  "classification": "negative",
+  "coverage": [
+    "cell-domains.time-period-interval"
+  ],
+  "role_keys": [
+    "provider"
+  ],
+  "rows": [
+    {
+      "stat_var": "dcid:MalariaGrantDisbursements",
+      "provider": "country/FRA",
+      "time_period": "2018/P5Y",
+      "value": 5000
+    }
+  ],
+  "failure_category": "invalid_time_period"
+}

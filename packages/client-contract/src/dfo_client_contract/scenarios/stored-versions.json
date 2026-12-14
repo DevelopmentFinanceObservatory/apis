@@ -1,0 +1,247 @@
+{
+  "format_version": 1,
+  "name": "stored-versions",
+  "description": "A stored-versions check of a ref of the DAC2a read at the version that keeps the donor group totals, a ref of the version that cuts them and a spec DFO has not registered sends one GET naming the two spec ids sorted. The answer gives the read's head as the kept version and null for the unregistered spec, so against a saved check that records both, nothing changed.",
+  "origin": {
+    "kind": "recorded",
+    "base_url": "https://dfo-dev-apis-zms5lj4zhq-nn.a.run.app/api",
+    "dfo_commit": "878b296db47924891d0f19ad88e2adb790e2ddc5",
+    "recorded_at": "2026-12-05T08:39:32Z"
+  },
+  "call": [
+    {
+      "op": "stored_versions",
+      "targets": [
+        {
+          "ref": {
+            "format_version": 1,
+            "members": [
+              {
+                "parts": [],
+                "sentence": "Net disbursements (bilateral flows) to Kenya from 96 providers for official development assistance in 2022. Current US dollars · OECD DAC2a.",
+                "spec": {
+                  "spec_id": "spec_c9f9d816838bf8da08a3de2849783273",
+                  "definition": {
+                    "schema_version": 1,
+                    "spec_id": "spec_c9f9d816838bf8da08a3de2849783273",
+                    "identity": {
+                      "shape": {
+                        "kind": "statvar_schema",
+                        "stat_type": "measuredValue",
+                        "population_type": "FinancialFlow",
+                        "measured_property": "amount",
+                        "measurement_qualifier": "Nominal"
+                      },
+                      "slots": [
+                        {
+                          "binding": {
+                            "ref": "DAC2aAidType206",
+                            "state": "value"
+                          },
+                          "property": "dac2aAidType"
+                        },
+                        {
+                          "binding": {
+                            "state": "unbound"
+                          },
+                          "property": "dacTypeOfFinance"
+                        },
+                        {
+                          "binding": {
+                            "ref": "Disbursement",
+                            "state": "value"
+                          },
+                          "property": "financialFlowType"
+                        },
+                        {
+                          "binding": {
+                            "ref": "Net",
+                            "state": "value"
+                          },
+                          "property": "nettingBasis"
+                        }
+                      ],
+                      "facets": {
+                        "provenance": {
+                          "ref": "provenance/ONEDAC2aBilateral",
+                          "state": "value"
+                        }
+                      },
+                      "entities": {
+                        "destination": [
+                          "country/KEN"
+                        ]
+                      },
+                      "identity_version": "spec1",
+                      "requested_window": {
+                        "kind": "range",
+                        "end_year": 2022,
+                        "start_year": 2022
+                      }
+                    }
+                  }
+                },
+                "content_version": "cv_6405444d04fda3b7ee8eb651528ab410",
+                "artifact": {
+                  "digest": "sha256:5986b2c330f0eb790480bfb98aa165e5eee837dc77622fd129c95d90fd894455",
+                  "rendering": {
+                    "format": "parquet",
+                    "bundle": false
+                  }
+                }
+              }
+            ]
+          }
+        },
+        {
+          "ref": {
+            "format_version": 1,
+            "members": [
+              {
+                "parts": [],
+                "sentence": "Net disbursements (bilateral flows) to Kenya from 96 providers for official development assistance in 2022. Current US dollars · OECD DAC2a.",
+                "spec": {
+                  "spec_id": "spec_c9f9d816838bf8da08a3de2849783273",
+                  "definition": {
+                    "schema_version": 1,
+                    "spec_id": "spec_c9f9d816838bf8da08a3de2849783273",
+                    "identity": {
+                      "shape": {
+                        "kind": "statvar_schema",
+                        "stat_type": "measuredValue",
+                        "population_type": "FinancialFlow",
+                        "measured_property": "amount",
+                        "measurement_qualifier": "Nominal"
+                      },
+                      "slots": [
+                        {
+                          "binding": {
+                            "ref": "DAC2aAidType206",
+                            "state": "value"
+                          },
+                          "property": "dac2aAidType"
+                        },
+                        {
+                          "binding": {
+                            "state": "unbound"
+                          },
+                          "property": "dacTypeOfFinance"
+                        },
+                        {
+                          "binding": {
+                            "ref": "Disbursement",
+                            "state": "value"
+                          },
+                          "property": "financialFlowType"
+                        },
+                        {
+                          "binding": {
+                            "ref": "Net",
+                            "state": "value"
+                          },
+                          "property": "nettingBasis"
+                        }
+                      ],
+                      "facets": {
+                        "provenance": {
+                          "ref": "provenance/ONEDAC2aBilateral",
+                          "state": "value"
+                        }
+                      },
+                      "entities": {
+                        "destination": [
+                          "country/KEN"
+                        ]
+                      },
+                      "identity_version": "spec1",
+                      "requested_window": {
+                        "kind": "range",
+                        "end_year": 2022,
+                        "start_year": 2022
+                      }
+                    }
+                  }
+                },
+                "content_version": "cv_5da0981e9a904c5c372b19a4cb5aa103",
+                "artifact": {
+                  "digest": "sha256:7bdc2c29cca9c1271cc2e06387b636e4e62093b8dbef02bf4f7c719442a1ab84",
+                  "rendering": {
+                    "format": "parquet",
+                    "bundle": false,
+                    "without_party_totals": true
+                  }
+                }
+              }
+            ]
+          }
+        },
+        {
+          "spec": {
+            "spec_id": "spec_4ee93359df630c2c67388714e7630aae",
+            "definition": {
+              "schema_version": 1,
+              "spec_id": "spec_4ee93359df630c2c67388714e7630aae"
+            }
+          }
+        }
+      ],
+      "built": {
+        "format_version": 1,
+        "heads": [
+          {
+            "spec_id": "spec_4ee93359df630c2c67388714e7630aae",
+            "content_version": null
+          },
+          {
+            "spec_id": "spec_c9f9d816838bf8da08a3de2849783273",
+            "content_version": "cv_6405444d04fda3b7ee8eb651528ab410"
+          }
+        ]
+      }
+    }
+  ],
+  "exchanges": [
+    {
+      "request": {
+        "method": "GET",
+        "path": "/datasets/heads?spec_id=spec_4ee93359df630c2c67388714e7630aae&spec_id=spec_c9f9d816838bf8da08a3de2849783273"
+      },
+      "response": {
+        "status": 200,
+        "headers": {
+          "content-type": "application/json",
+          "cache-control": "public, max-age=300"
+        },
+        "json": {
+          "heads": [
+            {
+              "spec_id": "spec_4ee93359df630c2c67388714e7630aae",
+              "content_version": null
+            },
+            {
+              "spec_id": "spec_c9f9d816838bf8da08a3de2849783273",
+              "content_version": "cv_6405444d04fda3b7ee8eb651528ab410"
+            }
+          ]
+        }
+      }
+    }
+  ],
+  "expect": [
+    {
+      "stored_versions": {
+        "heads": [
+          {
+            "spec_id": "spec_4ee93359df630c2c67388714e7630aae",
+            "content_version": null
+          },
+          {
+            "spec_id": "spec_c9f9d816838bf8da08a3de2849783273",
+            "content_version": "cv_6405444d04fda3b7ee8eb651528ab410"
+          }
+        ],
+        "changed": []
+      }
+    }
+  ]
+}

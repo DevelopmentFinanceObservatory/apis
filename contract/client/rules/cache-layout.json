@@ -1,0 +1,70 @@
+{
+  "format_version": 1,
+  "rule": "cache-layout",
+  "vectors": [
+    {
+      "name": "file-by-digest",
+      "entry": "file",
+      "digest": "sha256:c44200969f19d73104d1bc24ebca905e59f749c2939234cdde10ba6f5a131170",
+      "path": "files/sha256/c44200969f19d73104d1bc24ebca905e59f749c2939234cdde10ba6f5a131170"
+    },
+    {
+      "name": "fetch-time-in-utc",
+      "entry": "fetched",
+      "digest": "sha256:c44200969f19d73104d1bc24ebca905e59f749c2939234cdde10ba6f5a131170",
+      "fetched_at": "2026-11-13T10:30:05+01:00",
+      "path": "fetched/sha256/c44200969f19d73104d1bc24ebca905e59f749c2939234cdde10ba6f5a131170",
+      "content": "2026-11-13T09:30:05Z"
+    },
+    {
+      "name": "fetch-time-drops-fraction",
+      "entry": "fetched",
+      "digest": "sha256:c44200969f19d73104d1bc24ebca905e59f749c2939234cdde10ba6f5a131170",
+      "fetched_at": "2026-11-13T09:30:05.750Z",
+      "path": "fetched/sha256/c44200969f19d73104d1bc24ebca905e59f749c2939234cdde10ba6f5a131170",
+      "content": "2026-11-13T09:30:05Z"
+    },
+    {
+      "name": "fetch-time-unknown-writes-none",
+      "entry": "fetched",
+      "digest": "sha256:c44200969f19d73104d1bc24ebca905e59f749c2939234cdde10ba6f5a131170",
+      "fetched_at": null,
+      "path": "fetched/sha256/c44200969f19d73104d1bc24ebca905e59f749c2939234cdde10ba6f5a131170",
+      "content": null
+    },
+    {
+      "name": "manifest-long-parquet",
+      "entry": "manifest",
+      "spec_id": "spec_cb5baa4161de718f18583060674dbca6",
+      "content_version": "cv_bf242138f8d0a892c97da9373d1626f4",
+      "rendering": {
+        "format": "parquet",
+        "bundle": false
+      },
+      "path": "manifests/spec_cb5baa4161de718f18583060674dbca6/cv_bf242138f8d0a892c97da9373d1626f4/parquet.json"
+    },
+    {
+      "name": "manifest-frame-parquet",
+      "entry": "manifest",
+      "spec_id": "spec_cb5baa4161de718f18583060674dbca6",
+      "content_version": "cv_bf242138f8d0a892c97da9373d1626f4",
+      "rendering": {
+        "format": "parquet",
+        "bundle": false,
+        "layout": "frame"
+      },
+      "path": "manifests/spec_cb5baa4161de718f18583060674dbca6/cv_bf242138f8d0a892c97da9373d1626f4/parquet-frame.json"
+    },
+    {
+      "name": "manifest-csv-bundle",
+      "entry": "manifest",
+      "spec_id": "spec_cb5baa4161de718f18583060674dbca6",
+      "content_version": "cv_bf242138f8d0a892c97da9373d1626f4",
+      "rendering": {
+        "format": "csv",
+        "bundle": true
+      },
+      "path": "manifests/spec_cb5baa4161de718f18583060674dbca6/cv_bf242138f8d0a892c97da9373d1626f4/csv-bundle.json"
+    }
+  ]
+}

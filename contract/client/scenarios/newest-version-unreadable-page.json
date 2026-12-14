@@ -1,0 +1,152 @@
+{
+  "format_version": 1,
+  "name": "newest-version-unreadable-page",
+  "description": "A versions page with no versions list raises ContractError contract_violation, since only a NotFoundError reads as no stored version.",
+  "origin": {
+    "kind": "synthetic",
+    "derived_from": "fetch-ref-newest-version",
+    "edit": "The versions page names its versions list items."
+  },
+  "call": [
+    {
+      "op": "newest_version",
+      "spec": {
+        "spec_id": "spec_774d6c001a6250aa67ca676ab067895e",
+        "definition": {
+          "schema_version": 1,
+          "spec_id": "spec_774d6c001a6250aa67ca676ab067895e",
+          "identity": {
+            "identity_version": "spec1",
+            "shape": {
+              "kind": "statvar_schema",
+              "population_type": "FinancialFlow",
+              "measured_property": "amount",
+              "stat_type": "measuredValue",
+              "measurement_qualifier": "Nominal"
+            },
+            "slots": [
+              {
+                "property": "crsCooperationModality",
+                "binding": {
+                  "state": "unbound"
+                }
+              },
+              {
+                "property": "crsPurpose",
+                "binding": {
+                  "state": "value",
+                  "ref": "CRSPurposeCode12220"
+                }
+              },
+              {
+                "property": "crsTypeOfFinance",
+                "binding": {
+                  "state": "unbound"
+                }
+              },
+              {
+                "property": "crsTypeOfFlow",
+                "binding": {
+                  "state": "value",
+                  "ref": "CRSTypeOfFlow10"
+                }
+              },
+              {
+                "property": "financialFlowType",
+                "binding": {
+                  "state": "value",
+                  "ref": "Disbursement"
+                }
+              },
+              {
+                "property": "nettingBasis",
+                "binding": {
+                  "state": "value",
+                  "ref": "Gross"
+                }
+              }
+            ],
+            "entities": {
+              "destination": [
+                "country/NGA"
+              ],
+              "origin": [
+                "country/DEU"
+              ]
+            },
+            "requested_window": {
+              "kind": "all"
+            }
+          }
+        },
+        "sentence": "Germany's gross ODA disbursements to Nigeria for basic health care, 1995 to 2024. Current US dollars · OECD Creditor Reporting System (CRS)."
+      }
+    }
+  ],
+  "exchanges": [
+    {
+      "request": {
+        "method": "GET",
+        "path": "/datasets/spec_774d6c001a6250aa67ca676ab067895e/versions?limit=100"
+      },
+      "response": {
+        "status": 200,
+        "headers": {
+          "content-type": "application/json",
+          "x-dfo-trace-id": "97b680315ca24038ae756d866c54e855"
+        },
+        "json": {
+          "schema_version": 1,
+          "spec_id": "spec_774d6c001a6250aa67ca676ab067895e",
+          "enrichment_stamp": "0105897a691f7cf06ab46a6e6d945f4da02cdbc07e1e5e545a0bafc4e88d5d37",
+          "next_cursor": null,
+          "complete": true,
+          "items": [
+            {
+              "content_version": "cv_25fa336da15247db708dd220b2d933a2",
+              "base_content_version": "cv_b92d94774702c7f05f2075d0b03dd756",
+              "rendering": "groupby",
+              "groupby": {
+                "by": [
+                  "crsTypeOfFlow"
+                ],
+                "op": "sum"
+              },
+              "enrichment_stamp": "0105897a691f7cf06ab46a6e6d945f4da02cdbc07e1e5e545a0bafc4e88d5d37"
+            },
+            {
+              "content_version": "cv_b92d94774702c7f05f2075d0b03dd756",
+              "base_content_version": null,
+              "rendering": "plain",
+              "groupby": null,
+              "enrichment_stamp": "0105897a691f7cf06ab46a6e6d945f4da02cdbc07e1e5e545a0bafc4e88d5d37"
+            },
+            {
+              "content_version": "cv_9417c96e4e09dd36053fc395c5b0f92c",
+              "base_content_version": null,
+              "rendering": "plain",
+              "groupby": null,
+              "enrichment_stamp": "0105897a691f7cf06ab46a6e6d945f4da02cdbc07e1e5e545a0bafc4e88d5d37"
+            },
+            {
+              "content_version": "cv_e7f6ed9ddc5ca69902f92a8866f93ef7",
+              "base_content_version": null,
+              "rendering": "plain",
+              "groupby": null,
+              "enrichment_stamp": "0105897a691f7cf06ab46a6e6d945f4da02cdbc07e1e5e545a0bafc4e88d5d37"
+            }
+          ]
+        }
+      }
+    }
+  ],
+  "expect": [
+    {
+      "error": {
+        "class": "ContractError",
+        "code": "contract_violation",
+        "trace_id": "97b680315ca24038ae756d866c54e855"
+      }
+    }
+  ]
+}

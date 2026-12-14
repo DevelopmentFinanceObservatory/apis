@@ -1,0 +1,107 @@
+{
+  "schema_version": 1,
+  "catalog_version": "2026.12.5",
+  "component_id": "cmp_01j9zc3g7km4p7q9r2ty",
+  "revision": 1,
+  "provenance": {
+    "inputs": [
+      {
+        "spec_id": "ops_3b7d52e9a1f04c68b2d9e7a15c40f813",
+        "content_version": "ocv_8e21c4a7f39b05d6e1a27c94b3f0d856"
+      }
+    ],
+    "execution_ref": null,
+    "sources": [
+      {
+        "id": "src_oecd_dac",
+        "name": "OECD DAC",
+        "url": "https://stats.oecd.org/",
+        "licence": "CC BY 4.0",
+        "retrieved": "2026-06-12"
+      }
+    ],
+    "freshness": {
+      "data_through": "2022",
+      "last_refreshed": "2026-06-12",
+      "next_expected": "2026-10",
+      "partial_period": false
+    },
+    "warnings": [],
+    "generated_at": "2026-07-14T10:02:00Z",
+    "citation": "OECD DAC (2026), via the Development Finance Observatory",
+    "refreshed_from": null
+  },
+  "component": {
+    "type": "bar_chart",
+    "title": {
+      "text": "Total aid to Guatemala by donor, 2018-2022",
+      "authorship": "model"
+    },
+    "series": [
+      {
+        "id": "usa_oda_guatemala",
+        "label": "United States",
+        "unit": {
+          "currency": "USD",
+          "magnitude": "millions",
+          "prices": "constant",
+          "base_year": 2023
+        },
+        "source_ref": "src_oecd_dac",
+        "points": [
+          {
+            "period": "2018/2022",
+            "value": 1187.4
+          }
+        ]
+      },
+      {
+        "id": "deu_oda_guatemala",
+        "label": "Germany",
+        "unit": {
+          "currency": "USD",
+          "magnitude": "millions",
+          "prices": "constant",
+          "base_year": 2023
+        },
+        "source_ref": "src_oecd_dac",
+        "points": [
+          {
+            "period": "2018/2022",
+            "value": 342.9
+          }
+        ]
+      },
+      {
+        "id": "esp_oda_guatemala",
+        "label": "Spain",
+        "unit": {
+          "currency": "USD",
+          "magnitude": "millions",
+          "prices": "constant",
+          "base_year": 2023
+        },
+        "source_ref": "src_oecd_dac",
+        "points": [
+          {
+            "period": "2018/2022",
+            "value": 198.6
+          }
+        ]
+      }
+    ],
+    "category_axis": {
+      "mode": "entity",
+      "category_dimension": "donor",
+      "period": "2018/2022"
+    },
+    "value_axis": {
+      "label": "Aid disbursed",
+      "scale": "linear",
+      "range": {
+        "min": null,
+        "max": null
+      }
+    }
+  }
+}

@@ -12,6 +12,7 @@
       measure: {family: dac2a.oda_net_received}
       provenance: {origin: dfo, dataset: provenance/ONEDAC2aBilateral}
       entities: [{dcid: DACOfficialDonors, role: origin}, {dcid: country/KEN, role: destination}]
+      exclusions: {not_applied: [excluding humanitarian aid]}
 
 - id: exclusion-oda-kenya-not-united-states
   query: "ODA to Kenya in 2022 not from the United States"
@@ -32,6 +33,7 @@
       measure: {family: dac2a.oda_net_received}
       provenance: {origin: dfo, dataset: provenance/ONEDAC2aBilateral}
       entities: [{dcid: DACOfficialDonors, role: origin}, {dcid: DACAfrica, role: destination}]
+      exclusions: {not_applied: [except Kenya]}
 
 - id: exclusion-oda-france-except-recipients
   query: "ODA from France except to Kenya and Uganda in 2022"
@@ -85,6 +87,7 @@
 - id: exclusion-everything-but-humanitarian
   query: "everything but humanitarian aid to Kenya"
   why: 'With the stretch blanked no measure is left: "everything ; to Kenya" reads as a catalogue question, which keeps its answer and carries the warning.'
+  tier: core
   tags: {theme: aid, entity: country, direction: destination_only, door: raw_text}
   expect:
     kind: catalogue
@@ -101,6 +104,7 @@
 - id: exclusion-debt-kenya-china-debt-relief
   query: "what does Kenya owe China, excluding debt relief"
   why: 'The answer is external debt owed to China, with the exclusion disclosed.'
+  tier: core
   tags: {theme: debt, entity: country, direction: both, door: raw_text}
   expect:
     definite:
@@ -136,10 +140,12 @@
       measure: {family: dac2a.oda_net_received}
       provenance: {origin: dfo, dataset: provenance/ONEDAC2aBilateral}
       entities: [{dcid: DACOfficialDonors, role: origin}, {dcid: DACAfrica, role: destination}]
+      exclusions: {not_applied: [excluding North Africa]}
 
 - id: exclusion-bilateral-oda-bilateral-loans
   query: "bilateral ODA to Kenya excluding bilateral loans in 2022"
   why: 'The stretch goes and the measure stays: the answer is the one bilateral ODA to Kenya gets.'
+  tier: core
   tags: {theme: aid, entity: country, direction: destination_only, door: raw_text}
   expect:
     definite:

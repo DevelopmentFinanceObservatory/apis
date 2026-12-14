@@ -1,0 +1,22 @@
+{
+  "id": "steps-state-unit-without-ref-rejected",
+  "description": "A state_unit step whose unit names no ref or currency is rejected by the schema.",
+  "schema": "steps",
+  "input": [
+    {
+      "id": "s1",
+      "op": "state_unit",
+      "policy": "state_unit_for_stat_type",
+      "params": {
+        "reason": "source_unstated_for_stat_type",
+        "stat_type": "growthRate"
+      },
+      "unit": {
+        "label": "per cent"
+      }
+    }
+  ],
+  "error": {
+    "by": "schema"
+  }
+}

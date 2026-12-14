@@ -1,0 +1,169 @@
+{
+  "format_version": 2,
+  "name": "frame-composed-unit-row-order",
+  "description": "Rows that differ only in unit sort null, then the unit ref, then the converted unit, then the composed units, and the composed units by their JCS bytes: the two share a denominator, so the numerator string sorts before the numerator object.",
+  "kind": "frame",
+  "classification": "positive",
+  "coverage": [
+    "frame.row-order.unit-rank",
+    "frame.cell-domains.composed-unit"
+  ],
+  "role_keys": [
+    "provider"
+  ],
+  "rows": [
+    {
+      "stat_var": "dcid:MalariaGrantDisbursements",
+      "provider": "country/FRA",
+      "time_period": "2020",
+      "value": 1,
+      "unit": {
+        "numerator": "USDollar",
+        "denominator": {
+          "stat_var": "dcid:Count_Person"
+        }
+      }
+    },
+    {
+      "stat_var": "dcid:MalariaGrantDisbursements",
+      "provider": "country/FRA",
+      "time_period": "2020",
+      "value": 2,
+      "unit": {
+        "numerator": {
+          "currency": "EUR",
+          "prices": "constant",
+          "base_year": 2020
+        },
+        "denominator": {
+          "stat_var": "dcid:Count_Person"
+        }
+      }
+    },
+    {
+      "stat_var": "dcid:MalariaGrantDisbursements",
+      "provider": "country/FRA",
+      "time_period": "2020",
+      "value": 3,
+      "unit": {
+        "currency": "EUR",
+        "prices": "constant",
+        "base_year": 2020
+      }
+    },
+    {
+      "stat_var": "dcid:MalariaGrantDisbursements",
+      "provider": "country/FRA",
+      "time_period": "2020",
+      "value": 4,
+      "unit": "USDollar"
+    },
+    {
+      "stat_var": "dcid:MalariaGrantDisbursements",
+      "provider": "country/FRA",
+      "time_period": "2020",
+      "value": 5,
+      "unit": null
+    }
+  ],
+  "expected_columns": [
+    "stat_var",
+    "provider",
+    "time_period",
+    "value",
+    "unit",
+    "measurementMethod",
+    "provenance",
+    "status"
+  ],
+  "canonical_bytes": "7b22636f6c756d6e73223a5b22737461745f766172222c2270726f7669646572222c2274696d655f706572696f64222c2276616c7565222c22756e6974222c226d6561737572656d656e744d6574686f64222c2270726f76656e616e6365222c22737461747573225d2c226672616d655f76657273696f6e223a226672616d6531222c22726f7773223a5b5b22646369643a4d616c617269614772616e7444697362757273656d656e7473222c22636f756e7472792f465241222c2232303230222c352c6e756c6c2c6e756c6c2c6e756c6c2c6e756c6c5d2c5b22646369643a4d616c617269614772616e7444697362757273656d656e7473222c22636f756e7472792f465241222c2232303230222c342c225553446f6c6c6172222c6e756c6c2c6e756c6c2c6e756c6c5d2c5b22646369643a4d616c617269614772616e7444697362757273656d656e7473222c22636f756e7472792f465241222c2232303230222c332c7b22626173655f79656172223a323032302c2263757272656e6379223a22455552222c22707269636573223a22636f6e7374616e74227d2c6e756c6c2c6e756c6c2c6e756c6c5d2c5b22646369643a4d616c617269614772616e7444697362757273656d656e7473222c22636f756e7472792f465241222c2232303230222c312c7b2264656e6f6d696e61746f72223a7b22737461745f766172223a22646369643a436f756e745f506572736f6e227d2c226e756d657261746f72223a225553446f6c6c6172227d2c6e756c6c2c6e756c6c2c6e756c6c5d2c5b22646369643a4d616c617269614772616e7444697362757273656d656e7473222c22636f756e7472792f465241222c2232303230222c322c7b2264656e6f6d696e61746f72223a7b22737461745f766172223a22646369643a436f756e745f506572736f6e227d2c226e756d657261746f72223a7b22626173655f79656172223a323032302c2263757272656e6379223a22455552222c22707269636573223a22636f6e7374616e74227d7d2c6e756c6c2c6e756c6c2c6e756c6c5d5d7d",
+  "expected_document": {
+    "columns": [
+      "stat_var",
+      "provider",
+      "time_period",
+      "value",
+      "unit",
+      "measurementMethod",
+      "provenance",
+      "status"
+    ],
+    "frame_version": "frame1",
+    "rows": [
+      [
+        "dcid:MalariaGrantDisbursements",
+        "country/FRA",
+        "2020",
+        5,
+        null,
+        null,
+        null,
+        null
+      ],
+      [
+        "dcid:MalariaGrantDisbursements",
+        "country/FRA",
+        "2020",
+        4,
+        "USDollar",
+        null,
+        null,
+        null
+      ],
+      [
+        "dcid:MalariaGrantDisbursements",
+        "country/FRA",
+        "2020",
+        3,
+        {
+          "base_year": 2020,
+          "currency": "EUR",
+          "prices": "constant"
+        },
+        null,
+        null,
+        null
+      ],
+      [
+        "dcid:MalariaGrantDisbursements",
+        "country/FRA",
+        "2020",
+        1,
+        {
+          "denominator": {
+            "stat_var": "dcid:Count_Person"
+          },
+          "numerator": "USDollar"
+        },
+        null,
+        null,
+        null
+      ],
+      [
+        "dcid:MalariaGrantDisbursements",
+        "country/FRA",
+        "2020",
+        2,
+        {
+          "denominator": {
+            "stat_var": "dcid:Count_Person"
+          },
+          "numerator": {
+            "base_year": 2020,
+            "currency": "EUR",
+            "prices": "constant"
+          }
+        },
+        null,
+        null,
+        null
+      ]
+    ]
+  },
+  "expected_frame_sha256": "0a90a1a9f347cba63e28b53c1bae7ef7b6d4658a954d4f581cca9eb06eb5211f",
+  "expected_preimage": {
+    "identity_version": "cv2",
+    "frame_sha256": "0a90a1a9f347cba63e28b53c1bae7ef7b6d4658a954d4f581cca9eb06eb5211f"
+  },
+  "expected_content_version": "cv_ce326f5b61a8936d341dec9b2db0c403"
+}

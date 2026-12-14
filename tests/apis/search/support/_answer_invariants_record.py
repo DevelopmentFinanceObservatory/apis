@@ -18,7 +18,7 @@ measurement, changes a door's answer or lets a door request more or run deeper t
 held record allows, unless `--grow` names the reason. A pull request that changes a door's
 answer on purpose fails I9 and re-records the list in that pull request.
 
-Each command runs from the root of the tree it measures, with `DFO_SPEC_KIT_DIR` set.
+Each command runs from the root of the tree it measures.
 
 Measure the current tree, then rebuild the uncompared list against the base fixture on disk:
 

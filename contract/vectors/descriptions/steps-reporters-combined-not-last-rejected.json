@@ -1,0 +1,52 @@
+{
+  "id": "steps-reporters-combined-not-last-rejected",
+  "description": "A step that states `reporters_combined` while a later step follows it is rejected: the member sits on the step whose result is the frame, the last.",
+  "schema": "steps",
+  "input": [
+    {
+      "id": "s1",
+      "op": "retrieve",
+      "input": {
+        "id": "spec_4b1f0c2d9e8a7b6c5d4e3f2a1b0c9d8e",
+        "content_version": "cv_0f1e2d3c4b5a69788796a5b4c3d2e1f0",
+        "label": "Gross ODA disbursements"
+      }
+    },
+    {
+      "id": "s2",
+      "op": "aggregate",
+      "input": "s1",
+      "policy": "aggregate_skip_absent_grain_cells",
+      "params": {
+        "by": [
+          "recipient"
+        ]
+      },
+      "reporters_combined": 3
+    },
+    {
+      "id": "s3",
+      "op": "filter",
+      "input": "s2",
+      "policy": "filter_row_value_predicates",
+      "params": {
+        "predicates": [
+          {
+            "column": "value",
+            "op": "gt",
+            "operand": 0
+          }
+        ]
+      },
+      "unit": {
+        "ref": "dimensionless",
+        "label": "ratio"
+      }
+    }
+  ],
+  "error": {
+    "by": "structure",
+    "reason": "reporters_combined_not_last",
+    "step": 1
+  }
+}

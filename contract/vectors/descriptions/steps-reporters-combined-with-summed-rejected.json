@@ -1,0 +1,45 @@
+{
+  "id": "steps-reporters-combined-with-summed-rejected",
+  "description": "A list whose last step states `reporters_combined` beside an earlier step that states `reporters_summed` is rejected: the two kinds exclude each other.",
+  "schema": "steps",
+  "input": [
+    {
+      "id": "s1",
+      "op": "retrieve",
+      "input": {
+        "id": "spec_4b1f0c2d9e8a7b6c5d4e3f2a1b0c9d8e",
+        "content_version": "cv_0f1e2d3c4b5a69788796a5b4c3d2e1f0",
+        "label": "Gross ODA disbursements"
+      }
+    },
+    {
+      "id": "s2",
+      "op": "aggregate",
+      "input": "s1",
+      "policy": "aggregate_skip_absent_grain_cells",
+      "params": {
+        "by": [
+          "recipient"
+        ]
+      },
+      "reporters_summed": true
+    },
+    {
+      "id": "s3",
+      "op": "aggregate",
+      "input": "s2",
+      "policy": "aggregate_skip_absent_grain_cells",
+      "params": {
+        "by": [
+          "recipient"
+        ]
+      },
+      "reporters_combined": 3
+    }
+  ],
+  "error": {
+    "by": "structure",
+    "reason": "reporter_kinds_mixed",
+    "step": 2
+  }
+}

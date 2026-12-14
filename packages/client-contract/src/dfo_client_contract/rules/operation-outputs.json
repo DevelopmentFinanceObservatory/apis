@@ -1,0 +1,737 @@
+{
+  "format_version": 1,
+  "rule": "operation-outputs",
+  "vectors": [
+    {
+      "name": "share-of-in-percent",
+      "description": "ODA as a share of GNI comes back in per cent, 100 times the ratio, under the Percent unit, keyed by data's role. Ghana has no GNI row and Nigeria no ODA row, so neither has a share.",
+      "verb": "share_of",
+      "arguments": {
+        "on": {
+          "destination": "observationAbout"
+        }
+      },
+      "data": [
+        {
+          "stat_var": "dcid:Amount_FinancialFlow_ODA_Disbursement",
+          "destination": "country/KEN",
+          "time_period": "2022",
+          "value": 300.0,
+          "unit": "USDollar"
+        },
+        {
+          "stat_var": "dcid:Amount_FinancialFlow_ODA_Disbursement",
+          "destination": "country/KEN",
+          "time_period": "2023",
+          "value": 250.0,
+          "unit": "USDollar"
+        },
+        {
+          "stat_var": "dcid:Amount_FinancialFlow_ODA_Disbursement",
+          "destination": "country/GHA",
+          "time_period": "2022",
+          "value": 90.0,
+          "unit": "USDollar"
+        }
+      ],
+      "other": [
+        {
+          "stat_var": "dcid:Amount_EconomicActivity_GrossNationalIncome",
+          "observationAbout": "country/KEN",
+          "time_period": "2022",
+          "value": 120000.0,
+          "unit": "USDollar"
+        },
+        {
+          "stat_var": "dcid:Amount_EconomicActivity_GrossNationalIncome",
+          "observationAbout": "country/KEN",
+          "time_period": "2023",
+          "value": 125000.0,
+          "unit": "USDollar"
+        },
+        {
+          "stat_var": "dcid:Amount_EconomicActivity_GrossNationalIncome",
+          "observationAbout": "country/NGA",
+          "time_period": "2022",
+          "value": 400000.0,
+          "unit": "USDollar"
+        }
+      ],
+      "rows": [
+        {
+          "destination": "country/KEN",
+          "time_period": "2022",
+          "value": 0.25,
+          "unit": "Percent"
+        },
+        {
+          "destination": "country/KEN",
+          "time_period": "2023",
+          "value": 0.2,
+          "unit": "Percent"
+        }
+      ]
+    },
+    {
+      "name": "share-of-across-members",
+      "description": "With no second reading, each member of by gets its share of the total across every member in the same year: donors giving 40 and 60 get 40 and 60 per cent. A donor's rows to several recipients add up first.",
+      "verb": "share_of",
+      "arguments": {
+        "by": [
+          "origin"
+        ]
+      },
+      "data": [
+        {
+          "stat_var": "dcid:Amount_FinancialFlow_ODA_Disbursement",
+          "origin": "country/DEU",
+          "destination": "country/ETH",
+          "time_period": "2024",
+          "value": 40.0,
+          "unit": "USDollar"
+        },
+        {
+          "stat_var": "dcid:Amount_FinancialFlow_ODA_Disbursement",
+          "origin": "country/FRA",
+          "destination": "country/ETH",
+          "time_period": "2024",
+          "value": 60.0,
+          "unit": "USDollar"
+        },
+        {
+          "stat_var": "dcid:Amount_FinancialFlow_ODA_Disbursement",
+          "origin": "country/DEU",
+          "destination": "country/ETH",
+          "time_period": "2023",
+          "value": 30.0,
+          "unit": "USDollar"
+        },
+        {
+          "stat_var": "dcid:Amount_FinancialFlow_ODA_Disbursement",
+          "origin": "country/FRA",
+          "destination": "country/ETH",
+          "time_period": "2023",
+          "value": 10.0,
+          "unit": "USDollar"
+        },
+        {
+          "stat_var": "dcid:Amount_FinancialFlow_ODA_Disbursement",
+          "origin": "country/FRA",
+          "destination": "country/SOM",
+          "time_period": "2023",
+          "value": 10.0,
+          "unit": "USDollar"
+        }
+      ],
+      "rows": [
+        {
+          "origin": "country/DEU",
+          "time_period": "2024",
+          "value": 40.0,
+          "unit": "Percent"
+        },
+        {
+          "origin": "country/FRA",
+          "time_period": "2024",
+          "value": 60.0,
+          "unit": "Percent"
+        },
+        {
+          "origin": "country/DEU",
+          "time_period": "2023",
+          "value": 60.0,
+          "unit": "Percent"
+        },
+        {
+          "origin": "country/FRA",
+          "time_period": "2023",
+          "value": 40.0,
+          "unit": "Percent"
+        }
+      ]
+    },
+    {
+      "name": "share-of-growth-rates-refused",
+      "description": "A share of values in RelativeChange, growth rates, is no share of an amount, so share_of refuses quotient_of_side_unit_unsupported.",
+      "verb": "share_of",
+      "arguments": {
+        "by": [
+          "origin"
+        ]
+      },
+      "data": [
+        {
+          "stat_var": "dcid:Amount_FinancialFlow_ODA_Disbursement",
+          "origin": "country/DEU",
+          "destination": "country/ETH",
+          "time_period": "2024",
+          "value": 40.0,
+          "unit": "RelativeChange"
+        },
+        {
+          "stat_var": "dcid:Amount_FinancialFlow_ODA_Disbursement",
+          "origin": "country/FRA",
+          "destination": "country/ETH",
+          "time_period": "2024",
+          "value": 60.0,
+          "unit": "RelativeChange"
+        },
+        {
+          "stat_var": "dcid:Amount_FinancialFlow_ODA_Disbursement",
+          "origin": "country/DEU",
+          "destination": "country/ETH",
+          "time_period": "2023",
+          "value": 30.0,
+          "unit": "RelativeChange"
+        },
+        {
+          "stat_var": "dcid:Amount_FinancialFlow_ODA_Disbursement",
+          "origin": "country/FRA",
+          "destination": "country/ETH",
+          "time_period": "2023",
+          "value": 10.0,
+          "unit": "RelativeChange"
+        },
+        {
+          "stat_var": "dcid:Amount_FinancialFlow_ODA_Disbursement",
+          "origin": "country/FRA",
+          "destination": "country/SOM",
+          "time_period": "2023",
+          "value": 10.0,
+          "unit": "RelativeChange"
+        }
+      ],
+      "error": "quotient_of_side_unit_unsupported"
+    },
+    {
+      "name": "join-long-format",
+      "description": "join returns both readings' matched rows in long format, one row per side, told apart by stat_var, each side keeping its own unit, the key named as data names it.",
+      "verb": "join",
+      "arguments": {
+        "on": {
+          "destination": "observationAbout"
+        }
+      },
+      "data": [
+        {
+          "stat_var": "dcid:Amount_FinancialFlow_ODA_Disbursement",
+          "destination": "country/KEN",
+          "time_period": "2022",
+          "value": 300.0,
+          "unit": "USDollar"
+        },
+        {
+          "stat_var": "dcid:Amount_FinancialFlow_ODA_Disbursement",
+          "destination": "country/KEN",
+          "time_period": "2023",
+          "value": 250.0,
+          "unit": "USDollar"
+        },
+        {
+          "stat_var": "dcid:Amount_FinancialFlow_ODA_Disbursement",
+          "destination": "country/GHA",
+          "time_period": "2022",
+          "value": 90.0,
+          "unit": "USDollar"
+        }
+      ],
+      "other": [
+        {
+          "stat_var": "dcid:Amount_EconomicActivity_GrossNationalIncome",
+          "observationAbout": "country/KEN",
+          "time_period": "2022",
+          "value": 120000.0,
+          "unit": "USDollar"
+        },
+        {
+          "stat_var": "dcid:Amount_EconomicActivity_GrossNationalIncome",
+          "observationAbout": "country/KEN",
+          "time_period": "2023",
+          "value": 125000.0,
+          "unit": "USDollar"
+        },
+        {
+          "stat_var": "dcid:Amount_EconomicActivity_GrossNationalIncome",
+          "observationAbout": "country/NGA",
+          "time_period": "2022",
+          "value": 400000.0,
+          "unit": "USDollar"
+        }
+      ],
+      "rows": [
+        {
+          "stat_var": "dcid:Amount_FinancialFlow_ODA_Disbursement",
+          "destination": "country/KEN",
+          "time_period": "2022",
+          "value": 300.0,
+          "unit": "USDollar"
+        },
+        {
+          "stat_var": "dcid:Amount_EconomicActivity_GrossNationalIncome",
+          "destination": "country/KEN",
+          "time_period": "2022",
+          "value": 120000.0,
+          "unit": "USDollar"
+        },
+        {
+          "stat_var": "dcid:Amount_FinancialFlow_ODA_Disbursement",
+          "destination": "country/KEN",
+          "time_period": "2023",
+          "value": 250.0,
+          "unit": "USDollar"
+        },
+        {
+          "stat_var": "dcid:Amount_EconomicActivity_GrossNationalIncome",
+          "destination": "country/KEN",
+          "time_period": "2023",
+          "value": 125000.0,
+          "unit": "USDollar"
+        }
+      ]
+    },
+    {
+      "name": "compare-data-minus-other",
+      "description": "compare gives data minus other for each paired member and period both hold, in the unit both share.",
+      "verb": "compare",
+      "arguments": {
+        "on": {
+          "destination": "observationAbout"
+        }
+      },
+      "data": [
+        {
+          "stat_var": "dcid:Amount_FinancialFlow_ODA_Disbursement",
+          "destination": "country/KEN",
+          "time_period": "2022",
+          "value": 300.0,
+          "unit": "USDollar"
+        },
+        {
+          "stat_var": "dcid:Amount_FinancialFlow_ODA_Disbursement",
+          "destination": "country/KEN",
+          "time_period": "2023",
+          "value": 250.0,
+          "unit": "USDollar"
+        }
+      ],
+      "other": [
+        {
+          "stat_var": "dcid:Amount_FinancialFlow_ODA_NetDisbursement",
+          "observationAbout": "country/KEN",
+          "time_period": "2022",
+          "value": 280.0,
+          "unit": "USDollar"
+        },
+        {
+          "stat_var": "dcid:Amount_FinancialFlow_ODA_NetDisbursement",
+          "observationAbout": "country/KEN",
+          "time_period": "2023",
+          "value": 265.5,
+          "unit": "USDollar"
+        }
+      ],
+      "rows": [
+        {
+          "destination": "country/KEN",
+          "time_period": "2022",
+          "value": 20.0,
+          "unit": "USDollar"
+        },
+        {
+          "destination": "country/KEN",
+          "time_period": "2023",
+          "value": -15.5,
+          "unit": "USDollar"
+        }
+      ]
+    },
+    {
+      "name": "sum-of-paired",
+      "description": "sum_of adds the paired rows of two readings over the periods both hold, in the unit both share.",
+      "verb": "sum_of",
+      "arguments": {
+        "on": {
+          "destination": "observationAbout"
+        }
+      },
+      "data": [
+        {
+          "stat_var": "dcid:Amount_FinancialFlow_ODA_Disbursement",
+          "destination": "country/KEN",
+          "time_period": "2022",
+          "value": 300.0,
+          "unit": "USDollar"
+        },
+        {
+          "stat_var": "dcid:Amount_FinancialFlow_ODA_Disbursement",
+          "destination": "country/KEN",
+          "time_period": "2023",
+          "value": 250.0,
+          "unit": "USDollar"
+        }
+      ],
+      "other": [
+        {
+          "stat_var": "dcid:Amount_FinancialFlow_ODA_NetDisbursement",
+          "observationAbout": "country/KEN",
+          "time_period": "2022",
+          "value": 280.0,
+          "unit": "USDollar"
+        },
+        {
+          "stat_var": "dcid:Amount_FinancialFlow_ODA_NetDisbursement",
+          "observationAbout": "country/KEN",
+          "time_period": "2023",
+          "value": 265.5,
+          "unit": "USDollar"
+        }
+      ],
+      "rows": [
+        {
+          "destination": "country/KEN",
+          "time_period": "2022",
+          "value": 580.0,
+          "unit": "USDollar"
+        },
+        {
+          "destination": "country/KEN",
+          "time_period": "2023",
+          "value": 515.5,
+          "unit": "USDollar"
+        }
+      ]
+    },
+    {
+      "name": "growth-as-a-fraction",
+      "description": "A relative growth is a fraction of the start value in the value column, 0.25 for 25 per cent, under the unit RelativeChange, its period the window as a span. Nigeria has no 2018 value, so it has no growth.",
+      "verb": "growth",
+      "arguments": {
+        "by": [
+          "destination"
+        ],
+        "window": [
+          "2018",
+          "2022"
+        ]
+      },
+      "data": [
+        {
+          "stat_var": "dcid:Amount_FinancialFlow_ODA_Disbursement",
+          "destination": "country/KEN",
+          "time_period": "2018",
+          "value": 200.0,
+          "unit": "USDollar"
+        },
+        {
+          "stat_var": "dcid:Amount_FinancialFlow_ODA_Disbursement",
+          "destination": "country/KEN",
+          "time_period": "2022",
+          "value": 250.0,
+          "unit": "USDollar"
+        },
+        {
+          "stat_var": "dcid:Amount_FinancialFlow_ODA_Disbursement",
+          "destination": "country/GHA",
+          "time_period": "2018",
+          "value": 80.0,
+          "unit": "USDollar"
+        },
+        {
+          "stat_var": "dcid:Amount_FinancialFlow_ODA_Disbursement",
+          "destination": "country/GHA",
+          "time_period": "2022",
+          "value": 70.0,
+          "unit": "USDollar"
+        },
+        {
+          "stat_var": "dcid:Amount_FinancialFlow_ODA_Disbursement",
+          "destination": "country/NGA",
+          "time_period": "2022",
+          "value": 50.0,
+          "unit": "USDollar"
+        }
+      ],
+      "rows": [
+        {
+          "stat_var": "dcid:Amount_FinancialFlow_ODA_Disbursement",
+          "destination": "country/KEN",
+          "time_period": "2018/2022",
+          "value": 0.25,
+          "unit": "RelativeChange"
+        },
+        {
+          "stat_var": "dcid:Amount_FinancialFlow_ODA_Disbursement",
+          "destination": "country/GHA",
+          "time_period": "2018/2022",
+          "value": -0.125,
+          "unit": "RelativeChange"
+        }
+      ]
+    },
+    {
+      "name": "growth-as-an-amount",
+      "description": "An absolute growth is the change in the input's own unit.",
+      "verb": "growth",
+      "arguments": {
+        "by": [
+          "destination"
+        ],
+        "window": [
+          "2018",
+          "2022"
+        ],
+        "change": "absolute"
+      },
+      "data": [
+        {
+          "stat_var": "dcid:Amount_FinancialFlow_ODA_Disbursement",
+          "destination": "country/KEN",
+          "time_period": "2018",
+          "value": 200.0,
+          "unit": "USDollar"
+        },
+        {
+          "stat_var": "dcid:Amount_FinancialFlow_ODA_Disbursement",
+          "destination": "country/KEN",
+          "time_period": "2022",
+          "value": 250.0,
+          "unit": "USDollar"
+        },
+        {
+          "stat_var": "dcid:Amount_FinancialFlow_ODA_Disbursement",
+          "destination": "country/GHA",
+          "time_period": "2018",
+          "value": 80.0,
+          "unit": "USDollar"
+        },
+        {
+          "stat_var": "dcid:Amount_FinancialFlow_ODA_Disbursement",
+          "destination": "country/GHA",
+          "time_period": "2022",
+          "value": 70.0,
+          "unit": "USDollar"
+        },
+        {
+          "stat_var": "dcid:Amount_FinancialFlow_ODA_Disbursement",
+          "destination": "country/NGA",
+          "time_period": "2022",
+          "value": 50.0,
+          "unit": "USDollar"
+        }
+      ],
+      "rows": [
+        {
+          "stat_var": "dcid:Amount_FinancialFlow_ODA_Disbursement",
+          "destination": "country/KEN",
+          "time_period": "2018/2022",
+          "value": 50.0,
+          "unit": "USDollar"
+        },
+        {
+          "stat_var": "dcid:Amount_FinancialFlow_ODA_Disbursement",
+          "destination": "country/GHA",
+          "time_period": "2018/2022",
+          "value": -10.0,
+          "unit": "USDollar"
+        }
+      ]
+    },
+    {
+      "name": "growth-leaves-out-undefined-bases",
+      "description": "A relative growth leaves out a member whose start or end value is zero or whose values change sign, as zero_or_sign_crossing_base. Kenya grows by half; Ghana starts at zero, Nigeria ends at zero and Senegal crosses from positive to negative, so none of the three has a row.",
+      "verb": "growth",
+      "arguments": {
+        "by": [
+          "destination"
+        ],
+        "window": [
+          "2018",
+          "2022"
+        ]
+      },
+      "data": [
+        {
+          "stat_var": "dcid:Amount_FinancialFlow_ODA_Disbursement",
+          "destination": "country/KEN",
+          "time_period": "2018",
+          "value": 200.0,
+          "unit": "USDollar"
+        },
+        {
+          "stat_var": "dcid:Amount_FinancialFlow_ODA_Disbursement",
+          "destination": "country/KEN",
+          "time_period": "2022",
+          "value": 300.0,
+          "unit": "USDollar"
+        },
+        {
+          "stat_var": "dcid:Amount_FinancialFlow_ODA_Disbursement",
+          "destination": "country/GHA",
+          "time_period": "2018",
+          "value": 0.0,
+          "unit": "USDollar"
+        },
+        {
+          "stat_var": "dcid:Amount_FinancialFlow_ODA_Disbursement",
+          "destination": "country/GHA",
+          "time_period": "2022",
+          "value": 70.0,
+          "unit": "USDollar"
+        },
+        {
+          "stat_var": "dcid:Amount_FinancialFlow_ODA_Disbursement",
+          "destination": "country/NGA",
+          "time_period": "2018",
+          "value": 50.0,
+          "unit": "USDollar"
+        },
+        {
+          "stat_var": "dcid:Amount_FinancialFlow_ODA_Disbursement",
+          "destination": "country/NGA",
+          "time_period": "2022",
+          "value": 0.0,
+          "unit": "USDollar"
+        },
+        {
+          "stat_var": "dcid:Amount_FinancialFlow_ODA_Disbursement",
+          "destination": "country/SEN",
+          "time_period": "2018",
+          "value": 40.0,
+          "unit": "USDollar"
+        },
+        {
+          "stat_var": "dcid:Amount_FinancialFlow_ODA_Disbursement",
+          "destination": "country/SEN",
+          "time_period": "2022",
+          "value": -10.0,
+          "unit": "USDollar"
+        }
+      ],
+      "rows": [
+        {
+          "stat_var": "dcid:Amount_FinancialFlow_ODA_Disbursement",
+          "destination": "country/KEN",
+          "time_period": "2018/2022",
+          "value": 0.5,
+          "unit": "RelativeChange"
+        }
+      ]
+    },
+    {
+      "name": "growth-amount-keeps-zero-bases",
+      "description": "An absolute growth is defined over a zero or sign-crossing base, so Ghana and Senegal keep their rows; a change that overflows to a non-finite value is left out as non_finite, so Nigeria has none.",
+      "verb": "growth",
+      "arguments": {
+        "by": [
+          "destination"
+        ],
+        "window": [
+          "2018",
+          "2022"
+        ],
+        "change": "absolute"
+      },
+      "data": [
+        {
+          "stat_var": "dcid:Amount_FinancialFlow_ODA_Disbursement",
+          "destination": "country/GHA",
+          "time_period": "2018",
+          "value": 0.0,
+          "unit": "USDollar"
+        },
+        {
+          "stat_var": "dcid:Amount_FinancialFlow_ODA_Disbursement",
+          "destination": "country/GHA",
+          "time_period": "2022",
+          "value": 70.0,
+          "unit": "USDollar"
+        },
+        {
+          "stat_var": "dcid:Amount_FinancialFlow_ODA_Disbursement",
+          "destination": "country/SEN",
+          "time_period": "2018",
+          "value": 40.0,
+          "unit": "USDollar"
+        },
+        {
+          "stat_var": "dcid:Amount_FinancialFlow_ODA_Disbursement",
+          "destination": "country/SEN",
+          "time_period": "2022",
+          "value": -10.0,
+          "unit": "USDollar"
+        },
+        {
+          "stat_var": "dcid:Amount_FinancialFlow_ODA_Disbursement",
+          "destination": "country/NGA",
+          "time_period": "2018",
+          "value": -1e+308,
+          "unit": "USDollar"
+        },
+        {
+          "stat_var": "dcid:Amount_FinancialFlow_ODA_Disbursement",
+          "destination": "country/NGA",
+          "time_period": "2022",
+          "value": 1e+308,
+          "unit": "USDollar"
+        }
+      ],
+      "rows": [
+        {
+          "stat_var": "dcid:Amount_FinancialFlow_ODA_Disbursement",
+          "destination": "country/GHA",
+          "time_period": "2018/2022",
+          "value": 70.0,
+          "unit": "USDollar"
+        },
+        {
+          "stat_var": "dcid:Amount_FinancialFlow_ODA_Disbursement",
+          "destination": "country/SEN",
+          "time_period": "2018/2022",
+          "value": -50.0,
+          "unit": "USDollar"
+        }
+      ]
+    },
+    {
+      "name": "growth-refuses-two-rows-of-one-member",
+      "description": "Two rows of Kenya in 2018, one per provider, leave its start value ambiguous under by destination alone, so growth refuses with role_ambiguous.",
+      "verb": "growth",
+      "arguments": {
+        "by": [
+          "destination"
+        ],
+        "window": [
+          "2018",
+          "2022"
+        ]
+      },
+      "data": [
+        {
+          "stat_var": "dcid:Amount_FinancialFlow_ODA_Disbursement",
+          "destination": "country/KEN",
+          "time_period": "2018",
+          "value": 120.0,
+          "unit": "USDollar",
+          "provider": "country/GBR"
+        },
+        {
+          "stat_var": "dcid:Amount_FinancialFlow_ODA_Disbursement",
+          "destination": "country/KEN",
+          "time_period": "2018",
+          "value": 80.0,
+          "unit": "USDollar",
+          "provider": "country/FRA"
+        },
+        {
+          "stat_var": "dcid:Amount_FinancialFlow_ODA_Disbursement",
+          "destination": "country/KEN",
+          "time_period": "2022",
+          "value": 250.0,
+          "unit": "USDollar",
+          "provider": "country/GBR"
+        }
+      ],
+      "error": "role_ambiguous"
+    }
+  ]
+}

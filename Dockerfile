@@ -26,7 +26,7 @@ ENV UV_PYTHON_INSTALL_DIR=/opt/uv-python \
 
 WORKDIR /app
 
-# uv needs git on PATH to resolve the dfo-spec-kit git dependency, and git's
+# uv needs git on PATH to resolve the dfo-evals git dependency, and git's
 # own HTTPS transport needs ca-certificates to verify github.com -- neither
 # ships in the base image.
 RUN apt-get update \
@@ -40,6 +40,12 @@ RUN apt-get update \
 COPY pyproject.toml uv.lock .python-version ./
 COPY packages/dfo-data-tools/pyproject.toml packages/dfo-data-tools/
 COPY packages/dfo-analysis-engine/pyproject.toml packages/dfo-analysis-engine/
+COPY packages/client-contract/pyproject.toml packages/client-contract/
+COPY packages/descriptions/pyproject.toml packages/descriptions/
+COPY packages/dfo-spec-kit-components/pyproject.toml packages/dfo-spec-kit-components/
+COPY packages/frame-grammar/pyproject.toml packages/frame-grammar/
+COPY packages/provenance-docs/pyproject.toml packages/provenance-docs/
+COPY packages/spec-kit/pyproject.toml packages/spec-kit/
 RUN --mount=type=cache,target=/root/.cache/uv \
     uv python install \
     && uv sync --no-install-workspace --extra engine --extra datasets --extra graph --no-default-groups --frozen

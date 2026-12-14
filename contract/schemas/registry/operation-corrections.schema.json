@@ -1,0 +1,65 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://raw.githubusercontent.com/DevelopmentFinanceObservatory/spec-kit/main/schemas/registry/operation-corrections.schema.json",
+  "title": "Code registry operation corrections",
+  "description": "Published operations that a code's mapping listed in error. A published operation may leave a mapping in registries/codes.json only when no endpoint's operation rule in code-registry.schema.json lists its route, when another mapping of the code serves the route on the same channel and http_status, or when this file names the code, endpoint, channel and operation with a reason. See schemas/registry/README.md. tools/validate_registry.py checks sort order, uniqueness and that each corrected operation is gone from the registry, which this schema cannot express.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "format_version",
+    "corrections"
+  ],
+  "properties": {
+    "format_version": {
+      "description": "The corrections format's own version, pinned to the version this schema validates.",
+      "const": 1
+    },
+    "corrections": {
+      "description": "Every correction, sorted by code, endpoint, channel and operation.",
+      "type": "array",
+      "items": {
+        "$ref": "#/$defs/correction"
+      }
+    }
+  },
+  "$defs": {
+    "correction": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "code",
+        "endpoint",
+        "channel",
+        "operation",
+        "reason"
+      ],
+      "properties": {
+        "code": {
+          "description": "The registry code whose mapping listed the operation.",
+          "type": "string",
+          "pattern": "^[a-z][a-z0-9]*(_[a-z0-9]+)*$"
+        },
+        "endpoint": {
+          "description": "The mapping's endpoint, spelled as in the code registry.",
+          "type": "string",
+          "pattern": "^[a-z]+\\.[a-z_]+$"
+        },
+        "channel": {
+          "description": "The mapping's channel, spelled as in the code registry.",
+          "type": "string",
+          "pattern": "^[a-z][a-z0-9]*(_[a-z0-9]+)*$"
+        },
+        "operation": {
+          "description": "The operation removed from the mapping, its method and path as the published OpenAPI document spells it.",
+          "type": "string",
+          "pattern": "^(DELETE|GET|PATCH|POST|PUT) /\\S*$"
+        },
+        "reason": {
+          "description": "Why the operation never produced the code, naming the handler or test that shows it.",
+          "type": "string",
+          "minLength": 20
+        }
+      }
+    }
+  }
+}

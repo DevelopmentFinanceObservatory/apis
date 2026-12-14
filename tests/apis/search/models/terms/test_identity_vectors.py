@@ -3,7 +3,6 @@
 from __future__ import annotations
 
 import json
-import os
 import subprocess
 import sys
 from pathlib import Path
@@ -19,6 +18,8 @@ from dfo_spec_kit.identity import (
     spec_id_from_value,
 )
 
+from tests.spec_kit_bundle import CONTRACT_DIR
+
 pytestmark = pytest.mark.usefixtures(
     "_held_families_read_off_the_loop",
     "_label_reads_inline",
@@ -28,40 +29,10 @@ pytestmark = pytest.mark.usefixtures(
 )
 
 
-def _spec_kit_dir() -> Path | None:
-    env_dir = os.environ.get("DFO_SPEC_KIT_DIR")
-    if env_dir:
-        return Path(env_dir)
-    # Sibling checkout: <repo root>/../dfo-spec-kit, resolved from this test
-    # file's own path so it works regardless of the invoking cwd.
-    repo_root = Path(__file__).resolve().parents[5]
-    return repo_root.parent / "dfo-spec-kit"
-
-
-def _vector_paths() -> list[Path]:
-    spec_kit_dir = _spec_kit_dir()
-    if spec_kit_dir is None or not spec_kit_dir.is_dir():
-        return []
-    return sorted((spec_kit_dir / "vectors" / "identity").glob("*.json"))
-
-
-_VECTOR_PATHS = _vector_paths()
+_VECTOR_PATHS = sorted((CONTRACT_DIR / "vectors" / "identity").glob("*.json"))
 
 if not _VECTOR_PATHS:
-    # CI sets DFO_SPEC_KIT_REQUIRED, where a missing suite means the checkout
-    # step broke or the upstream layout moved. Skipping there would report
-    # green with zero vectors exercised, so fail instead.
-    if os.environ.get("DFO_SPEC_KIT_REQUIRED"):
-        raise RuntimeError(
-            "DFO_SPEC_KIT_REQUIRED is set but no identity vectors were found "
-            f"under {_spec_kit_dir()} -- the vector suite checkout is missing "
-            "or has moved"
-        )
-    pytest.skip(
-        "dfo-spec-kit identity vector suite not found -- set DFO_SPEC_KIT_DIR "
-        "or check out dfo-spec-kit as a sibling of dfo-apis",
-        allow_module_level=True,
-    )
+    raise RuntimeError(f"No identity vectors found under {CONTRACT_DIR}")
 
 
 def _load_vector(path: Path) -> dict:

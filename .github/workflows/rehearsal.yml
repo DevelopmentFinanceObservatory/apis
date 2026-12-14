@@ -49,7 +49,12 @@ jobs:
         with:
           persist-credentials: false
       - name: Build the fixture image
-        run: docker build --target rehearsal --tag "$IMAGE:$GITHUB_SHA" .
+        # Only the rehearsal needs tests. Extend the context in a tracked-only copy.
+        run: |
+          context="$(mktemp -d)"
+          git archive HEAD | tar -x -C "$context"
+          printf '\n!tests/\n' >> "$context/.dockerignore"
+          docker build --target rehearsal --tag "$IMAGE:$GITHUB_SHA" "$context"
       - uses: google-github-actions/auth@7c6bc770dae815cd3e89ee6cdf493a5fab2cc093 # v3.0.0
         with:
           workload_identity_provider: projects/950587840944/locations/global/workloadIdentityPools/github-rehearsal/providers/apis

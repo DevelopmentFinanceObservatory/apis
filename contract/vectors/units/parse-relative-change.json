@@ -1,0 +1,10 @@
+{
+  "format_version": 1,
+  "name": "parse-relative-change",
+  "description": "A change as a fraction of the start value is one value with no fields, its own kind.",
+  "classification": "parse",
+  "ref": "RelativeChange",
+  "expected": {
+    "kind": "relative_change"
+  }
+}

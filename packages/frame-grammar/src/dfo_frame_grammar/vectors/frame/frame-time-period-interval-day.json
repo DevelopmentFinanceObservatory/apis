@@ -1,0 +1,64 @@
+{
+  "format_version": 2,
+  "name": "frame-time-period-interval-day",
+  "description": "A day-grain ISO 8601 interval time_period (2018-01-01/2022-12-31) is carried verbatim as one string cell.",
+  "kind": "frame",
+  "classification": "positive",
+  "coverage": [
+    "cell-domains.time-period-interval",
+    "content-version.mint"
+  ],
+  "role_keys": [
+    "provider"
+  ],
+  "rows": [
+    {
+      "stat_var": "dcid:MalariaGrantDisbursements",
+      "provider": "country/FRA",
+      "time_period": "2018-01-01/2022-12-31",
+      "value": 5000
+    }
+  ],
+  "expected_columns": [
+    "stat_var",
+    "provider",
+    "time_period",
+    "value",
+    "unit",
+    "measurementMethod",
+    "provenance",
+    "status"
+  ],
+  "canonical_bytes": "7b22636f6c756d6e73223a5b22737461745f766172222c2270726f7669646572222c2274696d655f706572696f64222c2276616c7565222c22756e6974222c226d6561737572656d656e744d6574686f64222c2270726f76656e616e6365222c22737461747573225d2c226672616d655f76657273696f6e223a226672616d6531222c22726f7773223a5b5b22646369643a4d616c617269614772616e7444697362757273656d656e7473222c22636f756e7472792f465241222c22323031382d30312d30312f323032322d31322d3331222c353030302c6e756c6c2c6e756c6c2c6e756c6c2c6e756c6c5d5d7d",
+  "expected_document": {
+    "columns": [
+      "stat_var",
+      "provider",
+      "time_period",
+      "value",
+      "unit",
+      "measurementMethod",
+      "provenance",
+      "status"
+    ],
+    "frame_version": "frame1",
+    "rows": [
+      [
+        "dcid:MalariaGrantDisbursements",
+        "country/FRA",
+        "2018-01-01/2022-12-31",
+        5000,
+        null,
+        null,
+        null,
+        null
+      ]
+    ]
+  },
+  "expected_frame_sha256": "41e2043309d905f36e19921cae04248687849e85f600fbe82f099283418410dd",
+  "expected_preimage": {
+    "identity_version": "cv2",
+    "frame_sha256": "41e2043309d905f36e19921cae04248687849e85f600fbe82f099283418410dd"
+  },
+  "expected_content_version": "cv_c3cfb7d73a4e4d875ad20a55ffb62744"
+}

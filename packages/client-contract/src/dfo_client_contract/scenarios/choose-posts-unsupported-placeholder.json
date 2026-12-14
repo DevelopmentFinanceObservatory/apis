@@ -1,0 +1,5055 @@
+{
+  "format_version": 1,
+  "name": "choose-posts-unsupported-placeholder",
+  "description": "A part that is unsupported and has no entry and no restatement posts a placeholder entry with its unsupported code and variable_text.",
+  "origin": {
+    "kind": "synthetic",
+    "derived_from": "choose-option-beside-definite",
+    "edit": "Part 0 becomes an unsupported part with code scope_too_broad, no entry and no restatement, in the search's answer and in the choice's."
+  },
+  "call": [
+    {
+      "op": "search",
+      "question": "GDP of the G20 in 2015, and Germany India ODA"
+    },
+    {
+      "op": "choose",
+      "part": 1,
+      "option": 0
+    }
+  ],
+  "exchanges": [
+    {
+      "request": {
+        "method": "POST",
+        "path": "/search/resolve",
+        "json": {
+          "schema_version": 1,
+          "input": {
+            "kind": "raw_text",
+            "query": "GDP of the G20 in 2015, and Germany India ODA"
+          }
+        }
+      },
+      "response": {
+        "status": 200,
+        "headers": {
+          "content-type": "application/json",
+          "x-dfo-trace-id": "5222fd5886b9468cbcd1dad0a2b7862c"
+        },
+        "json": {
+          "schema_version": 1,
+          "query_echo": {
+            "entry_path": "raw_text",
+            "raw_query": "GDP of the G20 in 2015, and Germany India ODA",
+            "normalized_query": "GDP of the G20 in 2015, and Germany India ODA",
+            "extract_skipped": false
+          },
+          "diagnostics": {
+            "engine_build": "878b296db47924891d0f19ad88e2adb790e2ddc5",
+            "trace_id": "5222fd5886b9468cbcd1dad0a2b7862c",
+            "warnings": [],
+            "timing_ms": {
+              "total": 3101,
+              "by_step": {
+                "coverage": 0,
+                "extract": 887,
+                "exclusion_read": 523,
+                "sources": 15,
+                "cache_lookup": 0
+              }
+            },
+            "llm_usage": {
+              "input_tokens": 3762,
+              "output_tokens": 283,
+              "cached_tokens": 979,
+              "jev_input_tokens": 27396,
+              "jev_output_tokens": 5447
+            },
+            "timed_out": false
+          },
+          "kind": "resolution",
+          "parts": [
+            {
+              "variable_text": "GDP",
+              "warnings": [],
+              "timing_ms": {
+                "total": 1970,
+                "by_step": {
+                  "recall": 5,
+                  "phase_resolve_places": 0,
+                  "phase_check_entities": 0,
+                  "shape_arcs": 1,
+                  "shape_probe": 0,
+                  "shape_groups": 63,
+                  "shape_labels": 15,
+                  "shape_admission": 2,
+                  "phase_derive_shapes": 0,
+                  "shape_denominators": 0,
+                  "shape_quantity": 143,
+                  "shape_rank": 5,
+                  "shape_availability": 211,
+                  "shape": 964,
+                  "phase_prune_and_rank": 0,
+                  "jev_bind": 118,
+                  "bind": 2,
+                  "phase_bind": 6,
+                  "phase_settle": 7,
+                  "phase_place_bindings": 24,
+                  "phase_facet_requests": 0,
+                  "phase_unit_hold_shape": 0,
+                  "materialise": 177,
+                  "phase_materialise": 12,
+                  "answer": 229,
+                  "options": 262,
+                  "phase_outcome": 164
+                }
+              },
+              "entity_refs": [
+                {
+                  "text": "G20",
+                  "refs": [
+                    "groups/G20",
+                    "country/ARG",
+                    "country/AUS",
+                    "country/BRA",
+                    "country/CAN",
+                    "country/CHN",
+                    "country/DEU",
+                    "country/FRA",
+                    "country/GBR",
+                    "country/IDN",
+                    "country/IND",
+                    "country/ITA",
+                    "country/JPN",
+                    "country/KOR",
+                    "country/MEX",
+                    "country/RUS",
+                    "country/SAU",
+                    "country/TUR",
+                    "country/USA",
+                    "country/ZAF"
+                  ]
+                }
+              ],
+              "operations": [],
+              "departures": [
+                {
+                  "code": "group_read_as_members",
+                  "binding_ref": "where:",
+                  "asked": "G20",
+                  "text": "You asked for G20. This shows its members, each on its own."
+                }
+              ],
+              "status": "unsupported",
+              "asked": {
+                "measure": [
+                  {
+                    "axis": "populationType",
+                    "value": "EconomicActivity",
+                    "kind": "elected"
+                  },
+                  {
+                    "axis": "measuredProperty",
+                    "value": "amount",
+                    "kind": "elected"
+                  },
+                  {
+                    "axis": "measurementQualifier",
+                    "value": "Nominal",
+                    "kind": "elected"
+                  }
+                ],
+                "window": "named",
+                "excluded_datasets": [],
+                "exclusions": [],
+                "warnings": [],
+                "question": {
+                  "members_in_words": true,
+                  "entity_words": {
+                    "Group of Twenty": "G20",
+                    "G20": "G20",
+                    "Germany": "Germany",
+                    "India": "India"
+                  },
+                  "named_sides": [],
+                  "whole_sides": [],
+                  "named_sets": [
+                    {
+                      "role": "observationAbout",
+                      "group": {
+                        "label": "Group of Twenty",
+                        "group_id": "groups/G20"
+                      },
+                      "members": [
+                        "country/ARG",
+                        "country/AUS",
+                        "country/BRA",
+                        "country/CAN",
+                        "country/CHN",
+                        "country/DEU",
+                        "country/FRA",
+                        "country/GBR",
+                        "country/IDN",
+                        "country/IND",
+                        "country/ITA",
+                        "country/JPN",
+                        "country/KOR",
+                        "country/MEX",
+                        "country/RUS",
+                        "country/SAU",
+                        "country/TUR",
+                        "country/USA",
+                        "country/ZAF"
+                      ],
+                      "named_alone": []
+                    }
+                  ],
+                  "whole_named": []
+                }
+              },
+              "sources": [
+                {
+                  "key": "dc/base/WorldDevelopmentIndicators",
+                  "label": "World Development Indicators",
+                  "kind": "same_series",
+                  "current": true,
+                  "status": "offered",
+                  "measure_differs": false
+                }
+              ],
+              "unsupported": {
+                "code": "scope_too_broad",
+                "pointer": "/definition/identity",
+                "detail": "the family is too broad to settle; bind a what or how slot"
+              }
+            },
+            {
+              "variable_text": "official development assistance",
+              "warnings": [
+                {
+                  "code": "retrieval_score_weak",
+                  "severity": "info",
+                  "message": "the chosen reading's match to the query is weak; treat it with less confidence than a strong match."
+                }
+              ],
+              "timing_ms": {
+                "total": 1084,
+                "by_step": {
+                  "recall": 190,
+                  "phase_resolve_places": 0,
+                  "phase_check_entities": 0,
+                  "shape_arcs": 1,
+                  "shape_probe_coverage": 6,
+                  "shape_probe": 126,
+                  "shape_groups": 118,
+                  "shape_labels": 0,
+                  "shape_admission": 1,
+                  "phase_derive_shapes": 0,
+                  "shape_denominators": 0,
+                  "shape_quantity": 76,
+                  "shape_rank": 2,
+                  "shape": 697,
+                  "phase_prune_and_rank": 0,
+                  "jev_bind": 100,
+                  "bind": 79,
+                  "phase_bind": 4,
+                  "phase_settle": 9,
+                  "phase_place_bindings": 5
+                }
+              },
+              "rendered_sentence": "Could not tell who is giving and who is receiving among \"Germany\" and \"India\". Put \"from\" or \"to\" before a name.",
+              "sentence_plan": [
+                {
+                  "kind": "text",
+                  "text": "Could not tell who is giving and who is receiving among \"Germany\" and \"India\". Put \"from\" or \"to\" before a name.",
+                  "segment": "heading",
+                  "entity_refs": [],
+                  "states": []
+                }
+              ],
+              "entity_refs": [],
+              "operations": [],
+              "departures": [],
+              "assumptions": [],
+              "entry": {
+                "entry_kind": "placeholder",
+                "variable_text": "official development assistance",
+                "status": "no_data",
+                "reason": "role_not_resolved",
+                "operations": [],
+                "warnings": [
+                  {
+                    "code": "retrieval_score_weak",
+                    "severity": "info",
+                    "message": "the chosen reading's match to the query is weak; treat it with less confidence than a strong match."
+                  }
+                ],
+                "form": {
+                  "variable_text": "official development assistance",
+                  "entities": [
+                    {
+                      "text": "Germany"
+                    },
+                    {
+                      "text": "India"
+                    }
+                  ],
+                  "time_text": "2015",
+                  "sources": [],
+                  "operations": []
+                },
+                "direction_readings": [
+                  {
+                    "Germany": "origin",
+                    "India": "destination"
+                  },
+                  {
+                    "Germany": "destination",
+                    "India": "origin"
+                  }
+                ],
+                "untold_groups": [
+                  [
+                    "Germany"
+                  ],
+                  [
+                    "India"
+                  ]
+                ]
+              },
+              "status": "no_data",
+              "no_data": {
+                "reason": "role_not_resolved",
+                "category": "unresolved",
+                "message": "Could not tell who is giving and who is receiving among \"Germany\" and \"India\". Put \"from\" or \"to\" before a name.",
+                "entity_terms": [
+                  "Germany",
+                  "India"
+                ],
+                "ambiguous_entities": [],
+                "source_terms": [],
+                "ambiguous_sources": [],
+                "unbound_qualifiers": [],
+                "options": [
+                  {
+                    "mentions": [
+                      "Germany",
+                      "India"
+                    ],
+                    "label": "Germany to India",
+                    "data_query": {
+                      "kind": "parsed",
+                      "parts": [
+                        {
+                          "variable_text": "official development assistance",
+                          "entities": [
+                            {
+                              "text": "Germany",
+                              "role_text": "from"
+                            },
+                            {
+                              "text": "India",
+                              "role_text": "to"
+                            }
+                          ],
+                          "time_text": "2015",
+                          "sources": [],
+                          "operations": []
+                        }
+                      ]
+                    }
+                  },
+                  {
+                    "mentions": [
+                      "Germany",
+                      "India"
+                    ],
+                    "label": "India to Germany",
+                    "data_query": {
+                      "kind": "parsed",
+                      "parts": [
+                        {
+                          "variable_text": "official development assistance",
+                          "entities": [
+                            {
+                              "text": "Germany",
+                              "role_text": "to"
+                            },
+                            {
+                              "text": "India",
+                              "role_text": "from"
+                            }
+                          ],
+                          "time_text": "2015",
+                          "sources": [],
+                          "operations": []
+                        }
+                      ]
+                    }
+                  }
+                ]
+              }
+            }
+          ],
+          "rendered_sentence": "Answered 1 of 2 parts. GDP in the 19 Group of Twenty members in 2015. Current US dollars · World Development Indicators. You asked for G20. This shows its members, each on its own. Could not tell who is giving and who is receiving among \"Germany\" and \"India\". Put \"from\" or \"to\" before a name.",
+          "sentence_plan": [
+            {
+              "kind": "text",
+              "text": "Answered 1 of 2 parts.",
+              "segment": "coverage",
+              "entity_refs": [],
+              "states": []
+            },
+            {
+              "kind": "text",
+              "text": " ",
+              "segment": "coverage",
+              "entity_refs": [],
+              "states": []
+            },
+            {
+              "kind": "slot",
+              "text": "GDP",
+              "axis": "what",
+              "segment": "heading",
+              "entity_refs": [],
+              "states": [
+                "how:activitySource",
+                "axis:populationType",
+                "axis:measuredProperty",
+                "axis:statType"
+              ],
+              "part_index": 0
+            },
+            {
+              "kind": "slot",
+              "text": "",
+              "axis": "how",
+              "segment": "heading",
+              "property_dcid": "economicSector",
+              "binding_ref": "how:economicSector",
+              "entity_refs": [],
+              "states": [],
+              "part_index": 0
+            },
+            {
+              "kind": "slot",
+              "text": "",
+              "axis": "how",
+              "segment": "heading",
+              "property_dcid": "naics",
+              "binding_ref": "how:naics",
+              "entity_refs": [],
+              "states": [],
+              "part_index": 0
+            },
+            {
+              "kind": "slot",
+              "text": "",
+              "axis": "how",
+              "segment": "heading",
+              "property_dcid": "schoolGradeLevel",
+              "binding_ref": "how:schoolGradeLevel",
+              "entity_refs": [],
+              "states": [],
+              "part_index": 0
+            },
+            {
+              "kind": "slot",
+              "text": "",
+              "axis": "how",
+              "segment": "heading",
+              "property_dcid": "activitySource",
+              "binding_ref": "how:activitySource",
+              "entity_refs": [],
+              "states": [],
+              "part_index": 0
+            },
+            {
+              "kind": "text",
+              "text": " in ",
+              "segment": "heading",
+              "entity_refs": [],
+              "states": [],
+              "part_index": 0
+            },
+            {
+              "kind": "slot",
+              "text": "the 19 Group of Twenty members",
+              "axis": "where",
+              "segment": "heading",
+              "binding_ref": "where:",
+              "entity_refs": [],
+              "states": [
+                "where:"
+              ],
+              "part_index": 0
+            },
+            {
+              "kind": "text",
+              "text": " ",
+              "segment": "heading",
+              "entity_refs": [],
+              "states": [],
+              "part_index": 0
+            },
+            {
+              "kind": "slot",
+              "text": "in 2015",
+              "axis": "when",
+              "segment": "heading",
+              "binding_ref": "when:",
+              "entity_refs": [],
+              "states": [
+                "when:"
+              ],
+              "part_index": 0
+            },
+            {
+              "kind": "text",
+              "text": ".",
+              "segment": "heading",
+              "entity_refs": [],
+              "states": [],
+              "part_index": 0
+            },
+            {
+              "kind": "text",
+              "text": " ",
+              "segment": "byline",
+              "entity_refs": [],
+              "states": [],
+              "part_index": 0
+            },
+            {
+              "kind": "slot",
+              "text": "Current US dollars",
+              "axis": "unit",
+              "segment": "byline",
+              "binding_ref": "unit:",
+              "entity_refs": [],
+              "states": [
+                "unit:",
+                "axis:measurementQualifier"
+              ],
+              "part_index": 0
+            },
+            {
+              "kind": "text",
+              "text": " · ",
+              "segment": "byline",
+              "entity_refs": [],
+              "states": [],
+              "part_index": 0
+            },
+            {
+              "kind": "slot",
+              "text": "World Development Indicators",
+              "axis": "source",
+              "segment": "byline",
+              "entity_refs": [],
+              "states": [
+                "source:"
+              ],
+              "part_index": 0
+            },
+            {
+              "kind": "text",
+              "text": ".",
+              "segment": "byline",
+              "entity_refs": [],
+              "states": [],
+              "part_index": 0
+            },
+            {
+              "kind": "text",
+              "text": " ",
+              "segment": "departure",
+              "entity_refs": [],
+              "states": [],
+              "part_index": 0
+            },
+            {
+              "kind": "text",
+              "text": "You asked for G20. This shows its members, each on its own.",
+              "segment": "departure",
+              "entity_refs": [],
+              "states": [],
+              "part_index": 0
+            },
+            {
+              "kind": "text",
+              "text": " ",
+              "segment": "heading",
+              "entity_refs": [],
+              "states": []
+            },
+            {
+              "kind": "text",
+              "text": "Could not tell who is giving and who is receiving among \"Germany\" and \"India\". Put \"from\" or \"to\" before a name.",
+              "segment": "heading",
+              "entity_refs": [],
+              "states": [],
+              "part_index": 1
+            }
+          ],
+          "status": "mixed"
+        }
+      }
+    },
+    {
+      "request": {
+        "method": "POST",
+        "path": "/search/resolve",
+        "json": {
+          "schema_version": 1,
+          "input": {
+            "kind": "dataset_resubmit",
+            "entries": [
+              {
+                "entry_kind": "placeholder",
+                "status": "unsupported",
+                "code": "scope_too_broad",
+                "variable_text": "GDP"
+              },
+              {
+                "entry_kind": "parsed",
+                "part": {
+                  "variable_text": "official development assistance",
+                  "entities": [
+                    {
+                      "text": "Germany",
+                      "role_text": "from"
+                    },
+                    {
+                      "text": "India",
+                      "role_text": "to"
+                    }
+                  ],
+                  "time_text": "2015",
+                  "sources": [],
+                  "operations": []
+                }
+              }
+            ]
+          }
+        }
+      },
+      "response": {
+        "status": 200,
+        "headers": {
+          "content-type": "application/json",
+          "x-dfo-trace-id": "8cde5106b1834a8da0af7f6a30ba8ede"
+        },
+        "json": {
+          "schema_version": 1,
+          "query_echo": {
+            "entry_path": "dataset_resubmit",
+            "extract_skipped": true
+          },
+          "diagnostics": {
+            "engine_build": "878b296db47924891d0f19ad88e2adb790e2ddc5",
+            "trace_id": "8cde5106b1834a8da0af7f6a30ba8ede",
+            "warnings": [],
+            "timing_ms": {
+              "total": 5017,
+              "by_step": {
+                "coverage": 0,
+                "confirm_pins": 0,
+                "interpret_parts": 0,
+                "resolve_entities": 3,
+                "sources": 33
+              }
+            },
+            "llm_usage": {
+              "input_tokens": 0,
+              "output_tokens": 0,
+              "cached_tokens": 0,
+              "jev_input_tokens": 9543,
+              "jev_output_tokens": 2032
+            },
+            "timed_out": false
+          },
+          "kind": "resolution",
+          "parts": [
+            {
+              "variable_text": "GDP",
+              "warnings": [],
+              "timing_ms": {
+                "total": 1970,
+                "by_step": {
+                  "recall": 5,
+                  "phase_resolve_places": 0,
+                  "phase_check_entities": 0,
+                  "shape_arcs": 1,
+                  "shape_probe": 0,
+                  "shape_groups": 63,
+                  "shape_labels": 15,
+                  "shape_admission": 2,
+                  "phase_derive_shapes": 0,
+                  "shape_denominators": 0,
+                  "shape_quantity": 143,
+                  "shape_rank": 5,
+                  "shape_availability": 211,
+                  "shape": 964,
+                  "phase_prune_and_rank": 0,
+                  "jev_bind": 118,
+                  "bind": 2,
+                  "phase_bind": 6,
+                  "phase_settle": 7,
+                  "phase_place_bindings": 24,
+                  "phase_facet_requests": 0,
+                  "phase_unit_hold_shape": 0,
+                  "materialise": 177,
+                  "phase_materialise": 12,
+                  "answer": 229,
+                  "options": 262,
+                  "phase_outcome": 164
+                }
+              },
+              "entity_refs": [
+                {
+                  "text": "G20",
+                  "refs": [
+                    "groups/G20",
+                    "country/ARG",
+                    "country/AUS",
+                    "country/BRA",
+                    "country/CAN",
+                    "country/CHN",
+                    "country/DEU",
+                    "country/FRA",
+                    "country/GBR",
+                    "country/IDN",
+                    "country/IND",
+                    "country/ITA",
+                    "country/JPN",
+                    "country/KOR",
+                    "country/MEX",
+                    "country/RUS",
+                    "country/SAU",
+                    "country/TUR",
+                    "country/USA",
+                    "country/ZAF"
+                  ]
+                }
+              ],
+              "operations": [],
+              "departures": [
+                {
+                  "code": "group_read_as_members",
+                  "binding_ref": "where:",
+                  "asked": "G20",
+                  "text": "You asked for G20. This shows its members, each on its own."
+                }
+              ],
+              "status": "unsupported",
+              "asked": {
+                "measure": [
+                  {
+                    "axis": "populationType",
+                    "value": "EconomicActivity",
+                    "kind": "elected"
+                  },
+                  {
+                    "axis": "measuredProperty",
+                    "value": "amount",
+                    "kind": "elected"
+                  },
+                  {
+                    "axis": "measurementQualifier",
+                    "value": "Nominal",
+                    "kind": "elected"
+                  }
+                ],
+                "window": "named",
+                "excluded_datasets": [],
+                "exclusions": [],
+                "warnings": [],
+                "question": {
+                  "members_in_words": true,
+                  "entity_words": {
+                    "Group of Twenty": "G20",
+                    "G20": "G20",
+                    "Germany": "Germany",
+                    "India": "India"
+                  },
+                  "named_sides": [],
+                  "whole_sides": [],
+                  "named_sets": [
+                    {
+                      "role": "observationAbout",
+                      "group": {
+                        "label": "Group of Twenty",
+                        "group_id": "groups/G20"
+                      },
+                      "members": [
+                        "country/ARG",
+                        "country/AUS",
+                        "country/BRA",
+                        "country/CAN",
+                        "country/CHN",
+                        "country/DEU",
+                        "country/FRA",
+                        "country/GBR",
+                        "country/IDN",
+                        "country/IND",
+                        "country/ITA",
+                        "country/JPN",
+                        "country/KOR",
+                        "country/MEX",
+                        "country/RUS",
+                        "country/SAU",
+                        "country/TUR",
+                        "country/USA",
+                        "country/ZAF"
+                      ],
+                      "named_alone": []
+                    }
+                  ],
+                  "whole_named": []
+                }
+              },
+              "sources": [
+                {
+                  "key": "dc/base/WorldDevelopmentIndicators",
+                  "label": "World Development Indicators",
+                  "kind": "same_series",
+                  "current": true,
+                  "status": "offered",
+                  "measure_differs": false
+                }
+              ],
+              "unsupported": {
+                "code": "scope_too_broad",
+                "pointer": "/definition/identity",
+                "detail": "the family is too broad to settle; bind a what or how slot"
+              }
+            },
+            {
+              "variable_text": "official development assistance",
+              "warnings": [
+                {
+                  "code": "retrieval_score_weak",
+                  "severity": "info",
+                  "message": "the chosen reading's match to the query is weak; treat it with less confidence than a strong match."
+                }
+              ],
+              "timing_ms": {
+                "total": 1576,
+                "by_step": {
+                  "recall": 3,
+                  "phase_resolve_places": 0,
+                  "phase_check_entities": 0,
+                  "shape_arcs": 1,
+                  "shape_probe_coverage": 7,
+                  "shape_probe": 87,
+                  "shape_groups": 72,
+                  "shape_labels": 0,
+                  "shape_admission": 2,
+                  "phase_derive_shapes": 0,
+                  "shape_denominators": 0,
+                  "shape_quantity": 89,
+                  "shape_rank": 111,
+                  "shape": 406,
+                  "phase_prune_and_rank": 0,
+                  "jev_bind": 101,
+                  "bind": 10,
+                  "phase_bind": 163,
+                  "phase_settle": 5,
+                  "phase_place_bindings": 610,
+                  "phase_facet_requests": 0,
+                  "phase_unit_hold_shape": 0,
+                  "materialise": 25,
+                  "phase_materialise": 45,
+                  "answer": 15,
+                  "options": 23,
+                  "phase_outcome": 170,
+                  "composite_plans": 0
+                }
+              },
+              "restatement": {
+                "variable_text": "official development assistance",
+                "entities": [
+                  {
+                    "text": "Germany",
+                    "role_text": "from"
+                  },
+                  {
+                    "text": "India",
+                    "role_text": "to"
+                  }
+                ],
+                "time_text": "2015",
+                "sources": [],
+                "operations": []
+              },
+              "entity_refs": [
+                {
+                  "text": "Germany",
+                  "refs": [
+                    "country/DEU"
+                  ]
+                },
+                {
+                  "text": "India",
+                  "refs": [
+                    "country/IND"
+                  ]
+                }
+              ],
+              "operations": [],
+              "departures": [],
+              "assumptions": [],
+              "entry": {
+                "entry_kind": "identity",
+                "variable_text": "official development assistance",
+                "identity": {
+                  "identity_version": "spec1",
+                  "shape": {
+                    "kind": "statvar_schema",
+                    "population_type": "FinancialFlow",
+                    "measured_property": "amount",
+                    "stat_type": "measuredValue",
+                    "measurement_qualifier": "Nominal"
+                  },
+                  "slots": [
+                    {
+                      "property": "dac2aAidType",
+                      "binding": {
+                        "state": "value",
+                        "ref": "DAC2aAidType206"
+                      }
+                    },
+                    {
+                      "property": "dacTypeOfFinance",
+                      "binding": {
+                        "state": "unbound"
+                      }
+                    },
+                    {
+                      "property": "financialFlowType",
+                      "binding": {
+                        "state": "value",
+                        "ref": "Disbursement"
+                      }
+                    },
+                    {
+                      "property": "nettingBasis",
+                      "binding": {
+                        "state": "value",
+                        "ref": "Net"
+                      }
+                    }
+                  ],
+                  "entities": {
+                    "destination": [
+                      "country/IND"
+                    ],
+                    "origin": [
+                      "country/DEU"
+                    ]
+                  },
+                  "requested_window": {
+                    "kind": "range",
+                    "start_year": 2015,
+                    "end_year": 2015
+                  },
+                  "facets": {
+                    "provenance": {
+                      "state": "value",
+                      "ref": "provenance/ONEDAC2aBilateral"
+                    }
+                  }
+                },
+                "operations": [],
+                "assumptions": [],
+                "asked": {
+                  "measure": [
+                    {
+                      "axis": "populationType",
+                      "value": "FinancialFlow",
+                      "kind": "elected"
+                    },
+                    {
+                      "axis": "measuredProperty",
+                      "value": "amount",
+                      "kind": "elected"
+                    },
+                    {
+                      "axis": "measurementQualifier",
+                      "value": "Nominal",
+                      "kind": "elected"
+                    },
+                    {
+                      "axis": "financialFlowType",
+                      "value": "Disbursement",
+                      "kind": "elected"
+                    },
+                    {
+                      "axis": "nettingBasis",
+                      "value": "Net",
+                      "kind": "elected"
+                    }
+                  ],
+                  "window": "named",
+                  "excluded_datasets": [],
+                  "exclusions": [],
+                  "warnings": [
+                    {
+                      "code": "retrieval_score_weak",
+                      "on": "part",
+                      "severity": "info",
+                      "message": "the chosen reading's match to the query is weak; treat it with less confidence than a strong match.",
+                      "measure": "measure_846999976ffa2a0a3299b323514f5152"
+                    }
+                  ],
+                  "question": {
+                    "members_in_words": false,
+                    "entity_words": {},
+                    "named_sides": [
+                      "origin",
+                      "destination"
+                    ],
+                    "whole_sides": [],
+                    "dataset": "provenance/OECDDAC2A",
+                    "named_sets": [],
+                    "whole_named": [],
+                    "noted_words": [
+                      "official development assistance"
+                    ]
+                  }
+                }
+              },
+              "status": "definite",
+              "spec": {
+                "spec_id": "spec_feb9e6a7dec891771bb823ff24ceca86",
+                "definition": {
+                  "schema_version": 1,
+                  "spec_id": "spec_feb9e6a7dec891771bb823ff24ceca86",
+                  "identity": {
+                    "identity_version": "spec1",
+                    "shape": {
+                      "kind": "statvar_schema",
+                      "population_type": "FinancialFlow",
+                      "measured_property": "amount",
+                      "stat_type": "measuredValue",
+                      "measurement_qualifier": "Nominal"
+                    },
+                    "slots": [
+                      {
+                        "property": "dac2aAidType",
+                        "binding": {
+                          "state": "value",
+                          "ref": "DAC2aAidType206"
+                        }
+                      },
+                      {
+                        "property": "dacTypeOfFinance",
+                        "binding": {
+                          "state": "unbound"
+                        }
+                      },
+                      {
+                        "property": "financialFlowType",
+                        "binding": {
+                          "state": "value",
+                          "ref": "Disbursement"
+                        }
+                      },
+                      {
+                        "property": "nettingBasis",
+                        "binding": {
+                          "state": "value",
+                          "ref": "Net"
+                        }
+                      }
+                    ],
+                    "entities": {
+                      "destination": [
+                        "country/IND"
+                      ],
+                      "origin": [
+                        "country/DEU"
+                      ]
+                    },
+                    "requested_window": {
+                      "kind": "range",
+                      "start_year": 2015,
+                      "end_year": 2015
+                    },
+                    "facets": {
+                      "provenance": {
+                        "state": "value",
+                        "ref": "provenance/ONEDAC2aBilateral"
+                      }
+                    }
+                  }
+                },
+                "resolved": {
+                  "shape": {
+                    "shape_id": "financialflow_amount_measuredvalue_nominal_family_f096b1ba",
+                    "label": "net disbursements (official development assistance)",
+                    "population_type": {
+                      "ref": "FinancialFlow",
+                      "label": "financial flow"
+                    },
+                    "measured_property": {
+                      "ref": "amount",
+                      "label": "amount"
+                    },
+                    "stat_type": {
+                      "ref": "measuredValue",
+                      "label": "measuredValue"
+                    },
+                    "measurement_qualifier": {
+                      "ref": "Nominal",
+                      "label": "Nominal"
+                    },
+                    "measurement_denominator_unresolved": false,
+                    "slot_keys": [
+                      {
+                        "axis": "how",
+                        "property": {
+                          "ref": "dac2aAidType",
+                          "label": "DAC 2a aid type"
+                        },
+                        "label": "aid type"
+                      },
+                      {
+                        "axis": "how",
+                        "property": {
+                          "ref": "financialFlowType",
+                          "label": "financial flow type"
+                        },
+                        "label": "financial flow type"
+                      },
+                      {
+                        "axis": "how",
+                        "property": {
+                          "ref": "nettingBasis",
+                          "label": "netting basis"
+                        },
+                        "label": "netting basis"
+                      },
+                      {
+                        "axis": "how",
+                        "property": {
+                          "ref": "dacTypeOfFinance",
+                          "label": "DAC type of finance"
+                        },
+                        "label": "DAC type of finance"
+                      },
+                      {
+                        "axis": "where",
+                        "label": "place"
+                      },
+                      {
+                        "axis": "when",
+                        "label": "time window"
+                      },
+                      {
+                        "axis": "source",
+                        "label": "data source"
+                      }
+                    ],
+                    "member_count": 1,
+                    "member_digest": "c2d373442ac21a31377df76cd343f156c72a530649757c399c6661cbf56c9a71",
+                    "refine_supported": true,
+                    "data_commons": [
+                      {
+                        "id": "dfo",
+                        "label": "Development Finance Observatory"
+                      }
+                    ]
+                  },
+                  "slots": [
+                    {
+                      "key": {
+                        "axis": "how",
+                        "property": {
+                          "ref": "dac2aAidType",
+                          "label": "DAC 2a aid type"
+                        },
+                        "label": "aid type"
+                      },
+                      "binding": {
+                        "kind": "value",
+                        "value": {
+                          "ref": {
+                            "ref": "DAC2aAidType206",
+                            "label": "official development assistance"
+                          },
+                          "value_kind": "enum_value"
+                        }
+                      },
+                      "summable": false
+                    },
+                    {
+                      "key": {
+                        "axis": "how",
+                        "property": {
+                          "ref": "financialFlowType",
+                          "label": "financial flow type"
+                        },
+                        "label": "financial flow type"
+                      },
+                      "binding": {
+                        "kind": "value",
+                        "value": {
+                          "ref": {
+                            "ref": "Disbursement",
+                            "label": "disbursement"
+                          },
+                          "value_kind": "enum_value"
+                        }
+                      },
+                      "summable": false
+                    },
+                    {
+                      "key": {
+                        "axis": "how",
+                        "property": {
+                          "ref": "nettingBasis",
+                          "label": "netting basis"
+                        },
+                        "label": "netting basis"
+                      },
+                      "binding": {
+                        "kind": "value",
+                        "value": {
+                          "ref": {
+                            "ref": "Net",
+                            "label": "net"
+                          },
+                          "value_kind": "enum_value"
+                        }
+                      },
+                      "summable": false
+                    },
+                    {
+                      "key": {
+                        "axis": "how",
+                        "property": {
+                          "ref": "dacTypeOfFinance",
+                          "label": "DAC type of finance"
+                        },
+                        "label": "DAC type of finance"
+                      },
+                      "binding": {
+                        "kind": "unbound"
+                      },
+                      "summable": false
+                    },
+                    {
+                      "key": {
+                        "axis": "where",
+                        "label": "place"
+                      },
+                      "binding": {
+                        "kind": "value",
+                        "value": {
+                          "ref": {
+                            "ref": "country/IND",
+                            "label": "India"
+                          },
+                          "value_kind": "entity"
+                        }
+                      },
+                      "summable": false
+                    },
+                    {
+                      "key": {
+                        "axis": "when",
+                        "label": "time window"
+                      },
+                      "binding": {
+                        "kind": "value",
+                        "value": {
+                          "value_kind": "time_window",
+                          "time_window": {
+                            "start_year": 2015,
+                            "end_year": 2015
+                          }
+                        }
+                      },
+                      "summable": false
+                    },
+                    {
+                      "key": {
+                        "axis": "source",
+                        "label": "data source"
+                      },
+                      "binding": {
+                        "kind": "unbound"
+                      },
+                      "summable": false
+                    }
+                  ],
+                  "inapplicable_slots": [
+                    "dacTypeOfFinance",
+                    "financialObligationType"
+                  ],
+                  "unresolved_slots": [],
+                  "stat_vars": {
+                    "member_count": 1,
+                    "member_count_exact": true,
+                    "served_count": 1,
+                    "sums_components": true,
+                    "data_date_range": {
+                      "start": "2015",
+                      "end": "2015"
+                    }
+                  },
+                  "entities": [
+                    {
+                      "ref": "country/IND",
+                      "label": "India",
+                      "entity_type": "Country",
+                      "role": "destination",
+                      "party_kind": "party",
+                      "party_class": "official"
+                    },
+                    {
+                      "ref": "country/DEU",
+                      "label": "Germany",
+                      "entity_type": "Country",
+                      "role": "origin",
+                      "party_kind": "party",
+                      "party_class": "official",
+                      "multilateral": false
+                    }
+                  ],
+                  "coverage": {
+                    "kind": "exact",
+                    "has_data": true,
+                    "observation_count": 1,
+                    "evidence": "facet_metadata",
+                    "window": {
+                      "start_year": 2015,
+                      "end_year": 2015
+                    }
+                  },
+                  "headline": {
+                    "year": 2015,
+                    "year_named": true,
+                    "named_window": {
+                      "start_year": 2015,
+                      "end_year": 2015
+                    },
+                    "observations": 1,
+                    "series": 1,
+                    "role_counts": {
+                      "financingProvider": 1,
+                      "financingRecipient": 1
+                    },
+                    "recent_years": [
+                      {
+                        "year": 2015,
+                        "observations": 1,
+                        "series": 1,
+                        "role_counts": {
+                          "financingProvider": 1,
+                          "financingRecipient": 1
+                        }
+                      }
+                    ]
+                  },
+                  "download": {
+                    "rows": 1,
+                    "rows_exact": false,
+                    "series": 1,
+                    "window": {
+                      "start_year": 2015,
+                      "end_year": 2015
+                    },
+                    "licence": {
+                      "label": "OECD Terms and Conditions"
+                    }
+                  },
+                  "coverage_stamp": "f11c1f2dee6ecfc2b065184da77b9afd858c338afc975b60aa45e64cccef65ae",
+                  "facets": {
+                    "provenance": {
+                      "basis": "bound",
+                      "ref": "provenance/ONEDAC2aBilateral",
+                      "label": "OECD DAC2a (bilateral flows)",
+                      "source": {
+                        "ref": "dc/s/OrganisationForEconomicCo-operationAndDevelopmentOecd",
+                        "label": "Organisation for Economic Co-operation and Development (OECD)"
+                      },
+                      "data_commons": {
+                        "id": "dfo",
+                        "label": "Development Finance Observatory"
+                      },
+                      "account": "provider"
+                    },
+                    "unit": {
+                      "basis": "fallback",
+                      "ref": "CurrencyUSD",
+                      "label": "US Dollar",
+                      "currency": "USD",
+                      "prices": [
+                        "current"
+                      ],
+                      "stated_prices": [
+                        "current"
+                      ]
+                    }
+                  },
+                  "slot_options": [
+                    {
+                      "key": {
+                        "axis": "how",
+                        "property": {
+                          "ref": "dac2aAidType",
+                          "label": "DAC 2a aid type"
+                        },
+                        "label": "aid type"
+                      },
+                      "options": [
+                        {
+                          "value": {
+                            "ref": {
+                              "ref": "DAC2aAidType218",
+                              "label": "ODA loans and other long-term capital"
+                            },
+                            "value_kind": "enum_value"
+                          },
+                          "relation": "child",
+                          "parent": "DAC2aAidType206",
+                          "member_count": 2,
+                          "served_rows": 1,
+                          "served_rows_exact": true
+                        },
+                        {
+                          "value": {
+                            "ref": {
+                              "ref": "DAC2aAidType209",
+                              "label": "interest received on ODA lending"
+                            },
+                            "value_kind": "enum_value"
+                          },
+                          "relation": "root",
+                          "member_count": 1,
+                          "served_rows": 1,
+                          "served_rows_exact": true
+                        },
+                        {
+                          "value": {
+                            "ref": {
+                              "ref": "DAC2aAidType250",
+                              "label": "official development assistance excluding debt relief"
+                            },
+                            "value_kind": "enum_value"
+                          },
+                          "relation": "root",
+                          "member_count": 1,
+                          "served_rows": 1,
+                          "served_rows_exact": true
+                        }
+                      ],
+                      "truncated": false,
+                      "source": "observed"
+                    }
+                  ],
+                  "entity_options": [],
+                  "facet_options": [
+                    {
+                      "axis": "provenance",
+                      "options": [
+                        {
+                          "value": {
+                            "ref": {
+                              "ref": "provenance/OECDDAC2A",
+                              "label": "OECD DAC2A"
+                            },
+                            "value_kind": "source"
+                          }
+                        }
+                      ],
+                      "truncated": false,
+                      "source": "observed"
+                    },
+                    {
+                      "axis": "unit",
+                      "options": [
+                        {
+                          "value": {
+                            "ref": {
+                              "ref": "CurrencyUSD",
+                              "label": "US Dollar"
+                            },
+                            "value_kind": "enum_value"
+                          }
+                        }
+                      ],
+                      "truncated": false,
+                      "source": "observed"
+                    }
+                  ],
+                  "rendered_sentence": "Germany's net disbursements (bilateral flows) to India for official development assistance in 2015. Current US dollars · OECD DAC2a.",
+                  "sentence_plan": [
+                    {
+                      "kind": "slot",
+                      "text": "Germany",
+                      "segment": "heading",
+                      "role": "origin",
+                      "binding_ref": "origin:",
+                      "entity_refs": [
+                        "country/DEU"
+                      ],
+                      "states": [
+                        "origin:"
+                      ]
+                    },
+                    {
+                      "kind": "text",
+                      "text": "'s",
+                      "segment": "heading",
+                      "entity_refs": [],
+                      "states": []
+                    },
+                    {
+                      "kind": "text",
+                      "text": " ",
+                      "segment": "heading",
+                      "entity_refs": [],
+                      "states": []
+                    },
+                    {
+                      "kind": "slot",
+                      "text": "net disbursements (bilateral flows)",
+                      "axis": "what",
+                      "segment": "heading",
+                      "entity_refs": [],
+                      "states": [
+                        "how:financialFlowType",
+                        "how:nettingBasis",
+                        "axis:populationType",
+                        "axis:measuredProperty"
+                      ]
+                    },
+                    {
+                      "kind": "text",
+                      "text": " to ",
+                      "segment": "heading",
+                      "entity_refs": [],
+                      "states": []
+                    },
+                    {
+                      "kind": "slot",
+                      "text": "India",
+                      "axis": "where",
+                      "segment": "heading",
+                      "role": "destination",
+                      "binding_ref": "where:",
+                      "entity_refs": [
+                        "country/IND"
+                      ],
+                      "states": [
+                        "where:"
+                      ]
+                    },
+                    {
+                      "kind": "text",
+                      "text": " for ",
+                      "segment": "heading",
+                      "entity_refs": [],
+                      "states": []
+                    },
+                    {
+                      "kind": "slot",
+                      "text": "official development assistance",
+                      "axis": "how",
+                      "segment": "heading",
+                      "property_dcid": "dac2aAidType",
+                      "binding_ref": "how:dac2aAidType",
+                      "entity_refs": [],
+                      "states": [
+                        "how:dac2aAidType"
+                      ]
+                    },
+                    {
+                      "kind": "slot",
+                      "text": "",
+                      "axis": "how",
+                      "segment": "heading",
+                      "property_dcid": "dacTypeOfFinance",
+                      "binding_ref": "how:dacTypeOfFinance",
+                      "entity_refs": [],
+                      "states": []
+                    },
+                    {
+                      "kind": "slot",
+                      "text": "",
+                      "axis": "how",
+                      "segment": "heading",
+                      "property_dcid": "financialFlowType",
+                      "binding_ref": "how:financialFlowType",
+                      "entity_refs": [],
+                      "states": []
+                    },
+                    {
+                      "kind": "slot",
+                      "text": "",
+                      "axis": "how",
+                      "segment": "heading",
+                      "property_dcid": "nettingBasis",
+                      "binding_ref": "how:nettingBasis",
+                      "entity_refs": [],
+                      "states": []
+                    },
+                    {
+                      "kind": "text",
+                      "text": " ",
+                      "segment": "heading",
+                      "entity_refs": [],
+                      "states": []
+                    },
+                    {
+                      "kind": "slot",
+                      "text": "in 2015",
+                      "axis": "when",
+                      "segment": "heading",
+                      "binding_ref": "when:",
+                      "entity_refs": [],
+                      "states": [
+                        "when:"
+                      ]
+                    },
+                    {
+                      "kind": "text",
+                      "text": ".",
+                      "segment": "heading",
+                      "entity_refs": [],
+                      "states": []
+                    },
+                    {
+                      "kind": "text",
+                      "text": " ",
+                      "segment": "byline",
+                      "entity_refs": [],
+                      "states": []
+                    },
+                    {
+                      "kind": "slot",
+                      "text": "Current US dollars",
+                      "axis": "unit",
+                      "segment": "byline",
+                      "binding_ref": "unit:",
+                      "entity_refs": [],
+                      "states": [
+                        "unit:",
+                        "axis:measurementQualifier"
+                      ]
+                    },
+                    {
+                      "kind": "text",
+                      "text": " · ",
+                      "segment": "byline",
+                      "entity_refs": [],
+                      "states": []
+                    },
+                    {
+                      "kind": "slot",
+                      "text": "OECD DAC2a",
+                      "axis": "source",
+                      "segment": "byline",
+                      "entity_refs": [],
+                      "states": [
+                        "source:"
+                      ]
+                    },
+                    {
+                      "kind": "text",
+                      "text": ".",
+                      "segment": "byline",
+                      "entity_refs": [],
+                      "states": []
+                    }
+                  ],
+                  "trace": {
+                    "resolved_entities": [
+                      {
+                        "ref": "country/IND",
+                        "label": "India"
+                      },
+                      {
+                        "ref": "country/DEU",
+                        "label": "Germany"
+                      }
+                    ],
+                    "resolved_sources": [
+                      {
+                        "ref": "provenance/OECDDAC2A",
+                        "label": "OECD DAC2a",
+                        "source": {
+                          "ref": "dc/s/OrganisationForEconomicCo-operationAndDevelopmentOecd",
+                          "label": "Organisation for Economic Co-operation and Development (OECD)"
+                        },
+                        "data_commons": {
+                          "id": "dfo",
+                          "label": "Development Finance Observatory"
+                        },
+                        "documentation": "/api/graph/documentation/provenance/OECDDAC2A"
+                      }
+                    ],
+                    "slot_filters": [
+                      {
+                        "key": {
+                          "axis": "how",
+                          "property": {
+                            "ref": "dac2aAidType",
+                            "label": "DAC 2a aid type"
+                          },
+                          "label": "aid type"
+                        },
+                        "binding_kind": "value",
+                        "refs": [
+                          {
+                            "ref": "DAC2aAidType206",
+                            "label": "official development assistance"
+                          }
+                        ],
+                        "provenance": "text_recognized"
+                      },
+                      {
+                        "key": {
+                          "axis": "how",
+                          "property": {
+                            "ref": "financialFlowType",
+                            "label": "financial flow type"
+                          },
+                          "label": "financial flow type"
+                        },
+                        "binding_kind": "value",
+                        "refs": [
+                          {
+                            "ref": "Disbursement",
+                            "label": "disbursement"
+                          }
+                        ],
+                        "provenance": "binder"
+                      },
+                      {
+                        "key": {
+                          "axis": "how",
+                          "property": {
+                            "ref": "nettingBasis",
+                            "label": "netting basis"
+                          },
+                          "label": "netting basis"
+                        },
+                        "binding_kind": "value",
+                        "refs": [
+                          {
+                            "ref": "Net",
+                            "label": "net"
+                          }
+                        ],
+                        "provenance": "measure_elected"
+                      },
+                      {
+                        "key": {
+                          "axis": "how",
+                          "property": {
+                            "ref": "dacTypeOfFinance",
+                            "label": "DAC type of finance"
+                          },
+                          "label": "DAC type of finance"
+                        },
+                        "binding_kind": "unbound",
+                        "refs": [],
+                        "provenance": "binder"
+                      },
+                      {
+                        "key": {
+                          "axis": "where",
+                          "label": "place"
+                        },
+                        "binding_kind": "value",
+                        "refs": [
+                          {
+                            "ref": "country/IND",
+                            "label": "India"
+                          }
+                        ],
+                        "provenance": "binder"
+                      },
+                      {
+                        "key": {
+                          "axis": "when",
+                          "label": "time window"
+                        },
+                        "binding_kind": "value",
+                        "refs": [],
+                        "provenance": "binder"
+                      },
+                      {
+                        "key": {
+                          "axis": "source",
+                          "label": "data source"
+                        },
+                        "binding_kind": "unbound",
+                        "refs": [],
+                        "provenance": "binder"
+                      }
+                    ],
+                    "query_qualifiers": [
+                      {
+                        "text": "official development assistance",
+                        "named": [
+                          {
+                            "ref": "DAC2aAidType206",
+                            "label": "official development assistance"
+                          }
+                        ],
+                        "slot": "dac2aAidType",
+                        "disposition": "bound",
+                        "selected": [],
+                        "held_by": []
+                      }
+                    ],
+                    "requested_window": {
+                      "start_year": 2015,
+                      "end_year": 2015
+                    },
+                    "capability_version": "cap_2be596a43fdb9259",
+                    "default_reading": {
+                      "applied": true,
+                      "removed_stat_vars": []
+                    }
+                  },
+                  "confidence": "high",
+                  "available_at_place": true,
+                  "alternative_measures": [],
+                  "measure_label": "net disbursements (bilateral flows)",
+                  "measure_label_axes": [
+                    "populationType",
+                    "measuredProperty",
+                    "measurementQualifier",
+                    "financialFlowType",
+                    "nettingBasis"
+                  ],
+                  "measure_axis_values": [
+                    {
+                      "axis": "populationType",
+                      "value": {
+                        "ref": "FinancialFlow",
+                        "label": "financial flow"
+                      }
+                    },
+                    {
+                      "axis": "measuredProperty",
+                      "value": {
+                        "ref": "amount",
+                        "label": "amount"
+                      }
+                    },
+                    {
+                      "axis": "measurementQualifier",
+                      "value": {
+                        "ref": "Nominal",
+                        "label": "nominal"
+                      }
+                    },
+                    {
+                      "axis": "financialFlowType",
+                      "value": {
+                        "ref": "Disbursement",
+                        "label": "disbursement"
+                      }
+                    },
+                    {
+                      "axis": "nettingBasis",
+                      "value": {
+                        "ref": "Net",
+                        "label": "net"
+                      }
+                    }
+                  ],
+                  "concept_label": "official development assistance",
+                  "published_tables": "OECD DAC2a",
+                  "unit_conversion": {
+                    "currencies": [
+                      {
+                        "code": "AED",
+                        "noun": "UAE dirhams",
+                        "current_years": {
+                          "start_year": 2015,
+                          "end_year": 2015
+                        },
+                        "constant_years": {
+                          "start_year": 2015,
+                          "end_year": 2015
+                        },
+                        "base_year_min": 2023,
+                        "base_year_max": 2023
+                      },
+                      {
+                        "code": "AFN",
+                        "noun": "Afghan afghanis",
+                        "current_years": {
+                          "start_year": 2015,
+                          "end_year": 2015
+                        },
+                        "constant_years": {
+                          "start_year": 2015,
+                          "end_year": 2015
+                        },
+                        "base_year_min": 2002,
+                        "base_year_max": 2025
+                      },
+                      {
+                        "code": "ALL",
+                        "noun": "Albanian leks",
+                        "current_years": {
+                          "start_year": 2015,
+                          "end_year": 2015
+                        },
+                        "constant_years": {
+                          "start_year": 2015,
+                          "end_year": 2015
+                        },
+                        "base_year_min": 1980,
+                        "base_year_max": 2025
+                      },
+                      {
+                        "code": "AMD",
+                        "noun": "Armenian drams",
+                        "current_years": {
+                          "start_year": 2015,
+                          "end_year": 2015
+                        },
+                        "constant_years": {
+                          "start_year": 2015,
+                          "end_year": 2015
+                        },
+                        "base_year_min": 1992,
+                        "base_year_max": 2025
+                      },
+                      {
+                        "code": "AOA",
+                        "noun": "Angolan kwanzas",
+                        "current_years": {
+                          "start_year": 2015,
+                          "end_year": 2015
+                        },
+                        "constant_years": {
+                          "start_year": 2015,
+                          "end_year": 2015
+                        },
+                        "base_year_min": 1991,
+                        "base_year_max": 2025
+                      },
+                      {
+                        "code": "ARS",
+                        "noun": "Argentine pesos",
+                        "current_years": {
+                          "start_year": 2015,
+                          "end_year": 2015
+                        },
+                        "constant_years": {
+                          "start_year": 2015,
+                          "end_year": 2015
+                        },
+                        "base_year_min": 1980,
+                        "base_year_max": 2025
+                      },
+                      {
+                        "code": "AUD",
+                        "noun": "Australian dollars",
+                        "current_years": {
+                          "start_year": 2015,
+                          "end_year": 2015
+                        },
+                        "constant_years": {
+                          "start_year": 2015,
+                          "end_year": 2015
+                        },
+                        "base_year_min": 1960,
+                        "base_year_max": 2025
+                      },
+                      {
+                        "code": "AWG",
+                        "noun": "Aruban florins",
+                        "current_years": {
+                          "start_year": 2015,
+                          "end_year": 2015
+                        },
+                        "constant_years": {
+                          "start_year": 2015,
+                          "end_year": 2015
+                        },
+                        "base_year_min": 1995,
+                        "base_year_max": 2025
+                      },
+                      {
+                        "code": "AZN",
+                        "noun": "Azerbaijani manats",
+                        "current_years": {
+                          "start_year": 2015,
+                          "end_year": 2015
+                        },
+                        "constant_years": {
+                          "start_year": 2015,
+                          "end_year": 2015
+                        },
+                        "base_year_min": 2023,
+                        "base_year_max": 2023
+                      },
+                      {
+                        "code": "BAM",
+                        "noun": "Bosnia-Herzegovina convertible marks",
+                        "current_years": {
+                          "start_year": 2015,
+                          "end_year": 2015
+                        },
+                        "constant_years": {
+                          "start_year": 2015,
+                          "end_year": 2015
+                        },
+                        "base_year_min": 1996,
+                        "base_year_max": 2025
+                      },
+                      {
+                        "code": "BBD",
+                        "noun": "Barbadian dollars",
+                        "current_years": {
+                          "start_year": 2015,
+                          "end_year": 2015
+                        },
+                        "constant_years": {
+                          "start_year": 2015,
+                          "end_year": 2015
+                        },
+                        "base_year_min": 1980,
+                        "base_year_max": 2025
+                      },
+                      {
+                        "code": "BDT",
+                        "noun": "Bangladeshi taka",
+                        "current_years": {
+                          "start_year": 2015,
+                          "end_year": 2015
+                        },
+                        "constant_years": {
+                          "start_year": 2015,
+                          "end_year": 2015
+                        },
+                        "base_year_min": 1980,
+                        "base_year_max": 2025
+                      },
+                      {
+                        "code": "BHD",
+                        "noun": "Bahraini dinars",
+                        "current_years": {
+                          "start_year": 2015,
+                          "end_year": 2015
+                        },
+                        "constant_years": {
+                          "start_year": 2015,
+                          "end_year": 2015
+                        },
+                        "base_year_min": 1980,
+                        "base_year_max": 2025
+                      },
+                      {
+                        "code": "BIF",
+                        "noun": "Burundian francs",
+                        "current_years": {
+                          "start_year": 2015,
+                          "end_year": 2015
+                        },
+                        "constant_years": {
+                          "start_year": 2015,
+                          "end_year": 2015
+                        },
+                        "base_year_min": 1980,
+                        "base_year_max": 2025
+                      },
+                      {
+                        "code": "BND",
+                        "noun": "Brunei dollars",
+                        "current_years": {
+                          "start_year": 2015,
+                          "end_year": 2015
+                        },
+                        "constant_years": {
+                          "start_year": 2015,
+                          "end_year": 2015
+                        },
+                        "base_year_min": 1985,
+                        "base_year_max": 2025
+                      },
+                      {
+                        "code": "BOB",
+                        "noun": "Bolivian bolivianos",
+                        "current_years": {
+                          "start_year": 2015,
+                          "end_year": 2015
+                        },
+                        "constant_years": {
+                          "start_year": 2015,
+                          "end_year": 2015
+                        },
+                        "base_year_min": 1980,
+                        "base_year_max": 2025
+                      },
+                      {
+                        "code": "BRL",
+                        "noun": "Brazilian reais",
+                        "current_years": {
+                          "start_year": 2015,
+                          "end_year": 2015
+                        },
+                        "constant_years": {
+                          "start_year": 2015,
+                          "end_year": 2015
+                        },
+                        "base_year_min": 1986,
+                        "base_year_max": 2025
+                      },
+                      {
+                        "code": "BSD",
+                        "noun": "Bahamian dollars",
+                        "current_years": {
+                          "start_year": 2015,
+                          "end_year": 2015
+                        },
+                        "constant_years": {
+                          "start_year": 2015,
+                          "end_year": 2015
+                        },
+                        "base_year_min": 1980,
+                        "base_year_max": 2025
+                      },
+                      {
+                        "code": "BTN",
+                        "noun": "Bhutanese ngultrums",
+                        "current_years": {
+                          "start_year": 2015,
+                          "end_year": 2015
+                        },
+                        "constant_years": {
+                          "start_year": 2015,
+                          "end_year": 2015
+                        },
+                        "base_year_min": 1980,
+                        "base_year_max": 2025
+                      },
+                      {
+                        "code": "BWP",
+                        "noun": "Botswana pula",
+                        "current_years": {
+                          "start_year": 2015,
+                          "end_year": 2015
+                        },
+                        "constant_years": {
+                          "start_year": 2015,
+                          "end_year": 2015
+                        },
+                        "base_year_min": 1980,
+                        "base_year_max": 2025
+                      },
+                      {
+                        "code": "BYN",
+                        "noun": "Belarusian rubles",
+                        "current_years": {
+                          "start_year": 2015,
+                          "end_year": 2015
+                        },
+                        "constant_years": {
+                          "start_year": 2015,
+                          "end_year": 2015
+                        },
+                        "base_year_min": 1992,
+                        "base_year_max": 2025
+                      },
+                      {
+                        "code": "BZD",
+                        "noun": "Belize dollars",
+                        "current_years": {
+                          "start_year": 2015,
+                          "end_year": 2015
+                        },
+                        "constant_years": {
+                          "start_year": 2015,
+                          "end_year": 2015
+                        },
+                        "base_year_min": 1980,
+                        "base_year_max": 2025
+                      },
+                      {
+                        "code": "CAD",
+                        "noun": "Canadian dollars",
+                        "current_years": {
+                          "start_year": 2015,
+                          "end_year": 2015
+                        },
+                        "constant_years": {
+                          "start_year": 2015,
+                          "end_year": 2015
+                        },
+                        "base_year_min": 1960,
+                        "base_year_max": 2025
+                      },
+                      {
+                        "code": "CDF",
+                        "noun": "Congolese francs",
+                        "current_years": {
+                          "start_year": 2015,
+                          "end_year": 2015
+                        },
+                        "constant_years": {
+                          "start_year": 2015,
+                          "end_year": 2015
+                        },
+                        "base_year_min": 1991,
+                        "base_year_max": 2025
+                      },
+                      {
+                        "code": "CHF",
+                        "noun": "Swiss francs",
+                        "current_years": {
+                          "start_year": 2015,
+                          "end_year": 2015
+                        },
+                        "constant_years": {
+                          "start_year": 2015,
+                          "end_year": 2015
+                        },
+                        "base_year_min": 1960,
+                        "base_year_max": 2025
+                      },
+                      {
+                        "code": "CLP",
+                        "noun": "Chilean pesos",
+                        "current_years": {
+                          "start_year": 2015,
+                          "end_year": 2015
+                        },
+                        "constant_years": {
+                          "start_year": 2015,
+                          "end_year": 2015
+                        },
+                        "base_year_min": 1980,
+                        "base_year_max": 2025
+                      },
+                      {
+                        "code": "CNY",
+                        "noun": "Chinese yuan",
+                        "current_years": {
+                          "start_year": 2015,
+                          "end_year": 2015
+                        },
+                        "constant_years": {
+                          "start_year": 2015,
+                          "end_year": 2015
+                        },
+                        "base_year_min": 1980,
+                        "base_year_max": 2025
+                      },
+                      {
+                        "code": "COP",
+                        "noun": "Colombian pesos",
+                        "current_years": {
+                          "start_year": 2015,
+                          "end_year": 2015
+                        },
+                        "constant_years": {
+                          "start_year": 2015,
+                          "end_year": 2015
+                        },
+                        "base_year_min": 1980,
+                        "base_year_max": 2025
+                      },
+                      {
+                        "code": "CRC",
+                        "noun": "Costa Rican colones",
+                        "current_years": {
+                          "start_year": 2015,
+                          "end_year": 2015
+                        },
+                        "constant_years": {
+                          "start_year": 2015,
+                          "end_year": 2015
+                        },
+                        "base_year_min": 1980,
+                        "base_year_max": 2025
+                      },
+                      {
+                        "code": "CVE",
+                        "noun": "Cape Verdean escudos",
+                        "current_years": {
+                          "start_year": 2015,
+                          "end_year": 2015
+                        },
+                        "constant_years": {
+                          "start_year": 2015,
+                          "end_year": 2015
+                        },
+                        "base_year_min": 1980,
+                        "base_year_max": 2025
+                      },
+                      {
+                        "code": "CZK",
+                        "noun": "Czech korunas",
+                        "current_years": {
+                          "start_year": 2015,
+                          "end_year": 2015
+                        },
+                        "constant_years": {
+                          "start_year": 2015,
+                          "end_year": 2015
+                        },
+                        "base_year_min": 1998,
+                        "base_year_max": 2025
+                      },
+                      {
+                        "code": "DJF",
+                        "noun": "Djiboutian francs",
+                        "current_years": {
+                          "start_year": 2015,
+                          "end_year": 2015
+                        },
+                        "constant_years": {
+                          "start_year": 2015,
+                          "end_year": 2015
+                        },
+                        "base_year_min": 1990,
+                        "base_year_max": 2025
+                      },
+                      {
+                        "code": "DKK",
+                        "noun": "Danish kroner",
+                        "current_years": {
+                          "start_year": 2015,
+                          "end_year": 2015
+                        },
+                        "constant_years": {
+                          "start_year": 2015,
+                          "end_year": 2015
+                        },
+                        "base_year_min": 1960,
+                        "base_year_max": 2025
+                      },
+                      {
+                        "code": "DOP",
+                        "noun": "Dominican pesos",
+                        "current_years": {
+                          "start_year": 2015,
+                          "end_year": 2015
+                        },
+                        "constant_years": {
+                          "start_year": 2015,
+                          "end_year": 2015
+                        },
+                        "base_year_min": 1980,
+                        "base_year_max": 2025
+                      },
+                      {
+                        "code": "DZD",
+                        "noun": "Algerian dinars",
+                        "current_years": {
+                          "start_year": 2015,
+                          "end_year": 2015
+                        },
+                        "constant_years": {
+                          "start_year": 2015,
+                          "end_year": 2015
+                        },
+                        "base_year_min": 1980,
+                        "base_year_max": 2025
+                      },
+                      {
+                        "code": "EGP",
+                        "noun": "Egyptian pounds",
+                        "current_years": {
+                          "start_year": 2015,
+                          "end_year": 2015
+                        },
+                        "constant_years": {
+                          "start_year": 2015,
+                          "end_year": 2015
+                        },
+                        "base_year_min": 1980,
+                        "base_year_max": 2025
+                      },
+                      {
+                        "code": "ERN",
+                        "noun": "Eritrean nakfas",
+                        "current_years": {
+                          "start_year": 2015,
+                          "end_year": 2015
+                        },
+                        "constant_years": {
+                          "start_year": 2015,
+                          "end_year": 2015
+                        },
+                        "base_year_min": 1992,
+                        "base_year_max": 2019
+                      },
+                      {
+                        "code": "ETB",
+                        "noun": "Ethiopian birr",
+                        "current_years": {
+                          "start_year": 2015,
+                          "end_year": 2015
+                        },
+                        "constant_years": {
+                          "start_year": 2015,
+                          "end_year": 2015
+                        },
+                        "base_year_min": 1980,
+                        "base_year_max": 2025
+                      },
+                      {
+                        "code": "EUR",
+                        "noun": "euros",
+                        "current_years": {
+                          "start_year": 2015,
+                          "end_year": 2015
+                        },
+                        "constant_years": {
+                          "start_year": 2015,
+                          "end_year": 2015
+                        },
+                        "base_year_min": 1973,
+                        "base_year_max": 2025
+                      },
+                      {
+                        "code": "FJD",
+                        "noun": "Fijian dollars",
+                        "current_years": {
+                          "start_year": 2015,
+                          "end_year": 2015
+                        },
+                        "constant_years": {
+                          "start_year": 2015,
+                          "end_year": 2015
+                        },
+                        "base_year_min": 1980,
+                        "base_year_max": 2025
+                      },
+                      {
+                        "code": "GBP",
+                        "noun": "British pounds",
+                        "current_years": {
+                          "start_year": 2015,
+                          "end_year": 2015
+                        },
+                        "constant_years": {
+                          "start_year": 2015,
+                          "end_year": 2015
+                        },
+                        "base_year_min": 1960,
+                        "base_year_max": 2025
+                      },
+                      {
+                        "code": "GEL",
+                        "noun": "Georgian lari",
+                        "current_years": {
+                          "start_year": 2015,
+                          "end_year": 2015
+                        },
+                        "constant_years": {
+                          "start_year": 2015,
+                          "end_year": 2015
+                        },
+                        "base_year_min": 1994,
+                        "base_year_max": 2025
+                      },
+                      {
+                        "code": "GHS",
+                        "noun": "Ghanaian cedis",
+                        "current_years": {
+                          "start_year": 2015,
+                          "end_year": 2015
+                        },
+                        "constant_years": {
+                          "start_year": 2015,
+                          "end_year": 2015
+                        },
+                        "base_year_min": 1980,
+                        "base_year_max": 2025
+                      },
+                      {
+                        "code": "GMD",
+                        "noun": "Gambian dalasis",
+                        "current_years": {
+                          "start_year": 2015,
+                          "end_year": 2015
+                        },
+                        "constant_years": {
+                          "start_year": 2015,
+                          "end_year": 2015
+                        },
+                        "base_year_min": 1980,
+                        "base_year_max": 2025
+                      },
+                      {
+                        "code": "GNF",
+                        "noun": "Guinean francs",
+                        "current_years": {
+                          "start_year": 2015,
+                          "end_year": 2015
+                        },
+                        "constant_years": {
+                          "start_year": 2015,
+                          "end_year": 2015
+                        },
+                        "base_year_min": 1980,
+                        "base_year_max": 2025
+                      },
+                      {
+                        "code": "GTQ",
+                        "noun": "Guatemalan quetzales",
+                        "current_years": {
+                          "start_year": 2015,
+                          "end_year": 2015
+                        },
+                        "constant_years": {
+                          "start_year": 2015,
+                          "end_year": 2015
+                        },
+                        "base_year_min": 1980,
+                        "base_year_max": 2025
+                      },
+                      {
+                        "code": "GYD",
+                        "noun": "Guyanese dollars",
+                        "current_years": {
+                          "start_year": 2015,
+                          "end_year": 2015
+                        },
+                        "constant_years": {
+                          "start_year": 2015,
+                          "end_year": 2015
+                        },
+                        "base_year_min": 1980,
+                        "base_year_max": 2025
+                      },
+                      {
+                        "code": "HKD",
+                        "noun": "Hong Kong dollars",
+                        "current_years": {
+                          "start_year": 2015,
+                          "end_year": 2015
+                        },
+                        "constant_years": {
+                          "start_year": 2015,
+                          "end_year": 2015
+                        },
+                        "base_year_min": 1980,
+                        "base_year_max": 2025
+                      },
+                      {
+                        "code": "HNL",
+                        "noun": "Honduran lempiras",
+                        "current_years": {
+                          "start_year": 2015,
+                          "end_year": 2015
+                        },
+                        "constant_years": {
+                          "start_year": 2015,
+                          "end_year": 2015
+                        },
+                        "base_year_min": 1980,
+                        "base_year_max": 2025
+                      },
+                      {
+                        "code": "HTG",
+                        "noun": "Haitian gourdes",
+                        "current_years": {
+                          "start_year": 2015,
+                          "end_year": 2015
+                        },
+                        "constant_years": {
+                          "start_year": 2015,
+                          "end_year": 2015
+                        },
+                        "base_year_min": 1980,
+                        "base_year_max": 2025
+                      },
+                      {
+                        "code": "HUF",
+                        "noun": "Hungarian forints",
+                        "current_years": {
+                          "start_year": 2015,
+                          "end_year": 2015
+                        },
+                        "constant_years": {
+                          "start_year": 2015,
+                          "end_year": 2015
+                        },
+                        "base_year_min": 2003,
+                        "base_year_max": 2025
+                      },
+                      {
+                        "code": "IDR",
+                        "noun": "Indonesian rupiahs",
+                        "current_years": {
+                          "start_year": 2015,
+                          "end_year": 2015
+                        },
+                        "constant_years": {
+                          "start_year": 2015,
+                          "end_year": 2015
+                        },
+                        "base_year_min": 1980,
+                        "base_year_max": 2025
+                      },
+                      {
+                        "code": "ILS",
+                        "noun": "Israeli new shekels",
+                        "current_years": {
+                          "start_year": 2015,
+                          "end_year": 2015
+                        },
+                        "constant_years": {
+                          "start_year": 2015,
+                          "end_year": 2015
+                        },
+                        "base_year_min": 1997,
+                        "base_year_max": 2025
+                      },
+                      {
+                        "code": "INR",
+                        "noun": "Indian rupees",
+                        "current_years": {
+                          "start_year": 2015,
+                          "end_year": 2015
+                        },
+                        "constant_years": {
+                          "start_year": 2015,
+                          "end_year": 2015
+                        },
+                        "base_year_min": 1980,
+                        "base_year_max": 2025
+                      },
+                      {
+                        "code": "IQD",
+                        "noun": "Iraqi dinars",
+                        "current_years": {
+                          "start_year": 2015,
+                          "end_year": 2015
+                        },
+                        "constant_years": {
+                          "start_year": 2015,
+                          "end_year": 2015
+                        },
+                        "base_year_min": 2000,
+                        "base_year_max": 2025
+                      },
+                      {
+                        "code": "IRR",
+                        "noun": "Iranian rials",
+                        "current_years": {
+                          "start_year": 2015,
+                          "end_year": 2015
+                        },
+                        "constant_years": {
+                          "start_year": 2015,
+                          "end_year": 2015
+                        },
+                        "base_year_min": 1980,
+                        "base_year_max": 2025
+                      },
+                      {
+                        "code": "ISK",
+                        "noun": "Icelandic krónur",
+                        "current_years": {
+                          "start_year": 2015,
+                          "end_year": 2015
+                        },
+                        "constant_years": {
+                          "start_year": 2015,
+                          "end_year": 2015
+                        },
+                        "base_year_min": 1997,
+                        "base_year_max": 2025
+                      },
+                      {
+                        "code": "JMD",
+                        "noun": "Jamaican dollars",
+                        "current_years": {
+                          "start_year": 2015,
+                          "end_year": 2015
+                        },
+                        "constant_years": {
+                          "start_year": 2015,
+                          "end_year": 2015
+                        },
+                        "base_year_min": 1980,
+                        "base_year_max": 2025
+                      },
+                      {
+                        "code": "JOD",
+                        "noun": "Jordanian dinars",
+                        "current_years": {
+                          "start_year": 2015,
+                          "end_year": 2015
+                        },
+                        "constant_years": {
+                          "start_year": 2015,
+                          "end_year": 2015
+                        },
+                        "base_year_min": 1980,
+                        "base_year_max": 2025
+                      },
+                      {
+                        "code": "JPY",
+                        "noun": "Japanese yen",
+                        "current_years": {
+                          "start_year": 2015,
+                          "end_year": 2015
+                        },
+                        "constant_years": {
+                          "start_year": 2015,
+                          "end_year": 2015
+                        },
+                        "base_year_min": 1960,
+                        "base_year_max": 2025
+                      },
+                      {
+                        "code": "KES",
+                        "noun": "Kenyan shillings",
+                        "current_years": {
+                          "start_year": 2015,
+                          "end_year": 2015
+                        },
+                        "constant_years": {
+                          "start_year": 2015,
+                          "end_year": 2015
+                        },
+                        "base_year_min": 1980,
+                        "base_year_max": 2025
+                      },
+                      {
+                        "code": "KGS",
+                        "noun": "Kyrgyz soms",
+                        "current_years": {
+                          "start_year": 2015,
+                          "end_year": 2015
+                        },
+                        "constant_years": {
+                          "start_year": 2015,
+                          "end_year": 2015
+                        },
+                        "base_year_min": 1992,
+                        "base_year_max": 2025
+                      },
+                      {
+                        "code": "KHR",
+                        "noun": "Cambodian riels",
+                        "current_years": {
+                          "start_year": 2015,
+                          "end_year": 2015
+                        },
+                        "constant_years": {
+                          "start_year": 2015,
+                          "end_year": 2015
+                        },
+                        "base_year_min": 1986,
+                        "base_year_max": 2025
+                      },
+                      {
+                        "code": "KMF",
+                        "noun": "Comorian francs",
+                        "current_years": {
+                          "start_year": 2015,
+                          "end_year": 2015
+                        },
+                        "constant_years": {
+                          "start_year": 2015,
+                          "end_year": 2015
+                        },
+                        "base_year_min": 1980,
+                        "base_year_max": 2025
+                      },
+                      {
+                        "code": "KRW",
+                        "noun": "South Korean won",
+                        "current_years": {
+                          "start_year": 2015,
+                          "end_year": 2015
+                        },
+                        "constant_years": {
+                          "start_year": 2015,
+                          "end_year": 2015
+                        },
+                        "base_year_min": 1987,
+                        "base_year_max": 2025
+                      },
+                      {
+                        "code": "KWD",
+                        "noun": "Kuwaiti dinars",
+                        "current_years": {
+                          "start_year": 2015,
+                          "end_year": 2015
+                        },
+                        "constant_years": {
+                          "start_year": 2015,
+                          "end_year": 2015
+                        },
+                        "base_year_min": 1995,
+                        "base_year_max": 2024
+                      },
+                      {
+                        "code": "KZT",
+                        "noun": "Kazakh tenge",
+                        "current_years": {
+                          "start_year": 2015,
+                          "end_year": 2015
+                        },
+                        "constant_years": {
+                          "start_year": 2015,
+                          "end_year": 2015
+                        },
+                        "base_year_min": 2013,
+                        "base_year_max": 2024
+                      },
+                      {
+                        "code": "LAK",
+                        "noun": "Lao kip",
+                        "current_years": {
+                          "start_year": 2015,
+                          "end_year": 2015
+                        },
+                        "constant_years": {
+                          "start_year": 2015,
+                          "end_year": 2015
+                        },
+                        "base_year_min": 1980,
+                        "base_year_max": 2025
+                      },
+                      {
+                        "code": "LBP",
+                        "noun": "Lebanese pounds",
+                        "current_years": {
+                          "start_year": 2015,
+                          "end_year": 2015
+                        },
+                        "constant_years": {
+                          "start_year": 2015,
+                          "end_year": 2015
+                        },
+                        "base_year_min": 1980,
+                        "base_year_max": 2025
+                      },
+                      {
+                        "code": "LKR",
+                        "noun": "Sri Lankan rupees",
+                        "current_years": {
+                          "start_year": 2015,
+                          "end_year": 2015
+                        },
+                        "constant_years": {
+                          "start_year": 2015,
+                          "end_year": 2015
+                        },
+                        "base_year_min": 1980,
+                        "base_year_max": 2024
+                      },
+                      {
+                        "code": "LSL",
+                        "noun": "Lesotho maloti",
+                        "current_years": {
+                          "start_year": 2015,
+                          "end_year": 2015
+                        },
+                        "constant_years": {
+                          "start_year": 2015,
+                          "end_year": 2015
+                        },
+                        "base_year_min": 1980,
+                        "base_year_max": 2025
+                      },
+                      {
+                        "code": "LYD",
+                        "noun": "Libyan dinars",
+                        "current_years": {
+                          "start_year": 2015,
+                          "end_year": 2015
+                        },
+                        "constant_years": {
+                          "start_year": 2015,
+                          "end_year": 2015
+                        },
+                        "base_year_min": 1980,
+                        "base_year_max": 2025
+                      },
+                      {
+                        "code": "MAD",
+                        "noun": "Moroccan dirhams",
+                        "current_years": {
+                          "start_year": 2015,
+                          "end_year": 2015
+                        },
+                        "constant_years": {
+                          "start_year": 2015,
+                          "end_year": 2015
+                        },
+                        "base_year_min": 1980,
+                        "base_year_max": 2025
+                      },
+                      {
+                        "code": "MDL",
+                        "noun": "Moldovan lei",
+                        "current_years": {
+                          "start_year": 2015,
+                          "end_year": 2015
+                        },
+                        "constant_years": {
+                          "start_year": 2015,
+                          "end_year": 2015
+                        },
+                        "base_year_min": 1992,
+                        "base_year_max": 2025
+                      },
+                      {
+                        "code": "MGA",
+                        "noun": "Malagasy ariary",
+                        "current_years": {
+                          "start_year": 2015,
+                          "end_year": 2015
+                        },
+                        "constant_years": {
+                          "start_year": 2015,
+                          "end_year": 2015
+                        },
+                        "base_year_min": 1980,
+                        "base_year_max": 2025
+                      },
+                      {
+                        "code": "MKD",
+                        "noun": "Macedonian denars",
+                        "current_years": {
+                          "start_year": 2015,
+                          "end_year": 2015
+                        },
+                        "constant_years": {
+                          "start_year": 2015,
+                          "end_year": 2015
+                        },
+                        "base_year_min": 1992,
+                        "base_year_max": 2025
+                      },
+                      {
+                        "code": "MMK",
+                        "noun": "Myanmar kyats",
+                        "current_years": {
+                          "start_year": 2015,
+                          "end_year": 2015
+                        },
+                        "constant_years": {
+                          "start_year": 2015,
+                          "end_year": 2015
+                        },
+                        "base_year_min": 1998,
+                        "base_year_max": 2025
+                      },
+                      {
+                        "code": "MNT",
+                        "noun": "Mongolian tugriks",
+                        "current_years": {
+                          "start_year": 2015,
+                          "end_year": 2015
+                        },
+                        "constant_years": {
+                          "start_year": 2015,
+                          "end_year": 2015
+                        },
+                        "base_year_min": 1980,
+                        "base_year_max": 2025
+                      },
+                      {
+                        "code": "MOP",
+                        "noun": "Macanese patacas",
+                        "current_years": {
+                          "start_year": 2015,
+                          "end_year": 2015
+                        },
+                        "constant_years": {
+                          "start_year": 2015,
+                          "end_year": 2015
+                        },
+                        "base_year_min": 2001,
+                        "base_year_max": 2025
+                      },
+                      {
+                        "code": "MRU",
+                        "noun": "Mauritanian ouguiyas",
+                        "current_years": {
+                          "start_year": 2015,
+                          "end_year": 2015
+                        },
+                        "constant_years": {
+                          "start_year": 2015,
+                          "end_year": 2015
+                        },
+                        "base_year_min": 1990,
+                        "base_year_max": 2025
+                      },
+                      {
+                        "code": "MUR",
+                        "noun": "Mauritian rupees",
+                        "current_years": {
+                          "start_year": 2015,
+                          "end_year": 2015
+                        },
+                        "constant_years": {
+                          "start_year": 2015,
+                          "end_year": 2015
+                        },
+                        "base_year_min": 1980,
+                        "base_year_max": 2025
+                      },
+                      {
+                        "code": "MVR",
+                        "noun": "Maldivian rufiyaa",
+                        "current_years": {
+                          "start_year": 2015,
+                          "end_year": 2015
+                        },
+                        "constant_years": {
+                          "start_year": 2015,
+                          "end_year": 2015
+                        },
+                        "base_year_min": 1980,
+                        "base_year_max": 2025
+                      },
+                      {
+                        "code": "MWK",
+                        "noun": "Malawian kwachas",
+                        "current_years": {
+                          "start_year": 2015,
+                          "end_year": 2015
+                        },
+                        "constant_years": {
+                          "start_year": 2015,
+                          "end_year": 2015
+                        },
+                        "base_year_min": 1980,
+                        "base_year_max": 2025
+                      },
+                      {
+                        "code": "MXN",
+                        "noun": "Mexican pesos",
+                        "current_years": {
+                          "start_year": 2015,
+                          "end_year": 2015
+                        },
+                        "constant_years": {
+                          "start_year": 2015,
+                          "end_year": 2015
+                        },
+                        "base_year_min": 1980,
+                        "base_year_max": 2025
+                      },
+                      {
+                        "code": "MYR",
+                        "noun": "Malaysian ringgits",
+                        "current_years": {
+                          "start_year": 2015,
+                          "end_year": 2015
+                        },
+                        "constant_years": {
+                          "start_year": 2015,
+                          "end_year": 2015
+                        },
+                        "base_year_min": 1980,
+                        "base_year_max": 2025
+                      },
+                      {
+                        "code": "MZN",
+                        "noun": "Mozambican meticais",
+                        "current_years": {
+                          "start_year": 2015,
+                          "end_year": 2015
+                        },
+                        "constant_years": {
+                          "start_year": 2015,
+                          "end_year": 2015
+                        },
+                        "base_year_min": 1980,
+                        "base_year_max": 2025
+                      },
+                      {
+                        "code": "NAD",
+                        "noun": "Namibian dollars",
+                        "current_years": {
+                          "start_year": 2015,
+                          "end_year": 2015
+                        },
+                        "constant_years": {
+                          "start_year": 2015,
+                          "end_year": 2015
+                        },
+                        "base_year_min": 1989,
+                        "base_year_max": 2025
+                      },
+                      {
+                        "code": "NGN",
+                        "noun": "Nigerian naira",
+                        "current_years": {
+                          "start_year": 2015,
+                          "end_year": 2015
+                        },
+                        "constant_years": {
+                          "start_year": 2015,
+                          "end_year": 2015
+                        },
+                        "base_year_min": 1990,
+                        "base_year_max": 2025
+                      },
+                      {
+                        "code": "NIO",
+                        "noun": "Nicaraguan córdobas",
+                        "current_years": {
+                          "start_year": 2015,
+                          "end_year": 2015
+                        },
+                        "constant_years": {
+                          "start_year": 2015,
+                          "end_year": 2015
+                        },
+                        "base_year_min": 1987,
+                        "base_year_max": 2025
+                      },
+                      {
+                        "code": "NOK",
+                        "noun": "Norwegian kroner",
+                        "current_years": {
+                          "start_year": 2015,
+                          "end_year": 2015
+                        },
+                        "constant_years": {
+                          "start_year": 2015,
+                          "end_year": 2015
+                        },
+                        "base_year_min": 1960,
+                        "base_year_max": 2025
+                      },
+                      {
+                        "code": "NPR",
+                        "noun": "Nepalese rupees",
+                        "current_years": {
+                          "start_year": 2015,
+                          "end_year": 2015
+                        },
+                        "constant_years": {
+                          "start_year": 2015,
+                          "end_year": 2015
+                        },
+                        "base_year_min": 1980,
+                        "base_year_max": 2025
+                      },
+                      {
+                        "code": "NZD",
+                        "noun": "New Zealand dollars",
+                        "current_years": {
+                          "start_year": 2015,
+                          "end_year": 2015
+                        },
+                        "constant_years": {
+                          "start_year": 2015,
+                          "end_year": 2015
+                        },
+                        "base_year_min": 1961,
+                        "base_year_max": 2025
+                      },
+                      {
+                        "code": "OMR",
+                        "noun": "Omani rials",
+                        "current_years": {
+                          "start_year": 2015,
+                          "end_year": 2015
+                        },
+                        "constant_years": {
+                          "start_year": 2015,
+                          "end_year": 2015
+                        },
+                        "base_year_min": 1980,
+                        "base_year_max": 2025
+                      },
+                      {
+                        "code": "PEN",
+                        "noun": "Peruvian soles",
+                        "current_years": {
+                          "start_year": 2015,
+                          "end_year": 2015
+                        },
+                        "constant_years": {
+                          "start_year": 2015,
+                          "end_year": 2015
+                        },
+                        "base_year_min": 1980,
+                        "base_year_max": 2025
+                      },
+                      {
+                        "code": "PGK",
+                        "noun": "Papua New Guinean kina",
+                        "current_years": {
+                          "start_year": 2015,
+                          "end_year": 2015
+                        },
+                        "constant_years": {
+                          "start_year": 2015,
+                          "end_year": 2015
+                        },
+                        "base_year_min": 1980,
+                        "base_year_max": 2025
+                      },
+                      {
+                        "code": "PHP",
+                        "noun": "Philippine pesos",
+                        "current_years": {
+                          "start_year": 2015,
+                          "end_year": 2015
+                        },
+                        "constant_years": {
+                          "start_year": 2015,
+                          "end_year": 2015
+                        },
+                        "base_year_min": 1980,
+                        "base_year_max": 2025
+                      },
+                      {
+                        "code": "PKR",
+                        "noun": "Pakistani rupees",
+                        "current_years": {
+                          "start_year": 2015,
+                          "end_year": 2015
+                        },
+                        "constant_years": {
+                          "start_year": 2015,
+                          "end_year": 2015
+                        },
+                        "base_year_min": 1980,
+                        "base_year_max": 2025
+                      },
+                      {
+                        "code": "PLN",
+                        "noun": "Polish zlotys",
+                        "current_years": {
+                          "start_year": 2015,
+                          "end_year": 2015
+                        },
+                        "constant_years": {
+                          "start_year": 2015,
+                          "end_year": 2015
+                        },
+                        "base_year_min": 1998,
+                        "base_year_max": 2025
+                      },
+                      {
+                        "code": "PYG",
+                        "noun": "Paraguayan guaranís",
+                        "current_years": {
+                          "start_year": 2015,
+                          "end_year": 2015
+                        },
+                        "constant_years": {
+                          "start_year": 2015,
+                          "end_year": 2015
+                        },
+                        "base_year_min": 1980,
+                        "base_year_max": 2025
+                      },
+                      {
+                        "code": "QAR",
+                        "noun": "Qatari riyals",
+                        "constant_years": {
+                          "start_year": 2015,
+                          "end_year": 2015
+                        },
+                        "base_year_min": 2023,
+                        "base_year_max": 2023,
+                        "current_years": null
+                      },
+                      {
+                        "code": "RON",
+                        "noun": "Romanian lei",
+                        "current_years": {
+                          "start_year": 2015,
+                          "end_year": 2015
+                        },
+                        "constant_years": {
+                          "start_year": 2015,
+                          "end_year": 2015
+                        },
+                        "base_year_min": 2013,
+                        "base_year_max": 2025
+                      },
+                      {
+                        "code": "RSD",
+                        "noun": "Serbian dinars",
+                        "current_years": {
+                          "start_year": 2015,
+                          "end_year": 2015
+                        },
+                        "constant_years": {
+                          "start_year": 2015,
+                          "end_year": 2015
+                        },
+                        "base_year_min": 1997,
+                        "base_year_max": 2025
+                      },
+                      {
+                        "code": "RUB",
+                        "noun": "Russian rubles",
+                        "current_years": {
+                          "start_year": 2015,
+                          "end_year": 2015
+                        },
+                        "constant_years": {
+                          "start_year": 2015,
+                          "end_year": 2015
+                        },
+                        "base_year_min": 2010,
+                        "base_year_max": 2020
+                      },
+                      {
+                        "code": "RWF",
+                        "noun": "Rwandan francs",
+                        "current_years": {
+                          "start_year": 2015,
+                          "end_year": 2015
+                        },
+                        "constant_years": {
+                          "start_year": 2015,
+                          "end_year": 2015
+                        },
+                        "base_year_min": 1980,
+                        "base_year_max": 2025
+                      },
+                      {
+                        "code": "SAR",
+                        "noun": "Saudi riyals",
+                        "current_years": {
+                          "start_year": 2015,
+                          "end_year": 2015
+                        },
+                        "constant_years": {
+                          "start_year": 2015,
+                          "end_year": 2015
+                        },
+                        "base_year_min": 2000,
+                        "base_year_max": 2023
+                      },
+                      {
+                        "code": "SBD",
+                        "noun": "Solomon Islands dollars",
+                        "current_years": {
+                          "start_year": 2015,
+                          "end_year": 2015
+                        },
+                        "constant_years": {
+                          "start_year": 2015,
+                          "end_year": 2015
+                        },
+                        "base_year_min": 1980,
+                        "base_year_max": 2025
+                      },
+                      {
+                        "code": "SCR",
+                        "noun": "Seychellois rupees",
+                        "current_years": {
+                          "start_year": 2015,
+                          "end_year": 2015
+                        },
+                        "constant_years": {
+                          "start_year": 2015,
+                          "end_year": 2015
+                        },
+                        "base_year_min": 1980,
+                        "base_year_max": 2025
+                      },
+                      {
+                        "code": "SDG",
+                        "noun": "Sudanese pounds",
+                        "current_years": {
+                          "start_year": 2015,
+                          "end_year": 2015
+                        },
+                        "constant_years": {
+                          "start_year": 2015,
+                          "end_year": 2015
+                        },
+                        "base_year_min": 1980,
+                        "base_year_max": 2025
+                      },
+                      {
+                        "code": "SEK",
+                        "noun": "Swedish kronor",
+                        "current_years": {
+                          "start_year": 2015,
+                          "end_year": 2015
+                        },
+                        "constant_years": {
+                          "start_year": 2015,
+                          "end_year": 2015
+                        },
+                        "base_year_min": 1960,
+                        "base_year_max": 2025
+                      },
+                      {
+                        "code": "SGD",
+                        "noun": "Singapore dollars",
+                        "current_years": {
+                          "start_year": 2015,
+                          "end_year": 2015
+                        },
+                        "constant_years": {
+                          "start_year": 2015,
+                          "end_year": 2015
+                        },
+                        "base_year_min": 1980,
+                        "base_year_max": 2025
+                      },
+                      {
+                        "code": "SLE",
+                        "noun": "Sierra Leonean leones",
+                        "current_years": {
+                          "start_year": 2015,
+                          "end_year": 2015
+                        },
+                        "constant_years": {
+                          "start_year": 2015,
+                          "end_year": 2015
+                        },
+                        "base_year_min": 1980,
+                        "base_year_max": 2025
+                      },
+                      {
+                        "code": "SRD",
+                        "noun": "Surinamese dollars",
+                        "current_years": {
+                          "start_year": 2015,
+                          "end_year": 2015
+                        },
+                        "constant_years": {
+                          "start_year": 2015,
+                          "end_year": 2015
+                        },
+                        "base_year_min": 1980,
+                        "base_year_max": 2025
+                      },
+                      {
+                        "code": "SSP",
+                        "noun": "South Sudanese pounds",
+                        "current_years": {
+                          "start_year": 2015,
+                          "end_year": 2015
+                        },
+                        "constant_years": {
+                          "start_year": 2015,
+                          "end_year": 2015
+                        },
+                        "base_year_min": 2011,
+                        "base_year_max": 2025
+                      },
+                      {
+                        "code": "STN",
+                        "noun": "São Tomé and Príncipe dobras",
+                        "current_years": {
+                          "start_year": 2015,
+                          "end_year": 2015
+                        },
+                        "constant_years": {
+                          "start_year": 2015,
+                          "end_year": 2015
+                        },
+                        "base_year_min": 1980,
+                        "base_year_max": 2025
+                      },
+                      {
+                        "code": "SYP",
+                        "noun": "Syrian pounds",
+                        "constant_years": {
+                          "start_year": 2015,
+                          "end_year": 2015
+                        },
+                        "base_year_min": 1980,
+                        "base_year_max": 2010,
+                        "current_years": null
+                      },
+                      {
+                        "code": "SZL",
+                        "noun": "Swazi emalangeni",
+                        "current_years": {
+                          "start_year": 2015,
+                          "end_year": 2015
+                        },
+                        "constant_years": {
+                          "start_year": 2015,
+                          "end_year": 2015
+                        },
+                        "base_year_min": 1980,
+                        "base_year_max": 2025
+                      },
+                      {
+                        "code": "THB",
+                        "noun": "Thai baht",
+                        "current_years": {
+                          "start_year": 2015,
+                          "end_year": 2015
+                        },
+                        "constant_years": {
+                          "start_year": 2015,
+                          "end_year": 2015
+                        },
+                        "base_year_min": 2018,
+                        "base_year_max": 2024
+                      },
+                      {
+                        "code": "TJS",
+                        "noun": "Tajikistani somonis",
+                        "current_years": {
+                          "start_year": 2015,
+                          "end_year": 2015
+                        },
+                        "constant_years": {
+                          "start_year": 2015,
+                          "end_year": 2015
+                        },
+                        "base_year_min": 1992,
+                        "base_year_max": 2025
+                      },
+                      {
+                        "code": "TMT",
+                        "noun": "Turkmenistani manat",
+                        "current_years": {
+                          "start_year": 2015,
+                          "end_year": 2015
+                        },
+                        "constant_years": {
+                          "start_year": 2015,
+                          "end_year": 2015
+                        },
+                        "base_year_min": 1992,
+                        "base_year_max": 2025
+                      },
+                      {
+                        "code": "TND",
+                        "noun": "Tunisian dinars",
+                        "current_years": {
+                          "start_year": 2015,
+                          "end_year": 2015
+                        },
+                        "constant_years": {
+                          "start_year": 2015,
+                          "end_year": 2015
+                        },
+                        "base_year_min": 1980,
+                        "base_year_max": 2025
+                      },
+                      {
+                        "code": "TOP",
+                        "noun": "Tongan paʻanga",
+                        "current_years": {
+                          "start_year": 2015,
+                          "end_year": 2015
+                        },
+                        "constant_years": {
+                          "start_year": 2015,
+                          "end_year": 2015
+                        },
+                        "base_year_min": 1980,
+                        "base_year_max": 2025
+                      },
+                      {
+                        "code": "TRY",
+                        "noun": "Turkish lira",
+                        "current_years": {
+                          "start_year": 2015,
+                          "end_year": 2015
+                        },
+                        "constant_years": {
+                          "start_year": 2015,
+                          "end_year": 2015
+                        },
+                        "base_year_min": 1990,
+                        "base_year_max": 2025
+                      },
+                      {
+                        "code": "TTD",
+                        "noun": "Trinidad and Tobago dollars",
+                        "current_years": {
+                          "start_year": 2015,
+                          "end_year": 2015
+                        },
+                        "constant_years": {
+                          "start_year": 2015,
+                          "end_year": 2015
+                        },
+                        "base_year_min": 1980,
+                        "base_year_max": 2025
+                      },
+                      {
+                        "code": "TWD",
+                        "noun": "New Taiwan dollars",
+                        "current_years": {
+                          "start_year": 2015,
+                          "end_year": 2015
+                        },
+                        "constant_years": {
+                          "start_year": 2015,
+                          "end_year": 2015
+                        },
+                        "base_year_min": 2023,
+                        "base_year_max": 2025
+                      },
+                      {
+                        "code": "TZS",
+                        "noun": "Tanzanian shillings",
+                        "current_years": {
+                          "start_year": 2015,
+                          "end_year": 2015
+                        },
+                        "constant_years": {
+                          "start_year": 2015,
+                          "end_year": 2015
+                        },
+                        "base_year_min": 1980,
+                        "base_year_max": 2025
+                      },
+                      {
+                        "code": "UAH",
+                        "noun": "Ukrainian hryvnias",
+                        "current_years": {
+                          "start_year": 2015,
+                          "end_year": 2015
+                        },
+                        "constant_years": {
+                          "start_year": 2015,
+                          "end_year": 2015
+                        },
+                        "base_year_min": 1991,
+                        "base_year_max": 2025
+                      },
+                      {
+                        "code": "UGX",
+                        "noun": "Ugandan shillings",
+                        "current_years": {
+                          "start_year": 2015,
+                          "end_year": 2015
+                        },
+                        "constant_years": {
+                          "start_year": 2015,
+                          "end_year": 2015
+                        },
+                        "base_year_min": 1980,
+                        "base_year_max": 2025
+                      },
+                      {
+                        "code": "USD",
+                        "noun": "US dollars",
+                        "current_years": {
+                          "start_year": 2015,
+                          "end_year": 2015
+                        },
+                        "constant_years": {
+                          "start_year": 2015,
+                          "end_year": 2015
+                        },
+                        "base_year_min": 1960,
+                        "base_year_max": 2025
+                      },
+                      {
+                        "code": "UYU",
+                        "noun": "Uruguayan pesos",
+                        "current_years": {
+                          "start_year": 2015,
+                          "end_year": 2015
+                        },
+                        "constant_years": {
+                          "start_year": 2015,
+                          "end_year": 2015
+                        },
+                        "base_year_min": 1980,
+                        "base_year_max": 2025
+                      },
+                      {
+                        "code": "UZS",
+                        "noun": "Uzbekistani soms",
+                        "current_years": {
+                          "start_year": 2015,
+                          "end_year": 2015
+                        },
+                        "constant_years": {
+                          "start_year": 2015,
+                          "end_year": 2015
+                        },
+                        "base_year_min": 1992,
+                        "base_year_max": 2025
+                      },
+                      {
+                        "code": "VES",
+                        "noun": "Venezuelan bolívares",
+                        "constant_years": {
+                          "start_year": 2015,
+                          "end_year": 2015
+                        },
+                        "base_year_min": 2017,
+                        "base_year_max": 2025,
+                        "current_years": null
+                      },
+                      {
+                        "code": "VND",
+                        "noun": "Vietnamese dong",
+                        "current_years": {
+                          "start_year": 2015,
+                          "end_year": 2015
+                        },
+                        "constant_years": {
+                          "start_year": 2015,
+                          "end_year": 2015
+                        },
+                        "base_year_min": 1980,
+                        "base_year_max": 2025
+                      },
+                      {
+                        "code": "VUV",
+                        "noun": "Vanuatu vatu",
+                        "current_years": {
+                          "start_year": 2015,
+                          "end_year": 2015
+                        },
+                        "constant_years": {
+                          "start_year": 2015,
+                          "end_year": 2015
+                        },
+                        "base_year_min": 1980,
+                        "base_year_max": 2025
+                      },
+                      {
+                        "code": "WST",
+                        "noun": "Samoan tala",
+                        "current_years": {
+                          "start_year": 2015,
+                          "end_year": 2015
+                        },
+                        "constant_years": {
+                          "start_year": 2015,
+                          "end_year": 2015
+                        },
+                        "base_year_min": 1980,
+                        "base_year_max": 2025
+                      },
+                      {
+                        "code": "XAF",
+                        "noun": "Central African CFA francs",
+                        "current_years": {
+                          "start_year": 2015,
+                          "end_year": 2015
+                        },
+                        "constant_years": {
+                          "start_year": 2015,
+                          "end_year": 2015
+                        },
+                        "base_year_min": 1980,
+                        "base_year_max": 2025
+                      },
+                      {
+                        "code": "XCD",
+                        "noun": "East Caribbean dollars",
+                        "current_years": {
+                          "start_year": 2015,
+                          "end_year": 2015
+                        },
+                        "constant_years": {
+                          "start_year": 2015,
+                          "end_year": 2015
+                        },
+                        "base_year_min": 1980,
+                        "base_year_max": 2025
+                      },
+                      {
+                        "code": "XOF",
+                        "noun": "West African CFA francs",
+                        "current_years": {
+                          "start_year": 2015,
+                          "end_year": 2015
+                        },
+                        "constant_years": {
+                          "start_year": 2015,
+                          "end_year": 2015
+                        },
+                        "base_year_min": 1980,
+                        "base_year_max": 2025
+                      },
+                      {
+                        "code": "YER",
+                        "noun": "Yemeni rials",
+                        "current_years": {
+                          "start_year": 2015,
+                          "end_year": 2015
+                        },
+                        "constant_years": {
+                          "start_year": 2015,
+                          "end_year": 2015
+                        },
+                        "base_year_min": 2014,
+                        "base_year_max": 2025
+                      },
+                      {
+                        "code": "ZAR",
+                        "noun": "South African rand",
+                        "current_years": {
+                          "start_year": 2015,
+                          "end_year": 2015
+                        },
+                        "constant_years": {
+                          "start_year": 2015,
+                          "end_year": 2015
+                        },
+                        "base_year_min": 1980,
+                        "base_year_max": 2025
+                      },
+                      {
+                        "code": "ZMW",
+                        "noun": "Zambian kwachas",
+                        "current_years": {
+                          "start_year": 2015,
+                          "end_year": 2015
+                        },
+                        "constant_years": {
+                          "start_year": 2015,
+                          "end_year": 2015
+                        },
+                        "base_year_min": 1980,
+                        "base_year_max": 2025
+                      }
+                    ],
+                    "default_base_year": 2024,
+                    "role_currencies": {
+                      "destination": "INR",
+                      "origin": "EUR"
+                    },
+                    "deflation_basis": "donor"
+                  },
+                  "price_bases": [
+                    {
+                      "prices": "current",
+                      "via": "served"
+                    },
+                    {
+                      "prices": "constant",
+                      "via": "unit_request"
+                    }
+                  ],
+                  "scope_choices": {
+                    "id": "spec_feb9e6a7dec891771bb823ff24ceca86",
+                    "base": {
+                      "schema_version": 1,
+                      "spec_id": "spec_feb9e6a7dec891771bb823ff24ceca86",
+                      "identity": {
+                        "identity_version": "spec1",
+                        "shape": {
+                          "kind": "statvar_schema",
+                          "population_type": "FinancialFlow",
+                          "measured_property": "amount",
+                          "stat_type": "measuredValue",
+                          "measurement_qualifier": "Nominal"
+                        },
+                        "slots": [
+                          {
+                            "property": "dac2aAidType",
+                            "binding": {
+                              "state": "value",
+                              "ref": "DAC2aAidType206"
+                            }
+                          },
+                          {
+                            "property": "dacTypeOfFinance",
+                            "binding": {
+                              "state": "unbound"
+                            }
+                          },
+                          {
+                            "property": "financialFlowType",
+                            "binding": {
+                              "state": "value",
+                              "ref": "Disbursement"
+                            }
+                          },
+                          {
+                            "property": "nettingBasis",
+                            "binding": {
+                              "state": "value",
+                              "ref": "Net"
+                            }
+                          }
+                        ],
+                        "entities": {
+                          "destination": [
+                            "country/IND"
+                          ],
+                          "origin": [
+                            "country/DEU"
+                          ]
+                        },
+                        "requested_window": {
+                          "kind": "range",
+                          "start_year": 2015,
+                          "end_year": 2015
+                        },
+                        "facets": {
+                          "provenance": {
+                            "state": "value",
+                            "ref": "provenance/ONEDAC2aBilateral"
+                          }
+                        }
+                      }
+                    },
+                    "rule_version": "scope1:53882235e0394c954e2f07d945a163aa",
+                    "entries": [],
+                    "dropped_entries": [],
+                    "choices": [
+                      {
+                        "id": "spec_feb9e6a7dec891771bb823ff24ceca86:measure_basis",
+                        "axis": "measure_basis",
+                        "rule": "measure_basis_convention",
+                        "provenance": "default",
+                        "active": "measure_basis:net",
+                        "options": [
+                          {
+                            "option_id": "measure_basis:gross",
+                            "label": "gross disbursements, current USD",
+                            "binding": {
+                              "kind": "shape",
+                              "measured_property": "amount",
+                              "netting_basis": "Gross"
+                            },
+                            "availability": {
+                              "status": "available",
+                              "detail": {}
+                            }
+                          },
+                          {
+                            "option_id": "measure_basis:net",
+                            "label": "net disbursements, current USD",
+                            "binding": {
+                              "kind": "shape",
+                              "measured_property": "amount",
+                              "netting_basis": "Net"
+                            },
+                            "availability": {
+                              "status": "available",
+                              "detail": {}
+                            }
+                          },
+                          {
+                            "option_id": "measure_basis:grant_equivalent",
+                            "label": "grant equivalents, current USD",
+                            "binding": {
+                              "kind": "shape",
+                              "measured_property": "grantEquivalent",
+                              "netting_basis": null
+                            },
+                            "availability": {
+                              "status": "unavailable",
+                              "code": "basis_not_published",
+                              "detail": {
+                                "dataset": "provenance/OECDDAC2A"
+                              }
+                            }
+                          },
+                          {
+                            "option_id": "measure_basis:commitments",
+                            "label": "commitments, current USD",
+                            "binding": {
+                              "kind": "shape",
+                              "measured_property": "amount",
+                              "netting_basis": null
+                            },
+                            "availability": {
+                              "status": "unavailable",
+                              "code": "basis_not_published",
+                              "detail": {
+                                "dataset": "provenance/OECDDAC2A"
+                              }
+                            }
+                          }
+                        ]
+                      },
+                      {
+                        "id": "spec_feb9e6a7dec891771bb823ff24ceca86:provider",
+                        "axis": "provider",
+                        "rule": "bilateral_destinations",
+                        "provenance": "default",
+                        "active": "provider:bilateral",
+                        "options": [
+                          {
+                            "option_id": "provider:bilateral",
+                            "label": "bilateral flows to countries and regions, without core contributions to multilateral agencies",
+                            "binding": {
+                              "kind": "provider",
+                              "scope": "bilateral",
+                              "provenance": "provenance/ONEDAC2aBilateral"
+                            },
+                            "availability": {
+                              "status": "available",
+                              "detail": {}
+                            }
+                          },
+                          {
+                            "option_id": "provider:inclusive",
+                            "label": "net bilateral plus imputed multilateral as published, by convention",
+                            "binding": {
+                              "kind": "provider",
+                              "scope": "inclusive",
+                              "provenance": "provenance/ONEDAC2aBilateralAndImputedMultilateral"
+                            },
+                            "availability": {
+                              "status": "available",
+                              "detail": {}
+                            }
+                          },
+                          {
+                            "option_id": "provider:contributions",
+                            "label": "total ODA, including core contributions to multilateral agencies",
+                            "binding": {
+                              "kind": "provider",
+                              "scope": "contributions"
+                            },
+                            "availability": {
+                              "status": "unavailable",
+                              "code": "provider_not_offered",
+                              "detail": {
+                                "why": "destination_bilateral"
+                              }
+                            }
+                          }
+                        ]
+                      }
+                    ],
+                    "compiled": {
+                      "spec_id": "spec_feb9e6a7dec891771bb823ff24ceca86",
+                      "identity": {
+                        "identity_version": "spec1",
+                        "shape": {
+                          "kind": "statvar_schema",
+                          "population_type": "FinancialFlow",
+                          "measured_property": "amount",
+                          "stat_type": "measuredValue",
+                          "measurement_qualifier": "Nominal"
+                        },
+                        "slots": [
+                          {
+                            "property": "dac2aAidType",
+                            "binding": {
+                              "state": "value",
+                              "ref": "DAC2aAidType206"
+                            }
+                          },
+                          {
+                            "property": "dacTypeOfFinance",
+                            "binding": {
+                              "state": "unbound"
+                            }
+                          },
+                          {
+                            "property": "financialFlowType",
+                            "binding": {
+                              "state": "value",
+                              "ref": "Disbursement"
+                            }
+                          },
+                          {
+                            "property": "nettingBasis",
+                            "binding": {
+                              "state": "value",
+                              "ref": "Net"
+                            }
+                          }
+                        ],
+                        "entities": {
+                          "destination": [
+                            "country/IND"
+                          ],
+                          "origin": [
+                            "country/DEU"
+                          ]
+                        },
+                        "requested_window": {
+                          "kind": "range",
+                          "start_year": 2015,
+                          "end_year": 2015
+                        },
+                        "facets": {
+                          "provenance": {
+                            "state": "value",
+                            "ref": "provenance/ONEDAC2aBilateral"
+                          }
+                        }
+                      },
+                      "components": [
+                        {
+                          "role": "bilateral",
+                          "periods": [
+                            [
+                              2015,
+                              2015
+                            ]
+                          ],
+                          "provenance": "provenance/OECDDAC2A",
+                          "stat_vars": 1,
+                          "identity": {
+                            "identity_version": "spec1",
+                            "shape": {
+                              "kind": "statvar_schema",
+                              "population_type": "FinancialFlow",
+                              "measured_property": "amount",
+                              "stat_type": "measuredValue",
+                              "measurement_qualifier": "Nominal"
+                            },
+                            "slots": [
+                              {
+                                "property": "dac2aAidType",
+                                "binding": {
+                                  "state": "value",
+                                  "ref": "DAC2aAidType206"
+                                }
+                              },
+                              {
+                                "property": "dacTypeOfFinance",
+                                "binding": {
+                                  "state": "unbound"
+                                }
+                              },
+                              {
+                                "property": "financialFlowType",
+                                "binding": {
+                                  "state": "value",
+                                  "ref": "Disbursement"
+                                }
+                              },
+                              {
+                                "property": "nettingBasis",
+                                "binding": {
+                                  "state": "value",
+                                  "ref": "Net"
+                                }
+                              }
+                            ],
+                            "entities": {
+                              "destination": [
+                                "country/IND"
+                              ],
+                              "origin": [
+                                "country/DEU"
+                              ]
+                            },
+                            "requested_window": {
+                              "kind": "range",
+                              "start_year": 2015,
+                              "end_year": 2015
+                            }
+                          }
+                        }
+                      ]
+                    },
+                    "ledger": []
+                  }
+                }
+              },
+              "asked": {
+                "measure": [
+                  {
+                    "axis": "populationType",
+                    "value": "FinancialFlow",
+                    "kind": "elected"
+                  },
+                  {
+                    "axis": "measuredProperty",
+                    "value": "amount",
+                    "kind": "elected"
+                  },
+                  {
+                    "axis": "measurementQualifier",
+                    "value": "Nominal",
+                    "kind": "elected"
+                  },
+                  {
+                    "axis": "financialFlowType",
+                    "value": "Disbursement",
+                    "kind": "elected"
+                  },
+                  {
+                    "axis": "nettingBasis",
+                    "value": "Net",
+                    "kind": "elected"
+                  }
+                ],
+                "window": "named",
+                "excluded_datasets": [],
+                "exclusions": [],
+                "warnings": [
+                  {
+                    "code": "retrieval_score_weak",
+                    "on": "part",
+                    "severity": "info",
+                    "message": "the chosen reading's match to the query is weak; treat it with less confidence than a strong match.",
+                    "measure": "measure_846999976ffa2a0a3299b323514f5152"
+                  }
+                ],
+                "question": {
+                  "members_in_words": false,
+                  "entity_words": {},
+                  "named_sides": [
+                    "origin",
+                    "destination"
+                  ],
+                  "whole_sides": [],
+                  "dataset": "provenance/OECDDAC2A",
+                  "named_sets": [],
+                  "whole_named": [],
+                  "noted_words": [
+                    "official development assistance"
+                  ]
+                }
+              },
+              "sources": [
+                {
+                  "key": "provenance/OECDCreditorReportingSystem",
+                  "label": "OECD Creditor Reporting System (CRS)",
+                  "kind": "equivalent",
+                  "current": false,
+                  "status": "offered",
+                  "measure_label": "net disbursements",
+                  "measure_differs": false,
+                  "years": {
+                    "first": 2015,
+                    "last": 2015
+                  },
+                  "series": 161,
+                  "request": {
+                    "kind": "dataset_resubmit",
+                    "entries": [
+                      {
+                        "entry_kind": "identity",
+                        "variable_text": "GDP",
+                        "identity": {
+                          "identity_version": "spec1",
+                          "shape": {
+                            "kind": "statvar_schema",
+                            "population_type": "EconomicActivity",
+                            "measured_property": "amount",
+                            "stat_type": "measuredValue",
+                            "measurement_qualifier": "Nominal"
+                          },
+                          "slots": [
+                            {
+                              "property": "activitySource",
+                              "binding": {
+                                "state": "value",
+                                "ref": "GrossDomesticProduction"
+                              }
+                            },
+                            {
+                              "property": "economicSector",
+                              "binding": {
+                                "state": "unbound"
+                              }
+                            },
+                            {
+                              "property": "naics",
+                              "binding": {
+                                "state": "unbound"
+                              }
+                            },
+                            {
+                              "property": "schoolGradeLevel",
+                              "binding": {
+                                "state": "unbound"
+                              }
+                            }
+                          ],
+                          "entities": {
+                            "observationAbout": [
+                              "country/ARG",
+                              "country/AUS",
+                              "country/BRA",
+                              "country/CAN",
+                              "country/CHN",
+                              "country/DEU",
+                              "country/FRA",
+                              "country/GBR",
+                              "country/IDN",
+                              "country/IND",
+                              "country/ITA",
+                              "country/JPN",
+                              "country/KOR",
+                              "country/MEX",
+                              "country/RUS",
+                              "country/SAU",
+                              "country/TUR",
+                              "country/USA",
+                              "country/ZAF"
+                            ]
+                          },
+                          "requested_window": {
+                            "kind": "range",
+                            "start_year": 2015,
+                            "end_year": 2015
+                          },
+                          "facets": {
+                            "unit": {
+                              "state": "value",
+                              "ref": "USDollar"
+                            }
+                          }
+                        },
+                        "entity_groups": {
+                          "observationAbout": {
+                            "label": "Group of Twenty",
+                            "group_id": "groups/G20"
+                          }
+                        },
+                        "operations": [],
+                        "assumptions": [],
+                        "asked": {
+                          "measure": [
+                            {
+                              "axis": "populationType",
+                              "value": "EconomicActivity",
+                              "kind": "elected"
+                            },
+                            {
+                              "axis": "measuredProperty",
+                              "value": "amount",
+                              "kind": "elected"
+                            },
+                            {
+                              "axis": "measurementQualifier",
+                              "value": "Nominal",
+                              "kind": "elected"
+                            }
+                          ],
+                          "window": "named",
+                          "excluded_datasets": [],
+                          "exclusions": [],
+                          "warnings": [],
+                          "question": {
+                            "members_in_words": true,
+                            "entity_words": {
+                              "Group of Twenty": "G20",
+                              "G20": "G20",
+                              "Germany": "Germany",
+                              "India": "India"
+                            },
+                            "named_sides": [],
+                            "whole_sides": [],
+                            "named_sets": [
+                              {
+                                "role": "observationAbout",
+                                "group": {
+                                  "label": "Group of Twenty",
+                                  "group_id": "groups/G20"
+                                },
+                                "members": [
+                                  "country/ARG",
+                                  "country/AUS",
+                                  "country/BRA",
+                                  "country/CAN",
+                                  "country/CHN",
+                                  "country/DEU",
+                                  "country/FRA",
+                                  "country/GBR",
+                                  "country/IDN",
+                                  "country/IND",
+                                  "country/ITA",
+                                  "country/JPN",
+                                  "country/KOR",
+                                  "country/MEX",
+                                  "country/RUS",
+                                  "country/SAU",
+                                  "country/TUR",
+                                  "country/USA",
+                                  "country/ZAF"
+                                ],
+                                "named_alone": []
+                              }
+                            ],
+                            "whole_named": []
+                          }
+                        }
+                      },
+                      {
+                        "entry_kind": "identity",
+                        "variable_text": "official development assistance",
+                        "identity": {
+                          "identity_version": "spec1",
+                          "shape": {
+                            "kind": "statvar_schema",
+                            "population_type": "FinancialFlow",
+                            "measured_property": "amount",
+                            "stat_type": "measuredValue",
+                            "measurement_qualifier": "Nominal"
+                          },
+                          "slots": [
+                            {
+                              "property": "crsCooperationModality",
+                              "binding": {
+                                "state": "unbound"
+                              }
+                            },
+                            {
+                              "property": "crsPurpose",
+                              "binding": {
+                                "state": "unbound"
+                              }
+                            },
+                            {
+                              "property": "crsTypeOfFinance",
+                              "binding": {
+                                "state": "unbound"
+                              }
+                            },
+                            {
+                              "property": "crsTypeOfFlow",
+                              "binding": {
+                                "state": "value",
+                                "ref": "CRSTypeOfFlow10"
+                              }
+                            },
+                            {
+                              "property": "financialFlowType",
+                              "binding": {
+                                "state": "value",
+                                "ref": "Disbursement"
+                              }
+                            },
+                            {
+                              "property": "nettingBasis",
+                              "binding": {
+                                "state": "value",
+                                "ref": "Net"
+                              }
+                            }
+                          ],
+                          "entities": {
+                            "destination": [
+                              "country/IND"
+                            ],
+                            "origin": [
+                              "country/DEU"
+                            ]
+                          },
+                          "requested_window": {
+                            "kind": "range",
+                            "start_year": 2015,
+                            "end_year": 2015
+                          }
+                        },
+                        "operations": [],
+                        "origin": {
+                          "identity": {
+                            "identity_version": "spec1",
+                            "shape": {
+                              "kind": "statvar_schema",
+                              "population_type": "FinancialFlow",
+                              "measured_property": "amount",
+                              "stat_type": "measuredValue",
+                              "measurement_qualifier": "Nominal"
+                            },
+                            "slots": [
+                              {
+                                "property": "dac2aAidType",
+                                "binding": {
+                                  "state": "value",
+                                  "ref": "DAC2aAidType206"
+                                }
+                              },
+                              {
+                                "property": "dacTypeOfFinance",
+                                "binding": {
+                                  "state": "unbound"
+                                }
+                              },
+                              {
+                                "property": "financialFlowType",
+                                "binding": {
+                                  "state": "value",
+                                  "ref": "Disbursement"
+                                }
+                              },
+                              {
+                                "property": "nettingBasis",
+                                "binding": {
+                                  "state": "value",
+                                  "ref": "Net"
+                                }
+                              }
+                            ],
+                            "entities": {
+                              "destination": [
+                                "country/IND"
+                              ],
+                              "origin": [
+                                "country/DEU"
+                              ]
+                            },
+                            "requested_window": {
+                              "kind": "range",
+                              "start_year": 2015,
+                              "end_year": 2015
+                            },
+                            "facets": {
+                              "provenance": {
+                                "state": "value",
+                                "ref": "provenance/ONEDAC2aBilateral"
+                              }
+                            }
+                          },
+                          "assumptions": [],
+                          "asked": {
+                            "measure": [
+                              {
+                                "axis": "populationType",
+                                "value": "FinancialFlow",
+                                "kind": "elected"
+                              },
+                              {
+                                "axis": "measuredProperty",
+                                "value": "amount",
+                                "kind": "elected"
+                              },
+                              {
+                                "axis": "measurementQualifier",
+                                "value": "Nominal",
+                                "kind": "elected"
+                              },
+                              {
+                                "axis": "financialFlowType",
+                                "value": "Disbursement",
+                                "kind": "elected"
+                              },
+                              {
+                                "axis": "nettingBasis",
+                                "value": "Net",
+                                "kind": "elected"
+                              }
+                            ],
+                            "window": "named",
+                            "excluded_datasets": [],
+                            "exclusions": [],
+                            "warnings": [
+                              {
+                                "code": "retrieval_score_weak",
+                                "on": "part",
+                                "severity": "info",
+                                "message": "the chosen reading's match to the query is weak; treat it with less confidence than a strong match.",
+                                "measure": "measure_846999976ffa2a0a3299b323514f5152"
+                              }
+                            ],
+                            "question": {
+                              "members_in_words": false,
+                              "entity_words": {},
+                              "named_sides": [
+                                "origin",
+                                "destination"
+                              ],
+                              "whole_sides": [],
+                              "dataset": "provenance/OECDDAC2A",
+                              "named_sets": [],
+                              "whole_named": [],
+                              "noted_words": [
+                                "official development assistance"
+                              ]
+                            }
+                          },
+                          "publishers": [
+                            {
+                              "ref": "provenance/OECDDAC2A",
+                              "label": "OECD DAC2A"
+                            }
+                          ],
+                          "offers": [
+                            "spec_040b84b5f6cff22a713352ddaf3b6e6c",
+                            "spec_ce946f6c663e4f1b1ff7145c459f87eb"
+                          ]
+                        }
+                      }
+                    ]
+                  }
+                },
+                {
+                  "key": "provenance/OECDDAC1",
+                  "label": "OECD DAC1",
+                  "kind": "equivalent",
+                  "current": false,
+                  "status": "greyed",
+                  "reason": "role_not_published",
+                  "measure_differs": false
+                },
+                {
+                  "key": "provenance/OECDDAC2A",
+                  "label": "OECD DAC2a",
+                  "kind": "equivalent",
+                  "current": true,
+                  "status": "offered",
+                  "measure_label": "net disbursements (bilateral flows)",
+                  "measure_differs": false,
+                  "years": {
+                    "first": 2015,
+                    "last": 2015
+                  },
+                  "series": 1
+                },
+                {
+                  "key": "provenance/OECDDAC2B",
+                  "label": "OECD DAC2b",
+                  "kind": "equivalent",
+                  "current": false,
+                  "status": "greyed",
+                  "reason": "no_counterpart",
+                  "measure_differs": false
+                },
+                {
+                  "key": "dataset/InternationalAidTransparencyInitiative",
+                  "label": "IATI",
+                  "kind": "equivalent",
+                  "current": false,
+                  "status": "greyed",
+                  "reason": "no_data",
+                  "measure_differs": false,
+                  "caveats": [
+                    "overlapping_reporters"
+                  ]
+                }
+              ]
+            }
+          ],
+          "rendered_sentence": "GDP in the 19 Group of Twenty members in 2015. Current US dollars · World Development Indicators. You asked for G20. This shows its members, each on its own. Germany's net disbursements (bilateral flows) to India for official development assistance in 2015. Current US dollars · OECD DAC2a.",
+          "sentence_plan": [
+            {
+              "kind": "slot",
+              "text": "GDP",
+              "axis": "what",
+              "segment": "heading",
+              "entity_refs": [],
+              "states": [
+                "how:activitySource",
+                "axis:populationType",
+                "axis:measuredProperty",
+                "axis:statType"
+              ],
+              "part_index": 0
+            },
+            {
+              "kind": "slot",
+              "text": "",
+              "axis": "how",
+              "segment": "heading",
+              "property_dcid": "economicSector",
+              "binding_ref": "how:economicSector",
+              "entity_refs": [],
+              "states": [],
+              "part_index": 0
+            },
+            {
+              "kind": "slot",
+              "text": "",
+              "axis": "how",
+              "segment": "heading",
+              "property_dcid": "naics",
+              "binding_ref": "how:naics",
+              "entity_refs": [],
+              "states": [],
+              "part_index": 0
+            },
+            {
+              "kind": "slot",
+              "text": "",
+              "axis": "how",
+              "segment": "heading",
+              "property_dcid": "schoolGradeLevel",
+              "binding_ref": "how:schoolGradeLevel",
+              "entity_refs": [],
+              "states": [],
+              "part_index": 0
+            },
+            {
+              "kind": "slot",
+              "text": "",
+              "axis": "how",
+              "segment": "heading",
+              "property_dcid": "activitySource",
+              "binding_ref": "how:activitySource",
+              "entity_refs": [],
+              "states": [],
+              "part_index": 0
+            },
+            {
+              "kind": "text",
+              "text": " in ",
+              "segment": "heading",
+              "entity_refs": [],
+              "states": [],
+              "part_index": 0
+            },
+            {
+              "kind": "slot",
+              "text": "the 19 Group of Twenty members",
+              "axis": "where",
+              "segment": "heading",
+              "binding_ref": "where:",
+              "entity_refs": [],
+              "states": [
+                "where:"
+              ],
+              "part_index": 0
+            },
+            {
+              "kind": "text",
+              "text": " ",
+              "segment": "heading",
+              "entity_refs": [],
+              "states": [],
+              "part_index": 0
+            },
+            {
+              "kind": "slot",
+              "text": "in 2015",
+              "axis": "when",
+              "segment": "heading",
+              "binding_ref": "when:",
+              "entity_refs": [],
+              "states": [
+                "when:"
+              ],
+              "part_index": 0
+            },
+            {
+              "kind": "text",
+              "text": ".",
+              "segment": "heading",
+              "entity_refs": [],
+              "states": [],
+              "part_index": 0
+            },
+            {
+              "kind": "text",
+              "text": " ",
+              "segment": "byline",
+              "entity_refs": [],
+              "states": [],
+              "part_index": 0
+            },
+            {
+              "kind": "slot",
+              "text": "Current US dollars",
+              "axis": "unit",
+              "segment": "byline",
+              "binding_ref": "unit:",
+              "entity_refs": [],
+              "states": [
+                "unit:",
+                "axis:measurementQualifier"
+              ],
+              "part_index": 0
+            },
+            {
+              "kind": "text",
+              "text": " · ",
+              "segment": "byline",
+              "entity_refs": [],
+              "states": [],
+              "part_index": 0
+            },
+            {
+              "kind": "slot",
+              "text": "World Development Indicators",
+              "axis": "source",
+              "segment": "byline",
+              "entity_refs": [],
+              "states": [
+                "source:"
+              ],
+              "part_index": 0
+            },
+            {
+              "kind": "text",
+              "text": ".",
+              "segment": "byline",
+              "entity_refs": [],
+              "states": [],
+              "part_index": 0
+            },
+            {
+              "kind": "text",
+              "text": " ",
+              "segment": "departure",
+              "entity_refs": [],
+              "states": [],
+              "part_index": 0
+            },
+            {
+              "kind": "text",
+              "text": "You asked for G20. This shows its members, each on its own.",
+              "segment": "departure",
+              "entity_refs": [],
+              "states": [],
+              "part_index": 0
+            },
+            {
+              "kind": "text",
+              "text": " ",
+              "segment": "heading",
+              "entity_refs": [],
+              "states": []
+            },
+            {
+              "kind": "slot",
+              "text": "Germany",
+              "segment": "heading",
+              "role": "origin",
+              "binding_ref": "origin:",
+              "entity_refs": [
+                "country/DEU"
+              ],
+              "states": [
+                "origin:"
+              ],
+              "part_index": 1
+            },
+            {
+              "kind": "text",
+              "text": "'s",
+              "segment": "heading",
+              "entity_refs": [],
+              "states": [],
+              "part_index": 1
+            },
+            {
+              "kind": "text",
+              "text": " ",
+              "segment": "heading",
+              "entity_refs": [],
+              "states": [],
+              "part_index": 1
+            },
+            {
+              "kind": "slot",
+              "text": "net disbursements (bilateral flows)",
+              "axis": "what",
+              "segment": "heading",
+              "entity_refs": [],
+              "states": [
+                "how:financialFlowType",
+                "how:nettingBasis",
+                "axis:populationType",
+                "axis:measuredProperty"
+              ],
+              "part_index": 1
+            },
+            {
+              "kind": "text",
+              "text": " to ",
+              "segment": "heading",
+              "entity_refs": [],
+              "states": [],
+              "part_index": 1
+            },
+            {
+              "kind": "slot",
+              "text": "India",
+              "axis": "where",
+              "segment": "heading",
+              "role": "destination",
+              "binding_ref": "where:",
+              "entity_refs": [
+                "country/IND"
+              ],
+              "states": [
+                "where:"
+              ],
+              "part_index": 1
+            },
+            {
+              "kind": "text",
+              "text": " for ",
+              "segment": "heading",
+              "entity_refs": [],
+              "states": [],
+              "part_index": 1
+            },
+            {
+              "kind": "slot",
+              "text": "official development assistance",
+              "axis": "how",
+              "segment": "heading",
+              "property_dcid": "dac2aAidType",
+              "binding_ref": "how:dac2aAidType",
+              "entity_refs": [],
+              "states": [
+                "how:dac2aAidType"
+              ],
+              "part_index": 1
+            },
+            {
+              "kind": "slot",
+              "text": "",
+              "axis": "how",
+              "segment": "heading",
+              "property_dcid": "dacTypeOfFinance",
+              "binding_ref": "how:dacTypeOfFinance",
+              "entity_refs": [],
+              "states": [],
+              "part_index": 1
+            },
+            {
+              "kind": "slot",
+              "text": "",
+              "axis": "how",
+              "segment": "heading",
+              "property_dcid": "financialFlowType",
+              "binding_ref": "how:financialFlowType",
+              "entity_refs": [],
+              "states": [],
+              "part_index": 1
+            },
+            {
+              "kind": "slot",
+              "text": "",
+              "axis": "how",
+              "segment": "heading",
+              "property_dcid": "nettingBasis",
+              "binding_ref": "how:nettingBasis",
+              "entity_refs": [],
+              "states": [],
+              "part_index": 1
+            },
+            {
+              "kind": "text",
+              "text": " ",
+              "segment": "heading",
+              "entity_refs": [],
+              "states": [],
+              "part_index": 1
+            },
+            {
+              "kind": "slot",
+              "text": "in 2015",
+              "axis": "when",
+              "segment": "heading",
+              "binding_ref": "when:",
+              "entity_refs": [],
+              "states": [
+                "when:"
+              ],
+              "part_index": 1
+            },
+            {
+              "kind": "text",
+              "text": ".",
+              "segment": "heading",
+              "entity_refs": [],
+              "states": [],
+              "part_index": 1
+            },
+            {
+              "kind": "text",
+              "text": " ",
+              "segment": "byline",
+              "entity_refs": [],
+              "states": [],
+              "part_index": 1
+            },
+            {
+              "kind": "slot",
+              "text": "Current US dollars",
+              "axis": "unit",
+              "segment": "byline",
+              "binding_ref": "unit:",
+              "entity_refs": [],
+              "states": [
+                "unit:",
+                "axis:measurementQualifier"
+              ],
+              "part_index": 1
+            },
+            {
+              "kind": "text",
+              "text": " · ",
+              "segment": "byline",
+              "entity_refs": [],
+              "states": [],
+              "part_index": 1
+            },
+            {
+              "kind": "slot",
+              "text": "OECD DAC2a",
+              "axis": "source",
+              "segment": "byline",
+              "entity_refs": [],
+              "states": [
+                "source:"
+              ],
+              "part_index": 1
+            },
+            {
+              "kind": "text",
+              "text": ".",
+              "segment": "byline",
+              "entity_refs": [],
+              "states": [],
+              "part_index": 1
+            }
+          ],
+          "status": "mixed"
+        }
+      }
+    }
+  ],
+  "expect": [
+    {
+      "answer": {
+        "kind": "resolution",
+        "status": "mixed",
+        "sentence": "Answered 1 of 2 parts. GDP in the 19 Group of Twenty members in 2015. Current US dollars · World Development Indicators. You asked for G20. This shows its members, each on its own. Could not tell who is giving and who is receiving among \"Germany\" and \"India\". Put \"from\" or \"to\" before a name.",
+        "complete": false,
+        "specs": [],
+        "gaps": [
+          {
+            "part": 0,
+            "kind": "unsupported",
+            "options": 0
+          },
+          {
+            "part": 1,
+            "kind": "choice",
+            "options": 2
+          }
+        ]
+      }
+    },
+    {
+      "answer": {
+        "kind": "resolution",
+        "status": "mixed",
+        "sentence": "GDP in the 19 Group of Twenty members in 2015. Current US dollars · World Development Indicators. You asked for G20. This shows its members, each on its own. Germany's net disbursements (bilateral flows) to India for official development assistance in 2015. Current US dollars · OECD DAC2a.",
+        "complete": false,
+        "specs": [
+          "spec_feb9e6a7dec891771bb823ff24ceca86"
+        ],
+        "gaps": [
+          {
+            "part": 0,
+            "kind": "unsupported",
+            "options": 0
+          }
+        ],
+        "chosen": {
+          "changed_parts": []
+        }
+      }
+    }
+  ]
+}

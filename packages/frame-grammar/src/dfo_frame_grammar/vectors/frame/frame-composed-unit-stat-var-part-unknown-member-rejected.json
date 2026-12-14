@@ -1,0 +1,29 @@
+{
+  "format_version": 2,
+  "name": "frame-composed-unit-stat-var-part-unknown-member-rejected",
+  "description": "A StatVar part carrying a member beside stat_var is refused: the part is closed.",
+  "kind": "frame",
+  "classification": "negative",
+  "coverage": [
+    "cell-domains.composed-unit-stat-var-unknown-member"
+  ],
+  "role_keys": [
+    "provider"
+  ],
+  "rows": [
+    {
+      "stat_var": "dcid:MalariaGrantDisbursements",
+      "provider": "country/FRA",
+      "time_period": "2020",
+      "value": 2.5,
+      "unit": {
+        "numerator": "USDollar",
+        "denominator": {
+          "stat_var": "dcid:Count_Person",
+          "label": "Population"
+        }
+      }
+    }
+  ],
+  "failure_category": "invalid_unit"
+}

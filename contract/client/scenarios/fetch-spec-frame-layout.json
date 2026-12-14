@@ -1,0 +1,991 @@
+{
+  "format_version": 1,
+  "name": "fetch-spec-frame-layout",
+  "description": "Fetching a spec with layout=\"frame\" posts the frame rendering as the build's options and downloads the manifest's frame artifact, matched on format, bundle and its frame layout, with no Search call.",
+  "origin": {
+    "kind": "recorded",
+    "base_url": "https://dfo-dev-apis-zms5lj4zhq-nn.a.run.app/api",
+    "dfo_commit": "878b296db47924891d0f19ad88e2adb790e2ddc5",
+    "recorded_at": "2026-12-05T08:37:37Z"
+  },
+  "call": [
+    {
+      "op": "fetch",
+      "spec": {
+        "spec_id": "spec_774d6c001a6250aa67ca676ab067895e",
+        "definition": {
+          "schema_version": 1,
+          "spec_id": "spec_774d6c001a6250aa67ca676ab067895e",
+          "identity": {
+            "identity_version": "spec1",
+            "shape": {
+              "kind": "statvar_schema",
+              "population_type": "FinancialFlow",
+              "measured_property": "amount",
+              "stat_type": "measuredValue",
+              "measurement_qualifier": "Nominal"
+            },
+            "slots": [
+              {
+                "property": "crsCooperationModality",
+                "binding": {
+                  "state": "unbound"
+                }
+              },
+              {
+                "property": "crsPurpose",
+                "binding": {
+                  "state": "value",
+                  "ref": "CRSPurposeCode12220"
+                }
+              },
+              {
+                "property": "crsTypeOfFinance",
+                "binding": {
+                  "state": "unbound"
+                }
+              },
+              {
+                "property": "crsTypeOfFlow",
+                "binding": {
+                  "state": "value",
+                  "ref": "CRSTypeOfFlow10"
+                }
+              },
+              {
+                "property": "financialFlowType",
+                "binding": {
+                  "state": "value",
+                  "ref": "Disbursement"
+                }
+              },
+              {
+                "property": "nettingBasis",
+                "binding": {
+                  "state": "value",
+                  "ref": "Gross"
+                }
+              }
+            ],
+            "entities": {
+              "destination": [
+                "country/NGA"
+              ],
+              "origin": [
+                "country/DEU"
+              ]
+            },
+            "requested_window": {
+              "kind": "all"
+            }
+          }
+        },
+        "sentence": "Germany's gross ODA disbursements to Nigeria for basic health care, 1995 to 2024. Current US dollars · OECD Creditor Reporting System (CRS)."
+      },
+      "layout": "frame"
+    }
+  ],
+  "exchanges": [
+    {
+      "request": {
+        "method": "POST",
+        "path": "/datasets",
+        "json": {
+          "schema_version": 1,
+          "input": {
+            "kind": "spec_id",
+            "spec_id": "spec_774d6c001a6250aa67ca676ab067895e",
+            "definition": {
+              "schema_version": 1,
+              "spec_id": "spec_774d6c001a6250aa67ca676ab067895e",
+              "identity": {
+                "identity_version": "spec1",
+                "shape": {
+                  "kind": "statvar_schema",
+                  "population_type": "FinancialFlow",
+                  "measured_property": "amount",
+                  "stat_type": "measuredValue",
+                  "measurement_qualifier": "Nominal"
+                },
+                "slots": [
+                  {
+                    "property": "crsCooperationModality",
+                    "binding": {
+                      "state": "unbound"
+                    }
+                  },
+                  {
+                    "property": "crsPurpose",
+                    "binding": {
+                      "state": "value",
+                      "ref": "CRSPurposeCode12220"
+                    }
+                  },
+                  {
+                    "property": "crsTypeOfFinance",
+                    "binding": {
+                      "state": "unbound"
+                    }
+                  },
+                  {
+                    "property": "crsTypeOfFlow",
+                    "binding": {
+                      "state": "value",
+                      "ref": "CRSTypeOfFlow10"
+                    }
+                  },
+                  {
+                    "property": "financialFlowType",
+                    "binding": {
+                      "state": "value",
+                      "ref": "Disbursement"
+                    }
+                  },
+                  {
+                    "property": "nettingBasis",
+                    "binding": {
+                      "state": "value",
+                      "ref": "Gross"
+                    }
+                  }
+                ],
+                "entities": {
+                  "destination": [
+                    "country/NGA"
+                  ],
+                  "origin": [
+                    "country/DEU"
+                  ]
+                },
+                "requested_window": {
+                  "kind": "all"
+                }
+              }
+            }
+          },
+          "options": {
+            "format": "parquet",
+            "bundle": false,
+            "layout": "frame",
+            "party_totals": false
+          }
+        }
+      },
+      "response": {
+        "status": 200,
+        "headers": {
+          "content-type": "application/json",
+          "x-dfo-trace-id": "9a59c614801344158e0b55d956e254ac"
+        },
+        "json": {
+          "schema_version": 1,
+          "definition": {
+            "schema_version": 1,
+            "spec_id": "spec_774d6c001a6250aa67ca676ab067895e",
+            "identity": {
+              "shape": {
+                "kind": "statvar_schema",
+                "stat_type": "measuredValue",
+                "population_type": "FinancialFlow",
+                "measured_property": "amount",
+                "measurement_qualifier": "Nominal"
+              },
+              "slots": [
+                {
+                  "binding": {
+                    "state": "unbound"
+                  },
+                  "property": "crsCooperationModality"
+                },
+                {
+                  "binding": {
+                    "ref": "CRSPurposeCode12220",
+                    "state": "value"
+                  },
+                  "property": "crsPurpose"
+                },
+                {
+                  "binding": {
+                    "state": "unbound"
+                  },
+                  "property": "crsTypeOfFinance"
+                },
+                {
+                  "binding": {
+                    "ref": "CRSTypeOfFlow10",
+                    "state": "value"
+                  },
+                  "property": "crsTypeOfFlow"
+                },
+                {
+                  "binding": {
+                    "ref": "Disbursement",
+                    "state": "value"
+                  },
+                  "property": "financialFlowType"
+                },
+                {
+                  "binding": {
+                    "ref": "Gross",
+                    "state": "value"
+                  },
+                  "property": "nettingBasis"
+                }
+              ],
+              "entities": {
+                "origin": [
+                  "country/DEU"
+                ],
+                "destination": [
+                  "country/NGA"
+                ]
+              },
+              "identity_version": "spec1",
+              "requested_window": {
+                "kind": "all"
+              }
+            }
+          },
+          "content_version": "cv_b92d94774702c7f05f2075d0b03dd756",
+          "prepared_at": "2026-10-11T20:09:36Z",
+          "coverage": {
+            "rows": 30,
+            "dimensions": [
+              {
+                "label": "financingProvider",
+                "count": 1,
+                "axis": "origin",
+                "noun": {
+                  "singular": "provider",
+                  "plural": "providers"
+                }
+              },
+              {
+                "label": "financingRecipient",
+                "count": 1,
+                "axis": "destination",
+                "noun": {
+                  "singular": "recipient",
+                  "plural": "recipients"
+                }
+              },
+              {
+                "label": "years",
+                "count": 27
+              }
+            ],
+            "window": {
+              "kind": "all",
+              "origin": "default",
+              "end_year": 2024,
+              "start_year": 1995
+            }
+          },
+          "citation": {
+            "text": "OECD Creditor Reporting System (CRS)",
+            "sources": [
+              {
+                "ref": "provenance/OECDCreditorReportingSystem",
+                "label": "OECD Creditor Reporting System (CRS)",
+                "license": "OECD Terms and Conditions",
+                "license_type": "OECDTermsAndConditions",
+                "license_url": "https://www.oecd.org/en/about/terms-conditions.html",
+                "url": "https://data-explorer.oecd.org/vis?tm=crs&pg=0&snb=30&df[ds]=dsDisseminateFinalDMZ&df[id]=DSD_CRS%40DF_CRS&df[ag]=OECD.DCD.FSD&df[vs]=1.6&isAvailabilityDisabled=false&page=0",
+                "source": {
+                  "ref": "dc/s/OrganisationForEconomicCo-operationAndDevelopmentOecd",
+                  "label": "Organisation for Economic Co-operation and Development (OECD)"
+                },
+                "data_commons": {
+                  "id": "dfo",
+                  "label": "Development Finance Observatory"
+                },
+                "documentation": {
+                  "publisher": "Organisation for Economic Co-operation and Development (OECD)",
+                  "description": "The Creditor Reporting System (CRS) is the OECD Development Assistance Committee's activity-level database of development finance. Each record is a project, programme or contribution reported by a bilateral provider, a multilateral organisation or a private foundation, with its recipient, sector and purpose, channel of delivery, aid type, and commitment and disbursement amounts. It covers ODA, other official flows, private sector instruments and private philanthropy, and is the source for any breakdown by sector, channel or project.",
+                  "source_data_url": "https://webfs-dcd.oecd.org/files/dotStat/DSD_CRS/CRS.parquet",
+                  "attribution": "OECD (2026), Creditor Reporting System (CRS), OECD Data Explorer, https://webfs-dcd.oecd.org/files/dotStat/DSD_CRS/CRS.parquet (accessed on 2026-10-08)",
+                  "update_cadence": "Quarterly",
+                  "last_update": "2026-10-08",
+                  "years_covered": "1973-2024",
+                  "granularity": "Annual, by provider and recipient",
+                  "currencies": [
+                    "USD"
+                  ],
+                  "transformation_log": [
+                    {
+                      "transformation": "Download the source data",
+                      "description": "The complete CRS file is downloaded from the OECD each time the pipeline runs, and replaces the previous copy, so the data reflects the OECD's latest release."
+                    },
+                    {
+                      "transformation": "Exclude donor core contributions to multilaterals",
+                      "description": "The OECD instructs that donor core contributions to multilateral organisations, reported as ordinary CRS rows flagged `bi_multi = 2`, are excluded to compute bilateral flows. These contributions are already reported in Members' Total Use of the Multilateral System, so keeping them would double count."
+                    },
+                    {
+                      "transformation": "Standardise providers and recipients",
+                      "description": "Provider and recipient codes are standardised to Data Commons IDs used across the platform, so data can be compared across datasets."
+                    },
+                    {
+                      "transformation": "Select dimensions",
+                      "description": "Every figure is reported against the year, the provider and the recipient, and four dimensions from the CRS: type of flow, co-operation modality, type of finance and purpose code. The CRS describes each activity in far more detail than this, including project titles, descriptions, channels and policy markers, none of which is carried through."
+                    },
+                    {
+                      "transformation": "Aggregate totals",
+                      "description": "Activities sharing the same year, provider, recipient and dimensions are summed. Commitments, disbursements, net disbursements and grant equivalents are each aggregated as separate measures. Every figure is reported in US dollars at current prices."
+                    }
+                  ],
+                  "version_history": [
+                    {
+                      "date": "2026-09-22",
+                      "title": "Exclude donor core contributions",
+                      "changes": [
+                        {
+                          "kind": "changed",
+                          "note": "Donor core contributions to multilateral organisations (`bi_multi = 2`) are excluded from bilateral flows, since they would otherwise double count."
+                        }
+                      ]
+                    },
+                    {
+                      "date": "2026-08-20",
+                      "title": "First release",
+                      "changes": [
+                        {
+                          "kind": "added",
+                          "note": "Dataset added to the graph."
+                        }
+                      ]
+                    }
+                  ]
+                },
+                "licence": "OECD Terms and Conditions",
+                "licence_type": "OECDTermsAndConditions",
+                "licence_url": "https://www.oecd.org/en/about/terms-conditions.html"
+              }
+            ]
+          },
+          "trace": {
+            "facets": [
+              {
+                "ref": "provenance/OECDCreditorReportingSystem",
+                "axis": "provenance",
+                "basis": "deployment_fallback",
+                "default_policy": "dfo/facet-policy/most-observations",
+                "selection_reason": "sole_candidate",
+                "dispatch_facet_id": "3734627990144800868",
+                "default_policy_version": "1"
+              },
+              {
+                "ref": "CurrencyUSD",
+                "axis": "unit",
+                "basis": "deployment_fallback",
+                "default_policy": "dfo/facet-policy/most-observations",
+                "selection_reason": "sole_candidate",
+                "dispatch_facet_id": "3734627990144800868",
+                "default_policy_version": "1"
+              }
+            ],
+            "applied_window": {
+              "kind": "all",
+              "origin": "default",
+              "end_year": 2024,
+              "start_year": 1995
+            },
+            "graph_revision": "dfo-dev-dc-datacommons-service-00228-ntw",
+            "normalisations": [],
+            "code_index_stamp": {
+              "exported_at": "2026-10-10T10:52:17Z",
+              "content_hash": "6650f0e76fc1f91e6e056b29495dc17dc0182d091d67496926a1710ce1999c50",
+              "graph_endpoint": "https://dfo-dev-dc-datacommons-service-zms5lj4zhq-nn.a.run.app"
+            },
+            "source_revisions": [
+              {
+                "source": "provenance/OECDCreditorReportingSystem",
+                "revision": "2026-10-08"
+              }
+            ],
+            "capability_version": "dset_ac879dbf49857907",
+            "materialiser_build": "1f6ed6307bea979d38cc35c4e38e0da896c431ad",
+            "resolved_stat_vars": [
+              {
+                "ref": "dcid:Amount_FinancialFlow_Gross_Disbursement_CRSTypeOfFlow10_CRSTypeOfFinance110_CRSCooperationModalityA02_CRSPurposeCode12220_Nominal",
+                "roles": [
+                  "financingProvider",
+                  "financingRecipient"
+                ],
+                "observation_count": 0
+              },
+              {
+                "ref": "dcid:Amount_FinancialFlow_Gross_Disbursement_CRSTypeOfFlow10_CRSTypeOfFinance110_CRSCooperationModalityB01_CRSPurposeCode12220_Nominal",
+                "roles": [
+                  "financingProvider",
+                  "financingRecipient"
+                ],
+                "observation_count": 6
+              },
+              {
+                "ref": "dcid:Amount_FinancialFlow_Gross_Disbursement_CRSTypeOfFlow10_CRSTypeOfFinance110_CRSCooperationModalityB031_CRSPurposeCode12220_Nominal",
+                "roles": [
+                  "financingProvider",
+                  "financingRecipient"
+                ],
+                "observation_count": 0
+              },
+              {
+                "ref": "dcid:Amount_FinancialFlow_Gross_Disbursement_CRSTypeOfFlow10_CRSTypeOfFinance110_CRSCooperationModalityB032_CRSPurposeCode12220_Nominal",
+                "roles": [
+                  "financingProvider",
+                  "financingRecipient"
+                ],
+                "observation_count": 0
+              },
+              {
+                "ref": "dcid:Amount_FinancialFlow_Gross_Disbursement_CRSTypeOfFlow10_CRSTypeOfFinance110_CRSCooperationModalityB033_CRSPurposeCode12220_Nominal",
+                "roles": [
+                  "financingProvider",
+                  "financingRecipient"
+                ],
+                "observation_count": 0
+              },
+              {
+                "ref": "dcid:Amount_FinancialFlow_Gross_Disbursement_CRSTypeOfFlow10_CRSTypeOfFinance110_CRSCooperationModalityB03_CRSPurposeCode12220_Nominal",
+                "roles": [
+                  "financingProvider",
+                  "financingRecipient"
+                ],
+                "observation_count": 1
+              },
+              {
+                "ref": "dcid:Amount_FinancialFlow_Gross_Disbursement_CRSTypeOfFlow10_CRSTypeOfFinance110_CRSCooperationModalityB04_CRSPurposeCode12220_Nominal",
+                "roles": [
+                  "financingProvider",
+                  "financingRecipient"
+                ],
+                "observation_count": 0
+              },
+              {
+                "ref": "dcid:Amount_FinancialFlow_Gross_Disbursement_CRSTypeOfFlow10_CRSTypeOfFinance110_CRSCooperationModalityC01_CRSPurposeCode12220_Nominal",
+                "roles": [
+                  "financingProvider",
+                  "financingRecipient"
+                ],
+                "observation_count": 7
+              },
+              {
+                "ref": "dcid:Amount_FinancialFlow_Gross_Disbursement_CRSTypeOfFlow10_CRSTypeOfFinance110_CRSCooperationModalityD01_CRSPurposeCode12220_Nominal",
+                "roles": [
+                  "financingProvider",
+                  "financingRecipient"
+                ],
+                "observation_count": 0
+              },
+              {
+                "ref": "dcid:Amount_FinancialFlow_Gross_Disbursement_CRSTypeOfFlow10_CRSTypeOfFinance110_CRSCooperationModalityD02_CRSPurposeCode12220_Nominal",
+                "roles": [
+                  "financingProvider",
+                  "financingRecipient"
+                ],
+                "observation_count": 1
+              },
+              {
+                "ref": "dcid:Amount_FinancialFlow_Gross_Disbursement_CRSTypeOfFlow10_CRSTypeOfFinance110_CRSCooperationModalityE01_CRSPurposeCode12220_Nominal",
+                "roles": [
+                  "financingProvider",
+                  "financingRecipient"
+                ],
+                "observation_count": 0
+              },
+              {
+                "ref": "dcid:Amount_FinancialFlow_Gross_Disbursement_CRSTypeOfFlow10_CRSTypeOfFinance110_CRSCooperationModalityE02_CRSPurposeCode12220_Nominal",
+                "roles": [
+                  "financingProvider",
+                  "financingRecipient"
+                ],
+                "observation_count": 0
+              },
+              {
+                "ref": "dcid:Amount_FinancialFlow_Gross_Disbursement_CRSTypeOfFlow10_CRSTypeOfFinance110_CRSCooperationModalityG01_CRSPurposeCode12220_Nominal",
+                "roles": [
+                  "financingProvider",
+                  "financingRecipient"
+                ],
+                "observation_count": 0
+              },
+              {
+                "ref": "dcid:Amount_FinancialFlow_Gross_Disbursement_CRSTypeOfFlow10_CRSTypeOfFinance110_CRSPurposeCode12220_Nominal",
+                "roles": [
+                  "financingProvider",
+                  "financingRecipient"
+                ],
+                "observation_count": 15
+              },
+              {
+                "ref": "dcid:Amount_FinancialFlow_Gross_Disbursement_CRSTypeOfFlow10_CRSTypeOfFinance210_CRSCooperationModalityC01_CRSPurposeCode12220_Nominal",
+                "roles": [
+                  "financingProvider",
+                  "financingRecipient"
+                ],
+                "observation_count": 0
+              },
+              {
+                "ref": "dcid:Amount_FinancialFlow_Gross_Disbursement_CRSTypeOfFlow10_CRSTypeOfFinance421_CRSCooperationModalityA01_CRSPurposeCode12220_Nominal",
+                "roles": [
+                  "financingProvider",
+                  "financingRecipient"
+                ],
+                "observation_count": 0
+              },
+              {
+                "ref": "dcid:Amount_FinancialFlow_Gross_Disbursement_CRSTypeOfFlow10_CRSTypeOfFinance421_CRSCooperationModalityA02_CRSPurposeCode12220_Nominal",
+                "roles": [
+                  "financingProvider",
+                  "financingRecipient"
+                ],
+                "observation_count": 0
+              },
+              {
+                "ref": "dcid:Amount_FinancialFlow_Gross_Disbursement_CRSTypeOfFlow10_CRSTypeOfFinance421_CRSCooperationModalityC01_CRSPurposeCode12220_Nominal",
+                "roles": [
+                  "financingProvider",
+                  "financingRecipient"
+                ],
+                "observation_count": 0
+              },
+              {
+                "ref": "dcid:Amount_FinancialFlow_Gross_Disbursement_CRSTypeOfFlow10_CRSTypeOfFinance421_CRSPurposeCode12220_Nominal",
+                "roles": [
+                  "financingProvider",
+                  "financingRecipient"
+                ],
+                "observation_count": 0
+              },
+              {
+                "ref": "dcid:Amount_FinancialFlow_Gross_Disbursement_CRSTypeOfFlow10_CRSTypeOfFinance510_CRSCooperationModalityC01_CRSPurposeCode12220_Nominal",
+                "roles": [
+                  "financingProvider",
+                  "financingRecipient"
+                ],
+                "observation_count": 0
+              },
+              {
+                "ref": "dcid:Amount_FinancialFlow_Gross_Disbursement_CRSTypeOfFlow10_CRSTypeOfFinance520_CRSCooperationModalityC01_CRSPurposeCode12220_Nominal",
+                "roles": [
+                  "financingProvider",
+                  "financingRecipient"
+                ],
+                "observation_count": 0
+              }
+            ],
+            "family_member_count": 21,
+            "family_member_digest": "9fd3643bbde505d9542fd3d090ddd549349765d12b6bad95b17271cbf297ea8c",
+            "frame_grammar_version": "1.1.0",
+            "origin_catalogue_build_id": "20261011T194155Z-80081f08",
+            "served_from": "head",
+            "confirmed_at": "2026-12-05T08:35:26.729377+00:00"
+          },
+          "warnings": [
+            {
+              "code": "processing_level_undeclared",
+              "severity": "info",
+              "message": "A source StatVar lacks a processing-level declaration; the citation credits the source and omits the processing qualifier."
+            }
+          ],
+          "diagnostics": [
+            {
+              "code": "processing_level_undeclared",
+              "severity": "info",
+              "message": "A source StatVar lacks a processing-level declaration; the citation credits the source and omits the processing qualifier."
+            }
+          ],
+          "artifacts": [
+            {
+              "artifact_digest": "sha256:4fd0900fc89929efc791ce0facd386812bc434dba338694a66fffac8621494ad",
+              "rendering": {
+                "bundle": false,
+                "format": "parquet",
+                "layout": "frame",
+                "without_party_totals": true
+              },
+              "bytes": 5195,
+              "media_type": "application/vnd.apache.parquet",
+              "created_at": "2026-11-23T16:49:11.430841+00:00",
+              "tier": "working",
+              "url": "/api/datasets/spec_774d6c001a6250aa67ca676ab067895e/cv_b92d94774702c7f05f2075d0b03dd756/files/sha256:4fd0900fc89929efc791ce0facd386812bc434dba338694a66fffac8621494ad"
+            },
+            {
+              "artifact_digest": "sha256:07984a96eaf8ee637fe15bf13f2b0d9160a6378d3fa1efae2e71cf0e20115dff",
+              "rendering": {
+                "statistics": "series"
+              },
+              "bytes": 5981,
+              "media_type": "application/vnd.apache.parquet",
+              "created_at": "2026-10-08T08:43:31.704442+00:00",
+              "tier": "working",
+              "url": "/api/datasets/spec_774d6c001a6250aa67ca676ab067895e/cv_b92d94774702c7f05f2075d0b03dd756/files/sha256:07984a96eaf8ee637fe15bf13f2b0d9160a6378d3fa1efae2e71cf0e20115dff"
+            }
+          ],
+          "series_count": 5,
+          "output_options": {
+            "capability_version": "dset_c8880e9f19fef787",
+            "columns": [
+              {
+                "name": "stat_var",
+                "kind": "grain",
+                "droppable": false,
+                "distinct": 5
+              },
+              {
+                "name": "financingProvider",
+                "kind": "role",
+                "droppable": false,
+                "distinct": 1
+              },
+              {
+                "name": "financingRecipient",
+                "kind": "role",
+                "droppable": false,
+                "distinct": 1
+              },
+              {
+                "name": "time_period",
+                "kind": "grain",
+                "droppable": false,
+                "distinct": 27
+              },
+              {
+                "name": "value",
+                "kind": "value",
+                "droppable": true
+              },
+              {
+                "name": "unit",
+                "kind": "unit",
+                "droppable": false,
+                "distinct": 1
+              },
+              {
+                "name": "measurementMethod",
+                "kind": "facet",
+                "droppable": true,
+                "distinct": 1
+              },
+              {
+                "name": "provenance",
+                "kind": "facet",
+                "droppable": false,
+                "distinct": 1
+              },
+              {
+                "name": "status",
+                "kind": "status",
+                "droppable": true
+              }
+            ],
+            "formats": [
+              {
+                "name": "csv",
+                "state": "available"
+              },
+              {
+                "name": "xlsx",
+                "state": "available"
+              },
+              {
+                "name": "parquet",
+                "state": "available"
+              }
+            ],
+            "bundle": {
+              "state": "available"
+            },
+            "enrichments": [
+              {
+                "column": "financingProvider",
+                "field": "iso3",
+                "token": "financingProvider_iso3",
+                "state": "available",
+                "coverage": {
+                  "entities": 1,
+                  "covered": 1
+                },
+                "missing": [],
+                "truncated": false,
+                "in_long_layout": false
+              },
+              {
+                "column": "financingProvider",
+                "field": "iso2",
+                "token": "financingProvider_iso2",
+                "state": "available",
+                "coverage": {
+                  "entities": 1,
+                  "covered": 1
+                },
+                "missing": [],
+                "truncated": false,
+                "in_long_layout": false
+              },
+              {
+                "column": "financingProvider",
+                "field": "label",
+                "token": "financingProvider_label",
+                "state": "available",
+                "coverage": {
+                  "entities": 1,
+                  "covered": 1
+                },
+                "missing": [],
+                "truncated": false,
+                "in_long_layout": true
+              },
+              {
+                "column": "financingProvider",
+                "field": "type",
+                "token": "financingProvider_type",
+                "state": "available",
+                "coverage": {
+                  "entities": 1,
+                  "covered": 1
+                },
+                "missing": [],
+                "truncated": false,
+                "in_long_layout": false
+              },
+              {
+                "column": "financingProvider",
+                "field": "party_kind",
+                "token": "financingProvider_party_kind",
+                "state": "available",
+                "coverage": {
+                  "entities": 1,
+                  "covered": 1
+                },
+                "missing": [],
+                "truncated": false,
+                "in_long_layout": true
+              },
+              {
+                "column": "financingProvider",
+                "field": "party_class",
+                "token": "financingProvider_party_class",
+                "state": "available",
+                "coverage": {
+                  "entities": 1,
+                  "covered": 1
+                },
+                "missing": [],
+                "truncated": false,
+                "in_long_layout": true
+              },
+              {
+                "column": "financingProvider",
+                "field": "party_whole",
+                "token": "financingProvider_party_whole",
+                "state": "available",
+                "coverage": {
+                  "entities": 1,
+                  "covered": 1
+                },
+                "missing": [],
+                "truncated": false,
+                "in_long_layout": true
+              },
+              {
+                "column": "financingRecipient",
+                "field": "iso3",
+                "token": "financingRecipient_iso3",
+                "state": "available",
+                "coverage": {
+                  "entities": 1,
+                  "covered": 1
+                },
+                "missing": [],
+                "truncated": false,
+                "in_long_layout": false
+              },
+              {
+                "column": "financingRecipient",
+                "field": "iso2",
+                "token": "financingRecipient_iso2",
+                "state": "available",
+                "coverage": {
+                  "entities": 1,
+                  "covered": 1
+                },
+                "missing": [],
+                "truncated": false,
+                "in_long_layout": false
+              },
+              {
+                "column": "financingRecipient",
+                "field": "label",
+                "token": "financingRecipient_label",
+                "state": "available",
+                "coverage": {
+                  "entities": 1,
+                  "covered": 1
+                },
+                "missing": [],
+                "truncated": false,
+                "in_long_layout": true
+              },
+              {
+                "column": "financingRecipient",
+                "field": "type",
+                "token": "financingRecipient_type",
+                "state": "available",
+                "coverage": {
+                  "entities": 1,
+                  "covered": 1
+                },
+                "missing": [],
+                "truncated": false,
+                "in_long_layout": false
+              },
+              {
+                "column": "financingRecipient",
+                "field": "party_kind",
+                "token": "financingRecipient_party_kind",
+                "state": "available",
+                "coverage": {
+                  "entities": 1,
+                  "covered": 1
+                },
+                "missing": [],
+                "truncated": false,
+                "in_long_layout": true
+              },
+              {
+                "column": "financingRecipient",
+                "field": "party_class",
+                "token": "financingRecipient_party_class",
+                "state": "available",
+                "coverage": {
+                  "entities": 1,
+                  "covered": 1
+                },
+                "missing": [],
+                "truncated": false,
+                "in_long_layout": true
+              },
+              {
+                "column": "financingRecipient",
+                "field": "party_whole",
+                "token": "financingRecipient_party_whole",
+                "state": "available",
+                "coverage": {
+                  "entities": 1,
+                  "covered": 1
+                },
+                "missing": [],
+                "truncated": false,
+                "in_long_layout": true
+              }
+            ],
+            "long_layout_defaults": [
+              "financingProvider_label",
+              "financingProvider_kind",
+              "financingRecipient_label",
+              "financingRecipient_kind"
+            ],
+            "long_layout_totals": [],
+            "pivots": [
+              {
+                "index": "stat_var",
+                "columns": "time_period",
+                "state": "available",
+                "width": 28,
+                "cells": 140
+              },
+              {
+                "index": "time_period",
+                "columns": "stat_var",
+                "state": "available",
+                "width": 6,
+                "cells": 162
+              }
+            ],
+            "groupby": {
+              "state": "available",
+              "axes": [
+                {
+                  "name": "crsCooperationModality"
+                },
+                {
+                  "name": "crsPurpose"
+                },
+                {
+                  "name": "crsTypeOfFinance"
+                },
+                {
+                  "name": "crsTypeOfFlow"
+                }
+              ]
+            }
+          },
+          "series_coverage_stamp": "f11c1f2dee6ecfc2b065184da77b9afd858c338afc975b60aa45e64cccef65ae",
+          "retention": {
+            "pinned": true
+          }
+        }
+      }
+    },
+    {
+      "request": {
+        "method": "GET",
+        "origin_path": "/api/datasets/spec_774d6c001a6250aa67ca676ab067895e/cv_b92d94774702c7f05f2075d0b03dd756/files/sha256:4fd0900fc89929efc791ce0facd386812bc434dba338694a66fffac8621494ad"
+      },
+      "response": {
+        "status": 302,
+        "headers": {
+          "content-type": "text/html",
+          "location": "https://storage.googleapis.com/dev-fin-observatory-datasets-working/sha256%3A4fd0900fc89929efc791ce0facd386812bc434dba338694a66fffac8621494ad?X-Goog-Signature=redacted",
+          "x-dfo-trace-id": "c715942d16a54acf9040c134a21189ac"
+        }
+      }
+    },
+    {
+      "request": {
+        "method": "GET",
+        "url": "https://storage.googleapis.com/dev-fin-observatory-datasets-working/sha256%3A4fd0900fc89929efc791ce0facd386812bc434dba338694a66fffac8621494ad?X-Goog-Signature=redacted"
+      },
+      "response": {
+        "status": 200,
+        "headers": {
+          "content-type": "application/vnd.apache.parquet"
+        },
+        "body_file": "fetch-spec-frame-layout.parquet"
+      }
+    }
+  ],
+  "expect": [
+    {
+      "dataset": {
+        "rows": 30,
+        "columns": [
+          "time_period",
+          "financingProvider",
+          "financingRecipient",
+          "stat_var_crsPurpose",
+          "value",
+          "unit",
+          "stat_var_crsTypeOfFlow",
+          "provenance",
+          "stat_var_crsCooperationModality",
+          "measurementMethod",
+          "status",
+          "stat_var_crsTypeOfFinance",
+          "stat_var"
+        ],
+        "complete": true,
+        "members": [
+          {
+            "parts": [],
+            "spec_id": "spec_774d6c001a6250aa67ca676ab067895e",
+            "content_version": "cv_b92d94774702c7f05f2075d0b03dd756",
+            "sentence": "Germany's gross ODA disbursements to Nigeria for basic health care, 1995 to 2024. Current US dollars · OECD Creditor Reporting System (CRS)."
+          }
+        ],
+        "missing": []
+      }
+    }
+  ]
+}

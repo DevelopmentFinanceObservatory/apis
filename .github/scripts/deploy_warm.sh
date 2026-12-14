@@ -53,7 +53,7 @@
 #   REVISION     the revision to probe -- required
 #   PROBE_TAG    the Cloud Run traffic tag on REVISION -- required
 #   REQUIRE_PROBE
-#                `true` in production: every route must answer 200 within its
+#                `true` in production and v2. Each required route must answer 200 within its
 #                deadline, so `slow`, `forbidden` and `unavailable` end as
 #                `error` and the deploy stops before traffic moves. Optional,
 #                defaults to `false`, where those outcomes warn and the

@@ -30,7 +30,7 @@ Each API surface, along with storage and composition, has a package in `src/`. T
 
 ## Getting started
 
-The test suite runs offline against recorded fixtures and works without cloud access. You need Python 3.12 through [uv](https://docs.astral.sh/uv/), the [`just`](https://just.systems) command runner, Docker, and a clone of [spec-kit](https://github.com/DevelopmentFinanceObservatory/spec-kit) beside this checkout (`../dfo-spec-kit`) at the commit `pyproject.toml` pins.
+The test suite runs offline against recorded fixtures and works without cloud access. You need Python 3.12 through [uv](https://docs.astral.sh/uv/), the [`just`](https://just.systems) command runner, and Docker. The contract fixtures are in this checkout.
 
 ```bash
 just setup    # env file, dependencies, pre-commit hooks

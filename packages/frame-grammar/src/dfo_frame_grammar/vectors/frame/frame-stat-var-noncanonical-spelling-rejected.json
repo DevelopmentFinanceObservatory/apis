@@ -1,0 +1,22 @@
+{
+  "format_version": 2,
+  "name": "frame-stat-var-noncanonical-spelling-rejected",
+  "description": "A stat_var cell spelled as an unprefixed dcid, rather than the grammar's one canonical dcid:-prefixed reference, is refused rather than accepted as a second spelling of the same variable.",
+  "kind": "frame",
+  "classification": "negative",
+  "coverage": [
+    "cell-domains.stat-var-spelling"
+  ],
+  "role_keys": [
+    "provider"
+  ],
+  "rows": [
+    {
+      "stat_var": "MalariaGrantDisbursements",
+      "provider": "country/FRA",
+      "time_period": "2015",
+      "value": 1000
+    }
+  ],
+  "failure_category": "schema_violation"
+}

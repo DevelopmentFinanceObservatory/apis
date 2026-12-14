@@ -1,0 +1,1276 @@
+{
+  "format_version": 1,
+  "rule": "publication",
+  "vectors": [
+    {
+      "name": "live-replace-keeps-slots",
+      "description": "Replacing a live share's cards keeps its slots, so each slot's embed and data URLs draw the new card.",
+      "steps": [
+        {
+          "op": "share",
+          "share": "tile",
+          "kind": "canvas",
+          "latest": true,
+          "cards": [
+            "cmp_a",
+            "cmp_b"
+          ]
+        },
+        {
+          "op": "replace",
+          "share": "tile",
+          "cards": [
+            "cmp_c",
+            "cmp_d"
+          ],
+          "write_token": "held"
+        }
+      ],
+      "outcomes": [
+        {
+          "share": {
+            "kind": "canvas",
+            "latest": true,
+            "slots": [
+              {
+                "slot": 1,
+                "card": "cmp_a"
+              },
+              {
+                "slot": 2,
+                "card": "cmp_b"
+              }
+            ]
+          }
+        },
+        {
+          "share": {
+            "kind": "canvas",
+            "latest": true,
+            "slots": [
+              {
+                "slot": 1,
+                "card": "cmp_c"
+              },
+              {
+                "slot": 2,
+                "card": "cmp_d"
+              }
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "live-replace-with-fewer-cards",
+      "description": "A replacement with fewer cards leaves the later slots empty, and a later one with more fills them again, under the same URLs.",
+      "steps": [
+        {
+          "op": "share",
+          "share": "tile",
+          "kind": "canvas",
+          "latest": true,
+          "cards": [
+            "cmp_a",
+            "cmp_b",
+            "cmp_c"
+          ]
+        },
+        {
+          "op": "replace",
+          "share": "tile",
+          "cards": [
+            "cmp_d"
+          ],
+          "write_token": "held"
+        },
+        {
+          "op": "replace",
+          "share": "tile",
+          "cards": [
+            "cmp_a",
+            "cmp_b",
+            "cmp_e"
+          ],
+          "write_token": "held"
+        }
+      ],
+      "outcomes": [
+        {
+          "share": {
+            "kind": "canvas",
+            "latest": true,
+            "slots": [
+              {
+                "slot": 1,
+                "card": "cmp_a"
+              },
+              {
+                "slot": 2,
+                "card": "cmp_b"
+              },
+              {
+                "slot": 3,
+                "card": "cmp_c"
+              }
+            ]
+          }
+        },
+        {
+          "share": {
+            "kind": "canvas",
+            "latest": true,
+            "slots": [
+              {
+                "slot": 1,
+                "card": "cmp_d"
+              },
+              {
+                "slot": 2,
+                "card": null
+              },
+              {
+                "slot": 3,
+                "card": null
+              }
+            ]
+          }
+        },
+        {
+          "share": {
+            "kind": "canvas",
+            "latest": true,
+            "slots": [
+              {
+                "slot": 1,
+                "card": "cmp_a"
+              },
+              {
+                "slot": 2,
+                "card": "cmp_b"
+              },
+              {
+                "slot": 3,
+                "card": "cmp_e"
+              }
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "card-share-with-two-cards-refused",
+      "description": "A card share holds exactly one card, so creating one with two is refused and creates nothing.",
+      "steps": [
+        {
+          "op": "share",
+          "share": "tile",
+          "kind": "card",
+          "latest": true,
+          "cards": [
+            "cmp_a",
+            "cmp_b"
+          ]
+        },
+        {
+          "op": "read",
+          "share": "tile"
+        }
+      ],
+      "outcomes": [
+        {
+          "error": "request_invalid"
+        },
+        {
+          "error": "not_found"
+        }
+      ]
+    },
+    {
+      "name": "card-replace-with-two-cards-is-canvas",
+      "description": "A share created with one card and no `kind` is a card share. Replacing its card with none is refused, since a card share holds exactly one, and replacing it with two makes it a canvas share, which a later replacement with one card leaves a canvas.",
+      "steps": [
+        {
+          "op": "share",
+          "share": "tile",
+          "latest": true,
+          "cards": [
+            "cmp_a"
+          ]
+        },
+        {
+          "op": "replace",
+          "share": "tile",
+          "cards": [],
+          "write_token": "held"
+        },
+        {
+          "op": "replace",
+          "share": "tile",
+          "cards": [
+            "cmp_b",
+            "cmp_c"
+          ],
+          "write_token": "held"
+        },
+        {
+          "op": "replace",
+          "share": "tile",
+          "cards": [
+            "cmp_d"
+          ],
+          "write_token": "held"
+        },
+        {
+          "op": "read",
+          "share": "tile"
+        }
+      ],
+      "outcomes": [
+        {
+          "share": {
+            "kind": "card",
+            "latest": true,
+            "slots": [
+              {
+                "slot": 1,
+                "card": "cmp_a"
+              }
+            ]
+          }
+        },
+        {
+          "error": "request_invalid"
+        },
+        {
+          "share": {
+            "kind": "canvas",
+            "latest": true,
+            "slots": [
+              {
+                "slot": 1,
+                "card": "cmp_b"
+              },
+              {
+                "slot": 2,
+                "card": "cmp_c"
+              }
+            ]
+          }
+        },
+        {
+          "share": {
+            "kind": "canvas",
+            "latest": true,
+            "slots": [
+              {
+                "slot": 1,
+                "card": "cmp_d"
+              },
+              {
+                "slot": 2,
+                "card": null
+              }
+            ]
+          }
+        },
+        {
+          "share": {
+            "kind": "canvas",
+            "latest": true,
+            "slots": [
+              {
+                "slot": 1,
+                "card": "cmp_d"
+              },
+              {
+                "slot": 2,
+                "card": null
+              }
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "share-without-kind-with-several-cards-is-canvas",
+      "description": "A share created with no `kind` is a card share when it holds one card and a canvas share when it holds more, so a creation with two cards is a canvas, and a replacement with three is accepted.",
+      "steps": [
+        {
+          "op": "share",
+          "share": "board",
+          "latest": true,
+          "cards": [
+            "cmp_a",
+            "cmp_b"
+          ]
+        },
+        {
+          "op": "replace",
+          "share": "board",
+          "cards": [
+            "cmp_c",
+            "cmp_d",
+            "cmp_e"
+          ],
+          "write_token": "held"
+        }
+      ],
+      "outcomes": [
+        {
+          "share": {
+            "kind": "canvas",
+            "latest": true,
+            "slots": [
+              {
+                "slot": 1,
+                "card": "cmp_a"
+              },
+              {
+                "slot": 2,
+                "card": "cmp_b"
+              }
+            ]
+          }
+        },
+        {
+          "share": {
+            "kind": "canvas",
+            "latest": true,
+            "slots": [
+              {
+                "slot": 1,
+                "card": "cmp_c"
+              },
+              {
+                "slot": 2,
+                "card": "cmp_d"
+              },
+              {
+                "slot": 3,
+                "card": "cmp_e"
+              }
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "canvas-share-with-no-cards",
+      "description": "A canvas share may hold no cards, and a later replacement fills its slots.",
+      "steps": [
+        {
+          "op": "share",
+          "share": "board",
+          "kind": "canvas",
+          "latest": true,
+          "cards": []
+        },
+        {
+          "op": "replace",
+          "share": "board",
+          "cards": [
+            "cmp_a"
+          ],
+          "write_token": "held"
+        }
+      ],
+      "outcomes": [
+        {
+          "share": {
+            "kind": "canvas",
+            "latest": true,
+            "slots": []
+          }
+        },
+        {
+          "share": {
+            "kind": "canvas",
+            "latest": true,
+            "slots": [
+              {
+                "slot": 1,
+                "card": "cmp_a"
+              }
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "canvas-with-25-cards-refused",
+      "description": "A canvas share holds at most 24 cards, so creating one with 25 is refused and creates nothing, and one with 24 is created.",
+      "steps": [
+        {
+          "op": "share",
+          "share": "board",
+          "kind": "canvas",
+          "latest": false,
+          "cards": [
+            "cmp_1",
+            "cmp_2",
+            "cmp_3",
+            "cmp_4",
+            "cmp_5",
+            "cmp_6",
+            "cmp_7",
+            "cmp_8",
+            "cmp_9",
+            "cmp_10",
+            "cmp_11",
+            "cmp_12",
+            "cmp_13",
+            "cmp_14",
+            "cmp_15",
+            "cmp_16",
+            "cmp_17",
+            "cmp_18",
+            "cmp_19",
+            "cmp_20",
+            "cmp_21",
+            "cmp_22",
+            "cmp_23",
+            "cmp_24",
+            "cmp_25"
+          ]
+        },
+        {
+          "op": "read",
+          "share": "board"
+        },
+        {
+          "op": "share",
+          "share": "board",
+          "kind": "canvas",
+          "latest": false,
+          "cards": [
+            "cmp_1",
+            "cmp_2",
+            "cmp_3",
+            "cmp_4",
+            "cmp_5",
+            "cmp_6",
+            "cmp_7",
+            "cmp_8",
+            "cmp_9",
+            "cmp_10",
+            "cmp_11",
+            "cmp_12",
+            "cmp_13",
+            "cmp_14",
+            "cmp_15",
+            "cmp_16",
+            "cmp_17",
+            "cmp_18",
+            "cmp_19",
+            "cmp_20",
+            "cmp_21",
+            "cmp_22",
+            "cmp_23",
+            "cmp_24"
+          ]
+        }
+      ],
+      "outcomes": [
+        {
+          "error": "request_invalid"
+        },
+        {
+          "error": "not_found"
+        },
+        {
+          "share": {
+            "kind": "canvas",
+            "latest": false,
+            "slots": [
+              {
+                "slot": 1,
+                "card": "cmp_1"
+              },
+              {
+                "slot": 2,
+                "card": "cmp_2"
+              },
+              {
+                "slot": 3,
+                "card": "cmp_3"
+              },
+              {
+                "slot": 4,
+                "card": "cmp_4"
+              },
+              {
+                "slot": 5,
+                "card": "cmp_5"
+              },
+              {
+                "slot": 6,
+                "card": "cmp_6"
+              },
+              {
+                "slot": 7,
+                "card": "cmp_7"
+              },
+              {
+                "slot": 8,
+                "card": "cmp_8"
+              },
+              {
+                "slot": 9,
+                "card": "cmp_9"
+              },
+              {
+                "slot": 10,
+                "card": "cmp_10"
+              },
+              {
+                "slot": 11,
+                "card": "cmp_11"
+              },
+              {
+                "slot": 12,
+                "card": "cmp_12"
+              },
+              {
+                "slot": 13,
+                "card": "cmp_13"
+              },
+              {
+                "slot": 14,
+                "card": "cmp_14"
+              },
+              {
+                "slot": 15,
+                "card": "cmp_15"
+              },
+              {
+                "slot": 16,
+                "card": "cmp_16"
+              },
+              {
+                "slot": 17,
+                "card": "cmp_17"
+              },
+              {
+                "slot": 18,
+                "card": "cmp_18"
+              },
+              {
+                "slot": 19,
+                "card": "cmp_19"
+              },
+              {
+                "slot": 20,
+                "card": "cmp_20"
+              },
+              {
+                "slot": 21,
+                "card": "cmp_21"
+              },
+              {
+                "slot": 22,
+                "card": "cmp_22"
+              },
+              {
+                "slot": 23,
+                "card": "cmp_23"
+              },
+              {
+                "slot": 24,
+                "card": "cmp_24"
+              }
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "snapshot-card-replace-with-two-cards-refused",
+      "description": "A replacement is checked for its token, then for a live share, so a snapshot card share replaced with two cards refuses `write_token_invalid` with another token and `share_not_replaceable` with its own, and stays a card share holding its one card.",
+      "steps": [
+        {
+          "op": "share",
+          "share": "figure",
+          "latest": false,
+          "cards": [
+            "cmp_a"
+          ]
+        },
+        {
+          "op": "replace",
+          "share": "figure",
+          "cards": [
+            "cmp_b",
+            "cmp_c"
+          ],
+          "write_token": "other"
+        },
+        {
+          "op": "replace",
+          "share": "figure",
+          "cards": [
+            "cmp_b",
+            "cmp_c"
+          ],
+          "write_token": "held"
+        },
+        {
+          "op": "read",
+          "share": "figure"
+        }
+      ],
+      "outcomes": [
+        {
+          "share": {
+            "kind": "card",
+            "latest": false,
+            "slots": [
+              {
+                "slot": 1,
+                "card": "cmp_a"
+              }
+            ]
+          }
+        },
+        {
+          "error": "write_token_invalid"
+        },
+        {
+          "error": "share_not_replaceable"
+        },
+        {
+          "share": {
+            "kind": "card",
+            "latest": false,
+            "slots": [
+              {
+                "slot": 1,
+                "card": "cmp_a"
+              }
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "replace-with-25-cards-refused-first",
+      "description": "A request carries at most 24 cards, and the limit is checked before the share is looked up, its token checked or its mode, so a replacement of a snapshot with 25 cards is refused with `request_invalid` without a token, with another one or with its own, and so is one of a share that does not exist.",
+      "steps": [
+        {
+          "op": "share",
+          "share": "figure",
+          "latest": false,
+          "cards": [
+            "cmp_a"
+          ]
+        },
+        {
+          "op": "replace",
+          "share": "figure",
+          "cards": [
+            "cmp_1",
+            "cmp_2",
+            "cmp_3",
+            "cmp_4",
+            "cmp_5",
+            "cmp_6",
+            "cmp_7",
+            "cmp_8",
+            "cmp_9",
+            "cmp_10",
+            "cmp_11",
+            "cmp_12",
+            "cmp_13",
+            "cmp_14",
+            "cmp_15",
+            "cmp_16",
+            "cmp_17",
+            "cmp_18",
+            "cmp_19",
+            "cmp_20",
+            "cmp_21",
+            "cmp_22",
+            "cmp_23",
+            "cmp_24",
+            "cmp_25"
+          ]
+        },
+        {
+          "op": "replace",
+          "share": "figure",
+          "cards": [
+            "cmp_1",
+            "cmp_2",
+            "cmp_3",
+            "cmp_4",
+            "cmp_5",
+            "cmp_6",
+            "cmp_7",
+            "cmp_8",
+            "cmp_9",
+            "cmp_10",
+            "cmp_11",
+            "cmp_12",
+            "cmp_13",
+            "cmp_14",
+            "cmp_15",
+            "cmp_16",
+            "cmp_17",
+            "cmp_18",
+            "cmp_19",
+            "cmp_20",
+            "cmp_21",
+            "cmp_22",
+            "cmp_23",
+            "cmp_24",
+            "cmp_25"
+          ],
+          "write_token": "other"
+        },
+        {
+          "op": "replace",
+          "share": "figure",
+          "cards": [
+            "cmp_1",
+            "cmp_2",
+            "cmp_3",
+            "cmp_4",
+            "cmp_5",
+            "cmp_6",
+            "cmp_7",
+            "cmp_8",
+            "cmp_9",
+            "cmp_10",
+            "cmp_11",
+            "cmp_12",
+            "cmp_13",
+            "cmp_14",
+            "cmp_15",
+            "cmp_16",
+            "cmp_17",
+            "cmp_18",
+            "cmp_19",
+            "cmp_20",
+            "cmp_21",
+            "cmp_22",
+            "cmp_23",
+            "cmp_24",
+            "cmp_25"
+          ],
+          "write_token": "held"
+        },
+        {
+          "op": "replace",
+          "share": "missing",
+          "cards": [
+            "cmp_1",
+            "cmp_2",
+            "cmp_3",
+            "cmp_4",
+            "cmp_5",
+            "cmp_6",
+            "cmp_7",
+            "cmp_8",
+            "cmp_9",
+            "cmp_10",
+            "cmp_11",
+            "cmp_12",
+            "cmp_13",
+            "cmp_14",
+            "cmp_15",
+            "cmp_16",
+            "cmp_17",
+            "cmp_18",
+            "cmp_19",
+            "cmp_20",
+            "cmp_21",
+            "cmp_22",
+            "cmp_23",
+            "cmp_24",
+            "cmp_25"
+          ],
+          "write_token": "held"
+        },
+        {
+          "op": "read",
+          "share": "figure"
+        }
+      ],
+      "outcomes": [
+        {
+          "share": {
+            "kind": "card",
+            "latest": false,
+            "slots": [
+              {
+                "slot": 1,
+                "card": "cmp_a"
+              }
+            ]
+          }
+        },
+        {
+          "error": "request_invalid"
+        },
+        {
+          "error": "request_invalid"
+        },
+        {
+          "error": "request_invalid"
+        },
+        {
+          "error": "request_invalid"
+        },
+        {
+          "share": {
+            "kind": "card",
+            "latest": false,
+            "slots": [
+              {
+                "slot": 1,
+                "card": "cmp_a"
+              }
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "tokenless-share-with-two-cards-is-canvas",
+      "description": "A share created with no write token, as the import stores a legacy guest share, is a canvas share when it holds more than one card, so one with two cards is a canvas whether it names no `kind` or names `card`, and holds both.",
+      "steps": [
+        {
+          "op": "share",
+          "share": "guest",
+          "latest": true,
+          "cards": [
+            "cmp_a",
+            "cmp_b"
+          ],
+          "tokenless": true
+        },
+        {
+          "op": "share",
+          "share": "legacy",
+          "kind": "card",
+          "latest": true,
+          "cards": [
+            "cmp_a",
+            "cmp_b"
+          ],
+          "tokenless": true
+        }
+      ],
+      "outcomes": [
+        {
+          "share": {
+            "kind": "canvas",
+            "latest": true,
+            "slots": [
+              {
+                "slot": 1,
+                "card": "cmp_a"
+              },
+              {
+                "slot": 2,
+                "card": "cmp_b"
+              }
+            ]
+          }
+        },
+        {
+          "share": {
+            "kind": "canvas",
+            "latest": true,
+            "slots": [
+              {
+                "slot": 1,
+                "card": "cmp_a"
+              },
+              {
+                "slot": 2,
+                "card": "cmp_b"
+              }
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "snapshot-replace-refused",
+      "description": "A snapshot cannot be replaced, even with its write token, so a cited URL draws the same figure for good.",
+      "steps": [
+        {
+          "op": "share",
+          "share": "figure",
+          "latest": false,
+          "cards": [
+            "cmp_a"
+          ]
+        },
+        {
+          "op": "replace",
+          "share": "figure",
+          "cards": [
+            "cmp_b"
+          ],
+          "write_token": "held"
+        },
+        {
+          "op": "read",
+          "share": "figure"
+        }
+      ],
+      "outcomes": [
+        {
+          "share": {
+            "kind": "card",
+            "latest": false,
+            "slots": [
+              {
+                "slot": 1,
+                "card": "cmp_a"
+              }
+            ]
+          }
+        },
+        {
+          "error": "share_not_replaceable"
+        },
+        {
+          "share": {
+            "kind": "card",
+            "latest": false,
+            "slots": [
+              {
+                "slot": 1,
+                "card": "cmp_a"
+              }
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "replace-without-token-refused",
+      "description": "Replacing a share needs its write token.",
+      "steps": [
+        {
+          "op": "share",
+          "share": "tile",
+          "latest": true,
+          "cards": [
+            "cmp_a"
+          ]
+        },
+        {
+          "op": "replace",
+          "share": "tile",
+          "cards": [
+            "cmp_b"
+          ]
+        },
+        {
+          "op": "read",
+          "share": "tile"
+        }
+      ],
+      "outcomes": [
+        {
+          "share": {
+            "kind": "card",
+            "latest": true,
+            "slots": [
+              {
+                "slot": 1,
+                "card": "cmp_a"
+              }
+            ]
+          }
+        },
+        {
+          "error": "write_token_required"
+        },
+        {
+          "share": {
+            "kind": "card",
+            "latest": true,
+            "slots": [
+              {
+                "slot": 1,
+                "card": "cmp_a"
+              }
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "replace-with-another-token-refused",
+      "description": "A write token other than the share's is refused, and the check comes before the share's mode, so a caller without the token learns nothing else.",
+      "steps": [
+        {
+          "op": "share",
+          "share": "figure",
+          "latest": false,
+          "cards": [
+            "cmp_a"
+          ]
+        },
+        {
+          "op": "replace",
+          "share": "figure",
+          "cards": [
+            "cmp_b"
+          ],
+          "write_token": "other"
+        }
+      ],
+      "outcomes": [
+        {
+          "share": {
+            "kind": "card",
+            "latest": false,
+            "slots": [
+              {
+                "slot": 1,
+                "card": "cmp_a"
+              }
+            ]
+          }
+        },
+        {
+          "error": "write_token_invalid"
+        }
+      ]
+    },
+    {
+      "name": "tokenless-share-stays-fixed",
+      "description": "A share created with no write token, as a guest's share migrates, refuses every token, so it stays as it is.",
+      "steps": [
+        {
+          "op": "share",
+          "share": "guest",
+          "latest": true,
+          "cards": [
+            "cmp_a"
+          ],
+          "tokenless": true
+        },
+        {
+          "op": "replace",
+          "share": "guest",
+          "cards": [
+            "cmp_b"
+          ],
+          "write_token": "held"
+        },
+        {
+          "op": "unshare",
+          "share": "guest",
+          "write_token": "held"
+        },
+        {
+          "op": "read",
+          "share": "guest"
+        }
+      ],
+      "outcomes": [
+        {
+          "share": {
+            "kind": "card",
+            "latest": true,
+            "slots": [
+              {
+                "slot": 1,
+                "card": "cmp_a"
+              }
+            ]
+          }
+        },
+        {
+          "error": "write_token_invalid"
+        },
+        {
+          "error": "write_token_invalid"
+        },
+        {
+          "share": {
+            "kind": "card",
+            "latest": true,
+            "slots": [
+              {
+                "slot": 1,
+                "card": "cmp_a"
+              }
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "unshare-snapshot",
+      "description": "A snapshot can be taken down with its write token, and a share taken down is gone, so a later step on it without the token is refused with `not_found`.",
+      "steps": [
+        {
+          "op": "share",
+          "share": "figure",
+          "latest": false,
+          "cards": [
+            "cmp_a"
+          ]
+        },
+        {
+          "op": "unshare",
+          "share": "figure",
+          "write_token": "held"
+        },
+        {
+          "op": "unshare",
+          "share": "figure"
+        },
+        {
+          "op": "read",
+          "share": "figure"
+        }
+      ],
+      "outcomes": [
+        {
+          "share": {
+            "kind": "card",
+            "latest": false,
+            "slots": [
+              {
+                "slot": 1,
+                "card": "cmp_a"
+              }
+            ]
+          }
+        },
+        {
+          "removed": true
+        },
+        {
+          "error": "not_found"
+        },
+        {
+          "error": "not_found"
+        }
+      ]
+    },
+    {
+      "name": "unshare-repeated-by-token-holder",
+      "description": "Taking a share down again with its write token succeeds, so a client whose first answer was lost can retry it, and the same step with another token, or a replacement with the token, is refused with `not_found`.",
+      "steps": [
+        {
+          "op": "share",
+          "share": "tile",
+          "latest": true,
+          "cards": [
+            "cmp_a"
+          ]
+        },
+        {
+          "op": "unshare",
+          "share": "tile",
+          "write_token": "held"
+        },
+        {
+          "op": "unshare",
+          "share": "tile",
+          "write_token": "held"
+        },
+        {
+          "op": "unshare",
+          "share": "tile",
+          "write_token": "other"
+        },
+        {
+          "op": "replace",
+          "share": "tile",
+          "cards": [
+            "cmp_b"
+          ],
+          "write_token": "held"
+        }
+      ],
+      "outcomes": [
+        {
+          "share": {
+            "kind": "card",
+            "latest": true,
+            "slots": [
+              {
+                "slot": 1,
+                "card": "cmp_a"
+              }
+            ]
+          }
+        },
+        {
+          "removed": true
+        },
+        {
+          "removed": true
+        },
+        {
+          "error": "not_found"
+        },
+        {
+          "error": "not_found"
+        }
+      ]
+    },
+    {
+      "name": "unshare-without-token-refused",
+      "description": "Taking a share down needs its write token.",
+      "steps": [
+        {
+          "op": "share",
+          "share": "tile",
+          "latest": true,
+          "cards": [
+            "cmp_a"
+          ]
+        },
+        {
+          "op": "unshare",
+          "share": "tile"
+        },
+        {
+          "op": "read",
+          "share": "tile"
+        }
+      ],
+      "outcomes": [
+        {
+          "share": {
+            "kind": "card",
+            "latest": true,
+            "slots": [
+              {
+                "slot": 1,
+                "card": "cmp_a"
+              }
+            ]
+          }
+        },
+        {
+          "error": "write_token_required"
+        },
+        {
+          "share": {
+            "kind": "card",
+            "latest": true,
+            "slots": [
+              {
+                "slot": 1,
+                "card": "cmp_a"
+              }
+            ]
+          }
+        }
+      ]
+    }
+  ]
+}

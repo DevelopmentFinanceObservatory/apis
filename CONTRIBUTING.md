@@ -15,14 +15,7 @@ just check    # lint, type check, workflow lint, the full test suite, and the pa
 
 `just` lists every recipe. `just setup` asks for a Gemini key and looks for one in ONE's Secret Manager. Press enter to skip it. The tests do not use the key.
 
-`just check` also runs the identity vector suite (`tests/apis/search/models/terms/test_identity_vectors.py`), which is in the `spec-kit` repository. Clone it beside this checkout:
-
-```bash
-git clone https://github.com/DevelopmentFinanceObservatory/spec-kit.git ../dfo-spec-kit
-git -C ../dfo-spec-kit checkout <rev>   # the dfo-spec-kit rev in pyproject.toml
-```
-
-`just check` and `just test` find the checkout at that path. `just check` requires the `dfo-spec-kit` revision in `pyproject.toml`, which CI also uses, and prints the checkout command if the revision differs. Set `DFO_SPEC_KIT_DIR` in a git worktree or to use a checkout elsewhere. The sibling path resolves relative to the worktree.
+`just check` runs the identity vector suite from `contract/vectors/identity/`.
 
 Running the server (`just dev`) needs Gemini and ONE's Data Commons graph, so it is not part of the contributor workflow.
 
@@ -43,7 +36,7 @@ Commit messages follow [Conventional Commits](https://www.conventionalcommits.or
 - A new API surface mounts under `/api/` and joins the list in `src/dfo_apis/app.py`. [docs/development.md](docs/development.md) describes the rules.
 - Eval cases live in `corpus/<source>.yaml`, one file per source, with the measure families they name in `corpus/families/`. `corpus/README.md` describes the case format. Run `just corpus-check` before you commit.
 
-A change under `src/search/` is also scored by an eval gate, which compares the answers of the pull request's build with its base on the cases in `corpus/`. The gate needs repository secrets, so it does not run on pull requests from forks.
+A change under `src/search/` is also scored by an eval gate, which compares the answers of the pull request's build with its base on the cases in `corpus/`. It runs by itself on pull requests into `main`; on a pull request into `dev`, add the `run-eval` label to run it. The gate needs repository secrets, so it does not run on pull requests from forks.
 
 ## Maintainer notes
 
