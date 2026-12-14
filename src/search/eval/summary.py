@@ -199,7 +199,7 @@ def _tier_note(report: Report) -> list[str]:
     """The comment's line naming the case set when the run kept to one tier."""
     if report.get("tier") != "core":
         return []
-    # A report from before cases carried their tier counts none as changed.
+    # A case in a report written before cases had a tier counts as core, so not as changed.
     changed = sum(
         1
         for case in report["cases"].values()
