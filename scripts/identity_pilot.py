@@ -26,6 +26,7 @@ from dfo_apis.datasets.identities.definition import engine_definition
 from dfo_apis.datasets.identities.import_v1 import Held, Reference, grouped_definition, import_base
 from dfo_apis.datasets.identities.v2 import (
     Family,
+    IdentityRules,
     Taxonomy,
     canonical_projection,
     canonicalize,
@@ -77,7 +78,11 @@ class Snapshot(BaseModel):
 
 def canonical(doc: dict, working: Taxonomy, aliases: dict[str, str]) -> bytes:
     """Keep the original pilot interface for engine-shaped fixtures."""
-    return identity.canonicalize(canonical_projection(doc, taxonomy=working, aliases=aliases))
+    return identity.canonicalize(
+        canonical_projection(
+            doc, rules=IdentityRules(baseline=working, working=working, aliases=aliases)
+        )
+    )
 
 
 def rehearse(ref: Reference, snapshot: Snapshot) -> bytes:
@@ -126,7 +131,12 @@ def rehearse_public(ref: Reference, snapshot: Snapshot) -> bytes:
     if key:
         renamed["pilot/later"] = shape[key]
         later = {**stored, "shape": {**shape, key: "pilot/later"}}
-        if canonicalize(later, taxonomy=frozen, aliases=renamed) != expected:
+        if (
+            canonicalize(
+                later, rules=IdentityRules(baseline=frozen, working=frozen, aliases=renamed)
+            )
+            != expected
+        ):
             raise ValueError("A node rename changed identity")
     for working, names in (
         (snapshot.working_taxonomy or frozen, aliases),
@@ -135,7 +145,10 @@ def rehearse_public(ref: Reference, snapshot: Snapshot) -> bytes:
         (frozen, renamed),
     ):
         if (
-            canonicalize(stored, taxonomy=working, aliases=names) != expected
+            canonicalize(
+                stored, rules=IdentityRules(baseline=frozen, working=working, aliases=names)
+            )
+            != expected
             or import_base(ref, frozen, working, names) != expected
         ):
             raise ValueError("Stored or re-imported identity changed")

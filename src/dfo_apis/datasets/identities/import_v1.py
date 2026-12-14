@@ -6,6 +6,7 @@ from pydantic import BaseModel, ConfigDict, Field, ValidationError
 from dfo_apis.datasets.identities.definition import public_definition
 from dfo_apis.datasets.identities.v2 import (
     Family,
+    IdentityRules,
     Taxonomy,
     canonical_projection,
     canonicalize,
@@ -53,11 +54,11 @@ def place(doc: dict, families: tuple[Family, ...]) -> Family:
     return smallest[0]
 
 
-def import_v1(ref: Reference, frozen: Taxonomy, aliases: dict[str, str]) -> dict:
+def import_v1(ref: Reference, frozen: Taxonomy, rules: IdentityRules) -> dict:
     """Only import infers absent properties and elects a family."""
     if ref.definition is None or identity.spec_id_from_value(ref.definition) != ref.spec_id:
         raise Held("placement_error")
-    doc = project_v1(ref.definition, aliases)
+    doc = project_v1(ref.definition, rules)
     if not isinstance(ref.options.get("without_party_totals", False), bool):
         raise Held("placement_error")
     doc["identity_version"] = 2
@@ -76,10 +77,11 @@ def import_base(
     ref: Reference, frozen: Taxonomy, working: Taxonomy, aliases: dict[str, str]
 ) -> bytes:
     """Return canonical bytes, including for diagnostic vectors outside registry coverage."""
-    draft = import_v1(ref, frozen, aliases)
-    projection = canonical_projection(draft, taxonomy=working, aliases=aliases)
+    rules = IdentityRules(baseline=frozen, working=working, aliases=aliases)
+    draft = import_v1(ref, frozen, rules)
+    projection = canonical_projection(draft, rules=rules)
     doc = public_definition(projection)
-    return canonicalize(doc, taxonomy=working, aliases=aliases)
+    return canonicalize(doc, rules=rules)
 
 
 def grouped_definition(base_id: str, options: dict) -> dict:

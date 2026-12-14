@@ -4,11 +4,13 @@ from __future__ import annotations
 
 import json
 from collections.abc import Mapping
+from dataclasses import dataclass
+from types import MappingProxyType
 from typing import Any, Self
 from unicodedata import normalize
 
 from dfo_spec_kit import identity
-from pydantic import BaseModel, Field, model_validator
+from pydantic import BaseModel, Field, field_serializer, field_validator, model_validator
 
 from dfo_apis.datasets.identities.definition import PARTIES, engine_definition, public_definition
 from dfo_apis.stores.specs.identity import _refuse_bound_open_axes
@@ -29,8 +31,17 @@ class Family(BaseModel, frozen=True):
     five_tuple: str
     properties: frozenset[str]
     datasets: frozenset[str]
-    invariants: dict[str, str] = Field(default_factory=dict)
+    invariants: Mapping[str, str] = Field(default_factory=dict, validate_default=True)
     key_sets: tuple[frozenset[str], ...] = ()
+
+    @field_validator("invariants")
+    @classmethod
+    def immutable_rules(cls, values: Mapping[str, str]) -> Mapping[str, str]:
+        return MappingProxyType(dict(values))
+
+    @field_serializer("invariants")
+    def dump_invariants(self, values: Mapping[str, str]) -> dict[str, str]:
+        return dict(values)
 
 
 class Taxonomy(BaseModel, frozen=True):
@@ -84,6 +95,27 @@ def _invalid(message: str) -> identity.IdentityError:
     return identity.IdentityError("schema_violation", message)
 
 
+@dataclass(frozen=True, kw_only=True)
+class IdentityRules:
+    """Bind the working taxonomy to the last accepted release before any id is minted."""
+
+    baseline: Taxonomy
+    working: Taxonomy
+    aliases: Mapping[str, str]
+
+    def __post_init__(self) -> None:
+        self.working.check_extension(self.baseline)
+        aliases = dict(self.aliases)
+        if any(
+            not isinstance(value, str) or not value or normalize("NFC", value) != value
+            for value in (*aliases, *aliases.values())
+        ):
+            raise _invalid("Node names must be nonempty NFC strings")
+        if aliases.keys() & set(aliases.values()):
+            raise _invalid("Aliases must point directly to first names")
+        object.__setattr__(self, "aliases", MappingProxyType(aliases))
+
+
 def _alias_ref_fields(binding: dict, aliases: Mapping[str, str]) -> None:
     if isinstance(ref := binding.get("ref"), str):
         binding["ref"] = aliases.get(ref, ref)
@@ -91,8 +123,9 @@ def _alias_ref_fields(binding: dict, aliases: Mapping[str, str]) -> None:
         binding["refs"] = [aliases.get(ref, ref) for ref in binding["refs"]]
 
 
-def project_v1(definition: object, aliases: Mapping[str, str]) -> dict:
+def project_v1(definition: object, rules: IdentityRules) -> dict:
     """Validate the structure and normalise node refs against their first names."""
+    aliases = rules.aliases
     projection = identity.build_projection(definition)
     if aliases:
         shape = projection["shape"]
@@ -145,24 +178,16 @@ def _v1_input(definition: Mapping[str, Any]) -> tuple[dict, list[str]]:
     return v1, absent
 
 
-def canonical_projection(
-    definition: Mapping[str, Any], *, taxonomy: Taxonomy, aliases: Mapping[str, str]
-) -> dict:
+def canonical_projection(definition: Mapping[str, Any], *, rules: IdentityRules) -> dict:
     """Validate and serialise a v2 base definition. Omitted family properties are unbound."""
     if (
         type(definition.get("identity_version")) is not int
         or definition["identity_version"] != IDENTITY_VERSION
     ):
         raise identity.IdentityError("unsupported_identity_version", "Expected identity version 2")
-    if any(
-        not value or normalize("NFC", value) != value for value in (*aliases, *aliases.values())
-    ):
-        raise _invalid("Node names must be nonempty NFC strings")
-    if aliases.keys() & set(aliases.values()):
-        raise _invalid("Aliases must point directly to first names")
-
+    taxonomy, aliases = rules.working, rules.aliases
     v1, absent_input = _v1_input(definition)
-    projection = project_v1(v1, aliases)
+    projection = project_v1(v1, rules)
     projection["identity_version"] = IDENTITY_VERSION
     # The v1 projection validates and NFC-normalises every property. Match on those
     # normalised names after its duplicate check, including alias-induced duplicates.
@@ -204,9 +229,7 @@ def canonical_projection(
     return projection
 
 
-def canonicalize(
-    definition: Mapping[str, Any], *, taxonomy: Taxonomy, aliases: Mapping[str, str]
-) -> bytes:
+def canonicalize(definition: Mapping[str, Any], *, rules: IdentityRules) -> bytes:
     """Return RFC 8785 bytes for a public definition."""
     if not isinstance(definition, dict) or definition.get("identity_version") != 2:
         raise _invalid("Expected identity version 2")
@@ -220,7 +243,7 @@ def canonicalize(
     if null_provenance:
         # The v1 validator only accepts null for measurement method and unit.
         del internal["facets"]["provenance"]
-    projection = canonical_projection(internal, taxonomy=taxonomy, aliases=aliases)
+    projection = canonical_projection(internal, rules=rules)
     result = public_definition(projection)
     if null_provenance:
         result.setdefault("facets", {})["provenance"] = None
@@ -243,19 +266,18 @@ def canonicalize(
 def prepare_definition(
     definition: Mapping[str, Any],
     *,
-    taxonomy: Taxonomy,
-    aliases: Mapping[str, str],
+    rules: IdentityRules,
     supplied_id: str | None = None,
 ) -> tuple[str, bytes]:
     """Apply the family requirement for new definitions, or verify a restored id."""
-    canonical = canonicalize(definition, taxonomy=taxonomy, aliases=aliases)
+    canonical = canonicalize(definition, rules=rules)
     dataset_id = identity.mint_spec_id(canonical)
     if supplied_id is not None:
         if supplied_id != dataset_id:
             raise _invalid("The stated id does not match the definition")
     elif "family" not in definition:
         document = json.loads(canonical)
-        families = taxonomy.families_for(engine_definition(document)["shape"])
+        families = rules.working.families_for(engine_definition(document)["shape"])
         if families:
             raise _invalid(f"Choose a family: {sorted(family.id for family in families)!r}")
     return dataset_id, canonical

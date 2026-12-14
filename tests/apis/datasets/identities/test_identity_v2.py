@@ -3,6 +3,7 @@
 import json
 import os
 from pathlib import Path
+from types import MappingProxyType
 
 import pytest
 from dfo_spec_kit import identity
@@ -14,6 +15,7 @@ from dfo_apis.datasets.identities.definition import public_definition
 from dfo_apis.datasets.identities.import_v1 import Reference, import_base
 from dfo_apis.datasets.identities.v2 import (
     Family,
+    IdentityRules,
     Taxonomy,
     canonical_projection,
     canonicalize,
@@ -36,11 +38,15 @@ DEFINITION: dict = {
 }
 
 
+def rules_for(taxonomy=TAXONOMY, aliases=None, baseline=TAXONOMY):
+    return IdentityRules(baseline=baseline, working=taxonomy, aliases=aliases or {})
+
+
 def canonical(definition, *, taxonomy=TAXONOMY, aliases=None):
     if "slots" in definition:
-        projection = canonical_projection(definition, taxonomy=taxonomy, aliases=aliases or {})
+        projection = canonical_projection(definition, rules=rules_for(taxonomy, aliases))
         definition = public_definition(projection)
-    return canonicalize(definition, taxonomy=taxonomy, aliases=aliases or {})
+    return canonicalize(definition, rules=rules_for(taxonomy, aliases))
 
 
 def test_published_vectors():
@@ -62,18 +68,19 @@ def test_published_vectors():
 def test_family_requirement_applies_only_to_new_definitions():
     public = public_definition(DEFINITION)
     absent_taxonomy = Taxonomy(families=())
-    dataset_id, original_bytes = prepare_definition(public, taxonomy=absent_taxonomy, aliases={})
+    dataset_id, original_bytes = prepare_definition(
+        public, rules=rules_for(absent_taxonomy, baseline=absent_taxonomy)
+    )
     restored = prepare_definition(
-        json.loads(original_bytes), taxonomy=TAXONOMY, aliases={}, supplied_id=dataset_id
+        json.loads(original_bytes), rules=rules_for(), supplied_id=dataset_id
     )
     assert restored == (dataset_id, original_bytes)
     with pytest.raises(IdentityError, match="Choose a family"):
-        prepare_definition(public, taxonomy=TAXONOMY, aliases={})
+        prepare_definition(public, rules=rules_for())
     with pytest.raises(IdentityError, match="stated id"):
         prepare_definition(
             {**public, "family": "test-flow"},
-            taxonomy=TAXONOMY,
-            aliases={},
+            rules=rules_for(),
             supplied_id=dataset_id,
         )
 
@@ -86,6 +93,7 @@ def test_append_only_changes_keep_existing_bytes():
     expanded_taxonomy = Taxonomy(
         families=(
             family.model_copy(update={"properties": family.properties | {"aidType"}}),
+            *TAXONOMY.families[1:],
             extra_family,
         )
     )
@@ -172,9 +180,10 @@ def test_legacy_vectors():
         data = import_base(ref, TAXONOMY, TAXONOMY, {})
         schema.validate(json.loads(data))
         assert mint_spec_id(data) == ids.setdefault(old, target) == target, name
-        assert prepare_definition(
-            json.loads(data), supplied_id=target, taxonomy=TAXONOMY, aliases={}
-        ) == (target, data)
+        assert prepare_definition(json.loads(data), supplied_id=target, rules=rules_for()) == (
+            target,
+            data,
+        )
     assert len(set(ids.values())) == len(ids) == 48
 
 
@@ -252,3 +261,65 @@ def test_release_taxonomy_export():
     assert any(
         family.invariants.get("crsTypeOfFlow") == "CRSTypeOfFlow10" for family in taxonomy.families
     )
+
+
+@pytest.mark.parametrize(
+    ("dataset", "prop", "value", "change"),
+    [
+        (
+            "newFlow",
+            "nettingBasis",
+            "Net",
+            {"datasets": ["provenance/testFlow", "provenance/newFlow"]},
+        ),
+        (
+            "testFlow",
+            "sector",
+            "Health",
+            {"invariants": {"nettingBasis": "Net", "sector": "Health"}},
+        ),
+    ],
+)
+def test_invariant_scope_cannot_change_after_minting(dataset, prop, value, change):
+    document = {
+        **public_definition(DEFINITION),
+        "family": "test-flow",
+        "shape": {**public_definition(DEFINITION)["shape"], "slots": {prop: {"exact": value}}},
+        "facets": {"provenance": "provenance/" + dataset},
+    }
+    original = rules_for()
+    dataset_id, data = prepare_definition(document, rules=original)
+    stored = json.loads(data)
+    assert stored["shape"]["slots"] == {prop: {"exact": value}}
+    edited = TAXONOMY.model_dump()
+    edited["families"][0].update(change)
+    with pytest.raises(ValueError, match="rewrites family test-flow"):
+        rules_for(Taxonomy.model_validate(edited))
+    assert prepare_definition(stored, rules=original, supplied_id=dataset_id) == (dataset_id, data)
+    assert isinstance(TAXONOMY.families[0].invariants, MappingProxyType)
+
+
+@pytest.mark.parametrize("with_family", [True, False])
+def test_second_rename_points_to_first_name(with_family):
+    doc = public_definition(DEFINITION)
+    doc["shape"]["slots"] = {"s2": {"absent": True}}
+    if with_family:
+        doc["family"] = "test-flow"
+    with pytest.raises(IdentityError, match="directly"):
+        canonical(doc, aliases={"s2": "s1", "s1": "sector"})
+    aliases = {"s2": "sector", "s1": "sector"}
+    rules = rules_for(aliases=aliases)
+    aliases["s2"] = "s1"
+    encoded = canonicalize(doc, rules=rules)
+    stored = json.loads(encoded)
+    assert stored["shape"]["slots"] == {"sector": {"absent": True}}
+    assert canonicalize(stored, rules=rules) == encoded
+    assert prepare_definition(stored, rules=rules, supplied_id=mint_spec_id(encoded))[1] == encoded
+
+
+def test_non_nfc_alias_cannot_silently_drop_absent():
+    doc = {"identity_version": 2, "shape": {"measure": "test", "slots": {"x": {"absent": True}}}}
+    with pytest.raises(IdentityError, match="NFC"):
+        canonical(doc, aliases={"x": "secte\u0301"})
+    encoded = canonical(doc, aliases={"x": "secté"})
+    assert json.loads(encoded)["shape"]["slots"] == {"secté": {"absent": True}}
