@@ -2,8 +2,8 @@
 # container and only dataset_store/artifact_store or presentation_store
 # changes can affect their outcome. The paths filter keeps unrelated
 # packages (search, dfo_data_tools.datacommons.sdmx) from booting Postgres on every push/PR.
-# Triggers: pull requests to dev and main once out of draft, and pushes to
-# dev. Branch protection lets a PR merge without updating to dev's latest
+# Runs on ready pull requests to dev, v2 and main and pushes to dev
+# and v2. Branch protection lets a PR merge without updating to dev's latest
 # tip, and this workflow has no schedule, so the dev push run is its only
 # test of the merged tree. main only moves to a commit dev has already
 # tested, so a push there runs nothing.
@@ -20,7 +20,7 @@ name: Migrations
 
 on:
   push:
-    branches: [dev]
+    branches: [dev, v2]
     paths:
       - src/dfo_apis/stores/database/**
       - tests/apis/stores/database/**
@@ -44,7 +44,7 @@ on:
       - pyproject.toml
       - uv.lock
   pull_request:
-    branches: [dev, main]
+    branches: [dev, v2, main]
     # `edited` is here for one case the default types miss: when a stacked PR's
     # base is retargeted (GitHub does this automatically when the PR it was
     # stacked on merges and its branch is deleted), the only activity emitted is

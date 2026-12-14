@@ -1,7 +1,7 @@
 name: CI
 
 on:
-  # A push runs on dev only. Branch protection lets a PR merge without
+  # A push runs on dev and v2. Branch protection lets a PR merge without
   # updating to dev's latest tip, so a merged tree can be one that no pull
   # request run tested, and the push run tests it. A merged tree that a run
   # already passed has a record, and the push run skips the suite (see the
@@ -11,7 +11,7 @@ on:
   # through a pull request whose own run tested the merge, so a push there
   # runs nothing.
   push:
-    branches: [dev]
+    branches: [dev, v2]
   pull_request:
     # The globs cover every branch-type prefix this repository uses, because
     # stacked PRs take sibling branches as bases and this filter matches the
@@ -19,7 +19,7 @@ on:
     # and reports no checks at all, which reads as "not yet run" rather than as
     # a failure. Adding a prefix here is part of adopting it for a branch that
     # anything can stack on.
-    branches: [dev, main, "feat/**", "fix/**", "perf/**", "refactor/**", "test/**", "eval/**", "docs/**", "build/**", "ci/**", "chore/**"]
+    branches: [dev, v2, main, "feat/**", "fix/**", "perf/**", "refactor/**", "test/**", "eval/**", "docs/**", "build/**", "ci/**", "chore/**"]
     # `edited` is deliberately absent, and a stacked PR pays for it: when its
     # base is retargeted (GitHub does this automatically when the PR it was
     # stacked on merges and its branch is deleted) the only activity emitted is
@@ -158,6 +158,7 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
+          fetch-depth: 2
 
       - name: Install uv
         uses: astral-sh/setup-uv@2a39bcff78b189a5800d31cfcf0205c7a3e8381e # v10.4.1
@@ -168,6 +169,14 @@ jobs:
 
       - name: Install dependencies
         run: uv sync --frozen --no-default-groups --group lint --group typecheck --extra engine --extra eval --extra datasets --extra graph
+
+      - name: Check answer version and migration numbering
+        if: github.event_name == 'pull_request'
+        env:
+          BASE_SHA: ${{ github.event.pull_request.base.sha }}
+        run: |
+          uv run python scripts/check_answer_version.py "$BASE_SHA"
+          uv run python scripts/check_migration_numbers.py "$BASE_SHA"
 
       - name: Ruff check
         run: uv run ruff check .
@@ -761,3 +770,45 @@ jobs:
           path: ${{ runner.temp }}/record/
           if-no-files-found: error
           retention-days: 7
+
+  # A push to the protected branch can run the isolated fixture job after CI.
+  # Build before authentication so the image cannot contain runner credentials.
+  rehearsal:
+    if: >-
+      always() && needs.ci.result == 'success' &&
+      github.event_name == 'push' && github.ref == 'refs/heads/v2' &&
+      github.repository == 'DevelopmentFinanceObservatory/apis'
+    needs: ci
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    permissions:
+      contents: read
+      id-token: write
+    concurrency:
+      group: v2-rehearsal
+      cancel-in-progress: false
+    env:
+      PROJECT: v2-fin-observatory
+      REGION: northamerica-northeast1
+      IMAGE: northamerica-northeast1-docker.pkg.dev/v2-fin-observatory/rehearsal/apis
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Build the fixture image
+        run: docker build --target rehearsal --tag "$IMAGE:$GITHUB_SHA" .
+      - uses: google-github-actions/auth@7c6bc770dae815cd3e89ee6cdf493a5fab2cc093 # v3.0.0
+        with:
+          workload_identity_provider: projects/950587840944/locations/global/workloadIdentityPools/github-rehearsal/providers/apis
+          service_account: rehearsal-deploy@v2-fin-observatory.iam.gserviceaccount.com
+          project_id: v2-fin-observatory
+      - uses: google-github-actions/setup-gcloud@aa5489c8933f4cc7a4f7d45035b3b1440c9c10db # v3.0.1
+      - name: Run the question through the chart
+        run: |
+          set -euo pipefail
+          gcloud auth configure-docker "$REGION-docker.pkg.dev" --quiet
+          docker push "$IMAGE:$GITHUB_SHA"
+          digest=$(gcloud artifacts docker images describe "$IMAGE:$GITHUB_SHA" --format='value(image_summary.digest)')
+          [[ "$digest" =~ ^sha256:[0-9a-f]{64}$ ]]
+          gcloud run jobs update v2-rehearsal --project="$PROJECT" --region="$REGION" --image="$IMAGE@$digest" --quiet
+          gcloud run jobs execute v2-rehearsal --project="$PROJECT" --region="$REGION" --wait
