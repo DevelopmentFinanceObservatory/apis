@@ -56,8 +56,19 @@ def test_check_passes_and_lists_ineligible_cases(corpus_dir, all_checks, capsys)
         "expect.definite.measure.forms[0].provenance.dataset",
         "ineligible population-holdout: slice holdout; unconfirmed value at "
         "expect.definite.measure.forms[0].provenance.dataset",
-        "CORPUS CHECK PASSED: 2 cases, 0 eligible, 2 ineligible",
+        "CORPUS CHECK PASSED: 2 cases, 0 eligible, 2 ineligible, 0 core",
     ]
+
+
+def test_check_fails_on_a_core_case_that_cannot_gate(corpus_dir, all_checks, capsys):
+    """The gate runs only eligible cases, so an ineligible core case would drop silently."""
+    (corpus_dir / "standard.yaml").write_text(
+        CASES.replace("  slice: holdout\n", "  slice: holdout\n  tier: core\n")
+    )
+    assert m.main(["check", "--corpus-dir", str(corpus_dir)]) == 1
+    out = capsys.readouterr().out.splitlines()
+    assert out[0] == "CORPUS CHECK FAILED (1 error(s)):"
+    assert out[1].startswith("  - core case population-holdout cannot gate: slice holdout")
 
 
 def test_check_fails_on_corpus_errors(corpus_dir, all_checks, capsys):

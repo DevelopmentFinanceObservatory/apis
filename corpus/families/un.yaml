@@ -36,6 +36,11 @@ un.unesco_female_researchers:
   origin: un_system
   dataset: undata/p/UNESCO
   shape: {population_type: undata/unesco/SERIES-FRESP_THC, measured_property: value, stat_type: measuredValue}
+un.unesco_tertiary_ger:
+  origin: un_system
+  dataset: undata/p/UNESCO
+  shape: {population_type: undata/unesco/SERIES-GER_5T8, measured_property: value, stat_type: measuredValue}
+  fixed: {undataEducationLevel: undata/EDUCATION_LEVEL-ISCED11_5T8}
 un.unesco_female_researchers_fte:
   origin: un_system
   dataset: undata/p/UNESCO
@@ -153,6 +158,16 @@ un.unicef_stunting:
   origin: un_system
   dataset: undata/p/UNICEF
   shape: {population_type: undata/unicef/SERIES-NT_ANT_HAZ_NE2, measured_property: value, stat_type: measuredValue}
+un.sdg_maternal_mortality:
+  origin: un_system
+  dataset: undata/p/SDG
+  shape: {population_type: undata/sdg/SERIES-SH_STA_MORT, measured_property: value, stat_type: measuredValue}
+  fixed: {undataSex: undata/SEX-F}
+un.unicef_maternal_mortality:
+  origin: un_system
+  dataset: undata/p/UNICEF
+  shape: {population_type: undata/unicef/SERIES-MNCH_MMR, measured_property: value, stat_type: measuredValue}
+  fixed: {undataSex: undata/SEX-F}
 un.unicef_attendance:
   origin: un_system
   dataset: undata/p/UNICEF

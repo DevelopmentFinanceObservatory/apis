@@ -23,7 +23,7 @@
 
 - id: dq-ids-003
   query: how much do countries owe China
-  why: A creditor with an open debtor axis is a complete question; stock and flow candidates also fit, since 'owe' leans to the stock.
+  why: A creditor with an open debtor axis is a complete question, and 'owe' reads as the debt stock.
   reuse: panel/ids-003
   tags: {theme: debt, entity: country, direction: origin_only, unit: default, time: none, operation: none, breakdown: none, door: raw_text, phrasing: casual}
   known_failure: {issue: 1156, checks: [measure, entities]}
@@ -33,17 +33,15 @@
       measure:
         family: ids.debt_stock
         stat_vars: [Amount_FinancialPosition_AmountOutstanding_ByCreditor_Nominal]
-    candidates: {include_families: [ids.debt_stock]}
 
 - id: dq-ids-004
   query: external debt stocks
-  why: With no debtor the engine opens the debtor axis on the total or offers the PPG and total stocks as candidates.
+  why: With no debtor named, the engine opens the debtor axis on the total external debt stock.
   reuse: panel/ids-004
   tags: {theme: debt, entity: none, direction: none, unit: default, time: none, operation: none, breakdown: none, door: raw_text, phrasing: technical}
   expect:
     definite:
       measure: {family: ids.debt_stock, stat_vars: [Amount_FinancialPosition_AmountOutstanding_Nominal]}
-    candidates: {include_families: [ids.debt_stock]}
 
 - id: dq-ids-005
   query: how much does Kenya owe China
@@ -84,6 +82,7 @@
 - id: dq-ids-008
   query: Ghana debt service to private creditors
   why: Resolves to ids.debt_service for country/GHA as destination.
+  tier: core
   reuse: panel/ids-009
   tags: {theme: debt, entity: country, direction: destination_only, unit: default, time: none, operation: none, breakdown: creditor_class, door: raw_text, phrasing: casual}
   expect:
@@ -196,6 +195,7 @@
 - id: dq-ids-019
   query: Kenya's debt service to the IMF in 2030
   why: 2030 is inside the 2032 projection horizon, and the ByCreditor twin projects IMF debt service for Kenya through 2032.
+  tier: core
   tags: {theme: debt, entity: organisation, direction: both, unit: default, time: projection, operation: none, breakdown: none, door: raw_text, phrasing: casual, probe: [ids_projection]}
   known_failure: {issue: 1156, checks: [request]}
   expect:
@@ -207,6 +207,7 @@
 - id: dq-ids-020
   query: Zambia debt service from 2020 to 2030
   why: The window straddles reported and projected years, so both facets serve as one joined series.
+  tier: core
   tags: {theme: debt, entity: country, direction: destination_only, unit: default, time: range, operation: none, breakdown: none, door: raw_text, phrasing: casual, probe: [ids_projection]}
   expect:
     definite:
@@ -217,6 +218,7 @@
 - id: dq-ids-021
   query: compare Ghana's debt service to China and to IDA
   why: Resolves to ids.debt_service for country/CHN as origin and IDA creditor node as origin and country/GHA as destination.
+  tier: core
   reuse: panel/ids-025
   tags: {theme: debt, entity: two_roles, direction: both, unit: default, time: none, operation: compare, breakdown: none, door: raw_text, phrasing: casual}
   known_failure: {issue: 1156, checks: [disposition]}
@@ -232,6 +234,7 @@
 - id: dq-ids-022
   query: which countries have the highest external debt stocks
   why: Resolves to ids.debt_stock.
+  tier: core
   reuse: panel/ids-026
   tags: {theme: debt, entity: none, direction: destination_only, unit: default, time: none, operation: rank, breakdown: none, door: raw_text, phrasing: casual}
   known_failure: {issue: 1156, checks: [operations]}
@@ -243,6 +246,7 @@
 - id: dq-ids-023
   query: top 10 debtors of China
   why: Resolves to ids.debt_stock for country/CHN as origin.
+  tier: core
   reuse: panel/ids-027
   tags: {theme: debt, entity: country, direction: origin_only, unit: default, time: none, operation: rank, breakdown: none, door: raw_text, phrasing: casual}
   known_failure: {issue: 1156, checks: [disposition]}
@@ -257,6 +261,7 @@
 - id: dq-ids-024
   query: what share of Kenya's debt is owed to China
   why: The share needs every creditor's stock, so the origin axis stays open with China in the operation.
+  tier: core
   reuse: panel/ids-028
   tags: {theme: debt, entity: two_roles, direction: both, unit: default, time: none, operation: share_of, breakdown: none, door: raw_text, phrasing: casual}
   known_failure: {issue: 1156, checks: [entities, operations]}
@@ -271,6 +276,7 @@
 - id: dq-ids-025
   query: growth in Zambia's external debt since 2000
   why: Growth in the debt stock since 2000 is a growth operation on the series from 2000.
+  tier: core
   reuse: panel/ids-029
   tags: {theme: debt, entity: country, direction: destination_only, unit: default, time: range, operation: growth, breakdown: none, door: raw_text, phrasing: casual}
   expect:
@@ -303,6 +309,7 @@
 - id: dq-ids-028
   query: Zambia external debt arrears
   why: IDS publishes principal (AXA) and interest (IXA) arrears by creditor class and has no total, so either arrears stock answers.
+  tier: core
   reuse: panel/ids-032
   tags: {theme: debt, entity: country, direction: destination_only, unit: default, time: none, operation: none, breakdown: none, door: raw_text, phrasing: technical}
   expect: {definite: {measure: {family: [ids.principal_arrears, ids.interest_arrears]}, entities: [{dcid: country/ZMB, role: destination}]}}
@@ -310,6 +317,7 @@
 - id: dq-ids-029
   query: Kenya principal repayments
   why: Resolves to ids.principal for country/KEN as destination.
+  tier: core
   reuse: panel/ids-034
   tags: {theme: debt, entity: country, direction: destination_only, unit: default, time: none, operation: none, breakdown: none, door: raw_text, phrasing: casual}
   known_failure: {issue: 1156, checks: [disposition]}
@@ -350,6 +358,7 @@
 - id: dq-ids-033
   query: debt service and interest payments of Zambia and Ghana
   why: Debt service and interest payments are separate series, so the query splits into one part each.
+  tier: core
   reuse: panel/ids-038
   tags: {theme: debt, entity: two_countries, direction: destination_only, unit: default, time: none, operation: compare, breakdown: none, door: raw_text, phrasing: casual}
   known_failure: {issue: 1156, checks: [disposition, measure, entities, provenance, parts]}
@@ -402,6 +411,7 @@
 - id: dq-ids-038
   query: Japan government debt
   why: WEO government debt is not published and Japan is not an IDS debtor; a World Bank Datasets series answers if it holds Japan, otherwise no_data.
+  tier: core
   reuse: panel/ids-045
   tags: {theme: debt, entity: country, direction: subject, unit: default, time: none, operation: none, breakdown: none, door: raw_text, phrasing: casual, probe: [weo_unpublished], overlap: [ids, weo]}
   expect:
@@ -413,6 +423,7 @@
 - id: dq-ids-039
   query: Germany external debt stocks
   why: Germany has no IDS stock observations, so the answer is no_data with no_observations.
+  tier: core
   reuse: panel/ids-046
   tags: {theme: debt, entity: country, direction: destination_only, unit: default, time: none, operation: none, breakdown: none, door: raw_text, phrasing: technical, probe: [missing_data]}
   expect:
@@ -421,6 +432,7 @@
 - id: dq-ids-040
   query: how much does China owe India
   why: India is a creditor in IDS only if IDS publishes it; either way China is the debtor and India the creditor.
+  tier: core
   reuse: panel/ids-047
   tags: {theme: debt, entity: two_roles, direction: both, unit: default, time: none, operation: none, breakdown: none, door: raw_text, phrasing: casual}
   expect:
@@ -487,6 +499,7 @@
 - id: dq-ids-047
   query: net transfers on external debt for Ghana
   why: Resolves to ids.net_transfers for country/GHA as destination.
+  tier: core
   tags: {theme: debt, entity: country, direction: destination_only, unit: default, time: none, operation: none, breakdown: none, door: raw_text, phrasing: technical}
   expect:
     definite: {measure: {family: ids.net_transfers}, entities: [{dcid: country/GHA, role: destination}]}
@@ -506,6 +519,7 @@
   door: parsed
   parsed: [{variable_text: debt service, entities: [{text: Ghana, role_text: debtor}], unit_text: euros}]
   why: Resolves to ids.debt_service for country/GHA as destination.
+  tier: core
   tags: {theme: debt, entity: country, direction: destination_only, unit: currency, time: none, operation: none, breakdown: none, door: parsed, phrasing: casual}
   expect:
     definite:
@@ -523,6 +537,7 @@
       unit_text: constant 2020 Zambian kwacha
   include_observations: true
   why: Resolves to ids.debt_service for country/ZMB as destination from 2015 to 2030.
+  tier: core
   tags: {theme: debt, entity: country, direction: destination_only, unit: base_year, time: range, operation: none, breakdown: none, door: parsed, phrasing: technical, probe: [ids_projection]}
   known_failure: {issue: 1156, checks: [disposition]}
   expect:
@@ -540,12 +555,14 @@
       entities: [{text: Kenya, role_text: debtor}]
       unit_text: constant 2024 US dollars
   why: No deflation recipe is declared for a stock, so the refusal is recipe_not_declared.
+  tier: core
   tags: {theme: debt, entity: country, direction: destination_only, unit: base_year, time: none, operation: none, breakdown: none, door: parsed, phrasing: technical, probe: [unsupported_unit]}
   expect: {unsupported: {code: recipe_not_declared}}
 
 - id: dq-ids-052
   query: Kenya's debt to China in yuan
   why: The currency reaches the unit binder and meets the stock refusal of ids-051 (recipe_not_declared).
+  tier: core
   tags: {theme: debt, entity: two_roles, direction: both, unit: currency, time: none, operation: none, breakdown: none, door: raw_text, phrasing: casual}
   known_failure: {issue: 1156, checks: [disposition]}
   expect:
@@ -566,6 +583,7 @@
 - id: dq-ids-054
   query: Is Zambia's debt sustainable?
   why: The sustainability judgement is requires_analysis; the question also names debt, so a resolution to Zambia's debt stock serves the user too.
+  tier: core
   tags: {theme: debt, entity: country, direction: destination_only, unit: default, time: none, operation: none, breakdown: none, door: raw_text, phrasing: casual}
   expect:
     kind: [declined, resolution]
@@ -607,6 +625,7 @@
       open_roles: [creditor]
       time_text: '2024'
   why: An open creditor axis on PPG debt service elects the ByCreditor member, one series per creditor.
+  tier: core
   tags: {theme: debt, entity: country, direction: destination_only, unit: default, time: year, operation: none, breakdown: creditor_class, door: parsed, phrasing: technical}
   expect:
     definite:
@@ -656,6 +675,7 @@
 - id: dq-ids-062
   query: net flows on external debt for Kenya
   why: The name of the net flows series, so resolves to it alone for country/KEN, not beside net transfers.
+  tier: core
   tags: {theme: debt, entity: country, direction: destination_only, unit: default, time: none, operation: none, breakdown: none, door: raw_text, phrasing: technical}
   expect:
     definite:
