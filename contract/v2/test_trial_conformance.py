@@ -660,6 +660,22 @@ def test_derived_definition_restores_only_with_its_own_id():
     assert mismatch.status_code == 400 and mismatch.json()["code"] == "request_invalid"
 
 
+def test_restored_unsupported_operation_never_builds_as_a_sum():
+    from dfo_apis.stores.specs.v2 import IdentityRules, Taxonomy, prepare_definition
+
+    taxonomy = Taxonomy(families=())
+    rules = IdentityRules(baseline=taxonomy, working=taxonomy, aliases={})
+    name = world("T12")
+    request = steps(
+        {"as": "diff", "op": "compare", "input": "aid", "of": "aid", "operation": "difference"}
+    )
+    sid, raw = prepare_definition({"identity_version": 2, **request}, rules=rules)
+    restored = post_datasets(name, {"id": sid, "definition": json.loads(raw)})
+    assert restored.status_code == 201, restored.text
+    build = httpx.post(f"{base()}/{name}/v2/datasets/{sid}/versions", json={})
+    assert build.status_code == 501 and build.json()["code"] == "mock_miss", build.text
+
+
 def test_stored_identity_inputs_share_the_grammar():
     bad = steps(
         {"op": "aggregate", "as": "total", "input": "aid", "operation": "median", "by": "sector"}

@@ -752,18 +752,6 @@
           },
           "steps": {
             "items": {
-              "discriminator": {
-                "mapping": {
-                  "aggregate": "#/components/schemas/StoredDerivedV2_Aggregate",
-                  "compare": "#/components/schemas/StoredDerivedV2_Compare",
-                  "filter": "#/components/schemas/StoredDerivedV2_Filter",
-                  "growth": "#/components/schemas/StoredDerivedV2_Growth",
-                  "join": "#/components/schemas/StoredDerivedV2_Join",
-                  "rank": "#/components/schemas/StoredDerivedV2_Rank",
-                  "share": "#/components/schemas/StoredDerivedV2_Share"
-                },
-                "propertyName": "op"
-              },
               "oneOf": [
                 {
                   "additionalProperties": false,

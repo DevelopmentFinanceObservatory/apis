@@ -924,7 +924,8 @@ COMPARISONS = {
 }
 
 
-def store_derive(ctx: Ctx, derive: dict) -> Response:
+def check_derive(ctx: Ctx, derive: dict) -> Response | None:
+    """Check trial inputs and operations, including definitions restored without a build."""
     names = set(derive["inputs"])
     for inp in derive["inputs"].values():
         sid = inp if isinstance(inp, str) else inp["dataset"]
@@ -944,6 +945,8 @@ def store_derive(ctx: Ctx, derive: dict) -> Response:
                 "share needs `of`, an input or an earlier step.",
                 pointer=f"/derive/steps/{i}/of",
             )
+        if step["op"] == "aggregate" and step.get("operation", "sum") != "sum":
+            return ctx.miss("the mock only computes sums for aggregate")
         if step["op"] not in OPS_SERVED:
             return ctx.miss(
                 f"the mock computes rank, growth, share, aggregate and filter, not {step['op']}"
@@ -965,6 +968,12 @@ def store_derive(ctx: Ctx, derive: dict) -> Response:
                     pointer=f"/derive/steps/{i}/where",
                 )
         names.add(step["as"])
+    return None
+
+
+def store_derive(ctx: Ctx, derive: dict) -> Response:
+    if refusal := check_derive(ctx, derive):
+        return refusal
     try:
         sid, raw = prepare_definition({"identity_version": 2, **derive}, rules=RULES)
     except ValueError as exc:
@@ -1071,6 +1080,8 @@ def point_at(points: list[list], period: Any, anchor: str | None = None) -> list
 def run_derive(ctx: Ctx, sid: str) -> tuple[dict | None, Response | None]:
     """Compute a derived version entry from its inputs' newest versions."""
     derive = ctx.world.derived[sid]["derive"]
+    if refusal := check_derive(ctx, derive):
+        return None, refusal
     frames: dict[str, dict] = {}
     inputs: dict[str, str] = {}
     places = 1
