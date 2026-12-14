@@ -657,3 +657,27 @@ def test_registry_round_trips_identity_version_independently_of_schema(monkeypat
     assert reader.read_definition(old_id) == rows[old_id]
     with pytest.raises(identity.IdentityError, match="disabled"):
         recompute_identity(dict(inserted.identity))
+
+
+@pytest.mark.parametrize("version", [None, True, 2.0, "2", "spec2", 3])
+def test_bad_identity_version_refused_before_served_write(version):
+    import hashlib
+    from typing import cast
+
+    from dfo_spec_kit import identity
+
+    from dfo_apis.stores.database.store import DatasetStore
+    from dfo_apis.stores.specs.identity import RecomputedIdentity
+
+    store = FakeDatasetStore()
+    registry = LiveSpecRegistry(store=cast(DatasetStore, store))
+    doc = {} if version is None else {"identity_version": version}
+    data = json.dumps(doc).encode()
+    served = RecomputedIdentity(
+        spec_id=identity.mint_spec_id(data),
+        identity_bytes=data,
+        identity_digest=hashlib.sha256(data).hexdigest(),
+    )
+    with pytest.raises(identity.IdentityError, match="identity version"):
+        registry.register_served_definition(served=served, schema_version=1, posted_spec_id=None)
+    assert not store.state.spec_registry

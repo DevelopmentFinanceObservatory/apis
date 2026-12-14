@@ -16,6 +16,8 @@ import logging
 from dataclasses import dataclass
 from typing import Protocol, cast
 
+from dfo_spec_kit import identity
+
 from dfo_apis.stores.database.errors import PoolTimeoutError
 from dfo_apis.stores.database.store import DatasetStore, Transaction
 from dfo_apis.stores.specs.errors import (
@@ -91,6 +93,18 @@ class _Registration:
     already_quarantined: bool
 
 
+def _registry_version(document: dict[str, object]) -> str:
+    """Map only the two defined JSON tags to the registry text column."""
+    version = document.get("identity_version") if isinstance(document, dict) else None
+    if version == identity.IDENTITY_VERSION:
+        return identity.IDENTITY_VERSION
+    if type(version) is int and version == 2:
+        return "2"
+    raise identity.IdentityError(
+        "unsupported_identity_version", "Missing or invalid identity version"
+    )
+
+
 def _register_in(
     tx: Transaction,
     recomputed: RecomputedIdentity,
@@ -110,7 +124,7 @@ def _register_in(
         "ON CONFLICT (spec_id) DO NOTHING RETURNING spec_id",
         (
             recomputed.spec_id,
-            str(document["identity_version"]),
+            _registry_version(document),
             recomputed.identity_bytes,
             recomputed.identity_digest,
             trace_id,
@@ -216,6 +230,8 @@ class LiveSpecRegistry:
         posted_spec_id: str | None,
         trace_id: str | None = None,
     ) -> StoredDefinition:
+        version = _registry_version(json.loads(served.identity_bytes))
+        document = served.identity
         failure: str | None = None
         unavailable = False
         quarantined_ids: set[str] = set()
@@ -269,12 +285,11 @@ class LiveSpecRegistry:
         self._refuse_unregistered(served, registration, trace_id=trace_id)
         if stored is not None:
             return stored
-        document = served.identity
         return StoredDefinition(
             spec_id=served.spec_id,
             schema_version=schema_version,
             identity=document,
-            identity_version=str(document["identity_version"]),
+            identity_version=version,
             identity_bytes=served.identity_bytes,
             identity_digest=served.identity_digest,
         )
