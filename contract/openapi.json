@@ -16398,6 +16398,17 @@
             "type": "array",
             "title": "Expand",
             "default": []
+          },
+          "trial_optional_field": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Trial Optional Field"
           }
         },
         "additionalProperties": false,
