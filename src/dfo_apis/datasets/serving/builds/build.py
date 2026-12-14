@@ -17,7 +17,8 @@ doors load the version from. The label read is the one graph read beside
 materialisation's that runs under the build charge, since the CSV needs the labels while the
 frame is held.
 
-The version records the release id, each source it read with its revision and how the
+The version records the release id and the instant the release read the graph
+(`release_read_time`), which orders its read against other builds' for `latest_version`, each source it read with its revision and how the
 revision was known (`VersionSource`), the window its definition resolved from the clock and
 the periods a `latest` read elected. A source is known by the release when every source the
 build read is DFO's, which the dependency fingerprint states with the release's
@@ -37,6 +38,7 @@ import threading
 from collections.abc import Callable, Generator, Mapping, Sequence
 from contextlib import contextmanager
 from dataclasses import dataclass, replace
+from datetime import UTC, datetime
 
 from dfo_apis.datasets.admission import pricing
 from dfo_apis.datasets.admission.admission import (
@@ -81,6 +83,7 @@ from dfo_data_tools.materialise.facets.candidates import bound_variable_breadth
 from dfo_data_tools.materialise.run.dependencies import Dependencies
 from dfo_data_tools.materialise.run.request import MaterialisationRequest
 from dfo_data_tools.materialise.vocabulary.progress import RowProgress
+from dfo_data_tools.release.serving.service import Release
 
 logger = logging.getLogger(__name__)
 
@@ -125,22 +128,30 @@ class JobProgress(RowProgress):
         self._memory = memory
         self._estimated = job.estimate.rows
         self._stopping = threading.Event()
+        self._writer: threading.Thread | None = None
 
     def estimate(self, rows: int) -> None:
         self._estimated = rows
 
     @contextmanager
     def writing(self) -> Generator[None]:
-        """Run the writer thread for the block, with one write as it ends."""
-        writer = threading.Thread(
+        """Run the writer thread for the block, with one write as it ends or as `stop` runs."""
+        self._writer = threading.Thread(
             target=self._write_until_stopped, name=f"progress-{self._job.id}", daemon=True
         )
-        writer.start()
+        self._writer.start()
         try:
             yield
         finally:
-            self._stopping.set()
-            writer.join()
+            self.stop()
+
+    def stop(self) -> None:
+        """Make the writer's last write and wait for it. `build_and_publish` stops the writer
+        before publication, which ends the job's `running` state, so every write the fence
+        refuses means another attempt took the job."""
+        self._stopping.set()
+        if self._writer is not None:
+            self._writer.join()
 
     def _write_until_stopped(self) -> None:
         while True:
@@ -282,6 +293,7 @@ def build_and_publish(
         version_id=version_id,
         read_at=read_at,
         release=release.release_id,
+        release_read_at=release_read_time(release),
         files=files,
         facts=facts,
         sources=sources,
@@ -293,12 +305,20 @@ def build_and_publish(
         manifest=manifest_facts_document(described.facts),
     )
     served = release.service.snapshot() if release.service is not None else release
+    if progress is not None:
+        progress.stop()
     return publish_version(
         services.store,
         job=job,
         built=built,
         release_revision=served.imported_data,
     )
+
+
+def release_read_time(release: Release) -> datetime:
+    """When `release` read the graph, its manifest's `read_timestamp` in UTC. Releases are
+    built in the order they read, so a later instant names a newer release."""
+    return datetime.fromisoformat(release.manifest.read_timestamp).astimezone(UTC)
 
 
 def under_recorded_window(

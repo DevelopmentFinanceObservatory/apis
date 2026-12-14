@@ -25,8 +25,9 @@ CREATE TABLE IF NOT EXISTS datasets.v2_dataset (
 -- One row per `cv_`, written once by the publication transaction. `facts` are frozen at
 -- build. `files` maps a format to the object name, bytes and SHA-256 the winning attempt
 -- wrote, and every read resolves files through it. `read_at` is when the build began
--- reading its sources under its one release, which orders two builds' reads for
--- `latest_version`. `window_end` and `resolved_periods` are what `rebuild=cv_` reads under.
+-- reading its sources under its one release, and `release_read_at` when that release read the
+-- graph (its manifest's `read_timestamp`). The pair `(release_read_at, read_at)` orders two
+-- builds' reads for `latest_version`, so a build under an older release never moves it back. `window_end` and `resolved_periods` are what `rebuild=cv_` reads under.
 -- `inputs` maps a derived version's input names to the `cv_` each read, and is `{}` for a
 -- base version. `manifest` holds the v1 manifest facts the build described, keyed by the fact
 -- columns of `version_record`, from which Presentation's v1 doors load the version; it sits
@@ -38,6 +39,7 @@ CREATE TABLE IF NOT EXISTS datasets.v2_version (
     built_at timestamptz NOT NULL,
     read_at timestamptz NOT NULL,
     release text NOT NULL,
+    release_read_at timestamptz NOT NULL,
     facts jsonb NOT NULL CHECK (jsonb_typeof(facts) = 'object'),
     files jsonb NOT NULL CHECK (jsonb_typeof(files) = 'object'),
     window_end jsonb,
@@ -89,7 +91,7 @@ CREATE INDEX IF NOT EXISTS hold_live_holder
 
 -- A withdrawn or replaced `cv_`. The row has no foreign key, so it outlives the version row
 -- and its definition, and a rebuild of identical bytes still finds it. Rows are kept for
--- good: the runtime role cannot delete them.
+-- good and as written: the runtime role cannot delete or update them.
 CREATE TABLE IF NOT EXISTS datasets.withdrawal (
     version_id text PRIMARY KEY CHECK (version_id ~ '^cv_[0-9a-f]{32}$'),
     withdrawn_by text NOT NULL CHECK (withdrawn_by <> ''),
@@ -98,7 +100,7 @@ CREATE TABLE IF NOT EXISTS datasets.withdrawal (
     replaced_by text CHECK (replaced_by ~ '^cv_[0-9a-f]{32}$' AND replaced_by <> version_id)
 );
 
-REVOKE DELETE, TRUNCATE ON datasets.withdrawal FROM "{{RUNTIME_DB_USER}}";
+REVOKE UPDATE, DELETE, TRUNCATE ON datasets.withdrawal FROM "{{RUNTIME_DB_USER}}";
 
 -- Each source revision a version read, and how the revision was known. Stale marking joins
 -- a release's moved sources on `source`.
