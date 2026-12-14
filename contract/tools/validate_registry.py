@@ -8,14 +8,14 @@
 # ///
 """Validate registries/codes.json against schemas/registry/code-registry.schema.json.
 
-Run with: uv run tools/validate_registry.py [--baseline <git ref>]
+Run with: uv run contract/tools/validate_registry.py [--baseline <git ref>]
 
 Beyond schema conformance (which covers field shapes, the lower-snake-case
 code pattern, and the closed endpoint/door/channel vocabulary), this checks
 what a JSON Schema cannot express on its own: one operation rule per schema
 endpoint, code uniqueness, sort order, classification/channel consistency,
 byte-identity between the canonical registry and its packaged mirror
-(`python/spec-kit/src/dfo_spec_kit/registry/codes.json`), the sort order of
+(`packages/spec-kit/src/dfo_spec_kit/registry/codes.json`), the sort order of
 each mapping's `operations`, the operation corrections file
 (`registries/operation-corrections.json`), and immutability of every entry
 published at the baseline, other than the narrow, named deletion exception in
@@ -32,8 +32,11 @@ from __future__ import annotations
 import argparse
 import functools
 import json
+import re
 import subprocess
 import sys
+import tempfile
+import tomllib
 from pathlib import Path
 from typing import Any
 
@@ -262,9 +265,32 @@ def resolve_baseline(requested: str | None) -> str:
         raise ValidationError(
             "no `v*` release tag is reachable from HEAD, so there is no default "
             "baseline; pass --baseline <git ref> naming the published release "
-            "(for example `--baseline origin/main` after `git fetch origin`)"
+            "(for example `--baseline origin/v2` after `git fetch origin`)"
         )
     return tag
+
+
+SPEC_KIT_URL = "https://github.com/DevelopmentFinanceObservatory/spec-kit.git"
+
+
+def published_registry(revision: str) -> subprocess.CompletedProcess[str]:
+    path = f"{revision}:{REGISTRY_RELATIVE_PATH}"
+    local = subprocess.run(["git", "show", path], cwd=REPO_ROOT, capture_output=True, text=True)
+    if not local.returncode:
+        return local
+    with tempfile.TemporaryDirectory() as tmp:
+        subprocess.run(["git", "init", "--quiet", "--bare", tmp], check=True)
+        fetch = subprocess.run(
+            ["git", "fetch", "--depth=1", "--no-tags", SPEC_KIT_URL, revision],
+            cwd=tmp,
+            capture_output=True,
+            text=True,
+        )
+        if fetch.returncode:
+            raise ValidationError(
+                f"Cannot fetch the published spec-kit pin {revision}: {fetch.stderr.strip()}"
+            )
+        return subprocess.run(["git", "show", path], cwd=tmp, capture_output=True, text=True)
 
 
 def registry_at_ref(ref: str) -> Any:
@@ -272,22 +298,34 @@ def registry_at_ref(ref: str) -> Any:
 
     Raises ValidationError when git cannot read it or it is not JSON.
     """
-    result = subprocess.run(
-        ["git", "show", f"{ref}:contract/{REGISTRY_RELATIVE_PATH}"],
-        cwd=REPO_ROOT,
-        capture_output=True,
-        text=True,
-        check=False,
-    )
+    path = f"{ref}:contract/{REGISTRY_RELATIVE_PATH}"
+    result = subprocess.run(["git", "show", path], cwd=REPO_ROOT, capture_output=True, text=True)
+    if result.returncode:
+        # The pre-fold base only has a spec-kit pin. A squash can omit its git objects.
+        project = subprocess.run(
+            ["git", "show", f"{ref}:pyproject.toml"], cwd=REPO_ROOT, capture_output=True
+        )
+        if project.returncode == 0:
+            sources = (
+                tomllib.loads(project.stdout.decode())
+                .get("tool", {})
+                .get("uv", {})
+                .get("sources", {})
+            )
+            source = sources.get("dfo-spec-kit", {})
+            if source.get("git") == SPEC_KIT_URL and re.fullmatch(
+                "[0-9a-f]{40}", source.get("rev", "")
+            ):
+                result = published_registry(source["rev"])
     if result.returncode != 0:
         raise ValidationError(
-            f"could not read {REGISTRY_RELATIVE_PATH} at baseline {ref!r}: {result.stderr.strip()}"
+            f"could not read contract/{REGISTRY_RELATIVE_PATH} at baseline {ref!r}: {result.stderr.strip()}"
         )
     try:
         return json.loads(result.stdout)
     except json.JSONDecodeError as exc:
         raise ValidationError(
-            f"{REGISTRY_RELATIVE_PATH} at baseline {ref!r} is not valid JSON: {exc}"
+            f"contract/{REGISTRY_RELATIVE_PATH} at baseline {ref!r} is not valid JSON: {exc}"
         ) from exc
 
 

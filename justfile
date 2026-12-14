@@ -238,6 +238,7 @@ test *ARGS:
         echo "just test: non-Python inputs changed since the last run; running the whole suite"
         select=--testmon-noselect
     fi
+    just contract-test
     status=0
     uv run {{SYNC_ARGS}} pytest -q -n auto "$select" || status=$?
     # Exit 0 or 1 means the run finished, so .testmondata covers these inputs.
@@ -253,10 +254,21 @@ count-vectors:
     set -euo pipefail
     uv run {{SYNC_ARGS}} python -m tests.data_tools.assembler.count_vectors
 
+# Run contract checks with the same package boundaries as CI.
+contract-test:
+    #!/usr/bin/env bash
+    set -euo pipefail
+    uv run {{SYNC_ARGS}} bash contract/tools/validate_all.sh "${CONTRACT_BASE:-origin/v2}"
+    for package in spec-kit frame-grammar client-contract descriptions provenance-docs dfo-spec-kit-components; do
+        (cd "packages/$package" && "$OLDPWD/.venv/bin/python" -m pytest -q -o addopts=)
+    done
+    uv run {{SYNC_ARGS}} pytest -q -n auto contract/tools/tests
+
 # Run the whole suite in parallel without testmon's selection.
 test-all:
     #!/usr/bin/env bash
     set -euo pipefail
+    just contract-test
     uv run {{SYNC_ARGS}} pytest -q -n auto
 
 # Run the dfo_data_tools.datacommons.sdmx live suite against a real deployment. Points at the same
@@ -331,6 +343,7 @@ check:
     # -n auto lives here rather than in [tool.pytest.ini_options] addopts so
     # it never applies to a targeted `just test`, where it would interleave
     # output and break pdb.
+    just contract-test
     uv run {{SYNC_ARGS}} pytest -q -n auto
     just smoke
 

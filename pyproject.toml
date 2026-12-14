@@ -254,7 +254,7 @@ markers = [
 # noise rather than defects; pytest is what guards the tests. promptlab is a
 # development tool, not shipped (see [tool.uv.build-backend]), but it is
 # still real source worth checking.
-include = ["src", "packages/dfo-data-tools/src", "packages/dfo-analysis-engine/src", "promptlab"]
+include = ["src", "packages/dfo-data-tools/src", "packages/dfo-analysis-engine/src", "packages/spec-kit/src", "packages/frame-grammar/src", "packages/descriptions/src", "packages/provenance-docs/src", "packages/client-contract/src", "packages/dfo-spec-kit-components/src", "promptlab"]
 
 [tool.ty.environment]
 # Resolve imports against the project venv (python 3.12 + engine extras) rather

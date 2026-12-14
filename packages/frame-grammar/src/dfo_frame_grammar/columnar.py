@@ -253,7 +253,7 @@ def unit_column_cells(
             _parsed_json_form(cast("grammar.UnitCell | None", cell))
             for cell in distinct
         ]
-    return [distinct[code] for code in codes.codes.to_pylist()]
+    return [distinct[code] for code in cast("list[int]", codes.codes.to_pylist())]
 
 
 def _parsed_json_form(cell: grammar.UnitCell | None) -> object:
@@ -367,7 +367,7 @@ def _is_constant(values: pa.Array) -> bool:
     """
     if len(values) < 2:
         return True
-    least, greatest = scalar_kernel("min_max", values).values()
+    least, greatest = cast("pa.StructScalar", scalar_kernel("min_max", values)).values()
     return least == greatest
 
 

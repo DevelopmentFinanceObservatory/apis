@@ -319,7 +319,9 @@ def read_frame_csv(csv_bytes: bytes, *, role_keys: Iterable[str]) -> pa.Table:
         *grammar.FACET_IDENTITY_COLUMNS,
         grammar.REPORTING_ORGANISATION_COLUMN,
     )
-    column_types = {name: pa.string() for name in string_columns}
+    column_types: dict[str, pa.DataType] = {
+        name: pa.string() for name in string_columns
+    }
     column_types[grammar.VALUE_COLUMN] = pa.float64()
     return pacsv.read_csv(
         io.BytesIO(csv_bytes),

@@ -209,6 +209,7 @@ jobs:
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
+          fetch-depth: ${{ matrix.group == 1 && '0' || '1' }}
           persist-credentials: false
 
       - name: Install uv
@@ -285,6 +286,12 @@ jobs:
           for package in spec-kit frame-grammar client-contract descriptions provenance-docs dfo-spec-kit-components; do
             (cd "packages/$package" && "$GITHUB_WORKSPACE/.venv/bin/python" -m pytest -q -o addopts=) || exit 1
           done
+
+      - name: Validate the published registry, vectors and client contract
+        if: matrix.group == 1
+        env:
+          BASE: ${{ github.event.pull_request.base.sha || github.event.before }}
+        run: uv run --no-sync bash contract/tools/validate_all.sh "$BASE"
 
       - name: Run the moved contract validator tests
         env:
