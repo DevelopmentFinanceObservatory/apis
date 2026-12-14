@@ -1,0 +1,119 @@
+"""A stored derive must validate and round trip without reading a graph or a registry."""
+
+import json
+from pathlib import Path
+
+import pytest
+from dfo_spec_kit.identity import IdentityError
+from jsonschema import Draft202012Validator
+
+from dfo_apis.datasets.identities.derived import DERIVED
+from dfo_apis.datasets.identities.v2 import IdentityRules, Taxonomy, prepare_definition
+
+EMPTY = Taxonomy(families=())
+RULES = IdentityRules(baseline=EMPTY, working=EMPTY, aliases={})
+BASE = "spec_" + "a" * 32
+PIN = {"dataset": BASE, "version": "cv_" + "b" * 32}
+
+
+def document(*steps, inputs=None):
+    return {
+        "identity_version": 2,
+        "inputs": {"base": BASE} if inputs is None else inputs,
+        "steps": [{"input": "base", "as": f"s{i}", **step} for i, step in enumerate(steps)],
+    }
+
+
+def restore(doc):
+    dataset_id, data = prepare_definition(doc, rules=RULES)
+    assert prepare_definition(json.loads(data), supplied_id=dataset_id, rules=RULES) == (
+        dataset_id,
+        data,
+    )
+    return data
+
+
+def test_published_schema():
+    path = Path(__file__).resolve().parents[4] / "contract/identity-v2/derived.schema.json"
+    schema = json.loads(path.read_bytes())
+    Draft202012Validator.check_schema(schema)
+    assert schema == {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        **DERIVED.json_schema(),
+    }
+
+
+def test_ordered_steps():
+    period = {"from": {"latest": -2}, "to": "latest"}
+    doc = document(
+        {"op": "aggregate", "by": "region"},
+        {"op": "filter", "where": {"column": "region", "in": ["b", "a", "a"]}},
+        {"op": "share", "input": "s1", "of": "s0"},
+        {"op": "growth", "period": period},
+        {"op": "compare", "of": "fixed"},
+        {"op": "join", "of": "fixed", "by": "region"},
+        {"op": "filter", "where": {"column": "value", "comparison": ">", "value": 2.5}},
+        {"op": "rank", "by": "value", "period": {"last": 3}},
+        inputs={"fixed": PIN, "base": BASE},
+    )
+    data = restore(doc)
+    steps = json.loads(data)["steps"]
+    assert steps[0]["by"] == ["region"]
+    assert steps[1]["where"]["in"] == ["a", "b"]
+    assert steps[2]["operation"] == "share"
+    assert steps[3]["period"] == period
+    assert steps[4]["operation"] == "difference"
+    doc["inputs"]["fixed"] = BASE
+    assert restore(doc) != data
+
+
+@pytest.mark.parametrize(
+    "step",
+    [
+        {"op": "rank"},
+        {"op": "rank", "by": "n", "limit": True},
+        {"op": "growth", "period": {"from": {"latest": 1}}},
+        {"op": "growth", "as": "base"},
+        {"op": "growth", "input": "s0"},
+        {"op": "share", "of": "s1"},
+        {"op": "join", "of": "base"},
+        {"op": "compare", "of": "base", "operation": "product"},
+        {"op": "aggregate", "by": ["a", {"role": "a", "level": 1}]},
+        {"op": "filter", "where": {"column": "n", "in": []}},
+        {"op": "filter", "where": {"column": "n", "comparison": "=", "value": float("inf")}},
+        {"op": "growth", "unexpected": 1},
+        {"op": "unknown"},
+    ],
+)
+def test_invalid_step(step):
+    with pytest.raises(IdentityError):
+        restore(document(step, {"op": "growth"}))
+
+
+@pytest.mark.parametrize(
+    "inputs",
+    [
+        {},
+        {"base": "bad"},
+        {"base": dict(PIN, version=BASE)},
+        {"base": dict(PIN, extra=1)},
+        {"base": BASE, "é": BASE, "e\u0301": BASE},
+        {"base": BASE, "": BASE},
+    ],
+)
+def test_inputs(inputs):
+    with pytest.raises(IdentityError):
+        restore(document({"op": "growth"}, inputs=inputs))
+
+
+def test_bounds_and_names():
+    inputs = {"e\u0301": BASE, **{str(i): BASE for i in range(7)}}
+    steps = [{"op": "growth", "input": "é"}] * 20
+    assert "é" in json.loads(restore(document(*steps, inputs=inputs)))["inputs"]
+    for doc in (
+        document(inputs=inputs),
+        document(*steps, inputs=dict(inputs, extra=BASE)),
+        document(*steps, steps[0], inputs=inputs),
+    ):
+        with pytest.raises(IdentityError):
+            restore(doc)

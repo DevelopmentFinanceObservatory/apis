@@ -13,6 +13,7 @@ from dfo_spec_kit import identity
 from pydantic import BaseModel, Field, field_serializer, field_validator, model_validator
 
 from dfo_apis.datasets.identities.definition import PARTIES, engine_definition, public_definition
+from dfo_apis.datasets.identities.derived import canonical_derived
 from dfo_apis.stores.specs.identity import _refuse_bound_open_axes
 
 IDENTITY_VERSION = 2
@@ -231,10 +232,16 @@ def canonical_projection(definition: Mapping[str, Any], *, rules: IdentityRules)
 
 def canonicalize(definition: Mapping[str, Any], *, rules: IdentityRules) -> bytes:
     """Return RFC 8785 bytes for a public definition."""
-    if not isinstance(definition, dict) or definition.get("identity_version") != 2:
+    if (
+        not isinstance(definition, dict)
+        or type(definition.get("identity_version")) is not int
+        or definition["identity_version"] != 2
+    ):
         raise _invalid("Expected identity version 2")
     if any(not isinstance(key, str) for key in definition):
         raise _invalid("Invalid key")
+    if "inputs" in definition or "steps" in definition:
+        return canonical_derived(definition)
     unbound_provenance = definition.get("facets")
     null_provenance = (
         isinstance(unbound_provenance, dict) and unbound_provenance.get("provenance", False) is None
@@ -275,7 +282,7 @@ def prepare_definition(
     if supplied_id is not None:
         if supplied_id != dataset_id:
             raise _invalid("The stated id does not match the definition")
-    elif "family" not in definition:
+    elif "shape" in definition and "family" not in definition:
         document = json.loads(canonical)
         families = rules.working.families_for(engine_definition(document)["shape"])
         if families:

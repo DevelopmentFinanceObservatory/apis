@@ -56,6 +56,8 @@ def test_published_vectors():
     registry = Registry().with_resource(
         "definition.schema.json", Resource.from_contents(definition)
     )
+    derived = json.loads((CONTRACT / "derived.schema.json").read_bytes())
+    registry = registry.with_resource("derived.schema.json", Resource.from_contents(derived))
     Draft202012Validator(schema, registry=registry).validate(vectors)
     for vector in vectors:
         expected = vector["canonical"].encode("utf-8")

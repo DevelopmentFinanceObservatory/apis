@@ -150,5 +150,30 @@
     },
     "canonical": "{\"facets\":{\"measurement_method\":null},\"identity_version\":2,\"roles\":{\"recipient\":[\"country/BEN\",\"country/SEN\"]},\"shape\":{\"measure\":\"amount\",\"population_type\":\"FinancialFlow\",\"stat_type\":\"measuredValue\"},\"window\":{\"kind\":\"all\"}}",
     "id": "spec_869d58d6617a5c3dcd9706609db74255"
+  },
+  {
+    "name": "groupby-level",
+    "definition": {
+      "identity_version": 2,
+      "inputs": {
+        "base": "spec_f4373f718b995841abf8dad2fb50ce97"
+      },
+      "steps": [
+        {
+          "as": "total",
+          "input": "base",
+          "op": "aggregate",
+          "by": [
+            {
+              "role": "sector",
+              "level": 1
+            }
+          ],
+          "operation": "sum"
+        }
+      ]
+    },
+    "canonical": "{\"identity_version\":2,\"inputs\":{\"base\":\"spec_f4373f718b995841abf8dad2fb50ce97\"},\"steps\":[{\"as\":\"total\",\"by\":[{\"level\":1,\"role\":\"sector\"}],\"input\":\"base\",\"op\":\"aggregate\",\"operation\":\"sum\"}]}",
+    "id": "spec_eb128979dbdaaf502b97e98dc98d76b5"
   }
 ]

@@ -30,6 +30,7 @@ from dfo_apis.datasets.identities.v2 import (
     Taxonomy,
     canonical_projection,
     canonicalize,
+    prepare_definition,
 )
 
 
@@ -153,9 +154,17 @@ def rehearse_public(ref: Reference, snapshot: Snapshot) -> bytes:
         ):
             raise ValueError("Stored or re-imported identity changed")
     if ref.options.get("groupby") is not None:
-        return identity.canonicalize(
-            grouped_definition(identity.mint_spec_id(expected), ref.options["groupby"])
+        derived = grouped_definition(identity.mint_spec_id(expected), ref.options["groupby"])
+        rules = IdentityRules(
+            baseline=frozen, working=snapshot.working_taxonomy or frozen, aliases=aliases
         )
+        try:
+            dataset_id, data = prepare_definition(derived, rules=rules)
+        except identity.IdentityError as error:
+            raise Held("placement_error") from error
+        if prepare_definition(json.loads(data), supplied_id=dataset_id, rules=rules)[1] != data:
+            raise ValueError("Stored derived identity changed")
+        return data
     return expected
 
 

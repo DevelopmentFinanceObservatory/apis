@@ -8,7 +8,7 @@
     "required": ["name", "definition", "canonical", "id"],
     "properties": {
       "name": {"type": "string", "minLength": 1},
-      "definition": {"$ref": "definition.schema.json"},
+      "definition": {"oneOf": [{"$ref": "definition.schema.json"}, {"$ref": "derived.schema.json"}]},
       "canonical": {"type": "string", "minLength": 1},
       "id": {"type": "string", "pattern": "^spec_[0-9a-f]{32}$"}
     }

@@ -159,3 +159,22 @@ def test_release_comparison_needs_two_full_banks_and_verified_mappings():
     data.references.append(changed)
     with pytest.raises(ValueError, match="changed in 1"):
         compare(first, bank("B", changed), data)
+
+
+def test_grouped_rendering_restores_with_level_and_filter():
+    ref = reference("grouped")
+    ref.options = {
+        "groupby": {
+            "op": "sum",
+            "by": ["sector"],
+            "levels": {"sector": 1},
+            "codes": {"sector": ["A"]},
+        }
+    }
+    data = snapshot(ref)
+    encoded = rehearse(ref, data)
+    aggregate, selection = json.loads(encoded)["steps"]
+    assert aggregate["by"] == [{"role": "sector", "level": 1}]
+    assert selection["input"] == aggregate["as"]
+    assert selection["where"] == {"column": "sector", "in": ["A"]}
+    assert pilot(data)["references"][ref.key]["candidate"] == identity.mint_spec_id(encoded)
