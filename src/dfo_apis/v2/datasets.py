@@ -5,7 +5,7 @@
   the canonical public definition of an identity version 2 dataset, its latest version as a
   route 9 item, or `null` when it has none or the latest is withdrawn, `checked_at` once a
   build confirmed it, and the link to its versions, with `Cache-Tag` naming the latest
-  version. A dataset known only through a definition row an answer stored is promoted first,
+  version. A quarantined id answers `409 identity_quarantined`. A dataset known only through a definition row an answer stored is promoted first,
   as route 8 promotes it (`builds.stored_dataset`).
 - Route 8, `POST /v2/datasets/{id}/versions`, runs the request checks (`checks.json_body`), takes
   the body `{}`, and answers the stored latest version (`200`), a version built inside the wait
@@ -58,7 +58,7 @@ from dfo_apis.stores.database import v2_versions
 from dfo_apis.stores.database.store import Transaction
 from dfo_apis.stores.database.v2_versions import Version, VersionCursor
 from dfo_apis.stores.specs.reader import read_stored_definitions
-from dfo_apis.v2.builds import Served, request_version, stored_dataset
+from dfo_apis.v2.builds import Served, quarantined, request_version, stored_dataset
 from dfo_apis.v2.caching import CacheClass, cached_response
 from dfo_apis.v2.callers import v2_caller
 from dfo_apis.v2.checks import json_body
@@ -364,15 +364,20 @@ def datasets_router(
 
 def dataset_body(tx: Transaction, known: KnownDataset) -> dict[str, Any]:
     """Route 6's body for `known`. Only an identity version 2 dataset has a `definition`: a
-    version 1 definition has no public form in the contract's schema."""
+    version 1 definition has no public form in the contract's schema.
+
+    Raises:
+        ProblemError: `identity_quarantined` for a quarantined id.
+    """
     body: dict[str, Any] = {"id": known.id}
     definition: dict[str, Any] | None = None
-    if known.identity_version == "2":
-        _, stored = read_stored_definitions(tx, [known.id])
-        if known.id in stored:
-            # The registry's identity version 2 bytes are the canonical public definition
-            # the id hashes (`runtime.registry_bytes`).
-            definition = json.loads(stored[known.id].identity_bytes)
+    quarantined_ids, stored = read_stored_definitions(tx, [known.id])
+    if quarantined_ids:
+        raise quarantined(known.id)
+    if known.identity_version == "2" and known.id in stored:
+        # The registry's identity version 2 bytes are the canonical public definition
+        # the id hashes (`runtime.registry_bytes`).
+        definition = json.loads(stored[known.id].identity_bytes)
     derived = definition is not None and ("inputs" in definition or "steps" in definition)
     body["kind"] = "derived" if derived else "base"
     if definition is not None:

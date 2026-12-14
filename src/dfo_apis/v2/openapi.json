@@ -1103,6 +1103,7 @@
      "not_found",
      "dataset_unknown",
      "dataset_not_carried_over",
+     "identity_quarantined",
      "internal_error",
      "service_unavailable"
     ],
@@ -1143,6 +1144,9 @@
       }
      },
      "404": {
+      "$ref": "#/components/responses/Problem"
+     },
+     "409": {
       "$ref": "#/components/responses/Problem"
      },
      "410": {

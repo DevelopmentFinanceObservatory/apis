@@ -459,7 +459,7 @@ paths:
           description: A version 2 spec_ id, or an old id that the id map has. Old ids have the same grammars.
           schema: { $ref: "#/components/schemas/DatasetOrOldId" }
         - $ref: "#/components/parameters/IfNoneMatch"
-      x-problem-codes: [not_found, dataset_unknown, dataset_not_carried_over, internal_error, service_unavailable]
+      x-problem-codes: [not_found, dataset_unknown, dataset_not_carried_over, identity_quarantined, internal_error, service_unavailable]
       responses:
         "200":
           description: The dataset.
@@ -479,6 +479,7 @@ paths:
           headers:
             Location: { $ref: "#/components/headers/Location" }
         "404": { $ref: "#/components/responses/Problem" }
+        "409": { $ref: "#/components/responses/Problem" }
         "410": { $ref: "#/components/responses/Problem" }
         "500": { $ref: "#/components/responses/Problem" }
         "503": { $ref: "#/components/responses/ProblemRetry" }

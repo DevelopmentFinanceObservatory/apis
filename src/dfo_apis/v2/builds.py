@@ -72,9 +72,10 @@ from dfo_apis.datasets.serving.operations.jobs import CallerQueueFull, Job, rebu
 from dfo_apis.datasets.serving.operations.store import OperationBacklogFull
 from dfo_apis.search.models.terms.vocab import SCHEMA_VERSION
 from dfo_apis.stores.database import definition_rows, v2_versions
+from dfo_apis.stores.database.errors import PoolTimeoutError
 from dfo_apis.stores.database.v2_versions import Version
-from dfo_apis.stores.specs.errors import SpecRegistryUnavailable
-from dfo_apis.stores.specs.registry import LiveSpecRegistry
+from dfo_apis.stores.specs.errors import IdentityQuarantined, SpecRegistryUnavailable
+from dfo_apis.stores.specs.registry import LiveSpecRegistry, store_v2_definition
 from dfo_apis.stores.specs.runtime import enabled_rules, mint_version
 from dfo_apis.stores.specs.v2 import prepare_definition
 from dfo_apis.v2.callers import V2Caller
@@ -289,13 +290,20 @@ def _admitted_job(
 
 
 def promote_definition(runtime: DatasetsRuntime, dataset_id: str) -> bool:
-    """Register the version 2 definition row of `dataset_id` and write its dataset row.
-    Return whether the dataset is registered afterwards.
+    """Register the version 2 definition row of `dataset_id` and write its dataset row, in one
+    transaction (`registry.store_v2_definition`). Return whether the dataset is registered
+    afterwards.
 
     A row of another identity version, a row that does not hash to `dataset_id` and a
     deployment with identity version 2 off promote nothing. The registry write and the
     dataset row each insert when absent, so two concurrent promotions both succeed and write
-    one row of each."""
+    one row of each.
+
+    Raises:
+        ProblemError: `identity_quarantined` for a quarantined id, `service_unavailable` when
+            the database does not answer.
+        IdentityCollision: the registry has other bytes under `dataset_id`, now quarantined.
+    """
     with runtime.store.transaction() as tx:
         row = definition_rows.read_definition_row(tx, dataset_id)
     if row is None or row.identity_version != 2 or mint_version() != 2:
@@ -308,20 +316,34 @@ def promote_definition(runtime: DatasetsRuntime, dataset_id: str) -> bool:
         logger.warning("definition row of %s does not promote: %s", dataset_id, exc.category)
         return False
     try:
-        LiveSpecRegistry(store=runtime.store).register_definition(
-            identity_definition=json.loads(canonical),
-            schema_version=SCHEMA_VERSION,
-            supplied_spec_id=dataset_id,
-        )
-    except SpecRegistryUnavailable:
+        with runtime.store.transaction() as tx:
+            stored = store_v2_definition(
+                tx, dataset_id=dataset_id, canonical=canonical, schema_version=SCHEMA_VERSION
+            )
+        if not stored:
+            # Quarantines the collision and raises it.
+            LiveSpecRegistry(store=runtime.store).register_definition(
+                identity_definition=json.loads(canonical),
+                schema_version=SCHEMA_VERSION,
+                supplied_spec_id=dataset_id,
+            )
+    except IdentityQuarantined:
+        raise quarantined(dataset_id) from None
+    except (PoolTimeoutError, SpecRegistryUnavailable):
         raise ProblemError(
             "service_unavailable",
             detail="The dataset registry did not answer.",
             retry_after=CAPACITY_RETRY_AFTER_SECONDS,
         ) from None
-    with runtime.store.transaction() as tx:
-        v2_versions.insert_dataset(tx, dataset_id=dataset_id, identity_version="2")
-    return True
+    return stored
+
+
+def quarantined(dataset_id: str) -> ProblemError:
+    """The `409 identity_quarantined` problem for `dataset_id`."""
+    return ProblemError(
+        "identity_quarantined",
+        detail=f"Dataset {dataset_id} is quarantined after an identity collision.",
+    )
 
 
 def stored_dataset(runtime: DatasetsRuntime, dataset_id: str) -> KnownDataset:
@@ -410,6 +432,7 @@ __all__ = [
     "Served",
     "admit",
     "promote_definition",
+    "quarantined",
     "refusal_problem",
     "request_version",
     "stored_dataset",

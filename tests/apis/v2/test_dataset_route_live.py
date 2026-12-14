@@ -173,3 +173,19 @@ def test_route_6_answers_an_unknown_dataset_as_dataset_unknown(store, tmp_path: 
     assert problem["code"] == "dataset_unknown"
     assert problem["next"] == [{"method": "POST", "href": "/v2/datasets"}]
     assert response.headers["cache-control"] == "no-store"
+
+
+def test_route_6_answers_a_quarantined_dataset_as_identity_quarantined(store, tmp_path: Path):
+    rig = _rig(store, tmp_path)
+    _sql(
+        "INSERT INTO datasets.identity_quarantine (id_kind, subject_id, held_bytes, "
+        "incoming_bytes) VALUES ('spec', %s, %s, %s)",
+        rig.dataset,
+        b"held",
+        b"incoming",
+    )
+
+    response = rig.client.get(f"/v2/datasets/{rig.dataset}")
+
+    assert response.status_code == 409
+    assert response.json()["code"] == "identity_quarantined"
