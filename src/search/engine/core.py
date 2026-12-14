@@ -117,6 +117,7 @@ from search.engine.envelope import (
 from search.engine.events import DoneEvent, Event, ResponseEvent
 from search.engine.options.population_memo import OptionsPopulationMemo
 from search.engine.parser_replay import ReplayRecord
+from search.engine.region.index_reads import scheduling_index_reads
 from search.engine.region.place_options import PlaceOptionsPool, replayed_place_options
 from search.engine.resolve_trace import (
     TraceOutcome,
@@ -534,6 +535,7 @@ async def resolve_events(
     population_memo: OptionsPopulationMemo | None = None,
     place_options_pool: PlaceOptionsPool | None = None,
     shared_skills_index: SkillsIndexSource | None = None,
+    shared_memo_loop: bool = False,
     response_cache: ResponseCache | None = None,
     part_memo: PartMemo | None = None,
     generation: GenerationProvider = UNKNOWN_GENERATION,
@@ -628,6 +630,7 @@ async def resolve_events(
         checks = CatalogueSettings()
         async with scoped_concurrency():
             with (
+                scheduling_index_reads(shared_loop=shared_memo_loop),
                 held_family_memo(),
                 noting_left_out_once(),
                 place_scope.waiting_once(),
@@ -1094,6 +1097,7 @@ async def resolve_async(
     population_memo: OptionsPopulationMemo | None = None,
     place_options_pool: PlaceOptionsPool | None = None,
     shared_skills_index: SkillsIndexSource | None = None,
+    shared_memo_loop: bool = False,
     response_cache: ResponseCache | None = None,
     part_memo: PartMemo | None = None,
     generation: GenerationProvider = UNKNOWN_GENERATION,
@@ -1128,6 +1132,7 @@ async def resolve_async(
         population_memo=population_memo,
         place_options_pool=place_options_pool,
         shared_skills_index=shared_skills_index,
+        shared_memo_loop=shared_memo_loop,
         response_cache=response_cache,
         part_memo=part_memo,
         generation=generation,

@@ -1210,6 +1210,28 @@ class CoverageIndex:
         """Whether the index has any row of `variable`."""
         return variable in self._rows.variable_codes
 
+    def has_series(
+        self,
+        *,
+        variables: Sequence[str],
+        bound: BoundRoles,
+        first_year: int | None,
+        last_year: int | None,
+        include: frozenset[str],
+    ) -> bool:
+        """Whether series_years would return any group for this window and scope.
+
+        The availability check needs only one surviving row. Grouping by
+        observation and decoding the facet metadata cannot change that answer.
+        """
+        rows = self._filtered(
+            variables=variables, bound=bound, first_year=first_year, last_year=last_year
+        )
+        if not rows.num_rows:
+            return False
+        kept, _ = self._cut.cut(rows.combine_chunks(), mask_matrix(rows, self._horizon), include)
+        return bool(kept.num_rows)
+
     def series_years(
         self,
         *,

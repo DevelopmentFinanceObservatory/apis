@@ -201,6 +201,25 @@ class TestMilestoneStatVarSetMintServesACorrectCsvFromASignedUrl:
         )
 
 
+def test_legacy_pin_keeps_its_id_when_v2_is_enabled(monkeypatch):
+    from dfo_apis.stores.specs import runtime
+
+    def mint():
+        client = _client(artifact_store=FakeArtifactStore())
+        response = client.post("/api/datasets", json=_HAPPY_PATH_BODY)
+        assert response.status_code == 200, response.text
+        return response.json()["definition"]
+
+    legacy = mint()
+    monkeypatch.setenv("DFO_V2_IDENTITY", "true")
+    runtime.mint_version.cache_clear()
+    try:
+        assert runtime.mint_version() == 2
+        assert mint() == legacy
+    finally:
+        runtime.mint_version.cache_clear()
+
+
 def test_a_mint_manifest_carries_no_revision_unavailable_warning():
     """The token hashes the frame alone, so no revision read backs it and no manifest warns
     that one is missing."""

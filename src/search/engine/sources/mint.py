@@ -55,6 +55,7 @@ from dfo_apis.search.models.terms.identity import (
     IdentityBindingSet,
     IdentityBindingValue,
     IdentityShapeSchema,
+    legacy_read_identity,
 )
 from dfo_apis.search.models.terms.vocab import (
     EntityRoleKey,
@@ -65,6 +66,7 @@ from dfo_apis.search.scope.axes.provider import elect_latest_window, with_bilate
 from dfo_apis.search.scope.axes.region import published_residuals
 from dfo_apis.search.scope.composite import CompositeMint
 from dfo_apis.search.scope.tables import PartFacts, ScopeFacts
+from dfo_apis.stores.specs.runtime import import_search_query
 from dfo_data_tools.indexes.code_index.model.composites import composite_ref
 from dfo_data_tools.indexes.code_index.model.five_tuples import IndexFamily
 from dfo_data_tools.indexes.code_index.model.measure_basis import edit_basis
@@ -611,7 +613,7 @@ def _translate(
     aid (216) within its ODA (206). If neither code contains the other, grey the row as
     `not_declared`."""
     bound: dict[str, frozenset[str]] = {}
-    for slot in identity.slots:
+    for slot in legacy_read_identity(identity).slots:
         if slot.property in measure_axes or index.is_table_local(slot.property):
             continue
         binding = slot.binding
@@ -879,6 +881,8 @@ def _served(context: _Context, document: Mapping[str, object], target: str) -> B
 
 
 def _identity(index: CodeIndex, document: Mapping[str, object]) -> BaseIdentity:
+    if document.get("identity_version") == 2:
+        return BaseIdentity.model_validate(import_search_query(document))
     return BaseIdentity.model_validate(canonical_identity(index, document))
 
 
