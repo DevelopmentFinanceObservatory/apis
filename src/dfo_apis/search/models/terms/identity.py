@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import json
 from typing import TYPE_CHECKING, Annotated, Any, Literal, Self
 
 from pydantic import (
@@ -9,6 +10,7 @@ from pydantic import (
     SerializerFunctionWrapHandler,
     StrictInt,
     Tag,
+    WrapSerializer,
     model_serializer,
     model_validator,
 )
@@ -18,7 +20,12 @@ from pydantic_core import CoreSchema, PydanticCustomError
 from dfo_apis.search.models.terms.base import StrictModel
 from dfo_apis.search.models.terms.grammar import HeldKind
 from dfo_apis.search.models.terms.vocab import FACET_AXIS_SCHEMA_VERSION, SCHEMA_VERSION, RoleAxis
-from dfo_apis.stores.specs.runtime import legacy_member_document, mint_version, registry_projection
+from dfo_apis.stores.specs.runtime import (
+    engine_bytes,
+    legacy_member_document,
+    mint_version,
+    registry_projection,
+)
 from dfo_data_tools.platform.wire.named import named_capped
 
 # `BaseIdentity` follows the identity core wire schema. `build_spec_identity`
@@ -674,6 +681,19 @@ class BaseIdentity(_IdentityVersion):
             raise ValueError("a pinned shape (kind='stat_var') cannot carry open_roles")
         self.open_roles = sorted(set(self.open_roles))
         return self
+
+
+def _wire_identity(value: BaseIdentity, handler: SerializerFunctionWrapHandler):
+    """Use public bytes only on wire fields. Engine queries still use BaseIdentity."""
+    if value.identity_version == 2:
+        return json.loads(engine_bytes(value.model_dump(exclude_none=True)))
+    return handler(value)
+
+
+if TYPE_CHECKING or mint_version() != 2:
+    WireIdentity = BaseIdentity
+else:
+    WireIdentity = Annotated[BaseIdentity, WrapSerializer(_wire_identity, when_used="json")]
 
 
 def legacy_read_identity(identity: BaseIdentity) -> BaseIdentity:

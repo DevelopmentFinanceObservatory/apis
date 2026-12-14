@@ -163,9 +163,22 @@ class IdentityRules:
     working: Taxonomy
     aliases: Mapping[str, str]
 
-    def mint_families(self, shape: Mapping[str, Any]) -> tuple[Family, ...]:
-        """Keep cutover family elections stable as new five-tuples appear."""
-        return self.baseline.families_for(shape) or self.working.families_for(shape)
+    def mint_families(self, document: Mapping[str, Any]) -> tuple[Family, ...]:
+        """Keep cutover elections, including ambiguous ones, for every known source."""
+        shape = document["shape"]
+        frozen = self.baseline.families_for(shape)
+        refs = provenance_refs(document)
+        if frozen and (
+            not refs
+            or any(
+                refs <= family.composite_sources
+                or all(family.members.get(ref, ref) in family.datasets for ref in refs)
+                for family in frozen
+            )
+        ):
+            return frozen
+        # A new tuple or an explicit source unknown at cutover has no prior placement.
+        return self.working.families_for(shape)
 
     def __post_init__(self) -> None:
         self.working.check_extension(self.baseline)
@@ -320,7 +333,7 @@ def canonical_projection(
     projection["identity_version"] = IDENTITY_VERSION
     # Fresh requests still have the unbound slot keys needed to distinguish families.
     if choose_family and "family" not in definition:
-        families = rules.mint_families(projection["shape"])
+        families = rules.mint_families(projection)
         if families:
             definition = dict(
                 definition, family=select_family(projection, families, allow_composite=True).id

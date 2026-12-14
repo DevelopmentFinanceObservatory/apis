@@ -722,7 +722,7 @@ def _availability(
         status="unavailable", code="basis_not_published", detail={"dataset": dataset}
     )
     try:
-        switched = apply_binding(base, binding, bindings)
+        switched = apply_binding(legacy_read_identity(base), binding, bindings)
     except ScopeTableError:
         return unpublished
     index = facts.index

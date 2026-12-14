@@ -60,6 +60,24 @@ def enabled_rules() -> IdentityRules:
     return runtime_rules()
 
 
+def public_identity_schema() -> dict:
+    """Inline the grammar's local references when embedding it in Search's schema."""
+    schema = json.loads(Path(__file__).with_name("definition.schema.json").read_bytes())
+    definitions = schema.pop("$defs")
+    schema.pop("$schema")
+
+    def inline(value: Any) -> Any:
+        if isinstance(value, dict):
+            if "$ref" in value:
+                return inline(definitions[value["$ref"].removeprefix("#/$defs/")])
+            return {key: inline(item) for key, item in value.items()}
+        if isinstance(value, list):
+            return [inline(item) for item in value]
+        return value
+
+    return inline(schema)
+
+
 def legacy_member_document(document: Mapping[str, Any]) -> Mapping[str, Any]:
     """Recover a fresh Search query for the legacy engine, never for hashing or storage."""
     if document.get("identity_version") != 2:
@@ -87,7 +105,7 @@ def import_search_query(document: Mapping[str, Any]) -> dict:
     """Translate the legacy query behind a fresh read, never a saved definition."""
     rules = enabled_rules()
     query = project_v1(dict(document, identity_version=identity.IDENTITY_VERSION), rules)
-    families = rules.mint_families(query["shape"])
+    families = rules.mint_families(query)
     if families:
         import_v1_slots(query, select_family(query, families, allow_composite=True))
     query["identity_version"] = 2
