@@ -33,7 +33,7 @@ from dfo_apis.datasets.runtime.config import DatasetsBuildSettings
 from dfo_apis.datasets.serving.builds import keeping
 from dfo_apis.datasets.serving.builds.build import BuildServices
 from dfo_apis.datasets.serving.builds.keeping import Holder, KeepingDeps, VersionExpired
-from dfo_apis.datasets.serving.builds.stored_v2 import V2Files
+from dfo_apis.datasets.serving.builds.stored_v2 import V2Files, servable_v2_version
 from dfo_apis.datasets.serving.operations.jobs import LiveJobStore
 from dfo_apis.datasets.versions.manifests.manifest import stored_manifest
 from dfo_apis.maintenance import references
@@ -42,6 +42,7 @@ from dfo_apis.presentation.frames.frame_store import LiveFrameStore
 from dfo_apis.presentation.store.card_pins import pin_card_frames
 from dfo_apis.stores.artifacts.store import Tier
 from dfo_apis.stores.database import v2_versions as v2
+from dfo_apis.stores.database.errors import PoolTimeoutError
 from dfo_apis.stores.database.pool import ConnectionPool
 from dfo_apis.stores.database.store import LiveDatasetStore
 from dfo_apis.stores.dataset_records.snapshot import (
@@ -50,6 +51,7 @@ from dfo_apis.stores.dataset_records.snapshot import (
     VersionState,
     manifest_facts_from_document,
 )
+from dfo_apis.stores.specs.errors import SpecRegistryStoreError, SpecRegistryUnavailable
 from dfo_apis.stores.specs.reader import LiveSpecReader
 from dfo_data_tools.assembler.catalogue import load_release
 from dfo_data_tools.assembler.core.ports import FrameRef, FrameUnavailable
@@ -1035,14 +1037,79 @@ def test_a_v1_door_reads_a_v1_version_from_the_v1_records_alone(store, working, 
     assert response.status_code == (302 if door == "files" else 200), response.text
 
 
-def test_a_v1_door_refuses_a_version_neither_record_has_as_before(store, working, copies):
+@pytest.mark.parametrize("door", ["version", "observations", "files"])
+@pytest.mark.parametrize("case", ["unknown_version", "another_dataset"])
+def test_a_v1_door_refuses_a_version_neither_record_has_as_before(
+    store, working, copies, door, case
+):
     version = _built(store, working)
-    unknown = dataclasses.replace(version, version_id="cv_" + "e" * 32)
-    clients = _v2_doors(store, copies)
+    if case == "unknown_version":
+        asked = dataclasses.replace(version, version_id="cv_" + "e" * 32)
+    else:
+        # The version exists, under a different registered dataset than the path names.
+        other = register_definition(build_deps(store), window={"kind": "latest"})
+        asked = dataclasses.replace(version, dataset_id=other)
 
-    for door in ("version", "observations", "files"):
-        response = _get(clients, door, unknown)
-        assert (response.status_code, response.json()["code"]) == (404, "snapshot_not_found")
+    response = _get(_v2_doors(store, copies), door, asked)
+
+    assert (response.status_code, response.json()["code"]) == (404, "snapshot_not_found")
+
+
+def test_the_observations_door_refuses_a_v2_file_whose_bytes_do_not_hash_to_the_record(
+    store, working, copies
+):
+    version = _built(store, working)
+    (working.root / version.files["parquet"].object_name).write_bytes(b"not the recorded bytes")
+
+    response = _get(_v2_doors(store, copies), "observations", version)
+
+    assert response.status_code >= 500, response.text
+
+
+class _FailingStore:
+    """A dataset store whose every transaction raises `error`."""
+
+    def __init__(self, error: Exception) -> None:
+        self._error = error
+
+    def transaction(self):
+        raise self._error
+
+
+@pytest.mark.parametrize(
+    ("error", "raised"),
+    [
+        (RuntimeError("connection lost"), SpecRegistryStoreError),
+        (PoolTimeoutError("no connection free"), SpecRegistryUnavailable),
+    ],
+)
+def test_a_failed_v2_lookup_raises_the_error_a_failed_spec_read_does(copies, error, raised):
+    files = V2Files(
+        store=_FailingStore(error),  # ty: ignore[invalid-argument-type]
+        objects={Tier.working: copies.source, Tier.pinned: copies.target},
+    )
+
+    with pytest.raises(raised):
+        servable_v2_version(files, id=_DATASET, content_version=_VERSION, now=datetime.now(UTC))
+
+
+def test_a_kept_then_released_v2_version_is_reported_unpinned_with_its_expiry(
+    store, working, copies
+):
+    version = _built(store, working)
+    keeping.keep(store, copies, version_id=version.version_id, holder=_HOLDER)
+    pinned = _get(_v2_doors(store, copies), "version", version)
+    keeping.release(store, version_id=version.version_id, holder=_HOLDER)
+    released, _ = _read_version(store, version.version_id)
+
+    response = _get(_v2_doors(store, copies), "version", version)
+
+    assert pinned.json()["retention"] == {"pinned": True}
+    assert response.status_code == 200, response.text
+    assert response.json()["retention"] == {
+        "pinned": False,
+        "held_until": cast("datetime", released.expires_at).isoformat().replace("+00:00", "Z"),
+    }
 
 
 class _V1Store(_Signer):
