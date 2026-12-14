@@ -2311,7 +2311,9 @@ _FOLD_FINGERPRINTS = {
     6: "a4d92287a1936bf4af275423d3c69e4f9a4ade201f5fa196d62addb2e047b0ed",
     7: "0d117ff38f3231356ca68af9edb9ca4dcee484e06abaffed608901bb36b79787",
     8: "7359c4d08fb64007bf5998ab4fbe3e41e6f71ce82d94cd07c49bf03c425b482b",
-    9: "b554a40a44b9fcf689e0a7aaf3033a7c1db88b6192a711c76a078daf64621b5c",
+    # Moving spec-kit into the workspace extends the traversal to the existing
+    # grammar and spec helpers. The refusal rules themselves are unchanged.
+    9: "5a44dafa8888c0b3e23ddeff9763c3c48ea3d33f8629e4fe5613073d4d9ddf8c",
 }
 
 # The checkout's root, whose source files outside `.venv` hold the repository's own modules.
@@ -2505,6 +2507,7 @@ def _fold_fingerprint() -> str:
         ("dfo_data_tools.indexes.code_index.model.types", "summable_axes"),
         ("dfo_data_tools.indexes.code_index.views.members", "absent_member_reads_zero"),
         ("dfo_apis.datasets.frames.decode", "build_decode_plan"),
+        ("dfo_frame_grammar.columnar", "unit_cells"),
     ],
 )
 def test_the_sum_fold_fingerprint_covers_helpers_in_other_modules(module: str, name: str) -> None:

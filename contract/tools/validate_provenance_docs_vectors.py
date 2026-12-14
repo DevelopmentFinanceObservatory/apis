@@ -7,17 +7,17 @@
 # exclude-newer = "7 days"
 # ///
 """Validate every vector under
-`python/provenance-docs/src/dfo_provenance_docs/vectors/` against
+`packages/provenance-docs/src/dfo_provenance_docs/vectors/` against
 `provenance-docs-vector.schema.json`, beside it.
 
 Usage:
-    uv run tools/validate_provenance_docs_vectors.py
+    uv run contract/tools/validate_provenance_docs_vectors.py
 
 Beyond schema conformance, this checks what the schema cannot express: each
 file name matches its record's `id`, ids are unique, the suite meets its
 floor, every reason in the schema's vocabulary has at least one rejection
 vector, and every function has at least one accepting vector. It does not
-import `dfo_provenance_docs`. `python/provenance-docs/tests/test_vectors.py`
+import `dfo_provenance_docs`. `packages/provenance-docs/tests/test_vectors.py`
 runs the implementation against the same files.
 """
 

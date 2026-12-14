@@ -1,9 +1,9 @@
-"""Conformance harness: runs `dfo_frame_grammar` against its own golden vector
+"""Conformance harness: runs `dfo_frame_grammar` against its golden vector
 suite, shipped as package data at `src/dfo_frame_grammar/vectors/frame/*.json`
 (see the README beside it for the record format, the two vector `kind`s,
 and the frozen `failure_category` vocabulary negative vectors draw from).
 
-Unlike `python/spec-kit/tests/test_identity_vectors.py`'s conformance
+Unlike `packages/spec-kit/tests/test_identity_vectors.py`'s conformance
 harness for the identity vectors, this suite ships inside this package
 rather than behind an environment-variable lookup to a sibling checkout:
 package data cannot go missing the way a sibling checkout can in a
@@ -12,22 +12,16 @@ gate here, and no skip path -- a missing or emptied vector directory is a
 hard failure.
 
 This module drives the real implementation against every vector and checks
-its live output against that vector's own committed expectation -- a
+its live output against that vector's committed expectation -- a
 different job from `tools/validate_frame_vectors.py`'s (which checks a
-vector's own committed fields for internal consistency, without ever
-importing this package; see that script's and the README's "Two
+vector's committed fields for internal consistency, without ever
+importing this package. See that script's and the README's "Two
 validators, two jobs"). `frame-vector.schema.json` is not loaded here for
 the same reason: this module's job is running the implementation, not
 re-validating fixture shape, which the standalone validator already owns.
 
-This module also carries the vector digest guard (see
-`TestVectorDigestGuard` below): a pinned constant over every vector's
-canonical bytes and `content_version`, recomputed live from each vector's
-own input on every run rather than read back from that vector's own stored
-expectations, paired with a second pinned literal recording the
-`FRAME_GRAMMAR_VERSION` in effect when the first was last hand-set. See
-that class's docstring for exactly what this pairing does and does not
-enforce.
+The digest in `TestVectorDigestGuard` records the results for all positive
+vectors. A second constant records the grammar version for the digest.
 """
 
 from __future__ import annotations
@@ -75,7 +69,7 @@ _VECTOR_PATHS = _vector_paths()
 if not _VECTOR_PATHS:
     # Package data, not a sibling checkout: there is no environment
     # variable that could plausibly explain zero vectors here, so this is
-    # always a hard failure, never a skip -- see this module's own
+    # always a hard failure, never a skip -- see this module's
     # docstring.
     raise RuntimeError(
         "no frame grammar vectors found under dfo_frame_grammar/vectors/frame -- "
@@ -99,7 +93,7 @@ def test_suite_is_non_empty_and_meets_the_drafted_floor() -> None:
 def _run_frame_vector(vector: dict) -> None:
     """A negative `"frame"` vector is refused during frame construction
     itself, before any `content_version` preimage is ever built -- see the
-    README's "kind: frame" section -- so a negative vector's own
+    README's "kind: frame" section -- so a negative vector's
     `failure_category` is checked against `Frame.build` alone, never
     against minting."""
     if vector["classification"] == "negative":
@@ -122,10 +116,11 @@ def _run_frame_vector(vector: dict) -> None:
 
 
 def _run_content_version_vector(vector: dict) -> None:
-    """A `"content_version"` vector supplies `frame_sha256` directly (see
-    the README's "kind: content_version" section) rather than deriving it
-    from a frame, so a digest-level refusal can be exercised without an
-    otherwise-valid frame just to reach it."""
+    """Test a digest directly using the vector's `frame_sha256`.
+
+    This lets us exercise digest errors without building a valid frame.
+    See "kind: content_version" in the README.
+    """
     if vector["classification"] == "negative":
         with pytest.raises(ContentVersionError) as excinfo:
             mint_content_version(frame_sha256=vector["frame_sha256"])
@@ -157,10 +152,10 @@ def test_suite_carries_both_classifications() -> None:
 
 
 class TestConvergencePairs:
-    """The vector suite's own deliberate convergence pairs (see the
-    README's "Convergence pairs" section) -- checked here as an explicit
-    cross-vector assertion, not just implied by two files independently
-    matching their own expectations."""
+    """Compare the outputs of paired vectors directly.
+
+    The README lists these cases under "Convergence pairs".
+    """
 
     def _by_name(self, name: str) -> dict:
         for vector in _VECTORS:
@@ -204,29 +199,13 @@ class TestConvergencePairs:
 
 
 def _compute_vector_digest_guard() -> str:
-    """SHA-256 over every *positive* vector's canonical bytes and
-    `content_version`, *recomputed live from each vector's own input*
-    (`role_keys`/`rows`, or `frame_sha256`) through the real implementation, sorted by vector name so
-    the digest is independent of directory iteration order.
+    """Hash the canonical bytes and `content_version` of every positive vector.
 
-    Negative vectors are excluded: they have no canonical bytes or
-    `content_version` of their own to pin -- a refusal's expected shape is
-    its `failure_category`, already checked live, once, by
-    `test_frame_grammar_vector`, not an output byte sequence that could
-    silently drift the way this guard exists to catch.
-
-    Deliberately recomputed from each vector's input rather than read back
-    from that same vector's own `canonical_bytes`/`expected_content_version`
-    fields: reading the stored fields would make this indistinguishable
-    from re-hashing the vector files themselves, and could not, on its
-    own, catch a code regression that a matching (and equally wrong)
-    update to the vector files' own stored fields had papered over.
-    Recomputing from input means this guard depends only on the vector
-    inputs and the code, not on whatever a committed file happens to claim
-    its own output is -- the same reason `test_frame_grammar_vector` above
-    checks live output against the committed fields in the first place,
-    just aggregated into one digest checked against a literal pinned in
-    this file rather than in the vector data.
+    Sort by name for reproducibility. Compute results from `role_keys` and
+    `rows`, or from `frame_sha256`, so editing the expected outputs in the
+    fixtures cannot hide a change to the byte rules. Negative vectors have
+    no bytes or versions to hash. `test_frame_grammar_vector` checks their
+    `failure_category`.
     """
     parts: list[str] = []
     for vector in sorted(_VECTORS, key=lambda v: v["name"]):
@@ -246,16 +225,11 @@ def _compute_vector_digest_guard() -> str:
 
 # Recomputed and compared against on every test run (see
 # `TestVectorDigestGuard.test_guard_matches_the_live_recomputation` below).
-# Regenerate with `_compute_vector_digest_guard()` whenever the vector suite
-# changes -- adding a vector moves this digest legitimately, with no
-# `FRAME_GRAMMAR_VERSION` bump required, precisely because a new vector's
-# own name and its already-correct expected output enter the digest's input
-# without any existing vector's expected output moving. Only bump
-# `FRAME_GRAMMAR_VERSION` (`dfo_frame_grammar.version`) and
-# `_VECTOR_DIGEST_GUARD_FRAME_GRAMMAR_VERSION` below, in the same change,
-# when regenerating this digest because an *already-published* vector's own
-# expected `canonical_bytes` or `content_version` changed -- the byte-rule
-# regression case this guard exists to catch.
+# Regenerate with `_compute_vector_digest_guard()` after changing the suite.
+# Adding a vector changes the digest without requiring a version bump.
+# If a published vector's canonical bytes or content version change, update
+# both `FRAME_GRAMMAR_VERSION` and `_VECTOR_DIGEST_GUARD_FRAME_GRAMMAR_VERSION`
+# in the same commit.
 _VECTOR_DIGEST_GUARD = (
     "ee4a0e43dc22e85c4e9781a855fe720893554ea817256ae05eb5f3ae64e61b4f"
 )
@@ -267,48 +241,15 @@ _VECTOR_DIGEST_GUARD_FRAME_GRAMMAR_VERSION = "1.3.0"
 
 
 class TestVectorDigestGuard:
-    """A drift guard: a pinned digest over every vector's canonical bytes
-    and `content_version`, *recomputed live from each vector's own input*
-    through the real implementation on every test run, paired with a
-    second pinned literal recording which `FRAME_GRAMMAR_VERSION` was
-    current when the digest was last hand-set.
+    """Check the digest of live outputs and its associated grammar version.
 
-    What this genuinely proves: `test_guard_matches_the_live_recomputation`
-    recomputes every vector's canonical bytes and `content_version` from
-    that vector's own input (never from its own stored expected fields --
-    see `_compute_vector_digest_guard`'s docstring) and compares the
-    aggregate digest against the literal pinned above. Because the pinned
-    literal lives in this test file, not in a vector's own JSON, a genuine
-    byte-rule regression moves this digest exactly when it also moves
-    `test_frame_grammar_vector`'s per-vector comparisons -- both fail
-    together whether or not anyone has (correctly or incorrectly) also
-    edited a vector file's own `canonical_bytes`/`expected_content_version`
-    fields to match the regression, since this guard never reads those
-    fields at all. Legitimately adding a new vector also moves this digest
-    -- its name and (already-correct) expected output become new input to
-    the aggregate hash -- with no byte-rule regression and no
-    `FRAME_GRAMMAR_VERSION` bump implied; only an *existing* vector's own
-    expected output moving is the regression case this guard is for.
+    The pinned digest detects a byte change even if the expected fields in
+    the fixture change to match. Adding a vector also changes the digest,
+    so review the reason for each update.
 
-    What this does **not** prove, and is not claimed to:
-    `test_guard_is_paired_with_the_live_grammar_version` only asserts that
-    two literals living in this same file --
-    `_VECTOR_DIGEST_GUARD_FRAME_GRAMMAR_VERSION` here and
-    `FRAME_GRAMMAR_VERSION` in `dfo_frame_grammar.version` -- agree with each
-    other right now. Pytest has no visibility into git history, so it
-    cannot confirm that the last change to `_VECTOR_DIGEST_GUARD` landed in
-    the identical commit as a `FRAME_GRAMMAR_VERSION` bump; it can only
-    fail if someone updates one pinned literal without updating the other
-    to match. A contributor who deliberately changes a byte rule, updates
-    `_VECTOR_DIGEST_GUARD` to the newly recomputed digest, and *also*
-    bumps `_VECTOR_DIGEST_GUARD_FRAME_GRAMMAR_VERSION` to some string that
-    happens to equal `FRAME_GRAMMAR_VERSION` without having actually
-    changed `FRAME_GRAMMAR_VERSION` in `dfo_frame_grammar.version` would pass
-    both tests here without ever having bumped the real version. Closing
-    that gap needs a diff-aware check (a pre-commit hook or a CI step that
-    inspects which files a commit touched), not a pytest assertion running
-    against a single checked-out tree -- this class does not claim to be
-    that check.
+    The version check compares two values in the current checkout. It
+    cannot tell whether a contributor updated the grammar version in the
+    same commit as the digest. That check requires the commit history.
     """
 
     def test_guard_matches_the_live_recomputation(self) -> None:

@@ -23,20 +23,20 @@ mirror `units.json` beside this module:
 
 Most money refs leave prices unstated, and those parse to `UnpricedMoney`,
 which raises `TypeError` on any comparison. `complete_prices` turns one into
-a `Money` from the StatVar's measurement qualifier, which the caller reads.
+a `Money` from the indicator's measurement qualifier, which the caller reads.
 `CurrencyUSD` and `USDollar` are one value once both are completed under the
 same qualifier. A constant-price `Money` with no `base_year` raises the same
 `TypeError`, because two unknown base years may differ.
 
 Neither incomparable value can go in a set or be a dict key. Each call to
 `parse_unit` returns a new object, so `x in [y]` on two parses of one ref
-raises too. Only a list holding the very object tested finds it by identity.
+raises too. Only a list containing the same object finds it by identity.
 
 `CURRENCY_NOUNS` and `CURRENCY_SINGULAR_NOUNS` give the English noun each
 currency code reads as, from the registry's `currency_nouns`: "Kenyan
 shillings" for an amount, "Kenyan shilling" for one unit of it.
 `currency_noun` names a currency by its plural noun, else a label the caller
-holds, else the code.
+supplies, else the code.
 
 Field names agree with the rest of the kit. `currency`, `prices` and
 `base_year` are the names a converted frame's unit cell uses.
@@ -75,7 +75,7 @@ class Money:
 
     `prices` is `current` or `constant`. `base_year` is the year constant
     prices are expressed in, `None` when unstated. `chained` is true for a
-    chain-linked series, which only constant prices can be, so a chained
+    chain-linked indicator, which requires constant prices, so a chained
     amount never equals a fixed-base amount of the same base year.
 
     Two values are equal when every field is. A constant-price value with no
@@ -173,7 +173,7 @@ class UnpricedMoney:
 
 @dataclass(frozen=True, slots=True)
 class Percent:
-    """Per cent of the variable's own denominator, so a stored 5 is 5 per cent."""
+    """Per cent of the variable's denominator, so a stored 5 is 5 per cent."""
 
     def as_json(self) -> dict[str, object]:
         """The value as a JSON object."""
@@ -263,8 +263,8 @@ def _currency_of(
     return None
 
 
-# The members each kind of `units.json` row carries, every one required.
-# Money with `prices` null reads as unpriced money and carries no
+# The members each kind of `units.json` row contains, every one required.
+# Money with `prices` null reads as unpriced money and omits
 # `base_year` or `chained`.
 _MONEY_MEMBERS = frozenset(
     ("ref", "kind", "currency", "prices", "base_year", "chained", "evidence")
@@ -288,7 +288,7 @@ def _require_members(row: dict[str, Any], members: frozenset[str]) -> None:
         )
 
 
-# The unit kinds whose rows carry `ref`, `kind` and `evidence` only, each to its value.
+# The unit kinds whose rows contain `ref`, `kind` and `evidence` only, each to its value.
 _BARE_KINDS: dict[str, type[Percent | RelativeChange | Count]] = {
     "percent": Percent,
     "relative_change": RelativeChange,
@@ -384,7 +384,7 @@ def currency_noun(currency: str, *, label: str | None = None) -> str:
 
     Args:
         currency: An ISO 4217 code, as `Money.currency` and
-            `UnpricedMoney.currency` hold it.
+            `UnpricedMoney.currency` contain it.
         label: The graph's label for the unit, used when the registry names no
             noun for the code.
 
@@ -399,7 +399,7 @@ def parse_unit(ref: str) -> Unit:
     """The typed value a unit ref names.
 
     Args:
-        ref: The unit's dcid, as a facet carries it.
+        ref: The unit's dcid, as a facet contains it.
 
     Returns:
         A new object on every call: `UnpricedMoney` for a currency-prefix
@@ -415,7 +415,7 @@ def parse_unit(ref: str) -> Unit:
 
 
 def complete_prices(unit: Unit, *, measurement_qualifier: str | None) -> Unit:
-    """Give unpriced money the price basis the StatVar's qualifier states.
+    """Give unpriced money the price basis the indicator's qualifier states.
 
     `Nominal` gives current prices and `RealValue` constant prices in an
     unstated base year. Any other unit, and unpriced money under an unknown
@@ -423,7 +423,7 @@ def complete_prices(unit: Unit, *, measurement_qualifier: str | None) -> Unit:
 
     Args:
         unit: A typed unit, usually from `parse_unit`.
-        measurement_qualifier: The StatVar's `measurementQualifier` dcid, or
+        measurement_qualifier: The indicator's `measurementQualifier` dcid, or
             `None` when it declares none.
     """
     if not isinstance(unit, UnpricedMoney):

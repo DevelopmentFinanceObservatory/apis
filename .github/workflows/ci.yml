@@ -166,6 +166,9 @@ jobs:
           enable-cache: true
           cache-dependency-glob: uv.lock
 
+      - name: Check the workspace lock
+        run: uv lock --check
+
       - name: Install dependencies
         run: uv sync --frozen --no-default-groups --group lint --group typecheck --extra engine --extra eval --extra datasets --extra graph
 
@@ -326,7 +329,7 @@ jobs:
       always() &&
       github.event.pull_request.draft != true &&
       (github.event_name != 'pull_request' || github.event.pull_request.state == 'open')
-    needs: [passed-tree, test-shard]
+    needs: [passed-tree, test-shard, package-install]
     runs-on: ubuntu-latest
     timeout-minutes: 10
     steps:
@@ -334,10 +337,15 @@ jobs:
         env:
           PASSED: ${{ needs.passed-tree.outputs.passed }}
           SHARDS: ${{ needs.test-shard.result }}
+          PACKAGES: ${{ needs.package-install.result }}
         run: |
-          if [ "$PASSED" = "true" ] && [ "$SHARDS" = "skipped" ]; then
+          if [ "$PASSED" = "true" ] && [ "$SHARDS" = "skipped" ] && [ "$PACKAGES" = "skipped" ]; then
             echo "this tree has a record of passing; see the passed-tree job"
             exit 0
+          fi
+          if [ "$PACKAGES" != "success" ]; then
+            echo "standalone package checks reported $PACKAGES"
+            exit 1
           fi
           if [ "$SHARDS" != "success" ]; then
             echo "test shards reported: $SHARDS"
@@ -347,12 +355,14 @@ jobs:
 
       # A passing tree records the contents of HEAD, not the registry the
       # current PR or push must preserve. Recheck that comparison on cache hits.
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - name: Fetch registry history for the cached tree
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         if: needs.passed-tree.outputs.passed == 'true'
         with:
           fetch-depth: 0
           persist-credentials: false
-      - uses: astral-sh/setup-uv@2a39bcff78b189a5800d31cfcf0205c7a3e8381e # v10.4.1
+      - name: Install uv for the cached registry check
+        uses: astral-sh/setup-uv@2a39bcff78b189a5800d31cfcf0205c7a3e8381e # v10.4.1
         if: needs.passed-tree.outputs.passed == 'true'
         with:
           version: "0.13.13"
@@ -517,6 +527,11 @@ jobs:
 
       - name: Install dfo-data-tools as a standalone git dependency and check its imports
         run: scripts/smoke_package_install.sh
+
+      - name: Run standalone contract packages with their own locks
+        run: |
+          bash contract/tools/test_distributions.sh packages 3.12
+          bash contract/tools/test_distributions.sh packages 3.13
 
   docker:
     needs: passed-tree

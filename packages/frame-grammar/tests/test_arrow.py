@@ -67,7 +67,7 @@ _TWO_MEMBER_UNIT_TYPE = pyarrow.struct(
 # The `unit` column's two layouts, spelled out member by member because
 # consumers read these members by name: without the conversion members, the
 # layout frame grammar 1.0.0 reads, and with `recipe` and `deflation_basis`,
-# for a column where some cell carries either.
+# for a column where some cell contains either.
 _UNIT_TYPE = pyarrow.struct(
     [
         ("ref", pyarrow.string()),
@@ -113,7 +113,7 @@ def _is_composed(unit: object) -> bool:
 
 
 def _tagged_unit(unit: object) -> object:
-    """A JSON `unit` cell as the tagged struct value Arrow carries it in. A
+    """Convert a JSON `unit` cell to its tagged Arrow struct. A
     composed unit's text is `json.dumps` output, which is not JCS, so a
     frame built from it shows the builder re-canonicalises the text."""
     if unit is None:
@@ -143,7 +143,7 @@ def _vector_to_table(vector: dict) -> pyarrow.Table:
     """Build a table from the vector's raw row keys and values.
 
     Arrow cannot infer one column type for a composed unit beside the
-    other forms, so a positive vector that holds one carries its `unit`
+    other forms, so a positive vector with one includes its `unit`
     column in the tagged struct.
     """
     rows = vector["rows"]
@@ -717,7 +717,7 @@ class TestTaggedUnitStruct:
     def test_two_member_struct_loads_into_the_layout_its_cells_need(
         self, count: int, layout: pyarrow.DataType
     ) -> None:
-        # Only the fourth unit carries a recipe.
+        # Only the fourth unit contains a recipe.
         held = self._UNITS[:count]
         units = pyarrow.array(
             [_tagged_unit(unit) for unit in held], type=_TWO_MEMBER_UNIT_TYPE
@@ -1220,7 +1220,7 @@ class TestCanonicalArrowStorage:
                 ),
             }
         )
-        # Arrow cannot mix string and request structs in a source column;
+        # Arrow cannot mix string and request structs in a source column.
         # verify the request lexical trap directly, and the complete rank
         # ordering through Frame.build's matching canonical table.
         requests = build_frame_from_arrow(table, role_keys=["provider"])

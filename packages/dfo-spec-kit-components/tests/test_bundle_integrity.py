@@ -1,10 +1,10 @@
 """Structural conformance for the packaged catalogue bundle
 (`src/dfo_spec_kit_components/catalogue/`).
 
-Checks what every artifact owes regardless of role: every JSON file
+Every JSON file in the bundle
 parses, every schema file (`*.schema.json` and the intent grammar) is a
 well-formed JSON Schema draft 2020-12 document, the manifest's digest map
-names exactly the bundle's JSON artifacts, and every digest is
+names exactly the bundle's JSON files, and every digest is
 byte-correct. The manifest also digests, by `$id`, every schema outside the
 bundle that a bundle schema references, directly or through another such
 schema, so a change to one changes the manifest. Grammar and envelope conformance live in
@@ -72,7 +72,7 @@ _SCHEMA_FILES = [entry for entry in _JSON_FILES if _is_schema_file(entry.name)]
 def test_schema_files_were_discovered() -> None:
     """A guard against a refactor that silently stops finding schema files.
     The bundle ships eight schema files (envelope, six component schemas,
-    the intent grammar); the `>= 8` threshold leaves room to add more
+    the intent grammar). The `>= 8` threshold leaves room to add more
     without touching this test."""
     assert len(_SCHEMA_FILES) >= 8
 
@@ -118,7 +118,7 @@ def test_every_manifest_digest_verifies() -> None:
 
 def _referenced_documents(node: object, base: str) -> Iterator[str]:
     """The `$id` of every document a `$ref` under `node` points into,
-    resolved against `base`, the `$id` of the schema holding it."""
+    resolved against `base`, the `$id` of the schema containing it."""
     if isinstance(node, dict):
         ref = node.get("$ref")
         if isinstance(ref, str):

@@ -14,9 +14,9 @@ repos:
     hooks:
       - id: ruff-check
         args: [--fix]
-        files: ^python/provenance-docs/
+        files: ^packages/provenance-docs/
       - id: ruff-format
-        files: ^python/provenance-docs/
+        files: ^packages/provenance-docs/
 
   # ---------------------------------------------------------------------------
   # Core hygiene, JSON/YAML/TOML, security
@@ -76,9 +76,9 @@ repos:
       - id: ty
         name: ty type check
         language: system
-        entry: bash -c 'cd python/provenance-docs && uv run ty check'
+        entry: bash -c 'cd packages/provenance-docs && uv run ty check'
         types: [python]
-        files: ^python/provenance-docs/
+        files: ^packages/provenance-docs/
         pass_filenames: false
 
   # ---------------------------------------------------------------------------

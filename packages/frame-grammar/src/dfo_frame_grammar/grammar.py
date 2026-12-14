@@ -2,7 +2,7 @@
 frame.
 
 Normative source: `docs/frame-grammar-v1.md`. A frame is long-form, one row
-per observation. Columns carry the grain: the resolved StatVar, one column
+per observation. Columns contain the grain: the resolved indicator, one column
 per role the shape declares, the time period, the value, the unit, and
 per-row facet identity, plus one column reserved for a per-observation
 status and qualification slot that ships empty until a later minor grammar
@@ -12,11 +12,9 @@ for a schema change alone. This module is the executable form of those
 rules. A golden vector suite conformance-tests it; where the two disagree,
 the vectors win.
 
-Every ordering and string-comparison rule here uses one collation: the
-Unicode code point order of the NFC normal form, the same discipline
-`dfo_spec_kit.identity.core`'s own canonicalisation pipeline applies, used
-here for a different domain -- frame bytes, not spec identity -- under its
-own domain separator, `frame_version`.
+String comparisons and sorting use Unicode code point order after NFC
+normalisation, as in `dfo_spec_kit.identity.core`. Frame bytes use the
+domain separator `frame_version`.
 """
 
 from __future__ import annotations
@@ -38,14 +36,14 @@ STATUS_COLUMN = "status"
 
 # The optional attribute column naming the member provenance a row of a
 # declared dataset comes from, where that dataset groups several publisher
-# provenances. A frame carries it only when its builder is handed it, so a
+# provenances. A frame contains it only when its builder is handed it, so a
 # frame without it has the column order and bytes it had before the column
 # existed. It sits outside the grain (see `row_sort_key`).
 REPORTING_ORGANISATION_COLUMN = "reporting_organisation"
 
-# The closed facet axis vocabulary, minus `unit`: the unit axis's own facet
+# The closed facet axis vocabulary, minus `unit`: the unit axis's facet
 # identity is the `unit` column itself, so it never gets a facet-identity
-# column of its own (see `derive_columns`). Sorted so the pinned order
+# column (see `derive_columns`). Sorted so the pinned order
 # (measurementMethod before provenance) is a consequence of the collation
 # rule below, not a hand-maintained assumption that could drift silently if
 # the vocabulary's spelling ever changed.
@@ -78,16 +76,15 @@ _NON_GRAIN_COLUMNS: frozenset[str] = frozenset(
 
 # The domain separator hashed into canonical frame bytes (see
 # `frame.canonical_frame_bytes`). Deliberately not `FRAME_GRAMMAR_VERSION`,
-# the published grammar document's semver: a document-only revision, or an
-# additive minor bump, must not rotate a single `content_version` on its
-# own, and keeping the two tokens separate is what makes that true by
-# construction rather than by discipline.
+# the published grammar document's semver. A documentation edit or
+# additive minor bump must leave every `content_version` unchanged.
+# Two separate tokens enforce that rule.
 FRAME_VERSION = "frame1"
 
 # The one canonical spelling `stat_var` accepts: a `dcid:`-prefixed
 # reference. An unprefixed dcid or a display label names the same
 # underlying variable under a different spelling, and accepting either
-# would let two frames over one StatVar mint two different sets of
+# would let two frames over one indicator mint two different sets of
 # canonical bytes -- refused in `validate_stat_var_ref` rather than
 # silently canonicalised, per the grammar's fail-closed discipline.
 STAT_VAR_REF_PREFIX = "dcid:"
@@ -95,47 +92,41 @@ STAT_VAR_REF_PREFIX = "dcid:"
 # The members of a converted `unit` cell. The identity's unit request
 # (`dfo_spec_kit.identity`) is the three members `currency`, `prices` and
 # `base_year`. A cell adds `recipe`, the conversion recipe id, and
-# `deflation_basis`, whose prices deflated a constant-price amount. A spec
-# asks for a unit, so the identity carries neither: both are facts of the
-# conversion that delivered it.
+# `deflation_basis`, the prices used to deflate a constant-price amount.
+# Neither belongs to the requested unit's identity. Both describe the
+# conversion that produced the result.
 _UNIT_CELL_KEYS = frozenset(
     {"currency", "prices", "base_year", "recipe", "deflation_basis"}
 )
 _UNIT_REQUEST_PRICES = frozenset({"current", "constant"})
 
 # Whose prices a constant-price conversion deflated an amount by: the
-# donor's (the provider of a flow), the recipient's (the recipient of a
-# flow, the debtor for debt), or the national prices of the place a series
+# provider's (the origin of a flow), the recipient's (the recipient of a
+# flow, the debtor for debt), or the national prices of the place an indicator
 # is about. A plain alias, like `TimeGrain`, so a pydantic model that types a
 # field with it inlines the enum in its JSON schema.
 DeflationBasis = Literal["donor", "recipient", "national"]
 DEFLATION_BASES: frozenset[DeflationBasis] = frozenset(get_args(DeflationBasis))
 
-# The closed member sets of a composed unit and of its StatVar part. An
-# object carrying either composed member is read as a composed unit, so a
+# The closed member sets of a composed unit and of its indicator part. An
+# object containing either composed member is read as a composed unit, so a
 # unit request with a stray `numerator` refuses as a malformed composed unit
 # and a composed unit never reaches the unit-request rules.
 _COMPOSED_UNIT_KEYS = frozenset({"numerator", "denominator"})
 _STAT_VAR_PART_KEYS = frozenset({"stat_var"})
 
-# The largest integer magnitude JCS (RFC 8785) can serialise: the
-# ECMAScript safe-integer bound, 2**53 - 1. `rfc8785` refuses anything
-# beyond it with its own exception type from deep inside serialisation, so
-# `validate_unit_request` refuses it up front instead -- every unit request
-# this module accepts must be one `canonicalize` can actually serialise,
-# and every refusal must carry this package's own stable category.
+# JCS (RFC 8785) uses the ECMAScript safe-integer bound, 2**53 - 1.
+# Reject larger magnitudes before serialisation so every accepted unit
+# request serialises and callers get a stable error category from this
+# package even when `rfc8785` would raise a different exception.
 _JCS_MAX_SAFE_INTEGER = 2**53 - 1
 
-# One period point: YYYY, YYYY-MM, or YYYY-MM-DD, zero-padded, with a real
-# calendar month (01-12) and a plausible day (01-31). Deliberately does not
-# reject a day past its own month's length (e.g. 30 February): the frame
-# carries a source's own declared time period verbatim, at whatever
-# granularity the source published, rather than re-deriving calendar
-# validity the source itself is the authority on. `re.ASCII` pins `\d` to
-# the ASCII digits 0-9: without it, `\d` matches any Unicode decimal digit,
-# and NFC normalisation does not fold other scripts' digits to ASCII, so a
-# noncanonical spelling of one period would otherwise enter canonical bytes
-# and mint its own distinct token.
+# A point uses YYYY, YYYY-MM or YYYY-MM-DD with months 01-12 and days
+# 01-31. Preserve the source's declared period and granularity without
+# checking calendar validity (for example, 30 February).
+# `re.ASCII` limits `\d` to ASCII digits. NFC does not fold decimal digits
+# from other scripts into ASCII, so accepting them would let one period
+# have several spellings and produce different canonical tokens.
 _PERIOD_POINT = r"\d{4}(?:-(?:0[1-9]|1[0-2])(?:-(?:0[1-9]|[12]\d|3[01]))?)?"
 
 # A `time_period` cell: one point, or an ISO 8601 interval of two points
@@ -156,7 +147,7 @@ _GRAIN_BY_LENGTH: dict[int, TimeGrain] = {
 
 @dataclass(frozen=True, slots=True)
 class TimePeriod:
-    """A parsed `time_period` cell. A point has `start == end`; an interval
+    """A parsed `time_period` cell. A point has `start == end`. An interval
     has `start < end`, both at `grain`.
     """
 
@@ -192,7 +183,7 @@ def reject_lone_surrogates(text: str) -> None:
     """Refuse `text` if it contains an unpaired UTF-16 surrogate code point.
 
     Every string cell and every column name is NFC-normalised and checked
-    here at construction; an unpaired surrogate cannot round-trip through
+    here at construction. An unpaired surrogate cannot round-trip through
     UTF-8, so it can never survive to `canonical_frame_bytes` -- refusing
     it early, at the same point normalisation happens, is what makes that
     true rather than an accident of what `rfc8785` happens to accept.
@@ -210,7 +201,7 @@ def normalize_role_keys(role_keys: Iterable[str]) -> tuple[str, ...]:
     Refuses if two distinct raw keys collide after NFC normalisation:
     silently merging them into one column would drop one role's entity
     dcids with no trace, the same failure mode the identity projection's
-    own entity-role handling refuses rather than masks.
+    entity-role handling rejects.
 
     Also refuses a role key equal to any reserved column name (`stat_var`,
     `time_period`, `value`, `unit`, `measurementMethod`, `provenance`,
@@ -245,15 +236,14 @@ def normalize_role_keys(role_keys: Iterable[str]) -> tuple[str, ...]:
 def derive_columns(
     role_keys: Iterable[str], *, reporting_organisation: bool = False
 ) -> tuple[str, ...]:
-    """The pinned column order for a frame declaring `role_keys`, positional
-    in every row:
+    """Return the column order for a frame declaring `role_keys`.
 
-    `stat_var` (the resolved StatVar's canonical dcid); one column per role
-    the shape declares, named by the role property dcid verbatim and
-    ordered by Unicode code point of its NFC form; `time_period`; `value`;
-    `unit`; the remaining facet-identity columns (`measurementMethod`, then
-    `provenance`); `reporting_organisation` when `reporting_organisation`
-    is true; and `status`, the reserved qualification column, last.
+    Every row starts with `stat_var`, the canonical dcid of the resolved
+    indicator. Role columns follow, named by role property dcid verbatim
+    and ordered by Unicode code point of the NFC form. Next come
+    `time_period`, `value`, `unit`, `measurementMethod` and `provenance`.
+    Include `reporting_organisation` when requested. The last column is
+    `status`, reserved for qualification.
     """
     roles = normalize_role_keys(role_keys)
     return (
@@ -270,7 +260,7 @@ def derive_columns(
 
 def _is_derived_columns(columns: Sequence[str]) -> bool:
     """Whether `columns` is a column order `derive_columns` gives for the
-    role columns it holds, with or without `reporting_organisation`."""
+    role columns it contains, with or without `reporting_organisation`."""
     roles = [column for column in columns if column not in _RESERVED_COLUMN_NAMES]
     return tuple(columns) == derive_columns(
         roles, reporting_organisation=REPORTING_ORGANISATION_COLUMN in columns
@@ -330,7 +320,7 @@ def validate_stat_var_ref(value: str) -> None:
     """Refuse a `stat_var` reference that isn't `dcid:`-prefixed.
 
     `value` is already known to be a non-empty, NFC-normalised string with
-    no lone surrogate by the time this runs; this only narrows the generic
+    no lone surrogate by the time this runs. This only narrows the generic
     ref domain to the one spelling the grammar pins, so an unprefixed dcid
     like `Count_Person` or a display label like `Population` refuses
     instead of being laundered into a distinct, permanent identity-bearing
@@ -353,10 +343,10 @@ def validate_unit_request(request: Mapping[str, object]) -> None:
     `DEFLATION_BASES`, present only when prices are constant.
 
     The cell extends the unit request of `dfo_spec_kit.identity`'s
-    unit-facet binding, which carries `currency`, `prices` and `base_year`
-    only. The identity names the unit a spec asks for, and the cell also
+    unit-facet binding, which contains `currency`, `prices` and `base_year`
+    only. The identity specifies the requested unit, and the cell also
     names the recipe that delivered it and whose prices deflated it. A
-    frame's own per-row `unit` cell
+    frame's per-row `unit` cell
     is always already resolved to one concrete currency per row, so a
     role-shaped `currency` refuses.
     """
@@ -426,18 +416,18 @@ def validate_unit_request(request: Mapping[str, object]) -> None:
 class UnitRequest:
     """A converted frame's canonical `unit` cell value: the closed
     `{currency, prices, base_year, recipe, deflation_basis}` shape
-    `validate_unit_request` accepts, carried as a deeply immutable value
+    `validate_unit_request` accepts, stored as a deeply immutable value
     rather than a plain mapping. Two cells that differ only in `recipe` or
     in `deflation_basis` are two units.
 
-    A `Frame` is frozen only at its own top level -- `columns` and `rows`
+    A `Frame` is frozen only at its top level -- `columns` and `rows`
     are tuples, but a plain `dict` nested inside one of those tuples would
     still let a caller mutate a cell after `Frame.build` has already
     checked row uniqueness and sorted rows against it, silently
     invalidating both without the `Frame` object itself ever changing
     identity. This type has no mutable state for a caller to reach:
     `as_json` is the only way back to a plain JSON object, and it always
-    builds a fresh one rather than exposing anything held internally.
+    returns a fresh object to protect the internal state.
     """
 
     currency: str
@@ -463,8 +453,8 @@ class UnitRequest:
 @dataclass(frozen=True, slots=True)
 class StatVarPart:
     """One side of a `ComposedUnit` whose rows declare no unit: the
-    `{"stat_var": ...}` object naming the StatVar that side counts, a
-    `dcid:`-prefixed reference under the `stat_var` column's own rule.
+    `{"stat_var": ...}` object naming the indicator that side counts, a
+    `dcid:`-prefixed reference under the `stat_var` column's rule.
     """
 
     stat_var: str
@@ -474,7 +464,7 @@ class StatVarPart:
         return {"stat_var": self.stat_var}
 
 
-# One side of a composed unit: a unit ref, a converted unit, or the StatVar
+# One side of a composed unit: a unit ref, a converted unit, or the indicator
 # a unitless side counts.
 type UnitPart = str | UnitRequest | StatVarPart
 
@@ -483,7 +473,7 @@ type UnitPart = str | UnitRequest | StatVarPart
 class ComposedUnit:
     """A `unit` cell stating the unit of a quotient of two measures: the
     closed `{numerator, denominator}` shape `unit_cell_from_json` accepts,
-    carried as a deeply immutable value as `UnitRequest` is.
+    stored as a deeply immutable value like `UnitRequest`.
 
     Each side is a `UnitPart`. A side is never null and never itself a
     `ComposedUnit`.
@@ -511,7 +501,7 @@ def unit_cell_to_json(
 ) -> str | dict[str, object] | None:
     """The JSON form of a `unit` cell, or of one side of a composed unit:
     `None`, the ref string itself, or the object's `as_json()`. This is the
-    value canonical frame bytes carry in the `unit` column.
+    value canonical frame bytes contain in the `unit` column.
     """
     if cell is None or isinstance(cell, str):
         return cell
@@ -522,7 +512,7 @@ def unit_cell_from_json(value: object) -> UnitCell | None:
     """Validate the JSON form of a `unit` cell and return the cell.
 
     `None` returns `None`. A string is NFC-normalised into a unit ref. An
-    object carrying `numerator` or `denominator` is read as a composed
+    object containing `numerator` or `denominator` is read as a composed
     unit, and any other object as a unit request under
     `validate_unit_request`.
 
@@ -533,7 +523,7 @@ def unit_cell_from_json(value: object) -> UnitCell | None:
     Raises:
         FrameError: `schema_violation` for a value that is none of the
             forms, an empty ref, or a cell object with a non-string key;
-            `lone_surrogate` for any string holding one; `invalid_unit`
+            `lone_surrogate` for any string with one, and `invalid_unit`
             for a unit request or a composed unit outside its closed
             shape, a non-string key in a part included.
     """
@@ -672,7 +662,7 @@ def _unit_part_from_json(value: object, *, side: str) -> UnitPart:
             f"composed unit {side} stat_var must be a string, got {type(stat_var)!r}",
         )
     text = _normalize_text(stat_var)
-    # The `stat_var` column's own rule, refused here under the unit's
+    # The `stat_var` column's rule, refused here under the unit's
     # category because the cell at fault is the `unit` cell.
     try:
         validate_stat_var_ref(text)
@@ -690,7 +680,7 @@ def cell_sort_key(cell: object) -> tuple:
     of its NFC form (plain Python string comparison already does this, so
     long as the string was NFC-normalised beforehand -- frame construction
     guarantees that, this function does not re-normalise). A unit-request
-    object, `recipe` included, or a composed unit compares by its own JCS
+    object, `recipe` included, or a composed unit compares by its JCS
     serialisation: because JCS output is valid UTF-8, and UTF-8's byte
     order agrees with Unicode code point order for valid UTF-8, comparing
     the serialised bytes is equivalent to the same code-point collation
@@ -722,7 +712,7 @@ def row_sort_key(columns: Sequence[str], cells: Sequence[object]) -> tuple:
     every cell in canonical column order except `value`, `status` and
     `reporting_organisation`, each run through `cell_sort_key`.
 
-    Excluding `value` keeps a row's own observed number out of what
+    Excluding `value` keeps a row's observed number out of what
     identifies its grain -- two rows that differ only in `value` are a
     genuine duplicate, not two distinct observations. Excluding `status`
     does the same for the reserved qualification slot, which is always

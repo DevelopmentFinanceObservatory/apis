@@ -8,14 +8,14 @@
 # ///
 """Validate registries/units.json against schemas/registry/unit-registry.schema.json.
 
-Run with: uv run tools/validate_unit_registry.py
+Run with: uv run contract/tools/validate_unit_registry.py
 
 Beyond schema conformance (closed rows per kind, member types, the
 `format_version` pin), this checks what the schema cannot express: rows are
 sorted by `ref` and each `ref` appears once, `currency_codes` is sorted,
 `currency_nouns` is sorted by code and names only codes `currency_codes`
 lists, no row also matches a currency prefix rule, and the packaged mirror
-(`python/spec-kit/src/dfo_spec_kit/units/units.json`) is byte-identical to
+(`packages/spec-kit/src/dfo_spec_kit/units/units.json`) is byte-identical to
 the canonical file. It does not import `dfo_spec_kit`.
 """
 

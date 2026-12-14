@@ -8,11 +8,11 @@
 # exclude-newer = "7 days"
 # ///
 """Validate every file under
-`python/frame-grammar/src/dfo_frame_grammar/vectors/frame/` against
+`packages/frame-grammar/src/dfo_frame_grammar/vectors/frame/` against
 `frame-vector.schema.json`, beside it.
 
 Usage:
-    uv run tools/validate_frame_vectors.py
+    uv run contract/tools/validate_frame_vectors.py
 
 Beyond schema conformance (field shapes, the "frame"/"content_version"
 kind split, the positive/negative structural split, and the closed
@@ -39,7 +39,7 @@ transitively -- see _assert_never_imported_dfo_frame_grammar below. It does not
 re-implement Frame.build's row construction or content_version's preimage
 assembly, so it never checks expected_document/expected_preimage against
 role_keys/rows through those rules. That is
-python/frame-grammar/tests/test_vectors.py's job, run against the real
+packages/frame-grammar/tests/test_vectors.py's job, run against the real
 implementation; this script only checks that a vector's own committed
 fields hang together internally, independent of any implementation.
 """

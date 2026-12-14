@@ -12,13 +12,13 @@ from typing import Any
 
 import rfc8785
 
-# The most steps one list may hold.
+# The most steps one list may contain.
 MAX_STEPS = 64
 
 # The most bytes a stored step list may take as JCS (RFC 8785) UTF-8 JSON.
 MAX_STEPS_BYTES = 65_536
 
-# The most characters a description's `cite.text` may hold, the bound the
+# The most characters a description's `cite.text` may contain, the bound the
 # description schema sets on `$defs.cite.properties.text`.
 MAX_CITE_TEXT_LENGTH = 2048
 
@@ -48,7 +48,7 @@ class StepsErrorReason(StrEnum):
 
     The values are permanent once published. A changed meaning gets a new
     reason. The vector record schema lists the same values, and the package
-    tests hold the two sets equal.
+    tests verify that the two sets match.
     """
 
     TOO_MANY_STEPS = "too_many_steps"
@@ -170,7 +170,7 @@ def check_steps(steps: Sequence[Mapping[str, Any]]) -> None:
     The bound is on the stored list, so this is where it is checked. The
     bounds come first, so an oversized list costs one serialisation. Then
     each step in order: its id must be new, every input that names a step
-    must name an earlier one, a compare step must carry `sides` keyed by
+    must name an earlier one, a compare step must contain `sides` keyed by
     exactly its input roles, and a `left_out` entry stating
     `unranked_members` or `undeclared_totals` must name a role in the step's
     `params.rank_by`. An input that is a version reference always
@@ -200,8 +200,8 @@ def check_steps(steps: Sequence[Mapping[str, Any]]) -> None:
 def check_description(description: Mapping[str, Any]) -> None:
     """Check a description against the structure rules.
 
-    Its `steps`, when they are a list, must meet the count bound, carry only
-    values I-JSON can hold and meet the per-step rules of `check_steps`.
+    Its `steps`, when they are a list, must meet the count bound, contain only
+    values allowed in I-JSON and meet the per-step rules of `check_steps`.
     The byte bound is not checked: served labels come from the vocabulary,
     so served bytes differ from the stored list's, and the bound is checked
     where the list is written. Then every
@@ -211,7 +211,7 @@ def check_description(description: Mapping[str, Any]) -> None:
     A drawn dimension that lists `values` must list `count` of them, each
     `ref` once. Every `source_codes` list, under `about` and on each drawn
     value, must be strictly ascending by provenance and then code, which
-    sorts it and holds each pair once. A `reporters_combined` caveat may not
+    sorts it and contains each pair once. A `reporters_combined` caveat may not
     sit beside a `reporters_summed` one or repeat, and the steps meet the
     reporter rules of `check_steps`. An open dimension's `party_kinds` sits
     on a flow role the flow role-axis registry lists (`FLOW_ROLES`), and
@@ -316,7 +316,7 @@ def _check_reporter_steps(steps: Sequence[Mapping[str, Any]]) -> None:
 
 
 def _check_reporter_caveats(caveats: Sequence[Mapping[str, Any]]) -> None:
-    """A description holds at most one `reporters_combined` caveat, and none
+    """A description contains at most one `reporters_combined` caveat, and none
     beside a `reporters_summed` one."""
     kinds = [caveat["kind"] for caveat in caveats]
     if "reporters_combined" in kinds and "reporters_summed" in kinds:

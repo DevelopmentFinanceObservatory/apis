@@ -36,7 +36,7 @@ def contract_dir() -> Path:
     """The installed contract directory.
 
     Resolves through `importlib.resources`, so it works from a repo checkout
-    and from an installed wheel. A scenario's binary body file sits in its
+    and from an installed wheel. A scenario's binary body file is in its
     `scenarios/` directory.
     """
     return Path(str(resources.files("dfo_client_contract")))
@@ -94,7 +94,7 @@ def client_codes_schema() -> dict[str, Any]:
 
 
 def proxy_codes() -> dict[str, Any]:
-    """`proxy-codes.json`: the codes of the website proxy's own refusals."""
+    """`proxy-codes.json`: the codes of the website proxy's refusals."""
     return _load("proxy-codes.json")
 
 
@@ -147,7 +147,7 @@ def rules_schema() -> dict[str, Any]:
 def bounded_summary_schema() -> dict[str, Any]:
     """The three bounded envelopes of an analysis summary as one JSON Schema with no
     `$ref`: `$defs/bounded_summary` of `rules/rules.schema.json` with every definition
-    it names written in place, so a document with definitions of its own, such as an
+    it names written in place, so a document with other definitions, such as an
     OpenAPI component, can embed it whole."""
     definitions = rules_schema()["$defs"]
     return _inlined(definitions["bounded_summary"], definitions)

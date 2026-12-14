@@ -8,10 +8,10 @@
 # exclude-newer = "7 days"
 # ///
 """Validate the client contract under
-`python/client-contract/src/dfo_client_contract/`.
+`packages/client-contract/src/dfo_client_contract/`.
 
 Usage:
-    uv run tools/validate_client_contract.py
+    uv run contract/tools/validate_client_contract.py
 
 Checks that every packaged schema is valid draft 2020-12 and that every
 document validates against its schema, then what the schemas cannot express:
@@ -369,7 +369,13 @@ def _allowed_values(openapi: dict[str, Any], schema: Any) -> set[str]:
 # The route prefixes of the surfaces the deployed composition mounts, and of
 # the platform routes beside them. The served document holds these and only
 # these.
-SURFACE_PREFIXES = ("/api/search", "/api/datasets", "/api/graph", "/api/presentation")
+SURFACE_PREFIXES = (
+    "/api/search",
+    "/api/datasets",
+    "/api/graph",
+    "/api/presentation",
+    "/api/skills",
+)
 PLATFORM_PREFIXES = ("/codes",)
 
 

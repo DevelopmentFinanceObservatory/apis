@@ -11,7 +11,7 @@ Each case validates a whole copy of the contract, the served document's
 bodies included, which takes about a third of a second. The copy hard-links
 the package's files, so it writes no data where the file system allows.
 
-Run with: uv run --with jsonschema --with pyarrow --with pytest pytest tools/tests -q
+Run with: uv run --with jsonschema --with pyarrow --with pytest pytest contract/tools/tests -q
 """
 
 from __future__ import annotations
@@ -1481,8 +1481,8 @@ def _ends_in(error: dict[str, Any], keep: int) -> Callable[[Any], None]:
         ),
         (
             "served/openapi.json",
-            lambda doc: doc["paths"].update({"/api/skills": {}}),
-            "/api/skills is under no deployed surface",
+            lambda doc: doc["paths"].update({"/api/unknown": {}}),
+            "/api/unknown is under no deployed surface",
         ),
         (
             "scenarios/fetch-ref-newest-version.json",
@@ -2533,7 +2533,7 @@ def _ends_in(error: dict[str, Any], keep: int) -> Callable[[Any], None]:
         "synthetic-problem-code-unregistered",
         "mint-answering-200",
         "served-document-without-graph",
-        "served-document-with-skills",
+        "served-document-with-unknown-surface",
         "newest-version-not-the-listed-one",
         "mint-step-narrowed",
         "retry-short-of-the-budget",
@@ -2736,7 +2736,7 @@ def test_a_broken_contract_is_reported(
 
 @pytest.mark.parametrize(
     ("left", "right", "same"),
-    # The same cases as python/client-contract/tests/test_rules.py.
+    # The same cases as packages/client-contract/tests/test_rules.py.
     [
         (1, 1.0, True),
         (True, 1, False),

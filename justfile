@@ -238,7 +238,6 @@ test *ARGS:
         echo "just test: non-Python inputs changed since the last run; running the whole suite"
         select=--testmon-noselect
     fi
-    just contract-test
     status=0
     uv run {{SYNC_ARGS}} pytest -q -n auto "$select" || status=$?
     # Exit 0 or 1 means the run finished, so .testmondata covers these inputs.
@@ -258,7 +257,7 @@ count-vectors:
 contract-test:
     #!/usr/bin/env bash
     set -euo pipefail
-    uv run {{SYNC_ARGS}} bash contract/tools/validate_all.sh "${CONTRACT_BASE:-origin/v2}"
+    uv run {{SYNC_ARGS}} bash contract/tools/validate_all.sh
     uv run {{SYNC_ARGS}} bash contract/tools/check_preview.sh
     for package in spec-kit frame-grammar client-contract descriptions provenance-docs dfo-spec-kit-components; do
         (cd "packages/$package" && "$OLDPWD/.venv/bin/python" -m pytest -q -o addopts=)

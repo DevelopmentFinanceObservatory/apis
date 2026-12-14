@@ -13,11 +13,9 @@ import atexit
 import hashlib
 import io
 import json
-import socket
 import subprocess
 import sys
 import tempfile
-import time
 import zipfile
 from pathlib import Path
 from secrets import token_urlsafe
@@ -28,6 +26,7 @@ import gen_identity_schemas
 import httpx
 import jsonschema
 import score_run
+import trial_server
 import validate_mock
 import yaml
 from referencing import Registry, Resource
@@ -50,22 +49,8 @@ _server: dict = {}
 def base() -> str:
     """The mock's /w prefix. The first call starts the mock."""
     if "base" not in _server:
-        with socket.socket() as s:
-            s.bind(("127.0.0.1", 0))
-            port = s.getsockname()[1]
-        proc = subprocess.Popen(
-            [PY, str(HERE / "mock_server.py"), "--port", str(port), "--capture-bodies"],
-            stdout=subprocess.DEVNULL,
-            stderr=subprocess.DEVNULL,
-        )
+        proc, url = trial_server.start()
         atexit.register(proc.terminate)
-        url = f"http://127.0.0.1:{port}/w"
-        for _ in range(100):
-            try:
-                httpx.get(f"{url}/R01-ping{token_urlsafe(8)}/v2", timeout=1)
-                break
-            except httpx.HTTPError:
-                time.sleep(0.2)
         _server["base"] = url
     return _server["base"]
 
@@ -233,6 +218,9 @@ def test_relative_growth_accepted():
     assert not is_problem_text(r.text), r.text
     assert r.structured["series_total"] == 44
     assert r.structured["series"][0]["unit"] == "ratio"
+    first = r.structured["series"][0]
+    assert first["label"] == "African Development Fund"
+    assert first["latest"]["value"] == round((187550000 - 121160000) / 121160000, 6)
 
 
 def test_growth_measure_is_independent_of_period_resolution():
@@ -244,6 +232,7 @@ def test_growth_measure_is_independent_of_period_resolution():
         "period": {"from": 2015, "to": 2022},
     }
     ratio = run("run_steps", steps(fixed), world("T12"))
+    assert "from 2015 to 2022" in ratio.text, ratio.text
     assert ratio.structured["series"][0]["unit"] == "ratio"
     assert "resolved_periods" not in ratio.structured
     rank = {"as": "top", "op": "rank", "input": "g", "by": "value", "period": "latest"}
@@ -257,6 +246,58 @@ def test_growth_measure_is_independent_of_period_resolution():
     }
     anchored = run("run_steps", steps(start), world("T12"))
     assert anchored.structured["resolved_periods"]["period"] == "2022"
+
+
+def test_identical_rank_rows_preserve_both_input_histories():
+    import copy
+
+    import mock_server
+
+    state = mock_server.world_for(world("T12"))
+    ctx = SimpleNamespace(world=state)
+    state.derived["rank"] = {
+        "derive": steps({"as": "r", "op": "rank", "input": "aid", "by": "value"}),
+        "sentence": "Rank by value.",
+    }
+    before, error = mock_server.run_derive(ctx, "rank")
+    assert error is None
+    original = before["inputs"]["aid"]
+    revised = copy.deepcopy(state.version(original))
+    revised["points"]["Japan"][0][1] += 1
+    new = "cv_" + "1" * 32
+    state.fixture["versions"][new] = revised
+    state.dataset(T12_DATASET)["newest"] = new
+    after, error = mock_server.run_derive(ctx, "rank")
+    assert error is None and before["points"] == after["points"]
+    assert before["vid"] != after["vid"]
+    assert state.version(before["vid"])["inputs"]["aid"] == original
+    assert state.version(after["vid"])["inputs"]["aid"] == new
+
+
+def test_share_refuses_a_partially_matched_population():
+    args = steps({"as": "s", "op": "share", "input": "aid", "of": "dac", "by": "provider"})
+    args["inputs"]["dac"] = "spec_e3c61e80b31feb2753904b3865557ade"
+    result = run("run_steps", args, world("T12"))
+    assert result.structured["code"] == "share_of_key_unmatched", result.text
+    assert "next" not in result.api.last_body
+    args["steps"][0]["operation"] = "quotient"
+    result = run("run_steps", args, world("T12"))
+    assert result.structured["code"] == "share_of_key_unmatched"
+    assert "next" not in result.api.last_body
+
+
+def test_share_recovery_divides_by_a_single_compatible_series():
+    name = world("T08")
+    path = json.loads((HERE / "fixtures/T08.json").read_text())["golden_path"]
+    for tool, args in path[:-1]:
+        run(tool, args, name)
+    args = path[-1][1]
+    del args["steps"][0]["operation"]
+    refused = run("run_steps", args, name)
+    retry = refused.api.last_body["next"][0]["body"]["derive"]
+    assert retry != args
+    result = run("run_steps", retry, name)
+    assert result.structured["series"][0]["latest"]["value"] == 0.0074
 
 
 def test_tool_and_route_validators_agree():
@@ -345,7 +386,9 @@ def test_delayed_rebuild_keeps_its_comparison():
     assert done.structured["rows_changed"] is True
     assert done.structured["changed"] == ["source_revision"]
     assert "Next:" not in first.text and "Action fix" not in first.text
-    assert done.text.startswith("The expired version was rebuilt. The figures changed.")
+    assert done.text.startswith(
+        "The expired version was rebuilt. The rows differ. DFO cannot tell whether the figures changed."
+    )
     assert "Changed inputs: source_revision." in done.text
 
 
@@ -384,6 +427,19 @@ def test_quickstart_takes_two_http_calls():
     ]
 
 
+def test_file_cache_is_scoped_to_one_world():
+    import mock_server
+
+    first = mock_server.world_for(world("T08"))
+    second = mock_server.world_for(world("V02"))
+    (vid,) = second.fixture["versions"]
+    assert first.version(vid)["csv"] == second.version(vid)["csv"]
+    first.version(vid)["csv"] = "isolated test data"
+    assert mock_server.file_bytes(first, vid, first.version(vid), "csv") == b"isolated test data"
+    expected = second.version(vid)["csv"].encode()
+    assert mock_server.file_bytes(second, vid, second.version(vid), "csv") == expected
+
+
 def test_quickstart_csv_uses_the_resolved_dataset_and_follows_both_redirects():
     # Keep the literal URL in the section 3 curl example usable in the V02 world.
     prefix = f"{base()}/{world('V02')}"
@@ -401,7 +457,10 @@ def test_quickstart_csv_uses_the_resolved_dataset_and_follows_both_redirects():
         ("GET", 200),
     ]
     assert response.headers["content-type"].startswith("text/csv")
-    assert "2022,Germany," in response.text and ",301250000," in response.text
+    assert response.text.splitlines() == [
+        "period,provider,provider_id,provider_code,provider_kind,recipient,recipient_id,recipient_code,recipient_kind,measure,unit,value,source",
+        "2022,Germany,country/DEU,5,party,Kenya,country/KEN,KEN,party,Official development assistance,USD current,301250000,OECD DAC2a",
+    ]
 
 
 def test_a_dataset_alone_takes_one_request():
@@ -441,7 +500,9 @@ def test_an_expired_version_rebuilt_to_another_version():
     assert r.text.index("Problem version_expired") < r.text.index(f"version {new}"), r.text
     assert r.structured["id"] == new and r.structured["requested"] == old
     assert r.structured["rows_changed"] is True
-    assert r.text.startswith("The expired version was rebuilt. The figures changed.")
+    assert r.text.startswith(
+        "The expired version was rebuilt. The rows differ. DFO cannot tell whether the figures changed."
+    )
     assert "individual changes cannot be shown" in r.text
     assert "Next:" not in r.text and "Action fix" not in r.text
     assert r.structured["changed"] == ["source_revision"]
@@ -454,7 +515,9 @@ def test_citation_rebuild_reports_comparison_and_latest_value_together():
     assert r.structured["requested"] == ids["cv_77ab"]
     assert r.structured["rows_changed"] is True
     assert r.structured["id"] != ids["cv_77ab"]
-    assert r.text.startswith("The expired version was rebuilt. The figures changed.")
+    assert r.text.startswith(
+        "The expired version was rebuilt. The rows differ. DFO cannot tell whether the figures changed."
+    )
     assert "source_revision" in r.text and "version_expired" in r.text
     assert f"version {r.structured['id']}" in r.text and "latest 2023 101.9" in r.text
     assert "Next:" not in r.text and "Action fix" not in r.text
@@ -617,6 +680,7 @@ def test_a_stale_revision_is_refused_with_the_current_etag():
     r = run("chart", {"component": cid, "revision": 1, "title": "Second"}, name, token=True)
     current = httpx.get(f"{base()}/{name}/v2/components/{cid}").headers["etag"]
     assert "edit_conflict" in r.text and f"Current: {current}." in r.text, r.text
+    assert "Current revision 2." in r.text and "Next: describe" in r.text
     assert not any(h["method"] == "PATCH" and h["status"] == 412 for h in http_log(name))
 
 
@@ -881,6 +945,182 @@ def test_repeated_label_gets_an_independent_world():
         assert folders[0].name != folders[1].name
         for folder in folders:
             assert f"/w/{folder.name} " in (folder / "dfo").read_text()
+
+
+def test_candidate_text_names_subject_and_a_working_followup():
+    name = world("T11")
+    r = run(
+        "get_data",
+        {"question": "Compare aid, debt service, remittances, FDI, tax and health in Kenya."},
+        name,
+    )
+    assert len(r.text) <= 2000 and compact_size(r.structured) <= 6000
+    for subject in ("Debt service", "Tax revenue"):
+        question = f"{subject} for Kenya since 2010"
+        assert f"List them with search {compact_question(question)}" in r.text, r.text
+        listed = run("search", {"question": question}, name)
+        candidates = listed.structured["parts"][0]["candidates"]
+        assert len(candidates) == 5
+        assert all(c["dataset"]["id"] in listed.text for c in candidates), listed.text
+        missing = {"status": "candidates", "index": 0, "candidates": candidates}
+        assert schema_errors(missing, "PartCandidates")
+        assert not schema_errors({**missing, "question": question}, "PartCandidates")
+
+
+def compact_question(question):
+    return json.dumps({"question": question}, separators=(",", ":"))
+
+
+def test_rank_refuses_an_unknown_metric_and_honours_order():
+    name = world("T12")
+    rank = {"as": "r", "op": "rank", "input": "aid", "by": "zzz-not-a-column", "limit": 1}
+    r = run("run_steps", steps(rank), name)
+    assert r.structured["code"] == "request_invalid" and not r.api.calls
+    assert post_datasets(name, {"derive": steps(rank)}).status_code == 400
+
+    def best(order):
+        result = run("run_steps", steps({**rank, "by": "value", "order": order}), name)
+        return result.structured["series"][0]["latest"]["value"]
+
+    assert best("desc") > best("asc")
+
+
+def test_unavailable_derivations_do_not_crash_or_drop_missing_periods():
+    name = world("T12")
+    cases = [
+        (
+            {"op": "filter", "where": {"column": "value", "comparison": ">", "value": 1e15}},
+            "population_empty",
+        ),
+        ({"op": "growth", "period": {"from": 2013, "to": 2022}}, "growth_gap_year"),
+        ({"op": "rank", "by": "value", "period": 2018}, "population_empty"),
+        ({"op": "rank", "by": "value", "period": {"last": 3}}, "mock_miss"),
+        ({"op": "aggregate", "by": "not-a-role"}, "request_invalid"),
+        ({"op": "aggregate", "by": "provider", "operation": "unknown"}, "request_invalid"),
+        ({"op": "aggregate", "by": "provider", "operation": "mean"}, "mock_miss"),
+        ({"op": "share", "of": "aid", "by": "wrong"}, "request_invalid"),
+    ]
+    for step, code in cases:
+        r = run("run_steps", steps({"input": "aid", "as": "result", **step}), name)
+        assert r.structured["code"] == code, r.text
+    r = run(
+        "run_steps",
+        steps({"input": "aid", "as": "result", "op": "aggregate", "by": "provider"}),
+        name,
+    )
+    assert r.structured["series_total"] == 44
+
+
+def test_issued_pages_and_rebuilds_are_bound_to_the_version():
+    root = f"{base()}/{world('R01')}/v2/datasets"
+    url = f"{root}/{R01['big']}/versions/{R01['big_cv']}"
+    with httpx.Client() as client:
+        for token in ("0", "1", "500", "1000", "junk"):
+            assert client.get(url, params={"page_token": token}).status_code == 400
+        token = client.get(url).json()["next_page_token"]
+        assert len(client.get(url, params={"page_token": token}).json()["series"]) == 1
+        for size in ("oops", "-1", "501", "0"):
+            assert (
+                client.get(url + "/data", params={"format": "json", "page_size": size}).status_code
+                == 400
+            )
+        r = client.post(
+            f"{root}/{R01['big']}/versions", params={"rebuild": R01["inline_old"]}, json={}
+        )
+        assert r.status_code == 404
+
+
+def test_plain_job_cannot_swallow_a_rebuild_comparison():
+    name = world("R01")
+    ds = R01["changed_dataset"]
+    plain = run("get_data", {"dataset": ds}, name)
+    rebuild = run("get_data", {"dataset": ds, "version": R01["changed_old"]}, name)
+    assert plain.structured["id"] != rebuild.structured["id"]
+    done = run("get_data", {"job": rebuild.structured["id"]}, name)
+    assert done.structured["requested"] == R01["changed_old"]
+    assert "cannot tell whether the figures changed" in done.text
+    assert "requested" not in run("get_data", {"job": plain.structured["id"]}, name).structured
+
+
+def test_optional_change_and_warning_survive_rendering():
+    first = {"value": 10, "period": "2020"}
+    last = {"value": 12, "period": "2022"}
+    item = {
+        "label": "Test",
+        "unit": "USD",
+        "change": 0.2,
+        "first": first,
+        "latest": last,
+        "lowest": first,
+        "highest": last,
+    }
+    text = " ".join(dfo_tool.series_lines([item] * 5))
+    assert "None" not in text and "relative 0.2" in text
+    warning = "Warning not_refreshed: figures may be stale"
+    cut, _ = dfo_tool.fit(("a" * 200 + "\n") * 12 + warning)
+    assert warning in cut and len(cut) <= 2000
+
+
+def test_scorer_excludes_unexpected_errors_or_incomplete_logs():
+    name = world("T01")
+    folder = HERE / "runs" / name
+    folder.mkdir(parents=True)
+    response = {"method": "GET", "path": "/v2", "status": 500, "code": "internal_error"}
+    (folder / "http.jsonl").write_text(json.dumps(response))
+    result = score_run.main(name)
+    assert not result["eligible"] and len(result["faults"]) >= 2
+    record = {
+        "tool": "describe",
+        "arguments": {},
+        "text": "error",
+        "text_length": 5,
+        "http": [response],
+        "structuredContent": {"detail": "x" * 6001},
+    }
+    (folder / "tools.jsonl").write_text(json.dumps(record))
+    result = score_run.main(name)
+    assert not result["eligible"] and result["largest_structured"] > 6000
+    assert any("internal_error" in f for f in result["faults"])
+    response.update(status=200, code=None)
+    record["structuredContent"] = {}
+    (folder / "tools.jsonl").write_text(json.dumps(record))
+    (folder / "http.jsonl").write_text(json.dumps(response))
+    assert score_run.main(name)["eligible"]
+    (folder / "http.jsonl").write_text(json.dumps({**response, "path": "/v2/other"}))
+    assert not score_run.main(name)["eligible"]
+
+
+def test_scorer_only_allows_the_scripted_pending_file_response():
+    name = world("T10")
+    folder = HERE / "runs" / name
+    folder.mkdir(parents=True)
+    fixture = json.loads((HERE / "fixtures/T10.json").read_text())
+    (sid,) = fixture["datasets"]
+    (vid,) = fixture["versions"]
+    response = {
+        "method": "GET",
+        "path": f"/v2/datasets/{sid}/versions/{vid}/data",
+        "query": "format=xlsx",
+        "status": 503,
+        "code": "service_unavailable",
+        "body": {"cause": "file_pending"},
+    }
+    record = {
+        "tool": "get_data",
+        "arguments": {},
+        "text": "wait",
+        "text_length": 4,
+        "http": [{**response, "path": response["path"] + "?format=xlsx"}],
+        "structuredContent": {},
+    }
+    (folder / "tools.jsonl").write_text(json.dumps(record))
+    (folder / "http.jsonl").write_text(json.dumps(response))
+    assert score_run.main(name)["eligible"]
+    (folder / "http.jsonl").write_text(json.dumps({**response, "query": "format=csv"}))
+    assert not score_run.main(name)["eligible"]
+    response["body"]["cause"] = "unexpected"
+    (folder / "http.jsonl").write_text(json.dumps(response))
+    assert not score_run.main(name)["eligible"]
 
 
 if __name__ == "__main__":

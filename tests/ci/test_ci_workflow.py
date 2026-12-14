@@ -107,3 +107,22 @@ def test_ci_passes_when_every_job_passed_or_skipped_on_a_record(needs: dict, cod
     )
 
     assert done.returncode == code, done.stdout + done.stderr
+
+
+def test_contract_history_is_checked_on_both_ci_paths():
+    for job, cached in (("test-shard", False), ("test", True)):
+        steps = _JOBS[job]["steps"]
+        (step,) = [s for s in steps if "validate_all.sh" in s.get("run", "")]
+        assert (
+            step["env"]["BASE"]
+            == "${{ github.event.pull_request.base.sha || github.event.before }}"
+        )
+        assert 'contract/tools/validate_all.sh "$BASE"' in step["run"]
+        assert ("--registry-only" in step["run"]) is cached
+        checkout = next(s for s in steps if s.get("uses", "").startswith("actions/checkout@"))
+        if cached:
+            assert step["if"] == checkout["if"] == "needs.passed-tree.outputs.passed == 'true'"
+            assert checkout["with"]["fetch-depth"] == 0
+        else:
+            assert step["if"] == "matrix.group == 1"
+            assert checkout["with"]["fetch-depth"] == "${{ matrix.group == 1 && '0' || '1' }}"

@@ -1,6 +1,7 @@
 - id: climate-adaptation-fund-viet-nam
   query: Adaptation Fund adaptation finance to Viet Nam in 2022
   why: '"Adaptation" reads ONE Data''s adaptation-only part, since a project marked for both objectives counts as cross-cutting.'
+  tier: core
   tags: {theme: climate, entity: organisation, direction: both, unit: default, time: year, operation: none, breakdown: objective, door: raw_text, phrasing: casual}
   expect:
     definite:
@@ -14,6 +15,7 @@
 - id: climate-belgium-unfccc
   query: climate finance Belgium reported to the UNFCCC
   why: Naming the UNFCCC elects the Biennial Transparency Reports, which hold each party's own total for all recipients.
+  tier: core
   tags: {theme: climate, entity: country, direction: origin_only, unit: default, time: none, operation: none, breakdown: none, door: raw_text, phrasing: casual, dataset: named}
   expect:
     definite:
@@ -27,6 +29,7 @@
 - id: climate-germany-kenya-total
   query: climate finance from Germany to Kenya in 2021
   why: A question naming no objective defaults to the total, so the parts are not summed beside it.
+  tier: core
   tags: {theme: climate, entity: country, direction: both, unit: default, time: year, operation: none, breakdown: none, door: raw_text, phrasing: casual}
   expect:
     definite:
@@ -40,6 +43,7 @@
 - id: climate-france-india-attributed
   query: attributed climate finance from France to India in 2022
   why: Attributed figures credit France with its share of what development banks and climate funds spend in India.
+  tier: core
   tags: {theme: climate, entity: country, direction: both, unit: default, time: year, operation: none, breakdown: none, door: raw_text, phrasing: technical}
   expect:
     definite:
@@ -83,6 +87,7 @@
 - id: climate-germany-gross-disbursements-2022
   query: climate finance gross disbursements from Germany in 2022
   why: '"Gross disbursements" picks ONE Data''s gross disbursement series; a provider-only question reads the total over all recipients.'
+  tier: core
   tags: {theme: climate, entity: country, direction: origin_only, unit: default, time: year, operation: none, breakdown: none, door: raw_text, phrasing: technical}
   # Fails on a graph release built before the climate total read "climate finance"; passes once the release is rebuilt from these declarations.
   known_failure: {issue: 278, checks: [measure]}
@@ -126,6 +131,7 @@
 - id: climate-germany-adaptation-disbursements-2022
   query: germany adaptation disbursements 2022
   why: '"Adaptation" reads the adaptation-only part of ONE Data''s gross disbursements, which a provider-only question reaches.'
+  tier: core
   tags: {theme: climate, entity: country, direction: origin_only, unit: default, time: year, operation: none, breakdown: objective, door: raw_text, phrasing: terse}
   expect:
     definite:
@@ -139,6 +145,7 @@
 - id: climate-germany-mitigation-commitments-2022
   query: Germany mitigation commitments 2022
   why: '"Mitigation" reads the mitigation-only part of ONE Data''s commitments, which a provider-only question reaches.'
+  tier: core
   tags: {theme: climate, entity: country, direction: origin_only, unit: default, time: year, operation: none, breakdown: objective, door: raw_text, phrasing: terse}
   expect:
     definite:
@@ -165,6 +172,7 @@
 - id: climate-crs-adaptation-disbursements-germany-2022
   query: CRS adaptation disbursements from Germany 2022
   why: 'Naming the CRS elects the CRS, which holds no adaptation marker, so the part refuses with qualifier_not_bound rather than answer from ONE Data.'
+  tier: core
   tags: {theme: climate, entity: country, direction: origin_only, door: raw_text, dataset: named, breakdown: objective}
   expect:
     no_data: {reason: qualifier_not_bound, category: absent}

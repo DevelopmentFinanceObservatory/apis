@@ -169,6 +169,8 @@ class World:
     name: str
     task: str
     fixture: dict
+    file_cache: dict[tuple[str, str], bytes] = field(default_factory=dict)
+    issued_pages: set[tuple[str, str]] = field(default_factory=set)
     reads: Counter = field(default_factory=Counter)
     jobs: dict = field(default_factory=dict)
     built: set = field(default_factory=set)
@@ -364,20 +366,17 @@ def csv_text(entry: dict) -> str:
     return "\n".join(lines) + "\n"
 
 
-FILE_CACHE: dict[tuple[str, str], bytes] = {}
-
-
 def stored_definition(ds: dict) -> dict:
     if "derive" in ds:
         return {"identity_version": 2, **ds["derive"]}
     return ds["definition"]
 
 
-def file_bytes(vid: str, entry: dict, fmt: str, *, dataset: dict | None = None) -> bytes:
+def file_bytes(world: World, vid: str, entry: dict, fmt: str) -> bytes:
     key = (vid, fmt)
     # A bundle carries the dataset's own restore document, even for shared row bytes.
-    if fmt != "bundle" and key in FILE_CACHE:
-        return FILE_CACHE[key]
+    if fmt != "bundle" and key in world.file_cache:
+        return world.file_cache[key]
     rows = frame_rows(entry)
     if fmt == "csv":
         data = csv_text(entry).encode()
@@ -409,8 +408,7 @@ def file_bytes(vid: str, entry: dict, fmt: str, *, dataset: dict | None = None) 
     else:  # bundle
         buf = io.BytesIO()
         with zipfile.ZipFile(buf, "w") as z:
-            if dataset is None:
-                raise ValueError("A bundle needs its stored definition")
+            dataset = world.dataset(entry["dataset"])
             restore = {"id": entry["dataset"], "definition": stored_definition(dataset)}
             # ZipInfo uses a fixed timestamp so repeating a download preserves its digest.
             z.writestr(zipfile.ZipInfo("definition.json"), json.dumps(restore, ensure_ascii=False))
@@ -428,7 +426,7 @@ def file_bytes(vid: str, entry: dict, fmt: str, *, dataset: dict | None = None) 
             )
         data = buf.getvalue()
     if fmt != "bundle":
-        FILE_CACHE[key] = data
+        world.file_cache[key] = data
     return data
 
 
@@ -442,7 +440,7 @@ def data_href(sid: str, vid: str, fmt: str) -> str:
     return f"/v2/datasets/{sid}/versions/{vid}/data?format={fmt}"
 
 
-def facts(vid: str, entry: dict) -> dict:
+def facts(world: World, vid: str, entry: dict) -> dict:
     sid = entry["dataset"]
     series = [series_of(label, pts, entry["unit"]) for label, pts in entry["points"].items()]
     periods = sorted({p for pts in entry["points"].values() for p, _ in pts})
@@ -460,7 +458,7 @@ def facts(vid: str, entry: dict) -> dict:
     files: dict = {}
     for fmt in entry["files"]:
         if fmt in ("csv", "parquet"):
-            data = file_bytes(vid, entry, fmt)
+            data = file_bytes(world, vid, entry, fmt)
             files[fmt] = {
                 "href": data_href(sid, vid, fmt),
                 # A world may declare more rows than its fixture holds. The size follows the declared count.
@@ -507,9 +505,9 @@ def facts(vid: str, entry: dict) -> dict:
     return out
 
 
-def series_chunk(vid: str, entry: dict, token: str) -> dict:
+def series_chunk(world: World, vid: str, entry: dict, token: str) -> dict:
     """The series of a version beyond the first 500, as route 10 pages them with page_token."""
-    body = facts(vid, entry)
+    body = facts(world, vid, entry)
     start = int(token)
     series = [series_of(label, pts, entry["unit"]) for label, pts in entry["points"].items()]
     body["series"] = series[start : start + 500]
@@ -968,6 +966,13 @@ def check_derive(ctx: Ctx, derive: dict) -> Response | None:
             return ctx.miss(
                 f"the mock computes rank, growth, share, aggregate and filter, not {step['op']}"
             )
+        if step["op"] == "aggregate":
+            # These fixtures carry one label per entity, with no hierarchy for rollups.
+            by = step["by"]
+            if isinstance(by, list) and len(by) == 1:
+                by = by[0]
+            if not isinstance(by, str):
+                return ctx.miss("No hierarchy or multiple role columns in this fixture")
         if step["op"] == "filter":
             where = step["where"]
             column = where["column"]
@@ -1031,7 +1036,10 @@ def derive_sentence(world: World, derive: dict) -> str:
             phrase = f"{word} {step.get('limit', 10)} by value, {step.get('period', 'latest')}, of: {base}"
         elif op == "growth":
             how = "Relative change" if step.get("operation") == "relative" else "Change"
-            phrase = f"{how} from the first to the latest year of: {base}"
+            span = step.get("period", {})
+            start = span.get("from", "the first year")
+            end = span.get("to", "the latest year")
+            phrase = f"{how} from {start} to {end} of: {base}"
         elif op == "filter":
             w = step["where"]
             predicate = (
@@ -1079,6 +1087,8 @@ def is_relative(period: Any) -> bool:
 
 def point_at(points: list[list], period: Any, anchor: str | None = None) -> list | None:
     """A relative period counts from the tree's anchor when there is one."""
+    if not points:
+        return None
     if period in (None, "latest"):
         if anchor is None:
             return points[-1]
@@ -1109,9 +1119,16 @@ def run_derive(ctx: Ctx, sid: str) -> tuple[dict | None, Response | None]:
         entry = ctx.world.version(vid) if vid else None
         if entry is None:
             return None, ctx.miss(f"input {name} has no version to build on")
-        if entry["state"] == "expired":
+        if entry["dataset"] != dsid:
+            return None, dataset_unknown(ctx, dsid)
+        if entry["state"] != "available":
             return None, version_gone(ctx, dsid, vid, entry)
-        frames[name] = {"points": entry["points"], "unit": entry["unit"], "source": entry["source"]}
+        frames[name] = {
+            "roles": ctx.world.dataset(dsid).get("definition", {}).get("open_roles", []),
+            "points": entry["points"],
+            "unit": entry["unit"],
+            "source": entry["source"],
+        }
         inputs[name] = vid
         places = max(places, entry.get("places", 1))
     anchor, left_out = half1(frames)
@@ -1121,6 +1138,15 @@ def run_derive(ctx: Ctx, sid: str) -> tuple[dict | None, Response | None]:
         op = step["op"]
         if op == "rank":
             uses_anchor |= step.get("period") is None or is_relative(step["period"])
+            # RankStep.by selects the metric. Fixture labels already identify each entity.
+            if step["by"] != "value":
+                return None, ctx.problem(
+                    "request_invalid", "Rank by value.", pointer=f"/derive/steps/{i}/by"
+                )
+            if isinstance(step.get("period"), dict) and "last" in step["period"]:
+                return None, ctx.miss(
+                    "A multi-period ranking needs an aggregation the fixture does not model."
+                )
             scored = []
             for label, pts in src["points"].items():
                 if (pt := point_at(pts, step.get("period"), anchor)) is not None:
@@ -1136,8 +1162,18 @@ def run_derive(ctx: Ctx, sid: str) -> tuple[dict | None, Response | None]:
             for label, pts in src["points"].items():
                 first = point_at(pts, span["from"], anchor) if "from" in span else pts[0]
                 last = point_at(pts, span.get("to", "latest"), anchor)
-                if first is None or last is None or (relative and not first[1]):
-                    continue
+                if first is None or last is None:
+                    return None, ctx.problem(
+                        "growth_gap_year",
+                        f"Missing growth endpoint for {label}.",
+                        pointer=f"/derive/steps/{i}/period",
+                    )
+                if relative and not first[1]:
+                    return None, ctx.problem(
+                        "non_finite_result",
+                        "Relative change requires a nonzero starting value.",
+                        pointer=f"/derive/steps/{i}",
+                    )
                 change = (last[1] - first[1]) / first[1] if relative else last[1] - first[1]
                 out[label] = [[last[0], num(round(change, 6))]]
                 unit = f"{src['unit']}, {'relative ' if relative else ''}change from {first[0]} to {last[0]}"
@@ -1156,6 +1192,17 @@ def run_derive(ctx: Ctx, sid: str) -> tuple[dict | None, Response | None]:
             frames[step["as"]] = {**src, "points": out}
         elif op == "share":
             of = frames[step["of"]]
+            if "by" in step:
+                role = step["by"]
+                if role not in src["roles"] or role not in of["roles"]:
+                    return None, ctx.problem(
+                        "request_invalid",
+                        "Choose a shared open role for by. To divide by a single "
+                        "series without matching labels, omit by and use operation quotient.",
+                        pointer=f"/derive/steps/{i}/by",
+                    )
+                if src["roles"] != [role] or of["roles"] != [role]:
+                    return None, ctx.miss("No multi-role matching in this fixture")
             quotient = step.get("operation") == "quotient"
             out = {}
             for label, pts in src["points"].items():
@@ -1164,15 +1211,30 @@ def run_derive(ctx: Ctx, sid: str) -> tuple[dict | None, Response | None]:
                 elif quotient and len(of["points"]) == 1:
                     denominator = next(iter(of["points"].values()))
                 else:
-                    continue
+                    break
                 d = dict(denominator)
-                out[label] = [[p, round(v / d[p] * 100, 4)] for p, v in pts if d.get(p)]
-            if not out:
+                if any(p not in d for p, _ in pts):
+                    break
+                if any(not d[p] for p, _ in pts):
+                    return None, ctx.miss("No defined share for a zero denominator")
+                out[label] = [[p, round(v / d[p] * 100, 4)] for p, v in pts]
+            if len(out) != len(src["points"]):
+                single = dict(next(iter(of["points"].values()))) if len(of["points"]) == 1 else {}
+                if quotient or not all(
+                    single.get(period) for pts in src["points"].values() for period, _ in pts
+                ):
+                    return None, ctx.problem(
+                        "share_of_key_unmatched",
+                        "Align the series and periods of both inputs, or narrow the denominator "
+                        "to one nonzero series covering every requested period.",
+                        pointer=f"/derive/steps/{i}",
+                    )
                 body = copy.deepcopy(derive)
                 body["steps"][i]["operation"] = "quotient"
+                body["steps"][i].pop("by", None)
                 return None, ctx.problem(
                     "share_of_key_unmatched",
-                    f"Step {step['as']} found no series of {step['input']} that matches a series of "
+                    f"Step {step['as']} could not match every key of {step['input']} to "
                     f"{step['of']}. To divide one by the other, use operation quotient.",
                     pointer=f"/derive/steps/{i}",
                     next=[
@@ -1186,16 +1248,21 @@ def run_derive(ctx: Ctx, sid: str) -> tuple[dict | None, Response | None]:
                 )
             frames[step["as"]] = {**src, "points": out, "unit": "percent"}
         else:  # aggregate
-            totals: dict[str, float] = {}
-            for pts in src["points"].values():
-                for p, v in pts:
-                    totals[p] = totals.get(p, 0) + v
-            frames[step["as"]] = {
-                **src,
-                "points": {"Total": [[p, num(v)] for p, v in sorted(totals.items())]},
-            }
+            by = step["by"]
+            role = by[0] if isinstance(by, list) else by
+            if role not in src["roles"]:
+                return None, ctx.problem(
+                    "request_invalid",
+                    "Choose an open role from the input.",
+                    pointer=f"/derive/steps/{i}/by",
+                )
+            if len(src["roles"]) != 1:
+                return None, ctx.miss("No role mapping for this aggregation")
+            # With one label per member there are no other roles to reduce.
+            frames[step["as"]] = src
+        if not frames[step["as"]]["points"]:
+            return None, ctx.problem("population_empty", "The step returned no matching rows.")
     last = frames[derive["steps"][-1]["as"]]
-    vid = "cv_" + sha(sid + canonical(last["points"]))[:32]
     entry = {
         "dataset": sid,
         "sentence": ctx.world.derived[sid]["sentence"],
@@ -1218,6 +1285,8 @@ def run_derive(ctx: Ctx, sid: str) -> tuple[dict | None, Response | None]:
             "rule": "half1",
             "left_out": left_out,
         }
+    identity = [sid, inputs, entry.get("resolved_periods"), last["points"]]
+    vid = "cv_" + sha(canonical(identity))[:32]
     ctx.world.derived_versions[vid] = entry
     return {"vid": vid, **entry}, None
 
@@ -1345,7 +1414,7 @@ def post_versions(ctx: Ctx, id: str) -> Response:
     wait = prefer_wait(ctx, 25)
     req = ds.get("request", {"kind": "stored"})
     rebuild = ctx.query.get("rebuild")
-    if rebuild and not world.version(rebuild):
+    if rebuild and (not world.version(rebuild) or world.version(rebuild)["dataset"] != id):
         return dataset_unknown(ctx, id)
     if rebuild and req.get("version"):
         req = {**req, "result_extra": rebuild_members(world, rebuild, req["version"])}
@@ -1384,7 +1453,13 @@ def post_versions(ctx: Ctx, id: str) -> Response:
         world.built.add(id)
     elif req["kind"] == "job" and id not in world.built:
         running = next(
-            (j for j in world.jobs.values() if j["dataset"] == id and j["status"] == "running"),
+            (
+                j
+                for j in world.jobs.values()
+                if j["dataset"] == id
+                and j["status"] == "running"
+                and j["result_extra"] == req.get("result_extra", {})
+            ),
             None,
         )
         return job_accepted(ctx, running or new_job(ctx, id, req, rows), wait)
@@ -1401,7 +1476,7 @@ def post_versions(ctx: Ctx, id: str) -> Response:
     world.reads[vid] += 1
     href = f"/v2/datasets/{id}/versions/{vid}"
     body = {
-        **with_retention(world, vid, entry, facts(vid, entry)),
+        **with_retention(world, vid, entry, facts(world, vid, entry)),
         **(rebuild_members(world, rebuild, vid) if rebuild else {}),
     }
     if fmt:
@@ -1409,6 +1484,8 @@ def post_versions(ctx: Ctx, id: str) -> Response:
             status_code=303,
             headers=ctx.headers("no-store", {"Location": f"{href}/data?format={fmt}"}),
         )
+    if body.get("next_page_token"):
+        world.issued_pages.add((vid, body["next_page_token"]))
     if status == 201:
         return ctx.json(
             body,
@@ -1473,12 +1550,14 @@ def get_version(ctx: Ctx, id: str, cv: str) -> Response:
         return bad
     ctx.world.reads[cv] += 1
     token = ctx.query.get("page_token")
-    if token is not None and not token.isdigit():
+    if token is not None and (cv, token) not in ctx.world.issued_pages:
         return ctx.problem(
             "request_invalid", "page_token is not one this version gave.", pointer="/page_token"
         )
-    body = series_chunk(cv, entry, token) if token else facts(cv, entry)
-    return ctx.json(body, cache="stored", etag=f'"{cv[3:23]}"')
+    body = series_chunk(ctx.world, cv, entry, token) if token else facts(ctx.world, cv, entry)
+    if body.get("next_page_token"):
+        ctx.world.issued_pages.add((cv, body["next_page_token"]))
+    return ctx.json(body, cache="stored", etag=digest_tag(canonical(body).encode()))
 
 
 def sign(world: str, name: str, expires: int) -> str:
@@ -1939,6 +2018,14 @@ ROUTES: list[tuple[str, re.Pattern, Any]] = [
 def dispatch(ctx: Ctx, method: str, rest: str) -> Response:
     if not (rest == "v2" or rest.startswith("v2/")):
         return ctx.problem("not_found", f"No route at /{rest}.")
+    if "page_size" in ctx.query:
+        raw = ctx.query["page_size"]
+        if not re.fullmatch(r"[0-9]{1,3}", raw) or not 1 <= int(raw) <= 500:
+            return ctx.problem(
+                "request_invalid", "Use a page size from 1 to 500.", pointer="/page_size"
+            )
+    if "page_token" in ctx.query and not re.fullmatch(r"[0-9]{1,10}", ctx.query["page_token"]):
+        return ctx.problem("request_invalid", "Use the issued token.", pointer="/page_token")
     sub = rest[2:]
     allowed = []
     for m, pattern, handler in ROUTES:
@@ -1982,7 +2069,7 @@ def storage(world: World, request: Request, name: str) -> Response:
         "xlsx": "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
         "bundle": "application/zip",
     }
-    data = file_bytes(vid, entry, fmt, dataset=world.dataset(entry["dataset"]))
+    data = file_bytes(world, vid, entry, fmt)
     return Response(
         data,
         media_type=media[fmt],
@@ -2086,13 +2173,20 @@ def main() -> None:
     global CAPTURE
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     parser.add_argument("--port", type=int, default=8765)
+    parser.add_argument("--fd", type=int)
     parser.add_argument("--host", default="127.0.0.1")
     parser.add_argument("--capture-bodies", action="store_true")
     args = parser.parse_args()
     CAPTURE = args.capture_bodies
     import uvicorn
 
-    uvicorn.run(app, host=args.host, port=args.port, log_level="warning")
+    if args.fd is not None:
+        import socket
+
+        with socket.socket(fileno=args.fd) as listener:
+            uvicorn.Server(uvicorn.Config(app, log_level="warning")).run(sockets=[listener])
+    else:
+        uvicorn.run(app, host=args.host, port=args.port, log_level="warning")
 
 
 if __name__ == "__main__":

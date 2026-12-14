@@ -243,6 +243,7 @@
      {
       "index": 0,
       "status": "candidates",
+      "question": "Aid to Congo in 2022",
       "candidates": [
        {
         "dataset": {
@@ -1107,7 +1108,7 @@
     "parquet",
     "xlsx"
    ],
-   "csv": "period,provider,provider_id,recipient,recipient_id,measure,unit,value,source\n2022,Germany,country/DEU,Kenya,country/KEN,Official development assistance,USD current,301250000,OECD DAC2a\n"
+   "csv": "period,provider,provider_id,provider_code,provider_kind,recipient,recipient_id,recipient_code,recipient_kind,measure,unit,value,source\n2022,Germany,country/DEU,5,party,Kenya,country/KEN,KEN,party,Official development assistance,USD current,301250000,OECD DAC2a\n"
   },
   "cv_201b007140be46f5852e4c3cca0c8b71": {
    "dataset": "spec_201a8c6f886628c7fdda613499fc9ac9",
@@ -1133,7 +1134,7 @@
     "parquet",
     "xlsx"
    ],
-   "csv": "period,provider,provider_id,recipient,recipient_id,measure,unit,value,source\n2022,Germany,country/DEU,Kenya,country/KEN,Official development assistance,USD current,301250000,OECD DAC2a\n"
+   "csv": "period,provider,provider_id,provider_code,provider_kind,recipient,recipient_id,recipient_code,recipient_kind,measure,unit,value,source\n2022,Germany,country/DEU,5,party,Kenya,country/KEN,KEN,party,Official development assistance,USD current,301250000,OECD DAC2a\n"
   },
   "cv_c3b07468ef7a873f57df22ed9a40c6d7": {
    "dataset": "spec_9e03e7fb85a575eaffebc349a9e387c0",

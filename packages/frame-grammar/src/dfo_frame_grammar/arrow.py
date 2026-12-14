@@ -159,15 +159,15 @@ def _normalise_value(array: pa.ChunkedArray) -> pa.Array:
 
 
 # The tagged spellings of the `unit` struct: the canonical three-member
-# layout and the two-member layout, which holds no composed unit. A struct
+# layout and the two-member layout, which lacks a composed unit. A struct
 # with any other member names is a bare unit request.
 _TAGGED_UNIT_MEMBERS = (["ref", "request"], ["ref", "request", "composed"])
 
 
 def _refuse_untyped_composed(data_type: pa.StructType) -> None:
     """Refuse a three-member tagged struct whose `composed` member is not
-    text by its Arrow type, so the column refuses whatever rows it holds.
-    A null-typed member holds no composed unit and passes."""
+    text by its Arrow type, so the column refuses whatever rows it contains.
+    A null-typed member lacks a composed unit and passes."""
     if data_type.names != _TAGGED_UNIT_MEMBERS[1]:
         return
     composed = data_type.field("composed").type
@@ -180,7 +180,7 @@ def _refuse_untyped_composed(data_type: pa.StructType) -> None:
 
 def _normalise_unit(array: pa.ChunkedArray) -> pa.Array:
     """The `unit` column in the layout its cells need: with the `recipe`
-    and `deflation_basis` children of `request` only when some cell carries
+    and `deflation_basis` children of `request` only when some cell contains
     either."""
     unit_type = _unit_type(recipe=False)
     if pa.types.is_null(array.type):
@@ -220,7 +220,7 @@ def _normalise_unit(array: pa.ChunkedArray) -> pa.Array:
 def build_frame_from_arrow(table: pa.Table, *, role_keys: Iterable[str]) -> Frame:
     """Validate a table directly into the canonical physical frame table.
 
-    The frame carries the `reporting_organisation` column exactly when
+    The frame includes the `reporting_organisation` column exactly when
     `table` has one, so a table without it builds the frame it built before
     the column existed. Its cells are null or non-empty strings.
     """

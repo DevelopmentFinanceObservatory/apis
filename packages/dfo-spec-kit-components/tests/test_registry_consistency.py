@@ -2,7 +2,7 @@
 code registry (`registries/codes.json` at the repo root), read from this
 checkout the same repo-root-relative way, keeping the test hermetic.
 
-Every retry-mode key this bundle carries, the Presentation surface's own
+Every retry-mode key in this bundle, including Presentation-specific
 refusals plus the platform-generic codes (`not_found`, `service_unavailable`,
 `internal_error`, `request_invalid`, `timeout`) its doors and the platform's
 default classification also render for it, is a registered,

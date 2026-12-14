@@ -23,12 +23,11 @@ import json
 import re
 import subprocess
 import sys
-import time
 from pathlib import Path
 from secrets import token_urlsafe
 
-import httpx
 import jsonschema
+import trial_server
 import yaml
 from referencing import Registry, Resource
 
@@ -71,7 +70,13 @@ def deref(node: dict) -> dict:
 def check_http(record: dict) -> list[str]:
     """Problems with one logged response against openapi.yaml."""
     path = record["path"]
-    if record["status"] == 500:
+    if record.get("code") == "internal_error" or (
+        record["status"] >= 500
+        and not (
+            record["status"] == 503
+            and record.get("code") in ("capacity_exhausted", "model_unavailable")
+        )
+    ):
         return [f"{record['method']} {path}: unexpected mock server failure: {record.get('body')}"]
     if path.startswith("/storage/"):
         return []
@@ -172,6 +177,9 @@ def check_world(world: str, records: list[dict], fixture: dict, golden: bool) ->
     http = [
         json.loads(line) for line in (HERE / "runs" / world / "http.jsonl").read_text().splitlines()
     ]
+    import score_run
+
+    errors += score_run.main(world)["faults"]
     for h in http:
         errors += check_http(h)
         if h.get("code") == "mock_miss":
@@ -211,23 +219,12 @@ def check_world(world: str, records: list[dict], fixture: dict, golden: bool) ->
 
 def main() -> int:
     parser = argparse.ArgumentParser()
-    parser.add_argument("--port", type=int, default=8799)
+    parser.add_argument("--port", type=int, default=0)
     parser.add_argument("--only")
     ns = parser.parse_args()
-    base = f"http://127.0.0.1:{ns.port}/w"
-    server = subprocess.Popen(
-        [PY, str(HERE / "mock_server.py"), "--port", str(ns.port), "--capture-bodies"],
-        stdout=subprocess.DEVNULL,
-        stderr=subprocess.DEVNULL,
-    )
     stamp = token_urlsafe(8)
+    server, base = trial_server.start(ns.port)
     try:
-        for _ in range(50):
-            try:
-                httpx.get(f"{base}/T01-ping{stamp}/v2", timeout=1)
-                break
-            except httpx.HTTPError:
-                time.sleep(0.2)
         failed = 0
         totals = {"tasks": 0, "tool_calls": 0, "http_calls": 0, "max_text": 0, "max_structured": 0}
         for path in sorted((HERE / "fixtures").glob("T*.json")):

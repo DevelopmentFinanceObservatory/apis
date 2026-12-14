@@ -221,3 +221,34 @@ def test_the_dockerfile_log_config_sends_search_datasets_and_request_info_to_std
         ("dfo_data_tools.release.format", "from release"),
         ("dfo_data_tools.indexes.origin_catalogue.serving.artifact", "from catalogue"),
     ]
+
+
+def test_deployed_config_emits_stream_outcome_for_the_measurement_query():
+    script = """
+import asyncio, json, logging.config, sys
+from dfo_data_tools.platform.telemetry.request_metrics import current_metrics
+from dfo_data_tools.platform.web.request_metrics import RequestMetricsMiddleware
+
+logging.config.dictConfig(json.load(open(sys.argv[1])))
+
+async def send(message):
+    pass
+
+async def stream(scope, receive, send):
+    await send({"type": "http.response.start", "status": 200})
+    current_metrics.get().fields.update(answered=False, problem_code="timeout")
+    await send({"type": "http.response.body", "body": b"failed"})
+
+asyncio.run(RequestMetricsMiddleware(stream)({"type": "http"}, None, send))
+"""
+    result = subprocess.run(
+        [sys.executable, "-c", script, str(_REPO_ROOT / "log-config.json")],
+        capture_output=True,
+        text=True,
+        check=True,
+        env={**os.environ, PROJECT_ENV: "p-1"},
+    )
+    entry = json.loads(result.stdout)
+    assert entry["event"] == "request_metrics"
+    assert entry["status"] == 200
+    assert entry["search"] == {"answered": False, "problem_code": "timeout"}

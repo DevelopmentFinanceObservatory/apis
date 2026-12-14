@@ -1,43 +1,44 @@
-"""Place types: the column apis enriches a place column with, and the level a row sits at.
+"""Place levels and flow parties used to avoid counting the same data twice.
 
-A mint asked for `{role}_type` in its `options.columns` fills it from the place's Data
-Commons `typeOf`, every value sorted and comma-joined: `Country`, `Place` for Earth,
-`ProvisionalNode` for a World Bank aggregate, `AdministrativeArea1,Country,EurostatNUTS1,Region`
-for `nuts/FI2`. A place the graph holds no type for gets an empty cell, and data-mcp writes
-that cell as `UNTYPED`, since a frame's role column holds no empty string.
+When `options.columns` includes `{role}_type`, apis sorts the place's Data
+Commons `typeOf` values and joins them with commas. Earth has `Place`, a
+World Bank aggregate has `ProvisionalNode` and `nuts/FI2` has
+`AdministrativeArea1,Country,EurostatNUTS1,Region`. If the graph lacks a
+type, apis returns an empty cell. Frame role columns forbid empty strings,
+so data-mcp writes `UNTYPED`.
 
-A place sits at each of its types (`levels_of`), with one exception: a place carrying a
-Eurostat NUTS type is not at the `Country` level. NUTS divides the territory of an EU or EFTA
-state, so such a place's figures sit inside that state's. The graph types Åland (`nuts/FI2`)
-both `Country` and `EurostatNUTS1`, and Finland's figures include it. A territory the graph
-types `Country` and `AdministrativeArea1` with no NUTS type, such as Hong Kong, Guam or
-Greenland, stays a country: its sovereign state's figures leave it out.
+`levels_of` returns the place's types except that it excludes `Country`
+for places with a Eurostat NUTS type. NUTS divides an EU or EFTA state's
+territory. For example, Åland (`nuts/FI2`) has both `Country` and
+`EurostatNUTS1`, but Finland's data includes Åland. Hong Kong, Guam and
+Greenland have `Country` and `AdministrativeArea1` without a NUTS type.
+They count as countries because their sovereign states' data excludes them.
 
-Several places sit at one level when some level in `PLACE_LEVELS` is one of every place's
-levels (`at_one_level`): the countries a level filter kept, or the countries apis serves
-when it falls back from every place. `PLACE_LEVELS` holds the types whose places do not contain
-one another, so a rank or a sum across places at one level counts each figure once. A type
-outside `PLACE_LEVELS` names no level. `UNGeoRegion` is such a type: the graph types both
-Sub-Saharan Africa and the Eastern Africa it contains `UNGeoRegion`. Earth (`Place`) and the
-countries typed `Country,Place` share `Place` and no level, and World Bank aggregates sharing
-`ProvisionalNode` overlap, as "Low & middle income" contains "Low income".
-One place alone sits at one level whatever its types.
+`at_one_level` accepts a single place regardless of type. Multiple places
+must share a type in `PLACE_LEVELS` so that ranks and sums count each value
+once. This covers countries selected by a level filter or by the fallback
+from all places to countries. Other types allow overlap. For example,
+`UNGeoRegion` includes both Sub-Saharan Africa and Eastern Africa. Earth
+and some countries share `Place`. World Bank groups such as "Low & middle
+income" and "Low income" share `ProvisionalNode`.
 
-A flow's parties (`financingProvider`, `financingExtender`, `financingRecipient`) carry a kind
-instead, in a `{role}_party_kind` column (`kind_column`) apis fills from its code index: `party`,
-`total` or `residual`. DAC tables publish group totals as parties of their own: "Africa, Total", an
-income group, the G7. A total holds other parties' figures, so a sum across a flow role leaves
-it out. A residual ("Africa, regional") holds figures no other party does, so it adds to the
-parties. apis leaves the cell empty for a party it declares no kind for, and data-mcp
-writes that cell as `UNTYPED` too, which no kind names.
+For flow roles (`financingProvider`, `financingExtender`, `financingRecipient`),
+apis fills `{role}_party_kind` (`kind_column`) from its code index. DAC
+tables include groups such as "Africa, Total", income groups and the G7.
+When summing across parties, exclude `total` rows because they repeat
+party data. Add `residual` rows such as "Africa, regional" to `party` rows
+because the amounts are separate. If the code index lacks a kind, apis
+returns an empty cell and data-mcp writes `UNTYPED`.
 
-Two attribute columns sit beside the kind. `{role}_party_class` (`class_column`) holds a
-row's `PartyClass`: `official` or `private` (a foundation, a national lottery) for a party,
-`residual` for a residual, and for a total the one class every party it holds shares. It is
-empty, so `UNTYPED`, for a total holding more than one class. `{role}_party_whole`
-(`whole_column`) is `WHOLE_CELL` on a total that holds a whole population in the row's dataset
-and year, such as "Official Donors, Total", and `false` on every other row. Two whole totals on
-one axis hold disjoint party classes, so a sum across a role of whole totals alone adds them.
+`{role}_party_class` (`class_column`) gives the `PartyClass` of each party,
+either `official` or `private` (such as a foundation or national lottery).
+Residuals have class `residual`. A total takes the class shared by all its
+parties or an empty cell (`UNTYPED`) for mixed classes.
+
+`{role}_party_whole` (`whole_column`) is `WHOLE_CELL` for totals covering
+a full population in the dataset and year, and `false` otherwise. Whole
+totals on one axis cover disjoint classes, so a role consisting solely of
+whole totals can be summed.
 """
 
 from __future__ import annotations
@@ -54,9 +55,9 @@ PLACE_ROLE = "observationAbout"
 FLOW_ROLE_COLUMNS: Mapping[str, str] = MappingProxyType(
     {"origin": "financingProvider", "destination": "financingRecipient"}
 )
-# The roles whose parties carry a kind: the flow columns, and IATI's `financingExtender`, the
+# The roles whose parties have a kind: the flow columns, and IATI's `financingExtender`, the
 # agency that extends the funds, on the origin axis beside `financingProvider`. A frame names
-# a role column by the role its StatVars declare, so an IATI frame holds `financingExtender`.
+# a role column by the role its indicators declare, so an IATI frame contains `financingExtender`.
 PARTY_ROLES: frozenset[str] = frozenset(
     {*FLOW_ROLE_COLUMNS.values(), "financingExtender"}
 )
@@ -94,17 +95,17 @@ _COUNTRY = "Country"
 _NUTS = frozenset({"EurostatNUTS1", "EurostatNUTS2", "EurostatNUTS3"})
 _SEPARATOR = ","
 
-# The kinds apis serves in a `{role}_party_kind` cell. A total holds other parties' figures.
+# The kinds apis serves in `{role}_party_kind`. A total includes other parties' data.
 PartyKind = Literal["party", "residual", "total"]
 PARTY_KINDS: frozenset[str] = frozenset(get_args(PartyKind))
 TOTAL_KIND: PartyKind = "total"
 
 # The classes apis serves in a `{role}_party_class` cell: a party's `official` or `private`, a
-# residual's `residual`. A whole total lists the classes it holds in full.
+# residual's `residual`. A whole total lists the classes it contains in full.
 PartyClass = Literal["official", "private", "residual"]
 PRIVATE_CLASS: PartyClass = "private"
 
-# The `{role}_party_whole` cell of a total holding a whole population; every other row's is
+# The `{role}_party_whole` cell of a total containing a whole population. Every other row's is
 # `false`.
 WHOLE_CELL = "true"
 
@@ -127,7 +128,7 @@ def class_column(role: str) -> str:
 
 
 def whole_column(role: str) -> str:
-    """The enrichment column marking each `role` total that holds a whole population:
+    """The enrichment column marking each `role` total that contains a whole population:
     `financingProvider_party_whole`."""
     return f"{role}_party_whole"
 

@@ -2,6 +2,9 @@ name: Publish contract mirror
 on:
   release:
     types: [published]
+concurrency:
+  group: contract-mirror
+  cancel-in-progress: false
 permissions:
   contents: read
 jobs:
@@ -20,8 +23,17 @@ jobs:
         env:
           GH_TOKEN: ${{ secrets.SPEC_KIT_MIRROR_TOKEN }}
         run: |
+          git merge-base --is-ancestor HEAD origin/main
           repo=DevelopmentFinanceObservatory/spec-kit
           gh api "repos/$repo/branches/main" --jq .protected | grep -qx true
+          # A protected branch can still require a PR from this exact publisher.
+          rules=$(gh api "repos/$repo/rules/branches/main" --jq '.[] | select(.type=="pull_request") | .ruleset_id')
+          for rule in $rules; do
+            if [[ "$(gh api "repos/$repo/rulesets/$rule" --jq .current_user_can_bypass)" != always ]]; then
+              echo "::error::Publisher cannot update main directly under ruleset $rule. Publication stopped."
+              exit 1
+            fi
+          done
           test "$(gh api "repos/$repo/branches/dev" --jq .commit.sha)" = "$(cat contract/SOURCE)"
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -29,8 +41,9 @@ jobs:
           ref: main
           fetch-depth: 0
           path: mirror
+          persist-credentials: false
           token: ${{ secrets.SPEC_KIT_MIRROR_TOKEN }}
-      - name: Publish the release and tag together
+      - name: Validate and commit the mirror locally
         env:
           TAG: ${{ github.event.release.tag_name }}
         run: |
@@ -38,10 +51,21 @@ jobs:
           uv sync --frozen --extra engine --extra eval --extra datasets --extra graph --no-default-groups --group test
           .venv/bin/python contract/tools/served_openapi.py --check
           .venv/bin/python contract/tools/mirror.py mirror
+          bash contract/tools/test_distributions.sh mirror/python 3.13
           cd mirror
           git config user.name 'github-actions[bot]'
           git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
           git add -A -- APIS_REVISION docs policies schemas registries vectors python tools
           git commit --allow-empty -m "Publish apis $TAG ($GITHUB_SHA)"
           git tag -- "$TAG"
-          git push --atomic origin HEAD:main "refs/tags/$TAG"
+      - name: Publish the release and tag together
+        working-directory: mirror
+        env:
+          GH_TOKEN: ${{ secrets.SPEC_KIT_MIRROR_TOKEN }}
+          TAG: ${{ github.event.release.tag_name }}
+        run: |
+          git -c credential.helper= -c 'credential.https://github.com.helper=!gh auth git-credential' \
+            push --atomic origin HEAD:main "refs/tags/$TAG"
+      - name: Report an unpublished mirror tag
+        if: failure()
+        run: echo "::error::Mirror publication failed. Verify the remote tag and fix the failing check before rerunning this release."

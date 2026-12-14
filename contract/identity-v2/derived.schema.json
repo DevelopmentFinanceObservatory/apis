@@ -419,7 +419,7 @@
           "type": "string"
         },
         "by": {
-          "minLength": 1,
+          "const": "value",
           "title": "By",
           "type": "string"
         },

@@ -71,7 +71,8 @@ def test_ordered_steps():
     "step",
     [
         {"op": "rank"},
-        {"op": "rank", "by": "n", "limit": True},
+        {"op": "rank", "by": "n"},
+        {"op": "rank", "by": "value", "limit": True},
         {"op": "growth", "period": {"from": {"latest": 1}}},
         {"op": "growth", "as": "base"},
         {"op": "growth", "input": "s0"},

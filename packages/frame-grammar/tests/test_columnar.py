@@ -438,8 +438,8 @@ class TestUnitColumnBytes:
     def test_ref_rows_cost_within_5_bytes_a_row_of_the_two_member_layout(
         self,
     ) -> None:
-        # The difference pins the layout; absolute `nbytes` depends on
-        # builder choices. `pa.array` gives every row its own buffers, and
+        # The difference pins the layout. Absolute `nbytes` depends on
+        # builder choices. `pa.array` gives each row separate buffers, and
         # the null `composed` member costs its 4-byte offset a row. The
         # default layout has no `recipe` child to pay for.
         rows = [{"ref": "USDollar"}] * 10_000
@@ -461,12 +461,12 @@ _BASIS_REQUEST = {
 class TestWidenFrameTable:
     """A table in each layout of the `unit` struct a release stored, rebuilt
     here from plain values, against the frame the same rows build. The two
-    earlier layouts carry a `request` without `recipe`."""
+    earlier layouts contain a `request` without `recipe`."""
 
     _TWO_MEMBER = pa.struct([("ref", pa.string()), ("request", _UNIT_REQUEST_TYPE)])
     _THREE_MEMBER = canonical_frame_schema(("unit",)).field("unit").type
     _RECIPE = canonical_frame_schema(("unit",), recipe=True).field("unit").type
-    # The frame grammar 1.1.0 recipe layout: `request` carries `recipe` alone.
+    # The frame grammar 1.1.0 recipe layout: `request` contains `recipe` alone.
     _RECIPE_ONLY = pa.struct(
         [
             ("ref", pa.string()),
@@ -760,7 +760,7 @@ class TestCollationSortKeys:
 
 def _sort_and_check_all_keys(table: pa.Table, *, columns: list[str]) -> pa.Table:
     """Sorts by every grain column's collation keys together and refuses an
-    adjacent pair equal on all of them; the oracle for `_sort_and_check`."""
+    adjacent pair equal on all of them. The oracle for `_sort_and_check`."""
     keys = collation_sort_keys(table, columnar._grain_columns(columns))
     indices = array_kernel(
         "sort_indices",

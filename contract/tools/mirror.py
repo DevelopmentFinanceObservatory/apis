@@ -9,6 +9,8 @@ import tempfile
 from pathlib import Path
 
 import check_package_data
+from standalone import SIBLINGS as SIBLINGS
+from standalone import standalone_sources
 
 ROOT = check_package_data.CONTRACT.parent
 DISTRIBUTIONS = (
@@ -23,25 +25,7 @@ DIRECTORIES = ("docs", "policies", "schemas", "registries", "vectors/identity", 
 VALIDATORS = (
     "validate_client_contract.py",
     "client_contract_jcs.py",
-    "tests/test_validate_client_contract.py",
 )
-
-
-# The apis workspace resolves these imports centrally. The standalone
-# distributions in spec-kit resolve them from neighbouring directories.
-SIBLINGS = {
-    "frame-grammar": ("dfo-spec-kit", "spec-kit"),
-    "dfo-spec-kit-components": ("dfo-spec-kit-descriptions", "descriptions"),
-}
-
-
-def standalone_sources(staging: Path) -> None:
-    for distribution, (dependency, sibling) in SIBLINGS.items():
-        path = staging / "python" / distribution / "pyproject.toml"
-        with path.open("a") as manifest:
-            manifest.write(
-                f'\n[tool.uv.sources]\n{dependency} = {{ path = "../{sibling}", editable = true }}\n'
-            )
 
 
 def check_order(target: Path) -> None:
@@ -58,7 +42,7 @@ def check_order(target: Path) -> None:
 
 
 def stage(target: Path) -> None:
-    """Replace only the managed paths, preserving repository configuration and other tools."""
+    """Replace the release payload, including the complete tools directory."""
     target = target.resolve()
     if target == ROOT or target in ROOT.parents or target == ROOT / "contract":
         raise ValueError("The mirror must be a separate checkout")
@@ -71,11 +55,20 @@ def stage(target: Path) -> None:
     if (target / "APIS_REVISION").is_symlink():
         raise ValueError("Refusing a linked revision file")
     check_order(target)
+    # The publisher owns the payload only. The spec-kit maintainers must
+    # retire jobs that invoke removed tools before the first publication.
+    workflows = target / ".github/workflows"
+    for path in workflows.glob("*.y*ml"):
+        references = re.findall(r"tools/([\w.-]+)", path.read_text())
+        retired = sorted(set(references).difference(VALIDATORS))
+        if retired:
+            raise ValueError(f"Retire references to {retired} in {path} before publishing")
     check_package_data.run()
     paths = {Path("contract", name): Path(name) for name in DIRECTORIES}
     paths.update({Path("packages", name): Path("python", name) for name in DISTRIBUTIONS})
     paths.update({Path("contract/tools", name): Path("tools", name) for name in VALIDATORS})
-    for dest in paths.values():
+    outputs = {dest for dest in paths.values() if dest.parts[0] != "tools"} | {Path("tools")}
+    for dest in outputs:
         if (target / dest).resolve() != target / dest:
             raise ValueError(f"Refusing a linked mirror path: {dest}")
     # Release checkouts contain caches after validation. Only tracked files belong in a tag.
@@ -99,7 +92,12 @@ def stage(target: Path) -> None:
         subprocess.run(
             [sys.executable, "-B", "tools/validate_client_contract.py"], cwd=staging, check=True
         )
-        for dest in paths.values():
+        (staging / "tools/README.md").write_text(
+            "Run `python tools/validate_client_contract.py` from the mirror root. "
+            "Other validators and tests run in the apis repository at APIS_REVISION. "
+            "Paths under packages/ and contract/ in the imported documentation refer to that checkout.\n"
+        )
+        for dest in outputs:
             output = target / dest
             output.parent.mkdir(parents=True, exist_ok=True)
             if output.is_dir():

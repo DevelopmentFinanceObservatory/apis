@@ -15,12 +15,12 @@ import json
 import re
 import subprocess
 import sys
-import time
 from collections.abc import Callable
 from pathlib import Path
 from secrets import token_urlsafe
 
 import httpx
+import trial_server
 
 HERE = Path(__file__).resolve().parent
 PY = sys.executable
@@ -494,24 +494,14 @@ JOURNEYS: list[tuple[str, Callable[[Replay], str | None]]] = [
 
 def main() -> int:
     parser = argparse.ArgumentParser()
-    parser.add_argument("--port", type=int, default=8797)
+    parser.add_argument("--port", type=int, default=0)
     ns = parser.parse_args()
-    server = subprocess.Popen(
-        [PY, str(HERE / "mock_server.py"), "--port", str(ns.port), "--capture-bodies"],
-        stdout=subprocess.DEVNULL,
-        stderr=subprocess.DEVNULL,
-    )
     stamp = token_urlsafe(8)
+    server, base = trial_server.start(ns.port)
     try:
-        for _ in range(50):
-            try:
-                httpx.get(f"http://127.0.0.1:{ns.port}/w/J-ping{stamp}/v2", timeout=1)
-                break
-            except httpx.HTTPError:
-                time.sleep(0.2)
         counts = {"replayed": 0, "partly replayed": 0, "not replayed": 0}
         for n, (name, fn) in enumerate(JOURNEYS):
-            r = Replay(f"http://127.0.0.1:{ns.port}/w/J-replay{stamp}x{n}")
+            r = Replay(f"{base}/J-replay{stamp}x{n}")
             try:
                 note = fn(r)
             except Exception as e:  # report any break as not replayed, with the reason

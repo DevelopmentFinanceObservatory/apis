@@ -96,17 +96,33 @@ def test_served_check_detects_drift(tmp_path, monkeypatch):
     monkeypatch.setattr(served_openapi, "_CAPTURE_SCRIPT", script)
     with pytest.raises(SystemExit, match="differs from the app"):
         served_openapi.main()
+    served_openapi.DOCUMENT.write_bytes((data.CONTRACT / "openapi.json").read_bytes() + b" ")
+    with pytest.raises(SystemExit, match="differs from the app"):
+        served_openapi.main()
 
 
 def test_mirror_replaces_managed_files_and_validates_actual_distribution(tmp_path):
     mirror.stage(tmp_path)
     stale = tmp_path / "vectors/identity/removed-upstream.json"
     stale.touch()
+    obsolete = tmp_path / "tools/validate_registry.py"
+    obsolete.write_text("obsolete")
+    old_test = tmp_path / "tools/tests/test_stale.py"
+    old_test.parent.mkdir(exist_ok=True)
+    old_test.touch()
+    workflow = tmp_path / ".github/workflows/ci.yml"
+    workflow.parent.mkdir(parents=True)
+    workflow.write_text("run: uv run tools/validate_registry.py\n")
+    with pytest.raises(ValueError, match="Retire references"):
+        mirror.stage(tmp_path)
+    assert obsolete.exists()
+    workflow.write_text("run: uv run tools/validate_client_contract.py\n")
     removed = tmp_path / PYTHON / "retired.py"
     removed.touch()
     (tmp_path / "LICENSE").write_text("keep")
     mirror.stage(tmp_path)
     assert not stale.exists() and not removed.exists()
+    assert not obsolete.exists() and not old_test.exists()
     assert (tmp_path / "LICENSE").read_text() == "keep"
     for package in mirror.DISTRIBUTIONS:
         path = tmp_path / "python" / package
@@ -153,3 +169,19 @@ def test_mock_failure_cannot_pass_as_a_documented_problem(monkeypatch):
         }
     )
     assert errors and "mock server failure" in errors[0]
+
+
+def test_surface_flags_and_captured_routes_agree():
+    actual = {
+        f"DFO_{name}_SURFACE": "true" for name in ("DATASETS", "GRAPH", "PRESENTATION", "SKILLS")
+    }
+    served_openapi.check_surfaces(actual)
+    with pytest.raises(SystemExit, match="DFO_SKILLS_SURFACE"):
+        served_openapi.check_surfaces({**actual, "DFO_SKILLS_SURFACE": "0"})
+    document = json.loads(served_openapi.DOCUMENT.read_bytes())
+    document["paths"] = {
+        k: v for k, v in document["paths"].items() if not k.startswith("/api/skills")
+    }
+    assert any(
+        "no route under /api/skills" in error for error in served_openapi.surface_problems(document)
+    )

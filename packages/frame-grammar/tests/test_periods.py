@@ -28,7 +28,7 @@ _FEB_2024_INVALID = frozenset({"2024-02-30"})
             frozenset({"2024-02-28", "2024-02-30", "2024-03-01"}),
             4,
         ),
-        # A one-day window on an invalid day holds that day alone; the clamped
+        # A one-day window on an invalid day contains that day alone. The clamped
         # 29 February sorts before the window and stays out.
         ("2024-02-30", "2024-02-30", _FEB_2024_INVALID, 1),
         # An observed non-calendar day outside the window adds nothing.
@@ -53,7 +53,7 @@ def test_count_periods_day_grain(start, end, observed, expected):
 
 
 def test_count_periods_day_grain_counts_a_multi_millennium_window_in_closed_form():
-    # Listing each day of this window would take seconds; counting must not.
+    # Listing each day of this window would take seconds. Counting must not.
     start, end = "0001-01-01", "9999-12-31"
     expected = (datetime.date(9999, 12, 31) - datetime.date(1, 1, 1)).days + 1
     assert count_periods(start=start, end=end, grain="day") == expected
