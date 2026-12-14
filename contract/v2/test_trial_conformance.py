@@ -22,6 +22,7 @@ from secrets import token_urlsafe
 from types import SimpleNamespace
 
 import dfo_tool
+import gen_identity_schemas
 import httpx
 import jsonschema
 import score_run
@@ -627,6 +628,45 @@ def test_the_two_503s_of_journey_i_are_served():
         )
         assert r.status_code == 503 and r.json()["code"] == code and r.json()["action"] == "retry"
         assert r.headers["retry-after"] == str(r.json()["retry_after"])
+
+
+def test_derived_definition_restores_only_with_its_own_id():
+    name = world("T12")
+    request = steps({"as": "top", "op": "rank", "input": "aid", "by": "value"})
+    created = post_datasets(name, {"derive": request})
+    assert created.status_code == 201, created.text
+    dataset = created.json()
+    definition = dataset["definition"]
+    assert definition == {"identity_version": 2, **request}
+    assert not schema_errors(dataset, "Dataset")
+    restored = post_datasets(name, {"id": dataset["id"], "definition": definition})
+    assert restored.status_code == 200, restored.text
+    assert restored.json()["id"] == dataset["id"]
+    mismatch = post_datasets(name, {"id": T12_DATASET, "definition": definition})
+    assert mismatch.status_code == 400 and mismatch.json()["code"] == "request_invalid"
+
+
+def test_stored_definition_vectors():
+    schemas = SPEC["components"]["schemas"]
+    for name, schema in gen_identity_schemas.components().items():
+        assert schemas[name] == schema, name
+    vectors = json.loads((HERE.parent / "identity-v2" / "vectors.json").read_text())
+    for vector in vectors:
+        definition = json.loads(vector["canonical"])
+        assert schemas["Dataset"]["properties"]["definition"] == {
+            "$ref": "#/components/schemas/StoredDefinitionV2"
+        }
+        assert not schema_errors(definition, "StoredDefinitionV2")
+        restore = {"id": vector["id"], "definition": definition}
+        assert not schema_errors(restore, "DatasetCreateRequest")
+        if "steps" in definition:
+            request = dict(definition)
+            del request["identity_version"]
+            assert not schema_errors({"derive": request}, "DatasetCreateRequest")
+            assert schema_errors({"derive": definition}, "DatasetCreateRequest")
+            assert schema_errors({**restore, "definition": request}, "DatasetCreateRequest")
+        else:
+            assert not schema_errors({"definition": definition}, "DatasetCreateRequest")
 
 
 def test_the_generator_check_passes_on_the_committed_file():

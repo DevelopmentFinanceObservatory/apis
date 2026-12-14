@@ -152,7 +152,7 @@
          "edit": {
           "base": "spec_6d201658c3b50a9bdbfd2b441232eec2",
           "clear": [
-           "facets.age"
+           "roles.age"
           ]
          }
         }
@@ -863,10 +863,8 @@
     "roles": {
      "place": [
       "country/TUV"
-     ]
-    },
-    "facets": {
-     "age": "Y15-24"
+     ],
+     "age": ["Y15-24"]
     }
    },
    "newest": null,

@@ -9,6 +9,7 @@ recordings. Regenerating the served document leaves those recordings alone.
 tool descriptions. Run these commands from this directory after an edit.
 
 ```sh
+python gen_identity_schemas.py
 python gen_tool_schemas.py
 python policy.py
 python test_trial_conformance.py
@@ -16,7 +17,7 @@ python replay_journeys.py
 python validate_mock.py
 ```
 
-The first two commands accept `--check` to detect stale generated files.
+The first three commands accept `--check` to detect stale generated files.
 The remaining commands start local mocks. The journey replay checks the
 quickstart and journeys (a) through (i), including refused requests.
 The task replay follows scripted calls. It cannot score an agent's answer.

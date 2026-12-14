@@ -396,6 +396,7 @@
           "inputs",
           "steps"
         ],
+        "description": "An unversioned derive request. The stored definition also carries identity_version.",
         "properties": {
           "inputs": {
             "type": "object",

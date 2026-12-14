@@ -724,7 +724,9 @@ def dataset_body(ctx: Ctx, sid: str) -> dict:
         "id": sid,
         "kind": "derived" if "derive" in ds else "base",
         "sentence": ds["sentence"],
-        "definition": ds.get("derive") or ds["definition"],
+        "definition": {"identity_version": 2, **ds["derive"]}
+        if "derive" in ds
+        else ds["definition"],
     }
     if ds.get("members"):
         body["members"] = ds["members"]
@@ -803,8 +805,20 @@ def post_datasets(ctx: Ctx) -> Response:
             pointer=pointer,
         )
     if "definition" in data:
+        if "id" in data and ctx.world.dataset(data["id"]):
+            if dataset_body(ctx, data["id"])["definition"] != data["definition"]:
+                return ctx.problem(
+                    "request_invalid", "The stated id does not match the definition.", pointer="/id"
+                )
+            return store(ctx, data["id"])
         for sid, ds in ctx.world.fixture["datasets"].items():
             if canonical(ds["definition"]) == canonical(data["definition"]):
+                if "id" in data and data["id"] != sid:
+                    return ctx.problem(
+                        "request_invalid",
+                        "The stated id does not match the definition.",
+                        pointer="/id",
+                    )
                 return store(ctx, sid)
         return ctx.miss("no fixture dataset has this definition")
     if "base" in data:
