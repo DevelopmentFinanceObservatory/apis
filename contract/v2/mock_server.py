@@ -53,7 +53,7 @@ SCHEMA_REGISTRY = Registry().with_resource(
     "urn:dfo",
     Resource.from_contents({"$schema": "https://json-schema.org/draft/2020-12/schema", **SPEC}),
 )
-RELEASE = "rel-20261212-004"
+RELEASE = "4dcb3e917e70ff659a37e00d544cb1f6e4086fb9acef3613d10849ccf57aa5f8"
 COMMIT = "contract-trial-mock"  # x-dfo-commit, on every response (the contract design section 7)
 NOW = datetime(2026, 12, 12, 12, 0, 0)
 FRESH_BUILD = timedelta(hours=1)

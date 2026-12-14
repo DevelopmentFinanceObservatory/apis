@@ -1,0 +1,95 @@
+"""The `/v2` request checks for a `POST` body, at the bounds the contract sets."""
+
+from collections.abc import Iterator
+from typing import Annotated
+
+import pytest
+from fastapi import Depends, FastAPI
+from fastapi.testclient import TestClient
+
+from dfo_apis.v2.checks import json_body
+from dfo_apis.v2.problems import install_problem_handlers
+from tests.apis.v2.support import contract
+
+FIRST_PARTY = "https://developmentfinance.org"
+BOUNDS = contract()["x-input-bounds"]
+CAP = BOUNDS["body_kib"] * 1024
+DEPTH = BOUNDS["json_depth"]
+
+
+@pytest.fixture(scope="module")
+def client() -> TestClient:
+    app = FastAPI()
+    install_problem_handlers(app)
+    checked = json_body(allowed_origins=[FIRST_PARTY])
+
+    @app.post("/v2/echo")
+    def echo(body: Annotated[object, Depends(checked)]) -> object:
+        return {"body": body}
+
+    return TestClient(app)
+
+
+def _json(**headers: str) -> dict[str, str]:
+    return {"Content-Type": "application/json", **headers}
+
+
+def _nested(depth: int) -> str:
+    return "[" * depth + "]" * depth
+
+
+@pytest.mark.parametrize(
+    ("headers", "content"),
+    [
+        pytest.param(_json(), "{}", id="no-origin"),
+        pytest.param(_json(Origin=FIRST_PARTY), "{}", id="first-party-origin"),
+        pytest.param({"Content-Type": "application/json; charset=utf-8"}, "{}", id="charset"),
+        pytest.param(_json(**{"Content-Encoding": "identity"}), "{}", id="identity"),
+        pytest.param(_json(), _nested(DEPTH), id="at-depth-cap"),
+        pytest.param(_json(), '["' + "[" * (DEPTH + 5) + '\\""]', id="brackets-in-a-string"),
+        pytest.param(_json(), '"' + "a" * (CAP - 2) + '"', id="at-size-cap"),
+    ],
+)
+def test_a_request_inside_every_check_passes(
+    client: TestClient, headers: dict[str, str], content: str
+) -> None:
+    response = client.post("/v2/echo", headers=headers, content=content)
+    assert response.status_code == 200
+
+
+@pytest.mark.parametrize(
+    ("headers", "content", "status", "code"),
+    [
+        pytest.param({}, "{}", 400, "request_invalid", id="no-content-type"),
+        pytest.param({"Content-Type": "text/plain"}, "{}", 400, "request_invalid", id="text"),
+        pytest.param(
+            _json(Origin="https://elsewhere.example"), "{}", 403, "forbidden", id="origin"
+        ),
+        pytest.param(
+            _json(**{"Content-Encoding": "gzip"}), "{}", 400, "request_invalid", id="compressed"
+        ),
+        pytest.param(_json(), "a" * (CAP + 1), 413, "payload_too_large", id="over-size-cap"),
+        pytest.param(_json(), _nested(DEPTH + 1), 400, "request_invalid", id="over-depth-cap"),
+        pytest.param(_json(), "{", 400, "request_invalid", id="not-json"),
+        pytest.param(_json(), "", 400, "request_invalid", id="empty"),
+    ],
+)
+def test_a_request_outside_a_check_is_refused(
+    client: TestClient, headers: dict[str, str], content: str, status: int, code: str
+) -> None:
+    response = client.post("/v2/echo", headers=headers, content=content)
+    assert response.status_code == status
+    assert response.json()["code"] == code
+    assert response.headers["cache-control"] == "no-store"
+
+
+def test_a_streamed_body_is_refused_once_it_passes_the_cap(client: TestClient) -> None:
+    def chunks() -> Iterator[bytes]:
+        yield b'"'
+        for _ in range(CAP // 1024 + 1):
+            yield b"a" * 1024
+        yield b'"'
+
+    response = client.post("/v2/echo", headers=_json(), content=chunks())
+    assert response.status_code == 413
+    assert response.json()["code"] == "payload_too_large"
