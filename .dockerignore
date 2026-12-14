@@ -34,6 +34,8 @@
 !src/dfo_apis/search/families/series/equivalent_series.json
 !src/dfo_apis/search/families/series/equivalent_series.schema.json
 !src/search/catalogue/examples.toml
+!src/dfo_apis/stores/specs/definition.schema.json
+!contract/identity-v2/definition.schema.json
 
 # Contract packages and their runtime data. Keep each data file explicit.
 !packages/client-contract/README.md

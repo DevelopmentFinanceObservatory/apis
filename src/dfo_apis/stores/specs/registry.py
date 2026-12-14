@@ -11,9 +11,12 @@ SQL is schema-qualified. Async callers use a worker thread. Reading belongs to `
 
 from __future__ import annotations
 
+import json
 import logging
 from dataclasses import dataclass
 from typing import Protocol, cast
+
+from dfo_spec_kit import identity
 
 from dfo_apis.stores.database.errors import PoolTimeoutError
 from dfo_apis.stores.database.store import DatasetStore, Transaction
@@ -26,6 +29,7 @@ from dfo_apis.stores.specs.errors import (
 )
 from dfo_apis.stores.specs.identity import RecomputedIdentity, recompute_identity
 from dfo_apis.stores.specs.reader import StoredDefinition, read_stored_definitions
+from dfo_apis.stores.specs.runtime import enabled_rules
 from dfo_data_tools.platform.wire.store_errors import safe_diagnostics
 
 logger = logging.getLogger(__name__)
@@ -33,9 +37,6 @@ logger = logging.getLogger(__name__)
 
 # Cloud Logging alert policies use this stable marker.
 IDENTITY_COLLISION_QUARANTINED_MARKER = "identity_collision_quarantined"
-
-# Identity version accepted by the spec-id projection.
-_SPEC_IDENTITY_VERSION = "spec1"
 
 
 @dataclass(frozen=True)
@@ -92,6 +93,18 @@ class _Registration:
     already_quarantined: bool
 
 
+def _registry_version(document: dict[str, object]) -> str:
+    """Map only the two defined JSON tags to the registry text column."""
+    version = document.get("identity_version") if isinstance(document, dict) else None
+    if version == identity.IDENTITY_VERSION:
+        return identity.IDENTITY_VERSION
+    if type(version) is int and version == 2:
+        return "2"
+    raise identity.IdentityError(
+        "unsupported_identity_version", "Missing or invalid identity version"
+    )
+
+
 def _register_in(
     tx: Transaction,
     recomputed: RecomputedIdentity,
@@ -101,6 +114,9 @@ def _register_in(
 ) -> _Registration:
     """Inside `tx`, insert the registry row of `recomputed` or read the bytes stored under its id,
     and store its definition when the bytes match and the id is not quarantined."""
+    document = json.loads(recomputed.identity_bytes)
+    if document["identity_version"] == 2:
+        enabled_rules()
     inserted_row = tx.fetch_one(
         "INSERT INTO datasets.spec_registry "
         "(spec_id, identity_version, identity_bytes, identity_digest, trace_id) "
@@ -108,7 +124,7 @@ def _register_in(
         "ON CONFLICT (spec_id) DO NOTHING RETURNING spec_id",
         (
             recomputed.spec_id,
-            _SPEC_IDENTITY_VERSION,
+            _registry_version(document),
             recomputed.identity_bytes,
             recomputed.identity_digest,
             trace_id,
@@ -149,7 +165,7 @@ def _register_in(
                     {
                         "schema_version": schema_version,
                         "spec_id": recomputed.spec_id,
-                        "identity": recomputed.identity,
+                        "identity": document,
                     },
                 ),
             )
@@ -214,6 +230,8 @@ class LiveSpecRegistry:
         posted_spec_id: str | None,
         trace_id: str | None = None,
     ) -> StoredDefinition:
+        version = _registry_version(json.loads(served.identity_bytes))
+        document = served.identity
         failure: str | None = None
         unavailable = False
         quarantined_ids: set[str] = set()
@@ -270,7 +288,8 @@ class LiveSpecRegistry:
         return StoredDefinition(
             spec_id=served.spec_id,
             schema_version=schema_version,
-            identity=served.identity,
+            identity=document,
+            identity_version=version,
             identity_bytes=served.identity_bytes,
             identity_digest=served.identity_digest,
         )
