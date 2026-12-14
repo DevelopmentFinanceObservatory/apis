@@ -112,7 +112,8 @@ elif ! git cat-file -e "${live}^{commit}" 2>/dev/null; then
   deploy=true
 elif git diff --quiet "$live" "$TARGET" -- \
   src packages pyproject.toml uv.lock .python-version Dockerfile .dockerignore log-config.json scripts/warm_resolvekit_cache.py \
-  .github/workflows/deploy.yml .github/workflows/deploy-dev.yml .github/workflows/deploy-prod.yml; then
+  .github/workflows/deploy.yml .github/workflows/deploy-dev.yml .github/workflows/deploy-prod.yml \
+  .github/workflows/deploy-v2.yml; then
   deploy=false
 else
   deploy=true

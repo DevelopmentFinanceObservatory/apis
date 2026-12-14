@@ -25,6 +25,7 @@ _WATCHED_PATHS = (
     ".github/workflows/deploy.yml",
     ".github/workflows/deploy-dev.yml",
     ".github/workflows/deploy-prod.yml",
+    ".github/workflows/deploy-v2.yml",
 )
 
 
@@ -166,7 +167,13 @@ def test_docs_only_diff_since_live_does_not_deploy(repo: Path, tmp_path: Path):
 
 
 @pytest.mark.parametrize(
-    "path", [".dockerignore", "log-config.json", "scripts/warm_resolvekit_cache.py"]
+    "path",
+    [
+        ".dockerignore",
+        "log-config.json",
+        "scripts/warm_resolvekit_cache.py",
+        ".github/workflows/deploy-v2.yml",
+    ],
 )
 def test_build_input_alone_deploys(repo: Path, tmp_path: Path, path: str):
     live = _commit(repo, "init", {path: "one\n"})
