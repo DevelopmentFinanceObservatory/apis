@@ -30,7 +30,9 @@ from dfo_apis.datasets.identities.definition import ENGINE_ROLES
 from dfo_apis.search.models.doors.response import DefinitePart, Part
 from dfo_apis.search.models.spec.options import SlotOption
 from dfo_apis.stores.database.store import DatasetStore
+from dfo_apis.v2.answer import edits
 from dfo_apis.v2.answer.described import PARTS, DescribedParts, NotDescribed, described_part
+from dfo_apis.v2.answer.named import named_dataset
 from dfo_apis.v2.caching import CacheClass, cached_response
 from dfo_apis.v2.known import dataset_unknown
 from dfo_apis.v2.problems import ProblemError
@@ -87,7 +89,7 @@ def options_router(
                         "version 2 datasets list no options yet."
                     ),
                 ) from exc
-        items = role_items(described.part, role)
+        items = role_items(described.part, role, base_id=dataset_id)
         page: dict[str, Any] = {"items": items[offset : offset + page_size]}
         headers: dict[str, str] = {}
         if offset + page_size < len(items):
@@ -119,8 +121,13 @@ def _offset(page_token: str, role: str) -> int:
     return offset
 
 
-def role_items(part: Part, role: str) -> list[dict[str, Any]]:
-    """The `OptionItem`s `role` lists on `part`.
+def role_items(part: Part, role: str, *, base_id: str) -> list[dict[str, Any]]:
+    """The `OptionItem`s `role` lists on `part`, the part of dataset `base_id`.
+
+    An entity item carries the `edit` that sets its role to the item (`edits.option_edit`,
+    which the answer's scope alternatives use), clearing the role from `open_roles` when the
+    dataset leaves it open. A facet or constraint-slot item has no edit form there, so it has
+    no `edit`.
 
     Raises:
         ProblemError: `request_invalid` when `role` is neither a reserved role nor the
@@ -131,7 +138,11 @@ def role_items(part: Part, role: str) -> list[dict[str, Any]]:
         axis = ENGINE_ROLES[role]
         menus = [] if resolved is None else resolved.entity_options
         options = [o for menu in menus if menu.role == axis for o in menu.options]
-        return [_item(o, with_counts=False) for o in _named(options)]
+        base = _base(part)
+        return [
+            _item(o, with_counts=False) | _entity_edit(base_id, base, role, o)
+            for o in _named(options)
+        ]
     if role in FACET_ROLES:
         axis = FACET_ROLES[role]
         menus = [] if resolved is None else resolved.facet_options
@@ -153,6 +164,25 @@ def role_items(part: Part, role: str) -> list[dict[str, Any]]:
         for o in menu.options
     ]
     return [_item(o, with_counts=True) for o in _named(options)]
+
+
+def _base(part: Part) -> dict[str, Any] | None:
+    """The public definition of the dataset `part` describes, or `None` for a part without
+    one."""
+    if not isinstance(part, DefinitePart):
+        return None
+    return edits.public_of(named_dataset(part.spec)[1])
+
+
+def _entity_edit(
+    base_id: str, base: dict[str, Any] | None, role: str, option: SlotOption
+) -> dict[str, Any]:
+    """`{"edit": ...}` for the edit that picks the entity `option` on `role`, or `{}`."""
+    ref = option.value.ref
+    assert ref is not None  # `_named` keeps only options with a node
+    binding = {"kind": "side", "role": role, "refs": [ref.ref]}
+    edit = edits.option_edit(base_id, base, binding)
+    return {} if edit is None else {"edit": edit}
 
 
 def _slot_properties(part: Part) -> set[str]:

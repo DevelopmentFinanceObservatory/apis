@@ -17,7 +17,7 @@ would remove the unit conversion has no `clear` path, so both translate to `None
 
 from __future__ import annotations
 
-from collections.abc import Mapping
+from collections.abc import Iterable, Mapping
 from typing import Any
 
 from dfo_spec_kit import identity
@@ -109,23 +109,32 @@ def option_edit(
     base_id: str, base: Mapping[str, Any] | None, binding: Mapping[str, Any]
 ) -> dict[str, Any] | None:
     """The edit that applies a scope option's `binding` to the base, or `None` for a binding
-    of a slot, the shape or the provider scope, which change the measure."""
+    of a slot, the shape or the provider scope, which change the measure. An edit that binds
+    a role the base leaves open also clears it from `open_roles`."""
     if base is None:
         return None
     roles = base.get("roles", {})
+    opened = base.get("open_roles", [])
     match binding.get("kind"):
         case "entities":
             role = ROLES.get(binding.get("role") or "", binding.get("role"))
             added = sorted({*roles.get(role, []), *(binding.get("add") or [])})
-            return _edit(base_id, {"roles": {role: added}}, []) if role and added else None
+            if not role or not added:
+                return None
+            return _edit(base_id, {"roles": {role: added}}, _reopened(role, opened))
         case "side":
             role = ROLES.get(binding.get("role") or "", binding.get("role"))
             if not role:
                 return None
             if refs := sorted(binding.get("refs") or []):
-                return _edit(base_id, {"roles": {role: refs}}, [])
+                return _edit(base_id, {"roles": {role: refs}}, _reopened(role, opened))
             return _edit(base_id, {}, [f"roles.{role}"]) if role in roles else None
     return None
+
+
+def _reopened(role: str, opened: Iterable[str]) -> list[str]:
+    """`clear` for binding `role`: its `open_roles` entry when the base leaves it open."""
+    return [f"open_roles.{role}"] if role in opened else []
 
 
 def _ref_role(base: Mapping[str, Any], binding_ref: str) -> str | None:

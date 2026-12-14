@@ -2865,6 +2865,9 @@ components:
         parent:
           $ref: "#/components/schemas/NodeId"
           description: The item's parent node in its hierarchy (F-07). Only the options of a constraint slot have it, and entity options carry none.
+        edit:
+          $ref: "#/components/schemas/Edit"
+          description: The edit that picks this option on the dataset, ready to post to route 5. Absent when the option cannot be applied as an edit.
 
     # ---------- version ----------
     VersionFacts:

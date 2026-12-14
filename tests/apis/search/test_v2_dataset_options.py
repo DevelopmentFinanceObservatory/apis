@@ -19,12 +19,13 @@ import pytest
 from fastapi.testclient import TestClient
 
 import dfo_apis.v2.answer.described as described_module
+from dfo_apis.datasets.identities.edit import apply_edit
 from dfo_apis.search.models.spec.coverage import CoverageBare
 from dfo_apis.search.models.terms.grammar import TimeWindow
 from dfo_apis.stores.specs.reader import StoredDefinition
 from dfo_apis.v2 import contract
 from dfo_apis.v2.answer.described import PARTS, described_part
-from dfo_apis.v2.answer.identity_entry import stored_identity_entry
+from dfo_apis.v2.answer.identity_entry import base_definition, stored_identity_entry
 from dfo_apis.v2.mount import RouteGroup, build_v2_app
 from dfo_apis.v2.search import bound_search_deps
 from dfo_data_tools.platform.generation.fake import FakeGeneration
@@ -91,12 +92,18 @@ def _aid_identity(entities: dict[str, list[str]]) -> dict[str, Any]:
 
 GERMANY_TO_GUATEMALA = stored_definition(_aid_identity({"origin": [_DEU], "destination": [_GTM]}))
 ANY_DONOR_TO_GUATEMALA = stored_definition(_aid_identity({"destination": [_GTM]}))
+OPEN_DONOR_TO_GUATEMALA = stored_definition(
+    _aid_identity({"destination": [_GTM]}) | {"open_roles": ["origin"]}
+)
 # A stored definition `describe` cannot state: hashed under identity version 2.
 VERSION_2 = dataclasses.replace(
     stored_definition(_aid_identity({"destination": [_FRA]})), identity_version="spec2"
 )
 UNKNOWN = "spec_" + "0" * 32
 
+_EDIT = jsonschema.Draft202012Validator(
+    {"$ref": "#/components/schemas/Edit", "components": contract.document()["components"]}
+)
 _OPTION_PAGE = jsonschema.Draft202012Validator(
     {"$ref": "#/components/schemas/OptionPage", "components": contract.document()["components"]}
 )
@@ -174,7 +181,15 @@ def rig(monkeypatch: pytest.MonkeyPatch) -> Rig:
         request_scope=nullcontext,
     )
     datasets = StoredDatasets(
-        {s.spec_id: s for s in (GERMANY_TO_GUATEMALA, ANY_DONOR_TO_GUATEMALA, VERSION_2)}
+        {
+            s.spec_id: s
+            for s in (
+                GERMANY_TO_GUATEMALA,
+                ANY_DONOR_TO_GUATEMALA,
+                OPEN_DONOR_TO_GUATEMALA,
+                VERSION_2,
+            )
+        }
     )
     describes: list[bool] = []
     real = described_module.describe_resolution
@@ -283,9 +298,9 @@ def test_each_role_class_lists_its_options(rig: Rig, monkeypatch: pytest.MonkeyP
             role: _page(_options(v2, ANY_DONOR_TO_GUATEMALA, role))
             for role in ("recipient", "place", "method", "unit")
         }
-    # Entity options carry coverage, and never rows or a parent.
+    # Entity options carry coverage and an edit, and never rows or a parent.
     assert [(d["id"], d["coverage"], d.keys() - {"label"}) for d in donors] == [
-        (dcid, {"from": 2019, "to": 2021}, {"id", "coverage"}) for dcid in (_DEU, _FRA)
+        (dcid, {"from": 2019, "to": 2021}, {"id", "coverage", "edit"}) for dcid in (_DEU, _FRA)
     ]
     assert sources == [
         {
@@ -416,3 +431,36 @@ def test_the_route_is_absent_without_the_search_group(rig: Rig):
         missing = _options(v2, GERMANY_TO_GUATEMALA, _PURPOSE)
     assert (missing.status_code, missing.json()["code"]) == (404, "not_found")
     assert rig.describes == []
+
+
+@pytest.mark.parametrize(
+    ("stored", "clears"),
+    [
+        pytest.param(ANY_DONOR_TO_GUATEMALA, None, id="role-not-stated"),
+        pytest.param(OPEN_DONOR_TO_GUATEMALA, ["open_roles.provider"], id="role-open"),
+    ],
+)
+def test_an_entity_item_carries_the_edit_that_picks_it(rig: Rig, stored, clears):
+    with rig.v2() as v2:
+        donors = _page(_options(v2, stored, "provider"))
+    assert [d["id"] for d in donors] == [_DEU, _FRA]
+    base = base_definition(stored)
+    for donor in donors:
+        edit = donor["edit"]
+        assert list(_EDIT.iter_errors(edit)) == []
+        assert edit == {
+            "base": stored.spec_id,
+            "set": {"roles": {"provider": [donor["id"]]}},
+            **({"clear": clears} if clears else {}),
+        }
+        picked = apply_edit(base, set=edit["set"], clear=edit.get("clear"))
+        assert picked["roles"]["provider"] == [donor["id"]]
+        assert "provider" not in picked.get("open_roles", [])
+
+
+def test_an_item_with_no_edit_form_omits_the_member(rig: Rig):
+    with rig.v2() as v2:
+        slot = _page(_options(v2, GERMANY_TO_GUATEMALA, _PURPOSE))
+        source = _page(_options(v2, ANY_DONOR_TO_GUATEMALA, "source"))
+    assert slot and source
+    assert all("edit" not in item for item in slot + source)

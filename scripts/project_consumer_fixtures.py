@@ -676,7 +676,11 @@ def route_7_outcome(pair: Pair) -> str:
     facets = {axis: role for role, axis in FACET_ROLES.items()}
     outcomes = set()
     parsed = getattr(pair.response, "parts", None) or []
-    for part, raw in zip(parsed, pair.v1.get("parts") or [], strict=False):
+    v2_parts = pair.v2.get("parts") or []
+    for index, (part, raw) in enumerate(zip(parsed, pair.v1.get("parts") or [], strict=False)):
+        base_id = ((v2_parts[index] if index < len(v2_parts) else {}).get("dataset") or {}).get(
+            "id"
+        )
         resolved = (raw.get("spec") or {}).get("resolved") or {}
         menus = [(roles.get(m.get("role")), m) for m in resolved.get("entity_options") or []]
         menus += [(facets.get(m.get("axis")), m) for m in resolved.get("facet_options") or []]
@@ -692,7 +696,7 @@ def route_7_outcome(pair: Pair) -> str:
             if role is None:
                 outcomes.add("different")
                 continue
-            page = [item["id"] for item in role_items(part, role)]
+            page = [item["id"] for item in role_items(part, role, base_id=base_id or "")]
             outcomes.add("equal" if page == v1_ids else "different")
     if "different" in outcomes:
         return "different"
