@@ -2,7 +2,7 @@
 
 `rolling-vectors.json` records what `dfo_frame_grammar.rolling` returns, so a service that resolves a relative period in another language or another repository can check it lands on the same period. It ships as package data, like the frame vectors in `../frame/`. `packages/frame-grammar/tests/test_rolling.py` runs the implementation against every vector.
 
-The frame vector suite in `../frame/` is a separate suite. Its record schema, `tools/validate_frame_vectors.py`, and the digest guard in `tests/test_vectors.py` read that directory only.
+The frame vector suite in `../frame/` is a separate suite. Its record schema, `contract/tools/validate_frame_vectors.py`, and the digest guard in `tests/test_vectors.py` read that directory only.
 
 ## Format
 

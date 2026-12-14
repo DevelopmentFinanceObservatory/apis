@@ -21,7 +21,7 @@ A record carries exactly one of `expect` and `error`. A `description` vector run
 
 The suite holds a dataset version's worked-example description, an `ops_` description of a quotient of two datasets, a card revision and its live rendering, each carrying its measure, fixed values and drawn values with definitions, a card without a measure, that quotient written with reason names the operation list lacks (accepted, since a reason is a bounded string), each kind of operation, the size bound counted on the stored list in JCS and left unchecked on served steps, and at least one rejection per structure reason. The worked example's two leading providers and their counts are illustrative.
 
-`tools/validate_descriptions_vectors.py` checks the record schema, file names, id uniqueness, a floor on the suite's size, each input's schema verdict, that every structure reason has a rejection vector, and that each schema has an accepting and a rejecting vector. It does not import the package. `tests/test_vectors.py` also runs `check_steps` and `check_description`.
+`contract/tools/validate_descriptions_vectors.py` checks the record schema, file names, id uniqueness, a floor on the suite's size, each input's schema verdict, that every structure reason has a rejection vector, and that each schema has an accepting and a rejecting vector. It does not import the package. `tests/test_vectors.py` also runs `check_steps` and `check_description`.
 
 ## Adding a vector
 
