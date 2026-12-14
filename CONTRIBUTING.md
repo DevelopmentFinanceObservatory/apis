@@ -43,7 +43,7 @@ Commit messages follow [Conventional Commits](https://www.conventionalcommits.or
 - A new API surface mounts under `/api/` and joins the list in `src/dfo_apis/app.py`. [docs/development.md](docs/development.md) describes the rules.
 - Eval cases live in `corpus/<source>.yaml`, one file per source, with the measure families they name in `corpus/families/`. `corpus/README.md` describes the case format. Run `just corpus-check` before you commit.
 
-A change under `src/search/` is also scored by an eval gate, which compares the answers of the pull request's build with its base on the cases in `corpus/`. The gate needs repository secrets, so it does not run on pull requests from forks.
+A change under `src/search/` is also scored by an eval gate, which compares the answers of the pull request's build with its base on the cases in `corpus/`. It runs by itself on pull requests into `main`; on a pull request into `dev`, add the `run-eval` label to run it. The gate needs repository secrets, so it does not run on pull requests from forks.
 
 ## Maintainer notes
 
