@@ -41,8 +41,14 @@ from fastapi import FastAPI, Request
 from fastapi.responses import Response
 from referencing import Registry, Resource
 
+from dfo_apis.stores.specs.v2 import IdentityRules, Taxonomy, prepare_definition
+
 HERE = Path(__file__).resolve().parent
 FIXTURES = HERE / "fixtures"
+TAXONOMY = Taxonomy.model_validate_json(
+    (HERE.parent / "identity-v2/taxonomy.fixture.json").read_bytes()
+)
+RULES = IdentityRules(baseline=TAXONOMY, working=TAXONOMY, aliases={})
 RUNS = HERE / "runs"
 SPEC = yaml.safe_load((HERE / "openapi.yaml").read_text())
 SCHEMAS = SPEC["components"]["schemas"]
@@ -53,7 +59,7 @@ SCHEMA_REGISTRY = Registry().with_resource(
     "urn:dfo",
     Resource.from_contents({"$schema": "https://json-schema.org/draft/2020-12/schema", **SPEC}),
 )
-RELEASE = "rel-20261212-004"
+RELEASE = "4dcb3e917e70ff659a37e00d544cb1f6e4086fb9acef3613d10849ccf57aa5f8"
 COMMIT = "contract-trial-mock"  # x-dfo-commit, on every response (the contract design section 7)
 NOW = datetime(2026, 12, 12, 12, 0, 0)
 FRESH_BUILD = timedelta(hours=1)
@@ -360,9 +366,16 @@ def csv_text(entry: dict) -> str:
     return "\n".join(lines) + "\n"
 
 
+def stored_definition(ds: dict) -> dict:
+    if "derive" in ds:
+        return {"identity_version": 2, **ds["derive"]}
+    return ds["definition"]
+
+
 def file_bytes(world: World, vid: str, entry: dict, fmt: str) -> bytes:
     key = (vid, fmt)
-    if key in world.file_cache:
+    # A bundle carries the dataset's own restore document, even for shared row bytes.
+    if fmt != "bundle" and key in world.file_cache:
         return world.file_cache[key]
     rows = frame_rows(entry)
     if fmt == "csv":
@@ -395,14 +408,25 @@ def file_bytes(world: World, vid: str, entry: dict, fmt: str) -> bytes:
     else:  # bundle
         buf = io.BytesIO()
         with zipfile.ZipFile(buf, "w") as z:
-            z.writestr(f"{vid}.csv", csv_text(entry))
-            z.writestr("CITATION.cff", f"cff-version: 1.2.0\ntitle: {entry['sentence']}\n")
-            z.writestr("SOURCES.md", f"# Sources\n\n- {entry['source']} ({entry['licence']})\n")
+            dataset = world.dataset(entry["dataset"])
+            restore = {"id": entry["dataset"], "definition": stored_definition(dataset)}
+            # ZipInfo uses a fixed timestamp so repeating a download preserves its digest.
+            z.writestr(zipfile.ZipInfo("definition.json"), json.dumps(restore, ensure_ascii=False))
+            z.writestr(zipfile.ZipInfo(f"{vid}.csv"), csv_text(entry))
             z.writestr(
-                "datapackage.json", json.dumps({"name": vid, "resources": [{"path": f"{vid}.csv"}]})
+                zipfile.ZipInfo("CITATION.cff"), f"cff-version: 1.2.0\ntitle: {entry['sentence']}\n"
+            )
+            z.writestr(
+                zipfile.ZipInfo("SOURCES.md"),
+                f"# Sources\n\n- {entry['source']} ({entry['licence']})\n",
+            )
+            z.writestr(
+                zipfile.ZipInfo("datapackage.json"),
+                json.dumps({"name": vid, "resources": [{"path": f"{vid}.csv"}]}),
             )
         data = buf.getvalue()
-    world.file_cache[key] = data
+    if fmt != "bundle":
+        world.file_cache[key] = data
     return data
 
 
@@ -723,7 +747,7 @@ def dataset_body(ctx: Ctx, sid: str) -> dict:
         "id": sid,
         "kind": "derived" if "derive" in ds else "base",
         "sentence": ds["sentence"],
-        "definition": ds.get("derive") or ds["definition"],
+        "definition": stored_definition(ds),
     }
     if ds.get("members"):
         body["members"] = ds["members"]
@@ -802,10 +826,33 @@ def post_datasets(ctx: Ctx) -> Response:
             pointer=pointer,
         )
     if "definition" in data:
+        definition = data["definition"]
+        # Scripted trial records predate v2 and have fixed ids. New records use the shared grammar.
         for sid, ds in ctx.world.fixture["datasets"].items():
-            if canonical(ds["definition"]) == canonical(data["definition"]):
+            if data.get("id", sid) == sid and canonical(ds["definition"]) == canonical(definition):
                 return store(ctx, sid)
-        return ctx.miss("no fixture dataset has this definition")
+        try:
+            sid, raw = prepare_definition(definition, rules=RULES, supplied_id=data.get("id"))
+        except ValueError as exc:
+            return ctx.problem(
+                "request_invalid", str(exc), pointer="/id" if "id" in data else "/definition"
+            )
+        if not ctx.world.dataset(sid):
+            stored = json.loads(raw)
+            if "steps" in stored:
+                del stored["identity_version"]
+                ctx.world.derived[sid] = {
+                    "derive": stored,
+                    "sentence": "Restored derived dataset.",
+                    "request": {"kind": "derive"},
+                }
+            else:
+                ctx.world.derived[sid] = {
+                    "definition": stored,
+                    "sentence": "Stored dataset.",
+                    "request": {"kind": "stored"},
+                }
+        return store(ctx, sid)
     if "base" in data:
         if not ctx.world.dataset(data["base"]):
             return dataset_unknown(ctx, data["base"])
@@ -849,8 +896,14 @@ def apply_edit(definition: dict, edit: dict) -> dict:
 
 def store_edit(ctx: Ctx, edit: dict) -> Response:
     base = ctx.world.dataset(edit["base"])
+    if "definition" not in base:
+        return ctx.miss("the fixture supports edits of base datasets only")
     definition = apply_edit(base["definition"], edit)
-    sid = "spec_" + sha(canonical({"definition": definition}))[:32]
+    try:
+        sid, raw = prepare_definition(definition, rules=RULES)
+    except ValueError as exc:
+        return ctx.problem("request_invalid", str(exc), pointer="/set")
+    definition = json.loads(raw)
     if sid not in ctx.world.derived:
         labels = ctx.world.fixture.get("labels", {})
         roles = definition.get("roles", {})
@@ -886,7 +939,8 @@ COMPARISONS = {
 }
 
 
-def store_derive(ctx: Ctx, derive: dict) -> Response:
+def check_derive(ctx: Ctx, derive: dict) -> Response | None:
+    """Check trial inputs and operations, including definitions restored without a build."""
     names = set(derive["inputs"])
     for inp in derive["inputs"].values():
         sid = inp if isinstance(inp, str) else inp["dataset"]
@@ -906,13 +960,13 @@ def store_derive(ctx: Ctx, derive: dict) -> Response:
                 "share needs `of`, an input or an earlier step.",
                 pointer=f"/derive/steps/{i}/of",
             )
+        if step["op"] == "aggregate" and step.get("operation", "sum") != "sum":
+            return ctx.miss("the mock only computes sums for aggregate")
         if step["op"] not in OPS_SERVED:
             return ctx.miss(
                 f"the mock computes rank, growth, share, aggregate and filter, not {step['op']}"
             )
         if step["op"] == "aggregate":
-            if "operation" in step:
-                return ctx.miss("The trial has no defined aggregate operations")
             # These fixtures carry one label per entity, with no hierarchy for rollups.
             by = step["by"]
             if isinstance(by, list) and len(by) == 1:
@@ -936,7 +990,18 @@ def store_derive(ctx: Ctx, derive: dict) -> Response:
                     pointer=f"/derive/steps/{i}/where",
                 )
         names.add(step["as"])
-    sid = "spec_" + sha(canonical({"derive": derive}))[:32]
+    return None
+
+
+def store_derive(ctx: Ctx, derive: dict) -> Response:
+    if refusal := check_derive(ctx, derive):
+        return refusal
+    try:
+        sid, raw = prepare_definition({"identity_version": 2, **derive}, rules=RULES)
+    except ValueError as exc:
+        return ctx.problem("request_invalid", str(exc), pointer="/derive")
+    derive = json.loads(raw)
+    del derive["identity_version"]
     if sid not in ctx.world.derived:
         ctx.world.derived[sid] = {
             "derive": derive,
@@ -1042,6 +1107,8 @@ def point_at(points: list[list], period: Any, anchor: str | None = None) -> list
 def run_derive(ctx: Ctx, sid: str) -> tuple[dict | None, Response | None]:
     """Compute a derived version entry from its inputs' newest versions."""
     derive = ctx.world.derived[sid]["derive"]
+    if refusal := check_derive(ctx, derive):
+        return None, refusal
     frames: dict[str, dict] = {}
     inputs: dict[str, str] = {}
     places = 1
@@ -1369,7 +1436,12 @@ def post_versions(ctx: Ctx, id: str) -> Response:
             "100,000 rows or 40 source requests. Sign in on developmentfinance.org and send its token.",
         )
     if ctx.query.get("priority") == "background":
-        return job_accepted(ctx, new_job(ctx, id, {**req, "finish_on_read": 2}, rows), 0)
+        # The trial job advances by polling. It can only return a scripted version.
+        version = req.get("version") or newest_of(world, id)
+        if not version or not world.version(version):
+            return ctx.miss("this trial has no background build result for the dataset")
+        job = new_job(ctx, id, {**req, "version": version, "finish_on_read": 2}, rows)
+        return job_accepted(ctx, job, 0)
 
     status = 200
     if req["kind"] == "derive":

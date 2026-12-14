@@ -1,0 +1,108 @@
+"""Import legacy references using the cutover taxonomy alone for placement."""
+
+from collections.abc import Mapping
+
+from dfo_spec_kit import identity
+from pydantic import BaseModel, ConfigDict, Field, ValidationError
+
+from dfo_apis.datasets.wire.models.mint import GroupbyOptions, fold_party_totals
+from dfo_apis.stores.specs.definition import ENGINE_ROLES, ROLES, public_definition
+from dfo_apis.stores.specs.derived import column_name
+from dfo_apis.stores.specs.v2 import (
+    IdentityRules,
+    Taxonomy,
+    canonical_projection,
+    canonicalize,
+    import_v1_slots,
+    project_v1,
+    select_family,
+)
+from dfo_data_tools.platform.vocabulary.roles import role_key_axis
+
+
+class Reference(BaseModel):
+    model_config = ConfigDict(extra="forbid", strict=True)
+    key: str = Field(min_length=1)
+    source: str | None = None
+    spec_id: str
+    definition: dict | None
+    options: dict = Field(default_factory=dict)
+    graph_walk: bool = True
+    rows_release: str | None = None
+    derived_id: str | None = Field(default=None, pattern=r"^spec_[a-f0-9]{32}$")
+    derived_rows_sha256: str | None = Field(default=None, pattern=r"^[a-f0-9]{64}$")
+    rows_sha256: str | None = Field(default=None, pattern=r"^[a-f0-9]{64}$")
+
+
+class Held(Exception):
+    """A reference cannot be safely placed."""
+
+
+def import_v1(ref: Reference, frozen: Taxonomy, rules: IdentityRules) -> dict:
+    """Infer absent properties once, using the frozen family."""
+    if ref.definition is None or identity.spec_id_from_value(ref.definition) != ref.spec_id:
+        raise Held("placement_error")
+    doc = project_v1(ref.definition, rules)
+    options = fold_party_totals(ref.options)
+    if "party_totals" in options or not isinstance(
+        options.get("without_party_totals", False), bool
+    ):
+        raise Held("placement_error")
+    for role in doc["entities"]:
+        if role in ROLES:
+            continue
+        # A graph role and a public axis cannot share a wire key.
+        target = rules.aliases.get(role, role)
+        if role in ENGINE_ROLES or target in ENGINE_ROLES or target in ROLES:
+            raise Held("placement_error")
+    if options.get("without_party_totals"):
+        # A legacy cut also acts on implicit open axes of the built frame.
+        known = set(doc.get("open_roles", [])) | {role_key_axis(role) for role in doc["entities"]}
+        if not {"origin", "destination"} <= known:
+            raise Held("placement_error")
+    doc["identity_version"] = 2
+    if doc.get("open_roles"):
+        doc["party_totals"] = "left_out" if options.get("without_party_totals") else "kept"
+    families = frozen.families_for(doc["shape"])
+    if families:
+        try:
+            family = select_family(doc, families)
+        except identity.IdentityError as error:
+            raise Held("placement_error") from error
+        import_v1_slots(doc, family)
+    return doc
+
+
+def import_base(
+    ref: Reference, frozen: Taxonomy, working: Taxonomy, aliases: dict[str, str]
+) -> bytes:
+    """Return canonical bytes, including for diagnostic vectors outside registry coverage."""
+    rules = IdentityRules(baseline=frozen, working=working, aliases=aliases)
+    draft = import_v1(ref, frozen, rules)
+    projection = canonical_projection(draft, rules=rules)
+    doc = public_definition(projection)
+    return canonicalize(doc, rules=rules)
+
+
+def grouped_definition(
+    base_id: str, options: dict, *, aliases: Mapping[str, str] | None = None
+) -> dict:
+    """Translate a legacy sum when a single aggregate preserves its checks."""
+    try:
+        group = GroupbyOptions.model_validate(options)
+    except ValidationError as error:
+        raise Held("placement_error") from error
+    if group.codes:
+        # v1 filters after level rollup but before checking the sums. A
+        # filter on the aggregate output would check discarded groups too.
+        raise Held("placement_error")
+    levels = group.levels or {}
+    roles = {column_name(role, aliases or {}): role for role in group.by}
+    if len(roles) != len(group.by):
+        raise Held("placement_error")
+    by = [
+        {"role": name, "level": levels[role]} if role in levels else name
+        for name, role in sorted(roles.items())
+    ]
+    steps = [{"as": "total", "input": "base", "op": "aggregate", "by": by, "operation": "sum"}]
+    return {"identity_version": 2, "inputs": {"base": base_id}, "steps": steps}

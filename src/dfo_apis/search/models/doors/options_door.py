@@ -11,7 +11,7 @@ from pydantic import (
 from dfo_apis.search.models.parts.envelope import Diagnostics
 from dfo_apis.search.models.spec.options import SlotOption
 from dfo_apis.search.models.terms.base import StrictModel
-from dfo_apis.search.models.terms.identity import BaseIdentity
+from dfo_apis.search.models.terms.identity import WireIdentity
 from dfo_apis.search.models.terms.vocab import SCHEMA_VERSION, require_schema_version_int
 
 # OptionsRequest/OptionsResponse: the options door
@@ -84,7 +84,7 @@ class OptionsRequest(StrictModel):
     _validate_schema_version = field_validator("schema_version", mode="before")(
         require_schema_version_int
     )
-    identity: BaseIdentity = Field(
+    identity: WireIdentity = Field(
         description="the identity to resolve and enumerate candidate options for"
     )
     for_: OptionsFor = Field(

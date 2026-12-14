@@ -52,6 +52,7 @@ from dfo_apis.datasets.wire.models.register import CanonicalDefinition
 from dfo_apis.stores.specs.errors import SpecIdMismatch
 from dfo_apis.stores.specs.identity import recompute_identity
 from dfo_apis.stores.specs.reader import StoredDefinition
+from dfo_apis.stores.specs.runtime import mint_version
 from dfo_data_tools.datacommons.sdmx.query import Among, EntityFilter
 from dfo_data_tools.indexes.binding.catalogue import current_build_id, scoped_reads
 from dfo_data_tools.indexes.binding.release import bound_release_or_none
@@ -203,7 +204,11 @@ def _absent_readings(index: CodeIndex) -> Mapping[str, AbsentReading]:
 
 
 def build_identity_document(
-    shape: StatVarShape, *, scope: Scope | None, graph: GraphReader | None = None
+    shape: StatVarShape,
+    *,
+    scope: Scope | None,
+    graph: GraphReader | None = None,
+    version: Literal["spec1", 2] | None = None,
 ) -> dict[str, object]:
     """Build one pinned identity-core document with an empty `slots` list and the request's scope.
 
@@ -212,7 +217,7 @@ def build_identity_document(
     """
     entities = _identity_entities(shape, scope, graph=graph)
     document: dict[str, object] = {
-        "identity_version": "spec1",
+        "identity_version": mint_version() if version is None else version,
         "shape": {"kind": "stat_var", "id": shape.stat_var.removeprefix(_STAT_VAR_PREFIX)},
         "slots": [],
         "entities": entities,
@@ -906,6 +911,13 @@ def _resolve_index_members(
     return ResolvedMembers(shapes=shapes, family=family_dcids)
 
 
+def require_legacy_data_path(identity: Mapping[str, object], *, spec_id: str) -> None:
+    """Refuse a v2 build before any legacy member resolution or registry write."""
+    if identity.get("identity_version") == 2:
+        # The legacy member resolver cannot honour family, absence and party totals.
+        raise SpecNotExportable(spec_id=spec_id, detail="Version 2 requires the v2 data path")
+
+
 def resolve_definition_members(
     identity: Mapping[str, object],
     *,
@@ -1008,6 +1020,7 @@ def resolve_definition_members(
     component resolves off the code index, from another table than its recipe names, or to a
     member of another component.
     """
+    require_legacy_data_path(identity, spec_id=spec_id)
     validate_identity_core(identity)
     components = composite_components(identity, code_index=code_index)
     if components is not None:
