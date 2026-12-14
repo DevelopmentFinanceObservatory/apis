@@ -1321,7 +1321,8 @@ def test_importing_the_step_sentences_loads_no_reader_or_extra() -> None:
         "import dfo_data_tools.description.text.steps_text\n"
         "leaked = sorted(\n"
         "    m for m in sys.modules\n"
-        "    if m.startswith(('dfo_data_tools.materialise', 'dfo_data_tools.datacommons')) or m.split('.')[0] in {'httpx', 'search', 'dfo_descriptions'}\n"
+        "    if m.startswith(('dfo_data_tools.materialise', 'dfo_data_tools.datacommons')) or m.split('.')[0] in {'httpx', 'dfo_descriptions'}\n"
+        "    or m == 'dfo_apis.search' or m.startswith('dfo_apis.search.')\n"
         ")\n"
         "assert not leaked, f'description.steps_text import pulled in: {leaked}'\n"
     )
