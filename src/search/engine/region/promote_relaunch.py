@@ -147,18 +147,3 @@ def bind_relaunches(
             else None
         ),
     )
-
-
-def without_relaunches(region: RegionResult) -> RegionResult:
-    """`region` with no relaunch closure and no task, as the memo stores it."""
-    assert (
-        region.slot_options_task is None
-        and region.place_options_task is None
-        and region.observations_task is None
-    ), "a resubmit region is stored before its trailing tasks launch"
-    return dataclasses.replace(
-        region,
-        slot_options_relaunch=None,
-        place_options_relaunch=None,
-        observations_relaunch=None,
-    )

@@ -701,6 +701,21 @@ def any_degraded(regions: Iterable[RegionResult]) -> bool:
     return any(region.degraded for region in regions)
 
 
+def without_relaunches(region: RegionResult) -> RegionResult:
+    """`region` with no relaunch closure and no task, as the memo stores it."""
+    assert (
+        region.slot_options_task is None
+        and region.place_options_task is None
+        and region.observations_task is None
+    ), "a resubmit region is stored before its trailing tasks launch"
+    return dataclasses.replace(
+        region,
+        slot_options_relaunch=None,
+        place_options_relaunch=None,
+        observations_relaunch=None,
+    )
+
+
 def source_refusal_result(
     variable_text: str, refusal: SourceRefusal, *, timing_by_step: Mapping[str, int]
 ) -> RegionResult:

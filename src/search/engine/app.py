@@ -108,7 +108,7 @@ from dfo_apis.search.runtime.errors import (
     served_problem,
 )
 from dfo_apis.search.runtime.extraction_store import build_extraction_store
-from dfo_apis.search.runtime.response_cache import ResponseCache
+from dfo_apis.search.runtime.response_cache import ResponseCache, reduced_cache_layers
 from dfo_apis.v2.problems import problem_response
 from dfo_data_tools.datacommons.graph.read_policy import interactive_graph_reads
 from dfo_data_tools.datacommons.sdmx.client import SdmxClient as MaterialiseSdmxClient
@@ -1183,7 +1183,7 @@ async def _open_search_deps(
             owned.push_async_callback(store.aclose)
             response_cache.durable = Memo(store)
 
-    if part_memo is None:
+    if part_memo is None and not reduced_cache_layers():
         part_memo = _build_part_memo(registrations, generation)
 
     if options_response_cache is None:

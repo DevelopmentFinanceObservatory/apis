@@ -13,7 +13,9 @@ from asyncio import Event, Lock
 from collections import OrderedDict
 from collections.abc import Callable, Sequence
 from dataclasses import dataclass, field
-from typing import NamedTuple
+from typing import Literal, NamedTuple
+
+from pydantic_settings import BaseSettings, SettingsConfigDict
 
 import dfo_apis.search.runtime.config as config  # module-attribute access for runtime-resolved values
 import dfo_data_tools.platform.generation.config as generation_config  # the constructor's unknown-generation TTL default
@@ -336,3 +338,20 @@ class ResponseCache:
             _evicted_key, evicted = self._store.popitem(last=False)
             self._release_bytes_locked(evicted)
             self._evictions += 1
+
+
+class _CacheLayerSettings(BaseSettings):
+    model_config = SettingsConfigDict(env_prefix="DFO_SEARCH_")
+
+    cache_layers: Literal["all", "reduced"] = "all"
+
+
+def reduced_cache_layers() -> bool:
+    """Whether `DFO_SEARCH_CACHE_LAYERS` is `reduced`, read on each call.
+
+    `all`, the default, runs every layer. `reduced` builds no part memo and skips the
+    extraction-keyed layer 2 (`CacheScope.lookup_parsed`). Layer 1 and the parsed-input
+    layer 2 (`CacheScope.lookup_parsed_input`) keep serving, since the parsed-input layer
+    is the only cache a parsed request has.
+    """
+    return _CacheLayerSettings().cache_layers == "reduced"

@@ -5,23 +5,25 @@ from pathlib import Path
 import pytest
 
 from dfo_apis.datasets.serving.builds.keeping import keeping_enabled
+from dfo_apis.search.runtime.response_cache import reduced_cache_layers
 from dfo_data_tools.platform.memo import memo_enabled
 from scripts.check_migration_numbers import check
 
 
 @pytest.mark.parametrize(
-    ("setting", "enabled"),
+    ("setting", "enabled", "on"),
     [
-        pytest.param("DFO_V2_ANSWER_MEMO", memo_enabled, id="answer-memo"),
-        pytest.param("DFO_V2_KEEPING", keeping_enabled, id="keeping"),
+        pytest.param("DFO_V2_ANSWER_MEMO", memo_enabled, "true", id="answer-memo"),
+        pytest.param("DFO_V2_KEEPING", keeping_enabled, "true", id="keeping"),
+        pytest.param("DFO_SEARCH_CACHE_LAYERS", reduced_cache_layers, "reduced", id="cache-layers"),
     ],
 )
 def test_v2_production_defaults(
-    monkeypatch: pytest.MonkeyPatch, setting: str, enabled: Callable[[], bool]
+    monkeypatch: pytest.MonkeyPatch, setting: str, enabled: Callable[[], bool], on: str
 ) -> None:
     monkeypatch.delenv(setting, raising=False)
     assert enabled() is False
-    monkeypatch.setenv(setting, "true")
+    monkeypatch.setenv(setting, on)
     assert enabled() is True
 
 
