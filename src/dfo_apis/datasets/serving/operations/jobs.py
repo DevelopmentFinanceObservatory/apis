@@ -1,0 +1,791 @@
+"""`LiveJobStore` keeps v2 jobs in `datasets.operation` (`1003_v2_jobs.sql`).
+
+A v2 job is a row with a `job_` id and a non-NULL `kind`, `dataset` and `fingerprint`. Every
+job is a new row. The fingerprint is the join key within the dataset (`job_fingerprint`): the
+kind, the mode (`latest`, or `rebuild:` with the named `cv_`) and the build-rule revision.
+Input versions are outside it. `create_or_join` returns the non-terminal job of that key when
+one exists, and inserts a new row otherwise, so a repeat after a terminal job starts a new one.
+The partial unique index `operation_v2_job_join` decides a race: the loser's insert does nothing
+and its next read joins the winner's row. The one exception to a new row is a key whose last job
+failed out of memory (`oom_attempts` at `OOM_ATTEMPTS_TO_FAIL`) within `OOM_REPEAT_WINDOW`: the
+caller gets that failed job, and its problem, with no new build.
+
+Inline and worker builds share one state machine. An inline build inserts its row `running`
+at attempt 1, claimed and leased at once, so it takes the join key while it builds. A worker
+build inserts its row `pending`, and the worker's delivery claims it (`claim`). Each claim
+increments `attempt_count`, the fencing token every later write of the attempt checks. The lease
+sits in v1's columns: a claim sets `claimed_at` and `lease_seconds = JOB_LEASE_SECONDS`, and every
+progress write sets `lease_seconds` to the whole seconds since `claimed_at` plus
+`JOB_LEASE_SECONDS`, so the lease ends `JOB_LEASE_SECONDS` after the last progress write. Every
+v2 claim stores `final_delivery` FALSE. v1's lease, abandonment and backlog rules in
+`operations.store` therefore read a v2 row with no edit: its renewed lease is live, and a lapsed
+one is abandoned by a v1 poll or `fail_abandoned_operations` only once the operation deadline
+has passed, which leaves the lapse to `settle_lapsed` first.
+
+A lapsed lease is lost progress of unknown cause. `settle_lapsed` counts the lapsed attempt in
+`oom_attempts` when its last progress write recorded a `memory_fraction` above
+`OOM_MEMORY_FRACTION`. At `OOM_ATTEMPTS_TO_FAIL` counted attempts the job fails with
+`TOO_MANY_ROWS`. Otherwise, once `JOB_MAX_ATTEMPTS` attempts have run, it fails with
+`BUILD_INTERRUPTED`. Otherwise it returns to `pending` for the next attempt.
+
+A worker job counts against v1's backlog cap (`DATASETS_OPERATION_BACKLOG_MAX`): its insert takes
+the v1 backlog lock and counts every live row, v1 and v2, and every v2 row, inline ones
+included, is a live row in the counts v1 takes. An inline insert is not refused on the worker
+backlog, since it runs in the API. `queued_jobs` counts a caller's queued jobs, the count the
+caller cap of `CALLER_QUEUED_MAX` compares.
+
+Every statement reads the store's clock as `operations.store` does (`_CLOCK`): the database's
+clock, or the instant a test store passes.
+"""
+
+from __future__ import annotations
+
+import hashlib
+import json
+import re
+import secrets
+import time
+from collections.abc import Callable, Mapping
+from dataclasses import dataclass, field
+from datetime import datetime, timedelta
+from typing import Literal, Protocol, cast
+
+from dfo_apis.datasets.runtime.config import DatasetsBuildSettings
+from dfo_apis.datasets.serving.operations.store import (
+    _BACKLOG_LOCK_KEY,
+    _CLAIM_INSTANT,
+    _CLOCK,
+    _NOW,
+    UNTRACKED_LEASE,
+    OperationBacklogFull,
+    OperationState,
+    _guarded,
+    live_at,
+    now_minus,
+)
+from dfo_apis.datasets.wire.refusals.store_errors import DatasetsStoreUnavailable
+from dfo_apis.stores.database.store import DatasetStore, Transaction
+from dfo_data_tools.indexes.series_coverage.coverage_types import Estimate
+
+type JobKind = Literal["build"]
+type JobStatus = Literal["queued", "running", "succeeded", "failed"]
+type JobPriority = Literal["foreground", "background"]
+type Clock = Callable[[], datetime]
+
+JOB_ID_PREFIX = "job_"
+
+# A claim's lease, renewed by every progress write to this many seconds past it.
+JOB_LEASE_SECONDS = 120
+
+# Attempts a job runs before a lapse fails it with `BUILD_INTERRUPTED`.
+JOB_MAX_ATTEMPTS = 3
+
+# A lapsed attempt counts as out of memory when its last progress write recorded more than
+# this fraction of the instance memory limit, and this many counted attempts fail the job.
+OOM_MEMORY_FRACTION = 0.85
+OOM_ATTEMPTS_TO_FAIL = 2
+
+# How long a key whose job failed out of memory answers that job without a new build.
+OOM_REPEAT_WINDOW = timedelta(hours=24)
+
+# How long a dispatched job may wait unclaimed before a read re-dispatches it.
+QUEUED_REDISPATCH_AFTER = timedelta(minutes=10)
+
+# Queued jobs one caller may have.
+CALLER_QUEUED_MAX = 4
+
+_STATUS: Mapping[OperationState, JobStatus] = {
+    "pending": "queued",
+    "running": "running",
+    "done": "succeeded",
+    "failed": "failed",
+}
+
+_REBUILD_MODE = re.compile(r"rebuild:cv_[0-9a-f]{32}")
+
+# The problem bodies the store writes itself. The route adds `type`, `title` and `trace_id`.
+TOO_MANY_ROWS: Mapping[str, object] = {
+    "status": 422,
+    "code": "too_many_rows",
+    "action": "fix",
+    "detail": "The build ran out of memory twice. Ask for fewer rows.",
+}
+BUILD_INTERRUPTED: Mapping[str, object] = {
+    "status": 503,
+    "code": "service_unavailable",
+    "cause": "build_interrupted",
+    "action": "retry",
+    "detail": f"The build stopped {JOB_MAX_ATTEMPTS} times before it finished.",
+}
+INTERNAL_ERROR: Mapping[str, object] = {
+    "status": 500,
+    "code": "internal_error",
+    "action": "retry",
+    "detail": "The build failed.",
+}
+
+_COLUMNS = (
+    "id, kind, dataset, fingerprint, request_identity, state, estimate_rows, estimate_requests, "
+    "rows_written, memory_fraction, attempt_count, oom_attempts, claimed_at, lease_seconds, "
+    "final_delivery, submission_count, dispatched_at, submitted_at, priority, caller, inputs, "
+    "problem, result_version, created_at, updated_at"
+)
+
+# Selects only v2 rows, so no statement here reads or writes a v1 operation.
+_V2 = "kind IS NOT NULL"
+
+_LEASE_END = "claimed_at + make_interval(secs => lease_seconds)"
+_LAPSED = f"(state = 'running' AND {_LEASE_END} < {_NOW})"
+
+# `oom_attempts` once the lapsed attempt is counted, read from the row before the update.
+_OOM_COUNTED = (
+    f"(oom_attempts + CASE WHEN COALESCE(memory_fraction, 0) > {OOM_MEMORY_FRACTION} "
+    "THEN 1 ELSE 0 END)"
+)
+_OUT_OF_MEMORY = f"({_OOM_COUNTED} >= {OOM_ATTEMPTS_TO_FAIL})"
+_INTERRUPTED = f"(NOT {_OUT_OF_MEMORY} AND attempt_count >= {JOB_MAX_ATTEMPTS})"
+_RETRIES = f"(NOT {_OUT_OF_MEMORY} AND attempt_count < {JOB_MAX_ATTEMPTS})"
+
+_NON_TERMINAL = "state IN ('pending', 'running')"
+_JOIN_KEY = f"fingerprint IS NOT NULL AND {_NON_TERMINAL}"
+
+# Stands for `_CLOCK`'s parameter in a statement's parameter list.
+_STATEMENT_CLOCK = object()
+
+# Crockford's base32, as a ULID writes it.
+_BASE32 = "0123456789ABCDEFGHJKMNPQRSTVWXYZ"
+
+
+def new_job_id() -> str:
+    """`job_` and a ULID: 48 bits of Unix milliseconds and 80 random bits, so ids sort by
+    creation."""
+    value = (time.time_ns() // 1_000_000) << 80 | secrets.randbits(80)
+    chars = [_BASE32[(value >> shift) & 31] for shift in range(125, -1, -5)]
+    return JOB_ID_PREFIX + "".join(chars)
+
+
+def rebuild_mode(version_id: str) -> str:
+    """The mode of a `rebuild=cv_...` request."""
+    return f"rebuild:{version_id}"
+
+
+def job_fingerprint(*, kind: JobKind, dataset: str, mode: str, build_rule: str) -> str:
+    """The join key of a job within `dataset`: the SHA-256 of the canonical JSON of the kind,
+    the dataset, the mode and the build-rule revision. Raises `ValueError` for a mode other
+    than `latest` or `rebuild:cv_...`."""
+    if mode != "latest" and not _REBUILD_MODE.fullmatch(mode):
+        raise ValueError(f"{mode!r} is not a job mode")
+    canonical = json.dumps(
+        {"kind": kind, "dataset": dataset, "mode": mode, "build_rule": build_rule},
+        sort_keys=True,
+        separators=(",", ":"),
+    )
+    return hashlib.sha256(canonical.encode()).hexdigest()
+
+
+@dataclass(frozen=True)
+class Job:
+    """One v2 job row.
+
+    `state` is the row's v1 state and `status` the job's v2 status. `mode` and `build_rule`
+    are what the job builds, `estimate.rows` the rows the latest progress write estimated, and
+    `memory_fraction` the instance memory that write recorded. `inputs` are the input versions
+    the current attempt resolved. `problem` is the body a failed job ends with, `INTERNAL_ERROR`
+    on a job v1's abandonment failed. `result_version` is the `cv_` a
+    succeeded job published. `read_at` is the store's clock at the statement that returned the
+    row."""
+
+    id: str
+    kind: JobKind
+    dataset: str
+    fingerprint: str
+    mode: str
+    build_rule: str
+    state: OperationState
+    estimate: Estimate
+    rows_written: int
+    memory_fraction: float | None
+    attempt_count: int
+    oom_attempts: int
+    claimed_at: datetime | None
+    lease_seconds: int | None
+    final_delivery: bool | None
+    submission_count: int
+    dispatched_at: datetime | None
+    submitted_at: datetime
+    priority: JobPriority
+    caller: str | None
+    inputs: Mapping[str, object] | None
+    problem: Mapping[str, object] | None
+    result_version: str | None
+    created_at: datetime
+    updated_at: datetime
+    read_at: datetime = field(kw_only=True, compare=False)
+
+    @property
+    def status(self) -> JobStatus:
+        return _STATUS[self.state]
+
+    def lease_lapsed(self, now: datetime) -> bool:
+        """Whether this is a `running` job whose lease ended before `now`."""
+        if self.state != "running" or self.claimed_at is None or self.lease_seconds is None:
+            return False
+        return self.claimed_at + timedelta(seconds=self.lease_seconds) < now
+
+
+def _job_from_row(row: Mapping[str, object]) -> Job:
+    identity = cast("Mapping[str, str]", row["request_identity"])
+    return Job(
+        read_at=cast(datetime, row["read_at"]),
+        id=cast(str, row["id"]),
+        kind=cast(JobKind, row["kind"]),
+        dataset=cast(str, row["dataset"]),
+        fingerprint=cast(str, row["fingerprint"]),
+        mode=identity["mode"],
+        build_rule=identity["build_rule"],
+        state=cast(OperationState, row["state"]),
+        estimate=Estimate(
+            rows=cast(int, row["estimate_rows"]), requests=cast(int, row["estimate_requests"])
+        ),
+        rows_written=cast(int, row["rows_written"]),
+        memory_fraction=cast("float | None", row["memory_fraction"]),
+        attempt_count=cast(int, row["attempt_count"]),
+        oom_attempts=cast(int, row["oom_attempts"]),
+        claimed_at=cast("datetime | None", row["claimed_at"]),
+        lease_seconds=cast("int | None", row["lease_seconds"]),
+        final_delivery=cast("bool | None", row["final_delivery"]),
+        submission_count=cast(int, row["submission_count"]),
+        dispatched_at=cast("datetime | None", row["dispatched_at"]),
+        submitted_at=cast(datetime, row["submitted_at"]),
+        priority=cast(JobPriority, row["priority"]),
+        caller=cast("str | None", row["caller"]),
+        inputs=cast("Mapping[str, object] | None", row["inputs"]),
+        problem=_problem(row),
+        result_version=cast("str | None", row["result_version"]),
+        created_at=cast(datetime, row["created_at"]),
+        updated_at=cast(datetime, row["updated_at"]),
+    )
+
+
+def _problem(row: Mapping[str, object]) -> Mapping[str, object] | None:
+    """The stored problem. A failed row with none was failed by v1's abandonment, which
+    writes `internal_error` alone."""
+    stored = cast("Mapping[str, object] | None", row["problem"])
+    if stored is None and row["state"] == "failed":
+        return INTERNAL_ERROR
+    return stored
+
+
+def _fetch_job(
+    tx: Transaction, sql: str, params: tuple[object, ...], clock: datetime | None
+) -> Job | None:
+    """Runs one statement that reads `_CLOCK` and returns at most one job row with `read_at`."""
+    row = tx.fetch_one(sql, tuple(clock if p is _STATEMENT_CLOCK else p for p in params))
+    return None if row is None else _job_from_row(row)
+
+
+def _update(
+    tx: Transaction,
+    *,
+    set_sql: str,
+    where_sql: str,
+    params: tuple[object, ...],
+    clock: datetime | None,
+) -> Job | None:
+    """One update of a v2 row that stamps `updated_at` with the statement's instant and
+    returns the row. `params` fill `set_sql`, then `_CLOCK`, then `where_sql`, and include
+    `_STATEMENT_CLOCK` in `_CLOCK`'s place."""
+    return _fetch_job(
+        tx,
+        f"UPDATE datasets.operation SET {set_sql}, updated_at = {_NOW} FROM {_CLOCK} "
+        f"WHERE {_V2} AND {where_sql} RETURNING {_COLUMNS}, {_NOW} AS read_at",
+        params,
+        clock,
+    )
+
+
+def complete_job(
+    tx: Transaction, *, job_id: str, attempt: int, version_id: str, at: datetime | None = None
+) -> Job | None:
+    """Marks a running job of this attempt `done` with the `cv_` it published, inside the
+    caller's transaction, so the publication transaction fences on the attempt. Returns `None`
+    when the attempt is stale or the job left `running`. `at` replaces the database clock in
+    tests."""
+    return _update(
+        tx,
+        set_sql="state = 'done', result_version = %s",
+        where_sql="id = %s AND state = 'running' AND attempt_count = %s",
+        params=(version_id, _STATEMENT_CLOCK, job_id, attempt),
+        clock=at,
+    )
+
+
+class JobStore(Protocol):
+    """What a job's runner and the worker route call on the store."""
+
+    def claim(self, id: str, *, submission_count: int) -> Job | None: ...
+
+    def progress(
+        self,
+        id: str,
+        *,
+        attempt: int,
+        rows_written: int,
+        rows_estimated: int,
+        memory_fraction: float,
+    ) -> Job | None: ...
+
+    def record_inputs(
+        self, id: str, *, attempt: int, inputs: Mapping[str, object]
+    ) -> Job | None: ...
+
+    def complete(self, id: str, *, attempt: int, version_id: str) -> Job | None: ...
+
+    def fail(self, id: str, *, attempt: int, problem: Mapping[str, object]) -> Job | None: ...
+
+    def get(self, id: str) -> Job | None: ...
+
+
+class LiveJobStore:
+    def __init__(
+        self,
+        *,
+        store: DatasetStore,
+        now: Clock | None = None,
+        backlog_max: int | None = None,
+        deadline_seconds: int | None = None,
+        settings: DatasetsBuildSettings | None = None,
+    ) -> None:
+        """Uses `backlog_max` and `deadline_seconds`, else the caller's settings, else the
+        environment's, the values `LiveOperationStore` reads. `now` replaces the database
+        clock in tests."""
+        if backlog_max is None or deadline_seconds is None:
+            _settings = settings if settings is not None else DatasetsBuildSettings.from_env()
+            if backlog_max is None:
+                backlog_max = _settings.operation_backlog_max
+            if deadline_seconds is None:
+                deadline_seconds = _settings.operation_deadline_seconds
+        self._store = store
+        self._now = now
+        self._backlog_max = backlog_max
+        self._deadline_seconds = deadline_seconds
+
+    def _clock(self) -> datetime | None:
+        return self._now() if self._now is not None else None
+
+    def _one(
+        self, action: str, run: Callable[[Transaction, datetime | None], Job | None]
+    ) -> Job | None:
+        def _run() -> Job | None:
+            with self._store.transaction() as tx:
+                return run(tx, self._clock())
+
+        return _guarded(action, _run)
+
+    def create_or_join(
+        self,
+        *,
+        kind: JobKind,
+        dataset: str,
+        mode: str,
+        build_rule: str,
+        estimate: Estimate,
+        inline: bool,
+        priority: JobPriority = "foreground",
+        caller: str | None = None,
+    ) -> tuple[Job, bool]:
+        """Returns the non-terminal job of this key, or inserts a new one, with whether this
+        call inserted it. An inline job starts `running` at attempt 1 under this call's lease.
+        A worker job starts `pending` with no dispatch, and its insert raises
+        `OperationBacklogFull` when the live rows reach the backlog cap. A key whose last job
+        failed out of memory within `OOM_REPEAT_WINDOW` returns that job."""
+        fingerprint = job_fingerprint(kind=kind, dataset=dataset, mode=mode, build_rule=build_rule)
+        key = (dataset, fingerprint)
+
+        def _run() -> tuple[Job, bool] | None:
+            with self._store.transaction() as tx:
+                clock = self._clock()
+                for _ in range(3):
+                    found = _fetch_job(
+                        tx,
+                        f"SELECT {_COLUMNS}, {_NOW} AS read_at FROM datasets.operation, {_CLOCK} "
+                        f"WHERE dataset = %s AND fingerprint = %s AND {_JOIN_KEY}",
+                        (_STATEMENT_CLOCK, *key),
+                        clock,
+                    )
+                    if found is not None:
+                        return found, False
+                    repeat = _fetch_job(
+                        tx,
+                        f"SELECT {_COLUMNS}, {_NOW} AS read_at FROM datasets.operation, {_CLOCK} "
+                        "WHERE dataset = %s AND fingerprint = %s AND state = 'failed' "
+                        f"AND oom_attempts >= {OOM_ATTEMPTS_TO_FAIL} "
+                        f"AND updated_at >= {now_minus(OOM_REPEAT_WINDOW.total_seconds())} "
+                        "ORDER BY updated_at DESC LIMIT 1",
+                        (_STATEMENT_CLOCK, *key),
+                        clock,
+                    )
+                    if repeat is not None:
+                        return repeat, False
+                    if not inline:
+                        self._check_backlog(tx, clock)
+                    inserted = self._insert(
+                        tx,
+                        clock,
+                        kind=kind,
+                        dataset=dataset,
+                        fingerprint=fingerprint,
+                        identity={"dataset": dataset, "mode": mode, "build_rule": build_rule},
+                        estimate=estimate,
+                        inline=inline,
+                        priority=priority,
+                        caller=caller,
+                    )
+                    if inserted is not None:
+                        return inserted, True
+                return None
+
+        written = _guarded(f"creating a {kind} job for {dataset!r}", _run)
+        if written is None:
+            raise DatasetsStoreUnavailable(
+                f"creating a {kind} job for {dataset!r} failed: the join key changed under "
+                "each attempt to read or insert it"
+            )
+        return written
+
+    def _check_backlog(self, tx: Transaction, clock: datetime | None) -> None:
+        tx.execute("SELECT pg_advisory_xact_lock(%s)", (_BACKLOG_LOCK_KEY,))
+        live = live_at(
+            _NOW,
+            now_minus(UNTRACKED_LEASE.total_seconds()),
+            now_minus(self._deadline_seconds),
+        )
+        row = tx.fetch_one(
+            f"SELECT count(*) AS n FROM datasets.operation, {_CLOCK} WHERE {live}", (clock,)
+        )
+        in_flight = cast(int, row["n"]) if row is not None else 0
+        if in_flight >= self._backlog_max:
+            raise OperationBacklogFull(in_flight=in_flight, limit=self._backlog_max)
+
+    def _insert(
+        self,
+        tx: Transaction,
+        clock: datetime | None,
+        *,
+        kind: JobKind,
+        dataset: str,
+        fingerprint: str,
+        identity: Mapping[str, str],
+        estimate: Estimate,
+        inline: bool,
+        priority: JobPriority,
+        caller: str | None,
+    ) -> Job | None:
+        """Inserts the job, or returns `None` when a concurrent insert of the key committed
+        first. An inline job is inserted claimed: `running`, attempt 1, leased now."""
+        if inline:
+            state, attempt, claimed_at, lease, final = (
+                "'running'",
+                1,
+                _CLAIM_INSTANT,
+                JOB_LEASE_SECONDS,
+                "FALSE",
+            )
+        else:
+            state, attempt, claimed_at, lease, final = ("'pending'", 0, "NULL", None, "NULL")
+        claim_params: tuple[object, ...] = (_STATEMENT_CLOCK,) if inline else ()
+        return _fetch_job(
+            tx,
+            "INSERT INTO datasets.operation (id, kind, dataset, fingerprint, request_identity, "
+            "options, coverage_stamp, state, estimate_rows, estimate_requests, rows_written, "
+            "attempt_count, claimed_at, lease_seconds, final_delivery, priority, caller, "
+            "created_at, updated_at, submitted_at) "
+            f"SELECT %s, %s, %s, %s, %s, '{{}}'::jsonb, '', {state}, %s, %s, 0, %s, "
+            f"{claimed_at}, %s, {final}, %s, %s, {_NOW}, {_NOW}, {_NOW} FROM {_CLOCK} WHERE TRUE "
+            f"ON CONFLICT (dataset, fingerprint) WHERE {_JOIN_KEY} DO NOTHING "
+            f"RETURNING {_COLUMNS}, updated_at AS read_at",
+            (
+                new_job_id(),
+                kind,
+                dataset,
+                fingerprint,
+                dict(identity),
+                estimate.rows,
+                estimate.requests,
+                attempt,
+                *claim_params,
+                lease,
+                priority,
+                caller,
+                _STATEMENT_CLOCK,
+            ),
+            clock,
+        )
+
+    def claim(self, id: str, *, submission_count: int) -> Job | None:
+        """Claims a job for this submission's delivery: a `pending` one, or a `running` one
+        whose lease lapsed, which `settle_lapsed` settles first. Increments the fencing token
+        and starts the lease. Returns `None` for an unknown or terminal job, another
+        submission, a live lease, or a lapse that failed the job."""
+
+        def _run(tx: Transaction, clock: datetime | None) -> Job | None:
+            current = _fetch_job(
+                tx,
+                f"SELECT {_COLUMNS}, {_NOW} AS read_at FROM datasets.operation, {_CLOCK} "
+                f"WHERE {_V2} AND id = %s FOR UPDATE OF operation",
+                (_STATEMENT_CLOCK, id),
+                clock,
+            )
+            if current is None or current.submission_count != submission_count:
+                return None
+            if current.lease_lapsed(current.read_at):
+                settled = self._settle(
+                    tx, clock, id=id, attempt=current.attempt_count, new_submission=False
+                )
+                if settled is None or settled.state != "pending":
+                    return None
+            return _update(
+                tx,
+                set_sql="state = 'running', attempt_count = attempt_count + 1, "
+                f"claimed_at = {_CLAIM_INSTANT}, lease_seconds = {JOB_LEASE_SECONDS}, "
+                "final_delivery = FALSE, memory_fraction = NULL, rows_written = 0, "
+                "inputs = NULL",
+                where_sql="id = %s AND submission_count = %s AND state = 'pending'",
+                params=(_STATEMENT_CLOCK, _STATEMENT_CLOCK, id, submission_count),
+                clock=clock,
+            )
+
+        return self._one(f"claiming job {id!r}", _run)
+
+    def progress(
+        self,
+        id: str,
+        *,
+        attempt: int,
+        rows_written: int,
+        rows_estimated: int,
+        memory_fraction: float,
+    ) -> Job | None:
+        """Records the attempt's progress and the instance's memory use over its limit, and
+        renews the lease to `JOB_LEASE_SECONDS` from now. Returns `None` when the attempt is
+        stale or the job left `running`."""
+        return self._one(
+            f"recording progress for job {id!r}",
+            lambda tx, clock: _update(
+                tx,
+                set_sql="rows_written = %s, estimate_rows = %s, memory_fraction = %s, "
+                "lease_seconds = CEIL(EXTRACT(EPOCH FROM "
+                f"({_NOW} - claimed_at)))::int + {JOB_LEASE_SECONDS}",
+                where_sql="id = %s AND state = 'running' AND attempt_count = %s",
+                params=(
+                    rows_written,
+                    rows_estimated,
+                    memory_fraction,
+                    _STATEMENT_CLOCK,
+                    id,
+                    attempt,
+                ),
+                clock=clock,
+            ),
+        )
+
+    def record_inputs(self, id: str, *, attempt: int, inputs: Mapping[str, object]) -> Job | None:
+        """Records the input versions this attempt resolved. Returns `None` when the attempt
+        is stale or the job left `running`."""
+        return self._one(
+            f"recording the inputs of job {id!r}",
+            lambda tx, clock: _update(
+                tx,
+                set_sql="inputs = %s",
+                where_sql="id = %s AND state = 'running' AND attempt_count = %s",
+                params=(dict(inputs), _STATEMENT_CLOCK, id, attempt),
+                clock=clock,
+            ),
+        )
+
+    def complete(self, id: str, *, attempt: int, version_id: str) -> Job | None:
+        """`complete_job` in a new transaction."""
+        return self._one(
+            f"completing job {id!r}",
+            lambda tx, clock: complete_job(
+                tx, job_id=id, attempt=attempt, version_id=version_id, at=clock
+            ),
+        )
+
+    def fail(self, id: str, *, attempt: int, problem: Mapping[str, object]) -> Job | None:
+        """Fails a running job of this attempt with the problem body the synchronous call
+        would answer. Returns `None` when the attempt is stale or the job left `running`."""
+        return self._one(
+            f"failing job {id!r}",
+            lambda tx, clock: _update(
+                tx,
+                set_sql="state = 'failed', problem = %s, refusal_code = %s, retryable = %s",
+                where_sql="id = %s AND state = 'running' AND attempt_count = %s",
+                params=(
+                    dict(problem),
+                    problem["code"],
+                    problem.get("action") == "retry",
+                    _STATEMENT_CLOCK,
+                    id,
+                    attempt,
+                ),
+                clock=clock,
+            ),
+        )
+
+    def settle_lapsed(self, id: str, *, attempt: int, new_submission: bool) -> Job | None:
+        """Settles a running job of this attempt whose lease lapsed: counts the attempt in
+        `oom_attempts` when its last progress recorded memory above `OOM_MEMORY_FRACTION`, then
+        fails the job with `TOO_MANY_ROWS` at `OOM_ATTEMPTS_TO_FAIL`, or with
+        `BUILD_INTERRUPTED` after `JOB_MAX_ATTEMPTS` attempts, and otherwise returns it to
+        `pending`. With `new_submission` a pending job moves to a new submission with no
+        recorded dispatch, so its next task takes a new name. Returns `None` when the lease
+        is live, the attempt stale or the job not `running`."""
+        return self._one(
+            f"settling the lapsed lease of job {id!r}",
+            lambda tx, clock: self._settle(
+                tx, clock, id=id, attempt=attempt, new_submission=new_submission
+            ),
+        )
+
+    def _settle(
+        self,
+        tx: Transaction,
+        clock: datetime | None,
+        *,
+        id: str,
+        attempt: int,
+        new_submission: bool,
+    ) -> Job | None:
+        moves = f"({_RETRIES} AND %s)"
+        return _update(
+            tx,
+            set_sql=(
+                f"oom_attempts = {_OOM_COUNTED}, "
+                f"state = CASE WHEN {_RETRIES} THEN 'pending' ELSE 'failed' END, "
+                f"problem = CASE WHEN {_OUT_OF_MEMORY} THEN %s::jsonb "
+                f"WHEN {_INTERRUPTED} THEN %s::jsonb END, "
+                f"refusal_code = CASE WHEN {_OUT_OF_MEMORY} THEN 'too_many_rows' "
+                f"WHEN {_INTERRUPTED} THEN 'service_unavailable' END, "
+                f"retryable = CASE WHEN {_RETRIES} THEN NULL ELSE {_INTERRUPTED} END, "
+                "claimed_at = NULL, lease_seconds = NULL, final_delivery = NULL, "
+                "memory_fraction = NULL, "
+                f"submission_count = submission_count + CASE WHEN {moves} THEN 1 ELSE 0 END, "
+                f"dispatched_at = CASE WHEN {moves} THEN NULL ELSE dispatched_at END, "
+                f"submitted_at = CASE WHEN {moves} THEN {_NOW} ELSE submitted_at END"
+            ),
+            where_sql=f"id = %s AND attempt_count = %s AND {_LAPSED}",
+            params=(
+                json.dumps(TOO_MANY_ROWS),
+                json.dumps(BUILD_INTERRUPTED),
+                new_submission,
+                new_submission,
+                new_submission,
+                _STATEMENT_CLOCK,
+                id,
+                attempt,
+            ),
+            clock=clock,
+        )
+
+    def claim_dispatch_retry(
+        self,
+        id: str,
+        *,
+        submission_count: int,
+        retry_after: timedelta,
+        unclaimed_after: timedelta = QUEUED_REDISPATCH_AFTER,
+    ) -> Job | None:
+        """Claims the re-dispatch of a queued job of this submission, for one caller across
+        instances: one with no recorded dispatch whose `updated_at` is more than `retry_after`
+        old, whose task create was lost, keeps its submission, so the create repeats the
+        task's name. One dispatched more than `unclaimed_after` ago and never claimed moves to
+        a new submission with no recorded dispatch, so its next task takes a new name and the
+        old task's delivery finds itself superseded. Returns the row when this call claimed
+        it, else `None`."""
+        lost = f"(dispatched_at IS NULL AND updated_at < {now_minus(retry_after.total_seconds())})"
+        unclaimed = (
+            f"(dispatched_at IS NOT NULL "
+            f"AND dispatched_at < {now_minus(unclaimed_after.total_seconds())})"
+        )
+        moves = "(dispatched_at IS NOT NULL)"
+        return self._one(
+            f"claiming the re-dispatch of job {id!r}",
+            lambda tx, clock: _update(
+                tx,
+                set_sql=(
+                    f"submission_count = submission_count + CASE WHEN {moves} THEN 1 ELSE 0 END, "
+                    f"submitted_at = CASE WHEN {moves} THEN {_NOW} ELSE submitted_at END, "
+                    "dispatched_at = NULL"
+                ),
+                where_sql=(
+                    "id = %s AND submission_count = %s AND state = 'pending' "
+                    f"AND ({lost} OR {unclaimed})"
+                ),
+                params=(_STATEMENT_CLOCK, id, submission_count),
+                clock=clock,
+            ),
+        )
+
+    def mark_dispatched(self, id: str, *, submission_count: int) -> Job | None:
+        """Records that this submission's task create returned. Returns `None` when the job
+        already records a dispatch or moved to another submission."""
+        return self._one(
+            f"recording the dispatch of job {id!r}",
+            lambda tx, clock: _update(
+                tx,
+                set_sql=f"dispatched_at = {_NOW}",
+                where_sql="id = %s AND submission_count = %s AND dispatched_at IS NULL",
+                params=(_STATEMENT_CLOCK, id, submission_count),
+                clock=clock,
+            ),
+        )
+
+    def get(self, id: str) -> Job | None:
+        """Returns the job in any state, or `None` for an id that names no job."""
+        return self._one(
+            f"reading job {id!r}",
+            lambda tx, clock: _fetch_job(
+                tx,
+                f"SELECT {_COLUMNS}, {_NOW} AS read_at FROM datasets.operation, {_CLOCK} "
+                f"WHERE {_V2} AND id = %s",
+                (_STATEMENT_CLOCK, id),
+                clock,
+            ),
+        )
+
+    def queued_jobs(self, caller: str) -> int:
+        """How many queued jobs `caller` has, for the cap of `CALLER_QUEUED_MAX`."""
+
+        def _run() -> int:
+            with self._store.transaction() as tx:
+                row = tx.fetch_one(
+                    "SELECT count(*) AS n FROM datasets.operation "
+                    f"WHERE {_V2} AND state = 'pending' AND caller = %s",
+                    (caller,),
+                )
+            return cast(int, row["n"]) if row is not None else 0
+
+        return _guarded(f"counting the queued jobs of {caller!r}", _run)
+
+
+__all__ = [
+    "BUILD_INTERRUPTED",
+    "CALLER_QUEUED_MAX",
+    "INTERNAL_ERROR",
+    "JOB_ID_PREFIX",
+    "JOB_LEASE_SECONDS",
+    "JOB_MAX_ATTEMPTS",
+    "OOM_ATTEMPTS_TO_FAIL",
+    "OOM_MEMORY_FRACTION",
+    "OOM_REPEAT_WINDOW",
+    "QUEUED_REDISPATCH_AFTER",
+    "TOO_MANY_ROWS",
+    "Job",
+    "JobStore",
+    "LiveJobStore",
+    "complete_job",
+    "job_fingerprint",
+    "new_job_id",
+    "rebuild_mode",
+]

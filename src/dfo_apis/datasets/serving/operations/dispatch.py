@@ -25,13 +25,21 @@ recovery.
 A caller that joins the row runs one store call, `create_or_join`. The writer adds
 `mark_dispatched` once its create returns, and a caller that recovers a lost create adds the
 claim before its create and the record after it.
+
+A v2 job (`operations.jobs`) recovers through `claim_and_dispatch_job`, which a job read and a
+join run on the job they found. A `running` job whose lease lapsed, inline or worker, is settled
+(`LiveJobStore.settle_lapsed`) and, unless that fails it, moves to a new submission whose task
+goes to the worker queue. A `queued` job whose create was lost, or that has waited
+`QUEUED_REDISPATCH_AFTER` since its dispatch without a claim, is claimed for one caller
+(`LiveJobStore.claim_dispatch_retry`) and dispatched again.
 """
 
 from __future__ import annotations
 
 import logging
-from datetime import timedelta
+from datetime import datetime, timedelta
 
+from dfo_apis.datasets.serving.operations.jobs import QUEUED_REDISPATCH_AFTER, Job, LiveJobStore
 from dfo_apis.datasets.serving.operations.store import Operation, OperationStore
 from dfo_apis.datasets.serving.operations.task_client import ENQUEUE_TIMEOUT_SECONDS, TaskClient
 from dfo_apis.datasets.wire.refusals.store_errors import DatasetsStoreUnavailable
@@ -144,9 +152,94 @@ def dispatch_if_due(
     return current if current is not None else operation
 
 
+def claim_and_dispatch_job(
+    job: Job,
+    *,
+    job_store: LiveJobStore,
+    task_client: TaskClient,
+    timeout: float = ENQUEUE_TIMEOUT_SECONDS,
+) -> Job:
+    """Recovers `job` as a read or join found it: settles a lapsed lease and dispatches the
+    job again when the settle leaves it queued, or claims the re-dispatch of a queued job whose
+    create was lost or that waited unclaimed, then dispatches it. Returns the row as it now
+    stands, or `job` when there was nothing to recover or another caller won the claim. A
+    store that cannot answer is logged and leaves the job to the next caller."""
+    now = job.read_at
+    try:
+        if job.lease_lapsed(now):
+            recovered = job_store.settle_lapsed(
+                job.id, attempt=job.attempt_count, new_submission=True
+            )
+        elif job.state == "pending" and _job_redispatch_due(job, now=now):
+            recovered = job_store.claim_dispatch_retry(
+                job.id, submission_count=job.submission_count, retry_after=_RECOVERY
+            )
+        else:
+            return job
+    except DatasetsStoreUnavailable:
+        logger.warning(
+            "Datasets job %r: claiming its recovery failed; a later caller retries it",
+            job.id,
+            exc_info=True,
+        )
+        return job
+    if recovered is None:
+        return job
+    return dispatch_job_if_due(
+        recovered, job_store=job_store, task_client=task_client, timeout=timeout
+    )
+
+
+def _job_redispatch_due(job: Job, *, now: datetime) -> bool:
+    """The rule `LiveJobStore.claim_dispatch_retry` applies, on the row as read."""
+    if job.dispatched_at is None:
+        return job.updated_at < now - _RECOVERY
+    return job.dispatched_at < now - QUEUED_REDISPATCH_AFTER
+
+
+def dispatch_job_if_due(
+    job: Job,
+    *,
+    job_store: LiveJobStore,
+    task_client: TaskClient,
+    timeout: float = ENQUEUE_TIMEOUT_SECONDS,
+) -> Job:
+    """`dispatch_if_due` for a v2 job: creates the task of a queued job with no recorded
+    dispatch, named by its submission, and records it. Any other job is returned unchanged,
+    and a failed create or record is logged and left to the next caller."""
+    if job.state != "pending" or job.dispatched_at is not None:
+        return job
+    try:
+        task_client.enqueue(
+            operation_id=job.id, submission_count=job.submission_count, timeout=timeout
+        )
+    except Exception:
+        logger.warning(
+            "Datasets job %r: task create for submission %d had an unknown outcome; left "
+            "undispatched for the next caller",
+            job.id,
+            job.submission_count,
+            exc_info=True,
+        )
+        return job
+    try:
+        marked = job_store.mark_dispatched(job.id, submission_count=job.submission_count)
+    except DatasetsStoreUnavailable:
+        logger.warning(
+            "Datasets job %r: task for submission %d was created but not recorded",
+            job.id,
+            job.submission_count,
+            exc_info=True,
+        )
+        return job
+    return marked if marked is not None else job
+
+
 __all__ = [
     "ENQUEUE_RECOVERY_SECONDS",
     "claim_and_dispatch",
+    "claim_and_dispatch_job",
     "dispatch_if_due",
+    "dispatch_job_if_due",
     "retry_claimable",
 ]

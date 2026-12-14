@@ -1,0 +1,409 @@
+"""v2 jobs on `datasets.operation` (`1003_v2_jobs.sql`, `operations.jobs`), their recovery
+(`dispatch.claim_and_dispatch_job`) and v1's lease and abandonment rules on v2 rows, against a
+migrated Postgres clone."""
+
+from __future__ import annotations
+
+import os
+import threading
+from collections.abc import Iterator
+from datetime import UTC, datetime, timedelta
+
+import pytest
+
+from dfo_apis.datasets.serving.operations.dispatch import claim_and_dispatch_job
+from dfo_apis.datasets.serving.operations.jobs import (
+    BUILD_INTERRUPTED,
+    INTERNAL_ERROR,
+    JOB_LEASE_SECONDS,
+    OOM_REPEAT_WINDOW,
+    QUEUED_REDISPATCH_AFTER,
+    TOO_MANY_ROWS,
+    Job,
+    LiveJobStore,
+    rebuild_mode,
+)
+from dfo_apis.datasets.serving.operations.lease import LEASE_SECONDS
+from dfo_apis.datasets.serving.operations.store import (
+    LiveOperationStore,
+    OperationBacklogFull,
+    fail_abandoned_operations,
+)
+from dfo_apis.datasets.serving.operations.task_client import FakeTaskClient
+from dfo_apis.stores.database import v2_versions as v2
+from dfo_apis.stores.database.pool import ConnectionPool
+from dfo_apis.stores.database.store import LiveDatasetStore
+from dfo_data_tools.indexes.series_coverage.coverage_types import Estimate
+from tests.apis.stores.database.live_database import (
+    SERVER_DSN,
+    connect_live,
+    connect_live_as,
+    live_database,  # noqa: F401 (fixture)
+)
+
+pytestmark = [
+    pytest.mark.live,
+    pytest.mark.usefixtures("live_database"),
+    pytest.mark.skipif(not SERVER_DSN, reason="set DFO_DATASET_STORE_LIVE_DSN to run live tests"),
+]
+
+_RUNTIME = os.environ.get("DATASET_STORE_RUNTIME_DB_USER")
+_T0 = datetime(2026, 12, 14, 9, tzinfo=UTC)
+_DATASET = "spec_" + "d" * 32
+_ESTIMATE = Estimate(rows=500_000, requests=12)
+_DEADLINE_SECONDS = 3_600
+
+
+class _Clock:
+    def __init__(self) -> None:
+        self.at = _T0
+
+    def __call__(self) -> datetime:
+        return self.at
+
+    def advance(self, seconds: float) -> None:
+        self.at += timedelta(seconds=seconds)
+
+
+@pytest.fixture
+def clock() -> _Clock:
+    return _Clock()
+
+
+def _pool(size: int = 1) -> ConnectionPool:
+    return ConnectionPool(
+        connect=connect_live_as(_RUNTIME) if _RUNTIME else connect_live, size=size
+    )
+
+
+@pytest.fixture
+def store() -> Iterator[LiveDatasetStore]:
+    pool = _pool(size=4)
+    try:
+        yield LiveDatasetStore(connections=pool)
+    finally:
+        pool.close_all()
+
+
+@pytest.fixture
+def jobs(store, clock) -> LiveJobStore:
+    return LiveJobStore(store=store, now=clock, backlog_max=20, deadline_seconds=_DEADLINE_SECONDS)
+
+
+def _create(jobs: LiveJobStore, *, inline: bool, mode: str = "latest", caller: str | None = None):
+    return jobs.create_or_join(
+        kind="build",
+        dataset=_DATASET,
+        mode=mode,
+        build_rule="r1",
+        estimate=_ESTIMATE,
+        inline=inline,
+        caller=caller,
+    )
+
+
+def _lapse(clock: _Clock, job: Job) -> None:
+    """Moves the clock one second past the end of `job`'s lease."""
+    assert job.claimed_at is not None and job.lease_seconds is not None
+    clock.at = job.claimed_at + timedelta(seconds=job.lease_seconds + 1)
+
+
+def _recover(job: Job, *, jobs: LiveJobStore, tasks: FakeTaskClient) -> Job:
+    """A job read followed by its recovery, as a read or join runs it."""
+    current = jobs.get(job.id)
+    assert current is not None
+    return claim_and_dispatch_job(current, job_store=jobs, task_client=tasks)
+
+
+def test_concurrent_joins_on_one_key_get_one_job(store, clock):
+    racers = 6
+    barrier = threading.Barrier(racers)
+    results: list[tuple[Job, bool]] = []
+    errors: list[BaseException] = []
+    pool = _pool(size=racers)
+    racing = LiveJobStore(
+        store=LiveDatasetStore(connections=pool),
+        now=clock,
+        backlog_max=20,
+        deadline_seconds=_DEADLINE_SECONDS,
+    )
+
+    def join() -> None:
+        try:
+            barrier.wait(timeout=10)
+            results.append(_create(racing, inline=False))
+        except BaseException as exc:
+            errors.append(exc)
+
+    threads = [threading.Thread(target=join) for _ in range(racers)]
+    try:
+        for thread in threads:
+            thread.start()
+        for thread in threads:
+            thread.join(timeout=30)
+    finally:
+        pool.close_all()
+
+    assert errors == []
+    assert len({job.id for job, _created in results}) == 1
+    assert sum(created for _job, created in results) == 1
+    [job] = {job.id: job for job, _created in results}.values()
+    assert job.id.startswith("job_") and len(job.id) == 30
+    assert (job.status, job.kind, job.mode, job.dataset) == ("queued", "build", "latest", _DATASET)
+
+
+def test_a_repeat_after_a_terminal_job_starts_a_new_one_and_modes_differ(jobs):
+    first, created = _create(jobs, inline=True)
+    assert created and (first.status, first.attempt_count, first.final_delivery) == (
+        "running",
+        1,
+        False,
+    )
+    joined, created_again = _create(jobs, inline=False)
+    assert (joined.id, created_again) == (first.id, False)
+    rebuild, rebuild_created = _create(jobs, inline=False, mode=rebuild_mode("cv_" + "a" * 32))
+    assert rebuild_created and rebuild.id != first.id
+
+    failed = jobs.fail(first.id, attempt=1, problem=BUILD_INTERRUPTED)
+    assert failed is not None and failed.status == "failed"
+    second, created_second = _create(jobs, inline=False)
+    assert created_second and second.id != first.id
+
+
+def test_a_superseded_attempt_writes_nothing(jobs, clock):
+    job, _ = _create(jobs, inline=True)
+    _lapse(clock, job)
+    claimed = jobs.claim(job.id, submission_count=0)
+    assert claimed is not None and claimed.attempt_count == 2
+    before = jobs.get(job.id)
+
+    stale = [
+        jobs.progress(job.id, attempt=1, rows_written=9, rows_estimated=9, memory_fraction=0.99),
+        jobs.record_inputs(job.id, attempt=1, inputs={"u5": "cv_" + "1" * 32}),
+        jobs.fail(job.id, attempt=1, problem=TOO_MANY_ROWS),
+        jobs.complete(job.id, attempt=1, version_id="cv_" + "1" * 32),
+        jobs.settle_lapsed(job.id, attempt=1, new_submission=True),
+    ]
+
+    assert stale == [None] * 5
+    assert jobs.get(job.id) == before
+    recorded = jobs.record_inputs(job.id, attempt=2, inputs={"u5": "cv_" + "1" * 32})
+    assert recorded is not None and recorded.inputs == {"u5": "cv_" + "1" * 32}
+
+
+def test_progress_renews_the_lease(jobs, clock):
+    job, _ = _create(jobs, inline=True)
+    assert job.lease_seconds == JOB_LEASE_SECONDS
+    clock.advance(100.4)
+    renewed = jobs.progress(
+        job.id, attempt=1, rows_written=8_192, rows_estimated=400_000, memory_fraction=0.4
+    )
+    assert renewed is not None
+    assert renewed.lease_seconds == 101 + JOB_LEASE_SECONDS
+    assert (renewed.rows_written, renewed.estimate.rows, renewed.memory_fraction) == (
+        8_192,
+        400_000,
+        pytest.approx(0.4),
+    )
+
+    # Past the first lease, inside the renewed one: no other delivery takes it.
+    clock.advance(100)
+    assert jobs.claim(job.id, submission_count=0) is None
+    clock.advance(30)
+    taken = jobs.claim(job.id, submission_count=0)
+    assert taken is not None and taken.attempt_count == 2
+
+
+def test_a_read_redispatches_a_lapsed_job_and_a_queued_job_left_unclaimed(jobs, clock):
+    tasks = FakeTaskClient()
+    job, _ = _create(jobs, inline=True)
+    assert _recover(job, jobs=jobs, tasks=tasks).status == "running"
+    assert tasks.enqueued == []
+
+    _lapse(clock, job)
+    recovered = _recover(job, jobs=jobs, tasks=tasks)
+    assert tasks.enqueued == [(job.id, 1)]
+    assert (recovered.status, recovered.submission_count) == ("queued", 1)
+    assert recovered.dispatched_at == clock.at
+    # The recovery moved the job, so the next read finds nothing to recover.
+    _recover(job, jobs=jobs, tasks=tasks)
+    assert tasks.enqueued == [(job.id, 1)]
+
+    # The task never reached a worker.
+    clock.advance(QUEUED_REDISPATCH_AFTER.total_seconds() + 1)
+    again = _recover(job, jobs=jobs, tasks=tasks)
+    assert tasks.enqueued == [(job.id, 1), (job.id, 2)]
+    assert again.submission_count == 2
+    # The superseded task's delivery claims nothing.
+    assert jobs.claim(job.id, submission_count=1) is None
+    claimed = jobs.claim(job.id, submission_count=2)
+    assert claimed is not None and claimed.attempt_count == 2
+
+
+def test_a_lost_create_is_dispatched_again_under_the_same_name(jobs, clock):
+    tasks = FakeTaskClient()
+    job, _ = _create(jobs, inline=False)
+    clock.advance(10)
+    assert _recover(job, jobs=jobs, tasks=tasks).dispatched_at is None
+    clock.advance(60)
+    recovered = _recover(job, jobs=jobs, tasks=tasks)
+    assert tasks.enqueued == [(job.id, 0)]
+    assert recovered.dispatched_at == clock.at
+
+
+def _run_attempt(jobs: LiveJobStore, clock: _Clock, job: Job, *, memory: float) -> Job:
+    """Claims the job's next attempt, writes one progress at `memory`, and lets it lapse."""
+    claimed = jobs.claim(job.id, submission_count=job.submission_count)
+    assert claimed is not None
+    clock.advance(5)
+    progressed = jobs.progress(
+        job.id,
+        attempt=claimed.attempt_count,
+        rows_written=100,
+        rows_estimated=1_000_000,
+        memory_fraction=memory,
+    )
+    assert progressed is not None
+    _lapse(clock, progressed)
+    return progressed
+
+
+def test_two_attempts_out_of_memory_fail_the_job_and_its_key_for_a_day(jobs, clock):
+    tasks = FakeTaskClient()
+    job, _ = _create(jobs, inline=False)
+    first = _run_attempt(jobs, clock, job, memory=0.9)
+    settled = _recover(first, jobs=jobs, tasks=tasks)
+    assert (settled.status, settled.oom_attempts) == ("queued", 1)
+    second = _run_attempt(jobs, clock, settled, memory=0.86)
+    failed = _recover(second, jobs=jobs, tasks=tasks)
+
+    assert (failed.status, failed.oom_attempts, failed.problem) == ("failed", 2, TOO_MANY_ROWS)
+    assert tasks.enqueued == [(job.id, 1)]
+
+    clock.advance(OOM_REPEAT_WINDOW.total_seconds() - 60)
+    repeat, created = _create(jobs, inline=True)
+    assert (repeat.id, created, repeat.problem) == (job.id, False, TOO_MANY_ROWS)
+    clock.advance(120)
+    fresh, created_fresh = _create(jobs, inline=True)
+    assert created_fresh and fresh.id != job.id
+
+
+def test_a_third_lapse_fails_the_job_as_interrupted(jobs, clock):
+    tasks = FakeTaskClient()
+    job, _ = _create(jobs, inline=True)
+    clock.advance(5)
+    jobs.progress(job.id, attempt=1, rows_written=1, rows_estimated=9, memory_fraction=0.95)
+    current = jobs.get(job.id)
+    assert current is not None
+    _lapse(clock, current)
+    current = _recover(current, jobs=jobs, tasks=tasks)
+    for memory in (0.2, 0.5):
+        assert current.status == "queued"
+        current = _recover(
+            _run_attempt(jobs, clock, current, memory=memory), jobs=jobs, tasks=tasks
+        )
+
+    assert (current.status, current.attempt_count, current.oom_attempts) == ("failed", 3, 1)
+    assert current.problem == BUILD_INTERRUPTED
+    assert BUILD_INTERRUPTED["cause"] == "build_interrupted"
+    assert len(tasks.enqueued) == 2
+
+
+def test_a_job_succeeds_with_its_v2_version(jobs, store):
+    version_id = "cv_" + "f" * 32
+    with store.transaction() as tx:
+        tx.execute(
+            "INSERT INTO datasets.spec_registry "
+            "(spec_id, identity_version, identity_bytes, identity_digest) "
+            "VALUES (%s, 'spec2', %s, '')",
+            (_DATASET, b"{}"),
+        )
+        v2.insert_dataset(tx, dataset_id=_DATASET, identity_version="spec2")
+        v2.insert_version(
+            tx,
+            v2.Version(
+                version_id=version_id,
+                dataset_id=_DATASET,
+                built_at=_T0,
+                read_at=_T0,
+                release="rel-1",
+                facts={},
+                files={},
+            ),
+        )
+    job, _ = _create(jobs, inline=True)
+    done = jobs.complete(job.id, attempt=1, version_id=version_id)
+    assert done is not None
+    assert (done.status, done.result_version) == ("succeeded", version_id)
+
+
+def test_worker_jobs_count_against_the_backlog_and_callers_count_their_queue(store, clock):
+    capped = LiveJobStore(store=store, now=clock, backlog_max=2, deadline_seconds=_DEADLINE_SECONDS)
+    operations = LiveOperationStore(
+        store=store, now=clock, backlog_max=2, deadline_seconds=_DEADLINE_SECONDS
+    )
+    _create(capped, inline=False, caller="key_1")
+    _create(capped, inline=True, caller="key_1", mode=rebuild_mode("cv_" + "1" * 32))
+    with pytest.raises(OperationBacklogFull):
+        _create(capped, inline=False, caller="key_1", mode=rebuild_mode("cv_" + "2" * 32))
+    with pytest.raises(OperationBacklogFull):
+        operations.create_or_get(
+            request_identity={"subject_id": "spec_x"},
+            options={},
+            coverage_stamp="cov",
+            origin_catalogue_build_id="b",
+            estimate=_ESTIMATE,
+        )
+    # An inline build runs in the API, so the worker backlog does not refuse it.
+    _create(capped, inline=True, caller="key_1", mode=rebuild_mode("cv_" + "3" * 32))
+
+    assert capped.queued_jobs("key_1") == 1
+    assert capped.queued_jobs("key_2") == 0
+
+
+def test_v1_abandonment_reads_both_row_kinds_by_their_lease(store, jobs, clock):
+    operations = LiveOperationStore(
+        store=store, now=clock, backlog_max=20, deadline_seconds=_DEADLINE_SECONDS
+    )
+    v1 = operations.create_or_get(
+        request_identity={"subject_id": "spec_x"},
+        options={},
+        coverage_stamp="cov",
+        origin_catalogue_build_id="b",
+        estimate=_ESTIMATE,
+    )
+    v1_claim = operations.claim(
+        v1.id, submission_count=0, lease_seconds=LEASE_SECONDS, final_delivery=True
+    )
+    assert v1_claim is not None
+    job, _ = _create(jobs, inline=True)
+    clock.advance(100)
+    jobs.progress(job.id, attempt=1, rows_written=1, rows_estimated=9, memory_fraction=0.1)
+
+    def sweep() -> int:
+        return fail_abandoned_operations(
+            store=store, deadline=timedelta(seconds=_DEADLINE_SECONDS), now=clock
+        )
+
+    # Past the v2 claim's first lease, inside its renewed one.
+    clock.advance(JOB_LEASE_SECONDS - 10)
+    assert operations.abandon(job.id, attempt=1) is None
+    assert sweep() == 0
+    # Both leases ended. The v1 claim was its task's last delivery. The v2 claim stored
+    # `final_delivery` false, so it waits for the operation deadline.
+    clock.advance(LEASE_SECONDS)
+    assert operations.abandon(job.id, attempt=1) is None
+    assert sweep() == 1
+    failed_v1 = operations.get(v1.id)
+    assert failed_v1 is not None and (failed_v1.state, failed_v1.refusal_code) == (
+        "failed",
+        "internal_error",
+    )
+    running = jobs.get(job.id)
+    assert running is not None and running.status == "running"
+
+    clock.at = _T0 + timedelta(seconds=_DEADLINE_SECONDS + 1)
+    assert sweep() == 1
+    abandoned = jobs.get(job.id)
+    assert abandoned is not None
+    assert (abandoned.status, abandoned.problem) == ("failed", INTERNAL_ERROR)
