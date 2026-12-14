@@ -14,6 +14,10 @@ import pytest
 
 from dfo_apis.search.models.terms.grammar import TimeWindow
 from dfo_apis.search.reading.model_reads.extracted import DateRequest
+from dfo_apis.search.resolve.observations.bulk_role_series import (
+    _bulk_role_series,
+    _plan_role_bulk_fetch,
+)
 from dfo_apis.search.retrieval.clients.sdmx import RoleFacetCandidate
 from dfo_apis.search.retrieval.materialise.results import Materialised
 from dfo_apis.search.retrieval.materialise.role_scope import discover_role_scope
@@ -24,10 +28,6 @@ from dfo_apis.search.runtime.observation_settings import observation_settings
 from dfo_data_tools.indexes.series_coverage.schema import CoverageManifest
 from dfo_data_tools.indexes.series_coverage.shared import CoverageSnapshot
 from dfo_data_tools.platform.vocabulary.roles import RoleAxis
-from search.engine.region.observations.bulk_role_series import (
-    _bulk_role_series,
-    _plan_role_bulk_fetch,
-)
 from tests.apis.search.support._fake_sdmx import CountingSdmxClient, plan_observations
 from tests.data_tools.indexes.series_coverage.support import COVERAGE_SLICE_BUILD, slice_index
 from tests.fixtures import FakeGraph

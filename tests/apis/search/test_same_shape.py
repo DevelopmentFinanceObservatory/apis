@@ -45,10 +45,10 @@ from dfo_apis.search.models.terms.statvar import (
     StatVar,
 )
 from dfo_apis.search.render.facts.departure_fact import DepartureFact
+from dfo_apis.search.resolve.result import RegionResult
 from dfo_data_tools.platform.vocabulary.roles import (
     RoleAxis,
 )
-from search.engine.region.result import RegionResult
 from search.engine.same_shape import collapse_same_shape
 from search.engine.spec_build import NamedGroup, RoleAxisFactInput, build_spec
 from tests.apis.search.support._conjoin_fixtures import region_result

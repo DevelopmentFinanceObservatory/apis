@@ -7,7 +7,7 @@ import pytest
 from dfo_apis.search.families.shape import ShapeDraft
 from dfo_apis.search.models.doors.request import RawTextInput, ResolveRequest
 from dfo_apis.search.models.doors.response import DefinitePart
-from search.engine.region.grounding import _ground_answer
+from dfo_apis.search.resolve.grounding import _ground_answer
 from tests.apis.search.support._fake_sdmx import FakeSdmxClient
 from tests.apis.search.support._harness import offline_resolve
 from tests.fixtures import FakeGraph

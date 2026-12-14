@@ -15,10 +15,10 @@ from dataclasses import replace
 import httpx
 import pytest
 
+import dfo_apis.search.resolve.observations.fetch as region_fetch
+import dfo_apis.search.resolve.phase_answer as phase_answer
 import dfo_apis.search.retrieval.materialise.role_resolve as role_resolve
 import dfo_apis.search.retrieval.plans.read_plan as read_plan
-import search.engine.region.observations.fetch as region_fetch
-import search.engine.region.phase_answer as phase_answer
 from dfo_apis.search.families.series.member_facts import ArcsMemberFacts
 from dfo_apis.search.models.spec.coverage import BreadthDim, CoverageBreadth, CoverageExact
 from dfo_apis.search.models.spec.spec import Spec

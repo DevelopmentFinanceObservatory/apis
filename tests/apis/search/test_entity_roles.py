@@ -19,6 +19,7 @@ from dfo_apis.search.reading.model_reads.extracted import (
 )
 from dfo_apis.search.reading.model_reads.quantity_read import QuantityOutput
 from dfo_apis.search.reading.words.role_text import DoorRole, Party, contradicts
+from dfo_apis.search.resolve.pipeline import resolve_variable
 from dfo_data_tools.indexes.series_coverage.schema import RoleNames
 from dfo_data_tools.indexes.series_coverage.shared import CoverageSnapshot
 from dfo_data_tools.platform.vocabulary.roles import RoleAxis
@@ -31,7 +32,6 @@ from search.engine.entry.parsed import (
     interpret_parts,
 )
 from search.engine.entry.raw_text import _prepare_extraction
-from search.engine.region.pipeline import resolve_variable
 from tests.apis.search.support._binders import elected_reply
 from tests.apis.search.support._entity_roles import linked, part_roles
 from tests.apis.search.support._fake_coverage import (

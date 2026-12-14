@@ -19,16 +19,16 @@ from dfo_apis.search.families.values.measure_election import RoleKeys
 from dfo_apis.search.families.values.slot_drafts import DraftBindingEvidence, SlotBindingDraft
 from dfo_apis.search.reading.matches.quantity import quantity_requirement
 from dfo_apis.search.reading.model_reads.quantity_read import QuantityOutput
-from dfo_apis.search.scope.sources import SourceScope
-from search.engine.region.alternate_guard import (
+from dfo_apis.search.resolve.alternate_guard import (
     AlternateJudge,
     DerivedReading,
     inadmissible_alternates,
     query_pins,
 )
-from search.engine.region.phase_election import BindingProvenance
-from search.engine.region.phase_place_materialise import _named_properties
-from search.engine.region.pipeline import resolve_variable
+from dfo_apis.search.resolve.phase_election import BindingProvenance
+from dfo_apis.search.resolve.phase_place_materialise import _named_properties
+from dfo_apis.search.resolve.pipeline import resolve_variable
+from dfo_apis.search.scope.sources import SourceScope
 from tests.apis.search.support._binders import elected_reply
 from tests.apis.search.support._fake_coverage import empty_coverage_snapshot
 from tests.apis.search.support._fake_sdmx import FakeSdmxClient

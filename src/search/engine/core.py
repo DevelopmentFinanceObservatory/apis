@@ -53,6 +53,7 @@ from dfo_apis.search.reading.model_reads.studio_router import (
     routing_for,
 )
 from dfo_apis.search.reading.words.normalise import normalise_query
+from dfo_apis.search.resolve.place_options import PlaceOptionsPool, replayed_place_options
 from dfo_apis.search.retrieval.clients.graph import EngineGraphClient
 from dfo_apis.search.retrieval.clients.graph_client import LiveGraphClient
 from dfo_apis.search.retrieval.clients.sdmx import EngineSdmxClient, LiveSdmxClient
@@ -114,7 +115,6 @@ from search.engine.envelope import (
 from search.engine.events import DoneEvent, Event, ResponseEvent
 from search.engine.options.population_memo import OptionsPopulationMemo
 from search.engine.parser_replay import ReplayRecord
-from search.engine.region.place_options import PlaceOptionsPool, replayed_place_options
 from search.engine.resolve_trace import (
     TraceOutcome,
     await_resolve_trace,

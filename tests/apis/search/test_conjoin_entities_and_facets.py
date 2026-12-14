@@ -52,6 +52,12 @@ from dfo_apis.search.models.terms.identity import (
 from dfo_apis.search.models.terms.statvar import (
     StatVar,
 )
+from dfo_apis.search.resolve.composite_answer import ComponentReads
+from dfo_apis.search.resolve.facet_probe import facet_pins, facet_probe, merge_facet_probes
+from dfo_apis.search.resolve.option_coverage import _facet_options, _maybe_build_facet_options
+from dfo_apis.search.resolve.relaunch import _relaunch_slot_options
+from dfo_apis.search.resolve.result import RegionResult
+from dfo_apis.search.resolve.un_system import NO_LABELS
 from dfo_apis.search.runtime.budgets.concurrency import scoped_concurrency
 from dfo_apis.search.runtime.errors import GraphInfraError
 from dfo_data_tools.indexes.binding.catalogue import current_catalogue
@@ -65,12 +71,6 @@ from search.engine.entry.params import EntryParams
 from search.engine.envelope import now_ms
 from search.engine.events import FacetOptionsEvent, ResponseEvent
 from search.engine.facet_refusals import facet_refusal
-from search.engine.region.composite_answer import ComponentReads
-from search.engine.region.facet_probe import facet_pins, facet_probe, merge_facet_probes
-from search.engine.region.option_coverage import _facet_options, _maybe_build_facet_options
-from search.engine.region.relaunch import _relaunch_slot_options
-from search.engine.region.result import RegionResult
-from search.engine.region.un_system import NO_LABELS
 from search.engine.same_shape import collapse_same_shape
 from search.engine.sources import wire
 from search.engine.spec_build import NamedGroup, build_spec

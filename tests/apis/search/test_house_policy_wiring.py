@@ -61,6 +61,11 @@ from dfo_apis.search.reading.matches.quantity import NamedDenominator
 from dfo_apis.search.reading.model_reads.quantity_read import QuantityOutput
 from dfo_apis.search.reading.words.role_text import DoorRole
 from dfo_apis.search.render.facts.departure_fact import UndirectedReading
+from dfo_apis.search.resolve import phase_election, phase_rank_bind
+from dfo_apis.search.resolve.admissibility import rule_four_verdicts
+from dfo_apis.search.resolve.decisions import PartyReadingWithdrawn
+from dfo_apis.search.resolve.phase_rank_bind import _elected_index, _HousePolicyStep, _phase_bind
+from dfo_apis.search.resolve.state import ResolveState
 from dfo_apis.search.retrieval.clients.graph import EngineGraphClient
 from dfo_apis.search.retrieval.clients.sdmx import EngineSdmxClient
 from dfo_apis.search.retrieval.graph_reads.interpret import Recall
@@ -88,11 +93,6 @@ from dfo_data_tools.indexes.entity_resolution.admission import Admission
 from dfo_data_tools.indexes.entity_resolution.resolver import EntityResolver
 from dfo_data_tools.indexes.origin_catalogue.tables.families import FamilyKey
 from dfo_data_tools.platform.vocabulary.roles import RoleAxis
-from search.engine.region import phase_election, phase_rank_bind
-from search.engine.region.admissibility import rule_four_verdicts
-from search.engine.region.decisions import PartyReadingWithdrawn
-from search.engine.region.phase_rank_bind import _elected_index, _HousePolicyStep, _phase_bind
-from search.engine.region.state import ResolveState
 from tests.apis.search.binding.test_bind import EDUCATION_AMOUNT, EDUCATION_LEAVES
 from tests.apis.search.support._binders import FakeAsk
 from tests.apis.search.support._fake_coverage import empty_coverage_snapshot
@@ -740,7 +740,7 @@ def test_the_menu_rank_never_undoes_a_policy_move(
     first = replace(_shape("a", datasets=(_HOUSE["sector"],)), label="aid")
     second = replace(_shape("b", datasets=(_HOUSE["recipient"],)), label="aid")
     monkeypatch.setattr(phase_rank_bind, "apply_house_policies", _elect_last_holding)
-    caplog.set_level(logging.INFO, logger="search.engine.region.phase_rank_bind")
+    caplog.set_level(logging.INFO, logger="dfo_apis.search.resolve.phase_rank_bind")
     state = _state([first, second], llm=_StubLLM(_reply(0, rated=(0, 1))), frame=_TO_UGANDA)
 
     assert asyncio.run(_phase_bind(state)) is None
@@ -878,7 +878,7 @@ def test_a_binder_that_miscounts_the_policy_step_refuses_the_part(
     """A binder that runs the policy step other than once on an election breaks the
     contract. The part refuses ``variable_not_resolved``, the breach is logged at ERROR,
     and no ``bind_decision`` line vouches for the election."""
-    caplog.set_level(logging.INFO, logger="search.engine.region.phase_rank_bind")
+    caplog.set_level(logging.INFO, logger="dfo_apis.search.resolve.phase_rank_bind")
     state = _state([_DAC2A, _CRS], llm=_StubLLM(None))
     state.binder = _MiscountingBinder(output, calls)
 
@@ -948,7 +948,7 @@ def test_each_bind_call_logs_one_bind_decision_line(caplog: pytest.LogCaptureFix
     beside the CRS pick, after the binder's call (`_house_dataset_step`), and the line
     states that move."""
     reply = _reply(0, _value("crsChannel", "ChannelA", "sole_option"), rated=(0, 1))
-    caplog.set_level(logging.INFO, logger="search.engine.region.phase_rank_bind")
+    caplog.set_level(logging.INFO, logger="dfo_apis.search.resolve.phase_rank_bind")
 
     for pool in ("ours", "un_system"):
         state = _state([_CRS, _DAC2A], llm=_StubLLM(reply), pool=pool, frame=_TO_UGANDA)
@@ -984,7 +984,7 @@ def test_each_bind_call_logs_one_bind_decision_line(caplog: pytest.LogCaptureFix
 
 
 def test_a_schema_refusal_logs_a_refused_bind_decision(caplog: pytest.LogCaptureFixture):
-    caplog.set_level(logging.INFO, logger="search.engine.region.phase_rank_bind")
+    caplog.set_level(logging.INFO, logger="dfo_apis.search.resolve.phase_rank_bind")
 
     asyncio.run(_phase_bind(_state([_CRS], llm=_StubLLM(None))))
 
@@ -1017,7 +1017,7 @@ def test_the_bind_decision_line_logs_the_verdicts_rule_4_read(
     them (`ResolveState.measure_verdicts`), with no second judgement, so "GDP", the base
     the quantity read quoted, gets none: a shape whose label names "health expenditure"
     holds it, and one that names no declared measure leaves it unknown."""
-    caplog.set_level(logging.INFO, logger="search.engine.region.phase_rank_bind")
+    caplog.set_level(logging.INFO, logger="dfo_apis.search.resolve.phase_rank_bind")
     state = _state(
         [_shape("health expenditure"), _shape("aid flows")],
         llm=_StubLLM(_reply(0, rated=(0, 1))),
@@ -1236,7 +1236,7 @@ def test_the_bind_decision_line_records_the_ratings_as_the_reply_wrote_them(
 ):
     """Value added rated within the fraction of the output series joins its pool, and
     nominal output beats it. The line holds the reply's ratings in its own order."""
-    caplog.set_level(logging.INFO, logger="search.engine.region.phase_rank_bind")
+    caplog.set_level(logging.INFO, logger="dfo_apis.search.resolve.phase_rank_bind")
     reply = _rated(1, {1: 0.9, 0: 0.85})
     state = _state([_VALUE_ADDED, _OUTPUT], llm=_StubLLM(reply))
 
@@ -1795,7 +1795,7 @@ def test_an_empty_decision_model_moves_only_where_nothing_needs_asking(
     asked. The seat line states the verdict, and the answer reads no lost read."""
     search_settings(move_decision_model="")
     monkeypatch.setattr(phase_rank_bind, "decide", asked := _Asked())
-    caplog.set_level(logging.INFO, logger="search.engine.region.phase_rank_bind")
+    caplog.set_level(logging.INFO, logger="dfo_apis.search.resolve.phase_rank_bind")
     state = _state([pick, _DAC2A], llm=_StubLLM(_reply(0, rated=(0, 1))), frame=_TO_UGANDA)
 
     with recording_degraded_reads() as lost:
@@ -1841,7 +1841,7 @@ def test_a_channel_the_query_names_keeps_the_crs_s_channel(
     election and the channel. The query asks no breakdown, so no split question goes out."""
     search_settings(move_decision_model="gemini-decision-1")
     monkeypatch.setattr(phase_rank_bind, "decide", judge := _ByCriteria())
-    caplog.set_level(logging.INFO, logger="search.engine.region.phase_rank_bind")
+    caplog.set_level(logging.INFO, logger="dfo_apis.search.resolve.phase_rank_bind")
     state = _state([_CRS, _DAC2A], llm=_StubLLM(_reply(0, rated=(0, 1))), frame=_TO_UGANDA)
     state.query_text = "aid to Uganda through NGOs"
 
@@ -1914,7 +1914,7 @@ def test_the_move_asks_a_split_only_of_a_breakdown_the_house_table_lacks(
     on a donor breakdown, an aid-type breakdown, or none."""
     search_settings(move_decision_model="gemini-decision-1")
     monkeypatch.setattr(phase_rank_bind, "decide", judge := _Splitting())
-    caplog.set_level(logging.INFO, logger="search.engine.region.phase_rank_bind")
+    caplog.set_level(logging.INFO, logger="dfo_apis.search.resolve.phase_rank_bind")
     state = _state([_CRS, _DAC2A], llm=_StubLLM(_reply(0, rated=(0, 1))), frame=_TO_UGANDA)
     state.query_text = query
 
@@ -1987,7 +1987,7 @@ def test_the_decision_call_runs_within_the_part_s_deadline(
     monkeypatch.setattr(phase_rank_bind, "decide", gemini_decision.decide)
     if route == "jev":
         monkeypatch.setattr(phase_rank_bind, "_jev_of", lambda _state: JevBinder(ask=ask))
-    caplog.set_level(logging.INFO, logger="search.engine.region.phase_rank_bind")
+    caplog.set_level(logging.INFO, logger="dfo_apis.search.resolve.phase_rank_bind")
     state = _state([_CRS, _DAC2A], llm=_StubLLM(_reply(0, rated=(0, 1))), frame=_TO_UGANDA)
     state.deadline = None if left is None else time.monotonic() + left
 
@@ -2038,7 +2038,7 @@ def test_a_move_call_cut_while_waiting_for_a_slot_bills_nothing(
     monkeypatch.setattr(jev_client, "SEMAPHORES", LoopLocal())
     monkeypatch.setattr(jev_module, "call_ceiling", lambda ceiling, deadline: min(ceiling, 0.3))
     monkeypatch.setattr(phase_rank_bind, "_jev_of", lambda _state: JevBinder())
-    caplog.set_level(logging.INFO, logger="search.engine.region.phase_rank_bind")
+    caplog.set_level(logging.INFO, logger="dfo_apis.search.resolve.phase_rank_bind")
     state = _state([_CRS, _DAC2A], llm=_StubLLM(_reply(0, rated=(0, 1))), frame=_TO_UGANDA)
     state.deadline = time.monotonic() + 60.0
 

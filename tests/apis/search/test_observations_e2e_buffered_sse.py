@@ -22,12 +22,12 @@ from dfo_apis.search.models.doors.request import (
 from dfo_apis.search.models.spec.coverage import (
     CoverageExact,
 )
+from dfo_apis.search.resolve import materialise_step as region_materialise_step
+from dfo_apis.search.resolve import phase_answer as region_phase_answer
+from dfo_apis.search.resolve.observations import dispatch as preview_dispatch
 from dfo_apis.search.retrieval.materialise.standard import standard_option_coverage
 from dfo_data_tools.datacommons.graph.wire.facets import Facet as MaterialiseFacet
 from search.engine.core import resolve_async, resolve_events
-from search.engine.region import materialise_step as region_materialise_step
-from search.engine.region import phase_answer as region_phase_answer
-from search.engine.region.observations import dispatch as preview_dispatch
 from tests.apis.search.support._axis_doubles import (
     TOTAL_POPULATION_INDIA_FAMILY,
     axis_confirming_reader,
@@ -160,9 +160,9 @@ def test_include_observations_true_coverage_probe_also_uses_needs_dates_true(mon
     `LiveGraphClient` cache key matches and no duplicate POST is issued. Recording
     starts at `materialise()` to exclude the earlier existence-only probe.
     """
+    from dfo_apis.search.resolve import related_read
     from dfo_apis.search.retrieval.clients.graph import force_full_facets_var
     from dfo_apis.search.retrieval.graph_reads.related import NO_RELATED
-    from search.engine.region import related_read
 
     # The related-measures reads read summary facets of other StatVars, which the answer
     # never reads again (`related.read_related`), so they are left out.
@@ -229,7 +229,7 @@ def test_buffered_observations_fetch_overlaps_slot_options_coverage_probe(monkey
         return real_build_observations(*args, **kwargs)
 
     monkeypatch.setattr(
-        "search.engine.region.option_coverage.standard_option_coverage", _barrier_option_coverage
+        "dfo_apis.search.resolve.option_coverage.standard_option_coverage", _barrier_option_coverage
     )
     monkeypatch.setattr(preview_dispatch, "_build_observations", _barrier_build_observations)
 

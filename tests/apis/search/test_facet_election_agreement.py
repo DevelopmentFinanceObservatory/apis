@@ -22,6 +22,8 @@ from dfo_apis.search.models.spec.spec import Spec
 from dfo_apis.search.models.terms.grammar import TimeWindow
 from dfo_apis.search.reading.model_reads.extracted import DateRequest
 from dfo_apis.search.render.facts.departure_fact import DepartureFact
+from dfo_apis.search.resolve.pipeline import resolve_variable
+from dfo_apis.search.resolve.state import EngineOptions
 from dfo_apis.search.retrieval.materialise import role_resolve
 from dfo_apis.search.retrieval.materialise.role_scope import member_probes
 from dfo_apis.search.retrieval.plans.facet_policy import (
@@ -60,8 +62,6 @@ from dfo_data_tools.materialise.run.pipeline import materialise_preview
 from dfo_data_tools.materialise.run.request import MaterialisationRequest
 from dfo_data_tools.materialise.run.served_rows import select_member_facets
 from dfo_data_tools.materialise.vocabulary.window import RequestedWindow
-from search.engine.region.pipeline import resolve_variable
-from search.engine.region.state import EngineOptions
 from tests.apis.search import test_latest_projection_facet as latest_projection
 from tests.apis.search import test_place_scope_default as place_scope
 from tests.apis.search import test_role_bearing_pipeline_e2e as role_bearing

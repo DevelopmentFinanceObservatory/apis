@@ -413,7 +413,7 @@ class DatasetDeclaration:
     `label` is the name a sentence uses for the dataset. Its words must describe
     every row the table serves: a phrase the bind model leaves unplaced reads as
     applied when each of its words occurs in the answering table's label
-    (`search.engine.region.phase_rank_bind._names_answering_dataset`), so a label
+    (`dfo_apis.search.resolve.phase_rank_bind._names_answering_dataset`), so a label
     word true of only some rows would drop that qualifier with no refusal.
     `description` says in one plain sentence what the table measures. The bind
     menu's source slot shows it beside the label (`dfo_apis.search.binding.bind`). `opt_in`
@@ -497,7 +497,7 @@ class DatasetDeclaration:
     question named on a property its shape declares and has no departure that answers
     another question. It states `dataset_defaulted`, and `measure_not_applied` where its
     measure values differ from the first pass's
-    (`search.engine.region.pipeline._default_after_others`). So "gross disbursements to
+    (`dfo_apis.search.resolve.pipeline._default_after_others`). So "gross disbursements to
     Kenya in 2026" answers from IATI, and "aid to Kenya in 2026", which DAC2a reads as net
     ODA, answers from IATI's gross disbursements and says so. A window that overlaps a year the
     default covers, a request for the latest year and a part excluding the table keep the
@@ -1347,7 +1347,7 @@ class MeasurePartitionLabel:
     national income) states
     the noun's constraint values, and a shape of its population type every member of which
     includes another value on one of them is refused `variable_not_resolved` before bind
-    (`search.engine.region.admissibility`, rule 4).
+    (`dfo_apis.search.resolve.admissibility`, rule 4).
     """
 
     axis_values: tuple[tuple[str, str], ...]

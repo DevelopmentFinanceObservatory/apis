@@ -45,6 +45,15 @@ from dfo_apis.search.models.terms.identity import (
     IdentityFacetValueRequest,
     IdentityUnitRequest,
 )
+from dfo_apis.search.resolve.option_coverage import (
+    _build_and_enrich_entity_options,
+    _maybe_build_facet_options,
+    _stream_slot_options_events,
+    count_slot_options,
+)
+from dfo_apis.search.resolve.resubmit import resolve_spec_resubmit
+from dfo_apis.search.resolve.state import EngineOptions
+from dfo_apis.search.resolve.un_system import NO_LABELS
 from dfo_apis.search.retrieval.units.conversion_catalogue import (
     ConversionCatalogue,
     RecipeTables,
@@ -56,15 +65,6 @@ from dfo_data_tools.indexes.series_coverage.index import CoverageIndex
 from dfo_data_tools.indexes.series_coverage.schema import FacetMetadata, RoleNames
 from dfo_data_tools.materialise.facets.candidates import unit_currency_code
 from dfo_data_tools.materialise.rates.rate_tables import RateTableCache
-from search.engine.region.option_coverage import (
-    _build_and_enrich_entity_options,
-    _maybe_build_facet_options,
-    _stream_slot_options_events,
-    count_slot_options,
-)
-from search.engine.region.resubmit import resolve_spec_resubmit
-from search.engine.region.state import EngineOptions
-from search.engine.region.un_system import NO_LABELS
 from search.engine.same_shape import collapse_same_shape
 from search.engine.spec_build import RoleAxisFactInput
 from tests.apis.search.support._axis_doubles import axis_confirming_reader
@@ -526,7 +526,7 @@ def _stream(monkeypatch, slot_options, bindings, probed: list) -> dict[str, list
             for so in slot_options
         ]
 
-    monkeypatch.setattr("search.engine.region.option_coverage.standard_option_coverage", probe)
+    monkeypatch.setattr("dfo_apis.search.resolve.option_coverage.standard_option_coverage", probe)
     shape = ShapeDraft(
         shape_id="s",
         label="s",
@@ -831,7 +831,7 @@ def test_an_edit_the_index_decides_elects_the_index_family():
     Datasets mint does. Here that is the non-export credit flow's members."""
     from types import SimpleNamespace
 
-    from search.engine.region.promote_reread import _elected_members
+    from dfo_apis.search.resolve.promote_reread import _elected_members
 
     shape = identity_shape_for(
         pop_type_dcid="FinancialFlow",
@@ -865,10 +865,10 @@ def test_a_menu_counted_at_zero_for_every_option_is_left_uncounted(monkeypatch, 
     metadata, counting finds no series for any option. The answer still serves data, so
     the menus stay, uncounted, for the probe, and a warning names the drift."""
     monkeypatch.setattr(
-        "search.engine.region.option_coverage.RoleServedFilter.served",
+        "dfo_apis.search.resolve.option_coverage.RoleServedFilter.served",
         lambda self, member_facts: {},
     )
-    with caplog.at_level("WARNING", logger="search.engine.region.option_coverage"):
+    with caplog.at_level("WARNING", logger="dfo_apis.search.resolve.option_coverage"):
         spec = _resubmit(monkeypatch)
 
     assert set(_menu(spec, _MODALITY).values()) == {None}
@@ -890,7 +890,7 @@ def test_a_bound_root_whose_other_roots_serve_nothing_is_counted_without_drift(m
             for code in ("206", "207", "213")
         ),
     ]
-    with caplog.at_level("WARNING", logger="search.engine.region.option_coverage"):
+    with caplog.at_level("WARNING", logger="dfo_apis.search.resolve.option_coverage"):
         region = _crs_region(
             monkeypatch,
             bound={},
@@ -957,7 +957,7 @@ def test_only_a_menu_whose_options_members_carry_counts_as_drift(picks, current,
     that overlaps what the answer serves. When none carries any, as for a value another
     family's vocabulary lists, the menu serves nothing and is dropped. A bound root's menu
     of the other roots is disjoint from the bound value, so zero is a valid count."""
-    from search.engine.region.option_coverage import _drifted
+    from dfo_apis.search.resolve.option_coverage import _drifted
 
     fact = OptionServedFact(property=_FLOW, served={value: {} for value in picks})
 
@@ -973,8 +973,8 @@ _INSTRUMENT = "idsInstrument"
 
 def _instrument_pick(value: str, *roles: str):
     from dfo_apis.search.families.series.member_facts import IndexMemberFacts
+    from dfo_apis.search.resolve.option_coverage import _IndexPick
     from dfo_data_tools.indexes.code_index.model.types import StatVarRow
-    from search.engine.region.option_coverage import _IndexPick
 
     row = StatVarRow(
         dcid=f"Debt_{value}",
@@ -1003,19 +1003,19 @@ def test_a_pick_leaving_an_open_axis_undeclared_counts_no_series(monkeypatch, op
     no open axis both picks count."""
     from typing import cast
 
+    from dfo_apis.search.resolve.option_coverage import RoleServedFilter, option_axis_facts
     from dfo_apis.search.retrieval.plans.plan_kinds import PairPlan
-    from search.engine.region.option_coverage import RoleServedFilter, option_axis_facts
 
     picks = {
         "Bonds": _instrument_pick("Bonds", "debtor"),
         "Loans": _instrument_pick("Loans", "creditor", "debtor"),
     }
     monkeypatch.setattr(
-        "search.engine.region.option_coverage._index_option_picks",
+        "dfo_apis.search.resolve.option_coverage._index_option_picks",
         lambda query, prop, values: {value: picks[value] for value in values},
     )
     monkeypatch.setattr(
-        "search.engine.region.option_coverage.RoleServedFilter.served",
+        "dfo_apis.search.resolve.option_coverage.RoleServedFilter.served",
         lambda self, member_facts: {sv: _served(**{sv: 1}) for sv in member_facts},
     )
     shape = ShapeDraft(

@@ -8,10 +8,10 @@ from __future__ import annotations
 import pytest
 
 from dfo_apis.search.families.shape import ShapeDraft, is_role_bearing
+from dfo_apis.search.resolve.availability import read_menu_availability
 from dfo_apis.search.retrieval.materialise.dispatch import materialise
 from dfo_apis.search.retrieval.materialise.role_resolve import graph_confirm_resolve
 from dfo_data_tools.datacommons.graph.wire.facets import Facet
-from search.engine.region.availability import read_menu_availability
 from tests.apis.search.support._fake_coverage import empty_coverage_snapshot
 from tests.apis.search.support._fake_sdmx import FakeSdmxClient
 from tests.fixtures import FakeGraph

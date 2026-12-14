@@ -33,11 +33,11 @@ from dfo_apis.search.models.terms.vocab import (
 )
 from dfo_apis.search.reading.model_reads.extract import _EXTRACTION_SYSTEM_PROMPT, Extraction
 from dfo_apis.search.reading.model_reads.quantity_read import QuantityOutput
+from dfo_apis.search.resolve.result import RegionResult
 from dfo_apis.search.runtime.config import settings
 from dfo_apis.search.runtime.errors import EngineInputError, GraphInfraError
 from search.engine.conjoin import BINDING_FOLDED, VARIABLES_CLAMPED, combine_regions
 from search.engine.envelope import now_ms
-from search.engine.region.result import RegionResult
 from search.engine.spec_build import build_spec
 from tests.apis.search.support._binders import elected_reply
 from tests.apis.search.support._builders import (

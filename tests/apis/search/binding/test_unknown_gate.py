@@ -11,8 +11,8 @@ import pytest
 
 from dfo_apis.search.binding.bind import _UniversalBindOutput
 from dfo_apis.search.reading.model_reads.quantity_read import QuantityOutput
-from search.engine.region.pipeline import resolve_variable
-from search.engine.region.result import RegionResult
+from dfo_apis.search.resolve.pipeline import resolve_variable
+from dfo_apis.search.resolve.result import RegionResult
 from tests.apis.search.support._fake_coverage import empty_coverage_snapshot
 from tests.apis.search.support._fake_sdmx import FakeSdmxClient
 from tests.apis.search.support._quantity import NO_QUANTITY

@@ -22,6 +22,7 @@ from dfo_apis.search.models.doors.response import (
     Unsupported,
     UnsupportedPart,
 )
+from dfo_apis.search.resolve.result import RegionResult
 from dfo_data_tools.indexes.skills_index.types import SkillsIndex
 from search.engine.assemble import (
     SKILLS_INDEX_UNAVAILABLE,
@@ -36,7 +37,6 @@ from search.engine.envelope import (
     now_ms,
     skills_index_incomplete_warning,
 )
-from search.engine.region.result import RegionResult
 from tests.apis.search.support._builders import conjoin_spec as _spec
 from tests.apis.search.support._conjoin_fixtures import PERSON_SHAPE, region_result
 from tests.data_tools.indexes.skills_index.conftest import FakeSkillsGraph, skill_node

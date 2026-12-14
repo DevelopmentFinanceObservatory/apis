@@ -5,8 +5,8 @@ from __future__ import annotations
 import pytest
 
 from dfo_apis.search.families.shape import ShapeDraft
+from dfo_apis.search.resolve.observations.entities import _observation_entities
 from dfo_data_tools.datacommons.graph.wire.facets import parse_ordered_facets
-from search.engine.region.observations.entities import _observation_entities
 
 pytestmark = pytest.mark.usefixtures(
     "_held_families_read_off_the_loop",

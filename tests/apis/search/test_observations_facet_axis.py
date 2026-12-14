@@ -21,18 +21,18 @@ from dfo_apis.search.models.terms.identity import (
     IdentityUnitRequest,
 )
 from dfo_apis.search.render.observations import series_facet_map
-from dfo_apis.search.runtime.errors import GraphInfraError
-from dfo_data_tools.datacommons.graph.wire.facets import Facet
-from search.engine.region.facet_probe import facet_probe
-from search.engine.region.facets import (
+from dfo_apis.search.resolve.facet_probe import facet_probe
+from dfo_apis.search.resolve.facets import (
     _resolved_facets,
 )
-from search.engine.region.option_coverage import (
+from dfo_apis.search.resolve.option_coverage import (
     _facet_options,
     _maybe_build_facet_options,
 )
-from search.engine.region.resubmit_request import _facet_filter_from_bindings
-from search.engine.region.result import FacetAxisFilter
+from dfo_apis.search.resolve.resubmit_request import _facet_filter_from_bindings
+from dfo_apis.search.resolve.result import FacetAxisFilter
+from dfo_apis.search.runtime.errors import GraphInfraError
+from dfo_data_tools.datacommons.graph.wire.facets import Facet
 from tests.apis.search.support._fake_coverage import empty_coverage_snapshot
 from tests.apis.search.support._harness import build_observations_planned
 from tests.apis.search.support._observations_doubles import (

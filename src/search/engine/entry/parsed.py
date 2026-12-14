@@ -40,6 +40,11 @@ from dfo_apis.search.reading.words.role_text import (
     party_for_text,
 )
 from dfo_apis.search.reading.words.time_bind import parse_time_text, time_window_defaulted_warning
+from dfo_apis.search.resolve.composite_answer import ComponentReads
+from dfo_apis.search.resolve.place_options import PlaceOptionsPool, replayed_place_options
+from dfo_apis.search.resolve.refs import confirm_dcids_present
+from dfo_apis.search.resolve.result import RegionResult, any_degraded, with_entity_words
+from dfo_apis.search.resolve.sentence_events import answer_events
 from dfo_apis.search.retrieval.clients.graph import EngineGraphClient
 from dfo_apis.search.retrieval.clients.sdmx import EngineSdmxClient
 from dfo_apis.search.retrieval.graph_reads.interpret import PinnedResolved
@@ -85,11 +90,6 @@ from search.engine.fanout import (
     restated_sources,
 )
 from search.engine.options.population_memo import OptionsPopulationMemo
-from search.engine.region.composite_answer import ComponentReads
-from search.engine.region.place_options import PlaceOptionsPool, replayed_place_options
-from search.engine.region.refs import confirm_dcids_present
-from search.engine.region.result import RegionResult, any_degraded, with_entity_words
-from search.engine.region.sentence_events import answer_events
 from search.engine.response_cache_flow import CacheScope
 from search.engine.sources.wire import listed_sources
 

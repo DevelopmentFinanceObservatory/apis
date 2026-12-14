@@ -10,8 +10,8 @@ from dfo_apis.search.models.terms.identity import (
     IdentityFacetValueRequest,
     IdentityUnitRequest,
 )
+from dfo_apis.search.resolve.resubmit_request import _facet_filter_from_bindings
 from dfo_data_tools.datacommons.graph.wire.facets import Facet
-from search.engine.region.resubmit_request import _facet_filter_from_bindings
 from tests.fixtures import FakeGraph
 
 pytestmark = pytest.mark.usefixtures(

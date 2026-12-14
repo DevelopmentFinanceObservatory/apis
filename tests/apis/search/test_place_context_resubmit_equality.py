@@ -57,8 +57,7 @@ from dfo_apis.search.models.spec.spec import NearestRealSpec, Spec
 from dfo_apis.search.models.terms.grammar import TimeWindow
 from dfo_apis.search.reading.model_reads.extracted import DateRequest
 from dfo_apis.search.reading.model_reads.quantity_read import QuantityOutput
-from dfo_data_tools.materialise.reads.place_scope import DefaultPlaceScope, scope_of_places
-from search.engine.region import (
+from dfo_apis.search.resolve import (
     candidate_grounding,
     grounding,
     phase_answer,
@@ -66,12 +65,13 @@ from search.engine.region import (
     promote_finalize,
     promote_ground,
 )
-from search.engine.region.pipeline import resolve_variable
-from search.engine.region.resubmit import (
+from dfo_apis.search.resolve.pipeline import resolve_variable
+from dfo_apis.search.resolve.resubmit import (
     resolve_spec_resubmit,
 )
-from search.engine.region.result import RegionResult
-from search.engine.region.state import EngineOptions
+from dfo_apis.search.resolve.result import RegionResult
+from dfo_apis.search.resolve.state import EngineOptions
+from dfo_data_tools.materialise.reads.place_scope import DefaultPlaceScope, scope_of_places
 from tests.apis.search import test_first_answer_place_scenarios as scenarios
 from tests.apis.search.support._binders import elected_reply
 from tests.apis.search.support._fake_coverage import FakeCoverageService, build_coverage_index

@@ -26,6 +26,15 @@ from dfo_apis.search.models.terms.identity import (
     IdentityFacetValueRequest,
     IdentityUnitRequest,
 )
+from dfo_apis.search.resolve import candidate_grounding
+from dfo_apis.search.resolve.candidate_grounding import _prepare_candidate_context
+from dfo_apis.search.resolve.candidates import _Candidate
+from dfo_apis.search.resolve.convertibility import survivor_declared_roles
+from dfo_apis.search.resolve.phase_answer import _decide_bound_unit_convertibility
+from dfo_apis.search.resolve.place_context import PlaceContext, place_context
+from dfo_apis.search.resolve.promote_ground import _decide_unit_convertibility
+from dfo_apis.search.resolve.promote_state import _PromoteState
+from dfo_apis.search.resolve.state import ResolveState
 from dfo_apis.search.retrieval.materialise.dispatch import materialise
 from dfo_apis.search.retrieval.materialise.results import Materialised
 from dfo_data_tools.materialise.conversion.member_conversion import decide_member_conversion
@@ -33,15 +42,6 @@ from dfo_data_tools.materialise.facets.selection import FacetSelection
 from dfo_data_tools.materialise.rates.recipes import RecipeNotDeclaredError
 from dfo_data_tools.materialise.run.request import MaterialisationRequest
 from dfo_data_tools.materialise.vocabulary.errors import MaterialisationError
-from search.engine.region import candidate_grounding
-from search.engine.region.candidate_grounding import _prepare_candidate_context
-from search.engine.region.candidates import _Candidate
-from search.engine.region.convertibility import survivor_declared_roles
-from search.engine.region.phase_answer import _decide_bound_unit_convertibility
-from search.engine.region.place_context import PlaceContext, place_context
-from search.engine.region.promote_ground import _decide_unit_convertibility
-from search.engine.region.promote_state import _PromoteState
-from search.engine.region.state import ResolveState
 from tests.apis.search.support._builders import flow_place_roles, place_sets
 from tests.apis.search.support._fake_coverage import empty_coverage_snapshot
 from tests.apis.search.support._fake_sdmx import FakeSdmxClient
@@ -105,7 +105,7 @@ def captured(monkeypatch: pytest.MonkeyPatch) -> list[MaterialisationRequest]:
         requests.extend(group)
         raise _StopAfterRequest
 
-    monkeypatch.setattr("search.engine.region.convertibility.decide_group_unit", _capture)
+    monkeypatch.setattr("dfo_apis.search.resolve.convertibility.decide_group_unit", _capture)
     return requests
 
 
@@ -353,7 +353,7 @@ def _role_currency_decision(
         decide_member_conversion(request=request, selections=selections, graph=graph)
         return (selections,)
 
-    monkeypatch.setattr("search.engine.region.convertibility.decide_group_unit", _decide)
+    monkeypatch.setattr("dfo_apis.search.resolve.convertibility.decide_group_unit", _decide)
     twin_shape = twin_shape_draft(twin_nodes(), [TOTAL, BY_CREDITOR])
     total = materialise(
         twin_shape,

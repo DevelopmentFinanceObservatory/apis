@@ -22,14 +22,14 @@ import pytest
 from dfo_apis.search.families.values.bound_values import served_members
 from dfo_apis.search.models.doors.request import ResubmitIdentityPayload
 from dfo_apis.search.models.terms.identity import BaseIdentity
+from dfo_apis.search.resolve import promote_shape
+from dfo_apis.search.resolve.resubmit import resolve_spec_resubmit
+from dfo_apis.search.resolve.state import EngineOptions
 from dfo_apis.search.runtime.config import settings
 from dfo_data_tools.indexes.code_index.model.composites import component_identities, table_identity
 from dfo_data_tools.indexes.code_index.model.declarations import COMPOSITES
 from dfo_data_tools.indexes.code_index.model.shared import get_index
 from dfo_data_tools.indexes.series_coverage.schema import ABSENT_ENTITY, RoleNames
-from search.engine.region import promote_shape
-from search.engine.region.resubmit import resolve_spec_resubmit
-from search.engine.region.state import EngineOptions
 from tests.apis.datasets._graph_doubles import FakeMintGraphReader
 from tests.apis.search.support._axis_doubles import (
     AxisConfirmingGraphReader,

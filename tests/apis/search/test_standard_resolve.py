@@ -15,6 +15,8 @@ from dfo_apis.search.models.terms.grammar import TimeWindow
 from dfo_apis.search.reading.model_reads.extracted import DateRequest, dates_to_request
 from dfo_apis.search.reading.model_reads.quantity_read import QuantityOutput
 from dfo_apis.search.reading.words.time_bind import parse_time_text
+from dfo_apis.search.resolve.facets import FilteredAnswer
+from dfo_apis.search.resolve.trailing import settle_trailing
 from dfo_apis.search.retrieval.materialise import standard_members
 from dfo_apis.search.retrieval.materialise.dispatch import (
     materialise,
@@ -36,8 +38,6 @@ from dfo_apis.search.runtime.errors import GraphInfraError
 from dfo_apis.search.scope.state import ScopeState
 from dfo_data_tools.indexes.code_index.model.types import DeclaredDefault
 from search.engine.conjoin import assemble_region
-from search.engine.region.facets import FilteredAnswer
-from search.engine.region.trailing import settle_trailing
 from tests.apis.search.support._binders import elected_reply
 from tests.apis.search.support._fake_coverage import empty_coverage_snapshot
 from tests.apis.search.support._fake_sdmx import FakeSdmxClient
@@ -487,8 +487,8 @@ def _resolve_unemployment(
     dropped."""
     import asyncio
 
-    from search.engine.region import phase_election
-    from search.engine.region.pipeline import resolve_variable
+    from dfo_apis.search.resolve import phase_election
+    from dfo_apis.search.resolve.pipeline import resolve_variable
 
     detect_query = "unemployment rate"
     graph = graph or _unemployment_graph()
@@ -567,8 +567,8 @@ class TestUnrealisableValuesUnbound:
         return beside it."""
         from dfo_apis.search.models.parts.envelope import Warning
         from dfo_apis.search.reading.matches.qualifier_match import QualifierMatch
+        from dfo_apis.search.resolve import phase_rank_bind
         from search.engine.assemble import _surviving_qualifier_warnings
-        from search.engine.region import phase_rank_bind
 
         phrase = "for women"
         match_query_qualifiers = phase_rank_bind._match_query_qualifiers
@@ -608,7 +608,7 @@ class TestUnrealisableValuesUnbound:
         """An alternate binds what a question electing it binds, and no member of the
         male-only family holds Female. An alternate states no departure, so it is dropped
         where an election would unbind the value."""
-        from search.engine.region.candidates import _Alternate, _materialise_alt_shapes
+        from dfo_apis.search.resolve.candidates import _Alternate, _materialise_alt_shapes
         from tests.apis.search.support._builders import bound_place_context, subject_place_roles
 
         results, unsupported, _consulted = _materialise_alt_shapes(
@@ -644,8 +644,8 @@ class TestUnrealisableValuesUnbound:
         """A resubmit posts gender=Male and residence=Urban over male-rural and
         female-rural. Both members contradict urban and one also male, so the resubmit
         unbinds residence alone, requiring it with its departure, and keeps Male."""
-        from search.engine.region.state import CodeRule, Requirement
-        from search.engine.region.unrealisable import unbind_posted
+        from dfo_apis.search.resolve.state import CodeRule, Requirement
+        from dfo_apis.search.resolve.unrealisable import unbind_posted
 
         members = {
             _MALE_RURAL_SV: _two_axis_arcs(gender="Male", residence="Rural"),
@@ -694,8 +694,8 @@ class TestUnrealisableValuesUnbound:
         flags the male-rural read, as the text doors do, where the resubmit answered
         definite with a `measure_not_applied` departure. A posted value with no name still
         refuses, named by its dcid."""
-        from search.engine.region import promote_reread, resubmit_promote
-        from search.engine.region.promote_bindings import _phase_build_bindings
+        from dfo_apis.search.resolve import promote_reread, resubmit_promote
+        from dfo_apis.search.resolve.promote_bindings import _phase_build_bindings
 
         members = {
             _MALE_RURAL_SV: _two_axis_arcs(gender="Male", residence="Rural"),
@@ -734,7 +734,7 @@ class TestUnrealisableValuesUnbound:
         and every member stands, male-rural first. Its Male is not the posted Female, so
         the resubmit refuses on Female, and on the Urban it filtered out, where it
         answered definite under Male."""
-        from search.engine.region import promote_reread
+        from dfo_apis.search.resolve import promote_reread
 
         members = {
             _MALE_RURAL_SV: _two_axis_arcs(gender="Male", residence="Rural"),
@@ -756,7 +756,7 @@ class TestUnrealisableValuesUnbound:
         """A resubmit posts gender=Male and residence {Rural, Urban} over male-rural and
         male-peri-urban. Male holds; the set keeps Rural and filters out Urban, which no
         member carries, so the resubmit refuses on Urban where it dropped it silently."""
-        from search.engine.region import promote_reread
+        from dfo_apis.search.resolve import promote_reread
 
         members = {
             _MALE_RURAL_SV: _two_axis_arcs(gender="Male", residence="Rural"),
@@ -857,7 +857,7 @@ def _resubmit_unemployment(posted: dict[str, str | list[str]], members: dict[str
     """Resubmit an unemployment identity posting `posted` values on their properties, a
     list as a set binding, over `members`."""
     from dfo_apis.search.models.doors.request import ResubmitIdentityPayload
-    from search.engine.region.resubmit import resolve_spec_resubmit
+    from dfo_apis.search.resolve.resubmit import resolve_spec_resubmit
     from tests.apis.search.support._base_identity import make_identity, subject_entity
     from tests.apis.search.support._builders import binding_set_slot, value_slot
 
@@ -1936,8 +1936,8 @@ class TestFamilyTotalAbsentWarning:
             FAMILY_TOTAL_ABSENT,
             MEMBERSHIP_UNVERIFIED,
         )
-        from search.engine.region.resubmit import resolve_spec_resubmit
-        from search.engine.region.state import EngineOptions
+        from dfo_apis.search.resolve.resubmit import resolve_spec_resubmit
+        from dfo_apis.search.resolve.state import EngineOptions
         from tests.apis.search.support._harness import member_walk_reader
 
         members = _un_family_with_total()
@@ -1988,9 +1988,9 @@ class TestFamilyTotalAbsentWarning:
 
         from dfo_apis.search.models.doors.request import ResubmitIdentityPayload
         from dfo_apis.search.models.parts.warning_codes import FAMILY_TOTAL_ABSENT
-        from search.engine.region.pipeline import resolve_variable
-        from search.engine.region.resubmit import resolve_spec_resubmit
-        from search.engine.region.state import EngineOptions
+        from dfo_apis.search.resolve.pipeline import resolve_variable
+        from dfo_apis.search.resolve.resubmit import resolve_spec_resubmit
+        from dfo_apis.search.resolve.state import EngineOptions
         from tests.apis.search.support._harness import member_walk_reader
 
         female_neonatal = "undata/unicef/CME_MR.AGE--M0__SEX--F"
@@ -2096,7 +2096,7 @@ class TestFamilyTotalAbsentWarning:
         ],
     )
     def test_the_message_names_the_total_only_when_the_family_holds_one(self, fact, message):
-        from search.engine.region.materialise_step import resubmit_family_total_absent_departure
+        from dfo_apis.search.resolve.materialise_step import resubmit_family_total_absent_departure
 
         labels = {"total": "Total", "shown": "Shown", "country/TCD": "Chad"}
 
@@ -2156,7 +2156,7 @@ def resolve_child_mortality_in_chad(members: dict[str, dict], *, with_data: tupl
     """Resolve "child mortality rate" in Chad with age and sex left unbound."""
     import asyncio
 
-    from search.engine.region.pipeline import resolve_variable
+    from dfo_apis.search.resolve.pipeline import resolve_variable
 
     detect_query = "child mortality rate"
     graph = _chad_graph(members, with_data=with_data)
@@ -2927,7 +2927,7 @@ class TestBreakdownDecision:
         """The query's qualifier matches are keyed by the vocabulary each menu shape was read
         in, so a shape whose sector slot a decision left out still finds them, and reads a
         sector code as one its answer leaves unapplied."""
-        from search.engine.region.state import shape_vocabulary
+        from dfo_apis.search.resolve.state import shape_vocabulary
 
         shape = _activity_shape(bind_catalogue)
         narrowed = replace(
@@ -3194,8 +3194,8 @@ class TestNamedMemberBinding:
         phrase that names one member."""
         from dfo_apis.search.families.values.measure_election import RoleKeys
         from dfo_apis.search.models.doors.request import Operation
+        from dfo_apis.search.resolve.phase_rank_bind import _open_operation_slots
         from dfo_apis.search.retrieval.materialise.standard_members import bind_named_member_values
-        from search.engine.region.phase_rank_bind import _open_operation_slots
 
         shape = _named_shape(
             {
@@ -3238,8 +3238,8 @@ class TestNamedMemberBinding:
         from dfo_apis.search.families.shape import SlotKeyDraft
         from dfo_apis.search.families.values.measure_election import RoleKeys
         from dfo_apis.search.models.doors.request import Operation
+        from dfo_apis.search.resolve.phase_rank_bind import operation_slot_phrases
         from dfo_apis.search.retrieval.materialise.standard_members import bind_named_member_values
-        from search.engine.region.phase_rank_bind import operation_slot_phrases
 
         modality = {"crsCooperationModality": "CRSCooperationModalityC01"}
         shape = _named_shape(
@@ -3332,7 +3332,7 @@ def _resolve_gdp(
     member alone by default."""
     import asyncio
 
-    from search.engine.region.pipeline import resolve_variable
+    from dfo_apis.search.resolve.pipeline import resolve_variable
 
     _hold_activity_family(bind_catalogue, arcs)
     graph = _activity_graph(arcs, {place: dcid}, recalled and {variable: recalled})

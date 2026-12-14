@@ -7,7 +7,7 @@ from __future__ import annotations
 import pytest
 
 from dfo_apis.search.models.doors.request import ResubmitIdentityPayload
-from search.engine.region.resubmit import resolve_spec_resubmit
+from dfo_apis.search.resolve.resubmit import resolve_spec_resubmit
 from tests.apis.search.support._base_identity import make_identity
 from tests.apis.search.support._builders import value_slot as _value_slot
 from tests.apis.search.support._fake_coverage import empty_coverage_snapshot

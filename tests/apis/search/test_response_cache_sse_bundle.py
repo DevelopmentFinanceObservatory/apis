@@ -37,6 +37,10 @@ from dfo_apis.search.models.doors.request import (
 from dfo_apis.search.models.parts.envelope import (
     Warning,
 )
+from dfo_apis.search.resolve import option_coverage, pipeline, place_options
+from dfo_apis.search.resolve.observations import dispatch as obs_dispatch
+from dfo_apis.search.resolve.place_options import PlaceOptionsPool
+from dfo_apis.search.resolve.result import RegionResult
 from dfo_apis.search.runtime.degraded_reads import (
     DegradedReads,
     fail_open_reads,
@@ -54,10 +58,6 @@ from search.engine.options import surface
 from search.engine.options.options_response_cache import OptionsResponseCache
 from search.engine.options.population_memo import PopulationInFlight
 from search.engine.options.surface import ComputedOptions
-from search.engine.region import option_coverage, pipeline, place_options
-from search.engine.region.observations import dispatch as obs_dispatch
-from search.engine.region.place_options import PlaceOptionsPool
-from search.engine.region.result import RegionResult
 from search.engine.response_cache_keys import is_bundle_storable
 from search.eval.cases import Case, load_cases
 from search.eval.runner import build_request

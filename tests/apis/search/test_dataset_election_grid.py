@@ -140,6 +140,60 @@ from dfo_apis.search.reading.matches.qualifier_match import (
 )
 from dfo_apis.search.reading.matches.quantity import quantity_requirement
 from dfo_apis.search.reading.words.role_text import DoorRole
+from dfo_apis.search.resolve import option_coverage as option_coverage_module
+from dfo_apis.search.resolve import phase_election as phase_election_module
+from dfo_apis.search.resolve import phase_rank_bind as phase_rank_bind_module
+from dfo_apis.search.resolve import related_read as related_read_module
+from dfo_apis.search.resolve.alternate_guard import AlternateJudge, inadmissible_reason, query_pins
+from dfo_apis.search.resolve.arcs import standard_bindings_from_arcs
+from dfo_apis.search.resolve.candidates import walk_alternate
+from dfo_apis.search.resolve.grounding import _ground_answer
+from dfo_apis.search.resolve.option_coverage import (
+    RoleServedFilter,
+    _maybe_enrich_slot_options,
+    option_axis_facts,
+)
+from dfo_apis.search.resolve.phase_election import (
+    _install,
+    _install_repaired,
+    _phase_settle,
+    _settle_repair,
+    judge_coverage,
+    settle_shape,
+)
+from dfo_apis.search.resolve.phase_rank_bind import (
+    _dataset_candidates,
+    _out_of_scope_records,
+    _phase_prune_and_rank,
+    _resolve_query_qualifiers,
+    _stray_requirements,
+    _undeclared_qualifiers,
+    _unheld_bound_codes,
+)
+from dfo_apis.search.resolve.phase_shared import settle_unjudged_refusal
+from dfo_apis.search.resolve.place_context import empty_place_context
+from dfo_apis.search.resolve.place_roles import (
+    PlaceAssignment,
+    bind_place_roles,
+    bound_after_election,
+    lacks_query_axis,
+    placed_roles,
+)
+from dfo_apis.search.resolve.related_read import start_answer_related_read
+from dfo_apis.search.resolve.requirements import judge
+from dfo_apis.search.resolve.result import RegionResult
+from dfo_apis.search.resolve.sentence_events import _build_shape_event
+from dfo_apis.search.resolve.state import (
+    Requirement,
+    ResolveState,
+    ValueRule,
+    code_requirement,
+    shape_vocabulary,
+    unapplied_departure,
+    unjudged_requirement,
+    with_requirement,
+)
+from dfo_apis.search.resolve.unrealisable import unbind_unrealisable
 from dfo_apis.search.retrieval.clients.graph import EngineGraphClient
 from dfo_apis.search.retrieval.clients.sdmx import EngineSdmxClient
 from dfo_apis.search.retrieval.graph_reads.interpret import Recall
@@ -191,60 +245,6 @@ from dfo_data_tools.materialise.facets.candidates import ElectedDataset
 from dfo_data_tools.platform.vocabulary.roles import RoleAxis
 from search.engine.conjoin import _unbound_terms
 from search.engine.options.population import options_population
-from search.engine.region import option_coverage as option_coverage_module
-from search.engine.region import phase_election as phase_election_module
-from search.engine.region import phase_rank_bind as phase_rank_bind_module
-from search.engine.region import related_read as related_read_module
-from search.engine.region.alternate_guard import AlternateJudge, inadmissible_reason, query_pins
-from search.engine.region.arcs import standard_bindings_from_arcs
-from search.engine.region.candidates import walk_alternate
-from search.engine.region.grounding import _ground_answer
-from search.engine.region.option_coverage import (
-    RoleServedFilter,
-    _maybe_enrich_slot_options,
-    option_axis_facts,
-)
-from search.engine.region.phase_election import (
-    _install,
-    _install_repaired,
-    _phase_settle,
-    _settle_repair,
-    judge_coverage,
-    settle_shape,
-)
-from search.engine.region.phase_rank_bind import (
-    _dataset_candidates,
-    _out_of_scope_records,
-    _phase_prune_and_rank,
-    _resolve_query_qualifiers,
-    _stray_requirements,
-    _undeclared_qualifiers,
-    _unheld_bound_codes,
-)
-from search.engine.region.phase_shared import settle_unjudged_refusal
-from search.engine.region.place_context import empty_place_context
-from search.engine.region.place_roles import (
-    PlaceAssignment,
-    bind_place_roles,
-    bound_after_election,
-    lacks_query_axis,
-    placed_roles,
-)
-from search.engine.region.related_read import start_answer_related_read
-from search.engine.region.requirements import judge
-from search.engine.region.result import RegionResult
-from search.engine.region.sentence_events import _build_shape_event
-from search.engine.region.state import (
-    Requirement,
-    ResolveState,
-    ValueRule,
-    code_requirement,
-    shape_vocabulary,
-    unapplied_departure,
-    unjudged_requirement,
-    with_requirement,
-)
-from search.engine.region.unrealisable import unbind_unrealisable
 from search.engine.spec_build import build_slot, pair_slot_drafts, with_served_provenance
 from tests.apis.datasets._graph_doubles import FakeMintGraphReader
 from tests.apis.datasets._member_bounds import mint_bounds

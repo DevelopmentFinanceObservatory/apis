@@ -5,8 +5,8 @@ from __future__ import annotations
 import pytest
 
 from dfo_apis.search.models.doors.request import ResubmitIdentityPayload
-from search.engine.region.resubmit import resolve_spec_resubmit
-from search.engine.region.state import EngineOptions
+from dfo_apis.search.resolve.resubmit import resolve_spec_resubmit
+from dfo_apis.search.resolve.state import EngineOptions
 from tests.apis.search.support._axis_doubles import (
     TOTAL_POPULATION_INDIA_FAMILY,
     axis_confirming_reader,

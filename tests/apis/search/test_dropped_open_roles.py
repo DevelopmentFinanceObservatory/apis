@@ -7,7 +7,7 @@ import pytest
 
 from dfo_apis.search.models.parts.warning_codes import QUERY_QUALIFIER_DROPPED
 from dfo_apis.search.models.terms.entity import EntityGroup
-from search.engine.region.result import RegionResult, with_dropped_open_roles
+from dfo_apis.search.resolve.result import RegionResult, with_dropped_open_roles
 from tests.apis.search.support._assemble_fixtures import make_spec
 
 pytestmark = pytest.mark.usefixtures(

@@ -24,16 +24,16 @@ from dfo_apis.search.reading.matches.qualifier_match import (
     TextReading,
     read_by_vocabulary,
 )
+from dfo_apis.search.resolve.phase_rank_bind import (
+    _match_query_qualifiers,
+    _QueryQualifiers,
+    _read_sources,
+)
 from dfo_data_tools.indexes.code_index.model.query import CodeIndex
 from dfo_data_tools.indexes.code_index.model.shared import get_index, get_measure_index
 from dfo_data_tools.indexes.code_index.model.types import MeasureIndex
 from dfo_data_tools.indexes.code_index.views.members import FamilyQuery
 from dfo_data_tools.indexes.statvar_members.types import FiveTuple
-from search.engine.region.phase_rank_bind import (
-    _match_query_qualifiers,
-    _QueryQualifiers,
-    _read_sources,
-)
 
 
 def index_slot_properties(

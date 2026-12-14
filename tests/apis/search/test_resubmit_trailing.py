@@ -21,13 +21,13 @@ from dfo_apis.search.models.doors.request import (
     ResubmitIdentityEntry,
     ResubmitIdentityPayload,
 )
+from dfo_apis.search.resolve import option_coverage as _events_mod
+from dfo_apis.search.resolve.facet_probe import facet_probe
+from dfo_apis.search.resolve.resubmit import resolve_spec_resubmit
+from dfo_apis.search.resolve.result import RegionResult
+from dfo_apis.search.resolve.state import EngineOptions
 from search.engine.core import resolve_events
 from search.engine.enrichment import _launch_trailing_tasks
-from search.engine.region import option_coverage as _events_mod
-from search.engine.region.facet_probe import facet_probe
-from search.engine.region.resubmit import resolve_spec_resubmit
-from search.engine.region.result import RegionResult
-from search.engine.region.state import EngineOptions
 from tests.apis.search.support._base_identity import (
     make_identity,
     subject_entity,

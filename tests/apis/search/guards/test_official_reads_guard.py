@@ -42,9 +42,9 @@ _SITES = {
     ("src/dfo_apis/search/retrieval/clients/sdmx.py", "data"),
     ("src/dfo_apis/search/retrieval/clients/sdmx_cache.py", "role_series"),
     ("src/dfo_apis/search/retrieval/clients/materialise_sdmx_cache.py", "stream_data_batches"),
-    ("src/search/engine/region/observations/bulk_pair_reads.py", "stream_data_batches"),
+    ("src/dfo_apis/search/resolve/observations/bulk_pair_reads.py", "stream_data_batches"),
     # Search's preview read, wrapped in `official_role_series`.
-    ("src/search/engine/region/observations/bulk_role_series.py", "role_series"),
+    ("src/dfo_apis/search/resolve/observations/bulk_role_series.py", "role_series"),
 }
 
 
@@ -74,7 +74,7 @@ def test_every_sdmx_observation_read_is_a_reviewed_site():
 
 def test_the_preview_read_is_wrapped_in_the_official_filter():
     """The preview's `role_series` call is an argument of `official_role_series`."""
-    path = _ROOT / "src/search/engine/region/observations/bulk_role_series.py"
+    path = _ROOT / "src/dfo_apis/search/resolve/observations/bulk_role_series.py"
     tree = ast.parse(path.read_text())
     wrapped = [
         node

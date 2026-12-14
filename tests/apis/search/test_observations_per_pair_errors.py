@@ -6,11 +6,12 @@ from unittest.mock import patch
 
 import pytest
 
-import search.engine.region.observations.fetch as region_fetch
+import dfo_apis.search.resolve.observations.fetch as region_fetch
 from dfo_apis.search.models.parts.warning_codes import (
     OBSERVATIONS_NO_MATCHING_SOURCE,
     OBSERVATIONS_PROBE_FAILED,
 )
+from dfo_apis.search.resolve.result import FacetAxisFilter
 from dfo_data_tools.datacommons.graph.wire.facets import Facet as MaterialiseFacet
 from dfo_data_tools.materialise.vocabulary.errors import (
     DefaultFacetUndefinedError,
@@ -18,7 +19,6 @@ from dfo_data_tools.materialise.vocabulary.errors import (
     MaterialisationUsageError,
     UpstreamResponseError,
 )
-from search.engine.region.result import FacetAxisFilter
 from tests.apis.search.support._fake_coverage import empty_coverage_snapshot
 from tests.apis.search.support._harness import (
     ObsFacetFixture,

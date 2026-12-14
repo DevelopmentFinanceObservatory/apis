@@ -14,8 +14,8 @@ from dfo_apis.search.families.values.slot_drafts import SlotBindingDraft
 from dfo_apis.search.models.parts.warning_codes import ENTITY_LABEL_UNRESOLVED
 from dfo_apis.search.models.spec.spec_id import compute_spec_id
 from dfo_apis.search.models.terms.grammar import BindingSet, BindingUnbound, BindingValue
-from search.engine.region import grounding as grounding_module
-from search.engine.region.grounding import _build_entity, _ground_answer
+from dfo_apis.search.resolve import grounding as grounding_module
+from dfo_apis.search.resolve.grounding import _build_entity, _ground_answer
 from tests.apis.search.support._base_identity import PERSON_COUNT_SHAPE
 from tests.data_tools.datacommons.graph.lone_name_mixer import lone_name_client
 from tests.fixtures import FakeGraph

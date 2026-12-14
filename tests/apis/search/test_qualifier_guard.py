@@ -32,6 +32,51 @@ from dfo_apis.search.reading.matches.qualifier_match import QualifierMatch
 from dfo_apis.search.reading.matches.quantity import NamedDenominator
 from dfo_apis.search.reading.words.function_words import FUNCTION_WORDS
 from dfo_apis.search.reading.words.role_text import DoorRole
+from dfo_apis.search.resolve.phase_answer import _assemble_carve_outs
+from dfo_apis.search.resolve.phase_election import (
+    _install,
+    _install_repaired,
+    _settle_repair,
+    judge_coverage,
+    settle_shape,
+)
+from dfo_apis.search.resolve.phase_rank_bind import (
+    _coverage_reading,
+    _nominated_words,
+    _qualifier_disposition,
+    _resolve_query_qualifiers,
+    _unrated_words,
+    _unread_runs,
+    judge_value_requirements,
+    served_member_names,
+    value_requirements,
+)
+from dfo_apis.search.resolve.place_roles import placed_roles
+from dfo_apis.search.resolve.requirements import (
+    Judgement,
+    Outcome,
+    answer_terms,
+    record_coverage,
+    record_reading,
+    refusal_terms,
+    settle_answer,
+    settle_candidate_set,
+)
+from dfo_apis.search.resolve.state import (
+    CodeRule,
+    Requirement,
+    ResolveState,
+    ValueRule,
+    code_requirement,
+    qualifier_dropped_warning,
+    unapplied_departure,
+)
+from dfo_apis.search.resolve.unrealisable import (
+    _unapplied,
+    _unnamed_departure,
+    _value_requirements,
+    unbind_unrealisable,
+)
 from dfo_apis.search.retrieval.clients.graph import EngineGraphClient
 from dfo_apis.search.retrieval.clients.sdmx import EngineSdmxClient
 from dfo_apis.search.retrieval.graph_reads.interpret import Recall
@@ -54,51 +99,6 @@ from dfo_data_tools.indexes.origin_catalogue.serving.catalogue import UnTables
 from dfo_data_tools.indexes.origin_catalogue.tables.families import FamilyKey
 from dfo_data_tools.indexes.origin_catalogue.tables.un_mirror import UnVariable
 from search.engine.conjoin import _build_part
-from search.engine.region.phase_answer import _assemble_carve_outs
-from search.engine.region.phase_election import (
-    _install,
-    _install_repaired,
-    _settle_repair,
-    judge_coverage,
-    settle_shape,
-)
-from search.engine.region.phase_rank_bind import (
-    _coverage_reading,
-    _nominated_words,
-    _qualifier_disposition,
-    _resolve_query_qualifiers,
-    _unrated_words,
-    _unread_runs,
-    judge_value_requirements,
-    served_member_names,
-    value_requirements,
-)
-from search.engine.region.place_roles import placed_roles
-from search.engine.region.requirements import (
-    Judgement,
-    Outcome,
-    answer_terms,
-    record_coverage,
-    record_reading,
-    refusal_terms,
-    settle_answer,
-    settle_candidate_set,
-)
-from search.engine.region.state import (
-    CodeRule,
-    Requirement,
-    ResolveState,
-    ValueRule,
-    code_requirement,
-    qualifier_dropped_warning,
-    unapplied_departure,
-)
-from search.engine.region.unrealisable import (
-    _unapplied,
-    _unnamed_departure,
-    _value_requirements,
-    unbind_unrealisable,
-)
 from tests.apis.search.support._binders import FakeAsk, RatingBinder, keep_the_pick
 from tests.apis.search.support._builders import place_sets
 from tests.apis.search.support._fake_coverage import empty_coverage_snapshot

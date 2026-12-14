@@ -282,7 +282,7 @@ def test_deadline_synthesized_event_is_emitted_through_the_real_pipeline(
     # Hold the trailing read alone. The answer phase's own read of the same preview, which
     # states the immediate response's facets, runs as usual.
     monkeypatch.setattr(
-        "search.engine.region.observations.dispatch._observations_events",
+        "dfo_apis.search.resolve.observations.dispatch._observations_events",
         _held_observations_events,
     )
     timeout_s = search_settings().request_timeout_s

@@ -9,7 +9,7 @@ import dataclasses
 import pytest
 
 from dfo_apis.search.families.shape import ShapeDraft
-from search.engine.region.seating import seat_menu
+from dfo_apis.search.resolve.seating import seat_menu
 
 pytestmark = pytest.mark.usefixtures(
     "_held_families_read_off_the_loop",

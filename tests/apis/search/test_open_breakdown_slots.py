@@ -13,7 +13,7 @@ from dfo_apis.search.binding.binders.gemini.binder import GeminiBinder
 from dfo_apis.search.families.shape import ShapeDraft, SlotKeyDraft
 from dfo_apis.search.families.values.slot_drafts import SlotBindingDraft
 from dfo_apis.search.reading.model_reads.quantity_read import QuantityOutput
-from search.engine.region.phase_rank_bind import _open_breakdown_slots
+from dfo_apis.search.resolve.phase_rank_bind import _open_breakdown_slots
 from tests.apis.search.support._binders import RatingBinder, elected_reply
 from tests.apis.search.support._fake_coverage import empty_coverage_snapshot
 from tests.apis.search.support._fake_sdmx import FakeSdmxClient
@@ -250,8 +250,8 @@ def _resolve_mortality(
     """Resolve `variable` in Kenya over the held family of one under-five mortality member
     per wealth quintile, recall scoring only the highest quintile and the binder leaving the
     wealth slot open, with the bind's `dropped` phrases and the request's `entity_words`."""
+    from dfo_apis.search.resolve.pipeline import resolve_variable
     from dfo_data_tools.indexes.origin_catalogue.tables.origins import BASE
-    from search.engine.region.pipeline import resolve_variable
     from tests.data_tools.indexes.origin_catalogue.fake_catalogue import (
         provenance_row,
         restrictive_catalogue,

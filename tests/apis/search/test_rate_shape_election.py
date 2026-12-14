@@ -15,9 +15,9 @@ from dfo_apis.search.binding.stated_words_read import StatedWordsOutput
 from dfo_apis.search.families.values.slot_drafts import SlotBindingDraft
 from dfo_apis.search.models.terms.grammar import Binding, BindingSet, BindingUnbound, BindingValue
 from dfo_apis.search.reading.model_reads.quantity_read import QuantityOutput
+from dfo_apis.search.resolve.pipeline import resolve_variable
+from dfo_apis.search.resolve.result import RegionResult
 from dfo_apis.search.runtime.config import settings
-from search.engine.region.pipeline import resolve_variable
-from search.engine.region.result import RegionResult
 from tests.apis.search.support._binders import FixedBindReplyLLM, RatingBinder, elected_reply
 from tests.apis.search.support._fake_coverage import empty_coverage_snapshot
 from tests.apis.search.support._fake_sdmx import FakeSdmxClient

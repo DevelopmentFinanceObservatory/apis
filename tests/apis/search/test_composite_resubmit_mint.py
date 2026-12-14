@@ -28,6 +28,8 @@ from dfo_apis.search.models.spec.spec_id import identity_spec_id
 from dfo_apis.search.models.terms.identity import (
     BaseIdentity,
 )
+from dfo_apis.search.resolve.composite_answer import CompositeRelaunch
+from dfo_apis.search.resolve.result import RegionResult
 from dfo_data_tools.indexes.code_index.model.composites import table_identity
 from dfo_data_tools.indexes.code_index.model.declarations import DAC2A_INCLUSIVE
 from dfo_data_tools.indexes.code_index.model.shared import get_index
@@ -35,8 +37,6 @@ from search.engine import app as search_app
 from search.engine import core as search_core
 from search.engine.entry import dataset_resubmit
 from search.engine.events import ResponseEvent
-from search.engine.region.composite_answer import CompositeRelaunch
-from search.engine.region.result import RegionResult
 from tests.apis.search.support._fake_sdmx import FakeSdmxClient
 from tests.apis.search.support._harness import offline_events, offline_resolve, walk_arcs
 from tests.apis.search.test_aid_dataset_bind_e2e import ScriptedLLM

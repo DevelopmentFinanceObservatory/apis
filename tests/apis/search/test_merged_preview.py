@@ -51,6 +51,13 @@ from dfo_apis.search.models.spec.spec import (
 from dfo_apis.search.models.terms.grammar import (
     ProvenanceRef,
 )
+from dfo_apis.search.resolve import composite_answer
+from dfo_apis.search.resolve.composite_answer import ComponentReads
+from dfo_apis.search.resolve.observations import dispatch
+from dfo_apis.search.resolve.probe_results import (
+    _ObsProbeResult,
+)
+from dfo_apis.search.resolve.result import RegionResult
 from dfo_apis.search.runtime.budgets.concurrency import create_owned_task, scoped_concurrency
 from dfo_apis.search.runtime.budgets.deadline import cancel_and_await
 from dfo_apis.search.runtime.config import settings
@@ -61,13 +68,6 @@ from search.engine import same_shape
 from search.engine.enrichment import _reconcile_after_collapse, _stream_slot_options
 from search.engine.entry import dataset_resubmit
 from search.engine.events import DoneEvent, ObservationsEvent, ResponseEvent
-from search.engine.region import composite_answer
-from search.engine.region.composite_answer import ComponentReads
-from search.engine.region.observations import dispatch
-from search.engine.region.probe_results import (
-    _ObsProbeResult,
-)
-from search.engine.region.result import RegionResult
 from tests.apis.search import test_dataset_resubmit as resubmit
 from tests.apis.search.support._fake_sdmx import FakeSdmxClient
 from tests.apis.search.support._harness import offline_events

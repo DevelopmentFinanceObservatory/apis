@@ -24,19 +24,19 @@ from dfo_apis.search.models.parts.warning_codes import (
     PLACE_SCOPE_DEFAULTED,
 )
 from dfo_apis.search.reading.model_reads.quantity_read import QuantityOutput
-from dfo_apis.search.retrieval.clients.graph import force_full_facets
-from dfo_apis.search.runtime.degraded_reads import DegradedReads
-from search.engine.assemble import build_no_data_part
-from search.engine.region import (
+from dfo_apis.search.resolve import (
     candidate_collapse,
     phase_answer,
     phase_election,
     phase_place_materialise,
 )
-from search.engine.region.pipeline import (
+from dfo_apis.search.resolve.pipeline import (
     resolve_variable,
 )
-from search.engine.region.state import EngineOptions, ResolveState
+from dfo_apis.search.resolve.state import EngineOptions, ResolveState
+from dfo_apis.search.retrieval.clients.graph import force_full_facets
+from dfo_apis.search.runtime.degraded_reads import DegradedReads
+from search.engine.assemble import build_no_data_part
 from tests.apis.datasets._graph_doubles import FakeMintGraphReader
 from tests.apis.search.support._binders import ReplyBinder, elected_reply
 from tests.apis.search.support._fake_coverage import empty_coverage_snapshot

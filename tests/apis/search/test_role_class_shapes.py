@@ -82,6 +82,29 @@ from dfo_apis.search.reading.matches.qualifier_match import QualifierMatch, read
 from dfo_apis.search.reading.model_reads.quantity_read import QuantityOutput
 from dfo_apis.search.reading.words.role_text import DoorRole
 from dfo_apis.search.render.facts.departure_fact import DepartureFact
+from dfo_apis.search.resolve import (
+    candidate_collapse,
+    phase_election,
+    phase_place_materialise,
+    promote_materialise,
+)
+from dfo_apis.search.resolve.candidates import _Alternate, _materialise_alt_shapes
+from dfo_apis.search.resolve.phase_place_materialise import (
+    _declined_open_roles,
+    _members_holding_bound_values,
+)
+from dfo_apis.search.resolve.phase_rank_bind import _phase_prune_and_rank
+from dfo_apis.search.resolve.pipeline import (
+    resolve_variable,
+)
+from dfo_apis.search.resolve.promote_materialise import _phase_materialise
+from dfo_apis.search.resolve.promote_state import _PromoteState
+from dfo_apis.search.resolve.resubmit import (
+    resolve_spec_resubmit,
+)
+from dfo_apis.search.resolve.result import with_runnable_operations
+from dfo_apis.search.resolve.state import EngineOptions, shape_vocabulary
+from dfo_apis.search.resolve.unrealisable import unbind_unrealisable
 from dfo_apis.search.retrieval.graph_reads.derive import derive_shapes
 from dfo_apis.search.retrieval.materialise.results import Materialised
 from dfo_apis.search.retrieval.units.departures import warning_key
@@ -114,29 +137,6 @@ from search.engine import core as search_core
 from search.engine.entry.parsed import _open_axes_for_part
 from search.engine.fanout import _FanOutResult, _run_variables_streaming, _success_directional
 from search.engine.options.population_memo import _population_key
-from search.engine.region import (
-    candidate_collapse,
-    phase_election,
-    phase_place_materialise,
-    promote_materialise,
-)
-from search.engine.region.candidates import _Alternate, _materialise_alt_shapes
-from search.engine.region.phase_place_materialise import (
-    _declined_open_roles,
-    _members_holding_bound_values,
-)
-from search.engine.region.phase_rank_bind import _phase_prune_and_rank
-from search.engine.region.pipeline import (
-    resolve_variable,
-)
-from search.engine.region.promote_materialise import _phase_materialise
-from search.engine.region.promote_state import _PromoteState
-from search.engine.region.resubmit import (
-    resolve_spec_resubmit,
-)
-from search.engine.region.result import with_runnable_operations
-from search.engine.region.state import EngineOptions, shape_vocabulary
-from search.engine.region.unrealisable import unbind_unrealisable
 from tests.apis.datasets._graph_doubles import FakeMintGraphReader
 from tests.apis.datasets._member_bounds import mint_bounds
 from tests.apis.search.support._binders import RatingBinder, elected_reply
@@ -1673,7 +1673,7 @@ def test_a_parsed_unsupported_definition_keeps_the_open_axes_the_part_asks_for(
 ):
     """No election confirms an open axis on an unsupported part, so its definition keeps
     the axes the part asks for, as the resubmit door's keeps the posted ones."""
-    from search.engine.region.phase_shared import _unsupported_definition
+    from dfo_apis.search.resolve.phase_shared import _unsupported_definition
 
     shape = debt_shape(TOTAL)
     roles = dataclasses.replace(

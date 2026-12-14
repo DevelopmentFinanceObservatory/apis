@@ -24,6 +24,11 @@ from dfo_apis.search.models.terms.entity import EntityGroup
 from dfo_apis.search.models.terms.grammar import TimeWindow
 from dfo_apis.search.models.terms.vocab import EntityRoleKey
 from dfo_apis.search.reading.model_reads.extracted import DateRequest
+from dfo_apis.search.resolve import grounding as grounding_module
+from dfo_apis.search.resolve.grounding import _suggest_nearest_real
+from dfo_apis.search.resolve.place_context import PlaceContext, PlaceMode, UnsettledPlace
+from dfo_apis.search.resolve.place_roles import PlaceAssignment, where_binding
+from dfo_apis.search.resolve.place_set import PlaceNode, PlaceSet
 from dfo_apis.search.retrieval.materialise import role_resolve as role_resolve_module
 from dfo_apis.search.retrieval.materialise.results import Materialised
 from dfo_apis.search.retrieval.plans.coverage import citable_source_ids
@@ -42,11 +47,6 @@ from dfo_data_tools.materialise.reads.place_scope import (
     DefaultPresence,
     scope_of_places,
 )
-from search.engine.region import grounding as grounding_module
-from search.engine.region.grounding import _suggest_nearest_real
-from search.engine.region.place_context import PlaceContext, PlaceMode, UnsettledPlace
-from search.engine.region.place_roles import PlaceAssignment, where_binding
-from search.engine.region.place_set import PlaceNode, PlaceSet
 from search.engine.spec_build import NamedGroup
 from tests.apis.search.support import _answer_invariants_world as fixture_world
 from tests.apis.search.support._builders import bound_place, subject_place_roles

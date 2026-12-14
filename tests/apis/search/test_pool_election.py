@@ -31,6 +31,11 @@ from dfo_apis.search.models.parts.envelope import Warning
 from dfo_apis.search.models.spec.spec import Spec
 from dfo_apis.search.reading.matches.qualifier_match import CodedQualifier, QualifierMatch
 from dfo_apis.search.reading.model_reads.quantity_read import NONE_OF_THESE, QuantityOutput
+from dfo_apis.search.resolve import phase_intake, pipeline
+from dfo_apis.search.resolve.phase_rank_bind import _dataset_candidates
+from dfo_apis.search.resolve.pipeline import resolve_variable
+from dfo_apis.search.resolve.result import RegionResult
+from dfo_apis.search.resolve.state import EngineOptions, ResolveState, UnLeg, UnPool
 from dfo_apis.search.retrieval.clients.graph import DetectedSV, Detection
 from dfo_apis.search.runtime.errors import GraphInfraError
 from dfo_apis.search.scope.sources import SourceScope
@@ -39,11 +44,6 @@ from dfo_data_tools.indexes.origin_catalogue.tables.origins import BASE
 from dfo_data_tools.materialise.vocabulary.errors import UpstreamVersionChangedError
 from dfo_data_tools.platform.telemetry.timings import record_elapsed
 from search.engine.events import Event, EventSink, FrameEvent, SentenceEvent, StepEvent
-from search.engine.region import phase_intake, pipeline
-from search.engine.region.phase_rank_bind import _dataset_candidates
-from search.engine.region.pipeline import resolve_variable
-from search.engine.region.result import RegionResult
-from search.engine.region.state import EngineOptions, ResolveState, UnLeg, UnPool
 from tests.apis.search.support._binders import nominee_ratings
 from tests.apis.search.support._fake_coverage import empty_coverage_snapshot
 from tests.apis.search.support._fake_sdmx import FakeSdmxClient
@@ -335,7 +335,7 @@ def test_our_pass_answers_and_the_un_pool_reaches_no_menu(
     search_settings(un_on_first_menu=on_first_menu)
     llm = ElectLLM(_UN, nominate=(_UN,))
 
-    with caplog.at_level(logging.INFO, logger="search.engine.region.pipeline"):
+    with caplog.at_level(logging.INFO, logger="dfo_apis.search.resolve.pipeline"):
         result = resolve(_graph(data=(OURS, _UN), cls=cls), llm=llm)
 
     assert (result.status, elected_stat_vars(result)) == ("definite", [OURS])
@@ -356,7 +356,7 @@ def test_a_merged_menu_seats_our_pool_first(caplog, search_settings) -> None:
     llm = ElectLLM(OURS)
     graph = _graph(ours=((OURS, 0.68),), un=((_UN_GDP_PER_CAPITA, 0.85),), data=(OURS,))
 
-    with caplog.at_level(logging.INFO, logger="search.engine.region.pipeline"):
+    with caplog.at_level(logging.INFO, logger="dfo_apis.search.resolve.pipeline"):
         result = resolve(graph, llm=llm)
 
     assert _origins(_menu(llm)) == [
@@ -435,7 +435,7 @@ def test_a_part_ours_leaves_without_data_is_answered_by_the_un_pass(caplog) -> N
     async def collect(event: Event) -> None:
         events.append(event)
 
-    with caplog.at_level(logging.INFO, logger="search.engine.region.pipeline"):
+    with caplog.at_level(logging.INFO, logger="dfo_apis.search.resolve.pipeline"):
         result = resolve(_graph(), llm=llm, emit=collect)
 
     assert (result.status, elected_stat_vars(result)) == ("definite", [_UN])
@@ -458,7 +458,7 @@ def test_a_part_ours_leaves_without_data_is_answered_by_the_un_pass(caplog) -> N
 def test_a_un_pass_that_also_ends_no_data_keeps_our_refusal(caplog) -> None:
     llm = ElectLLM()
 
-    with caplog.at_level(logging.INFO, logger="search.engine.region.pipeline"):
+    with caplog.at_level(logging.INFO, logger="dfo_apis.search.resolve.pipeline"):
         result = resolve(_graph(data=()), llm=llm)
 
     assert (result.status, result.no_data_reason) == ("no_data", "no_observations")
@@ -561,7 +561,7 @@ def test_an_entity_terminal_runs_no_un_pass(caplog, search_settings, entities, r
     search_settings(max_child_places=1)
     llm = ElectLLM()
 
-    with caplog.at_level(logging.INFO, logger="search.engine.region.pipeline"):
+    with caplog.at_level(logging.INFO, logger="dfo_apis.search.resolve.pipeline"):
         result = resolve(_graph(), entities=entities, llm=llm)
 
     assert (result.status, result.no_data_reason) == ("no_data", reason)
@@ -596,7 +596,7 @@ def test_a_scope_allowing_no_un_provenance_never_starts_the_un_leg(
     llm = ElectLLM()
     named = SourceScope(allowed=frozenset({"dc/base/WDI"}), named=True)
 
-    with caplog.at_level(logging.INFO, logger="search.engine.region.pipeline"):
+    with caplog.at_level(logging.INFO, logger="dfo_apis.search.resolve.pipeline"):
         result = asyncio.run(asyncio.wait_for(_resolving(graph, llm=llm, source_scope=named), 5))
 
     assert leg.waiters == 0
@@ -738,7 +738,7 @@ def test_a_weak_shape_waits_for_the_un_leg_and_an_answer_warns_on_a_miss(
     )
     started = time.monotonic()
 
-    with caplog.at_level(logging.INFO, logger="search.engine.region.pipeline"):
+    with caplog.at_level(logging.INFO, logger="dfo_apis.search.resolve.pipeline"):
         result = asyncio.run(asyncio.wait_for(_resolving(graph, llm=llm), 5))
 
     took = time.monotonic() - started
@@ -935,7 +935,7 @@ def test_a_failed_un_pass_keeps_our_refusal(monkeypatch, caplog, error, warned) 
     with its traceback and warns nothing."""
     _failing_un_pass(monkeypatch, error)
 
-    with caplog.at_level(logging.INFO, logger="search.engine.region.pipeline"):
+    with caplog.at_level(logging.INFO, logger="dfo_apis.search.resolve.pipeline"):
         result = resolve(_graph())
 
     assert (result.status, result.no_data_reason) == ("no_data", "no_observations")
@@ -963,7 +963,7 @@ def test_a_deadline_spent_before_the_un_pass_keeps_our_refusal_with_a_warning(ca
     llm = ElectLLM()
     deadline = time.monotonic() + pipeline._UN_PASS_RESERVE_S - 0.5
 
-    with caplog.at_level(logging.INFO, logger="search.engine.region.pipeline"):
+    with caplog.at_level(logging.INFO, logger="dfo_apis.search.resolve.pipeline"):
         result = resolve(_graph(), llm=llm, deadline=deadline)
 
     assert (result.status, result.no_data_reason) == ("no_data", "no_observations")
@@ -1442,7 +1442,7 @@ def test_current_health_expenditure_share_of_gdp_elects_who_on_the_un_pass(caplo
         matches=(_HEALTH,),
     )
 
-    with caplog.at_level(logging.INFO, logger="search.engine.region.pipeline"):
+    with caplog.at_level(logging.INFO, logger="dfo_apis.search.resolve.pipeline"):
         result = resolve(_health_graph(), query=_HEALTH_QUERY, llm=llm, qualifiers=(sidecar,))
 
     ours, un = llm.prompts

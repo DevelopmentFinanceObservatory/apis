@@ -61,9 +61,9 @@ from dfo_apis.search.reading.matches.qualifier_match import (
 from dfo_apis.search.reading.model_reads.extract import ExtractedDate
 from dfo_apis.search.reading.model_reads.extracted import ExtractedEntity
 from dfo_apis.search.reading.words.normalise import normalise_query
+from dfo_apis.search.resolve.result import RegionResult
 from search.engine.envelope import make_diagnostics, make_query_echo, now_ms
 from search.engine.events import DoneEvent, Event, LateDepartures, ResponseEvent
-from search.engine.region.result import RegionResult
 
 # Warnings that mark an answer a dependency could not complete: the skills index not yet
 # built (an index that may omit published skills is judged by its state, `is_storable`), a UN

@@ -19,13 +19,13 @@ from dfo_apis.search.models.parts.warning_codes import (
 )
 from dfo_apis.search.reading.model_reads.quantity_read import QuantityOutput
 from dfo_apis.search.render.observations import OBSERVATIONS_PREVIEW_TOO_LARGE
+from dfo_apis.search.resolve.observations import fetch as fetch_module
+from dfo_apis.search.resolve.pipeline import resolve_variable
+from dfo_apis.search.resolve.state import EngineOptions
 from dfo_data_tools.datacommons.graph.wire.records import SubjectPage
 from dfo_data_tools.datacommons.sdmx.client import SdmxClient as MaterialiseSdmxClient
 from dfo_data_tools.materialise.rates.rate_tables import RateTableCache
 from dfo_data_tools.materialise.vocabulary.errors import UpstreamResponseError
-from search.engine.region.observations import fetch as fetch_module
-from search.engine.region.pipeline import resolve_variable
-from search.engine.region.state import EngineOptions
 from tests.apis.search.support._binders import elected_reply
 from tests.apis.search.support._fake_coverage import empty_coverage_snapshot
 from tests.apis.search.support._fake_sdmx import FakeSdmxClient

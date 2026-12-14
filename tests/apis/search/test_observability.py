@@ -38,13 +38,13 @@ from dfo_apis.search.models.terms.statvar import (
     StatVar,
 )
 from dfo_apis.search.reading.model_reads.quantity_read import QuantityOutput
+from dfo_apis.search.resolve.result import RegionResult
 from dfo_apis.search.retrieval.plans.facet_policy import NO_DECLARED_POLICIES
 from dfo_apis.search.retrieval.plans.read_plan import plan_standard
 from dfo_data_tools.datacommons.graph.wire.facets import Facet
 from search.engine.assemble import build_no_data_part
 from search.engine.conjoin import assemble_region
 from search.engine.envelope import make_diagnostics, now_ms
-from search.engine.region.result import RegionResult
 from search.engine.spec_build import (
     build_shape_model,
     build_slot,
@@ -483,9 +483,9 @@ class TestNearestRealProbeFailureIsContained:
     def test_probe_graph_error_still_yields_200_no_data(self, monkeypatch):
         import asyncio
 
+        from dfo_apis.search.resolve.pipeline import resolve_variable
         from dfo_apis.search.retrieval.materialise.results import NoDataDraft
         from dfo_apis.search.runtime.errors import GraphInfraError
-        from search.engine.region.pipeline import resolve_variable
         from tests.fixtures import FakeGraph, make_resolver
 
         query = "fertility rate of test subjects"
@@ -543,7 +543,7 @@ class TestNearestRealProbeFailureIsContained:
         )
 
         monkeypatch.setattr(
-            "search.engine.region.materialise_step.materialise",
+            "dfo_apis.search.resolve.materialise_step.materialise",
             lambda *args, **kwargs: NoDataDraft(reason="no_observations"),
         )
 

@@ -50,8 +50,8 @@ from dfo_apis.search.reading.matches.qualifier_match import (
     QualifierTie,
 )
 from dfo_apis.search.reading.words.role_text import DoorRole
+from dfo_apis.search.resolve.phase_rank_bind import _HousePolicyStep
 from dfo_data_tools.indexes.code_index.model.shared import get_index
-from search.engine.region.phase_rank_bind import _HousePolicyStep
 
 pytestmark = pytest.mark.usefixtures(
     "_held_families_read_off_the_loop",

@@ -26,9 +26,9 @@ from dfo_apis.search.models.terms.statvar import (
 from dfo_apis.search.models.terms.vocab import (
     Axis,
 )
+from dfo_apis.search.resolve.decisions import detect_set_ref
+from dfo_apis.search.resolve.result import RegionResult
 from dfo_apis.search.runtime.errors import GraphInfraError
-from search.engine.region.decisions import detect_set_ref
-from search.engine.region.result import RegionResult
 from search.engine.same_shape import collapse_same_shape
 from search.engine.spec_build import build_slot, build_spec
 from tests.apis.search.support._builders import gref as _gr

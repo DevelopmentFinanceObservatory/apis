@@ -16,6 +16,7 @@ import pytest
 from dfo_apis.search.families.values import measure_election, measure_families, walked_members
 from dfo_apis.search.models.spec.spec import Spec
 from dfo_apis.search.models.terms.identity import IdentityBindingValue
+from dfo_apis.search.resolve.option_coverage import _maybe_build_facet_options
 from dfo_apis.search.scope import sources as source_scope
 from dfo_data_tools.indexes.code_index.model.shared import get_index
 from dfo_data_tools.indexes.code_index.model.types import DatasetDeclaration, StatVarRow
@@ -27,7 +28,6 @@ from dfo_data_tools.materialise.run.request import MaterialisationRequest
 from dfo_data_tools.materialise.vocabulary.errors import MaterialisationError
 from dfo_data_tools.materialise.vocabulary.window import RequestedWindow
 from search.engine import spec_build
-from search.engine.region.option_coverage import _maybe_build_facet_options
 from tests.apis.search.support import _answer_invariants_world as world_module
 from tests.apis.search.support._answer_invariants_world import (
     ALAND,

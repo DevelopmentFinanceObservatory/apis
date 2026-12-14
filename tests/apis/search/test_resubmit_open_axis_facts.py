@@ -8,7 +8,7 @@ import pytest
 
 from dfo_apis.search.models.doors.request import ResubmitIdentityPayload
 from dfo_apis.search.models.terms.grammar import GraphRef
-from search.engine.region.resubmit import resolve_spec_resubmit
+from dfo_apis.search.resolve.resubmit import resolve_spec_resubmit
 from tests.apis.search.support._base_identity import GDP_SHAPE, make_identity, subject_entity
 from tests.apis.search.support._fake_coverage import empty_coverage_snapshot
 from tests.apis.search.support._fake_sdmx import FakeSdmxClient

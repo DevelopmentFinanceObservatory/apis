@@ -65,6 +65,12 @@ from dfo_apis.search.reading.model_reads.extracted import (
     ExtractedOperation,
 )
 from dfo_apis.search.reading.model_reads.quantity_read import QuantityOutput
+from dfo_apis.search.resolve import phase_rank_bind as rank_bind_module
+from dfo_apis.search.resolve import pipeline as pipeline_module
+from dfo_apis.search.resolve.decisions import PartyReadingWithdrawn
+from dfo_apis.search.resolve.observations.dispatch import PreviewReader
+from dfo_apis.search.resolve.phase_rank_bind import _phase_prune_and_rank
+from dfo_apis.search.resolve.state import ResolveState
 from dfo_apis.search.runtime import degraded_reads as degraded_reads_module
 from dfo_apis.search.runtime.clients.llm_clients import AnyAgreement, FixedAgreement
 from dfo_apis.search.runtime.degraded_reads import DegradedReads, note_unsettled_scope
@@ -92,12 +98,6 @@ from dfo_data_tools.indexes.statvar_members.digest import member_digest
 from dfo_data_tools.materialise.rates.rate_tables import RateTableInvalidError
 from dfo_data_tools.materialise.vocabulary.errors import UpstreamVersionChangedError
 from search.engine.entry import raw_text
-from search.engine.region import phase_rank_bind as rank_bind_module
-from search.engine.region import pipeline as pipeline_module
-from search.engine.region.decisions import PartyReadingWithdrawn
-from search.engine.region.observations.dispatch import PreviewReader
-from search.engine.region.phase_rank_bind import _phase_prune_and_rank
-from search.engine.region.state import ResolveState
 from tests.apis.datasets._graph_doubles import FakeMintGraphReader
 from tests.apis.datasets._member_bounds import mint_bounds
 from tests.apis.search.support._binders import FakeAsk, RatingBinder, ReplyBinder, nominee_ratings

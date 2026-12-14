@@ -7,12 +7,12 @@ import pytest
 from dfo_apis.search.models.terms.grammar import DataCommonsRef, ProvenanceRef
 from dfo_apis.search.models.terms.grammar import SourceRef as WireSourceRef
 from dfo_apis.search.render.observations import composite_facet_ref, provenance_refs
+from dfo_apis.search.resolve.refs import provenance_labels
 from dfo_data_tools.indexes.code_index.model.composites import DECLARED_COMPOSITES
 from dfo_data_tools.indexes.code_index.model.declarations import CRS, CRS_INCLUSIVE, DAC2A_BILATERAL
 from dfo_data_tools.indexes.code_index.model.shared import get_index
 from dfo_data_tools.indexes.origin_catalogue.serving.catalogue import ProvenanceRow, SourceRef
 from dfo_data_tools.indexes.origin_catalogue.tables.origins import BASE, DFO, UN_SYSTEM
-from search.engine.region.refs import provenance_labels
 from tests.apis.search.support._fake_sdmx import FakeSdmxClient
 from tests.apis.search.support._harness import make_request, offline_resolve
 from tests.data_tools.indexes.origin_catalogue.fake_catalogue import (

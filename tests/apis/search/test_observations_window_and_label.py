@@ -16,6 +16,12 @@ from dfo_apis.search.models.terms.grammar import (
 from dfo_apis.search.models.terms.identity import (
     BaseIdentity,
 )
+from dfo_apis.search.resolve.observations import fetch
+from dfo_apis.search.resolve.observations.fetch import _no_points_in_years
+from dfo_apis.search.resolve.observations.served_years import (
+    no_points_in_served_years,
+    year_count,
+)
 from dfo_apis.search.retrieval.plans.facet_policy import NO_DECLARED_POLICIES
 from dfo_apis.search.retrieval.plans.plan_kinds import (
     plan_pairs,
@@ -39,12 +45,6 @@ from dfo_apis.search.scope.composite import (
 )
 from dfo_data_tools.indexes.binding.catalogue import bound_catalogue, current_catalogue
 from dfo_data_tools.materialise.vocabulary.errors import FacetNotAvailableError
-from search.engine.region.observations import fetch
-from search.engine.region.observations.fetch import _no_points_in_years
-from search.engine.region.observations.served_years import (
-    no_points_in_served_years,
-    year_count,
-)
 from search.engine.spec_build import build_spec
 from tests.apis.search.scope import test_provider as provider
 from tests.apis.search.support._assemble_fixtures import make_coverage, make_spec

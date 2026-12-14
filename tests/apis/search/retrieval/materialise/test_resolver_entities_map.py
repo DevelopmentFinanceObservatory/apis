@@ -7,10 +7,10 @@ import pytest
 from dfo_apis.search.families.shape import ShapeDraft, entities_by_role
 from dfo_apis.search.models.doors.request import ResubmitIdentityPayload
 from dfo_apis.search.models.spec.coverage import CoverageBare
+from dfo_apis.search.resolve.resubmit import resolve_spec_resubmit
 from dfo_apis.search.retrieval.materialise.results import Materialised
 from dfo_apis.search.retrieval.materialise.standard import standard_resolve
 from dfo_data_tools.indexes.series_coverage.schema import RoleNames
-from search.engine.region.resubmit import resolve_spec_resubmit
 from tests.apis.search.support._base_identity import (
     PERSON_COUNT_SHAPE,
     destination_entity,

@@ -55,6 +55,12 @@ from dfo_apis.search.models.terms.identity import (
     BaseIdentity,
 )
 from dfo_apis.search.render.plan import render_sentence
+from dfo_apis.search.resolve import pipeline as _pipeline_mod
+from dfo_apis.search.resolve import relaunch as _relaunch_mod
+from dfo_apis.search.resolve.facet_probe import facet_probe
+from dfo_apis.search.resolve.observations import dispatch as _observations_dispatch_mod
+from dfo_apis.search.resolve.resubmit import resolve_spec_resubmit
+from dfo_apis.search.resolve.result import RegionResult
 from dfo_apis.search.runtime.budgets.concurrency import create_owned_task
 from dfo_apis.search.runtime.errors import EngineInputError, GraphInfraError
 from dfo_apis.search.scope import rules as scope_rules
@@ -68,12 +74,6 @@ from search.engine.enrichment import _launch_trailing_tasks
 from search.engine.entry import dataset_resubmit as _dataset_resubmit_mod
 from search.engine.entry.dataset_entries import _build_candidates_region
 from search.engine.events import StepEvent
-from search.engine.region import pipeline as _pipeline_mod
-from search.engine.region import relaunch as _relaunch_mod
-from search.engine.region.facet_probe import facet_probe
-from search.engine.region.observations import dispatch as _observations_dispatch_mod
-from search.engine.region.resubmit import resolve_spec_resubmit
-from search.engine.region.result import RegionResult
 from tests.apis.search.support._axis_doubles import (
     TOTAL_POPULATION_INDIA_FAMILY,
     axis_confirming_reader,

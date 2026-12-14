@@ -7,9 +7,9 @@ import logging
 
 import pytest
 
+from dfo_apis.search.resolve.pipeline import resolve_variable
 from dfo_apis.search.retrieval.graph_reads.derive import derive_shapes
 from dfo_apis.search.runtime.errors import RoleSignatureError
-from search.engine.region.pipeline import resolve_variable
 from tests.apis.search.support._fake_coverage import empty_coverage_snapshot
 from tests.apis.search.support._fake_sdmx import FakeSdmxClient
 from tests.fixtures import FakeGraph, make_resolver

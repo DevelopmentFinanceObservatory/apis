@@ -6,7 +6,7 @@ import pytest
 
 from dfo_apis.search.families.series.member_facts import ArcsMemberFacts
 from dfo_apis.search.models.terms.grammar import GraphRef, Slot, SlotKey
-from search.engine.region.arcs import (
+from dfo_apis.search.resolve.arcs import (
     inapplicable_slots_from_arcs,
     inapplicable_slots_from_member_facts,
     unresolved_slots_from_arcs,

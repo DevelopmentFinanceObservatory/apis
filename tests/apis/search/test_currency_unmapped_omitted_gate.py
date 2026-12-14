@@ -12,6 +12,12 @@ import pytest
 from dfo_apis.search.models.doors.request import ResubmitIdentityPayload
 from dfo_apis.search.models.spec.coverage import CoverageBare
 from dfo_apis.search.reading.words.unit_text import BoundUnitRequest
+from dfo_apis.search.resolve import phase_answer, promote_finalize
+from dfo_apis.search.resolve.convertibility import UnitCoverage
+from dfo_apis.search.resolve.facet_probe import FacetProbe
+from dfo_apis.search.resolve.observations.dispatch import PreviewRead
+from dfo_apis.search.resolve.promote_state import _PromoteState
+from dfo_apis.search.resolve.state import ResolveState
 from dfo_apis.search.retrieval.clients.graph import EngineGraphClient
 from dfo_apis.search.retrieval.clients.sdmx import EngineSdmxClient
 from dfo_apis.search.retrieval.materialise.results import Materialised
@@ -21,12 +27,6 @@ from dfo_data_tools.datacommons.sdmx.client import SdmxClient as MaterialiseSdmx
 from dfo_data_tools.indexes.entity_resolution.admission import Admission
 from dfo_data_tools.indexes.entity_resolution.resolver import EntityResolver
 from dfo_data_tools.materialise.reads.graph import GraphReader
-from search.engine.region import phase_answer, promote_finalize
-from search.engine.region.convertibility import UnitCoverage
-from search.engine.region.facet_probe import FacetProbe
-from search.engine.region.observations.dispatch import PreviewRead
-from search.engine.region.promote_state import _PromoteState
-from search.engine.region.state import ResolveState
 from tests.apis.search.support._fake_coverage import empty_coverage_snapshot
 from tests.apis.search.test_unit_coverage import (
     DONOR,

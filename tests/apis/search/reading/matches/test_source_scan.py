@@ -75,6 +75,31 @@ from dfo_apis.search.reading.model_reads.extracted import (
     ExtractedEntity,
 )
 from dfo_apis.search.render.facts.departure_fact import PartyReason
+from dfo_apis.search.resolve import phase_election, source_choice
+from dfo_apis.search.resolve.phase_election import _phase_settle
+from dfo_apis.search.resolve.phase_place_materialise import _election_refusal
+from dfo_apis.search.resolve.phase_rank_bind import (
+    _declined_terminal,
+    _phase_prune_and_rank,
+    _refusal_before_bind,
+    _role_bearing_outranks,
+)
+from dfo_apis.search.resolve.pipeline import _with_pass_facts
+from dfo_apis.search.resolve.result import AmbiguousEntity, RegionResult, RoleNotAdmittedEntity
+from dfo_apis.search.resolve.source_choice import (
+    ContestedOrganisation,
+    OrganisationEvidence,
+    OrganisationReading,
+    OrganisationReadings,
+    RecalledFamily,
+    choose_reading,
+    choose_readings,
+    party_possible,
+    read_as_party,
+    read_as_source,
+    read_organisations,
+)
+from dfo_apis.search.resolve.state import ResolveState
 from dfo_apis.search.retrieval.clients.graph import DetectedSV, Detection, settled_un
 from dfo_apis.search.retrieval.graph_reads.interpret import Detected
 from dfo_apis.search.runtime import config
@@ -113,31 +138,6 @@ from search.engine.events import (
     StepEvent,
 )
 from search.engine.fanout import _FanOutResult, _run_variables_streaming
-from search.engine.region import phase_election, source_choice
-from search.engine.region.phase_election import _phase_settle
-from search.engine.region.phase_place_materialise import _election_refusal
-from search.engine.region.phase_rank_bind import (
-    _declined_terminal,
-    _phase_prune_and_rank,
-    _refusal_before_bind,
-    _role_bearing_outranks,
-)
-from search.engine.region.pipeline import _with_pass_facts
-from search.engine.region.result import AmbiguousEntity, RegionResult, RoleNotAdmittedEntity
-from search.engine.region.source_choice import (
-    ContestedOrganisation,
-    OrganisationEvidence,
-    OrganisationReading,
-    OrganisationReadings,
-    RecalledFamily,
-    choose_reading,
-    choose_readings,
-    party_possible,
-    read_as_party,
-    read_as_source,
-    read_organisations,
-)
-from search.engine.region.state import ResolveState
 from tests.apis.search.reading.model_reads.test_studio_router import RouterAsk
 from tests.apis.search.support._binders import as_bound, elected_reply
 from tests.apis.search.support._builders import conjoin_spec, shape_five_tuple

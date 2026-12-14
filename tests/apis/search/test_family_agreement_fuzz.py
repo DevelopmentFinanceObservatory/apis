@@ -71,6 +71,8 @@ from dfo_apis.search.models.terms.identity import (
     BaseIdentity,
     IdentityShapeSchema,
 )
+from dfo_apis.search.resolve.resubmit import resolve_spec_resubmit
+from dfo_apis.search.resolve.state import EngineOptions
 from dfo_apis.search.runtime.errors import EngineInputError, RoleSignatureError
 from dfo_data_tools.indexes.code_index.model import shared as shared_module
 from dfo_data_tools.indexes.code_index.model.query import CodeIndex
@@ -103,8 +105,6 @@ from dfo_data_tools.materialise.vocabulary.errors import (
     OverCeilingError,
 )
 from search.engine.options.population import options_population
-from search.engine.region.resubmit import resolve_spec_resubmit
-from search.engine.region.state import EngineOptions
 from tests.apis.datasets._graph_doubles import FakeMintGraphReader
 from tests.apis.datasets._member_bounds import mint_bounds
 from tests.apis.search.reading.model_reads.test_candidates_measure_alternatives import ROLES

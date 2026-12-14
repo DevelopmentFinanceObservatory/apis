@@ -55,6 +55,43 @@ from dfo_apis.search.models.parts.warning_codes import REDUNDANT_BINDING_DROPPED
 from dfo_apis.search.models.terms.grammar import GraphRef
 from dfo_apis.search.reading.matches.quantity import QuantityRequirement
 from dfo_apis.search.reading.model_reads.quantity_read import QuantityOutput
+from dfo_apis.search.resolve import phase_place_materialise
+from dfo_apis.search.resolve import state as region_state
+from dfo_apis.search.resolve.alternate_guard import AlternateJudge, query_pins
+from dfo_apis.search.resolve.arcs import standard_bindings_from_arcs
+from dfo_apis.search.resolve.candidates import (
+    _Alternate,
+    _materialise_alt_shapes,
+    _prewarm_places,
+    alternate_representative,
+)
+from dfo_apis.search.resolve.option_coverage import RoleServedFilter, _pick_population
+from dfo_apis.search.resolve.phase_place_materialise import (
+    _cover_unbound,
+    _group_stat_vars,
+    _lacks_presence,
+    _place_contexts,
+    _read_taker_stat_vars,
+    _stand_in_members,
+)
+from dfo_apis.search.resolve.phase_rank_bind import (
+    _family_constraints,
+    _named_value_bindings,
+    _selected_members,
+    _value_label_spans,
+    value_requirements,
+)
+from dfo_apis.search.resolve.phase_shared import _elected_flagged_match
+from dfo_apis.search.resolve.pipeline import resolve_variable
+from dfo_apis.search.resolve.place_context import PlaceContext, place_context
+from dfo_apis.search.resolve.place_roles import PlaceAssignment
+from dfo_apis.search.resolve.sentence_events import _member_count
+from dfo_apis.search.resolve.state import (
+    EngineOptions,
+    ResolveState,
+    _elected_stat_vars,
+    presence_stat_vars,
+)
 from dfo_apis.search.retrieval.clients.graph import EngineGraphClient
 from dfo_apis.search.retrieval.clients.graph_client import LiveGraphClient
 from dfo_apis.search.retrieval.clients.sdmx import EngineSdmxClient
@@ -93,43 +130,6 @@ from dfo_data_tools.indexes.statvar_members.member_groups import MultiValuedCons
 from dfo_data_tools.materialise.reads.place_scope import DefaultPlaceScope, DefaultPresence
 from dfo_data_tools.release.serving.service import Release, ReleaseService
 from scripts.stage_origin_catalogue_fixture import stage_fixture
-from search.engine.region import phase_place_materialise
-from search.engine.region import state as region_state
-from search.engine.region.alternate_guard import AlternateJudge, query_pins
-from search.engine.region.arcs import standard_bindings_from_arcs
-from search.engine.region.candidates import (
-    _Alternate,
-    _materialise_alt_shapes,
-    _prewarm_places,
-    alternate_representative,
-)
-from search.engine.region.option_coverage import RoleServedFilter, _pick_population
-from search.engine.region.phase_place_materialise import (
-    _cover_unbound,
-    _group_stat_vars,
-    _lacks_presence,
-    _place_contexts,
-    _read_taker_stat_vars,
-    _stand_in_members,
-)
-from search.engine.region.phase_rank_bind import (
-    _family_constraints,
-    _named_value_bindings,
-    _selected_members,
-    _value_label_spans,
-    value_requirements,
-)
-from search.engine.region.phase_shared import _elected_flagged_match
-from search.engine.region.pipeline import resolve_variable
-from search.engine.region.place_context import PlaceContext, place_context
-from search.engine.region.place_roles import PlaceAssignment
-from search.engine.region.sentence_events import _member_count
-from search.engine.region.state import (
-    EngineOptions,
-    ResolveState,
-    _elected_stat_vars,
-    presence_stat_vars,
-)
 from tests.apis.search.support._binders import elected_reply
 from tests.apis.search.support._builders import subject_place_roles
 from tests.apis.search.support._fake_coverage import empty_coverage_snapshot

@@ -21,6 +21,14 @@ from dfo_apis.search.models.terms.identity import (
     IdentityUnitRequest,
 )
 from dfo_apis.search.reading.model_reads.quantity_read import QuantityOutput
+from dfo_apis.search.resolve.convertibility import (
+    decide_option_units,
+    decide_spec_unit,
+    elected_unit_refs,
+)
+from dfo_apis.search.resolve.pipeline import resolve_variable
+from dfo_apis.search.resolve.resubmit import resolve_spec_resubmit
+from dfo_apis.search.resolve.state import EngineOptions
 from dfo_apis.search.retrieval.plans.plan_series import plan_window
 from dfo_apis.search.retrieval.units.base_year import TABLE_PROVENANCES
 from dfo_apis.search.runtime.degraded_reads import recording_degraded_reads
@@ -42,14 +50,6 @@ from dfo_data_tools.materialise.rates.rate_tables import RateTableCache
 from dfo_data_tools.materialise.rates.recipes import CONVERSION_NODE_PROPERTIES
 from dfo_data_tools.materialise.reads import default_presence, place_scope
 from dfo_data_tools.materialise.run.request import MaterialisationRequest
-from search.engine.region.convertibility import (
-    decide_option_units,
-    decide_spec_unit,
-    elected_unit_refs,
-)
-from search.engine.region.pipeline import resolve_variable
-from search.engine.region.resubmit import resolve_spec_resubmit
-from search.engine.region.state import EngineOptions
 from tests.apis.search.support import _answer_invariants_world as world_module
 from tests.apis.search.support._base_identity import make_identity, subject_entity
 from tests.apis.search.support._binders import elected_reply
@@ -469,7 +469,7 @@ def test_ref_form_unit_is_unaffected():
         nominal=False, provenance_declares_recipe={_PROVENANCE: False}
     )
     with patch(
-        "search.engine.region.phase_answer.decide_spec_unit",
+        "dfo_apis.search.resolve.phase_answer.decide_spec_unit",
         side_effect=AssertionError("decide_spec_unit must not be called with no unit request"),
     ) as spy:
         result = asyncio.run(
@@ -575,11 +575,11 @@ def test_discovered_scope_role_bearing_resolve_runs_the_decision(monkeypatch):
         _PROVENANCE: {},
     }
 
-    from search.engine.region import convertibility as convertibility_module
+    from dfo_apis.search.resolve import convertibility as convertibility_module
 
     real_decide_spec_unit = convertibility_module.decide_spec_unit
     with patch(
-        "search.engine.region.phase_answer.decide_spec_unit", side_effect=real_decide_spec_unit
+        "dfo_apis.search.resolve.phase_answer.decide_spec_unit", side_effect=real_decide_spec_unit
     ) as spy:
         result = asyncio.run(
             resolve_variable(
@@ -730,7 +730,7 @@ def test_resubmit_native_currency_is_definite():
 def test_resubmit_no_unit_request_makes_no_decision_call():
     """No unit binding at all (a plain resubmit) makes no decision call."""
     with patch(
-        "search.engine.region.promote_ground.decide_spec_unit",
+        "dfo_apis.search.resolve.promote_ground.decide_spec_unit",
         side_effect=AssertionError("decide_spec_unit must not be called with no unit request"),
     ) as spy:
         region = resubmit(
@@ -763,7 +763,7 @@ def test_resubmit_decides_a_native_request_over_a_facet_carrying_no_provenance(m
     """Promote-door mirror: the unit decision resolves the unbound provenance axis of a facet
     carrying none to the null ref (`absent_on_selected_facet`), and the resubmit answers.
     The spy wraps the real decision to read its selections."""
-    from search.engine.region import promote_ground
+    from dfo_apis.search.resolve import promote_ground
 
     decided: list[Mapping[str, tuple[Mapping[str, FacetSelection], ...]]] = []
 
@@ -1327,10 +1327,10 @@ def test_role_shaped_currency_naming_undeclared_axis_raises_request_invalid():
     from dfo_apis.search.families.shape import ShapeDraft
     from dfo_apis.search.models.spec.coverage import CoverageBare
     from dfo_apis.search.models.terms.identity import IdentityCurrencyRole
+    from dfo_apis.search.resolve.place_context import place_context
+    from dfo_apis.search.resolve.promote_ground import _phase_ground_build
+    from dfo_apis.search.resolve.promote_state import _PromoteState
     from dfo_apis.search.retrieval.materialise.results import Materialised
-    from search.engine.region.place_context import place_context
-    from search.engine.region.promote_ground import _phase_ground_build
-    from search.engine.region.promote_state import _PromoteState
     from tests.apis.search.support._builders import subject_place_roles
 
     obs = {f"{_SV}|{_ENTITY}": [obs_facet(unit="CurrencyUSD")]}

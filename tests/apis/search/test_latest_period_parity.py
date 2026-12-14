@@ -27,6 +27,10 @@ from dfo_apis.datasets.wire.models.manifest import MissingYearCoverage
 from dfo_apis.search.models.parts.envelope import Warning
 from dfo_apis.search.models.parts.warning_codes import OBSERVATIONS_PROBE_FAILED
 from dfo_apis.search.models.terms.grammar import TimeWindow
+from dfo_apis.search.resolve.observations import bulk_role_series as bulk_role_series_module
+from dfo_apis.search.resolve.observations import fetch as fetch_module
+from dfo_apis.search.resolve.observations.fetch import _at_latest_periods, _SeriesRead
+from dfo_apis.search.resolve.state import EngineOptions
 from dfo_apis.search.runtime.budgets.concurrency import scoped_concurrency
 from dfo_data_tools.datacommons.graph.errors import GraphReadError
 from dfo_data_tools.indexes.series_coverage.schema import FacetMetadata, RoleNames
@@ -45,10 +49,6 @@ from dfo_data_tools.materialise.vocabulary.window import (
     RequestedWindow,
 )
 from search.engine.events import ObservationsEvent
-from search.engine.region.observations import bulk_role_series as bulk_role_series_module
-from search.engine.region.observations import fetch as fetch_module
-from search.engine.region.observations.fetch import _at_latest_periods, _SeriesRead
-from search.engine.region.state import EngineOptions
 from tests.apis.search.support import _answer_invariants_world as world_module
 from tests.apis.search.support._answer_invariants_world import (
     ALAND,

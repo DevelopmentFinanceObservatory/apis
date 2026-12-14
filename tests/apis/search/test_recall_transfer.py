@@ -14,6 +14,10 @@ from concurrent.futures import Future
 import pytest
 
 from dfo_apis.search.reading.model_reads.quantity_read import QuantityOutput
+from dfo_apis.search.resolve import phase_intake
+from dfo_apis.search.resolve.pipeline import resolve_variable
+from dfo_apis.search.resolve.result import RegionResult
+from dfo_apis.search.resolve.state import EngineOptions
 from dfo_apis.search.retrieval.clients.graph import (
     DetectedSV,
     Detection,
@@ -23,10 +27,6 @@ from dfo_apis.search.retrieval.clients.graph import (
 from dfo_apis.search.retrieval.graph_reads.topics import expand_topics
 from dfo_data_tools.indexes.origin_catalogue.serving.catalogue import CatalogueSnapshot
 from dfo_data_tools.indexes.origin_catalogue.tables.origins import BASE, UN_SYSTEM
-from search.engine.region import phase_intake
-from search.engine.region.pipeline import resolve_variable
-from search.engine.region.result import RegionResult
-from search.engine.region.state import EngineOptions
 from tests.apis.search.support._binders import elected_reply
 from tests.apis.search.support._fake_coverage import empty_coverage_snapshot
 from tests.apis.search.support._fake_sdmx import FakeSdmxClient
@@ -365,7 +365,7 @@ def test_with_the_un_origin_off_nothing_is_replaced_and_no_un_pass_runs(
     bind_catalogue(_catalogue(un_system_enabled=False))
     llm = ElectFirstLLM()
 
-    with caplog.at_level(logging.INFO, logger="search.engine.region.pipeline"):
+    with caplog.at_level(logging.INFO, logger="dfo_apis.search.resolve.pipeline"):
         result = resolve(_graph(un=((SDG, 0.9), (_WHO, 0.8)), data=(SDG, _WHO, _BASE)), llm=llm)
 
     assert (result.status, result.specs) == ("no_data", ())

@@ -11,6 +11,8 @@ from dfo_apis.search.families.values.slot_drafts import SlotBindingDraft
 from dfo_apis.search.models.spec.coverage import CoverageBare, CoverageExact
 from dfo_apis.search.models.terms.grammar import GraphRef, TimeWindow
 from dfo_apis.search.reading.model_reads.extracted import DateRequest
+from dfo_apis.search.resolve.grounding import _suggest_nearest_real
+from dfo_apis.search.resolve.state import _elected_stat_vars
 from dfo_apis.search.retrieval.materialise.dispatch import materialise
 from dfo_apis.search.retrieval.materialise.results import Materialised, NoDataDraft
 from dfo_apis.search.retrieval.materialise.role_resolve import graph_confirm_resolve
@@ -21,8 +23,6 @@ from dfo_data_tools.indexes.code_index.model.query import CodeIndex
 from dfo_data_tools.indexes.code_index.model.types import IndexStamp, StatVarRow
 from dfo_data_tools.indexes.series_coverage.schema import RoleNames
 from dfo_data_tools.indexes.series_coverage.shared import CoverageSnapshot
-from search.engine.region.grounding import _suggest_nearest_real
-from search.engine.region.state import _elected_stat_vars
 from tests.apis.search.support._builders import bound_place
 from tests.apis.search.support._fake_coverage import (
     FIXTURE_PROVENANCE,

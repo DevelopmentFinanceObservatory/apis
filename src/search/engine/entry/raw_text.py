@@ -119,6 +119,25 @@ from dfo_apis.search.reading.words.unit_text import names_price_basis, names_uni
 from dfo_apis.search.render.facts.departure_fact import DepartureFact
 from dfo_apis.search.render.parts.assumptions import NameCorrection
 from dfo_apis.search.render.parts.no_data import alternate_preserves_bound_role
+from dfo_apis.search.resolve.composite_answer import ComponentReads
+from dfo_apis.search.resolve.phase_rank_bind import holds_words, names_value
+from dfo_apis.search.resolve.place_options import PlaceOptionsPool, replayed_place_options
+from dfo_apis.search.resolve.result import (
+    RegionResult,
+    any_degraded,
+    with_departure_facts,
+    with_entity_words,
+)
+from dfo_apis.search.resolve.sentence_events import answer_events
+from dfo_apis.search.resolve.source_choice import (
+    ContestedOrganisation,
+    organisation_exclusion_warning,
+)
+from dfo_apis.search.resolve.state import (
+    PartExclusions,
+    exclusion_requirements,
+    qualifier_dropped_warning,
+)
 from dfo_apis.search.retrieval.clients.graph import EngineGraphClient
 from dfo_apis.search.retrieval.clients.sdmx import EngineSdmxClient
 from dfo_apis.search.retrieval.units.departures import (
@@ -205,25 +224,6 @@ from search.engine.fanout import (
     leg_runs,
 )
 from search.engine.options.population_memo import OptionsPopulationMemo
-from search.engine.region.composite_answer import ComponentReads
-from search.engine.region.phase_rank_bind import holds_words, names_value
-from search.engine.region.place_options import PlaceOptionsPool, replayed_place_options
-from search.engine.region.result import (
-    RegionResult,
-    any_degraded,
-    with_departure_facts,
-    with_entity_words,
-)
-from search.engine.region.sentence_events import answer_events
-from search.engine.region.source_choice import (
-    ContestedOrganisation,
-    organisation_exclusion_warning,
-)
-from search.engine.region.state import (
-    PartExclusions,
-    exclusion_requirements,
-    qualifier_dropped_warning,
-)
 from search.engine.response_cache_flow import CacheScope
 from search.engine.response_cache_keys import KeyedExclusion
 from search.engine.sources.wire import listed_sources, with_entry

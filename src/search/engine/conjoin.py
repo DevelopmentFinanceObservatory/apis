@@ -50,6 +50,8 @@ from dfo_apis.search.reading.words.role_text import (
 from dfo_apis.search.reading.words.unit_text import unit_text_naming
 from dfo_apis.search.render.parts.no_data import ScopeSources, UnlistedPopulation, untold_place_name
 from dfo_apis.search.render.phrases.labels import join_labels
+from dfo_apis.search.resolve.scope_decision import carries_withheld, stated_scope_warnings
+from dfo_apis.search.resolve.source_choice import scope_records
 from dfo_apis.search.retrieval.units.conversion import conversion_unavailable_warning
 from dfo_apis.search.retrieval.units.departures import surviving_facts
 from dfo_apis.search.runtime.errors import EngineInputError
@@ -69,8 +71,6 @@ from search.engine.assemble import (
     skills_index_unavailable_warning,
 )
 from search.engine.envelope import make_diagnostics, make_query_echo, make_response, now_ms
-from search.engine.region.scope_decision import carries_withheld, stated_scope_warnings
-from search.engine.region.source_choice import scope_records
 from search.engine.same_shape import (
     FacetOptionsReader,
     ScopeReader,
@@ -83,9 +83,9 @@ if TYPE_CHECKING:
     from dfo_apis.search.models.parts.envelope import QueryEcho
     from dfo_apis.search.models.spec.scope import PartScope
     from dfo_apis.search.models.terms.grammar import GraphRef
-    from search.engine.region.composite_answer import ComponentReads
-    from search.engine.region.result import AmbiguousEntityCandidate as EngineCandidate
-    from search.engine.region.result import AmbiguousSource, RegionResult
+    from dfo_apis.search.resolve.composite_answer import ComponentReads
+    from dfo_apis.search.resolve.result import AmbiguousEntityCandidate as EngineCandidate
+    from dfo_apis.search.resolve.result import AmbiguousSource, RegionResult
 
 # ---------------------------------------------------------------------------
 # Warning code and pinned severity/message

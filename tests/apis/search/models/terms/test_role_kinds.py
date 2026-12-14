@@ -11,12 +11,12 @@ from dfo_apis.search.models.terms.role_kinds import (
     entity_kind_of,
     role_kinds,
 )
+from dfo_apis.search.resolve.place_roles import PlaceAssignment, set_choices
+from dfo_apis.search.resolve.place_set import PlaceNode, PlaceSet
 from dfo_data_tools.indexes.code_index.model.query import CodeIndex
 from dfo_data_tools.indexes.code_index.model.shared import get_index
 from dfo_data_tools.indexes.code_index.model.types import IndexStamp, PartyRow
 from dfo_data_tools.indexes.entity_resolution.types import Entity
-from search.engine.region.place_roles import PlaceAssignment, set_choices
-from search.engine.region.place_set import PlaceNode, PlaceSet
 
 pytestmark = pytest.mark.usefixtures(
     "_held_families_read_off_the_loop",

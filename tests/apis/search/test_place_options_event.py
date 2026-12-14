@@ -30,6 +30,11 @@ from dfo_apis.search.models.terms.identity import (
     BaseIdentity,
     IdentityWindowAll,
 )
+from dfo_apis.search.resolve import place_options
+from dfo_apis.search.resolve.place_options import (
+    PlaceOptionsPool,
+    build_place_options_events,
+)
 from dfo_apis.search.runtime.errors import EngineInfraError
 from dfo_data_tools.datacommons.graph.wire.facets import Facet as MaterialiseFacet
 from dfo_data_tools.datacommons.graph.wire.records import SubjectPage
@@ -46,11 +51,6 @@ from search.engine.options.options_response_cache import (
 )
 from search.engine.options.population_memo import OptionsPopulationMemo
 from search.engine.options.resolve import resolve_options_target
-from search.engine.region import place_options
-from search.engine.region.place_options import (
-    PlaceOptionsPool,
-    build_place_options_events,
-)
 from tests.apis.search.support._fake_coverage import empty_coverage_snapshot
 from tests.apis.search.support._fake_sdmx import FakeSdmxClient
 from tests.data_tools.materialise.conftest import FakeGraphReader
@@ -237,7 +237,7 @@ class TestPlaceOptionsPoolMechanics:
             raise AssertionError("resolve_options_target must never run when the pool is saturated")
 
         monkeypatch.setattr(
-            "search.engine.region.place_options.resolve_options_target", _fail_if_called
+            "dfo_apis.search.resolve.place_options.resolve_options_target", _fail_if_called
         )
 
         default_executor_touched = threading.Event()
@@ -286,11 +286,11 @@ class TestPlaceOptionsPoolMechanics:
             raise AssertionError("the scope stage must never run once cancelled")
 
         monkeypatch.setattr(
-            "search.engine.region.place_options.resolve_options_target",
+            "dfo_apis.search.resolve.place_options.resolve_options_target",
             _fake_resolve_options_target,
         )
         monkeypatch.setattr(
-            "search.engine.region.place_options.compute_options",
+            "dfo_apis.search.resolve.place_options.compute_options",
             _fake_compute_options,
         )
 
@@ -384,7 +384,9 @@ class TestPlaceOptionsPoolMechanics:
         def _fail_if_called(*args, **kwargs):
             raise AssertionError("compute_options must never run: the resolve stage dropped")
 
-        monkeypatch.setattr("search.engine.region.place_options.compute_options", _fail_if_called)
+        monkeypatch.setattr(
+            "dfo_apis.search.resolve.place_options.compute_options", _fail_if_called
+        )
 
         pool = PlaceOptionsPool.build(max_workers=2)
         try:

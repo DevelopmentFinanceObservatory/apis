@@ -18,7 +18,7 @@ from dfo_apis.search.models.spec.observations import (
 from dfo_apis.search.models.spec.spec import (
     Spec,
 )
-from search.engine.region.observations.dispatch import _attach_observations
+from dfo_apis.search.resolve.observations.dispatch import _attach_observations
 from tests.conftest import minimal_spec
 
 pytestmark = pytest.mark.usefixtures(

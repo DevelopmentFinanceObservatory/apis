@@ -83,10 +83,10 @@ _REFUSAL_KNOWN_PASSTHROUGHS: frozenset[tuple[str, str]] = frozenset(
         # (dfo_data_tools.materialise.rates.recipes, outside src/search).
         ("engine/options/surface.py", "exc.code"),
         # Same as above, for the resubmit promote door.
-        ("engine/region/promote_ground.py", "exc.code"),
+        ("dfo_apis/search/resolve/promote_ground.py", "exc.code"),
         # Rewrites a caught EngineInputError's pointer onto the nested
         # identity contract; the code travels unchanged.
-        ("engine/region/resubmit.py", "exc.code"),
+        ("dfo_apis/search/resolve/resubmit.py", "exc.code"),
         # Raises the code `scope.compile` fixed on the refusal, one of the two
         # `RefusalCode` literals, both registered in `engine.codes`.
         ("dfo_apis/search/scope/build.py", "refusal.code"),

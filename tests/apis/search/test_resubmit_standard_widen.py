@@ -7,7 +7,7 @@ import pytest
 
 from dfo_apis.search.models.doors.request import ResubmitIdentityPayload
 from dfo_apis.search.models.spec.spec_id import build_spec_identity
-from search.engine.region.resubmit import resolve_spec_resubmit
+from dfo_apis.search.resolve.resubmit import resolve_spec_resubmit
 from tests.apis.search.support._base_identity import (
     GDP_SHAPE,
     PERSON_COUNT_SHAPE,

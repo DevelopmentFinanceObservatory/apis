@@ -23,6 +23,10 @@ from fastapi.testclient import TestClient
 
 from dfo_apis.search.models.doors.request import ResubmitIdentityPayload
 from dfo_apis.search.models.spec.spec import Spec
+from dfo_apis.search.resolve.pipeline import resolve_variable
+from dfo_apis.search.resolve.resubmit import resolve_spec_resubmit
+from dfo_apis.search.resolve.result import RegionResult
+from dfo_apis.search.resolve.state import EngineOptions
 from dfo_apis.search.retrieval.clients.graph_client import LiveGraphClient
 from dfo_apis.search.retrieval.graph_reads.derive import derive_shapes
 from dfo_apis.stores.specs.reader import LiveSpecReader
@@ -37,10 +41,6 @@ from dfo_data_tools.indexes.origin_catalogue.serving.graph_options import (
 )
 from dfo_data_tools.indexes.origin_catalogue.tables.origins import BASE, UN_SYSTEM
 from dfo_data_tools.indexes.statvar_members.cache import shared_enumerator
-from search.engine.region.pipeline import resolve_variable
-from search.engine.region.resubmit import resolve_spec_resubmit
-from search.engine.region.result import RegionResult
-from search.engine.region.state import EngineOptions
 from tests.apis.datasets._app_factories import make_client
 from tests.apis.datasets._artifact_doubles import FakeArtifactStore
 from tests.apis.datasets._snapshot_doubles import FakeSnapshotReader
@@ -558,7 +558,7 @@ def test_a_question_only_refused_variables_answer_serves_none_of_them(
         {_BASE_SDG: 0.95, _SUPERSEDED_TOPIC: 0.9}, {_EXCLUDED: 0.95, SDG: 0.8}, data=_REFUSED
     )
 
-    with caplog.at_level(logging.INFO, logger="search.engine.region.pipeline"):
+    with caplog.at_level(logging.INFO, logger="dfo_apis.search.resolve.pipeline"):
         result = resolve(graph, llm=llm)
 
     assert (result.status, result.specs) == ("no_data", ())

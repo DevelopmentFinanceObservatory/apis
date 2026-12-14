@@ -17,7 +17,7 @@ from dfo_apis.search.models.doors.request import (
 from dfo_apis.search.models.doors.response import (
     CandidatesPart,
 )
-from search.engine.region.resubmit import resolve_spec_resubmit
+from dfo_apis.search.resolve.resubmit import resolve_spec_resubmit
 from tests.apis.search.support._base_identity import (
     make_identity,
     subject_entity,

@@ -20,6 +20,14 @@ from dfo_apis.search.models.parts.warning_codes import QUERY_QUALIFIER_DROPPED
 from dfo_apis.search.models.spec.trace import TraceDefaultReading
 from dfo_apis.search.reading.matches.qualifier_match import QualifierMatch
 from dfo_apis.search.render.facts.departure_fact import DepartureFact
+from dfo_apis.search.resolve.alternate_guard import leaves_price_basis_unread
+from dfo_apis.search.resolve.phase_election import _phase_settle
+from dfo_apis.search.resolve.phase_rank_bind import _measure_query_matches, _phase_prune_and_rank
+from dfo_apis.search.resolve.pipeline import _admitted_phrases
+from dfo_apis.search.resolve.qualifier_readings import match_query_readings
+from dfo_apis.search.resolve.requirements import judge, settle_answer
+from dfo_apis.search.resolve.result import RegionResult
+from dfo_apis.search.resolve.state import ResolveState
 from dfo_apis.search.retrieval.clients.graph import EngineGraphClient
 from dfo_apis.search.retrieval.clients.sdmx import EngineSdmxClient
 from dfo_apis.search.retrieval.units.departures import warning_key
@@ -27,14 +35,6 @@ from dfo_data_tools.indexes.code_index.model.shared import get_index, get_measur
 from dfo_data_tools.indexes.code_index.model.types import MeasureAxis
 from dfo_data_tools.indexes.entity_resolution.admission import Admission
 from dfo_data_tools.indexes.entity_resolution.resolver import EntityResolver
-from search.engine.region.alternate_guard import leaves_price_basis_unread
-from search.engine.region.phase_election import _phase_settle
-from search.engine.region.phase_rank_bind import _measure_query_matches, _phase_prune_and_rank
-from search.engine.region.pipeline import _admitted_phrases
-from search.engine.region.qualifier_readings import match_query_readings
-from search.engine.region.requirements import judge, settle_answer
-from search.engine.region.result import RegionResult
-from search.engine.region.state import ResolveState
 from tests.apis.search.support._binders import as_bound, elected_reply
 from tests.apis.search.support._fake_coverage import empty_coverage_snapshot
 from tests.apis.search.support._index_slots import index_slot_keys

@@ -19,6 +19,10 @@ from dfo_apis.search.families.series.member_facts import ArcsMemberFacts
 from dfo_apis.search.models.spec.coverage import CoverageBare, CoverageExact
 from dfo_apis.search.models.terms.grammar import TimeWindow
 from dfo_apis.search.reading.model_reads.extracted import DateRequest
+from dfo_apis.search.resolve import convertibility
+from dfo_apis.search.resolve.bound_unit_gate import bound_unit_gate_reason, plan_unit_evidence
+from dfo_apis.search.resolve.convertibility import UnitCoverage, convertible_answer, unit_coverage
+from dfo_apis.search.resolve.facets import FilteredAnswer
 from dfo_apis.search.retrieval.clients.sdmx import RoleFacetCandidate
 from dfo_apis.search.retrieval.materialise.results import Materialised
 from dfo_apis.search.retrieval.materialise.role_resolve import role_plan
@@ -61,10 +65,6 @@ from dfo_data_tools.materialise.run.request import (
     PreviewResult,
 )
 from dfo_data_tools.materialise.vocabulary.window import RequestedWindow
-from search.engine.region import convertibility
-from search.engine.region.bound_unit_gate import bound_unit_gate_reason, plan_unit_evidence
-from search.engine.region.convertibility import UnitCoverage, convertible_answer, unit_coverage
-from search.engine.region.facets import FilteredAnswer
 from tests.apis.search.support._fake_coverage import build_coverage_index
 from tests.apis.search.support._harness import lead_selected
 from tests.data_tools.materialise._rate_table_support import (

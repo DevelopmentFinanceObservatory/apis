@@ -71,6 +71,17 @@ from dfo_apis.search.models.spec.spec import Spec
 from dfo_apis.search.reading.model_reads.extracted import DateRequest
 from dfo_apis.search.reading.model_reads.quantity_read import QuantityOutput
 from dfo_apis.search.render.parts.assumptions import assumptions_for
+from dfo_apis.search.resolve import (
+    candidate_grounding,
+    grounding,
+    phase_answer,
+    phase_place_materialise,
+    resubmit_request,
+)
+from dfo_apis.search.resolve.observations import fetch as observation_fetch
+from dfo_apis.search.resolve.pipeline import resolve_variable
+from dfo_apis.search.resolve.result import RegionResult
+from dfo_apis.search.resolve.state import EngineOptions
 from dfo_apis.search.retrieval.clients import materialise_bridge
 from dfo_apis.search.runtime.budgets.concurrency import scoped_concurrency
 from dfo_data_tools.indexes.binding.catalogue import bound_catalogue
@@ -78,17 +89,6 @@ from dfo_data_tools.indexes.series_coverage.schema import RoleNames
 from dfo_data_tools.materialise.reads import default_presence
 from search.engine.conjoin import assemble_region
 from search.engine.envelope import now_ms
-from search.engine.region import (
-    candidate_grounding,
-    grounding,
-    phase_answer,
-    phase_place_materialise,
-    resubmit_request,
-)
-from search.engine.region.observations import fetch as observation_fetch
-from search.engine.region.pipeline import resolve_variable
-from search.engine.region.result import RegionResult
-from search.engine.region.state import EngineOptions
 from tests.apis.datasets._graph_doubles import FakeMintGraphReader
 from tests.apis.search.support._binders import elected_reply
 from tests.apis.search.support._facet_option_builds import wrap_facet_option_builds
@@ -931,7 +931,7 @@ def index_sourced(stat_vars: tuple[str, ...]) -> Iterator[None]:
     decides which shapes take a default scope. The baseline engine makes no such decision
     and probes these shapes as any other."""
     try:
-        from search.engine.region import place_context
+        from dfo_apis.search.resolve import place_context
     except ImportError:
         place_context = None
     if not stat_vars or place_context is None:
@@ -1679,7 +1679,7 @@ def test_an_index_sourced_shape_the_answer_does_not_rest_on_leaves_the_answer_st
     scenario = SCENARIOS[scenario_id]
     patch_settings(scenario, search_settings)
 
-    with caplog.at_level(logging.INFO, logger="search.engine.region.phase_place_materialise"):
+    with caplog.at_level(logging.INFO, logger="dfo_apis.search.resolve.phase_place_materialise"):
         answer = answer_record(resolve(scenario))
 
     assert answer == _stored(scenario_id, "baseline_answer", _RECORD_BASELINE_ENV)

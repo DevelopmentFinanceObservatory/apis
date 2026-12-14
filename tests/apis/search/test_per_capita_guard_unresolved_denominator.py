@@ -25,10 +25,10 @@ from dfo_apis.search.models.doors.response import NoDataPart
 from dfo_apis.search.models.spec.coverage import CoverageBare
 from dfo_apis.search.reading.model_reads.quantity_read import QuantityOutput
 from dfo_apis.search.reading.words.role_text import DoorRole
+from dfo_apis.search.resolve.pipeline import resolve_variable
 from dfo_apis.search.retrieval.materialise.results import Materialised
 from dfo_apis.search.runtime.errors import GraphInfraError, LLMInfraError
 from search.engine.conjoin import assemble_region
-from search.engine.region.pipeline import resolve_variable
 from tests.apis.search.support._binders import RatingBinder, elected_reply
 from tests.apis.search.support._fake_coverage import empty_coverage_snapshot
 from tests.apis.search.support._fake_sdmx import FakeSdmxClient
@@ -98,7 +98,7 @@ def _run(*, denominator: dict | None, monkeypatch):
     # these tests isolate the guard's own precedence decision from graph/sdmx
     # observation resolution, mirroring test_denominator_order.py's pattern.
     monkeypatch.setattr(
-        "search.engine.region.materialise_step.materialise",
+        "dfo_apis.search.resolve.materialise_step.materialise",
         lambda *args, **kwargs: Materialised(
             sv_dcids=[_SV],
             has_data=True,
@@ -262,7 +262,7 @@ def _resolve(
             member_facts={sv: ArcsMemberFacts(arcs=nodes[sv]["arcs"]) for sv in shape.sv_arc_facts},
         )
 
-    monkeypatch.setattr("search.engine.region.materialise_step.materialise", _materialise)
+    monkeypatch.setattr("dfo_apis.search.resolve.materialise_step.materialise", _materialise)
     llm = llm or _MenuLLM()
     result = asyncio.run(
         resolve_variable(

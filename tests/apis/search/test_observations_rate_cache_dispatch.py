@@ -7,23 +7,23 @@ from collections.abc import Awaitable, Callable
 
 import pytest
 
-import search.engine.region.observations.dispatch as region_dispatch
-import search.engine.region.pipeline as region_pipeline
+import dfo_apis.search.resolve.observations.dispatch as region_dispatch
+import dfo_apis.search.resolve.pipeline as region_pipeline
 from dfo_apis.search.models.parts.warning_codes import OBSERVATIONS_NOTHING_TO_PROBE
 from dfo_apis.search.models.spec.observations import omitted_observations
-from dfo_apis.search.runtime.budgets.concurrency import scoped_concurrency
-from dfo_data_tools.materialise.rates.rate_tables import RateTableCache
-from dfo_data_tools.materialise.vocabulary.errors import MaterialisationUsageError
-from search.engine.region.candidates import resolve_candidates
-from search.engine.region.observations.dispatch import (
+from dfo_apis.search.resolve.candidates import resolve_candidates
+from dfo_apis.search.resolve.observations.dispatch import (
     PreviewRead,
     PreviewReader,
     _launch_observations_task,
     _observations_events,
 )
-from search.engine.region.phase_answer import _phase_outcome
-from search.engine.region.state import ResolveState
-from search.engine.region.un_system import NO_LABELS
+from dfo_apis.search.resolve.phase_answer import _phase_outcome
+from dfo_apis.search.resolve.state import ResolveState
+from dfo_apis.search.resolve.un_system import NO_LABELS
+from dfo_apis.search.runtime.budgets.concurrency import scoped_concurrency
+from dfo_data_tools.materialise.rates.rate_tables import RateTableCache
+from dfo_data_tools.materialise.vocabulary.errors import MaterialisationUsageError
 from tests.apis.search.support._fake_coverage import empty_coverage_snapshot
 from tests.apis.search.support._harness import sdmx_double
 from tests.apis.search.test_observations_candidates_fanout import (

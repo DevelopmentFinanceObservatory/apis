@@ -10,6 +10,15 @@ import pytest
 
 from dfo_apis.search.families.shape import ShapeDraft, SlotKeyDraft
 from dfo_apis.search.reading.interpretation import Interpretation
+from dfo_apis.search.resolve import phase_rank_bind, source_choice
+from dfo_apis.search.resolve.phase_rank_bind import (
+    _declined_terminal,
+    _phase_prune_and_rank,
+    _refused_on_pinned,
+)
+from dfo_apis.search.resolve.pipeline import _un_pass_skip
+from dfo_apis.search.resolve.result import RegionResult
+from dfo_apis.search.resolve.state import ResolveState
 from dfo_apis.search.retrieval.clients.graph import EngineGraphClient
 from dfo_apis.search.retrieval.clients.sdmx import EngineSdmxClient
 from dfo_apis.search.retrieval.graph_reads import derive
@@ -21,15 +30,6 @@ from dfo_data_tools.indexes.entity_resolution.admission import Admission
 from dfo_data_tools.indexes.entity_resolution.resolver import EntityResolver
 from dfo_data_tools.indexes.origin_catalogue.tables.origins import BASE, UN_SYSTEM
 from search.engine.events import Event, FrameEvent
-from search.engine.region import phase_rank_bind, source_choice
-from search.engine.region.phase_rank_bind import (
-    _declined_terminal,
-    _phase_prune_and_rank,
-    _refused_on_pinned,
-)
-from search.engine.region.pipeline import _un_pass_skip
-from search.engine.region.result import RegionResult
-from search.engine.region.state import ResolveState
 from tests.apis.search.support._builders import place_sets
 from tests.apis.search.support._discover_fixtures import std_sv_arcs
 from tests.apis.search.support._fake_coverage import empty_coverage_snapshot
@@ -874,7 +874,7 @@ class TestRankKeyOrder:
     """The ranked-shape sort key breaks score ties by breadth."""
 
     def test_the_broader_shape_sorts_first_on_a_score_tie(self):
-        from search.engine.region.phase_rank_bind import _rank_key
+        from dfo_apis.search.resolve.phase_rank_bind import _rank_key
 
         broad = _shape("broad", score=0.74, pop_type="FinancialObligation", meas_prop="amount")
         narrow = _shape("narrow", score=0.74, pop_type="FinancialObligation", meas_prop="amount")
@@ -897,7 +897,7 @@ class TestRankKeyOrder:
     ):
         """Two readings of one sentence: the one with data in more countries leads on an
         exact tie, and a higher score still leads whatever its breadth."""
-        from search.engine.region.phase_rank_bind import _rank_key
+        from dfo_apis.search.resolve.phase_rank_bind import _rank_key
 
         bind_catalogue(
             restrictive_catalogue(
