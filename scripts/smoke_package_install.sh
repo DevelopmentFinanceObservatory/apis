@@ -56,10 +56,26 @@ if [ -n "$offenders" ]; then
 fi
 echo "ok: the bare install carries none of $checked disallowed packages"
 
-# `assembler` (jsonschema plus the frame grammar, both core dependencies) is the one
+# `dfo_data_tools.assembler` (jsonschema plus the frame grammar, both core dependencies) is the one
 # module presentation_api and presentation_store need from this package that a bare
-# install carries. materialise and dc_sdmx need the sdmx extra (httpx, pyarrow).
-"$bare/bin/python" -c "import assembler; import dfo_platform; import dfo_spec_kit.registry; print('ok: the pure imports load')"
+# install carries. The platform's contract modules (problem bodies, codes, validation,
+# roles, trace ids) load without FastAPI. materialise and datacommons.sdmx need the sdmx
+# extra (httpx, pyarrow).
+pure_modules=(
+    dfo_data_tools.assembler.catalogue
+    dfo_data_tools.platform.wire.codes
+    dfo_data_tools.platform.wire.diagnostics
+    dfo_data_tools.platform.wire.health
+    dfo_data_tools.platform.wire.problem
+    dfo_data_tools.platform.wire.validation
+    dfo_data_tools.platform.vocabulary.roles
+    dfo_data_tools.platform.telemetry.trace
+    dfo_spec_kit.registry
+)
+"$bare/bin/python" -c "import importlib, sys
+for name in sys.argv[1:]:
+    importlib.import_module(name)
+print(f'ok: the {len(sys.argv) - 1} pure imports load')" "${pure_modules[@]}"
 
 absent_without() {
     local module="$1" extra="$2"
@@ -69,14 +85,14 @@ absent_without() {
     fi
     echo "ok: $module is absent without the $extra extra"
 }
-absent_without dfo_platform.app surface
-absent_without materialise sdmx
-absent_without dc_sdmx sdmx
-absent_without materialise.formats formats
+absent_without dfo_data_tools.platform.web.app surface
+absent_without dfo_data_tools.materialise.run.pipeline sdmx
+absent_without dfo_data_tools.datacommons.sdmx.client sdmx
+absent_without dfo_data_tools.materialise.output.formats formats
 
 # The sdmx extra alone is what sdmx-live.yml installs, so it gets a positive import
 # check in an environment of its own.
 sdmx="$scratch/sdmx"
 uv venv --quiet "$sdmx"
 uv pip install --quiet --python "$sdmx/bin/python" "dfo-data-tools[sdmx] @ $source_url"
-"$sdmx/bin/python" -c "import materialise; import dc_sdmx; import dc_graph; print('ok: materialise, dc_sdmx and dc_graph import under the sdmx extra')"
+"$sdmx/bin/python" -c "import dfo_data_tools.materialise.run.pipeline; import dfo_data_tools.datacommons.sdmx.client; import dfo_data_tools.datacommons.graph.client; print('ok: materialise, datacommons.sdmx and datacommons.graph import under the sdmx extra')"

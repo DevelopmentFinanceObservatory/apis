@@ -15,7 +15,7 @@ Build the geo modules `acquire_shared()` loads (`GEO_MODULE_IDS`) with `warm=Fal
 resolver's default starts an unjoined daemon thread that could outlive the
 Docker build. Geo alone warms the compiled fuzzy-index cache. The `dfo_graph` pack holds a graph
 release's entity records, so a serving process builds it at startup in the system temp space
-(`entity_resolution.pack.build_pack`) and reads this cache only.
+(`dfo_data_tools.indexes.entity_resolution.pack.pack.build_pack`) and reads this cache only.
 """
 
 from __future__ import annotations
@@ -232,8 +232,8 @@ def main() -> None:
     import resolvekit
     from resolvekit.core.api import RoutingMode
 
-    from entity_resolution import pack
-    from entity_resolution.shared import GEO_MODULE_IDS
+    from dfo_data_tools.indexes.entity_resolution.pack import pack
+    from dfo_data_tools.indexes.entity_resolution.shared import GEO_MODULE_IDS
 
     module_ids = list(GEO_MODULE_IDS)
 

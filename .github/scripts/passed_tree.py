@@ -186,6 +186,10 @@ def lookup() -> int:
     attempt = os.environ["RUN_ATTEMPT"]
     tree = _head_tree()
     _emit(f"tree={tree}")
+    if os.environ.get("SEARCH_BANK_SHA256"):
+        print("::notice::The approved Search bank is external to this tree. Running the suite.")
+        _emit("passed=false")
+        return 0
     if attempt != "1":
         print(f"::notice::run attempt {attempt}: running the suite on tree {tree}.")
         _emit("passed=false")

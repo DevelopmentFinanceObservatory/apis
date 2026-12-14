@@ -30,6 +30,6 @@ An axis goes live by adding values to these extension points:
 - `models.vocab.ScopeReasonCode`: why an option is partial or unavailable.
 - `models.scope.Component` roles: the indicators a compiled identity is served from.
 
-The declared tables the rules read live in `code_index.scope_conventions`, which the
+The declared tables the rules read live in `dfo_data_tools.indexes.code_index.model.scope_conventions`, which the
 declarations hash and `rules.rule_version` cover.
 """

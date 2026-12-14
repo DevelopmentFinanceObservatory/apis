@@ -90,9 +90,9 @@ from langfuse.api import DatasetStatus
 from langfuse.api.core.api_error import ApiError
 from pydantic_evals.reporting import EvaluationReport
 
-from dfo_platform.app import COMMIT_HEADER
-from graph_release.context import bound_release, release_uri
-from graph_release.service import Release, get_release_service
+from dfo_data_tools.indexes.binding.release import bound_release, release_uri
+from dfo_data_tools.platform.web.app import COMMIT_HEADER
+from dfo_data_tools.release.serving.service import Release, get_release_service
 from search.eval.apis_auth import apis_auth
 from search.eval.cases import (
     CHECK_NAMES,
@@ -119,10 +119,15 @@ from search.eval.corpus_dataset import (
     corpus_digest,
 )
 from search.eval.dataset import item_id_for_case
+from search.eval.degradation import ModalAnswer, degradation_summary
 from search.eval.evaluate import evaluate_or_raise
 from search.eval.evaluator import ScoredAnswer, SearchChecks, answer_is_infra
 from search.eval.gate import Judgement, Observation, Outcome, exit_code, judge
-from search.eval.run_record import parse_run_id, record_manifest, run_record
+from search.eval.run_record import (
+    parse_run_id,
+    record_manifest,
+    run_record,
+)
 from search.eval.runner import (
     EVAL_HEADERS,
     SCHEMA_PATH,
@@ -275,6 +280,13 @@ class NightlyCase:
     file: str
     run: CaseRun | None = None
     results: dict[str, Result] | None = None
+
+    def modal_answer(self) -> ModalAnswer:
+        """Group each case once, after retries and the vote over samples."""
+        modal = self.run.modal if self.run is not None else None
+        if modal is None or not 200 <= modal.status < 300:
+            return ModalAnswer.UNANSWERED
+        return ModalAnswer.DEGRADED if modal.degraded else ModalAnswer.HEALTHY
 
     def judgements(self) -> dict[str, Judgement]:
         """Each check judged as the gate judges a new case on one head sample."""
@@ -478,6 +490,7 @@ def nightly_markdown(
         "",
         f"{len(states)} eligible cases; {len(failures)} unmarked failing checks; "
         f"{len(infra)} checks lost to infrastructure.",
+        degradation_summary(state.modal_answer() for state in states),
     ]
     for title, entries in (("Unmarked failures", failures), ("Infrastructure", infra)):
         if entries:
@@ -625,8 +638,8 @@ def _run_nightly(
     release: Release,
 ) -> NightlyRun:
     """``nightly`` under the served origin catalogue and ``release``, with live clients."""
-    from origin_catalogue import bound_catalogue
-    from origin_catalogue.service import get_catalogue_service
+    from dfo_data_tools.indexes.binding.catalogue import bound_catalogue
+    from dfo_data_tools.indexes.origin_catalogue.serving.service import get_catalogue_service
     from search.eval.live_clients import score_clients
 
     # The graph client reads under a bound origin catalogue and graph release. The tasks, the
@@ -764,7 +777,11 @@ def _nightly_with(
         environment={"url": args.nightly, "samples": str(_NIGHTLY_SAMPLES)},
         dataset_digest=run.dataset_digest,
     )
-    record = run_record(run.report, manifest=manifest)
+    record = run_record(
+        run.report,
+        manifest=manifest,
+        modal_answers={state.case.id: state.modal_answer() for state in run.states},
+    )
     path = write_run(root=args.records, run=record) if args.records else None
     code = nightly_exit_code(run.states)
 

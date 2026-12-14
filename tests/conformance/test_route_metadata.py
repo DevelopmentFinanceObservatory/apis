@@ -14,7 +14,7 @@ from typing import Any
 from fastapi.routing import APIRoute
 
 from dfo_apis.app import all_surfaces
-from dfo_platform.app import create_app
+from dfo_data_tools.platform.web.app import create_app
 
 _FIXTURE_PATH = Path(__file__).with_name("route_metadata.json")
 
@@ -132,7 +132,7 @@ def test_fixture_route_count_per_surface():
 if __name__ == "__main__":
     # Surfaces read the origin catalogue and the graph release at construction, so a standalone
     # run serves the suite's offline stand-ins for both.
-    from tests.live_refresh.composed_app import offline_services
+    from tests.apis.live_refresh.composed_app import offline_services
 
     with offline_services():
         _write_fixture(_current_route_rows())

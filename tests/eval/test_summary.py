@@ -298,7 +298,10 @@ def test_a_core_run_counts_the_cases_it_ran_because_the_pr_changed_them():
     }
     text = _comment(_report(cases, tier="core"))
 
-    assert "covers the core cases, plus 3 cases outside it that this PR adds or changes;" in text
+    assert (
+        "covers the core cases, plus 3 cases outside it that this PR adds, changes or makes eligible;"
+        in text
+    )
 
 
 def test_no_change_comment_says_so_and_reports_the_interval():

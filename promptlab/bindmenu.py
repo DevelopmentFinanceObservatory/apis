@@ -11,7 +11,7 @@ import ast
 import re
 from dataclasses import dataclass
 
-from search.engine.bind import AVAILABILITY_LABEL, DROPPED_QUALIFIERS_HEADER
+from dfo_apis.search.binding.bind import AVAILABILITY_LABEL, DROPPED_QUALIFIERS_HEADER
 
 _NONE = "(none)"
 

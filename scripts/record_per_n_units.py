@@ -3,12 +3,12 @@
 Reads the members of the three unit classes through `<-typeOf`: `UnitOfMeasure` and
 `SDG_UnitOfMeasure` on the graph `SEARCH_GRAPH_BASE` names, and `undata/UNIT_MEASURE` on the
 UN System Data Commons. Writes `{ref: label}`, sorted, to `tests/fixtures/per_n_units.json`.
-`tests/unit_words/test_per_n_units.py` holds each recorded ref to the unit registry, so a new
+`tests/data_tools/indexes/unit_words/test_per_n_units.py` holds each recorded ref to the unit registry, so a new
 unit in the graph shows up as a failure on the next recording.
 
 Requires `SEARCH_GRAPH_BASE`. `SEARCH_GRAPH_TOKEN`, when set, goes as the `x-graph-token`
 header, and a `*.run.app` base also takes a Cloud Run ID token from Application Default
-Credentials (`dc_graph.GraphClient`). The UN System Data Commons needs neither.
+Credentials (`dfo_data_tools.datacommons.graph.client.GraphClient`). The UN System Data Commons needs neither.
 
 Usage:
     uv run --env-file .env python scripts/record_per_n_units.py
@@ -22,8 +22,8 @@ import re
 import sys
 from pathlib import Path
 
-from dc_graph.client import GraphClient
-from origin_catalogue.graph import (
+from dfo_data_tools.datacommons.graph.client import GraphClient
+from dfo_data_tools.indexes.origin_catalogue.serving.graph_options import (
     DUPLICATE_LONE_NODE_READS_ENV,
     UN_DUPLICATE_LONE_NODE_READS_ENV,
     duplicate_lone_node_reads_from_env,

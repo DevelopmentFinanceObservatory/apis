@@ -35,8 +35,9 @@ from typing import TYPE_CHECKING, Any, Literal, Protocol, get_args
 
 import httpx
 
-from dc_graph import GraphReadError
-from search.engine.errors import GraphInfraError
+from dfo_apis.search.runtime.errors import GraphInfraError
+from dfo_data_tools.datacommons.graph.errors import GraphReadError
+from dfo_data_tools.release.serving.coverage_loader import CoverageArtifactError
 from search.eval.cases import (
     CHECK_NAMES,
     Case,
@@ -48,12 +49,11 @@ from search.eval.cases import (
     StatusKey,
     assertion_checks,
 )
-from series_coverage.loader import CoverageArtifactError
 
 if TYPE_CHECKING:
-    from search.engine.clients.sdmx import EngineSdmxClient
+    from dfo_apis.search.retrieval.clients.sdmx import EngineSdmxClient
+    from dfo_data_tools.indexes.series_coverage.shared import ServedCoverage
     from search.eval.graph import GraphClient
-    from series_coverage.shared import ServedCoverage
 
 
 STATUS_KEYS: tuple[StatusKey, ...] = get_args(StatusKey)

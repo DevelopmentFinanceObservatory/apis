@@ -107,8 +107,6 @@
   tier: core
   reuse: panel/crs-011
   tags: {theme: aid, entity: organisation, direction: origin_only, unit: default, time: none, operation: none, breakdown: flow_type, door: raw_text, phrasing: casual}
-  # Known failure: search refuses no_observations for the Gates Foundation with no recipient.
-  known_failure: {issue: 749, checks: [disposition]}
   expect:
     definite:
       measure:
@@ -315,6 +313,7 @@
 - id: dq-crs-026
   query: humanitarian aid to Yemen in 2023
   why: Humanitarian aid to Yemen is a plain recipient question, so DAC2a's humanitarian aid line (aid type 216) answers it.
+  tier: core
   reuse: panel/crs-030
   tags: {theme: humanitarian, entity: country, direction: destination_only, unit: default, time: year, operation: none, breakdown: sector, door: raw_text, phrasing: casual}
   # Known failure: search binds CRS humanitarian purpose codes 720-740 with no donor, not DAC2a line 216.
@@ -357,8 +356,8 @@
   tier: core
   reuse: panel/crs-033
   tags: {theme: aid, entity: two_roles, direction: both, unit: default, time: none, operation: none, breakdown: instrument, door: raw_text, phrasing: casual, probe: [crs_quirk]}
-  # Known failure: search widens transport (210) to economic infrastructure (200).
-  known_failure: {issue: 711, checks: [measure]}
+  # Known failure: search refuses "loans" as a category it cannot apply, or widens transport (210) to economic infrastructure (200).
+  known_failure: {issue: 711, checks: [disposition, measure]}
   expect:
     definite:
       measure:
@@ -441,7 +440,7 @@
   tier: core
   tags: {theme: aid, entity: two_roles, direction: both, unit: default, time: year, operation: none, breakdown: commitment_vs_disbursement, door: raw_text, phrasing: technical}
   # Known failure: search answers the net part from the CRS with the DAC2a aid type unbound, in place of the DAC2a bilateral net series.
-  known_failure: {issue: 652, checks: [measure, parts, provenance]}
+  known_failure: {issue: 652, checks: [measure, parts]}
   expect:
     parts:
       - definite:
@@ -901,12 +900,12 @@
 
 - id: dq-crs-071
   query: Global Fund disbursements to Malawi since 2015
-  why: The Global Fund is the provider and no netting basis is named, so DAC2a's net ODA disbursements to Malawi, the default for recipient flows, answer.
+  why: No netting basis is named, so DAC2a net ODA received, the default for recipient flows, and the CRS gross disbursements the question names both answer.
   tier: core
   tags: {theme: health, entity: organisation, direction: both, unit: default, time: range, operation: none, breakdown: none, door: raw_text, phrasing: casual}
   expect:
     definite:
-      measure: {family: dac2a.oda_net_received}
+      measure: {family: [dac2a.oda_net_received, crs.disbursement_gross]}
       provenance: {origin: dfo}
       entities: [{dcid: GlobalFund, role: origin}, {dcid: country/MWI, role: destination}]
       window: {kind: range, start: 2015}

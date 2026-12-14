@@ -1,17 +1,17 @@
 # Round-trips a generated Data Package v2 bundle through the R
 # `frictionless` package (CRAN), as a companion to the Python round-trip
-# `tests/materialise/test_bundle.py` runs in CI.
+# `tests/data_tools/materialise/download/test_bundle.py` runs in CI.
 #
 # Invoked by `.github/workflows/bundle-round-trip.yml` against the bundle
 # directory `scripts/generate_sample_bundle.py` produces. Also runnable by
 # hand against any bundle directory produced by
-# `materialise.bundle.assemble_bundle`, as long as the descriptor's own
+# `dfo_data_tools.materialise.download.bundle.assemble_bundle`, as long as the descriptor's own
 # resource paths point at real data files written beside `datapackage.json`.
 #
 # The pinned CRAN `frictionless` package (1.3.0) is v1-only: its `schema()`
 # read path hard-fails unless each resource carries the legacy `profile:
 # "tabular-data-resource"` property, so this script asserts that property is
-# present alongside the v2 `type: "table"` (see `materialise.bundle`'s
+# present alongside the v2 `type: "table"` (see `dfo_data_tools.materialise.download.bundle`'s
 # `DATAPACKAGE_PROFILE_URL` docstring for the full dual-publish rationale).
 #
 # Usage:

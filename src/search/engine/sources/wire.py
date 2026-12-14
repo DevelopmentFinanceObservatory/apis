@@ -22,50 +22,66 @@ from collections.abc import Callable, Sequence
 from dataclasses import dataclass
 from typing import TYPE_CHECKING, TypedDict, cast
 
-from code_index.composites import provenance_datasets
-from code_index.shared import get_index
-from search.engine.asked import QuestionInputs, note_left_out, part_asked
-from search.engine.deadline import _await_bounded
-from search.engine.envelope import now_ms, with_step_timing
-from search.engine.spec_id import identity_spec_id
-from search.models import (
-    _PARSED_MAX_RAW_QUERY_CHARS,
+from dfo_apis.search.models.doors.request import (
     MAX_PLACEHOLDER_WARNINGS,
-    BaseIdentity,
-    CandidatesPart,
+    PARSED_MAX_RAW_QUERY_CHARS,
     DatasetResubmitInput,
-    DefinitePart,
-    EntityGroup,
-    EntityRoleKey,
-    IdentityBindingValue,
-    IdentityWindowLatest,
-    NoDataPart,
     OriginPublisher,
     ParsedPart,
-    Part,
-    PartAsked,
     PartOrigin,
-    PartSource,
-    PartSourceYears,
-    QueryEcho,
-    Resolution,
     ResubmitCandidate,
     ResubmitCandidatesEntry,
     ResubmitEntry,
     ResubmitIdentityEntry,
     ResubmitPlaceholderEntry,
-    RoleAxis,
-    Spec,
+)
+from dfo_apis.search.models.doors.response import (
+    CandidatesPart,
+    DefinitePart,
+    NoDataPart,
+    Part,
+    PartSource,
+    PartSourceYears,
+    Resolution,
     UnsupportedPart,
+)
+from dfo_apis.search.models.parts.asked import (
+    PartAsked,
+)
+from dfo_apis.search.models.parts.envelope import (
+    QueryEcho,
     Warning,
 )
-from search.scope.composite import composite_exclusions
-from series_coverage.shared import CoverageSnapshot
+from dfo_apis.search.models.spec.spec import (
+    Spec,
+)
+from dfo_apis.search.models.spec.spec_id import identity_spec_id
+from dfo_apis.search.models.terms.entity import (
+    EntityGroup,
+)
+from dfo_apis.search.models.terms.identity import (
+    BaseIdentity,
+    IdentityBindingValue,
+    IdentityWindowLatest,
+)
+from dfo_apis.search.models.terms.vocab import (
+    EntityRoleKey,
+)
+from dfo_apis.search.runtime.budgets.deadline import await_bounded
+from dfo_apis.search.scope.composite import composite_exclusions
+from dfo_data_tools.indexes.code_index.model.composites import provenance_datasets
+from dfo_data_tools.indexes.code_index.model.shared import get_index
+from dfo_data_tools.indexes.series_coverage.shared import CoverageSnapshot
+from dfo_data_tools.platform.vocabulary.roles import (
+    RoleAxis,
+)
+from search.engine.asked import QuestionInputs, note_left_out, part_asked
+from search.engine.envelope import now_ms, with_step_timing
 
 from .mint import GreyedSource, MintedSource, mint_sources, with_offers
 
 if TYPE_CHECKING:
-    from search.engine.region import RegionResult
+    from search.engine.region.result import RegionResult
 
 logger = logging.getLogger(__name__)
 
@@ -133,7 +149,7 @@ async def listed_sources(
     if timed_out or time.monotonic() >= deadline:
         return response
     try:
-        return await _await_bounded(
+        return await await_bounded(
             asyncio.to_thread(response_with_sources, response, regions, coverage=coverage),
             deadline=deadline,
         )
@@ -543,7 +559,7 @@ def sources_of(
     if len(readings) != len(parts):
         raise ValueError(f"{len(readings)} readings for {len(parts)} parts")
     raw_query = echo.raw_query
-    if raw_query is not None and len(raw_query) > _PARSED_MAX_RAW_QUERY_CHARS:
+    if raw_query is not None and len(raw_query) > PARSED_MAX_RAW_QUERY_CHARS:
         raw_query = None
     part, origin = parts[index], readings[index].origin
     if not isinstance(part, DefinitePart | NoDataPart) or origin is None:

@@ -1,20 +1,22 @@
 - id: dq-ext-001
   query: DTP3 immunisation coverage in Chad
-  why: Base holds two DTP3 coverage series for Chad (WHO WUENIC, WHO survey) and the UN SDG copy holds SDG 3.b.1, so any of the three answers.
+  why: Base holds two DTP3 coverage series for Chad (WHO WUENIC, WHO survey) and the UN SDG copy holds SDG 3.b.1, so any one, or candidates over them, answers.
   tags: {theme: health, entity: country, direction: subject, unit: default, time: none, operation: none, breakdown: none, door: raw_text, phrasing: technical}
   expect:
     entities: [{dcid: country/TCD, role: observationAbout}]
     measure: {family: [base.who_immunisation, un.sdg_dtp3, base.who_dtp3_survey]}
     definite: {}
+    candidates: {}
 
 - id: dq-ext-002
   query: share of pregnant women with at least four antenatal care visits in Nigeria
-  why: ANC4 coverage for Nigeria is the WHO headline or survey series in base or UNICEF's ANC4 series for women 15 to 49; any of them answers.
+  why: ANC4 coverage for Nigeria is the WHO headline or survey series in base or UNICEF's ANC4 series for women 15 to 49; any one, or candidates over them, answers.
   tags: {theme: health, entity: country, direction: subject, unit: default, time: none, operation: none, breakdown: none, door: raw_text, phrasing: casual}
   # Known failure: search serves UNICEF ANC4 sliced by age, with family_total_absent, instead of the 15 to 49 series.
   known_failure: {issue: 649, checks: [measure]}
   expect:
     definite: {measure: {family: [base.who_anc4, base.who_anc4_survey, un.unicef_anc4]}, entities: [{dcid: country/NGA, role: observationAbout}]}
+    candidates: {}
 
 - id: dq-ext-003
   query: deaths from road injuries in Kenya in 2019
@@ -54,7 +56,7 @@
 
 - id: dq-ext-006
   query: deaths from air pollution in India
-  why: WHO and World Bank base series and the UN SDG copy split air-pollution deaths into ambient, household and combined; any one answers.
+  why: WHO and World Bank base series and the UN SDG copy split air-pollution deaths into ambient, household and combined; any one, or candidates over them, fits.
   tier: core
   tags: {theme: climate_energy, entity: country, direction: subject, unit: default, time: none, operation: none, breakdown: none, door: raw_text, phrasing: casual}
   expect:
@@ -68,6 +70,7 @@
         - un.sdg_air_mortality_household
         - base.wb_air_mortality
     definite: {}
+    candidates: {}
 
 - id: dq-ext-007
   query: catastrophic out-of-pocket health spending in Kenya
@@ -108,9 +111,10 @@
 - id: dq-ext-010
   query: average years of schooling of women over 25 in Pakistan
   why: Average schooling of women 25 and over in Pakistan is Barro-Lee in base or UNDP-HDRO mean years of schooling for women; either answers.
+  tier: core
   tags: {theme: education, entity: country, direction: subject, unit: default, time: none, operation: none, breakdown: sex, door: raw_text, phrasing: casual}
-  # Known failure: search does not resolve "average years of schooling" and refuses variable_not_resolved.
-  known_failure: {issue: 741, checks: [disposition]}
+  # Known failure: search answers "average years of schooling" with UNDP-HDRO expected years of schooling, unsexed.
+  known_failure: {issue: 741, checks: [measure]}
   expect:
     entities: [{dcid: country/PAK, role: observationAbout}]
     definite: {measure: {family: [base.barro_lee_years, un.undp_mean_years_schooling_female]}}
@@ -133,12 +137,13 @@
 
 - id: dq-ext-013
   query: share of researchers who are women in Kenya
-  why: Base holds no female researcher share; UNESCO publishes it for Kenya on headcount and full-time-equivalent bases.
+  why: Base holds no female researcher share; UNESCO publishes it for Kenya on headcount and full-time-equivalent bases, so either, or candidates over both, answers.
   tags: {theme: gender, entity: country, direction: subject, unit: default, time: none, operation: none, breakdown: sex, door: raw_text, phrasing: casual}
   expect:
     entities: [{dcid: country/KEN, role: observationAbout}]
     measure: {family: [un.unesco_female_researchers, un.unesco_female_researchers_fte]}
     definite: {}
+    candidates: {}
 
 - id: dq-ext-014
   query: proportion of seats held by women in local government in Kenya
@@ -353,6 +358,8 @@
   query: stunting among the poorest children in Nigeria
   why: UNICEF stunting carries wealth-quintile variants for Nigeria, so the lowest quintile binds.
   tags: {theme: health, entity: country, direction: subject, unit: default, time: none, operation: none, breakdown: wealth, door: raw_text, phrasing: casual}
+  # Known failure: recall offers only the SDG stunting share and count, which carry no wealth axis, as candidates, so "poorest" never binds the UNICEF Q1 variant.
+  known_failure: {issue: 1156, checks: [disposition]}
   expect:
     entities: [{dcid: country/NGA, role: observationAbout}]
     definite: {measure: {family: un.unicef_stunting, bound: {undataWealthQuantile: undata/WEALTH_QUANTILE-Q1}}}

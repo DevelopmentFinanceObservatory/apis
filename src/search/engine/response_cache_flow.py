@@ -17,23 +17,27 @@ from dataclasses import asdict, dataclass, replace
 from functools import cached_property
 from typing import Literal
 
-import search.engine.config as config  # module-attribute access for runtime-resolved values
-from code_index.shared import get_index, get_measure_index
-from graph_generation import UNKNOWN_GENERATION, GenerationProvider
-from origin_catalogue import current_catalogue
-from search.engine.bind_repair import (
+import dfo_apis.search.runtime.config as config  # module-attribute access for runtime-resolved values
+from dfo_apis.search.binding.bind_repair import (
     declared_default_slots_named,
     declared_default_words_named,
 )
-from search.engine.binders import Binder, Fallbacks
-from search.engine.clients.llm import LLM, AnyAgreement, SecondSamples, SupportsLLM, settle
-from search.engine.deadline import _await_bounded
-from search.engine.degraded_reads import DegradedReads
-from search.engine.enrichment import stream_place_options
-from search.engine.envelope import _terminal_events, now_ms
-from search.engine.events import DoneEvent, Event, PlaceOptionsEvent, ResponseEvent, RouteEvent
-from search.engine.extract import ExtractedDate, ExtractedEntity
-from search.engine.qualifier_match import (
+from dfo_apis.search.binding.binders.base import Binder
+from dfo_apis.search.binding.binders.fallback import Fallbacks
+from dfo_apis.search.models.doors.request import (
+    Operation,
+    ParsedInput,
+    ResolveRequest,
+    ResubmitIdentityPayload,
+    SourceMention,
+)
+from dfo_apis.search.models.doors.response import (
+    ResolveResponse,
+)
+from dfo_apis.search.models.parts.envelope import (
+    Warning,
+)
+from dfo_apis.search.reading.matches.qualifier_match import (
     CodedQualifier,
     match_qualifier_readings,
     match_qualifier_ties,
@@ -41,10 +45,44 @@ from search.engine.qualifier_match import (
     match_unsupported_qualifier_phrases,
     qualifier_occurrences,
 )
+from dfo_apis.search.reading.matches.stated_scope import intake_key_document, without_scope_phrases
+from dfo_apis.search.reading.model_reads.extract import ExtractedDate
+from dfo_apis.search.reading.model_reads.extracted import ExtractedEntity
+from dfo_apis.search.reading.words.role_text import (
+    DoorRole,
+    every_member_axis,
+    parsed_role_query,
+    role_contradicted,
+)
+from dfo_apis.search.reading.words.written_phrase import written_phrase
+from dfo_apis.search.retrieval.units.conversion_catalogue import current_conversion_catalogue
+from dfo_apis.search.runtime.budgets.deadline import await_bounded
+from dfo_apis.search.runtime.clients.llm import (
+    LLM,
+    SecondSamples,
+)
+from dfo_apis.search.runtime.clients.llm_clients import (
+    AnyAgreement,
+    SupportsLLM,
+    settle,
+)
+from dfo_apis.search.runtime.degraded_reads import DegradedReads
+from dfo_apis.search.runtime.response_cache import Lease, ResponseCache
+from dfo_apis.search.scope.state import ScopeIntake
+from dfo_data_tools.indexes.binding.catalogue import current_catalogue
+from dfo_data_tools.indexes.code_index.model.shared import get_index, get_measure_index
+from dfo_data_tools.indexes.series_coverage.shared import CoverageSnapshot
+from dfo_data_tools.platform.generation.protocol import GenerationProvider
+from dfo_data_tools.platform.generation.provider import UNKNOWN_GENERATION
+from dfo_data_tools.platform.vocabulary.roles import (
+    RoleAxis,
+)
+from search.engine.enrichment import stream_place_options
+from search.engine.envelope import _terminal_events, now_ms
+from search.engine.events import DoneEvent, Event, PlaceOptionsEvent, ResponseEvent, RouteEvent
 from search.engine.region.promote_relaunch import without_relaunches
 from search.engine.region.result import RegionResult
 from search.engine.region.state import EngineOptions
-from search.engine.response_cache import Lease, ResponseCache
 from search.engine.response_cache_keys import (
     KeyedExclusion,
     StoredBundle,
@@ -63,27 +101,6 @@ from search.engine.response_cache_keys import (
     to_entry,
 )
 from search.engine.response_cache_memo import PartMemo
-from search.engine.role_text import (
-    DoorRole,
-    every_member_axis,
-    parsed_role_query,
-    role_contradicted,
-)
-from search.engine.stated_scope import intake_key_document, without_scope_phrases
-from search.engine.unit.conversion_catalogue import current_conversion_catalogue
-from search.engine.written_phrase import written_phrase
-from search.models import (
-    Operation,
-    ParsedInput,
-    ResolveRequest,
-    ResolveResponse,
-    ResubmitIdentityPayload,
-    RoleAxis,
-    SourceMention,
-    Warning,
-)
-from search.scope.state import ScopeIntake
-from series_coverage.shared import CoverageSnapshot
 
 logger = logging.getLogger(__name__)
 
@@ -292,7 +309,7 @@ class CacheScope:
     (`_publish`). A follower of the same wording joined the leader on layer 1, which a
     raw-text request looks up first.
     `fallbacks` is the request's record of calls its binder served from a fallback
-    (`binders.recording_fallbacks`). A request that has any stores nothing, since its
+    (`binders.fallback.recording_fallbacks`). A request that has any stores nothing, since its
     answer is not the one its key names. `request_reads` is the request's record of the
     reads it lost or cut (`degraded_reads`). If the request's fail-open budget cuts a read,
     the answer remains uncached because the loss of evidence is unmarked. The caller's coverage
@@ -352,7 +369,7 @@ class CacheScope:
         self._deadline = deadline
         # Captured once, here, never re-read: a computation that started
         # under this stamp publishes under this stamp's key even if the
-        # generation moves on mid-request (see the `graph_generation.stamp`
+        # generation moves on mid-request (see the `dfo_data_tools.platform.generation.stamp`
         # docstring). `_stamp.key` folds into `_scope` below, and
         # `_stamp.max_age_s` becomes every entry this request publishes
         # (`_publish`).
@@ -366,7 +383,7 @@ class CacheScope:
             and request.input.kind in ("raw_text", "parsed")
         )
         self._bundle = trailing
-        # The bound build's refused places, which the key's `origin_catalogue` names.
+        # The bound build's refused places, which the key's `dfo_data_tools.indexes.origin_catalogue` names.
         self._refused_at_build = origin.un_blocked_places
         self._scope = (
             scope_document(
@@ -446,7 +463,7 @@ class CacheScope:
         assert lease is not None  # acquire() always returns a lease alongside a miss
         while not lease.is_leader:
             try:
-                awaited = await _await_bounded(
+                awaited = await await_bounded(
                     self._cache.await_leader(lease), deadline=self._deadline
                 )
             except TimeoutError:
@@ -656,11 +673,11 @@ class CacheScope:
         return self._samples.usage()
 
     async def _settle_extraction(self) -> None:
-        """Settle the noted agreements once (`clients.llm.settle`), awaiting how each
+        """Settle the noted agreements once (`clients.llm_clients.settle`), awaiting how each
         second sample ended, with a deadline of `llm_second_sample_settle_s` after the first
         sample was read. The request waits only if it has a layer-1 lease or a sample writes
         to an extraction store. Each second sample logs its outcome, including defects
-        (`clients.llm.Agreement`). A fault in settling itself
+        (`clients.llm_clients.Agreement`). A fault in settling itself
         is logged at error with its traceback and leaves the reading unjudged. The answer is
         already computed, and only its storage depends on the verdict."""
         if self._settled or not self._agreements:
@@ -678,7 +695,7 @@ class CacheScope:
         """Whether this request's reading was agreed (`note_extraction`), `None` when
         it extracted nothing (a parsed request, or one a cache hit answered), ended before
         it published, settled nothing (no response cache and no extraction store), or left a
-        read unjudged, its second sample cut or failed (`clients.llm.settle`)."""
+        read unjudged, its second sample cut or failed (`clients.llm_clients.settle`)."""
         return self._extraction_agreed
 
     @property

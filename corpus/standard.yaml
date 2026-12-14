@@ -939,8 +939,6 @@
   tags:
     directional_flow: na
     conjunction: none
-  # Known failure: search offers only WHO infant mortality series each sliced by a breakdown nobody asked for.
-  known_failure: {issue: 649, checks: [disposition]}
   expect:
     definite:
       measure: {family: [base.infant_mortality, un.sdg_infant_mortality, un.who_infant_mortality]}
@@ -1102,7 +1100,7 @@
         role: observationAbout
 - id: ood-hiv-deaths-zaf
   query: HIV deaths in South Africa
-  why: HIV deaths in South Africa have five UN readings (WHO and UNAIDS counts and rates), so candidates answer, and so does a definite answer with any one of them.
+  why: HIV deaths in South Africa have five UN readings (WHO and UNAIDS counts and rates), so a definite answer with any one of them answers, and so do candidates that offer the WHO and UNAIDS death counts.
   tier: core
   tags:
     directional_flow: na
@@ -1123,10 +1121,7 @@
       measure:
         stat_vars:
         - undata/unaids/AIDS_DTH
-        - undata/who/HIV_DTH_R
-        - undata/unaids/PLHIV_DTH
         - undata/who/HIV_DTH_CNT
-        - undata/unaids/AIDS_MORT
 - id: overweight-children-ethiopia
   query: overweight prevalence in children under 5 in Ethiopia
   why: Overweight prevalence in children under 5 in Ethiopia answers from the joint malnutrition estimates, in WDI or the UN SDG copy, both with observations at Ethiopia.

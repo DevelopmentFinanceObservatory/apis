@@ -1,5 +1,5 @@
 """Loads the published search catalogue for `GET /api/search/catalogue` and
-keeps it current, as `origin_catalogue.service` does for the origin
+keeps it current, as `dfo_data_tools.indexes.origin_catalogue.serving.service` does for the origin
 catalogue.
 
 `search_catalogue_service()` returns `None` when `SEARCH_CATALOGUE_URI` is
@@ -24,8 +24,8 @@ from typing import Final
 
 from pydantic import Field
 
-from artifact_publication.jobs import AliasOnlySettings
-from dfo_platform.cloud_logging import JSON_FIELDS_ATTR
+from dfo_data_tools.platform.publication.jobs import AliasOnlySettings
+from dfo_data_tools.platform.telemetry.cloud_logging import JSON_FIELDS_ATTR
 from search.catalogue.artifact import (
     FORMAT_ROOT,
     FORMAT_VERSION,
