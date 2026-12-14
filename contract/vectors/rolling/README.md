@@ -1,8 +1,8 @@
-# python/frame-grammar/src/dfo_frame_grammar/vectors/rolling
+# packages/frame-grammar/src/dfo_frame_grammar/vectors/rolling
 
-`rolling-vectors.json` records what `dfo_frame_grammar.rolling` returns, so a service that resolves a relative period in another language or another repository can check it lands on the same period. It ships as package data, like the frame vectors in `../frame/`. `python/frame-grammar/tests/test_rolling.py` runs the implementation against every vector.
+`rolling-vectors.json` records what `dfo_frame_grammar.rolling` returns, so a service that resolves a relative period in another language or another repository can check it lands on the same period. It ships as package data, like the frame vectors in `../frame/`. `packages/frame-grammar/tests/test_rolling.py` runs the implementation against every vector.
 
-The frame vector suite in `../frame/` is a separate suite. Its record schema, `tools/validate_frame_vectors.py`, and the digest guard in `tests/test_vectors.py` read that directory only.
+The frame vector suite in `../frame/` is a separate suite. Its record schema, `contract/tools/validate_frame_vectors.py`, and the digest guard in `tests/test_vectors.py` read that directory only.
 
 ## Format
 
@@ -23,4 +23,4 @@ A `shift_period` vector carries `period` and `offset`, and its `expected` is the
 
 ## Adding a vector
 
-Add the record to the right list and run `uv run pytest tests/test_rolling.py` from `python/frame-grammar/`. A change to an existing vector's `expected` or `error` is a change to what "latest" means, so it needs a new `ANCHOR_RULE` value.
+Add the record to the right list and run `uv run pytest tests/test_rolling.py` from `packages/frame-grammar/`. A change to an existing vector's `expected` or `error` is a change to what "latest" means, so it needs a new `ANCHOR_RULE` value.

@@ -162,3 +162,19 @@ def test_mock_failure_cannot_pass_as_a_documented_problem(monkeypatch):
         }
     )
     assert errors and "mock server failure" in errors[0]
+
+
+def test_surface_flags_and_captured_routes_agree():
+    actual = {
+        f"DFO_{name}_SURFACE": "true" for name in ("DATASETS", "GRAPH", "PRESENTATION", "SKILLS")
+    }
+    served_openapi.check_surfaces(actual)
+    with pytest.raises(SystemExit, match="DFO_SKILLS_SURFACE"):
+        served_openapi.check_surfaces({**actual, "DFO_SKILLS_SURFACE": "0"})
+    document = json.loads(served_openapi.DOCUMENT.read_bytes())
+    document["paths"] = {
+        k: v for k, v in document["paths"].items() if not k.startswith("/api/skills")
+    }
+    assert any(
+        "no route under /api/skills" in error for error in served_openapi.surface_problems(document)
+    )

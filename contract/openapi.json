@@ -6806,6 +6806,199 @@
         }
       }
     },
+    "/api/skills/healthz": {
+      "get": {
+        "tags": [
+          "Skills"
+        ],
+        "summary": "Get Health",
+        "operationId": "skills_get_health",
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HealthResponse"
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "any non-2xx response uses this envelope",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/skills": {
+      "get": {
+        "tags": [
+          "Skills"
+        ],
+        "summary": "List Skills",
+        "operationId": "skills_list_skills",
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SkillListResponse"
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "any non-2xx response uses this envelope",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/skills/{skill_id}": {
+      "get": {
+        "tags": [
+          "Skills"
+        ],
+        "summary": "Get Skill",
+        "operationId": "skills_get_skill",
+        "parameters": [
+          {
+            "name": "skill_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Skill Id"
+            },
+            "examples": {
+              "example": {
+                "summary": "Core ODA definitions",
+                "value": "oda-concepts"
+              }
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SkillBody"
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "any non-2xx response uses this envelope",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "the request body or parameters failed validation (request_invalid)",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/skills/{skill_id}/resources/{path}": {
+      "get": {
+        "tags": [
+          "Skills"
+        ],
+        "summary": "Get Resource",
+        "operationId": "skills_get_resource",
+        "parameters": [
+          {
+            "name": "skill_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Skill Id"
+            },
+            "examples": {
+              "example": {
+                "summary": "Core ODA definitions",
+                "value": "oda-concepts"
+              }
+            }
+          },
+          {
+            "name": "path",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Path"
+            },
+            "examples": {
+              "example": {
+                "summary": "The skill's core ODA reference",
+                "value": "references/core-oda.md"
+              }
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SkillResourceContent"
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "any non-2xx response uses this envelope",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "the request body or parameters failed validation (request_invalid)",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/codes/{code}": {
       "get": {
         "tags": [
@@ -16051,6 +16244,25 @@
         ],
         "title": "Freshness",
         "description": "A source's own refresh cadence, read from DCP provenance arcs that imports populate\nunevenly: `dc/base/WHO_COVID19` carries both `sourceReleaseFrequency` and\n`automaticRefreshType`, `dc/base/BIS_CentralBankPolicyRate` only the second, and\n`dc/base/WHO_GHO` neither. Nullability is the contract.\n\n`release_frequency` is the raw `sourceReleaseFrequency` ISO 8601 duration (`P1M`);\n`release_frequency_label` is `dfo_data_tools.materialise.reads.cadence.cadence_label`'s display label for it\n(`Monthly`), or the raw token when that module does not recognise it.\n\n`refresh_type` is `automaticRefreshType`'s value: how this deployment refreshes the\nsource, such as `GCPCloudRunAutomaticRefresh`, or the sentinel `NoAutomaticRefresh`."
+      },
+      "FrontMatterValue": {
+        "anyOf": [
+          {
+            "type": "string"
+          },
+          {
+            "items": {
+              "$ref": "#/components/schemas/FrontMatterValue"
+            },
+            "type": "array"
+          },
+          {
+            "additionalProperties": {
+              "$ref": "#/components/schemas/FrontMatterValue"
+            },
+            "type": "object"
+          }
+        ]
       },
       "GraphCapabilities": {
         "properties": {
@@ -28722,6 +28934,368 @@
         "title": "Skill",
         "description": "One skill's front matter on the wire, keyed by id in\nResolution.skills. Mirrors dfo_data_tools.indexes.skills_index.types.SkillFrontMatter's four\nmembers -- the search API's own wire model, not that dataclass itself,\nso it carries its own field descriptions the way every other response\nmodel does."
       },
+      "SkillBody": {
+        "properties": {
+          "id": {
+            "type": "string",
+            "title": "Id",
+            "description": "the skill's id, its dcid without the `skill/` prefix"
+          },
+          "name": {
+            "type": "string",
+            "title": "Name",
+            "description": "the front matter's `name`, equal to `id`"
+          },
+          "description": {
+            "type": "string",
+            "title": "Description",
+            "description": "the front matter's `description`"
+          },
+          "frontmatter": {
+            "additionalProperties": {
+              "$ref": "#/components/schemas/FrontMatterValue"
+            },
+            "type": "object",
+            "title": "Frontmatter",
+            "description": "the whole parsed front matter, every scalar a string"
+          },
+          "frontmatter_text": {
+            "type": "string",
+            "title": "Frontmatter Text",
+            "description": "`SKILL.md`'s front matter block verbatim, from the opening `---` line through the closing `---` line and the newline after it"
+          },
+          "content_version": {
+            "type": "string",
+            "title": "Content Version",
+            "description": "`sha256:` digest over the manifest's paths and digests, in order"
+          },
+          "url": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Url",
+            "description": "the skill's source directory for a human reader, never fetched here"
+          },
+          "attached": {
+            "type": "boolean",
+            "title": "Attached",
+            "description": "true when the skill's reach names at least one node on this build, so search can name it"
+          },
+          "excluded": {
+            "type": "boolean",
+            "title": "Excluded",
+            "description": "true when search cannot match this skill on this build: its reach broke a bound or a read the build depended on did not complete"
+          },
+          "statvar_count": {
+            "type": "integer",
+            "title": "Statvar Count",
+            "description": "the distinct StatVars this skill's downward reach carries. A provenance attachment adds nothing to the count, so a skill attached only to provenances reports 0 while covering every series of those datasets"
+          },
+          "statvar_count_truncated": {
+            "type": "boolean",
+            "title": "Statvar Count Truncated",
+            "description": "true when statvar_count stopped at this deployment's count bound rather than exhausting the reach"
+          },
+          "warnings": {
+            "items": {
+              "$ref": "#/components/schemas/SkillWarning"
+            },
+            "type": "array",
+            "title": "Warnings",
+            "description": "this skill's own warnings"
+          },
+          "resources": {
+            "items": {
+              "$ref": "#/components/schemas/SkillFileListing"
+            },
+            "type": "array",
+            "title": "Resources",
+            "description": "the skill's manifest: `SKILL.md` first, then its references in path order"
+          },
+          "content_text": {
+            "type": "string",
+            "title": "Content Text",
+            "description": "`SKILL.md` verbatim, front matter included"
+          }
+        },
+        "type": "object",
+        "required": [
+          "id",
+          "name",
+          "description",
+          "frontmatter",
+          "frontmatter_text",
+          "content_version",
+          "url",
+          "attached",
+          "excluded",
+          "statvar_count",
+          "statvar_count_truncated",
+          "warnings",
+          "resources",
+          "content_text"
+        ],
+        "title": "SkillBody",
+        "description": "The skill door's response: the list entry plus the skill's text."
+      },
+      "SkillFileListing": {
+        "properties": {
+          "path": {
+            "type": "string",
+            "title": "Path",
+            "description": "the file's path, relative to its skill's own bundle"
+          },
+          "size": {
+            "type": "integer",
+            "title": "Size",
+            "description": "the byte size of the file's UTF-8 content"
+          },
+          "digest": {
+            "type": "string",
+            "title": "Digest",
+            "description": "`sha256:` plus the lower-case hex SHA-256 of that content"
+          },
+          "media_type": {
+            "type": "string",
+            "title": "Media Type",
+            "description": "the file's media type, from its extension"
+          }
+        },
+        "type": "object",
+        "required": [
+          "path",
+          "size",
+          "digest",
+          "media_type"
+        ],
+        "title": "SkillFileListing",
+        "description": "One file in a skill's manifest. The client fetches it at the resources door\nby the skill id and this `path`."
+      },
+      "SkillListResponse": {
+        "properties": {
+          "skills": {
+            "items": {
+              "$ref": "#/components/schemas/SkillSummary"
+            },
+            "type": "array",
+            "title": "Skills",
+            "description": "every served skill, ordered by id"
+          },
+          "warnings": {
+            "items": {
+              "$ref": "#/components/schemas/SkillWarning"
+            },
+            "type": "array",
+            "title": "Warnings",
+            "description": "corpus warnings, including one per skill left out of the catalogue"
+          }
+        },
+        "type": "object",
+        "required": [
+          "skills",
+          "warnings"
+        ],
+        "title": "SkillListResponse",
+        "description": "`GET /api/skills`'s response body: every served skill's entry, ordered by\nid, plus the corpus warnings. A per-skill warning rides on that skill's own\nentry."
+      },
+      "SkillResourceContent": {
+        "properties": {
+          "skill_id": {
+            "type": "string",
+            "title": "Skill Id",
+            "description": "the skill this file belongs to"
+          },
+          "path": {
+            "type": "string",
+            "title": "Path",
+            "description": "the file's path, relative to its skill's own bundle"
+          },
+          "size": {
+            "type": "integer",
+            "title": "Size",
+            "description": "the byte size of the file's UTF-8 content"
+          },
+          "digest": {
+            "type": "string",
+            "title": "Digest",
+            "description": "`sha256:` plus the lower-case hex SHA-256 of that content"
+          },
+          "media_type": {
+            "type": "string",
+            "title": "Media Type",
+            "description": "the file's media type, from its extension"
+          },
+          "content_text": {
+            "type": "string",
+            "title": "Content Text",
+            "description": "the file's text"
+          }
+        },
+        "type": "object",
+        "required": [
+          "skill_id",
+          "path",
+          "size",
+          "digest",
+          "media_type",
+          "content_text"
+        ],
+        "title": "SkillResourceContent",
+        "description": "The resources door's response: one manifest file and its text.\n\nCarries `skill_id` and `path` so a client that fires several requests\nconcurrently can tell which response answers which request."
+      },
+      "SkillSummary": {
+        "properties": {
+          "id": {
+            "type": "string",
+            "title": "Id",
+            "description": "the skill's id, its dcid without the `skill/` prefix"
+          },
+          "name": {
+            "type": "string",
+            "title": "Name",
+            "description": "the front matter's `name`, equal to `id`"
+          },
+          "description": {
+            "type": "string",
+            "title": "Description",
+            "description": "the front matter's `description`"
+          },
+          "frontmatter": {
+            "additionalProperties": {
+              "$ref": "#/components/schemas/FrontMatterValue"
+            },
+            "type": "object",
+            "title": "Frontmatter",
+            "description": "the whole parsed front matter, every scalar a string"
+          },
+          "frontmatter_text": {
+            "type": "string",
+            "title": "Frontmatter Text",
+            "description": "`SKILL.md`'s front matter block verbatim, from the opening `---` line through the closing `---` line and the newline after it"
+          },
+          "content_version": {
+            "type": "string",
+            "title": "Content Version",
+            "description": "`sha256:` digest over the manifest's paths and digests, in order"
+          },
+          "url": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Url",
+            "description": "the skill's source directory for a human reader, never fetched here"
+          },
+          "attached": {
+            "type": "boolean",
+            "title": "Attached",
+            "description": "true when the skill's reach names at least one node on this build, so search can name it"
+          },
+          "excluded": {
+            "type": "boolean",
+            "title": "Excluded",
+            "description": "true when search cannot match this skill on this build: its reach broke a bound or a read the build depended on did not complete"
+          },
+          "statvar_count": {
+            "type": "integer",
+            "title": "Statvar Count",
+            "description": "the distinct StatVars this skill's downward reach carries. A provenance attachment adds nothing to the count, so a skill attached only to provenances reports 0 while covering every series of those datasets"
+          },
+          "statvar_count_truncated": {
+            "type": "boolean",
+            "title": "Statvar Count Truncated",
+            "description": "true when statvar_count stopped at this deployment's count bound rather than exhausting the reach"
+          },
+          "warnings": {
+            "items": {
+              "$ref": "#/components/schemas/SkillWarning"
+            },
+            "type": "array",
+            "title": "Warnings",
+            "description": "this skill's own warnings"
+          },
+          "resources": {
+            "items": {
+              "$ref": "#/components/schemas/SkillFileListing"
+            },
+            "type": "array",
+            "title": "Resources",
+            "description": "the skill's manifest: `SKILL.md` first, then its references in path order"
+          }
+        },
+        "type": "object",
+        "required": [
+          "id",
+          "name",
+          "description",
+          "frontmatter",
+          "frontmatter_text",
+          "content_version",
+          "url",
+          "attached",
+          "excluded",
+          "statvar_count",
+          "statvar_count_truncated",
+          "warnings",
+          "resources"
+        ],
+        "title": "SkillSummary",
+        "description": "One skill's list entry: front matter, attachment and breadth figures, own\nwarnings, and manifest. `SkillBody` adds the skill's text.\n\n`url` is the skill's source directory for a human reader. The platform never\nfetches it."
+      },
+      "SkillWarning": {
+        "properties": {
+          "code": {
+            "type": "string",
+            "title": "Code",
+            "description": "stable machine code from the platform's code registry"
+          },
+          "severity": {
+            "type": "string",
+            "enum": [
+              "info",
+              "warn",
+              "degraded"
+            ],
+            "title": "Severity",
+            "description": "the severity level"
+          },
+          "message": {
+            "type": "string",
+            "title": "Message",
+            "description": "human-readable explanation of the warning"
+          },
+          "skill_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Skill Id",
+            "description": "the served skill's id, the dcid of a skill left out of the catalogue, or null for a corpus-level warning"
+          }
+        },
+        "type": "object",
+        "required": [
+          "code",
+          "severity",
+          "message",
+          "skill_id"
+        ],
+        "title": "SkillWarning",
+        "description": "One corpus-level or skill-level issue, on the wire. `skill_id` is the\ncatalogue id for an issue about a served skill, the roster dcid for a skill\nleft out of the catalogue, or `None` for an issue about the whole corpus.\nOnly an issue about a served skill rides on that skill's entry. The other two\nare corpus warnings on the list door."
+      },
       "Slot": {
         "properties": {
           "key": {
@@ -33766,6 +34340,10 @@
     {
       "name": "Presentation",
       "description": "Create, revise and render presentation components, publish them as shares, and read frames and the release."
+    },
+    {
+      "name": "Skills",
+      "description": "List and fetch agent skills and their resources."
     },
     {
       "name": "Codes",

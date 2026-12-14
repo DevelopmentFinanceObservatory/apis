@@ -1,4 +1,4 @@
-# python/provenance-docs/src/dfo_provenance_docs/vectors
+# packages/provenance-docs/src/dfo_provenance_docs/vectors
 
 This is the provenance documentation grammar's vector suite. `provenance-docs-vector.schema.json` (draft 2020-12) validates every record in this directory. The suite ships as package data, so an installed `dfo_provenance_docs` always carries it.
 
@@ -33,7 +33,7 @@ A record carries exactly one of `expect` and `error`. A `decode_mcf_text` vector
 
 The suite holds the eight encode vectors from the import pipeline's own tests as `decode-*` records, the CRS transformations document, the live CRS changelog (rejected as `missing_release_title`, since its headings carry no titles), the template examples, and at least one rejection per reason. Every document input equals the pipeline's encoding of its decoded text, which `tests/test_vectors.py` checks with a copy of the pipeline's encoder.
 
-`tools/validate_provenance_docs_vectors.py` checks the schema, file names, id uniqueness, a floor on the suite's size, and that every reason has a rejection vector and every function an accepting one. It does not import the package. CI runs it and the package tests on every push and pull request.
+`contract/tools/validate_provenance_docs_vectors.py` checks the schema, file names, id uniqueness, a floor on the suite's size, and that every reason has a rejection vector and every function an accepting one. It does not import the package. CI runs it and the package tests on every push and pull request.
 
 ## Adding a vector
 

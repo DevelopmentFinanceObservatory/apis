@@ -224,12 +224,13 @@ Path(sys.argv[1]).write_text(json.dumps(document), encoding="utf-8")
 
 # The deployed composition's surface flags, Search always mounted beside them,
 # and placeholders the surfaces need to be built, none of which reaches the
-# document. Skills is not deployed, so its routes stay out of the document.
+# document. Check these switches against the target before promotion.
 _CAPTURE_ENV = {
     "SEARCH_GRAPH_BASE": "https://graph.offline.invalid",
     "DFO_PUBLIC_SITE_URL": "https://site.example",
     "DFO_DATASETS_SURFACE": "1",
     "DFO_GRAPH_SURFACE": "1",
+    "DFO_SKILLS_SURFACE": "1",
     "DFO_PRESENTATION_SURFACE": "1",
 }
 _PASSED_ENV = ("HOME", "PATH", "TMPDIR", "UV_CACHE_DIR", "UV_PYTHON")
