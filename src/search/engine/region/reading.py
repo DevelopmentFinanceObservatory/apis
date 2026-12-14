@@ -829,7 +829,7 @@ def _pre_read_identity(
     by role key and the axes it leaves open, the read window (`_read_window`), and a
     provenance pin to the dataset the bindings or the shape name. It is in canonical form
     (`dfo_data_tools.indexes.code_index.views.members.canonical_identity`), so each slot an invariant of that dataset
-    fixes binds the invariant's value. The later mint applies its own identity rules.
+    fixes binds the invariant's value. The later mint applies its identity rules.
 
     It is no answer identity: the mint after the read settles the window, which does not
     move the provider choice."""

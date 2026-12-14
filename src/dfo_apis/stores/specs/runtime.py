@@ -1,4 +1,4 @@
-"""Select the identity domain for new mints. Existing documents keep their own version."""
+"""Select the identity domain for new mints. Existing documents keep their version."""
 
 import hashlib
 import json
@@ -41,7 +41,7 @@ def mint_version() -> Literal["spec1", 2]:
 
 @cache
 def runtime_rules() -> IdentityRules:
-    """Load only release artifacts packaged with the service. Never fall back to fixtures."""
+    """Load only release artefacts packaged with the service. Never fall back to fixtures."""
     return load_rules(Path(__file__).with_name("taxonomy"))
 
 
