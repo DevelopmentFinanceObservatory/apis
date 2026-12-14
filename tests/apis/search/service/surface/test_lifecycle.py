@@ -17,7 +17,6 @@ import dfo_apis.search as dfo_apis_search_package
 import dfo_apis.search.retrieval.clients.graph_client as graph_module
 import dfo_apis.search.runtime.clients.llm as llm_module
 import dfo_data_tools.indexes.skills_index.shared as skills_shared_module
-import search as search_package
 from dfo_apis.search.models.doors.request import RawTextInput, ResolveRequest
 from dfo_apis.search.models.doors.response import Resolution
 from dfo_apis.search.resolve.parts.assemble import build_unsupported_part
@@ -311,12 +310,12 @@ def _stand_in_resolution() -> Resolution:
 
 @pytest.mark.parametrize(
     "root_logger",
-    [search_package.__name__, dfo_apis_search_package.__name__],
+    [dfo_apis_search_package.__name__],
     ids=lambda name: name,
 )
 def test_lifespan_leaves_the_search_logger_to_propagate_to_root(root_logger: str):
-    """Records from both Search trees (`search.*` and `dfo_apis.search.*`) reach the root
-    JSON handler that `log-config.json` installs; the config sets a level on both roots."""
+    """Records from Search (`dfo_apis.search.*`) reach the root JSON handler that
+    `log-config.json` installs; the config sets a level on that root."""
     app = create_app(graph=FakeGraph(), llm=FakeLLM(), sdmx=EMPTY_SDMX)
     with TestClient(app):
         pass
