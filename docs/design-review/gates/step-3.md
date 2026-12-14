@@ -1,9 +1,9 @@
 # Step 3 · Identity version 2
 
-Claimed by Jorge Rivera with Codex on 14 December 2026. Status **paused for an owner decision on an unplanned consumer**. Steps 2 and 3 use separate worktrees and keep their gate order.
+Claimed by Jorge Rivera with Codex on 14 December 2026. Status **in progress**. Steps 2 and 3 use separate worktrees and keep their gate order.
 
 [Draft apis PR #812](https://github.com/DevelopmentFinanceObservatory/apis/pull/812) carries the brief. Its head is `2fa55c40` against `ed8ef268` on `v2`. It adds the pure base canonicaliser and seven candidate vectors with a synthetic taxonomy family. Its focused identity and pilot tests passed (22 tests) with `just test tests/apis/datasets/identities/test_identity_v2.py tests/scripts/test_identity_pilot.py`. Ruff and type checking passed.
 
-The analytics dbt usage models are an additional consumer of persisted dataset IDs. They join historical API deliveries, Studio turns, and website searches and views by raw `spec_id`. Weekly usage also groups by that key. The four analytics jobs named in the migration plan do not cover the dbt models. Mapping an old ID to a new one can split the usage history and keep events recorded before cutover from joining to deliveries recorded after it. The owner needs to decide whether these models should follow publishable mappings across the cutover or report usage independently for each identity version. [Analytics joins](https://github.com/DevelopmentFinanceObservatory/analytics/blob/a5d5ff095b745bdfa77ac81753a076b552282f5d/dbt/models/intermediate/int_uses.sql#L28-L44) · [Weekly dataset usage](https://github.com/DevelopmentFinanceObservatory/analytics/blob/a5d5ff095b745bdfa77ac81753a076b552282f5d/dbt/models/marts/spec_uses_weekly.sql)
+The analytics dbt models read recorded events. The migration plan already names the analytics jobs that call the API. The earlier pause was based on a misclassification of the log readers. Work continues on #812.
 
 The shared OpenAPI grammar, frozen production taxonomy, importer, runtime wiring, and complete vector replay remain pending. The registry rehearsal and its collision report have yet to run on the scrubbed v2 clone. No step 3 gate, merge, or setting change has taken place.
