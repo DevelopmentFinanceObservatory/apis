@@ -153,11 +153,11 @@ _ROLLBACK_SAFE = {
     (
         _BOOKKEEPING_TABLE,
         "1003_v2_jobs.sql",
-    ): "f67c5ba59216a75525b428ad8c8388f2bebbbf2cf51229c7bea0051b4067acb7",
+    ): "e619632a6bcc7fa6f4951481f91f00f93efff4f398ce3433d4b9d2bd5ec07ad5",
     (
         _BOOKKEEPING_TABLE,
         "1002_v2_versions.sql",
-    ): "bf4f29ccd083c87d728eabe1ee7fd42e4ef529b79c7f81c09c5385cb298c6ff9",
+    ): "e0ead25ecb330871c9039c0e66c32c8892b60f69a291a283a3623f82c8d943e7",
     (
         _BOOKKEEPING_TABLE,
         "1000_memo.sql",
