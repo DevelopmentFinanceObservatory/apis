@@ -108,7 +108,7 @@ class Taxonomy(BaseModel, frozen=True):
                 current is None
                 or current.five_tuple != old.five_tuple
                 or not old.members.items() <= current.members.items()
-                # A new member could elide a previously explicit value, including
+                # A new member could omit an explicit binding from a stored id, including
                 # when several provenances now resolve to the same dataset.
                 or (
                     current.members != old.members
@@ -127,7 +127,7 @@ class Taxonomy(BaseModel, frozen=True):
                 raise ValueError(f"Taxonomy rewrites family {old.id}")
 
     def families_for(self, shape: Mapping[str, Any]) -> tuple[Family, ...]:
-        """Find the families of a normalized shape."""
+        """Find the families of a normalised shape."""
         if shape["kind"] == "stat_var":
             return ()
         values = []
