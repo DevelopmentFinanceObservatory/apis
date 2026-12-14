@@ -1,9 +1,13 @@
 # Step 3 · Identity version 2
 
-Claimed by Jorge Rivera with Codex on 14 December 2026. Status **in progress**. Steps 2 and 3 use separate worktrees and keep their gate order.
+Claimed by Jorge Rivera with Codex on 14 December 2026. Status **implementation in progress, gate pending**. Step 2 and step 3 run in parallel. Step 2 must pass before step 3 merges into v2.
 
-[Draft apis PR #812](https://github.com/DevelopmentFinanceObservatory/apis/pull/812) carries the brief. Its head is `2fa55c40` against `ed8ef268` on `v2`. It adds the pure base canonicaliser and seven candidate vectors with a synthetic taxonomy family. Its focused identity and pilot tests passed (22 tests) with `just test tests/apis/datasets/identities/test_identity_v2.py tests/scripts/test_identity_pilot.py`. Ruff and type checking passed.
+[Draft apis #812](https://github.com/DevelopmentFinanceObservatory/apis/pull/812) carries the brief. Head `47ad7416d` adds the candidate public base grammar, separate legacy importer, fixture taxonomy, vectors, indexed-family exporter, inventory checks, collision report, and comparison of two offline replay manifests. The review fixes at `28f30a01f` reject changes to the datasets and fixed values of an established family, chained aliases, and non-NFC targets before hashing. The alias table and invariant maps are immutable after validation.
 
-The analytics dbt models read recorded events. The migration plan already names the analytics jobs that call the API. The earlier pause was based on a misclassification of the log readers. Work continues on #812.
+With the pinned spec-kit vectors at `d8ffbc5`, the focused pytest run passed 249 tests across `tests/apis/datasets/identities/test_identity_v2.py`, `tests/scripts/test_identity_pilot.py`, `tests/apis/stores/specs/test_identity_vectors_cross_check.py`, and `tests/apis/search/models/terms/test_identity_vectors.py`. All 58 positive cases mapped consistently from 48 old ids to 48 new ids. All 79 negatives were refused. Ruff, ty, and 72 import contracts passed. The fixture export covers nine five-tuples.
 
-The shared OpenAPI grammar, frozen production taxonomy, importer, runtime wiring, and complete vector replay remain pending. The registry rehearsal and its collision report have yet to run on the scrubbed v2 clone. No step 3 gate, merge, or setting change has taken place.
+[Draft apis #814](https://github.com/DevelopmentFinanceObservatory/apis/pull/814) at `cc80f56a4` reads the registry identity version and writes the recomputed document’s version. The 101 registry tests passed. Both drafts are dark-additive and introduce no setting.
+
+The analytics dbt models read recorded events. The migration plan already names the analytics jobs that call the API. The earlier pause classified a log reader as an additional API caller in error.
+
+The v2 project reported Cloud SQL Admin disabled and only a Terraform state bucket visible on 14 December. The scrubbed clone, production taxonomy and its frozen cutover snapshot, consumer inventory, held share, collision evidence, and two full release recordings remain outstanding. The comparison command has only run on test inputs. Shared OpenAPI and SDK integration, derived grammar, and the default-off Search and Datasets integration still need implementation. The gate has not run. No durable v2 id has been issued by this work.
