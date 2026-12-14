@@ -1,0 +1,102 @@
+"""Routes 1 and 2: the service document and the contract, both in the `short` cache class.
+
+The service document names the graph release the process serves, when its id has the
+contract's release grammar, and the formats, request caps and limits per tier the contract
+publishes. The question cap is Search's `max_query_chars`, the cap v1 enforces. The other
+numbers have no setting yet and are the contract's starting values (`x-input-bounds`,
+`x-limits`).
+"""
+
+from __future__ import annotations
+
+import asyncio
+import json
+import re
+from collections.abc import AsyncGenerator, Callable
+from contextlib import asynccontextmanager
+from typing import TYPE_CHECKING, Any
+
+from fastapi import APIRouter, FastAPI, Request, Response
+
+from dfo_apis.v2.caching import CacheClass, cached_response
+from dfo_apis.v2.contract import document, input_bounds, openapi_bytes
+
+if TYPE_CHECKING:
+    from dfo_data_tools.release.serving.service import ReleaseService
+
+STABILITY = "preview"
+_DATA_PATH = "/v2/datasets/{id}/versions/{cv}/data"
+
+
+class ServedRelease:
+    """The process's graph release service, acquired for the life of the `/v2` app, so route 1
+    names the release a swap has moved to."""
+
+    def __init__(self) -> None:
+        self._service: ReleaseService | None = None
+
+    @asynccontextmanager
+    async def lifespan(self, _app: FastAPI) -> AsyncGenerator[None]:
+        from dfo_data_tools.release.serving.service import (
+            get_release_service,
+            release_release_service,
+        )
+
+        service = await asyncio.to_thread(get_release_service)
+        self._service = service
+        try:
+            yield
+        finally:
+            self._service = None
+            release_release_service(service)
+
+    def release_id(self) -> str | None:
+        """The served release's id, or `None` outside the lifespan."""
+        return None if self._service is None else self._service.snapshot().release_id
+
+
+def _data_formats() -> list[str]:
+    """The `format=` values route 11 takes."""
+    for parameter in document()["paths"][_DATA_PATH]["get"]["parameters"]:
+        if parameter.get("name") == "format":
+            return list(parameter["schema"]["enum"])
+    raise LookupError(f"the contract's GET {_DATA_PATH} has no format parameter")
+
+
+def service_document(*, release_id: str | None, question_characters: int) -> dict[str, Any]:
+    """The body of `GET /v2`. `release` is left out when `release_id` is `None` or lacks the
+    contract's release grammar (`rel-` plus the date and a three-digit sequence)."""
+    contract = document()
+    body: dict[str, Any] = {"stability": STABILITY}
+    grammar = contract["components"]["schemas"]["ReleaseId"]["pattern"]
+    if release_id is not None and re.fullmatch(grammar, release_id):
+        body["release"] = release_id
+    body["formats"] = _data_formats()
+    body["caps"] = {**input_bounds(), "question_characters": question_characters}
+    body["limits"] = {
+        tier: limits for tier, limits in contract["x-limits"].items() if isinstance(limits, dict)
+    }
+    return body
+
+
+def service_router(*, release_id: Callable[[], str | None]) -> APIRouter:
+    """Routes 1 and 2. `release_id` returns the id of the release the process serves."""
+    router = APIRouter()
+
+    @router.get("/v2")
+    def get_service(request: Request) -> Response:
+        # Search's settings validate the environment as their module loads, so a `/v2` app
+        # built without Search's environment, as in a test, imports them only when it serves.
+        from dfo_apis.search.runtime.config import settings as search_settings
+
+        body = service_document(
+            release_id=release_id(), question_characters=search_settings().max_query_chars
+        )
+        content = json.dumps(body, ensure_ascii=False, separators=(",", ":")).encode()
+        return cached_response(request, content, CacheClass.SHORT)
+
+    @router.get("/v2/openapi.json")
+    def get_openapi(request: Request) -> Response:
+        return cached_response(request, openapi_bytes(), CacheClass.SHORT)
+
+    return router

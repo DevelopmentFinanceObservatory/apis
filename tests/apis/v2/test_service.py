@@ -1,0 +1,110 @@
+"""Routes 1 and 2, the packaged contract, and the cache-class validators they answer with."""
+
+from __future__ import annotations
+
+import asyncio
+import hashlib
+
+import pytest
+from fastapi import FastAPI
+from fastapi.testclient import TestClient
+
+from dfo_apis.search.runtime.config import settings as search_settings
+from dfo_apis.v2.contract import openapi_bytes
+from dfo_apis.v2.mount import RouteGroup, build_v2_app
+from dfo_apis.v2.service import ServedRelease
+from dfo_data_tools.release.serving.service import get_release_service, release_release_service
+from scripts.sync_v2_openapi import PACKAGED, SOURCE, render
+from tests.apis.v2.support import contract
+
+RELEASE = "rel-20261212-004"
+SHORT = contract()["components"]["headers"]["CacheShort"]["schema"]["const"]
+
+
+def _client(release_id: str | None = RELEASE) -> TestClient:
+    return TestClient(build_v2_app([RouteGroup.SERVICE], release_id=lambda: release_id))
+
+
+def test_the_packaged_contract_is_the_repository_contract() -> None:
+    """Run `scripts/sync_v2_openapi.py` after editing `contract/v2/openapi.yaml`."""
+    assert PACKAGED.read_text(encoding="utf-8") == render(SOURCE.read_text(encoding="utf-8"))
+    assert openapi_bytes() == PACKAGED.read_bytes()
+
+
+def test_the_service_document_names_the_release_and_the_contract_figures() -> None:
+    response = _client().get("/v2")
+    assert response.status_code == 200
+    assert response.headers["cache-control"] == SHORT
+    document = response.json()
+    assert document["release"] == RELEASE
+    assert document["stability"] == "preview"
+    data_route = contract()["paths"]["/v2/datasets/{id}/versions/{cv}/data"]["get"]
+    (format_parameter,) = [p for p in data_route["parameters"] if p.get("name") == "format"]
+    assert document["formats"] == format_parameter["schema"]["enum"]
+    assert document["caps"]["question_characters"] == search_settings().max_query_chars
+    assert document["caps"]["json_depth"] == contract()["x-input-bounds"]["json_depth"]
+    assert set(document["limits"]) == {"anonymous", "signed-in", "first-party"}
+    assert document["limits"]["anonymous"] == contract()["x-limits"]["anonymous"]
+
+
+def test_a_release_id_outside_the_release_grammar_is_left_out() -> None:
+    document = _client(hashlib.sha256(b"release").hexdigest()).get("/v2").json()
+    assert "release" not in document
+    assert "release" not in _client(None).get("/v2").json()
+
+
+def test_route_two_serves_the_contract() -> None:
+    response = _client().get("/v2/openapi.json")
+    assert response.status_code == 200
+    assert response.headers["cache-control"] == SHORT
+    assert response.headers["content-type"] == "application/json"
+    assert response.json() == contract()
+
+
+@pytest.mark.parametrize("path", ["/v2", "/v2/openapi.json"])
+@pytest.mark.parametrize("form", ["{etag}", "W/{etag}", '"other", {etag}', "*"])
+def test_a_matching_if_none_match_answers_not_modified(path: str, form: str) -> None:
+    client = _client()
+    etag = client.get(path).headers["etag"]
+    assert etag.startswith('"')
+    response = client.get(path, headers={"If-None-Match": form.format(etag=etag)})
+    assert response.status_code == 304
+    assert response.content == b""
+    assert response.headers["etag"] == etag
+    assert response.headers["cache-control"] == SHORT
+
+
+def test_a_stale_if_none_match_answers_the_body() -> None:
+    client = _client()
+    etag = client.get("/v2").headers["etag"]
+    moved = TestClient(
+        build_v2_app([RouteGroup.SERVICE], release_id=lambda: "rel-20261213-001")
+    ).get("/v2", headers={"If-None-Match": etag})
+    assert moved.status_code == 200
+    assert moved.headers["etag"] != etag
+
+
+@pytest.mark.parametrize("method", ["POST", "PUT", "DELETE", "PATCH", "HEAD"])
+@pytest.mark.parametrize("path", ["/v2", "/v2/openapi.json"])
+def test_a_method_route_one_or_two_does_not_offer_is_not_allowed(method: str, path: str) -> None:
+    response = _client().request(method, path)
+    assert response.status_code == 405
+    assert response.headers["allow"] == "GET"
+    assert response.headers["cache-control"] == "no-store"
+    if method != "HEAD":
+        assert response.json()["code"] == "method_not_allowed"
+
+
+def test_the_served_release_is_the_release_service_s() -> None:
+    served = ServedRelease()
+    service = get_release_service()
+
+    async def read_inside_the_lifespan() -> str | None:
+        async with served.lifespan(FastAPI()):
+            return served.release_id()
+
+    try:
+        assert asyncio.run(read_inside_the_lifespan()) == service.snapshot().release_id
+    finally:
+        release_release_service(service)
+    assert served.release_id() is None
