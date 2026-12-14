@@ -31,42 +31,67 @@ mirror, tag or release changed. Step 3 has its own worktree.
 
 | Draft into v2 | Revision | Scope |
 | --- | --- | --- |
-| [apis #811](https://github.com/DevelopmentFinanceObservatory/apis/pull/811) | `8e4ccc82a` | Six packages, analysis summary, registries and history from spec-kit `d8ffbc5` |
-| [apis #813](https://github.com/DevelopmentFinanceObservatory/apis/pull/813) | `5f8646759` | Served schema, client files, vectors, preview, policy, trial and disabled mirror |
-| [sdk #88](https://github.com/DevelopmentFinanceObservatory/sdk/pull/88) | `ba219a1` | Client files and OpenAPI from apis `8682aa1` in #813 |
-| [website #423](https://github.com/DevelopmentFinanceObservatory/website/pull/423) | `d80fb2d` | Vendored SDK `ba219a1` and proxy codes from apis `8682aa1` |
-| [ai #499](https://github.com/DevelopmentFinanceObservatory/ai/pull/499) | `a5e8011c` | Engine and contract packages from apis `8e4ccc82a` |
+| [apis #811](https://github.com/DevelopmentFinanceObservatory/apis/pull/811) | `68a5a7a80` | Six packages, analysis summary, registries and history from spec-kit `889d2dde0` |
+| [apis #813](https://github.com/DevelopmentFinanceObservatory/apis/pull/813) | `b19259e77` | Served schema, client files, vectors, preview, policy, trial and disabled mirror |
+| [sdk #88](https://github.com/DevelopmentFinanceObservatory/sdk/pull/88) | `5e8f6f8` | Client files and OpenAPI from apis `b19259e77` in #813 |
+| [website #423](https://github.com/DevelopmentFinanceObservatory/website/pull/423) | `66be7b2` | Vendored SDK `5e8f6f8` and proxy codes from apis `b19259e77` |
+| [ai #499](https://github.com/DevelopmentFinanceObservatory/ai/pull/499) | `b35e7c31` | Engine and contract packages from apis `d5e4678d6` |
 
 Merge #811 before #813 and preserve the recorded commits. The SDK gate
 checks that the revision is an ancestor of apis v2. A squash would require
-repinning the consumers. The mirror stays off until a separate release.
+repinning the consumers. The pin passes against the candidate and is absent from both apis v2
+and main. SDK release CI also checks main and the production preflight.
+AI pins the package revision immediately before #811’s last CI-only change.
+The mirror stays off until a separate release. It requires protected main
+containing the frozen spec-kit dev revision, a mirror credential and owner
+enablement. No remote publication was attempted.
 The client path uses the existing individual spec-kit owner pending confirmation
 of the SDK and website owners. No spec-kit dependency surfaced in docs.
 
-### Local evidence
+### Local evidence after review
+
+The entries below describe local checks. The draft PRs have no recorded
+hosted CI pass here. The orchestrate skill now requires separate evidence
+for each PR, release output and downstream caller.
+
+- On #811 alone the eleven validators, 3,115 package tests, 1,012 validator
+  tests and three push-baseline tests passed. The cache-hit command checked
+  the current v2 baseline and a simulated first push. The six packages are
+  included in type checks, workflow triggers and local test recipes.
+- On #813 the tooling suite passed 1,022 tests. Removing Resolution.parts
+  from the required list in a separate checkout failed the package check,
+  client validator and mirror. The staged mirror replaced retired code and
+  data and passed all 3,115 tests across six standalone locked installs.
+  The served document comes from capture 22400ddff. The 41 recorded scenarios
+  retain their original revision 878b296 alongside 100 synthetic cases.
 
 - The committed OpenAPI matched the complete app document from both dev
   `d688817e1` and the candidate. The published baseline check covered 278
   codes. The identity, units and frame suites covered 137, 50 and 54 vectors.
   The other validators passed 176 description and step vectors, 104 provenance vectors and 141 client scenarios.
   The mirror staged in a temporary spec-kit tree.
-- The trial passed 32 regressions. The quickstart and nine journeys checked
+- The trial passed 38 regressions. The quickstart and nine journeys checked
   74 HTTP responses, including the two simulated 503s. The 16 scripted
   tasks and extra paths made 47 tool calls and 75 HTTP requests without a
-  failure. The longest text was 1,961 characters and the largest structured
-  result was 5,618 characters.
+  failure. The longest text was 1,976 characters and the largest structured
+  result was 5,683 characters.
 - Fresh agents tried T12 and T16 under run_steps, analyze and derive and T13
-  under chart and create_component. All eight scored runs reached the expected
-  result. Three initial T12 runs were void because the mock lacked a DAC-only
+  under chart and create_component. All eight runs reached the expected
+  result before the scorer fix. Those logs cannot establish recovery scores.
+  A separate T13 regression now checks the conflict after a GET and the next call. Three initial T12 runs were void because the mock lacked a DAC-only
   text edit. The repeat used the T03 membership list over the original
   T12 points. Both component runs recovered from the edit conflict. The mock
   ranks by value even when an agent passes a role in by. The name comparison
   therefore cannot prove correct interpretation of that field. No tool was renamed.
-- The SDK passed 1,153 Python checks, 693 TypeScript contract checks and
-  31 TypeScript answer checks. An optional GraphResolveRequest property
+- The SDK passed 5,583 Python tests (4 skipped, 31 deselected) and
+  2,746 TypeScript tests. The final API change touched only response validation
+  in the mock. After the pin refresh, generation and 51 Python checks passed.
+  The wire changes rename 18 exports and remove DatasetOption. An optional GraphResolveRequest property
   went through a temporary API checkout, sync and both generators. Removing
   it reproduced the committed clients. The website passed the frozen
-  install, import, proxy comparison and provenance check.
+  install, import, proxy comparison, provenance check and both TypeScript
+  projects after the search type fix. All 280 dist files matched the SDK build.
+  The 1,493 website search and proxy tests passed with isolated PostgreSQL.
 - In ai, source type checks and 1,773 focused tests passed. All 109 analysis
   and 286 harness replies were regenerated from the pinned engine. Statuses
   matched for every request. Besides trace IDs, 45 harness and four analysis
