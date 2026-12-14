@@ -167,10 +167,16 @@ def canonical_derived(document: dict, *, aliases: Mapping[str, str]) -> bytes:
             case "rank":
                 step.setdefault("order", "desc")
                 step.setdefault("limit", 10)
-                step.setdefault("period", "latest")
+                # A one-period window contains only the shared latest anchor.
+                if step.setdefault("period", "latest") in ({"latest": 0}, {"last": 1}):
+                    step["period"] = "latest"
             case "growth":
                 step.setdefault("operation", "difference")
-                step.setdefault("period", {}).setdefault("to", "latest")
+                period = step.setdefault("period", {})
+                period.setdefault("to", "latest")
+                for bound in ("from", "to"):
+                    if period.get(bound) == {"latest": 0}:
+                        period[bound] = "latest"
             case "aggregate":
                 step.setdefault("operation", "sum")
                 if not isinstance(step["by"], list):
@@ -180,9 +186,12 @@ def canonical_derived(document: dict, *, aliases: Mapping[str, str]) -> bytes:
                         step["by"][i] = column_name(item, aliases)
                     else:
                         item["role"] = column_name(item["role"], aliases)
-                roles = [item if isinstance(item, str) else item["role"] for item in step["by"]]
-                if len(set(roles)) != len(roles):
+                groups = {
+                    item if isinstance(item, str) else item["role"]: item for item in step["by"]
+                }
+                if len(groups) != len(step["by"]):
                     raise invalid("Duplicate grouping role")
+                step["by"] = [groups[role] for role in sorted(groups)]
             case "filter":
                 where = step["where"]
                 where["column"] = column_name(where["column"], aliases)

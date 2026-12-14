@@ -181,3 +181,35 @@ def test_frame_grammar_columns_do_not_follow_node_aliases():
             {"op": "filter", "where": {"column": column, "comparison": "=", "value": "literal"}}
         )
         assert prepare_definition(doc, rules=rules) == prepare_definition(doc, rules=RULES)
+
+
+def test_grouping_order_matches_import_after_alias_resolution():
+    from dfo_apis.datasets.identities.import_v1 import grouped_definition
+
+    imported = grouped_definition(
+        BASE, {"op": "sum", "by": ["time_period", "sector"], "levels": {"sector": 1}}
+    )
+    rules = IdentityRules(baseline=EMPTY, working=EMPTY, aliases={"zSector": "sector"})
+    expected = prepare_definition(imported, rules=rules)
+    keys = ["time_period", {"role": "zSector", "level": 1}]
+    for by in (keys, keys[::-1]):
+        fresh = document({"as": "total", "op": "aggregate", "by": by})
+        assert prepare_definition(fresh, rules=rules, supplied_id=expected[0]) == expected
+    assert restore(document({"op": "aggregate", "by": ["time_period", "sector"]})) == restore(
+        document({"op": "aggregate", "by": ["sector", "time_period"]})
+    )
+
+
+def test_symbolic_latest_has_one_identity():
+    rank = {"op": "rank", "by": "value"}
+    for period in ({"latest": 0}, {"last": 1}, "latest"):
+        assert restore(document(dict(rank, period=period))) == restore(document(rank))
+    for period in ({"latest": -1}, {"last": 2}, 2024):
+        assert restore(document(dict(rank, period=period))) != restore(document(rank))
+    growth = {"op": "growth"}
+    assert restore(document(dict(growth, period={"to": {"latest": 0}}))) == restore(
+        document(growth)
+    )
+    assert restore(document(dict(growth, period={"from": {"latest": 0}}))) == restore(
+        document(dict(growth, period={"from": "latest"}))
+    )
