@@ -38,6 +38,10 @@ def import_v1(ref: Reference, frozen: Taxonomy, rules: IdentityRules) -> dict:
     doc = project_v1(ref.definition, rules)
     if not isinstance(ref.options.get("without_party_totals", False), bool):
         raise Held("placement_error")
+    if ref.options.get("without_party_totals") and not doc.get("open_roles"):
+        # Older renderers also cut totals based on unbound frame columns.
+        # Without the axes we cannot prove which rows the option excluded.
+        raise Held("placement_error")
     doc["identity_version"] = 2
     if doc.get("open_roles"):
         doc["party_totals"] = "left_out" if ref.options.get("without_party_totals") else "kept"
@@ -65,27 +69,19 @@ def import_base(
 
 
 def grouped_definition(base_id: str, options: dict) -> dict:
-    """Translate a legacy sum and its code selection into ordered derive steps."""
+    """Translate a legacy sum when a single aggregate preserves its checks."""
     try:
         group = GroupbyOptions.model_validate(options)
     except ValidationError as error:
         raise Held("placement_error") from error
-    levels = group.levels or {}
-    by = [{"role": role, "level": levels[role]} if role in levels else role for role in group.by]
-    # v1 selects codes at the requested level, after rolling up each axis.
-    steps = [{"as": "total", "input": "base", "op": "aggregate", "by": by, "operation": "sum"}]
-    source = "total"
-    for role, codes in sorted((group.codes or {}).items()):
-        name = f"filtered{len(steps)}"
-        steps.append(
-            {
-                "as": name,
-                "input": source,
-                "op": "filter",
-                "where": {"column": role, "in": sorted(set(codes))},
-            }
-        )
-        source = name
-    if len(steps) > 20:
+    if group.codes:
+        # v1 filters after level rollup but before checking the sums. A
+        # filter on the aggregate output would check discarded groups too.
         raise Held("placement_error")
+    levels = group.levels or {}
+    by = [
+        {"role": role, "level": levels[role]} if role in levels else role
+        for role in sorted(group.by)
+    ]
+    steps = [{"as": "total", "input": "base", "op": "aggregate", "by": by, "operation": "sum"}]
     return {"identity_version": 2, "inputs": {"base": base_id}, "steps": steps}

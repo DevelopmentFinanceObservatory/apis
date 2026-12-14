@@ -35,46 +35,50 @@ from dfo_apis.stores.specs.v2 import (
 
 
 class Snapshot(BaseModel):
-    release: str = Field(min_length=1)
+    release: str = Field(min_length=1, pattern=r"\S")
     taxonomy: Taxonomy
     working_taxonomy: Taxonomy | None = None
     aliases: dict[str, str]
-    inventory: dict[str, int] | None = None
+    inventory: dict[str, int]
     references: list[Reference] = Field(min_length=1)
 
     @model_validator(mode="after")
     def check_keys(self) -> Self:
+        self.check_evidence()
+        return self
+
+    def check_evidence(self) -> None:
         if len({r.key for r in self.references}) != len(self.references):
             raise ValueError("Reference keys must be unique")
         if self.aliases.keys() & set(self.aliases.values()):
             raise ValueError("Every alias must point directly to the first node")
-        if self.inventory is not None:
-            required = {
-                "spec_registry",
-                "spec_definition",
-                "version_records",
-                "rendering_name",
-                "frame_spec_id",
-                "collection_member",
-                "collection_registry",
-                "identity_quarantine",
-                "share_ref",
-                "conversation.data",
-                "share.data",
-                "conversation_card_lineage",
-                "turn_specs",
-                "mint_records",
-                "anchors",
-            }
-            if missing := required - self.inventory.keys():
-                raise ValueError(f"Missing inventory counts for {sorted(missing)}")
-            if Counter(ref.source for ref in self.references) != Counter(self.inventory):
-                raise ValueError("Reference counts differ from the source inventory")
-            if any(ref.rows_sha256 and ref.rows_release != self.release for ref in self.references):
-                raise ValueError("Every row comparison must name the rehearsal release")
+        if self.taxonomy.release != self.release or not self.taxonomy.content_hash:
+            raise ValueError("A stamped taxonomy from the rehearsal release is required")
+        required = {
+            "spec_registry",
+            "spec_definition",
+            "version_records",
+            "rendering_name",
+            "frame_spec_id",
+            "collection_member",
+            "collection_registry",
+            "identity_quarantine",
+            "share_ref",
+            "conversation.data",
+            "share.data",
+            "conversation_card_lineage",
+            "turn_specs",
+            "mint_records",
+            "anchors",
+        }
+        if missing := required - self.inventory.keys():
+            raise ValueError(f"Missing inventory counts for {sorted(missing)}")
+        if Counter(ref.source for ref in self.references) != Counter(self.inventory):
+            raise ValueError("Reference counts differ from the source inventory")
+        if any(ref.rows_sha256 and ref.rows_release != self.release for ref in self.references):
+            raise ValueError("Every row comparison must name the rehearsal release")
         if self.working_taxonomy is not None:
             self.working_taxonomy.check_extension(self.taxonomy)
-        return self
 
 
 def canonical(doc: dict, working: Taxonomy, aliases: dict[str, str]) -> bytes:
@@ -177,6 +181,7 @@ def rehearse_public(ref: Reference, snapshot: Snapshot) -> bytes:
 
 
 def pilot(snapshot: Snapshot) -> dict:
+    snapshot.check_evidence()
     groups: dict[str, list[tuple[Reference, bytes]]] = defaultdict(list)
     results = {}
     collisions = []
@@ -217,6 +222,7 @@ def pilot(snapshot: Snapshot) -> dict:
         "release": snapshot.release,
         "references": results,
         "inventory": snapshot.inventory,
+        "taxonomy_hash": snapshot.taxonomy.content_hash,
         "total": len(results),
         "held": dict(held),
         "held_share": held.total() / len(snapshot.references),

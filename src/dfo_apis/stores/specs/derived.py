@@ -1,5 +1,6 @@
 """Identity of ordered analysis steps over live datasets and fixed versions."""
 
+from collections.abc import Mapping
 from typing import Annotated, Any, Literal, NotRequired
 from unicodedata import normalize
 
@@ -131,7 +132,7 @@ def _nfc(value: Any) -> Any:
     return value
 
 
-def canonical_derived(document: dict) -> bytes:
+def canonical_derived(document: dict, *, aliases: Mapping[str, str]) -> bytes:
     """Resolve references in declaration order. Relative periods stay symbolic."""
     try:
         validated = DERIVED.validate_python(document, strict=True)
@@ -145,6 +146,8 @@ def canonical_derived(document: dict) -> bytes:
         if step["as"] in available:
             raise invalid("Duplicate input or step name")
         available.add(step["as"])
+        if isinstance(step.get("by"), str):
+            step["by"] = aliases.get(step["by"], step["by"])
         match step["op"]:
             case "rank":
                 step.setdefault("order", "desc")
@@ -157,11 +160,19 @@ def canonical_derived(document: dict) -> bytes:
                 step.setdefault("operation", "sum")
                 if not isinstance(step["by"], list):
                     step["by"] = [step["by"]]
+                for i, item in enumerate(step["by"]):
+                    if isinstance(item, str):
+                        step["by"][i] = aliases.get(item, item)
+                    else:
+                        item["role"] = aliases.get(item["role"], item["role"])
                 roles = [item if isinstance(item, str) else item["role"] for item in step["by"]]
                 if len(set(roles)) != len(roles):
                     raise invalid("Duplicate grouping role")
-            case "filter" if "in" in step["where"]:
-                step["where"]["in"] = sorted(set(step["where"]["in"]))
+            case "filter":
+                where = step["where"]
+                where["column"] = aliases.get(where["column"], where["column"])
+                if "in" in where:
+                    where["in"] = sorted({aliases.get(code, code) for code in where["in"]})
             case "share":
                 step.setdefault("operation", "share")
             case "compare":
