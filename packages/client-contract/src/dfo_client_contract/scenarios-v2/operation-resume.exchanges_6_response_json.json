@@ -1,0 +1,191 @@
+{
+ "as_of": "2026-12-14",
+ "parts": [
+  {
+   "alternatives": [
+    {
+     "about": "financial flow, amount, nominal, disbursement, net",
+     "axis": "what",
+     "dataset": {
+      "href": "/v2/datasets/spec_4f92c76329fdd985aea75671bc182091",
+      "id": "spec_4f92c76329fdd985aea75671bc182091"
+     },
+     "label": "net disbursements",
+     "relation": "measure",
+     "rows": 106365,
+     "rows_exact": true
+    },
+    {
+     "active": true,
+     "available": true,
+     "axis": "source",
+     "label": "OECD DAC2a",
+     "node": "provenance/OECDDAC2A",
+     "relation": "scope"
+    },
+    {
+     "active": false,
+     "available": true,
+     "axis": "source",
+     "label": "OECD Creditor Reporting System (CRS)",
+     "node": "provenance/OECDCreditorReportingSystem",
+     "relation": "scope"
+    },
+    {
+     "active": false,
+     "available": false,
+     "axis": "source",
+     "label": "OECD DAC1",
+     "node": "provenance/OECDDAC1",
+     "reason": "role_not_published",
+     "relation": "scope"
+    },
+    {
+     "active": false,
+     "available": false,
+     "axis": "source",
+     "label": "OECD DAC2b",
+     "node": "provenance/OECDDAC2B",
+     "reason": "no_counterpart",
+     "relation": "scope"
+    },
+    {
+     "active": false,
+     "available": true,
+     "axis": "source",
+     "caveats": [
+      "overlapping_reporters"
+     ],
+     "label": "IATI",
+     "node": "dataset/InternationalAidTransparencyInitiative",
+     "relation": "scope"
+    }
+   ],
+   "alternatives_truncated": false,
+   "coverage": {
+    "from": 1974,
+    "held_back": [
+     "2025 (partial)"
+    ],
+    "places": 117,
+    "rows": 105799,
+    "rows_exact": false,
+    "series": 3905,
+    "to": 2024
+   },
+   "dataset": {
+    "href": "/v2/datasets/spec_7015a9a9e619bf28891417992a815946",
+    "id": "spec_7015a9a9e619bf28891417992a815946"
+   },
+   "departures": [
+    {
+     "code": "closest_match",
+     "detail": "This shows gross disbursements (bilateral flows), the closest measure the data holds.",
+     "served": "gross disbursements (bilateral flows)"
+    },
+    {
+     "about": "origin:",
+     "code": "entity_unavailable",
+     "detail": "You asked for Chile, Colombia, Costa Rica, and Mexico. The data holds no values for them.",
+     "edit": {
+      "base": "spec_7015a9a9e619bf28891417992a815946",
+      "clear": [
+       "roles.provider"
+      ]
+     }
+    }
+   ],
+   "index": 0,
+   "members": {
+    "count": 1,
+    "digest": "1a36e1a7292b1bfff95a5415de0be74cac7bb033217ed50e79faa8ce51a224c0",
+    "exact": true
+   },
+   "question": "dataset",
+   "sentence": "Gross disbursements (bilateral flows) to 133 recipients from 38 providers for official development assistance, 1974 to 2024. Current US dollars · OECD DAC2a.",
+   "status": "definite",
+   "tokens": [
+    {
+     "kind": "measure",
+     "origin": "asked",
+     "segment": "heading",
+     "text": "Gross disbursements (bilateral flows)"
+    },
+    {
+     "kind": "text",
+     "segment": "heading",
+     "text": " to "
+    },
+    {
+     "about": "where:",
+     "kind": "recipient",
+     "node": "country/AFG",
+     "origin": "asked",
+     "segment": "heading",
+     "text": "133 recipients"
+    },
+    {
+     "kind": "text",
+     "segment": "heading",
+     "text": " from 38 providers for "
+    },
+    {
+     "about": "how:dac2aAidType",
+     "kind": "slot",
+     "origin": "asked",
+     "segment": "heading",
+     "text": "official development assistance"
+    },
+    {
+     "kind": "text",
+     "segment": "heading",
+     "text": ", "
+    },
+    {
+     "about": "when:",
+     "kind": "period",
+     "origin": "asked",
+     "segment": "heading",
+     "text": "1974 to 2024"
+    },
+    {
+     "kind": "text",
+     "segment": "heading",
+     "text": "."
+    },
+    {
+     "kind": "text",
+     "segment": "byline",
+     "text": " "
+    },
+    {
+     "about": "unit:",
+     "kind": "unit",
+     "origin": "asked",
+     "segment": "byline",
+     "text": "Current US dollars"
+    },
+    {
+     "kind": "text",
+     "segment": "byline",
+     "text": " · "
+    },
+    {
+     "kind": "source",
+     "origin": "provider_reported",
+     "segment": "byline",
+     "text": "OECD DAC2a"
+    },
+    {
+     "kind": "text",
+     "segment": "byline",
+     "text": "."
+    }
+   ]
+  }
+ ],
+ "question": "dataset",
+ "release": "5d3c1f0e9a8b7c6d5e4f3a2b1c0d9e8f7a6b5c4d3e2f1a0b9c8d7e6f5a4b3c2d",
+ "sentence": "Gross disbursements (bilateral flows) to 133 recipients from 38 providers for official development assistance, 1974 to 2024. Current US dollars · OECD DAC2a. This shows gross disbursements (bilateral flows), the closest measure the data holds. You asked for Chile, Colombia, Costa Rica, and Mexico. The data holds no values for them.",
+ "status": "definite"
+}

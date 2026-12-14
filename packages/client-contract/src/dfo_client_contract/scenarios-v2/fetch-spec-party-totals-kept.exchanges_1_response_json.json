@@ -1,0 +1,208 @@
+{
+ "as_of": "2026-12-14",
+ "parts": [
+  {
+   "alternatives": [
+    {
+     "about": "financial flow, amount, nominal, disbursement, gross",
+     "axis": "what",
+     "dataset": {
+      "href": "/v2/datasets/spec_73897fdfb0206fcf27c5898b353348fb",
+      "id": "spec_73897fdfb0206fcf27c5898b353348fb"
+     },
+     "label": "gross disbursements",
+     "relation": "measure",
+     "rows": 111,
+     "rows_exact": true
+    },
+    {
+     "active": true,
+     "available": true,
+     "axis": "source",
+     "label": "OECD DAC2a",
+     "node": "provenance/OECDDAC2A",
+     "relation": "scope"
+    },
+    {
+     "active": false,
+     "available": true,
+     "axis": "source",
+     "label": "OECD Creditor Reporting System (CRS)",
+     "node": "provenance/OECDCreditorReportingSystem",
+     "relation": "scope"
+    },
+    {
+     "active": false,
+     "available": false,
+     "axis": "source",
+     "label": "OECD DAC1",
+     "node": "provenance/OECDDAC1",
+     "reason": "role_not_published",
+     "relation": "scope"
+    },
+    {
+     "active": false,
+     "available": false,
+     "axis": "source",
+     "label": "OECD DAC2b",
+     "node": "provenance/OECDDAC2B",
+     "reason": "no_counterpart",
+     "relation": "scope"
+    },
+    {
+     "active": false,
+     "available": false,
+     "axis": "source",
+     "caveats": [
+      "overlapping_reporters"
+     ],
+     "label": "IATI",
+     "node": "dataset/InternationalAidTransparencyInitiative",
+     "reason": "measure_not_published",
+     "relation": "scope"
+    }
+   ],
+   "alternatives_truncated": false,
+   "assumptions": [
+    {
+     "about": "origin:",
+     "code": "open_role",
+     "detail": "every provider"
+    }
+   ],
+   "coverage": {
+    "from": 2022,
+    "held_back": [
+     "2025 (partial)"
+    ],
+    "places": 111,
+    "rows": 111,
+    "rows_exact": false,
+    "series": 111,
+    "to": 2022
+   },
+   "dataset": {
+    "href": "/v2/datasets/spec_c9f9d816838bf8da08a3de2849783273",
+    "id": "spec_c9f9d816838bf8da08a3de2849783273"
+   },
+   "departures": [
+    {
+     "code": "closest_match",
+     "detail": "This shows net disbursements (bilateral flows), the closest measure the data holds.",
+     "served": "net disbursements (bilateral flows)"
+    }
+   ],
+   "index": 0,
+   "members": {
+    "count": 1,
+    "digest": "c2d373442ac21a31377df76cd343f156c72a530649757c399c6661cbf56c9a71",
+    "exact": true
+   },
+   "question": "dataset",
+   "sentence": "Net disbursements (bilateral flows) to Kenya from 96 providers for official development assistance in 2022. Current US dollars · OECD DAC2a.",
+   "status": "definite",
+   "tokens": [
+    {
+     "kind": "measure",
+     "origin": "asked",
+     "segment": "heading",
+     "text": "Net disbursements (bilateral flows)"
+    },
+    {
+     "kind": "text",
+     "segment": "heading",
+     "text": " to "
+    },
+    {
+     "about": "where:",
+     "kind": "recipient",
+     "node": "country/KEN",
+     "origin": "asked",
+     "segment": "heading",
+     "text": "Kenya"
+    },
+    {
+     "kind": "text",
+     "segment": "heading",
+     "text": " from 96 providers for "
+    },
+    {
+     "about": "how:dac2aAidType",
+     "kind": "slot",
+     "origin": "asked",
+     "segment": "heading",
+     "text": "official development assistance"
+    },
+    {
+     "kind": "text",
+     "segment": "heading",
+     "text": " "
+    },
+    {
+     "about": "when:",
+     "kind": "period",
+     "origin": "asked",
+     "segment": "heading",
+     "text": "in 2022"
+    },
+    {
+     "kind": "text",
+     "segment": "heading",
+     "text": "."
+    },
+    {
+     "kind": "text",
+     "segment": "byline",
+     "text": " "
+    },
+    {
+     "about": "unit:",
+     "kind": "unit",
+     "origin": "asked",
+     "segment": "byline",
+     "text": "Current US dollars"
+    },
+    {
+     "kind": "text",
+     "segment": "byline",
+     "text": " · "
+    },
+    {
+     "kind": "source",
+     "origin": "provider_reported",
+     "segment": "byline",
+     "text": "OECD DAC2a"
+    },
+    {
+     "kind": "text",
+     "segment": "byline",
+     "text": "."
+    }
+   ],
+   "warnings": [
+    {
+     "code": "role_scope_defaulted",
+     "detail": "No provider was named, so the answer covers all 96 providers with data to Kenya.",
+     "params": {
+      "axis": "origin"
+     },
+     "severity": "warn"
+    },
+    {
+     "code": "whole_total_available",
+     "detail": "The source publishes the total of every official donor as official donors (DAC); a sum of the listed donors includes private donors and differs from it.",
+     "params": {
+      "total": "DACOfficialDonors",
+      "total_label": "official donors (DAC)",
+      "whole_of": "official"
+     },
+     "severity": "info"
+    }
+   ]
+  }
+ ],
+ "question": "dataset",
+ "release": "5d3c1f0e9a8b7c6d5e4f3a2b1c0d9e8f7a6b5c4d3e2f1a0b9c8d7e6f5a4b3c2d",
+ "sentence": "Net disbursements (bilateral flows) to Kenya from 96 providers for official development assistance in 2022. Current US dollars · OECD DAC2a. This shows net disbursements (bilateral flows), the closest measure the data holds. Assumed: every provider.",
+ "status": "definite"
+}

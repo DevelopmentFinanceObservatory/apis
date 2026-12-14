@@ -105,3 +105,16 @@ def test_an_envelope_that_cannot_be_parsed_is_a_row_with_its_reason(
     row = next(r for r in manifest["rows"] if r["source"] == "answer-declined.json")
     assert (row["status"], row["reason"]) == ("not_projected", "v1_invalid")
     assert "v2" not in row
+
+
+def test_the_committed_v2_scenarios_match_their_projection() -> None:
+    """`contract/client/scenarios-v2/` is what the projection makes of the v1 scenarios today;
+    a change to either fails here until the generator is rerun."""
+    root = Path(__file__).resolve().parents[2]
+    assert (
+        main(
+            ["--out", str(root), "--consumer", "contract", "--repo", f"apis={root}", "--check"],
+            echo=lambda _: None,
+        )
+        == 0
+    )

@@ -1,0 +1,109 @@
+{
+ "as_of": "2026-12-14",
+ "parts": [
+  {
+   "index": 0,
+   "question": "GDP",
+   "refusal": {
+    "action": "fix",
+    "alternatives": [
+     {
+      "ask": {
+       "parts": [
+        {
+         "entities": [
+          {
+           "node": "country/COD",
+           "text": "Congo's"
+          }
+         ],
+         "text": "GDP"
+        }
+       ]
+      },
+      "label": "Congo [DRC]",
+      "relation": "edit"
+     },
+     {
+      "ask": {
+       "parts": [
+        {
+         "entities": [
+          {
+           "node": "country/COG",
+           "text": "Congo's"
+          }
+         ],
+         "text": "GDP"
+        }
+       ]
+      },
+      "label": "Congo [Republic]",
+      "relation": "edit"
+     }
+    ],
+    "code": "entity_ambiguous",
+    "detail": "\"Congo's\" matches more than one entity: \"Congo [DRC]\" and \"Congo [Republic]\". Be more specific. No other dataset serves this."
+   },
+   "sentence": "\"Congo's\" matches more than one entity: \"Congo [DRC]\" and \"Congo [Republic]\". Be more specific.",
+   "status": "no_data",
+   "tokens": [
+    {
+     "kind": "text",
+     "segment": "heading",
+     "text": "\""
+    },
+    {
+     "kind": "place",
+     "origin": "asked",
+     "segment": "heading",
+     "text": "Congo's"
+    },
+    {
+     "kind": "text",
+     "segment": "heading",
+     "text": "\" matches more than one entity: \"Congo [DRC]\" and \"Congo [Republic]\". Be more specific."
+    }
+   ]
+  },
+  {
+   "coverage": {
+    "from": 1960,
+    "places": 1,
+    "rows": 65,
+    "rows_exact": false,
+    "series": 1,
+    "to": 2024
+   },
+   "dataset": {
+    "href": "/v2/datasets/spec_bd72a89e859771ac04e1082c6bdbede3",
+    "id": "spec_bd72a89e859771ac04e1082c6bdbede3"
+   },
+   "index": 1,
+   "members": {
+    "count": 1,
+    "digest": "c2d373442ac21a31377df76cd343f156c72a530649757c399c6661cbf56c9a71",
+    "exact": true
+   },
+   "question": "ODA disbursements",
+   "sentence": "Germany's net disbursements (bilateral flows) to Democratic Republic of the Congo for official development assistance, 1960 to 2024. Current US dollars · OECD DAC2a.",
+   "status": "definite",
+   "warnings": [
+    {
+     "code": "retrieval_score_weak",
+     "detail": "the chosen reading's match to the query is weak; treat it with less confidence than a strong match.",
+     "severity": "info"
+    },
+    {
+     "code": "time_window_defaulted",
+     "detail": "No years were given, so the answer covers every year with data.",
+     "severity": "warn"
+    }
+   ]
+  }
+ ],
+ "question": "GDP ODA disbursements",
+ "release": "5d3c1f0e9a8b7c6d5e4f3a2b1c0d9e8f7a6b5c4d3e2f1a0b9c8d7e6f5a4b3c2d",
+ "sentence": "Answered 1 of 2 parts. \"Congo's\" matches more than one entity: \"Congo [DRC]\" and \"Congo [Republic]\". Be more specific. Germany's net disbursements (bilateral flows) to Democratic Republic of the Congo for official development assistance, 1960 to 2024. Current US dollars · OECD DAC2a.",
+ "status": "mixed"
+}

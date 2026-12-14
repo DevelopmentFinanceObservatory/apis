@@ -1,0 +1,277 @@
+{
+ "as_of": "2026-12-14",
+ "parts": [
+  {
+   "candidates": [
+    {
+     "dataset": {
+      "href": "/v2/datasets/spec_10bf62f9687154286b463d206f03a086",
+      "id": "spec_10bf62f9687154286b463d206f03a086"
+     },
+     "sentence": "Kenya's deaths rate per 1,000 people, 2013 to 2022. World Development Indicators."
+    },
+    {
+     "dataset": {
+      "href": "/v2/datasets/spec_7923e67e0706d6d9738c78cb374ee8fb",
+      "id": "spec_7923e67e0706d6d9738c78cb374ee8fb"
+     },
+     "reason": "structural",
+     "sentence": "Kenya's number of deaths, 2018 to 2022. Kenya Census.",
+     "warnings": [
+      {
+       "code": "loose_match",
+       "params": {
+        "label": "Number of Deaths"
+       },
+       "severity": "info"
+      }
+     ]
+    }
+   ],
+   "candidates_total": 2,
+   "index": 0,
+   "question": "mortality",
+   "sentence": "2 readings. Kenya's deaths rate per 1,000 people. World Development Indicators · 2013 to 2022. Kenya's number of deaths. Kenya Census · 2018 to 2022.",
+   "status": "candidates",
+   "tokens": [
+    {
+     "kind": "text",
+     "segment": "heading",
+     "text": "2 readings. Kenya's deaths rate per 1,000 people."
+    },
+    {
+     "kind": "text",
+     "segment": "byline",
+     "text": " World Development Indicators · 2013 to 2022."
+    },
+    {
+     "kind": "text",
+     "segment": "heading",
+     "text": " Kenya's number of deaths."
+    },
+    {
+     "kind": "text",
+     "segment": "byline",
+     "text": " Kenya Census · 2018 to 2022."
+    }
+   ]
+  },
+  {
+   "alternatives": [
+    {
+     "active": true,
+     "available": true,
+     "axis": "measure_basis",
+     "label": "net disbursements, current USD",
+     "relation": "scope"
+    },
+    {
+     "active": false,
+     "available": true,
+     "axis": "measure_basis",
+     "label": "gross disbursements, current USD",
+     "relation": "scope"
+    },
+    {
+     "active": false,
+     "available": false,
+     "axis": "measure_basis",
+     "label": "grant equivalents, current USD",
+     "reason": "basis_not_published",
+     "relation": "scope"
+    },
+    {
+     "active": false,
+     "available": false,
+     "axis": "measure_basis",
+     "label": "commitments, current USD",
+     "reason": "basis_not_published",
+     "relation": "scope"
+    },
+    {
+     "active": true,
+     "available": true,
+     "axis": "source",
+     "label": "OECD DAC2a",
+     "node": "provenance/OECDDAC2A",
+     "relation": "scope"
+    },
+    {
+     "active": false,
+     "available": true,
+     "axis": "source",
+     "label": "OECD Creditor Reporting System (CRS)",
+     "node": "provenance/OECDCreditorReportingSystem",
+     "relation": "scope"
+    },
+    {
+     "active": false,
+     "available": false,
+     "axis": "source",
+     "label": "OECD DAC1",
+     "node": "provenance/OECDDAC1",
+     "reason": "role_not_published",
+     "relation": "scope"
+    },
+    {
+     "active": false,
+     "available": false,
+     "axis": "source",
+     "label": "OECD DAC2b",
+     "node": "provenance/OECDDAC2B",
+     "reason": "no_counterpart",
+     "relation": "scope"
+    },
+    {
+     "about": "disbursements",
+     "active": false,
+     "available": true,
+     "axis": "source",
+     "caveats": [
+      "overlapping_reporters"
+     ],
+     "label": "IATI",
+     "node": "dataset/InternationalAidTransparencyInitiative",
+     "relation": "scope"
+    }
+   ],
+   "alternatives_truncated": false,
+   "assumptions": [
+    {
+     "about": "how:dac2aAidType",
+     "code": "declared_default",
+     "detail": "official development assistance",
+     "value": "DAC2aAidType206"
+    }
+   ],
+   "coverage": {
+    "from": 2013,
+    "places": 1,
+    "rows": 10,
+    "rows_exact": false,
+    "series": 1,
+    "to": 2022
+   },
+   "dataset": {
+    "href": "/v2/datasets/spec_d128bf4fdab3a45191ee3727f431cdda",
+    "id": "spec_d128bf4fdab3a45191ee3727f431cdda"
+   },
+   "departures": [
+    {
+     "about": "origin:",
+     "code": "whole_total_read",
+     "detail": "No donor was named, so this shows official donors (DAC), the source's total for every official donor. Private donors are outside it. To list each donor, add \"for each donor\" to the question.",
+     "edit": {
+      "base": "spec_d128bf4fdab3a45191ee3727f431cdda",
+      "clear": [
+       "roles.provider"
+      ]
+     }
+    }
+   ],
+   "index": 1,
+   "members": {
+    "count": 1,
+    "digest": "c2d373442ac21a31377df76cd343f156c72a530649757c399c6661cbf56c9a71",
+    "exact": true
+   },
+   "question": "aid flows",
+   "sentence": "Net disbursements (bilateral flows) to Kenya from official donors (DAC) for official development assistance, 2013 to 2022. Current US dollars · OECD DAC2a.",
+   "status": "definite",
+   "tokens": [
+    {
+     "kind": "measure",
+     "origin": "asked",
+     "segment": "heading",
+     "text": "Net disbursements (bilateral flows)"
+    },
+    {
+     "kind": "text",
+     "segment": "heading",
+     "text": " to "
+    },
+    {
+     "about": "where:",
+     "kind": "recipient",
+     "node": "country/KEN",
+     "origin": "asked",
+     "segment": "heading",
+     "text": "Kenya"
+    },
+    {
+     "kind": "text",
+     "segment": "heading",
+     "text": " from official donors (DAC) for "
+    },
+    {
+     "about": "how:dac2aAidType",
+     "kind": "slot",
+     "origin": "assumed",
+     "segment": "heading",
+     "text": "official development assistance"
+    },
+    {
+     "kind": "text",
+     "segment": "heading",
+     "text": ", "
+    },
+    {
+     "about": "when:",
+     "kind": "period",
+     "origin": "asked",
+     "segment": "heading",
+     "text": "2013 to 2022"
+    },
+    {
+     "kind": "text",
+     "segment": "heading",
+     "text": "."
+    },
+    {
+     "kind": "text",
+     "segment": "byline",
+     "text": " "
+    },
+    {
+     "about": "unit:",
+     "kind": "unit",
+     "origin": "asked",
+     "segment": "byline",
+     "text": "Current US dollars"
+    },
+    {
+     "kind": "text",
+     "segment": "byline",
+     "text": " · "
+    },
+    {
+     "kind": "source",
+     "origin": "provider_reported",
+     "segment": "byline",
+     "text": "OECD DAC2a"
+    },
+    {
+     "kind": "text",
+     "segment": "byline",
+     "text": "."
+    }
+   ],
+   "warnings": [
+    {
+     "code": "retrieval_score_weak",
+     "detail": "the chosen reading's match to the query is weak; treat it with less confidence than a strong match.",
+     "severity": "info"
+    },
+    {
+     "code": "slot_defaulted",
+     "detail": "The answer covers official development assistance of every aid type.",
+     "severity": "warn"
+    }
+   ]
+  }
+ ],
+ "question": "mortality in Kenya and aid flows to Kenya from 2013 to 2022",
+ "release": "5d3c1f0e9a8b7c6d5e4f3a2b1c0d9e8f7a6b5c4d3e2f1a0b9c8d7e6f5a4b3c2d",
+ "sentence": "Answered 1 of 2 parts. Mortality has 2 readings. Kenya's deaths rate per 1,000 people. World Development Indicators · 2013 to 2022. Kenya's number of deaths. Kenya Census · 2018 to 2022. Net disbursements (bilateral flows) to Kenya from official donors (DAC) for official development assistance, 2013 to 2022. Current US dollars · OECD DAC2a. No donor was named, so this shows official donors (DAC), the source's total for every official donor. Private donors are outside it. To list each donor, add \"for each donor\" to the question. Assumed: official development assistance.",
+ "status": "mixed"
+}
