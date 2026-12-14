@@ -15,6 +15,7 @@ _SCRIPT = Path(__file__).resolve().parents[2] / ".github" / "scripts" / "deploy_
 _WATCHED_PATHS = (
     "src",
     "packages",
+    "contract/identity-v2/definition.schema.json",
     "pyproject.toml",
     "uv.lock",
     ".python-version",
@@ -169,6 +170,7 @@ def test_docs_only_diff_since_live_does_not_deploy(repo: Path, tmp_path: Path):
 @pytest.mark.parametrize(
     "path",
     [
+        "contract/identity-v2/definition.schema.json",
         ".dockerignore",
         "log-config.json",
         "scripts/warm_resolvekit_cache.py",

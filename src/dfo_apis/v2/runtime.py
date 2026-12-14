@@ -4,7 +4,8 @@ The runtime has the dataset store and the job store on it, the build core's deps
 bucket a build writes to, the version files a route signs and reads, the task client a worker
 build is dispatched through, and the request scope that binds one catalogue and one graph
 release. It also counts two things per process: the inline build slots (`InlineSlots`) and the
-open waits (`OpenWaits`), per caller and in all.
+open waits (`OpenWaits`), per caller and in all, and caps the JSON row pages it reads at once
+(`PageReads`).
 
 In the composed app the runtime is built from the Datasets surface's `Deps`
 (`open_live_runtime`), once that surface's lifespan has set them, over a borrow of the shared
@@ -13,14 +14,15 @@ dataset-store pool. A test passes a runtime it builds.
 
 from __future__ import annotations
 
+import asyncio
 import os
 import threading
 from collections import Counter
 from collections.abc import AsyncGenerator, Callable, Generator
-from contextlib import AbstractContextManager, asynccontextmanager, contextmanager
+from contextlib import AbstractContextManager, ExitStack, asynccontextmanager, contextmanager
 from dataclasses import dataclass, field
 from datetime import timedelta
-from typing import TYPE_CHECKING, Protocol
+from typing import TYPE_CHECKING, BinaryIO, Protocol
 
 from dfo_apis.datasets.admission.principals import Principals
 from dfo_apis.datasets.runtime.config import DatasetsBuildSettings
@@ -39,6 +41,9 @@ OPEN_WAITS_PER_CALLER = 3
 # Open waits one instance holds. Provisional until the concurrency sweep sets the figure: at 50,
 # the waits read about 200 job rows a second through the instance's 12 pooled connections.
 OPEN_WAITS_PER_INSTANCE = 50
+# JSON row pages one instance reads at once. Each decodes at most two row groups of a version's
+# Parquet (`files.PARQUET_ROW_GROUP_ROWS`) on a thread of the shared pool of 40.
+PAGE_READS_PER_INSTANCE = 8
 SIGNED_URL_TTL = timedelta(minutes=5)
 
 
@@ -53,8 +58,14 @@ class VersionFiles(Protocol):
         `filename`."""
         ...
 
-    def read(self, tier: StorageTier, object_name: str) -> bytes:
-        """The object's bytes."""
+    def open(self, tier: StorageTier, object_name: str) -> AbstractContextManager[BinaryIO]:
+        """A seekable reader of the object for the block, which reads only the bytes asked
+        for.
+
+        Raises:
+            ObjectMissing: The bucket has no object under the name
+                (`dfo_apis.stores.artifacts.named.ObjectMissing`).
+        """
         ...
 
 
@@ -127,6 +138,25 @@ class OpenWaits:
                         del self._open[caller]
 
 
+class PageReads:
+    """The JSON row pages this process reads at once: at most `limit`."""
+
+    def __init__(self, limit: int = PAGE_READS_PER_INSTANCE) -> None:
+        self.limit = limit
+        self._slots = threading.BoundedSemaphore(limit)
+
+    @contextmanager
+    def holding(self) -> Generator[bool]:
+        """Take a read for the block. Yields `False`, and takes nothing, when `limit` are
+        open."""
+        admitted = self._slots.acquire(blocking=False)
+        try:
+            yield admitted
+        finally:
+            if admitted:
+                self._slots.release()
+
+
 @dataclass(frozen=True, kw_only=True)
 class DatasetsRuntime:
     """What the routes read. `definition_deps` is called inside `request_scope`, under the
@@ -144,6 +174,7 @@ class DatasetsRuntime:
     build_rule: str = DATASETS_CAPABILITY_VERSION
     slots: InlineSlots = field(default_factory=InlineSlots)
     waits: OpenWaits = field(default_factory=OpenWaits)
+    page_reads: PageReads = field(default_factory=PageReads)
 
 
 class RuntimeNotStarted(Exception):
@@ -183,8 +214,8 @@ class _GcsVersionFiles:
             response_disposition=f'attachment; filename="{filename}"',
         )
 
-    def read(self, tier: StorageTier, object_name: str) -> bytes:
-        return self._store.named_objects(tier).read(object_name)
+    def open(self, tier: StorageTier, object_name: str) -> AbstractContextManager[BinaryIO]:
+        return self._store.named_objects(tier).open_reader(object_name)
 
 
 @asynccontextmanager
@@ -192,7 +223,9 @@ async def open_live_runtime(cell: RuntimeCell, *, datasets: object) -> AsyncGene
     """Set `cell` to the runtime built from the Datasets surface's dependency cell `datasets`
     (`dfo_apis.datasets.doors.deps.DepsCell`) for the block, over a borrow of the shared
     dataset-store pool. Call it inside the composed app's lifespan, after the Datasets
-    surface's has set its `Deps`."""
+    surface's has set its `Deps`. It holds the process's catalogue and graph release services
+    for the block, taken in a worker thread since a first take loads them, and gives both back
+    on exit."""
     from dfo_apis.datasets.doors.deps import DepsCell
     from dfo_apis.datasets.doors.minting.definition import definition_deps
     from dfo_apis.stores.artifacts.store import LiveArtifactStore
@@ -201,8 +234,14 @@ async def open_live_runtime(cell: RuntimeCell, *, datasets: object) -> AsyncGene
     from dfo_apis.stores.database.store import LiveDatasetStore
     from dfo_data_tools.indexes.binding.catalogue import bound_catalogue
     from dfo_data_tools.indexes.binding.release import bound_served_release
-    from dfo_data_tools.indexes.origin_catalogue.serving.service import get_catalogue_service
-    from dfo_data_tools.release.serving.service import get_release_service
+    from dfo_data_tools.indexes.origin_catalogue.serving.service import (
+        get_catalogue_service,
+        release_catalogue_service,
+    )
+    from dfo_data_tools.release.serving.service import (
+        get_release_service,
+        release_release_service,
+    )
 
     assert isinstance(datasets, DepsCell)
     bundle = datasets.bundle()
@@ -210,16 +249,20 @@ async def open_live_runtime(cell: RuntimeCell, *, datasets: object) -> AsyncGene
     if not isinstance(artifact_store, LiveArtifactStore):
         raise TypeError("the /v2 datasets routes need the live artefact store")
     objects = artifact_store.named_objects(StorageTier.working)
-    catalogue = get_catalogue_service()
-    release = get_release_service()
-    store = LiveDatasetStore(connections=shared_pool())
+    with ExitStack() as held:
+        catalogue = await asyncio.to_thread(get_catalogue_service)
+        held.callback(release_catalogue_service, catalogue)
+        release = await asyncio.to_thread(get_release_service)
+        held.callback(release_release_service, release)
+        store = LiveDatasetStore(connections=shared_pool())
+        held.callback(close_shared_pool)
+        held.callback(cell.set, None)
 
-    @contextmanager
-    def request_scope() -> Generator[None]:
-        with bound_catalogue(catalogue.snapshot()), bound_served_release(release):
-            yield
+        @contextmanager
+        def request_scope() -> Generator[None]:
+            with bound_catalogue(catalogue.snapshot()), bound_served_release(release):
+                yield
 
-    try:
         cell.set(
             DatasetsRuntime(
                 store=store,
@@ -234,18 +277,17 @@ async def open_live_runtime(cell: RuntimeCell, *, datasets: object) -> AsyncGene
             )
         )
         yield
-    finally:
-        cell.set(None)
-        close_shared_pool()
 
 
 __all__ = [
     "OPEN_WAITS_PER_CALLER",
     "OPEN_WAITS_PER_INSTANCE",
+    "PAGE_READS_PER_INSTANCE",
     "SIGNED_URL_TTL",
     "DatasetsRuntime",
     "InlineSlots",
     "OpenWaits",
+    "PageReads",
     "RuntimeCell",
     "RuntimeNotStarted",
     "VersionFiles",

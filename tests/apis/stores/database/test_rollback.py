@@ -130,9 +130,9 @@ def test_rollback_denies_unreviewed_sql(run_image, name, digest):
         ),
         (
             "1002_v2_versions.sql",
-            "4c4d08ffc25c736572695a9215b7055f13ca826e448b2fef429c0a1249f34ba5",
+            "0c163bf5be8cddee3e3561dfd68595b6edee451f340b89d116a1b0a4de99031e",
         ),
-        ("1003_v2_jobs.sql", "f67c5ba59216a75525b428ad8c8388f2bebbbf2cf51229c7bea0051b4067acb7"),
+        ("1003_v2_jobs.sql", "e619632a6bcc7fa6f4951481f91f00f93efff4f398ce3433d4b9d2bd5ec07ad5"),
         (
             "1004_memo_definition.sql",
             "408c80c7d0ff46f6a0787cb996a26a9302ed93e82ece2bc9506640dae62ebf25",

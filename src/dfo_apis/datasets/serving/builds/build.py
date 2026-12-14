@@ -129,22 +129,30 @@ class JobProgress(RowProgress):
         self._memory = memory
         self._estimated = job.estimate.rows
         self._stopping = threading.Event()
+        self._writer: threading.Thread | None = None
 
     def estimate(self, rows: int) -> None:
         self._estimated = rows
 
     @contextmanager
     def writing(self) -> Generator[None]:
-        """Run the writer thread for the block, with one write as it ends."""
-        writer = threading.Thread(
+        """Run the writer thread for the block, with one write as it ends or as `stop` runs."""
+        self._writer = threading.Thread(
             target=self._write_until_stopped, name=f"progress-{self._job.id}", daemon=True
         )
-        writer.start()
+        self._writer.start()
         try:
             yield
         finally:
-            self._stopping.set()
-            writer.join()
+            self.stop()
+
+    def stop(self) -> None:
+        """Make the writer's last write and wait for it. `build_and_publish` stops the writer
+        before publication, which ends the job's `running` state, so every write the fence
+        refuses means another attempt took the job."""
+        self._stopping.set()
+        if self._writer is not None:
+            self._writer.join()
 
     def _write_until_stopped(self) -> None:
         while True:
@@ -302,6 +310,8 @@ def build_and_publish(
         manifest=manifest_facts_document(described.facts),
     )
     served = release.service.snapshot() if release.service is not None else release
+    if progress is not None:
+        progress.stop()
     return publish_version(
         services.store,
         job=job,

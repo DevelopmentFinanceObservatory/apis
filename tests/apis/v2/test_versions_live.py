@@ -4,15 +4,16 @@ and the worker played by the test where a build goes there."""
 
 from __future__ import annotations
 
+import base64
 import contextvars
-import io
 import json
 import os
 import threading
 from collections.abc import Callable, Iterator
-from contextlib import nullcontext
+from contextlib import ExitStack, contextmanager, nullcontext
 from dataclasses import dataclass
 from pathlib import Path
+from typing import BinaryIO
 from urllib.parse import parse_qs, urlsplit
 
 import pyarrow.parquet as pq
@@ -20,7 +21,11 @@ import pytest
 from fastapi.testclient import TestClient
 
 from dfo_apis.datasets.admission.principals import Grant, Principals
-from dfo_apis.datasets.doors.minting.definition import resolve_spec_requests
+from dfo_apis.datasets.doors.minting.definition import (
+    ROUTE_EXCEPTION_EXEMPLARS,
+    resolve_spec_requests,
+)
+from dfo_apis.datasets.doors.minting.mint_inventory import MINT_EXCEPTION_EXEMPLARS
 from dfo_apis.datasets.doors.worker import v2_jobs
 from dfo_apis.datasets.doors.worker.v2_jobs import run_build_job
 from dfo_apis.datasets.identities.adapter import SpecNotExportable
@@ -34,6 +39,7 @@ from dfo_apis.datasets.serving.builds.engine_query import (
 from dfo_apis.datasets.serving.operations.jobs import Job, LiveJobStore
 from dfo_apis.datasets.serving.operations.task_client import FakeTaskClient
 from dfo_apis.datasets.serving.reads.definition_deps import DefinitionDeps
+from dfo_apis.stores.artifacts.named import ObjectMissing
 from dfo_apis.stores.artifacts.store import Tier as StorageTier
 from dfo_apis.stores.database import definition_rows
 from dfo_apis.stores.database import v2_versions as v2
@@ -103,8 +109,13 @@ class _Files:
             f"?ttl=300&filename={filename}&sha256={sha256}"
         )
 
-    def read(self, tier: StorageTier, object_name: str) -> bytes:
-        return (self._root(tier) / object_name).read_bytes()
+    @contextmanager
+    def open(self, tier: StorageTier, object_name: str) -> Iterator[BinaryIO]:
+        path = self._root(tier) / object_name
+        if not path.exists():
+            raise ObjectMissing(bucket=tier.value, object_name=object_name)
+        with path.open("rb") as source:
+            yield source
 
 
 @dataclass
@@ -548,6 +559,24 @@ def test_two_concurrent_promotions_register_once_and_join_one_job(store, tmp_pat
     assert _sql("SELECT count(*) FROM datasets.operation") == [(1,)]
 
 
+@pytest.mark.parametrize(
+    ("method", "path"),
+    [
+        ("POST", "/v2/datasets/spec_nonsense/versions"),
+        ("GET", "/v2/datasets/spec_nonsense/versions"),
+        ("GET", f"/v2/datasets/spec_nonsense/versions/cv_{'0' * 32}"),
+        ("GET", f"/v2/datasets/spec_nonsense/versions/cv_{'0' * 32}/data"),
+    ],
+)
+def test_a_malformed_dataset_id_is_not_found(store, tmp_path, method, path):
+    rig = _rig(store, tmp_path)
+    response = rig.client.request(method, path, content="{}", headers=_JSON)
+    assert response.status_code == 404
+    problem = response.json()
+    assert (problem["code"], problem["action"]) == ("not_found", "stop")
+    assert "next" not in problem
+
+
 def test_a_worker_build_answers_202_and_the_job_read_waits_for_its_success(store, tmp_path):
     rig = _rig(store, tmp_path, sync_budget_rows=1)
 
@@ -640,6 +669,7 @@ def test_the_ceiling_refuses_every_caller_before_the_anonymous_cap(store, tmp_pa
     _estimate(monkeypatch, rows=100_001)
     anonymous = rig.post()
     assert (anonymous.status_code, anonymous.json()["code"]) == (401, "unauthenticated")
+    assert anonymous.json()["next"] == [{"method": "POST", "href": "/v2/datasets"}]
     assert _sql("SELECT count(*) FROM datasets.operation") == [(0,)]
 
 
@@ -668,6 +698,35 @@ def test_an_anonymous_build_meets_the_kept_slot_and_a_signed_in_one_takes_it(sto
     assert (problem["code"], problem["action"]) == ("capacity_exhausted", "retry")
     assert anonymous.headers["retry-after"] == str(problem["retry_after"])
     assert rig.post(headers=_FIRST_PARTY).status_code == 201
+
+
+def test_an_anonymous_request_with_no_slot_joins_the_inline_build_in_flight(
+    store, tmp_path, monkeypatch
+):
+    rig = _rig(store, tmp_path, slots=1)
+    started, release = threading.Event(), threading.Event()
+    build_and_publish = v2_jobs.build_and_publish
+
+    def held(**kwargs):
+        started.set()
+        assert release.wait(30)
+        return build_and_publish(**kwargs)
+
+    monkeypatch.setattr(v2_jobs, "build_and_publish", held)
+    try:
+        first = rig.post(headers={**_SIGNED_IN, "Prefer": "wait=0"})
+        assert started.wait(30)
+        joined = rig.post(headers={"Prefer": "wait=0"})
+    finally:
+        release.set()
+
+    assert first.status_code == 202, first.text
+    assert joined.status_code == 202, joined.text
+    assert joined.json()["id"] == first.json()["id"]
+    assert (
+        rig.client.get(first.headers["location"], headers={"Prefer": "wait=30"}).json()["status"]
+        == "succeeded"
+    )
 
 
 def test_a_caller_at_the_queue_cap_joins_a_live_job_and_is_refused_a_new_one(
@@ -884,13 +943,40 @@ def test_route_11_redirects_a_stored_file_and_pages_json_rows(store, tmp_path):
     page = first.json()
     assert len(page["items"]) == 1
     second = rig.client.get(f"{base}?format=json&page_size=1&page_token={page['next_page_token']}")
-    parquet = rig.runtime.files.read(
-        StorageTier.working, _version(store, cv).files["parquet"].object_name
-    )
-    table_rows = pq.read_table(io.BytesIO(parquet)).num_rows
+    parquet = rig.runtime.files.objects.root / _version(store, cv).files["parquet"].object_name
+    table_rows = pq.read_table(parquet).num_rows
     assert table_rows == 2
     assert second.json()["items"] != page["items"]
     assert "next_page_token" not in second.json()
+
+    # A token is bound to the version that issued it.
+    other = "cv_" + "e" * 32
+    _sql(
+        "INSERT INTO datasets.v2_version (id, dataset_id, built_at, read_at, release, "
+        "release_read_at, facts, files, expires_at) SELECT %s, dataset_id, built_at, read_at, "
+        "release, release_read_at, facts, files, "
+        "expires_at FROM datasets.v2_version WHERE id = %s",
+        other,
+        cv,
+    )
+    foreign = rig.client.get(
+        f"/v2/datasets/{rig.dataset}/versions/{other}/data?format=json&page_size=1"
+        f"&page_token={page['next_page_token']}"
+    )
+    assert (foreign.status_code, foreign.json()["code"]) == (400, "request_invalid")
+
+
+def test_route_11_answers_rows_whose_parquet_is_gone_as_expired(store, tmp_path):
+    rig = _rig(store, tmp_path)
+    cv = _built(rig)["id"]
+    (rig.runtime.files.objects.root / _version(store, cv).files["parquet"].object_name).unlink()
+
+    response = rig.client.get(f"/v2/datasets/{rig.dataset}/versions/{cv}/data?format=json")
+
+    assert response.status_code == 410
+    problem = response.json()
+    assert (problem["code"], problem["action"]) == ("version_expired", "fix")
+    assert problem["next"][0]["href"] == f"/v2/datasets/{rig.dataset}/versions?rebuild={cv}"
 
 
 def test_a_kept_version_serves_route_11_from_the_pinned_bucket(store, tmp_path):
@@ -978,8 +1064,21 @@ def test_route_9_lists_versions_newest_first_in_pages(store, tmp_path):
 
     since = rig.client.get(f"{href}?since={older[1]}").json()
     assert [item["version"] for item in since["items"]] == [cv, older[0]]
+    # A token is bound to the dataset and the since that issued it.
+    other = "spec_" + "1" * 32
+    for query in (f"{href}?since={older[2]}&", f"/v2/datasets/{other}/versions?"):
+        foreign = rig.client.get(f"{query}page_size=2&page_token={page['next_page_token']}")
+        assert (foreign.status_code, foreign.json()["code"]) == (400, "request_invalid")
     one = rig.client.get(f"{href}?version={older[2]}").json()
     assert [item["version"] for item in one["items"]] == [older[2]]
+    assert one["items"][0]["expires_at"].endswith("Z")
+    # A kept version has no expiry, and its item leaves `expires_at` out.
+    _sql(
+        "UPDATE datasets.v2_version SET kept_at = now(), expires_at = NULL WHERE id = %s", older[2]
+    )
+    kept = rig.client.get(f"{href}?version={older[2]}").json()["items"][0]
+    assert kept["kept"] is True
+    assert "expires_at" not in kept
     etag = first.headers["etag"]
     assert rig.client.get(f"{href}?page_size=2", headers={"If-None-Match": etag}).status_code == 304
 
@@ -1011,6 +1110,40 @@ def test_a_failed_job_renders_its_problem_from_the_registry(store, tmp_path):
     assert again.json()["id"] != job["id"]
 
 
+def _exemplar(name: str) -> BaseException:
+    exemplars = (*MINT_EXCEPTION_EXEMPLARS, *ROUTE_EXCEPTION_EXEMPLARS["datasets.definition"])
+    return next(exc for exc in exemplars if type(exc).__name__ == name)
+
+
+@pytest.mark.parametrize(
+    ("exemplar", "status", "code", "pointer"),
+    [
+        ("WindowOverCap", 400, "request_invalid", "/input/scope/window"),
+        ("GraphDeadlineExceededError", 504, "deadline_exceeded", None),
+    ],
+)
+def test_a_refused_inline_build_answers_route_8_and_route_12_with_one_problem(
+    store, tmp_path, monkeypatch, exemplar, status, code, pointer
+):
+    rig = _rig(store, tmp_path)
+    exc = _exemplar(exemplar)
+
+    def refuse(**_kwargs):
+        raise exc
+
+    monkeypatch.setattr(v2_jobs, "build_and_publish", refuse)
+
+    response = rig.post()
+
+    assert response.status_code == status, response.text
+    problem = response.json()
+    assert (problem["code"], problem.get("pointer")) == (code, pointer)
+    [(job_id,)] = _sql("SELECT id FROM datasets.operation")
+    job = rig.client.get(f"/v2/jobs/{job_id}").json()
+    assert job["status"] == "failed"
+    assert {**job["problem"], "trace_id": None} == {**problem, "trace_id": None}
+
+
 def test_an_unknown_or_old_job_is_not_found(store, tmp_path):
     rig = _rig(store, tmp_path, sync_budget_rows=1)
     job = rig.post(headers={"Prefer": "wait=0"}).json()
@@ -1021,6 +1154,79 @@ def test_an_unknown_or_old_job_is_not_found(store, tmp_path):
         job["id"],
     )
     assert rig.client.get(f"/v2/jobs/{job['id']}").json()["code"] == "not_found"
+
+
+@pytest.mark.parametrize("replaced_by", [None, "cv_" + "1" * 32])
+def test_route_9_leaves_a_withdrawn_or_replaced_version_out(store, tmp_path, replaced_by):
+    rig = _rig(store, tmp_path)
+    cv = _built(rig)["id"]
+    older = "cv_" + "2" * 32
+    _sql(
+        "INSERT INTO datasets.v2_version (id, dataset_id, built_at, read_at, release, "
+        "release_read_at, facts, files, expires_at) SELECT %s, dataset_id, "
+        "built_at - interval '1 day', read_at, release, release_read_at, facts, files, "
+        "expires_at FROM datasets.v2_version WHERE id = %s",
+        older,
+        cv,
+    )
+    _sql(
+        "INSERT INTO datasets.withdrawal (version_id, withdrawn_by, reason, replaced_by) "
+        "VALUES (%s, 'test', 'test', %s)",
+        cv,
+        replaced_by,
+    )
+    href = f"/v2/datasets/{rig.dataset}/versions"
+
+    listed = rig.client.get(href).json()
+    one = rig.client.get(f"{href}?version={cv}")
+
+    assert [item["version"] for item in listed["items"]] == [older]
+    assert (one.status_code, one.json()["code"]) == (404, "not_found")
+    # A withdrawn version still anchors `since=`, so its holder can find newer data.
+    since = rig.client.get(f"{href}?since={cv}")
+    assert (since.status_code, since.json()["items"]) == (200, [])
+
+
+def test_route_11_answers_capacity_exhausted_past_the_instance_page_reads(store, tmp_path):
+    rig = _rig(store, tmp_path)
+    cv = _built(rig)["id"]
+    url = f"/v2/datasets/{rig.dataset}/versions/{cv}/data?format=json"
+    reads = rig.runtime.page_reads
+
+    with ExitStack() as held:
+        assert all(held.enter_context(reads.holding()) for _ in range(reads.limit))
+        refused = rig.client.get(url)
+
+    assert refused.status_code == 503
+    assert refused.json()["code"] == "capacity_exhausted"
+    assert int(refused.headers["retry-after"]) >= 1
+    assert rig.client.get(url).status_code == 200
+
+
+@pytest.mark.parametrize("route", ["versions", "data"])
+def test_a_deeply_nested_page_token_answers_400(store, tmp_path, route):
+    rig = _rig(store, tmp_path)
+    cv = _built(rig)["id"]
+    token = base64.urlsafe_b64encode(b"[" * 2_000 + b"]" * 2_000).decode().rstrip("=")
+    path = "" if route == "versions" else f"/{cv}/data?format=json&"
+    href = f"/v2/datasets/{rig.dataset}/versions{path or '?'}page_token={token}"
+
+    response = rig.client.get(href)
+
+    assert (response.status_code, response.json()["code"]) == (400, "request_invalid")
+
+
+def test_a_wait_of_thousands_of_digits_answers_400_and_starts_no_build(store, tmp_path):
+    rig = _rig(store, tmp_path, sync_budget_rows=1)
+    huge = {"Prefer": "wait=" + "9" * 5_000}
+
+    built = rig.post(headers=huge)
+
+    assert (built.status_code, built.json()["code"]) == (400, "request_invalid")
+    assert _sql("SELECT count(*) FROM datasets.operation") == [(0,)]
+    job = rig.post(headers={"Prefer": "wait=0"}).json()
+    polled = rig.client.get(f"/v2/jobs/{job['id']}", headers=huge)
+    assert (polled.status_code, polled.json()["code"]) == (400, "request_invalid")
 
 
 def _version(store: LiveDatasetStore, version_id: str) -> v2.Version:

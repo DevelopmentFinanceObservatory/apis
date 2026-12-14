@@ -13,8 +13,8 @@
 -- A v2 claim keeps its lease in the v1 columns: it sets `claimed_at` and `lease_seconds` to
 -- 120, and every progress write sets `lease_seconds` to the seconds since `claimed_at` plus
 -- 120, so every v1 statement that judges a lease judges a v2 row by the renewed lease. A v2
--- claim stores `final_delivery` FALSE, so a v1 poll or `age-operations` abandons a lapsed v2
--- row only after the operation deadline, and v2 recovery acts on it first.
+-- claim stores `final_delivery` FALSE, so `age-operations` abandons a lapsed v2 row only after
+-- the operation deadline, and v2 recovery acts on it first. A v1 poll reads v1 rows only.
 --
 -- `memory_fraction` is the instance memory in use over its limit at the attempt's last
 -- progress write. `oom_attempts` counts the lapsed attempts whose last progress write recorded
@@ -27,6 +27,13 @@
 -- The migration adds nullable columns, one with a constant default, and three partial indexes
 -- that no v1 row enters. An image without it runs unchanged against the migrated table, since
 -- no v1 statement names the columns.
+--
+-- `migrate` runs the file in one transaction, so the ALTER holds ACCESS EXCLUSIVE on
+-- `datasets.operation` until commit, through the shape check's scan and the three index builds.
+-- Inside one transaction neither `NOT VALID` with a later `VALIDATE CONSTRAINT` nor
+-- `CREATE INDEX CONCURRENTLY` shortens that. v1 polls, claims and creates wait for one pass over
+-- the table, which holds the live rows and the terminal rows of the last 30 days, since
+-- `age-operations` deletes older ones.
 
 SET LOCAL lock_timeout = '5s';
 

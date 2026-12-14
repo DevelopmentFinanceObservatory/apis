@@ -3,9 +3,9 @@
 `GET /v2/jobs/{id}` reads the job row (`LiveJobStore.get`) and answers it as the contract's
 `Job`: its status (`pending` is `queued`, `done` is `succeeded`), progress, a succeeded job's
 `result` naming the exact version it published, and a failed job's `problem`. The problem is
-rendered from the stored code, detail and cause through the code registry
-(`dfo_apis.v2.problems.problem_body`), so its status and action are the registry's whatever the
-row stored.
+the stored body under its v2 code (`dfo_apis.v2.codes.stored_problem`), with its detail,
+pointer, cause, wait and `next`, so its status and action are the registry's whatever the row
+stored, and it is the problem route 8 answers for the same refusal.
 
 Every row the route reads goes through the job's recovery
 (`operations.dispatch.claim_and_dispatch_job`): a running job whose lease lapsed is settled
@@ -37,7 +37,8 @@ from dfo_apis.datasets.serving.operations.jobs import Job
 from dfo_apis.stores.database import v2_versions
 from dfo_apis.v2.caching import CacheClass
 from dfo_apis.v2.callers import v2_caller
-from dfo_apis.v2.problems import ProblemError, problem_body
+from dfo_apis.v2.codes import error_body, stored_problem
+from dfo_apis.v2.problems import ProblemError
 from dfo_apis.v2.runtime import DatasetsRuntime, RuntimeCell
 from dfo_apis.v2.versions import rebuild_changes, version_href, wire_time
 
@@ -48,14 +49,25 @@ REBUILD_PREFIX = "rebuild:"
 
 _JOB_ID = re.compile(r"job_[0-9A-HJKMNP-TV-Z]{26}")
 _WAIT = re.compile(r"(?:^|[,;\s])wait\s*=\s*(\d+)", re.IGNORECASE)
+# The most digits a wait is read with, so `int` never meets a number past its digit limit.
+_WAIT_DIGITS_MAX = 4
 
 
 def prefer_wait(request: Request, *, default: int) -> int:
     """The seconds `Prefer: wait=N` asks for, at most `MAX_WAIT_SECONDS`, or `default` when the
-    request states none."""
+    request states none.
+
+    Raises:
+        ProblemError: `400 request_invalid` for a wait of more than four digits.
+    """
     header = request.headers.get("prefer")
     found = _WAIT.search(header) if header else None
-    return default if found is None else min(int(found.group(1)), MAX_WAIT_SECONDS)
+    if found is None:
+        return default
+    digits = found.group(1)
+    if len(digits) > _WAIT_DIGITS_MAX:
+        raise ProblemError("request_invalid", detail="Prefer: wait= takes at most 4 digits.")
+    return min(int(digits), MAX_WAIT_SECONDS)
 
 
 def job_href(job_id: str) -> str:
@@ -68,20 +80,9 @@ def job_retry_after(job: Job) -> int:
 
 
 def job_problem(stored: Mapping[str, object] | None) -> dict[str, Any]:
-    """A failed job's problem: the stored code, detail and cause, with the registry's status
-    and action. A code the registry lacks answers `internal_error`."""
-    stored = stored or {}
-    code = stored.get("code")
-    detail = stored.get("detail")
-    cause = stored.get("cause")
-    try:
-        return problem_body(
-            code if isinstance(code, str) else "internal_error",
-            detail=detail if isinstance(detail, str) else None,
-            cause=cause if isinstance(cause, str) else None,
-        )
-    except KeyError:
-        return problem_body("internal_error", detail="The build failed.")
+    """A failed job's problem: the stored body under its v2 code, with its detail, pointer,
+    cause, wait and `next`, and the registry's status and action (`codes.stored_problem`)."""
+    return error_body(stored_problem(stored))
 
 
 def job_result(runtime: DatasetsRuntime, job: Job) -> dict[str, Any]:

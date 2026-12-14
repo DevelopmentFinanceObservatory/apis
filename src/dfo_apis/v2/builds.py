@@ -18,7 +18,8 @@
    checks come before the request joins a job.
 4. Under the synchronous budget (`within_sync_budget`) and in the foreground, the build runs
    inline when this instance has a slot for the caller (`InlineSlots`). An anonymous caller that
-   finds none answers `503 capacity_exhausted`. Any other caller's build goes to the worker.
+   finds none joins the key's live job (`LiveJobStore.live_job`), and answers
+   `503 capacity_exhausted` when there is none. Any other caller's build goes to the worker.
 5. The job of the join key (`LiveJobStore.create_or_join`): the dataset, the mode (`latest`, or
    `rebuild:` the named `cv_`) and the build-rule revision. A request that would insert a worker
    job answers `429 rate_limited` once the caller has `CALLER_QUEUED_MAX` queued jobs, and one
@@ -47,7 +48,11 @@ from dfo_spec_kit.identity import IdentityError
 
 from dfo_apis.datasets.admission.admission import sync_estimate, within_sync_budget
 from dfo_apis.datasets.doors.minting.definition import classify_definition_exception
-from dfo_apis.datasets.doors.worker.v2_jobs import resolve_build_requests, run_build_job
+from dfo_apis.datasets.doors.worker.v2_jobs import (
+    job_problem,
+    resolve_build_requests,
+    run_build_job,
+)
 from dfo_apis.datasets.identities.adapter import identity_composite
 from dfo_apis.datasets.serving.builds.engine_query import (
     DefinitionNotBuildable,
@@ -73,7 +78,7 @@ from dfo_apis.stores.specs.registry import LiveSpecRegistry
 from dfo_apis.stores.specs.runtime import enabled_rules, mint_version
 from dfo_apis.stores.specs.v2 import prepare_definition
 from dfo_apis.v2.callers import V2Caller
-from dfo_apis.v2.contract import code_rules
+from dfo_apis.v2.codes import DEFINITION_POST, stored_problem
 from dfo_apis.v2.problems import ProblemError
 from dfo_apis.v2.runtime import DatasetsRuntime
 from dfo_apis.v2.versions import version_problem, withdrawal_problem
@@ -110,27 +115,22 @@ def dataset_unknown(dataset_id: str) -> ProblemError:
     return ProblemError(
         "dataset_unknown",
         detail=f"No dataset {dataset_id} is stored. Post its definition to store it.",
-        next_requests=[{"method": "POST", "href": "/v2/datasets"}],
+        next_requests=[DEFINITION_POST],
     )
 
 
 def refusal_problem(exc: BaseException) -> ProblemError:
-    """The `/v2` problem for a refusal the build core raised, by its v1 classification. A code
-    the contract does not register answers `internal_error`. A version 2 definition the build
-    core cannot read answers `DefinitionNotBuildable`'s code."""
+    """The `/v2` problem for a refusal the build core raised: the body a failed job stores for
+    it (`doors.worker.v2_jobs.job_problem`), as `codes.stored_problem` renders it, so a
+    synchronous refusal and a failed job answer the same problem. A version 2 definition the
+    build core cannot read answers `DefinitionNotBuildable`'s code."""
     if isinstance(exc, DefinitionNotBuildable):
         return ProblemError(exc.code, detail=exc.detail)
     with bound_registry_endpoint("datasets.mint"):
         spec = classify_definition_exception(exc)
     if spec is None:
         raise exc
-    code = spec.code if spec.code in code_rules() else "internal_error"
-    return ProblemError(
-        code,
-        detail=spec.detail,
-        pointer=spec.pointer,
-        cause=spec.cause.code if spec.cause is not None else None,
-    )
+    return stored_problem(job_problem(spec))
 
 
 def _estimate(runtime: DatasetsRuntime, dataset_id: str) -> Estimate:
@@ -150,7 +150,8 @@ def _estimate(runtime: DatasetsRuntime, dataset_id: str) -> Estimate:
 
 def admit(estimate: Estimate, *, caller: V2Caller, priority: Priority) -> None:
     """The contract ceilings, the anonymous cap and the anonymous background refusal, in that
-    order."""
+    order. The anonymous cap's `401` names `POST /v2/datasets` as its `next`, where a caller
+    stores a narrower definition."""
     if estimate.rows > CEILING_ROWS or estimate.requests > CEILING_REQUESTS:
         raise ProblemError(
             "too_many_rows",
@@ -167,8 +168,9 @@ def admit(estimate: Estimate, *, caller: V2Caller, priority: Priority) -> None:
             "unauthenticated",
             detail=(
                 f"A build over {ANONYMOUS_ROWS:,} rows or {ANONYMOUS_REQUESTS} source requests "
-                "needs a signed-in caller."
+                "needs a signed-in caller. Sign in, or post a narrower definition."
             ),
+            next_requests=[DEFINITION_POST],
         )
     if caller.anonymous and priority == "background":
         raise ProblemError("unauthenticated", detail="A background build needs a signed-in caller.")
@@ -216,6 +218,13 @@ def _job_for(
     if inline:
         slot = runtime.slots.try_acquire(caller.tier)
         if not slot and caller.anonymous:
+            live = runtime.job_store.live_job(
+                kind="build", dataset=dataset_id, mode=mode, build_rule=runtime.build_rule
+            )
+            if live is not None:
+                return claim_and_dispatch_job(
+                    live, job_store=runtime.job_store, task_client=runtime.task_client
+                )
             raise ProblemError(
                 "capacity_exhausted",
                 detail="Every build slot open to anonymous callers is busy.",
@@ -361,7 +370,7 @@ def _stored_state(
                 raise ProblemError(
                     "dataset_unknown",
                     detail=f"Version {rebuild} of {dataset_id} is no longer stored.",
-                    next_requests=[{"method": "POST", "href": "/v2/datasets"}],
+                    next_requests=[DEFINITION_POST],
                 )
             return named
         dataset = v2_versions.get_dataset(tx, dataset_id)

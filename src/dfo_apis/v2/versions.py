@@ -49,10 +49,24 @@ def encode_page_token(value: object) -> str:
     return base64.urlsafe_b64encode(json.dumps(value).encode()).decode().rstrip("=")
 
 
+PAGE_TOKEN_MAX_LENGTH = 512
+"""The longest `page_token` a route reads. The tokens the routes issue are under 300
+characters."""
+
+
 def decode_page_token(token: str) -> Any:
+    """The JSON value `token` encodes.
+
+    Raises:
+        ProblemError: `400 request_invalid` for a token longer than `PAGE_TOKEN_MAX_LENGTH` or
+            one that is not base64 of JSON the parser reads.
+    """
+    if len(token) > PAGE_TOKEN_MAX_LENGTH:
+        raise _token_invalid()
     try:
         return json.loads(base64.urlsafe_b64decode(token + "=" * (-len(token) % 4)))
-    except (binascii.Error, ValueError):
+    except (binascii.Error, ValueError, RecursionError):
+        # RecursionError covers JSON nested deeper than the parser allows.
         raise _token_invalid() from None
 
 
@@ -161,12 +175,13 @@ def live_facts(version: Version) -> dict[str, Any]:
 
 
 def version_ref(version: Version) -> dict[str, Any]:
-    """One item of route 9."""
+    """One item of route 9. A version with no expiry leaves `expires_at` out, as route 8
+    does."""
     return {
         "version": version.version_id,
         "built_at": wire_time(version.built_at),
         "release": version.release,
-        **retention(version),
+        **{key: value for key, value in retention(version).items() if value is not None},
         "href": version_href(version.dataset_id, version.version_id),
     }
 
