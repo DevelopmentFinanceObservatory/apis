@@ -365,14 +365,14 @@ def data_reads(bank: Bank) -> Generator[None]:
 
     def batch_scope(scope: frozenset[str] | None) -> str:
         # A probe already running for another batch costs nothing towards the
-        # interactive cap. Give each batch its own flights so ordering cannot
+        # interactive cap. Separate batches so timing cannot
         # change which variables fit. Identical HTTP reads still share the bank.
         return f"{place_scope.scope_digest(scope)}:{next(batches)}"
 
     every_place = default_presence.every_place
 
     def capture_places(*args: Any, deadline: float, **kwargs: Any) -> place_scope.Outcome:
-        # The settle pool detaches from the request. Forward its own deadline
+        # The settle pool detaches from the request. Forward the settle deadline
         # through to the recorder, including time spent waiting for a duplicate.
         with request_deadline(deadline):
             return every_place(*args, deadline=deadline, **kwargs)
@@ -383,7 +383,7 @@ def data_reads(bank: Bank) -> Generator[None]:
     read_errors = (GraphInfraError, GraphReadError, GraphCapExceededError, TimeoutError)
 
     def bounded_probe(*args: Any, window: float, **kwargs: Any) -> frozenset[str] | None:
-        # A queued check cannot inspect its own deadline until a slot opens.
+        # A queued check cannot inspect its deadline until a slot opens.
         bound = bounded_deadline(window)
         assert bound is not None
         return probe_outcome(*args, window=bound, **kwargs)

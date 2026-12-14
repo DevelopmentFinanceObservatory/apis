@@ -83,7 +83,7 @@ This includes waiting for the selected availability lists and checking their
 places in Graph. The interactive time limits can otherwise drop a late list
 and change the boundaries of the recorded Graph batches. The probe count
 and individual transport limits still apply.
-Each batch counts its own probes, even if another case is reading the same
+Each batch counts probes independently, even if another case is reading the same
 variable. The runner skips background warming beyond the cap. A timeout on
 a selected listing or an incomplete node check fails the bank. A list over
 the value or byte cap still takes the usual countries fallback.
