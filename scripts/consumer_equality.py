@@ -26,7 +26,7 @@ Outcome = Literal["equal", "different", "not_evidenced"]
 CAPS = {"measure": 3, "related": 5, "nearest": 3, "alternate": 1, "scope": 6, "candidates": 10}
 """The contract's caps: alternatives per relation (scope per axis) and candidates per part."""
 
-_ID_KEYS = ("ref", "node", "id", "spec_id", "dcid")
+_ID_KEYS = ("ref", "node", "id", "spec_id", "dcid", "measured_property")
 _SEGMENT = re.compile(r"^(?P<name>[A-Za-z_]*)(?:(?P<all>\[\]|\{\})|\[(?P<where>[^\]]+)\])?$")
 
 
@@ -48,9 +48,18 @@ def _parse(segment: str) -> tuple[str, str | None, dict[str, str]]:
 
 
 def _keeps(item: Any, where: Mapping[str, str]) -> bool:
+    """Whether `item` holds every `k=v` of `where`; a key ending `!` (`k!=v`) keeps the items
+    whose member is not `v`, an absent member reading as empty."""
     if not isinstance(item, Mapping):
         return False
-    return all(json.dumps(item.get(k)) == v or item.get(k) == v for k, v in where.items())
+    for key, value in where.items():
+        if key.endswith("!"):
+            found = item.get(key[:-1])
+            if (found or "") == value or json.dumps(found) == value:
+                return False
+        elif not (json.dumps(item.get(key)) == value or item.get(key) == value):
+            return False
+    return True
 
 
 def walk(value: Any, path: str) -> Iterator[tuple[Any, str, Any]]:
@@ -155,15 +164,53 @@ def _cap(v2_path: str) -> int | None:
     return CAPS["candidates"] if "candidates[]" in v2_path else None
 
 
+def parse_map(text: str) -> dict[str, frozenset[str]]:
+    """A row's `map` column: each v1 value and the v2 values it may become, `-` for no value
+    at the v2 path. `a=x/y b=-` reads as {"a": {"x", "y"}, "b": {"-"}}."""
+    out: dict[str, frozenset[str]] = {}
+    for pair in text.split():
+        key, _, values = pair.partition("=")
+        if not key or not values:
+            raise ValueError(f"not a map pair: {pair!r}")
+        out[key] = frozenset(values.split("/"))
+    return out
+
+
+def _map_key(value: Any) -> str:
+    if isinstance(value, bool):
+        return "true" if value else "false"
+    return _canon(value)
+
+
+def _mapped(table: Mapping[str, frozenset[str]], v1_values: Sequence[Any], v2: set[str]) -> bool:
+    """Whether every v1 value has a key and one of its v2 values (or, for `-`, nothing) is at
+    the v2 path."""
+    for value in v1_values:
+        allowed = table.get(_map_key(value))
+        if allowed is None or not (allowed & v2 or ("-" in allowed and not v2)):
+            return False
+    return True
+
+
 def _compare(
-    comparator: str, v1_paths: Sequence[str], v2_paths: Sequence[str], v1: Any, v2: Any
+    comparator: str,
+    v1_paths: Sequence[str],
+    v2_paths: Sequence[str],
+    v1: Any,
+    v2: Any,
+    table: Mapping[str, frozenset[str]] | None = None,
 ) -> tuple[Outcome, bool]:
     """The outcome of one row within one scope (a part or the whole answer), and whether the
-    labels beside equal ids differ."""
+    labels beside equal ids differ. `table` is the row's map, for the `map` comparator."""
     v1_leaves = [leaf for p in v1_paths for leaf in walk(v1, p)]
     v2_leaves = [leaf for p in v2_paths for leaf in walk(v2, p)]
     v1_values = [v for v in _flat(v1_leaves) if v not in (None, "", [], {})]
     v2_values = [v for v in _flat(v2_leaves) if v not in (None, "", [], {})]
+    if comparator == "map":
+        if not v1_values:
+            return "not_evidenced", False
+        mapped = _mapped(table or {}, v1_values, {_map_key(v) for v in v2_values})
+        return ("equal" if mapped else "different"), False
     if comparator == "value" and not v2_values and all(v is False for v in v1_values):
         # A false flag and an absent member say the same: the contract omits no-value members.
         v1_values = []
@@ -209,7 +256,8 @@ def _compare(
     if comparator == "text":
         joined = "".join(map(_canon, v1_values)) == "".join(map(_canon, v2_values))
         return ("equal" if left_set == right_set or joined else "different"), False
-    return ("equal" if set(left_set) == set(right_set) else "different"), False
+    # A value v2 adds beside the v1 values is a v2-only entry, not a difference.
+    return ("equal" if set(left_set) <= set(right_set) else "different"), False
 
 
 def outcome(
@@ -221,6 +269,7 @@ def outcome(
     v1_paths = envelope_paths(row)
     v2_paths = [p.strip() for p in row["v2_path"].split("|")]
     comparator = row["comparator"]
+    table = parse_map(row.get("map") or "") if comparator == "map" else None
     v1_parts, v2_parts = v1.get("parts") or [], v2.get("parts") or []
     in_parts = [_split_parts(p) for p in v1_paths], [_split_parts(p) for p in v2_paths]
     if (
@@ -229,11 +278,11 @@ def outcome(
         and len(v1_parts) == len(v2_parts)
     ):
         results = [
-            _compare(comparator, in_parts[0], in_parts[1], a, b)  # type: ignore[arg-type]
+            _compare(comparator, in_parts[0], in_parts[1], a, b, table)  # type: ignore[arg-type]
             for a, b in zip(v1_parts, v2_parts, strict=True)
         ]
     else:
-        results = [_compare(comparator, v1_paths, v2_paths, v1, v2)]
+        results = [_compare(comparator, v1_paths, v2_paths, v1, v2, table)]
     outcomes = {r[0] for r in results}
     text_differs = any(r[1] for r in results)
     if "different" in outcomes:
@@ -267,6 +316,12 @@ def _resolved(part: Mapping[str, Any]) -> Mapping[str, Any]:
     return ((part.get("spec") or {}).get("resolved")) or {}
 
 
+def _slot_node(binding: Mapping[str, Any]) -> str | None:
+    """The node a slot binding names: its one value's node, else its set's group."""
+    value = (binding.get("value") or {}).get("ref")
+    return _id_of(value) if value else _id_of(binding.get("set_ref"))
+
+
 def _v1_part(part: Mapping[str, Any]) -> dict[str, list[Key]]:
     res = _resolved(part)
     nd = part.get("no_data") or {}
@@ -281,6 +336,8 @@ def _v1_part(part: Mapping[str, Any]) -> dict[str, list[Key]]:
         callout.append(("alternate", _spec_id(alternate)))
     nodes = {ref for tok in res.get("sentence_plan") or [] for ref in tok.get("entity_refs") or []}
     nodes |= {f["ref"] for f in (res.get("facets") or {}).values() if f.get("ref")}
+    nodes |= {n for n in [_id_of((res.get("shape") or {}).get("measured_property"))] if n}
+    nodes |= {n for s in res.get("slots") or [] if (n := _slot_node(s.get("binding") or {}))}
     assumptions = [("assumption", a.get("kind")) for a in part.get("assumptions") or []]
     departures = [("departure", d.get("code")) for d in part.get("departures") or []]
     sources = [("source", s.get("key")) for s in part.get("sources") or [] if s.get("key")]

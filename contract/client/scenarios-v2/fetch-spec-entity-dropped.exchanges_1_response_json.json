@@ -173,6 +173,7 @@
    "tokens": [
     {
      "kind": "measure",
+     "node": "amount",
      "origin": "asked",
      "segment": "heading",
      "text": "Gross ODA disbursements"
@@ -210,6 +211,7 @@
     {
      "about": "how:crsPurpose",
      "kind": "slot",
+     "node": "CRSPurposeCode12220",
      "origin": "asked",
      "segment": "heading",
      "text": "basic health care"

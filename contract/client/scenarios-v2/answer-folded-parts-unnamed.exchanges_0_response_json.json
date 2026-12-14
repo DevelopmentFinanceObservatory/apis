@@ -110,7 +110,7 @@
    "alternatives_truncated": false,
    "assumptions": [
     {
-     "about": "how:{'ref': 'crsPurpose', 'label': 'CRS purpose'}",
+     "about": "how:crsPurpose",
      "code": "expanded_to_children",
      "value": [
       {
@@ -325,6 +325,7 @@
     },
     {
      "kind": "measure",
+     "node": "amount",
      "origin": "asked",
      "segment": "heading",
      "text": "gross ODA disbursements"
@@ -512,7 +513,7 @@
    "alternatives_truncated": false,
    "assumptions": [
     {
-     "about": "how:{'ref': 'crsPurpose', 'label': 'CRS purpose'}",
+     "about": "how:crsPurpose",
      "code": "expanded_to_children",
      "value": [
       {
@@ -727,6 +728,7 @@
     },
     {
      "kind": "measure",
+     "node": "amount",
      "origin": "asked",
      "segment": "heading",
      "text": "gross ODA disbursements"
@@ -895,6 +897,7 @@
     },
     {
      "kind": "measure",
+     "node": "amount",
      "origin": "asked",
      "segment": "heading",
      "text": "GDP"

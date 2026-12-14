@@ -391,6 +391,10 @@ def _tokens(
         node = totals.get(refs[0], refs[0]) if refs else None
         if node is None and kind in _FACET_AXES:
             node = (by_axis.get(_FACET_AXES[kind]) or {}).get("ref")
+        if node is None and kind == "measure":
+            node = _ref((res.get("shape") or {}).get("measured_property"))
+        if node is None and kind == "slot":
+            node = _slot_node(res, ref)
         out.append(
             _compact({"kind": kind, "text": text, "node": node, "origin": origin})
             | _compact({"about": ref, "segment": segment})
@@ -407,6 +411,28 @@ def _tokens(
         for code in (res.get("stat_vars") or {}).get("source_codes") or []
     ]
     return out
+
+
+def _ref(value: object) -> str | None:
+    """The node id of a dumped `GraphRef`."""
+    return value.get("ref") if isinstance(value, Mapping) else None
+
+
+def _slot_key(slot: Mapping[str, Any]) -> str:
+    """The slot's `SlotKey.as_ref()`, `axis:property`, from its dumped key."""
+    key = slot.get("key") or {}
+    return f"{key.get('axis')}:{_ref(key.get('property')) or ''}"
+
+
+def _slot_node(res: Mapping[str, Any], binding_ref: str | None) -> str | None:
+    """The node a slot binds: its one value's node, else the group its set was drawn from.
+    None for a literal, a time window, an unbound slot or a set with no group."""
+    for slot in res.get("slots") or []:
+        if binding_ref is None or _slot_key(slot) != binding_ref:
+            continue
+        binding = slot.get("binding") or {}
+        return _ref((binding.get("value") or {}).get("ref")) or _ref(binding.get("set_ref"))
+    return None
 
 
 def _step(o: Mapping[str, Any]) -> dict[str, Any]:
@@ -431,7 +457,7 @@ def _expansions(res: Mapping[str, Any], base_id: str | None, base: dict | None) 
         added = (slot.get("expansion") or {}).get("added") or []
         if not added:
             continue
-        prop = (slot.get("key") or {}).get("property")
+        prop = _ref((slot.get("key") or {}).get("property"))
         out.append(
             _compact(
                 {
@@ -583,7 +609,10 @@ def _coverage(res: Mapping[str, Any]) -> dict | None:
             "to": _year(window.get("end_year") or dates.get("end")),
             "series": dl.get("series") or sv.get("served_count") or head.get("series"),
             "rows": dl.get("rows") or cov.get("observation_count"),
-            "rows_exact": dl.get("rows_exact"),
+            # An exact coverage's observation_count is an exact row count.
+            "rows_exact": dl.get("rows_exact")
+            if dl.get("rows")
+            else (cov.get("kind") == "exact" and "observation_count" in cov) or None,
             "held_back": held,
             "gaps_known": gaps,
         }

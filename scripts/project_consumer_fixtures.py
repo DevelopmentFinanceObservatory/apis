@@ -98,7 +98,7 @@ Same entries
 
 `scripts/consumer_equality_register.csv` holds one row per v1 answer member a consumer reads:
 its class, its v2 home, the path of that home in the answer, the comparator that decides
-equality (`id`, `value`, `sequence` or `text`) and, for a row not compared, what it waits on.
+equality (`id`, `value`, `sequence`, `text` or `map`) and, for a row not compared, why.
 Its header documents every column. A consumer's manifest entry names the reader names of
 that register (`readers`), and its out dir gets `equality.json`: the register rows those
 readers read. On every `valid` pair the manifest counts each row under `equality`, by member:
@@ -165,7 +165,7 @@ DEFAULT_MANIFEST: Mapping[str, Any] = {
         },
         "ai": {
             "repo": "ai",
-            "out": "services/data-mcp/tests/fixtures/v2_answers",
+            "out": "services/data-mcp/tests/fixtures-v2",
             "readers": ["ai"],
             "indent": 2,
             "sources": [

@@ -1985,7 +1985,7 @@ components:
         text: { type: string }
         node:
           $ref: "#/components/schemas/NodeId"
-          description: The node the token resolved to. The token of a group of places or measures has the group's published total as its node, when the publisher states one.
+          description: The graph node the token's words name, readable at routes 13 and 14. A provider, recipient or place token holds the entity, or the group's published total when the publisher states one. A measure token holds the measured property of the dataset's shape. Two measures can share a measured property, so the dataset id identifies the measure and this node does not. A slot token holds the value the slot binds, or the group a set of values was drawn from, and its `about` names the slot. A source, unit or method token holds the facet's value. A text, period or code token has no node, nor has a slot bound to a literal or to a set with no group, nor a measure whose shape asserts no measured property.
         origin:
           type: string
           description: Where the reading came from. The origin excluded marks a source the words excluded, and provider_reported marks a source whose table is the provider's own report of its flows (the account of the source).

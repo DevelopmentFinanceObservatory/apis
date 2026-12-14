@@ -121,6 +121,7 @@
    "tokens": [
     {
      "kind": "measure",
+     "node": "amount",
      "origin": "asked",
      "segment": "heading",
      "text": "GDP"

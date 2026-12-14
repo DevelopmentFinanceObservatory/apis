@@ -3,16 +3,31 @@
 from __future__ import annotations
 
 import csv
+import importlib
+import inspect
 import io
+import pkgutil
+import typing
 from pathlib import Path
+from types import UnionType
 
 import pytest
 
-from scripts.consumer_equality import _SEGMENT, ROUTE_7, load_register, offered_sets, outcome
+import dfo_apis.search.models as models
+from dfo_apis.search.models.doors.response import Part, ResolveResponse
+from dfo_apis.search.models.spec.coverage import Coverage
+from scripts.consumer_equality import (
+    _SEGMENT,
+    ROUTE_7,
+    load_register,
+    offered_sets,
+    outcome,
+    parse_map,
+)
 
 READS = Path(__file__).parents[2] / "scripts" / "consumer_equality_reads.csv"
 REGISTER = load_register()
-COMPARATORS = {"id", "value", "sequence", "text"}
+COMPARATORS = {"id", "value", "sequence", "text", "map"}
 
 
 def test_every_row_names_a_known_comparator_and_a_readable_path() -> None:
@@ -23,7 +38,8 @@ def test_every_row_names_a_known_comparator_and_a_readable_path() -> None:
             assert row["comparator"] in COMPARATORS, row["member"]
             for path in row["v2_path"].split("|"):
                 assert all(_SEGMENT.match(s) for s in path.strip().split(".")), row["member"]
-        assert row["blocked"] in {"", "step 4 route 6", "v1 route"}, row["member"]
+        assert row["blocked"] in {"", "step 4 route 6", "v1 route", "derived"}, row["member"]
+        assert bool(row["map"]) == (row["comparator"] == "map"), row["member"]
         if row["blocked"] == "step 4 route 6":
             assert "route 6" in row["v2_home"]
 
@@ -144,3 +160,102 @@ def test_offered_sets_key_the_measure_menu_by_dataset() -> None:
     sets = offered_sets(v1, v2)
     assert sets["measure_menu"] == [([("measure", "spec_b")], [("measure", "spec_b")])]
     assert sets["ai_digest"][0][0] == sets["ai_digest"][0][1]
+
+
+_UNIONS = {"Resolution": ResolveResponse, "Coverage": Coverage, "Part": Part}
+"""Models the register names by a union: the envelope (`Resolution.kind` reads every
+envelope's kind), coverage and the part (aliases over their arms)."""
+
+
+def _model_classes() -> dict[str, type]:
+    out: dict[str, type] = {}
+    for info in pkgutil.walk_packages(models.__path__, f"{models.__name__}."):
+        for name, value in vars(importlib.import_module(info.name)).items():
+            if inspect.isclass(value) and hasattr(value, "model_fields"):
+                out.setdefault(name, value)
+    return out
+
+
+def _arms(annotation: object) -> list[object]:
+    """The classes or types a (possibly aliased, annotated or optional) annotation holds."""
+    if isinstance(annotation, typing.TypeAliasType):
+        return _arms(annotation.__value__)
+    origin = typing.get_origin(annotation)
+    if origin is typing.Annotated:
+        return _arms(typing.get_args(annotation)[0])
+    if origin in (typing.Union, UnionType):
+        return [arm for a in typing.get_args(annotation) for arm in _arms(a)]
+    return [annotation]
+
+
+def _closed_values(annotation: object) -> set[str] | None:
+    """The values of a `Literal` or bool annotation as the map spells them; None for any
+    other type."""
+    values: set[str] = set()
+    for arm in _arms(annotation):
+        if arm is type(None):
+            continue
+        if arm is bool:
+            values |= {"true", "false"}
+        elif typing.get_origin(arm) is typing.Literal:
+            values |= {str(v) for v in typing.get_args(arm)}
+        else:
+            return None
+    return values
+
+
+def test_every_map_keys_the_values_of_its_v1_member() -> None:
+    classes = _model_classes()
+    rows = [r for r in REGISTER if r["comparator"] == "map"]
+    assert rows
+    for row in rows:
+        model, field = row["member"].split(".")
+        owners = _arms(_UNIONS[model]) if model in _UNIONS else [classes[model]]
+        annotations = [
+            o.model_fields[field].annotation  # type: ignore[attr-defined]
+            for o in owners
+            if field in o.model_fields  # type: ignore[attr-defined]
+        ]
+        # A member that is a union of models is mapped through the field its path ends in,
+        # such as `Part.entry` through `entry_kind`.
+        leaf = row["v1_paths"].split()[0].rsplit(".", 1)[-1]
+        nested = [arm for a in annotations for arm in _arms(a) if arm is not type(None)]
+        if leaf != field and all(hasattr(arm, "model_fields") for arm in nested):
+            annotations = [arm.model_fields[leaf].annotation for arm in nested]  # type: ignore[attr-defined]
+        found = [_closed_values(a) for a in annotations]
+        if any(v is None for v in found):
+            continue
+        assert set(parse_map(row["map"])) == set().union(*found), row["member"]
+
+
+_MAP_ROW = {
+    "comparator": "map",
+    "v1_paths": "parts[].spec.resolved.coverage.has_data",
+    "v2_path": "parts[].status",
+    "map": "false=no_data true=definite/candidates",
+}
+
+
+@pytest.mark.parametrize(
+    ("has_data", "status", "expected"),
+    [
+        (True, "definite", "equal"),
+        (True, "candidates", "equal"),
+        (False, "no_data", "equal"),
+        (False, "definite", "different"),
+        ("partly", "definite", "different"),
+        (None, "definite", "not_evidenced"),
+    ],
+)
+def test_a_map_row_reads_each_v1_value_through_its_map(
+    has_data: object, status: str, expected: str
+) -> None:
+    v1 = {"parts": [{"spec": {"resolved": {"coverage": {"has_data": has_data}}}}]}
+    assert outcome(_MAP_ROW, v1, {"parts": [{"status": status}]})[0] == expected
+
+
+def test_a_dash_maps_a_v1_value_to_nothing_at_the_v2_path() -> None:
+    row = _MAP_ROW | {"map": "false=- true=definite"}
+    v1 = {"parts": [{"spec": {"resolved": {"coverage": {"has_data": False}}}}]}
+    assert outcome(row, v1, {"parts": [{}]})[0] == "equal"
+    assert outcome(row, v1, {"parts": [{"status": "definite"}]})[0] == "different"

@@ -216,6 +216,7 @@
     },
     {
      "kind": "measure",
+     "node": "amount",
      "origin": "asked",
      "segment": "heading",
      "text": "net disbursements (bilateral flows)"
@@ -241,6 +242,7 @@
     {
      "about": "how:dac2aAidType",
      "kind": "slot",
+     "node": "DAC2aAidType206",
      "origin": "asked",
      "segment": "heading",
      "text": "official development assistance"
