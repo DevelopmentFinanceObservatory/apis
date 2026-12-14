@@ -1056,7 +1056,11 @@ def canonicalise_identity(identity: BaseIdentity) -> BaseIdentity:
     invariant bound and one posted without mint one spec_id and elect one family. Returns
     `identity` itself when nothing changes."""
     document = identity_document(identity)
-    canonical = canonical_identity(get_index(), document)
+    canonical = (
+        document
+        if document.get("identity_version") == 2
+        else canonical_identity(get_index(), document)
+    )
     if canonical is document:
         return identity
     return mint_identity(canonical)[1]

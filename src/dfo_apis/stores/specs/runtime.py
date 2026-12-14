@@ -1,0 +1,170 @@
+"""Select the identity domain for new mints. Existing documents keep their own version."""
+
+import hashlib
+import json
+from collections.abc import Mapping
+from functools import cache
+from pathlib import Path
+from typing import Any, Literal
+
+from dfo_spec_kit import identity
+from pydantic import TypeAdapter
+from pydantic_settings import BaseSettings, SettingsConfigDict
+
+from dfo_apis.stores.specs.definition import (
+    ENGINE_ROLES,
+    ROLES,
+    engine_definition,
+    public_definition,
+)
+from dfo_apis.stores.specs.v2 import (
+    IdentityRules,
+    Taxonomy,
+    canonical_projection,
+    canonicalize,
+    import_v1_slots,
+    project_v1,
+    select_family,
+)
+
+
+class IdentitySettings(BaseSettings):
+    model_config = SettingsConfigDict(env_prefix="DFO_")
+    v2_identity: bool = False
+
+
+@cache
+def mint_version() -> Literal["spec1", 2]:
+    """The setting is fixed for the lifetime of a service process."""
+    return 2 if IdentitySettings().v2_identity else identity.IDENTITY_VERSION
+
+
+@cache
+def runtime_rules() -> IdentityRules:
+    """Load only release artifacts packaged with the service. Never fall back to fixtures."""
+    return load_rules(Path(__file__).with_name("taxonomy"))
+
+
+def load_rules(directory: Path) -> IdentityRules:
+    baseline = Taxonomy.model_validate_json((directory / "cutover.json").read_bytes())
+    working = Taxonomy.model_validate_json((directory / "working.json").read_bytes())
+    aliases = TypeAdapter(dict[str, str]).validate_json((directory / "aliases.json").read_bytes())
+    return IdentityRules(baseline=baseline, working=working, aliases=aliases)
+
+
+def enabled_rules() -> IdentityRules:
+    if mint_version() != 2:
+        raise identity.IdentityError(
+            "unsupported_identity_version", "Identity version 2 is disabled"
+        )
+    return runtime_rules()
+
+
+def legacy_member_document(document: Mapping[str, Any]) -> Mapping[str, Any]:
+    """Recover a fresh Search query for the legacy engine, never for hashing or storage."""
+    if document.get("identity_version") != 2:
+        return document
+    query: dict[str, Any] = dict(document, identity_version=identity.IDENTITY_VERSION)
+    query.pop("party_totals", None)
+    family_id = query.pop("family", None)
+    slots = {slot["property"]: slot for slot in query["slots"]}
+    if family_id is not None:
+        families = enabled_rules().working.families_for(query["shape"])
+        family = next((f for f in families if f.id == family_id), None)
+        if family is None:
+            raise identity.IdentityError("schema_violation", "Unknown family for member read")
+        for prop in family.properties:
+            slots.setdefault(prop, {"property": prop, "binding": {"state": "unbound"}})
+    query["slots"] = [
+        slots[prop] for prop in sorted(slots) if slots[prop]["binding"]["state"] != "absent"
+    ]
+    return query
+
+
+def import_search_query(document: Mapping[str, Any]) -> dict:
+    """Translate the legacy query behind a fresh read, never a saved definition."""
+    rules = enabled_rules()
+    query = project_v1(dict(document, identity_version=identity.IDENTITY_VERSION), rules)
+    families = rules.working.families_for(query["shape"])
+    if families:
+        import_v1_slots(query, select_family(query, families, allow_composite=True))
+    query["identity_version"] = 2
+    return search_projection(query)
+
+
+def search_projection(document: Mapping[str, Any]) -> dict:
+    """Choose a family for a fresh Search projection without consulting graph state."""
+    projection = canonical_projection(document, rules=enabled_rules(), choose_family=True)
+    _check_roles(projection)
+    return projection
+
+
+def _check_roles(projection: dict) -> None:
+    for role in projection["entities"]:
+        if role in ROLES:
+            continue
+        target = enabled_rules().aliases.get(role, role)
+        if role in ENGINE_ROLES or target in ENGINE_ROLES or target in ROLES:
+            raise identity.IdentityError(
+                "schema_violation", "Exact graph role conflicts with a public axis"
+            )
+
+
+@cache
+def rules_digest() -> str:
+    """Scope durable answers to the packaged taxonomy and node names."""
+    enabled_rules()
+    digest = hashlib.sha256()
+    for name in ("cutover.json", "working.json", "aliases.json"):
+        digest.update(
+            hashlib.sha256((Path(__file__).with_name("taxonomy") / name).read_bytes()).digest()
+        )
+    return digest.hexdigest()
+
+
+def engine_bytes(document: Mapping[str, Any]) -> bytes:
+    """Write the public canonical bytes of an engine-shaped version 2 identity."""
+    rules = enabled_rules()
+    projection = canonical_projection(document, rules=rules)
+    _check_roles(projection)
+    return canonicalize(public_definition(projection), rules=rules)
+
+
+def registry_bytes(document: dict) -> bytes:
+    """Validate public restores and engine sidecars before any durable write."""
+    shape = document.get("shape")
+    if isinstance(shape, dict) and "kind" in shape:
+        result = engine_bytes(document)
+    else:
+        result = canonicalize(document, rules=enabled_rules())
+    registry_projection(json.loads(result), "2")
+    return result
+
+
+def registry_projection(document: dict, version: str) -> dict:
+    """Decode a stored definition using its registry domain, even after a switch."""
+    if version != str(document.get("identity_version")):
+        raise identity.IdentityError(
+            "schema_violation", "Registry and document identity versions disagree"
+        )
+    if version == identity.IDENTITY_VERSION:
+        return document
+    if version != "2":
+        raise identity.IdentityError("unsupported_identity_version", "Unknown registry version")
+    rules = enabled_rules()
+    # Keep the canonical public form where the old projection would discard information.
+    if (
+        "inputs" in document
+        or "steps" in document
+        or set(document.get("open_roles", ())) - {"provider", "recipient"}
+        or document.get("facets", {}).get("provenance", False) is None
+    ):
+        if json.loads(canonicalize(document, rules=rules)) != document:
+            raise identity.IdentityError("schema_violation", "Noncanonical stored definition")
+        return document
+    projection = canonical_projection(engine_definition(document), rules=rules)
+    if public_definition(projection) != document:
+        raise identity.IdentityError(
+            "schema_violation", "Definition cannot be represented by this engine"
+        )
+    return projection

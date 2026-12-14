@@ -40,6 +40,7 @@ from dfo_apis.search.models.terms.identity import (
     IdentityShapeSchema,
 )
 from dfo_apis.search.runtime.errors import EngineInputError
+from dfo_apis.stores.specs.runtime import legacy_member_document
 from dfo_data_tools.indexes.code_index.model.composites import PopulationUnavailable, table_identity
 from dfo_data_tools.indexes.code_index.model.shared import get_index
 from dfo_data_tools.indexes.code_index.model.types import (
@@ -382,7 +383,9 @@ def mint_sibling_identity(
         sibling_slots.append({"property": axis.axis, "binding": binding})
 
     projection = {**base, "shape": sibling_shape, "slots": sibling_slots}
-    if shape is not None:
+    if sibling_shape != base["shape"]:
+        projection.pop("family", None)
+    if shape is not None and projection.get("identity_version") != 2:
         projection = dict(canonical_identity(get_index(), projection))
     spec_id, identity = mint_identity(projection)
     return SiblingIdentity(
@@ -655,7 +658,7 @@ def identity_document(identity: BaseIdentity) -> Mapping[str, object]:
     unavailable as Search's doors refuse it (`identity_edit.population_refusal`)."""
     document = identity.model_dump(mode="json", exclude_none=True)
     try:
-        return table_identity(get_index(), document).identity
+        return table_identity(get_index(), legacy_member_document(document)).identity
     except PopulationUnavailable as exc:
         raise population_refusal(exc, pointer="/input/identity") from exc
 

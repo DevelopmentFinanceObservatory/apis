@@ -6,20 +6,14 @@ import json
 from collections.abc import Mapping
 from dataclasses import dataclass
 from types import MappingProxyType
-from typing import Any, Self
+from typing import Any, Self, cast
 from unicodedata import normalize
 
 from dfo_spec_kit import identity
 from pydantic import BaseModel, Field, field_serializer, field_validator, model_validator
 
-from dfo_apis.datasets.identities.definition import (
-    PARTIES,
-    ROLES,
-    engine_definition,
-    public_definition,
-)
-from dfo_apis.datasets.identities.derived import canonical_derived
-from dfo_apis.stores.specs.identity import _refuse_bound_open_axes
+from dfo_apis.stores.specs.definition import PARTIES, ROLES, engine_definition, public_definition
+from dfo_apis.stores.specs.derived import canonical_derived
 from dfo_data_tools.platform.vocabulary.roles import role_key_axis
 
 IDENTITY_VERSION = 2
@@ -33,11 +27,28 @@ FIVE_TUPLE_FIELDS = (
 )
 
 
+def _refuse_bound_open_axes(projection: dict[str, object]) -> None:
+    """Refuse a projection that binds a role in `entities` on the axis of one of its
+    `open_roles`. The kit compares the two by key, and `entities` keys keep the caller's
+    spelling, so `{"creditor": [...]}` beside an open `origin` passes it. A role is bound
+    or open, and never both."""
+    entities = cast("dict[str, object]", projection.get("entities", {}))
+    open_roles = cast("list[str]", projection.get("open_roles", []))
+    bound_axes = {role_key_axis(role) for role in entities}
+    both = [axis for axis in open_roles if axis in bound_axes]
+    if both:
+        raise identity.IdentityError(
+            "schema_violation",
+            f"open_roles names {both[0]!r}, an axis entities binds a role on",
+        )
+
+
 class Family(BaseModel, frozen=True):
     id: str
     five_tuple: str
     properties: frozenset[str]
     datasets: frozenset[str]
+    composite_sources: frozenset[str] = frozenset()
     members: Mapping[str, str] = Field(default_factory=dict, validate_default=True)
     invariants: Mapping[str, str] = Field(default_factory=dict, validate_default=True)
     dataset_invariants: Mapping[str, Mapping[str, str]] = Field(
@@ -110,6 +121,7 @@ class Taxonomy(BaseModel, frozen=True):
                 or current.members != old.members
                 or current.dataset_invariants != old.dataset_invariants
                 or current.invariants != old.invariants
+                or current.composite_sources != old.composite_sources
                 or current.datasets != old.datasets
                 or not old.properties <= current.properties
                 or not set(old.key_sets) <= set(current.key_sets)
@@ -161,6 +173,7 @@ class IdentityRules:
                     *family.five_tuple.split("|"),
                     *family.properties,
                     *family.datasets,
+                    *family.composite_sources,
                     *family.members,
                     *family.invariants.values(),
                     *(
@@ -213,6 +226,51 @@ def provenance_refs(definition: Mapping[str, Any]) -> frozenset[str]:
     return frozenset(binding.get("refs", ()))
 
 
+def select_family(
+    doc: dict, families: tuple[Family, ...], *, allow_composite: bool = False
+) -> Family:
+    if refs := provenance_refs(doc):
+        # A composite chooses its anchor family without inheriting the table's invariants.
+        # The legacy importer must still hold an unverified composite.
+        if allow_composite and len(refs) == 1:
+            anchors = [family for family in families if refs <= family.composite_sources]
+            if len(anchors) == 1:
+                return anchors[0]
+        pinned = [
+            family
+            for family in families
+            if all(family.members.get(ref, ref) in family.datasets for ref in refs)
+        ]
+        if len(pinned) != 1:
+            raise _invalid("Ambiguous family")
+        return pinned[0]
+    if len(families) == 1:
+        return families[0]
+    declared = set().union(*(f.properties for f in families))
+    keys = {
+        s["property"]
+        for s in doc["slots"]
+        if s["binding"]["state"] != "unbound" or s["property"] in declared
+    }
+    covered = [f for f in families if any(key_set <= keys for key_set in f.key_sets)]
+    if len(covered) == 1:
+        return covered[0]
+    holding = [f for f in covered or families if keys <= f.properties]
+    smallest = [f for f in holding if not any(other.properties < f.properties for other in holding)]
+    if len(smallest) != 1:
+        raise _invalid("Ambiguous family")
+    return smallest[0]
+
+
+def import_v1_slots(doc: dict, family: Family) -> None:
+    """Translate a legacy member query once, before applying sparse v2 rules."""
+    doc["family"] = family.id
+    missing = family.properties - {slot["property"] for slot in doc["slots"]}
+    doc["slots"].extend(
+        {"property": prop, "binding": {"state": "absent"}} for prop in sorted(missing)
+    )
+
+
 def _v1_input(definition: Mapping[str, Any]) -> tuple[dict, list[str]]:
     """Encode absent as temporary unbound entries so validation sees every slot."""
     v1 = dict(definition, identity_version=identity.IDENTITY_VERSION)
@@ -236,7 +294,9 @@ def _v1_input(definition: Mapping[str, Any]) -> tuple[dict, list[str]]:
     return v1, absent
 
 
-def canonical_projection(definition: Mapping[str, Any], *, rules: IdentityRules) -> dict:
+def canonical_projection(
+    definition: Mapping[str, Any], *, rules: IdentityRules, choose_family: bool = False
+) -> dict:
     """Validate and serialise a v2 base definition. Omitted family properties are unbound."""
     if (
         type(definition.get("identity_version")) is not int
@@ -247,6 +307,13 @@ def canonical_projection(definition: Mapping[str, Any], *, rules: IdentityRules)
     v1, absent_input = _v1_input(definition)
     projection = project_v1(v1, rules)
     projection["identity_version"] = IDENTITY_VERSION
+    # Fresh requests still have the unbound slot keys needed to distinguish families.
+    if choose_family and "family" not in definition:
+        families = taxonomy.families_for(projection["shape"])
+        if families:
+            definition = dict(
+                definition, family=select_family(projection, families, allow_composite=True).id
+            )
     # The v1 projection validates and NFC-normalises every property. Match on those
     # normalised names after its duplicate check, including alias-induced duplicates.
     nfc_absent = [normalize("NFC", prop) for prop in absent_input]
