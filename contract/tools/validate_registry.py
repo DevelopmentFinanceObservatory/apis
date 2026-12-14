@@ -229,7 +229,7 @@ def check_mirror() -> list[str]:
             f"{MIRROR_RELATIVE_PATH} has drifted from the canonical "
             f"{REGISTRY_RELATIVE_PATH}; copy {REGISTRY_RELATIVE_PATH} over "
             f"{MIRROR_RELATIVE_PATH} to resync (e.g. "
-            f"`cp {REGISTRY_RELATIVE_PATH} {MIRROR_RELATIVE_PATH}`)"
+            f"`cp contract/{REGISTRY_RELATIVE_PATH} {MIRROR_RELATIVE_PATH}`)"
         ]
     return []
 
@@ -273,6 +273,54 @@ def resolve_baseline(requested: str | None) -> str:
 SPEC_KIT_URL = "https://github.com/DevelopmentFinanceObservatory/spec-kit.git"
 
 
+def spec_kit_pin(ref: str) -> str | None:
+    project = subprocess.run(
+        ["git", "show", f"{ref}:pyproject.toml"], cwd=REPO_ROOT, capture_output=True
+    )
+    if project.returncode:
+        return None
+    sources = (
+        tomllib.loads(project.stdout.decode()).get("tool", {}).get("uv", {}).get("sources", {})
+    )
+    source = sources.get("dfo-spec-kit", {})
+    if source.get("git") == SPEC_KIT_URL and re.fullmatch("[0-9a-f]{40}", source.get("rev", "")):
+        return source["rev"]
+    return None
+
+
+def check_history(baseline: str) -> None:
+    """The fold must retain both the imported history and the base branch's pin."""
+    source = (REPO_ROOT / "SOURCE").read_text().strip()
+    if not re.fullmatch("[0-9a-f]{40}", source):
+        raise ValidationError("contract/SOURCE must name a full spec-kit commit")
+    previous = subprocess.run(
+        ["git", "show", f"{baseline}:contract/SOURCE"],
+        cwd=REPO_ROOT,
+        capture_output=True,
+        text=True,
+    )
+    pin = previous.stdout.strip() if not previous.returncode else spec_kit_pin(baseline)
+    if not pin or not re.fullmatch("[0-9a-f]{40}", pin):
+        raise ValidationError(f"No spec-kit pin or contract/SOURCE at {baseline}")
+    required = [(source, "HEAD"), (pin, source)]
+    # During the fold the previous v2 tree already has SOURCE. A weekly
+    # merge can still bring in a newer dev pin that must be imported too.
+    merged_dev = subprocess.run(
+        ["git", "merge-base", "HEAD", "origin/dev"], cwd=REPO_ROOT, capture_output=True, text=True
+    )
+    if not merged_dev.returncode and (incoming := spec_kit_pin(merged_dev.stdout.strip())):
+        required.append((incoming, source))
+
+    for older, newer in required:
+        if subprocess.run(
+            ["git", "merge-base", "--is-ancestor", older, newer], cwd=REPO_ROOT
+        ).returncode:
+            raise ValidationError(
+                f"Expected {older} to be an ancestor of {newer}. "
+                "Fetch the complete history and merge the imported commits without squashing."
+            )
+
+
 def published_registry(revision: str) -> subprocess.CompletedProcess[str]:
     path = f"{revision}:{REGISTRY_RELATIVE_PATH}"
     local = subprocess.run(["git", "show", path], cwd=REPO_ROOT, capture_output=True, text=True)
@@ -300,23 +348,9 @@ def registry_at_ref(ref: str) -> Any:
     """
     path = f"{ref}:contract/{REGISTRY_RELATIVE_PATH}"
     result = subprocess.run(["git", "show", path], cwd=REPO_ROOT, capture_output=True, text=True)
-    if result.returncode:
-        # The pre-fold base only has a spec-kit pin. A squash can omit its git objects.
-        project = subprocess.run(
-            ["git", "show", f"{ref}:pyproject.toml"], cwd=REPO_ROOT, capture_output=True
-        )
-        if project.returncode == 0:
-            sources = (
-                tomllib.loads(project.stdout.decode())
-                .get("tool", {})
-                .get("uv", {})
-                .get("sources", {})
-            )
-            source = sources.get("dfo-spec-kit", {})
-            if source.get("git") == SPEC_KIT_URL and re.fullmatch(
-                "[0-9a-f]{40}", source.get("rev", "")
-            ):
-                result = published_registry(source["rev"])
+    # The pre-fold base only has a spec-kit pin.
+    if result.returncode and (revision := spec_kit_pin(ref)):
+        result = published_registry(revision)
     if result.returncode != 0:
         raise ValidationError(
             f"could not read contract/{REGISTRY_RELATIVE_PATH} at baseline {ref!r}: {result.stderr.strip()}"
@@ -811,6 +845,7 @@ def main(argv: list[str] | None = None) -> int:
             "to the most recent v* tag reachable from HEAD"
         ),
     )
+    parser.add_argument("--check-history", action="store_true", help="verify the imported commits")
     args = parser.parse_args(argv)
 
     try:
@@ -844,6 +879,8 @@ def main(argv: list[str] | None = None) -> int:
         legal_doors = schema_legal_doors(schema)
         operation_rules = schema_operation_rules(schema)
         baseline = resolve_baseline(args.baseline)
+        if args.check_history:
+            check_history(baseline)
         old_registry = registry_at_ref(baseline)
     except ValidationError as exc:
         return _fail([str(exc)])
