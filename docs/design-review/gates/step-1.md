@@ -107,9 +107,17 @@ The running dev mixer revision `dfo-dev-dc-datacommons-service-00329-8gl` matche
 
 The owner approved read-only use of the existing private dev mixer, including sanitised place lookups. Keep the v2 application stores separate. Do not change the dev graph for a release drill. [Infra #327](https://github.com/DevelopmentFinanceObservatory/infra/pull/327) documents the alternative standalone mixer. It remains a draft and has not been applied. Both integrated infrastructure mock suites passed five tests each. The refreshed live platform plan showed five additions and no changes or deletions.
 
-1. Verify the dev service revision binding and matching published catalogues before replay. The builders normally read Spanner directly. Use only approved artefacts and keep publication to dev disabled. Confirm the isolated log link with known events.
-2. Review refreshed plans with the real predecessor outputs, verify disposal and check the remaining spend before provisioning the stores and services.
-3. Deploy the approved tip. Check both migrations, the mixer and all catalogue builds, authenticated and anonymous access, and the deployed maintenance image. Review and apply a refreshed plan without `gate.tfvars` to activate cleanup before testing a queued worker operation. The placeholder image cannot run maintenance. Budget for 2,030 scheduled cleanup executions per week through drain. Record service revisions, image digests and settings.
+### Private dev mixer replay
+
+The protected commit `b05e3e556` passed [push CI](https://github.com/DevelopmentFinanceObservatory/apis/actions/runs/49298270019) and the [fixture rehearsal](https://github.com/DevelopmentFinanceObservatory/apis/actions/runs/49298270176). The [deployment](https://github.com/DevelopmentFinanceObservatory/apis/actions/runs/49298270054) stopped during the API service lookup before staging. The service had yet to be provisioned. Neither measurement arm ran on Cloud Run.
+
+[Infra #328](https://github.com/DevelopmentFinanceObservatory/infra/pull/328) supersedes #327 for this run. The platform remains private. The application stores plan proposed 15 additions. The initial API plan with the actual private endpoint proposed 168 additions, no changes or deletions, no public invoker, no Spanner or BigQuery resources, and six paused schedules. Its five dev grants are invoker for the API, worker, and search catalogue job, and viewer for the API and worker on the named private mixer only. Review a new plan after the database setup. The drain mock removes the five grants, scales both minimums to zero, and leaves schedules paused. Verify the real transition plan before applying.
+
+The private mixer served 100% of traffic on the revision named above. Graph release `8a40550636415936e5f8fa142a210a3c56c2eec6893ecb5cc96e60614b1fe43b` and origin build `20261214T113017Z-eae7885d` named the same import. All 116 graph parts and 23 origin files matched their hashes. The local deployment verifiers opened both staged pointers. The graph builder hash matched. The declarations matched after using the dev exclusion list, which includes IATI in the release. No hold was used. Recheck the revision and the published inputs before sending traffic.
+
+The platform created private PostgreSQL 18 with seven retained backups and seven days of transaction logs. Google denied the final SQL provisioning script because the operator could not act as the v2 database provisioner. The refreshed plan requests only that script. The application databases, service, and mixer grants remain unapplied. The approved dev provider versions were staged separately in v2 Secret Manager. Both temporary versions were disabled while the access decision was pending. Cloud SQL reported STOPPED with activation policy NEVER. Storage and backups remain. Discard old plans and review a fresh platform plan before restarting.
+
+For live replay send every selected case's public query as text. The 589 selected IDs have 589 distinct normalised question strings. Keep the 731 JSON and 422 streaming requests in order. Continue to report substitutions and excluded input kinds.
 
 ## Checks still outstanding
 
