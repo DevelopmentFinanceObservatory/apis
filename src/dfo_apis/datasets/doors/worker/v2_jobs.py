@@ -7,27 +7,31 @@ and graph release, with the claimed job, the store, the run's `DefinitionDeps` a
 claim's attempt. An exception it raises leaves the lease to lapse, and the job's recovery
 (`operations.dispatch.claim_and_dispatch_job`) settles it.
 
-`run_build_job` resolves the job's dataset to its served definition and requests as a
-retrieval does (`minting.definition.resolve_spec_requests`), then builds and publishes its
-version. A `rebuild:cv_...` job reads under the window end and the `latest` years the named
-version recorded (`build.under_recorded_window`, `build.under_recorded_periods`), so unchanged
-upstream data return the same `cv_`, a newer year included; a job whose
-version row is gone fails with `404 dataset_unknown`. It builds and publishes (`builds.build.build_and_publish`), writing progress every
-`build.PROGRESS_WRITE_SECONDS`. A refusal fails the job with the problem the synchronous call
-would answer (`job_problem` of `classify_definition_exception`), an unclassified failure with
-`internal_error`. An attempt that lost its job stops at its next chunk and writes nothing more.
+`run_build_job` resolves the job's dataset to its definition and requests
+(`resolve_build_requests`), then builds and publishes its version. A version 1 dataset resolves
+to its served definition as a retrieval does (`heads.served_spec`). A version 2 dataset
+resolves to its registered definition, whose members the build core reads through the
+translated query (`builds.engine_query.legacy_build_definition`) and checks against its family
+(`builds.engine_query.check_family`). It registers no served definition. A `rebuild:cv_...` job
+reads under the window end and the `latest` years the named version recorded
+(`build.under_recorded_window`, `build.under_recorded_periods`), so unchanged upstream data
+return the same `cv_`, a newer year included; a job whose version row is gone fails with
+`404 dataset_unknown`. It builds and publishes (`builds.build.build_and_publish`), writing
+progress every `build.PROGRESS_WRITE_SECONDS`. A refusal fails the job with the problem the
+synchronous call would answer (`job_problem` of `classify_definition_exception`), a version 2
+definition the build core cannot read (`DefinitionNotBuildable`) with its `422`, an
+unclassified failure with `internal_error`. An attempt that lost its job stops at its next
+chunk and writes nothing more.
 """
 
 from __future__ import annotations
 
 import logging
-from collections.abc import Mapping
+from collections.abc import Mapping, Sequence
 from typing import Protocol
 
-from dfo_apis.datasets.doors.minting.definition import (
-    classify_definition_exception,
-    resolve_spec_requests,
-)
+from dfo_apis.datasets.doors.minting.definition import classify_definition_exception
+from dfo_apis.datasets.runtime.timings import phase
 from dfo_apis.datasets.serving.builds.build import (
     BuildServices,
     JobProgress,
@@ -35,10 +39,19 @@ from dfo_apis.datasets.serving.builds.build import (
     under_recorded_periods,
     under_recorded_window,
 )
+from dfo_apis.datasets.serving.builds.engine_query import (
+    DefinitionNotBuildable,
+    check_family,
+    legacy_build_definition,
+)
 from dfo_apis.datasets.serving.builds.publication import Refused, Superseded
+from dfo_apis.datasets.serving.heads.heads import SpecNotFound, rehydrate_stored
+from dfo_apis.datasets.serving.heads.kinds.spec_id import resolve_served_definition
 from dfo_apis.datasets.serving.operations.jobs import INTERNAL_ERROR, Job, JobKind, JobStore
 from dfo_apis.datasets.serving.reads.definition_deps import DefinitionDeps
 from dfo_apis.stores.database import v2_versions
+from dfo_apis.stores.specs.reader import StoredDefinition
+from dfo_data_tools.materialise.run.request import MaterialisationRequest
 from dfo_data_tools.materialise.vocabulary.progress import MaterialisationCancelled
 from dfo_data_tools.platform.wire.codes import bound_registry_endpoint
 from dfo_data_tools.platform.wire.problem import ProblemSpec, log_problem
@@ -77,6 +90,30 @@ def job_problem(spec: ProblemSpec) -> Mapping[str, object]:
     return problem
 
 
+def resolve_build_requests(
+    *, dataset_id: str, deps: DefinitionDeps
+) -> tuple[StoredDefinition, Sequence[MaterialisationRequest]]:
+    """The definition a build of `dataset_id` records and the requests its members build, as
+    the module docstring describes. Route 8's estimate reads the same.
+
+    Raises:
+        SpecNotFound: `dataset_id` is not registered.
+        DefinitionNotBuildable: as `legacy_build_definition` and `check_family`.
+    """
+    with phase("resolve"):
+        stored = deps.spec_reader.read_definition(dataset_id)
+        if stored is None:
+            raise SpecNotFound(id=dataset_id)
+        if stored.identity_version != "2":
+            served = resolve_served_definition(
+                stored, code_index=deps.code_index, registry=deps.registry
+            )
+            return served, rehydrate_stored(served, deps=deps)
+        requests = rehydrate_stored(legacy_build_definition(stored), deps=deps)
+    check_family(stored, requests)
+    return stored, requests
+
+
 def run_build_job(
     *, job: Job, job_store: JobStore, deps: DefinitionDeps, services: BuildServices
 ) -> None:
@@ -95,7 +132,7 @@ def run_build_job(
     progress = JobProgress(job=job, job_store=job_store)
     try:
         with progress.writing():
-            stored, requests = resolve_spec_requests(spec_id=job.dataset, deps=deps)
+            stored, requests = resolve_build_requests(dataset_id=job.dataset, deps=deps)
             if window_end is not None:
                 requests = under_recorded_window(requests, window_end)
             if resolved_periods is not None:
@@ -144,6 +181,13 @@ def run_build_job(
 
 def _fail(job: Job, *, job_store: JobStore, exc: Exception) -> None:
     """Fail the job with the problem a synchronous retrieval of its dataset would answer."""
+    if isinstance(exc, DefinitionNotBuildable):
+        job_store.fail(
+            job.id,
+            attempt=job.attempt_count,
+            problem={"status": 422, "code": exc.code, "action": "fix", "detail": exc.detail},
+        )
+        return
     try:
         with bound_registry_endpoint("datasets.mint"):
             spec = classify_definition_exception(exc)
@@ -167,5 +211,6 @@ __all__ = [
     "VERSION_GONE",
     "JobRunner",
     "job_problem",
+    "resolve_build_requests",
     "run_build_job",
 ]

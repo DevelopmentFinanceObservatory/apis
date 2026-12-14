@@ -20,7 +20,10 @@ import pytest
 from fastapi.testclient import TestClient
 
 from dfo_apis.datasets.admission.principals import Grant, Principals
+from dfo_apis.datasets.doors.minting.definition import resolve_spec_requests
 from dfo_apis.datasets.doors.worker.v2_jobs import run_build_job
+from dfo_apis.datasets.identities.adapter import SpecNotExportable
+from dfo_apis.datasets.identities.import_v1 import Reference, import_base
 from dfo_apis.datasets.runtime.config import DatasetsBuildSettings
 from dfo_apis.datasets.serving.builds.build import BuildServices
 from dfo_apis.datasets.serving.operations.jobs import Job, LiveJobStore
@@ -32,6 +35,7 @@ from dfo_apis.stores.database.definition_rows import DefinitionRow, write_defini
 from dfo_apis.stores.database.pool import ConnectionPool
 from dfo_apis.stores.database.store import LiveDatasetStore
 from dfo_apis.stores.specs import runtime as identity_runtime
+from dfo_apis.stores.specs.identity import recompute_identity
 from dfo_apis.stores.specs.v2 import prepare_definition
 from dfo_apis.v2 import builds
 from dfo_apis.v2.callers import Tier
@@ -233,10 +237,6 @@ def _store_definition(store: LiveDatasetStore, dataset_id: str, definition: dict
         )
 
 
-def _stub_estimate(monkeypatch: pytest.MonkeyPatch) -> None:
-    monkeypatch.setattr(builds, "_estimate", lambda *a, **k: Estimate(rows=10, requests=1))
-
-
 def _secret(value: str):
     from pydantic import SecretStr
 
@@ -346,37 +346,99 @@ def test_an_unregistered_dataset_answers_dataset_unknown_naming_the_definition_p
     assert problem["next"] == [{"method": "POST", "href": "/v2/datasets"}]
 
 
-def test_a_stored_definition_row_is_promoted_and_its_build_queued(
-    store, tmp_path, v2_identity, monkeypatch
+def _imported(rig: _Rig) -> tuple[str, str, dict]:
+    """Register the version 1 query of `_V2_DEFINITION` and return its id, and the version 2
+    id and canonical definition the importer gives it."""
+    rules = identity_runtime.enabled_rules()
+    _, canonical = prepare_definition(_V2_DEFINITION, rules=rules)
+    query = identity_runtime.legacy_member_document(
+        identity_runtime.registry_projection(json.loads(canonical), "2")
+    )
+    source = recompute_identity(query)
+    rig.deps.registry.register_definition(
+        identity_definition=source.identity, schema_version=1, supplied_spec_id=source.spec_id
+    )
+    reference = Reference(key="source", definition=dict(source.identity), spec_id=source.spec_id)
+    imported = json.loads(import_base(reference, rules.baseline, rules.working, {}))
+    dataset_id, _ = prepare_definition(imported, rules=rules)
+    return source.spec_id, dataset_id, imported
+
+
+def test_a_stored_definition_row_is_promoted_and_built_like_its_version_1_source(
+    store, tmp_path, v2_identity
 ):
-    # The build core refuses version 2 definitions (`require_legacy_data_path`), so the
-    # estimate is stubbed and the build goes to the worker.
-    rig = _rig(store, tmp_path, sync_budget_rows=1)
+    rig = _rig(store, tmp_path)
     v2_identity()
-    _stub_estimate(monkeypatch)
-    dataset_id, definition = _promotable()
+    source_id, dataset_id, definition = _imported(rig)
+    assert definition == _V2_DEFINITION
+    v1 = rig.client.post(f"/v2/datasets/{source_id}/versions", content="{}", headers=_JSON)
+    assert v1.status_code == 201, v1.text
+    v1_facts = v1.json()
     _store_definition(store, dataset_id, definition)
 
-    accepted = rig.client.post(
-        f"/v2/datasets/{dataset_id}/versions", content="{}", headers=_NO_WAIT
-    )
+    created = rig.client.post(f"/v2/datasets/{dataset_id}/versions", content="{}", headers=_JSON)
 
-    assert accepted.status_code == 202, accepted.text
+    assert created.status_code == 201, created.text
+    facts = created.json()
+    assert not schema_errors("VersionFacts", facts), schema_errors("VersionFacts", facts)
+    assert facts["dataset"] == dataset_id
     assert _sql(
         "SELECT identity_version FROM datasets.spec_registry WHERE spec_id = %s", dataset_id
     ) == [("2",)]
-    assert _sql(
-        "SELECT identity_version FROM datasets.v2_dataset WHERE dataset_id = %s", dataset_id
-    ) == [("2",)]
-    assert _sql("SELECT dataset FROM datasets.operation") == [(dataset_id,)]
+    # The same rows under another dataset id give another version.
+    assert facts["rows_sha256"] == v1_facts["rows_sha256"]
+    assert facts["id"] != v1_facts["id"]
+    # The version records the definition its id hashes, and no served definition.
+    [(manifest,)] = _sql("SELECT manifest FROM datasets.v2_version WHERE id = %s", facts["id"])
+    recorded = manifest["definition"]
+    assert recorded["spec_id"] == dataset_id
+    rules = identity_runtime.enabled_rules()
+    assert prepare_definition(recorded["identity"], rules=rules) == prepare_definition(
+        definition, rules=rules
+    )
+    assert _sql("SELECT 1 FROM datasets.spec_alias WHERE posted_spec_id = %s", dataset_id) == []
+    # The v1 doors still refuse the version 2 id.
+    with pytest.raises(SpecNotExportable, match="v2 data path"):
+        resolve_spec_requests(spec_id=dataset_id, deps=rig.deps)
 
 
-def test_two_concurrent_promotions_register_once_and_join_one_job(
-    store, tmp_path, v2_identity, monkeypatch
+@pytest.mark.parametrize(
+    "definition",
+    [
+        dict(_V2_DEFINITION, facets={**_V2_DEFINITION["facets"], "provenance": None}),
+        {
+            "family": "test-flow",
+            "identity_version": 2,
+            "open_roles": ["provider"],
+            "party_totals": "left_out",
+            "shape": {
+                "measure": "amount",
+                "population_type": "FinancialFlow",
+                "stat_type": "measuredValue",
+            },
+            "window": {"kind": "all"},
+        },
+    ],
+    ids=["public-form-only", "party-totals-left-out"],
+)
+def test_a_definition_the_build_cannot_read_refuses_at_the_estimate(
+    store, tmp_path, v2_identity, definition
 ):
+    rig = _rig(store, tmp_path)
+    v2_identity()
+    dataset_id, _ = prepare_definition(definition, rules=identity_runtime.enabled_rules())
+    _store_definition(store, dataset_id, definition)
+
+    refused = rig.client.post(f"/v2/datasets/{dataset_id}/versions", content="{}", headers=_JSON)
+
+    assert refused.status_code == 422, refused.text
+    assert refused.json()["code"] == "requested_option_unavailable"
+    assert _sql("SELECT count(*) FROM datasets.operation") == [(0,)]
+
+
+def test_two_concurrent_promotions_register_once_and_join_one_job(store, tmp_path, v2_identity):
     rig = _rig(store, tmp_path, sync_budget_rows=1)
     v2_identity()
-    _stub_estimate(monkeypatch)
     dataset_id, definition = _promotable()
     _store_definition(store, dataset_id, definition)
     barrier = threading.Barrier(2)

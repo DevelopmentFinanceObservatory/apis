@@ -9,8 +9,10 @@
    dataset, else `404 dataset_unknown`, and a withdrawn or replaced one answers its `410`.
 2. Without `rebuild`, the dataset's latest version is served at once (`Served`) while the
    dataset is not stale and the version has not expired.
-3. The estimate (`admission.sync_estimate`) of the dataset's served definition, read under the
-   request scope's release and catalogue. Over `CEILING_ROWS` or `CEILING_REQUESTS` answers
+3. The estimate (`admission.sync_estimate`) of the dataset's definition, read under the
+   request scope's release and catalogue as the build reads it (`v2_jobs.resolve_build_requests`).
+   A version 2 definition the build core cannot read answers `422 requested_option_unavailable`
+   (`engine_query.DefinitionNotBuildable`). Over `CEILING_ROWS` or `CEILING_REQUESTS` answers
    `422 too_many_rows` for every caller. Then an anonymous caller over `ANONYMOUS_ROWS` or
    `ANONYMOUS_REQUESTS`, or asking `priority=background`, answers `401 unauthenticated`. Both
    checks come before the request joins a job.
@@ -44,12 +46,13 @@ from typing import Literal
 from dfo_spec_kit.identity import IdentityError
 
 from dfo_apis.datasets.admission.admission import sync_estimate, within_sync_budget
-from dfo_apis.datasets.doors.minting.definition import (
-    classify_definition_exception,
-    resolve_spec_requests,
-)
-from dfo_apis.datasets.doors.worker.v2_jobs import run_build_job
+from dfo_apis.datasets.doors.minting.definition import classify_definition_exception
+from dfo_apis.datasets.doors.worker.v2_jobs import resolve_build_requests, run_build_job
 from dfo_apis.datasets.identities.adapter import identity_composite
+from dfo_apis.datasets.serving.builds.engine_query import (
+    DefinitionNotBuildable,
+    legacy_build_definition,
+)
 from dfo_apis.datasets.serving.operations.dispatch import (
     claim_and_dispatch_job,
     dispatch_job_if_due,
@@ -107,7 +110,10 @@ def dataset_unknown(dataset_id: str) -> ProblemError:
 
 def refusal_problem(exc: BaseException) -> ProblemError:
     """The `/v2` problem for a refusal the build core raised, by its v1 classification. A code
-    the contract does not register answers `internal_error`."""
+    the contract does not register answers `internal_error`. A version 2 definition the build
+    core cannot read answers `DefinitionNotBuildable`'s code."""
+    if isinstance(exc, DefinitionNotBuildable):
+        return ProblemError(exc.code, detail=exc.detail)
     with bound_registry_endpoint("datasets.mint"):
         spec = classify_definition_exception(exc)
     if spec is None:
@@ -122,15 +128,17 @@ def refusal_problem(exc: BaseException) -> ProblemError:
 
 
 def _estimate(runtime: DatasetsRuntime, dataset_id: str) -> Estimate:
-    """The estimate of the dataset's served definition, as the build reads it
-    (`builds.build.build_and_publish`). Runs under the request scope."""
+    """The estimate of the dataset's definition, read as the build reads it
+    (`v2_jobs.resolve_build_requests`, `builds.build.build_and_publish`). Runs under the request
+    scope."""
     deps = runtime.definition_deps()
-    stored, requests = resolve_spec_requests(spec_id=dataset_id, deps=deps)
+    stored, requests = resolve_build_requests(dataset_id=dataset_id, deps=deps)
+    query = legacy_build_definition(stored)
     return sync_estimate(
         requests,
         index=deps.coverage.snapshot().index,
         member_concurrency=deps.member_concurrency,
-        composite=identity_composite(stored.identity, code_index=deps.code_index),
+        composite=identity_composite(query.identity, code_index=deps.code_index),
     )
 
 

@@ -50,6 +50,10 @@ from dfo_apis.datasets.admission.ledger import rss_bytes
 from dfo_apis.datasets.identities.adapter import identity_composite, shape_measurement_qualifier
 from dfo_apis.datasets.render.bundle import native_price_basis
 from dfo_apis.datasets.runtime.config import container_memory_limit
+from dfo_apis.datasets.serving.builds.engine_query import (
+    legacy_build_definition,
+    recorded_facts,
+)
 from dfo_apis.datasets.serving.builds.facts import (
     describe_build,
     frame_refs,
@@ -188,20 +192,24 @@ def build_and_publish(
     progress: JobProgress | None = None,
 ) -> Publication:
     """Build the version of `job.dataset` that `stored` and its resolved `requests` define,
-    under `job`'s claimed attempt, and publish it. `stored` is the served definition of the
-    job's dataset, whose id the `cv_` hashes.
+    under `job`'s claimed attempt, and publish it. `stored` is the job's dataset's definition,
+    served at version 1 and registered at version 2, whose id the `cv_` hashes. The build core reads its query
+    (`engine_query.legacy_build_definition`), and the v1 manifest facts record the identity
+    `stored`'s id hashes (`engine_query.recorded_facts`).
 
-    Raises what the build core raises for the definition: an estimate over the async limits
+    Raises `DefinitionNotBuildable` for a version 2 definition the build core cannot read, and
+    what the build core raises for the definition: an estimate over the async limits
     refuses with `OverCeilingError` before any fetch, and materialisation refusals propagate,
     as does `MaterialisationCancelled` once the attempt lost its job."""
     release = current_release()
     read_at = job.claimed_at if job.claimed_at is not None else utc_now()
     snapshot = deps.coverage.snapshot()
+    query = legacy_build_definition(stored)
     estimate = sync_estimate(
         requests,
         index=snapshot.index,
         member_concurrency=deps.member_concurrency,
-        composite=identity_composite(stored.identity, code_index=deps.code_index),
+        composite=identity_composite(query.identity, code_index=deps.code_index),
     )
     if progress is not None:
         progress.estimate(estimate.rows)
@@ -221,7 +229,7 @@ def build_and_publish(
         bound_variable_breadth(deps.variable_breadth, refuse_unread=True),
     ):
         materialised = materialise_definition(
-            stored=stored,
+            stored=query,
             requests=requests,
             deps=serve,
             ceiling=raw_fetch_guard(estimate, floor=deps.ceiling),
@@ -253,7 +261,7 @@ def build_and_publish(
     sources = version_sources(dependencies)
     described = describe_build(
         materialised,
-        stored=stored,
+        stored=query,
         requests=requests,
         deps=serve,
         coverage_index=snapshot.index,
@@ -277,7 +285,7 @@ def build_and_publish(
         price_basis=native_price_basis(
             deps.code_index,
             resolved_stat_var_refs=refs_from_resolved_stat_vars(result.trace.resolved_stat_vars),
-            shape_qualifier=shape_measurement_qualifier(stored.identity),
+            shape_qualifier=shape_measurement_qualifier(query.identity),
         ),
     )
     built = BuiltVersion(
@@ -294,7 +302,7 @@ def build_and_publish(
             {"latest_years": encoded["latest_years"]} if dependencies.latest_years else None
         ),
         inputs=_recorded_inputs(job),
-        manifest=manifest_facts_document(described.facts),
+        manifest=manifest_facts_document(recorded_facts(stored, described.facts)),
     )
     served = release.service.snapshot() if release.service is not None else release
     return publish_version(
