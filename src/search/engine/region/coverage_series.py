@@ -95,14 +95,13 @@ def series_held(
     if query is None:
         return None
     covered, by_role = query
-    served = coverage.series_years(
+    return coverage.has_series(
         variables=covered,
         bound=by_role,
         first_year=None if window is None else window.start_year,
         last_year=None if window is None else window.end_year,
         include=frozenset() if window is None else window.opt_in,
     )
-    return served is not None
 
 
 def series_span(
@@ -154,7 +153,7 @@ def _family_at(
 ) -> tuple[list[str], dict[RoleAxis, list[str]]]:
     """The variables of role-bearing `shape`'s family `bindings` elect, and the places
     `sets` bind on each flow axis, as `holds_series` and `series_reach` read them."""
-    elected = _elected_members(shape, bindings)
+    variables = list(_elected_members(shape, bindings)) if bindings else _family_variables(shape)
     bound = {
         axis: [
             dcid
@@ -164,7 +163,7 @@ def _family_at(
         for axis, placed in sets.items()
         if axis in COVERAGE_ROLE_FOR_AXIS
     }
-    return list(elected), bound
+    return variables, bound
 
 
 def holds_series(
@@ -264,14 +263,17 @@ def elected_measure_values(
     return observed_measure_values(get_measure_index().axes, members)
 
 
+def _family_variables(shape: ShapeDraft) -> list[str]:
+    rows = part_member_rows(shape, get_index())
+    return list(dict.fromkeys(row.dcid for row in rows)) if rows else list(shape.sv_arc_facts or ())
+
+
 def years_held_anywhere(state: ResolveState, shape: ShapeDraft) -> frozenset[int]:
     """The years any observation for `shape`'s family has at any place, less the years a read
     of the part's requested years excludes (`CoverageIndex.years_held`, under the
     window's opt-in). The family is the rows its part may answer from (`part_member_rows`),
     else its recalled members. Empty when the coverage index has no year of them."""
-    rows = part_member_rows(shape, get_index())
-    variables = [row.dcid for row in rows] if rows else list(shape.sv_arc_facts or ())
-    return variables_years_held_anywhere(state, variables)
+    return variables_years_held_anywhere(state, _family_variables(shape))
 
 
 def variables_years_held_anywhere(state: ResolveState, variables: Sequence[str]) -> frozenset[int]:

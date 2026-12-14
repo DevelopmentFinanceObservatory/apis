@@ -7,7 +7,7 @@ from typing import Literal
 from pydantic import Field
 
 from dfo_apis.search.models.terms.base import StrictModel
-from dfo_apis.search.models.terms.identity import BaseIdentity
+from dfo_apis.search.models.terms.identity import WireIdentity
 from dfo_apis.search.models.terms.vocab import SCHEMA_VERSION
 
 
@@ -39,7 +39,7 @@ class SpecDefinition(StrictModel):
             "and is what a detached definition (registry row, permalink) is keyed by"
         )
     )
-    identity: BaseIdentity = Field(
+    identity: WireIdentity = Field(
         description=(
             "the identity-core projection this Spec's spec_id was minted from, "
             "serialised once and never re-derived; post it back byte-for-byte as "
