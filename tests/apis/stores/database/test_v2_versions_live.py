@@ -81,6 +81,7 @@ def test_versions_round_trip_once_and_list_newest_first(store):
         window_end={"period": "2023", "origin": "latest"},
         resolved_periods={"period": "2022", "rule": "half1", "left_out": []},
         inputs={"u5": _cv(1)},
+        manifest={"prepared_at": "2026-12-01T00:00:00+00:00", "warnings": []},
         cited_at=_T0,
         expires_at=None,
     )

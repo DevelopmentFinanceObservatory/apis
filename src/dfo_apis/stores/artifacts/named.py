@@ -5,7 +5,8 @@ A v2 build writes its files under names that include the job id and the attempt 
 version row records the names. `NamedObjects` is that write: `create` opens a sink for one
 new object, uploads it on a clean exit with `if_generation_match=0`, and raises
 `ObjectNameTaken` when the name already has an object. A block that raises uploads nothing.
-`GcsNamedObjects.read` returns one object's bytes, for a read that renders from a recorded file.
+`NamedReads.read` returns one object's bytes, for a read that renders from a recorded file, and
+raises `ObjectMissing` when the bucket has no object under the name (`GcsNamedObjects.read`).
 `GcsNamedObjects` writes through the artefact store's GCS client to one bucket
 (`LiveArtifactStore.named_objects`).
 
@@ -40,6 +41,28 @@ class ObjectNameTaken(RuntimeError):
         super().__init__(f"gs://{bucket}/{object_name} already exists")
         self.bucket = bucket
         self.object_name = object_name
+
+
+class ObjectMissing(LookupError):
+    """The bucket has no object under the name."""
+
+    def __init__(self, *, bucket: str, object_name: str) -> None:
+        super().__init__(f"gs://{bucket}/{object_name} does not exist")
+        self.bucket = bucket
+        self.object_name = object_name
+
+
+class NamedReads(Protocol):
+    @property
+    def bucket(self) -> str: ...
+
+    def read(self, object_name: str) -> bytes:
+        """The bytes of the object `object_name`.
+
+        Raises:
+            ObjectMissing: The bucket has no object under the name.
+        """
+        ...
 
 
 class NamedObjects(Protocol):
@@ -89,8 +112,15 @@ class GcsNamedObjects:
             raise ObjectNameTaken(bucket=self._bucket, object_name=object_name) from exc
 
     def read(self, object_name: str) -> bytes:
-        """The bytes of the object `object_name`."""
-        return self._client.bucket(self._bucket).blob(object_name).download_as_bytes()
+        """The bytes of the object `object_name`.
+
+        Raises:
+            ObjectMissing: The bucket has no object under the name.
+        """
+        try:
+            return self._client.bucket(self._bucket).blob(object_name).download_as_bytes()
+        except NotFound as exc:
+            raise ObjectMissing(bucket=self._bucket, object_name=object_name) from exc
 
 
 # The custom metadata key of a copy's SHA-256, as lowercase hex.
@@ -182,6 +212,8 @@ __all__ = [
     "GcsNamedObjects",
     "NamedCopies",
     "NamedObjects",
+    "NamedReads",
+    "ObjectMissing",
     "ObjectNameTaken",
     "ObjectSink",
     "SourceObjectMissing",

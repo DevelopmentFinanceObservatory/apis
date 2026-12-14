@@ -11,7 +11,9 @@ reads the graph fields of every node the frame names once (`facts.read_entity_fi
 the CSV's enrichment columns and the facts both read, and takes the preview rows. With the
 frame freed it describes the build as v1 describes a version (`facts.describe_build`),
 computes the version's facts (`facts.version_facts`) and publishes
-(`publication.publish_version`). The label read is the one graph read beside
+(`publication.publish_version`) with the v1 manifest facts the description gives, encoded as
+v1's version record stores them (`snapshot.manifest_facts_document`), which Presentation's v1
+doors load the version from. The label read is the one graph read beside
 materialisation's that runs under the build charge, since the CSV needs the labels while the
 frame is held.
 
@@ -72,6 +74,7 @@ from dfo_apis.stores.artifacts.named import NamedObjects
 from dfo_apis.stores.database.clock import utc_now
 from dfo_apis.stores.database.store import DatasetStore
 from dfo_apis.stores.database.v2_versions import VersionSource
+from dfo_apis.stores.dataset_records.snapshot import manifest_facts_document
 from dfo_apis.stores.specs.reader import StoredDefinition
 from dfo_data_tools.indexes.binding.release import current_release
 from dfo_data_tools.materialise.facets.candidates import bound_variable_breadth
@@ -287,6 +290,7 @@ def build_and_publish(
             {"latest_years": encoded["latest_years"]} if dependencies.latest_years else None
         ),
         inputs=_recorded_inputs(job),
+        manifest=manifest_facts_document(described.facts),
     )
     served = release.service.snapshot() if release.service is not None else release
     return publish_version(

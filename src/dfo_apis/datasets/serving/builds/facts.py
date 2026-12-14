@@ -64,6 +64,7 @@ from dfo_apis.datasets.versions.manifests.manifest import (
 from dfo_apis.datasets.versions.manifests.version_descriptions import mint_describers
 from dfo_apis.datasets.wire.models.manifest import Manifest
 from dfo_apis.stores.database.v2_versions import FileFormat, RecordedFile, VersionSource
+from dfo_apis.stores.dataset_records.snapshot import ManifestFacts
 from dfo_apis.stores.specs.reader import StoredDefinition
 from dfo_data_tools.datacommons.graph.errors import GraphCapExceededError, GraphReadError
 from dfo_data_tools.indexes.binding.catalogue import current_catalogue
@@ -178,10 +179,12 @@ class LabelledResult:
 @dataclass(frozen=True)
 class Described:
     """What v1's describe stage gives a version not on record: its manifest, with no
-    artefacts, whether its rows were judged against the catalogue, and the title its
-    description record composes, `None` when the composer could not word it."""
+    artefacts, the facts v1's version record stores for it (`manifest.definition_version_record`),
+    whether its rows were judged against the catalogue, and the title its description record
+    composes, `None` when the composer could not word it."""
 
     manifest: Manifest
+    facts: ManifestFacts
     judged: bool
     title: str | None
 
@@ -200,7 +203,7 @@ def describe_build(
     judge the rows, count the year coverage, assemble the manifest and compose the title.
     The source documentation is not read: the facts cite no documentation member."""
     result = materialised.result
-    profile, _ = labelled_profile(
+    profile, labels_incomplete = labelled_profile(
         result.output_profile,
         enrichment=deps.enrichment,
         deadline=deps.deadline,
@@ -276,7 +279,13 @@ def describe_build(
         year_coverage=years,
     )
     record = definition_version_record(
-        manifest=manifest, stored=stored, materialisation=labelled, artifacts=[]
+        manifest=manifest,
+        stored=stored,
+        materialisation=labelled,
+        artifacts=[],
+        incomplete_after=None if judged is None else judged.entries,
+        incomplete_after_built_at=None if judged is None else judged.built_at,
+        labels_incomplete=labels_incomplete,
     )
     describers = mint_describers(
         record,
@@ -287,7 +296,9 @@ def describe_build(
         deadline=deps.deadline,
     )
     title = describers.version.title if describers.version is not None else None
-    return Described(manifest=manifest, judged=judged is not None, title=title)
+    facts = record.facts
+    assert isinstance(facts, ManifestFacts)
+    return Described(manifest=manifest, facts=facts, judged=judged is not None, title=title)
 
 
 def change_facts(*, first: float, change_value: float | None) -> dict[str, float]:

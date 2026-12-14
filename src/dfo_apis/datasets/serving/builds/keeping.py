@@ -22,13 +22,15 @@ A kept version's files are read from the pinned bucket under the names `files` r
 (`file_location`), and an unkept version's from the working bucket.
 
 `DFO_V2_KEEPING` (`keeping_enabled`, default off) sends Presentation's v1 pin and share doors
-through `keep` and `release` for a v2 version (`dfo_apis.presentation.frames.pins`). Presentation
-reads it when it builds its frame stores and again on each pin.
+through `keep` and `release` for a v2 version (`dfo_apis.presentation.frames.pins`), and its
+frame loads read a v2 version from its row and files (`dfo_apis.presentation.frames.locate`).
+Presentation reads it when it builds its frame stores and again on each pin and load.
 """
 
 from __future__ import annotations
 
 import logging
+from collections.abc import Mapping
 from dataclasses import dataclass
 from datetime import timedelta
 from typing import NamedTuple
@@ -38,7 +40,7 @@ from pydantic_settings import BaseSettings, SettingsConfigDict
 
 from dfo_apis.datasets.serving.builds.publication import VERSION_LIFETIME
 from dfo_apis.datasets.serving.operations.jobs import KEEP_RETRY_AFTER
-from dfo_apis.stores.artifacts.named import NamedCopies, SourceObjectMissing
+from dfo_apis.stores.artifacts.named import NamedCopies, NamedReads, SourceObjectMissing
 from dfo_apis.stores.artifacts.store import Tier
 from dfo_apis.stores.database import v2_versions
 from dfo_apis.stores.database.store import DatasetStore
@@ -107,10 +109,13 @@ class KeepUnfinished(RuntimeError):
 @dataclass(frozen=True)
 class KeepingDeps:
     """What `keep` and `release` run on: the dataset store and the copies from the working
-    bucket to the pinned bucket (`LiveArtifactStore.named_copies`)."""
+    bucket to the pinned bucket (`LiveArtifactStore.named_copies`), with the reads by object
+    name of each bucket (`LiveArtifactStore.named_objects`), which a load of a v2 version reads
+    its files through at the tier `file_location` gives."""
 
     store: DatasetStore
     copies: NamedCopies
+    objects: Mapping[Tier, NamedReads]
 
 
 @dataclass(frozen=True)

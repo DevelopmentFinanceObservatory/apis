@@ -19,7 +19,12 @@ from dfo_apis.datasets.identities.adapter import build_identity_document
 from dfo_apis.datasets.identities.shape import resolve_shape
 from dfo_apis.datasets.serving.reads.definition_deps import DefinitionDeps
 from dfo_apis.datasets.wire.models.mint import Scope
-from dfo_apis.stores.artifacts.named import CopyDiffers, ObjectNameTaken, SourceObjectMissing
+from dfo_apis.stores.artifacts.named import (
+    CopyDiffers,
+    ObjectMissing,
+    ObjectNameTaken,
+    SourceObjectMissing,
+)
 from dfo_apis.stores.database.store import DatasetStore
 from dfo_apis.stores.specs.identity import recompute_identity
 from dfo_apis.stores.specs.reader import LiveSpecReader
@@ -190,6 +195,12 @@ class DirectoryObjects:
 
     def sha256(self, object_name: str) -> str:
         return hashlib.sha256((self.root / object_name).read_bytes()).hexdigest()
+
+    def read(self, object_name: str) -> bytes:
+        path = self.root / object_name
+        if not path.is_file():
+            raise ObjectMissing(bucket=self.bucket, object_name=object_name)
+        return path.read_bytes()
 
 
 class DirectoryCopies:

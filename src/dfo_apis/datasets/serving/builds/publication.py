@@ -13,10 +13,10 @@
 3. The dataset row. It refuses a dataset whose definition `spec_registry` does not have
    (`DatasetNotRegistered`, which rolls the transaction back), and inserts the dataset row
    when there is none.
-4. The version row. A new `cv_` is inserted with the attempt's files, the facts, `built_at`
-   now by the database clock and `expires_at` `VERSION_LIFETIME` later. A `cv_` that exists
-   and has expired takes the attempt's object names, `built_at` and `expires_at`
-   (`v2_versions.refresh_expired_version`). An unexpired one keeps its names, `built_at` and
+4. The version row. A new `cv_` is inserted with the attempt's files, the facts, the v1
+   manifest facts, `built_at` now by the database clock and `expires_at` `VERSION_LIFETIME`
+   later. A `cv_` that exists and has expired takes the attempt's object names, manifest,
+   `built_at` and `expires_at` (`v2_versions.refresh_expired_version`). An unexpired one keeps its names, `built_at` and
    `expires_at`. So publishing is idempotent on the `cv_`.
 5. `version_source`: the source revisions the build read, a source already recorded keeping
    its first revision.
@@ -48,7 +48,9 @@ VERSION_LIFETIME = timedelta(days=30)
 class BuiltVersion:
     """What a v2 build hands to publication. `read_at` is when the build began reading its
     sources under `release`, the bound graph release's id. `window_end` and
-    `resolved_periods` are what a later `rebuild=cv_` reads under."""
+    `resolved_periods` are what a later `rebuild=cv_` reads under. `manifest` is the v1
+    manifest facts the build described (`snapshot.manifest_facts_document`), which
+    Presentation's v1 doors load the version from, and sits outside the `cv_` and `facts`."""
 
     dataset_id: str
     version_id: str
@@ -60,6 +62,7 @@ class BuiltVersion:
     window_end: Mapping[str, object] | None = None
     resolved_periods: Mapping[str, object] | None = None
     inputs: Mapping[str, str] = field(default_factory=dict)
+    manifest: Mapping[str, object] | None = None
 
 
 @dataclass(frozen=True)
@@ -208,6 +211,7 @@ def _write_version(tx: Transaction, *, built: BuiltVersion, now: datetime) -> tu
             window_end=built.window_end,
             resolved_periods=built.resolved_periods,
             inputs=built.inputs,
+            manifest=built.manifest,
             expires_at=expires_at,
         ),
     )
@@ -218,6 +222,7 @@ def _write_version(tx: Transaction, *, built: BuiltVersion, now: datetime) -> tu
         tx,
         version_id=built.version_id,
         files=built.files,
+        manifest=built.manifest,
         built_at=now,
         expires_at=expires_at,
     )

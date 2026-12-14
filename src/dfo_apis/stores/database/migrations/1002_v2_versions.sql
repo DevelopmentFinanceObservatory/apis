@@ -28,7 +28,10 @@ CREATE TABLE IF NOT EXISTS datasets.v2_dataset (
 -- reading its sources under its one release, which orders two builds' reads for
 -- `latest_version`. `window_end` and `resolved_periods` are what `rebuild=cv_` reads under.
 -- `inputs` maps a derived version's input names to the `cv_` each read, and is `{}` for a
--- base version. A cited version is permanent and has no `expires_at`.
+-- base version. `manifest` holds the v1 manifest facts the build described, keyed by the fact
+-- columns of `version_record`, from which Presentation's v1 doors load the version; it sits
+-- outside the `cv_` and the facts, and is NULL on a version published without one. A cited
+-- version is permanent and has no `expires_at`.
 CREATE TABLE IF NOT EXISTS datasets.v2_version (
     id text PRIMARY KEY CHECK (id ~ '^cv_[0-9a-f]{32}$'),
     dataset_id text NOT NULL REFERENCES datasets.v2_dataset (dataset_id),
@@ -40,6 +43,7 @@ CREATE TABLE IF NOT EXISTS datasets.v2_version (
     window_end jsonb,
     resolved_periods jsonb,
     inputs jsonb NOT NULL DEFAULT '{}' CHECK (jsonb_typeof(inputs) = 'object'),
+    manifest jsonb CHECK (manifest IS NULL OR jsonb_typeof(manifest) = 'object'),
     expires_at timestamptz,
     kept_at timestamptz,
     released_at timestamptz,

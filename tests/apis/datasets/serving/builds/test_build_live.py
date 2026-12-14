@@ -263,7 +263,7 @@ def test_a_build_of_an_expired_version_records_its_new_files(store, jobs, object
     assert first.result_version is not None
     _sql(
         "UPDATE datasets.v2_version SET expires_at = now() - interval '1 day', "
-        "built_at = now() - interval '31 days' WHERE id = %s",
+        "built_at = now() - interval '31 days', manifest = NULL WHERE id = %s",
         first.result_version,
     )
     expired = _version(store, first.result_version)
@@ -280,6 +280,8 @@ def test_a_build_of_an_expired_version_records_its_new_files(store, jobs, object
     }
     assert rebuilt.built_at > expired.built_at
     assert rebuilt.expires_at == rebuilt.built_at + VERSION_LIFETIME
+    # The rebuild's manifest replaces the expired row's.
+    assert rebuilt.manifest is not None and rebuilt.manifest["prepared_at"]
     assert (rebuilt.read_at, rebuilt.facts) == (expired.read_at, expired.facts)
 
 

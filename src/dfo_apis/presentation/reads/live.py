@@ -91,6 +91,7 @@ def build_live_frame_store(
             KeepingDeps(
                 store=store,
                 copies=artifacts.named_copies(source=Tier.working, target=Tier.pinned),
+                objects={tier: artifacts.named_objects(tier) for tier in Tier},
             )
             if keeping_enabled()
             else None

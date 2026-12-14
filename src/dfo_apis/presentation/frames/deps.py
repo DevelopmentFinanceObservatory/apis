@@ -64,8 +64,9 @@ class FrameStoreDeps:
     given_code_index: CodeIndex | None
     given_measure_index: MeasureIndex | None
     now: Clock
-    # What a pin of a v2 version keeps through under `DFO_V2_KEEPING`
-    # (`dfo_apis.presentation.frames.pins`). `None` pins every version on the v1 path.
+    # What a pin of a v2 version keeps through, and a load of one reads through, under
+    # `DFO_V2_KEEPING` (`dfo_apis.presentation.frames.pins`, `locate`). `None` pins and loads
+    # every version on the v1 path.
     keeping: KeepingDeps | None = None
 
     @property

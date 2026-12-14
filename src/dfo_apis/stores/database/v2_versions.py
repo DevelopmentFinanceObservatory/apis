@@ -52,7 +52,9 @@ class Dataset:
 @dataclass(frozen=True)
 class Version:
     """A v2 version row. `read_at` is when the build began reading its sources, and orders two
-    builds' reads for `latest_version`."""
+    builds' reads for `latest_version`. `manifest` is the v1 manifest facts the build described
+    (`dfo_apis.stores.dataset_records.snapshot.manifest_facts_document`), from which
+    Presentation's v1 doors load the version, `None` on a version published without one."""
 
     version_id: str
     dataset_id: str
@@ -64,6 +66,7 @@ class Version:
     window_end: Mapping[str, object] | None = None
     resolved_periods: Mapping[str, object] | None = None
     inputs: Mapping[str, str] = field(default_factory=dict)
+    manifest: Mapping[str, object] | None = None
     expires_at: datetime | None = None
     kept_at: datetime | None = None
     released_at: datetime | None = None
@@ -121,7 +124,7 @@ _DATASET_COLUMNS = (
 )
 _VERSION_COLUMNS = (
     "id, dataset_id, built_at, read_at, release, facts, files, window_end, resolved_periods, "
-    "inputs, expires_at, kept_at, released_at, cited_at, delete_marked_at"
+    "inputs, manifest, expires_at, kept_at, released_at, cited_at, delete_marked_at"
 )
 _HOLD_COLUMNS = "id, version_id, holder_kind, holder_id, created_at, released_at"
 
@@ -222,7 +225,7 @@ def insert_version(tx: Transaction, version: Version) -> bool:
     existing row stays as it was."""
     row = tx.fetch_one(
         f"INSERT INTO datasets.v2_version ({_VERSION_COLUMNS}) "
-        "VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s) "
+        "VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s) "
         "ON CONFLICT (id) DO NOTHING RETURNING id",
         (
             version.version_id,
@@ -235,6 +238,7 @@ def insert_version(tx: Transaction, version: Version) -> bool:
             None if version.window_end is None else dict(version.window_end),
             None if version.resolved_periods is None else dict(version.resolved_periods),
             dict(version.inputs),
+            None if version.manifest is None else dict(version.manifest),
             version.expires_at,
             version.kept_at,
             version.released_at,
@@ -259,16 +263,25 @@ def refresh_expired_version(
     *,
     version_id: str,
     files: Mapping[FileFormat, RecordedFile],
+    manifest: Mapping[str, object] | None,
     built_at: datetime,
     expires_at: datetime,
 ) -> bool:
-    """Give a version that expired at or before `built_at` the files a new build wrote, that
-    build's `built_at` and a new `expires_at`. Return whether it did. An unexpired version and
-    a kept or cited one, which has no `expires_at`, stay as they were."""
+    """Give a version that expired at or before `built_at` the files and manifest a new build
+    wrote, that build's `built_at` and a new `expires_at`. Return whether it did. An unexpired
+    version and a kept or cited one, which has no `expires_at`, stay as they were."""
     row = tx.fetch_one(
-        "UPDATE datasets.v2_version SET files = %s, built_at = %s, expires_at = %s "
+        "UPDATE datasets.v2_version SET files = %s, manifest = %s, built_at = %s, "
+        "expires_at = %s "
         "WHERE id = %s AND expires_at IS NOT NULL AND expires_at <= %s RETURNING id",
-        (_files_json(files), built_at, expires_at, version_id, built_at),
+        (
+            _files_json(files),
+            None if manifest is None else dict(manifest),
+            built_at,
+            expires_at,
+            version_id,
+            built_at,
+        ),
     )
     return row is not None
 
@@ -358,6 +371,7 @@ def _version(row: Mapping[str, object]) -> Version:
         window_end=cast("Mapping[str, object] | None", row["window_end"]),
         resolved_periods=cast("Mapping[str, object] | None", row["resolved_periods"]),
         inputs=cast("Mapping[str, str]", row["inputs"]),
+        manifest=cast("Mapping[str, object] | None", row["manifest"]),
         expires_at=cast("datetime | None", row["expires_at"]),
         kept_at=cast("datetime | None", row["kept_at"]),
         released_at=cast("datetime | None", row["released_at"]),

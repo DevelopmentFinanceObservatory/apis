@@ -24,7 +24,7 @@ from dfo_apis.datasets.serving.builds.build import (
 from dfo_apis.datasets.serving.builds.files import CsvEnrichment, write_version_files
 from dfo_apis.datasets.serving.builds.version_id import base_version_id
 from dfo_apis.datasets.serving.operations.jobs import Job
-from dfo_apis.stores.artifacts.named import GcsNamedObjects, ObjectNameTaken
+from dfo_apis.stores.artifacts.named import GcsNamedObjects, ObjectMissing, ObjectNameTaken
 from dfo_data_tools.indexes.code_index.model.shared import get_index
 from dfo_data_tools.indexes.series_coverage.coverage_types import Estimate
 from dfo_data_tools.materialise.vocabulary.progress import MaterialisationCancelled
@@ -146,6 +146,16 @@ class TestFiles:
             sink.write(b"second")
 
         assert client.bucket("working").objects == {"a/b.csv": b"first"}
+
+    def test_a_read_by_name_returns_the_bytes_and_a_missing_name_raises_object_missing(self):
+        client = FakeGCSClient()
+        objects = GcsNamedObjects(client=client, bucket="working")  # ty: ignore[invalid-argument-type]
+        with objects.create("a/b.csv", content_type="text/csv") as sink:
+            sink.write(b"rows")
+
+        assert objects.read("a/b.csv") == b"rows"
+        with pytest.raises(ObjectMissing):
+            objects.read("a/gone.csv")
 
     def test_a_block_that_raises_stores_nothing(self):
         client = FakeGCSClient()
