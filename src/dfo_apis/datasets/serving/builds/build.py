@@ -7,7 +7,13 @@ calling context, and takes the job's `claimed_at`, the database clock at the att
 as `read_at`. Under one ledger reservation of the build charge it materialises the
 definition, mints the `cv_` from the dataset id and the canonical rows
 (`version_id.base_version_id`) and writes the attempt's files (`files.write_version_files`),
-then frees the frame and publishes (`publication.publish_version`).
+reads the graph fields of every node the frame names once (`facts.read_entity_fields`), which
+the CSV's enrichment columns and the facts both read, and takes the preview rows. With the
+frame freed it describes the build as v1 describes a version (`facts.describe_build`),
+computes the version's facts (`facts.version_facts`) and publishes
+(`publication.publish_version`). The label read is the one graph read beside
+materialisation's that runs under the build charge, since the CSV needs the labels while the
+frame is held.
 
 The version records the release id, each source it read with its revision and how the
 revision was known (`VersionSource`), the window its definition resolved from the clock and
@@ -39,7 +45,14 @@ from dfo_apis.datasets.admission.admission import (
 from dfo_apis.datasets.admission.ledger import rss_bytes
 from dfo_apis.datasets.identities.adapter import identity_composite
 from dfo_apis.datasets.runtime.config import container_memory_limit
-from dfo_apis.datasets.serving.builds.files import write_version_files
+from dfo_apis.datasets.serving.builds.facts import (
+    describe_build,
+    frame_refs,
+    preview_rows,
+    read_entity_fields,
+    version_facts,
+)
+from dfo_apis.datasets.serving.builds.files import CsvEnrichment, write_version_files
 from dfo_apis.datasets.serving.builds.publication import (
     BuiltVersion,
     Publication,
@@ -50,6 +63,7 @@ from dfo_apis.datasets.serving.operations.jobs import Job, JobStore
 from dfo_apis.datasets.serving.reads.definition_deps import DefinitionDeps, serve_deps
 from dfo_apis.datasets.serving.reads.persisted_responses import raw_fetch_guard
 from dfo_apis.datasets.serving.reads.serve import materialise_definition
+from dfo_apis.datasets.versions.manifests.coverage import year_members
 from dfo_apis.stores.artifacts.named import NamedObjects
 from dfo_apis.stores.database.clock import utc_now
 from dfo_apis.stores.database.store import DatasetStore
@@ -196,37 +210,69 @@ def build_and_publish(
         ),
         bound_variable_breadth(deps.variable_breadth, refuse_unread=True),
     ):
-        result = materialise_definition(
+        materialised = materialise_definition(
             stored=stored,
             requests=requests,
             deps=serve,
             ceiling=raw_fetch_guard(estimate, floor=deps.ceiling),
             coverage_index=snapshot.index,
             progress=progress,
-        ).result
+        )
+        result = materialised.result
         if progress is not None:
             progress.raise_if_cancelled()
         version_id = base_version_id(dataset_id=job.dataset, rows_sha256=result.frame_sha256)
+        fields = read_entity_fields(
+            deps.enrichment, frame_refs(result.frame_chunks), deadline=deps.deadline
+        )
         files = write_version_files(
             result.frame_chunks,
             version_id=version_id,
             job_id=job.id,
             attempt=job.attempt_count,
             objects=services.objects,
+            enrichment=CsvEnrichment(fields=fields, code_index=deps.code_index),
             progress=progress,
         )
+        preview = preview_rows(result.frame_chunks)
+        years = year_members(result, requests=requests, index=snapshot.index)
     if progress is not None:
         progress.raise_if_cancelled()
     dependencies = result.dependencies
     encoded = dependencies.as_json()
+    sources = version_sources(dependencies)
+    described = describe_build(
+        materialised,
+        stored=stored,
+        requests=requests,
+        deps=serve,
+        coverage_index=snapshot.index,
+        year_members=years,
+    )
+    if progress is not None:
+        progress.raise_if_cancelled()
+    figures = result.series_statistics.figures
+    facts = version_facts(
+        described=described,
+        rows_sha256=result.frame_sha256,
+        statistics=result.series_statistics.data,
+        series_count=figures.series,
+        span=figures.span,
+        preview=preview,
+        fields=fields,
+        files=files,
+        release=release.release_id,
+        sources=sources,
+        dependencies=dependencies,
+    )
     built = BuiltVersion(
         dataset_id=job.dataset,
         version_id=version_id,
         read_at=read_at,
         release=release.release_id,
         files=files,
-        facts={"rows": result.coverage.rows, "rows_sha256": result.frame_sha256},
-        sources=version_sources(dependencies),
+        facts=facts,
+        sources=sources,
         window_end=None if dependencies.window is None else {"window": encoded["window"]},
         resolved_periods=(
             {"latest_years": encoded["latest_years"]} if dependencies.latest_years else None

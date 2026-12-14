@@ -16,10 +16,11 @@ from dfo_frame_grammar import mint_content_version, stream_frame_sha256
 
 from dfo_apis.datasets.doors.worker.v2_jobs import job_problem
 from dfo_apis.datasets.serving.builds.build import JobProgress
-from dfo_apis.datasets.serving.builds.files import write_version_files
+from dfo_apis.datasets.serving.builds.files import CsvEnrichment, write_version_files
 from dfo_apis.datasets.serving.builds.version_id import base_version_id
 from dfo_apis.datasets.serving.operations.jobs import Job
 from dfo_apis.stores.artifacts.named import GcsNamedObjects, ObjectNameTaken
+from dfo_data_tools.indexes.code_index.model.shared import get_index
 from dfo_data_tools.indexes.series_coverage.coverage_types import Estimate
 from dfo_data_tools.materialise.vocabulary.progress import MaterialisationCancelled
 from dfo_data_tools.platform.wire.problem import Cause, ProblemSpec
@@ -104,6 +105,7 @@ class TestFiles:
             job_id="job_1",
             attempt=2,
             objects=objects,
+            enrichment=CsvEnrichment(fields={}, code_index=get_index()),
         )
 
         stored = client.bucket("working").objects
@@ -121,7 +123,8 @@ class TestFiles:
         assert not any(column.endswith("_name") for column in columns)
         assert table.num_rows == len(_ROWS)
         header, *lines = stored[prefix + "data.csv"].decode().splitlines()
-        assert header == ",".join(columns)
+        enrichment = ("recipient_label", "recipient_code", "recipient_party_kind")
+        assert header == ",".join((*columns, *enrichment))
         assert len(lines) == len(_ROWS)
 
     def test_a_taken_name_raises_and_keeps_the_first_bytes(self):

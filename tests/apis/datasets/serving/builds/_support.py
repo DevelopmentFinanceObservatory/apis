@@ -71,6 +71,12 @@ def graph(labels: Mapping[str, str] = LABELS) -> FakeMintGraphReader:
                 "measuredProperty": ("amount",),
             },
             "OECD_DAC2A": {"lastDataRefreshDate": (REFRESH_DATE,)},
+            # The label read of a v2 build (`facts.read_entity_fields`) reads `name` arcs.
+            "country/KEN": {
+                "typeOf": ("Place",),
+                "name": (labels["country/KEN"],),
+                "countryAlpha3Code": ("KEN",),
+            },
         },
         facets={(_STAT_VAR, "country/KEN"): [_FACET]},
         labels=dict(labels),

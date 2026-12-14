@@ -4,13 +4,18 @@ directory bucket, and every v2 row in the live tables. No v1 row or artefact is 
 
 from __future__ import annotations
 
+import functools
 import os
 from collections.abc import Iterator
 from dataclasses import replace
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
+from typing import Any, cast
 
+import jsonschema
+import pyarrow.parquet as pq
 import pytest
+import yaml
 
 from dfo_apis.datasets.doors.worker.v2_jobs import run_build_job
 from dfo_apis.datasets.serving.builds.build import BuildServices
@@ -136,6 +141,56 @@ def _dataset(store, dataset_id: str) -> v2.Dataset:
     return dataset
 
 
+@functools.cache
+def _version_facts_validator() -> jsonschema.Draft202012Validator:
+    document = yaml.safe_load((Path(__file__).parent / "v2_openapi.yaml").read_text())
+    schema = {"$ref": "#/components/schemas/VersionFacts", "components": document["components"]}
+    return jsonschema.Draft202012Validator(schema)
+
+
+def _assert_facts(version: v2.Version, objects: DirectoryObjects) -> None:
+    """The stored facts, with the members the version row and route 8 add, validate against
+    the contract's `VersionFacts`, every observed number is a row value, and the CSV has every
+    enrichment column."""
+    facts = dict(version.facts)
+    files = cast("dict[str, dict[str, object]]", facts["files"])
+    assert files == {
+        file_format: {"bytes": file.bytes, "sha256": file.sha256}
+        for file_format, file in version.files.items()
+    }
+    body = facts | {
+        "id": version.version_id,
+        "dataset": version.dataset_id,
+        "built_at": version.built_at.isoformat(),
+        "files": {
+            name: entry | {"href": f"/v2/datasets/x/versions/y/data?format={name}"}
+            for name, entry in files.items()
+        },
+    }
+    errors = sorted(_version_facts_validator().iter_errors(body), key=str)
+    assert not errors, [f"{list(error.absolute_path)}: {error.message}" for error in errors]
+    rows = pq.read_table(objects.root / version.files["parquet"].object_name).to_pylist()
+    values = {(row["time_period"], row["value"]) for row in rows}
+    series = cast("list[dict[str, Any]]", facts["series"])
+    assert facts["series_total"] == len(series) == 1
+    for member in ("first", "latest", "lowest", "highest"):
+        point = series[0][member]
+        assert (point["period"], point["value"]) in values, member
+    assert series[0]["label"] == "Kenya"
+    preview = cast("list[dict[str, Any]]", facts["preview"])
+    assert {(row["period"], row["value"]) for row in preview} == values
+    assert {row["recipient"] for row in preview} == {"Kenya"}
+    trace = cast("dict[str, Any]", facts["trace"])
+    assert trace["release"] == version.release
+    assert trace["sources"] == [
+        {"source": "OECD_DAC2A", "revision": REFRESH_DATE, "known_by": "refresh_date"}
+    ]
+    header = (objects.root / version.files["csv"].object_name).read_text().splitlines()[0]
+    columns = header.split(",")
+    assert columns[-3:] == ["recipient_label", "recipient_code", "recipient_party_kind"]
+    assert columns[: len(columns) - 3] == list(rows[0])
+
+
 def test_a_worker_build_publishes_one_version_and_writes_no_v1_row(store, jobs, objects):
     dataset = register_definition(build_deps(store))
     job = _claimed(jobs, dataset)
@@ -154,10 +209,11 @@ def test_a_worker_build_publishes_one_version_and_writes_no_v1_row(store, jobs, 
     for file in version.files.values():
         assert file.sha256 == objects.sha256(file.object_name)
         assert file.bytes == (objects.root / file.object_name).stat().st_size
-    assert version.facts["rows"] == 2
+    assert version.facts["coverage"]["rows"] == 2
     assert version_id == base_version_id(
         dataset_id=dataset, rows_sha256=str(version.facts["rows_sha256"])
     )
+    _assert_facts(version, objects)
     assert version.expires_at == version.built_at + VERSION_LIFETIME
     assert version.read_at == job.claimed_at
     assert version.release

@@ -1,0 +1,560 @@
+"""The facts of a v2 version, computed in its build before publication and frozen with it.
+
+The build hands over its materialisation, and `version_facts` describes it with the functions
+v1's describe stage (`serve.describe_version`) uses for a version not on record, with labels
+read once:
+
+- `sentence` is the title v1's description record composes (`version_descriptions.mint_describers`).
+- `coverage.held_back` and `gaps_known` come from v1's judged record (`coverage.judged_record`,
+  `coverage.year_coverage`), `places` from the coverage dimension of the first role on no
+  origin axis.
+- `series` has one entry per observation group of v1's `series-statistics/1` table
+  (`statistics.compute_series_statistics_table`), whose first, latest, lowest and highest
+  values are row values. `change_value` is that table's `change_absolute`
+  (`statistics.compute_change`, decimal arithmetic on the row values) and `change` is
+  `change_value` over `first`, in decimal arithmetic, rounded half-even to three places.
+  A group of one observation has neither, and `change` is left out for a first value of zero
+  or below.
+- `citation` lists every cited source of v1's citation (`manifest.build_citation`) with its
+  processing level, licence and publisher's page.
+- `dimensions` lists v1's coverage dimensions (`coverage.coverage_model`).
+- `trace` records the release, each source with its revision and how it was known, the
+  window end and its origin, the elected facet per axis and the conversions.
+- `resolved_periods` records the period a `latest` read served and the variables it left out.
+- `preview` has the first 50 rows, each role as its label (its node id where none was read).
+
+Labels and units are read once, by `read_entity_fields`, in the build, and stored with the
+facts, so the facts never change after the build. The CSV's enrichment columns read the same
+fields (`files.enriched_chunks`).
+"""
+
+from __future__ import annotations
+
+import io
+import json
+import logging
+from collections.abc import Callable, Iterable, Iterator, Mapping, Sequence
+from dataclasses import dataclass, replace
+from decimal import ROUND_HALF_EVEN, Decimal, localcontext
+from typing import cast
+
+import pyarrow as pa
+import pyarrow.parquet as pq
+from dfo_frame_grammar import Frame
+
+from dfo_apis.datasets.render.unit_labels import unit_currency, unit_label
+from dfo_apis.datasets.serving.reads.persisted_responses import (
+    ServeDeps,
+    refs_from_resolved_stat_vars,
+)
+from dfo_apis.datasets.serving.reads.serve import (
+    MaterialisedDefinition,
+    component_findings,
+    labelled_profile,
+    origin_findings,
+    prepared_now,
+)
+from dfo_apis.datasets.versions.manifests.coverage import judged_record, year_coverage
+from dfo_apis.datasets.versions.manifests.manifest import (
+    assemble_manifest,
+    coverage_facts_of,
+    definition_version_record,
+    source_refs_of,
+)
+from dfo_apis.datasets.versions.manifests.version_descriptions import mint_describers
+from dfo_apis.datasets.wire.models.manifest import Manifest
+from dfo_apis.stores.database.v2_versions import FileFormat, RecordedFile, VersionSource
+from dfo_apis.stores.specs.reader import StoredDefinition
+from dfo_data_tools.datacommons.graph.errors import GraphCapExceededError, GraphReadError
+from dfo_data_tools.indexes.binding.catalogue import current_catalogue
+from dfo_data_tools.indexes.series_coverage.index import CoverageIndex
+from dfo_data_tools.materialise.conversion.series_conversion import SeriesConversion, SeriesKey
+from dfo_data_tools.materialise.facets.held_runs import HeldRun
+from dfo_data_tools.materialise.frames.reported_share import YearTotals
+from dfo_data_tools.materialise.frames.statistics import FIXED_COLUMNS, SeriesStatisticsFile
+from dfo_data_tools.materialise.output.profile import OutputProfile
+from dfo_data_tools.materialise.output.projection import split_unit
+from dfo_data_tools.materialise.output.unit_cells import unit_key_text
+from dfo_data_tools.materialise.reads.enrichment import EnrichmentLookup
+from dfo_data_tools.materialise.reads.provenance_doc import read_source_citations
+from dfo_data_tools.materialise.run.dependencies import Dependencies
+from dfo_data_tools.materialise.run.request import MaterialisationRequest
+from dfo_data_tools.materialise.vocabulary.codes import MaterialisationWarning
+from dfo_data_tools.materialise.vocabulary.trace import ManifestTrace
+from dfo_data_tools.materialise.vocabulary.window import Coverage, LatestYear, ReadSeries
+
+logger = logging.getLogger(__name__)
+
+PREVIEW_ROWS = 50
+
+# v1's warning severities the contract keeps. Every other one, `warning` and `error`, reads as
+# `warn`.
+_SEVERITIES = {"info": "info", "warn": "warn", "degraded": "degraded"}
+
+# The `dcid:` prefix of a frame's `stat_var` cells. The graph names the bare dcid.
+_STAT_VAR_PREFIX = "dcid:"
+
+# The graph fields of each node a build names, by node id (`read_entity_fields`).
+type EntityFields = Mapping[str, Mapping[str, str]]
+
+
+def role_columns(columns: Sequence[str]) -> tuple[str, ...]:
+    """The entity role columns of a canonical frame with `columns`, in column order."""
+    return tuple(column for column in columns if column not in FIXED_COLUMNS)
+
+
+def frame_refs(frame_chunks: Callable[[], Iterator[Frame]]) -> list[str]:
+    """Every node a frame names that a label is read for: each role cell, each `StatVar`
+    (bare), each unit node and each provenance, once each, in first-seen order."""
+    refs: dict[str, None] = {}
+    for chunk in frame_chunks():
+        table = chunk.table
+        names = [*role_columns(chunk.columns), "stat_var", "provenance"]
+        for name in names:
+            if name not in table.column_names:
+                continue
+            for cell in table.column(name).unique().to_pylist():
+                if isinstance(cell, str) and cell:
+                    refs[cell.removeprefix(_STAT_VAR_PREFIX)] = None
+        if "unit" in table.column_names and pa.types.is_string(table.column("unit").type):
+            for cell in table.column("unit").unique().to_pylist():
+                if isinstance(cell, str) and cell:
+                    refs[cell] = None
+    return list(refs)
+
+
+def read_entity_fields(
+    enrichment: EnrichmentLookup, refs: Iterable[str], *, deadline: float | None
+) -> EntityFields:
+    """The graph fields (`label`, `iso3` and the rest `EnrichmentLookup` reads) of `refs`, in
+    one batched read bounded by `deadline`. After a failed read the facts and CSV state node
+    ids alone."""
+    requested = list(dict.fromkeys(refs))
+    if not requested:
+        return {}
+    try:
+        return enrichment.lookup(requested, deadline=deadline)
+    except (GraphReadError, GraphCapExceededError):
+        logger.warning("v2 build label read failed refs=%d", len(requested), exc_info=True)
+        return {}
+
+
+def preview_rows(
+    frame_chunks: Callable[[], Iterator[Frame]], *, limit: int = PREVIEW_ROWS
+) -> tuple[tuple[str, ...], list[dict[str, object]]]:
+    """The role columns of the frame and its first `limit` rows, as frame cells."""
+    rows: list[dict[str, object]] = []
+    roles: tuple[str, ...] = ()
+    for chunk in frame_chunks():
+        roles = role_columns(chunk.columns)
+        if len(rows) >= limit:
+            break
+        wanted = [*roles, "stat_var", "time_period", "value"]
+        rows.extend(chunk.table.slice(0, limit - len(rows)).select(wanted).to_pylist())
+    return roles, rows
+
+
+@dataclass(frozen=True)
+class LabelledResult:
+    """A build's materialisation with its output profile labelled (`serve.labelled_profile`):
+    the `coverage.MintFacts` v1's manifest, judged record and version record read, without
+    the frame."""
+
+    content_version: str
+    frame_sha256: str
+    trace: ManifestTrace
+    coverage: Coverage
+    warnings: tuple[MaterialisationWarning, ...]
+    series_statistics: SeriesStatisticsFile
+    output_profile: OutputProfile
+    series_conversions: Mapping[SeriesKey, SeriesConversion]
+    default_scope: tuple[str, ...]
+    latest_years: Mapping[str, LatestYear]
+    read_series: Mapping[str, ReadSeries]
+    year_totals: Mapping[tuple[str | None, str], YearTotals]
+    held_runs: tuple[HeldRun, ...]
+
+
+@dataclass(frozen=True)
+class Described:
+    """What v1's describe stage gives a version not on record: its manifest, with no
+    artefacts, whether its rows were judged against the catalogue, and the title its
+    description record composes, `None` when the composer could not word it."""
+
+    manifest: Manifest
+    judged: bool
+    title: str | None
+
+
+def describe_build(
+    materialised: MaterialisedDefinition,
+    *,
+    stored: StoredDefinition,
+    requests: Sequence[MaterialisationRequest],
+    deps: ServeDeps,
+    coverage_index: CoverageIndex | None,
+    year_members: Mapping[str, object],
+) -> Described:
+    """Describe a v2 build's materialisation as `serve.describe_version` describes a version
+    not on record: label the output profile, read the citation and the origin findings,
+    judge the rows, count the year coverage, assemble the manifest and compose the title.
+    The source documentation is not read: the facts cite no documentation member."""
+    result = materialised.result
+    profile, _ = labelled_profile(
+        result.output_profile,
+        enrichment=deps.enrichment,
+        deadline=deps.deadline,
+        subject_id=stored.spec_id,
+        content_version=result.content_version,
+        resolved_stat_vars=refs_from_resolved_stat_vars(result.trace.resolved_stat_vars),
+    )
+    labelled = LabelledResult(
+        content_version=result.content_version,
+        frame_sha256=result.frame_sha256,
+        trace=result.trace,
+        coverage=result.coverage,
+        warnings=result.warnings,
+        series_statistics=result.series_statistics,
+        output_profile=profile,
+        series_conversions=result.series_conversions,
+        default_scope=result.default_scope,
+        latest_years=result.latest_years,
+        read_series=result.read_series,
+        year_totals=result.year_totals,
+        held_runs=result.held_runs,
+    )
+    citation_refs = source_refs_of(labelled.trace)
+    source_citations = read_source_citations(
+        deps.graph,
+        citation_refs,
+        catalogue=current_catalogue(),
+        deadline=deps.deadline,
+        documented=False,
+        coverage_facts_of=coverage_facts_of(coverage_index),
+    )
+    if materialised.component_runs is not None:
+        origin = component_findings(
+            materialised.component_runs,
+            graph=deps.graph,
+            code_index=deps.code_index,
+            deadline=deps.deadline,
+            coverage_index=coverage_index,
+        )
+    else:
+        assert materialised.un_blocked is not None
+        origin = origin_findings(
+            requests,
+            probe_empty=result.probe_empty,
+            coverage=result.coverage,
+            default_scope=result.default_scope,
+            un_blocked=materialised.un_blocked,
+            graph=deps.graph,
+            deadline=deps.deadline,
+            coverage_index=coverage_index,
+            code_index=deps.code_index,
+        )
+    labelled = replace(
+        labelled,
+        trace=replace(
+            labelled.trace, origin_gaps=tuple(gap.as_trace_entry() for gap in origin.gaps)
+        ),
+    )
+    judged = judged_record(labelled, requests=requests)
+    years = year_coverage(labelled, requests=requests, members=year_members, judged=judged)
+    manifest = assemble_manifest(
+        stored=stored,
+        materialisation=labelled,
+        artifacts=[],
+        provenance_refs=citation_refs,
+        source_citations=source_citations,
+        prepared_at=prepared_now(),
+        capability_version=deps.capability_version,
+        materialiser_build=deps.materialiser_build,
+        code_index=deps.code_index,
+        settings=deps.settings,
+        extra_warnings=origin.warnings,
+        year_coverage=years,
+    )
+    record = definition_version_record(
+        manifest=manifest, stored=stored, materialisation=labelled, artifacts=[]
+    )
+    describers = mint_describers(
+        record,
+        figures=result.series_statistics.figures,
+        collapsed=None,
+        code_index=deps.code_index,
+        enrichment=deps.enrichment,
+        deadline=deps.deadline,
+    )
+    title = describers.version.title if describers.version is not None else None
+    return Described(manifest=manifest, judged=judged is not None, title=title)
+
+
+def change_facts(*, first: float, change_value: float | None) -> dict[str, float]:
+    """`change_value`, and `change`, `change_value` over `first` in decimal arithmetic on the
+    row values, rounded half-even to three places. Both are left out when `change_value` is
+    `None`, and `change` when `first` is zero or below."""
+    if change_value is None:
+        return {}
+    facts = {"change_value": change_value}
+    if first > 0:
+        with localcontext() as context:
+            context.prec = 60
+            ratio = Decimal(str(change_value)) / Decimal(str(first))
+        facts["change"] = float(ratio.quantize(Decimal("0.001"), rounding=ROUND_HALF_EVEN))
+    return facts
+
+
+def _label(fields: EntityFields, ref: str) -> str:
+    return fields.get(ref, {}).get("label") or ref
+
+
+def _unit_text(unit: object, fields: EntityFields) -> str | None:
+    """A unit's label: a native unit node's as v1's long download names it (`unit_label`),
+    a converted or composed unit's key text (`unit_key_text`)."""
+    if isinstance(unit, str):
+        parts = split_unit(unit, currency_of=unit_currency, native_price_basis=None)
+        name = fields.get(unit, {}).get("label")
+        return (unit_label(parts, name) if parts is not None else None) or name or unit
+    if isinstance(unit, Mapping):
+        return unit_key_text(cast("Mapping[str, object]", unit))
+    return None
+
+
+def series_entries(statistics: bytes, *, fields: EntityFields) -> list[dict[str, object]]:
+    """One entry per observation group of v1's `series-statistics/1` table, in frame order.
+    The label names the group's entities by role order, after its variable when the version
+    has two or more variables."""
+    table = pq.read_table(io.BytesIO(statistics)) if statistics else None
+    if table is None or table.num_rows == 0:
+        return []
+    rows = table.to_pylist()
+    several = len({row["stat_var"] for row in rows}) > 1
+    entries: list[dict[str, object]] = []
+    for row in rows:
+        names = [_label(fields, item["ref"]) for item in row["entities"]]
+        variable = _label(fields, str(row["stat_var"]).removeprefix(_STAT_VAR_PREFIX))
+        label = ", ".join([variable, *names] if several or not names else names)
+        entry: dict[str, object] = {"label": label}
+        unit = _unit_text(json.loads(row["facet"]).get("unit"), fields)
+        if unit is not None:
+            entry["unit"] = unit
+        entry["first"] = {"period": row["first_period"], "value": row["first_value"]}
+        entry["latest"] = {"period": row["latest_period"], "value": row["latest_value"]}
+        entry["lowest"] = {"period": row["minimum_period"], "value": row["minimum_value"]}
+        entry["highest"] = {"period": row["maximum_period"], "value": row["maximum_value"]}
+        entry |= change_facts(first=row["first_value"], change_value=row["change_absolute"])
+        entries.append(entry)
+    return entries
+
+
+def _year(period: str | None) -> int | None:
+    try:
+        return int(period[:4]) if period else None
+    except ValueError:
+        return None
+
+
+def coverage_facts(
+    manifest: Manifest, *, series: int, judged: bool, span: tuple[str, str] | None
+) -> dict[str, object]:
+    """The version's `coverage`. `places` counts the first role on no origin axis, so a
+    flow's recipients and a subject's places. `held_back` names each run of partial or
+    projected years the frame leaves out. `gaps_known` says the catalogue judged the rows."""
+    coverage = manifest.coverage
+    places = next(
+        (
+            dimension.count
+            for dimension in coverage.dimensions
+            if dimension.label != "years" and dimension.axis != "origin"
+        ),
+        0,
+    )
+    held_back = [
+        f"{run.start_year} ({run.kind})"
+        if run.start_year == run.end_year
+        else f"{run.start_year}-{run.end_year} ({run.kind})"
+        for run in coverage.held_back or ()
+        if not run.served
+    ]
+    facts: dict[str, object] = {
+        "places": places,
+        "from": _year(span[0]) if span else None,
+        "to": _year(span[1]) if span else None,
+        "series": series,
+        "rows": coverage.rows,
+    }
+    if held_back:
+        facts["held_back"] = held_back
+    facts["gaps_known"] = judged
+    return facts
+
+
+def citation_facts(manifest: Manifest) -> list[dict[str, object]]:
+    """Every source v1's citation names, with its processing level, licence and publisher's
+    page where known."""
+    cited: list[dict[str, object]] = []
+    for source in manifest.citation.sources:
+        entry: dict[str, object] = {"source": source.label}
+        if source.processing_level:
+            entry["level"] = source.processing_level
+        if source.license:
+            entry["licence"] = source.license
+        if source.url:
+            entry["url"] = source.url
+        cited.append(entry)
+    return cited
+
+
+def dimension_facts(manifest: Manifest) -> list[dict[str, object]]:
+    """v1's coverage dimensions: each `name`, its member `count`, flow `axis` and `noun`."""
+    return [
+        dimension.model_dump(mode="json", exclude_none=True) | {"name": dimension.label}
+        for dimension in manifest.coverage.dimensions
+    ]
+
+
+def trace_facts(
+    manifest: Manifest,
+    *,
+    release: str,
+    sources: Sequence[VersionSource],
+    dependencies: Dependencies,
+) -> dict[str, object]:
+    """The trace: the release, every source with its revision and how it was known, the
+    window end and its origin, the elected facet per axis and the conversions."""
+    trace = manifest.trace if isinstance(manifest.trace, Mapping) else {}
+    trace = cast("Mapping[str, object]", trace)
+    facts: dict[str, object] = {
+        "release": release,
+        "sources": [
+            {"source": source.source, "revision": source.revision, "known_by": source.known_by}
+            for source in sources
+        ],
+    }
+    window = dependencies.as_json().get("window")
+    if window is not None:
+        facts["window_end"] = {"window": window, "origin": "clock"}
+    elif trace.get("applied_window") is not None:
+        applied = cast("Mapping[str, object]", trace["applied_window"])
+        facts["window_end"] = {"window": applied, "origin": applied.get("origin", "definition")}
+    facts["facets"] = list(cast("Sequence[object]", trace.get("facets") or []))
+    conversion = trace.get("conversion")
+    if conversion:
+        facts["conversions"] = list(cast("Sequence[object]", conversion))
+    return facts
+
+
+def resolved_period_facts(
+    dependencies: Dependencies, *, fields: EntityFields
+) -> dict[str, object] | None:
+    """What a `latest` read resolved: the period it served, by the rule `latest`, and the
+    variables that served nothing. `None` for every other window, and when the variables
+    served no one period."""
+    served = {
+        stat_var: year.served_period or (str(year.served) if year.served is not None else None)
+        for stat_var, year in dependencies.latest_years
+    }
+    periods = {period for period in served.values() if period is not None}
+    if len(periods) != 1:
+        return None
+    return {
+        "period": periods.pop(),
+        "rule": "latest",
+        "left_out": [
+            {"label": _label(fields, stat_var.removeprefix(_STAT_VAR_PREFIX))}
+            for stat_var, period in served.items()
+            if period is None
+        ],
+    }
+
+
+def preview_facts(
+    roles: Sequence[str], rows: Sequence[Mapping[str, object]], *, fields: EntityFields
+) -> list[dict[str, object]]:
+    """The preview rows: the period, each role as its label, the variable when the rows
+    have two or more, and the value."""
+    several = len({row["stat_var"] for row in rows}) > 1
+    preview: list[dict[str, object]] = []
+    for row in rows:
+        entry: dict[str, object] = {"period": row["time_period"]}
+        for role in roles:
+            cell = row[role]
+            entry[role] = _label(fields, cell) if isinstance(cell, str) else cell
+        if several:
+            entry["variable"] = _label(fields, str(row["stat_var"]).removeprefix(_STAT_VAR_PREFIX))
+        entry["value"] = row["value"]
+        preview.append(entry)
+    return preview
+
+
+def files_facts(files: Mapping[FileFormat, RecordedFile]) -> dict[str, object]:
+    """Each file's size and SHA-256, without a link: a route adds it at read time."""
+    return {
+        file_format: {"bytes": file.bytes, "sha256": file.sha256}
+        for file_format, file in sorted(files.items())
+    }
+
+
+def version_facts(
+    *,
+    described: Described,
+    rows_sha256: str,
+    statistics: bytes,
+    series_count: int,
+    span: tuple[str, str] | None,
+    preview: tuple[Sequence[str], Sequence[Mapping[str, object]]],
+    fields: EntityFields,
+    files: Mapping[FileFormat, RecordedFile],
+    release: str,
+    sources: Sequence[VersionSource],
+    dependencies: Dependencies,
+) -> dict[str, object]:
+    """The facts a v2 version stores, every member route 10 serves but `id`, `dataset` and
+    `built_at`, which the version row has."""
+    manifest = described.manifest
+    series = series_entries(statistics, fields=fields)
+    facts: dict[str, object] = {}
+    if described.title:
+        facts["sentence"] = described.title
+    facts["rows_sha256"] = rows_sha256
+    facts["coverage"] = coverage_facts(
+        manifest, series=series_count, judged=described.judged, span=span
+    )
+    facts["series"] = series
+    facts["series_total"] = len(series)
+    facts["preview"] = preview_facts(*preview, fields=fields)
+    facts["citation"] = citation_facts(manifest)
+    facts["files"] = files_facts(files)
+    facts["dimensions"] = dimension_facts(manifest)
+    facts["trace"] = trace_facts(
+        manifest, release=release, sources=sources, dependencies=dependencies
+    )
+    if manifest.warnings:
+        facts["warnings"] = [
+            {
+                "code": warning.code,
+                "severity": _SEVERITIES.get(warning.severity, "warn"),
+                "detail": warning.message,
+            }
+            for warning in manifest.warnings
+        ]
+    resolved = resolved_period_facts(dependencies, fields=fields)
+    if resolved is not None:
+        facts["resolved_periods"] = resolved
+    return facts
+
+
+__all__ = [
+    "PREVIEW_ROWS",
+    "Described",
+    "EntityFields",
+    "change_facts",
+    "describe_build",
+    "frame_refs",
+    "preview_rows",
+    "read_entity_fields",
+    "role_columns",
+    "series_entries",
+    "version_facts",
+]
