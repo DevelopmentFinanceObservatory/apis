@@ -10,7 +10,7 @@ from typing import Any
 import pytest
 
 import scripts.survey_unresolved_arcs as m
-from dfo_apis.search.eval.cases import validate_case
+from dfo_apis.search.eval.corpus.cases import validate_case
 from dfo_data_tools.datacommons.graph.transport import NODE_PATH
 from scripts.survey_unresolved_arcs import (
     classify_arc,

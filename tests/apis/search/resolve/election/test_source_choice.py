@@ -109,6 +109,11 @@ from dfo_data_tools.indexes.origin_catalogue.serving.catalogue import (
 from dfo_data_tools.indexes.origin_catalogue.tables.origins import BASE, UN_SYSTEM
 from dfo_data_tools.indexes.series_coverage.shared import CoverageSnapshot
 from dfo_data_tools.platform.vocabulary.roles import role_wording
+from tests.apis.search.eval.corpus.test_ids_index_sourcing import (
+    crs_arcs,
+    derive_one,
+    ids_shape_draft,
+)
 from tests.apis.search.resolve.election.rank_bind.test_admissibility_table import (
     FACETS,
     GDP_SOLE_OPTION,
@@ -121,7 +126,6 @@ from tests.apis.search.support._binders import nominee_ratings
 from tests.apis.search.support._fake_coverage import empty_coverage_snapshot
 from tests.apis.search.support._fake_sdmx import FakeSdmxClient
 from tests.apis.search.support._quantity import NO_QUANTITY, NO_RATING
-from tests.apis.search.test_ids_index_sourcing import crs_arcs, derive_one, ids_shape_draft
 from tests.data_tools.indexes.origin_catalogue.fake_catalogue import FakeCatalogue
 from tests.fixtures import FakeGraph, _load_json, make_resolver
 

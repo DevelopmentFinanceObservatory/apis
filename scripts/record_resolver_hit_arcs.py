@@ -38,7 +38,7 @@ from typing import Final
 _REPO_ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(_REPO_ROOT))
 
-from dfo_apis.search.eval.cases import load_cases  # noqa: E402
+from dfo_apis.search.eval.corpus.cases import load_cases  # noqa: E402
 from dfo_apis.search.retrieval.clients.graph import cut_hits  # noqa: E402
 from dfo_apis.search.retrieval.clients.graph_client import parse_detect_candidates  # noqa: E402
 from dfo_apis.search.runtime.config import settings  # noqa: E402

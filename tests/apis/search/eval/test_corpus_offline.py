@@ -34,8 +34,8 @@ from collections.abc import Callable, Iterable
 
 import pytest
 
-from dfo_apis.search.eval.cases import Case, load_cases
-from dfo_apis.search.eval.runner import build_request
+from dfo_apis.search.eval.corpus.cases import Case, load_cases
+from dfo_apis.search.eval.run.runner import build_request
 from dfo_apis.search.families.shape import ShapeDraft
 from dfo_apis.search.models.doors.request import (
     ResolveRequest,

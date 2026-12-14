@@ -27,7 +27,7 @@ from urllib.parse import urlparse
 
 import httpx
 
-from dfo_apis.search.eval.apis_auth import apis_auth
+from dfo_apis.search.eval.run.apis_auth import apis_auth
 
 # The replay headers `dfo_apis.search.service.traces.parser_replay` reads. The runner names them itself, since
 # importing the engine loads its settings, which a shell without them cannot.

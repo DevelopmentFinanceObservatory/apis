@@ -20,11 +20,11 @@ from pydantic_evals.reporting import EvaluationReport
 
 import dfo_apis.search.eval.sync as m
 import dfo_data_tools.release.serving.service as release_service
-from dfo_apis.search.eval.cases import load_case_files
 from dfo_apis.search.eval.checks.base import ScoreContext, WireSchema
-from dfo_apis.search.eval.corpus_dataset import SUITE, case_inputs
-from dfo_apis.search.eval.run_record import record_manifest, run_record
-from dfo_apis.search.eval.runner import CaseRun, Sample
+from dfo_apis.search.eval.corpus.cases import load_case_files
+from dfo_apis.search.eval.corpus.corpus_dataset import SUITE, case_inputs
+from dfo_apis.search.eval.run.run_record import record_manifest, run_record
+from dfo_apis.search.eval.run.runner import CaseRun, Sample
 from dfo_apis.search.models.doors.response import RESOLVE_RESPONSE_ADAPTER
 from dfo_apis.search.runtime.errors import GraphReadFailure
 from dfo_data_tools.indexes.binding.release import URI_ENV_VAR, current_release
@@ -514,7 +514,7 @@ def test_the_nightly_runs_under_the_release_main_opened(
         "dfo_data_tools.indexes.origin_catalogue.serving.service.get_catalogue_service",
         fake_catalogue_service,
     )
-    monkeypatch.setattr("dfo_apis.search.eval.live_clients.score_clients", _fake_score_clients)
+    monkeypatch.setattr("dfo_apis.search.eval.run.live_clients.score_clients", _fake_score_clients)
     _set_release_uri(monkeypatch, tmp_path, uri)
     bound = []
 

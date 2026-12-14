@@ -8,7 +8,7 @@
 # materialise permits, so it never runs on a schedule or a push. The default
 # target is the dfo-dev Cloud Run service `infra` defines. The script sends a
 # Cloud Run ID token minted for the target as the eval reader account
-# (dfo_apis.search.eval.apis_auth), which holds roles/run.invoker on the dev service
+# (dfo_apis.search.eval.run.apis_auth), which holds roles/run.invoker on the dev service
 # only, so another target refuses the run with 401 or 403.
 name: Datasets bench
 

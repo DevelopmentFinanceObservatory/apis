@@ -649,7 +649,7 @@ class NodeArcReads:
             raise self._deadline_error_cls(f"{DEADLINE_EXCEEDED_DETAIL}: {exc}") from exc
 
     def exists(self, dcid: str) -> bool:
-        """`True` if the node has any arcs. Duck-types `dfo_apis.search.eval.graph.
+        """`True` if the node has any arcs. Duck-types `dfo_apis.search.eval.run.graph.
         GraphClient`."""
         return self.node_arcs(dcid) is not None
 

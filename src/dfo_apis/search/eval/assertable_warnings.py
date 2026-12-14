@@ -13,7 +13,7 @@ from typing import get_args
 
 from dfo_spec_kit.registry import load_registry
 
-from dfo_apis.search.eval.cases import Case
+from dfo_apis.search.eval.corpus.cases import Case
 from dfo_apis.search.models.terms.vocab import EntryPath
 from dfo_apis.search.service.codes import WARNING_CODES
 

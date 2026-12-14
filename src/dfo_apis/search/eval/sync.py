@@ -11,7 +11,7 @@ any other error.
 
 ``python -m dfo_apis.search.eval.sync --nightly URL`` loads the app's schema and the served graph
 release, syncs the datasets, then runs every eligible case on the app at URL as the corpus
-dataset (``dfo_apis.search.eval.corpus_dataset``): one post per case, or ``repeat`` posts for a case
+dataset (``dfo_apis.search.eval.corpus.corpus_dataset``): one post per case, or ``repeat`` posts for a case
 that sets it. It scores each case's modal answer with the gate's checks and the derived
 ``answer`` check. Unlike the gate, which fails ``task_outcome`` and marks every other check
 n/a, it scores a case with a post that failed on infrastructure on the error body
@@ -25,7 +25,7 @@ failed on infrastructure is a known failure on a case whose `known_failure.check
 ``answer`` still fails through the other checks. Any crash exits 2, an unset
 ``GRAPH_RELEASE_URI`` or ``LANGFUSE_PROJECT_ID`` among them.
 
-The nightly's results become a ``dfo-evals`` run record (``dfo_apis.search.eval.run_record``): one
+The nightly's results become a ``dfo-evals`` run record (``dfo_apis.search.eval.run.run_record``): one
 trial per eligible case, scored by ``answer`` and tagged with its case file. With
 ``--records DIR`` the record is written under ``DIR/apis-search/<run id>/``. It is then
 pushed to Langfuse as one experiment in each case file's dataset, all under one run name,
@@ -90,14 +90,6 @@ from langfuse.api import DatasetStatus
 from langfuse.api.core.api_error import ApiError
 from pydantic_evals.reporting import EvaluationReport
 
-from dfo_apis.search.eval.apis_auth import apis_auth
-from dfo_apis.search.eval.cases import (
-    CHECK_NAMES,
-    DEFAULT_CORPUS_DIR,
-    Case,
-    expectation_hash,
-    load_case_files,
-)
 from dfo_apis.search.eval.checks.base import (
     ANSWER,
     CHECKS,
@@ -107,7 +99,14 @@ from dfo_apis.search.eval.checks.base import (
     WireSchema,
     score_with_answer,
 )
-from dfo_apis.search.eval.corpus_dataset import (
+from dfo_apis.search.eval.corpus.cases import (
+    CHECK_NAMES,
+    DEFAULT_CORPUS_DIR,
+    Case,
+    expectation_hash,
+    load_case_files,
+)
+from dfo_apis.search.eval.corpus.corpus_dataset import (
     SUITE,
     CaseInputs,
     CorpusCase,
@@ -115,12 +114,13 @@ from dfo_apis.search.eval.corpus_dataset import (
     corpus_dataset,
     corpus_digest,
 )
-from dfo_apis.search.eval.dataset import item_id_for_case
-from dfo_apis.search.eval.evaluate import evaluate_or_raise
-from dfo_apis.search.eval.evaluator import ScoredAnswer, SearchChecks, answer_is_infra
+from dfo_apis.search.eval.corpus.dataset import item_id_for_case
 from dfo_apis.search.eval.gate import Judgement, Observation, Outcome, exit_code, judge
-from dfo_apis.search.eval.run_record import parse_run_id, record_manifest, run_record
-from dfo_apis.search.eval.runner import (
+from dfo_apis.search.eval.run.apis_auth import apis_auth
+from dfo_apis.search.eval.run.evaluate import evaluate_or_raise
+from dfo_apis.search.eval.run.evaluator import ScoredAnswer, SearchChecks, answer_is_infra
+from dfo_apis.search.eval.run.run_record import parse_run_id, record_manifest, run_record
+from dfo_apis.search.eval.run.runner import (
     EVAL_HEADERS,
     SCHEMA_PATH,
     CaseRun,
@@ -625,7 +625,7 @@ def _run_nightly(
     release: Release,
 ) -> NightlyRun:
     """``nightly`` under the served origin catalogue and ``release``, with live clients."""
-    from dfo_apis.search.eval.live_clients import score_clients
+    from dfo_apis.search.eval.run.live_clients import score_clients
     from dfo_data_tools.indexes.binding.catalogue import bound_catalogue
     from dfo_data_tools.indexes.origin_catalogue.serving.service import get_catalogue_service
 

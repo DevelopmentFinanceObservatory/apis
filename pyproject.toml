@@ -32,11 +32,11 @@ eval = [
     # dfo_apis.search.eval runs the corpus as a Pydantic Evals dataset.
     "pydantic-evals>=2.77.0",
     "httpx",
-    # dfo_apis.search.eval.cases parses corpus/*.yaml and corpus/families/*.yaml;
+    # dfo_apis.search.eval.corpus.cases parses corpus/*.yaml and corpus/families/*.yaml;
     # scripts/eval_corpus.py checks them.
     "pyyaml",
     "jsonschema",
-    # dfo_apis.search.eval.apis_auth mints Cloud Run ID tokens for a deployed apis service.
+    # dfo_apis.search.eval.run.apis_auth mints Cloud Run ID tokens for a deployed apis service.
     # Impersonated ID token credentials post through google-auth's requests transport.
     "google-auth[requests]>=2.63.1",
 ]

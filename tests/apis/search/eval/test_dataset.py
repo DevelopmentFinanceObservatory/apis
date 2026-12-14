@@ -5,8 +5,8 @@ from typing import Any
 
 import pytest
 
-from dfo_apis.search.eval.cases import Case, Resubmit, validate_case
-from dfo_apis.search.eval.dataset import item_id_for_case, resubmit_identity
+from dfo_apis.search.eval.corpus.cases import Case, Resubmit, validate_case
+from dfo_apis.search.eval.corpus.dataset import item_id_for_case, resubmit_identity
 from dfo_apis.search.models.terms.grammar import BindingValue, GraphRef, Slot, SlotKey, SlotValue
 from dfo_apis.search.models.terms.identity import IdentityBindingValue
 

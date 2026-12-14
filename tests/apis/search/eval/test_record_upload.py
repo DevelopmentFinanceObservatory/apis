@@ -10,7 +10,7 @@ from dfo_evals.records import Run, write_run
 from google.api_core.exceptions import PreconditionFailed
 
 from dfo_apis.search.eval.record_upload import ObjectExistsError, upload_runs
-from dfo_apis.search.eval.run_record import record_manifest
+from dfo_apis.search.eval.run.run_record import record_manifest
 
 STARTED_AT = datetime(2026, 11, 26, 4, 17, tzinfo=UTC)
 

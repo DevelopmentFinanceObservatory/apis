@@ -4,8 +4,8 @@ from __future__ import annotations
 
 from typing import Any
 
-import dfo_apis.search.eval.live_clients as live_clients
-from dfo_apis.search.eval.live_clients import skills_index_snapshot
+import dfo_apis.search.eval.run.live_clients as live_clients
+from dfo_apis.search.eval.run.live_clients import skills_index_snapshot
 
 # Stand-in for the graph client: the patched build reads nothing from it.
 _GRAPH: Any = "graph-stub"

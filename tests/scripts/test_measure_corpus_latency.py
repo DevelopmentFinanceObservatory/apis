@@ -9,7 +9,7 @@ import sys
 import pytest
 
 import scripts.measure_corpus_latency as m
-from dfo_apis.search.eval.cases import Case, validate_case
+from dfo_apis.search.eval.corpus.cases import Case, validate_case
 from dfo_apis.search.models.doors.request import ResolveRequest
 from dfo_apis.search.models.doors.response import Resolution, ResolveResponse
 from tests.conftest import base_response, minimal_spec
