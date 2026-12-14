@@ -70,7 +70,7 @@ def _version(n: int, *, read_at: datetime, dataset_id: str = _DATASET, **fields)
         release="rel-20261201-001",
         facts={"rows_sha256": "5e0d", "coverage": {"rows": 34}},
         files={"csv": v2.RecordedFile(object_name=f"working/{n}.csv", bytes=1840, sha256="ab")},
-        **{"expires_at": read_at + timedelta(days=30), **fields},
+        **{"expires_at": read_at + timedelta(days=30), "release_read_at": _T0, **fields},
     )
 
 
@@ -139,6 +139,28 @@ def test_latest_version_moves_forward_only(store):
     assert moves == [True, False, True, True, False]
     assert latest is not None
     assert latest.latest_version == _cv(3)
+
+
+def test_latest_version_never_moves_to_an_older_release(store):
+    newer_release = _T0 + timedelta(days=1)
+    with store.transaction() as tx:
+        _dataset(tx)
+        # 1 claimed first under the newer release, 2 claimed later on an instance still
+        # serving the older one, 3 claimed later still under the newer release.
+        v2.insert_version(
+            tx, _version(1, read_at=_T0 + timedelta(hours=1), release_read_at=newer_release)
+        )
+        v2.insert_version(tx, _version(2, read_at=_T0 + timedelta(hours=2)))
+        v2.insert_version(
+            tx, _version(3, read_at=_T0 + timedelta(hours=3), release_read_at=newer_release)
+        )
+        moves = [
+            v2.advance_latest_version(tx, dataset_id=_DATASET, version_id=_cv(n)) for n in (1, 2, 3)
+        ]
+        latest = v2.get_dataset(tx, _DATASET)
+
+    assert moves == [True, False, True]
+    assert latest is not None and latest.latest_version == _cv(3)
 
 
 def test_a_later_read_publishing_concurrently_becomes_latest(store):
@@ -246,8 +268,12 @@ def test_a_withdrawal_is_recorded_once_and_kept(store):
     assert withdrawal is not None
     assert (withdrawal.withdrawn_by, withdrawal.replaced_by) == ("ops", _cv(2))
     if _RUNTIME:
-        with pytest.raises(pg8000.exceptions.DatabaseError), store.transaction() as tx:
-            tx.execute("DELETE FROM datasets.withdrawal")
+        for statement in (
+            "DELETE FROM datasets.withdrawal",
+            "UPDATE datasets.withdrawal SET reason = 'edited'",
+        ):
+            with pytest.raises(pg8000.exceptions.DatabaseError), store.transaction() as tx:
+                tx.execute(statement)
 
 
 def test_version_sources_and_id_map(store):

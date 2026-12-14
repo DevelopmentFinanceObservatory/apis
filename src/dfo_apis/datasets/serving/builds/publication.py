@@ -47,7 +47,8 @@ VERSION_LIFETIME = timedelta(days=30)
 @dataclass(frozen=True)
 class BuiltVersion:
     """What a v2 build hands to publication. `read_at` is when the build began reading its
-    sources under `release`, the bound graph release's id. `window_end` and
+    sources under `release`, the bound graph release's id, and `release_read_at` when that
+    release read the graph (its manifest's `read_timestamp`). `window_end` and
     `resolved_periods` are what a later `rebuild=cv_` reads under. `manifest` is the v1
     manifest facts the build described (`snapshot.manifest_facts_document`), which
     Presentation's v1 doors load the version from, and sits outside the `cv_` and `facts`."""
@@ -56,6 +57,7 @@ class BuiltVersion:
     version_id: str
     read_at: datetime
     release: str
+    release_read_at: datetime
     files: Mapping[FileFormat, RecordedFile]
     facts: Mapping[str, object]
     sources: Sequence[VersionSource]
@@ -206,6 +208,7 @@ def _write_version(tx: Transaction, *, built: BuiltVersion, now: datetime) -> tu
             built_at=now,
             read_at=built.read_at,
             release=built.release,
+            release_read_at=built.release_read_at,
             facts=built.facts,
             files=built.files,
             window_end=built.window_end,
