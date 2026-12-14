@@ -125,7 +125,17 @@ class Taxonomy(BaseModel, frozen=True):
             if (
                 current is None
                 or current.five_tuple != old.five_tuple
-                or current.members != old.members
+                or not old.members.items() <= current.members.items()
+                # A new member could elide a previously explicit value, including
+                # when several provenances now resolve to the same dataset.
+                or (
+                    current.members != old.members
+                    and (
+                        old.invariants
+                        or old.dataset_invariants
+                        or (current.members.keys() - old.members.keys()) & old.datasets
+                    )
+                )
                 or current.dataset_invariants != old.dataset_invariants
                 or current.invariants != old.invariants
                 or current.composite_sources != old.composite_sources
