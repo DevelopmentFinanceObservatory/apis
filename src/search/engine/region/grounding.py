@@ -11,40 +11,120 @@ import functools
 import logging
 from collections.abc import Callable, Collection, Mapping, Sequence
 from concurrent.futures import ThreadPoolExecutor
-from types import MappingProxyType
 from typing import TYPE_CHECKING, Final
 
-from code_index import LevelOption
-from code_index.members import offers_slot
-from code_index.party_kinds import PartySplit, party_split
-from code_index.shared import get_index
-from code_index.types import ANY_AXIS
-from dfo_platform.columns import plural_noun, role_noun
-from dfo_platform.executor import submit_with_context
-from dfo_platform.roles import GENERIC_ROLE_WORDING, residual_members_text, role_key_axis
-from materialise import GraphReader
-from materialise.roles import axis_noun, roles_by_axis
-from search.engine.bind import SlotBindingDraft, sole_option_properties
-from search.engine.clients.graph import EngineGraphClient
-from search.engine.clients.sdmx import EngineSdmxClient
-from search.engine.config import settings
-from search.engine.degraded_reads import fail_open_reads
-from search.engine.errors import (
-    EngineInputError,
-    GroundingMiss,
-    RoleEntityUnplaced,
+from dfo_apis.search.binding.bind import sole_option_properties
+from dfo_apis.search.families.series.facts import read_slot_taxonomy
+from dfo_apis.search.families.series.member_facts import ArcsMemberFacts, MemberFacts
+from dfo_apis.search.families.shape import (
+    ShapeDraft,
+    SlotKeyDraft,
+    entities_by_role,
+    is_role_bearing,
 )
-from search.engine.extract import DateRequest
-from search.engine.region.arcs import (
-    inapplicable_slots_from_member_facts,
-    unresolved_slots_from_member_facts,
+from dfo_apis.search.families.values.bound_values import (
+    RoleClassWalks,
+    elected_role_class_shape,
+    five_tuple_member_facts,
+    shape_population_arcs,
 )
-from search.engine.region.codes import (
+from dfo_apis.search.families.values.measure_election import (
+    entity_role_keys,
+    identity_query,
+    served_open_axes,
+    shape_query,
+    slot_expansions,
+)
+from dfo_apis.search.families.values.measure_families import (
+    index_carries_shape,
+)
+from dfo_apis.search.families.values.slot_drafts import SlotBindingDraft
+from dfo_apis.search.families.values.walked_members import (
+    WalkedMembers,
+    apply_declaration_version,
+    apply_slot_expansions,
+)
+from dfo_apis.search.models.doors.request import (
+    Operation,
+)
+from dfo_apis.search.models.parts.envelope import (
+    Warning,
+)
+from dfo_apis.search.models.parts.warning_codes import (
     ENTITY_LABEL_UNRESOLVED,
     MEMBERSHIP_UNVERIFIED,
     OPTION_COVERAGE_PROBE_FAILED,
     ROLE_DECLARATION_UNVERIFIED,
     ROLE_SCOPE_DEFAULTED,
+)
+from dfo_apis.search.models.spec.options import (
+    SlotOption,
+    SlotOptions,
+)
+from dfo_apis.search.models.spec.spec import (
+    NearestRealSpec,
+    Relaxation,
+    Spec,
+)
+from dfo_apis.search.models.terms.entity import (
+    Entity,
+    EntityRoleDirectional,
+    EntityRoleSubject,
+)
+from dfo_apis.search.models.terms.grammar import (
+    GraphRef,
+    ProvenanceRef,
+    RequestedWindow,
+    SlotValue,
+    TimeWindow,
+)
+from dfo_apis.search.models.terms.identity import (
+    IdentityUnitRequest,
+)
+from dfo_apis.search.models.terms.vocab import (
+    Confidence,
+    EntityRoleKey,
+)
+from dfo_apis.search.reading.model_reads.extracted import DateRequest
+from dfo_apis.search.render.observations import provenance_refs
+from dfo_apis.search.render.parts.role_scope_warning import (
+    NO_ROLE_NAMES,
+    AxisRoleNames,
+    role_scope_defaulted_base,
+    role_scope_defaulted_message,
+)
+from dfo_apis.search.retrieval.clients.graph import EngineGraphClient
+from dfo_apis.search.retrieval.clients.sdmx import EngineSdmxClient
+from dfo_apis.search.retrieval.materialise.standard import (
+    FacetBatch,
+    standard_option_coverage,
+    standard_resolve,
+)
+from dfo_apis.search.retrieval.plans.coverage import citable_source_ids
+from dfo_apis.search.retrieval.plans.elected_dataset import elected_datasets
+from dfo_apis.search.retrieval.units.unit_refs import unit_currency, unit_prices
+from dfo_apis.search.runtime.config import settings
+from dfo_apis.search.runtime.degraded_reads import fail_open_reads
+from dfo_apis.search.runtime.errors import (
+    EngineInputError,
+    GroundingMiss,
+    RoleEntityUnplaced,
+)
+from dfo_apis.search.scope.state import ScopeState
+from dfo_data_tools.indexes.code_index.model.shared import get_index
+from dfo_data_tools.indexes.code_index.model.types import ANY_AXIS, LevelOption
+from dfo_data_tools.indexes.code_index.views.members import offers_slot
+from dfo_data_tools.indexes.code_index.views.party_kinds import PartySplit, party_split
+from dfo_data_tools.materialise.reads.graph import GraphReader
+from dfo_data_tools.platform.runtime.executor import submit_with_context
+from dfo_data_tools.platform.vocabulary.declared_roles import roles_by_axis
+from dfo_data_tools.platform.vocabulary.roles import (
+    RoleAxis,
+    role_key_axis,
+)
+from search.engine.region.arcs import (
+    inapplicable_slots_from_member_facts,
+    unresolved_slots_from_member_facts,
 )
 from search.engine.region.decisions import detect_set_ref
 from search.engine.region.facets import answer_facet_dcids, answer_facets, cited_facets
@@ -53,36 +133,6 @@ from search.engine.region.refs import (
     _refs_present,
     _where_slot_refs,
     provenance_labels,
-)
-from search.engine.retrieval.bound_values import (
-    RoleClassWalks,
-    WalkedMembers,
-    apply_declaration_version,
-    apply_slot_expansions,
-    elected_role_class_shape,
-    entity_role_keys,
-    five_tuple_member_facts,
-    identity_query,
-    index_carries_shape,
-    served_open_axes,
-    shape_population_arcs,
-    shape_query,
-    slot_expansions,
-)
-from search.engine.retrieval.coverage import citable_source_ids
-from search.engine.retrieval.elected_dataset import elected_datasets
-from search.engine.retrieval.facts import read_slot_taxonomy
-from search.engine.retrieval.member_facts import ArcsMemberFacts, MemberFacts
-from search.engine.retrieval.standard import (
-    FacetBatch,
-    standard_option_coverage,
-    standard_resolve,
-)
-from search.engine.shape import (
-    ShapeDraft,
-    SlotKeyDraft,
-    entities_by_role,
-    is_role_bearing,
 )
 from search.engine.spec_build import (
     NamedGroup,
@@ -95,47 +145,19 @@ from search.engine.spec_build import (
     inapplicable_property_dcid,
     pair_slot_drafts,
 )
-from search.engine.unit.refs import unit_currency, unit_prices
-from search.models import (
-    Confidence,
-    Entity,
-    EntityRoleDirectional,
-    EntityRoleKey,
-    EntityRoleSubject,
-    GraphRef,
-    IdentityUnitRequest,
-    NearestRealSpec,
-    Operation,
-    ProvenanceRef,
-    Relaxation,
-    RequestedWindow,
-    RoleAxis,
-    SlotOption,
-    SlotOptions,
-    SlotValue,
-    Spec,
-    TimeWindow,
-    Warning,
-)
-from search.observations import provenance_refs
-from search.scope.state import ScopeState
 
 if TYPE_CHECKING:
-    from origin_catalogue import Catalogue
-    from search.engine.place import ConsultedPresence
+    from dfo_apis.search.families.places.place import ConsultedPresence
+    from dfo_apis.search.retrieval.materialise.results import Materialised
+    from dfo_apis.search.retrieval.materialise.role_scope import DiscoveredScope
+    from dfo_apis.search.retrieval.plans.plan_kinds import ReadPlan
+    from dfo_apis.search.scope.sources import SourceScope
+    from dfo_data_tools.indexes.origin_catalogue.serving.catalogue import Catalogue
+    from dfo_data_tools.indexes.series_coverage.shared import CoverageSnapshot
     from search.engine.region.place_context import PlaceContext, UnsettledPlace
     from search.engine.region.reading import ElectionFacts, ReadBinding
-    from search.engine.retrieval.read_plan import ReadPlan
-    from search.engine.retrieval.retrieve import Materialised
-    from search.engine.retrieval.role_scope import DiscoveredScope
-    from search.engine.source_scope import SourceScope
-    from series_coverage.shared import CoverageSnapshot
 
 logger = logging.getLogger(__name__)
-
-# role_scope_defaulted_message spells out this many bound entity labels at most.
-# Longer lists collapse to a count.
-_ROLE_SCOPE_MAX_NAMED_LABELS = 3
 
 # A request runs at most `SEARCH_MAX_VARIABLE_CONCURRENCY` (8) parts at once, and each part
 # has one worker for its label read, so 16 workers serve two requests at full fan-out.
@@ -147,7 +169,7 @@ _LABEL_POOL: Final = ThreadPoolExecutor(
 (`_ground_answer_lookup`). A label read still queued when the types read returns is
 cancelled and made on the calling thread, so a busy pool costs no more than the reads made
 one after the other. The offline engine tests replace it with one that runs each read as it
-is submitted (`tests/engine/conftest.py`)."""
+is submitted (`tests/apis/search/conftest.py`)."""
 
 type EntityRoleBindings = list[tuple[str, EntityRoleKey]]
 type EntityRoles = Mapping[str, EntityRoleKey] | EntityRoleBindings
@@ -301,23 +323,6 @@ def bound_opposite_role_dcids(discovered: DiscoveredScope, roles: EntityRoles) -
     return list(dict.fromkeys(dcid for dcid, role in role_bindings(roles) if role == opposite_role))
 
 
-type AxisRoleNames = Mapping[str, str]
-"""The graph role an answer's StatVars declare on each flow axis, such as
-`financingExtender` on origin for IATI, by whose noun a `role_scope_defaulted` warning names
-the axis, as the frame's column for the role is named."""
-
-NO_ROLE_NAMES: AxisRoleNames = MappingProxyType({})
-"""No role on either axis: each warning names the axis by its generic noun."""
-
-
-def _role_noun(axis: EntityRoleKey, role_names: AxisRoleNames) -> str:
-    """The noun of the role `role_names` uses on `axis`, the one its frame column is named
-    by (`dfo_platform.columns.role_noun`), such as "agency" for `financingExtender`, or the
-    axis's generic noun where `role_names` has no role on it."""
-    role = role_names.get(axis)
-    return axis_noun(axis) if role is None else role_noun(role)
-
-
 def axis_role_names(mat: Materialised) -> AxisRoleNames:
     """The role `mat`'s statistical variables declare on each flow axis, read from the first of them with
     member facts (elected members share one role signature), with the discovered scope's
@@ -333,82 +338,6 @@ def axis_role_names(mat: Materialised) -> AxisRoleNames:
     if mat.discovered_scope is not None:
         names[mat.discovered_scope.axis] = mat.discovered_scope.role_name
     return names
-
-
-def _role_scope_axis_clause(axis: EntityRoleKey, role_names: AxisRoleNames) -> str:
-    """The clause opening every `role_scope_defaulted` warning on `axis`."""
-    return f"No {_role_noun(axis, role_names)} was named"
-
-
-def _role_scope_defaulted_base(axis: EntityRoleKey, role_names: AxisRoleNames) -> str:
-    clause = _role_scope_axis_clause(axis, role_names)
-    return f"{clause}, so the answer covers every {_role_noun(axis, role_names)} with data"
-
-
-def _role_scope_counted_base(
-    axis: EntityRoleKey, member_count: int, residual_count: int, role_names: AxisRoleNames
-) -> str:
-    """The clause of a `role_scope_defaulted` warning on `axis` that states `member_count`
-    members, `residual_count` of them residual: the parties, then the residual members by
-    side (`residual_members_text`), and the residual members alone on a side with no party."""
-    noun = _role_noun(axis, role_names)
-    parties = member_count - residual_count
-    counted = {1: f"the one {noun}", 2: f"both {plural_noun(noun)}"}.get(
-        parties, f"all {parties} {plural_noun(noun)}"
-    )
-    if residual_count:
-        residual_axis: RoleAxis = "destination" if axis == "destination" else "origin"
-        residual_noun = dataclasses.replace(
-            GENERIC_ROLE_WORDING.noun(residual_axis), singular=noun, plural=plural_noun(noun)
-        )
-        residuals = residual_members_text(residual_axis, residual_count, residual_noun)
-        counted = f"{counted} and {residuals}" if parties else residuals
-    clause = _role_scope_axis_clause(axis, role_names)
-    return f"{clause}, so the answer covers {counted} with data"
-
-
-def role_scope_defaulted_message(
-    axis: EntityRoleKey,
-    *,
-    member_count: int | None,
-    residual_count: int = 0,
-    bound_dcids: Sequence[str],
-    label_of: Callable[[Sequence[str]], Sequence[str]],
-    role_names: AxisRoleNames = NO_ROLE_NAMES,
-) -> str:
-    """Build the defaulted-scope warning on open `axis` with member count and any bound
-    opposite-role entities, naming each axis by the noun of the role `role_names` uses on
-    it (`axis_role_names`), the noun its frame column is named by.
-
-    `member_count` is how many members of the open axis the materialised read plan serves
-    (`Materialised.scope_member_dcids`, split by `code_index.party_kinds.party_split`), totals left out,
-    and `residual_count` how many of them are residual members, which the warning names
-    apart from the parties. `member_count` is None for a
-    response whose answers serve different members, which the warning then counts as every
-    member with data. Use `from` when
-    destination is discovered, otherwise `to`. Spell out up to three labels. For four or
-    more, report the count and opposite-axis noun without label lookup. `label_of` returns
-    labels in the input order.
-    """
-    if member_count is None:
-        base = _role_scope_defaulted_base(axis, role_names)
-    else:
-        base = _role_scope_counted_base(axis, member_count, residual_count, role_names)
-    if not bound_dcids:
-        return f"{base}."
-    preposition = "from" if axis == "destination" else "to"
-    if len(bound_dcids) > _ROLE_SCOPE_MAX_NAMED_LABELS:
-        opposite: EntityRoleKey = "origin" if axis == "destination" else "destination"
-        named = f"any of the {len(bound_dcids)} {plural_noun(_role_noun(opposite, role_names))}"
-    else:
-        labels = label_of(bound_dcids)
-        if len(labels) == 1:
-            named = labels[0]
-        elif len(labels) == 2:
-            named = f"{labels[0]} or {labels[1]}"
-        else:
-            named = f"{', '.join(labels[:-1])}, or {labels[-1]}"
-    return f"{base} {preposition} {named}."
 
 
 def role_scope_defaulted_warning(axis: EntityRoleKey, message: str) -> Warning:
@@ -428,7 +357,7 @@ def role_scope_defaulted_message_for_axis(
 
     This path has no discovered scope or member count.
     """
-    return f"{_role_scope_defaulted_base(axis, role_names)}."
+    return f"{role_scope_defaulted_base(axis, role_names)}."
 
 
 def memoised_labels(
@@ -461,7 +390,7 @@ def role_scope_defaulted_warnings(
     A discovered scope reports how many parties the answer serves (`members`, by default
     `mat.scope_member_dcids`, those of the materialised read plan), leaving out the totals
     the code index declares in the datasets of `mat.sv_dcids` as the role's
-    `RoleAxisFact.member_count` does (`code_index.party_kinds.party_split`), naming its residual members
+    `RoleAxisFact.member_count` does (`dfo_data_tools.indexes.code_index.views.party_kinds.party_split`), naming its residual members
     apart, or with `state_count`
     false every member with data, and any bound opposite-role entities. A second open axis
     adds an unqualified warning. A bound
@@ -521,7 +450,7 @@ def _scope_party_split(
     mat: Materialised, members: Collection[str] | None, *, role: str
 ) -> PartySplit:
     """`members`, the members of the open `role`, as the warning counts them: split into
-    parties and residual members by `code_index.party_kinds.party_split` on the role's axis
+    parties and residual members by `dfo_data_tools.indexes.code_index.views.party_kinds.party_split` on the role's axis
     (`role_key_axis`), read in the datasets that publish `mat`'s statistical variables, totals left
     out."""
     index = get_index()
@@ -642,7 +571,7 @@ def check_breakdown_settled(shape: ShapeDraft, walked: WalkedMembers | None, spe
 
 def membership_unverified_warning() -> Warning:
     """Describe an answer that reads recalled members the mint's member walk did not settle
-    (`bound_values.MembershipAuthority`)."""
+    (`walked_members.MembershipAuthority`)."""
     return Warning(
         code=MEMBERSHIP_UNVERIFIED,
         severity="warn",
@@ -711,7 +640,7 @@ def _ground_answer_lookup(
     the lookup.
     A slot gets an index-sourced menu only when a dataset that can serve the family
     `bindings`, the roles' keys and `open_axes` state publishes a row including its property
-    (`code_index.members.offers_slot`), so a table without the slot's code system does not offer any
+    (`dfo_data_tools.indexes.code_index.views.members.offers_slot`), so a table without the slot's code system does not offer any
     menu when it is the one that serves.
     Sources are the citable provenance ids of the facets `plan` serves (`cited_facets`), and
     the methods and units `facets.answer_facets` reports join the batch
@@ -1273,7 +1202,7 @@ def _relaxations_presence(
     covered and none it consults unsettled (`ConsultedPresence.lacks`), `ctx.presence` itself. A
     read lost to `degraded_reads.LOST_READ_ERRORS` leaves `ctx.presence`, and a relaxation whose
     members it lacks yields no suggestion. Any other error propagates."""
-    from search.engine.place import read_default_presence
+    from dfo_apis.search.families.places.place import read_default_presence
     from search.engine.region.state import taker_stat_vars
 
     presence = ctx.presence
@@ -1333,6 +1262,8 @@ def _relaxed_binding_suggestion(
     the suggestion's places. This optional no-data probe fails open and leaves the
     resolved response intact.
     """
+    from dfo_apis.search.retrieval.materialise.results import Materialised
+    from dfo_apis.search.retrieval.materialise.role_resolve import graph_confirm_resolve
     from search.engine.region.place_context import settle_sets, settled_shape, with_where
     from search.engine.region.reading import (
         ElectedReads,
@@ -1340,8 +1271,6 @@ def _relaxed_binding_suggestion(
         named_entity_data,
         roles_read,
     )
-    from search.engine.retrieval.retrieve import Materialised
-    from search.engine.retrieval.role_resolve import graph_confirm_resolve
 
     ground_warnings: list[Warning] | None = None
     probe_warning: Warning | None = None

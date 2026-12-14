@@ -1,10 +1,10 @@
 """Record the graph `description` of every World Bank WDI and IDS StatVar.
 
-`description.world_bank.world_bank_definition` cuts the series code the WDI import appends to
+`dfo_data_tools.description.words.world_bank.world_bank_definition` cuts the series code the WDI import appends to
 each World Development Indicators description, and gives International Debt Statistics
 StatVars, whose descriptions are series titles, no definition. The test in
-`tests/description/test_world_bank.py` checks it against every description this script
-records, in `tests/description/fixtures/world_bank_descriptions.json.gz`:
+`tests/data_tools/description/words/test_world_bank.py` checks it against every description this script
+records, in `tests/data_tools/description/fixtures/world_bank_descriptions.json.gz`:
 
 - `wdi`: every StatVar in the `worldBank/` namespace, which holds no provenance of its own;
 - `ids`: every StatVar of `provenance/WorldBankInternationalDebtStatistics`.
@@ -27,14 +27,18 @@ import os
 import sys
 from pathlib import Path
 
-from dc_graph import GraphClient
-from dc_graph.client import NODE_PATH
-from description.world_bank import WORLD_BANK_NAMESPACE
-from origin_catalogue.graph import DUPLICATE_LONE_NODE_READS_ENV, duplicate_lone_node_reads_from_env
+from dfo_data_tools.datacommons.graph.client import GraphClient
+from dfo_data_tools.datacommons.graph.transport import NODE_PATH
+from dfo_data_tools.description.words.world_bank import WORLD_BANK_NAMESPACE
+from dfo_data_tools.indexes.origin_catalogue.serving.graph_options import (
+    DUPLICATE_LONE_NODE_READS_ENV,
+    duplicate_lone_node_reads_from_env,
+)
 
 _FIXTURE = (
     Path(__file__).resolve().parents[1]
     / "tests"
+    / "data_tools"
     / "description"
     / "fixtures"
     / "world_bank_descriptions.json.gz"

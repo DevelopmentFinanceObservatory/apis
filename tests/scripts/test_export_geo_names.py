@@ -8,7 +8,7 @@ import json
 
 import pytest
 
-from entity_resolution import pack
+from dfo_data_tools.indexes.entity_resolution.pack import pack
 from scripts.export_geo_names import export_geo_names
 
 

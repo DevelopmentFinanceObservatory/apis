@@ -6,7 +6,7 @@ catalogue or declined answer it reads ``scope.place.ref`` when the case sets
 ``scope_place``, where null asserts the answer names no place.
 
 A body with no ``kind`` that includes a string ``code`` and an integer ``status`` is an RFC
-9457 problem document (``dfo_platform.ProblemDetails``), the answer a door gives when it
+9457 problem document (``dfo_data_tools.platform.wire.problem.ProblemDetails``), the answer a door gives when it
 refuses the request. Its kind is ``problem`` and its ``code`` is compared with the case's
 ``problem.code``. The problem document is the platform's contract, outside the Search
 response schema, so its ``code`` is read without a schema lookup.
