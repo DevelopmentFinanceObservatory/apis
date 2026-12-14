@@ -1,8 +1,15 @@
 """Production switch for the shared Search memo."""
 
 import unicodedata
+from collections.abc import Callable
+from contextvars import ContextVar
+from datetime import date
 
 from pydantic_settings import BaseSettings, SettingsConfigDict
+
+# Shared membership readers can depend on the precise day even if no date
+# appears in the question. The calling resolve records that dependency.
+membership_day: ContextVar[Callable[[], date] | None] = ContextVar("membership_day", default=None)
 
 
 class _Settings(BaseSettings):

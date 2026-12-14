@@ -319,7 +319,7 @@ async def _generate_structured[SchemaT: BaseModel](
     including test doubles, run directly and cancellation stops their request.
     """
     request = durable_memo.current()
-    if not isinstance(llm, LLM) or llm._memo is None or (request and request.failed):
+    if not isinstance(llm, LLM) or llm._memo is None or (request and not request.can_share):
         answer, usage = await llm.generate_structured(prompt=prompt, system=system, schema=schema)
         return Sampled(answer, usage, None)
 
@@ -329,7 +329,7 @@ async def _generate_structured[SchemaT: BaseModel](
 
     if request is not None:
         # Keep a sample from an older provider revision out of a new pair.
-        key = f"versioned:{request.generation}:{request.versions.get(llm._model, '')}:{key}"
+        key = f"versioned:{request.local_generation}:{request.versions.get(llm._model, '')}:{key}"
     stored, lease = await memo.acquire(key)
     if stored is not None:
         logger.info("LLM memo hit: schema=%s", schema.__name__)
@@ -378,15 +378,24 @@ async def _lead[SchemaT: BaseModel](
     followers. The orphan callback cancels it when the last holder leaves.
     """
 
+    request = durable_memo.current()
+    generation = request.local_generation if request is not None else None
+
     async def publish(text: str, live_s: float, version: str) -> None:
         # Preserve the caller's outcome if memo publication fails.
         try:
             # Followers did not see the provider reply. Pass its revision on
             # with the sample, including when both joined before the first reply.
-            if durable_memo.current() is not None:
+            if request is not None:
                 text = version + "\0" + text
             payload = memo_value(text, live_s=live_s)
-            await memo.publish(lease, payload, size=len(payload))
+            await memo.publish(
+                lease,
+                payload,
+                size=len(payload),
+                storable=request is None
+                or (request.can_share and request.local_generation == generation),
+            )
         except BaseException:
             logger.exception(
                 "LLM memo publish failed after a successful fetch; serving "

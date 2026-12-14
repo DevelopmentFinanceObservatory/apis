@@ -381,6 +381,7 @@ class CacheScope:
         origin = current_catalogue()
         self._local = (
             cache is not None
+            and not (cache.durable is not None and cache.durable.offline)
             and config.settings().response_cache_enabled
             and request.input.kind in ("raw_text", "parsed")
         )
@@ -504,7 +505,6 @@ class CacheScope:
         if self.durable is not None:
             value = await self.durable.load()
             assert self._scope is not None
-            self._scope["purge_generation"] = self.durable.generation
             self._scope["versions"] = self.durable.versions.copy()
             if value is not None:
                 try:
@@ -518,8 +518,11 @@ class CacheScope:
                     self._outcome = "hit memo"
                     hit.diagnostics.engine_build = self._build_commit
                     return hit
-            if self.durable.failed:
+            if not self.durable.can_share:
                 return None
+            # While PostgreSQL is unreachable, identical requests may join the
+            # same flight. Its key is disjoint from every known purge generation.
+            self._scope["purge_generation"] = self.durable.local_generation
         if not self._local:
             return None
         assert self._scope is not None
@@ -605,7 +608,7 @@ class CacheScope:
         if self.durable is not None:
             # Extraction may have detected a revision change. Never join
             # a layer-2 flight that began under the previous model.
-            if self.durable.failed or self.durable.versions != self.durable.known_versions():
+            if not self._can_share():
                 return None
             self._scope["versions"] = self.durable.versions.copy()
         signals = compute_layer2_signals(
@@ -865,6 +868,17 @@ class CacheScope:
             skills_index_incomplete=self._skills_index_incomplete,
         )
 
+    def _can_share(self) -> bool:
+        """A flight cannot cross a provider change or a change in database availability."""
+        if self.durable is None:
+            return True
+        assert self._scope is not None
+        return (
+            self.durable.can_share
+            and self.durable.local_generation == self._scope.get("purge_generation")
+            and self.durable.versions == self.durable.known_versions()
+        )
+
     async def _publish(self, *, layer: Literal[1, 2], final: _Final) -> None:
         """Publish `final` to this request's lease on `layer`, if it has one.
 
@@ -897,6 +911,9 @@ class CacheScope:
             # No lease means this request cannot publish a cache entry on this layer.
             return
         try:
+            if not self._can_share():
+                await self._abandon_leases()
+                return
             if layer == 2 and self._unkeyed_words():
                 # The answer used text absent from the key. Followers rerun with their wording.
                 self._layer2_lease = None
@@ -908,6 +925,8 @@ class CacheScope:
                 entry,
                 size,
                 storable=final.storable
+                # Without a purge generation we can only serve current waiters.
+                and (self.durable is None or not self.durable.unavailable)
                 and (layer == 2 or (self._reading_agreed() and not self._route_unsettled)),
                 timed_out=final.timed_out,
                 degraded_leg=final.degraded_leg,

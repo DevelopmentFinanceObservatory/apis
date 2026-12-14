@@ -40,12 +40,40 @@ class _StaleObservation(Exception):
 def _observe(tx: Transaction, versions: dict[str, str], expected: dict[str, str]) -> None:
     if not versions:
         return
+    requested = json.dumps({_model_key(k): v for k, v in versions.items()})
+    # Use a shared lock through publication when every revision can cover
+    # a new seven-day answer. Decide for the whole set before taking any
+    # locks, so a refresh never needs to upgrade a partial set of locks.
+    locked = tx.fetch_all(
+        """
+        WITH ready AS MATERIALIZED (
+            SELECT m.key_hash, m.payload, m.expires_at
+              FROM jsonb_each_text(%s::jsonb) wanted
+              JOIN datasets.memo m ON m.key_hash = wanted.key
+             WHERE m.kind = 'model' AND m.payload = convert_to(wanted.value, 'UTF8')
+               AND m.expires_at >= now() + interval '168 hours'
+        )
+        SELECT m.payload = ready.payload AND m.expires_at >= ready.expires_at AS valid
+          FROM datasets.memo m JOIN ready USING (key_hash)
+         WHERE (SELECT count(*) FROM ready) = %s
+         ORDER BY m.key_hash FOR SHARE OF m
+        """,
+        (requested, len(versions)),
+    )
+    if locked:
+        # A concurrent revision change can commit while FOR SHARE waits.
+        if len(locked) != len(versions) or not all(row["valid"] for row in locked):
+            raise _StaleObservation
+        return
+
+    # Only question-free model metadata gets a day of headroom. It needs
+    # renewal at most once a day while the provider revision stays fixed.
     # Acquire row locks in the same order across overlapping model sets.
     # ON CONFLICT rechecks the winner's value after waiting for its commit.
     changed = tx.fetch_all(
         """
-        INSERT INTO datasets.memo (key_hash, kind, payload, datasets, versions_hash)
-        SELECT key, 'model', convert_to(value, 'UTF8'), '{}', ''
+        INSERT INTO datasets.memo (key_hash, kind, payload, datasets, versions_hash, expires_at)
+        SELECT key, 'model', convert_to(value, 'UTF8'), '{}', '', now() + interval '192 hours'
           FROM jsonb_each_text(%s::jsonb)
          ORDER BY key
         ON CONFLICT (key_hash) DO UPDATE
@@ -59,7 +87,7 @@ def _observe(tx: Transaction, versions: dict[str, str], expected: dict[str, str]
         RETURNING 1
         """,
         (
-            json.dumps({_model_key(k): v for k, v in versions.items()}),
+            requested,
             json.dumps({_model_key(k): v for k, v in expected.items()}),
         ),
     )

@@ -1,14 +1,19 @@
 """Cold processes share only the adapter, never local caches or model clients."""
 
 import asyncio
+from functools import partial
 
 import pytest
 
 from dfo_apis.search.runtime.durable_memo import Memo, MemoRequest
 from dfo_apis.search.runtime.extraction_store import MemoryExtractionStore
 from dfo_apis.search.runtime.response_cache import ResponseCache
+from dfo_data_tools.platform.generation.fake import FakeGeneration
 from dfo_data_tools.platform.telemetry.request_metrics import RequestMetrics, current_metrics
-from tests.apis.search.test_response_cache_e2e import QUERY_A, _run, _SeededLLM, make_request
+from tests.apis.search.test_response_cache_e2e import QUERY_A, _SeededLLM, make_request
+from tests.apis.search.test_response_cache_e2e import _run as run_resolve
+
+_run = partial(run_resolve, generation=FakeGeneration(token="gen-a"))
 
 
 class Rows:
@@ -129,7 +134,7 @@ def test_cut_read_cannot_publish_an_answer(monkeypatch: pytest.MonkeyPatch) -> N
 
     rows = Rows()
     cache = ResponseCache()
-    cache.durable = Memo(rows)
+    cache.durable = Memo(rows, offline=True)
     fired = _cut_withheld_re_read(monkeypatch)
     _buffered(cache)
     assert fired == ["withheld re-read"]
@@ -148,7 +153,7 @@ def test_stream_replays_only_after_done() -> None:
 
     def stream(close_after=None, *, graph=None):
         cache = ResponseCache()
-        cache.durable = Memo(rows)
+        cache.durable = Memo(rows, offline=True)
         return offline_events(
             request,
             response_cache=cache,
@@ -284,5 +289,79 @@ def test_shadow_finishing_before_publication_cannot_change_answer_key() -> None:
         assert rows.versions == {"served": "gemini-revision"}
         peer = MemoRequest(Memo(rows), scope, QUERY_A, "2026-12-13")
         assert await peer.load() == b"{}"
+
+    asyncio.run(run())
+
+
+def test_mixer_refresh_or_unknown_stamp_never_reuses_previous_answer():
+    rows = Rows()
+    generation = FakeGeneration(token="a")
+
+    def calls():
+        cache = ResponseCache()
+        cache.durable = Memo(rows)
+        llm = _SeededLLM(disagreeing=None, store=MemoryExtractionStore(max_bytes=1000000))
+        run_resolve(make_request(QUERY_A), llm=llm, cache=cache, generation=generation)
+        return len(llm.extraction_seeds)
+
+    assert calls() == 2
+    assert calls() == 0
+    generation.advance("b")
+    assert calls() == 2
+    assert calls() == 0
+    before = len(rows.writes)
+    generation.set_unknown()
+    assert calls() == calls() == 2
+    generation.advance("b+c")
+    assert calls() == calls() == 2
+    assert len(rows.writes) == before
+
+
+def test_overlapping_resolve_cannot_relabel_an_old_reading():
+    async def run():
+        rows = Rows()
+        app = Memo(rows)
+
+        def request():
+            return MemoRequest(app, {"model": "engine"}, QUERY_A, "2026-12-13")
+
+        seed = request()
+        seed.note_model("engine", "v1")
+        seed.stage_reading("extract", b"v1")
+        await seed.publish(None)
+        slow = request()
+        assert await slow.reading("extract") == b"v1"
+        fast = request()
+        assert await fast.load() is None
+        fast.note_model("engine", "v2")
+        await fast.publish(None)
+        assert app.versions == rows.versions == {"engine": "v2"}
+        slow.note_model("engine", "v2")
+        slow.stage_reading("another", b"mixed")
+        await slow.publish(b"{}")
+        assert slow.mixed and slow.versions == {"engine": "v1"}
+        assert len(rows.writes) == 1
+        assert await request().load() is None
+
+    asyncio.run(run())
+
+
+def test_latest_memberships_read_the_pinned_day_even_for_undated_extraction():
+    from datetime import date
+
+    from dfo_apis.search.runtime.durable_memo import active_request
+    from dfo_apis.search.scope.axes.provider import IdentityWindowLatest, window_days
+
+    async def run():
+        rows = Rows()
+        req = MemoRequest(Memo(rows), {}, QUERY_A, "2026-12-30", dated=False)
+        token = active_request.set(req)
+        try:
+            assert window_days(IdentityWindowLatest()) == (date(2026, 12, 30),) * 2
+        finally:
+            active_request.reset(token)
+        await req.publish(b"{}")
+        assert await req.load() == b"{}"
+        assert await MemoRequest(Memo(rows), {}, QUERY_A, "2026-12-31").load() is None
 
     asyncio.run(run())

@@ -10,11 +10,11 @@ from dfo_apis.search.runtime.durable_memo import Memo, current
 from dfo_apis.search.runtime.extraction_store import MemoryExtractionStore
 from dfo_apis.search.runtime.response_cache import ResponseCache
 from dfo_apis.stores.database.answer_memo import AnswerMemo
+from tests.apis.search.test_durable_memo import _run
 from tests.apis.search.test_response_cache_e2e import (
     QUERY_A,
     QUERY_B,
     AliasedLLM,
-    _run,
     _SeededLLM,
     make_request,
 )

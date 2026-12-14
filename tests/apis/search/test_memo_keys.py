@@ -45,8 +45,7 @@ def test_undated_answer_survives_new_image_day_and_equivalent_release() -> None:
         assert first == _key(
             _scope(
                 build_commit="other",
-                graph_generation="other",
-                today="2027-01-01",
+                today="2026-09-21",
                 coverage_stamp="other",
                 seed=2,
             ),
@@ -133,3 +132,23 @@ def test_restoring_router_credentials_moves_only_routed_entries(monkeypatch) -> 
     assert plain == _key(_scope())
     set_key("replacement")
     assert available == _key(scope, route=True)
+
+
+@pytest.mark.parametrize("reading", [None, "extract"])
+def test_mixer_and_clock_change_independently_of_the_bound_views(reading):
+    first = _key(_scope(), reading=reading)
+    assert first != _key(_scope(graph_generation="gen-b"), reading=reading)
+    assert first != _key(_scope(today="2027-01-01"), reading=reading)
+    assert first == _key(_scope(graph_generation="gen-a@other-build"), reading=reading)
+
+
+def test_stage_policy_and_postprocessing_move_keys_without_a_version_bump(monkeypatch, tmp_path):
+    module = tmp_path / "postprocess.py"
+    module.write_text("def choose(values): return values[0]")
+    monkeypatch.setattr(memo_keys, "engine_digest", lambda: memo_keys._source_digest((tmp_path,)))
+    first = _key(_scope())
+    module.write_text("def choose(values): return values[-1]")
+    changed = _key(_scope())
+    assert first != changed
+    monkeypatch.setitem(memo_keys.STAGE_THINKING_LEVELS, "extract", "high")
+    assert _key(_scope()) != changed

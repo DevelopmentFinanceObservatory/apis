@@ -85,6 +85,7 @@ from dfo_data_tools.materialise.reads import place_scope
 from dfo_data_tools.materialise.reads.graph import GraphReader
 from dfo_data_tools.platform.generation.protocol import GenerationProvider
 from dfo_data_tools.platform.generation.provider import UNKNOWN_GENERATION
+from dfo_data_tools.platform.memo import membership_day
 from dfo_data_tools.platform.runtime.build import build_commit
 from dfo_data_tools.platform.runtime.executor import submit_with_context
 from dfo_data_tools.platform.telemetry.request_metrics import current_metrics
@@ -968,6 +969,7 @@ async def _resolve_pipeline_events(
         if include_skills:
             scope.durable.scope["skills"] = scope.durable.memo.skills_digest(skills_index)
     token = active_request.set(scope.durable)
+    clock_token = membership_day.set(scope.durable.clock_day if scope.durable else None)
     try:
         if isinstance(inp, RawTextInput):
             # Key the first lookup by raw query string. A hit skips extraction and binding.
@@ -1047,6 +1049,7 @@ async def _resolve_pipeline_events(
                     )
                 yield ev
     finally:
+        membership_day.reset(clock_token)
         active_request.reset(token)
         record.cache = scope.outcome
         record.extraction_agreed = scope.extraction_agreed

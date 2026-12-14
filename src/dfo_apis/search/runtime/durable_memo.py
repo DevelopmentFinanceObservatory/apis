@@ -7,9 +7,11 @@ import hashlib
 import json
 import logging
 import re
+import uuid
 from collections.abc import Mapping
 from contextvars import ContextVar
 from dataclasses import asdict, dataclass, field
+from datetime import date
 from time import monotonic
 from typing import Literal, Protocol
 
@@ -18,6 +20,7 @@ from pydantic import BaseModel
 
 from dfo_data_tools.indexes.binding.release import bound_release_or_none
 from dfo_data_tools.indexes.skills_index.types import SkillsIndex
+from dfo_data_tools.platform.generation.stamp import UNKNOWN_KEY
 from dfo_data_tools.platform.memo import normalise_query
 from dfo_data_tools.platform.telemetry.request_metrics import current_metrics
 
@@ -59,10 +62,24 @@ class Memo:
     store: Store
     versions: dict[str, str] = field(default_factory=dict)
 
+    offline: bool = False
     failures: int = 0
+    _retry_at: float = 0.0
+    _epoch: str | None = None
     timeout: float = 0.1
     _skills: SkillsIndex | None = None
     _digest: str | None = None
+
+    def outage(self) -> str | None:
+        """During a short backoff, single-flight requests without another database wait."""
+        return self._epoch if monotonic() < self._retry_at else None
+
+    def back_off(self) -> str:
+        if self.outage() is None:
+            self._epoch = uuid.uuid4().hex
+            self._retry_at = monotonic() + 1.0
+        assert self._epoch is not None
+        return self._epoch
 
     def skills_digest(self, index: SkillsIndex | None) -> str | None:
         if index is None:
@@ -75,6 +92,11 @@ class Memo:
 
     def start(self, material: dict | None, *, query: str, today: str) -> MemoRequest | None:
         if material is None:
+            return None
+        # A stale stamp or split traffic cannot identify the mixer that served a
+        # value. Only a fixed, network-free bank can safely lack a live token.
+        token = material["graph_generation"]
+        if not self.offline and (not token or token == UNKNOWN_KEY or "+" in token):
             return None
         release = bound_release_or_none()
         if release is not None:
@@ -95,14 +117,34 @@ class MemoRequest:
     query: str
     today: str
     dated: bool = True
+    read_day: bool = False
     versions: dict[str, str] = field(default_factory=dict)
     pending: dict[str, bytes] = field(default_factory=dict)
     failed: bool = False
+    mixed: bool = False
+    outage_epoch: str | None = None
     generation: int | None = None
 
     @property
     def year(self) -> int:
         return int(self.today[:4])
+
+    @property
+    def unavailable(self) -> bool:
+        return self.outage_epoch is not None
+
+    @property
+    def local_generation(self) -> int | str | None:
+        return self.outage_epoch if self.unavailable else self.generation
+
+    @property
+    def can_share(self) -> bool:
+        return not self.mixed and (not self.failed or self.unavailable)
+
+    def clock_day(self) -> date:
+        """A reader of current membership depends on the full UTC date."""
+        self.read_day = True
+        return date.fromisoformat(self.today)
 
     def fault(self) -> None:
         self.failed = True
@@ -136,19 +178,25 @@ class MemoRequest:
     def note_model(self, model: str, version: str, *, cached: bool = False) -> None:
         if not version:
             return
+        # Pin the first revision the request consumed. A concurrent caller can
+        # advance the process cache while an earlier extraction is still in use.
+        pinned = self.versions.get(model)
         known = self.memo.versions.get(model)
-        if known not in (None, version) and (cached or known != self._initial.get(model)):
-            self.failed = True
+        if pinned not in (None, version) or known not in (None, version):
+            self.failed = self.mixed = True
+        if self.unavailable:
+            if self._observed.setdefault(model, version) != version:
+                self.failed = self.mixed = True
             return
-        if known is not None and known != version:
-            # This run may already have consumed a reading from the previous model.
-            self.failed = True
-        self.memo.versions[model] = self.versions[model] = version
+        if known not in (None, version) and (cached or known != self._initial.get(model)):
+            return
         if not cached:
             self._observed[model] = version
+        self.memo.versions[model] = version
+        if pinned is None:
+            self.versions[model] = version
 
     def _key(self, reading: str | None, day: str | None, versions: dict[str, str]) -> str:
-
         return memo_key(
             scope=self.scope,
             query=self.query,
@@ -166,6 +214,11 @@ class MemoRequest:
         started = monotonic()
         result = "miss"
         try:
+            if (epoch := self.memo.outage()) is not None:
+                self.failed = True
+                self.outage_epoch = epoch
+                result = "fault"
+                return None
             # The version returned by the provider is unknown to a cold instance.
             # Locate by configured inputs, then verify the full key before decoding.
             keys = tuple(self._key(reading, day, {}) for day in (None, self.today))
@@ -207,6 +260,8 @@ class MemoRequest:
             return None
         except Exception:
             self.fault()
+            if not self.memo.offline:
+                self.outage_epoch = self.memo.back_off()
             result = "fault"
             _log.warning("Memo read failed, continuing without the memo")
             return None
@@ -225,7 +280,9 @@ class MemoRequest:
         self.pending[key] = payload
 
     async def publish(self, answer: bytes | None) -> None:
-        day = self.today if self.dated else None
+        if self.unavailable:
+            return
+        day = self.today if self.dated or self.read_day else None
         try:
             datasets = _datasets(json.loads(answer)) if answer is not None else ()
 
@@ -257,7 +314,9 @@ class MemoRequest:
                 for key, payload in self.pending.items():
                     tasks.create_task(write(key, payload))
         except Exception:
-            self.fault()
+            self.memo.failures += 1
+            if not self.memo.offline:
+                self.memo.back_off()
             _report(memo_write="fault")
             _log.warning("Memo write failed, serving the computed answer")
 

@@ -237,6 +237,7 @@ async def run_cases(
             if cache is None or cache.durable is None:
                 raise BankError("Search started without the requested memo")
             cache.durable.store = memo
+            cache.durable.offline = True
             # As for model and graph work, let the offline watchdog bound the pass.
             cache.durable.timeout = 600
         SEARCH_DEPS_SLOT.set(app, replace(deps, response_cache=cache, part_memo=None))

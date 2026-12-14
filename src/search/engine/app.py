@@ -1130,7 +1130,9 @@ async def _open_search_deps(
         response_cache = _build_response_cache(registrations, generation)
         if memo_enabled():
             from dfo_apis.stores.database.answer_memo import AnswerMemo
+            from search.engine.memo_keys import engine_digest
 
+            await asyncio.to_thread(engine_digest)
             store = AnswerMemo()
             owned.push_async_callback(store.aclose)
             response_cache.durable = Memo(store)

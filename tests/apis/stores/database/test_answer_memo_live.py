@@ -2,6 +2,8 @@
 
 import asyncio
 import os
+import time
+from concurrent.futures import ThreadPoolExecutor
 from contextlib import aclosing
 from datetime import timedelta
 
@@ -9,7 +11,13 @@ import pg8000
 import pytest
 
 from dfo_apis.maintenance.cli import main
-from dfo_apis.stores.database.answer_memo import AnswerMemo, delete_expired_memos, purge
+from dfo_apis.stores.database.answer_memo import (
+    AnswerMemo,
+    _observe,
+    _StaleObservation,
+    delete_expired_memos,
+    purge,
+)
 from dfo_apis.stores.database.pool import ConnectionPool
 from dfo_apis.stores.database.store import LiveDatasetStore
 from tests.apis.stores.database.live_database import (
@@ -224,3 +232,74 @@ def test_overlapping_observers_cannot_both_replace_the_same_revision(store):
             assert await memo.lookup((), models=("engine",)) == (None, 0, winner)
 
     asyncio.run(run())
+
+
+def test_same_revision_publications_share_model_locks(store):
+    async def run():
+        versions = {"engine": "v1", "router": "v2"}
+        async with aclosing(AnswerMemo()) as memo:
+            assert await memo.observe(versions, expected={})
+            with store.transaction() as tx:
+                # A different publisher has validated these revisions and
+                # is still holding its shared locks until its answer commits.
+                rows = tx.fetch_all(
+                    "SELECT key_hash, expires_at FROM datasets.memo "
+                    "WHERE kind = 'model' ORDER BY key_hash FOR SHARE"
+                )
+                assert len(rows) == 2
+                assert await memo.observe(versions, expected={})
+                await memo.put(UNDATED, b"answer", question="q", datasets=(), versions=versions)
+                await memo.put(
+                    EXTRACTION,
+                    b"reading",
+                    question="q",
+                    datasets=(),
+                    versions=versions,
+                    kind="extraction",
+                )
+                assert await memo.get((UNDATED,)) == b"answer"
+                assert await memo.get((EXTRACTION,)) == b"reading"
+            with store.transaction() as tx:
+                assert (
+                    tx.fetch_all(
+                        "SELECT key_hash, expires_at FROM datasets.memo "
+                        "WHERE kind = 'model' ORDER BY key_hash"
+                    )
+                    == rows
+                )
+                assert (
+                    tx.fetch_one("""
+                    SELECT 1 FROM datasets.memo WHERE kind <> 'model' AND
+                        expires_at - created_at <> interval '168 hours' LIMIT 1
+                """)
+                    is None
+                )
+
+    asyncio.run(run())
+
+
+def test_revision_changes_while_publisher_waits_for_shared_lock(store):
+    def validate():
+        with store.transaction() as tx:
+            _observe(tx, {"engine": "v1"}, {})
+
+    validate()
+    holder = connect_live()
+    try:
+        with ThreadPoolExecutor(max_workers=1) as worker:
+            try:
+                holder.run("UPDATE datasets.memo SET payload = 'v2' WHERE kind = 'model'")
+                pending = worker.submit(validate)
+                deadline = time.monotonic() + 5
+                while not holder.run("""
+                    SELECT 1 FROM pg_locks
+                     WHERE NOT granted AND pg_backend_pid() = ANY(pg_blocking_pids(pid))
+                """):
+                    assert time.monotonic() < deadline, "publisher never waited for the revision"
+                    time.sleep(0.01)
+            finally:
+                holder.commit()
+            with pytest.raises(_StaleObservation):
+                pending.result()
+    finally:
+        holder.close()
