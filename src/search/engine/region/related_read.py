@@ -40,24 +40,28 @@ from concurrent.futures import wait as wait_futures
 from dataclasses import dataclass
 from typing import Any
 
-from dfo_data_tools.indexes.code_index.model.shared import get_index, get_measure_index
-from dfo_data_tools.platform.runtime.executor import submit_with_context
-from search.engine.clients.graph import EngineGraphClient
-from search.engine.config import settings
-from search.engine.degraded_reads import ReadBudget, note_lost_read
-from search.engine.errors import GraphInfraError
-from search.engine.extract import DateRequest
-from search.engine.region.grounding import requested_window_from_date_request
-from search.engine.region.state import MeasureFamily, ResolveState
-from search.engine.related import Related, read_related, related_measures
-from search.engine.retrieval.bound_values import (
-    MeasurePartition,
+from dfo_apis.search.families.values.measure_election import (
     entity_role_keys,
-    observed_measure_family,
     shape_query,
 )
-from search.engine.retrieval.retrieve import Materialised
-from search.models import EntityRoleKey, RequestedWindow, Spec
+from dfo_apis.search.families.values.measure_families import (
+    MeasurePartition,
+    observed_measure_family,
+)
+from dfo_apis.search.models.spec.spec import Spec
+from dfo_apis.search.models.terms.grammar import RequestedWindow
+from dfo_apis.search.models.terms.vocab import EntityRoleKey
+from dfo_apis.search.reading.model_reads.extracted import DateRequest
+from dfo_apis.search.retrieval.clients.graph import EngineGraphClient
+from dfo_apis.search.retrieval.graph_reads.related import Related, read_related, related_measures
+from dfo_apis.search.retrieval.materialise.results import Materialised
+from dfo_apis.search.runtime.config import settings
+from dfo_apis.search.runtime.degraded_reads import ReadBudget, note_lost_read
+from dfo_apis.search.runtime.errors import GraphInfraError
+from dfo_data_tools.indexes.code_index.model.shared import get_index, get_measure_index
+from dfo_data_tools.platform.runtime.executor import submit_with_context
+from search.engine.region.grounding import requested_window_from_date_request
+from search.engine.region.state import MeasureFamily, ResolveState
 
 logger = logging.getLogger(__name__)
 
@@ -83,7 +87,7 @@ class ReadRunner:
 
 
 # Starts every related read. The offline engine tests replace it with one that runs each read
-# before returning (`tests/engine/conftest.py`).
+# before returning (`tests/apis/search/conftest.py`).
 read_runner = ReadRunner()
 
 
@@ -138,7 +142,7 @@ def start_answer_related_read(state: ResolveState, mat_result: Materialised) -> 
 
 def _elected_measure_family(state: ResolveState, mat_result: Materialised) -> MeasureFamily:
     """The measure family the elected shape's served members exhibit
-    (`bound_values.observed_measure_family`)."""
+    (`measure_families.observed_measure_family`)."""
     served_member_facts = mat_result.member_facts or {}
     role_keys = entity_role_keys(
         state.place.roles.resolved_entities,

@@ -2,7 +2,7 @@
 # Evaluated through `scripts/eval_role_direction.py`.
 #
 # Defines its own role-axis type and uses only standard-library imports.
-# imported RoleAxis from search.models, which this module inlines below so
+# imported RoleAxis from dfo_apis.search.models, which this module inlines below so
 # it depends on nothing outside the standard library and can be loaded from
 # a clone with no extras installed.
 

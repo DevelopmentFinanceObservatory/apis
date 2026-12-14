@@ -11,7 +11,7 @@ from dfo_data_tools.indexes.skills_index import shared
 from dfo_data_tools.indexes.skills_index.types import SkillsIndex
 from search.engine import app as search
 from tests.apis.app.test_warm_before_ready import skills as skills
-from tests.engine._fake_sdmx import FakeSdmxClient
+from tests.apis.search.support._fake_sdmx import FakeSdmxClient
 from tests.fixtures import FakeGraph, FakeLLM
 
 

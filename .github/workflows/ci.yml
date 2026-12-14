@@ -557,7 +557,7 @@ jobs:
       # name the image reads (`dfo_data_tools.indexes.origin_catalogue.tables.schema.FORMAT_ROOT`). Search
       # refuses to import without SEARCH_GRAPH_BASE, and healthz reads no
       # graph, so an unroutable host is enough. Search's startup proves
-      # GEMINI_API_KEY with a models.get (`search.engine.clients.llm.warm`),
+      # GEMINI_API_KEY with a models.get (`dfo_apis.search.runtime.clients.llm.warm`),
       # so a stub from the same image (.github/scripts/gemini_stub.py) on a
       # shared network answers it in Google's place, and the job requires
       # the stub to have seen that request.

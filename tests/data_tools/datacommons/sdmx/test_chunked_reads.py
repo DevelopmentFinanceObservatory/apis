@@ -1119,7 +1119,7 @@ def test_single_chunk_does_not_touch_the_pool(sequenced_transport, monkeypatch):
 
 def test_url_budget_bytes_property_matches_constructor_argument():
     # A caller planning its own requests against this client's wire cost
-    # (search.engine.clients.sdmx._split_facet_ids_for_request) reads the
+    # (dfo_apis.search.retrieval.clients.sdmx.split_facet_ids_for_request) reads the
     # real, possibly caller-configured budget through this public property
     # rather than the leading-underscore _url_budget_bytes attribute.
     client = SdmxClient(base_url=BASE_URL, url_budget_bytes=1234)

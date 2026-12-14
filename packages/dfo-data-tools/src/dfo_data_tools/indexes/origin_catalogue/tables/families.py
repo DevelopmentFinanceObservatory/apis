@@ -1,7 +1,7 @@
 """One summary row per five-tuple family of the variables a build includes.
 
 Search groups recalled variables by five-tuple and role class
-(`search.engine.retrieval.derive`). A group whose membership the code index
+(`dfo_apis.search.retrieval.graph_reads.derive`). A group whose membership the code index
 does not decide reads its slot keys, slot taxonomy and label from every member
 of its family the catalogue has, and its members are that family's, where it would
 otherwise read all of them from the recalled sample alone. The catalogue job computes that
@@ -10,7 +10,7 @@ tables and, apart, from the admitted UN variables, so serving reads one row
 (`FamilyTables.family`) and reads a member's arcs from the arc or UN tables.
 
 A variable's family key is its five-tuple as search reads it from the
-variable's `->*` arcs (`search.engine.retrieval.facts.read_five_tuple`) and
+variable's `->*` arcs (`dfo_apis.search.families.series.facts.read_five_tuple`) and
 whether it declares a role (`derive.member_group_class`): a property's first
 literal, else its first node; a missing population type, measured property or
 stat type reads as the empty string. A `measurementQualifier` whose every

@@ -49,7 +49,7 @@ def env_validation_error_message(
 
 class _PlatformSettings(BaseSettings):
     """Read settings when `parse_cors_origins` or `executor_max_workers` runs. The
-    platform factory imports this module before `search.engine.config` loads
+    platform factory imports this module before `dfo_apis.search.runtime.config` loads
     the repository root's `.env`. Reading at import would miss those values.
     """
 

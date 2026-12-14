@@ -5,9 +5,9 @@ Cross-enum tests catch identity comparisons. Complete and incomplete pages cover
 
 from __future__ import annotations
 
+from dfo_apis.search.retrieval.clients.graph import SubjectsCoverage as EngineSubjectsCoverage
 from dfo_data_tools.indexes.skills_index.build import build_index
 from dfo_data_tools.indexes.skills_index.types import TupleMemberAttachment, UnconfirmedAttachment
-from search.engine.clients.graph import SubjectsCoverage as EngineSubjectsCoverage
 from tests.data_tools.indexes.skills_index.conftest import FakeSkillsGraph, skill_node
 from tests.data_tools.indexes.skills_index.test_build import roster
 

@@ -1,13 +1,13 @@
 """Fetch role-bearing previews when the pair product exceeds the per-pair cap.
 
-The read plan (`read_plan.BulkPlan`) names the one facet the read serves, the facets
+The read plan (`plan_kinds.BulkPlan`) names the one facet the read serves, the facets
 continuing it past its last year, and its years. One `sdmx.role_series` call reads the
 points, and each pair serves a continuing facet's points only after its last elected one
 (`_served_pairs`), as a mint of the answer's Spec does. Coverage counts the rows the answer
 keeps before any read (`BulkPlan.observation_count`). When they fit `role_bulk_rank_max_rows`, the call
 reads every observation group with the open role left unfiltered (or, with every role open, filtered
 on the population's values of its narrowest role), and the preview shows the first
-`role_bulk_series_max` by `search.observations.series_rank` (`ranked`). Above the gate, or
+`role_bulk_series_max` by `dfo_apis.search.render.observations.series_rank` (`ranked`). Above the gate, or
 under a conversion into each entity's currency, the call reads only
 `role_bulk_series_max` pairs chosen from coverage, statistical variables newest year first and taken
 round-robin (`fixed`), since the full population can reach 1.6M pairs. A range reads the
@@ -35,6 +35,67 @@ from dataclasses import dataclass, replace
 from functools import partial
 from typing import NamedTuple
 
+from dfo_apis.search.models.parts.envelope import (
+    Warning,
+)
+from dfo_apis.search.models.parts.warning_codes import (
+    OBSERVATIONS_BULK_FETCH_FAILED,
+    OBSERVATIONS_NO_DISPATCHABLE_FACET,
+    OBSERVATIONS_NO_MATCHING_SOURCE,
+    OBSERVATIONS_NO_POINTS,
+    OBSERVATIONS_SERIES_TRUNCATED,
+    OBSERVATIONS_TIMED_OUT,
+)
+from dfo_apis.search.models.spec.observations import (
+    SpecObservations,
+    omitted_observations,
+)
+from dfo_apis.search.models.terms.vocab import (
+    PreviewOrder,
+)
+from dfo_apis.search.render.observations import (
+    SeriesRead,
+    assemble_role_bulk,
+    fixed_selection,
+    member_year_order,
+    role_bulk_order,
+    role_bulk_shown,
+)
+from dfo_apis.search.retrieval.clients.graph import EngineGraphClient
+from dfo_apis.search.retrieval.clients.sdmx import (
+    EngineSdmxClient,
+    RoleTimePeriod,
+    RoleTuple,
+    official_role_series,
+)
+from dfo_apis.search.retrieval.plans.elected_dataset import provenance_axis
+from dfo_apis.search.retrieval.plans.facet_election import (
+    RoleBulkCandidate,
+)
+from dfo_apis.search.retrieval.plans.plan_kinds import (
+    BulkPlan,
+)
+from dfo_apis.search.retrieval.plans.plan_series import (
+    YearBounds,
+    kept_points,
+    opt_in,
+    year_of,
+)
+from dfo_apis.search.retrieval.plans.read_plan import (
+    served_latest,
+)
+from dfo_apis.search.runtime.config import settings
+from dfo_apis.search.runtime.degraded_reads import note_degraded_read
+from dfo_apis.search.runtime.errors import (
+    UPSTREAM_READ_ERRORS,
+    GraphInfraError,
+    RoleNotDeclaredError,
+    RoleSignatureError,
+)
+from dfo_apis.search.runtime.observation_settings import (
+    observation_settings,
+)
+from dfo_data_tools.datacommons.graph.wire.facets import Facet
 from dfo_data_tools.datacommons.sdmx.errors import SdmxCapExceededError
 from dfo_data_tools.datacommons.sdmx.results import is_observed
 from dfo_data_tools.indexes.code_index.model.shared import get_index
@@ -47,29 +108,6 @@ from dfo_data_tools.materialise.frames.facet_collapse import (
     keep_mask,
 )
 from dfo_data_tools.materialise.vocabulary.window import latest_period
-from search.engine.clients.graph import EngineGraphClient, Facet
-from search.engine.clients.sdmx import (
-    EngineSdmxClient,
-    RoleTimePeriod,
-    RoleTuple,
-    official_role_series,
-)
-from search.engine.config import settings
-from search.engine.degraded_reads import note_degraded_read
-from search.engine.errors import (
-    UPSTREAM_READ_ERRORS,
-    GraphInfraError,
-    RoleNotDeclaredError,
-    RoleSignatureError,
-)
-from search.engine.region.codes import (
-    OBSERVATIONS_BULK_FETCH_FAILED,
-    OBSERVATIONS_NO_DISPATCHABLE_FACET,
-    OBSERVATIONS_NO_MATCHING_SOURCE,
-    OBSERVATIONS_NO_POINTS,
-    OBSERVATIONS_SERIES_TRUNCATED,
-    OBSERVATIONS_TIMED_OUT,
-)
 from search.engine.region.facets import candidate_facet_refs
 from search.engine.region.observations.bulk_conversion import (
     BulkConversion,
@@ -81,33 +119,6 @@ from search.engine.region.observations.bulk_conversion import (
 )
 from search.engine.region.observations.served_years import no_points_in_served_years
 from search.engine.region.result import FacetAxisFilter
-from search.engine.retrieval.elected_dataset import provenance_axis
-from search.engine.retrieval.facet_election import (
-    RoleBulkCandidate,
-)
-from search.engine.retrieval.read_plan import (
-    BulkPlan,
-    YearBounds,
-    kept_points,
-    opt_in,
-    served_latest,
-    year_of,
-)
-from search.models import (
-    PreviewOrder,
-    SpecObservations,
-    Warning,
-    omitted_observations,
-)
-from search.observations import (
-    SeriesRead,
-    assemble_role_bulk,
-    fixed_selection,
-    member_year_order,
-    observation_settings,
-    role_bulk_order,
-    role_bulk_shown,
-)
 
 logger = logging.getLogger(__name__)
 
@@ -173,7 +184,7 @@ def _pair_rows(
     facet in neither, such as another member's selection, serves nothing here.
 
     With `include` set, each facet's points exclude those a read opting in to it leaves out
-    (`read_plan.kept_points`), judged by the source and method its rows include, as a mint
+    (`plan_series.kept_points`), judged by the source and method its rows include, as a mint
     masks its rows before it continues or collapses them (`dfo_data_tools.materialise.frames.columnar.
     selected_mask`). None keeps every point, for a `latest` read, whose plan elects a year
     its exclusion filter already serves (`BulkPlan.member_year`)."""
@@ -464,7 +475,7 @@ def _preview_pairs(
     plan: BulkPlan, limit: int, *, member_year: Callable[[str], int | None]
 ) -> list[tuple[tuple[str, RoleTuple], int]]:
     """The first `limit` (sv, role_tuple) pairs `plan` serves with data inside their
-    `StatVar`'s years (`BulkPlan.member_years`), in `search.observations.fixed_selection`
+    `StatVar`'s years (`BulkPlan.member_years`), in `dfo_apis.search.render.observations.fixed_selection`
     order, each with its coverage observation count there.
 
     statistical variables go newest `member_year` first (`member_year_order`), each with its role
@@ -551,7 +562,7 @@ def _plan_role_bulk_fetch(
 ) -> _RoleBulkFetchPlan:
     """Choose the pairs `_bulk_role_series` reads from the coverage-confirmed population of
     the facets `plan` dispatches in each member's years (`BulkPlan.member_years`), under
-    `search.observations.role_bulk_order` of the rows the answer keeps
+    `dfo_apis.search.render.observations.role_bulk_order` of the rows the answer keeps
     (`BulkPlan.observation_count`), the count the Datasets observations door gates its
     frame's rows on.
 
@@ -662,7 +673,7 @@ def _assemble_role_bulk_series(
     `converted` left out statistical variables or pairs (`ConvertedPairs.leaves_out`), an
     `OBSERVATIONS_CONVERTED_SCOPE_UNSUPPORTED` omission naming them. Otherwise each pair
     is an observation group stating the refs its pair's serving facets share (`stated`, `_series_refs`),
-    assembled by `search.observations.assemble_role_bulk`,
+    assembled by `dfo_apis.search.render.observations.assemble_role_bulk`,
     which shows at most `role_bulk_series_max` of them under `plan.order`. A population
     larger than the shown observation groups warns, its `params.order` naming the order, and statistical variables
     and pairs the conversion left out warn under
@@ -779,7 +790,7 @@ def _bulk_role_series(
 
     `member_constraints` labels each observation group, falling back to the resolved `StatVar` label,
     and `stated_units` gives the unit each member's rows with none are in, by bare dcid
-    (`search.observations.assemble_role_bulk`).
+    (`dfo_apis.search.render.observations.assemble_role_bulk`).
     A variable the origin catalogue places upstream raises `UpstreamVariableRoutedToSdmx`
     before the read.
     """

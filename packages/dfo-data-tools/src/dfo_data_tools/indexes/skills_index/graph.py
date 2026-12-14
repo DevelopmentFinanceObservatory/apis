@@ -16,7 +16,7 @@ class SubjectsCoverage(StrEnum):
     its cap.
 
     Structurally identical to
-    `search.engine.clients.graph.SubjectsCoverage` by design -- both
+    `dfo_apis.search.retrieval.clients.graph.SubjectsCoverage` by design -- both
     describe the same wire contract -- but declared independently here
     as described in the module docstring. A `SubjectsPage` from the Search
     implementation uses a member of its separate enum, so every

@@ -14,8 +14,52 @@ from typing import TYPE_CHECKING
 
 from pydantic import ValidationError
 
+from dfo_apis.search.models.doors.outcomes import (
+    AmbiguousEntityCandidate,
+    AmbiguousEntityGroup,
+    AmbiguousSourceCandidate,
+    AmbiguousSourceGroup,
+    NoDataOption,
+)
+from dfo_apis.search.models.doors.request import (
+    ParsedEntity,
+    ParsedInput,
+    ParsedPart,
+    SourceMention,
+)
+from dfo_apis.search.models.doors.response import (
+    EntityRefs,
+    Resolution,
+)
+from dfo_apis.search.models.parts.envelope import (
+    Timing,
+    Warning,
+)
+from dfo_apis.search.models.parts.warning_codes import STATED_CHOICE_NOT_APPLIED
+from dfo_apis.search.models.spec.trace import (
+    ResolvedQualifier,
+)
+from dfo_apis.search.models.terms.vocab import (
+    NoDataReason,
+)
+from dfo_apis.search.reading.matches.entity_checks import part_entities
+from dfo_apis.search.reading.words.role_text import (
+    parsed_directions_contradicted,
+    role_text_for_axis,
+)
+from dfo_apis.search.reading.words.unit_text import unit_text_naming
+from dfo_apis.search.render.parts.no_data import ScopeSources, UnlistedPopulation, untold_place_name
+from dfo_apis.search.render.phrases.labels import join_labels
+from dfo_apis.search.retrieval.units.conversion import conversion_unavailable_warning
+from dfo_apis.search.retrieval.units.departures import surviving_facts
+from dfo_apis.search.runtime.errors import EngineInputError
+from dfo_apis.search.scope.sources import compile_part_sources
 from dfo_data_tools.indexes.binding.catalogue import current_catalogue
 from dfo_data_tools.indexes.skills_index.types import SkillsIndex
+from dfo_data_tools.platform.vocabulary.roles import (
+    RoleAxis,
+    role_axis_for_text,
+)
 from search.engine.asked import QuestionInputs
 from search.engine.assemble import (
     build_candidates_part,
@@ -24,54 +68,24 @@ from search.engine.assemble import (
     build_unsupported_part,
     skills_index_unavailable_warning,
 )
-from search.engine.departures import surviving_facts
-from search.engine.entity_checks import part_entities
 from search.engine.envelope import make_diagnostics, make_query_echo, make_response, now_ms
-from search.engine.errors import EngineInputError
-from search.engine.region.codes import STATED_CHOICE_NOT_APPLIED
 from search.engine.region.scope_decision import carries_withheld, stated_scope_warnings
 from search.engine.region.source_choice import scope_records
-from search.engine.role_text import (
-    parsed_directions_contradicted,
-    role_axis_for_text,
-    role_text_for_axis,
-)
 from search.engine.same_shape import (
     FacetOptionsReader,
     ScopeReader,
     collapse_same_shape,
     fold_key,
 )
-from search.engine.source_scope import compile_part_sources
-from search.engine.unit.bind import unit_text_naming
-from search.engine.unit.conversion import conversion_unavailable_warning
-from search.models import (
-    AmbiguousEntityCandidate,
-    AmbiguousEntityGroup,
-    AmbiguousSourceCandidate,
-    AmbiguousSourceGroup,
-    EntityRefs,
-    NoDataOption,
-    NoDataReason,
-    ParsedEntity,
-    ParsedInput,
-    ParsedPart,
-    Resolution,
-    ResolvedQualifier,
-    RoleAxis,
-    SourceMention,
-    Timing,
-    Warning,
-)
-from search.render.labels import join_labels
-from search.render.no_data import ScopeSources, UnlistedPopulation, untold_place_name
 
 if TYPE_CHECKING:
-    from search.engine.region import RegionResult
+    from dfo_apis.search.models.doors.response import Part
+    from dfo_apis.search.models.parts.envelope import QueryEcho
+    from dfo_apis.search.models.spec.scope import PartScope
+    from dfo_apis.search.models.terms.grammar import GraphRef
     from search.engine.region.composite_answer import ComponentReads
     from search.engine.region.result import AmbiguousEntityCandidate as EngineCandidate
-    from search.engine.region.result import AmbiguousSource
-    from search.models import GraphRef, Part, PartScope, QueryEcho
+    from search.engine.region.result import AmbiguousSource, RegionResult
 
 # ---------------------------------------------------------------------------
 # Warning code and pinned severity/message

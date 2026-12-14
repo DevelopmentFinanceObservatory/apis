@@ -76,7 +76,7 @@ def test_exact_binding_maps_to_a_bare_value_binding_and_never_calls_widen():
     """`exact(ref)` denotes `ref` alone, never its subtree -- unlike a
     `"value"` binding, `widen` must never be called for it. This is the one
     place `exact` is read rather than refused (see `check_no_exact_bindings`
-    in `search.engine.identity_edit`, which refuses it at every Search
+    in `dfo_apis.search.families.identity_edit`, which refuses it at every Search
     door)."""
     slots_json = [
         {

@@ -42,13 +42,13 @@ from tests.apis.datasets._identity_builders import (
 from tests.apis.datasets._snapshot_doubles import FakeSnapshotReader
 from tests.apis.datasets.doors.stored.test_pin_door import FakeArtifactReferenceWriter
 from tests.apis.datasets.support.fixtures import FakeDatasetStore, wire_definition_for
+from tests.apis.search.support._fake_coverage import FakeCoverageService, build_coverage_index
 from tests.data_tools.materialise._rate_table_support import (
     CONVERTIBLE_STAT_VAR_ARCS,
     RateTableServer,
     conversion_arcs,
     recipe_table_bodies,
 )
-from tests.engine._fake_coverage import FakeCoverageService, build_coverage_index
 
 _BASE_URL = "https://datacommons.one.org/core/api"
 _RECIPIENT = "country/KEN"
@@ -1144,7 +1144,7 @@ def test_a_sidecar_window_a_role_read_cannot_list_is_refused_before_registration
     search_settings, route: str, pointer: str
 ) -> None:
     """A posted definition's own role-bearing window is admitted by the rule Search's role
-    routes read years by (`search.scope_window.role_read_years`), on the mint and the
+    routes read years by (`dfo_apis.search.models.terms.scope_window.role_read_years`), on the mint and the
     options route alike, before the registry write: the refused id stays unregistered."""
     search_settings(scope_max_window_years=5)
     client = _client(graph=_graph())

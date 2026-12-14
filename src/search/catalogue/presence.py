@@ -12,9 +12,9 @@ from __future__ import annotations
 
 from typing import Literal
 
+from dfo_data_tools.indexes.code_index.model.multilaterals import COUNTRY_PREFIX
 from dfo_data_tools.indexes.origin_catalogue.serving.catalogue import Catalogue
 from dfo_data_tools.indexes.series_coverage.index import CoverageIndex
-from search.catalogue.counts import COUNTRY_PREFIX
 from search.catalogue.examples import Example
 
 type PresenceReason = Literal[

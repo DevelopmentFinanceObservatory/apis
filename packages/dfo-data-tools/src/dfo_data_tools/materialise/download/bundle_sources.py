@@ -37,7 +37,7 @@ def composite_bundle_label(index: CodeIndex, composite: CompositeDeclaration) ->
     """The name a bundle gives `composite`: its label, followed by its `measure_noun` where
     the label is one of its component tables' labels in `index`, so the composite and the
     table read apart in one bundle ("OECD DAC2a (bilateral flows)" beside "OECD DAC2a").
-    The Search provenance facet (`search.observations.composite_facet_ref`) and a bundle's
+    The Search provenance facet (`dfo_apis.search.render.observations.composite_facet_ref`) and a bundle's
     provenance cells include this name."""
     tables = {
         declared.label

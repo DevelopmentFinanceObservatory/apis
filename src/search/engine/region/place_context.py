@@ -18,13 +18,21 @@ from collections.abc import Callable, Iterable, Sequence
 from dataclasses import dataclass
 from typing import TYPE_CHECKING, Literal, cast
 
+from dfo_apis.search.families.places.place import ConsultedPresence
+from dfo_apis.search.families.shape import ShapeDraft, is_role_bearing, role_names_by_axis
+from dfo_apis.search.families.values.bound_values import shape_member_facts
+from dfo_apis.search.families.values.measure_election import shape_query
+from dfo_apis.search.models.parts.envelope import Warning
+from dfo_apis.search.models.parts.warning_codes import DIRECTION_DISCARDED, PLACE_SCOPE_DEFAULTED
+from dfo_apis.search.models.terms.vocab import EntityRoleKey
+from dfo_apis.search.render.facts.departure_fact import DepartureFact
+from dfo_apis.search.retrieval.materialise.results import Materialised
+from dfo_apis.search.retrieval.materialise.standard import FacetBatch
+from dfo_apis.search.retrieval.units.departures import WarningKey, direction_discarded, warning_key
+from dfo_apis.search.runtime.config import settings
+from dfo_apis.search.runtime.errors import DefaultScopeIndexSourcedError
 from dfo_data_tools.materialise.reads.place_scope import DefaultPlaceScope
 from dfo_data_tools.platform.vocabulary.declared_roles import axis_noun
-from search.engine.config import settings
-from search.engine.departures import WarningKey, direction_discarded, warning_key
-from search.engine.errors import DefaultScopeIndexSourcedError
-from search.engine.place import ConsultedPresence
-from search.engine.region.codes import DIRECTION_DISCARDED, PLACE_SCOPE_DEFAULTED
 from search.engine.region.convertibility import survivor_declared_roles
 from search.engine.region.decisions import place_scope_defaulted_warning
 from search.engine.region.place_roles import (
@@ -38,16 +46,10 @@ from search.engine.region.place_roles import (
     where_binding,
 )
 from search.engine.region.place_set import PlaceNode
-from search.engine.retrieval.bound_values import shape_member_facts, shape_query
-from search.engine.retrieval.retrieve import Materialised
-from search.engine.retrieval.standard import FacetBatch
-from search.engine.shape import ShapeDraft, is_role_bearing, role_names_by_axis
-from search.heading.departure_fact import DepartureFact
-from search.models import EntityRoleKey, Warning
 
 if TYPE_CHECKING:
+    from dfo_apis.search.families.values.slot_drafts import SlotBindingDraft
     from dfo_data_tools.indexes.code_index.model.query import CodeIndex
-    from search.engine.bind import SlotBindingDraft
 
 # Where a context's probe places come from: the shape's bound places, the members a
 # role-bearing shape's materialisation discovered, or a default scope, which is every place

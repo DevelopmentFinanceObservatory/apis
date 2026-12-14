@@ -10,9 +10,16 @@ from unittest.mock import patch
 import httpx
 import pytest
 
-from search.engine.clients.llm import LLM
-from search.engine.extract import EXTRACT_VERSION, Extraction, _extraction_system
-from search.engine.quantity_read import _QUANTITY_SYSTEM_PROMPT, QuantityOutput
+from dfo_apis.search.reading.model_reads.extract import (
+    EXTRACT_VERSION,
+    Extraction,
+    _extraction_system,
+)
+from dfo_apis.search.reading.model_reads.quantity_read import (
+    _QUANTITY_SYSTEM_PROMPT,
+    QuantityOutput,
+)
+from dfo_apis.search.runtime.clients.llm import LLM
 from search.eval.bank import Bank, BankError, data_reads, neutral, read_key
 from search.eval.bank_cli import fixed_day, offline, staged_inputs
 from search.eval.bank_model import BankModel, model_key, stage_versions
@@ -98,8 +105,9 @@ def test_streamed_data_replay_and_sticky_miss(tmp_path: Path) -> None:
 
 
 def test_clock_is_pinned_across_domains() -> None:
+    from dfo_apis.search.reading.model_reads import extract
     from dfo_data_tools.materialise.vocabulary.window import current_year
-    from search.engine import core, extract
+    from search.engine import core
 
     day = date(2035, 5, 6)
     with fixed_day(day):
@@ -133,8 +141,8 @@ def test_app_round_trip_without_credentials(
     from dfo_data_tools.indexes.skills_index.types import SkillsIndex
     from search.eval.bank_cli import run_cases
     from search.eval.cases import load_cases
-    from tests.engine._fake_sdmx import FakeSdmxClient
-    from tests.engine._search_app import search_app
+    from tests.apis.search.support._fake_sdmx import FakeSdmxClient
+    from tests.apis.search.support._search_app import search_app
     from tests.fixtures import FakeGraph, FakeLLM, make_resolver
 
     case = next(case for case in load_cases() if case.id == "std-02")

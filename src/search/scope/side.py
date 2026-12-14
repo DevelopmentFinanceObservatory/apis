@@ -44,6 +44,29 @@ import re
 from collections.abc import Callable, Sequence
 from datetime import date
 
+from dfo_apis.search.binding.whole_reading import identity_years, whole_reading
+from dfo_apis.search.families.values.bound_values import served_members
+from dfo_apis.search.families.values.measure_election import identity_dataset
+from dfo_apis.search.models.spec.scope import (
+    Option,
+    OptionAvailability,
+    SideBinding,
+)
+from dfo_apis.search.models.terms.grammar import (
+    TimeWindow,
+)
+from dfo_apis.search.models.terms.identity import (
+    BaseIdentity,
+    IdentityWindow,
+)
+from dfo_apis.search.models.terms.vocab import (
+    SCOPE_OPTION_ID_PATTERN,
+    ScopeAxis,
+)
+from dfo_apis.search.scope.axes.provider import window_days
+from dfo_apis.search.scope.axes.region import policy_members_between, policy_members_throughout
+from dfo_apis.search.scope.state import AxisRecord
+from dfo_apis.search.scope.tables import AxisTable, Conflict, ScopeFacts
 from dfo_data_tools.indexes.code_index.model.composites import (
     DECLARED_COMPOSITES,
     CompositeNotServable,
@@ -51,29 +74,15 @@ from dfo_data_tools.indexes.code_index.model.composites import (
     destination_population,
 )
 from dfo_data_tools.indexes.code_index.model.declarations import CONTAINING_TOTALS
+from dfo_data_tools.indexes.code_index.model.multilaterals import COUNTRY_PREFIX
 from dfo_data_tools.indexes.code_index.model.query import CodeIndex
 from dfo_data_tools.indexes.code_index.model.scope_conventions import BILATERAL_SOURCES
 from dfo_data_tools.indexes.code_index.model.shared import get_index
-from dfo_data_tools.platform.vocabulary.roles import role_key_axis
-from search.catalogue.counts import COUNTRY_PREFIX
-from search.engine.region.coverage_series import series_held, series_span
-from search.engine.retrieval.bound_values import identity_dataset, served_members
-from search.engine.retrieval.whole_reading import identity_years, whole_reading
-from search.models import (
-    SCOPE_OPTION_ID_PATTERN,
-    BaseIdentity,
-    IdentityWindow,
-    Option,
-    OptionAvailability,
+from dfo_data_tools.platform.vocabulary.roles import (
     RoleAxis,
-    ScopeAxis,
-    SideBinding,
-    TimeWindow,
+    role_key_axis,
 )
-from search.scope.provider import _window_days
-from search.scope.region import policy_members_between, policy_members_throughout
-from search.scope.state import AxisRecord
-from search.scope.tables import AxisTable, Conflict, ScopeFacts
+from search.engine.region.coverage_series import series_held, series_span
 
 _SIDE_AXIS: dict[ScopeAxis, RoleAxis] = {"donor": "origin", "recipient": "destination"}
 _REBOUND = {row.dataset: row.rebound for row in BILATERAL_SOURCES}
@@ -293,7 +302,7 @@ def _outside(
     (`region.policy_members_throughout`), as Korea is not of the DAC's before 2010. A window
     open at either end reads the part's data `years` there, where the snapshot records
     them."""
-    first, last = _window_days(window)
+    first, last = window_days(window)
     if years is not None and first == date.min:
         first = date(years[0], 1, 1)
     if years is not None and last == date.max:

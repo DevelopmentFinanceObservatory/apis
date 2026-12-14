@@ -80,7 +80,7 @@ from tests.apis.datasets.serving.reads.test_serve_groupby_collapse import (
     _spec_id_and_sidecar_sole_member,
 )
 from tests.apis.datasets.test_download_links import _RenewingArtifactStore
-from tests.engine._fake_coverage import FakeCoverageService, build_coverage_index
+from tests.apis.search.support._fake_coverage import FakeCoverageService, build_coverage_index
 
 _GROUPBY_OPTIONS = {"bundle": False, "groupby": {"by": ["recipient"], "op": "sum"}}
 _GROUPBY_QUERY = "bundle=false&groupby.by=recipient&groupby.op=sum"

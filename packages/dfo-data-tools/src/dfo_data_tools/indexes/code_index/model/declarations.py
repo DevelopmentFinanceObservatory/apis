@@ -48,7 +48,7 @@ class DeclaredParent:
 
     `named_for` is the child whose measure the parent's name means, `None` when it means
     the sum alone. A part binding the parent states the children its data sums
-    (`search.engine.departures` `codes_summed`), unless that data has `named_for` alone,
+    (`dfo_apis.search.retrieval.units.departures` `codes_summed`), unless that data has `named_for` alone,
     whose numbers are what the name says. The engine reads `named_for` from this
     declaration, so the declaration stays once the graph has the parent.
     """

@@ -160,7 +160,7 @@ CODE_SYNONYMS: Mapping[str, tuple[str, ...]] = {
 # Code synonyms that name their code only on a shape of its code system. Such a shape
 # reads them as it reads any synonym, so "Germany climate commitments" binds the climate total
 # and "climate finance for adaptation" the adaptation-only part. Read in every code system
-# together they name nothing (`qualifier_match.cross_vocabulary_codes`), so recall does not add
+# together they name nothing (`qualifier_lookup.cross_vocabulary_codes`), so recall does not add
 # family of a recalled five-tuple for them (`clients.graph.with_reading_families`): beside a
 # CRS question the bare words include other senses, as in "disaster risk mitigation" (CRS
 # purpose 43060) and "social mitigation of HIV and AIDS" (a CRS purpose label). The climate
@@ -231,7 +231,7 @@ _DAC_AID_TYPES = ("dac1AidType", "dac2aAidType", "dac2bAidType")
 # members the union of their labels and synonyms as synonyms (`_apply_concept_groups`), less
 # the measure words they include (`_strip_measure_words`). The five-tuple family election compares
 # the query phrases each table's codes read
-# (`search.engine.retrieval.bound_values.elect_five_tuple_family`), so a table whose code misses
+# (`dfo_apis.search.families.values.bound_values.elect_five_tuple_family`), so a table whose code misses
 # a text another table's code of the same concept reads loses every question naming it.
 #
 # DAC2a's and DAC1's aid types break nothing down by sector, so each CRS sector concept states
@@ -759,7 +759,7 @@ MEASURE_PARTITION_LABELS: tuple[MeasurePartitionLabel, ...] = (
 # (`dfo_data_tools.description.words.vocabulary.Vocabulary.measure`). A noun keyed on a price basis, on
 # `measurementQualifier` or on a constraint such as `currencyConversionBasis`, has a name that
 # states the basis ("GNI, PPP", "GDP, PPP"), and its names that state none name it only in a
-# request that names the basis too (`search.engine.qualifier_match.declared_measures_named`):
+# request that names the basis too (`dfo_apis.search.reading.matches.qualifier_match.declared_measures_named`):
 # "GDP" answered at purchasing power parity departs from the question, and "GDP per capita
 # PPP" applies.
 # No entry keys on `financialFlowType = Disbursement` alone, since CRS disbursements include

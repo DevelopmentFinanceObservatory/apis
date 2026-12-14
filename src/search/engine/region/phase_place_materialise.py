@@ -16,31 +16,120 @@ from concurrent.futures import Future, ThreadPoolExecutor
 from dataclasses import dataclass
 from typing import Any, Final, Literal, cast
 
-from dfo_data_tools.datacommons.graph import errors
-from dfo_data_tools.indexes.binding.catalogue import unit_held_reads
-from dfo_data_tools.indexes.code_index.model.shared import get_index
-from dfo_data_tools.indexes.code_index.model.types import NationalCurrency, UnitPin
-from dfo_data_tools.indexes.code_index.views.members import FamilyQuery
-from dfo_data_tools.materialise.facets.candidates import nominal_currency
-from dfo_data_tools.platform.runtime.executor import submit_with_context
-from dfo_data_tools.platform.telemetry.trace import get_trace_id
-from dfo_data_tools.platform.vocabulary.roles import RoleAxis, axis_for_role
-from search.engine.bind import (
-    SlotBindingDraft,
+from dfo_apis.search.binding.bind import (
     grounded_drafts,
     left_to_the_engine,
     narrows_at,
     sole_option_properties,
 )
-from search.engine.clients.graph import (
-    EngineGraphClient,
-    Facet,
-    _force_full_facets,
-    force_full_facets,
+from dfo_apis.search.binding.source_code import pin_binding, unit_refusal
+from dfo_apis.search.families.places.place import (
+    ConsultedPresence,
+    earth_countries,
+    read_default_presence,
 )
-from search.engine.clients.sdmx import EngineSdmxClient
-from search.engine.config import SEARCH_MAX_UNIT_ALTERNATIVES, settings
-from search.engine.degraded_reads import (
+from dfo_apis.search.families.series.equivalent_series import CLUSTER_BY_MEMBER
+from dfo_apis.search.families.series.facts import (
+    read_constraints,
+    read_declared_roles,
+)
+from dfo_apis.search.families.series.reading_coverage import ReadingCoverage, holds_in
+from dfo_apis.search.families.shape import (
+    ShapeDraft,
+    is_role_bearing,
+)
+from dfo_apis.search.families.values.bound_values import (
+    elected_role_class_shape,
+    on_elected_ratio_class,
+    shape_population_arcs,
+)
+from dfo_apis.search.families.values.measure_election import (
+    RoleKeys,
+    applies_value,
+    bound_values_from_bindings,
+    entity_role_keys,
+    shape_part_datasets,
+    shape_query,
+    without_values,
+)
+from dfo_apis.search.families.values.slot_drafts import (
+    SlotBindingDraft,
+)
+from dfo_apis.search.families.values.walked_members import (
+    WalkedMembers,
+    canonical_pin_bindings,
+    sole_shared_value,
+    spans_ratio_twins,
+)
+from dfo_apis.search.models.doors.outcomes import (
+    NoDataDenominator,
+    UnitAlternative,
+)
+from dfo_apis.search.models.parts.envelope import (
+    Warning,
+)
+from dfo_apis.search.models.parts.warning_codes import (
+    DENOMINATOR_UNVERIFIED,
+    MEMBERSHIP_UNVERIFIED,
+    OBSERVATIONS_TIMED_OUT,
+    SEAM_OFF_INFO_CODE,
+    elect_candidate_no_data_reason,
+)
+from dfo_apis.search.models.spec.observations import (
+    SpecObservations,
+)
+from dfo_apis.search.models.spec.spec import (
+    NearestRealSpec,
+    Relaxation,
+)
+from dfo_apis.search.models.terms.grammar import (
+    TimeWindow,
+)
+from dfo_apis.search.models.terms.identity import (
+    IdentityCurrencyRole,
+    IdentityUnitRequest,
+)
+from dfo_apis.search.models.terms.vocab import (
+    CandidateBasis,
+    FacetBasis,
+)
+from dfo_apis.search.reading.matches.quantity import (
+    NamedDenominator,
+    check_denominator,
+    schema_denominator_kind,
+    serves_quantity,
+    stated_denominator,
+)
+from dfo_apis.search.reading.words.unit_text import (
+    BoundUnitRequest,
+    UnitDefaultPolicy,
+    UnitNotResolved,
+    bind_unit_text,
+)
+from dfo_apis.search.render.facts.departure_fact import UndirectedReading
+from dfo_apis.search.retrieval.clients.graph import (
+    EngineGraphClient,
+    force_full_facets,
+    force_full_facets_var,
+)
+from dfo_apis.search.retrieval.clients.sdmx import EngineSdmxClient
+from dfo_apis.search.retrieval.graph_reads.interpret import PinnedResolved, Recall
+from dfo_apis.search.retrieval.materialise.results import (
+    BoundValuesUnrealisable,
+    Materialised,
+    MaterialisedCandidates,
+    NoDataDraft,
+    UnsupportedDraft,
+)
+from dfo_apis.search.retrieval.materialise.role_resolve import unrealisable_bound_values
+from dfo_apis.search.retrieval.materialise.standard import FacetBatch
+from dfo_apis.search.retrieval.materialise.standard_members import Candidates, Narrow
+from dfo_apis.search.retrieval.units.base_year import declared_base_year
+from dfo_apis.search.retrieval.units.conversion_catalogue import current_conversion_catalogue
+from dfo_apis.search.retrieval.units.departures import direction_inferred
+from dfo_apis.search.retrieval.units.unit_refs import satisfies as _unit_satisfies
+from dfo_apis.search.runtime.config import SEARCH_MAX_UNIT_ALTERNATIVES, settings
+from dfo_apis.search.runtime.degraded_reads import (
     LOST_READ_ERRORS,
     DegradedReads,
     attach,
@@ -49,9 +138,7 @@ from search.engine.degraded_reads import (
     note_lost_read,
     recording_degraded_reads,
 )
-from search.engine.departures import direction_inferred
-from search.engine.envelope import _emit_step, now_ms
-from search.engine.errors import (
+from dfo_apis.search.runtime.errors import (
     RATE_TABLE_REFUSALS,
     DefaultScopeIndexSourcedError,
     EngineInfraError,
@@ -59,16 +146,18 @@ from search.engine.errors import (
     GraphInfraError,
     RoleSignatureError,
 )
-from search.engine.interpret import PinnedResolved, Recall
-from search.engine.place import ConsultedPresence, earth_countries, read_default_presence
-from search.engine.quantity import (
-    NamedDenominator,
-    check_denominator,
-    schema_denominator_kind,
-    serves_quantity,
-    stated_denominator,
-)
-from search.engine.reading_coverage import ReadingCoverage, holds_in
+from dfo_apis.search.scope.sources import SourceScope
+from dfo_data_tools.datacommons.graph import errors
+from dfo_data_tools.datacommons.graph.wire.facets import Facet
+from dfo_data_tools.indexes.binding.catalogue import unit_held_reads
+from dfo_data_tools.indexes.code_index.model.shared import get_index
+from dfo_data_tools.indexes.code_index.model.types import NationalCurrency, UnitPin
+from dfo_data_tools.indexes.code_index.views.members import FamilyQuery
+from dfo_data_tools.materialise.facets.candidates import nominal_currency
+from dfo_data_tools.platform.runtime.executor import submit_with_context
+from dfo_data_tools.platform.telemetry.trace import get_trace_id
+from dfo_data_tools.platform.vocabulary.roles import RoleAxis, axis_for_role
+from search.engine.envelope import _emit_step, now_ms
 from search.engine.region.alternate_guard import AlternateJudge, DerivedReading, query_pins
 from search.engine.region.arcs import standard_bindings_from_arcs
 from search.engine.region.availability import (
@@ -87,20 +176,12 @@ from search.engine.region.candidates import (
     alternate_representative,
     walk_alternate,
 )
-from search.engine.region.codes import (
-    DENOMINATOR_UNVERIFIED,
-    MEMBERSHIP_UNVERIFIED,
-    OBSERVATIONS_TIMED_OUT,
-    SEAM_OFF_INFO_CODE,
-    _elect_no_data_reason,
-)
 from search.engine.region.coverage_series import requested_window
 from search.engine.region.decisions import (
     PlaceSetNotAdmittedError,
     PlaceSetRefusedError,
     PlaceSetTooLargeError,
 )
-from search.engine.region.equivalent_series import CLUSTER_BY_MEMBER
 from search.engine.region.facets import CurrencyHold, cluster_currency
 from search.engine.region.grounding import (
     SuggestionRead,
@@ -195,64 +276,6 @@ from search.engine.region.status_rule import (
 )
 from search.engine.region.unrealisable import unbind_unrealisable
 from search.engine.region.value_labels import held_value_labels, named_values
-from search.engine.retrieval.bound_values import (
-    RoleKeys,
-    WalkedMembers,
-    applies_value,
-    bound_values_from_bindings,
-    canonical_pin_bindings,
-    elected_role_class_shape,
-    entity_role_keys,
-    on_elected_ratio_class,
-    shape_part_datasets,
-    shape_population_arcs,
-    shape_query,
-    sole_shared_value,
-    spans_ratio_twins,
-    without_values,
-)
-from search.engine.retrieval.facts import (
-    read_constraints,
-    read_declared_roles,
-)
-from search.engine.retrieval.retrieve import (
-    BoundValuesUnrealisable,
-    Materialised,
-    MaterialisedCandidates,
-    NoDataDraft,
-    UnsupportedDraft,
-)
-from search.engine.retrieval.role_resolve import unrealisable_bound_values
-from search.engine.retrieval.standard import Candidates, FacetBatch, Narrow
-from search.engine.shape import (
-    ShapeDraft,
-    is_role_bearing,
-)
-from search.engine.source_code import pin_binding, unit_refusal
-from search.engine.source_scope import SourceScope
-from search.engine.unit.base_year import declared_base_year
-from search.engine.unit.bind import (
-    BoundUnitRequest,
-    UnitDefaultPolicy,
-    UnitNotResolved,
-    bind_unit_text,
-)
-from search.engine.unit.conversion_catalogue import current_conversion_catalogue
-from search.engine.unit.refs import satisfies as _unit_satisfies
-from search.heading.departure_fact import UndirectedReading
-from search.models import (
-    CandidateBasis,
-    FacetBasis,
-    IdentityCurrencyRole,
-    IdentityUnitRequest,
-    NearestRealSpec,
-    NoDataDenominator,
-    Relaxation,
-    SpecObservations,
-    TimeWindow,
-    UnitAlternative,
-    Warning,
-)
 
 logger = logging.getLogger(__name__)
 
@@ -273,7 +296,7 @@ _ALTERNATES_POOL: Final = ThreadPoolExecutor(
 _ALTERNATES_SLOTS: Final = threading.BoundedSemaphore(_ALTERNATES_WORKERS)
 
 # Sized from the walks a query part starts: the 73 first-answer scenarios
-# (`tests/engine/test_first_answer_place_scenarios.py`) start at most 3 and 1.1 on average,
+# (`tests/apis/search/test_first_answer_place_scenarios.py`) start at most 3 and 1.1 on average,
 # and a request runs at most `SEARCH_MAX_VARIABLE_CONCURRENCY` (8) parts at once, so 16
 # workers run every walk of about 14 parts (16 / 1.1) with none queued, which is less than
 # two requests at their full fan-out. A walk has its worker for its three or so graph
@@ -425,7 +448,7 @@ async def _phase_place_bindings(state: ResolveState) -> RegionResult | None:
     # (`unbind_unrealisable`) and the family is settled again under what remains, so the
     # members every later step reads are the family of the bindings the answer states. The
     # conflicts are the mint's (`role_resolve._mint_conflicts`), which the role path reads
-    # by. A standard part relaxes at its read (`standard._admit_standard_members`).
+    # by. A standard part relaxes at its read (`standard_members.admit_standard_members`).
     relaxed = False
     while (
         resolution.no_member
@@ -587,14 +610,14 @@ def _settle_direction(
 
 async def _settle_breakdown(state: ResolveState) -> None:
     """The elected shape's breakdown when its family has no total and the question names
-    none that serves a member (`standard.Candidates`): one copy of the shape per breakdown
+    none that serves a member (`standard_members.Candidates`): one copy of the shape per breakdown
     signature, each narrowed to the bound properties and that signature
     (`phase_election.narrowed_to_breakdown`) and bound with the signature's slots open
     (`_breakdown_bindings`). The copies are ordered by `_breakdown_rank` and capped at
     `max_candidates`, a cut the candidate set states (`ResolveState.breakdown_truncated`,
     `CandidateSet.truncated`). The first is installed as the elected shape. Each other is
     offered beside it as a `breakdown` candidate (`ResolveState.breakdown_rivals`). A lone
-    copy answers alone, narrower than asked (`standard.Narrow.lone_signature`)."""
+    copy answers alone, narrower than asked (`standard_members.Narrow.lone_signature`)."""
     decision = state.breakdown
     if not isinstance(decision, Candidates):
         return
@@ -1782,7 +1805,7 @@ def _held_drafts(
     """Each reply or stray draft on a property `shape` declares, grounded on `shape`
     (`bind.grounded_drafts`), paired with values its taxonomy excludes: values grounding
     narrowed out of a set (`SlotBindingDraft.narrowed_out`), or all values of a draft that
-    no taxonomy value can apply to (`bound_values.applies_value`), leaving the slot to the
+    no taxonomy value can apply to (`measure_election.applies_value`), leaving the slot to the
     engine. These cases occur only where sets narrow during grounding (`bind.narrows_at`).
     Elsewhere, a population may lack a value without disproving it, so drafts stay as written
     and the alternate's walk decides."""
@@ -2506,7 +2529,7 @@ async def _unbind(
     """Unbind values of `unrealisable` (`unbind_unrealisable`) and settle the dataset the
     part is served from again under what remains, returning the refusal of a part no table
     then serves. The dataset is named from the bindings wherever the index decides the
-    part's membership (`bound_values.part_source`), and a query the index did not decide
+    part's membership (`measure_election.part_source`), and a query the index did not decide
     can be one it decides once a value on a property no index row declares is unbound.
     On a part a table serves, the query records no rating reads are read again over the
     bindings so settled (`_resettle_unbound_part`), as binding repair keeps them: "female"
@@ -2541,9 +2564,9 @@ def _narrowed_on_walked(
 ) -> tuple[list[SlotBindingDraft], WalkedMembers, dict[str, tuple[str, ...]]]:
     """`bindings` with each set of two or more values on a slot of `recalled`'s taxonomy
     narrowed to values present in the family settled by the walk
-    (`walked_shape.sv_arc_facts`, `bound_values.applies_value`), where one is and not all
+    (`walked_shape.sv_arc_facts`, `measure_election.applies_value`), where one is and not all
     are, the walk keyed to the query binding those (`WalkedMembers.binding`), and the
-    values removed by property. This is grounding's narrowing (`bind._narrowed_to_held`),
+    values removed by property. This is grounding's narrowing (`bind.narrowed_to_held`),
     which on a shape whose sets narrow on the walk (`bind.narrows_at`) leaves a set
     as written, since a member the taxonomy lacks may have the value. The walk read the set
     as bound, so every member it settled has a value left. The removed values ride on the
@@ -3062,7 +3085,7 @@ class _FacetReads:
         Cache keys include whether the graph read needs dates, including when a block forces
         full facets (`force_full_facets`), as in the live client's cache."""
         needs_dates = bool(args[0] if args else kwargs.get("needs_dates", False))
-        needs_dates = needs_dates or _force_full_facets.get()
+        needs_dates = needs_dates or force_full_facets_var.get()
         pairs = [(needs_dates, sv, entity) for sv in stat_vars for entity in entities]
         with self._lock:
             if self._serves and pairs and all(pair in self._held for pair in pairs):
@@ -3311,7 +3334,7 @@ async def _phase_materialise(state: ResolveState) -> RegionResult | None:
             and not mat_result.has_data
             and mat_result.available_at_place is None
         )
-        _elected = _elect_no_data_reason(
+        _elected = elect_candidate_no_data_reason(
             mat_result.reason if isinstance(mat_result, NoDataDraft) else None,
             "no_matching_slice" if _slice_mint_pending else None,
             fallback="denominator_not_available",

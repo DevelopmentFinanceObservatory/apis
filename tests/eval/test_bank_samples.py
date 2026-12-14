@@ -3,7 +3,7 @@
 import asyncio
 from pathlib import Path
 
-from search.engine.clients.llm import Sampled, SecondSamples
+from dfo_apis.search.runtime.clients.llm import Sampled, SecondSamples
 from search.engine.entry import raw_text
 from search.eval.bank import Bank
 from search.eval.bank_model import finish_samples

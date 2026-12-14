@@ -18,21 +18,62 @@ from collections.abc import Callable, Mapping, Sequence
 from contextlib import nullcontext
 from typing import TYPE_CHECKING, NamedTuple
 
-from dfo_data_tools.indexes.code_index.model.composites import binds_composite
-from dfo_data_tools.indexes.code_index.model.shared import get_index
-from dfo_data_tools.indexes.statvar_members.digest import MemberFamily
-from dfo_data_tools.indexes.unit_words.price_basis import PricesKind
-from dfo_data_tools.platform.runtime.request_deadline import bounded_deadline, request_deadline
-from search.engine.config import settings
-from search.engine.degraded_reads import recording_degraded_reads
-from search.engine.envelope import now_ms
-from search.engine.extract import DateRequest
-from search.engine.region.codes import (
+from dfo_apis.search.families.values.measure_election import (
+    OptionServedFact,
+    ServedSeriesRows,
+    StatedMembers,
+    identity_query,
+    union_served,
+    walk_key,
+)
+from dfo_apis.search.families.values.measure_families import (
+    MeasurePartition,
+    OpenAxisFact,
+)
+from dfo_apis.search.families.values.walked_members import (
+    WalkedMembers,
+)
+from dfo_apis.search.models.parts.warning_codes import (
     DEFLATOR_PROJECTED,
     ELECTED_SHAPE_NO_DATA,
     STATED_CHOICE_NOT_APPLIED,
     UN_SYSTEM_UNAVAILABLE,
 )
+from dfo_apis.search.models.spec.coverage import (
+    YearsWithData,
+)
+from dfo_apis.search.models.spec.options import (
+    EntityOptions,
+)
+from dfo_apis.search.models.spec.spec_id import identity_spec_id
+from dfo_apis.search.models.terms.grammar import (
+    BindingSet,
+    BindingUnbound,
+    BindingValue,
+    ProvenanceRef,
+    SlotValue,
+    TimeWindow,
+)
+from dfo_apis.search.models.terms.identity import (
+    IdentityShapeSchema,
+)
+from dfo_apis.search.models.terms.statvar import (
+    StatVar,
+)
+from dfo_apis.search.reading.model_reads.extracted import DateRequest
+from dfo_apis.search.retrieval.materialise.merged_plan import merged_read_plan
+from dfo_apis.search.retrieval.plans.coverage import answer_coverage, answer_headline
+from dfo_apis.search.retrieval.plans.held_back import merged_held_back
+from dfo_apis.search.retrieval.plans.read_plan import opted_in
+from dfo_apis.search.retrieval.units.conversion import with_unit_conversion
+from dfo_apis.search.runtime.config import settings
+from dfo_apis.search.runtime.degraded_reads import recording_degraded_reads
+from dfo_data_tools.indexes.code_index.model.composites import binds_composite
+from dfo_data_tools.indexes.code_index.model.shared import get_index
+from dfo_data_tools.indexes.statvar_members.digest import MemberFamily
+from dfo_data_tools.indexes.unit_words.price_basis import PricesKind
+from dfo_data_tools.platform.runtime.request_deadline import bounded_deadline, request_deadline
+from search.engine.envelope import now_ms
 from search.engine.region.facet_probe import FacetProbe, merge_facet_probes
 from search.engine.region.observations.dispatch import PreviewRead, _attach_observations
 from search.engine.region.option_coverage import (
@@ -42,21 +83,6 @@ from search.engine.region.option_coverage import (
 )
 from search.engine.region.un_system import member_labels
 from search.engine.region.whole_totals import official_donors_facts, whole_total_unpublished_facts
-from search.engine.retrieval.bound_values import (
-    MeasurePartition,
-    OpenAxisFact,
-    OptionServedFact,
-    ServedSeriesRows,
-    StatedMembers,
-    WalkedMembers,
-    identity_query,
-    union_served,
-    walk_key,
-)
-from search.engine.retrieval.coverage import answer_coverage, answer_headline
-from search.engine.retrieval.held_back import merged_held_back
-from search.engine.retrieval.merged_plan import merged_read_plan
-from search.engine.retrieval.read_plan import opted_in
 from search.engine.spec_build import (
     RoleAxisFactInput,
     answer_identity,
@@ -64,24 +90,49 @@ from search.engine.spec_build import (
     entity_from_resolved,
     spec_named_groups,
 )
-from search.engine.spec_id import identity_spec_id
-from search.engine.unit.conversion import with_unit_conversion
-from search.models import (
-    BindingSet,
-    BindingUnbound,
-    BindingValue,
-    EntityOptions,
-    IdentityShapeSchema,
-    ProvenanceRef,
-    SlotValue,
-    StatVar,
-    TimeWindow,
-    YearsWithData,
-)
 
 if TYPE_CHECKING:
+    from dfo_apis.search.families.series.member_facts import MemberFacts
+    from dfo_apis.search.models.parts.envelope import (
+        Warning,
+    )
+    from dfo_apis.search.models.spec.coverage import (
+        Coverage,
+        Headline,
+    )
+    from dfo_apis.search.models.spec.observations import (
+        SpecObservations,
+    )
+    from dfo_apis.search.models.spec.options import (
+        FacetOptions,
+        SlotOptions,
+    )
+    from dfo_apis.search.models.spec.resolved_facts import (
+        ResolvedFacet,
+    )
+    from dfo_apis.search.models.spec.spec import (
+        Spec,
+    )
+    from dfo_apis.search.models.spec.trace import (
+        ResolvedQualifier,
+    )
+    from dfo_apis.search.models.terms.entity import (
+        Entity,
+    )
+    from dfo_apis.search.models.terms.grammar import (
+        GraphRef,
+        RequestedWindow,
+        Slot,
+    )
+    from dfo_apis.search.models.terms.identity import (
+        BaseIdentity,
+    )
+    from dfo_apis.search.retrieval.plans.plan_kinds import ReadPlan
+    from dfo_apis.search.scope.composite import CompositeMint
     from dfo_data_tools.indexes.series_coverage.index import CoverageIndex
-    from search.engine.region import RegionResult
+    from dfo_data_tools.platform.vocabulary.roles import (
+        RoleAxis,
+    )
     from search.engine.region.composite_answer import (
         ComponentReads,
         CompositeRelaunch,
@@ -89,27 +140,8 @@ if TYPE_CHECKING:
         PlanPreview,
     )
     from search.engine.region.option_coverage import RoleServedFilter
+    from search.engine.region.result import RegionResult
     from search.engine.region.scope_decision import ScopeDecision
-    from search.engine.retrieval.member_facts import MemberFacts
-    from search.engine.retrieval.read_plan import ReadPlan
-    from search.models import (
-        BaseIdentity,
-        Coverage,
-        Entity,
-        FacetOptions,
-        GraphRef,
-        Headline,
-        RequestedWindow,
-        ResolvedFacet,
-        ResolvedQualifier,
-        RoleAxis,
-        Slot,
-        SlotOptions,
-        Spec,
-        SpecObservations,
-        Warning,
-    )
-    from search.scope.composite import CompositeMint
 
 ScopeReader = Callable[["RegionResult", "Sequence[RegionResult]"], "ScopeDecision | None"]
 """Decide the scope of a merged region, and the warnings that scope states, from it and
@@ -246,7 +278,7 @@ def _union_slot_options(
 
 def _union_option_axis_facts(group: list[RegionResult]) -> tuple[OptionServedFact, ...]:
     """Union each property's counting fact across regions, option by option, so an observation group
-    several members serve counts once, its year masks ORed (`bound_values.union_served`).
+    several members serve counts once, its year masks ORed (`measure_election.union_served`).
     A property some member has no fact for is left out: that member's menu was not
     counted, so the union cannot be."""
     shared = [
@@ -508,7 +540,7 @@ def _merge_resolved_facets(
     bases (`ResolvedFacet.prices`), unstated where some member states none, and of those
     the bases no member infers (`ResolvedFacet.stated_prices`).
     """
-    from search.models import ResolvedFacet
+    from dfo_apis.search.models.spec.resolved_facts import ResolvedFacet
 
     all_axes: set[str] = set()
     for r in group:
@@ -636,7 +668,7 @@ def _union_identity_entities(group: list[RegionResult]) -> list[Entity]:
     ``(role_key, dcid)`` in group order. Rebuilt display fields do not affect the
     hash, which reads only role and dcid.
     """
-    from search.models import ResolvedEntity
+    from dfo_apis.search.models.terms.entity import ResolvedEntity
 
     seen_role_dcid: set[tuple[str, str]] = set()
     entities: list[Entity] = []
@@ -1308,7 +1340,7 @@ def _merge_coverage(group: list[RegionResult], base_spec: Spec):
     Preserve positive ``has_data`` from any member. This pure merge cannot
     recount observations over the union.
     """
-    from search.models import CoverageBare, CoverageBreadth
+    from dfo_apis.search.models.spec.coverage import CoverageBare, CoverageBreadth
 
     base_cov = base_spec.resolved.coverage
     if base_cov.kind != "exact":
@@ -1813,9 +1845,9 @@ def _merged_composite(
     if reads is None:
         raise ValueError("a merge of composite answers needs the request's preview reads")
     # composite_answer reads through resubmit, which imports conjoin, which imports this module.
+    from dfo_apis.search.scope.composite import CompositeMint
+    from dfo_apis.search.scope.tables import ScopeFacts
     from search.engine.region.composite_answer import composite_served
-    from search.scope.composite import CompositeMint
-    from search.scope.tables import ScopeFacts
 
     composite = identity.model_copy(update={"facets": member.definition.identity.facets})
     return CompositeMint(

@@ -11,7 +11,7 @@ flow (`source_choice.choose_reading`).
 
 from __future__ import annotations
 
-from search.engine.config import settings
+from dfo_apis.search.runtime.config import settings
 
 
 def governs(*, top: bool, score: float | None) -> bool:

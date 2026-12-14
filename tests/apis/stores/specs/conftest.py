@@ -21,7 +21,7 @@ def shape_for(tag: str) -> dict:
 
 def minimal_identity(**overrides: object) -> dict:
     """A minimal valid spec1 identity-core document, overridable per test --
-    mirrors `tests/engine/test_identity_vectors.py`'s own `_minimal_document`
+    mirrors `tests/apis/search/models/terms/test_identity_vectors.py`'s own `_minimal_document`
     shape.
     """
     doc: dict = {

@@ -4,13 +4,16 @@ from __future__ import annotations
 
 from collections.abc import Mapping
 
+from dfo_apis.search.families.shape import ShapeDraft, role_class
+from dfo_apis.search.families.values.measure_election import mint_sibling_identity
+from dfo_apis.search.families.values.measure_families import MeasurePartition
+from dfo_apis.search.models.spec.resolved_facts import SpecAlternativeMeasure
+from dfo_apis.search.models.spec.spec import Spec
+from dfo_apis.search.models.terms.definition import SpecDefinition
+from dfo_data_tools.datacommons.graph.wire.facets import Facet
 from dfo_data_tools.indexes.code_index.model.shared import get_measure_index
 from dfo_data_tools.indexes.code_index.views.labels import compose_measure_label
-from search.engine.clients.graph import Facet
-from search.engine.retrieval.bound_values import MeasurePartition, mint_sibling_identity
-from search.engine.shape import ShapeDraft, role_class
 from search.engine.spec_build import measure_axis_values, partition_bound_code_label
-from search.models import Spec, SpecAlternativeMeasure, SpecDefinition
 
 
 def _facet_provenance_ids(facets: list[Facet]) -> set[str]:

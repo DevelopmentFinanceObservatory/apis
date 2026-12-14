@@ -22,6 +22,49 @@ from collections.abc import Collection, Mapping, Sequence
 from dataclasses import dataclass
 from typing import Literal, cast, get_args
 
+from dfo_apis.search.binding.whole_reading import total_label
+from dfo_apis.search.families.identity_edit import composite_table_identity
+from dfo_apis.search.families.values.bound_values import (
+    served_members,
+)
+from dfo_apis.search.families.values.measure_election import (
+    identity_dataset,
+)
+from dfo_apis.search.families.values.measure_families import (
+    MEASURE_AXIS_SHAPE_FIELDS,
+    MeasurePartition,
+    elect_default_partition,
+    measure_axis_value,
+)
+from dfo_apis.search.models.doors.request import (
+    MAX_ORIGIN_OFFERS,
+    Operation,
+    PartOrigin,
+    ResubmitIdentityEntry,
+)
+from dfo_apis.search.models.parts.departure import (
+    role_ref,
+)
+from dfo_apis.search.models.spec.spec_id import identity_spec_id
+from dfo_apis.search.models.terms.entity import (
+    EntityGroup,
+)
+from dfo_apis.search.models.terms.identity import (
+    BaseIdentity,
+    IdentityBindingExact,
+    IdentityBindingSet,
+    IdentityBindingValue,
+    IdentityShapeSchema,
+)
+from dfo_apis.search.models.terms.vocab import (
+    EntityRoleKey,
+)
+from dfo_apis.search.retrieval.plans.coverage import ServedRow
+from dfo_apis.search.runtime.errors import EngineInputError
+from dfo_apis.search.scope.axes.provider import elect_latest_window, with_bilateral_default
+from dfo_apis.search.scope.axes.region import published_residuals
+from dfo_apis.search.scope.composite import CompositeMint
+from dfo_apis.search.scope.tables import PartFacts, ScopeFacts
 from dfo_data_tools.indexes.code_index.model.composites import composite_ref
 from dfo_data_tools.indexes.code_index.model.five_tuples import IndexFamily
 from dfo_data_tools.indexes.code_index.model.measure_basis import edit_basis
@@ -39,9 +82,11 @@ from dfo_data_tools.indexes.statvar_members.member_groups import (
     MemberRoleDisagreement,
     five_tuple_from_identity,
 )
-from dfo_data_tools.platform.vocabulary.roles import axis_for_role, role_key_axis
-from search.engine.errors import EngineInputError
-from search.engine.identity_edit import composite_table_identity
+from dfo_data_tools.platform.vocabulary.roles import (
+    RoleAxis,
+    axis_for_role,
+    role_key_axis,
+)
 from search.engine.region.facets import facet_admitted
 from search.engine.region.resubmit import composite_mint
 from search.engine.region.resubmit_request import (
@@ -50,37 +95,7 @@ from search.engine.region.resubmit_request import (
     posted_facet_filter,
     served_posted_identity,
 )
-from search.engine.retrieval.bound_values import (
-    MEASURE_AXIS_SHAPE_FIELDS,
-    MeasurePartition,
-    elect_default_partition,
-    identity_dataset,
-    measure_axis_value,
-    served_members,
-)
-from search.engine.retrieval.coverage import ServedRow
-from search.engine.retrieval.whole_reading import total_label
 from search.engine.spec_build import measure_label_for_partition
-from search.engine.spec_id import identity_spec_id
-from search.models import (
-    MAX_ORIGIN_OFFERS,
-    BaseIdentity,
-    EntityGroup,
-    EntityRoleKey,
-    IdentityBindingExact,
-    IdentityBindingSet,
-    IdentityBindingValue,
-    IdentityShapeSchema,
-    Operation,
-    PartOrigin,
-    ResubmitIdentityEntry,
-    RoleAxis,
-    role_ref,
-)
-from search.scope.composite import CompositeMint
-from search.scope.provider import elect_latest_window, with_bilateral_default
-from search.scope.region import published_residuals
-from search.scope.tables import PartFacts, ScopeFacts
 
 logger = logging.getLogger(__name__)
 

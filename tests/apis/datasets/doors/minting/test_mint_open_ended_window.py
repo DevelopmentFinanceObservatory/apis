@@ -28,7 +28,7 @@ from tests.apis.datasets._graph_doubles import FakeMintGraphReader
 from tests.apis.datasets._snapshot_doubles import FakeSnapshotReader
 from tests.apis.datasets.doors.stored.test_pin_door import FakeArtifactReferenceWriter
 from tests.apis.datasets.support.fixtures import FakeDatasetStore
-from tests.engine._fake_coverage import FakeCoverageService, build_coverage_index
+from tests.apis.search.support._fake_coverage import FakeCoverageService, build_coverage_index
 
 _STAT_VAR = "MalariaGrantDisbursements"
 _PLACE = "country/KEN"
@@ -191,7 +191,7 @@ def test_a_role_bearing_mint_refuses_a_window_its_role_read_cannot_list(
     monkeypatch: pytest.MonkeyPatch, search_settings
 ) -> None:
     """A role-bearing window is admitted by the rule Search's role routes read its years by
-    (`search.scope_window.role_read_years`): floored at 1960, capped at the coverage
+    (`dfo_apis.search.models.terms.scope_window.role_read_years`): floored at 1960, capped at the coverage
     horizon's last year (2023 here), and at most `scope_max_window_years` long. Over the cap
     the mint refuses `request_invalid` at the window before any build, where Search's resubmit
     of the minted identity would refuse `scope_too_broad`; at the cap it mints."""

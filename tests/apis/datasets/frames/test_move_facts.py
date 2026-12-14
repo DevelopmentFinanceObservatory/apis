@@ -69,7 +69,7 @@ from tests.apis.datasets.versions.manifests.test_manifest_schema_conformance imp
     _fully_populated_citation,
     _fully_populated_coverage,
 )
-from tests.engine._fake_coverage import FakeCoverageService, build_coverage_index
+from tests.apis.search.support._fake_coverage import FakeCoverageService, build_coverage_index
 
 _STAMP = IndexStamp(
     graph_endpoint="https://example.test/core/api",

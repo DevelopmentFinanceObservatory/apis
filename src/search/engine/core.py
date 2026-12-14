@@ -21,7 +21,53 @@ from datetime import UTC, datetime
 from functools import partial
 from typing import Protocol
 
-import search.engine.config as config  # module-attribute access: SEARCH_ENGINE_MODEL/SEARCH_LLM_SEED are runtime-resolved
+import dfo_apis.search.runtime.config as config  # module-attribute access: SEARCH_ENGINE_MODEL/SEARCH_LLM_SEED are runtime-resolved
+from dfo_apis.search.binding.binder_choice import configured_binder
+from dfo_apis.search.binding.binders.base import Binder
+from dfo_apis.search.binding.binders.fallback import Fallbacks, recording_fallbacks
+from dfo_apis.search.families.values.walked_members import held_family_memo
+from dfo_apis.search.models.doors.request import (
+    DatasetResubmitInput,
+    ParsedInput,
+    RawTextInput,
+    ResolveInput,
+    ResolveRequest,
+)
+from dfo_apis.search.models.doors.response import (
+    NoDataPart,
+    Resolution,
+    ResolveResponse,
+    UnsupportedPart,
+)
+from dfo_apis.search.models.parts.envelope import (
+    QueryEcho,
+    Warning,
+)
+from dfo_apis.search.models.parts.warning_codes import ORIGIN_CATALOGUE_STALE
+from dfo_apis.search.models.terms.vocab import (
+    NoDataReason,
+)
+from dfo_apis.search.reading.model_reads.studio_router import (
+    RouteRecord,
+    asks_for_routing,
+    routing_for,
+)
+from dfo_apis.search.reading.words.normalise import normalise_query
+from dfo_apis.search.retrieval.clients.graph import EngineGraphClient
+from dfo_apis.search.retrieval.clients.graph_client import LiveGraphClient
+from dfo_apis.search.retrieval.clients.sdmx import EngineSdmxClient, LiveSdmxClient
+from dfo_apis.search.runtime.budgets.concurrency import scoped_concurrency
+from dfo_apis.search.runtime.clients.llm import (
+    LLM,
+)
+from dfo_apis.search.runtime.clients.llm_clients import (
+    Agreement,
+    SupportsLLM,
+    agreement_verdict,
+    sum_usage,
+)
+from dfo_apis.search.runtime.degraded_reads import DegradedReads, recording_degraded_reads
+from dfo_apis.search.runtime.response_cache import ResponseCache
 from dfo_data_tools.datacommons.graph.read_tally import ReadTally, tallying_reads
 from dfo_data_tools.datacommons.sdmx.client import SdmxClient as MaterialiseSdmxClient
 from dfo_data_tools.indexes.binding.catalogue import current_catalogue
@@ -57,13 +103,6 @@ from search.engine.assemble import (
     build_no_data_part,
     skills_index_unavailable_warning,
 )
-from search.engine.binders import Binder, Fallbacks, configured_binder, recording_fallbacks
-from search.engine.clients.graph import EngineGraphClient
-from search.engine.clients.graph_client import LiveGraphClient
-from search.engine.clients.llm import LLM, Agreement, SupportsLLM, agreement_verdict, sum_usage
-from search.engine.clients.sdmx import EngineSdmxClient, LiveSdmxClient
-from search.engine.concurrency import scoped_concurrency
-from search.engine.degraded_reads import DegradedReads, recording_degraded_reads
 from search.engine.entry import dataset_resubmit, parsed, raw_text
 from search.engine.entry.params import EntryParams
 from search.engine.envelope import (
@@ -76,7 +115,6 @@ from search.engine.envelope import (
 from search.engine.events import DoneEvent, Event, ResponseEvent
 from search.engine.options.population_memo import OptionsPopulationMemo
 from search.engine.parser_replay import ReplayRecord
-from search.engine.region.codes import ORIGIN_CATALOGUE_STALE
 from search.engine.region.place_options import PlaceOptionsPool, replayed_place_options
 from search.engine.resolve_trace import (
     TraceOutcome,
@@ -84,27 +122,9 @@ from search.engine.resolve_trace import (
     part_specs,
     queue_resolve_trace,
 )
-from search.engine.response_cache import ResponseCache
 from search.engine.response_cache_flow import CacheScope, PartMemoScope
-from search.engine.response_cache_keys import normalise_query
 from search.engine.response_cache_memo import PartMemo
-from search.engine.retrieval.bound_values import held_family_memo
 from search.engine.sources.wire import with_entry
-from search.engine.studio_router import RouteRecord, asks_for_routing, routing_for
-from search.models import (
-    DatasetResubmitInput,
-    NoDataPart,
-    NoDataReason,
-    ParsedInput,
-    QueryEcho,
-    RawTextInput,
-    Resolution,
-    ResolveInput,
-    ResolveRequest,
-    ResolveResponse,
-    UnsupportedPart,
-    Warning,
-)
 
 logger = logging.getLogger(__name__)
 
@@ -563,7 +583,7 @@ async def resolve_events(
     route's hard cap share one start. Without one the request starts here.
 
     ``binder`` reads the quantity and binds every part. ``None`` takes the one the request
-    routes to (``binders.configured_binder``). The cache key reads it.
+    routes to (``binder_choice.configured_binder``). The cache key reads it.
 
     ``extract_llm`` is a parser replay's extraction client (``parser_replay``), which both
     raw-text parses call in place of ``llm`` (``EntryParams.extract_llm``). Before ``done``,
@@ -796,7 +816,7 @@ async def _resolve_pipeline_events(
     reader. ``warn_index_drift`` is `CatalogueSettings.warn_index_drift`.
 
     The request takes one binder here: ``binder`` when the caller injects one, else the one
-    it routes to on what resolution reads of it (`_routing_text`, `binders.configured_binder`).
+    it routes to on what resolution reads of it (`_routing_text`, `binder_choice.configured_binder`).
     Every door's parts read their quantity and bind through it. The response cache keys on
     it, and ``fallbacks`` records each call it served from its fallback, which keeps the
     response out of the cache. ``request_reads`` is the request's record of the reads it lost

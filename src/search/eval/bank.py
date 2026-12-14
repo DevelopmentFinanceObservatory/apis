@@ -266,11 +266,11 @@ def data_reads(bank: Bank) -> Generator[None]:
     """
     import cachetools
 
+    from dfo_apis.search.retrieval.clients.graph_client import LiveGraphClient
     from dfo_data_tools.datacommons.graph.client import GraphClient
     from dfo_data_tools.datacommons.graph.reads import node_arcs
-    from dfo_data_tools.materialise.reads import place_scope
+    from dfo_data_tools.materialise.reads import default_presence, place_scope
     from dfo_data_tools.platform.single_flight_cache import SingleFlightCache
-    from search.engine.clients.graph_client import LiveGraphClient
 
     # Shared caches turn a batch into a race-dependent subset of its items.
     # Cache identical whole requests in the bank instead, in both modes.
@@ -298,6 +298,9 @@ def data_reads(bank: Bank) -> Generator[None]:
     # Place checks share both completed and in-flight results across batches.
     # Keep overlapping probes in separate batches.
     place_checks = cachetools.TLRUCache(maxsize=1, ttu=lambda _key, _checks, now: now)
+    # A settled variable can also remove its entire list before the node
+    # batches form. Both modules hold a reference to the same scope cache.
+    scopes = cachetools.TLRUCache(maxsize=1, ttu=lambda _key, _scope, now: now)
     live = httpx.HTTPTransport.handle_request
 
     def handle(transport: httpx.HTTPTransport, request: httpx.Request) -> httpx.Response:
@@ -309,5 +312,7 @@ def data_reads(bank: Bank) -> Generator[None]:
         patch.object(LiveGraphClient, "__init__", uncached_subjects),
         patch.object(node_arcs, "SingleFlightCache", direct_properties),
         patch.object(place_scope, "_checks", place_checks),
+        patch.object(place_scope, "memo", scopes),
+        patch.object(default_presence, "memo", scopes),
     ):
         yield

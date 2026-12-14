@@ -2,7 +2,7 @@
 
 A fresh subprocess blocks the packages only `engine` installs (google-genai), so the check holds
 in a test environment that carries every extra. Resolvekit is not one of them: a role-bearing
-mint classes its entities by the membership policy (`search.role_kinds`), which is built from
+mint classes its entities by the membership policy (`dfo_apis.search.models.terms.role_kinds`), which is built from
 resolvekit's stores, so the `datasets` extra installs dfo-data-tools's `resolve` extra. CI's
 `datasets_only_install` job runs this file on the `datasets` extra alone, where the role check
 fails if `datasets` stops declaring a package it needs. Importing `dfo_apis.datasets.doors.surface` still loads no
@@ -15,6 +15,27 @@ import subprocess
 import sys
 
 _ENGINE_ONLY_PACKAGES = ("google.genai",)
+
+# The Search modules (package `__init__`s aside, which count with their children) that importing
+# the Datasets surface may load: what it loads once the Search hubs re-export nothing, each
+# named where it now lives.
+_ALLOWED_SEARCH_MODULES = frozenset(
+    {
+        "dfo_apis.search.models.parts.departure",
+        "dfo_apis.search.models.spec.coverage",
+        "dfo_apis.search.models.spec.observations",
+        "dfo_apis.search.models.terms.base",
+        "dfo_apis.search.models.terms.entity",
+        "dfo_apis.search.models.terms.grammar",
+        "dfo_apis.search.models.terms.identity",
+        "dfo_apis.search.models.terms.role_kinds",
+        "dfo_apis.search.models.terms.scope_window",
+        "dfo_apis.search.models.terms.vocab",
+        "dfo_apis.search.render.observations",
+        "dfo_apis.search.render.phrases.labels",
+        "dfo_apis.search.runtime.observation_settings",
+    }
+)
 
 _BLOCK = (
     "import sys\n"
@@ -44,6 +65,14 @@ def test_import_does_not_need_engine_only_packages():
         "leaked = sorted(m for m in sys.modules if m.startswith('search.engine'))\n"
         "assert not leaked, f'dfo_apis.datasets.doors.surface import pulled in: {leaked}'\n"
         "assert 'resolvekit' not in sys.modules, 'dfo_apis.datasets.doors.surface import loaded resolvekit'\n"
+        f"allowed = {sorted(_ALLOWED_SEARCH_MODULES)!r}\n"
+        "loaded = sorted(\n"
+        "    m for m, module in list(sys.modules.items())\n"
+        "    if (m in ('search', 'dfo_apis.search') or m.startswith(('search.', 'dfo_apis.search.')))\n"
+        "    and getattr(module, '__path__', None) is None\n"
+        ")\n"
+        "outside = [m for m in loaded if m not in allowed]\n"
+        "assert not outside, f'dfo_apis.datasets.doors.surface import loaded Search modules outside the allowed set: {outside}'\n"
     )
 
 
@@ -54,7 +83,7 @@ def test_a_role_bearing_mint_checks_its_entities_without_engine_only_packages():
         "from dfo_data_tools.indexes.code_index.model.shared import get_index\n"
         "from dfo_data_tools.indexes.binding.release import bound_served_release\n"
         "from dfo_data_tools.release.serving.service import get_release_service\n"
-        "from search.role_kinds import check_role_kinds\n"
+        "from dfo_apis.search.models.terms.role_kinds import check_role_kinds\n"
         "with bound_served_release(get_release_service()):\n"
         "    check_role_kinds(\n"
         "        {'destination': ['country/KEN']},\n"

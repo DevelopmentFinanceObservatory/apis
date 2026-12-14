@@ -32,6 +32,30 @@ from collections.abc import Iterable, Mapping, Sequence
 from dataclasses import dataclass
 from typing import Literal, cast
 
+from dfo_apis.search.families.values.bound_values import (
+    declared_role_signature,
+    shape_member_facts,
+)
+from dfo_apis.search.families.values.measure_election import (
+    identity_query,
+    index_decides_membership,
+)
+from dfo_apis.search.families.values.measure_families import (
+    synthetic_shape_for_identity,
+)
+from dfo_apis.search.models.terms.identity import (
+    BaseIdentity,
+    IdentityBindingExact,
+    IdentityBindingSet,
+    IdentityBindingValue,
+    IdentityShapeDenominatorRef,
+    IdentityShapeDenominatorUnresolved,
+    IdentityShapeSchema,
+    IdentitySlot,
+)
+from dfo_apis.search.retrieval.plans.elected_dataset import ElectedDatasets, elected_datasets
+from dfo_apis.search.runtime.config import settings
+from dfo_apis.search.runtime.errors import EngineInputError, RoleSignatureError
 from dfo_data_tools.indexes.code_index.model.five_tuples import dedupe_first_seen
 from dfo_data_tools.indexes.code_index.model.shared import get_index
 from dfo_data_tools.indexes.code_index.views.members import FamilyQuery, listed_group
@@ -56,26 +80,6 @@ from dfo_data_tools.indexes.statvar_members.types import FiveTuple as MemberFive
 from dfo_data_tools.materialise.facets.candidates import ElectedDataset
 from dfo_data_tools.materialise.reads.graph import GraphReader
 from dfo_data_tools.platform.wire.named import named_capped
-from search.engine.config import settings
-from search.engine.errors import EngineInputError, RoleSignatureError
-from search.engine.retrieval.bound_values import (
-    declared_role_signature,
-    identity_query,
-    index_decides_membership,
-    shape_member_facts,
-    synthetic_shape_for_identity,
-)
-from search.engine.retrieval.elected_dataset import ElectedDatasets, elected_datasets
-from search.models import (
-    BaseIdentity,
-    IdentityBindingExact,
-    IdentityBindingSet,
-    IdentityBindingValue,
-    IdentityShapeDenominatorRef,
-    IdentityShapeDenominatorUnresolved,
-    IdentityShapeSchema,
-    IdentitySlot,
-)
 
 
 @dataclass(frozen=True, slots=True)
@@ -98,7 +102,7 @@ class OptionsPopulation:
 
 def _absent_readings() -> Mapping[str, AbsentReading]:
     """Every declared code system's `absent_reading`, keyed by `code_system`: the
-    registry-backed mapping `retrieval.read_plan._absent_readings` and
+    registry-backed mapping `retrieval.read_plan.absent_readings` and
     `dfo_apis.datasets.identities.adapter._absent_readings` also build, and the one every production
     `enumerate_members` call site must pass
     (`tests/conformance/test_absent_reading_call_sites.py`).

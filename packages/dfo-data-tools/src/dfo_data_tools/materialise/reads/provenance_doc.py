@@ -1000,7 +1000,7 @@ def read_source_citations(
     catalogue, is read from the graph whole. It has no source or Data Commons, except a
     declared dataset of the bound release's code index, which takes the source and Data
     Commons its listed member provenances' rows share (`member_folds.dataset_origin`), as
-    Search cites it (`search.observations.provenance_ref`), and, when its node states no
+    Search cites it (`dfo_apis.search.render.observations.provenance_ref`), and, when its node states no
     `licenseType`, the licence those rows share (`member_folds.row_licence`):
 
     - `name`: the parent Dataset's `name` when the node is a Provenance with an `isPartOf`

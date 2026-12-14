@@ -23,7 +23,7 @@ from tests.apis.datasets._version_record_store import FakeVersionRecordDatasetSt
 from tests.apis.datasets.doors.minting.test_definition_door import _client
 from tests.apis.datasets.doors.minting.test_definition_door_currency import _FakeHeadStore
 from tests.apis.datasets.test_snapshot_lifecycle import _InventoryRecordingArtifactStore
-from tests.engine._fake_coverage import FakeCoverageService, build_coverage_index
+from tests.apis.search.support._fake_coverage import FakeCoverageService, build_coverage_index
 
 _MEMBER = "FlowMember"
 _FRANCE = "country/FRA"

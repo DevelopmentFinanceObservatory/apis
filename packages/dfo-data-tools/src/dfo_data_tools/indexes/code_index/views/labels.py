@@ -104,7 +104,7 @@ def role_class_text(label: str, prop_dcid: str | None, wording: RoleWording) -> 
     """Name a role-class value as that role's entities: the label, then the role's plural
     noun unless the label already ends in a plural ("bilateral" reads "bilateral
     creditors", "bondholders" stays). Matching the final "s" is a text rule. The ten IDS
-    creditor-type labels it reads are pinned in tests/render/test_render_heading_words.py."""
+    creditor-type labels it reads are pinned in tests/apis/search/render/test_render_heading_words.py."""
     axis = ROLE_CLASS_PROPERTIES.get(prop_dcid) if prop_dcid is not None else None
     if axis is None or label.endswith("s"):
         return label

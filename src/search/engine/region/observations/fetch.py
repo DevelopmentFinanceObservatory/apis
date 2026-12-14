@@ -1,6 +1,6 @@
 """Fetch and shape observation previews for standard and role-bearing queries.
 
-A pair preview reads the groups served by `read_plan.PairPlan.served`, each keyed by
+A pair preview reads the groups served by `plan_kinds.PairPlan.served`, each keyed by
 variable and role tuple. Materialise can elect only from the plan's candidates for each
 group. Group reads by member and bound role tuple (`_Dispatch`). Read open roles unfiltered
 and split the rows by role dcid. Under `latest`, use SDMX `LATEST` and read the elected year
@@ -16,7 +16,7 @@ dispatched reads. When a role-bearing preview has more reads than workers, strea
 rows from one bulk request per time period (`bulk_pair_reads.BulkPairSdmx`). Each read takes
 the rows its request would return. Scope-defaulted queries read the scope plan's one facet
 (`PairPlan.scope_facet_id`). Role-bearing queries over the pair cap use the bulk plan's
-elected candidate and year list (`read_plan.BulkPlan`). A native unit request narrows the
+elected candidate and year list (`plan_kinds.BulkPlan`). A native unit request narrows the
 plan before either read. A converting request converts the returned points
 (`bulk_conversion`). Neither bulk branch elects a facet.
 
@@ -37,9 +37,86 @@ from dataclasses import dataclass, field, replace
 from functools import partial
 from typing import TYPE_CHECKING, Protocol, Self, cast
 
+from dfo_apis.search.models.parts.envelope import (
+    Warning,
+)
+from dfo_apis.search.models.parts.warning_codes import (
+    OBSERVATIONS_CLIENTS_UNAVAILABLE,
+    OBSERVATIONS_NO_MATCHING_SOURCE,
+    OBSERVATIONS_NO_POINTS,
+    OBSERVATIONS_NOTHING_TO_PROBE,
+    OBSERVATIONS_PROBE_FAILED,
+    OBSERVATIONS_TIMED_OUT,
+)
+from dfo_apis.search.models.spec.coverage import (
+    Headline,
+    HeadlineYear,
+)
+from dfo_apis.search.models.spec.observations import (
+    ServedLatest,
+    SpecObservations,
+    omitted_observations,
+)
+from dfo_apis.search.models.terms.grammar import (
+    TimeWindow,
+    in_window,
+    in_years,
+)
+from dfo_apis.search.models.terms.identity import (
+    IdentityUnitRequest,
+)
+from dfo_apis.search.render.observations import (
+    OBSERVATIONS_PREVIEW_TOO_LARGE,
+    OBSERVATIONS_WINDOWED_SCOPE_UNSUPPORTED,
+    PreviewMode,
+    SeriesRead,
+    assemble_per_series,
+    currency_unit_ref,
+    observations_too_large,
+    observations_windowed_scope,
+    preview_mode,
+    shared_reporter,
+)
+from dfo_apis.search.retrieval.clients.graph import EngineGraphClient
+from dfo_apis.search.retrieval.clients.sdmx import EngineSdmxClient
+from dfo_apis.search.retrieval.plans.coverage import (
+    answer_headline,
+    counted_rows,
+    coverage_exclusions,
+    headline_from_coverage_index,
+    held_rows,
+    latest_election,
+    latest_missing_year,
+    latest_unread_at,
+)
+from dfo_apis.search.retrieval.plans.facet_election import ranked_facet
+from dfo_apis.search.retrieval.plans.plan_kinds import (
+    BulkPlan,
+    PairPlan,
+    ReadPlan,
+)
+from dfo_apis.search.retrieval.plans.plan_series import (
+    Admits,
+    PlanSeries,
+    PlanYears,
+    plan_window,
+    year_of,
+)
+from dfo_apis.search.retrieval.plans.read_plan import (
+    current_year,
+    read_in_years,
+    served_latest,
+)
+from dfo_apis.search.runtime.config import settings
+from dfo_apis.search.runtime.degraded_reads import note_degraded_read
+from dfo_apis.search.runtime.errors import UPSTREAM_READ_ERRORS, GraphInfraError
+from dfo_apis.search.runtime.observation_settings import (
+    observation_settings,
+)
 from dfo_data_tools.datacommons.graph.errors import (
     GraphReadError,
 )
+from dfo_data_tools.datacommons.graph.wire.facets import Facet
 from dfo_data_tools.datacommons.sdmx.client import SdmxClient as MaterialiseSdmxClient
 from dfo_data_tools.datacommons.sdmx.errors import SdmxClientError
 from dfo_data_tools.indexes.code_index.model.shared import get_index
@@ -92,19 +169,6 @@ from dfo_data_tools.platform.runtime.executor import submit_with_context
 from dfo_data_tools.platform.runtime.request_deadline import bounded_deadline
 from dfo_data_tools.platform.telemetry.cloud_logging import JSON_FIELDS_ATTR
 from dfo_data_tools.platform.vocabulary.columns import REPORTING_ORGANISATION_COLUMN
-from search.engine.clients.graph import EngineGraphClient, Facet
-from search.engine.clients.sdmx import EngineSdmxClient
-from search.engine.config import settings
-from search.engine.degraded_reads import note_degraded_read
-from search.engine.errors import UPSTREAM_READ_ERRORS, GraphInfraError
-from search.engine.region.codes import (
-    OBSERVATIONS_CLIENTS_UNAVAILABLE,
-    OBSERVATIONS_NO_MATCHING_SOURCE,
-    OBSERVATIONS_NO_POINTS,
-    OBSERVATIONS_NOTHING_TO_PROBE,
-    OBSERVATIONS_PROBE_FAILED,
-    OBSERVATIONS_TIMED_OUT,
-)
 from search.engine.region.observations.bulk_conversion import (
     BulkConversion,
     any_combination_converts,
@@ -117,60 +181,11 @@ from search.engine.region.observations.served_years import (
     year_count,
 )
 from search.engine.region.result import FacetAxisFilter
-from search.engine.retrieval.coverage import (
-    answer_headline,
-    counted_rows,
-    coverage_exclusions,
-    headline_from_coverage_index,
-    held_rows,
-    latest_election,
-    latest_missing_year,
-    latest_unread_at,
-)
-from search.engine.retrieval.facet_election import ranked_facet
-from search.engine.retrieval.read_plan import (
-    Admits,
-    BulkPlan,
-    PairPlan,
-    PlanSeries,
-    PlanYears,
-    ReadPlan,
-    current_year,
-    plan_window,
-    read_in_years,
-    served_latest,
-    year_of,
-)
-from search.models import (
-    Headline,
-    HeadlineYear,
-    IdentityUnitRequest,
-    ServedLatest,
-    SpecObservations,
-    TimeWindow,
-    Warning,
-    in_window,
-    in_years,
-    omitted_observations,
-)
-from search.observations import (
-    OBSERVATIONS_PREVIEW_TOO_LARGE,
-    OBSERVATIONS_WINDOWED_SCOPE_UNSUPPORTED,
-    PreviewMode,
-    SeriesRead,
-    assemble_per_series,
-    currency_unit_ref,
-    observation_settings,
-    observations_too_large,
-    observations_windowed_scope,
-    preview_mode,
-    shared_reporter,
-)
 
 if TYPE_CHECKING:
+    from dfo_apis.search.families.series.member_facts import MemberFacts
     from dfo_data_tools.indexes.series_coverage.index import CoverageIndex
     from dfo_data_tools.indexes.series_coverage.shared import CoverageSnapshot
-    from search.engine.retrieval.member_facts import MemberFacts
 
 logger = logging.getLogger(__name__)
 
@@ -332,7 +347,7 @@ def _every_failing_read_message(
 
 
 def _preview_too_large(count: int) -> tuple[SpecObservations, Warning]:
-    """The too-large omission (`search.observations.observations_too_large`) of a preview
+    """The too-large omission (`dfo_apis.search.render.observations.observations_too_large`) of a preview
     including `count` groups or pairs, and its warning."""
     observations = observations_too_large(count)
     message = _omission_message(observations, OBSERVATIONS_PREVIEW_TOO_LARGE)
@@ -498,7 +513,7 @@ def _role_bearing_bulk_dispatch(
 ) -> tuple[SpecObservations, Warning | None]:
     """Read a role-bearing answer in bulk (`PreviewMode.ROLE_BULK`).
 
-    Only a bulk plan (`read_plan.BulkPlan`) reads. Without one, as for an answer with no plan
+    Only a bulk plan (`plan_kinds.BulkPlan`) reads. Without one, as for an answer with no plan
     whose pair product passes `obs_preview_max_pairs`, it returns
     `OBSERVATIONS_PREVIEW_TOO_LARGE`. A bulk read needs `sdmx`, and a range plan needs its
     year list (`BulkPlan.read_years`). Otherwise it returns `OBSERVATIONS_PREVIEW_TOO_LARGE`
@@ -792,7 +807,7 @@ class _SeriesRead:
     @property
     def reporting_organisation(self) -> str | None:
         """The member provenance that reported every point the read keeps
-        (`search.observations.shared_reporter`), so a cut of its points keeps the member of
+        (`dfo_apis.search.render.observations.shared_reporter`), so a cut of its points keeps the member of
         the points it keeps."""
         return shared_reporter(self.reporters.get(date) for date, _value in self.points)
 
@@ -899,7 +914,7 @@ def _in_years(
     and a read left with no point dropped. A read over the span of a composite's served years
     (`read_plan.read_in_years`) includes points from years inside that span the composite does
     not serve, and these leave them out before any limit cuts. A point with no leading year
-    is kept, as `search.models.in_window` keeps it."""
+    is kept, as `dfo_apis.search.models.terms.grammar.in_window` keeps it."""
     kept: dict[_SeriesKey, _SeriesRead] = {}
     for key, read in reads.items():
         points = [point for point in read.points if in_years(point[0], years)]
@@ -1147,7 +1162,7 @@ def _stated_units(
     sv_dcids: Iterable[str], member_facts: Mapping[str, MemberFacts] | None
 ) -> dict[str, str]:
     """The unit each of `sv_dcids` states for its rows with none (`_stated_unit`), by bare
-    dcid, for the preview assemblers (`search.observations.assemble_per_series`). A member
+    dcid, for the preview assemblers (`dfo_apis.search.render.observations.assemble_per_series`). A member
     whose `statType` fixes no unit has no entry."""
     stated: dict[str, str] = {}
     for sv in sv_dcids:
@@ -1709,7 +1724,7 @@ def _assemble_pair_series(
     facet_filter: Mapping[str, FacetAxisFilter] | None,
     elected_mode: bool,
 ) -> tuple[SpecObservations, Warning | None]:
-    """Build observation groups from successful pairs (`search.observations.assemble_per_series`) and
+    """Build observation groups from successful pairs (`dfo_apis.search.render.observations.assemble_per_series`) and
     add any partial-result warning.
 
     A `GraphInfraError` from the label batch returns `OBSERVATIONS_PROBE_FAILED` rather than
@@ -1809,7 +1824,7 @@ def _preview_mode(
     scope: BulkScope | None,
     bound_pairs: int,
 ) -> PreviewMode:
-    """The mode `_build_observations` previews `plan` in (`search.observations.preview_mode`).
+    """The mode `_build_observations` previews `plan` in (`dfo_apis.search.render.observations.preview_mode`).
 
     A role-bearing plan includes its mode. `read_plan.plan_role_read` decided it through
     `preview_mode` over the coverage index's observation group count, which this read does not include, and
@@ -2171,7 +2186,7 @@ def _read_observations(
     `years`, where set, are the years the preview reads rows in, a composite component's
     served years (`scope.composite.component_preview`). The plan reads a range or every
     date, and `read_plan.read_in_years` narrows it to the span of those years while every
-    election keeps the window it elected under (`read_plan.ServedYears`). A pair read
+    election keeps the window it elected under (`plan_series.ServedYears`). A pair read
     elects and collapses each observation group under that window, keeps its rows in the span, and
     keeps its points in the years (`_fetch_pair_observations`). A bulk role read narrows
     its plan once `_bulk_unit` has elected under the plan's years, lists the years

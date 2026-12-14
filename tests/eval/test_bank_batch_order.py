@@ -39,7 +39,7 @@ def test_overlapping_property_batches_replay_in_reverse_order(tmp_path):
 
 
 def test_overlapping_subject_batches_replay_in_reverse_order(tmp_path):
-    from search.engine.clients.graph_client import LiveGraphClient
+    from dfo_apis.search.retrieval.clients.graph_client import LiveGraphClient
 
     path = tmp_path / "subjects.gz"
     recording = Bank(path, recording=True)

@@ -6,7 +6,7 @@ from unittest.mock import patch
 
 import pytest
 
-from search.engine.clients.llm import Sampled, SecondSamples
+from dfo_apis.search.runtime.clients.llm import Sampled, SecondSamples
 from search.eval.bank import Bank, BankError
 from search.eval.bank_model import finish_samples
 
@@ -33,7 +33,7 @@ def test_timed_out_second_sample_blocks_publication(tmp_path):
     with (
         finish_samples(bank),
         patch(
-            "search.engine.clients.llm.config.settings",
+            "dfo_apis.search.runtime.clients.llm.config.settings",
             return_value=SimpleNamespace(llm_timeout_s=0.02),
         ),
     ):

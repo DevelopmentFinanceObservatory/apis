@@ -24,9 +24,9 @@ import sys
 from collections.abc import Sequence
 from datetime import UTC, datetime
 
-from dfo_data_tools.platform.publication.reader_formats import check_reader_formats
 from dfo_data_tools.indexes.origin_catalogue.serving.artifact import load_catalogue
 from dfo_data_tools.indexes.origin_catalogue.serving.service import CatalogueSettings
+from dfo_data_tools.platform.publication.reader_formats import check_reader_formats
 
 _ARTIFACT_URI_ENV_VAR = "ORIGIN_CATALOGUE_URI"
 

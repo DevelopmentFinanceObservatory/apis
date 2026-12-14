@@ -23,12 +23,12 @@ import dfo_apis.datasets.wire.codes.catalogue as datasets_codes
 import dfo_apis.datasets.wire.warnings as datasets_warnings
 import dfo_apis.graph.capability.codes as graph_codes
 import dfo_apis.presentation.wire.codes as presentation_codes
+import dfo_apis.search.render.observations as search_observations
 import dfo_apis.skills.codes as skills_codes
 import dfo_data_tools.materialise.download.bundle as materialise_bundle
 import dfo_data_tools.materialise.output.reshape as materialise_reshape
 import dfo_data_tools.materialise.vocabulary.codes as materialise_codes
 import search.engine.codes as search_codes
-import search.observations as search_observations
 from dfo_apis.datasets.admission.door_executor import build_door_executor
 from dfo_apis.datasets.doors.deps import DepsCell
 from dfo_apis.datasets.doors.minting.definition import ROUTE_EXCEPTION_TYPES
@@ -38,15 +38,23 @@ from dfo_apis.presentation.app import presentation_surface
 from dfo_apis.presentation.doors.components import build_components_door
 from dfo_apis.presentation.doors.frames import build_frames_door
 from dfo_apis.presentation.shares.door import build_shares_door
+from dfo_apis.search.models.parts.warning_codes import (
+    BILATERAL_READING_UNAVAILABLE,
+    STATED_CHOICE_NOT_APPLIED,
+)
+from dfo_apis.search.models.terms.vocab import NoDataReason
+from dfo_apis.search.runtime.config import SEARCH_RESOLVE_DOORS
+from dfo_apis.search.scope.axes.provider_options import (
+    WITHHELD_WHYS,
+    NotOfferedWhy,
+    Withheld,
+    WithheldWhy,
+)
 from dfo_data_tools.assembler.testing.fakes import FakeReleaseRegistry
 from dfo_data_tools.platform.web.doors import DoorContribution
 from dfo_data_tools.platform.wire.codes import bound_registry_endpoint
 from dfo_data_tools.platform.wire.problem import ProblemSpec, Refusal
-from search.engine.config import SEARCH_RESOLVE_DOORS
-from search.engine.region.codes import BILATERAL_READING_UNAVAILABLE, STATED_CHOICE_NOT_APPLIED
 from search.engine.region.scope_decision import _NOT_OFFERED_WHYS, _withheld_warning
-from search.models import NoDataReason
-from search.scope.provider import WITHHELD_WHYS, NotOfferedWhy, Withheld, WithheldWhy
 from tests.code_registry import registered_endpoints, registered_status_codes
 
 _REGISTRY = load_registry()
@@ -379,7 +387,7 @@ def test_the_bilateral_reading_warning_states_the_registered_reasons_and_no_othe
 
 
 def test_the_stated_choice_warning_states_the_registered_reasons_and_no_other():
-    """Every `why` a `provider_not_offered` option can carry (`provider.NotOfferedWhy`, which
+    """Every `why` a `provider_not_offered` option can carry (`provider_options.NotOfferedWhy`, which
     types every builder) has a message reason on `stated_choice_not_applied`
     (`scope_decision._NOT_OFFERED_WHYS`), and the registry lists exactly those reasons for
     the code."""

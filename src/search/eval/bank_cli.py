@@ -56,17 +56,17 @@ def fixed_day(day: date) -> Generator[None]:
 
     with ExitStack() as stack:
         for module in (
-            "search.engine.extract",
-            "search.engine.exclusion_read",
+            "dfo_apis.search.reading.model_reads.extract",
+            "dfo_apis.search.reading.model_reads.exclusion_read",
             "search.engine.region.phase_rank_bind",
-            "search.scope.provider",
+            "dfo_apis.search.scope.axes.provider",
             "dfo_data_tools.materialise.vocabulary.window",
             "dfo_data_tools.indexes.entity_resolution.pack.membership",
         ):
             stack.enter_context(patch(f"{module}.date", FixedDate))
         for module in (
             "search.engine.core",
-            "search.engine.stated_scope",
+            "dfo_apis.search.reading.matches.stated_scope",
             "dfo_data_tools.indexes.origin_catalogue.serving.graph_reads",
             "dfo_data_tools.indexes.origin_catalogue.serving.catalogue",
         ):
@@ -279,6 +279,7 @@ def run(
             stack.enter_context(offline(bank))
         stack.enter_context(data_reads(bank))
         stack.enter_context(fixed_day(date.fromisoformat(metadata["day"])))
+        from dfo_apis.search.retrieval.units.conversion_catalogue import ConversionCatalogueService
         from dfo_data_tools.indexes.binding.release import (
             bound_release_or_none,
             bound_served_release,
@@ -287,7 +288,6 @@ def run(
             get_release_service,
             release_release_service,
         )
-        from search.engine.unit.conversion_catalogue import ConversionCatalogueService
         from search.eval.bank_model import decision_reads, finish_samples, stage_versions
 
         async def wait_for_rates(service: ConversionCatalogueService) -> None:

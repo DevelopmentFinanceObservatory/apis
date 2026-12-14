@@ -15,6 +15,36 @@ from __future__ import annotations
 import asyncio
 import dataclasses
 
+from dfo_apis.search.binding.binders.base import Binder
+from dfo_apis.search.families.identity_edit import composite_table_identity
+from dfo_apis.search.models.doors.request import (
+    ResubmitCandidate,
+    ResubmitCandidatesEntry,
+    ResubmitIdentityEntry,
+    ResubmitIdentityPayload,
+    ResubmitParsedEntry,
+)
+from dfo_apis.search.models.parts.asked import (
+    AskedReading,
+    PartAsked,
+)
+from dfo_apis.search.models.parts.assumption import (
+    Assumption,
+)
+from dfo_apis.search.models.parts.envelope import (
+    Warning,
+)
+from dfo_apis.search.retrieval.clients.graph import EngineGraphClient
+from dfo_apis.search.retrieval.clients.sdmx import EngineSdmxClient
+from dfo_apis.search.runtime.budgets.deadline import (
+    cancel_trailing_tasks,
+    gather_cancelling_siblings,
+)
+from dfo_apis.search.runtime.clients.llm_clients import SupportsLLM
+from dfo_apis.search.runtime.config import settings
+from dfo_apis.search.runtime.errors import EngineInputError
+from dfo_apis.search.scope.axes.provider import elect_latest_window
+from dfo_apis.search.scope.tables import ScopeFacts
 from dfo_data_tools.datacommons.sdmx.client import SdmxClient as MaterialiseSdmxClient
 from dfo_data_tools.indexes.code_index.model.shared import get_index
 from dfo_data_tools.indexes.entity_resolution.admission import Admission
@@ -28,36 +58,15 @@ from search.engine.asked import (
     restated_warnings,
     restored_question,
 )
-from search.engine.binders import Binder
-from search.engine.clients.graph import EngineGraphClient
-from search.engine.clients.llm import SupportsLLM
-from search.engine.clients.sdmx import EngineSdmxClient
-from search.engine.config import settings
-from search.engine.deadline import _cancel_trailing_tasks, _gather_cancelling_siblings
 from search.engine.entry.parsed import confirm_and_interpret, resolve_entities
-from search.engine.errors import EngineInputError
 from search.engine.fanout import _FanOutResult, _run_variables_streaming
-from search.engine.identity_edit import composite_table_identity
 from search.engine.options.population_memo import OptionsPopulationMemo
-from search.engine.region import RegionResult, resolve_spec_resubmit
 from search.engine.region.place_options import PlaceOptionsPool
+from search.engine.region.resubmit import resolve_spec_resubmit
 from search.engine.region.resubmit_request import served_posted_identity
-from search.engine.region.result import any_degraded
+from search.engine.region.result import RegionResult, any_degraded
 from search.engine.region.state import EngineOptions
 from search.engine.region.whole_totals import stating_wholes
-from search.models import (
-    AskedReading,
-    Assumption,
-    PartAsked,
-    ResubmitCandidate,
-    ResubmitCandidatesEntry,
-    ResubmitIdentityEntry,
-    ResubmitIdentityPayload,
-    ResubmitParsedEntry,
-    Warning,
-)
-from search.scope.provider import elect_latest_window
-from search.scope.tables import ScopeFacts
 
 
 def spec_resubmit_input_for_identity(entry: ResubmitIdentityEntry) -> ResubmitIdentityPayload:
@@ -407,7 +416,7 @@ async def resolve_candidates_entry(
                     exc, index=index, candidate_index=candidate_index
                 ) from exc
 
-    promoted = await _gather_cancelling_siblings(
+    promoted = await gather_cancelling_siblings(
         _promote_one(j, candidate) for j, candidate in enumerate(entry.candidates)
     )
     # Each promote states the official providers its dataset reads (`whole_totals.stating_wholes`).
@@ -510,7 +519,7 @@ async def resolve_parsed_entries(
 
     if out.timed_out:
         # Fan-out timeout leaves partial regions and live tasks. Cancel them before failing.
-        await _cancel_trailing_tasks(out.regions)
+        await cancel_trailing_tasks(out.regions)
         raise TimeoutError("dataset_resubmit: a parsed entry exceeded the pipeline deadline")
 
     regions: dict[int, RegionResult] = {}

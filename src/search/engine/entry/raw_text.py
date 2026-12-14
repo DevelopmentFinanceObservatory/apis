@@ -19,6 +19,139 @@ from collections.abc import AsyncGenerator, Collection, Mapping, Sequence
 from collections.abc import Set as AbstractSet
 from contextlib import aclosing
 
+from dfo_apis.search.binding.source_code import PartCode, compile_part_code, scan_source_codes
+from dfo_apis.search.models.doors.request import (
+    Operation,
+    RawTextInput,
+    SourceMention,
+)
+from dfo_apis.search.models.doors.response import (
+    CatalogueAnswer,
+    DeclinedAnswer,
+    Scope,
+    ScopeSource,
+    StudioRoute,
+)
+from dfo_apis.search.models.parts.asked import (
+    MAX_EXCLUSION_ORGANISATIONS,
+    MAX_EXCLUSION_PHRASE_CHARS,
+    MAX_ORGANISATION_PARTIES,
+    AskedExclusion,
+    AskedOrganisation,
+)
+from dfo_apis.search.models.parts.envelope import (
+    Warning,
+)
+from dfo_apis.search.models.parts.warning_codes import QUERY_QUALIFIER_DROPPED
+from dfo_apis.search.models.spec.spec import (
+    Spec,
+)
+from dfo_apis.search.models.terms.grammar import (
+    GraphRef,
+)
+from dfo_apis.search.reading.matches.qualifier_lookup import (
+    all_normalized_text_ranges,
+    normalize,
+    ranges_overlap,
+)
+from dfo_apis.search.reading.matches.qualifier_match import (
+    CodedQualifier,
+    recall_text,
+)
+from dfo_apis.search.reading.matches.source_scan import (
+    SourceHit,
+    SourcesAlone,
+    SourceScan,
+    code_spans,
+    covered_entities,
+    find_organisations,
+    hit_references,
+    named_references,
+    scan_sources,
+    source_phrases,
+    sources_alone,
+)
+from dfo_apis.search.reading.matches.source_spans import (
+    read_sources,
+    unclaimed_stretches,
+    unclaimed_words,
+)
+from dfo_apis.search.reading.matches.stated_scope import part_scope_intakes, without_scope_phrases
+from dfo_apis.search.reading.matches.surface_resolution import (
+    corrected_surfaces,
+    is_surface,
+    named_dcids,
+)
+from dfo_apis.search.reading.model_reads.exclusion_read import (
+    ExcludedSource,
+    LeftOut,
+    QueryReading,
+    SourceRequest,
+    admit_exclusions,
+    read_exclusions,
+    stored_exclusion_read,
+)
+from dfo_apis.search.reading.model_reads.extract import (
+    Extraction,
+    ExtractionResult,
+    extract,
+)
+from dfo_apis.search.reading.model_reads.extracted import (
+    DateRequest,
+    ExtractedEntity,
+    cue_grounded_in_form,
+    cue_is_its_span,
+    dates_to_request,
+    dedupe_stripped,
+    ground_roles,
+    grounding_form,
+    scoped_measures,
+    veto_words,
+)
+from dfo_apis.search.reading.model_reads.studio_router import JevRead, RouteRecord, decide
+from dfo_apis.search.reading.words.function_words import FUNCTION_WORDS
+from dfo_apis.search.reading.words.role_text import (
+    DoorRole,
+    breakdown_axis,
+    every_member_breakdown_axis,
+)
+from dfo_apis.search.reading.words.unit_text import names_price_basis, names_unit_request
+from dfo_apis.search.render.facts.departure_fact import DepartureFact
+from dfo_apis.search.render.parts.assumptions import NameCorrection
+from dfo_apis.search.render.parts.no_data import alternate_preserves_bound_role
+from dfo_apis.search.retrieval.clients.graph import EngineGraphClient
+from dfo_apis.search.retrieval.clients.sdmx import EngineSdmxClient
+from dfo_apis.search.retrieval.units.departures import (
+    WarningKey,
+    exclusion_not_applied,
+    measure_not_applied,
+    names_request,
+    price_basis_not_applied,
+    warning_key,
+)
+from dfo_apis.search.runtime.budgets.deadline import await_bounded, cancel_trailing_tasks
+from dfo_apis.search.runtime.clients.llm import (
+    SecondSamples,
+    held_by,
+)
+from dfo_apis.search.runtime.clients.llm_clients import (
+    UNCOUNTED_CALLS,
+    AnyAgreement,
+    SupportsLLM,
+    sum_usage,
+)
+from dfo_apis.search.runtime.config import settings
+from dfo_apis.search.runtime.degraded_reads import note_lost_read, note_words_read
+from dfo_apis.search.runtime.errors import LLMOutputRefused
+from dfo_apis.search.scope.sources import (
+    SourceDictionary,
+    SourceRefusal,
+    SourceScope,
+    compile_sources,
+    normalise_source_text,
+    source_dictionary,
+)
+from dfo_apis.search.scope.state import ScopeIntake
 from dfo_data_tools.datacommons.sdmx.client import SdmxClient as MaterialiseSdmxClient
 from dfo_data_tools.indexes.binding.catalogue import current_catalogue
 from dfo_data_tools.indexes.code_index.model.shared import get_index
@@ -32,34 +165,17 @@ from dfo_data_tools.materialise.rates.rate_tables import RateTableCache
 from dfo_data_tools.materialise.reads.graph import GraphReader
 from dfo_data_tools.platform.runtime.build import build_commit
 from dfo_data_tools.platform.telemetry.trace import get_trace_id
+from dfo_data_tools.platform.vocabulary.roles import (
+    RoleAxis,
+    role_axis_for_text,
+)
 from search.engine.assemble import (
     _surviving_qualifier_warnings,
     build_no_data_part,
     skills_index_unavailable_warning,
     unapplied_qualifier_warnings,
 )
-from search.engine.clients.graph import EngineGraphClient
-from search.engine.clients.llm import (
-    UNCOUNTED_CALLS,
-    AnyAgreement,
-    SecondSamples,
-    SupportsLLM,
-    held_by,
-    sum_usage,
-)
-from search.engine.clients.sdmx import EngineSdmxClient
-from search.engine.config import settings
 from search.engine.conjoin import VARIABLES_CLAMPED, assemble_region
-from search.engine.deadline import _await_bounded, _cancel_trailing_tasks
-from search.engine.degraded_reads import note_lost_read, note_words_read
-from search.engine.departures import (
-    WarningKey,
-    exclusion_not_applied,
-    measure_not_applied,
-    names_request,
-    price_basis_not_applied,
-    warning_key,
-)
 from search.engine.enrichment import _stream_slot_options
 from search.engine.entry.multi import _stream_combined_regions
 from search.engine.entry.params import EntryParams
@@ -70,7 +186,6 @@ from search.engine.envelope import (
     make_response,
     now_ms,
 )
-from search.engine.errors import LLMOutputRefused
 from search.engine.events import (
     DoneEvent,
     DoneTelemetry,
@@ -81,30 +196,6 @@ from search.engine.events import (
     RouteEvent,
     StepEvent,
 )
-from search.engine.exclusion_read import (
-    ExcludedSource,
-    LeftOut,
-    QueryReading,
-    SourceRequest,
-    admit_exclusions,
-    read_exclusions,
-    stored_exclusion_read,
-)
-from search.engine.extract import (
-    DateRequest,
-    ExtractedEntity,
-    Extraction,
-    ExtractionResult,
-    _dedupe_stripped,
-    _ground_roles,
-    _grounding_form,
-    cue_grounded_in_form,
-    cue_is_its_span,
-    dates_to_request,
-    extract,
-    scoped_measures,
-    veto_words,
-)
 from search.engine.fanout import (
     LegReading,
     PartyReading,
@@ -113,16 +204,7 @@ from search.engine.fanout import (
     _run_variables_streaming,
     leg_runs,
 )
-from search.engine.function_words import FUNCTION_WORDS
 from search.engine.options.population_memo import OptionsPopulationMemo
-from search.engine.qualifier_match import (
-    CodedQualifier,
-    _all_normalized_text_ranges,
-    _normalize,
-    _ranges_overlap,
-    recall_text,
-)
-from search.engine.region.codes import QUERY_QUALIFIER_DROPPED
 from search.engine.region.composite_answer import ComponentReads
 from search.engine.region.phase_rank_bind import holds_words, names_value
 from search.engine.region.place_options import PlaceOptionsPool, replayed_place_options
@@ -144,63 +226,7 @@ from search.engine.region.state import (
 )
 from search.engine.response_cache_flow import CacheScope
 from search.engine.response_cache_keys import KeyedExclusion
-from search.engine.role_text import (
-    DoorRole,
-    breakdown_axis,
-    every_member_breakdown_axis,
-    role_axis_for_text,
-)
-from search.engine.source_code import PartCode, compile_part_code, scan_source_codes
-from search.engine.source_scan import (
-    SourceHit,
-    SourcesAlone,
-    SourceScan,
-    code_spans,
-    covered_entities,
-    find_organisations,
-    hit_references,
-    named_references,
-    scan_sources,
-    source_phrases,
-    sources_alone,
-)
-from search.engine.source_scope import (
-    SourceDictionary,
-    SourceRefusal,
-    SourceScope,
-    compile_sources,
-    normalise_source_text,
-    source_dictionary,
-)
-from search.engine.source_spans import read_sources, unclaimed_stretches, unclaimed_words
 from search.engine.sources.wire import listed_sources, with_entry
-from search.engine.stated_scope import part_scope_intakes, without_scope_phrases
-from search.engine.studio_router import JevRead, RouteRecord, decide
-from search.engine.surface_resolution import corrected_surfaces, is_surface, named_dcids
-from search.engine.unit.bind import names_price_basis, names_unit_request
-from search.heading.departure_fact import DepartureFact
-from search.models import (
-    MAX_EXCLUSION_ORGANISATIONS,
-    MAX_EXCLUSION_PHRASE_CHARS,
-    MAX_ORGANISATION_PARTIES,
-    AskedExclusion,
-    AskedOrganisation,
-    CatalogueAnswer,
-    DeclinedAnswer,
-    GraphRef,
-    Operation,
-    RawTextInput,
-    RoleAxis,
-    Scope,
-    ScopeSource,
-    SourceMention,
-    Spec,
-    StudioRoute,
-    Warning,
-)
-from search.render.assumptions import NameCorrection
-from search.render.no_data import alternate_preserves_bound_role
-from search.scope.state import ScopeIntake
 
 logger = logging.getLogger(__name__)
 
@@ -222,7 +248,7 @@ def _entity_key(entity: ExtractedEntity) -> str:
 
 def _grounded(span: str, query: str) -> bool:
     """Whether `span` occurs in `query`, both casefolded."""
-    return bool(_all_normalized_text_ranges(span, _normalize(query)))
+    return bool(all_normalized_text_ranges(span, normalize(query)))
 
 
 def _balanced_parenthetical_extensions(query: str, span: str) -> list[str]:
@@ -253,10 +279,10 @@ def _balanced_parenthetical_extensions(query: str, span: str) -> list[str]:
 
 def _whole_word_ranges(words: str, text: str) -> list[tuple[int, int]]:
     """The character ranges of `text` where `words` occur, casefolded, as whole words
-    (`_all_normalized_text_ranges`), so "DAC2a" has no "DAC"."""
+    (`all_normalized_text_ranges`), so "DAC2a" has no "DAC"."""
     return [
         (start, end)
-        for start, end in _all_normalized_text_ranges(words, text)
+        for start, end in all_normalized_text_ranges(words, text)
         if not (start > 0 and text[start - 1].isalnum())
         and not (end < len(text) and text[end].isalnum())
     ]
@@ -302,7 +328,7 @@ async def _query_words_of(
     query and has none."""
     tokens = word_tokens(query)
     free = [
-        not any(_ranges_overlap((token.start, token.end), span) for span in owned)
+        not any(ranges_overlap((token.start, token.end), span) for span in owned)
         for token in tokens
     ]
     folded = [token.text.casefold() for token in tokens]
@@ -340,7 +366,7 @@ async def _query_words_of(
     ]
     texts = list(dict.fromkeys([name, text(start, end), *(text(i, j) for i, j in stretches)]))
     answers = dict(
-        zip(texts, await _await_bounded(resolver.resolve(texts), deadline=deadline), strict=True)
+        zip(texts, await await_bounded(resolver.resolve(texts), deadline=deadline), strict=True)
     )
     named = answers[name]
     if isinstance(named, Resolved):
@@ -394,7 +420,7 @@ async def _with_query_span(
         rivals={
             other.text.strip()
             for other in others
-            if _normalize(other.text) != _normalize(entity.text)
+            if normalize(other.text) != normalize(entity.text)
         },
         resolver=resolver,
         deadline=deadline,
@@ -433,7 +459,7 @@ async def _recover_entity_surfaces(
         else:
             surface = next(iter(_balanced_parenthetical_extensions(query, span)), None)
             if surface is None or any(
-                other is not entity and other.span and _normalize(other.span) == _normalize(surface)
+                other is not entity and other.span and normalize(other.span) == normalize(surface)
                 for other in entities
             ):
                 # A query can name bare Asia and Asia (DAC). The existing full span owns the
@@ -448,7 +474,7 @@ async def _recover_entity_surfaces(
             recovered.append(entity.model_copy(update={"text": surface, "span": surface}))
         elif "(" not in entity.text and await resolver.is_exact_registered_name(qualified_text):
             recovered.append(entity.model_copy(update={"text": qualified_text, "span": surface}))
-        elif _normalize(entity.text) == _normalize(surface):
+        elif normalize(entity.text) == normalize(surface):
             recovered.append(entity.model_copy(update={"span": surface}))
         else:
             recovered.append(entity)
@@ -472,7 +498,7 @@ async def _name_corrections(
         for name, surface in _entity_surfaces(entities, query=query).items()
         if name not in adjectives
     }
-    corrected = await _await_bounded(
+    corrected = await await_bounded(
         corrected_surfaces(surfaces, resolver=resolver), deadline=deadline
     )
     return tuple(NameCorrection(asked=surfaces[name], ref=ref) for name, ref in corrected.items())
@@ -485,7 +511,7 @@ def _without_absorbed(entities: list[ExtractedEntity], *, query: str) -> list[Ex
     when named elsewhere in the query. A mention must match whole words, so "DAC2a"
     names no DAC.
     """
-    normalized = _normalize(query)
+    normalized = normalize(query)
     qualified = [
         qualified_range
         for entity in entities
@@ -526,11 +552,11 @@ def _entity_surfaces(entities: list[ExtractedEntity], *, query: str) -> dict[str
 
 def _states_direction(entity: ExtractedEntity, *, folded_query: str) -> bool:
     """Whether `entity`'s cue (`ExtractedEntity.cue`) states its direction, which it does
-    when the query contains it (`extract.cue_grounded`) and it reaches beyond the place's
+    when the query contains it (`extracted.cue_grounded`) and it reaches beyond the place's
     words (its span and its name, each as whole words), the article "the" and a possessive
     marker or "of" (`_MEASURE_READING_CUES`). If the cue is absent from the query, read
     the role from the measure. Share `folded_query` across the request's entities
-    (`extract._grounding_form`).
+    (`extracted.grounding_form`).
 
     "to", "funded by" and the case ending in "Norjasta" with the span "Norja" state it. A
     national adjective or an inflected name, whose cue is its span ("French aid",
@@ -553,7 +579,7 @@ def _part_positions(
     entities: Sequence[ExtractedEntity], *, measures: Sequence[str], variables: Sequence[str]
 ) -> list[list[int]]:
     """The positions in `entities` of each part's entities, parallel to `measures`. A part
-    includes an entity when its linked measures (`extract.scoped_measures`) include the
+    includes an entity when its linked measures (`extracted.scoped_measures`) include the
     part's measure. The entity links index the extracted `variables`. The `measures` are
     the parts' stripped distinct measures (`_ExtractionPrep.unique`). An entity
     that names no measure scopes every part.
@@ -590,12 +616,12 @@ def _entity_roles(
     does (`parsed._entity_roles_for_part`). `part` lists positions in `entities`
     (`_part_positions`). For each entity, `stated` records whether its cue states its
     direction (`_states_direction`) and `preceding` lists the words its role's veto reads
-    (`extract.veto_words`). The request reads both once for all its parts.
+    (`extracted.veto_words`). The request reads both once for all its parts.
 
     An entity's party word (`ExtractedEntity.role`) gives its axis through the parsed
     door's lexicon (`role_text.role_axis_for_text`), so a creditor is the origin and a
     debtor the destination. `extract` keeps a role only when the model cites a cue for it
-    (`extract._ground_roles`), so every role here has one, and `stated` records whether
+    (`extracted.ground_roles`), so every role here has one, and `stated` records whether
     `query` has the cue and it states the direction, or the role is read off the
     measure. `preceding` has the words before the occurrences of the place its cue ties
     it to, read beside the other roles of `entities`. An entity with no role is undirected.
@@ -669,7 +695,7 @@ async def _run_extract_phase(
 ) -> tuple[ExtractionResult, dict | None, int]:
     """Run extraction under the request deadline and return its timing."""
     t0 = now_ms()
-    extract_result, extract_usage = await _await_bounded(extract(query, llm=llm), deadline=deadline)
+    extract_result, extract_usage = await await_bounded(extract(query, llm=llm), deadline=deadline)
     timing_extract = now_ms() - t0
     return extract_result, extract_usage, timing_extract
 
@@ -771,7 +797,7 @@ async def _read_and_extract(
     )
     stands = False
     try:
-        read, read_usage, read_agreed = await _await_bounded(
+        read, read_usage, read_agreed = await await_bounded(
             read_exclusions(query, llm=llm, sources=sources), deadline=deadline
         )
         timing_read = now_ms() - t0
@@ -870,7 +896,7 @@ async def _confirmed_country(
     names = list(dict.fromkeys(name for e in entities if (name := e.text.strip())))
     if not names:
         return None
-    resolutions = await _await_bounded(resolver.resolve(names), deadline=deadline)
+    resolutions = await await_bounded(resolver.resolve(names), deadline=deadline)
     countries = {
         r.entity.dcid: r.entity
         for r in resolutions
@@ -1021,7 +1047,7 @@ class _ExtractionPrep:
     `per_variable_open_axes` runs parallel to `unique` too: the flow roles each part asks
     one value per member of (`role_text.breakdown_axis`), read off its operations'
     phrases (`every_member_breakdown_axis` for a verb other than `rank`), the request's
-    dropped phrases and the entities scoping its measure (`extract.scoped_measures`) that
+    dropped phrases and the entities scoping its measure (`extracted.scoped_measures`) that
     are such a breakdown, which leave those lists.
     `per_variable_date_requests` runs parallel to `unique` too: `date_request`, or a
     forecasting variable's window without its target years.
@@ -1211,7 +1237,7 @@ class _ExtractionPrep:
         unapplied = [
             phrase
             for phrase in judged
-            if _normalize(phrase) not in region.admitted_qualifier_phrases
+            if normalize(phrase) not in region.admitted_qualifier_phrases
             and not (region.specs and all(_binds_value_named(phrase, s) for s in region.specs))
         ]
         warnings = [qualifier_dropped_warning(phrase) for phrase in unapplied]
@@ -1531,7 +1557,7 @@ def _prepare_extraction(
     (`source_scan.SourceHit.contested`) gives its parts a reading with it as a party
     (`_party_readings`)."""
     date_request = dates_to_request(extraction.dates)
-    unique: list[str] = _dedupe_stripped(extraction.variables)
+    unique: list[str] = dedupe_stripped(extraction.variables)
 
     # The sources the query names, each attached to the variables it qualifies. An entity
     # whose every occurrence a source covers is that source, and no entity of the part.
@@ -1733,9 +1759,9 @@ def _prepare_extraction(
         for warning, phrase in zip(qualifier_warnings, dropped_qualifier_phrases, strict=True)
         if (fact := _dropped_phrase_fact(phrase)) is not None
     }
-    request_phrases = {_normalize(phrase) for phrase in dropped}
+    request_phrases = {normalize(phrase) for phrase in dropped}
     per_variable_measure_qualifiers = [
-        tuple(word for word in words if _normalize(word) not in request_phrases)
+        tuple(word for word in words if normalize(word) not in request_phrases)
         for words in narrowing
     ]
 
@@ -1862,7 +1888,7 @@ def _with_organisations(
 ) -> Extraction:
     """`extraction` with an entity for each organisation in `named` absent from the extraction,
     its words and the positions in `unique` of the measures it qualifies, its role grounded
-    as a returned entity's is (`extract._ground_roles`): "Global Fund" in "Global Fund
+    as a returned entity's is (`extracted.ground_roles`): "Global Fund" in "Global Fund
     disbursements to Kenya" stands straight before a measure word, so it is the provider
     (origin). Each scopes the extraction's variables that are those measures, every one when
     it qualifies them all. An organisation whose words, normalised
@@ -1890,7 +1916,7 @@ def _with_organisations(
         )
         for words, targets in dict.fromkeys(named)
     ]
-    grounded = _ground_roles(query, added, extraction.variables, origin="named_organisation")
+    grounded = ground_roles(query, added, extraction.variables, origin="named_organisation")
     return extraction.model_copy(update={"entities": [*extraction.entities, *grounded]})
 
 
@@ -1906,20 +1932,20 @@ def _held_entities(extraction: Extraction) -> dict[str, str]:
 def _role_stated(extraction: Extraction, words: str, *, measure: str, query: str) -> bool:
     """Whether `extraction` states the role of the organisation `query` names by `words` in
     the part reading `measure`: an entity of the same words, normalised
-    (`normalise_source_text`), that scopes the measure (`extract.scoped_measures`), whose
-    cue differs from the entity's span (`extract.cue_is_its_span`), and that either keeps a
-    role, which `extract._ground_roles` keeps only with a cue, or includes a cue present in the query
-    (`extract.cue_grounded_in_form`). Either signal is enough: a kept role states it
+    (`normalise_source_text`), that scopes the measure (`extracted.scoped_measures`), whose
+    cue differs from the entity's span (`extracted.cue_is_its_span`), and that either keeps a
+    role, which `extracted.ground_roles` keeps only with a cue, or includes a cue present in the query
+    (`extracted.cue_grounded_in_form`). Either signal is enough: a kept role states it
     though the model misquotes the cue ("owes" for "owe" in "what does Zambia owe the
     IMF"), and a cue found in the query states it with no role ("through" in "How much goes through the
     World Bank?").
 
     A cue that is the organisation's name reads its role off the measure, as
-    `_ground_roles` gives an organisation standing straight before a measure word ("World
+    `ground_roles` gives an organisation standing straight before a measure word ("World
     Bank external debt owed to China"), so it states none. An organisation listed with no
     cue, as the schema's null cue says, states none either."""
     key = normalise_source_text(words)
-    folded = _grounding_form(query)
+    folded = grounding_form(query)
     return any(
         normalise_source_text(entity.span or entity.text) == key
         and measure in scoped_measures(entity, extraction.variables)
@@ -2122,7 +2148,7 @@ def _leg_readings(
     part_positions = _part_positions(extracted, measures=unique, variables=variables)
     # Every part reads the same query, so the readings of the entities that include a role are
     # made once for the request, on the query folded once.
-    folded_query = _grounding_form(query)
+    folded_query = grounding_form(query)
     stated = [
         bool(entity.role) and _states_direction(entity, folded_query=folded_query)
         for entity in extracted
@@ -2234,7 +2260,7 @@ async def _catalogue_answer_events(
 
     Send buffered `step` events ahead of any `frame` or `shape` events, in order. Discard
     the other buffered events because they describe measures absent from the answer (`_FanOutResult.withheld`)."""
-    await _cancel_trailing_tasks(out.regions)
+    await cancel_trailing_tasks(out.regions)
     for ev in out.withheld:
         if isinstance(ev, StepEvent):
             yield ev

@@ -14,6 +14,105 @@ from collections.abc import Callable, Iterable, Mapping, Sequence
 from dataclasses import dataclass, replace
 from typing import Literal, NamedTuple, get_args
 
+from dfo_apis.search.families.series.member_facts import IndexMemberFacts, MemberFacts
+from dfo_apis.search.families.shape import ShapeDraft, is_role_bearing, role_names_by_axis
+from dfo_apis.search.families.values.bound_values import (
+    query_members,
+    shape_member_facts,
+)
+from dfo_apis.search.families.values.measure_election import (
+    OptionServedFact,
+    RoleKeys,
+    SeriesRows,
+    ServedRows,
+    ServedSeries,
+    ServedSeriesRows,
+    bound_values_from_bindings,
+    entity_role_keys,
+    identity_query,
+    members_by_value,
+    served_rows,
+    shape_query,
+    without_values,
+)
+from dfo_apis.search.families.values.measure_families import (
+    synthetic_shape_for_identity,
+)
+from dfo_apis.search.families.values.slot_drafts import SlotBindingDraft
+from dfo_apis.search.families.values.walked_members import (
+    held_family_exact,
+)
+from dfo_apis.search.models.parts.envelope import (
+    Warning,
+)
+from dfo_apis.search.models.parts.warning_codes import (
+    OPTION_COVERAGE_PROBE_FAILED,
+)
+from dfo_apis.search.models.spec.options import (
+    EntityOptions,
+    FacetOptions,
+    SlotOption,
+    SlotOptions,
+)
+from dfo_apis.search.models.terms.entity import (
+    Entity,
+)
+from dfo_apis.search.models.terms.grammar import (
+    GraphRef,
+    Slot,
+    SlotValue,
+    TimeWindow,
+)
+from dfo_apis.search.models.terms.identity import (
+    NULL_REF_FACET_AXES,
+    BaseIdentity,
+    IdentityFacetValueNationalCurrency,
+    IdentityShapeSchema,
+)
+from dfo_apis.search.models.terms.vocab import (
+    FacetAxis,
+    ValueKind,
+)
+from dfo_apis.search.reading.model_reads.extracted import DateRequest
+from dfo_apis.search.render.observations import facet_value_label
+from dfo_apis.search.retrieval.clients.graph import EngineGraphClient
+from dfo_apis.search.retrieval.clients.sdmx import EngineSdmxClient
+from dfo_apis.search.retrieval.download import coverage_kept_years, series_rows
+from dfo_apis.search.retrieval.materialise.results import Materialised
+from dfo_apis.search.retrieval.materialise.role_scope import open_role_axis_members
+from dfo_apis.search.retrieval.materialise.standard import standard_option_coverage
+from dfo_apis.search.retrieval.plans.elected_dataset import (
+    NO_DATASETS,
+    ElectedDatasets,
+    elected_datasets,
+    published,
+    publishes,
+)
+from dfo_apis.search.retrieval.plans.plan_kinds import (
+    BulkPlan,
+    PairPlan,
+    ReadPlan,
+)
+from dfo_apis.search.retrieval.plans.plan_series import (
+    PlanYears,
+    opt_in,
+)
+from dfo_apis.search.retrieval.plans.read_plan import (
+    minimal_constraint_svs,
+    points_in_years,
+    served_role_entities,
+)
+from dfo_apis.search.retrieval.units.conversion import (
+    CountConversion,
+    CountedConversion,
+    counted_exact,
+    merged_conversion,
+)
+from dfo_apis.search.retrieval.units.conversion_catalogue import current_conversion_catalogue
+from dfo_apis.search.runtime.budgets.concurrency import create_owned_task
+from dfo_apis.search.runtime.config import settings
+from dfo_apis.search.runtime.errors import EngineInfraError, GraphInfraError
+from dfo_data_tools.datacommons.graph.wire.facets import Facet
 from dfo_data_tools.indexes.binding.catalogue import recording_un_blocked_places, unit_lifted_reads
 from dfo_data_tools.indexes.code_index.model.shared import get_index
 from dfo_data_tools.indexes.code_index.views.members import (
@@ -36,93 +135,19 @@ from dfo_data_tools.materialise.facets.facets import (
 )
 from dfo_data_tools.materialise.reads.enrichment import read_party_kinds
 from dfo_data_tools.materialise.reads.graph import GraphReader
-from search.engine.bind import SlotBindingDraft
-from search.engine.clients.graph import EngineGraphClient, Facet
-from search.engine.clients.sdmx import EngineSdmxClient
-from search.engine.concurrency import create_owned_task
-from search.engine.config import settings
-from search.engine.errors import EngineInfraError, GraphInfraError
+from dfo_data_tools.platform.vocabulary.roles import (
+    RoleAxis,
+)
 from search.engine.events import EntityOptionsEvent, FacetOptionsEvent, SlotOptionsEvent
-from search.engine.extract import DateRequest
 from search.engine.facet_refusals import pin_admitted, pins_admit_facet
-from search.engine.region.codes import (
-    OPTION_COVERAGE_PROBE_FAILED,
+from search.engine.region.facet_probe import NO_PINS, FacetPins, FacetProbe
+from search.engine.region.probe_results import (
     _OptionEvent,
     _OptionProbeResult,
 )
-from search.engine.region.facet_probe import NO_PINS, FacetPins, FacetProbe
 from search.engine.region.refs import provenance_labels
 from search.engine.region.un_system import un_unavailable_warning
-from search.engine.retrieval.bound_values import (
-    OptionServedFact,
-    RoleKeys,
-    SeriesRows,
-    ServedRows,
-    ServedSeries,
-    ServedSeriesRows,
-    bound_values_from_bindings,
-    entity_role_keys,
-    held_family_exact,
-    identity_query,
-    members_by_value,
-    query_members,
-    served_rows,
-    shape_member_facts,
-    shape_query,
-    synthetic_shape_for_identity,
-    without_values,
-)
-from search.engine.retrieval.download import coverage_kept_years, series_rows
-from search.engine.retrieval.elected_dataset import (
-    NO_DATASETS,
-    ElectedDatasets,
-    elected_datasets,
-    published,
-    publishes,
-)
-from search.engine.retrieval.member_facts import IndexMemberFacts, MemberFacts
-from search.engine.retrieval.read_plan import (
-    BulkPlan,
-    PairPlan,
-    PlanYears,
-    ReadPlan,
-    minimal_constraint_svs,
-    opt_in,
-    points_in_years,
-    served_role_entities,
-)
-from search.engine.retrieval.retrieve import Materialised
-from search.engine.retrieval.role_scope import open_role_axis_members
-from search.engine.retrieval.standard import standard_option_coverage
-from search.engine.shape import ShapeDraft, is_role_bearing, role_names_by_axis
 from search.engine.spec_build import RoleAxisFactInput
-from search.engine.unit.conversion import (
-    CountConversion,
-    CountedConversion,
-    counted_exact,
-    merged_conversion,
-)
-from search.engine.unit.conversion_catalogue import current_conversion_catalogue
-from search.models import (
-    NULL_REF_FACET_AXES,
-    BaseIdentity,
-    Entity,
-    EntityOptions,
-    FacetAxis,
-    FacetOptions,
-    GraphRef,
-    IdentityFacetValueNationalCurrency,
-    IdentityShapeSchema,
-    RoleAxis,
-    Slot,
-    SlotOption,
-    SlotOptions,
-    SlotValue,
-    TimeWindow,
-    ValueKind,
-    Warning,
-)
-from search.observations import facet_value_label
 
 logger = logging.getLogger(__name__)
 
@@ -302,9 +327,9 @@ class RoleServedFilter:
     (`dfo_data_tools.indexes.series_coverage.reads.series_years.KeptFacets.groups`). A pair read elects one facet group per
     member across role tuples, and may serve fewer observations when several groups exist.
     `bulk_read`, for an
-    answer read in bulk (`read_plan.BulkPlan`), includes each member's facet ids, so a
+    answer read in bulk (`plan_kinds.BulkPlan`), includes each member's facet ids, so a
     pick whose members sit in more than one facet counts an upper bound
-    (`bound_values.served_rows`). `facets_pinned` marks every count an upper bound, for
+    (`measure_election.served_rows`). `facets_pinned` marks every count an upper bound, for
     an answer whose identity binds a facet value (a unit, a provenance or a method), which
     this test does not apply. A unit request instead keeps of each observation group the years its
     `conversion` keeps (`unit.conversion.CountedConversion`), and its counts are exact by
@@ -1353,7 +1378,7 @@ def _observed_facets(
     Role-bearing statistical variables read `dfo_data_tools.materialise.facets.candidates.role_bearing_facets` over the coverage index
     instead: the bound roles' rows within `years`, with a role the map omits left open, the
     rows the role paths' refusals judge, each containing the points served under `years`
-    (`read_plan.opt_in`): with no opt-in, none of a source's partial period and none of a
+    (`plan_series.opt_in`): with no opt-in, none of a source's partial period and none of a
     projection pair, so a facet a read serves nothing of is left out, as
     `points_in_years` counts a subject facet. Materialisation selects from the same
     candidates. No graph or SDMX request is made on that path, and a `StatVar` the index does

@@ -48,13 +48,13 @@ from dfo_data_tools.materialise.run.request import MaterialisationRequest
 from dfo_data_tools.materialise.vocabulary.window import RequestedWindow
 from dfo_data_tools.platform.generation.provider import UNKNOWN_GENERATION
 from tests.apis.graph.conftest import FakeGraphNodeReader, make_client, wait_until
+from tests.apis.search.support._fake_coverage import FakeCoverageService, build_coverage_index
 from tests.data_tools.indexes.origin_catalogue.fake_catalogue import (
     provenance_row,
     restrictive_catalogue,
 )
 from tests.data_tools.materialise.conftest import FakeGraphReader
 from tests.data_tools.release.support import KEYED_ALIKE_CHANGES, release_keyed_alike
-from tests.engine._fake_coverage import FakeCoverageService, build_coverage_index
 
 pytestmark = pytest.mark.usefixtures("_register_dfo_graph_pack")
 

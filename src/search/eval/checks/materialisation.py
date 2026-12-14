@@ -59,6 +59,18 @@ from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass, field
 from typing import Any, cast, get_args
 
+from dfo_apis.search.families.identity_edit import population_members
+from dfo_apis.search.models.parts.warning_codes import (
+    CURRENCY_UNMAPPED_OMITTED,
+    OBSERVATIONS_PROBE_FAILED,
+    OBSERVATIONS_SERIES_TRUNCATED,
+    OBSERVATIONS_TIMED_OUT,
+)
+from dfo_apis.search.models.terms.grammar import HeldKind, TimeWindow, in_window
+from dfo_apis.search.retrieval.materialise.role_scope import (
+    COVERAGE_ROLE_FOR_AXIS,
+    facet_from_coverage,
+)
 from dfo_data_tools.datacommons.graph.wire.facets import Facet
 from dfo_data_tools.indexes.binding.release import ReleaseNotBound
 from dfo_data_tools.indexes.code_index.model.composites import (
@@ -85,14 +97,6 @@ from dfo_data_tools.materialise.facets.facets import (
     continuation,
 )
 from dfo_data_tools.materialise.vocabulary.window import RequestedWindow, latest_period
-from search.engine.identity_edit import population_members
-from search.engine.region.codes import (
-    CURRENCY_UNMAPPED_OMITTED,
-    OBSERVATIONS_PROBE_FAILED,
-    OBSERVATIONS_SERIES_TRUNCATED,
-    OBSERVATIONS_TIMED_OUT,
-)
-from search.engine.retrieval.role_scope import _COVERAGE_ROLE_FOR_AXIS, facet_from_coverage
 from search.eval.cases import Case, StatusExpect
 from search.eval.checks.base import (
     PASS,
@@ -115,7 +119,6 @@ from search.eval.checks.base import (
     unverifiable,
 )
 from search.eval.checks.specs import SpecView
-from search.models import HeldKind, TimeWindow, in_window
 
 _FACET_AXIS_FIELDS = {
     "provenance": "provenance_id",
@@ -258,7 +261,7 @@ def _latest_totals(series_latest: Sequence[Sequence[str | None]], window: TimeWi
 
     The read serves the newest period any group's facets reach, and one point from
     each observation group whose selected facets reach it (`dfo_data_tools.materialise.vocabulary.window.latest_period`, the rule
-    `search.engine.retrieval.read_plan.PairPlan.served` applies). An observation group whose selected facets end
+    `dfo_apis.search.retrieval.plans.plan_kinds.PairPlan.served` applies). An observation group whose selected facets end
     earlier serves nothing, and a period outside `window` gives nothing. Each period `p` a
     group reaches is a branch: every observation group takes a group ending no later than `p`, and at
     least one takes a group ending at it.
@@ -287,7 +290,7 @@ def _elected_totals(
     possible facet selections.
 
     An observation group serves one point when its selected facets include a point in `year` and nothing
-    otherwise (`search.engine.retrieval.read_plan.PairPlan.served`), so an observation group left with
+    otherwise (`dfo_apis.search.retrieval.plans.plan_kinds.PairPlan.served`), so an observation group left with
     several groups branches on each. A year outside `window` gives nothing.
     """
     if not in_window(str(year), window):
@@ -500,7 +503,7 @@ def _held_kinds(include: object) -> list[HeldKind] | None:
 
 def _coverage_window(spec: SpecView, ctx: ScoreContext) -> TimeWindow | None:
     """The coverage window's years with the opt-in of the requested window, which coverage
-    states on the identity alone (`search.engine.retrieval.coverage.stated_window`), so a
+    states on the identity alone (`dfo_apis.search.retrieval.plans.coverage.stated_window`), so a
     range that opts in to projected years counts the projections continuing its observations."""
     start = spec.read("resolved.coverage.window.start_year", ctx)
     end = spec.read("resolved.coverage.window.end_year", ctx)
@@ -567,7 +570,7 @@ def _counted_reads(
             )
         members = {row.dcid for row in family.rows}
         within = {
-            _COVERAGE_ROLE_FOR_AXIS[axis]: members
+            COVERAGE_ROLE_FOR_AXIS[axis]: members
             for axis, members in population_members(component.populations).items()
         }
         reads.append(
@@ -632,7 +635,7 @@ def _exact(spec: SpecView, response: Mapping[str, Any], ctx: ScoreContext) -> Re
     except ReleaseNotBound:
         return infra_error("an exact count reads facets as their datasets from a bound release")
 
-    if any(role in _COVERAGE_ROLE_FOR_AXIS for _ref, role in entities):
+    if any(role in COVERAGE_ROLE_FOR_AXIS for _ref, role in entities):
         if ctx.coverage is None:
             return infra_error(
                 "a role-bearing answer is counted from coverage; no coverage service"
@@ -647,12 +650,12 @@ def _exact(spec: SpecView, response: Mapping[str, Any], ctx: ScoreContext) -> Re
             if ctx.side == "base":
                 return unverifiable(f"coverage_stamp_mismatch: {detail}")
             return _unchecked("coverage_stamp_mismatch", detail)
-        if not all(role in _COVERAGE_ROLE_FOR_AXIS for _ref, role in entities):
+        if not all(role in COVERAGE_ROLE_FOR_AXIS for _ref, role in entities):
             return _unchecked("mixed_entity_roles", "observationAbout beside a flow role")
         bound: dict[CoverageRole, frozenset[str]] = {}
         for ref, role in entities:
             if role != "observationAbout":
-                coverage_role = _COVERAGE_ROLE_FOR_AXIS[role]
+                coverage_role = COVERAGE_ROLE_FOR_AXIS[role]
                 bound[coverage_role] = bound.get(coverage_role, frozenset()) | {ref}
         totals = 1
         for read in reads:

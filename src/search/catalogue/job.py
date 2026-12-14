@@ -87,6 +87,8 @@ from typing import TYPE_CHECKING, Final, Protocol
 from pydantic import Field
 from pydantic_settings import SettingsConfigDict
 
+from dfo_apis.search.models.doors.request import ResolveRequest
+from dfo_apis.search.models.doors.response import ResolveResponse
 from dfo_data_tools.datacommons.graph.errors import GraphReadError
 from dfo_data_tools.indexes.binding.catalogue import bound_catalogue
 from dfo_data_tools.indexes.binding.release import (
@@ -138,7 +140,6 @@ from search.catalogue.check import INFRA_FAILURES, Resolve, check_example, check
 from search.catalogue.counts import catalogue_counts
 from search.catalogue.examples import Example, ExamplesError, ExampleSet, load_examples
 from search.catalogue.presence import PresenceRefusal, example_places
-from search.models import ResolveRequest, ResolveResponse
 
 if TYPE_CHECKING:
     from dfo_data_tools.release.serving.service import ReleaseService
@@ -690,14 +691,14 @@ def _live_engine() -> Generator[tuple[Resolve, PlaceNames]]:
     """The live engine's buffered resolve with one set of clients for the
     run, and the graph's place names. Closes the clients on exit."""
     # The engine's imports are heavy and only a live run needs them.
+    from dfo_apis.search.retrieval.clients.graph_client import LiveGraphClient
+    from dfo_apis.search.retrieval.clients.materialise_bridge import build_materialise_sdmx_client
+    from dfo_apis.search.retrieval.clients.sdmx import LiveSdmxClient
+    from dfo_apis.search.runtime.config import settings as engine_settings
     from dfo_data_tools.indexes.entity_resolution.resolver import EntityResolver
     from dfo_data_tools.indexes.entity_resolution.shared import acquire_shared, release_shared
     from dfo_data_tools.materialise.rates.rate_tables import RateTableCache
-    from search.engine import resolve_async
-    from search.engine.clients.graph_client import LiveGraphClient
-    from search.engine.clients.materialise_bridge import build_materialise_sdmx_client
-    from search.engine.clients.sdmx import LiveSdmxClient
-    from search.engine.config import settings as engine_settings
+    from search.engine.core import resolve_async
 
     with ExitStack() as stack:
         shared = acquire_shared()

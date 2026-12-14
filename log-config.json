@@ -47,6 +47,9 @@
     "search": {
       "level": "INFO"
     },
+    "dfo_apis.search": {
+      "level": "INFO"
+    },
     "dfo_data_tools.indexes.skills_index": {
       "level": "INFO"
     },

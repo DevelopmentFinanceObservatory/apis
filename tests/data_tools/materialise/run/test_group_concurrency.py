@@ -22,6 +22,7 @@ from dfo_data_tools.materialise.run.group_generation import (
 )
 from dfo_data_tools.materialise.run.pipeline import materialise_group
 from dfo_data_tools.materialise.vocabulary.errors import OverCeilingError
+from tests.apis.search.support._fake_coverage import build_coverage_index
 from tests.data_tools.materialise._group_support import (
     BARE_A,
     BARE_B,
@@ -39,7 +40,6 @@ from tests.data_tools.materialise._group_support import (
     group_request,
 )
 from tests.data_tools.materialise.conftest import FakeGraphReader
-from tests.engine._fake_coverage import build_coverage_index
 
 
 def _coverage_for(entries: list[tuple[str, str, str]]) -> CoverageIndex:

@@ -13,8 +13,9 @@ import pytest
 from fastapi.testclient import TestClient
 
 import dfo_apis.datasets.doors.stored.observations as observations_door
+import dfo_apis.search.render.observations
+import dfo_apis.search.runtime.observation_settings
 import search.engine.region.observations.bulk_role_series
-import search.observations
 import tests.fixtures
 from dfo_apis.datasets.admission import pricing
 from dfo_apis.datasets.admission.ledger import ByteLedger, CallerClass
@@ -24,6 +25,9 @@ from dfo_apis.datasets.doors.stored.pin import pin_artifact
 from dfo_apis.datasets.runtime.config import DEFAULT_FRAME1_DECODE_MAX_BYTES, DatasetsBuildSettings
 from dfo_apis.datasets.wire.codes.catalogue import DATASETS_CODE_CATALOGUE
 from dfo_apis.datasets.wire.version import DATASETS_CAPABILITY_VERSION
+from dfo_apis.search.families.series.member_facts import ArcsMemberFacts, IndexMemberFacts
+from dfo_apis.search.models.terms.grammar import TimeWindow
+from dfo_apis.search.runtime.observation_settings import ObservationSettings
 from dfo_apis.stores.artifacts.store import Tier
 from dfo_apis.stores.dataset_records.snapshot import (
     WORKING_TIER_RETENTION,
@@ -32,6 +36,7 @@ from dfo_apis.stores.dataset_records.snapshot import (
     StoredVersion,
 )
 from dfo_data_tools.datacommons.graph.errors import GraphReadError
+from dfo_data_tools.datacommons.graph.wire.facets import Facet
 from dfo_data_tools.indexes.binding.catalogue import bound_catalogue
 from dfo_data_tools.indexes.code_index.model.query import CodeIndex
 from dfo_data_tools.indexes.code_index.model.types import CodeRow, IndexStamp, PartyRow, StatVarRow
@@ -44,10 +49,6 @@ from dfo_data_tools.materialise.conversion.series_conversion import (
 from dfo_data_tools.materialise.output.formats import CANONICAL_FRAME_MEDIA_TYPE, FRAME1_MEDIA_TYPE
 from dfo_data_tools.platform.web.app import Surface, create_app
 from dfo_data_tools.platform.web.doors import endpoint_exemplars
-from search.engine.clients.graph import Facet
-from search.engine.retrieval.member_facts import ArcsMemberFacts, IndexMemberFacts
-from search.models import TimeWindow
-from search.observations import ObservationSettings
 from tests.apis.datasets._app_factories import offline_allowances
 from tests.apis.datasets._artifact_doubles import FakeArtifactStore
 from tests.apis.datasets._deps_doubles import fake_deps_cell, ledger_of
@@ -61,12 +62,12 @@ from tests.apis.datasets._snapshot_doubles import (
 from tests.apis.datasets._version_facts import facts_from_body
 from tests.apis.datasets.doors.stored.test_pin_door import FakeArtifactReferenceWriter
 from tests.apis.datasets.test_materialise_semaphore import _FrameTrackingLedger
+from tests.apis.search.support._fake_coverage import FakeCoverageService, patch_coverage
+from tests.apis.search.support._fake_sdmx import FakeSdmxClient
+from tests.apis.search.support._harness import build_observations_planned
 from tests.data_tools.indexes.origin_catalogue.fake_catalogue import FakeCatalogue, provenance_row
 from tests.data_tools.materialise._canonical_frame import canonical_frame_of_frame1
 from tests.data_tools.materialise._packed_series_conversions import pack_series_conversions
-from tests.engine._fake_coverage import FakeCoverageService, patch_coverage
-from tests.engine._fake_sdmx import FakeSdmxClient
-from tests.engine._harness import build_observations_planned
 from tests.fixtures import FakeGraph
 
 _NOW = datetime(2026, 6, 1, tzinfo=UTC)
@@ -353,8 +354,8 @@ class _World:
 def small_caps(monkeypatch: pytest.MonkeyPatch) -> None:
     """A preview cap of two series and a role bulk of two shown series."""
     monkeypatch.setattr(
-        search.observations,
-        "_SETTINGS",
+        dfo_apis.search.runtime.observation_settings,
+        "SETTINGS",
         ObservationSettings(obs_preview_max_pairs=2, role_bulk_series_max=2),
     )
 

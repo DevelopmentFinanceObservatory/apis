@@ -16,6 +16,70 @@ from functools import partial
 from itertools import product
 from typing import TYPE_CHECKING, Protocol
 
+from dfo_apis.search.models.parts.envelope import (
+    Warning,
+)
+from dfo_apis.search.models.parts.warning_codes import (
+    CURRENCY_UNMAPPED_OMITTED,
+    DATE_COVERAGE_PARTIAL,
+    DEFLATOR_MISSING_OMITTED,
+)
+from dfo_apis.search.models.terms.grammar import (
+    TimeWindow,
+    in_window,
+)
+from dfo_apis.search.models.terms.identity import (
+    IdentityBindingSet,
+    IdentityBindingValue,
+    IdentityFacetBinding,
+    IdentityFacetValueAbsent,
+    IdentityFacetValueRequest,
+    IdentityUnitRequest,
+)
+from dfo_apis.search.reading.model_reads.extracted import DateRequest
+from dfo_apis.search.retrieval.download import deflator_omissions
+from dfo_apis.search.retrieval.plans.elected_dataset import (
+    NO_DATASETS,
+    ElectedDatasets,
+    provenance_axis,
+)
+from dfo_apis.search.retrieval.plans.plan_kinds import (
+    BulkPlan,
+    PairPlan,
+    ReadPlan,
+)
+from dfo_apis.search.retrieval.plans.plan_series import (
+    Omissions,
+    PlanSeries,
+    PlanYears,
+    YearBounds,
+    facet_dates,
+    plan_window,
+    year_of,
+)
+from dfo_apis.search.retrieval.plans.read_plan import (
+    dated_without_complete_dates,
+    served_dates,
+    serves_nothing,
+)
+from dfo_apis.search.retrieval.units.conversion import (
+    UNDECIDED,
+    ConversionPeriod,
+    CountedConversion,
+    conversion_period,
+    counted_conversion,
+)
+from dfo_apis.search.retrieval.units.conversion_catalogue import ConversionCatalogue
+from dfo_apis.search.retrieval.units.departures import (
+    conversion_period_fact,
+    deflator_omission_fact,
+    deflator_omission_undecided_fact,
+)
+from dfo_apis.search.retrieval.units.rate_years import FacetKey as _FacetKey
+from dfo_apis.search.retrieval.units.rate_years import converted_years, served_keys
+from dfo_apis.search.runtime.degraded_reads import note_lost_read, note_unsettled_scope
+from dfo_apis.search.runtime.errors import GraphInfraError
+from dfo_data_tools.datacommons.graph.wire.facets import Facet
 from dfo_data_tools.datacommons.sdmx.client import SdmxClient as MaterialiseSdmxClient
 from dfo_data_tools.datacommons.sdmx.query import EntityFilter
 from dfo_data_tools.indexes.series_coverage.index import CoverageIndex
@@ -56,66 +120,14 @@ from dfo_data_tools.materialise.vocabulary.errors import (
     DefaultFacetUndefinedError,
     FacetNotAvailableError,
 )
-from search.engine.clients.graph import Facet
-from search.engine.degraded_reads import note_lost_read, note_unsettled_scope
-from search.engine.departures import (
-    conversion_period_fact,
-    deflator_omission_fact,
-    deflator_omission_undecided_fact,
-)
-from search.engine.errors import GraphInfraError
-from search.engine.extract import DateRequest
 from search.engine.region.bound_unit_gate import bound_unit_gate_reason, unit_served
-from search.engine.region.codes import (
-    CURRENCY_UNMAPPED_OMITTED,
-    DATE_COVERAGE_PARTIAL,
-    DEFLATOR_MISSING_OMITTED,
-)
 from search.engine.region.facet_probe import FacetPins, facet_pins
 from search.engine.region.facets import FilteredAnswer, plan_answer
-from search.engine.retrieval.download import deflator_omissions
-from search.engine.retrieval.elected_dataset import NO_DATASETS, ElectedDatasets, provenance_axis
-from search.engine.retrieval.rate_years import FacetKey as _FacetKey
-from search.engine.retrieval.rate_years import converted_years, served_keys
-from search.engine.retrieval.read_plan import (
-    BulkPlan,
-    Omissions,
-    PairPlan,
-    PlanSeries,
-    PlanYears,
-    ReadPlan,
-    YearBounds,
-    dated_without_complete_dates,
-    facet_dates,
-    plan_window,
-    served_dates,
-    serves_nothing,
-    year_of,
-)
-from search.engine.unit.conversion import (
-    UNDECIDED,
-    ConversionPeriod,
-    CountedConversion,
-    conversion_period,
-    counted_conversion,
-)
-from search.engine.unit.conversion_catalogue import ConversionCatalogue
-from search.models import (
-    IdentityBindingSet,
-    IdentityBindingValue,
-    IdentityFacetBinding,
-    IdentityFacetValueAbsent,
-    IdentityFacetValueRequest,
-    IdentityUnitRequest,
-    TimeWindow,
-    Warning,
-    in_window,
-)
 
 if TYPE_CHECKING:
-    from search.engine.clients.sdmx import RoleFacetCandidate
-    from search.engine.retrieval.retrieve import Materialised
-    from search.heading.departure_fact import DepartureFact
+    from dfo_apis.search.render.facts.departure_fact import DepartureFact
+    from dfo_apis.search.retrieval.clients.sdmx import RoleFacetCandidate
+    from dfo_apis.search.retrieval.materialise.results import Materialised
 
 logger = logging.getLogger(__name__)
 
@@ -169,7 +181,7 @@ Derived from observed usage, not measured directly: at the time this
 guard was added, the largest bound-facet Set found anywhere in this
 repository's tests, fixtures, and docs (`provenance`, `measurementMethod`,
 or the analogous `unit`/`activitySource` Set-bound axes) was 3 refs
-(`tests/engine/test_facet_refusals.py`'s three-member `measurementMethod`
+(`tests/apis/search/test_facet_refusals.py`'s three-member `measurementMethod`
 Set); most were 2. Separately, `docs/dcp-api-usage.md`'s own live
 measurement of a broad real query ("ODA grants to Kenya") confirmed
 around 26 distinct facets in total, across every axis and StatVar
@@ -543,7 +555,7 @@ type _ServedRows = set[ServedBlock]
 
 def _facet_years(facet: Facet, years: PlanYears) -> set[int]:
     """The years `facet` serves under `years`: its dated points when it includes them all,
-    else every year of its span there (`read_plan.facet_dates`)."""
+    else every year of its span there (`plan_series.facet_dates`)."""
     if facet.dates and facet.dates_complete:
         window = years if isinstance(years, TimeWindow) else None
         return {
@@ -670,7 +682,7 @@ class UnitCoverage:
     `StatVar` whose rows it cannot convert, with its refusal, or None when every row
     converts. `omitted` are the rows a conversion into each entity's currency leaves
     out because no single currency names their entity, by `StatVar`, graph role and entity
-    (`read_plan.Omission`)."""
+    (`plan_series.Omission`)."""
 
     refusal: tuple[str, UnitCoverageRefusal] | None = None
     omitted: Omissions = frozenset()

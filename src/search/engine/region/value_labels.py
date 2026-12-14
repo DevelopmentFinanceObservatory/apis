@@ -10,14 +10,14 @@ import asyncio
 from collections.abc import Mapping, Sequence
 from typing import TYPE_CHECKING, Protocol
 
+from dfo_apis.search.families.values.measure_election import applies_value
+from dfo_apis.search.reading.matches.qualifier_match import QualifierMatch, token_occurrences
+from dfo_apis.search.render.phrases.labels import humanize_ref
+from dfo_apis.search.runtime.config import settings
+from dfo_apis.search.runtime.degraded_reads import fail_open_reads
 from dfo_data_tools.indexes.code_index.model.shared import get_index, get_measure_index
 from dfo_data_tools.indexes.code_index.tokens import Token, tokenize
-from search.engine.config import settings
-from search.engine.degraded_reads import fail_open_reads
-from search.engine.qualifier_match import QualifierMatch, token_occurrences
 from search.engine.region.place_spans import Spans, inside_places, place_spans, provider_texts
-from search.engine.retrieval.bound_values import applies_value
-from search.render.labels import _humanize_ref
 
 if TYPE_CHECKING:
     from search.engine.region.state import ResolveState
@@ -28,7 +28,7 @@ async def draft_value_labels(state: ResolveState, values: Sequence[str]) -> dict
     (`ShapeDraft.value_labels`), else the code index's, else the graph's
     (`ResolveState.label_dcids`), read under the fail-open budget (`fail_open_reads`). When
     the graph's read is lost, the values it was to label are named by their dcid's tail in
-    words (`_humanize_ref`) and the lost read is noted."""
+    words (`humanize_ref`) and the lost read is noted."""
     index = get_index()
     labels: dict[str, str] = {}
     for shape in state.capped_shapes:
@@ -38,7 +38,7 @@ async def draft_value_labels(state: ResolveState, values: Sequence[str]) -> dict
             labels[value] = row.label
     unlabelled = list(dict.fromkeys(value for value in values if value not in labels))
     if unlabelled:
-        read = [_humanize_ref(value, None) for value in unlabelled]
+        read = [humanize_ref(value, None) for value in unlabelled]
         with fail_open_reads(
             "drafted value labels",
             budget_s=settings().fail_open_read_budget_s,
@@ -98,7 +98,7 @@ def named_values(
     settled: SettledMatches,
 ) -> tuple[str, ...]:
     """The `values` on `prop` the question names for one shape, in order: a value a match on
-    `prop` covers (`bound_values.applies_value`), among the qualifier matches the shape's
+    `prop` covers (`measure_election.applies_value`), among the qualifier matches the shape's
     separate settling (`settled`) admits and its menu choices, or a value one of whose names
     (`value_names`, under its label in `labels`) is a run of the question's texts
     (`_worded_values`). A menu choice names its code although no label of the code is a run

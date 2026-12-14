@@ -4,8 +4,26 @@ from __future__ import annotations
 
 from typing import cast
 
+from dfo_apis.search.families.series.member_facts import ArcsMemberFacts
+from dfo_apis.search.models.parts.envelope import (
+    Warning,
+)
+from dfo_apis.search.models.spec.observations import (
+    SpecObservations,
+)
+from dfo_apis.search.models.spec.spec import (
+    Spec,
+)
+from dfo_apis.search.models.terms.identity import (
+    IdentityFacetValueRequest,
+    IdentityUnitRequest,
+)
+from dfo_apis.search.retrieval.materialise.results import Materialised
+from dfo_apis.search.retrieval.plans.elected_dataset import elected_datasets
+from dfo_apis.search.retrieval.plans.read_plan import plan_window_gap, serves_nothing
+from dfo_apis.search.retrieval.units.conversion_catalogue import current_conversion_catalogue
+from dfo_apis.search.retrieval.units.departures import window_gap_fact
 from dfo_data_tools.materialise.rates.recipes import RateCoverageGapError, cause_from_recipe_error
-from search.engine.departures import window_gap_fact
 from search.engine.envelope import now_ms
 from search.engine.region.bound_unit_gate import bound_unit_gate_reason, unit_served
 from search.engine.region.convertibility import option_pins
@@ -33,18 +51,6 @@ from search.engine.region.related_read import joined_related, stating_related
 from search.engine.region.result import RegionResult, answered_roles
 from search.engine.region.state import EngineOptions, _elected_stat_vars
 from search.engine.region.un_system import member_labels
-from search.engine.retrieval.elected_dataset import elected_datasets
-from search.engine.retrieval.member_facts import ArcsMemberFacts
-from search.engine.retrieval.read_plan import plan_window_gap, serves_nothing
-from search.engine.retrieval.retrieve import Materialised
-from search.engine.unit.conversion_catalogue import current_conversion_catalogue
-from search.models import (
-    IdentityFacetValueRequest,
-    IdentityUnitRequest,
-    Spec,
-    SpecObservations,
-    Warning,
-)
 
 
 def _promote_facet_probe(state: _PromoteState, mat_result: Materialised) -> FacetProbe:

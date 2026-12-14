@@ -8,38 +8,53 @@ from __future__ import annotations
 from collections.abc import Callable, Collection, Iterable, Mapping, Sequence
 from dataclasses import dataclass
 
-from dfo_data_tools.indexes.series_coverage.shared import CoverageSnapshot
-from search.engine.bind import SlotBindingDraft, slot_label
-from search.engine.clients.graph import EngineGraphClient
-from search.engine.clients.sdmx import EngineSdmxClient
-from search.engine.closest_match import substituted_measure_fact
-from search.engine.extract import DateRequest
-from search.engine.place import ConsultedPresence
-from search.engine.region.codes import FAMILY_TOTAL_ABSENT, MEMBERSHIP_UNVERIFIED
-from search.engine.region.grounding import (
-    EntityRoles,
-    carrier_flag_warnings,
-    role_scope_defaulted_warnings,
-)
-from search.engine.retrieval.bound_values import (
-    bound_values_from_bindings,
+from dfo_apis.search.binding.bind import slot_label
+from dfo_apis.search.families.places.place import ConsultedPresence
+from dfo_apis.search.families.series.facts import read_declared_constraint_properties
+from dfo_apis.search.families.shape import ShapeDraft
+from dfo_apis.search.families.values.bound_values import (
     shape_population_arcs,
 )
-from search.engine.retrieval.facts import read_declared_constraint_properties
-from search.engine.retrieval.retrieve import (
+from dfo_apis.search.families.values.measure_election import (
+    bound_values_from_bindings,
+)
+from dfo_apis.search.families.values.slot_drafts import SlotBindingDraft
+from dfo_apis.search.models.parts.envelope import Warning
+from dfo_apis.search.models.parts.warning_codes import FAMILY_TOTAL_ABSENT, MEMBERSHIP_UNVERIFIED
+from dfo_apis.search.models.spec.spec import Spec
+from dfo_apis.search.models.terms.vocab import NoDataReason
+from dfo_apis.search.reading.model_reads.extracted import DateRequest
+from dfo_apis.search.render.facts.departure_fact import DepartureFact
+from dfo_apis.search.render.heading import heading_for
+from dfo_apis.search.render.phrases.what import breakdown_phrase
+from dfo_apis.search.retrieval.clients.graph import EngineGraphClient
+from dfo_apis.search.retrieval.clients.sdmx import EngineSdmxClient
+from dfo_apis.search.retrieval.materialise.dispatch import (
+    materialise,
+)
+from dfo_apis.search.retrieval.materialise.results import (
     FamilyTotalAbsent,
     Materialised,
     MaterialisedCandidates,
     NoDataDraft,
     UnsupportedDraft,
-    materialise,
 )
-from search.engine.retrieval.standard import BreakdownDecision, FacetBatch, Keep, Narrow
-from search.engine.shape import ShapeDraft
-from search.heading.departure_fact import DepartureFact
-from search.models import NoDataReason, RoleAxis, Spec, Warning
-from search.render.heading import heading_for
-from search.render.what import breakdown_phrase
+from dfo_apis.search.retrieval.materialise.standard import (
+    FacetBatch,
+)
+from dfo_apis.search.retrieval.materialise.standard_members import (
+    BreakdownDecision,
+    Keep,
+    Narrow,
+)
+from dfo_data_tools.indexes.series_coverage.shared import CoverageSnapshot
+from dfo_data_tools.platform.vocabulary.roles import RoleAxis
+from search.engine.closest_match import substituted_measure_fact
+from search.engine.region.grounding import (
+    EntityRoles,
+    carrier_flag_warnings,
+    role_scope_defaulted_warnings,
+)
 
 __all__ = [
     "Departed",
@@ -152,8 +167,8 @@ def lone_breakdown_absent(
 ) -> FamilyTotalAbsent | None:
     """The `family_total_absent` fact of an answer over `shape` that shows a family with no
     total by a breakdown the request did not name: its one breakdown signature
-    (`standard.Narrow.lone_signature`), or the unopened properties of a family whose opened
-    slots no signature matches together (`standard.Keep.unopened`) that a `served` member
+    (`standard_members.Narrow.lone_signature`), or the unopened properties of a family whose opened
+    slots no signature matches together (`standard_members.Keep.unopened`) that a `served` member
     asserts, read over every member `shape` stands for (`shape_population_arcs`). The fact
     names the labels of those slots that `bindings` bind to no value (`slot_label`), in
     slot order, shown by `served[0]`, the answer's first member. `None` for any other

@@ -263,7 +263,7 @@ By hand, any time the source refreshes, to keep the recorded fixture current.
 
 ## `sentence_golden.py`
 
-Trims a sentence panel run into the golden `tests/render/test_sentence_golden.py` reads: each query's parts with the Spec fields the renderer reads and the sentence plans it recorded, gzipped to `tests/fixtures/sentence_panel/<slice>.jsonl.gz`. It prints each query whose envelope sentence changed against the golden it replaces.
+Trims a sentence panel run into the golden `tests/apis/search/render/test_sentence_golden.py` reads: each query's parts with the Spec fields the renderer reads and the sentence plans it recorded, gzipped to `tests/fixtures/sentence_panel/<slice>.jsonl.gz`. It prints each query whose envelope sentence changed against the golden it replaces.
 
 ```bash
 uv run python scripts/sentence_golden.py runs/sentence-panel

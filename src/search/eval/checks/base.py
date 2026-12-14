@@ -35,9 +35,9 @@ from typing import TYPE_CHECKING, Any, Literal, Protocol, get_args
 
 import httpx
 
+from dfo_apis.search.runtime.errors import GraphInfraError
 from dfo_data_tools.datacommons.graph.errors import GraphReadError
 from dfo_data_tools.release.serving.coverage_loader import CoverageArtifactError
-from search.engine.errors import GraphInfraError
 from search.eval.cases import (
     CHECK_NAMES,
     Case,
@@ -51,8 +51,8 @@ from search.eval.cases import (
 )
 
 if TYPE_CHECKING:
+    from dfo_apis.search.retrieval.clients.sdmx import EngineSdmxClient
     from dfo_data_tools.indexes.series_coverage.shared import ServedCoverage
-    from search.engine.clients.sdmx import EngineSdmxClient
     from search.eval.graph import GraphClient
 
 

@@ -36,14 +36,14 @@ from collections.abc import Awaitable, Callable
 from pathlib import Path
 from typing import TYPE_CHECKING
 
+from dfo_apis.search.models.doors.request import ResolveRequest
 from dfo_data_tools.indexes.entity_resolution.shared import acquire_shared, release_shared
 from search.eval.cases import Case, load_cases
 from search.eval.runner import build_request
-from search.models import ResolveRequest
 
 if TYPE_CHECKING:
+    from dfo_apis.search.models.doors.response import ResolveResponse
     from dfo_data_tools.indexes.entity_resolution.shared import SharedResolver
-    from search.models import ResolveResponse
 
     ResolveCallable = Callable[[ResolveRequest], Awaitable[ResolveResponse]]
 
@@ -286,7 +286,7 @@ def main() -> None:
         return
 
     # Delay engine imports until after --dry-run. They bind model settings from the environment.
-    from search.engine.config import settings
+    from dfo_apis.search.runtime.config import settings
     from search.engine.core import resolve_async
     from search.eval.live_clients import live_engine_clients, skills_index_snapshot
 

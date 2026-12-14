@@ -11,6 +11,90 @@ from collections.abc import Awaitable, Callable, Iterable, Mapping, Sequence
 from contextlib import ExitStack
 from typing import Final
 
+from dfo_apis.search.binding.binders.base import Binder
+from dfo_apis.search.binding.binders.gemini.binder import GeminiBinder
+from dfo_apis.search.binding.source_code import SeriesCodeMembers, pin_binding
+from dfo_apis.search.families.shape import Pool, ShapeDraft, is_role_bearing
+from dfo_apis.search.families.values.bound_values import (
+    RoleClassWalks,
+    elects_within,
+)
+from dfo_apis.search.families.values.measure_families import (
+    shape_family,
+)
+from dfo_apis.search.families.values.slot_drafts import SlotBindingDraft
+from dfo_apis.search.families.values.walked_members import (
+    held_family_memo,
+)
+from dfo_apis.search.models.doors.request import (
+    Operation,
+    SourceMention,
+)
+from dfo_apis.search.models.parts.asked import (
+    AskedReading,
+)
+from dfo_apis.search.models.parts.envelope import (
+    Warning,
+)
+from dfo_apis.search.models.parts.refusing_departures import REFUSING_DEPARTURES
+from dfo_apis.search.models.parts.warning_codes import (
+    ALTERNATES_UNEVALUATED,
+    STATED_CHOICE_NOT_APPLIED,
+    UN_SYSTEM_UNAVAILABLE,
+)
+from dfo_apis.search.models.spec.scope import (
+    Entry,
+    PartScope,
+)
+from dfo_apis.search.models.terms.vocab import (
+    EntryPath,
+)
+from dfo_apis.search.reading.matches.qualifier_match import CodedQualifier
+from dfo_apis.search.reading.model_reads.extracted import DateRequest
+from dfo_apis.search.reading.words.role_text import DoorRole
+from dfo_apis.search.render.facts.departure_fact import DepartureFact, StatedDirection
+from dfo_apis.search.render.phrases.labels import join_labels
+from dfo_apis.search.retrieval.clients.graph import EngineGraphClient, late_families_of
+from dfo_apis.search.retrieval.clients.sdmx import EngineSdmxClient
+from dfo_apis.search.retrieval.graph_reads.interpret import Detected
+from dfo_apis.search.retrieval.units.departures import (
+    dataset_defaulted,
+    measure_shown_instead,
+    spec_departure_facts,
+    warning_key,
+)
+from dfo_apis.search.runtime.budgets.concurrency import continuation_semaphore
+from dfo_apis.search.runtime.budgets.deadline import cancel_trailing_tasks
+from dfo_apis.search.runtime.budgets.leg_phase import enter_phase
+from dfo_apis.search.runtime.clients.llm_clients import (
+    SupportsLLM,
+    note_spent_usage,
+    recording_llm_usage,
+    sum_usage,
+)
+from dfo_apis.search.runtime.degraded_reads import (
+    DegradedReads,
+    carry,
+    note_degraded_read,
+    note_lost_read,
+    recording_degraded_reads,
+)
+from dfo_apis.search.runtime.errors import (
+    RATE_TABLE_REFUSALS,
+    DefaultScopeIndexSourcedError,
+    EngineInfraError,
+    EngineInputError,
+    graph_read_cut,
+)
+from dfo_apis.search.scope.axes.basis import identity_basis_record
+from dfo_apis.search.scope.build import build_part_scope
+from dfo_apis.search.scope.sources import (
+    SourceScope,
+    compile_sources,
+    read_provenances,
+    source_label,
+)
+from dfo_apis.search.scope.state import ScopeIntake
 from dfo_data_tools.datacommons.graph import errors
 from dfo_data_tools.datacommons.sdmx.errors import SdmxCapExceededError
 from dfo_data_tools.indexes.binding.catalogue import (
@@ -33,52 +117,13 @@ from dfo_data_tools.indexes.origin_catalogue.serving.unit_hold import (
 from dfo_data_tools.indexes.series_coverage.shared import CoverageSnapshot
 from dfo_data_tools.materialise.conversion.member_conversion import request_conversion_reader
 from dfo_data_tools.materialise.reads import place_scope
-from search.catalogue.check import REFUSING_DEPARTURES
+from dfo_data_tools.platform.vocabulary.roles import (
+    RoleAxis,
+)
 from search.engine.asked import named_measure_values, noted_warnings
-from search.engine.bind import SlotBindingDraft
-from search.engine.binders import Binder, GeminiBinder
-from search.engine.clients.graph import EngineGraphClient, late_families_of
-from search.engine.clients.llm import (
-    SupportsLLM,
-    note_spent_usage,
-    recording_llm_usage,
-    sum_usage,
-)
-from search.engine.clients.sdmx import EngineSdmxClient
-from search.engine.concurrency import continuation_semaphore
-from search.engine.deadline import _cancel_trailing_tasks
-from search.engine.degraded_reads import (
-    DegradedReads,
-    carry,
-    note_degraded_read,
-    note_lost_read,
-    recording_degraded_reads,
-)
-from search.engine.departures import (
-    dataset_defaulted,
-    measure_shown_instead,
-    spec_departure_facts,
-    warning_key,
-)
 from search.engine.envelope import now_ms
-from search.engine.errors import (
-    RATE_TABLE_REFUSALS,
-    DefaultScopeIndexSourcedError,
-    EngineInfraError,
-    EngineInputError,
-    graph_read_cut,
-)
 from search.engine.events import Event, EventSink
-from search.engine.extract import DateRequest
-from search.engine.interpret import Detected
-from search.engine.leg_phase import enter_phase
-from search.engine.qualifier_match import CodedQualifier
 from search.engine.region.candidate_admission import alternates_unevaluated_warning
-from search.engine.region.codes import (
-    ALTERNATES_UNEVALUATED,
-    STATED_CHOICE_NOT_APPLIED,
-    UN_SYSTEM_UNAVAILABLE,
-)
 from search.engine.region.composite_answer import CompositeRelaunch, settled_composite
 from search.engine.region.coverage_series import (
     elected_measure_values,
@@ -159,37 +204,7 @@ from search.engine.region.un_system import with_un_unavailable_warning
 from search.engine.region.weak_score import _representative_score_is_weak
 from search.engine.region.whole_totals import stating_wholes
 from search.engine.region.withheld import elected_series, with_withheld_warning
-from search.engine.retrieval.bound_values import (
-    RoleClassWalks,
-    elects_within,
-    held_family_memo,
-    shape_family,
-)
-from search.engine.role_text import DoorRole
-from search.engine.shape import Pool, ShapeDraft, is_role_bearing
-from search.engine.source_code import SeriesCodeMembers, pin_binding
-from search.engine.source_scope import (
-    SourceScope,
-    compile_sources,
-    read_provenances,
-    source_label,
-)
 from search.engine.spec_build import measure_label_for_partition
-from search.heading.departure_fact import DepartureFact, StatedDirection
-from search.models import (
-    AskedReading,
-    Entry,
-    EntryPath,
-    Operation,
-    PartScope,
-    RoleAxis,
-    SourceMention,
-    Warning,
-)
-from search.render.labels import join_labels
-from search.scope.basis import identity_basis_record
-from search.scope.build import build_part_scope
-from search.scope.state import ScopeIntake
 
 logger = logging.getLogger(__name__)
 
@@ -309,13 +324,13 @@ async def resolve_variable(
     `emit` adds `frame`, `shape` and `step` events concurrently with pipeline work.
     `variable_index` correlates them. The part's one `sentence` event goes out with the
     response (`sentence_events.response_sentence_events`). `source_scope` is the provenances the part's source mentions allow
-    (`search.engine.source_scope`). Shape candidacy and election read it
+    (`dfo_apis.search.scope.sources`). Shape candidacy and election read it
     (`ResolveState.scope`), both passes read through the request's catalogue scoped to it
     (`dfo_data_tools.indexes.origin_catalogue.serving.catalogue.Catalogue.scoped`), from the start when it names a source and once
     the pass's menu stands when it only excludes, each answer's identity binds the
     provenances that served it, and a no-data result includes the scope
     (`RegionResult.source_scope`). `source_code` identifies the statistical variables for the part's publisher code
-    (`search.engine.source_code`), which recall reads in place of the embedding resolve
+    (`dfo_apis.search.binding.source_code`), which recall reads in place of the embedding resolve
     (`ResolveState.source_code`). Such a part does not get any UN pass (`_un_pass_skip`). It reads
     only the dataset that files the code, every member of it, as a part naming that source
     does, and each answer's identity binds it (`_read_scope`, `_pin_scope`); its scope and stated sources stay the ones its
@@ -337,7 +352,7 @@ async def resolve_variable(
 
     `graph` and `sdmx` are shared, thread-safe clients. Dev-finance role-keyed observation and
     availability reads use `sdmx`. `llm` is stateless per call. `binder` reads the quantity
-    and binds on `llm`. `core` routes it once per request (`binders.configured_binder`)
+    and binds on `llm`. `core` routes it once per request (`binder_choice.configured_binder`)
     and every door passes it down, or the Gemini binder for a
     direct caller that passes none. `date_request` is the shared window, while `base_timing`
     includes extraction timing.
@@ -1142,7 +1157,7 @@ async def _default_after_others(
     in the plan, the pass or the check of its answer, is a defect, logged, that leaves it
     standing too. Cancellation propagates. Whichever answer stands includes both passes'
     step timings and model usage, and the dropped answer's trailing tasks are cancelled
-    (`deadline._cancel_trailing_tasks`)."""
+    (`deadline.cancel_trailing_tasks`)."""
     try:
         plan = _default_after_others_plan(result, first)
     except Exception:
@@ -1189,7 +1204,7 @@ async def _default_after_others(
             )
         carry(DegradedReads(cut=[*reads.reads, *reads.cut]))
         if second is not None:
-            await _cancel_trailing_tasks([second])
+            await cancel_trailing_tasks([second])
         return result
     finally:
         if state.un_leg is not None:
@@ -1197,11 +1212,11 @@ async def _default_after_others(
     _log_default_after_others(first, result, outcome=outcome, ms=now_ms() - t0)
     if not facts:
         carry(DegradedReads(cut=[*reads.reads, *reads.cut]))
-        await _cancel_trailing_tasks([second])
+        await cancel_trailing_tasks([second])
         chosen, inferred, warnings = result, result.inferred_facts, result.warnings
     else:
         carry(reads)
-        await _cancel_trailing_tasks([result])
+        await cancel_trailing_tasks([result])
         unavailable = tuple(
             warning
             for warning in result.warnings
@@ -1372,7 +1387,7 @@ async def _fill_gap(
     (`_representative_score_is_weak`): such an answer has no better claim to the question
     than the alternate. The answer includes both passes' step timings and model usage, and
     states `alternates_unevaluated` when either pass left an alternate unevaluated. The
-    dropped answer's trailing tasks are cancelled (`deadline._cancel_trailing_tasks`).
+    dropped answer's trailing tasks are cancelled (`deadline.cancel_trailing_tasks`).
 
     A UN leg that failed, or was not in by its wait, and a UN pass that fails upstream
     (`_UPSTREAM_FAILURES`) or has no time to start, leave `result` standing with
@@ -1489,7 +1504,7 @@ async def _fill_gap(
         timing[step] = timing.get(step, 0) + ms
     other = result if chosen is second else second
     # The dropped answer's trailing reads serve a Spec the response never names.
-    await _cancel_trailing_tasks([other])
+    await cancel_trailing_tasks([other])
     carried = (
         ()
         if chosen.alternates_left_out
@@ -1774,7 +1789,7 @@ async def _run_phases(state: ResolveState) -> RegionResult:
                         _with_scope_choices(_stating_unpublished_wholes(result, state)), state
                     )
                     if (refused := unserved_scope_refusal(answered)) is not None:
-                        await _cancel_trailing_tasks([answered])
+                        await cancel_trailing_tasks([answered])
                         return _with_pass_facts(refused, state)
                     previewed = await _with_composite_preview(answered, state)
                     return _with_pass_facts(_stating_noted_words(previewed, state), state)

@@ -9,23 +9,25 @@ from __future__ import annotations
 
 from collections.abc import Collection, Iterable, Sequence
 
-from dfo_data_tools.indexes.code_index.model.shared import get_index, get_measure_index
-from search.engine.bind import SlotBindingDraft
-from search.engine.bind_repair import _label_named_in_text
-from search.engine.qualifier_match import (
-    QualifierMatch,
-    QualifierReadings,
-    _normalize,
-    match_qualifier_readings,
-)
-from search.engine.region.place_spans import place_spans, readings_outside_places
-from search.engine.retrieval.bound_values import (
-    _MEASURE_AXIS_DRAFT_FIELDS,
+from dfo_apis.search.binding.bind_repair import label_named_in_text
+from dfo_apis.search.families.series_declarations import declared_measurement_qualifier
+from dfo_apis.search.families.shape import ShapeDraft
+from dfo_apis.search.families.values.measure_families import (
+    MEASURE_AXIS_DRAFT_FIELDS,
     index_carries_shape,
     shape_carries_measure_value,
 )
-from search.engine.series_declarations import declared_measurement_qualifier
-from search.engine.shape import ShapeDraft
+from dfo_apis.search.families.values.slot_drafts import SlotBindingDraft
+from dfo_apis.search.reading.matches.qualifier_lookup import (
+    normalize,
+)
+from dfo_apis.search.reading.matches.qualifier_match import (
+    QualifierMatch,
+    QualifierReadings,
+    match_qualifier_readings,
+)
+from dfo_data_tools.indexes.code_index.model.shared import get_index, get_measure_index
+from search.engine.region.place_spans import place_spans, readings_outside_places
 
 
 def shape_carries_measure_match(shape: ShapeDraft, match: QualifierMatch) -> bool:
@@ -52,7 +54,7 @@ def _carried_measure_value(shape: ShapeDraft, axis: str) -> str | None:
     """The value `shape`'s five-tuple states on the measure axis `axis`, the origin
     registry's declared price basis standing for a UN indicator' measurementQualifier
     (`declared_measurement_qualifier`), `None` when it states none."""
-    carried = getattr(shape, _MEASURE_AXIS_DRAFT_FIELDS[axis])
+    carried = getattr(shape, MEASURE_AXIS_DRAFT_FIELDS[axis])
     if carried is None and axis == "measurementQualifier":
         return declared_measurement_qualifier(shape)
     return carried
@@ -91,7 +93,7 @@ def bound_value_reads_measure(
         for value_dcid in binding.value_dcids
         if (label := value_labels.get(value_dcid)) is not None
     ]
-    return any(_label_named_in_text(text, label) for text in texts for label in bound_labels)
+    return any(label_named_in_text(text, label) for text in texts for label in bound_labels)
 
 
 def answer_reads_measure(
@@ -157,5 +159,5 @@ def match_query_readings(
         readings += match_qualifier_readings(phrase, index, measure_index)
     return (
         tuple(dict.fromkeys(readings)),
-        frozenset(_normalize(r.matched_text) for r in owned),
+        frozenset(normalize(r.matched_text) for r in owned),
     )

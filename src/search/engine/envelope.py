@@ -8,6 +8,28 @@ from __future__ import annotations
 import time
 from collections.abc import Iterator, Mapping
 
+from dfo_apis.search.models.doors.response import (
+    CatalogueAnswer,
+    DeclinedAnswer,
+    Part,
+    Resolution,
+    ResolveResponse,
+    Skill,
+)
+from dfo_apis.search.models.parts.envelope import (
+    Diagnostics,
+    QueryEcho,
+    Timing,
+    Warning,
+)
+from dfo_apis.search.models.spec.spec import (
+    Spec,
+)
+from dfo_apis.search.models.terms.vocab import (
+    EntryPath,
+    PipelineStepName,
+)
+from dfo_apis.search.render.parts.envelope import compose_envelope_sentence
 from dfo_data_tools.indexes.skills_index.types import SkillsIndex
 from dfo_data_tools.platform.telemetry.trace import get_trace_id
 from search.engine.events import (
@@ -18,22 +40,6 @@ from search.engine.events import (
     ResponseEvent,
     StepEvent,
 )
-from search.models import (
-    CatalogueAnswer,
-    DeclinedAnswer,
-    Diagnostics,
-    EntryPath,
-    Part,
-    PipelineStepName,
-    QueryEcho,
-    Resolution,
-    ResolveResponse,
-    Skill,
-    Spec,
-    Timing,
-    Warning,
-)
-from search.render.envelope import compose_envelope_sentence
 
 
 def now_ms() -> int:

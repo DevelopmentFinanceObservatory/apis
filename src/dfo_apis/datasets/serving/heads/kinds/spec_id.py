@@ -76,6 +76,9 @@ from dfo_apis.datasets.wire.codes.materialise import (
 from dfo_apis.datasets.wire.models.manifest import Manifest
 from dfo_apis.datasets.wire.models.mint import MintOptions, Scope
 from dfo_apis.datasets.wire.models.register import CanonicalDefinition
+from dfo_apis.search.models.terms.grammar import TimeWindow
+from dfo_apis.search.models.terms.role_kinds import RoleKindRefused, check_role_kinds, graph_types
+from dfo_apis.search.models.terms.scope_window import WindowTooLong, role_read_years
 from dfo_apis.stores.specs.errors import (
     SpecIdMismatch,
 )
@@ -98,9 +101,6 @@ from dfo_data_tools.materialise.reads.graph import GraphReader
 from dfo_data_tools.materialise.run.request import MaterialisationRequest
 from dfo_data_tools.materialise.vocabulary.errors import FacetNotAvailableError
 from dfo_data_tools.platform.wire.problem import Refusal
-from search.models import TimeWindow
-from search.role_kinds import RoleKindRefused, check_role_kinds, graph_types
-from search.scope_window import WindowTooLong, role_read_years
 
 _POINTER = "/input/spec_id"
 _STAT_VAR_PREFIX = "dcid:"
@@ -251,7 +251,7 @@ def check_own_roles(
 
 class WindowOverCap(Refusal):
     """A role-bearing mint's window lists more years than a role read includes
-    (`search.scope_window.role_read_years`), which Search's resubmit of the minted identity
+    (`dfo_apis.search.models.terms.scope_window.role_read_years`), which Search's resubmit of the minted identity
     would refuse as `scope_too_broad`. Wire mapping: `request_invalid`, 400, `pointer` naming
     the window's body path. The message states the cap and the years the window reads, and
     names the years asked beside them where the floor or the coverage horizon moved a bound,
@@ -289,7 +289,7 @@ def check_window_span(
     """Refuse a range `window` a role read of `shapes` could not list.
 
     A shape declaring a role besides the subject (`observationAbout`) reads its years as
-    Search's role routes do (`search.scope_window.role_read_years`, over the coverage
+    Search's role routes do (`dfo_apis.search.models.terms.scope_window.role_read_years`, over the coverage
     `horizon`), so a window admitted here resolves when Search resubmits the minted identity.
     A subject-only shape reads every year the window names. Raises `WindowOverCap`."""
     if window.get("kind") != "range":
@@ -333,7 +333,7 @@ def check_served_window(
 
 class EntityKindRefused(Refusal):
     """A role-bearing mint binds an entity under a flow role whose kind the role does not take
-    (`search.role_kinds.check_role_kinds`), which Search's role routes refuse by the same rule.
+    (`dfo_apis.search.models.terms.role_kinds.check_role_kinds`), which Search's role routes refuse by the same rule.
     Wire mapping: `invalid_role_ref`, 422, `pointer` naming the role's entities in the body.
     The message identifies the entity's kind and the kinds the role takes."""
 

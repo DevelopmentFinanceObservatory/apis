@@ -18,6 +18,7 @@ from concurrent.futures import Executor, Future, ThreadPoolExecutor, wait
 import httpx
 import pytest
 
+from dfo_apis.search.retrieval.clients import sdmx as sdmx_clients
 from dfo_data_tools.datacommons.graph.errors import GraphDeadlineExceededError, GraphReadError
 from dfo_data_tools.datacommons.sdmx.client import (
     SdmxClient,
@@ -59,7 +60,6 @@ from dfo_data_tools.materialise.vocabulary.errors import MaterialisationUsageErr
 from dfo_data_tools.platform.generation.fake import FakeGeneration
 from dfo_data_tools.platform.generation.stamp import GenerationStamp
 from dfo_data_tools.platform.runtime.request_deadline import bounded_deadline, request_deadline
-from search.engine.clients import sdmx as sdmx_clients
 from tests.data_tools.materialise._scope_availability import ScopeAvailability
 
 _KEN, _TGO, _UGA = "country/KEN", "country/TGO", "country/UGA"

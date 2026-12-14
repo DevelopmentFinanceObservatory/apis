@@ -29,6 +29,47 @@ import dataclasses
 from collections.abc import Collection, Mapping, Sequence
 from typing import TYPE_CHECKING, cast
 
+from dfo_apis.search.binding.whole_reading import (
+    WholeReading,
+    YearsAsked,
+    identity_years,
+    total_label,
+    whole_reading,
+    whole_total_set_of,
+)
+from dfo_apis.search.families.values.bound_values import (
+    served_members,
+)
+from dfo_apis.search.families.values.measure_election import (
+    identity_dataset,
+    identity_variables,
+)
+from dfo_apis.search.models.parts.departure import (
+    role_ref,
+)
+from dfo_apis.search.models.parts.envelope import (
+    Warning,
+)
+from dfo_apis.search.models.parts.warning_codes import WHOLE_TOTAL_AVAILABLE
+from dfo_apis.search.models.spec.spec import (
+    Spec,
+)
+from dfo_apis.search.models.terms.grammar import (
+    TimeWindow,
+)
+from dfo_apis.search.models.terms.identity import (
+    BaseIdentity,
+    IdentityWindow,
+)
+from dfo_apis.search.models.terms.scope_window import first_read_year
+from dfo_apis.search.reading.model_reads.extracted import DateRequest
+from dfo_apis.search.render.facts.departure_fact import DepartureFact
+from dfo_apis.search.render.parts.departures import (
+    WHOLE_MEMBER_NOUNS,
+    all_population_text,
+    private_outside,
+    whole_residual_text,
+)
 from dfo_data_tools.indexes.code_index.model.declarations import CONTAINING_TOTALS
 from dfo_data_tools.indexes.code_index.model.scope_conventions import (
     RolePopulation,
@@ -42,40 +83,11 @@ from dfo_data_tools.indexes.code_index.model.types import (
     PartyRow,
 )
 from dfo_data_tools.indexes.entity_resolution.shared import shared_membership_policy
-from dfo_data_tools.platform.vocabulary.roles import role_key_axis
-from search.engine.extract import DateRequest
-from search.engine.region.codes import WHOLE_TOTAL_AVAILABLE
-from search.engine.region.coverage_series import series_held
-from search.engine.retrieval.bound_values import (
-    identity_dataset,
-    identity_variables,
-    served_members,
-)
-from search.engine.retrieval.whole_reading import (
-    WholeReading,
-    YearsAsked,
-    identity_years,
-    total_label,
-    whole_reading,
-    whole_total_set_of,
-)
-from search.heading.departure_fact import DepartureFact
-from search.models import (
-    BaseIdentity,
-    IdentityWindow,
+from dfo_data_tools.platform.vocabulary.roles import (
     RoleAxis,
-    Spec,
-    TimeWindow,
-    Warning,
-    role_ref,
+    role_key_axis,
 )
-from search.render.departures import (
-    WHOLE_MEMBER_NOUNS,
-    all_population_text,
-    private_outside,
-    whole_residual_text,
-)
-from search.scope_window import first_read_year
+from search.engine.region.coverage_series import series_held
 
 if TYPE_CHECKING:
     from dfo_data_tools.indexes.series_coverage.index import CoverageIndex
@@ -86,7 +98,7 @@ if TYPE_CHECKING:
 def requested_years(date_request: DateRequest | None, *, horizon: YearHorizon) -> YearsAsked | None:
     """The years a part asks for, `None` unless its window states both ends. A span counted
     back from now asks for the years its newest year may lie in
-    (`extract.DateRequest.judged`), short of a stale newest year, which departs, and its
+    (`extracted.DateRequest.judged`), short of a stale newest year, which departs, and its
     range starts no earlier than the first year a read over `horizon` lists
     (`scope_window.first_read_year`)."""
     judged = None if date_request is None else date_request.judged
@@ -306,7 +318,7 @@ def whole_total_unpublished_facts(
 
 def withheld_donors(spec: Spec, coverage: CoverageIndex) -> frozenset[str]:
     """The providers whose rows of `spec`'s variables, under the member provenances of the dataset
-    elected for its identity (`bound_values.identity_variables`), the coverage build left out, since those variables
+    elected for its identity (`measure_election.identity_variables`), the coverage build left out, since those variables
     count official finance alone there (`CoverageIndex.withheld_donors`). Empty where it left
     none out, as on the CRS's ODA flows, where no private provider reports."""
     read = identity_variables(spec.definition.identity)
@@ -495,7 +507,7 @@ def whole_total_warnings(
 ) -> list[Warning]:
     """`whole_total_available` for each flow side `spec` lists member by member, opened by
         `open_roles` or defaulted (`ResolvedSpec.role_axis_facts`), where the dataset elected
-        for `identity`, the identity `spec`'s rows were read for (`bound_values.identity_dataset`),
+        for `identity`, the identity `spec`'s rows were read for (`measure_election.identity_dataset`),
         publishes the total of that side's whole population over the identity's requested years
         (`whole_reading`) and `coverage` has observations for the Spec's variables at that total
         beside the places its other side binds (`coverage_series.series_held`). A Spec minted as
