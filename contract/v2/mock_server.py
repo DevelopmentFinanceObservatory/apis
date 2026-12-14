@@ -163,6 +163,7 @@ class World:
     name: str
     task: str
     fixture: dict
+    file_cache: dict[tuple[str, str], bytes] = field(default_factory=dict)
     issued_pages: set[tuple[str, str]] = field(default_factory=set)
     reads: Counter = field(default_factory=Counter)
     jobs: dict = field(default_factory=dict)
@@ -359,13 +360,10 @@ def csv_text(entry: dict) -> str:
     return "\n".join(lines) + "\n"
 
 
-FILE_CACHE: dict[tuple[str, str], bytes] = {}
-
-
-def file_bytes(vid: str, entry: dict, fmt: str) -> bytes:
+def file_bytes(world: World, vid: str, entry: dict, fmt: str) -> bytes:
     key = (vid, fmt)
-    if key in FILE_CACHE:
-        return FILE_CACHE[key]
+    if key in world.file_cache:
+        return world.file_cache[key]
     rows = frame_rows(entry)
     if fmt == "csv":
         data = csv_text(entry).encode()
@@ -404,7 +402,7 @@ def file_bytes(vid: str, entry: dict, fmt: str) -> bytes:
                 "datapackage.json", json.dumps({"name": vid, "resources": [{"path": f"{vid}.csv"}]})
             )
         data = buf.getvalue()
-    FILE_CACHE[key] = data
+    world.file_cache[key] = data
     return data
 
 
@@ -418,7 +416,7 @@ def data_href(sid: str, vid: str, fmt: str) -> str:
     return f"/v2/datasets/{sid}/versions/{vid}/data?format={fmt}"
 
 
-def facts(vid: str, entry: dict) -> dict:
+def facts(world: World, vid: str, entry: dict) -> dict:
     sid = entry["dataset"]
     series = [series_of(label, pts, entry["unit"]) for label, pts in entry["points"].items()]
     periods = sorted({p for pts in entry["points"].values() for p, _ in pts})
@@ -436,7 +434,7 @@ def facts(vid: str, entry: dict) -> dict:
     files: dict = {}
     for fmt in entry["files"]:
         if fmt in ("csv", "parquet"):
-            data = file_bytes(vid, entry, fmt)
+            data = file_bytes(world, vid, entry, fmt)
             files[fmt] = {
                 "href": data_href(sid, vid, fmt),
                 # A world may declare more rows than its fixture holds. The size follows the declared count.
@@ -483,9 +481,9 @@ def facts(vid: str, entry: dict) -> dict:
     return out
 
 
-def series_chunk(vid: str, entry: dict, token: str) -> dict:
+def series_chunk(world: World, vid: str, entry: dict, token: str) -> dict:
     """The series of a version beyond the first 500, as route 10 pages them with page_token."""
-    body = facts(vid, entry)
+    body = facts(world, vid, entry)
     start = int(token)
     series = [series_of(label, pts, entry["unit"]) for label, pts in entry["points"].items()]
     body["series"] = series[start : start + 500]
@@ -1154,6 +1152,16 @@ def run_derive(ctx: Ctx, sid: str) -> tuple[dict | None, Response | None]:
                     return None, ctx.miss("No defined share for a zero denominator")
                 out[label] = [[p, round(v / d[p] * 100, 4)] for p, v in pts]
             if len(out) != len(src["points"]):
+                single = dict(next(iter(of["points"].values()))) if len(of["points"]) == 1 else {}
+                if quotient or not all(
+                    single.get(period) for pts in src["points"].values() for period, _ in pts
+                ):
+                    return None, ctx.problem(
+                        "share_of_key_unmatched",
+                        "Align the series and periods of both inputs, or narrow the denominator "
+                        "to one nonzero series covering every requested period.",
+                        pointer=f"/derive/steps/{i}",
+                    )
                 body = copy.deepcopy(derive)
                 body["steps"][i]["operation"] = "quotient"
                 body["steps"][i].pop("by", None)
@@ -1396,7 +1404,7 @@ def post_versions(ctx: Ctx, id: str) -> Response:
     world.reads[vid] += 1
     href = f"/v2/datasets/{id}/versions/{vid}"
     body = {
-        **with_retention(world, vid, entry, facts(vid, entry)),
+        **with_retention(world, vid, entry, facts(world, vid, entry)),
         **(rebuild_members(world, rebuild, vid) if rebuild else {}),
     }
     if fmt:
@@ -1474,7 +1482,7 @@ def get_version(ctx: Ctx, id: str, cv: str) -> Response:
         return ctx.problem(
             "request_invalid", "page_token is not one this version gave.", pointer="/page_token"
         )
-    body = series_chunk(cv, entry, token) if token else facts(cv, entry)
+    body = series_chunk(ctx.world, cv, entry, token) if token else facts(ctx.world, cv, entry)
     if body.get("next_page_token"):
         ctx.world.issued_pages.add((cv, body["next_page_token"]))
     return ctx.json(body, cache="stored", etag=digest_tag(canonical(body).encode()))
@@ -1989,7 +1997,7 @@ def storage(world: World, request: Request, name: str) -> Response:
         "xlsx": "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
         "bundle": "application/zip",
     }
-    data = file_bytes(vid, entry, fmt)
+    data = file_bytes(world, vid, entry, fmt)
     return Response(
         data,
         media_type=media[fmt],

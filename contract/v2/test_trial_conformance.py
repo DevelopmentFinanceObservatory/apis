@@ -276,6 +276,25 @@ def test_share_refuses_a_partially_matched_population():
     args["inputs"]["dac"] = "spec_e3c61e80b31feb2753904b3865557ade"
     result = run("run_steps", args, world("T12"))
     assert result.structured["code"] == "share_of_key_unmatched", result.text
+    assert "next" not in result.api.last_body
+    args["steps"][0]["operation"] = "quotient"
+    result = run("run_steps", args, world("T12"))
+    assert result.structured["code"] == "share_of_key_unmatched"
+    assert "next" not in result.api.last_body
+
+
+def test_share_recovery_divides_by_a_single_compatible_series():
+    name = world("T08")
+    path = json.loads((HERE / "fixtures/T08.json").read_text())["golden_path"]
+    for tool, args in path[:-1]:
+        run(tool, args, name)
+    args = path[-1][1]
+    del args["steps"][0]["operation"]
+    refused = run("run_steps", args, name)
+    retry = refused.api.last_body["next"][0]["body"]["derive"]
+    assert retry != args
+    result = run("run_steps", retry, name)
+    assert result.structured["series"][0]["latest"]["value"] == 0.0074
 
 
 def test_tool_and_route_validators_agree():
@@ -403,6 +422,19 @@ def test_quickstart_takes_two_http_calls():
         ("POST", "resolve"),
         ("POST", "versions"),
     ]
+
+
+def test_file_cache_is_scoped_to_one_world():
+    import mock_server
+
+    first = mock_server.world_for(world("T08"))
+    second = mock_server.world_for(world("V02"))
+    (vid,) = second.fixture["versions"]
+    assert first.version(vid)["csv"] == second.version(vid)["csv"]
+    first.version(vid)["csv"] = "isolated test data"
+    assert mock_server.file_bytes(first, vid, first.version(vid), "csv") == b"isolated test data"
+    expected = second.version(vid)["csv"].encode()
+    assert mock_server.file_bytes(second, vid, second.version(vid), "csv") == expected
 
 
 def test_quickstart_csv_uses_the_resolved_dataset_and_follows_both_redirects():
@@ -928,9 +960,13 @@ def test_scorer_only_allows_the_scripted_pending_file_response():
     name = world("T10")
     folder = HERE / "runs" / name
     folder.mkdir(parents=True)
+    fixture = json.loads((HERE / "fixtures/T10.json").read_text())
+    (sid,) = fixture["datasets"]
+    (vid,) = fixture["versions"]
     response = {
         "method": "GET",
-        "path": "/v2/data",
+        "path": f"/v2/datasets/{sid}/versions/{vid}/data",
+        "query": "format=xlsx",
         "status": 503,
         "code": "service_unavailable",
         "body": {"cause": "file_pending"},
@@ -940,12 +976,14 @@ def test_scorer_only_allows_the_scripted_pending_file_response():
         "arguments": {},
         "text": "wait",
         "text_length": 4,
-        "http": [response],
+        "http": [{**response, "path": response["path"] + "?format=xlsx"}],
         "structuredContent": {},
     }
     (folder / "tools.jsonl").write_text(json.dumps(record))
     (folder / "http.jsonl").write_text(json.dumps(response))
     assert score_run.main(name)["eligible"]
+    (folder / "http.jsonl").write_text(json.dumps({**response, "query": "format=csv"}))
+    assert not score_run.main(name)["eligible"]
     response["body"]["cause"] = "unexpected"
     (folder / "http.jsonl").write_text(json.dumps(response))
     assert not score_run.main(name)["eligible"]

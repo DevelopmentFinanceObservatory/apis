@@ -145,6 +145,11 @@ def main(world: str) -> dict:
                 or (h["status"] == 501 and code == "mock_miss")
                 or (
                     world.startswith("T10-")
+                    and h["method"] == "GET"
+                    and re.fullmatch(
+                        r"/v2/datasets/spec_[0-9a-f]{32}/versions/cv_[0-9a-f]{32}/data", h["path"]
+                    )
+                    and h.get("query") == "format=xlsx"
                     and h["status"] == 503
                     and code == "service_unavailable"
                     and h.get("body", {}).get("cause") == "file_pending"
