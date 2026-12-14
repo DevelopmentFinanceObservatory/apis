@@ -96,3 +96,36 @@ def test_quarantine_keeps_every_reference_and_omits_candidate_ids():
     assert [key for key, result in report["references"].items() if "candidate" in result] == [
         "good"
     ]
+
+
+def test_rehearsal_requires_complete_inventory_and_fixed_release_evidence():
+    doc = snapshot(reference("a")).model_dump()
+    doc["inventory"] = {"spec_registry": 1}
+    with pytest.raises(ValueError, match="Missing inventory"):
+        Snapshot.model_validate(doc)
+    for name in (
+        "spec_definition",
+        "version_records",
+        "rendering_name",
+        "frame_spec_id",
+        "collection_member",
+        "collection_registry",
+        "identity_quarantine",
+        "share_ref",
+        "conversation.data",
+        "share.data",
+        "conversation_card_lineage",
+        "turn_specs",
+        "mint_records",
+        "anchors",
+    ):
+        doc["inventory"][name] = 0
+    with pytest.raises(ValueError, match="Reference counts"):
+        Snapshot.model_validate(doc)
+    doc["references"][0].update(source="spec_registry", rows_sha256="b" * 64, rows_release="other")
+    with pytest.raises(ValueError, match="rehearsal release"):
+        Snapshot.model_validate(doc)
+    doc["references"][0].update(rows_release="test")
+    report = pilot(Snapshot.model_validate(doc))
+    assert report["total"] == 1
+    assert report["references"]["a"]["support"] == "single"

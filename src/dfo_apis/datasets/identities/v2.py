@@ -4,13 +4,14 @@ from __future__ import annotations
 
 import json
 from collections.abc import Mapping
-from typing import Any
+from typing import Any, Self
 from unicodedata import normalize
 
 from dfo_spec_kit import identity
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, Field, model_validator
 
-from dfo_apis.stores.specs.identity import MAX_IDENTITY_DOCUMENT_BYTES, _refuse_bound_open_axes
+from dfo_apis.datasets.identities.definition import PARTIES, engine_definition, public_definition
+from dfo_apis.stores.specs.identity import _refuse_bound_open_axes
 
 IDENTITY_VERSION = 2
 PARTY_TOTALS_DEFAULT = "left_out"
@@ -35,6 +36,34 @@ class Family(BaseModel, frozen=True):
 class Taxonomy(BaseModel, frozen=True):
     families: tuple[Family, ...]
 
+    @model_validator(mode="after")
+    def validate_families(self) -> Self:
+        if len({family.id for family in self.families}) != len(self.families):
+            raise ValueError("Family ids must be unique")
+        for family in self.families:
+            if not family.id or family.five_tuple.count("|") != 4:
+                raise ValueError("Expected a family id and five-tuple")
+            if not family.invariants.keys() <= family.properties or any(
+                not keys <= family.properties for keys in family.key_sets
+            ):
+                raise ValueError("Family rules refer to undeclared properties")
+        return self
+
+    def check_extension(self, frozen: Taxonomy) -> None:
+        """Confirm that additions preserve existing placements and invariants."""
+        by_id = {family.id: family for family in self.families}
+        for old in frozen.families:
+            current = by_id.get(old.id)
+            if (
+                current is None
+                or current.five_tuple != old.five_tuple
+                or current.invariants != old.invariants
+                or current.datasets != old.datasets
+                or not old.properties <= current.properties
+                or not set(old.key_sets) <= set(current.key_sets)
+            ):
+                raise ValueError(f"Taxonomy rewrites family {old.id}")
+
     def families_for(self, shape: Mapping[str, Any]) -> tuple[Family, ...]:
         """Find the families of a normalized shape."""
         if shape["kind"] == "stat_var":
@@ -44,6 +73,8 @@ class Taxonomy(BaseModel, frozen=True):
             value = shape.get(field)
             if isinstance(value, dict):
                 value = value.get("ref", "<unresolved>")
+            if value and "|" in value:
+                raise _invalid("Ambiguous five-tuple member")
             values.append(value or "")
         key = "|".join(values)
         return tuple(family for family in self.families if family.five_tuple == key)
@@ -114,28 +145,21 @@ def _v1_input(definition: Mapping[str, Any]) -> tuple[dict, list[str]]:
     return v1, absent
 
 
-def _check_size(document: Mapping[str, Any]) -> None:
-    try:
-        compact = json.dumps(document, ensure_ascii=False, separators=(",", ":"), allow_nan=False)
-        size = len(compact.encode("utf-8"))
-    except (ValueError, TypeError, RecursionError) as exc:
-        raise _invalid("Identity must contain valid JSON") from exc
-    if size > MAX_IDENTITY_DOCUMENT_BYTES:
-        raise identity.IdentityError(
-            "input_limit_exceeded", f"Identity exceeds {MAX_IDENTITY_DOCUMENT_BYTES} bytes"
-        )
-
-
-def canonicalize(
+def canonical_projection(
     definition: Mapping[str, Any], *, taxonomy: Taxonomy, aliases: Mapping[str, str]
-) -> bytes:
+) -> dict:
     """Validate and serialise a v2 base definition. Omitted family properties are unbound."""
     if (
         type(definition.get("identity_version")) is not int
         or definition["identity_version"] != IDENTITY_VERSION
     ):
         raise identity.IdentityError("unsupported_identity_version", "Expected identity version 2")
-    _check_size(definition)
+    if any(
+        not value or normalize("NFC", value) != value for value in (*aliases, *aliases.values())
+    ):
+        raise _invalid("Node names must be nonempty NFC strings")
+    if aliases.keys() & set(aliases.values()):
+        raise _invalid("Aliases must point directly to first names")
 
     v1, absent_input = _v1_input(definition)
     projection = project_v1(v1, aliases)
@@ -177,8 +201,43 @@ def canonicalize(
         raise _invalid("party_totals must be kept or left_out")
     if projection.get("open_roles"):
         projection["party_totals"] = totals
-    _check_size(projection)
-    return identity.canonicalize(projection)
+    return projection
+
+
+def canonicalize(
+    definition: Mapping[str, Any], *, taxonomy: Taxonomy, aliases: Mapping[str, str]
+) -> bytes:
+    """Return RFC 8785 bytes for a public definition."""
+    if not isinstance(definition, dict) or definition.get("identity_version") != 2:
+        raise _invalid("Expected identity version 2")
+    if any(not isinstance(key, str) for key in definition):
+        raise _invalid("Invalid key")
+    unbound_provenance = definition.get("facets")
+    null_provenance = (
+        isinstance(unbound_provenance, dict) and unbound_provenance.get("provenance", False) is None
+    )
+    internal = engine_definition(definition)
+    if null_provenance:
+        # The v1 validator only accepts null for measurement method and unit.
+        del internal["facets"]["provenance"]
+    projection = canonical_projection(internal, taxonomy=taxonomy, aliases=aliases)
+    result = public_definition(projection)
+    if null_provenance:
+        result.setdefault("facets", {})["provenance"] = None
+    extra = {
+        normalize("NFC", role) for role in definition.get("open_roles", []) if role not in PARTIES
+    }
+    if extra:
+        if (
+            extra & {"origin", "destination", "observationAbout"}
+            or extra & result.get("roles", {}).keys()
+        ):
+            raise _invalid("Invalid or bound open role")
+        result["open_roles"] = sorted(extra | set(result.get("open_roles", [])))
+    try:
+        return identity.canonicalize(result)
+    except (ValueError, UnicodeError) as error:
+        raise _invalid("Invalid JSON in definition") from error
 
 
 def prepare_definition(
@@ -196,7 +255,7 @@ def prepare_definition(
             raise _invalid("The stated id does not match the definition")
     elif "family" not in definition:
         document = json.loads(canonical)
-        families = taxonomy.families_for(document["shape"])
+        families = taxonomy.families_for(engine_definition(document)["shape"])
         if families:
             raise _invalid(f"Choose a family: {sorted(family.id for family in families)!r}")
     return dataset_id, canonical

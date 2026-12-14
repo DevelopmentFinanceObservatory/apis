@@ -1,16 +1,28 @@
 """Contract checks for the pure identity-v2 definition."""
 
 import json
+import os
 from pathlib import Path
 
 import pytest
+from dfo_spec_kit import identity
 from dfo_spec_kit.identity import IdentityError, mint_spec_id
+from jsonschema import Draft202012Validator
+from referencing import Registry, Resource
 
-from dfo_apis.datasets.identities.v2 import Family, Taxonomy, canonicalize, prepare_definition
+from dfo_apis.datasets.identities.definition import public_definition
+from dfo_apis.datasets.identities.import_v1 import Reference, import_base
+from dfo_apis.datasets.identities.v2 import (
+    Family,
+    Taxonomy,
+    canonical_projection,
+    canonicalize,
+    prepare_definition,
+)
 
 CONTRACT = Path(__file__).resolve().parents[4] / "contract" / "identity-v2"
 TAXONOMY = Taxonomy.model_validate_json((CONTRACT / "taxonomy.fixture.json").read_bytes())
-DEFINITION = {
+DEFINITION: dict = {
     "identity_version": 2,
     "shape": {
         "kind": "statvar_schema",
@@ -25,11 +37,20 @@ DEFINITION = {
 
 
 def canonical(definition, *, taxonomy=TAXONOMY, aliases=None):
+    if "slots" in definition:
+        projection = canonical_projection(definition, taxonomy=taxonomy, aliases=aliases or {})
+        definition = public_definition(projection)
     return canonicalize(definition, taxonomy=taxonomy, aliases=aliases or {})
 
 
 def test_published_vectors():
     vectors = json.loads((CONTRACT / "vectors.json").read_bytes())
+    schema = json.loads((CONTRACT / "vector.schema.json").read_bytes())
+    definition = json.loads((CONTRACT / "definition.schema.json").read_bytes())
+    registry = Registry().with_resource(
+        "definition.schema.json", Resource.from_contents(definition)
+    )
+    Draft202012Validator(schema, registry=registry).validate(vectors)
     for vector in vectors:
         expected = vector["canonical"].encode("utf-8")
         actual = canonical(vector["definition"])
@@ -39,19 +60,18 @@ def test_published_vectors():
 
 
 def test_family_requirement_applies_only_to_new_definitions():
+    public = public_definition(DEFINITION)
     absent_taxonomy = Taxonomy(families=())
-    dataset_id, original_bytes = prepare_definition(
-        DEFINITION, taxonomy=absent_taxonomy, aliases={}
-    )
+    dataset_id, original_bytes = prepare_definition(public, taxonomy=absent_taxonomy, aliases={})
     restored = prepare_definition(
         json.loads(original_bytes), taxonomy=TAXONOMY, aliases={}, supplied_id=dataset_id
     )
     assert restored == (dataset_id, original_bytes)
     with pytest.raises(IdentityError, match="Choose a family"):
-        prepare_definition(DEFINITION, taxonomy=TAXONOMY, aliases={})
+        prepare_definition(public, taxonomy=TAXONOMY, aliases={})
     with pytest.raises(IdentityError, match="stated id"):
         prepare_definition(
-            {**DEFINITION, "family": "test-flow"},
+            {**public, "family": "test-flow"},
             taxonomy=TAXONOMY,
             aliases={},
             supplied_id=dataset_id,
@@ -125,3 +145,110 @@ def test_party_totals_only_affects_open_party_roles():
 def test_malformed_definition_is_refused(change):
     with pytest.raises(IdentityError):
         canonical({**DEFINITION, **change})
+
+
+def test_legacy_vectors():
+    directory = Path(os.environ.get("DFO_SPEC_KIT_DIR", CONTRACT.parent)) / "vectors" / "identity"
+    expected = json.loads((CONTRACT / "legacy.json").read_bytes())
+    if not directory.exists() and not os.getenv("DFO_SPEC_KIT_REQUIRED"):
+        pytest.skip("Set DFO_SPEC_KIT_DIR to the pinned contract checkout")
+    assert set(expected) == {path.stem for path in directory.glob("*.json")}
+    schema = Draft202012Validator(json.loads((CONTRACT / "definition.schema.json").read_bytes()))
+    ids = {}
+    for name, target in expected.items():
+        vector = json.loads((directory / f"{name}.json").read_bytes())
+        try:
+            if "input_bytes" in vector:
+                doc = identity.parse_identity_bytes(bytes.fromhex(vector["input_bytes"]))
+            else:
+                doc = vector["input"]
+            old = identity.spec_id_from_value(doc)
+        except IdentityError:
+            assert vector["classification"] == "negative" and target is None, name
+            continue
+        assert vector["classification"] == "positive" and vector["spec_id"] == old
+        assert isinstance(doc, dict)
+        ref = Reference(key=name, definition=doc, spec_id=old)
+        data = import_base(ref, TAXONOMY, TAXONOMY, {})
+        schema.validate(json.loads(data))
+        assert mint_spec_id(data) == ids.setdefault(old, target) == target, name
+        assert prepare_definition(
+            json.loads(data), supplied_id=target, taxonomy=TAXONOMY, aliases={}
+        ) == (target, data)
+    assert len(set(ids.values())) == len(ids) == 48
+
+
+def test_public_roles_and_slots():
+    doc = {
+        "identity_version": 2,
+        "shape": {"measure": "oda", "slots": {"sector": None}},
+        "roles": {"provider": ["country/DEU"]},
+        "open_roles": ["sector", "recipient"],
+    }
+    stored = json.loads(canonical(doc))
+    assert stored["shape"] == {"measure": "oda"}
+    assert stored["party_totals"] == "left_out"
+    assert canonical(stored) == canonical(doc)
+    with pytest.raises(IdentityError):
+        canonical(doc, aliases={"a": "b", "b": "c"})
+
+
+def test_grouped_import():
+    from dfo_apis.datasets.identities.import_v1 import grouped_definition
+
+    data = grouped_definition(
+        "spec_" + "0" * 32, {"op": "sum", "by": ["sector"], "levels": {"sector": 1}}
+    )
+    assert data["steps"] == [
+        {
+            "as": "total",
+            "input": "base",
+            "op": "aggregate",
+            "by": [{"role": "sector", "level": 1}],
+            "operation": "sum",
+        }
+    ]
+
+
+def test_growth_cannot_rewrite_invariants():
+    changed = TAXONOMY.families[0].model_copy(update={"invariants": {}})
+    with pytest.raises(ValueError, match="rewrites"):
+        Taxonomy(families=(changed, *TAXONOMY.families[1:])).check_extension(TAXONOMY)
+
+
+def test_code_filters_apply_to_the_rolled_up_code():
+    from dfo_apis.datasets.identities.import_v1 import grouped_definition
+
+    doc = grouped_definition(
+        "spec_" + "0" * 32,
+        {"op": "sum", "by": ["sector"], "levels": {"sector": 1}, "codes": {"sector": ["A"]}},
+    )
+    aggregate, selected = doc["steps"]
+    assert aggregate["by"] == [{"role": "sector", "level": 1}]
+    assert selected["input"] == aggregate["as"]
+    assert selected["where"] == {"column": "sector", "in": ["A"]}
+
+
+def test_null_provenance_is_a_binding():
+    doc = {"identity_version": 2, "shape": {"measure": "aid"}}
+    stated = {**doc, "facets": {"provenance": None}}
+    assert canonical(stated) != canonical(doc)
+    assert canonical(json.loads(canonical(stated))) == canonical(stated)
+
+
+def test_release_taxonomy_export():
+    import gzip
+
+    from scripts.identity_taxonomy import export_taxonomy
+
+    fixture = CONTRACT.parents[1] / "tests/fixtures/code_index/index.json.gz"
+    with gzip.open(fixture, "rt", encoding="utf-8") as file:
+        payload = json.load(file)
+    exported = export_taxonomy(payload, "fixture")
+    taxonomy = Taxonomy.model_validate(exported)
+    assert exported["content_hash"] == payload["stamp"]["content_hash"]
+    assert exported["release"] == "fixture"
+    assert len({family.five_tuple for family in taxonomy.families}) == 9
+    assert any(
+        family.invariants.get("crsTypeOfFlow") == "CRSTypeOfFlow10" for family in taxonomy.families
+    )
