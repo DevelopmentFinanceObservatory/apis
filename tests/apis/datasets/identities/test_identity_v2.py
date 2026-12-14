@@ -488,10 +488,16 @@ def test_release_manifest_pins_the_index(tmp_path):
 
 
 @pytest.mark.parametrize(
-    "role", ["bad\x01name", "a\u200bb", "dcid:sector", "two words", "a" * 1025]
+    "role",
+    ["bad\x01name", "a\u200bb", "sector\n", "a\u202eb", "dcid:sector", "two words", "a" * 1025],
 )
 def test_open_property_checks_bare_dcid_before_and_after_aliases(role):
     doc = {"identity_version": 2, "shape": {"measure": "amount"}, "open_roles": [role]}
+    schema = Draft202012Validator(json.loads((CONTRACT / "definition.schema.json").read_bytes()))
+    assert not schema.is_valid(doc)
+    assert not schema.is_valid(
+        {"identity_version": 2, "shape": doc["shape"], "roles": {role: ["Health"]}}
+    )
     with pytest.raises(IdentityError):
         canonical(doc)
     with pytest.raises(IdentityError):
@@ -527,7 +533,14 @@ def test_open_property_limits_before_deduplication():
     "binding", ["Health", {"set": ["Health", "Education"]}, {"exact": "Health"}, {"absent": True}]
 )
 def test_open_property_refuses_constrained_slots_after_aliases(binding):
-    for slot, role in (("sector", "sector"), ("subSector", "sector"), ("sector", "subSector")):
+    for slot, role in (
+        ("sector", "sector"),
+        ("subSector", "sector"),
+        ("sector", "subSector"),
+        ("creditor", "creditor"),
+        ("financingProvider", "provider"),
+        ("observationAbout", "place"),
+    ):
         doc = {
             "identity_version": 2,
             "shape": {"measure": "amount", "slots": {slot: binding}},
