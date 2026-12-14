@@ -14,6 +14,22 @@ With the memo and identity off, the complete Step 3 candidate replayed all 645 e
 
 The published v2 graph at `8a405506` has the expected declarations and a different builder hash. The manifest records `7ce82c95c0fa`. The builder hash was `dd0772e3d355` at `00a155db3`, after #814 and on the complete candidate. Verify a matching publication before deployment. No hold, restart or publication was requested by Step 3.
 
+### Final checks on the integration branches
+
+Runtime `beef58bf5` and preview `844c83027` preserve the application, package and contract files from the replayed tree. The preview merge into dev `6b87cbd01` would have the same tree, `337b631ae44e65075085086ab15ffde4903789b6`. No merge into dev was made. A local merge preview against the Step 4 definitions branch at `1b8f8b715` was clean.
+
+The pre-ready local runs passed 59,745 tests on the runtime branch and 59,744 on the preview branch. They reported eight and nine failures respectively, 12 distinct cases. Two reproduced on a serial run. The Docker context omitted the relative schema link and its target. The export revocation fixture inserted an alias without the registry and version rows PostgreSQL requires. Both were fixed. A change to the schema alone also triggers a deployment now. All 12 cases passed together on each branch. Both passed 129 deployment checks. The export and registry run passed 270 tests. The final version-row fixture passed all four targeted revocation checks. The required lint, type and import checks passed. The full local suites were not repeated.
+
+A scratch Docker COPY of the tracked tree through the release allowlist, followed by a wheel build, preserved both the 5,059-byte identity schema and the 243-byte grant migration exactly. A fresh interpreter imported the packaged runtime from the wheel with the identity setting off and on. Both schema checks passed. The enabled probe used fixture rules. Three independent reviewers checked the fixes.
+
+### Rollback and deployment
+
+[Draft #828](https://github.com/DevelopmentFinanceObservatory/apis/pull/828) preserves the earlier runtime for review. Keep it unmerged. Its intermediate commit `351ba3068` verifies an explicit rollback across 1001 with the approved Datasets checksum. It refused a changed digest and refused an ordinary migration with the file missing. The original `7e68717a0` lacks this approval. The v2 push workflow runs ordinary migrations. For this path, the draft head `4c13b98b6` retains the grant file and its tests. Reassess the target against the promotion candidate before the deployment drill.
+
+Migration 1001 applied once on a disposable PostgreSQL store built from the earlier tree. The final runtime, rollback target and restored runtime each passed three PostgreSQL checks covering the reference reader, registry and aliases. The repeated migrations had nothing to apply. The rollback target passed 178 focused tests. Its offline v1 replay matched all 645 eligible answers with zero degradation.
+
+The [#814 push deployment](https://github.com/DevelopmentFinanceObservatory/apis/actions/runs/49390944206) and [#812 push deployment](https://github.com/DevelopmentFinanceObservatory/apis/actions/runs/49394238746) stopped at the Datasets migration job. Both logged connection failures while v2 Cloud SQL was stopped. Both push CI runs passed. The fixture rehearsal on `7e68717a0` passed. No cloud restart or rollout was attempted manually. The local runs do not establish an environment gate pass.
+
 ### Integration with Step 2
 
 The owner approved merging reviewed Step 3 changes with passing checks into v2 once Step 2 releases the shared deployment window. This exception covers v2 integration only. Keep the answer memo and identity switches off. It does not approve data movement, deployment, promotion to dev or activation.
