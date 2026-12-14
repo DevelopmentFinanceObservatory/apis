@@ -1,13 +1,13 @@
-"""The seven DFO MCP tools of 05 section 4, over HTTP to the mock, as a command.
+"""The seven DFO MCP tools of the contract design section 4, over HTTP to the mock, as a command.
 
 Usage:
     dfo_tool.py --base http://127.0.0.1:8765/w/<world> <tool> '<json arguments>'
 
-Prints only the text a host would show the model, rendered under 05 section 4: at most
+Prints only the text a host would show the model, rendered under the contract design section 4: at most
 2,000 characters (get_skill exempt), five series then `series_total` and a page line,
 every part's sentence, dataset id and assumptions, the cut order when over the cap, data
 fenced in «», absolute file links. The structuredContent is never printed. For facts it is
-the same page the text shows (05 section 4): five series, `series_total`, no `preview` or
+the same page the text shows (the contract design section 4): five series, `series_total`, no `preview` or
 `trace`, at most 6,000 characters. For an answer it is the MCP page: in a part the first
 alternative of every relation and the active option of every scope axis, no `about` or `rows` on
 those, no `open_axes`, cut to 6,000 characters in the order of `mcp_page`. Every call is appended to runs/<world>/tools.jsonl with the
@@ -50,8 +50,8 @@ REGISTRY = {
 REGISTRY.setdefault("share_of_key_unmatched", {"status": 422, "action": "fix"})
 REGISTRY.setdefault("mock_miss", {"status": 501, "action": "stop"})
 LIMIT = 2000
-STRUCTURED_LIMIT = 6000  # the structuredContent cap [A], 05 section 4
-BUDGET_S = 45  # EXTERNAL_CALL_LIMIT_S, 05 section 4
+STRUCTURED_LIMIT = 6000  # the structuredContent cap [A], the contract design section 4
+BUDGET_S = 45  # EXTERNAL_CALL_LIMIT_S, the contract design section 4
 VERSION_WAIT_S = 25
 OPTIONS_PAGE = 20
 MIN_WAIT_S = 5  # with less left, no wait is started
@@ -446,7 +446,7 @@ def page_size(obj: Any) -> int:
 
 
 def mcp_page(ans: dict) -> dict:
-    """The MCP page of an answer, as structuredContent (05 section 4, MCP tools), cut to the
+    """The MCP page of an answer, as structuredContent (the contract design section 4, MCP tools), cut to the
     6,000-character cap. The cut order: assumption and departure `detail`, then the alternatives
     of later parts, last part first, setting `alternatives_truncated` on each, then later parts
     reduced to status, dataset id and sentence, last part first. The first part is never
@@ -526,7 +526,7 @@ def series_line(s: dict) -> str:
 
 
 # What the facts page keeps of a version. `preview`, `trace` and `dimensions` stay at the facts
-# link (05 section 4).
+# link (the contract design section 4).
 PAGE_MEMBERS = (
     "id",
     "dataset",
@@ -571,7 +571,7 @@ def series_on_page(api: Api, facts: dict, page: int) -> list[dict]:
 
 def facts_page(api: Api, facts: dict, page: int) -> dict:
     """The one facts page of a version. The text and the structuredContent render from it. A
-    page past the last answers request_invalid at /page (05 section 4, tool arguments)."""
+    page past the last answers request_invalid at /page (the contract design section 4, tool arguments)."""
     pages = max(1, -(-facts["series_total"] // SERIES_PAGE))
     if page > pages:
         raise ToolError(
@@ -706,7 +706,7 @@ def render_facts(
 
 
 def read_version(api: Api, sid: str, vid: str) -> tuple[dict | None, httpx.Response]:
-    """A fixed version as 05 section 4 reads it: route 9 with `version=` for the retention
+    """A fixed version as the contract design section 4 reads it: route 9 with `version=` for the retention
     members (`kept`, `permanent`, `expires_at`), then route 10 for the facts. Returns the list item
     (None when the list has none, as for a version that has gone) and route 10's response, which is
     the problem for a version that has gone. A problem of route 9 is its response instead."""

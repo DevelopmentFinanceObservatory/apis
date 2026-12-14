@@ -1,6 +1,6 @@
 # Trial tasks
 
-Written before the mock and its fixtures. A task has the user's words, the world the mock serves for it, and what counts as a pass. The agent sees only the user's words and the seven tool descriptions from `05-target-contract.md` section 4.
+Written before the mock and its fixtures. A task has the user's words, the world the mock serves for it, and what counts as a pass. The agent sees only the user's words and the seven tool descriptions from [the generated tool schemas](tool-schemas.json).
 
 ## Rules of the trial
 

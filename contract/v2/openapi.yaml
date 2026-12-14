@@ -3,17 +3,20 @@ info:
   title: DFO API v2
   version: 2.0.0-preview
   description: The preview HTTP API for answers, datasets, versions, jobs, nodes, and components.
+externalDocs:
+  description: Original contract design and section references
+  url: https://github.com/DevelopmentFinanceObservatory/apis/blob/6f9e217299c9d69e009b317f5533014b36f2381a/docs/design-review/05-target-contract.md
 servers:
   - url: https://api.developmentfinance.org
 x-request-checks:
-  description: 05 section 7, Request checks. They run before any other work.
+  description: Request checks. They run before any other work.
   content-type: A POST to routes 4 or 8 or to /v2/mcp sends Content-Type application/json, and a plain version request sends the body {}. Without it the request answers 400 request_invalid. A page on another site cannot send JSON without a preflight and an Origin.
   origin: A request to routes 4 or 8 or to /v2/mcp whose Origin header is present and outside the first-party allow-list answers 403 forbidden. A caller outside a browser sends no Origin and is unaffected.
   body: A request body over 64 KiB answers 413 payload_too_large. A Content-Encoding other than identity and JSON nested deeper than 32 levels answer 400 request_invalid.
   cors: Access-Control-Allow-Origin is * on public reads, and a first-party allow-list on route 4 and on writes.
   mcp: /v2/mcp takes one JSON-RPC message per POST with Content-Type application/json. A batch or another Content-Type answers 400 request_invalid, and an Origin outside the first-party allow-list 403 forbidden.
 x-input-bounds:
-  description: 05 section 7, Request checks. Values are [A]. Over a bound answers 400 request_invalid with the pointer.
+  description: Request checks. Values are [A]. Over a bound answers 400 request_invalid with the pointer.
   question_characters: 2000
   parts: 6
   page_items: 24
@@ -25,7 +28,7 @@ x-input-bounds:
   json_depth: 32
   body_kib: 64
 x-limits:
-  description: 05 section 7, Limits and cost. Starting values [A], published in GET /v2. A guest is anonymous and is counted by address as well as by subject. Anonymous addresses are keyed by an HMAC, IPv6 by its /56. The daily answer count adds one per part.
+  description: Limits and cost. Starting values [A], published in GET /v2. A guest is anonymous and is counted by address as well as by subject. Anonymous addresses are keyed by an HMAC, IPv6 by its /56. The daily answer count adds one per part.
   anonymous:
     answer: { minute: 20, day: 1000 }
     build: { minute: 10, day: 200 }
@@ -54,10 +57,10 @@ x-limits:
   hosted-mcp-ranges: Known hosted MCP client ranges share one pooled key at ten times the anonymous limits, with the 50 components a day of one address, until MCP sign-in is decided.
   spend: When a tier's share is spent, its new questions answer 503 model_unavailable until 00:00 UTC, or until the next hour for the anonymous hourly part. Memo hits serve every caller.
 x-common-problem-codes:
-  description: Codes any route can raise. 05 rule 1 and section 7. upstream_unavailable is a Postgres fault on any route that needs a stored row (05 section 6, journey (i)).
+  description: Codes any route can raise. upstream_unavailable is a Postgres fault on any route that needs a stored row (the contract design section 6, journey (i)).
   codes: [internal_error, service_unavailable, rate_limited, upstream_unavailable]
-  x-undefined-in-05: true
-  x-note: 05 says the edge flood guard answers 429 with a problem body on every route but does not name its code. rate_limited is a guess.
+  x-provisional: true
+  x-note: The contract design says the edge flood guard answers 429 with a problem body on every route but does not name its code. rate_limited is a guess.
 x-problem-registry:
   invalid_role_ref: { status: 422, action: fix }
   role_incompatible: { status: 422, action: fix }
@@ -99,7 +102,7 @@ x-problem-registry:
   binding_invalid: { status: 422, action: fix }
   constraint_violation: { status: 422, action: fix }
   resource_exhausted: { status: 422, action: fix }
-  description: Status and action of every problem code this document uses, from 05 section 7. The check script compares it with appendix C.
+  description: Problem statuses and actions. policy.py checks the response statuses declared for each route.
   request_invalid: { status: 400, action: fix }
   unauthenticated: { status: 401, action: fix }
   invalid_api_key: { status: 401, action: fix }
@@ -153,9 +156,9 @@ x-problem-registry:
   no_member_has_data_at_place: { status: 200, action: fix, in_answer: true }
   no_member_asserts_bound_properties: { status: 200, action: fix, in_answer: true }
   only_alternate_has_data: { status: 200, action: fix, in_answer: true }
-x-problem-registry-appendix-only:
-  description: Codes that only appendix C names (05 says "the other edit and component rules" and "derive step rule"). Assigned to routes here by guess.
-  x-undefined-in-05: true
+x-provisional-problem-groups:
+  description: Provisional assignments for edit, component and derive rules.
+  x-provisional: true
   derive_rules_definition:
     [
       breakdown_label_ambiguous,
@@ -471,8 +474,8 @@ paths:
         "308":
           description: An identity version 1 spec_ id or an ops_ id with a publishable mapping, to its identity version 2 dataset, for good.
           x-cache-class: short
-          x-undefined-in-05: true
-          x-note: 05 gives the 308 but no cache class for it.
+          x-provisional: true
+          x-note: The contract design gives the 308 but no cache class for it.
           headers:
             Location: { $ref: "#/components/headers/Location" }
         "404": { $ref: "#/components/responses/Problem" }
@@ -554,8 +557,8 @@ paths:
           in: query
           required: false
           description: With a format, 200 and 201 become 303 to the rows URL.
-          x-undefined-in-05: true
-          x-note: 05 does not list which formats the version request takes. The rows route's file formats are assumed.
+          x-provisional: true
+          x-note: The contract design does not list which formats the version request takes. The rows route's file formats are assumed.
           schema: { type: string, enum: [csv, parquet, xlsx, bundle] }
         - name: priority
           in: query
@@ -1443,8 +1446,8 @@ components:
         - $ref: "#/components/schemas/SpecId"
         - type: string
           pattern: "^ops_[0-9a-f]{32}$"
-          x-undefined-in-05: true
-          x-note: 05 says old ids have the same grammars but gives no ops_ grammar. A prefix and 32 hex are assumed.
+          x-provisional: true
+          x-note: The contract design says old ids have the same grammars but gives no ops_ grammar. A prefix and 32 hex are assumed.
     Ulid:
       type: string
       pattern: "^[0-9A-HJKMNP-TV-Z]{26}$"
@@ -1521,7 +1524,7 @@ components:
       additionalProperties: false
       required: [release, question, status, parts]
       x-ruling: C1 ruling 2. A response omits a member that has no value.
-      description: Level 1 of the answer (05 section 5, Answer).
+      description: Level 1 of the answer (the contract design section 5, Answer).
       properties:
         release: { $ref: "#/components/schemas/ReleaseId" }
         question: { type: string }
@@ -1558,7 +1561,7 @@ components:
             required: [refusal]
 
     Part:
-      description: Split by status, each with the members it requires (05 section 5, Answer).
+      description: Split by status, each with the members it requires (the contract design section 5, Answer).
         A part of any status may have alternatives. Only a definite part has open_axes
         and licence.
       oneOf:
@@ -1785,8 +1788,8 @@ components:
     Token:
       type: object
       additionalProperties: false
-      x-undefined-in-05: true
-      x-note: 05 lists the member names only. Types and the kind and origin enums are guessed.
+      x-provisional: true
+      x-note: The contract design lists the member names only. Types and the kind and origin enums are guessed.
       properties:
         kind: { type: string }
         text: { type: string }
@@ -1794,7 +1797,7 @@ components:
         origin: { type: string }
         about: { type: string }
         segment:
-          x-undefined-in-05: true
+          x-provisional: true
           x-note: Type unknown. A string, offsets or a pair are all plausible.
 
     Assumption:
@@ -1805,7 +1808,7 @@ components:
         code: { type: string }
         about: { type: string }
         value:
-          x-undefined-in-05: true
+          x-provisional: true
           x-note: Type not stated. The example uses a string.
         detail: { type: string }
         edit: { $ref: "#/components/schemas/Edit" }
@@ -1818,16 +1821,16 @@ components:
         code: { type: string }
         about: { type: string }
         asked:
-          x-undefined-in-05: true
+          x-provisional: true
         served:
-          x-undefined-in-05: true
+          x-provisional: true
         detail: { type: string }
         edit: { $ref: "#/components/schemas/Edit" }
 
     AnswerStep:
       type: object
       additionalProperties: false
-      x-undefined-in-05: true
+      x-provisional: true
       x-note: Member names only. Types guessed. over and period could be lists or objects.
       properties:
         verb: { type: string }
@@ -1867,7 +1870,7 @@ components:
         held_back:
           type: array
           items: { type: string }
-          x-undefined-in-05: true
+          x-provisional: true
           x-note: Item form taken from one example, "2024 (projected)".
         gaps_known: { type: boolean }
 
@@ -1926,7 +1929,7 @@ components:
           description: The values a warning names, such as the version and expires_at of not_kept, or the label of the matched measure of loose_match.
 
     Alternative:
-      description: One object serves a part, a refusal and a 422 problem, split by relation. Every relation has a closed set of members (the table of 05 section 5, Answer). Choosing an alternative with a dataset costs nothing more, as for a candidate. Every alternative that edits has its base.
+      description: One object serves a part, a refusal and a 422 problem, split by relation. Every relation has a closed set of members (the table of the contract design section 5, Answer). Choosing an alternative with a dataset costs nothing more, as for a candidate. Every alternative that edits has its base.
       oneOf:
         - $ref: "#/components/schemas/AlternativeMeasure"
         - $ref: "#/components/schemas/AlternativeRelated"
@@ -2091,7 +2094,7 @@ components:
                     items: { type: string }
                   entities:
                     type: object
-                    x-undefined-in-05: true
+                    x-provisional: true
                     x-note: Keys taken to be the wire roles. The example shows recipient only.
                     propertyNames: { enum: [provider, recipient, place] }
                     additionalProperties:
@@ -2120,8 +2123,8 @@ components:
     SseAccepted:
       type: object
       additionalProperties: false
-      x-undefined-in-05: true
-      x-note: Taken from the one example in 05 section 6 (a).
+      x-provisional: true
+      x-note: Taken from the one example in the contract design section 6 (a).
       properties:
         release: { $ref: "#/components/schemas/ReleaseId" }
         trace_id: { type: string }
@@ -2152,10 +2155,10 @@ components:
         kind:
           type: string
           enum: [base, derived]
-          x-note: derived is guessed. 05 shows only base.
+          x-note: derived is guessed. the contract design shows only base.
         based_on:
           $ref: "#/components/schemas/SpecId"
-          x-undefined-in-05: true
+          x-provisional: true
           x-note: Appears in the example and nowhere in the text.
         sentence: { type: string }
         definition:
@@ -2213,8 +2216,8 @@ components:
         party_totals: { $ref: "#/components/schemas/PartyTotals" }
         family:
           type: string
-          x-undefined-in-05: true
-          x-note: 05 says family is stated and hashed in every definition whose five-tuple is in the taxonomy. The form of its value is not given, and the canonical grammar is frozen in step 3.
+          x-provisional: true
+          x-note: The contract design says family is stated and hashed in every definition whose five-tuple is in the taxonomy. The form of its value is not given, and the canonical grammar is frozen in step 3.
 
     PartyTotals:
       type: string
@@ -2231,8 +2234,8 @@ components:
             slots:
               type: object
               additionalProperties: { type: ["string", "null"] }
-              x-undefined-in-05: true
-              x-note: 05 says a slot whose value is null is unbound, as an omitted slot is, and that exclusion is always an explicit absent slot, but does not say how absent is written or how today's slot states (value, exact, set) are written. 05 section 5, Dataset, lists this under what the identity rules must still state. A string is assumed.
+              x-provisional: true
+              x-note: The contract design says a slot whose value is null is unbound, as an omitted slot is, and that exclusion is always an explicit absent slot, but does not say how absent is written or how today's slot states (value, exact, set) are written. the contract design section 5, Dataset, lists this under what the identity rules must still state. A string is assumed.
         - type: object
           additionalProperties: false
           required: [variable]
@@ -2263,7 +2266,7 @@ components:
         to: { type: [integer, "null"] }
         include:
           type: array
-          x-undefined-in-05: true
+          x-provisional: true
           x-note: Items not defined. Presumably partial and projected markers (I-37).
 
     DefinitionUnit:
@@ -2278,8 +2281,8 @@ components:
     DefinitionFacets:
       type: object
       description: null is a binding (I-10).
-      x-undefined-in-05: true
-      x-note: 05 shows provenance, measurement_method and unit. Whether other facet names are allowed is not stated, so the object is left open.
+      x-provisional: true
+      x-note: The contract design shows provenance, measurement_method and unit. Whether other facet names are allowed is not stated, so the object is left open.
       additionalProperties: { type: [string, "null"] }
 
     DefinitionSet:
@@ -2295,15 +2298,15 @@ components:
         facets: { $ref: "#/components/schemas/DefinitionFacets" }
         party_totals:
           $ref: "#/components/schemas/PartyTotals"
-          x-undefined-in-05: true
-          x-note: 05 puts party_totals in the definition and lists the members of set as roles, open_roles, window, unit and facets. Whether set takes party_totals is not said. It is assumed, so a caller can change the choice by an edit.
+          x-provisional: true
+          x-note: The contract design puts party_totals in the definition and lists the members of set as roles, open_roles, window, unit and facets. Whether set takes party_totals is not said. It is assumed, so a caller can change the choice by an edit.
 
     DefinitionDerived:
       type: object
       additionalProperties: false
       required: [inputs, steps]
-      x-undefined-in-05: true
-      x-note: 05 shows the derive request {"derive":{inputs,steps}} but not how a derived dataset's definition reads back on GET, nor whether it carries identity_version.
+      x-provisional: true
+      x-note: The contract design shows the derive request {"derive":{inputs,steps}} but not how a derived dataset's definition reads back on GET, nor whether it carries identity_version.
       x-bounds: Derived inputs nest to a depth of at most 3. The build ceilings apply to the summed estimate of the whole tree.
       properties:
         inputs:
@@ -2326,8 +2329,8 @@ components:
 
     DeriveStep:
       discriminator: { propertyName: op }
-      description: One step of a derive, split by op. Each op takes the required and optional arguments of the table in 05 section 5, Dataset, and no others. Every step also names itself with as.
-      x-note: 05 says the arguments are to be confirmed against today's engine in step 2 of 07-migration.md. The required and optional sets here are the table's.
+      description: One step of a derive, split by op. Each op takes the required and optional arguments of the table in the contract design section 5, Dataset, and no others. Every step also names itself with as.
+      x-note: Each step schema defines its required and optional arguments.
       oneOf:
         - $ref: "#/components/schemas/RankStep"
         - $ref: "#/components/schemas/AggregateStep"
@@ -2367,16 +2370,16 @@ components:
             - $ref: "#/components/schemas/RoleAtLevel"
             - type: array
               minItems: 1
-              x-undefined-in-05: true
-              x-note: 05 says by takes "roles" but shows only one role or one role at a level. A list of either is assumed.
+              x-provisional: true
+              x-note: The contract design says by takes "roles" but shows only one role or one role at a level. A list of either is assumed.
               items:
                 oneOf:
                   - { type: string }
                   - $ref: "#/components/schemas/RoleAtLevel"
         operation:
           type: string
-          x-undefined-in-05: true
-          x-note: 05 names operation for aggregate but gives none of its values.
+          x-provisional: true
+          x-note: The contract design names operation for aggregate but gives none of its values.
 
     RoleAtLevel:
       type: object
@@ -2451,8 +2454,8 @@ components:
         op: { const: filter }
         input: { type: string }
         where:
-          x-undefined-in-05: true
-          x-note: 05 says where is a column, a comparison and a value, or in with a list of codes. The member names, the comparison values and the column of the in form are to be settled from today's engine in step 2.
+          x-provisional: true
+          x-note: The contract design says where is a column, a comparison and a value, or in with a list of codes. The member names, the comparison values and the column of the in form are to be settled from today's engine in step 2.
           oneOf:
             - type: object
               additionalProperties: false
@@ -2514,8 +2517,8 @@ components:
               oneOf:
                 - $ref: "#/components/schemas/DefinitionBase"
                 - $ref: "#/components/schemas/DefinitionDerived"
-              x-undefined-in-05: true
-              x-note: 05 says a caller posts the definition that GET returns with its id. A derived definition is allowed here on that reading.
+              x-provisional: true
+              x-note: The contract design says a caller posts the definition that GET returns with its id. A derived definition is allowed here on that reading.
         - $ref: "#/components/schemas/Edit"
         - type: object
           additionalProperties: false
@@ -2533,8 +2536,8 @@ components:
         coverage:
           type: object
           additionalProperties: false
-          x-note: A different shape from the answer's coverage. Only from and to appear in 05, and rows is beside it.
-          x-undefined-in-05: true
+          x-note: A different shape from the answer's coverage. Only from and to appear in the contract design, and rows is beside it.
+          x-provisional: true
           properties:
             from: { type: integer }
             to: { type: integer }
@@ -2546,7 +2549,7 @@ components:
 
     # ---------- version ----------
     VersionFacts:
-      description: The response of the version request (route 8), with rows_sha256 always present (05 section 7, Presence).
+      description: The response of the version request (route 8), with rows_sha256 always present (the contract design section 7, Presence).
       allOf:
         - $ref: "#/components/schemas/VersionFactsLive"
       required: [rows_sha256]
@@ -2605,14 +2608,14 @@ components:
         series_total: { type: integer, minimum: 0 }
         next_page_token:
           type: string
-          x-undefined-in-05: true
-          x-note: 05 says series beyond 500 are paged with page_token but names no member that carries the next token.
+          x-provisional: true
+          x-note: The contract design says series beyond 500 are paged with page_token but names no member that carries the next token.
         preview:
           type: array
           maxItems: 50
           items:
             type: object
-            x-undefined-in-05: true
+            x-provisional: true
             x-note: Row shape not defined. The example shows period, place, value. The CSV shows other columns.
         citation:
           type: array
@@ -2625,12 +2628,12 @@ components:
             type: object
             properties:
               name: { type: string }
-            x-undefined-in-05: true
+            x-provisional: true
             x-note: Members other than name are to be settled from today's code in step 2.
         trace:
           type: object
-          x-undefined-in-05: true
-          x-note: 05 lists what the trace records in prose, not its member names.
+          x-provisional: true
+          x-note: The contract design lists what the trace records in prose, not its member names.
         warnings:
           type: array
           items: { $ref: "#/components/schemas/Warning" }
@@ -2639,13 +2642,13 @@ components:
           items: { $ref: "#/components/schemas/NextRequest" }
         inputs:
           type: object
-          x-undefined-in-05: true
+          x-provisional: true
           x-note: Derived versions only. Shape not given.
         party_totals_left_out:
           type: array
           description: Of a version of a definition with party_totals left_out, the entries it left out.
-          x-undefined-in-05: true
-          x-note: 05 says the facts list "the entries left out" and gives no item shape. A labelled node, as members have, is assumed.
+          x-provisional: true
+          x-note: The contract design says the facts list "the entries left out" and gives no item shape. A labelled node, as members have, is assumed.
           items: { $ref: "#/components/schemas/LabelledNode" }
         resolved_periods:
           type: object
@@ -2696,7 +2699,7 @@ components:
     Citation:
       type: object
       additionalProperties: false
-      x-undefined-in-05: true
+      x-provisional: true
       x-note: From one example. The level enum and licence vocabulary are not given.
       properties:
         source: { type: string }
@@ -2800,7 +2803,7 @@ components:
           type: string
           enum:
           - build
-          x-undefined-in-05: true
+          x-provisional: true
           x-note: Only build appears. Other kinds are not ruled out.
         dataset: &job003
           $ref: '#/components/schemas/SpecId'
@@ -2916,33 +2919,33 @@ components:
     NodeDetail:
       type: object
       additionalProperties: false
-      x-undefined-in-05: true
-      x-note: 05 names what route 14 adds (source documentation, coverage by place and year, model neighbours) but not the members.
+      x-provisional: true
+      x-note: The contract design names what route 14 adds (source documentation, coverage by place and year, model neighbours) but not the members.
       required: [id, kind, label, origin]
       properties:
         id: { $ref: "#/components/schemas/NodeId" }
         kind: { $ref: "#/components/schemas/NodeKind" }
         label: { type: string }
         origin: { type: string }
-        documentation: { x-undefined-in-05: true }
-        coverage: { x-undefined-in-05: true }
-        neighbours: { x-undefined-in-05: true }
+        documentation: { x-provisional: true }
+        coverage: { x-provisional: true }
+        neighbours: { x-provisional: true }
         holds_multilaterals:
           type: boolean
           description: Of a group. The ai planner and the website read it there.
-          x-undefined-in-05: true
-          x-note: 05 names the member and gives no type. A flag is assumed from its name, and from "Multilateral flag on entities and groups" in section 10.
+          x-provisional: true
+          x-note: The contract design names the member and gives no type. A flag is assumed from its name, and from "Multilateral flag on entities and groups" in section 10.
         whole_of:
           $ref: "#/components/schemas/NodeId"
           description: Of a group. The ai planner and the website read it there.
-          x-undefined-in-05: true
-          x-note: 05 names the member and gives no type. A node id is assumed.
+          x-provisional: true
+          x-note: The contract design names the member and gives no type. A node id is assumed.
         side_classes:
           type: array
           description: Of a group. The ai planner and the website read it there.
           items: { $ref: "#/components/schemas/NodeId" }
-          x-undefined-in-05: true
-          x-note: 05 names the member and gives no type. A list of class node ids is assumed.
+          x-provisional: true
+          x-note: The contract design names the member and gives no type. A list of class node ids is assumed.
         party_kind:
           type: string
           enum: [party, total, residual]
@@ -2951,8 +2954,8 @@ components:
     NodeBatch:
       type: object
       additionalProperties: false
-      x-undefined-in-05: true
-      x-note: 05 says every mode has a fixed item shape without giving the envelope. A page list with items is assumed.
+      x-provisional: true
+      x-note: The contract design says every mode has a fixed item shape without giving the envelope. A page list with items is assumed.
       required: [items]
       properties:
         items:
@@ -2964,7 +2967,7 @@ components:
       type: object
       additionalProperties: false
       required: [items]
-      x-undefined-in-05: true
+      x-provisional: true
       x-note: Statuses found, ambiguous and not_held are given. Member names are guessed.
       properties:
         items:
@@ -2992,14 +2995,14 @@ components:
           items:
             type: object
             required: [id, kind, label, origin]
-            x-undefined-in-05: true
+            x-provisional: true
             x-note: A node, and for browse roots "a count per root". The count member name is not given.
             properties:
               id: { $ref: "#/components/schemas/NodeId" }
               kind: { $ref: "#/components/schemas/NodeKind" }
               label: { type: string }
               origin: { type: string }
-              count: { type: integer, x-undefined-in-05: true }
+              count: { type: integer, x-provisional: true }
         next_page_token: { type: string }
 
     # ---------- component ----------
@@ -3018,8 +3021,8 @@ components:
     ComponentSelect:
       type: object
       additionalProperties: false
-      x-undefined-in-05: true
-      x-note: 05 shows series and limit and refers to "select order and the limits of I-66" without defining the grammar.
+      x-provisional: true
+      x-note: The contract design shows series and limit and refers to "select order and the limits of I-66" without defining the grammar.
       properties:
         series: { type: string }
         limit: { type: integer, minimum: 1 }
@@ -3040,8 +3043,8 @@ components:
         items:
           type: array
           maxItems: 24
-          x-undefined-in-05: true
-          x-note: Component ids on a page. With expand=items, 05 says every item is drawn "in the same response" but not where.
+          x-provisional: true
+          x-note: Component ids on a page. With expand=items, the contract design says every item is drawn "in the same response" but not where.
           items:
             oneOf:
               - $ref: "#/components/schemas/ComponentId"
@@ -3107,7 +3110,7 @@ components:
               type: array
               items:
                 type: object
-                x-undefined-in-05: true
+                x-provisional: true
                 x-note: Frame row shape not defined.
         links:
           type: object
@@ -3121,7 +3124,7 @@ components:
       type: object
       additionalProperties: false
       required: [kind]
-      x-note: 05 lists a revision's editing state (kind, title, text, source, select, items, published and, for a source, cite), and says listed is set only by a first-party token. Those are the writable members.
+      x-note: The contract design lists a revision's editing state (kind, title, text, source, select, items, published and, for a source, cite), and says listed is set only by a first-party token. Those are the writable members.
       properties:
         kind: { $ref: "#/components/schemas/ComponentKind" }
         title: { type: string, maxLength: 120 }
@@ -3222,14 +3225,14 @@ components:
           maxItems: 500
           items:
             type: object
-            x-undefined-in-05: true
+            x-provisional: true
         next_page_token: { type: string }
 
     MemberPage:
       type: object
       additionalProperties: false
       required: [items]
-      x-undefined-in-05: true
+      x-provisional: true
       x-note: Item shape per relation not defined. relation=variable on a place also gives "their count", with no member named.
       properties:
         items:
@@ -3246,15 +3249,15 @@ components:
           type: array
           items:
             $ref: "#/components/schemas/Component"
-            x-undefined-in-05: true
+            x-provisional: true
             x-note: Whether list items are whole components (with payload) or summaries is not stated.
         next_page_token: { type: string }
 
     # ---------- service document ----------
     ServiceDocument:
       type: object
-      x-undefined-in-05: true
-      x-note: 05 lists the content (release, counts, examples, formats, part caps, limits per tier, stability, JSON Schema of parts) but no member names or shapes.
+      x-provisional: true
+      x-note: The contract design lists the content (release, counts, examples, formats, part caps, limits per tier, stability, JSON Schema of parts) but no member names or shapes.
       properties:
         release: { $ref: "#/components/schemas/ReleaseId" }
         stability: { type: string, enum: [preview, stable] }
@@ -3296,8 +3299,8 @@ components:
       type: object
       additionalProperties: false
       required: [name]
-      x-undefined-in-05: true
-      x-note: Tool argument schemas are not given in 05 beyond the arguments shown in section 3.
+      x-provisional: true
+      x-note: Tool argument schemas are not given in the contract design beyond the arguments shown in section 3.
       properties:
         name:
           type: string
@@ -3313,7 +3316,7 @@ components:
         - $ref: "#/components/schemas/Job"
 
     McpAnswer:
-      description: The MCP page of an answer (05 section 4, MCP tools), the answer with three things left out. In a part it keeps the first alternative of every relation and, of the scope relation, the active option of every axis, and leaves out the other alternatives. It leaves out about and rows on the alternatives it keeps, and it leaves out open_axes. The text says how many alternatives a part has beyond those shown. The full answer is the HTTP body of route 4. A page over the cap of 6,000 characters [A] is cut until it fits, in this order. Assumption and departure detail goes first. Then the alternatives of later parts go, last part first, and each such part has alternatives_truncated true. Then later parts are reduced to status, dataset id and sentence, last part first. The first part is never reduced.
+      description: The MCP page of an answer (the contract design section 4, MCP tools), the answer with three things left out. In a part it keeps the first alternative of every relation and, of the scope relation, the active option of every axis, and leaves out the other alternatives. It leaves out about and rows on the alternatives it keeps, and it leaves out open_axes. The text says how many alternatives a part has beyond those shown. The full answer is the HTTP body of route 4. A page over the cap of 6,000 characters [A] is cut until it fits, in this order. Assumption and departure detail goes first. Then the alternatives of later parts go, last part first, and each such part has alternatives_truncated true. Then later parts are reduced to status, dataset id and sentence, last part first. The first part is never reduced.
       type: object
       additionalProperties: false
       required: [release, question, status, parts]
@@ -3404,5 +3407,5 @@ components:
         series: { maxItems: 5 }
         preview: false
         trace: false
-      x-undefined-in-05: true
-      x-note: 05 lists unit and the page token among the members but names no member for either. They are left to VersionFactsLive, which has no top-level unit. 05's get_data structuredContent example has no rows_sha256, although the presence list names it for every version, so McpFacts leaves it optional.
+      x-provisional: true
+      x-note: The contract design lists unit and the page token among the members but names no member for either. They are left to VersionFactsLive, which has no top-level unit. the contract design's get_data structuredContent example has no rows_sha256, although the presence list names it for every version, so McpFacts leaves it optional.

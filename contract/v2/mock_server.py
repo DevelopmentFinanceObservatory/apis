@@ -1,4 +1,4 @@
-"""Fixture-backed mock of the DFO /v2 contract (05-target-contract.md) for the contract trial.
+"""Fixture-backed mock of the DFO /v2 contract (openapi.yaml) for the contract trial.
 
 Run: python mock_server.py --port 8765 [--capture-bodies]
 
@@ -10,7 +10,7 @@ Every request is appended to runs/<world>/http.jsonl. With --capture-bodies the 
 holds the response headers and the JSON body (validate_mock.py and replay_journeys.py use it).
 A request the world has no fixture for answers 501 with code mock_miss.
 A fixture with `"apply_edits": true` applies an edit (set, clear or both) to its base definition
-when no `set_edits` rule matches, so roles merge by key as 05 section 5 says. Route 4 answers
+when no `set_edits` rule matches, so roles merge by key as the contract design section 5 says. Route 4 answers
 the problem named in an `X-Mock-Fault` header (capacity_exhausted or model_unavailable) so a
 replay can see the two 503s of journey (i), which the mock has no load or model to cause.
 """
@@ -54,7 +54,7 @@ SCHEMA_REGISTRY = Registry().with_resource(
     Resource.from_contents({"$schema": "https://json-schema.org/draft/2020-12/schema", **SPEC}),
 )
 RELEASE = "rel-20261212-004"
-COMMIT = "contract-trial-mock"  # x-dfo-commit, on every response (05 section 7)
+COMMIT = "contract-trial-mock"  # x-dfo-commit, on every response (the contract design section 7)
 NOW = datetime(2026, 12, 12, 12, 0, 0)
 FRESH_BUILD = timedelta(hours=1)
 CACHE = {
@@ -105,7 +105,7 @@ def canonical(obj: Any) -> str:
 
 
 def digest_tag(content: bytes) -> str:
-    """A component's ETag: the quoted hex digest of the response body (05 section 5)."""
+    """A component's ETag: the quoted hex digest of the response body (the contract design section 5)."""
     return f'"{hashlib.sha256(content).hexdigest()}"'
 
 
@@ -828,7 +828,7 @@ def post_datasets(ctx: Ctx) -> Response:
 
 def apply_edit(definition: dict, edit: dict) -> dict:
     """The definition after an edit. roles and facets merge by key, window, unit and open_roles
-    are replaced whole, and clear returns the paths it names to unstated (05 section 5)."""
+    are replaced whole, and clear returns the paths it names to unstated (the contract design section 5)."""
     out = copy.deepcopy(definition)
     for key, value in edit.get("set", {}).items():
         if key in ("roles", "facets"):

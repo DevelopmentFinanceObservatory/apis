@@ -238,23 +238,25 @@ The records also fix these client rules:
 
 ## Recording
 
+Run these commands from the apis repository root. Edit client files under `contract/client/` and refresh the wheel resources with `python contract/tools/check_package_data.py --write`.
+
 `tools/capture_client_contract.py` refreshes the served document and the scenarios. Its `openapi` command calls `dfo_apis.app.create_app()` in process, with the deployed surface flags (Datasets, Graph and Presentation beside Search), in a dfo-apis checkout with no uncommitted changes and no untracked files, over the checkout's own test origin catalogue and test graph release published into a temporary directory, and writes `served/openapi.json` and `served/SOURCE.json`. It refuses an environment that `uv sync --frozen --check` with the five extras below finds out of step with the checkout's `uv.lock`, so the checkout needs its environment first. From the repository root, with the checkout at `../dfo-apis`:
 
 ```bash
-uv sync --directory ../dfo-apis --extra eval --extra api --extra engine --extra datasets --extra graph
-uv run tools/capture_client_contract.py openapi --dfo-apis ../dfo-apis
+uv sync --frozen --extra eval --extra api --extra engine --extra datasets --extra graph
+uv run --no-sync contract/tools/capture_client_contract.py openapi --dfo-apis .
 ```
 
 Its `record` command runs every scenario against a base URL, dev's Cloud Run URL by default, which refuses anonymous callers, so a record against dev passes `--cloud-run-token` to send the gcloud account's Google ID token in `X-Serverless-Authorization` to the base URL's origin and to no other host. It checks each live answer still has the shape its scenario names, derives the synthetic scenarios from the fresh records with no request, and then runs the validator. A recorded scenario holds only exchanges the server made, and the run refuses one that a canned exchange answered, and an API response without the `x-dfo-trace-id` header the server sends on every response but a shared-cacheable one, marked `Cache-Control: public`, whose `cache-control` header the record then keeps. The validator refuses a recorded API response with neither. The record names the commit the server's responses name. It fails when the validator reports a problem or the binary bodies pass 5 MB. `--only` records the scenarios it names. `--offline` makes no request. Each recorded scenario's steps run again over its own exchanges and rewrite its `expect`, and each synthetic scenario is derived again from its parent, so a change to the outcome rules or to `client-codes.json` reaches the records without a recording:
 
 ```bash
-uv run tools/capture_client_contract.py record --offline --only answer-declined choose-refused-no-choice
+uv run --no-sync contract/tools/capture_client_contract.py record --offline --only answer-declined choose-refused-no-choice
 ```
 
-Each record names the commit in the responses' `x-dfo-commit` header, and the run refuses responses that name none or several. Every recorded scenario's `origin.dfo_commit` equals `served/SOURCE.json`'s `commit`, and the validator refuses one that differs, so the records and the served document describe one server. To record against a local app, run the composed app, with the same four surfaces mounted, from the checkout the document came from, with `DFO_BUILD_COMMIT` set to that checkout's commit, then pass its base URL:
+Each record names the commit in the responses' `x-dfo-commit` header, and the run refuses responses that name none or several. The validator checks each recorded scenario against the current served document and checks its `origin.dfo_commit` against `scenario-source.json`. The schema capture has its own commit and SHA-256 digest of the commit, a zero byte and the document in `served/SOURCE.json`. To record against a local app, run the composed app, with the same four surfaces mounted, from the checkout the document came from, with `DFO_BUILD_COMMIT` set to that checkout's commit, then pass its base URL:
 
 ```bash
-uv run tools/capture_client_contract.py record --base-url http://127.0.0.1:8083/api
+uv run --no-sync contract/tools/capture_client_contract.py record --base-url http://127.0.0.1:8083/api
 ```
 
 A record's `origin.base_url` is the base URL the run was given, a local app's included. A local app's signed URL, which its launcher serves at `/__e2e__/blob/{bucket}/{object}` on the API's origin, is written as `https://storage.googleapis.com/{bucket}/{object}` with its query redacted, as a deployment signs it, because a production download is cross-origin and the client sends no key there; the run, like the validator, refuses a record holding any absolute URL other than such a storage URL, or a `location` under the base URL, so a local app's host under another name or port is refused too. A server answers a version it has built inline, so `mint-async-build` and `operation-resume` each need a spec just above the 100,000-row sync budget that the server has not built: gross ODA disbursements from the 32 DAC countries to the 133 G77 countries to 2024 for the mint, and from the 38 OECD countries to the G77 countries to 2024 for the resumed operation, each one variable over some 3,700 donor and recipient pairs, so the done manifest stays small. The tool chooses each start year, the earliest whose spec is in that row band and has no version on the versions route. Each record builds both specs, so the next record takes later start years, and the run fails when no year in the tool's range is left. From 1960 the DAC question estimates 110,084 rows and falls to the 100,000-row budget after 1975, and the OECD question 114,442 rows, so each record spends one of about 16 DAC start years, and a question with more rows a year would pass the 200,000-row ceiling the scan keeps. A local recording runs with `DATASETS_SYNC_BUDGET_ROWS=100000`. `--scenarios-dir` writes records outside the package, unvalidated.
@@ -282,8 +284,8 @@ A record's `origin.base_url` is the base URL the run was given, a local app's in
 ```bash
 # Validate the contract against its schemas, the served document and the code registry,
 # without importing this package
-uv run ../../tools/validate_client_contract.py
+uv run --no-sync contract/tools/validate_client_contract.py
 
 # Replay the rule vectors through a reference implementation of each rule
-uv run pytest tests/test_rules.py tests/test_analysis_rules.py
+uv run --no-sync pytest packages/client-contract/tests/test_rules.py packages/client-contract/tests/test_analysis_rules.py
 ```

@@ -295,6 +295,7 @@ jobs:
           source .venv/bin/activate
           python contract/tools/check_package_data.py
           python contract/tools/served_openapi.py --check
+          python contract/tools/mirror.py
           for tool in contract/tools/validate_*.py; do
             if [[ "$tool" == contract/tools/validate_registry.py ]]; then
               python "$tool" --baseline "$BASE"

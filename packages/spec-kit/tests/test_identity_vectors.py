@@ -36,7 +36,9 @@ _MIN_DRAFTED_VECTORS = 137
 # Repo root is three levels up from this file (tests/ -> spec-kit -> python
 # -> repo root); the vectors are always present in-repo, so a missing or
 # empty vector directory is a hard test failure below, never a skip.
-_REPO_ROOT = Path(__file__).resolve().parents[3] / "contract"
+_REPO_ROOT = Path(__file__).resolve().parents[3]
+if (_REPO_ROOT / "contract" / "registries").is_dir():
+    _REPO_ROOT = _REPO_ROOT / "contract"
 _VECTOR_PATHS = sorted((_REPO_ROOT / "vectors" / "identity").glob("*.json"))
 
 

@@ -12,22 +12,36 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
+          fetch-depth: 0
+      - uses: astral-sh/setup-uv@2a39bcff78b189a5800d31cfcf0205c7a3e8381e # v10.4.1
+        with:
+          version: "0.13.13"
+      - name: Require a protected and reconciled spec-kit main before publication
+        env:
+          GH_TOKEN: ${{ secrets.SPEC_KIT_MIRROR_TOKEN }}
+        run: |
+          repo=DevelopmentFinanceObservatory/spec-kit
+          gh api "repos/$repo/branches/main" --jq .protected | grep -qx true
+          test "$(gh api "repos/$repo/branches/dev" --jq .commit.sha)" = "$(cat contract/SOURCE)"
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           repository: DevelopmentFinanceObservatory/spec-kit
           ref: main
+          fetch-depth: 0
           path: mirror
           token: ${{ secrets.SPEC_KIT_MIRROR_TOKEN }}
       - name: Publish the release and tag together
         env:
           TAG: ${{ github.event.release.tag_name }}
         run: |
-          python3 contract/tools/check_package_data.py
-          python3 contract/tools/mirror.py mirror
+          git -C mirror merge-base --is-ancestor "$(cat contract/SOURCE)" HEAD
+          uv sync --frozen --extra engine --extra eval --extra datasets --extra graph --no-default-groups --group test
+          .venv/bin/python contract/tools/served_openapi.py --check
+          .venv/bin/python contract/tools/mirror.py mirror
           cd mirror
           git config user.name 'github-actions[bot]'
           git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
-          git add docs policies schemas registries vectors python
+          git add -A -- APIS_REVISION docs policies schemas registries vectors python tools
           git commit --allow-empty -m "Publish apis $TAG ($GITHUB_SHA)"
           git tag -- "$TAG"
           git push --atomic origin HEAD:main "refs/tags/$TAG"

@@ -2,7 +2,7 @@
 
 Run: python gen_tool_schemas.py [--check]
 
-05 section 4: every tool's input schema is generated from the same schema definitions as the
+Every tool's input schema is generated from the same schema definitions as the
 OpenAPI document, so a tool accepts what the route it calls accepts and refuses what that route
 refuses. An edit, a derive step, a `filter` with `where`, the options paging and the ids come
 from openapi.yaml by reference. What only a tool has stays in WRAPPERS below: which of
@@ -121,7 +121,7 @@ def refine() -> dict:
                 "recipient, provider, place, source, unit, or a facet name. Lists the choices "
                 "with data.",
             ),
-            # 05: page_size is 20 by default for the tool, 50 on the route.
+            # page_size is 20 by default for the tool, 50 on the route.
             "page_size": described(
                 {**parameter(options, "get", "page_size"), "default": 20},
                 "With role: choices a page.",
@@ -227,7 +227,7 @@ def chart() -> dict:
                         "if": {"properties": {"kind": {"enum": needs_source}}},
                         "then": {"required": ["dataset"]},
                     },
-                    # a citation is a source component with a fixed source (05 section 5)
+                    # a citation is a source component with a fixed source (the contract design section 5)
                     {
                         "if": {"properties": {"cite": {"const": True}}, "required": ["cite"]},
                         "then": {

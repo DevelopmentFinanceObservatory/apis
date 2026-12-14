@@ -31,7 +31,7 @@ Generated from `openapi.yaml` by `policy.py`.
 
 | Tier | Limit | Value |
 | --- | --- | --- |
-| All | description | 05 section 7, Limits and cost. Starting values [A], published in GET /v2. A guest is anonymous and is counted by address as well as by subject. Anonymous addresses are keyed by an HMAC, IPv6 by its /56. The daily answer count adds one per part. |
+| All | description | Limits and cost. Starting values [A], published in GET /v2. A guest is anonymous and is counted by address as well as by subject. Anonymous addresses are keyed by an HMAC, IPv6 by its /56. The daily answer count adds one per part. |
 | anonymous | answer | minute 20, day 1000 |
 | anonymous | build | minute 10, day 200 |
 | anonymous | write | minute 20, day 500 |

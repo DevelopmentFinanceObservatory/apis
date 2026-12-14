@@ -452,7 +452,7 @@
               "discriminator": {
                 "propertyName": "op"
               },
-              "description": "One step of a derive, split by op. Each op takes the required and optional arguments of the table in 05 section 5, Dataset, and no others. Every step also names itself with as.",
+              "description": "One step of a derive, split by op. Each op takes the required and optional arguments of the table in the contract design section 5, Dataset, and no others. Every step also names itself with as.",
               "oneOf": [
                 {
                   "type": "object",

@@ -1632,7 +1632,7 @@ def _ends_in(error: dict[str, Any], keep: int) -> Callable[[Any], None]:
         (
             _SEARCH,
             lambda doc: doc["origin"].update(dfo_commit="f" * 40),
-            "is not served/SOURCE.json's commit",
+            "is not scenario-source.json's commit",
         ),
         (
             "scenarios/fetch-ref-signed-url-refused-twice.json",

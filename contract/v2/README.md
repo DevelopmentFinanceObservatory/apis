@@ -39,3 +39,9 @@ Give each fresh agent the task's words and access only to `./dfo tools` and
 [tasks.md](tasks.md) and inspect the call log with `python score_run.py T12-a1`.
 Repeat void runs in new worlds. T12 starts with 44 providers. Its DAC edit
 uses the provider list in T03 and the same points as the original T12 series.
+
+## Design references
+
+Section numbers in comments refer to the [contract design](https://github.com/DevelopmentFinanceObservatory/apis/blob/6f9e217299c9d69e009b317f5533014b36f2381a/docs/design-review/05-target-contract.md).
+The [code register](https://github.com/DevelopmentFinanceObservatory/apis/blob/6f9e217299c9d69e009b317f5533014b36f2381a/docs/design-review/appendix-c-codes.md) records the original problem and warning codes.
+The preview itself is defined in [openapi.yaml](openapi.yaml).

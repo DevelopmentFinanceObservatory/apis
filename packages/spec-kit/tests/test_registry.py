@@ -33,7 +33,9 @@ _REASON = {
 
 # Repo root is four levels up from this file (tests/ -> spec-kit -> python ->
 # repo root); the canonical registry is always present in-repo.
-_REPO_ROOT = Path(__file__).resolve().parents[3] / "contract"
+_REPO_ROOT = Path(__file__).resolve().parents[3]
+if (_REPO_ROOT / "contract" / "registries").is_dir():
+    _REPO_ROOT = _REPO_ROOT / "contract"
 _CANONICAL_PATH = _REPO_ROOT / "registries" / "codes.json"
 _MIRROR_PATH = (
     Path(__file__).resolve().parents[1]

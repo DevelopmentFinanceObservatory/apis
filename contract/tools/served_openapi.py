@@ -9,7 +9,7 @@ import sys
 import tempfile
 from pathlib import Path
 
-from capture_client_contract import _CAPTURE_SCRIPT, REPO_ROOT, capture_env, dump_json
+from capture_client_contract import _CAPTURE_SCRIPT, REPO_ROOT, capture_env, run_openapi
 from validate_client_contract import surface_problems
 
 DOCUMENT = REPO_ROOT / "openapi.json"
@@ -19,6 +19,10 @@ def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--check", action="store_true", help="fail if the served document differs")
     args = parser.parse_args()
+    if not args.check:
+        return run_openapi(
+            argparse.Namespace(dfo_apis=REPO_ROOT.parent, package_dir=REPO_ROOT / "client")
+        )
     with tempfile.TemporaryDirectory() as temporary:
         captured = Path(temporary) / "openapi.json"
         subprocess.run(
@@ -30,13 +34,10 @@ def main() -> int:
         document = json.loads(captured.read_text(encoding="utf-8"))
     if problems := surface_problems(document):
         raise SystemExit("\n".join(problems))
-    if args.check:
-        if document != json.loads(DOCUMENT.read_bytes()):
-            raise SystemExit(
-                "contract/openapi.json differs from the app. Regenerate it with served_openapi.py."
-            )
-    else:
-        DOCUMENT.write_text(dump_json(document), encoding="utf-8")
+    if document != json.loads(DOCUMENT.read_bytes()):
+        raise SystemExit(
+            "contract/openapi.json differs from the app. Regenerate it with served_openapi.py."
+        )
     return 0
 
 

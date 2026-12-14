@@ -1,13 +1,10 @@
-"""Regression tests: the MCP tool prototype conforms to the HTTP contract it sits on (R3-5).
+"""Regression tests: the MCP tool prototype conforms to the HTTP contract it sits on.
 
 Run: python -m pytest -q test_trial_conformance.py
   or: python test_trial_conformance.py
 
 The tests start their own mock (with --capture-bodies) on a free port and drive dfo_tool.py in
-process. They use no pytest feature, so the file also runs as a script. One test per case of
-R3-5 item 9, and a few more for the rules of items 5, 7 and 8, for the ETag a revision sends,
-for the cut of the MCP page of an answer, and for the two cases of 05 section 4 on a page past the
-end and an expired version rebuilt to another version.
+process. They use no pytest feature, so the file also runs as a script. They cover edits, derive steps, ETags, response limits, paging and version rebuilds.
 """
 
 from __future__ import annotations
@@ -205,7 +202,7 @@ def test_relative_growth_accepted():
 
 
 def test_tool_and_route_validators_agree():
-    """The same valid and invalid examples through both validators (05 section 4)."""
+    """The same valid and invalid examples through both validators (the contract design section 4)."""
     name = world("T12")
     sid = R01["roles"]
     refine = [

@@ -1,11 +1,11 @@
-"""Replay the quickstart (05 section 3) and journeys (a) to (i) (section 6) against the mock.
+"""Replay the quickstart (the contract design section 3) and journeys (a) to (i) (section 6) against the mock.
 
 Run: python replay_journeys.py [--port 8797]
 
 Starts its own mock and stops it at the end. Plain HTTP with httpx, plus the real
 `curl -L -d '{}'` and the failing `curl -L -X POST` of the quickstart. Each journey is
 reported as replayed, partly replayed or not replayed, with the reason. The world is the
-fixture `J` (fixtures/J.json); ids there keep the leads 05 uses (spec_5b0e, spec_c13e...).
+fixture `J` (fixtures/J.json); ids there keep the prefixes used by the quickstart (spec_5b0e, spec_c13e...).
 """
 
 from __future__ import annotations
@@ -122,7 +122,7 @@ def quickstart(r: Replay) -> str | None:
     r.check("103.3" in tool.stdout, "MCP: one get_data call states 103.3 (UN IGME)")
     r.check(
         len(record["http"]) == 2,
-        f"MCP: 05 says one answer read and one version request; the tool made "
+        f"MCP: The contract design says one answer read and one version request; the tool made "
         f"{len(record['http'])} HTTP calls ({', '.join(h['method'] + ' ' + h['path'][:40] for h in record['http'])})",
     )
     return None

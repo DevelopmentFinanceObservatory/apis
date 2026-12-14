@@ -70,6 +70,8 @@ def deref(node: dict) -> dict:
 def check_http(record: dict) -> list[str]:
     """Problems with one logged response against openapi.yaml."""
     path = record["path"]
+    if record["status"] == 500:
+        return [f"{record['method']} {path}: unexpected mock server failure: {record.get('body')}"]
     if path.startswith("/storage/"):
         return []
     found = [(p, m, op) for p, m, op in OPERATIONS if p.match(path)]

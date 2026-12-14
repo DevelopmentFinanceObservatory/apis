@@ -32,8 +32,11 @@ from __future__ import annotations
 import argparse
 import functools
 import json
+import re
 import subprocess
 import sys
+import tempfile
+import tomllib
 from pathlib import Path
 from typing import Any
 
@@ -267,34 +270,53 @@ def resolve_baseline(requested: str | None) -> str:
     return tag
 
 
+SPEC_KIT_URL = "https://github.com/DevelopmentFinanceObservatory/spec-kit.git"
+
+
+def published_registry(revision: str) -> subprocess.CompletedProcess[str]:
+    path = f"{revision}:{REGISTRY_RELATIVE_PATH}"
+    local = subprocess.run(["git", "show", path], cwd=REPO_ROOT, capture_output=True, text=True)
+    if not local.returncode:
+        return local
+    with tempfile.TemporaryDirectory() as tmp:
+        subprocess.run(["git", "init", "--quiet", "--bare", tmp], check=True)
+        fetch = subprocess.run(
+            ["git", "fetch", "--depth=1", "--no-tags", SPEC_KIT_URL, revision],
+            cwd=tmp,
+            capture_output=True,
+            text=True,
+        )
+        if fetch.returncode:
+            raise ValidationError(
+                f"Cannot fetch the published spec-kit pin {revision}: {fetch.stderr.strip()}"
+            )
+        return subprocess.run(["git", "show", path], cwd=tmp, capture_output=True, text=True)
+
+
 def registry_at_ref(ref: str) -> Any:
     """Return the parsed registry as it existed at `ref`.
 
     Raises ValidationError when git cannot read it or it is not JSON.
     """
     path = f"{ref}:contract/{REGISTRY_RELATIVE_PATH}"
-    # Before the fold, the base branch recorded the published revision in uv sources.
-    if subprocess.run(
-        ["git", "cat-file", "-e", path], cwd=REPO_ROOT, capture_output=True
-    ).returncode:
-        import tomllib
-
+    result = subprocess.run(["git", "show", path], cwd=REPO_ROOT, capture_output=True, text=True)
+    if result.returncode:
+        # The pre-fold base only has a spec-kit pin. A squash can omit its git objects.
         project = subprocess.run(
             ["git", "show", f"{ref}:pyproject.toml"], cwd=REPO_ROOT, capture_output=True
         )
         if project.returncode == 0:
-            source = tomllib.loads(project.stdout.decode())["tool"]["uv"]["sources"].get(
-                "dfo-spec-kit", {}
+            sources = (
+                tomllib.loads(project.stdout.decode())
+                .get("tool", {})
+                .get("uv", {})
+                .get("sources", {})
             )
-            if source.get("git", "").endswith("/spec-kit.git"):
-                path = f"{source['rev']}:{REGISTRY_RELATIVE_PATH}"
-    result = subprocess.run(
-        ["git", "show", path],
-        cwd=REPO_ROOT,
-        capture_output=True,
-        text=True,
-        check=False,
-    )
+            source = sources.get("dfo-spec-kit", {})
+            if source.get("git") == SPEC_KIT_URL and re.fullmatch(
+                "[0-9a-f]{40}", source.get("rev", "")
+            ):
+                result = published_registry(source["rev"])
     if result.returncode != 0:
         raise ValidationError(
             f"could not read {REGISTRY_RELATIVE_PATH} at baseline {ref!r}: {result.stderr.strip()}"
