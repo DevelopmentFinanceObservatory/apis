@@ -2,6 +2,77 @@ The Graph API surface reads Data Commons Platform (DCP) graphs and the tables DF
 
 The surface mounts at `/api/graph` and operates as an independent composition root within `dfo-apis`.
 
+## Warm startup
+
+All settings default to off. `DFO_STARTUP_TIMINGS=true` logs
+`apis_surface_started` with the surface name and elapsed milliseconds for
+each lifespan entry. `DFO_WARM_BEFORE_READY=true` adds the internal
+`GET /readyz` probe. It answers 200 only while the whole API lifespan is
+active. Search builds the resolver on a thread and waits for the first
+skills index. Graph loads its schema, validation lookup, usage documents,
+UN terms, and variables before serving and before release or catalogue swaps.
+
+1. Bootstrap the graph release and origin catalogue with both pointers present.
+   Apply the planner grants with publishing off before enabling the checks.
+   Deploy the new API image and both scheduled jobs with warm startup off.
+   Match the API's mixer URL and UN settings in both jobs. Set
+   `graph_publish_documents` in Terraform to supply `DFO_PUBLISH_DOCUMENTS=true`,
+   the two bucket roots, and job permissions. The existing job commands load
+   the installed application hooks, including on deploy retries. Wait for
+   release, scheduled catalogue and candidate executions started under the
+   old configuration to finish. Execute `python -m dfo_data_tools.release.jobs.verify`
+   on the release job with publishing enabled to check the reader versions
+   against Terraform before preparing the pair. Both producers and the
+   catalogue candidate also check the pins before building.
+2. Run `python -m dfo_apis.graph.doors.release_documents --current` with the
+   release job's environment to prepare the existing pair. Subsequent
+   catalogue publications stage immutable uploads and build the bundle
+   before taking the release lease. Under the lease, the job rechecks the
+   release and mixer, writes the bundle and checks lease ownership before
+   committing the catalogue pointer. Both producers write a compressed file
+   under `GRAPH_RELEASE_URI/graph-documents-v1/` and then publish its key
+   in `refs/{release_id}/{build_id}/{variant}.json` under that directory.
+   The variant is `un` or `base`. Only then can the input pointer advance.
+   These files need separate retention while the corresponding releases can
+   still serve. During a UN outage the catalogue publisher can leave the
+   UN terms cache empty. The terms endpoint retries on demand. The release
+   publisher retains its dependency backoff.
+3. Measure startup first using `DFO_STARTUP_TIMINGS`. Include container
+   provisioning and the time until `/readyz` responds on a staged revision.
+   Check the slowest starts against the 240-second probe budget before
+   routing traffic. Follow the zero-traffic rehearsal and cleanup in
+   `infra/dfo-dev/apis/README.md`. Surface timings alone omit provisioning.
+
+   Terraform sets `DFO_WARM_COLD_FALLBACK=true`. The service still needs
+   valid configuration and the core release and catalogue. A failed
+   skills warmup leaves the background retry running. Graph gives the
+   Admin poll ten seconds to confirm the mixer and limits the entire
+   optional Graph startup wait to 45 seconds. Skills can also wait up to
+   45 seconds. Both waits end by 180 seconds from service composition. A changed
+   or unknown revision, invalid bundle or failed read logs a warning and
+   leaves the service to build its caches cold. A cache failure during
+   a swap also allows cold reads. The probe can succeed while schema
+   requests return `schema_building` 503s. Inspect the warnings before
+   accepting a rehearsal.
+
+   The bundle identifies the source registry packaged in the publisher
+   image. An absent or different digest forces a cold rebuild of source
+   filters. Backfilling the same immutable pair cannot replace that bundle.
+   Publish the new catalogue with the matching registry before rehearsing.
+
+   A release swap refreshes the catalogue and mixer, downloads the bundle
+   and decodes the variables table before draining Datasets requests.
+   The guarded phase builds the release views and validates the staged
+   data against them. A concurrent catalogue change can delay the release
+   until the next recheck. Check peak memory and latency during swaps.
+
+   Each schema and usage cache entry includes the bound catalogue build in
+   its key. A catalogue swap preserves the prepared entries. A mixer
+   revision change clears them.
+4. Before pinning an older release, verify it has a document for the current
+   catalogue or disable warm startup first. To back out, restore the previous probe and revision, then disable
+   `graph_publish_documents` on both jobs. The published files leave release ids intact.
+
 ## Architecture
 
 ```

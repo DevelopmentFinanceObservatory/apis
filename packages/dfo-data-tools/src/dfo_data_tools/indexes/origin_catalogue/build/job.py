@@ -116,12 +116,14 @@ from __future__ import annotations
 
 import argparse
 import logging
+import re
 import sys
 import time
 from collections.abc import Callable, Mapping, Sequence
 from contextlib import closing
 from dataclasses import asdict, dataclass, field, replace
 from datetime import UTC, datetime
+from importlib.metadata import entry_points
 from pathlib import Path
 from typing import Final, Self
 from urllib.parse import urlsplit
@@ -213,10 +215,13 @@ from dfo_data_tools.indexes.origin_catalogue.serving.artifact import (
 from dfo_data_tools.indexes.origin_catalogue.serving.artifact_tables import (
     DEFAULT_MAX_RESIDENT_BYTES,
     CatalogueArtifactError,
+    CataloguePublishDeferred,
     EncodedBuild,
+    StagedBuild,
     budget_bytes,
     format_root,
     publish_build,
+    stage_build,
 )
 from dfo_data_tools.indexes.origin_catalogue.serving.card_facts import (
     PROVENANCE_TYPE,
@@ -287,6 +292,7 @@ from dfo_data_tools.platform.publication.jobs import (
     tracked_stamp,
     unpublished_seconds,
 )
+from dfo_data_tools.platform.publication.reader_formats import check_reader_formats
 from dfo_data_tools.platform.publication.uri import join_uri, read_uri_bytes_and_generation
 
 logger = logging.getLogger(__name__)
@@ -302,6 +308,10 @@ class JobSettings(AliasOnlySettings):
 
     model_config = SettingsConfigDict(frozen=True)
 
+    publish_documents: bool = Field(False, alias="DFO_PUBLISH_DOCUMENTS")
+    datacommons_service: str | None = Field(None, alias="DATACOMMONS_SERVICE_NAME")
+    document_graph_url: str | None = Field(None, alias="GRAPH_DCP_BASE_URL")
+    release_uri: str | None = Field(None, alias="GRAPH_RELEASE_URI")
     artifact_uri: str = Field(min_length=1, alias="ORIGIN_CATALOGUE_URI")
     bq_connection: str = Field(min_length=1, alias="ORIGIN_CATALOGUE_BQ_CONNECTION")
     bq_project: str = Field(default="", alias="ORIGIN_CATALOGUE_BQ_PROJECT")
@@ -326,6 +336,32 @@ class JobSettings(AliasOnlySettings):
     @classmethod
     def _empty_token_to_none(cls, value: object) -> object:
         return value or None
+
+    @model_validator(mode="after")
+    def _validate_document_service(self) -> Self:
+        # File-backed builds can inject a local publication provider. The CLI
+        # only supports Graph document publication to cloud storage.
+        if not self.publish_documents or self.artifact_uri.startswith("file:"):
+            return self
+        if not re.fullmatch(
+            r"projects/[^/\s]+/locations/[^/\s]+/services/[^/\s]+", self.datacommons_service or ""
+        ):
+            raise ValueError(
+                "DFO_PUBLISH_DOCUMENTS requires DATACOMMONS_SERVICE_NAME in the form "
+                "projects/PROJECT/locations/REGION/services/SERVICE"
+            )
+        return self
+
+    def check_document_inputs(self) -> None:
+        """Check the deployed publisher's inputs before opening clients or acquiring a lease."""
+        if not self.publish_documents or self.artifact_uri.startswith("file:"):
+            return
+        if not (self.release_uri or "").strip():
+            raise ValueError("Graph publication requires GRAPH_RELEASE_URI")
+        if (self.document_graph_url or "").rstrip("/") != self.graph_base_url.rstrip("/"):
+            raise ValueError(
+                "GRAPH_DCP_BASE_URL and DATASETS_GRAPH_BASE_URL must use the same mixer"
+            )
 
     @model_validator(mode="after")
     def _default_bq_project(self) -> Self:
@@ -1008,6 +1044,7 @@ def run(
     reading the UN deployment. It serves local runs only, and a
     `settings.artifact_uri` that is not `file://` raises
     `CatalogueBuildError` before any read."""
+    settings.check_document_inputs()
     _build(
         settings,
         bq=bq,
@@ -1241,20 +1278,18 @@ def _build(
                 # The published build already includes this UN stage.
                 return
 
-        current = read_import_key_bq(bq, connection=connection)
-        if current is not None and current.lock_owner is not None:
-            emit(
-                "origin_catalogue_job_discarded",
-                reason="ingestion_lock_acquired_during_build",
-                identity=identity,
-            )
-            return
-        if current is None or not current.buildable or current.stamp != import_key.stamp:
-            emit(
-                "origin_catalogue_job_discarded",
-                reason="fingerprint_moved_during_build",
-                identity=identity,
-            )
+        def import_still_current() -> bool:
+            current = read_import_key_bq(bq, connection=connection)
+            if current is not None and current.lock_owner is not None:
+                reason = "ingestion_lock_acquired_during_build"
+            elif current is None or not current.buildable or current.stamp != import_key.stamp:
+                reason = "fingerprint_moved_during_build"
+            else:
+                return True
+            emit("origin_catalogue_job_discarded", reason=reason, identity=identity)
+            return False
+
+        if not import_still_current():
             return
 
         tables = CatalogueTables(
@@ -1315,9 +1350,18 @@ def _build(
                     for request in fitted.dropped
                 ],
             )
-        if not publish_build(
-            settings.artifact_uri, build, expected_generation=published_generation
-        ):
+        published_build_landed = _try_publish(
+            settings,
+            build,
+            expected_generation=published_generation,
+            started=started,
+            import_still_current=import_still_current,
+        )
+        if published_build_landed is None:
+            if published_generation is not None and settings.publish_documents:
+                _prune(settings.artifact_uri, clock)
+            return
+        if not published_build_landed:
             emit(
                 "origin_catalogue_job_lost_publish_race",
                 identity=identity,
@@ -1378,6 +1422,88 @@ def _build(
     _prune(settings.artifact_uri, clock)
 
 
+def _try_publish(
+    settings: JobSettings,
+    build: EncodedBuild,
+    *,
+    expected_generation: str | None,
+    started: float,
+    import_still_current: Callable[[], bool] | None = None,
+) -> bool | None:
+    """Return None on a discard or deferral, distinct from losing a pointer race.
+
+    A candidate without an existing catalogue has no previous build to verify. Give
+    the release tick time to finish, while reserving time for publication itself.
+    Scheduled refreshes with a current catalogue can wait for their next tick.
+    """
+    candidate = stage_build(settings.artifact_uri, build) if settings.publish_documents else build
+    deadline = started + MAX_RUN_SECONDS
+    wait_until = min(time.monotonic() + 300, deadline - PUBLISH_RESERVE_SECONDS)
+    while True:
+        try:
+            return _publish(
+                settings,
+                candidate,
+                expected_generation=expected_generation,
+                deadline=deadline,
+                import_still_current=import_still_current,
+            )
+        except CataloguePublishDeferred as exc:
+            fields = {"reason": exc.reason, "build_id": build.manifest.build_id}
+            if (
+                expected_generation is not None
+                or exc.reason
+                not in {
+                    "release_lease_held",
+                    "release_pointer_moved",
+                    "release_pointer_missing",
+                    "serving_revision_moved",
+                }
+                or time.monotonic() + 30 > wait_until
+            ):
+                emit("origin_catalogue_job_skipped", **fields)
+                return None
+            emit("origin_catalogue_job_waiting", **fields)
+            time.sleep(30)
+
+
+def _publish(
+    settings: JobSettings,
+    build: EncodedBuild | StagedBuild,
+    *,
+    expected_generation: str | None,
+    deadline: float | None = None,
+    import_still_current: Callable[[], bool] | None = None,
+) -> bool | None:
+    """Keep immutable uploads outside the release lease, including on retries."""
+    uri = settings.artifact_uri
+    if not settings.publish_documents:
+        return publish_build(uri, build, expected_generation=expected_generation)
+
+    staged = build if isinstance(build, StagedBuild) else stage_build(uri, build)
+    (provider,) = entry_points(group="dfo.catalogue", name="prepare")
+    with provider.load()(
+        staged.build,
+        graph_base_url=settings.graph_base_url,
+        ttl_seconds=PUBLISH_RESERVE_SECONDS,
+        datacommons_service=settings.datacommons_service,
+    ) as check_release:
+        # Preparation reads the live mixer on each attempt. Recheck ingestion
+        # after those reads and before the final release and deadline checks.
+        if import_still_current is not None and not import_still_current():
+            return None
+
+        def before_commit() -> None:
+            check_release()
+            # A staged build must still be within the catalogue lease and pruning grace.
+            if deadline is not None and time.monotonic() >= deadline:
+                raise CataloguePublishDeferred("catalogue_lease_expired", "No safe time to publish")
+
+        return publish_build(
+            uri, staged, expected_generation=expected_generation, before_commit=before_commit
+        )
+
+
 def main(argv: Sequence[str] | None = None) -> int:
     parser = argparse.ArgumentParser(
         prog="python -m dfo_data_tools.indexes.origin_catalogue.build.job"
@@ -1396,10 +1522,14 @@ def main(argv: Sequence[str] | None = None) -> int:
         ),
     )
     args = parser.parse_args(argv)
+    check_reader_formats()
     logging.basicConfig(level=logging.INFO)
     overrides = {"artifact_uri": args.local_dir.resolve().as_uri()} if args.local_dir else {}
     settings = JobSettings(**overrides)
+    if settings.artifact_uri.startswith("file:") and settings.publish_documents:
+        parser.error("Local catalogue builds require DFO_PUBLISH_DOCUMENTS=false")
 
+    settings.check_document_inputs()
     bq = LiveBigQuery(project=settings.bq_project)
     graph = GraphClient(
         base_url=settings.graph_base_url,

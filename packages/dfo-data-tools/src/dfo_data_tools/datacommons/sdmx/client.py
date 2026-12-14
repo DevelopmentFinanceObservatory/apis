@@ -65,6 +65,7 @@ from dfo_data_tools.datacommons.sdmx.results import (
 )
 from dfo_data_tools.platform.cloud_run_auth import cloud_run_auth
 from dfo_data_tools.platform.runtime.request_deadline import bounded_deadline
+from dfo_data_tools.platform.telemetry.request_metrics import ReadAttempt, timed_read
 from dfo_data_tools.platform.telemetry.timings import count
 
 _DATAFLOW_AGENCY = "DC"
@@ -877,7 +878,10 @@ class SdmxClient:
             params["c[facetId]"] = or_list("facetId", facet_ids)
         if time_period is not None:
             params["c[TIME_PERIOD]"] = time_period_param(time_period)
-        with slot_lease(self._total_semaphore, guard, slot) as lease:
+        with (
+            slot_lease(self._total_semaphore, guard, slot) as lease,
+            timed_read("sdmx/data") as attempt,
+        ):
             try:
                 if guard is not None:
                     guard.preflight()
@@ -885,7 +889,7 @@ class SdmxClient:
                     self._timeout if guard is None else min(self._timeout, guard.remaining())
                 )
                 with self._data_response(
-                    params, timeout=request_timeout, guard=guard, slot=lease
+                    params, timeout=request_timeout, guard=guard, slot=lease, attempt=attempt
                 ) as response:
                     if guard is not None:
                         guard.arm(response)
@@ -916,11 +920,18 @@ class SdmxClient:
         timeout: float,
         guard: DeadlineGuard | None,
         slot: TotalSlotLease,
+        attempt: ReadAttempt | None = None,
     ) -> Generator[httpx.Response]:
         """Send one `/data` GET, hedged when the client has `hedge_after`, and close its
         response on exit. `slot` is the read's lease on its total-concurrency slot."""
 
+        sent = threading.Event()
+
         def send(timeout: float) -> httpx.Response:
+            if attempt is not None:
+                if sent.is_set():
+                    attempt.hedged = True
+                sent.set()
             request = self._client.build_request(
                 "GET",
                 _DATA_PATH,
@@ -1088,7 +1099,7 @@ class SdmxClient:
             params["c[TIME_PERIOD]"] = availability_time_period_param(time_period)
         path = f"{_AVAILABILITY_PATH_PREFIX}/{component}"
 
-        with slot_lease(self._total_semaphore, guard, slot):
+        with slot_lease(self._total_semaphore, guard, slot), timed_read("sdmx/availability"):
             try:
                 if guard is not None:
                     guard.open_window()

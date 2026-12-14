@@ -24,6 +24,7 @@ from dfo_apis.search.runtime.budgets.deadline import call_ceiling
 from dfo_apis.search.runtime.clients.jev_client import JevQuestion
 from dfo_apis.search.runtime.clients.loop_local import LoopLocal
 from dfo_apis.search.runtime.config import SearchSettings
+from dfo_data_tools.platform.telemetry.request_metrics import timed_read
 
 DECISIONS_URL = "https://generativelanguage.googleapis.com/v1beta/decisions"
 
@@ -135,15 +136,16 @@ async def decide(
 
     started = time.perf_counter()
     try:
-        async with asyncio.timeout(ceiling):
-            response = await client.post(
-                DECISIONS_URL,
-                json=body,
-                headers={"x-goog-api-key": settings.gemini_api_key},
-                extensions={"trace": trace},
-            )
-            response.raise_for_status()
-            reply = response.json()
+        with timed_read("model"):
+            async with asyncio.timeout(ceiling):
+                response = await client.post(
+                    DECISIONS_URL,
+                    json=body,
+                    headers={"x-goog-api-key": settings.gemini_api_key},
+                    extensions={"trace": trace},
+                )
+                response.raise_for_status()
+                reply = response.json()
         nouls, input_tokens = _answers(reply, _noul_ids(questions))
     except (httpx.HTTPError, TimeoutError, ValueError) as exc:
         raise DecisionFailure(type(exc).__name__, sent=sent) from exc

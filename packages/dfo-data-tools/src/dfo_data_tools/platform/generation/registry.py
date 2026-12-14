@@ -5,7 +5,7 @@ from __future__ import annotations
 import logging
 import threading
 from collections.abc import Callable, Mapping
-from typing import Protocol
+from typing import NamedTuple, Protocol
 
 logger = logging.getLogger(__name__)
 
@@ -31,12 +31,18 @@ class Registration:
         self._registry._remove(self._name)
 
 
+class _Entry(NamedTuple):
+    stats: Callable[[], Mapping[str, int]]
+    clear: Callable[[], None]
+    clear_on_catalogue_swap: bool
+
+
 class CacheRegistry:
     """One provider's cache table. Duplicate registration names raise `ValueError`."""
 
     def __init__(self) -> None:
         self._lock = threading.Lock()
-        self._entries: dict[str, tuple[Callable[[], Mapping[str, int]], Callable[[], None]]] = {}
+        self._entries: dict[str, _Entry] = {}
 
     def register(
         self,
@@ -44,23 +50,28 @@ class CacheRegistry:
         *,
         stats: Callable[[], Mapping[str, int]],
         clear: Callable[[], None],
+        clear_on_catalogue_swap: bool = True,
     ) -> Registration:
         with self._lock:
             if name in self._entries:
                 raise ValueError(f"a cache named {name!r} is already registered")
-            self._entries[name] = (stats, clear)
+            self._entries[name] = _Entry(stats, clear, clear_on_catalogue_swap)
         return Registration(registry=self, name=name)
 
     def registered_names(self) -> tuple[str, ...]:
         with self._lock:
             return tuple(sorted(self._entries))
 
-    def clear_all(self) -> None:
+    def clear_all(self, *, catalogue_swap: bool = False) -> None:
         """Clear a snapshot of registrations outside the lock.
 
         Log callback errors and continue with the remaining caches."""
         with self._lock:
-            entries = [(name, clear) for name, (_stats, clear) in self._entries.items()]
+            entries = [
+                (name, entry.clear)
+                for name, entry in self._entries.items()
+                if not catalogue_swap or entry.clear_on_catalogue_swap
+            ]
         for name, clear in entries:
             try:
                 clear()
@@ -70,7 +81,7 @@ class CacheRegistry:
     def stats_summary(self) -> dict[str, Mapping[str, int]]:
         with self._lock:
             items = list(self._entries.items())
-        return {name: stats() for name, (stats, _clear) in items}
+        return {name: entry.stats() for name, entry in items}
 
     def _remove(self, name: str) -> None:
         with self._lock:

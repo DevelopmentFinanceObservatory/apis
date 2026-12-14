@@ -19,6 +19,7 @@ from contextlib import ExitStack, contextmanager
 from dataclasses import dataclass
 
 from dfo_apis.datasets.runtime.delivery import Delivery, delivering, log_delivery
+from dfo_data_tools.platform.telemetry.request_metrics import current_metrics
 from dfo_data_tools.platform.telemetry.timings import (
     PhaseTimings,
     collecting,
@@ -75,6 +76,10 @@ def door_call(door: str, *, logger: logging.Logger, delivers: bool = False) -> G
         raise
     finally:
         total_ms = (time.perf_counter() - start) * 1000
+        if (metrics := current_metrics.get()) is not None:
+            metrics.fields.update(
+                door=door, door_ms=round(total_ms), phases_ms=call.timings.snapshot()
+            )
         logger.info(
             "datasets.timings door=%s trace_id=%s outcome=%s total_ms=%.1f %s",
             door,

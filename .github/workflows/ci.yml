@@ -75,6 +75,9 @@ jobs:
   # lookup run whether or not it failed, because every shard needs the
   # durations artifact they upload.
   passed-tree:
+    # An external bank can change without changing the commit tree.
+    env:
+      SEARCH_BANK_SHA256: ${{ vars.SEARCH_BANK_SHA256 }}
     # The jobs this one gates skip on a draft.
     continue-on-error: true
     if: >-
@@ -198,7 +201,7 @@ jobs:
       github.event.pull_request.draft != true &&
       (github.event_name != 'pull_request' || github.event.pull_request.state == 'open')
     runs-on: ubuntu-latest
-    timeout-minutes: 25
+    timeout-minutes: 45
     strategy:
       fail-fast: false
       matrix:
@@ -244,6 +247,25 @@ jobs:
 
       - name: Install dependencies
         run: uv sync ${{ env.UV_SYNC_ARGS }} --no-default-groups --group test
+
+      # One shard runs the whole bank so the normal CI result covers it.
+      # Configure the digest only after clearing the archive for PR authors.
+      - name: Verify the approved bank before unpacking
+        if: matrix.group == 1 && vars.SEARCH_BANK_SHA256 != ''
+        env:
+          BANK_URL: ${{ vars.SEARCH_BANK_URL }}
+          BANK_SHA256: ${{ vars.SEARCH_BANK_SHA256 }}
+        run: |
+          set -euo pipefail
+          cd "$RUNNER_TEMP"
+          [[ "$BANK_SHA256" =~ ^[a-f0-9]{64}$ ]]
+          curl --proto '=https' --fail --location --retry 2 -o bank.tar.gz -- "$BANK_URL"
+          printf '%s  bank.tar.gz\n' "$BANK_SHA256" | sha256sum --check
+          mkdir bank
+          tar --extract --gzip --no-same-owner --file bank.tar.gz --directory bank
+      - name: Compare all eligible answers without cloud credentials
+        if: matrix.group == 1 && vars.SEARCH_BANK_SHA256 != ''
+        run: env -i HOME="$RUNNER_TEMP" PATH="/usr/bin:/bin" .venv/bin/python -m search.eval.bank_cli replay "$RUNNER_TEMP/bank"
 
       # The per-test durations `--shard` weighs each test file by, as
       # `passed-tree` read them for this run. A file with no recorded test

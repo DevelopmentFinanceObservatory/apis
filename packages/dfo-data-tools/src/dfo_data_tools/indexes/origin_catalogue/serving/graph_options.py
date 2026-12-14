@@ -87,6 +87,7 @@ class GraphClientOptions(TypedDict, total=False):
     key keeps `GraphClient`'s default."""
 
     timeout: float
+    interactive_reads: bool
     transport: httpx.BaseTransport
     user_agent: str
     max_attempts: int
@@ -143,6 +144,7 @@ def build_graph_client(
     try:
         un = GraphClient(
             base_url=un_base_url,
+            un_system=True,
             generation=UnGeneration(),
             observation_get_url_budget_bytes=un_observation_get_url_budget_bytes,
             duplicate_lone_node_reads=un_duplicate_lone_node_reads,

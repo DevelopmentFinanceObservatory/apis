@@ -35,7 +35,9 @@ registered the same way. `GET /schema/usage/base` and `GET /schema/usage/un_syst
 origin catalogue and the bound graph release and keep each body per catalogue build and
 release. `GET /schema/node/{dcid}` keeps each node view it reads from the mixer in a cache
 registered the same way, and each it reads from the UN deployment in one keyed by that
-deployment's generation. A live surface starts building the schema document as its lifespan
+deployment's generation. With `warm_before_ready` a live surface loads the release's published
+schema, usage, UN terms and variables during startup and before each release swap.
+By default a live surface starts building the schema document as its lifespan
 completes and serves while it builds, the build waiting at most
 `SCHEMA_WARM_TIMEOUT_SECONDS` (20 s). A request that arrives during the build joins it. An
 unfinished build logs, and the first request after it joins it or builds again. A failed build logs, and the first request builds again, unless the build refused under a
@@ -60,6 +62,7 @@ import asyncio
 import contextlib
 import functools
 import logging
+import time
 from collections.abc import Callable, Generator
 from concurrent.futures import ThreadPoolExecutor
 from contextlib import asynccontextmanager, contextmanager
@@ -119,7 +122,7 @@ from dfo_apis.graph.schema.origin_usage import CatalogueGeneration
 from dfo_apis.graph.schema.un_terms import UnTermsReader
 from dfo_data_tools.datacommons.sdmx.client import SdmxClient
 from dfo_data_tools.indexes.binding.catalogue import bound_catalogue
-from dfo_data_tools.indexes.binding.release import bound_served_release
+from dfo_data_tools.indexes.binding.release import bound_release, bound_served_release
 from dfo_data_tools.indexes.code_index.model.shared import get_index
 from dfo_data_tools.indexes.entity_resolution.resolver import (
     EntityResolver,
@@ -130,6 +133,7 @@ from dfo_data_tools.indexes.entity_resolution.shared import (
     follow_swaps,
     release_shared,
 )
+from dfo_data_tools.indexes.origin_catalogue.serving.catalogue import Catalogue
 from dfo_data_tools.indexes.origin_catalogue.serving.graph import (
     OriginGraphClient,
 )
@@ -143,7 +147,10 @@ from dfo_data_tools.indexes.origin_catalogue.serving.graph_options import (
 from dfo_data_tools.indexes.origin_catalogue.serving.graph_reads import (
     UnGeneration,
 )
-from dfo_data_tools.indexes.origin_catalogue.serving.service import get_catalogue_service
+from dfo_data_tools.indexes.origin_catalogue.serving.service import (
+    CatalogueService,
+    get_catalogue_service,
+)
 from dfo_data_tools.indexes.series_coverage.shared import ServedCoverage, get_coverage_service
 from dfo_data_tools.materialise.facets.facet_profile import (
     FLIGHT_TIMEOUT_S,
@@ -166,6 +173,7 @@ from dfo_data_tools.platform.generation.protocol import (
 )
 from dfo_data_tools.platform.generation.provider import (
     UNKNOWN_GENERATION,
+    GraphGeneration,
 )
 from dfo_data_tools.platform.generation.registry import (
     RegistrationHandle,
@@ -175,7 +183,8 @@ from dfo_data_tools.platform.generation.shared import release_shared as release_
 from dfo_data_tools.platform.web.app import Surface
 from dfo_data_tools.platform.web.doors import DoorContribution, classify_by_door, flatten
 from dfo_data_tools.platform.wire.problem import BACKPRESSURE_HEADERS, ProblemSpec
-from dfo_data_tools.release.serving.service import get_release_service
+from dfo_data_tools.release.format import Manifest
+from dfo_data_tools.release.serving.service import Release, ReleaseService, get_release_service
 
 logger = logging.getLogger(__name__)
 
@@ -190,6 +199,9 @@ _CARD_FACTS_CHUNK_SIZE = 500
 _CARD_DETACHED_TIMEOUT_SECONDS = 30.0
 # Each facts driver has one DCP-read worker at a time, so two leave the rest for requests.
 _CARD_DRIVERS = 2
+
+# Also cap this wait when the skills build finished quickly.
+_DOCUMENT_STARTUP_SECONDS = 45.0
 
 
 async def _warm(deps: GraphDeps, *, timeout_s: float) -> None:
@@ -234,6 +246,10 @@ def _classify_deps_exception(exc: BaseException) -> ProblemSpec | None:
 
 def graph_surface(
     *,
+    warm_before_ready: bool = False,
+    cold_on_mixer_mismatch: bool = False,
+    cold_on_missing: bool = False,
+    warm_deadline: float | None = None,
     graph: GraphNodeReader | None = None,
     resolver: EntityResolver | None = None,
     node_pool_size: int | None = None,
@@ -248,6 +264,12 @@ def graph_surface(
 ) -> Surface:
     """Build the Graph surface.
 
+    With warm startup, the deployed app sets `cold_on_mixer_mismatch` so a revision
+    change or unknown token defers warming without loading stale documents. Standalone
+    surfaces reject this mismatch by default. The deployed app can also advance past
+    a missing intermediate catalogue and release pair after both pointers moved.
+    `cold_on_missing` also permits cold starts and swaps for absent or mismatched pairs.
+    `warm_deadline` lets the deployed service recover from optional cache failures.
     Inject `graph` or `resolver` to bypass their live startup resources.
     `node_pool_size` sets the bounded DCP executor's worker count. `None` uses
     `GRAPH_NODE_POOL_SIZE`. `coverage`
@@ -475,10 +497,21 @@ def graph_surface(
             node_entries_registration = resolved_generation.register(
                 "graph_api.node_entries", stats=node_entries.stats, clear=node_entries.clear
             )
+            # A candidate catalogue has already populated these bounded caches by the time
+            # generation receives the swap. Each cache key includes the bound build id.
+            register_document = resolved_generation.register
+            # A request still bound to the previous catalogue can finish after preparation.
+            # Allow both sets of usage documents so that request cannot evict the new one.
+            prepare_documents_before_swap = warm_before_ready and live_reader is not None
+            usage_generations = 2 if prepare_documents_before_swap else 1
+            if prepare_documents_before_swap and isinstance(resolved_generation, GraphGeneration):
+                register_document = functools.partial(
+                    resolved_generation.register, clear_on_catalogue_swap=False
+                )
             schema = new_schema_cache(
                 entries=2, executor=dcp_executor, generation=resolved_generation
             )
-            schema_registration = resolved_generation.register(
+            schema_registration = register_document(
                 "graph_api.schema", stats=schema.stats, clear=schema.clear
             )
             # A single-flight cache needs a pool no caller runs on.
@@ -486,9 +519,9 @@ def graph_surface(
                 max_workers=1, thread_name_prefix="graph-dataset-usage"
             )
             dataset_usage = new_schema_cache(
-                entries=1, executor=usage_executor, generation=resolved_generation
+                entries=usage_generations, executor=usage_executor, generation=resolved_generation
             )
-            usage_registration = resolved_generation.register(
+            usage_registration = register_document(
                 "graph_api.dataset_usage", stats=dataset_usage.stats, clear=dataset_usage.clear
             )
             un_reader = live_reader.un_graph() if live_reader is not None else un_graph
@@ -511,7 +544,9 @@ def graph_surface(
                 max_workers=1, thread_name_prefix="graph-origin-usage"
             )
             origin_usage = new_schema_cache(
-                entries=2, executor=origin_usage_executor, generation=CatalogueGeneration()
+                entries=2 * usage_generations,
+                executor=origin_usage_executor,
+                generation=CatalogueGeneration(),
             )
             mixer_view = live_reader.mixer_graph() if live_reader is not None else view_graph
             un_view = live_reader.un_graph() if live_reader is not None else un_view_graph
@@ -629,8 +664,102 @@ def graph_surface(
         if shared_resolver is not None:
             NODE_MEMBERSHIP_SLOT.set(_app, shared_resolver.policy)
         warming: asyncio.Task[None] | None = None
+        stop_preparing = contextlib.ExitStack()
         try:
-            if live_reader is not None:
+            warm_in_background = not warm_before_ready
+            if live_reader is not None and warm_before_ready:
+                from dfo_apis.graph.doors.release_documents import (
+                    MissingPair,
+                    MixerMismatch,
+                    PairMismatch,
+                    install,
+                    load,
+                    release_pointer_moved,
+                    stage,
+                )
+                from dfo_data_tools.indexes.binding.release import release_uri
+
+                if not release_uri():
+                    raise RuntimeError("GRAPH_RELEASE_URI is required to load Graph documents")
+
+                @contextmanager
+                def allow_cold(
+                    *, startup: bool = False, catalogue_swap: bool = False
+                ) -> Generator[None]:
+                    # Only optional warm work belongs inside this boundary. Core
+                    # resources, settings and the swap guards must still succeed.
+                    try:
+                        yield
+                    except Exception as exc:
+                        recover = (
+                            warm_deadline is not None
+                            or (isinstance(exc, MixerMismatch) and cold_on_mixer_mismatch)
+                            or (isinstance(exc, (MissingPair, PairMismatch)) and cold_on_missing)
+                            or (
+                                isinstance(exc, MissingPair)
+                                and cold_on_mixer_mismatch
+                                and catalogue_swap
+                                and release_pointer_moved()
+                            )
+                        )
+                        if not recover:
+                            raise
+                        action = "starting cold" if startup else "swapping cold"
+                        logger.warning("Graph cache warmup failed, %s", action, exc_info=True)
+
+                def stage_documents(manifest: Manifest) -> Callable[[Release], None]:
+                    snapshot = catalogue.snapshot()
+                    bundle = None
+                    with allow_cold():
+                        if cold_on_mixer_mismatch and isinstance(catalogue, CatalogueService):
+                            snapshot = catalogue.snapshot_current()
+                        with bound_catalogue(snapshot):
+                            bundle = stage(deps, manifest)
+
+                    def commit(candidate: Release) -> None:
+                        if (
+                            isinstance(catalogue, CatalogueService)
+                            and catalogue.loaded_build_id() != snapshot.build_id
+                        ):
+                            raise RuntimeError("Graph catalogue changed during release preparation")
+                        if bundle is None:
+                            return
+                        with bound_catalogue(snapshot), bound_release(candidate), allow_cold():
+                            asyncio.run(install(deps, bundle))
+
+                    return commit
+
+                def prepare_catalogue(candidate: Catalogue) -> None:
+                    with (
+                        bound_catalogue(candidate),
+                        bound_served_release(release),
+                        allow_cold(catalogue_swap=True),
+                    ):
+                        asyncio.run(load(deps, startup=False))
+
+                if isinstance(release, ReleaseService):
+                    if isinstance(catalogue, CatalogueService):
+                        stop_preparing.callback(
+                            release.register_swap_guard(catalogue.hold_for_release_swap)
+                        )
+                    stop_preparing.callback(release.stage_swap(stage_documents))
+                if isinstance(catalogue, CatalogueService):
+                    stop_preparing.callback(catalogue.before_serve(prepare_catalogue))
+                with bound_catalogue(catalogue.snapshot()), bound_served_release(release):
+                    warm_in_background = True
+                    with allow_cold(startup=True):
+                        budget = (
+                            None
+                            if warm_deadline is None
+                            else min(
+                                _DOCUMENT_STARTUP_SECONDS,
+                                max(0.0, warm_deadline - time.monotonic()),
+                            )
+                        )
+                        async with asyncio.timeout(budget):
+                            await load(deps)
+                        warm_in_background = False
+            if live_reader is not None and warm_in_background:
                 # Run beside serving, so the Datasets surface answers without waiting for the
                 # schema. A schema request joins the running build's flight, or answers a
                 # retryable 503 `schema_building` past its deadline. Cloud Run throttles the
@@ -643,6 +772,7 @@ def graph_surface(
                     )
             yield
         finally:
+            stop_preparing.close()
             NODE_MEMBERSHIP_SLOT.clear(_app)
             GRAPH_DEPS_SLOT.clear(_app)
             if warming is not None:

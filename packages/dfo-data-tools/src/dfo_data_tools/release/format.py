@@ -48,13 +48,14 @@ import numpy as np
 import pyarrow as pa
 import pyarrow.compute as pc
 
+from dfo_data_tools.platform.publication.reader_formats import RELEASE_FORMAT
 from dfo_data_tools.platform.publication.uri import download_uri_to_path, join_uri, read_uri_bytes
 from dfo_data_tools.platform.runtime.executor import map_in_threads
 from dfo_data_tools.platform.telemetry.cloud_logging import log_event
 
 logger = logging.getLogger(__name__)
 
-FORMAT: Final[int] = 6
+FORMAT: Final[int] = RELEASE_FORMAT
 
 UPGRADES_FROM: Final[int | None] = 5
 """The earlier format whose platform parts this format reads unchanged, or `None`. Format 6

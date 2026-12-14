@@ -23,6 +23,12 @@ dependencies = [
 [project.scripts]
 datasets-maintenance = "dfo_apis.maintenance.cli:main"
 
+[project.entry-points."dfo.release"]
+prepare = "dfo_apis.graph.doors.release_documents:prepare"
+
+[project.entry-points."dfo.catalogue"]
+prepare = "dfo_apis.graph.doors.release_documents:prepare_catalogue"
+
 [project.optional-dependencies]
 eval = [
     "langfuse>=5.2,<6.0",

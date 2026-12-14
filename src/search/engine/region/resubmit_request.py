@@ -3,9 +3,9 @@
 from __future__ import annotations
 
 import logging
-from collections.abc import Callable, Iterable, Mapping, Sequence
+from collections.abc import Callable, Generator, Iterable, Mapping, Sequence
 from concurrent.futures import ThreadPoolExecutor
-from contextlib import AbstractContextManager
+from contextlib import AbstractContextManager, contextmanager
 
 from dfo_apis.search.binding.whole_reading import (
     plain_whole_set,
@@ -70,12 +70,17 @@ from dfo_apis.search.retrieval.clients.graph import EngineGraphClient, SubjectsC
 from dfo_apis.search.retrieval.units.unit_refs import expressible as _unit_request_expressible
 from dfo_apis.search.retrieval.units.unit_refs import satisfies as _unit_request_satisfies
 from dfo_apis.search.runtime.config import settings
-from dfo_apis.search.runtime.degraded_reads import fail_open_reads, note_lost_read
-from dfo_apis.search.runtime.errors import EngineInputError, GraphInfraError
+from dfo_apis.search.runtime.degraded_reads import (
+    fail_open_reads,
+    note_degraded_read,
+    note_lost_read,
+)
+from dfo_apis.search.runtime.errors import EngineInputError, GraphInfraError, graph_read_cut
 from dfo_apis.search.scope.axes.provider import without_uncounted_inclusive
 from dfo_apis.search.scope.axes.region import without_residuals
 from dfo_apis.search.scope.sources import read_provenances
 from dfo_apis.search.scope.tables import PartFacts, ScopeFacts
+from dfo_data_tools.datacommons.graph.errors import GraphDeadlineExceededError
 from dfo_data_tools.indexes.binding.catalogue import (
     UnitEmptied,
     scoped_reads,
@@ -626,6 +631,32 @@ def _registry_named_group(
     )
 
 
+def _note_confirmation_loss(
+    name: str, dcids: list[str], exc: BaseException, *, cut_members: set[str] | None = None
+) -> None:
+    logger.warning("resubmit lost %s for %s: %s", name, dcids, exc)
+    # The part memo checks for cuts before posted sets mark their regions degraded.
+    note_lost_read(name, exc)
+    if graph_read_cut(exc):
+        note_degraded_read(name)
+        if cut_members is not None:
+            cut_members.update(dcids)
+
+
+@contextmanager
+def _confirmation_read(
+    name: str, dcids: list[str], *, cut_members: set[str] | None = None
+) -> Generator[None]:
+    """Keep the optional metadata budget, but report a transport cut that drops membership."""
+    with fail_open_reads(name, budget_s=settings().fail_open_read_budget_s, about={"dcids": dcids}):
+        try:
+            yield
+        except GraphDeadlineExceededError as exc:
+            if not graph_read_cut(exc):
+                raise
+            _note_confirmation_loss(name, dcids, exc, cut_members=cut_members)
+
+
 def resubmit_named_groups(
     inp: ResubmitIdentityPayload, *, graph: EngineGraphClient, deadline: float | None
 ) -> tuple[NamedGroup, ...]:
@@ -750,21 +781,18 @@ def resubmit_named_groups(
     membership = shared_membership_policy()
     group_members = _policy_members(read_as_members, membership)
     member_dcids = [dcid for dcid in read_as_members if dcid not in group_members]
-    budget = settings().fail_open_read_budget_s
 
     def read_labels() -> dict[str, str] | None:
         if not read_as_members:
             return {}
-        with fail_open_reads(
-            "named group labels", budget_s=budget, about={"dcids": read_as_members}
-        ):
+        with _confirmation_read("named group labels", read_as_members):
             return graph.node_labels_batch(read_as_members)
         return None
 
     with ThreadPoolExecutor(max_workers=1, thread_name_prefix="group-labels") as pool:
         labels_read = submit_with_context(pool, read_labels)
         types: dict[str, str] | None = None
-        with fail_open_reads("named group types", budget_s=budget, about={"dcids": dcids}):
+        with _confirmation_read("named group types", dcids):
             types = {dcid: found[0] for dcid, found in graph.node_types_batch(dcids).items()}
         if types is not None and member_dcids:
             # The members read keeps the request's deadline: a large node's members took 1 to
@@ -775,8 +803,7 @@ def resubmit_named_groups(
                     member_dcids, graph=graph, membership=membership, deadline=deadline
                 )
             except GraphInfraError as exc:
-                logger.warning("resubmit dropped groups %s: members read failed: %s", dcids, exc)
-                note_lost_read("named group members", exc)
+                _note_confirmation_loss("named group members", member_dcids, exc)
                 return tuple(named)
         labels = labels_read.result()
     if types is None:
@@ -813,7 +840,11 @@ def resubmit_named_groups(
 
 
 def confirmed_named_sets(
-    recorded: Sequence[AskedSet], *, graph: EngineGraphClient, deadline: float | None
+    recorded: Sequence[AskedSet],
+    *,
+    graph: EngineGraphClient,
+    deadline: float | None,
+    cut_members: set[str] | None = None,
 ) -> list[AskedSet | None]:
     """Each set of a posted question record (`AskedQuestion.named_sets`) as the graph or the
     membership registry confirms it, in `recorded` order, `None` for one neither confirms.
@@ -830,7 +861,8 @@ def confirmed_named_sets(
     of its group, and a set posting neither a dcid nor a `group_id` drops. The reads run as
     `resubmit_named_groups` runs them: labels and types under the fail-open budget, members
     under the request's deadline, and a lost read drops the sets it covers. Each dropped set
-    is logged at info."""
+    is logged at info. `cut_members` collects the node ids a transport cut dropped
+    before the entry's read record starts."""
     confirmed: list[AskedSet | None] = [None] * len(recorded)
     by_ref: dict[str, list[int]] = {}
     for index, item in enumerate(recorded):
@@ -846,12 +878,11 @@ def confirmed_named_sets(
     dcids = sorted(by_ref)
     membership = shared_membership_policy()
     members = _policy_members(dcids, membership)
-    budget = settings().fail_open_read_budget_s
     labels: dict[str, str] | None = None
     types: dict[str, str] | None = None
-    with fail_open_reads("named set labels", budget_s=budget, about={"dcids": dcids}):
+    with _confirmation_read("named set labels", dcids, cut_members=cut_members):
         labels = graph.node_labels_batch(dcids)
-    with fail_open_reads("named set types", budget_s=budget, about={"dcids": dcids}):
+    with _confirmation_read("named set types", dcids, cut_members=cut_members):
         types = {dcid: found[0] for dcid, found in graph.node_types_batch(dcids).items()}
     if labels is None or types is None:
         return confirmed
@@ -859,8 +890,7 @@ def confirmed_named_sets(
         try:
             members |= _graph_members(rest, graph=graph, membership=membership, deadline=deadline)
         except GraphInfraError as exc:
-            logger.warning("resubmit dropped sets %s: members read failed: %s", rest, exc)
-            note_lost_read("named set members", exc)
+            _note_confirmation_loss("named set members", rest, exc, cut_members=cut_members)
     for dcid, indices in by_ref.items():
         for index in indices:
             item = recorded[index]

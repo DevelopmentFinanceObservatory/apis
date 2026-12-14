@@ -2,7 +2,7 @@
 
 `stamp()` reads an immutable snapshot without I/O and starts at most one refresh thread per
 60-second poll interval. With a catalogue, each stamp also includes the build id of the catalogue
-the calling request is bound to, and a change of the loaded build clears every registered cache.
+the calling request is bound to, and a change of the loaded build clears registered caches by default.
 A token change clears them too and marks a heap refreeze due (`dfo_data_tools.platform.runtime.heap`), so their
 frozen cycles are collected.
 Polling is request-triggered because `cpu_idle=true` starves idle loops. Requests can await `refresh_if_stale`. The default wait is 1 second.
@@ -74,7 +74,7 @@ class GraphGeneration:
         self._registry = CacheRegistry()
         # Protect refresh bookkeeping. Release before network reads and callbacks.
         self._refresh_lock = threading.Lock()
-        self._in_flight: concurrent.futures.Future[None] | None = None
+        self._in_flight: concurrent.futures.Future[bool] | None = None
         self._last_attempt_at: float | None = None
         # `stamp()` reads or replaces this snapshot in one assignment under the GIL.
         self._snapshot: _Snapshot = _Snapshot(token=None, read_at=None)
@@ -124,14 +124,29 @@ class GraphGeneration:
         with contextlib.suppress(TimeoutError):
             await asyncio.to_thread(future.result, timeout_s)
 
+    def refresh_for_swap(self, *, timeout_s: float = 1.0) -> bool:
+        """Force or join a poll on a swap thread. A retained token after a
+        failed or timed-out poll cannot authorise seeding new documents."""
+        future = self._maybe_start_refresh(now=self._clock(), force=True)
+        if future is None:
+            return False
+        try:
+            return future.result(timeout_s)
+        except TimeoutError:
+            return False
+
     def register(
         self,
         name: str,
         *,
         stats: Callable[[], Mapping[str, int]],
         clear: Callable[[], None],
+        clear_on_catalogue_swap: bool = True,
     ) -> RegistrationHandle:
-        handle = self._registry.register(name, stats=stats, clear=clear)
+        """Only bounded caches keyed and prepared by catalogue build may survive its swap."""
+        handle = self._registry.register(
+            name, stats=stats, clear=clear, clear_on_catalogue_swap=clear_on_catalogue_swap
+        )
         # Report current state without starting a refresh or staleness warning.
         snapshot = self._snapshot
         now = self._clock()
@@ -157,7 +172,7 @@ class GraphGeneration:
 
     def _maybe_start_refresh(
         self, *, now: float, force: bool
-    ) -> concurrent.futures.Future[None] | None:
+    ) -> concurrent.futures.Future[bool] | None:
         if self._source is None:
             return None
         with self._refresh_lock:
@@ -170,7 +185,7 @@ class GraphGeneration:
             )
             if not due:
                 return None
-            future: concurrent.futures.Future[None] = concurrent.futures.Future()
+            future: concurrent.futures.Future[bool] = concurrent.futures.Future()
             self._in_flight = future
             self._last_attempt_at = now
         threading.Thread(
@@ -184,26 +199,28 @@ class GraphGeneration:
     def _on_catalogue_swap(self) -> None:
         """Entries under the old build are unreachable from requests bound to the new one, so
         this clears them instead of waiting for their lifetime to end."""
-        logger.info("graph generation: origin catalogue build changed; clearing every cache")
-        self._registry.clear_all()
+        logger.info("graph generation: origin catalogue build changed; clearing caches")
+        self._registry.clear_all(catalogue_swap=True)
 
-    def _run_refresh_thread(self, future: concurrent.futures.Future[None]) -> None:
+    def _run_refresh_thread(self, future: concurrent.futures.Future[bool]) -> None:
+        success = False
         try:
-            self._run_read()
+            success = self._run_read()
         finally:
             with self._refresh_lock:
                 self._in_flight = None
-            future.set_result(None)
+            future.set_result(success)
 
-    def _run_read(self) -> None:
+    def _run_read(self) -> bool:
         assert self._source is not None
         try:
             result = self._source.read()
         except Exception as exc:
             # Contain source, authentication, and network errors on startup and refresh threads.
             self._on_read_failure(exc)
-            return
+            return False
         self._on_read_success(result)
+        return True
 
     def _on_read_success(self, result: GenerationReadResult) -> None:
         now = self._clock()

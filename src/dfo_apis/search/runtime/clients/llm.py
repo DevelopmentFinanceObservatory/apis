@@ -59,6 +59,7 @@ from dfo_apis.search.runtime.clients.llm_clients import (
 )
 from dfo_apis.search.runtime.errors import LLMInfraError, LLMOutputRefused
 from dfo_apis.search.runtime.response_cache import Lease
+from dfo_data_tools.platform.telemetry.request_metrics import timed_read
 
 if TYPE_CHECKING:
     from google import genai
@@ -391,7 +392,8 @@ async def _lead[SchemaT: BaseModel](
         token = CALL_TIMING.set(timing)
         started = asyncio.get_running_loop().time()
         try:
-            text, usage = await llm._fetch_text(prompt=prompt, config=config)
+            with timed_read("model"):
+                text, usage = await llm._fetch_text(prompt=prompt, config=config)
         except BaseException:
             await memo.abandon(lease)
             raise
@@ -552,9 +554,9 @@ class LLM:
         and text the schema cannot read raise ``LLMInfraError``. An answer the
         schema refuses on purpose raises ``LLMOutputRefused``.
         """
-        text, usage = await self._fetch_text(
-            prompt=prompt, config=self._resolve_config(system=system, schema=schema)
-        )
+        config = self._resolve_config(system=system, schema=schema)
+        with timed_read("model"):
+            text, usage = await self._fetch_text(prompt=prompt, config=config)
         return parse(text, schema, model=self._model, usage=usage), usage
 
     async def _fetch_text(

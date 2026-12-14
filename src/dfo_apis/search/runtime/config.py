@@ -143,6 +143,7 @@ class SearchSettings(BaseSettings):
 
     # -- LLM ------------------------------------------------------------
     # Concrete default ties local evaluation baselines to one model. CI pins its value.
+    stream_accepted: bool = False
     engine_model: str = "gemini-3.5-flash-lite"
 
     # The binder that reads each part's stated quantity and elects its shape

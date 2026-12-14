@@ -253,6 +253,7 @@ layers =
     client
     reads
     transport
+    read_policy
     wire
     errors | presence | read_tally | visible_arcs
 

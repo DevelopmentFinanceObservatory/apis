@@ -24,11 +24,12 @@ from __future__ import annotations
 
 import logging
 import time
-from collections.abc import Callable
-from dataclasses import dataclass
+from collections.abc import AsyncGenerator, Callable
+from contextlib import asynccontextmanager
+from dataclasses import dataclass, replace
 from typing import TYPE_CHECKING
 
-from fastapi import FastAPI
+from fastapi import FastAPI, Response
 from pydantic import field_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
@@ -64,6 +65,10 @@ class _SurfaceFlags(BaseSettings):
     presentation_surface: bool = False
     skills_surface: bool = False
     worker_surface: bool = False
+    graph_cold_on_missing: bool = False
+    warm_cold_fallback: bool = False
+    warm_before_ready: bool = False
+    startup_timings: bool = False
 
     @field_validator(
         "datasets_surface",
@@ -71,6 +76,10 @@ class _SurfaceFlags(BaseSettings):
         "presentation_surface",
         "skills_surface",
         "worker_surface",
+        "graph_cold_on_missing",
+        "warm_cold_fallback",
+        "warm_before_ready",
+        "startup_timings",
         mode="before",
     )
     @classmethod
@@ -105,6 +114,9 @@ class _Shared:
     rate_cache: RateTableCache
     datasets: DatasetsLink | None
     datasets_settings: DatasetsBuildSettings | None = None
+    graph_cold_on_missing: bool = False
+    warm_deadline: float | None = None
+    warm_before_ready: bool = False
 
 
 def _datasets_factory(shared: _Shared) -> Surface:
@@ -123,7 +135,12 @@ def _datasets_factory(shared: _Shared) -> Surface:
 def _graph_factory(shared: _Shared) -> Surface:
     from dfo_apis.graph.app import graph_surface
 
-    return graph_surface()
+    return graph_surface(
+        warm_before_ready=shared.warm_before_ready,
+        cold_on_mixer_mismatch=shared.warm_before_ready,
+        cold_on_missing=shared.graph_cold_on_missing,
+        warm_deadline=shared.warm_deadline,
+    )
 
 
 def build_presentation_surface(
@@ -205,16 +222,69 @@ def deployed_surfaces(*, datasets_settings: DatasetsBuildSettings | None = None)
     surface runs under `datasets_settings`, read from the environment when omitted."""
     rate_cache = RateTableCache()
     flags = _SurfaceFlags()
+    # Reserve the last minute of the startup probe for provisioning and required surfaces.
+    deadline = time.monotonic() + 180.0 if flags.warm_cold_fallback else None
     shared = _Shared(
         rate_cache=rate_cache,
         datasets=datasets_link() if flags.datasets_surface else None,
         datasets_settings=datasets_settings,
+        warm_before_ready=flags.warm_before_ready,
+        graph_cold_on_missing=flags.graph_cold_on_missing,
+        warm_deadline=deadline,
     )
-    surfaces = [search_surface(rate_cache=rate_cache)]
+    surfaces = [
+        search_surface(
+            rate_cache=rate_cache,
+            warm_before_ready=flags.warm_before_ready,
+            warm_deadline=deadline,
+        )
+    ]
     surfaces.extend(
         gated.factory(shared) for gated in _GATED_SURFACES if getattr(flags, gated.flag)
     )
-    return surfaces
+    return [_timed(surface) for surface in surfaces] if flags.startup_timings else surfaces
+
+
+def _timed(surface: Surface) -> Surface:
+    """Time entry only, keeping each surface's cleanup on the platform exit stack."""
+
+    @asynccontextmanager
+    async def lifespan(app: FastAPI) -> AsyncGenerator[None]:
+        assert surface.lifespan is not None
+        started = time.monotonic()
+        async with surface.lifespan(app):
+            log_event(
+                logger,
+                logging.INFO,
+                "apis_surface_started",
+                surface=surface.name,
+                duration_ms=round((time.monotonic() - started) * 1000),
+            )
+            yield
+
+    return replace(surface, lifespan=lifespan) if surface.lifespan is not None else surface
+
+
+def _install_readiness(app: FastAPI) -> None:
+    """Admit probes only inside the fully entered platform lifespan."""
+    platform_lifespan = app.router.lifespan_context
+    ready = False
+
+    @asynccontextmanager
+    async def lifespan(application: FastAPI) -> AsyncGenerator[None]:
+        nonlocal ready
+        async with platform_lifespan(application):
+            ready = True
+            try:
+                yield
+            finally:
+                ready = False
+
+    app.router.lifespan_context = lifespan
+
+    @app.get("/readyz", include_in_schema=False)
+    async def readiness() -> Response:
+        return Response(status_code=200 if ready else 503, headers={"Cache-Control": "no-store"})
 
 
 def create_app() -> FastAPI:
@@ -248,6 +318,8 @@ def create_app() -> FastAPI:
             title="DFO APIs",
             version="1.0",
         )
+        if flags.warm_before_ready:
+            _install_readiness(app)
     log_event(
         logger,
         logging.INFO,

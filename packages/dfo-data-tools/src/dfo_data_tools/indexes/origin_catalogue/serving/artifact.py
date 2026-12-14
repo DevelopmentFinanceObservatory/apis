@@ -447,6 +447,17 @@ def load_catalogue(
     """
     prefix, manifest = _read_build_manifest(base_uri, max_resident_bytes=max_resident_bytes)
     files = _read_files(prefix, manifest, ALL_FILES)
+    return _decode_catalogue(prefix, manifest, files, un_system_enabled)
+
+
+def candidate_catalogue(build: EncodedBuild, *, un_system_enabled: bool) -> CatalogueSnapshot:
+    """Decode a budget-checked candidate without moving the published pointer."""
+    return _decode_catalogue("candidate", build.manifest, dict(build.files), un_system_enabled)
+
+
+def _decode_catalogue(
+    prefix: str, manifest: CatalogueManifest, files: dict[str, bytes], un_system_enabled: bool
+) -> CatalogueSnapshot:
     # Each group's bytes leave `files` as the group is decoded, so no group's raw bytes
     # outlive its decode.
     tables = _tables_from(prefix, manifest, _take(files, FILES))

@@ -78,7 +78,7 @@ from dfo_data_tools.platform.generation.stamp import (
     GenerationStamp,
     ttu_from_stamp_key,
 )
-from dfo_data_tools.platform.runtime.request_deadline import submit_detached
+from dfo_data_tools.platform.runtime.request_deadline import bounded_deadline, submit_detached
 
 logger = logging.getLogger(__name__)
 
@@ -152,6 +152,7 @@ def _build_dc_graph_client(
     kwargs: dict[str, object] = {
         "base_url": f"{base.rstrip('/')}/core/api",
         "token": token or None,
+        "interactive_reads": True,
         "un_base_url": un_base_url,
         "un_availability": SdmxClient(base_url=un_base_url)
         if timeout is None
@@ -569,7 +570,11 @@ class LiveGraphClient:
             )
             return tuple(parse_detect_candidates(body))
         except GraphInfraError as exc:
-            logger.warning("UN System Data Commons resolve failed for %r: %s", query, exc)
+            logger.warning(
+                "UN System Data Commons resolve failed: %s (status %s)",
+                type(exc).__name__,
+                exc.upstream_status,
+            )
             return None
         except Exception:
             logger.exception("UN System Data Commons resolve raised")
@@ -593,12 +598,14 @@ class LiveGraphClient:
         max_bytes: int | None = None,
         deadline: float | None = None,
     ) -> dict[str, dict[str, list[Facet]]]:
+        # Standard retrieval requires these facets. It passes the request
+        # budget through context, and a short default would refuse the answer.
         return self._client.observation_facets_batch(
             stat_vars,
             entities,
             needs_dates or force_full_facets_var.get(),
             max_bytes=max_bytes,
-            deadline=deadline,
+            deadline=bounded_deadline(deadline),
         )
 
     def observation_read_groups(

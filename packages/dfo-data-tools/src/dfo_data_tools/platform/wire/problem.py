@@ -15,6 +15,7 @@ from typing import TYPE_CHECKING, Annotated, NamedTuple
 from pydantic import BaseModel, BeforeValidator, Field, TypeAdapter
 
 from dfo_data_tools.platform.telemetry.cloud_logging import JSON_FIELDS_ATTR
+from dfo_data_tools.platform.telemetry.request_metrics import current_metrics
 from dfo_data_tools.platform.telemetry.trace import get_trace_id
 from dfo_data_tools.platform.wire.codes import (
     CodeCatalogue,
@@ -370,6 +371,10 @@ def log_problem(
     given, with `exc`'s traceback when `spec.log_traceback` and `spec.log_event` as its
     `event` field when it names one. A spec naming no line logs nothing. The request path calls this once per classified request, and a reader that
     classifies outside a request calls it itself."""
+    if (metrics := current_metrics.get()) is not None:
+        metrics.fields["problem_code"] = spec.code
+        if spec.cause is not None:
+            metrics.fields["cause_code"] = spec.cause.code
     if spec.log is None:
         return
     exc_info = exc if spec.log_traceback else None

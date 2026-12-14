@@ -49,8 +49,8 @@ def acquire_shared(
     """Acquire the process-wide provider, building it from the environment on first use.
 
     `catalogue` is the origin catalogue the process serves: every stamp includes the build id of
-    the catalogue the calling request is bound to, and a change of the loaded build clears every
-    registered cache. Only the first caller's injected arguments apply.
+    the catalogue the calling request is bound to, and a change of the loaded build clears
+    registered caches by default. Only the first caller's injected arguments apply.
     Reference counting closes it after the last release. Build `GraphGeneration` directly for
     test-specific inputs."""
     return singleton.acquire(

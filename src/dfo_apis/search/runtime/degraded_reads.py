@@ -63,7 +63,7 @@ from contextvars import ContextVar
 from dataclasses import dataclass, field
 from typing import Final
 
-from dfo_apis.search.runtime.errors import UPSTREAM_READ_ERRORS, EngineInfraError
+from dfo_apis.search.runtime.errors import UPSTREAM_READ_ERRORS, EngineInfraError, graph_read_cut
 from dfo_data_tools.datacommons.graph.errors import (
     GraphCapExceededError,
     GraphDeadlineExceededError,
@@ -229,6 +229,10 @@ class ReadBudget:
         which deadline fired, while the exception message does not. Callers must check as the read
         ends, since checking later could classify an earlier failure as a cut. An error after
         the request deadline is not a budget timeout."""
+        # A transport cap can fire inside a longer scope. Its marker survives
+        # hand-off to a caller joining the read after its deadline.
+        if graph_read_cut(exc):
+            return True
         if not isinstance(exc, TimeoutError | GraphDeadlineExceededError):
             return False
         now = time.monotonic()
@@ -243,10 +247,9 @@ bound outside every such block."""
 
 
 def scope_budget_ran_out(exc: BaseException) -> bool:
-    """Whether `exc` is the innermost `fail_open_reads` block's budget running out
-    (`ReadBudget.ran_out`). Outside a block it is not."""
+    """Whether the graph cap or the innermost fail-open budget cut this read."""
     scope = _SCOPE.get()
-    return scope is not None and scope.ran_out(exc)
+    return graph_read_cut(exc) if scope is None else scope.ran_out(exc)
 
 
 def note_lost_read(read: str, exc: BaseException, *, cut: bool | None = None) -> None:
@@ -306,7 +309,9 @@ def fail_open_reads(
     except LOST_READ_ERRORS as exc:
         if scope.ran_out(exc):
             logger.info(
-                "%s dropped for %s: its %.1f s budget ran out: %s: %s",
+                "%s dropped for %s: graph read cut within %.1f s scope: %s: %s"
+                if graph_read_cut(exc)
+                else "%s dropped for %s: its %.1f s budget ran out: %s: %s",
                 name,
                 dict(about or {}),
                 budget_s,

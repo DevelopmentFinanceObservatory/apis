@@ -67,6 +67,7 @@ from dataclasses import asdict, dataclass
 from datetime import UTC, datetime
 from functools import cache, partial
 from importlib import resources
+from importlib.metadata import entry_points
 from pathlib import Path
 from typing import Any, Final, Protocol
 
@@ -79,6 +80,7 @@ from dfo_data_tools.datacommons.graph.client import GraphClient
 from dfo_data_tools.datacommons.graph.errors import GraphCapExceededError, GraphReadError
 from dfo_data_tools.datacommons.graph.wire.records import SubjectPage
 from dfo_data_tools.datacommons.sdmx.client import SdmxClient
+from dfo_data_tools.indexes.origin_catalogue.serving.artifact_tables import CatalogueArtifactError
 from dfo_data_tools.indexes.origin_catalogue.serving.graph_options import (
     DUPLICATE_LONE_NODE_READS_ENV,
     duplicate_lone_node_reads_from_env,
@@ -99,6 +101,7 @@ from dfo_data_tools.platform.publication.jobs import (
     read_import_key,
     release_lease,
 )
+from dfo_data_tools.platform.publication.reader_formats import check_reader_formats
 from dfo_data_tools.platform.publication.uri import (
     ArtifactUriError,
     join_uri,
@@ -299,6 +302,8 @@ class JobSettings(WithholdSettings):
         pattern=r"^projects/[^/]+/locations/[^/]+/services/[^/]+$",
         alias="DATACOMMONS_SERVICE_NAME",
     )
+    publish_documents: bool = Field(False, alias="DFO_PUBLISH_DOCUMENTS")
+    document_graph_url: str | None = Field(None, alias="GRAPH_DCP_BASE_URL")
     graph_base_url: str = Field(min_length=1, alias="DATASETS_GRAPH_BASE_URL")
     sdmx_base_url: str = Field(min_length=1, alias="DATASETS_SDMX_BASE_URL")
     search_catalogue_job: str = Field(
@@ -422,6 +427,9 @@ def _peak_rss_bytes() -> int:
     return peak if sys.platform == "darwin" else peak * 1024
 
 
+type PrepareRelease = Callable[[str, LoadedRelease], Callable[[], None]]
+
+
 def run(
     settings: JobSettings,
     *,
@@ -433,12 +441,15 @@ def run(
     wait_for_lease: bool = False,
     clock: Callable[[], float] = time.time,
     sleep: Callable[[float], None] = time.sleep,
+    prepare: PrepareRelease | None = None,
 ) -> None:
     """One tick. Every outcome it classifies, a gate finding and an unavailable dependency
     included, returns, so the process exits 0; their log lines raise the alerts. A tick that
     published starts the search catalogue job when `settings.search_catalogue_job` names one.
     With `wait_for_lease`, a tick that ends `lease_held` runs again every `_LEASE_POLL_SECONDS`
     for up to `LEASE_WAIT_SECONDS`.
+    When provided, `prepare` reads the gated release and returns its document writer.
+    The writer runs only after a final mixer revision check and before pointer publication.
     Logs `graph_release_heartbeat` last, with outcome `error` and the exception type before
     re-raising anything the tick does not classify, which fails the execution."""
     started = clock()
@@ -451,6 +462,7 @@ def run(
         graph=graph,
         sdmx=sdmx,
         declarations=declarations,
+        prepare=prepare,
         clock=clock,
         lease_until=started + wait_seconds + LEASE_TTL_SECONDS,
     )
@@ -479,6 +491,7 @@ def _run(
     declarations: Declarations,
     clock: Callable[[], float],
     lease_until: float,
+    prepare: PrepareRelease | None = None,
 ) -> _Exit:
     key: ImportKey | None = None
     try:
@@ -498,6 +511,7 @@ def _run(
                 graph=graph,
                 sdmx=sdmx,
                 declarations=declarations,
+                prepare=prepare,
                 clock=clock,
                 lease_until=lease_until,
             )
@@ -526,6 +540,7 @@ def _tick(
     declarations: Declarations,
     clock: Callable[[], float],
     lease_until: float,
+    prepare: PrepareRelease | None = None,
 ) -> _Exit:
     if key.lock_owner is not None:
         return _skipped("ingestion_lock_held")
@@ -598,6 +613,7 @@ def _tick(
                 graph=graph,
                 sdmx=sdmx,
                 declarations=declarations,
+                prepare=prepare,
                 clock=clock,
             )
             # Pruning runs under the lease, so no publish can reuse a part it is deleting.
@@ -676,6 +692,7 @@ def _build(
     sdmx: SeriesReader,
     declarations: Declarations,
     clock: Callable[[], float],
+    prepare: PrepareRelease | None = None,
 ) -> _Exit:
     """Steps 5 to 7, with the lease. The event that ends the build includes each phase's wall
     time and peak RSS."""
@@ -693,6 +710,7 @@ def _build(
             graph=graph,
             sdmx=sdmx,
             declarations=declarations,
+            prepare=prepare,
             clock=clock,
         )
     except Unavailable as exc:
@@ -714,6 +732,7 @@ def _build_phases(
     sdmx: SeriesReader,
     declarations: Declarations,
     clock: Callable[[], float],
+    prepare: PrepareRelease | None = None,
 ) -> _Exit:
     root = settings.release_uri
     read_at = datetime.fromtimestamp(clock(), UTC)
@@ -787,10 +806,38 @@ def _build_phases(
         if gate.unavailable:
             raise Unavailable(*gate.unavailable)
 
+        manifest = _manifest(inputs, key, staged, ingested=ingested, read_at=read_at, gate=gate)
+        if prepare is not None:
+            # Give the application the gated release without moving the pointer. The
+            # staged files already have their final names, so open_release maps them in place.
+            try:
+                with (
+                    phases("prepare"),
+                    _needs(Dependency.BUCKET, *_BUCKET_ERRORS, CatalogueArtifactError),
+                    _needs(Dependency.MIXER, *_MIXER_ERRORS, TimeoutError),
+                ):
+                    local = Path(scratch).resolve().as_uri()
+                    path = manifest_uri(local, manifest.release_id)
+                    if not write_uri_bytes_if_unchanged(
+                        path, manifest.to_json(), expected_generation=None
+                    ):
+                        raise RuntimeError("The staging manifest already exists")
+                    write_documents = prepare(
+                        root, open_release(local, local_dir=staging, release_id=manifest.release_id)
+                    )
+            except Unavailable as exc:
+                if (moved := _serving_moved(admin, inputs, pending=exc)) is not None:
+                    return moved
+                raise
+            if (moved := _serving_moved(admin, inputs)) is not None:
+                return moved
+            with _needs(Dependency.BUCKET, *_BUCKET_ERRORS):
+                write_documents()
+
         return _publish(
             root,
             inputs,
-            _manifest(inputs, key, staged, ingested=ingested, read_at=read_at, gate=gate),
+            manifest,
             staged=staged,
             pointer=pointer,
             generation=generation,
@@ -1066,7 +1113,7 @@ def _unavailable(exc: Unavailable) -> _Exit:
     return _Exit("unavailable", failed=True)
 
 
-def main(argv: Sequence[str] | None = None) -> None:
+def main(argv: Sequence[str] | None = None, *, prepare: PrepareRelease | None = None) -> None:
     parser = argparse.ArgumentParser(prog="python -m dfo_data_tools.release.jobs.job")
     parser.add_argument(
         "--local-dir",
@@ -1079,9 +1126,15 @@ def main(argv: Sequence[str] | None = None) -> None:
         help=f"while another run holds the lease, try again for up to {LEASE_WAIT_SECONDS:.0f}s",
     )
     args = parser.parse_args(argv)
+    check_reader_formats()
     logging.basicConfig(level=logging.INFO)
     overrides = {"release_uri": args.local_dir.resolve().as_uri()} if args.local_dir else {}
     settings = JobSettings(**overrides)
+    if settings.publish_documents and prepare is None:
+        if (settings.document_graph_url or "").rstrip("/") != settings.graph_base_url.rstrip("/"):
+            raise ValueError("Graph documents and release job must use the same mixer")
+        (provider,) = entry_points(group="dfo.release", name="prepare")
+        prepare = provider.load()
     declarations = release_declarations(settings)
 
     from google.cloud import spanner
@@ -1110,6 +1163,7 @@ def main(argv: Sequence[str] | None = None) -> None:
             sdmx=sdmx,
             declarations=declarations,
             wait_for_lease=args.wait_for_lease,
+            prepare=prepare,
         )
 
 

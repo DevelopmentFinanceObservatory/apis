@@ -55,8 +55,13 @@ class _PlatformSettings(BaseSettings):
 
     model_config = SettingsConfigDict(env_prefix="DFO_")
 
+    request_metrics: bool = False
     cors_origins: str = ""
     executor_max_workers: int = Field(default=32, ge=1)
+
+
+def request_metrics_enabled() -> bool:
+    return _PlatformSettings().request_metrics
 
 
 def parse_cors_origins() -> list[str]:

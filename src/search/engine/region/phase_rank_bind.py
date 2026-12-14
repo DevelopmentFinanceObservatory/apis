@@ -213,10 +213,16 @@ from dfo_apis.search.runtime.degraded_reads import (
     DegradedReads,
     carry,
     note_degraded_read,
+    note_lost_read,
     note_words_read,
     recording_degraded_reads,
 )
-from dfo_apis.search.runtime.errors import GraphInfraError, LLMOutputRefused, RoleSignatureError
+from dfo_apis.search.runtime.errors import (
+    GraphInfraError,
+    LLMOutputRefused,
+    RoleSignatureError,
+    graph_read_cut,
+)
 from dfo_apis.search.scope.axes.basis import entry_measure
 from dfo_apis.search.scope.sources import SourceScope
 from dfo_data_tools.indexes.binding.catalogue import current_catalogue
@@ -423,6 +429,8 @@ async def _read_denominators(state: ResolveState, shapes: list[ShapeDraft]) -> N
         logger.warning(
             "denominator read failed; the quantity read lists no denominator", exc_info=True
         )
+        if graph_read_cut(exc):
+            note_lost_read("quantity denominators", exc)
         state.denominator_reads = {}
         state.denominator_read_failure = exc
         return

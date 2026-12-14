@@ -42,6 +42,7 @@ from typing import Final
 
 from dfo_data_tools.indexes.binding.release import URI_ENV_VAR, release_uri
 from dfo_data_tools.platform.publication.jobs import emit
+from dfo_data_tools.platform.publication.reader_formats import check_reader_formats
 from dfo_data_tools.release.format import (
     FORMAT,
     LoadedRelease,
@@ -70,6 +71,9 @@ def main() -> int:
         )
         return NO_URI
     try:
+        # Pinning a release can waive the builder input check. The candidate
+        # must still read the pointer paths selected by the stack.
+        check_reader_formats()
         pointer = read_pointer(uri)
         if pointer is None:
             emit(

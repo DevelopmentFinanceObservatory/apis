@@ -24,7 +24,8 @@ import concurrent.futures
 import logging
 import threading
 import time
-from collections.abc import Callable
+from collections.abc import Callable, Generator
+from contextlib import contextmanager
 from dataclasses import dataclass
 
 from pydantic import Field
@@ -118,6 +119,7 @@ class CatalogueService:
         self._load_lock = threading.Lock()
         self._in_flight: concurrent.futures.Future[None] | None = None
         self._consecutive_failures = 0
+        self._serve_callbacks: tuple[Callable[[Catalogue], None], ...] = ()
         self._swap_callbacks: list[Callable[[], None]] = []
         # Read lock-free, since the GIL makes this reference's assignment and read atomic.
         self._loaded = _Loaded(snapshot=self._loader(artifact_uri), checked_at=clock())
@@ -140,6 +142,31 @@ class CatalogueService:
         build never reads or writes another build's entries, a swap
         mid-request included."""
         return current_build_id(default=self.loaded_build_id)
+
+    @contextmanager
+    def hold_for_release_swap(self) -> Generator[None]:
+        """Keep the local catalogue fixed until the release pointer flips.
+
+        A release guard may already have locked the Datasets ledger. Never wait here
+        for a catalogue load that might be blocked on remote I/O.
+        """
+        if not self._load_lock.acquire(blocking=False):
+            raise RuntimeError("Catalogue reload in progress, retry release swap")
+        try:
+            yield
+        finally:
+            self._load_lock.release()
+
+    def before_serve(self, callback: Callable[[Catalogue], None]) -> Callable[[], None]:
+        """Run before a changed build becomes visible. A failure keeps the last good build."""
+        with self._refresh_lock:
+            self._serve_callbacks = (*self._serve_callbacks, callback)
+
+        def unregister() -> None:
+            with self._refresh_lock:
+                self._serve_callbacks = tuple(c for c in self._serve_callbacks if c is not callback)
+
+        return unregister
 
     def on_swap(self, callback: Callable[[], None]) -> None:
         """Runs `callback` on the reloading thread after each change of the
@@ -199,6 +226,11 @@ class CatalogueService:
                 self._loaded = _Loaded(snapshot=old, checked_at=self._clock())
                 return old
             loaded = self._loader(self._artifact_uri)
+            if loaded.build_id != old.build_id:
+                with self._refresh_lock:
+                    callbacks = self._serve_callbacks
+                for callback in callbacks:
+                    callback(loaded)
             self._loaded = _Loaded(snapshot=loaded, checked_at=self._clock())
         old_build_id, old_built_at = old.build_id, old.built_at
         # The replaced build's cycles are collectable once this frame drops it.

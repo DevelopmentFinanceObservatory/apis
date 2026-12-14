@@ -47,6 +47,7 @@ from typing import TYPE_CHECKING, Any
 from dfo_apis.stores.dataset_records.snapshot import ManifestFacts
 from dfo_data_tools.materialise.run.served_rows import bare_stat_var_ref
 from dfo_data_tools.platform.telemetry.cloud_logging import JSON_FIELDS_ATTR
+from dfo_data_tools.platform.telemetry.request_metrics import current_metrics
 from dfo_data_tools.platform.telemetry.trace import get_trace_id
 from dfo_data_tools.platform.wire.caller import current_delivery_identity
 
@@ -201,6 +202,15 @@ def record_file(stored: StoredVersion, location: StoredArtifactLocation) -> None
     delivery = _current.get()
     if delivery is None:
         return
+    if (metrics := current_metrics.get()) is not None:
+        metrics.fields.update(
+            file_subject=stored.subject_id,
+            file_version=stored.content_version,
+            xlsx=location.rendering.get("format") == "xlsx",
+            bundle=location.rendering.get("bundle") is True,
+        )
+        if isinstance(stored.base_content_version, str):
+            metrics.fields["base_version"] = stored.base_content_version
     delivery.rows_served = _file_rows(location.rendering, rows=delivery.rows_available)
 
 

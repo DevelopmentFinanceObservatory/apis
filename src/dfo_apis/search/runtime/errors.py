@@ -12,6 +12,7 @@ HTTP error bodies use the shared RFC 9457 `ProblemDetails` type from
 from __future__ import annotations
 
 import logging
+from typing import TypeGuard
 
 from fastapi.exceptions import RequestValidationError
 
@@ -125,7 +126,7 @@ def classify_refusal(exc: BaseException) -> ProblemSpec | None:
             log=f"Rate table refusal {exc.code}: {exc.detail}",
             log_level=logging.WARNING,
         )
-    if isinstance(exc, EngineInfraError):
+    if isinstance(exc, EngineInfraError) or graph_read_cut(exc):
         # Upstream 4xx responses (e.g. graph returned 404) map to 502 Bad Gateway
         # so callers can distinguish client-side upstream errors from transient failures.
         upstream_status = getattr(exc, "upstream_status", None)
@@ -224,6 +225,21 @@ class GraphDeadlineFailure(GraphInfraError, graph_errors.GraphDeadlineExceededEr
     def __init__(self, *args: object, upstream_status: int | None = None) -> None:
         Exception.__init__(self, *args)
         self.upstream_status = upstream_status
+
+    @classmethod
+    def from_cut(cls, exc: graph_errors.GraphDeadlineExceededError) -> GraphDeadlineFailure:
+        """Report a data-tools read cut as a Search infrastructure failure."""
+        if isinstance(exc, cls):
+            return exc
+        failure = cls(str(exc), upstream_status=exc.upstream_status)
+        failure.read_budget_exhausted = True
+        failure.__cause__ = exc
+        return failure
+
+
+def graph_read_cut(exc: BaseException) -> TypeGuard[graph_errors.GraphDeadlineExceededError]:
+    """Whether the transport cut the read before the caller's deadline."""
+    return isinstance(exc, graph_errors.GraphDeadlineExceededError) and exc.read_budget_exhausted
 
 
 class RoleNotDeclaredError(Exception):

@@ -16,8 +16,9 @@ from datetime import datetime
 from typing import Any, Final, NamedTuple
 
 from dfo_data_tools.platform.publication.jobs import Ingestion
+from dfo_data_tools.platform.publication.reader_formats import CATALOGUE_FORMAT
 
-CATALOGUE_FORMAT_VERSION: Final[int] = 8
+CATALOGUE_FORMAT_VERSION: Final[int] = CATALOGUE_FORMAT
 """The on-disk shape: file names, Parquet schemas and manifest fields. Every
 artifact lives under its format's own root, so a change to this number
 starts a new, empty root that the next job run fills, and the loader refuses

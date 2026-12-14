@@ -220,6 +220,7 @@ from dfo_apis.graph.schema.node_view_models import SchemaNodeView
 from dfo_apis.graph.schema.origin_usage import OriginUsageKey, UsageOrigin, build_origin_usage
 from dfo_apis.graph.schema.schema_check import SchemaLookup, check_rows, plan_reads
 from dfo_apis.graph.schema.schema_document import (
+    Schema,
     SchemaListingTruncatedError,
     SchemaNoDfoDeclarationError,
     build_schema,
@@ -465,7 +466,8 @@ def new_schema_cache[K, V](
     `SCHEMA_FLIGHT_TIMEOUT_SECONDS`, with a key that includes `generation`'s stamp and entry
     lifetimes measured on `clock`. `GraphDeps.schema` has two, so a request stamped with an
     unknown generation keeps the entry of the known one, `GraphDeps.dataset_usage` caches
-    one, the UN terms cache one, and `GraphDeps.origin_usage` two, one per origin."""
+    one per catalogue, the UN terms cache one, and `GraphDeps.origin_usage` two per
+    catalogue, one per origin. Warm swaps keep two catalogues of usage documents."""
     return SingleFlightCache(
         maxsize=entries,
         flight_timeout_s=SCHEMA_FLIGHT_TIMEOUT_SECONDS,
@@ -557,6 +559,11 @@ def _build_entry(
         if generation is None:
             raise
         return RefusedSchema(error=partial(SchemaNoDfoDeclarationError, exc.node_count))
+    return freeze_schema(schema)
+
+
+def freeze_schema(schema: Schema) -> FrozenSchema:
+    """Prepare identical responses and validation lookups from live and published schemas."""
     started = time.monotonic()
     document = freeze(schema.document)
     document_at = time.monotonic()

@@ -709,18 +709,28 @@ def _with_confirmed_sets(
     *,
     graph: EngineGraphClient,
     deadline: float | None,
-) -> DatasetResubmitInput:
+) -> tuple[DatasetResubmitInput, set[int]]:
     """`inp` with each of its recorded sets, `posted` in entry order (`_posted_sets`), as the
     graph or the membership registry confirms it, and any other dropped
     (`resubmit_request.confirmed_named_sets`), in one read for the whole request."""
-    confirmed = iter(confirmed_named_sets(posted, graph=graph, deadline=deadline))
+    # Confirmation precedes per-region read records. Mark each affected entry
+    # when a membership read fails so both buffered and streamed answers report it.
+    cut_members: set[str] = set()
+    degraded: set[int] = set()
+    confirmed = iter(
+        confirmed_named_sets(posted, graph=graph, deadline=deadline, cut_members=cut_members)
+    )
 
     def keep_confirmed(_pointer: str, question: AskedQuestion) -> AskedQuestion:
+        if any(item.group.ref in cut_members for item in question.named_sets):
+            degraded.add(index)
         kept = [held for _ in question.named_sets if (held := next(confirmed)) is not None]
         return question.model_copy(update={"named_sets": kept})
 
-    entries = [_with_questions(entry, i, keep_confirmed) for i, entry in enumerate(inp.entries)]
-    return inp.model_copy(update={"entries": entries})
+    entries = []
+    for index, entry in enumerate(inp.entries):
+        entries.append(_with_questions(entry, index, keep_confirmed))
+    return inp.model_copy(update={"entries": entries}), degraded
 
 
 def _placeholder_region(entry: ResubmitPlaceholderEntry, index: int) -> RegionResult:
@@ -806,8 +816,9 @@ async def handle(
         elif isinstance(entry, ResubmitCandidatesEntry):
             check_candidates_ceiling(entry, index=i)
     # Question records refuse before any task starts, and their sets are confirmed once.
+    degraded_sets: set[int] = set()
     if posted_sets := _posted_sets(inp):
-        inp = await asyncio.to_thread(
+        inp, degraded_sets = await asyncio.to_thread(
             _with_confirmed_sets, inp, posted_sets, graph=graph, deadline=params.deadline
         )
     # A choice region includes its entry's origin as the confirmed sets left it.
@@ -1156,6 +1167,8 @@ async def handle(
         operations = (
             entry.part.operations if isinstance(entry, ResubmitParsedEntry) else entry.operations
         )
+        if i in degraded_sets:
+            region = dataclasses.replace(region, degraded=True)
         regions.append(with_runnable_operations(region, operations))
 
     # Resubmit closures create tasks on the event loop. Placeholders have none.
