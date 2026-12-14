@@ -1,6 +1,6 @@
 # Step 1 · Durable answer memo
 
-**14 December 2026 · Merged into v2. Offline replay passed after repair. Live lookup p95 failed at 122.844 ms. The memo is off.** [APIs #806](https://github.com/DevelopmentFinanceObservatory/apis/pull/806) merged at [`ed8ef2682`](https://github.com/DevelopmentFinanceObservatory/apis/commit/ed8ef268232d84dcdf598de039c1d4a58045265d). This commit includes the [rollback fix](https://github.com/DevelopmentFinanceObservatory/apis/pull/807) and [fixture rehearsal](https://github.com/DevelopmentFinanceObservatory/apis/pull/808). The memo remains off by default. There is no gate merge into dev or production activation.
+**14 December 2026 · Merged into v2. Offline replay passed after repair. Two live comparisons failed. [Step 1 is stopped](#second-live-comparison-and-stop-on-14-december) with the memo off.** [APIs #806](https://github.com/DevelopmentFinanceObservatory/apis/pull/806) merged at [`ed8ef2682`](https://github.com/DevelopmentFinanceObservatory/apis/commit/ed8ef268232d84dcdf598de039c1d4a58045265d). This commit includes the [rollback fix](https://github.com/DevelopmentFinanceObservatory/apis/pull/807) and [fixture rehearsal](https://github.com/DevelopmentFinanceObservatory/apis/pull/808). The memo remains off by default. There is no gate merge into dev or production activation.
 
 The PR opened at 07:41 UTC and merged at 09:17 UTC. That interval measures PR turnaround only. [Section 15](../07-migration.md#15-the-plan-at-the-teams-measured-pace) estimated 0.2 to 0.7 full-time weeks for the implementation at team pace. Record the deployment and observation intervals separately when the gate closes.
 
@@ -145,7 +145,7 @@ Of 1,031 attempts, 367 took at least 20 ms. Hits had median 28.502 ms and p95 76
 
 A separate one-CPU job ran 60 synthetic misses per concurrency level through the deployed adapter. P95 was 16.947 ms for one, 24.853 ms for two and 50.739 ms for six. With the same driver, 20 timed synthetic 128 KiB reads had median 42.577 ms in a PostgreSQL array versus 5.404 ms as scalar bytes. At 32 KiB the medians were 13.294 and 4.467 ms. Test ordered scalar rows while preserving a single snapshot, purge fencing and provider checks. These diagnostics do not establish the full cause or a passing repair.
 
-### Shutdown and remaining checks
+### First shutdown and remaining checks
 
 Revision `00004-tnh` received all traffic with the setting removed. The enabled revision retired. Four probes passed and two resolves logged no memo lookup. The 265 answers and 655 readings each had a seven-day lifetime. The other two rows held model metadata. After drain the operator expired all 922 test rows early and removed the two finished test operations. The deployed age-operations job ran with the memo off. An independent count found zero memo rows, operations and export claims. This tests early expiry, not a seven-day wait.
 
@@ -153,8 +153,56 @@ All six schedules are paused. Both minimums are zero. At 15:54 UTC Cloud Monitor
 
 Jorge owns disposal. Protected storage still incurs charges. Two successful automated backups were visible on 14 December. Retention is seven backups by count and seven days of transaction logs. Do not assign a calendar deletion date to a backup while SQL is stopped. Catalogue buckets have seven-day soft deletion, pinned artefacts 90 days and working artefacts none. Dedicated and default logging retention is 14 and 30 days respectively. Provider traces, query result expiry and final billed spend have not been independently reconciled.
 
-[Draft repair #824](https://github.com/DevelopmentFinanceObservatory/apis/pull/824) returns ordered scalar payloads. At `0a5b28600`, 70 focused tests passed including live local PostgreSQL. Alternating the old and new adapters for 40 timed reads each on PostgreSQL 16 reduced the median for a synthetic 128 KiB payload from 19.040 to 2.066 ms. Empty lookups measured 0.998 and 1.020 ms. No deployed result exists for the change.
+[Repair #824](https://github.com/DevelopmentFinanceObservatory/apis/pull/824) returns ordered scalar payloads. At `0a5b28600`, 70 focused tests passed including live local PostgreSQL. Alternating the old and new adapters for 40 timed reads each on PostgreSQL 16 reduced the median for a synthetic 128 KiB payload from 19.040 to 2.066 ms. Empty lookups measured 0.998 and 1.020 ms. The second comparison below measures the deployed change.
 
 In 60 local synthetic 128 KiB reads at six concurrent requests, p95 fell from 109.42 to 7.51 ms and timeouts from 11 to zero. With three hits submitted before three misses per batch, p95 across 60 misses fell from 56.68 to 5.40 ms. Pure miss p95 was 4.06 and 4.27 ms. This shows how large hits can delay unrelated reads. In the live enabled run Cloud SQL CPU averaged 8.53% across the 13 minute samples ending 15:20–15:32 UTC and peaked at 9.10%. The local test does not include Cloud SQL latency, application work or writes.
 
-Before another live attempt, check contention and timeout behaviour locally. Repeat the paired run on the repaired tree and retain the same threshold, including faults. Stop with the owner on a second failure. A controlled same-content and changed-content drill still needs compatible approved releases on a surviving instance. The setting rollback does not cover the separate reviewed push through the deployment workflow. Retain the migrations and guard checks, and run both bank comparisons. The owner deferred the dev merge. Recheck v1 against the proposed merge tree with all settings off when that decision changes. Production activation requires separate approval.
+The first comparison called for a second paired run with the same threshold, including faults. A controlled same-content and changed-content drill still needs compatible approved releases on a surviving instance. The setting rollback does not cover the separate reviewed push through the deployment workflow. Retain the migrations and guard checks, and run both bank comparisons. The owner deferred the dev merge. Recheck v1 against the proposed merge tree with all settings off when that decision changes. Production activation requires separate approval.
+
+## Second live comparison and stop on 14 December
+
+[APIs #824](https://github.com/DevelopmentFinanceObservatory/apis/pull/824) merged into v2 at [`8b49a9285`](https://github.com/DevelopmentFinanceObservatory/apis/commit/8b49a9285714af868f9b832ea7cd1003aed5dd4e). Its tree matched the reviewed head. [PR CI](https://github.com/DevelopmentFinanceObservatory/apis/actions/runs/49328854250), [push CI](https://github.com/DevelopmentFinanceObservatory/apis/actions/runs/49331445502), [migrations](https://github.com/DevelopmentFinanceObservatory/apis/actions/runs/49331445578), [fixture rehearsal](https://github.com/DevelopmentFinanceObservatory/apis/actions/runs/49331445632) and [deployment](https://github.com/DevelopmentFinanceObservatory/apis/actions/runs/49331445570) passed. The API, worker and maintenance job used that commit.
+
+**Stop under section 8 of [08](../08-implementation.md).** Lookup p95 exceeded the 20 ms limit twice. The second result was 209.982 ms. Leave the memo off. No gate tag, dev merge, production activation or further gate attempt. The owner needs to re-scope the work before it continues.
+
+### Evidence
+
+The Step 0 archive passed `python -m search.eval.bank_cli replay` with 645 matching answers and zero degraded results per run. With the memo off the seed was 0. With it on the seed was 987654 and 348 warm hits were verified. Both dev `3abe1edd0` and preview tree `079b7ed75a7239bf5e4d85413e0808899958ba50` passed the same off check under their frozen lockfiles. The preview came from `git merge-tree --write-tree` and did not update either branch. Repeat this proof if the proposed tree changes.
+
+The exact workload checksum above matched after reconstruction. Each arm ran with six requests in flight at most, the same order and the same two public preflight requests after four probes. Both preflight lookups on the enabled revision timed out. The published pointers and dev mixer were unchanged. There were no serving-instance swaps during measurement. Both arms sent 731 JSON and 422 streaming requests. All HTTP statuses were 200 and all streams ended in done. As before, 33 buffered replies in each arm fell outside the narrow client resolution check. The measurements below use the application outcome rules in `scripts/step_one_weekly.sql` and UTC windows padded one second at each end.
+
+| Measure | Off · 00007-z2d | On · 00008-p84 |
+| --- | ---: | ---: |
+| Window | 16:38:05.258861–16:51:46.778733 | 16:55:18.882004–17:09:34.672874 |
+| Routed / recorded | 1,153 / 1,153 | 1,153 / 1,153 |
+| Application errors | 1 timeout | 0 |
+| Application p95, all / successful (ms) | 11,427 / 11,412 | 11,216 / 11,216 |
+| Client p95, all (ms) | 11,864 | 11,610 |
+| Reported input / output tokens | 6,980,308 / 229,703 | 7,264,594 / 243,178 |
+| Jev input / output tokens | 9,907,081 / 2,049,744 | 10,166,456 / 2,103,571 |
+| Uncounted calls | 88 | 106 |
+
+No application row lacked an input count. Decision token counts were unavailable. Reported token use increased. This paired sample establishes neither total spend nor the original production hit rate.
+
+| Instance | Timed | Hits | Misses | Read faults | Write faults | Backoff | Lookup p95 (ms) |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| A | 254 | 17 | 177 | 60 | 44 | 41 | 206.699 |
+| B | 213 | 32 | 147 | 34 | 11 | 23 | 195.076 |
+| C | 115 | 2 | 90 | 23 | 18 | 18 | 667.370 |
+| D | 44 | 6 | 34 | 4 | 2 | 6 | 101.567 |
+| E | 57 | 3 | 38 | 16 | 9 | 18 | 405.323 |
+| F | 221 | 20 | 170 | 31 | 17 | 25 | 128.161 |
+| G | 91 | 2 | 65 | 24 | 13 | 27 | 275.656 |
+| Total | 995 | 82 | 721 | 192 | 114 | 158 | 209.982 |
+
+Seven process IDs served requests across the window, including autoscaling starts. Of 995 attempts, 398 took at least 20 ms. Hit median fell from 28.502 to 12.235 ms. Hit p95 was 54.479 ms and miss p95 was 85.626 ms. Every read fault took at least 100 ms. Fault p95 was 708.838 ms. The SQL CPU samples from 16:56 through 17:09 peaked at 8.37%. The existing logs do not distinguish executor wait, database connection time, query time and event-loop delay. The comparison does not isolate a cause.
+
+### Release and rollback coverage
+
+All 18 local release-view and key checks passed. In v2 job `dfo-v2-step1-swaps-fgkb5`, the rehearsal image for this commit loaded four fixture publications using one ReleaseService and one memo in one process. It reused the answer and extraction on equivalent republication, missed on a changed origin view, then missed on a changed mixer token with identical views. All three swaps passed. This used fixture storage inside the job. The serving API and Cloud SQL still lack a controlled live release transition. Dev publications were left untouched.
+
+The flag rollback sent all traffic to `00009-87m` and retired the enabled revision. Four probes and two public resolves passed with no memo reads. A reviewed rollback push through `deploy.yml` remains outstanding. The 236 answers and 595 readings had seven-day lifetimes. Two model metadata rows brought the count to 833. Early expiry followed by the deployed age-operations job cleared them all. The operator cancelled an unclaimed startup sweep after checking its timestamps and empty task queue. The counts then showed zero memo rows, operations and claims.
+
+A second count after the shutdown revisions started still showed zero memo rows, operations and claims. All six schedules were paused, both service minimums were set to zero, all five temporary mixer grants were removed and both v2 provider versions were disabled. The operator deleted the temporary jobs, local workload, request records and used plans. Cloud SQL reported STOPPED with activation policy NEVER. Protected storage and two backups remain with Jorge for disposal. The retention and cost qualifications above still apply.
+
+Cloud Monitoring showed zero active and zero idle instances on the worker at 17:25 UTC and the API at 17:31 UTC.
