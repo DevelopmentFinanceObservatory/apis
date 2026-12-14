@@ -407,10 +407,47 @@ and the remaining required checks passed. The squash merge on 14 December
 has the same Git tree as the reviewed head `eb5a9d2fc`. This verifies the
 merge. Deployment and feature rollout require separate evidence.
 
+### Thin rehearsal on 14 December 2026
+
+Jorge Rivera with Codex resumed the rehearsal after the Search move.
+[APIs #808](https://github.com/DevelopmentFinanceObservatory/apis/pull/808)
+starts from `fef777685`. The client sends “population of Kenya” to
+Search. Datasets receives the existing v1 ID and definition, returns one
+version and serves the Parquet file. The client verifies its digest and
+selects the series from the rows. Presentation returns a line chart whose
+provenance must name that version. Each of the 65 points from 1960 through
+2024 must equal the synthetic input. The fixtures replace the model and
+upstream data. The stores disappear on exit. No new ID persists.
+
+[Infra #322](https://github.com/DevelopmentFinanceObservatory/infra/pull/322)
+at `a82569f86` defines the isolated job and registry. The new project
+has a separate state bucket. The job has no public endpoint and its
+runtime account has no project roles. Terraform reported no drift after
+the two bootstrap applies. No production data was copied.
+
+The Linux image passed with networking disabled. The same image passed
+in Cloud Run in execution `v2-rehearsal-m5pg9`. Its digest was
+`sha256:f3e9c96b269e34879a13a74e40812108a370ac8e6ffe720a8a29656be90a9d6c`.
+The bootstrap used the fixture and Dockerfile from `23fee49fc` over the
+v2 base. These are single in-process measurements through the payload.
+They exclude browser paint and container startup.
+
+| Run | Search | Version | Parquet | Chart | Total |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| Linux container | 228.7 ms | 123.1 ms | 23.2 ms | 31.1 ms | 406.1 ms |
+| Cloud Run bootstrap | 497.7 ms | 140.3 ms | 47 ms | 55 ms | 740 ms |
+
+The protected consumer branches started at
+[ai `e0a0626`](https://github.com/DevelopmentFinanceObservatory/ai/pull/498),
+[website `1a1aab3`](https://github.com/DevelopmentFinanceObservatory/website/pull/422)
+and [sdk `286e347`](https://github.com/DevelopmentFinanceObservatory/sdk/pull/87).
+These links track CI setup. No consumer deployment ran in the fixture job.
+
 ### Remaining gate
 
-No v2 environment gate or tag. After the Search move and environment setup,
-rehearse one question through a version to a chart on isolated fixtures.
+No full environment gate or tag. Step 1 still needs the deployed API,
+worker, isolated stores and a production-sized comparison. The fixture
+job cannot measure cross-instance memo hits or database latency.
 Run the weekly traffic comparison, client timings including chart paint,
 worker and inline comparison, memory sweep, pinned registry count, and
 rollout checks above. Record the deployed commits and results here before
