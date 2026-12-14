@@ -56,7 +56,6 @@ from dfo_apis.stores.specs.errors import (
     SpecRegistryStoreError,
 )
 from dfo_apis.stores.specs.identity import recompute_identity
-from dfo_apis.stores.specs.registry import LiveSpecRegistry
 from dfo_apis.stores.specs.v2 import prepare_definition
 from dfo_apis.v2 import builds
 from dfo_apis.v2 import datasets as datasets_routes
@@ -497,17 +496,17 @@ def _raise(exc: Exception):
     ("target", "exc", "code"),
     [
         (
-            (LiveSpecRegistry, "register_definition"),
+            (builds, "store_v2_definition"),
             IdentityQuarantined(subject_id="spec", id_kind="spec"),
             "identity_quarantined",
         ),
         (
-            (LiveSpecRegistry, "register_definition"),
+            (builds, "store_v2_definition"),
             IdentityCollision(subject_id="spec"),
             "identity_quarantined",
         ),
         (
-            (LiveSpecRegistry, "register_definition"),
+            (builds, "store_v2_definition"),
             SpecRegistryStoreError("store down"),
             "service_unavailable",
         ),
