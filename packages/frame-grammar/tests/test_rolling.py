@@ -1,7 +1,7 @@
 """Runs `dfo_frame_grammar.rolling` against its recorded vectors, shipped as
 package data at `src/dfo_frame_grammar/vectors/rolling/rolling-vectors.json`
 (see the README beside it for the record format), and checks what a JSON
-vector cannot spell: series keys that are not strings, and the package-root
+vector cannot spell: keys that are not strings, and the package-root
 exports.
 """
 
@@ -59,7 +59,7 @@ def test_suite_meets_its_floor_and_names_each_vector_once() -> None:
 
 def test_vectors_were_recorded_under_the_current_anchor_rule() -> None:
     """The half rule and its name move together, and the recorded vectors
-    state the rule they hold for."""
+    state which rule they test."""
     assert _VECTORS["anchor_rule"] == ANCHOR_RULE == "half1"
     assert Fraction(1, 2) == ANCHOR_SHARE
 
@@ -96,7 +96,7 @@ def test_shift_period_takes_an_int_offset_only(offset: object) -> None:
 
 
 def test_series_keys_may_be_any_hashable_and_come_back_unchanged() -> None:
-    """A frame's series key is a tuple of coordinate values."""
+    """A tuple of coordinate values identifies a group of rows."""
     eth = ("country/ETH", "dcid:Amount")
     ken = ("country/KEN", "dcid:Amount")
     anchor = latest_anchor(

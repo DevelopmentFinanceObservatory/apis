@@ -1,6 +1,6 @@
 """Replay every rule vector through a reference implementation of its rule.
 
-The rules are stated in `dfo_client_contract/rules/README.md`; each function
+The rules are stated in `dfo_client_contract/rules/README.md`. Each function
 here is the shortest faithful reading of one of them, so a vector that
 disagrees with its rule fails here before a client replays it.
 """
@@ -30,10 +30,10 @@ _ENTRY = re.compile(r'([A-Za-z0-9_-]+)[ \t]*=[ \t]*"([^"\\\x00-\x1f\x7f]*)"')
 _MAJOR_MINOR = re.compile(r"([0-9]+)\.([0-9]+)")
 _SECONDS = re.compile(r"[0-9]+(?:\.[0-9]+)?")
 _COUNT = re.compile(r"[0-9]+")
-# Each call's own timeout, in seconds, when no source sets one; None is no bound.
+# Default timeout in seconds for a call without a source override. None means unlimited.
 _CALL_TIMEOUTS: dict[str, float | None] = {"search": 60, "fetch": None}
 _DEFAULT_RETRIES = 2
-# An artifact or a manifest by the cache-layout rule, the entries the legacy
+# A file or manifest under the cache-layout rule, the entries the legacy
 # directory serves.
 _CACHE_ENTRY = re.compile(
     r"files/sha256/[0-9a-f]{64}"
@@ -208,7 +208,7 @@ def resolve_limit(vector: dict[str, Any]) -> tuple[str, float | None]:
     variable = vector["variable"]
     timeout = variable == "DFO_TIMEOUT"
     valid = _is_timeout if timeout else _is_retries
-    # The client resolves its own value when it is built, checking only the
+    # The client resolves its value when it is built, checking only the
     # source it chose.
     if "argument" in vector:
         source, value = "argument", vector["argument"]
@@ -301,7 +301,7 @@ def varies(column: str, rows: list[dict[str, Any]]) -> bool:
 def reading_order(
     members: list[dict[str, Any]], reading: list[list[str]]
 ) -> tuple[list[str], list[list[Any]]]:
-    """Stacks the members, a row holding null in a column its member lacks,
+    """Stacks the members, a row containing null in a column its member lacks,
     then orders the columns and each member's rows."""
     stacked = [
         {**dict(zip(member["columns"], row, strict=True)), "part": member.get("part")}
@@ -393,7 +393,7 @@ def posted_entities(
 
 def series_left_out(members: list[dict[str, Any]]) -> bool:
     """Whether a fetch of derived members with these derived manifests issues
-    `series_left_out`: once, when any manifest lists a left-out series or says
+    `series_left_out`: once, when any manifest lists an omitted indicator or states
     `left_out_complete` false. A null `left_out` issues nothing."""
     return any(
         member["left_out"] or member["left_out_complete"] is False for member in members
@@ -412,7 +412,7 @@ def selector_query(rendering: dict[str, Any]) -> str:
 
 
 # The cells `same_value` judges, the same cases as the validator's tests;
-# NaN has no JSON form, so no vector can carry it.
+# JSON cannot represent NaN, so vectors omit that case.
 SAME_VALUE_CASES = [
     (1, 1.0, True),
     (True, 1, False),

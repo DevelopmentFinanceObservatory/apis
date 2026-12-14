@@ -1,20 +1,10 @@
-"""`dfo_frame_grammar` imports nothing outside its declared dependency
-budget after its runtime dependencies are pre-imported (see the
-package's own docstring in `dfo_frame_grammar/__init__.py`). Checked against
-`sys.modules` after a genuinely clean import in a fresh interpreter, not by
-reading `dfo_frame_grammar`'s own source text for import statements: a
-source-text scan cannot see a transitive import pulled in by a dependency
-`dfo_frame_grammar` imports (`dfo_spec_kit`, say, quietly gaining a new
-third-party import of its own later), while checking the modules an actual
-import loaded catches that regardless of where in the import graph it was
-introduced.
+"""Check `dfo_frame_grammar` imports against its declared dependencies.
 
-Runs in a fresh subprocess rather than importing inside the current test
-process: this package's own test collection, and pytest's collection of a
-wider test run alongside it, may already have imported unrelated
-third-party modules into `sys.modules` before this test executes, which
-would make an in-process check pass or fail for a reason having nothing to
-do with what `import dfo_frame_grammar` itself pulls in.
+Preload the runtime dependencies listed in `dfo_frame_grammar/__init__.py`
+and inspect `sys.modules` after importing the package. This catches transitive
+imports that a scan of import statements would miss, such as a new dependency
+of `dfo_spec_kit`. A fresh interpreter keeps imports from test collection out
+of the comparison.
 """
 
 from __future__ import annotations
@@ -24,7 +14,7 @@ import sys
 
 # The frame package requires Arrow, and its root imports the Arrow builders,
 # so the Arrow submodules they use count as declared. Pre-importing declared
-# dependencies makes this check about unexpected imports from its own import
+# dependencies makes this check about unexpected imports from its import
 # graph rather than the implementation details of Arrow's import graph.
 _DECLARED_DEPENDENCIES = (
     "import pyarrow\nimport pyarrow.compute\nimport pyarrow.csv\n"

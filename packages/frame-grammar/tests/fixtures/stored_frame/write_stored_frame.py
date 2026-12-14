@@ -33,7 +33,7 @@ from dfo_frame_grammar.content_version import frame_sha256, mint_content_version
 
 ROLE_KEYS = ("provider", "recipient")
 
-# Every `unit` form a frame with no recipe holds: null, a ref, a unit request
+# Every `unit` form a frame with no recipe contains: null, a ref, a unit request
 # at current and at constant prices, and a composed unit with a request side,
 # beside both facet-identity columns.
 ROWS = (
@@ -90,7 +90,7 @@ def build_frame() -> Frame:
 
 
 def parquet_bytes(frame: Frame) -> bytes:
-    """`frame.table` written as one Parquet file under its own schema, as a
+    """`frame.table` written as one Parquet file under its schema, as a
     service streams a stored frame through `pq.ParquetWriter`."""
     sink = io.BytesIO()
     with pq.ParquetWriter(sink, frame.table.schema) as writer:

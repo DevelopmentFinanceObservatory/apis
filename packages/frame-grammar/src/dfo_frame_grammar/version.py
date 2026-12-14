@@ -1,11 +1,9 @@
-"""`FRAME_GRAMMAR_VERSION`: the published frame grammar document's own
-semver -- the only one of this package's two grammar-version tokens that
-reaches the wire, carried on
-`dfo_frame_grammar.content_version.FrameTrace.frame_grammar_version` for a
-caller's own trace and audit value.
+"""`FRAME_GRAMMAR_VERSION` is the published grammar document's semantic version.
 
-Normative source: `docs/frame-grammar-v1.md`, whose own version-numbering
-section this constant implements.
+Of the two grammar versions, only this one appears on the wire. The
+`dfo_frame_grammar.content_version.FrameTrace.frame_grammar_version` field
+records it for audits. The version follows the rules in
+`docs/frame-grammar-v1.md`.
 
 This is **not** `dfo_frame_grammar.grammar.FRAME_VERSION` ("frame1"), the
 domain separator hashed into every canonical frame document (see
@@ -17,10 +15,9 @@ grammar's first release, moves on every revision to it, including ones
 that change no byte rule at all. Collapsing
 them into one token would mean a document typo fix rotates `frame_sha256`
 for every stored frame, or that a genuine byte-rule change ships with no
-version bump visible to a consumer watching this constant. Neither token
-ever enters a `content_version` preimage (see `content_version`'s own
-module docstring for why); this one is not even hashed into the frame bytes
-themselves.
+version bump visible to consumers. Neither token enters a `content_version`
+preimage (see the `content_version` module). The frame bytes exclude
+`FRAME_GRAMMAR_VERSION`.
 
 What each version component means, by the rule this document locks:
 
@@ -28,7 +25,7 @@ What each version component means, by the rule this document locks:
   bytes `canonical_frame_bytes` produces for some frame that was already
   valid under the prior generation, or that makes such a frame invalid, such
   as removing or renaming a member of a closed cell or adding a column.
-  `frame1` (`grammar.FRAME_VERSION`) implies major `1`; a hypothetical
+  `frame1` (`grammar.FRAME_VERSION`) implies major `1`. A hypothetical
   `frame2` would imply major `2`. Adding a fourth facet axis is a major
   change taken knowingly: a positional row format has no sparse way to add a
   column, so the column set changes and every `content_version` rotates
@@ -36,9 +33,9 @@ What each version component means, by the rule this document locks:
 - **Minor** -- a change after which every frame valid under the prior
   version is still valid and has the same canonical bytes. One kind is
   additive: the grammar accepts something a reader on the prior version
-  refuses, such as the reserved `status` column carrying a non-null value
+  refuses, such as the reserved `status` column containing a non-null value
   under a newly-declared condition, or a new optional member in a closed
-  cell. A frame that does not use the addition stays byte-identical; a frame
+  cell. A frame that does not use the addition stays byte-identical. A frame
   that does is new data only a reader on the new version accepts, so every
   reader takes the new minor version before any producer writes the
   addition. The other kind is a new `content_version` preimage family under
@@ -55,24 +52,16 @@ and mints `content_version` under `cv1`. `1.1.0` mints it under `cv2`, the
 hash of the frame alone, and adds the optional `recipe` member to the unit
 request object, an additive minor change: a cell without `recipe`
 serialises as it did under `1.0.0`, and a reader on `1.0.0` refuses a cell
-that carries one. `1.2.0` adds the optional `deflation_basis` member to the
+that contains one. `1.2.0` adds the optional `deflation_basis` member to the
 unit request object, an additive minor change of the same kind. `1.3.0`
 adds the optional `reporting_organisation` column, an additive minor change:
 a frame without the column serialises as it did under `1.2.0`, and a reader
-on `1.2.0` refuses a frame that carries it.
+on `1.2.0` refuses a frame that contains it.
 
-What moves this token, and what deliberately does not
--------------------------------------------------------
-Moves it, from the grammar's first release: any change to
-`docs/frame-grammar-v1.md`, at whatever component the change's own scope
-calls for above -- including a change that touches no line of this
-package's code, since the document itself is the versioned artifact.
-
-Deliberately does not move it: nothing in this package reads or is driven
-by `FRAME_GRAMMAR_VERSION`'s own value -- `canonical_frame_bytes` and
-`mint_content_version` are both indifferent to it, and neither accepts it as
-a parameter. It is a label a caller can read off `FrameTrace`, not an input
-any function branches on.
+Each change to `docs/frame-grammar-v1.md` requires a version update under
+the rules above, even if the package code stays the same. Callers can read
+the version from `FrameTrace`. Neither `canonical_frame_bytes` nor
+`mint_content_version` takes the version as input.
 """
 
 from __future__ import annotations

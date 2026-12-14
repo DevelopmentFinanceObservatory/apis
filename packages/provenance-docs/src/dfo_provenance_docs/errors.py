@@ -10,7 +10,7 @@ class DocumentErrorReason(StrEnum):
 
     The values are permanent once published. A changed meaning gets a new
     reason. The vector record schema beside the vector suite lists the same
-    values, and the package tests hold the two sets equal.
+    values, and the package tests check that the two sets match.
     """
 
     UNDECODABLE = "undecodable"
@@ -92,7 +92,7 @@ class DocumentError(ValueError):
         reason: The rule the document breaks.
         line: The 1-based line in the decoded document of the construct
             that breaks the rule. For inline HTML or a hard break, the line
-            that holds the HTML or ends in the break. Otherwise the first
+            that contains the HTML or ends in the break. Otherwise the first
             line of the offending block. `None` when the error has no line
             (an undecodable value, an oversized document, an empty
             document).

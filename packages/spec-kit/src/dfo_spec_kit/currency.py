@@ -12,7 +12,7 @@ def is_currency_code(value: object) -> bool:
 
     The test is by shape, so a code the conversion service cannot target
     (`ZWG`) or a withdrawn code (`DEM`) still types a unit. Which currencies
-    a conversion can reach is the converter's own list.
+    a conversion can reach is the converter's list.
     """
     return (
         isinstance(value, str)

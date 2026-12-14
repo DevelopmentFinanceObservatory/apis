@@ -142,7 +142,7 @@ class TestColumnOrderAndCellShape:
         frame = Frame.build(role_keys=_ROLE_KEYS, rows=[_row(unit=unit)])
         cell = dict(zip(frame.columns, frame.rows[0], strict=True))
         # Stored as `grammar.UnitRequest`, not the plain mapping supplied
-        # (see `TestUnitRequestCellIsImmutable` below); `as_json` is its
+        # (see `TestUnitRequestCellIsImmutable` below). `as_json` is its
         # round trip back to the plain object.
         assert cell["unit"].as_json() == unit
 
@@ -182,7 +182,7 @@ class TestValueDomain:
         assert excinfo.value.category == "non_finite_number"
 
     def test_boolean_value_refuses_as_wrong_type(self):
-        # bool is a subclass of int in Python; must never pass as a number.
+        # Python treats bool as a subclass of int. Reject it as a number.
         with pytest.raises(FrameError) as excinfo:
             Frame.build(role_keys=_ROLE_KEYS, rows=[_row(value=True)])
         assert excinfo.value.category == "schema_violation"
@@ -195,8 +195,8 @@ class TestValueDomain:
     def test_integer_too_large_for_a_finite_double_refuses_without_an_overflow_error(
         self,
     ):
-        # `float()` on an int this large raises OverflowError; that must be
-        # caught and re-raised as this package's own refusal category, never
+        # `float()` on an int this large raises OverflowError. That must be
+        # caught and re-raised as this package's refusal category, never
         # surfaced as a raw OverflowError.
         with pytest.raises(FrameError) as excinfo:
             Frame.build(role_keys=_ROLE_KEYS, rows=[_row(value=10**400)])
@@ -235,7 +235,7 @@ class TestUnitDomain:
 
 class TestValueBoundaryMagnitudes:
     """Boundary-magnitude values at the exponent-notation thresholds the
-    document names. These are delegated to `rfc8785`'s own ECMAScript
+    document names. These are delegated to `rfc8785`'s ECMAScript
     number lexical form -- this only proves the value survives
     construction and round-trips through the frame unchanged, not that this
     package reimplements the lexical rule itself."""
@@ -289,7 +289,7 @@ class TestUnicodeNormalisation:
     ):
         # Mirrors the frame-multi-role-unicode-order /
         # frame-row-key-decomposed-spelling-converges vector pair: both
-        # role_keys and the row mapping's own keys are spelled decomposed,
+        # role_keys and the row mapping's keys are spelled decomposed,
         # converging on identical bytes to an otherwise identical frame
         # spelled precomposed throughout.
         decomposed_role = "état"  # "état" with a combining acute accent
@@ -331,7 +331,7 @@ class TestUnicodeNormalisation:
 
 
 class TestRoleKeysAcceptAGenerator:
-    """`role_keys` is typed `Iterable[str]`; a caller passing a one-shot
+    """`role_keys` is typed `Iterable[str]`. A caller passing a one-shot
     generator must not have it silently exhausted after the first internal
     pass, which would drop every role column from the resulting frame."""
 
@@ -351,9 +351,8 @@ class TestRoleKeysAcceptAGenerator:
 
 
 class TestRoleKeyReservedColumnNameCollision:
-    """A declared role name equal to a reserved column name would derive a
-    `columns` array carrying that name twice; refused rather than silently
-    producing a positionally-ambiguous document."""
+    """Reject reserved column names as roles. Repeating a name in `columns`
+    would make the positions ambiguous."""
 
     @pytest.mark.parametrize(
         "reserved",
@@ -399,7 +398,7 @@ class TestLoneSurrogateRefusal:
 
 class TestNonEmptyStringDomain:
     """`stat_var`, role columns, the bare-string form of `unit`, and
-    facet-identity columns are all documented as non-empty strings; an
+    facet-identity columns are all documented as non-empty strings. An
     upstream bug passing `""` where it meant `None` or a real ref must
     refuse rather than mint a distinct, permanent identity-bearing value."""
 
@@ -426,8 +425,8 @@ class TestNonEmptyStringDomain:
 
 
 class TestStatVarCanonicalSpelling:
-    """`stat_var` must carry the grammar's one canonical spelling -- a
-    `dcid:`-prefixed reference -- so two spellings of the same StatVar
+    """`stat_var` must contain the grammar's one canonical spelling -- a
+    `dcid:`-prefixed reference -- so two spellings of the same indicator
     cannot mint two different sets of canonical bytes."""
 
     def test_unprefixed_dcid_refuses(self):
@@ -470,7 +469,7 @@ class TestUnitRequestCellIsImmutable:
 
     def test_mutation_cannot_bypass_row_uniqueness(self):
         # Two rows, distinct only by their unit-request currency -- a
-        # genuinely different grain, so both are accepted.
+        # different grain, so both are accepted.
         row_a = _row(provenance="A", unit={"currency": "EUR", "prices": "current"})
         row_b = _row(provenance="A", unit={"currency": "USD", "prices": "current"})
         frame = Frame.build(role_keys=_ROLE_KEYS, rows=[row_a, row_b])
@@ -563,7 +562,7 @@ class TestRowOrderInvariance:
         shuffled = list(rows)
         rng = random.Random(1234)
         rng.shuffle(shuffled)
-        assert shuffled != rows  # the shuffle actually changed the order
+        assert shuffled != rows  # Check the shuffle changed the order.
 
         frame_in_order = Frame.build(role_keys=_ROLE_KEYS, rows=rows)
         frame_shuffled = Frame.build(role_keys=_ROLE_KEYS, rows=shuffled)
@@ -579,8 +578,8 @@ class TestRowOrderInvariance:
 
     def test_frame_build_sorts_one_column_mixing_none_strings_and_a_unit_request(self):
         # `TestCellSortKey`/`TestRowSortKey` exercise the sort functions
-        # directly with hand-built tuples; this proves `Frame.build` itself
-        # wires the same collation into a real column (`unit`) carrying all
+        # directly with hand-built tuples. This proves `Frame.build` itself
+        # wires the same collation into a real column (`unit`) containing all
         # three cell types the grammar allows there, across several rows.
         rows = [
             _row(time_period="2017", unit={"currency": "USD", "prices": "current"}),
@@ -637,10 +636,10 @@ class TestReservedStatusColumnMovesTheDigest:
     """The reserved `status` column is inside the canonical bytes from
     launch, so dropping it, or populating it, changes what a frame hashes
     to -- and a hypothetical later-minor grammar that
-    starts allowing `status` to carry a real value produces byte-identical
+    starts allowing `status` to contain a real value produces byte-identical
     output to today's grammar for any frame where every row's status stays
     `null`. `Frame.build` has no way to construct a document missing
-    `status` or carrying a non-null one (it is reserved and always `None`),
+    `status` or containing a non-null one (it is reserved and always `None`),
     so these simulate the comparison directly against the same JCS
     primitive `canonical_frame_bytes` itself calls.
     """
@@ -669,7 +668,7 @@ class TestReservedStatusColumnMovesTheDigest:
         real_bytes = canonical_frame_bytes(frame)
 
         # A later-minor grammar that merely starts *allowing* status to
-        # carry a qualification produces this identical document for any
+        # contain a qualification produces this identical document for any
         # frame where every row's status is still null -- there is nothing
         # for the additive change to touch on such a frame.
         simulated_future = canonicalize(
@@ -733,7 +732,7 @@ class TestColumnReorderOrRenameMovesTheDigest:
 
 
 class TestFacetRefIsIndependentOfAnyDispatchFacetId:
-    """The frame grammar pins that a facet cell carries only the resolved
+    """The frame grammar pins that a facet cell contains only the resolved
     canonical ref, never a store-side dispatch facet id (see `grammar`'s
     module docstring). `Frame.build`'s row schema has no column for one, so
     the same canonical ref arriving under two different dispatch facet ids

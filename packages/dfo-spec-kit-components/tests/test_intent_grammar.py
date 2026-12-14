@@ -80,7 +80,7 @@ def test_minimal_intents_select_exactly_one_dimension(relative_path: str) -> Non
 def test_worked_fixture_intents_select_multiple_dimensions_with_scalar_values(
     relative_path: str, expected_type: str
 ) -> None:
-    """The worked fixtures carry a realistic multi-dimension selection:
+    """The worked fixtures contain a realistic multi-dimension selection:
     every dimension here has exactly one bound value, spelled as a scalar
     string."""
     intent = json.loads((_BUNDLE / relative_path).read_text(encoding="utf-8"))
@@ -99,9 +99,9 @@ def test_worked_fixture_intents_select_multiple_dimensions_with_scalar_values(
 def test_worked_fixture_intents_carry_an_arrayed_dimension(
     relative_path: str, expected_type: str
 ) -> None:
-    """The bar_chart and table worked fixtures carry a realistic
+    """The bar_chart and table worked fixtures contain a realistic
     multi-dimension selection with one dimension bound to an array of
-    values, the shape their own worked examples exist to show off."""
+    values, the shape their worked examples exist to show off."""
     intent = json.loads((_BUNDLE / relative_path).read_text(encoding="utf-8"))
     assert intent["type"] == expected_type
     assert len(intent["select"]) >= 2
@@ -142,7 +142,7 @@ def test_source_card_minimal_intent_is_type_and_frame_ref_only() -> None:
 def test_window_bound_admits_a_day_grain_span(
     side: str, bound: str, admitted: bool
 ) -> None:
-    """A window bound holds the longest period the frame grammar parses, a
+    """A window bound contains the longest period the frame grammar parses, a
     day-grain span of 21 characters, and refuses anything longer."""
     intent = json.loads(
         (_BUNDLE / "intents/table.minimal.json").read_text(encoding="utf-8")
@@ -264,7 +264,7 @@ _PERIOD_ORDER = {**_ORDER, "period": "2023"}
 def test_order_is_admitted_on_charts_and_tables_only(
     component: str, order: dict[str, object], admitted: bool
 ) -> None:
-    """`order` ranks series by value on a line chart, bar chart or table. A bar
+    """`order` ranks indicators by value on a line chart, bar chart or table. A bar
     chart names no `period`, since its bars stand at one period the platform
     chooses. A stat card, narration note or source card refuses the member."""
     intent = _minimal_intent(component)

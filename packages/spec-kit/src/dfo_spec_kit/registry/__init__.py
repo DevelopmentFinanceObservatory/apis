@@ -1,6 +1,6 @@
 """Typed access to the platform code registry.
 
-The registry (`registries/codes.json` at the repo root; see
+The registry (`registries/codes.json` at the repo root. See
 `schemas/registry/README.md` and `registries/README.md` for the format it
 validates against) is the platform's single, language-neutral catalogue of
 permanent warning and refusal codes. `registries/codes.json` stays canonical;
@@ -12,17 +12,17 @@ works the same from an installed wheel as from a repo checkout, and exposes
 it as a small set of frozen dataclasses answering: what codes exist, what is
 each one's classification, and which endpoint/door/channel combinations is
 each permitted on. `REGISTRY` is the packaged registry, loaded once at import
-time; `load_registry` is exposed separately for a caller that wants to parse
+time. `load_registry` is exposed separately for a caller that wants to parse
 a different registry snapshot (e.g. in a test).
 
 The limit-name registry (`registries/limit-names.json`, mirrored the same way
 and checked by `tools/validate_limit_registry.py`) lists the values a
-`resource_exhausted` problem body carries in `limit_name`. `LIMIT_NAMES` is
+`resource_exhausted` problem body contains in `limit_name`. `LIMIT_NAMES` is
 that registry, keyed by name.
 
 The warning-reason registry (`registries/warning-reasons.json`, mirrored the
 same way and checked by `tools/validate_warning_reasons.py`) lists the values
-a warning carries in `params.why`. `WARNING_REASONS` is that registry, keyed
+a warning contains in `params.why`. `WARNING_REASONS` is that registry, keyed
 by code and then by reason.
 
 The flow role-axis registry (`registries/flow-role-axes.json`, mirrored the
@@ -53,7 +53,7 @@ class CodeMapping:
     each as its method and published path (`"GET /api/graph/node/{dcid}"`),
     sorted. It is `None` only on `platform.any` and `mcp.tools`, which name
     no route. `doors` is `None` when the mapping applies regardless of door
-    (the registry format's own convention for an omitted `doors` member).
+    (the registry format's convention for an omitted `doors` member).
     `http_status` is set only when `channel` is `"problem_details"`.
     """
 
@@ -88,12 +88,12 @@ class CodeEntry:
         """Whether this code is registered to appear on `endpoint`/`channel`.
 
         `door`, when given, additionally requires the matching mapping to
-        either declare no doors of its own (applies regardless of door) or
+        either omit `doors` (applies regardless of door) or
         list `door` among the ones it declares. `operation`, when given, a
         method and published path such as `"DELETE /api/presentation/shares/
         {share_id}"`, additionally requires the matching mapping to list it
         among its `operations`. A mapping on `platform.any` or `mcp.tools`
-        lists no operations and never matches a given `operation`, so a caller
+        omits `operations` and never matches a given `operation`, so a caller
         checking those endpoints omits it.
         """
         return any(
@@ -108,7 +108,7 @@ class CodeEntry:
 class CodeRegistry:
     """Every entry in the platform code registry, keyed by `code`.
 
-    Construct via `load_registry`; `REGISTRY` is the packaged registry
+    Construct via `load_registry`. `REGISTRY` is the packaged registry
     loaded once at import time.
     """
 
@@ -220,7 +220,7 @@ LIMIT_NAMES: Mapping[str, LimitName] = load_limit_names()
 class WarningReason:
     """One reason a warning of `code` can name in `params.why`.
 
-    `params` lists each param the warning carries beside `why` for this
+    `params` lists each param the warning contains beside `why` for this
     reason as a (name, definition) pair, sorted by name, and is empty when
     the reason adds none.
     """

@@ -162,7 +162,7 @@ class TestParseTimePeriod:
     def test_refuses_non_ascii_decimal_digits(self, value):
         # `\d` matches any Unicode decimal digit without `re.ASCII`, and NFC
         # normalisation does not fold other scripts' digits to ASCII -- a
-        # non-ASCII spelling must refuse rather than mint its own distinct
+        # non-ASCII spelling must refuse rather than mint its distinct
         # token for the same period.
         with pytest.raises(FrameError) as excinfo:
             grammar.validate_time_period(value)
@@ -283,7 +283,7 @@ class TestValidateUnitRequest:
         )  # must not raise
 
     def test_refuses_role_shaped_currency(self):
-        # A frame's own per-row unit cell is always already resolved to one
+        # A frame's per-row unit cell is always already resolved to one
         # concrete currency.
         with pytest.raises(FrameError) as excinfo:
             grammar.validate_unit_request(

@@ -2,7 +2,7 @@
 implementation of each rule.
 
 The rules are stated in `dfo_client_contract/rules/README.md`. DFO applies
-them on the server; a client reads their results and applies only the
+them on the server. A client reads their results and applies only the
 output comparison. Each function here is the shortest faithful reading of one
 rule, so a vector that disagrees with its rule fails here before the server
 or a client replays it.

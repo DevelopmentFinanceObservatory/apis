@@ -1,5 +1,5 @@
 """Tests for dfo_spec_kit.units: the unit vector suite, the registry mirror,
-and the typed values' own invariants."""
+and the typed values' invariants."""
 
 from __future__ import annotations
 

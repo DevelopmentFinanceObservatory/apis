@@ -1,7 +1,7 @@
 """A frame with no recipe stores as kit 959f8bc stored it, before the
 `recipe` member, and a frame with a recipe stores in the recipe layout.
 
-`fixtures/stored_frame/frame.parquet` holds the Parquet bytes 959f8bc wrote
+`fixtures/stored_frame/frame.parquet` contains the Parquet bytes 959f8bc wrote
 for the rows in `write_stored_frame.py`, and `frame.json` its hashes.
 """
 

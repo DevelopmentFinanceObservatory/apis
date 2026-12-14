@@ -116,8 +116,8 @@ class TestFrameSha256:
         assert excinfo.value.category == "invalid_digest"
 
     def test_a_32_hex_public_token_shaped_string_refuses(self):
-        # A caller who passes a public token's own 32-hex digest slice
-        # (the shape a `spec_`/`cv_` token's suffix carries) where the full
+        # A caller who passes a public token's 32-hex digest slice
+        # (the shape a `spec_`/`cv_` token's suffix contains) where the full
         # 64-hex frame digest belongs must refuse, not mint over a
         # truncated, non-recomputable value.
         with pytest.raises(ContentVersionError) as excinfo:
@@ -138,7 +138,7 @@ class TestFrameSha256:
 class TestFrameSha256Helper:
     """`frame_sha256(frame)`, the exported helper composing
     `canonical_frame_bytes` and SHA-256 so a caller never hand-rolls the
-    digest `mint_content_version`'s own `frame_sha256` keyword requires."""
+    digest `mint_content_version`'s `frame_sha256` keyword requires."""
 
     def test_matches_the_hand_rolled_digest(self):
         frame = Frame.build(
@@ -231,8 +231,8 @@ print(content_version)
 
 class TestCrossProcessDeterminism:
     """Nothing about `hashlib.sha256`, JCS canonicalisation, or this
-    module's own sorting proves stable across a fresh interpreter or a
-    different `PYTHONHASHSEED` -- Python's own hash randomisation affects
+    module's sorting proves stable across a fresh interpreter or a
+    different `PYTHONHASHSEED` -- Python's hash randomisation affects
     dict and set iteration order, and a preimage built by iterating a dict
     would be exactly the kind of defect this proves absent."""
 
