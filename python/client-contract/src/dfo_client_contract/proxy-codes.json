@@ -9,7 +9,7 @@
     {
       "code": "origin_not_allowed",
       "status": 403,
-      "condition": "A call made with a publishable API key (dfo_p_...) carries no Origin header, or an Origin that is not in the key's allowed origins; the proxy refuses the call before it counts against any limit, and the document is not retryable."
+      "condition": "A call made with a publishable API key (dfo_p_...) carries no Origin header, or an Origin that is not in the key's allowed origins; or a call from a web page on another site (an Origin that is neither a DFO origin nor the site's own) carries Authorization or X-API-Key with anything other than a publishable key, a secret key (dfo_k_...) included. The proxy refuses the call before it counts against any limit, and the document is not retryable."
     },
     {
       "code": "rate_limited",

@@ -1,7 +1,7 @@
 {
   "format_version": 1,
   "name": "search-proxy-origin-not-allowed",
-  "description": "The proxy refuses a publishable key used from an origin outside its allowed list, or with no Origin header, with a 403 problem document that says retryable false, so the client raises it with no retry: PermissionDeniedError, the class of its status, with its code, origin_not_allowed, and its trace id.",
+  "description": "The proxy refuses a publishable key used from an origin outside its allowed list or with no Origin header, and a call from a web page on another site that sends a key other than a publishable one, with a 403 problem document that says retryable false, so the client raises it with no retry: PermissionDeniedError, the class of its status, with its code, origin_not_allowed, and its trace id.",
   "origin": {
     "kind": "synthetic",
     "derived_from": "search-place-ambiguous",

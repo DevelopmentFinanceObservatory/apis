@@ -2665,7 +2665,8 @@ _PROXY_INVALID_API_KEY = {
     "retryable": False,
 }
 # The proxy's 403 for a publishable key used from an origin outside its allowed
-# list, or with no Origin header. It is not retryable either: the same key from
+# list or with no Origin header, and for a call from a web page on another site
+# that sends a key other than a publishable one. It is not retryable either: the same key from
 # the same origin gets the same answer.
 _PROXY_ORIGIN_NOT_ALLOWED = {
     **_proxy_problem(
@@ -4831,8 +4832,9 @@ SYNTHETIC = (
         "search-place-ambiguous",
         "The website proxy's own 403 origin_not_allowed problem document, retryable false, "
         "answers the search.",
-        "The proxy refuses a publishable key used from an origin outside its allowed list, or "
-        "with no Origin header, with a 403 problem document that says retryable false, so the "
+        "The proxy refuses a publishable key used from an origin outside its allowed list or "
+        "with no Origin header, and a call from a web page on another site that sends a key "
+        "other than a publishable one, with a 403 problem document that says retryable false, so the "
         "client raises it with no retry: PermissionDeniedError, the class of its status, with "
         "its code, origin_not_allowed, and its trace id.",
         _proxy_403,
