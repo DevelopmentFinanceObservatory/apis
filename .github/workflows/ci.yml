@@ -345,20 +345,6 @@ jobs:
           fi
           echo "all test shards passed"
 
-      # Tree reuse cannot prove ordering against a different base. On a
-      # push, compare with the previous branch tip even for multi-commit pushes.
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          persist-credentials: false
-          fetch-depth: 0
-      - name: Check answer version and migration numbering
-        if: github.event_name == 'pull_request' || !github.event.created
-        env:
-          BASE_SHA: ${{ github.event.pull_request.base.sha || github.event.before }}
-        run: |
-          python3 scripts/check_answer_version.py "$BASE_SHA"
-          python3 scripts/check_migration_numbers.py "$BASE_SHA"
-
       # A push to dev whose shards ran saves their timings for the next runs
       # to split by; a push that passed on a record has none to save. The
       # count of 8 is test-shard's matrix length, written out because this job
@@ -720,6 +706,20 @@ jobs:
             | all(.[]; . == "success" or ($record and . == "skipped"))
           ' <<< "$NEEDS"
 
+      # Tree reuse cannot prove ordering against a different base. On a
+      # push, compare with the previous branch tip even for multi-commit pushes.
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+      - name: Check answer version and migration numbering
+        if: github.event_name == 'pull_request' || !github.event.created
+        env:
+          BASE_SHA: ${{ github.event.pull_request.base.sha || github.event.before }}
+        run: |
+          python3 scripts/check_answer_version.py "$BASE_SHA"
+          python3 scripts/check_migration_numbers.py "$BASE_SHA"
+
   # Records that this run's tree passed, for `passed-tree` to find in a later
   # run: an artifact named for the tree, holding this job's GitHub OIDC token
   # and the commit it checked out (.github/scripts/passed_tree.py). GitHub
@@ -775,45 +775,3 @@ jobs:
           path: ${{ runner.temp }}/record/
           if-no-files-found: error
           retention-days: 7
-
-  # A push to the protected branch can run the isolated fixture job after CI.
-  # Build before authentication so the image cannot contain runner credentials.
-  rehearsal:
-    if: >-
-      always() && needs.ci.result == 'success' &&
-      github.event_name == 'push' && github.ref == 'refs/heads/v2' &&
-      github.repository == 'DevelopmentFinanceObservatory/apis'
-    needs: ci
-    runs-on: ubuntu-latest
-    timeout-minutes: 30
-    permissions:
-      contents: read
-      id-token: write
-    concurrency:
-      group: v2-rehearsal
-      cancel-in-progress: false
-    env:
-      PROJECT: v2-fin-observatory
-      REGION: northamerica-northeast1
-      IMAGE: northamerica-northeast1-docker.pkg.dev/v2-fin-observatory/rehearsal/apis
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          persist-credentials: false
-      - name: Build the fixture image
-        run: docker build --target rehearsal --tag "$IMAGE:$GITHUB_SHA" .
-      - uses: google-github-actions/auth@7c6bc770dae815cd3e89ee6cdf493a5fab2cc093 # v3.0.0
-        with:
-          workload_identity_provider: projects/950587840944/locations/global/workloadIdentityPools/github-rehearsal/providers/apis
-          service_account: rehearsal-deploy@v2-fin-observatory.iam.gserviceaccount.com
-          project_id: v2-fin-observatory
-      - uses: google-github-actions/setup-gcloud@aa5489c8933f4cc7a4f7d45035b3b1440c9c10db # v3.0.1
-      - name: Run the question through the chart
-        run: |
-          set -euo pipefail
-          gcloud auth configure-docker "$REGION-docker.pkg.dev" --quiet
-          docker push "$IMAGE:$GITHUB_SHA"
-          digest=$(gcloud artifacts docker images describe "$IMAGE:$GITHUB_SHA" --format='value(image_summary.digest)')
-          [[ "$digest" =~ ^sha256:[0-9a-f]{64}$ ]]
-          gcloud run jobs update v2-rehearsal --project="$PROJECT" --region="$REGION" --image="$IMAGE@$digest" --quiet
-          gcloud run jobs execute v2-rehearsal --project="$PROJECT" --region="$REGION" --wait
