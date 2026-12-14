@@ -7,6 +7,9 @@ base=${1:-origin/v2}
 if [[ "$base" =~ ^[0-9a-f]{40}$ ]] && ! git cat-file -e "$base^{commit}" 2>/dev/null; then
     base=$(git rev-parse --verify HEAD^1)
 fi
+if [[ "${2:-}" == --registry-only ]]; then
+    exec uv run contract/tools/validate_registry.py --baseline "$base"
+fi
 for tool in contract/tools/validate_*.py; do
     if [[ "$tool" == contract/tools/validate_registry.py ]]; then
         python "$tool" --baseline "$base"
