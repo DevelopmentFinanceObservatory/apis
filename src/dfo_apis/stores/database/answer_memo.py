@@ -37,6 +37,10 @@ class _StaleObservation(Exception):
     """Abort the whole set when even one model moved during a resolve."""
 
 
+class _MemoUnavailable(Exception):
+    """Roll back a local deadline or purge conflict without discarding a healthy socket."""
+
+
 def _observe(tx: Transaction, versions: dict[str, str], expected: dict[str, str]) -> None:
     if not versions:
         return
@@ -119,21 +123,28 @@ class AnswerMemo:
             if self._store is None:
                 self._store = LiveDatasetStore(connections=shared_pool(), borrow_timeout=0.01)
             store = self._store
-        with store.transaction() as tx:
-            # Sequence values are visible before commit. Take the lock before
-            # opening the statement snapshot so a lookup cannot pair an old
-            # answer with the new generation of an ongoing purge.
-            lock = tx.fetch_one(
-                "SELECT set_config('statement_timeout', '50ms', true), "
-                "pg_try_advisory_xact_lock_shared(%s) AS locked",
-                (_PURGE_LOCK,),
-            )
-            if lock is None or not lock["locked"] or monotonic() >= deadline:
-                raise TimeoutError
-            result = operation(tx)
-            if monotonic() >= deadline:
-                raise TimeoutError
-            return result
+        if monotonic() >= deadline:
+            raise TimeoutError
+        try:
+            with store.transaction() as tx:
+                if monotonic() >= deadline:
+                    raise _MemoUnavailable
+                # Take the lock before opening the read snapshot. Sequence changes
+                # are visible before a purge commits. A constant-only statement
+                # lets pg8000 take its single-round-trip path for this lock.
+                lock = tx.fetch_one(
+                    "SELECT set_config('statement_timeout', '50ms', true), "
+                    f"pg_try_advisory_xact_lock_shared({_PURGE_LOCK}) AS locked"
+                )
+                if lock is None or not lock["locked"] or monotonic() >= deadline:
+                    raise _MemoUnavailable
+                result = operation(tx)
+                if monotonic() >= deadline:
+                    raise _MemoUnavailable
+                return result
+        except _MemoUnavailable as exc:
+            # TimeoutError is an OSError. Inside the pool it signals a broken connection.
+            raise TimeoutError from exc
 
     async def _run[T](self, operation: Callable[[Transaction], T]) -> T:
         deadline = monotonic() + _REQUEST_SECONDS
