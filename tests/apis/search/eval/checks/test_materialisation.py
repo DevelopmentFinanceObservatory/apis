@@ -8,7 +8,7 @@ from typing import Literal
 
 import pytest
 
-from dfo_apis.search.eval.checks import (
+from dfo_apis.search.eval.checks.base import (
     CHECKS,
     MODAL_ONLY_CHECKS,
     Result,

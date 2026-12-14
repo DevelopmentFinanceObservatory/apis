@@ -85,7 +85,8 @@ def test_check_fails_on_a_warning_outside_the_doors_allowlist(corpus_dir, all_ch
 
 def test_implemented_checks_reads_the_checks_registry(monkeypatch):
     registry = types.SimpleNamespace(CHECKS={"measure": object(), "entities": object()})
-    monkeypatch.setitem(sys.modules, "dfo_apis.search.eval.checks", registry)
+    monkeypatch.setitem(sys.modules, "dfo_apis.search.eval.checks", types.SimpleNamespace())
+    monkeypatch.setitem(sys.modules, "dfo_apis.search.eval.checks.base", registry)
     assert m.implemented_checks() == {"measure", "entities"}
 
 

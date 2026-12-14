@@ -31,14 +31,17 @@ CORPUS_DIR = Path(__file__).parent.parent / "corpus"
 
 
 def implemented_checks() -> frozenset[str]:
-    """The check names `dfo_apis.search.eval.checks.CHECKS` registers, or none before it exists."""
+    """The check names importing `dfo_apis.search.eval.checks` registers in
+    `dfo_apis.search.eval.checks.base.CHECKS`, or none before the package exists."""
     try:
-        checks = importlib.import_module("dfo_apis.search.eval.checks")
+        importlib.import_module("dfo_apis.search.eval.checks")
     except ModuleNotFoundError as exc:
         if exc.name != "dfo_apis.search.eval.checks":
             raise
         return frozenset()
-    return frozenset(checks.CHECKS)
+    from dfo_apis.search.eval.checks.base import CHECKS
+
+    return frozenset(CHECKS)
 
 
 def check(corpus_dir: Path) -> int:

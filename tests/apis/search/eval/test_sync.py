@@ -21,7 +21,7 @@ from pydantic_evals.reporting import EvaluationReport
 import dfo_apis.search.eval.sync as m
 import dfo_data_tools.release.serving.service as release_service
 from dfo_apis.search.eval.cases import load_case_files
-from dfo_apis.search.eval.checks import ScoreContext, WireSchema
+from dfo_apis.search.eval.checks.base import ScoreContext, WireSchema
 from dfo_apis.search.eval.corpus_dataset import SUITE, case_inputs
 from dfo_apis.search.eval.run_record import record_manifest, run_record
 from dfo_apis.search.eval.runner import CaseRun, Sample

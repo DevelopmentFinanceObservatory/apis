@@ -89,7 +89,7 @@ from enum import StrEnum
 from types import MappingProxyType
 from typing import Literal
 
-from dfo_apis.search.eval.checks import ANSWER, Verdict
+from dfo_apis.search.eval.checks.base import ANSWER, Verdict
 
 type Infra = Literal["run", "read"]
 

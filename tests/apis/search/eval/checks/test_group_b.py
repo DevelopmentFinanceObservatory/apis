@@ -11,7 +11,7 @@ from typing import Any
 import pytest
 
 from dfo_apis.search.eval.cases import CHECK_NAMES
-from dfo_apis.search.eval.checks import (
+from dfo_apis.search.eval.checks.base import (
     CHECKS,
     MODAL_ONLY_CHECKS,
     ScoreContext,
