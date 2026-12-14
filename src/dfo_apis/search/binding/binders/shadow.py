@@ -52,6 +52,7 @@ from dfo_apis.search.runtime.clients.llm_clients import unrecorded_llm_usage
 from dfo_apis.search.runtime.clients.loop_local import LoopLocal
 from dfo_apis.search.runtime.config import settings
 from dfo_apis.search.runtime.degraded_reads import recording_degraded_reads
+from dfo_apis.search.runtime.durable_memo import active_request
 
 if TYPE_CHECKING:
     from dfo_apis.search.binding.bind import _UniversalBindOutput
@@ -239,8 +240,13 @@ async def _isolated[T](call: Awaitable[T]) -> T:
     """`call` with its model usage and its swallowed reads kept out of the request's
     records, which the task's copy of the request context still points at: a comparison
     call's tokens are not the answer's, and its failed read leaves the served part whole."""
-    with unrecorded_llm_usage(), recording_degraded_reads(detached=True):
-        return await call
+    # A comparison model's revision is not an input to the served answer.
+    token = active_request.set(None)
+    try:
+        with unrecorded_llm_usage(), recording_degraded_reads(detached=True):
+            return await call
+    finally:
+        active_request.reset(token)
 
 
 def _detach[T](call: Coroutine[Any, Any, T]) -> asyncio.Task[T]:

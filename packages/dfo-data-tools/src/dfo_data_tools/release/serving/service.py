@@ -102,6 +102,7 @@ from dfo_data_tools.indexes.series_coverage.index import CoverageIndex
 from dfo_data_tools.platform.runtime.heap import refreeze_heap, refreeze_if_due
 from dfo_data_tools.platform.runtime.singleton import RefCountedSingleton
 from dfo_data_tools.platform.telemetry.cloud_logging import log_event
+from dfo_data_tools.platform.telemetry.request_metrics import INSTANCE_ID
 from dfo_data_tools.release.format import (
     LoadedRelease,
     Manifest,
@@ -762,6 +763,7 @@ class ReleaseService:
                     logger,
                     logging.INFO,
                     "graph_release_swapped",
+                    instance_id=INSTANCE_ID,
                     from_release_id=replaced,
                     to_release_id=release.release_id,
                     content_key=release.content_key,

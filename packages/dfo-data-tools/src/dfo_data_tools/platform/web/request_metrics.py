@@ -2,15 +2,17 @@
 
 import logging
 from time import monotonic
-from uuid import uuid4
 
 from starlette.types import ASGIApp, Message, Receive, Scope, Send
 
 from dfo_data_tools.platform.telemetry.cloud_logging import log_event
-from dfo_data_tools.platform.telemetry.request_metrics import RequestMetrics, current_metrics
+from dfo_data_tools.platform.telemetry.request_metrics import (
+    INSTANCE_ID,
+    RequestMetrics,
+    current_metrics,
+)
 
 _START = monotonic()
-_INSTANCE = uuid4().hex
 _LOG = logging.getLogger(__name__)
 
 
@@ -51,7 +53,7 @@ class RequestMetricsMiddleware:
                 trace_id=scope.get("state", {}).get("trace_id"),
                 route=getattr(scope.get("route"), "path", None),
                 status=status,
-                instance_id=_INSTANCE,
+                instance_id=INSTANCE_ID,
                 instance_age_ms=round((metrics.started - _START) * 1000),
                 first_byte_ms=first_byte,
                 last_byte_ms=last_byte,

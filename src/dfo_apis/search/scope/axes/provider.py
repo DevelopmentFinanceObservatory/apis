@@ -72,6 +72,7 @@ from dfo_apis.search.models.terms.identity import (
     IdentityWindowRange,
 )
 from dfo_apis.search.models.terms.role_kinds import entity_kind_of
+from dfo_apis.search.runtime import durable_memo
 from dfo_apis.search.scope.axes.basis import identity_part_shape
 from dfo_apis.search.scope.axes.provider_options import (
     BILATERAL,
@@ -654,7 +655,10 @@ def window_days(window: IdentityWindow) -> tuple[date, date]:
                 date.max if end is None else date(end, 12, 31),
             )
         case IdentityWindowLatest():
-            today = date.today()
+            if (memo := durable_memo.current()) is not None:
+                today = memo.clock_day()
+            else:
+                today = date.today()
             return today, today
         case _:
             return date.min, date.max

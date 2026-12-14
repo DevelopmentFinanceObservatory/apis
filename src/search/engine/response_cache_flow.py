@@ -67,6 +67,7 @@ from dfo_apis.search.runtime.clients.llm_clients import (
     settle,
 )
 from dfo_apis.search.runtime.degraded_reads import DegradedReads
+from dfo_apis.search.runtime.durable_memo import MemoRequest
 from dfo_apis.search.runtime.response_cache import Lease, ResponseCache
 from dfo_apis.search.scope.state import ScopeIntake
 from dfo_data_tools.indexes.binding.catalogue import current_catalogue
@@ -80,6 +81,7 @@ from dfo_data_tools.platform.vocabulary.roles import (
 from search.engine.enrichment import stream_place_options
 from search.engine.envelope import _terminal_events, now_ms
 from search.engine.events import DoneEvent, Event, PlaceOptionsEvent, ResponseEvent, RouteEvent
+from search.engine.memo_keys import memo_scope
 from search.engine.region.promote_relaunch import without_relaunches
 from search.engine.region.result import RegionResult
 from search.engine.region.state import EngineOptions
@@ -367,21 +369,23 @@ class CacheScope:
         self._reads_query_text = binder.reads_query_text
         self._start_ms = start_ms
         self._deadline = deadline
-        # Captured once, here, never re-read: a computation that started
-        # under this stamp publishes under this stamp's key even if the
-        # generation moves on mid-request (see the `dfo_data_tools.platform.generation.stamp`
-        # docstring). `_stamp.key` folds into `_scope` below, and
-        # `_stamp.max_age_s` becomes every entry this request publishes
-        # (`_publish`).
+        # The local cache captures the key and maximum age at entry.
+        # Durable resolves also check for a mixer change before sharing.
+        self._generation = generation
         self._stamp = generation.stamp()
         # The catalogues this request's scope bound, which every answer it computes reads.
         conversion = current_conversion_catalogue()
         origin = current_catalogue()
-        self.active = (
+        self._local = (
             cache is not None
+            and not (cache.durable is not None and cache.durable.offline)
             and config.settings().response_cache_enabled
             and request.input.kind in ("raw_text", "parsed")
         )
+        self.active = self._local
+        self.durable: MemoRequest | None = None
+        durable = cache.durable if cache is not None and request.input.kind == "raw_text" else None
+        self._build_commit = build_commit
         self._bundle = trailing
         # The bound build's refused places, which the key's `dfo_data_tools.indexes.origin_catalogue` names.
         self._refused_at_build = origin.un_blocked_places
@@ -408,9 +412,18 @@ class CacheScope:
                 bundle=trailing,
                 studio_routing=studio_routing,
             )
-            if self.active
+            if self.active or durable is not None
             else None
         )
+        if durable is not None and self._scope is not None and request.input.kind == "raw_text":
+            self.durable = durable.start(
+                memo_scope(self._scope, route=request.input.studio_routing),
+                query=request.input.query,
+                today=today,
+            )
+            if self.durable is not None:
+                self.active = True
+                self._scope["durable"] = self.durable.scope
         self._layer1_lease: Lease | None = None
         self._layer2_lease: Lease | None = None
         self._layer2_key: str | None = None
@@ -430,6 +443,7 @@ class CacheScope:
         self._served_degraded_leg = False
         self._served_storable = True
         self._route_unsettled = False
+        self._catalogue_drift = False
         # Events from `response` on, while this request records its bundle.
         self._recorded: list[Event] = []
         # The stored bundle a hit replays.
@@ -485,7 +499,31 @@ class CacheScope:
         A hit restores the response. The first miss gets the leader lease
         (`_acquire`).
         """
-        if not self.active:
+        if self.durable is not None:
+            value = await self.durable.load()
+            if self._generation.stamp().key != self._stamp.key:
+                self.durable.failed = True
+                return None
+            assert self._scope is not None
+            self._scope["versions"] = self.durable.versions.copy()
+            if value is not None:
+                try:
+                    hit = self._hit(value, query=query)
+                except (ValueError, TypeError, IndexError, AssertionError):
+                    self._replay = None
+                    self._outcome = "miss"
+                    self.durable.invalid_answer()
+                    logger.warning("Invalid memo entry, resolving afresh")
+                else:
+                    self._outcome = "hit memo"
+                    hit.diagnostics.engine_build = self._build_commit
+                    return hit
+            if not self.durable.can_share:
+                return None
+            # While PostgreSQL is unreachable, identical requests may join the
+            # same flight. Its key is disjoint from every known purge generation.
+            self._scope["purge_generation"] = self.durable.local_generation
+        if not self._local:
             return None
         assert self._scope is not None
         value, self._layer1_lease = await self._acquire(layer1_key(query=query, scope=self._scope))
@@ -564,9 +602,15 @@ class CacheScope:
         request's literal query at layer 1 using that verdict. Layer-2 hits
         never republish the layer-2 key.
         """
-        if not self.active or self._reads_query_text:
+        if not self._local or self._reads_query_text:
             return None
         assert self._scope is not None
+        if self.durable is not None:
+            # Extraction may have detected a revision change. Never join
+            # a layer-2 flight that began under the previous model.
+            if not self._can_share():
+                return None
+            self._scope["versions"] = self.durable.versions.copy()
         signals = compute_layer2_signals(
             query=query if text is None else text,
             entity_roles=entity_roles,
@@ -683,7 +727,7 @@ class CacheScope:
         if self._settled or not self._agreements:
             return
         self._settled = True
-        if self._layer1_lease is None and not self._stores_readings:
+        if self._layer1_lease is None and not self._stores_readings and self.durable is None:
             return
         try:
             self._extraction_agreed = await settle(self._agreements)
@@ -751,6 +795,13 @@ class CacheScope:
         it. Published timeout and degraded-leg status combine this run's and the leader's
         flags.
         """
+        if self.durable is not None and isinstance(event, ResponseEvent):
+            # The warning names the particular build, unlike the content key.
+            self._catalogue_drift = any(
+                w.code == "catalogue_index_drift" for w in event.response.diagnostics.warnings
+            )
+        if self.durable is not None and isinstance(event, DoneEvent):
+            self.note_health(timed_out=event.timed_out, degraded_leg=event.degraded_leg)
         if not self._bundle:
             if isinstance(event, ResponseEvent):
                 self._final = self._finalise(event.response)
@@ -817,6 +868,17 @@ class CacheScope:
             skills_index_incomplete=self._skills_index_incomplete,
         )
 
+    def _can_share(self) -> bool:
+        """A flight cannot cross a provider change or a change in database availability."""
+        if self.durable is None:
+            return True
+        assert self._scope is not None
+        return (
+            self.durable.can_share
+            and self.durable.local_generation == self._scope.get("purge_generation")
+            and self.durable.versions == self.durable.known_versions()
+        )
+
     async def _publish(self, *, layer: Literal[1, 2], final: _Final) -> None:
         """Publish `final` to this request's lease on `layer`, if it has one.
 
@@ -826,7 +888,25 @@ class CacheScope:
         absent from the key (`_unkeyed_words`). Entry lifetime comes from the
         generation stamp captured before lookup.
         """
-        if not self.active:
+        if self.durable is not None and self._generation.stamp().key != self._stamp.key:
+            self.durable.failed = True
+            await self._abandon_leases()
+        if layer == 1 and self.durable is not None:
+            answer = None
+            if (
+                self._extraction_agreed is True
+                and final.storable
+                and not self._route_unsettled
+                and not self._catalogue_drift
+                and not self._request_reads.cut
+                and not self._fallbacks.reasons
+                and not self._timed_out
+                and not self._degraded_leg
+                and not self._trailing_incomplete
+            ):
+                answer = final.encoded[0]
+            await self.durable.publish(answer)
+        if not self._local:
             return
         assert self._cache is not None
         lease = self._layer1_lease if layer == 1 else self._layer2_lease
@@ -834,6 +914,9 @@ class CacheScope:
             # No lease means this request cannot publish a cache entry on this layer.
             return
         try:
+            if not self._can_share():
+                await self._abandon_leases()
+                return
             if layer == 2 and self._unkeyed_words():
                 # The answer used text absent from the key. Followers rerun with their wording.
                 self._layer2_lease = None
@@ -845,6 +928,8 @@ class CacheScope:
                 entry,
                 size,
                 storable=final.storable
+                # Without a purge generation we can only serve current waiters.
+                and (self.durable is None or not self.durable.unavailable)
                 and (layer == 2 or (self._reading_agreed() and not self._route_unsettled)),
                 timed_out=final.timed_out,
                 degraded_leg=final.degraded_leg,

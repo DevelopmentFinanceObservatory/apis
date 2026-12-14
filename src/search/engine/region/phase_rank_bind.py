@@ -207,6 +207,7 @@ from dfo_apis.search.retrieval.clients.graph import (
 )
 from dfo_apis.search.retrieval.materialise.results import Materialised, NoDataDraft
 from dfo_apis.search.retrieval.units.departures import qualifier_property
+from dfo_apis.search.runtime import durable_memo
 from dfo_apis.search.runtime.clients.llm_clients import UNCOUNTED_CALLS, sum_usage
 from dfo_apis.search.runtime.config import settings
 from dfo_apis.search.runtime.degraded_reads import (
@@ -4074,7 +4075,7 @@ def _unread_runs(
         else:
             runs.append((position, position))
 
-    current_year = date.today().year
+    current_year = memo.year if (memo := durable_memo.current()) is not None else date.today().year
     unread: list[_UnreadWords] = []
     for first, last in runs:
         dates, warning = parse_time_text(

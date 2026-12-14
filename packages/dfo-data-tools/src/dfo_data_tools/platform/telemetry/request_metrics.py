@@ -6,6 +6,9 @@ from contextvars import ContextVar
 from dataclasses import dataclass, field
 from threading import Lock
 from time import monotonic
+from uuid import uuid4
+
+INSTANCE_ID = uuid4().hex
 
 
 @dataclass(slots=True)

@@ -18,6 +18,7 @@ import os
 import re
 import sys
 from collections.abc import Callable, Mapping, Sequence
+from datetime import datetime
 from pathlib import Path
 from typing import cast
 
@@ -119,6 +120,78 @@ def _applied_checksums(conn: DBAPIConnection, *, bookkeeping_table: str) -> dict
         cursor.close()
 
 
+type _Applied = tuple[str, str | None, datetime]
+
+
+def _applied_migrations(conn: DBAPIConnection, *, bookkeeping_table: str) -> list[_Applied]:
+    """Read the checksums and application times in one snapshot."""
+    cursor = conn.cursor()
+    try:
+        cursor.execute(f"SELECT version, content_sha256, applied_at FROM {bookkeeping_table}")
+        return cast(list[_Applied], cursor.fetchall())
+    finally:
+        cursor.close()
+
+
+def _database_ahead(history: list[_Applied], *, on_disk: set[str], missing: set[str]) -> bool:
+    """Only a complete, nonempty earlier image can establish a rollback boundary."""
+    if not on_disk or not on_disk.issubset(row[0] for row in history):
+        return False
+    # A dev migration below 1000 can follow a v2 migration above it.
+    # A tie at the boundary cannot prove the missing file came later.
+    times = {version: applied_at for version, _, applied_at in history}
+    return max(times[v] for v in on_disk) < min(times[v] for v in missing)
+
+
+# Review the raw SQL for compatibility with the earlier image before adding a digest.
+# The memo table, index and sequence introduce no changes to existing objects.
+_ROLLBACK_SAFE = {
+    (
+        _BOOKKEEPING_TABLE,
+        "1000_memo.sql",
+    ): "f8b08ee886a4a49a277c28d59816b4cb03e58d257da9cda72d11f1be42db33c8",
+}
+
+
+def verify_rollback(
+    *,
+    connect: Callable[[], DBAPIConnection],
+    migrations_dir: Path = MIGRATIONS_DIR,
+    substitutions: Mapping[str, str],
+    bookkeeping_schema: str = _BOOKKEEPING_SCHEMA,
+    bookkeeping_table: str = _BOOKKEEPING_TABLE,
+) -> list[str]:
+    """Check a rollback image without applying SQL or backfilling legacy checksums."""
+    _validate_bookkeeping_identifiers(
+        bookkeeping_schema=bookkeeping_schema, bookkeeping_table=bookkeeping_table
+    )
+    conn = connect()
+    try:
+        history = _applied_migrations(conn, bookkeeping_table=bookkeeping_table)
+    finally:
+        conn.close()
+
+    recorded = {name: digest for name, digest, _ in history}
+    files = discover_migrations(migrations_dir)
+    on_disk = {path.name for path in files}
+    missing = recorded.keys() - on_disk
+    if missing and not _database_ahead(history, on_disk=on_disk, missing=missing):
+        raise MigrationChecksumError(
+            f"ambiguous rollback history, missing {', '.join(sorted(missing))}"
+        )
+    if not on_disk:
+        raise MigrationChecksumError("empty rollback image")
+    for path in files:
+        if recorded.get(path.name) != migration_content_hash(path):
+            raise MigrationChecksumError(f"cannot verify applied checksum for {path.name}")
+    for name in sorted(missing):
+        approved = _ROLLBACK_SAFE.get((bookkeeping_table, name))
+        if not approved or recorded[name] != approved:
+            raise MigrationChecksumError(f"unapproved rollback across {bookkeeping_table} {name}")
+        print(f"verified rollback across {bookkeeping_table} {name}")
+    return []
+
+
 def apply_pending(
     *,
     connect: Callable[[], DBAPIConnection],
@@ -203,11 +276,11 @@ def main(argv: Sequence[str] | None = None) -> int:
     Configuration and migration errors exit 1.
     """
     parser = argparse.ArgumentParser(prog="python -m dfo_apis.stores.database.migrate")
-    parser.add_argument("command", choices=["up"])
+    parser.add_argument("command", choices=["up", "verify-rollback"])
     parser.add_argument("--bookkeeping-schema", default=_BOOKKEEPING_SCHEMA)
     parser.add_argument("--bookkeeping-table", default=_BOOKKEEPING_TABLE)
     args = parser.parse_args(argv)
-    assert args.command == "up"
+    run = verify_rollback if args.command == "verify-rollback" else apply_pending
 
     try:
         settings = connection.ConnectionSettings.from_env(
@@ -223,7 +296,7 @@ def main(argv: Sequence[str] | None = None) -> int:
 
     connector = connection.build_connector() if settings.instance_connection_name else None
     try:
-        applied = apply_pending(
+        applied = run(
             connect=settings.connect_callable(connector=connector),
             substitutions={"RUNTIME_DB_USER": runtime_user, "WORKER_DB_USER": worker_user},
             bookkeeping_schema=args.bookkeeping_schema,
@@ -232,7 +305,9 @@ def main(argv: Sequence[str] | None = None) -> int:
     except (DatasetStoreError, ValueError) as exc:
         print(f"ERROR: {exc}", file=sys.stderr)
         return 1
-    if applied:
+    if args.command == "verify-rollback":
+        print("rollback verified")
+    elif applied:
         print(f"applied: {', '.join(applied)}")
     else:
         print("nothing to apply")

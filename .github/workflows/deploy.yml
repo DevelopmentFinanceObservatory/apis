@@ -122,6 +122,15 @@ jobs:
           HEAD_SHA: ${{ github.event.workflow_run.head_sha }}
         run: |
           set -euo pipefail
+          # A deployment may wait for environment approval after the caller checked CI.
+          if [[ "${{ inputs.environment == 'v2' && github.event_name == 'push' }}" == true ]]; then
+            tip="$(gh api "repos/$GITHUB_REPOSITORY/git/ref/heads/v2" --jq '.object.sha')"
+            if [[ "$tip" != "$GITHUB_SHA" ]]; then
+              echo "::notice::Skipping superseded v2 push."
+              echo "sha=" >> "$GITHUB_OUTPUT"
+              exit 0
+            fi
+          fi
           if [ "${{ github.event_name }}" != "workflow_run" ]; then
             echo "sha=${{ github.sha }}" >> "$GITHUB_OUTPUT"
             exit 0
@@ -331,12 +340,18 @@ jobs:
 
       - name: Run the datasets migration job
         if: steps.decide.outputs.deploy == 'true'
+        env:
+          ROLLBACK: ${{ github.event_name == 'workflow_dispatch' && github.event.inputs.rollback == 'true' }}
         run: |
           set -euo pipefail
+          flags=(--wait)
+          if [[ "$ROLLBACK" == true ]]; then
+            flags+=("--args=-m,dfo_apis.stores.database.migrate,verify-rollback")
+          fi
           gcloud run jobs execute "${{ vars.JOB_DATASETS_MIGRATE }}" \
             --region="${{ vars.REGION }}" \
             --project="${{ vars.PROJECT_ID }}" \
-            --wait
+            "${flags[@]}"
 
       - name: Point the presentation migration job at the new image
         if: steps.decide.outputs.deploy == 'true'
@@ -351,12 +366,18 @@ jobs:
 
       - name: Run the presentation migration job
         if: steps.decide.outputs.deploy == 'true'
+        env:
+          ROLLBACK: ${{ github.event_name == 'workflow_dispatch' && github.event.inputs.rollback == 'true' }}
         run: |
           set -euo pipefail
+          flags=(--wait)
+          if [[ "$ROLLBACK" == true ]]; then
+            flags+=("--args=-m,dfo_apis.presentation.store.migrate,verify-rollback")
+          fi
           gcloud run jobs execute "${{ vars.JOB_PRESENTATION_MIGRATE }}" \
             --region="${{ vars.REGION }}" \
             --project="${{ vars.PROJECT_ID }}" \
-            --wait
+            "${flags[@]}"
 
       # The datasets maintenance job runs `datasets-maintenance` tasks (the
       # reconciliation sweep, aging terminal operations) on its own Scheduler,

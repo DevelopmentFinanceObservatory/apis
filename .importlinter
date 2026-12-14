@@ -41,7 +41,7 @@ containers = dfo_data_tools.platform
 exhaustive = True
 layers =
     web
-    single_flight_cache
+    single_flight_cache | memo
     generation | publication | cloud_run_auth
     wire | vocabulary
     runtime
@@ -871,6 +871,7 @@ layers =
     budgets | response_cache
     config | degraded_reads
     errors | extraction_store | observation_settings
+    durable_memo
 
 [importlinter:contract:search-runtime-budgets-layers]
 name = Search runtime.budgets: concurrency, deadline, heap_weight, leg_phase import none of each other

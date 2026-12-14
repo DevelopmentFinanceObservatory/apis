@@ -265,7 +265,16 @@ jobs:
           tar --extract --gzip --no-same-owner --file bank.tar.gz --directory bank
       - name: Compare all eligible answers without cloud credentials
         if: matrix.group == 1 && vars.SEARCH_BANK_SHA256 != ''
-        run: env -i HOME="$RUNNER_TEMP" PATH="/usr/bin:/bin" .venv/bin/python -m search.eval.bank_cli replay "$RUNNER_TEMP/bank"
+        env:
+          CHECK_MEMO: ${{ github.base_ref == 'v2' || github.ref == 'refs/heads/v2' }}
+        run: |
+          replay_bank() {
+            env -i HOME="$RUNNER_TEMP" PATH="/usr/bin:/bin" DFO_V2_ANSWER_MEMO="$1" .venv/bin/python -m search.eval.bank_cli replay "$RUNNER_TEMP/bank"
+          }
+          replay_bank false
+          if [[ "$CHECK_MEMO" == true ]]; then
+            replay_bank true
+          fi
 
       # The per-test durations `--shard` weighs each test file by, as
       # `passed-tree` read them for this run. A file with no recorded test

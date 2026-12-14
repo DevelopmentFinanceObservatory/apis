@@ -17,6 +17,7 @@ from typing import NamedTuple
 
 import dfo_apis.search.runtime.config as config  # module-attribute access for runtime-resolved values
 import dfo_data_tools.platform.generation.config as generation_config  # the constructor's unknown-generation TTL default
+from dfo_apis.search.runtime.durable_memo import Memo
 
 
 @dataclass
@@ -95,6 +96,7 @@ class ResponseCache:
         max_entry_bytes: int | None = None,
         ttl_s: float | None = None,
     ) -> None:
+        self.durable: Memo | None = None
         self._max_bytes = (
             config.settings().response_cache_max_bytes if max_bytes is None else max_bytes
         )

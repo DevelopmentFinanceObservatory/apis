@@ -1,0 +1,136 @@
+import subprocess
+from pathlib import Path
+
+import pytest
+
+from dfo_data_tools.platform.memo import memo_enabled
+from scripts.check_migration_numbers import check
+
+
+def test_v2_production_defaults(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.delenv("DFO_V2_ANSWER_MEMO", raising=False)
+    assert memo_enabled() is False
+    monkeypatch.setenv("DFO_V2_ANSWER_MEMO", "true")
+    assert memo_enabled() is True
+
+
+def test_migration_numbers_advance_in_separate_blocks() -> None:
+    base = {"0065_existing.sql", "1001_existing.sql"}
+    check(base, base | {"0066_dev.sql", "1002_v2.sql"})
+    for bad in ("0064_older.sql", "1000_older.sql", "1001_duplicate.sql"):
+        with pytest.raises(ValueError):
+            check(base, base | {bad})
+
+
+def test_v2_deploy_requires_successful_integration_push() -> None:
+    from tests.ci.test_deploy_workflows import _CALLER_PERMISSIONS, _triggers, _workflow
+
+    workflow = _workflow("deploy-v2.yml")
+    assert _triggers(workflow) == {"push": {"branches": ["v2"]}}
+    assert workflow["concurrency"] == {
+        "group": "deploy-v2",
+        "cancel-in-progress": False,
+        "queue": "max",
+    }
+    check = workflow["jobs"]["ci"]
+    assert check["permissions"] == {"contents": "read", "actions": "read"}
+    assert "!github.event.deleted" in check["if"]
+    assert "!github.event.repository.fork" in check["if"]
+    assert check["outputs"]["deploy_attempt"] == "${{ steps.check.outputs.deploy_attempt }}"
+    job = workflow["jobs"]["deploy"]
+    assert job["uses"] == "./.github/workflows/deploy.yml"
+    assert job["permissions"] == _CALLER_PERMISSIONS
+    assert job["with"] == {"environment": "v2"}
+    assert job["needs"] == "ci"
+    assert job["if"] == "needs.ci.outputs.deploy_attempt == github.run_attempt"
+    for name in ("ci", "migrations", "eval-request", "eval-gate"):
+        assert "v2" in _triggers(_workflow(name + ".yml"))["pull_request"]["branches"]
+    assert "v2" in _triggers(_workflow("ci.yml"))["push"]["branches"]
+
+
+@pytest.mark.parametrize(
+    ("tip", "conclusion", "exit_code", "deploy"),
+    [
+        ("abc", "success", 0, True),
+        ("abc", "failure", 1, False),
+        ("abc", "cancelled", 1, False),
+        ("newer", "success", 0, False),
+    ],
+)
+def test_v2_waits_for_the_push_run_and_checks_the_tip_again(
+    tmp_path: Path, tip: str, conclusion: str, exit_code: int, deploy: bool
+) -> None:
+    from tests.ci.test_deploy_workflows import _workflow
+
+    check = _workflow("deploy-v2.yml")["jobs"]["ci"]["steps"][0]
+    assert check["id"] == "check"
+    # Run the workflow's shell and jq against an absent, a running and a
+    # completed CI run. A second push can advance the tip during that wait.
+    api = """
+    gh() {
+      [[ "$1" == api && "$3" == --jq ]] || return 91
+      case "$2" in
+        'repos/org/apis/actions/workflows/ci.yml/runs?branch=v2&event=push&head_sha=abc&per_page=1')
+          if [[ ! -e first ]]; then
+            touch first
+            echo '{"workflow_runs":[]}'
+          elif [[ ! -e second ]]; then
+            touch second
+            echo '{"workflow_runs":[{"status":"in_progress"}]}'
+          else
+            touch completed
+            printf '{"workflow_runs":[{"status":"completed","conclusion":"%s"}]}' "$CONCLUSION"
+          fi ;;
+        'repos/org/apis/git/ref/heads/v2')
+          if [[ -e completed ]]; then
+            printf '{"object":{"sha":"%s"}}' "$TIP"
+          else
+            echo '{"object":{"sha":"abc"}}'
+          fi ;;
+        *) return 92 ;;
+      esac | jq -r "$4"
+    }
+    sleep() { echo wait >> waits; }
+    """
+    output = tmp_path / "output"
+    output.touch()
+    result = subprocess.run(
+        ["bash", "-c", api + check["run"]],
+        env={
+            "GITHUB_REPOSITORY": "org/apis",
+            "GITHUB_SHA": "abc",
+            "GITHUB_RUN_ATTEMPT": "2",
+            "GITHUB_OUTPUT": str(output),
+            "TIP": tip,
+            "CONCLUSION": conclusion,
+        },
+        cwd=tmp_path,
+        timeout=5,
+    )
+    assert result.returncode == exit_code
+    assert (tmp_path / "waits").read_text().splitlines() == ["wait", "wait"]
+    assert output.read_text() == ("deploy_attempt=2\n" if deploy else "")
+
+
+@pytest.mark.parametrize("tip", ["abc", "newer"])
+def test_deploy_rechecks_tip_after_environment_approval(tmp_path, tip):
+    from tests.ci.test_deploy_workflows import _step
+
+    script = _step("target")["run"]
+    script = script.replace(
+        "${{ inputs.environment == 'v2' && github.event_name == 'push' }}", "true"
+    )
+    script = script.replace("${{ github.event_name }}", "push").replace("${{ github.sha }}", "abc")
+    output = tmp_path / "output"
+    subprocess.run(
+        ["bash", "-c", 'gh() { echo "$TIP"; }\n' + script],
+        env={
+            "GITHUB_REPOSITORY": "org/apis",
+            "GITHUB_SHA": "abc",
+            "TIP": tip,
+            "GITHUB_OUTPUT": str(output),
+        },
+        check=True,
+        timeout=5,
+    )
+    assert output.read_text() == ("sha=abc\n" if tip == "abc" else "sha=\n")

@@ -24,6 +24,15 @@ from collections.abc import Mapping
 from pathlib import Path
 from typing import Protocol
 
+from pydantic import BaseModel, ValidationError
+
+from dfo_apis.search.runtime import durable_memo
+
+
+class _Sampler(Protocol):
+    def sampling_identity(self) -> dict[str, object]: ...
+
+
 logger = logging.getLogger(__name__)
 
 # The samples whose agreement a stored reading passed: `clients.llm.two_samples` draws this
@@ -52,6 +61,28 @@ def extraction_key(query: str, *, version: str, year: int, identity: Mapping[str
     }
     canonical = json.dumps(document, sort_keys=True, separators=(",", ":"), ensure_ascii=True)
     return "extract_" + hashlib.sha256(canonical.encode("utf-8")).hexdigest()
+
+
+def reading_key(query: str, *, version: str, year: int, llm: _Sampler) -> str:
+    """Distinguish exact model inputs within a durable request, including a blanked query.
+
+    Agreement covers two seeds. Neither seed identifies the resulting reading.
+    """
+    identity = llm.sampling_identity()
+    identity.pop("seed", None)
+    return extraction_key(query, version=version, year=year, identity=identity)
+
+
+async def stored_reading[T: BaseModel](key: str, schema: type[T]) -> T | None:
+    """Validate a shared reading before the door applies its normal post-processing."""
+    memo = durable_memo.current()
+    if memo is None or (payload := await memo.reading(key)) is None:
+        return None
+    try:
+        return schema.model_validate_json(payload)
+    except ValidationError:
+        logger.warning("Ignoring invalid durable reading for %s", schema.__name__)
+        return None
 
 
 class ExtractionStore(Protocol):
