@@ -38,6 +38,7 @@ class Family(BaseModel, frozen=True):
     five_tuple: str
     properties: frozenset[str]
     datasets: frozenset[str]
+    members: Mapping[str, str] = Field(default_factory=dict, validate_default=True)
     invariants: Mapping[str, str] = Field(default_factory=dict, validate_default=True)
     dataset_invariants: Mapping[str, Mapping[str, str]] = Field(
         default_factory=dict, validate_default=True
@@ -59,12 +60,12 @@ class Family(BaseModel, frozen=True):
     ) -> dict[str, dict[str, str]]:
         return {key: dict(value) for key, value in values.items()}
 
-    @field_validator("invariants")
+    @field_validator("invariants", "members")
     @classmethod
     def immutable_rules(cls, values: Mapping[str, str]) -> Mapping[str, str]:
         return MappingProxyType(dict(values))
 
-    @field_serializer("invariants")
+    @field_serializer("invariants", "members")
     def dump_invariants(self, values: Mapping[str, str]) -> dict[str, str]:
         return dict(values)
 
@@ -81,6 +82,8 @@ class Taxonomy(BaseModel, frozen=True):
         for family in self.families:
             if not family.id or family.five_tuple.count("|") != 4:
                 raise ValueError("Expected a family id and five-tuple")
+            if not set(family.members.values()) <= family.datasets:
+                raise ValueError("A provenance must belong to a declared dataset")
             if family.dataset_invariants and (
                 family.invariants
                 or family.dataset_invariants.keys() != family.datasets
@@ -104,6 +107,7 @@ class Taxonomy(BaseModel, frozen=True):
             if (
                 current is None
                 or current.five_tuple != old.five_tuple
+                or current.members != old.members
                 or current.dataset_invariants != old.dataset_invariants
                 or current.invariants != old.invariants
                 or current.datasets != old.datasets
@@ -246,7 +250,7 @@ def canonical_projection(definition: Mapping[str, Any], *, rules: IdentityRules)
         if outside := {slot["property"] for slot in slots} - family.properties:
             raise _invalid(f"Properties outside family {family.id!r}: {sorted(outside)!r}")
         projection["family"] = family.id
-        provenance = provenance_refs(projection)
+        provenance = {family.members.get(ref, ref) for ref in provenance_refs(projection)}
         if len(provenance) == 1 and provenance <= family.datasets:
             fixed = family.dataset_invariants.get(next(iter(provenance)), family.invariants)
             slots = [

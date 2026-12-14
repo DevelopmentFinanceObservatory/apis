@@ -132,6 +132,27 @@ def _nfc(value: Any) -> Any:
     return value
 
 
+def column_name(name: str, aliases: Mapping[str, str]) -> str:
+    """Frame column tokens are stable even if a graph node has the same spelling."""
+    name = normalize("NFC", name)
+    if name in {
+        "provider",
+        "recipient",
+        "place",
+        "period",
+        "time_period",
+        "series",
+        "value",
+        "unit",
+        "status",
+        "provenance",
+        "stat_var",
+        "reporting_organisation",
+    }:
+        return name
+    return aliases.get(name, name)
+
+
 def canonical_derived(document: dict, *, aliases: Mapping[str, str]) -> bytes:
     """Resolve references in declaration order. Relative periods stay symbolic."""
     try:
@@ -147,7 +168,7 @@ def canonical_derived(document: dict, *, aliases: Mapping[str, str]) -> bytes:
             raise invalid("Duplicate input or step name")
         available.add(step["as"])
         if isinstance(step.get("by"), str):
-            step["by"] = aliases.get(step["by"], step["by"])
+            step["by"] = column_name(step["by"], aliases)
         match step["op"]:
             case "rank":
                 step.setdefault("order", "desc")
@@ -162,15 +183,16 @@ def canonical_derived(document: dict, *, aliases: Mapping[str, str]) -> bytes:
                     step["by"] = [step["by"]]
                 for i, item in enumerate(step["by"]):
                     if isinstance(item, str):
-                        step["by"][i] = aliases.get(item, item)
+                        step["by"][i] = column_name(item, aliases)
                     else:
-                        item["role"] = aliases.get(item["role"], item["role"])
+                        item["role"] = column_name(item["role"], aliases)
                 roles = [item if isinstance(item, str) else item["role"] for item in step["by"]]
                 if len(set(roles)) != len(roles):
                     raise invalid("Duplicate grouping role")
             case "filter":
                 where = step["where"]
-                where["column"] = aliases.get(where["column"], where["column"])
+                where["column"] = column_name(where["column"], aliases)
+                # Only the code-list form names nodes. Comparison values are literals.
                 if "in" in where:
                     where["in"] = sorted({aliases.get(code, code) for code in where["in"]})
             case "share":

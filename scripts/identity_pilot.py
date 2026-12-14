@@ -6,7 +6,8 @@ aliases (later node to first node), and a list of references. Each reference
 has a unique opaque key, its spec_id and definition. Supply rendering options
 under options. For a merge, supply graph_walk=false only for a verified index
 placement, or supply rows_sha256 from rows built on that same release.
-Unmapped groupby renderings stay held. The report goes to stdout.
+A groupby also needs a publishable base and the candidate derived_id and
+derived_rows_sha256 on that release. Unverified renderings stay held.
 
 The rehearsal uses the same canonicaliser as the published vectors.
 """
@@ -166,7 +167,9 @@ def rehearse_public(ref: Reference, snapshot: Snapshot) -> bytes:
         ):
             raise ValueError("Stored or re-imported identity changed")
     if ref.options.get("groupby") is not None:
-        derived = grouped_definition(identity.mint_spec_id(expected), ref.options["groupby"])
+        derived = grouped_definition(
+            identity.mint_spec_id(expected), ref.options["groupby"], aliases=aliases
+        )
         rules = IdentityRules(
             baseline=frozen, working=snapshot.working_taxonomy or frozen, aliases=aliases
         )
@@ -193,6 +196,7 @@ def pilot(snapshot: Snapshot) -> dict:
             results[ref.key] = {"status": "held", "reason": reason}
         else:
             groups[identity.mint_spec_id(candidate)].append((ref, candidate))
+    dependencies = {}
     for candidate_id, group in groups.items():
         old = {ref.spec_id for ref, _ in group}
         support = "single"
@@ -209,12 +213,31 @@ def pilot(snapshot: Snapshot) -> dict:
                 for ref, _ in group:
                     results[ref.key] = {"status": "held", "reason": "merge_unverified"}
                 continue
-        for ref, _ in group:
+        for ref, data in group:
+            if ref.options.get("groupby") is not None:
+                # The legacy renderer retains implicit grain columns. Check the
+                # candidate output against the actual rendering, even for one id.
+                if (
+                    ref.derived_id != candidate_id
+                    or not ref.rows_sha256
+                    or ref.derived_rows_sha256 != ref.rows_sha256
+                ):
+                    results[ref.key] = {"status": "held", "reason": "placement_error"}
+                    continue
+                dependencies[ref.key] = (ref.spec_id, json.loads(data)["inputs"]["base"])
             results[ref.key] = {
                 "status": "publishable",
                 "support": support,
                 "candidate": candidate_id,
             }
+    bases = {
+        (ref.spec_id, results[ref.key]["candidate"])
+        for ref in snapshot.references
+        if ref.options.get("groupby") is None and results[ref.key]["status"] == "publishable"
+    }
+    for key, base in dependencies.items():
+        if base not in bases:
+            results[key] = {"status": "held", "reason": "merge_unverified"}
     if set(results) != {ref.key for ref in snapshot.references}:
         raise ValueError("Rehearsal left references unaccounted for")
     held = Counter(item["reason"] for item in results.values() if item["status"] == "held")

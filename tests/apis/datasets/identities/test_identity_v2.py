@@ -390,6 +390,7 @@ def test_partial_index_does_not_infer_invariants_for_undeclared_provenance(monke
         datasets=["provenance/Undeclared", "known"], properties={"sector"}, key_sets=[{"sector"}]
     )
     index = SimpleNamespace(
+        provenances_of=lambda name: (name,),
         families_by_five_tuple={shape: [family]},
         datasets={"known": SimpleNamespace(invariants={"sector": "Health"})},
     )

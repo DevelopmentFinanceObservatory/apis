@@ -69,7 +69,7 @@ def test_omission_is_absent_only_at_import():
 
 
 def test_totals_change_only_open_party_roles():
-    ref = reference("original", open_roles=["origin"])
+    ref = reference("original", open_roles=["origin"], entities={"destination": ["country/KEN"]})
     cut = ref.model_copy(update={"key": "cut", "options": {"without_party_totals": True}})
     closed = reference("closed")
     data = snapshot(ref, cut, closed)
@@ -188,8 +188,21 @@ def test_code_selected_groups_stay_held_before_sum_checks():
         "reason": "placement_error",
     }
     del ref.options["groupby"]["codes"]
-    report = pilot(snapshot(ref))
-    assert report["references"]["grouped"]["status"] == "publishable"
+    base = reference("bare")
+    data = snapshot(base, ref)
+    assert pilot(data)["references"]["grouped"]["status"] == "held"
+    ref.rows_release = "test"
+    ref.rows_sha256 = ref.derived_rows_sha256 = "b" * 64
+    ref.derived_id = identity.mint_spec_id(rehearse(ref, data))
+    assert pilot(data)["references"]["grouped"]["status"] == "publishable"
+    assert pilot(snapshot(ref))["references"]["grouped"]["status"] == "held"
+    other = reference(
+        "renamed", shape={"kind": "statvar_schema", "measured_property": "laterAmount"}
+    )
+    assert pilot(snapshot(base, other, ref))["references"]["grouped"] == {
+        "status": "held",
+        "reason": "merge_unverified",
+    }
 
 
 def test_cut_with_no_explicit_axes_is_held():
@@ -211,3 +224,42 @@ def test_evidence_must_match_the_release_and_inventory():
     data["references"][0]["rows_sha256"] = "a" * 64
     with pytest.raises(ValueError, match="rehearsal release"):
         Snapshot.model_validate(data)
+
+
+def test_totals_spelling_and_partial_axes():
+    bare = reference("bare", open_roles=["origin", "destination"])
+    cut = bare.model_copy(update={"key": "cut", "options": {"party_totals": False}})
+    old = cut.model_copy(update={"key": "old", "options": {"without_party_totals": True}})
+    partial = reference("partial", open_roles=["origin"])
+    partial.options = {"party_totals": False}
+    conflict = old.model_copy(
+        update={"key": "conflict", "options": {"party_totals": True, "without_party_totals": True}}
+    )
+    results = pilot(snapshot(bare, cut, old, partial, conflict))["references"]
+    assert (
+        results["cut"]["candidate"] == results["old"]["candidate"] != results["bare"]["candidate"]
+    )
+    assert results["partial"]["status"] == results["conflict"]["status"] == "held"
+
+
+@pytest.mark.parametrize("role", ["provider", "recipient", "place"])
+def test_exact_role_with_reserved_name_stays_held(role):
+    ref = reference("exact", entities={role: ["country/KEN"]})
+    assert pilot(snapshot(ref))["references"]["exact"]["status"] == "held"
+
+
+def test_member_provenance_selects_its_logical_dataset_without_broadening_scope():
+    ref = reference("member", facets={"provenance": {"state": "value", "ref": "provenance/member"}})
+    data = snapshot(ref)
+    family = Family(
+        id="A",
+        five_tuple="|amount|||",
+        properties={"sector"},
+        datasets={"dataset/logical"},
+        members={"provenance/member": "dataset/logical"},
+    )
+    other = Family(id="B", five_tuple="|amount|||", properties=set(), datasets={"other"})
+    data.taxonomy = data.taxonomy.model_copy(update={"families": (family, other)})
+    result = json.loads(rehearse(ref, data))
+    assert result["family"] == "A"
+    assert result["facets"]["provenance"]["ref"] == "provenance/member"
