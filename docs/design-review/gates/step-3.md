@@ -2,6 +2,42 @@
 
 Claimed by Jorge Rivera with Codex on 14 December 2026. Status **implementation in progress, gate pending**. Step 2 and step 3 run in parallel. Step 2 must pass before step 3 merges into v2.
 
+## Gate evidence from 14 December
+
+The Step 3 gate is open. No durable v2 identity was issued. The default setting remains off. The v2 project now has a running Cloud SQL instance, datasets and presentation databases, and a named graph release. The earlier infrastructure observation below has been superseded. There is no verified fresh scrubbed clone or complete consumer inventory in this evidence.
+
+### Recorded answers and graph growth
+
+The offline check used the Step 0 isolated recording of 645 answers on graph `4dcb3e917e70ff659a37e00d544cb1f6e4086fb9acef3613d10849ccf57aa5f8` and the v2 graph export `8a40550636415936e5f8fa142a210a3c56c2eec6893ecb5cc96e60614b1fe43b`. Both code-index blobs matched their manifest digests. Both exports contain 22 families. The newer release adds 27 IATI provenance names to each of two families. The first comparison rejected that growth. [#812](https://github.com/DevelopmentFinanceObservatory/apis/pull/812) at `2f8389580` now accepts those additions only in families without fixed bindings. Existing mappings remain immutable. Three independent reviewers checked the change. The focused run passed 354 tests. [#817](https://github.com/DevelopmentFinanceObservatory/apis/pull/817) at `f86d5b854` passed 92 focused tests.
+
+The recording has 2,774 occurrences of 882 distinct spec ids. Hashing embedded spec1 documents recovered 839 matching definitions. The remaining 43 ids appeared only in origin offers. This sample counts each recovered id once, with bare rendering options and no row-equality evidence. It does not measure production retention or the held share of persisted references.
+
+| Outcome | Unique ids |
+| --- | ---: |
+| Mapped with one prior id, no collisions | 358 |
+| Held without a family | 344 |
+| Held for placement | 137 |
+| Referenced without a matching definition | 43 |
+| Total | 882 |
+
+The 137 placement holds include 102 composite pins recognized by the Search selector alone, 31 ambiguous unpinned requests and four unmatched sources. A Search placement alone cannot verify a legacy composite. No held reference was promoted.
+
+With the older export frozen and the newer one supplied separately as working taxonomy, all 839 outcomes and their supporting reasons stayed identical. All 358 mapped ids and canonical byte sequences survived re-import, a second canonicalization and a stated-id restore. The comparison used an empty alias table. The two exports are diagnostic inputs, pending approval of the actual cutover snapshot. A separate synthetic check covered 105 dataset and provenance placements on the v2 export.
+
+### Wire and bundle checks
+
+[#823](https://github.com/DevelopmentFinanceObservatory/apis/pull/823) at `e960a8f4a` adds a restore document to the mock ZIP and checks isolation across trial worlds sharing a version id. The preview passed 49 conformance checks, ten journeys with 74 response checks and 16 tasks with 75 HTTP calls. Both [SDK](https://github.com/DevelopmentFinanceObservatory/sdk/pull/88) DatasetRef codecs at `8be33a13e` preserved all eight published vectors.
+
+An in-process HTTP probe read the 358 mapped definitions through GET and one derived definition from a signed ZIP download. The Python and TypeScript codecs each serialized and read back all 359 references. The probe posted each decoded definition with its id to an empty mock world and verified a 404 before creation and a 201 with the original id and definition after it. A separate base fixture used a synthetic version, added the first family after download and simulated expiry with an empty registry. Both SDK round trips recovered the original id. An incorrect stated id and a new familyless request were refused. These checks cover trial transport and codec behavior. Production bundle generation and generated SDK types remain to be verified.
+
+### Still required
+
+- Rehearse on a fresh scrubbed clone with the approved cutover release, aliases, inventory of all persisted consumer references, rendering options and evidence for any proposed merges. Report the actual held share and collision disposition to the owner.
+- Run the full corpus on two distinct recorded graph releases and compare every reference through the verified map. All full recordings located locally use the same release. The second graph export alone is insufficient.
+- Complete the ordered environment gates. Step 2 remains open. No v2 or dev branch was updated by this work.
+
+## Earlier checks
+
 [apis #812](https://github.com/DevelopmentFinanceObservatory/apis/pull/812) carries the brief. At `60f3bfdd1` the base and derived grammar, vectors, importer, taxonomy exporter and offline comparison commands passed 334 focused tests. With spec-kit at `d8ffbc5`, the 58 positive vectors preserved all 48 distinct identities and all 79 negatives were refused. Established dataset invariants and member mappings are frozen. Alias targets must be first names in NFC. The exporter handles unpublished families and undeclared provenances without inventing invariant values. Open roles use canonical names. Aggregate defaults to sum. Rank and growth follow the v2 mock. Legacy groupings filtered before folding stay held. Level groupings require verified output on the same release.
 
 [apis #814](https://github.com/DevelopmentFinanceObservatory/apis/pull/814) at `9ed27901c` preserves the registry identity version independently of the schema version. It refuses missing tags, booleans, floats and unsupported versions. All 107 focused tests passed. Both pieces are dark-additive. Three independent Sol reviewers found no remaining material blocker on these revisions. Lint, type checks and 72 import checks passed on both branches.
