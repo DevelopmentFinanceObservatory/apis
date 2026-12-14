@@ -4,7 +4,8 @@ Every new pinned copy a caller asks for spends here, over a claim (`allowance.Co
 module has the state table): `copy_to_pinned` for the pin door's named artefact and each frame
 and derived root a share's create, replace or snapshot conversion pins
 (`dfo_apis.presentation.frames.frame_store.LiveFrameStore.pin`), each under a separate claim, and `PreparingCopy` for
-an export's file (`exports`), under the claim keyed by its export id. The serving-frame copies a
+an export's file (`exports`), under the claim keyed by its export id. A keep of a v2 version spends the same units with no claim
+(`spend_keep_units`). The serving-frame copies a
 pin makes (`doors.pin`) and the canonical frames `maintenance` renders again copy without it and spend
 nothing. A copy spends one unit of the day's pin budget (`AllowanceKind.pin_budget`,
 `DATASETS_PIN_DAILY_MAX`) and, for an open caller, one unit of the open callers' budget
@@ -126,6 +127,7 @@ __all__ = [
     "PinUnitHeld",
     "PreparingCopy",
     "copy_to_pinned",
+    "spend_keep_units",
     "sweep_budget",
     "sweep_copy_claims",
 ]
@@ -475,6 +477,38 @@ def copy_to_pinned(
         clock=clock,
         settle=lambda landed: _close_pin_claim(allowances, claim, landed=landed),
     )
+
+
+def spend_keep_units(
+    allowances: SharedAllowanceLedger | None, *, caller: Caller | None, clock: Clock
+) -> Callable[[], None]:
+    """Spend the units one new pinned copy takes for `caller`, as `copy_to_pinned` spends them,
+    for a keep of a v2 version whose files it copies (`keeping.keep`), and return the function
+    that gives them back. The units are spent together with no claim: a keep that stops before
+    its copy gives them back, and one whose copy stands or is left to `recover` keeps them.
+    `allowances=None` spends nothing, for an operator's run.
+
+    Raises:
+        PinBudgetExhausted, OpenPinBudgetExhausted, AllowanceExhausted, PinUnitHeld: As
+            `copy_to_pinned`. Nothing is spent.
+        DatasetsStoreUnavailable: The units could not be spent.
+    """
+    if allowances is None:
+        return lambda: None
+    spends = _pin_spends(caller)
+    try:
+        spent_at = allowances.spend_units(spends, clock=clock)
+    except AllowanceExhausted as exhausted:
+        raise _spend_refusal(exhausted) from None
+
+    def refund() -> None:
+        # The keep's outcome stands, so a refund that fails is logged and its units stay spent.
+        try:
+            allowances.refund_units(spends, spent_at)
+        except Exception:
+            logger.exception("Refunding the units of a keep failed")
+
+    return refund
 
 
 def _close_pin_claim(allowances: SharedAllowanceLedger, claim: CopyClaim, *, landed: bool) -> None:

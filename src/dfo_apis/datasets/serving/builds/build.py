@@ -6,7 +6,8 @@ or artefact inventory row. It reads one graph release from start to end, the one
 calling context, and takes the job's `claimed_at`, the database clock at the attempt's claim,
 as `read_at`. Under one ledger reservation of the build charge it materialises the
 definition, mints the `cv_` from the dataset id and the canonical rows
-(`version_id.base_version_id`) and writes the attempt's files (`files.write_version_files`),
+(`version_id.base_version_id`), refuses a withdrawn `cv_` before it uploads anything
+(`publication.refuse_withdrawn`), writes the attempt's files (`files.write_version_files`),
 reads the graph fields of every node the frame names once (`facts.read_entity_fields`), which
 the CSV's enrichment columns and the facts both read, and takes the preview rows. With the
 frame freed it describes the build as v1 describes a version (`facts.describe_build`),
@@ -50,6 +51,7 @@ from dfo_apis.datasets.admission.ledger import rss_bytes
 from dfo_apis.datasets.identities.adapter import identity_composite, shape_measurement_qualifier
 from dfo_apis.datasets.render.bundle import native_price_basis
 from dfo_apis.datasets.runtime.config import container_memory_limit
+from dfo_apis.datasets.serving.builds.engine_query import legacy_build_definition
 from dfo_apis.datasets.serving.builds.facts import (
     describe_build,
     frame_refs,
@@ -62,6 +64,7 @@ from dfo_apis.datasets.serving.builds.publication import (
     BuiltVersion,
     Publication,
     publish_version,
+    refuse_withdrawn,
 )
 from dfo_apis.datasets.serving.builds.version_id import base_version_id
 from dfo_apis.datasets.serving.operations.jobs import Job, JobStore
@@ -74,6 +77,7 @@ from dfo_apis.datasets.serving.reads.serve import materialise_definition
 from dfo_apis.datasets.versions.manifests.coverage import year_members
 from dfo_apis.stores.artifacts.named import NamedCopies, NamedObjects, NamedReads
 from dfo_apis.stores.artifacts.store import Tier
+from dfo_apis.stores.database import v2_versions
 from dfo_apis.stores.database.clock import utc_now
 from dfo_apis.stores.database.store import DatasetStore
 from dfo_apis.stores.database.v2_versions import VersionSource
@@ -207,20 +211,24 @@ def build_and_publish(
     progress: JobProgress | None = None,
 ) -> Publication:
     """Build the version of `job.dataset` that `stored` and its resolved `requests` define,
-    under `job`'s claimed attempt, and publish it. `stored` is the served definition of the
-    job's dataset, whose id the `cv_` hashes.
+    under `job`'s claimed attempt, and publish it. `stored` is the job's dataset's definition,
+    served at version 1 and registered at version 2, whose id the `cv_` hashes. The build core
+    reads its query (`engine_query.legacy_build_definition`), and the v1 manifest facts record
+    that query under `stored`'s id, the form v1 readers parse.
 
-    Raises what the build core raises for the definition: an estimate over the async limits
+    Raises `DefinitionNotBuildable` for a version 2 definition the build core cannot read, and
+    what the build core raises for the definition: an estimate over the async limits
     refuses with `OverCeilingError` before any fetch, and materialisation refusals propagate,
     as does `MaterialisationCancelled` once the attempt lost its job."""
     release = current_release()
     read_at = job.claimed_at if job.claimed_at is not None else utc_now()
     snapshot = deps.coverage.snapshot()
+    query = legacy_build_definition(stored)
     estimate = sync_estimate(
         requests,
         index=snapshot.index,
         member_concurrency=deps.member_concurrency,
-        composite=identity_composite(stored.identity, code_index=deps.code_index),
+        composite=identity_composite(query.identity, code_index=deps.code_index),
     )
     if progress is not None:
         progress.estimate(estimate.rows)
@@ -240,7 +248,7 @@ def build_and_publish(
         bound_variable_breadth(deps.variable_breadth, refuse_unread=True),
     ):
         materialised = materialise_definition(
-            stored=stored,
+            stored=query,
             requests=requests,
             deps=serve,
             ceiling=raw_fetch_guard(estimate, floor=deps.ceiling),
@@ -251,6 +259,19 @@ def build_and_publish(
         if progress is not None:
             progress.raise_if_cancelled()
         version_id = base_version_id(dataset_id=job.dataset, rows_sha256=result.frame_sha256)
+        # A withdrawn cv_ is refused before its bytes reach the bucket again.
+        with services.store.transaction() as tx:
+            withdrawn = v2_versions.get_withdrawal(tx, version_id) is not None
+        if withdrawn:
+            if progress is not None:
+                progress.stop()
+            return refuse_withdrawn(
+                services.store,
+                job=job,
+                dataset_id=job.dataset,
+                version_id=version_id,
+                read_at=read_at,
+            )
         fields = read_entity_fields(
             deps.enrichment, frame_refs(result.frame_chunks), deadline=deps.deadline
         )
@@ -272,7 +293,7 @@ def build_and_publish(
     sources = version_sources(dependencies)
     described = describe_build(
         materialised,
-        stored=stored,
+        stored=query,
         requests=requests,
         deps=serve,
         coverage_index=snapshot.index,
@@ -296,7 +317,7 @@ def build_and_publish(
         price_basis=native_price_basis(
             deps.code_index,
             resolved_stat_var_refs=refs_from_resolved_stat_vars(result.trace.resolved_stat_vars),
-            shape_qualifier=shape_measurement_qualifier(stored.identity),
+            shape_qualifier=shape_measurement_qualifier(query.identity),
         ),
     )
     built = BuiltVersion(

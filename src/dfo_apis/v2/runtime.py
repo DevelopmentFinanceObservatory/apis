@@ -4,7 +4,8 @@ The runtime has the dataset store and the job store on it, the build core's deps
 bucket a build writes to, the version files a route signs and reads, the task client a worker
 build is dispatched through, and the request scope that binds one catalogue and one graph
 release. It also counts two things per process: the inline build slots (`InlineSlots`) and the
-open waits (`OpenWaits`), per caller and in all.
+open waits (`OpenWaits`), per caller and in all, and caps the JSON row pages it reads at once
+(`PageReads`).
 
 In the composed app the runtime is built from the Datasets surface's `Deps`
 (`open_live_runtime`), once that surface's lifespan has set them, over a borrow of the shared
@@ -41,6 +42,9 @@ OPEN_WAITS_PER_CALLER = 3
 # Open waits one instance holds. Provisional until the concurrency sweep sets the figure: at 50,
 # the waits read about 200 job rows a second through the instance's 12 pooled connections.
 OPEN_WAITS_PER_INSTANCE = 50
+# JSON row pages one instance reads at once. Each decodes at most two row groups of a version's
+# Parquet (`files.PARQUET_ROW_GROUP_ROWS`) on a thread of the shared pool of 40.
+PAGE_READS_PER_INSTANCE = 8
 SIGNED_URL_TTL = timedelta(minutes=5)
 
 
@@ -135,6 +139,25 @@ class OpenWaits:
                         del self._open[caller]
 
 
+class PageReads:
+    """The JSON row pages this process reads at once: at most `limit`."""
+
+    def __init__(self, limit: int = PAGE_READS_PER_INSTANCE) -> None:
+        self.limit = limit
+        self._slots = threading.BoundedSemaphore(limit)
+
+    @contextmanager
+    def holding(self) -> Generator[bool]:
+        """Take a read for the block. Yields `False`, and takes nothing, when `limit` are
+        open."""
+        admitted = self._slots.acquire(blocking=False)
+        try:
+            yield admitted
+        finally:
+            if admitted:
+                self._slots.release()
+
+
 @dataclass(frozen=True, kw_only=True)
 class DatasetsRuntime:
     """What the routes read. `definition_deps` is called inside `request_scope`, under the
@@ -152,6 +175,7 @@ class DatasetsRuntime:
     build_rule: str = DATASETS_CAPABILITY_VERSION
     slots: InlineSlots = field(default_factory=InlineSlots)
     waits: OpenWaits = field(default_factory=OpenWaits)
+    page_reads: PageReads = field(default_factory=PageReads)
 
 
 class RuntimeNotStarted(Exception):
@@ -267,10 +291,12 @@ async def open_live_runtime(cell: RuntimeCell, *, datasets: object) -> AsyncGene
 __all__ = [
     "OPEN_WAITS_PER_CALLER",
     "OPEN_WAITS_PER_INSTANCE",
+    "PAGE_READS_PER_INSTANCE",
     "SIGNED_URL_TTL",
     "DatasetsRuntime",
     "InlineSlots",
     "OpenWaits",
+    "PageReads",
     "RuntimeCell",
     "RuntimeNotStarted",
     "VersionFiles",

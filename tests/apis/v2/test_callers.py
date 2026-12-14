@@ -8,6 +8,8 @@ from starlette.requests import Request
 
 from dfo_apis.datasets.admission.principals import Grant, Principals
 from dfo_apis.v2.callers import Tier, v2_caller
+from dfo_apis.v2.contract import code_rules
+from dfo_apis.v2.problems import ProblemError
 from dfo_data_tools.platform.runtime.config import CallerSettings
 
 _SETTINGS = CallerSettings.model_construct(
@@ -54,3 +56,39 @@ def test_only_a_vouched_account_is_signed_in(headers: dict[str, str], tier: Tier
     assert caller.tier is tier
     if tier is not Tier.FIRST_PARTY and "x-dfo-caller" in headers:
         assert caller.key == headers["x-dfo-caller"]
+
+
+@pytest.mark.parametrize(
+    ("headers", "status", "code"),
+    [
+        (
+            {"x-dfo-caller-principal": "wrong", "x-dfo-caller": "user:" + "a" * 32},
+            401,
+            "unauthenticated",
+        ),
+        (
+            {"x-dfo-caller-principal": "caller-secret", "x-dfo-caller": "nobody"},
+            400,
+            "request_invalid",
+        ),
+    ],
+)
+def test_a_bad_caller_principal_or_vouched_caller_is_refused(
+    headers: dict[str, str], status: int, code: str
+) -> None:
+    with pytest.raises(ProblemError) as raised:
+        v2_caller(_request(headers), principals=_PRINCIPALS, caller=_SETTINGS)
+    assert raised.value.code == code
+    assert code_rules()[code].status == status
+
+
+@pytest.mark.parametrize(
+    ("other", "same"),
+    [("2001:db8:0:12ff:1::1", True), ("2001:db8:0:1300::1", False), ("203.0.113.9", False)],
+)
+def test_an_ipv6_caller_is_keyed_by_its_56(other: str, same: bool) -> None:
+    def key(address: str) -> str:
+        request = _request({"x-forwarded-for": address})
+        return v2_caller(request, principals=_PRINCIPALS, caller=_SETTINGS).key
+
+    assert (key("2001:db8:0:1200::1") == key(other)) is same

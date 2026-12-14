@@ -14,6 +14,7 @@ from dfo_apis.search.runtime import config
 from dfo_apis.search.runtime.clients.llm_clients import STAGE_THINKING_LEVELS
 from dfo_apis.search.runtime.durable_memo import memo_key as memo_key
 from dfo_apis.search.runtime.observation_settings import observation_settings
+from dfo_apis.stores.specs.runtime import mint_version, rules_digest
 from dfo_data_tools.indexes.binding.catalogue import current_catalogue
 from dfo_data_tools.indexes.binding.release import bound_release_or_none
 from dfo_data_tools.indexes.origin_catalogue.serving.catalogue import CatalogueSnapshot
@@ -101,6 +102,8 @@ def memo_scope(scope: dict, *, route: bool) -> dict | None:
     if release is None or release.unkeyed or not release.inputs or engine is None:
         return None
     document = {key: value for key, value in scope.items() if key not in _LOCAL_STAMPS}
+    if mint_version() == 2:
+        document["identity"] = {"version": 2, "rules": rules_digest()}
     catalogue = current_catalogue()
     if isinstance(catalogue, CatalogueSnapshot) and catalogue.manifest.file_sha256:
         document["origin_catalogue"] = {

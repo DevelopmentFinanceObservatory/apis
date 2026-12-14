@@ -71,10 +71,13 @@ With `DFO_V2_KEEPING` on (`keeping.keeping_enabled`), a pin whose path `content_
 row of `datasets.v2_version` for the path id keeps that version (`keeping.keep`) instead of
 promoting an artefact, with a `pin` holder whose id is the reference's principal: the grant
 holder's `Principal.label` or the open caller's key. The website's snapshot shares keep their
-version through this route, and the route knows no share id. A keep spends no budget and no
-limit, as a Presentation pin's keep spends none (`dfo_apis.presentation.frames.pins`), writes no
-artefact reference, and walks no serving frame, since the keep copies every file the version
-records. The body's digest must be the SHA-256 of the version's `parquet` or `csv` file, else
+version through this route, and the route knows no share id. A keep that copies the version's
+files, a new holder's keep of a version with no `kept_at`, spends the units a new pinned copy
+spends above (`retention_admission.spend_keep_units`) and refuses as that copy refuses, with no
+hold placed and nothing copied. A repeat pin by the same holder, or a keep of a version kept
+already, spends nothing, as a Presentation pin's keep does (`dfo_apis.presentation.frames.pins`).
+A keep writes no artefact reference and walks no serving frame, since it copies every file the
+version records. The body's digest must be the SHA-256 of the version's `parquet` or `csv` file, else
 the pin refuses `ArtifactNotFound`. A withdrawn version refuses `SnapshotRevoked`, a version past
 its expiry or whose objects have gone refuses `ArtifactExpired`, and a keep whose copy did not
 finish refuses the retryable `CopyClaimUnsettled`, which a retry or the `recover` task finishes.
@@ -114,6 +117,7 @@ from dfo_apis.datasets.admission.retention_admission import (
     PinBudgetExhausted,
     PinUnitHeld,
     copy_to_pinned,
+    spend_keep_units,
 )
 from dfo_apis.datasets.doors import routing  # noqa: F401 -- registers dfo_spec_id before route construction
 from dfo_apis.datasets.doors.deps import DepsCell
@@ -221,6 +225,9 @@ def pin_artifact(
             content_version=content_version,
             artifact_digest=artifact_digest,
             principal=principal,
+            allowances=allowances,
+            caller=caller,
+            now=now,
         )
         if kept_at is not None:
             return kept_at
@@ -327,12 +334,18 @@ def keep_v2_version(
     content_version: str,
     artifact_digest: str,
     principal: str,
+    allowances: SharedAllowanceLedger,
+    caller: Caller | None,
+    now: Clock,
 ) -> datetime | None:
     """Keep `content_version` for `principal` when it is a v2 version of `id`, and return when
     the principal's live `hold` row was written. Return `None` when `datasets.v2_version` has no
-    such version, so the v1 path runs. A keep spends no budget or limit.
+    such version, so the v1 path runs. A keep that copies spends the units a new pinned copy
+    spends for `caller` in `allowances` (`retention_admission.spend_keep_units`).
 
     Raises:
+        PinBudgetExhausted, OpenPinBudgetExhausted, AllowanceExhausted, PinUnitHeld: As
+            `copy_to_pinned`. Nothing is kept.
         SnapshotRevoked: The version is withdrawn.
         ArtifactNotFound: `artifact_digest` is neither the version's `parquet` nor `csv` file.
         ArtifactExpired: The version is past its expiry, or an object it names has gone.
@@ -354,7 +367,13 @@ def keep_v2_version(
     holder = Holder(kind="pin", id=principal)
     try:
         with phase("keep"):
-            keeping.keep(deps.store, deps.copies, version_id=content_version, holder=holder)
+            keeping.keep(
+                deps.store,
+                deps.copies,
+                version_id=content_version,
+                holder=holder,
+                spend=functools.partial(spend_keep_units, allowances, caller=caller, clock=now),
+            )
     except keeping.VersionWithdrawn as exc:
         raise SnapshotRevoked(id=id, content_version=content_version, reason=exc.reason) from exc
     except (keeping.VersionExpired, keeping.VersionUnknown) as exc:

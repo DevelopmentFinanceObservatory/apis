@@ -318,6 +318,26 @@ class SharedAllowanceLedger(AllowanceLedger, Protocol):
         """
         ...
 
+    def spend_units(self, spends: Sequence[Spend], *, clock: Clock) -> datetime:
+        """Spend one unit of each of `spends`, all or none, with no claim, for the UTC day of a
+        read of `clock`, and return that read for `refund_units`. A keep of a v2 version spends
+        this way (`retention_admission.spend_keep_units`).
+
+        Raises:
+            AllowanceExhausted: The first of `spends` whose day's limit is reached. Nothing is
+                spent.
+            DatasetsStoreUnavailable: The units could not be written.
+        """
+        ...
+
+    def refund_units(self, spends: Sequence[Spend], spent_at: datetime) -> None:
+        """Give back one unit of each of `spends` spent for the UTC day of `spent_at`.
+
+        Raises:
+            DatasetsStoreUnavailable: The units could not be written.
+        """
+        ...
+
     def close_claim(self, claim: CopyClaim, *, landed: bool = False) -> bool:
         """Delete `claim`, refunding the units of a `held` or `copying` row unless `landed` says
         its copy stands, and return whether its generation still stood.
@@ -637,6 +657,16 @@ class LiveAllowanceLedger:
                 ),
             )
         return _claim(cast(Mapping[str, Any], row))
+
+    def spend_units(self, spends: Sequence[Spend], *, clock: Clock) -> datetime:
+        with self._spending("spending pin units") as tx:
+            now = clock()
+            self._spend_in(tx, spends, now)
+        return now
+
+    def refund_units(self, spends: Sequence[Spend], spent_at: datetime) -> None:
+        with self._transaction("refunding pin units") as tx:
+            self._refund_in(tx, spends, spent_at)
 
     def settle_copy(
         self, claim: CopyClaim, *, landed: bool, expires_at: datetime

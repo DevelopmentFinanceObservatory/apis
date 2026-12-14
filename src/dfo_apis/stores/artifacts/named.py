@@ -15,7 +15,11 @@ of a Parquet file fetches the footer and the row groups it needs.
 `NamedCopies` copies an object named that way from one bucket to another under the same name,
 create-only, and stamps the copy with the SHA-256 its version row records, so a repeat finds
 the copy and compares it without reading its bytes (`GcsNamedCopies`,
-`LiveArtifactStore.named_copies`). Nothing here reads or writes the artefact inventory.
+`LiveArtifactStore.named_copies`).
+
+`NamedDeletes` lists the objects under a name prefix and deletes one object, for a takedown
+(`dfo_apis.datasets.serving.builds.takedown`). The identity that deletes needs
+`storage.objects.delete` on the bucket. Nothing here reads or writes the artefact inventory.
 """
 
 from __future__ import annotations
@@ -79,8 +83,21 @@ class NamedObjects(Protocol):
         ...
 
 
+class NamedDeletes(Protocol):
+    @property
+    def bucket(self) -> str: ...
+
+    def names(self, prefix: str) -> list[str]:
+        """The names of the objects whose name starts with `prefix`, sorted."""
+        ...
+
+    def delete(self, object_name: str) -> bool:
+        """Delete the object `object_name`. Return whether the bucket had it."""
+        ...
+
+
 class GcsNamedObjects:
-    """`NamedObjects` on one GCS bucket. Each object streams through a resumable upload, so
+    """`NamedObjects`, `NamedReads` and `NamedDeletes` on one GCS bucket. Each object streams through a resumable upload, so
     no more than one chunk is buffered."""
 
     def __init__(self, *, client: storage.Client, bucket: str) -> None:
@@ -143,6 +160,18 @@ class GcsNamedObjects:
                 yield cast("BinaryIO", reader)
         except NotFound as exc:
             raise ObjectMissing(bucket=self._bucket, object_name=object_name) from exc
+
+    def names(self, prefix: str) -> list[str]:
+        return sorted(
+            blob.name for blob in self._client.list_blobs(self._bucket, prefix=prefix) if blob.name
+        )
+
+    def delete(self, object_name: str) -> bool:
+        try:
+            self._client.bucket(self._bucket).blob(object_name).delete()
+        except NotFound:
+            return False
+        return True
 
 
 # The custom metadata key of a copy's SHA-256, as lowercase hex.
@@ -233,6 +262,7 @@ __all__ = [
     "GcsNamedCopies",
     "GcsNamedObjects",
     "NamedCopies",
+    "NamedDeletes",
     "NamedObjects",
     "NamedReads",
     "ObjectMissing",

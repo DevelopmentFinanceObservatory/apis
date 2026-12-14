@@ -50,6 +50,7 @@ from dfo_apis.search.models.terms.identity import (
     BaseIdentity,
 )
 from dfo_apis.search.retrieval.clients.graph import EngineGraphClient, SubjectsCoverage
+from dfo_apis.stores.specs.runtime import import_search_query
 from dfo_data_tools.datacommons.graph.wire.facets import Facet
 from dfo_data_tools.indexes.binding.catalogue import current_catalogue
 from dfo_data_tools.platform.runtime.executor import submit_with_context
@@ -208,6 +209,9 @@ def related_measures(related: Related, elected: BaseIdentity) -> list[RelatedMea
     base = elected.model_dump(exclude_none=True)
     base.pop("facets", None)
     base.pop("open_roles", None)
+    base.pop("party_totals", None)
+    # Related measures can have different constraints even on the same five-tuple.
+    base.pop("family", None)
     measures: list[RelatedMeasure] = []
     for member in related.members:
         five_tuple = member.five_tuple
@@ -222,7 +226,10 @@ def related_measures(related: Related, elected: BaseIdentity) -> list[RelatedMea
             {"property": prop, "binding": {"state": "value", "ref": value}}
             for prop, value in sorted(member.constraints.items())
         ]
-        spec_id, identity = mint_identity({**base, "shape": shape, "slots": slots})
+        projection = {**base, "shape": shape, "slots": slots}
+        if projection.get("identity_version") == 2:
+            projection = import_search_query(projection)
+        spec_id, identity = mint_identity(projection)
         measures.append(
             RelatedMeasure(
                 stat_var=member.stat_var,

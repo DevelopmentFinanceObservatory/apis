@@ -34,6 +34,7 @@ from dfo_apis.stores.artifacts.errors import ArtifactIntegrityError, ArtifactNot
 from dfo_apis.stores.artifacts.named import NamedReads, ObjectMissing
 from dfo_apis.stores.artifacts.store import Tier
 from dfo_apis.stores.database import v2_versions
+from dfo_apis.stores.database.errors import PoolTimeoutError
 from dfo_apis.stores.database.store import DatasetStore
 from dfo_apis.stores.dataset_records.snapshot import (
     WORKING_TIER_RETENTION,
@@ -44,7 +45,9 @@ from dfo_apis.stores.dataset_records.snapshot import (
     StoredVersion,
     manifest_facts_from_document,
 )
+from dfo_apis.stores.specs.errors import SpecRegistryStoreError, SpecRegistryUnavailable
 from dfo_data_tools.materialise.output.formats import CANONICAL_FRAME_MEDIA_TYPE
+from dfo_data_tools.platform.wire.store_errors import safe_diagnostics
 
 __all__ = [
     "CSV_RENDERING",
@@ -82,7 +85,10 @@ class V2Files:
 class V2FileLocation(StoredArtifactLocation):
     """A v2 version's file, read by `object_name` from `tier`'s bucket and checked against the
     SHA-256 its version row records, the hex of `artifact_digest`. No artefact inventory row
-    names it."""
+    names it. `released` says the version was kept and every hold on it has ended, so its
+    `expires_at` runs although its files are still in the pinned bucket."""
+
+    released: bool = False
 
 
 def v1_or_v2[T](
@@ -119,12 +125,31 @@ def servable_v2_version(
     Raises:
         SnapshotRevoked: The version is withdrawn.
         ArtifactExpired: The version is past its `expires_at`.
+        SpecRegistryUnavailable: The store had no connection free in time (retryable 503).
+        SpecRegistryStoreError: The store failed (503), as the door answers a failed spec read.
     """
-    with files.store.transaction() as tx:
-        version = v2_versions.get_version(tx, content_version)
-        if version is None or version.dataset_id != id:
-            return None
-        withdrawal = v2_versions.get_withdrawal(tx, content_version)
+    failure: str | None = None
+    unavailable = False
+    try:
+        with files.store.transaction() as tx:
+            version = v2_versions.get_version(tx, content_version)
+            withdrawal = (
+                v2_versions.get_withdrawal(tx, content_version)
+                if version is not None and version.dataset_id == id
+                else None
+            )
+    except PoolTimeoutError as exc:
+        failure = f"reading version {content_version!r} failed: {safe_diagnostics(exc)}"
+        unavailable = True
+    except Exception as exc:
+        failure = f"reading version {content_version!r} failed: {safe_diagnostics(exc)}"
+    if failure is not None:
+        # As the spec registry reader answers its own store failure on these doors.
+        if unavailable:
+            raise SpecRegistryUnavailable(failure)
+        raise SpecRegistryStoreError(failure)
+    if version is None or version.dataset_id != id:
+        return None
     if withdrawal is not None:
         reason = withdrawal.reason
         if withdrawal.replaced_by is not None:
@@ -173,14 +198,25 @@ def _location(
         tier=tier.value,
         bucket=files.objects[tier].bucket,
         object_name=object_name,
+        released=_released(version),
+    )
+
+
+def _released(version: v2_versions.Version) -> bool:
+    """Whether the version is kept, has no hold, and is not cited (so it has an expiry)."""
+    return (
+        version.kept_at is not None
+        and version.released_at is not None
+        and version.expires_at is not None
     )
 
 
 def _retention_start(version: v2_versions.Version, *, now: datetime.datetime) -> datetime.datetime:
     """The `stored_at` v1's working-tier retention judges a location by, set so that it ends
-    where the version's `expires_at` does. A kept version is in the pinned tier, which v1 never
-    ages, and an unkept one with no `expires_at` does not expire, so both start now."""
-    if version.kept_at is None and version.expires_at is not None:
+    where the version's `expires_at` does. A kept version that still has a hold is in the pinned
+    tier, which v1 never ages, and an unkept one with no `expires_at` does not expire, so both
+    start now. A released version expires like an unkept one."""
+    if (version.kept_at is None or _released(version)) and version.expires_at is not None:
         return version.expires_at - WORKING_TIER_RETENTION
     return now
 
@@ -191,9 +227,13 @@ def _rows_sha256(version: v2_versions.Version) -> str | None:
 
 
 def v2_retention(stored: ServableVersion) -> RetentionModel:
-    """How long the v2 version `stored` can be fetched: pinned once kept, else until its
-    `expires_at`, which its working locations' `stored_at` encodes (`_retention_start`)."""
-    if any(location.tier == Tier.pinned.value for location in stored.servable):
+    """How long the v2 version `stored` can be fetched: pinned while kept and not released, else
+    until its `expires_at`, which its locations' `stored_at` encodes (`_retention_start`)."""
+    if any(
+        location.tier == Tier.pinned.value
+        and not (isinstance(location, V2FileLocation) and location.released)
+        for location in stored.servable
+    ):
         return RetentionModel(pinned=True)
     if not stored.servable:
         return RetentionModel(pinned=False)

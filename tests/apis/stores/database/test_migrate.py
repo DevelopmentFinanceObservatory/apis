@@ -426,8 +426,10 @@ def test_apply_pending_applies_every_real_migration_in_order():
         "0064_file_read.sql",
         "0065_operation_resume_state.sql",
         "1000_memo.sql",
+        "1001_reference_gate_registry.sql",
         "1002_v2_versions.sql",
         "1003_v2_jobs.sql",
+        "1004_memo_definition.sql",
         "1005_v2_file_jobs.sql",
     ]
     statements = [sql for sql, _params in conn.executed]
