@@ -2,7 +2,7 @@
 
 This review describes the original Development Finance Observatory APIs, the target design and the migration plan. The gate records track implementation separately from that baseline.
 
-**14 December 2026.** [Step 0](gates/step-0.md) records the measurements and fixture rehearsal. [Step 1](gates/step-1.md) merged into v2. Step 1 is stopped after a third live comparison measured 127.266 ms p95 against the revised 30 ms limit. The memo is off. The [redesign proposal](experiments/memo-redesign/README.md) is awaiting a decision. [Step 2](gates/step-2.md) has started. [Step 3](gates/step-3.md) awaits an owner decision about the analytics consumer. [Step 4](gates/step-4.md) is claimed and in planning. Gates remain ordered.
+**14 December 2026.** [Step 0](gates/step-0.md) records the measurements and fixture rehearsal. [Step 1](gates/step-1.md) merged into v2. Step 1 is stopped after a third live comparison measured 127.266 ms p95 against the revised 30 ms limit. The memo is off. The [redesign proposal](experiments/memo-redesign/README.md) is awaiting a decision. [Step 2](gates/step-2.md) has started. [Step 3](gates/step-3.md) awaits an owner decision about the analytics consumer. [Step 4](gates/step-4.md) has built most of its journey on unpushed branches and waits on step 3's runtime for the rest. Gates remain ordered.
 
 ## The short version
 
