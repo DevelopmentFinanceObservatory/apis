@@ -341,6 +341,23 @@ jobs:
           fi
           echo "all test shards passed"
 
+      # A passing tree records the contents of HEAD, not the registry the
+      # current PR or push must preserve. Recheck that comparison on cache hits.
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        if: needs.passed-tree.outputs.passed == 'true'
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: astral-sh/setup-uv@2a39bcff78b189a5800d31cfcf0205c7a3e8381e # v10.4.1
+        if: needs.passed-tree.outputs.passed == 'true'
+        with:
+          version: "0.13.13"
+      - name: Check the registry against this event's baseline
+        if: needs.passed-tree.outputs.passed == 'true'
+        env:
+          BASE: ${{ github.event.pull_request.base.sha || github.event.before }}
+        run: bash contract/tools/validate_all.sh "$BASE" --registry-only
+
       # A push to dev whose shards ran saves their timings for the next runs
       # to split by; a push that passed on a record has none to save. The
       # count of 8 is test-shard's matrix length, written out because this job
