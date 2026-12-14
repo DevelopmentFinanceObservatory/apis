@@ -19,7 +19,7 @@ from dfo_evals.report import AnyReportCase, AnyReportCaseFailure, run_from_repor
 from pydantic import TypeAdapter, ValidationError
 from pydantic_evals.reporting import EvaluationReport
 
-from dfo_apis.search.eval.checks import ANSWER
+from dfo_apis.search.eval.checks.base import ANSWER
 from dfo_apis.search.eval.corpus_dataset import SUITE, CorpusCase
 from dfo_apis.search.eval.evaluator import ScoredAnswer
 

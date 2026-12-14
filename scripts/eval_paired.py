@@ -132,7 +132,7 @@ from dfo_apis.search.eval.cases import (
     ineligibility,
     load_case_files,
 )
-from dfo_apis.search.eval.checks import (
+from dfo_apis.search.eval.checks.base import (
     ANSWER,
     CHECKS,
     MODAL_ONLY_CHECKS,
