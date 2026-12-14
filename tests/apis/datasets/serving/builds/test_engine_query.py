@@ -160,3 +160,15 @@ def test_members_must_come_from_the_stated_family(definition, datasets, refused)
             check_family(stored, _requests(*datasets))
     else:
         check_family(stored, _requests(*datasets))
+
+
+def test_a_family_the_taxonomy_no_longer_states_refuses_the_build():
+    stored = _stored(_FAMILY)
+    without = runtime.Taxonomy(families=())
+    rules = runtime.IdentityRules(baseline=without, working=without, aliases={})
+    with (
+        patch.object(runtime, "runtime_rules", return_value=rules),
+        pytest.raises(DefinitionNotBuildable) as refusal,
+    ):
+        legacy_build_definition(stored)
+    assert refusal.value.code == "requested_option_unavailable"

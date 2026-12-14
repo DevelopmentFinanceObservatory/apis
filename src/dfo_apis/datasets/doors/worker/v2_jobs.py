@@ -25,12 +25,14 @@ chunk and writes nothing more.
 A publication that wrote the version row hands its file jobs to `BuildServices.dispatch`.
 
 `run_file_job` prepares the xlsx or the bundle of a published version (`later_files`), with
-the same progress writes, so the lease renews while it renders. It reads the version's stored
-Parquet and CSV from the bucket `keeping.file_location` names, writes the file and records it
-(`later_files.record_later_file`). A bundle of a version one of whose sources is on the
+the same progress writes, so the lease renews while it renders. Under one ledger reservation
+of the build charge (`pricing.build`), the one a build of the version held, it reads the
+version's stored Parquet and CSV from the bucket `keeping.file_location` names and writes the
+file, then records it (`later_files.record_later_file`). A bundle of a version one of whose sources is on the
 licence deny-list (`export_files.restricted_sources`) fails with `403
 licence_not_redistributable` before anything is read, an xlsx of too many rows with `422
-too_many_rows`, and a version whose row is gone with `404 dataset_unknown`. Any other failure
+too_many_rows`, an xlsx the writer refuses with its v1 code (`later_files.xlsx_refused`), and
+a version whose row is gone with `404 dataset_unknown`. Any other failure
 leaves the lease to lapse, and the recovery runs the file again.
 """
 
@@ -40,6 +42,8 @@ import logging
 from collections.abc import Mapping, Sequence
 from typing import Protocol
 
+from dfo_apis.datasets.admission import pricing
+from dfo_apis.datasets.admission.admission import bounded_materialise_slot
 from dfo_apis.datasets.doors.computed.export_files import restricted_sources
 from dfo_apis.datasets.doors.minting.definition import classify_definition_exception
 from dfo_apis.datasets.runtime.timings import phase
@@ -287,7 +291,15 @@ def run_file_job(
         job_store.fail(job.id, attempt=job.attempt_count, problem=licence_problem(listed))
         return
     progress = JobProgress(job=job, job_store=job_store)
-    with progress.writing():
+    with (
+        progress.writing(),
+        bounded_materialise_slot(
+            deps.materialise_ledger,
+            charge=pricing.build(deps.settings.materialise_build_charge_bytes),
+            wait_seconds=deps.settings.materialise_wait_seconds,
+            deadline=deps.deadline,
+        ),
+    ):
         parquet = _read(services, version, "parquet")
         csv_bytes = _read(services, version, "csv")
         inputs = None
@@ -339,6 +351,12 @@ def _read(services: BuildServices, version: v2_versions.Version, file_format: Fi
 def _fail(job: Job, *, job_store: JobStore, exc: Exception) -> None:
     """Fail the job with the problem a synchronous retrieval of its dataset would answer."""
     if isinstance(exc, DefinitionNotBuildable):
+        logger.warning(
+            "Datasets job %r of %s: the build core cannot read the definition: %s",
+            job.id,
+            job.dataset,
+            exc.detail,
+        )
         job_store.fail(
             job.id,
             attempt=job.attempt_count,

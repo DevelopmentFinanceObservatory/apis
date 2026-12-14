@@ -5,16 +5,19 @@ from __future__ import annotations
 
 import asyncio
 import json
+import time
 from collections.abc import Mapping
-from contextlib import AsyncExitStack
+from contextlib import AsyncExitStack, nullcontext
 from dataclasses import replace
 
 import pytest
 from fastapi.testclient import TestClient
 
 from dfo_apis.search.models.doors.response import RESOLVE_RESPONSE_ADAPTER, Resolution
+from dfo_apis.stores.database import definition_rows as definition_rows_store
 from dfo_apis.stores.database.definition_rows import DefinitionRow, DefinitionRows
 from search.engine.app import _definition_rows
+from search.engine.definition_rows import definitions_first
 from search.engine.deps import SEARCH_DEPS_SLOT
 from search.engine.envelope import make_diagnostics, make_query_echo
 from search.engine.events import DoneEvent, DoneTelemetry, ResponseEvent, SentenceEvent
@@ -156,3 +159,58 @@ def test_the_writer_exists_only_while_the_setting_is_on(monkeypatch):
     assert asyncio.run(built()) is None
     monkeypatch.setenv("DFO_V2_DEFINITION_ROWS", "true")
     assert isinstance(asyncio.run(built()), DefinitionRows)
+
+
+class _Named:
+    """An event whose dump is `body`."""
+
+    def __init__(self, body: dict) -> None:
+        self.body = body
+
+    def model_dump(self, **_kwargs) -> dict:
+        return self.body
+
+
+def test_an_id_named_before_its_definition_is_stored_when_the_definition_arrives():
+    identity = {"identity_version": 2, "shape": {"variable": "X"}}
+    log: list[tuple[str, object]] = []
+
+    async def events():
+        yield _Named({"part": _SPEC_ID})
+        yield _Named({"spec": {"spec_id": _SPEC_ID, "identity": identity}})
+
+    async def drain() -> None:
+        async for _ in definitions_first(events(), _Writer(log)):
+            pass
+
+    asyncio.run(drain())
+
+    assert log == [("write", {_SPEC_ID: DefinitionRow(identity_version=2, definition=identity)})]
+
+
+def test_concurrent_first_writes_borrow_the_shared_pool_once(monkeypatch):
+    borrows: list[object] = []
+
+    def borrow() -> object:
+        time.sleep(0.05)
+        borrows.append(object())
+        return borrows[-1]
+
+    class _Store:
+        def __init__(self, connections: object) -> None:
+            self.connections = connections
+
+        def transaction(self):
+            return nullcontext(None)
+
+    monkeypatch.setattr(definition_rows_store, "shared_pool", borrow)
+    monkeypatch.setattr(definition_rows_store, "LiveDatasetStore", _Store)
+    monkeypatch.setattr(definition_rows_store, "write_definition_rows", lambda tx, rows: None)
+    writer = DefinitionRows()
+
+    async def write_twice() -> None:
+        await asyncio.gather(writer.write({}), writer.write({}))
+
+    asyncio.run(write_twice())
+
+    assert len(borrows) == 1

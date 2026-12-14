@@ -9,13 +9,14 @@ SHA-256 of the file the winning attempt wrote.
 - Both routes list at most `SERIES_PAGE_SIZE` entries of `series`. A version with more has a
   `next_page_token`, bound to that version, for route 10 to serve the next entries
   (`series_offset`).
-- Both routes list the xlsx and the bundle of a version whose publication left file jobs
-  for them (`jobs.file_jobs_of`), as soon as it is published, with an `href` and without
-  bytes or SHA-256: those files are written after the build.
+- Route 10 lists the links of the xlsx and the bundle of every version, with no bytes or
+  SHA-256, whatever their file jobs' state, since its body is cached for as long as the
+  version lives. Route 11 answers each link: the file, its pending state or its refusal.
 - Route 8 adds the members that change after the build (`live_facts`): `kept`, `permanent`,
-  `expires_at` and each file's `state`. A file `files` records is `stored`, and one its file
-  job is still writing is `pending`, with `ready_in` (`jobs.ready_in`). Neither route lists a
-  file whose job failed. Its link answers the job's problem.
+  `expires_at` and each file's `state`. It lists the xlsx and the bundle once a file job
+  for them exists (`jobs.file_jobs_of`): `stored` once `files` records the file, `pending`
+  with `ready_in` (`jobs.ready_in`) while the newest job is live, and left out while the
+  newest job has failed.
 - Route 9 lists `version_ref` items: id, `built_at`, `release`, `kept`, `permanent`,
   `expires_at` and the version's `href`.
 
@@ -129,9 +130,25 @@ def rebuild_request(dataset_id: str, version_id: str) -> dict[str, Any]:
     }
 
 
-def _files(
-    version: Version, *, later: Mapping[FileKind, Job], live: bool
-) -> dict[str, dict[str, Any]]:
+def _stored_files(version: Version) -> dict[str, dict[str, Any]]:
+    """Route 10's `files`: each recorded file with its bytes and SHA-256, and the link of each
+    prepared file (`FILE_KINDS`) whatever its job's state, since route 10's body is cached for
+    as long as the version lives."""
+    files: dict[str, dict[str, Any]] = {}
+    for file_format in sorted({*version.files, *FILE_KINDS}):
+        entry: dict[str, Any] = {
+            "href": data_href(version.dataset_id, version.version_id, file_format)
+        }
+        recorded = version.files.get(file_format)
+        if recorded is not None and file_format not in FILE_KINDS:
+            entry |= {"bytes": recorded.bytes, "sha256": recorded.sha256}
+        files[file_format] = entry
+    return files
+
+
+def _live_files(version: Version, *, later: Mapping[FileKind, Job]) -> dict[str, dict[str, Any]]:
+    """Route 8's `files`: each recorded file `stored`, and each prepared file whose newest job
+    is live `pending` with its `ready_in`."""
     files: dict[str, dict[str, Any]] = {}
     for file_format in sorted({*version.files, *later}):
         recorded = version.files.get(file_format)
@@ -143,9 +160,9 @@ def _files(
         }
         if recorded is not None and file_format not in FILE_KINDS:
             entry |= {"bytes": recorded.bytes, "sha256": recorded.sha256}
-        if live and (recorded is not None or job is None):
+        if recorded is not None or job is None:
             entry["state"] = "stored"
-        elif live and job is not None:
+        else:
             entry |= {"state": "pending", "ready_in": ready_in(job)}
         files[file_format] = entry
     return files
@@ -156,12 +173,9 @@ def later_files(tx: Transaction, version: Version) -> dict[FileKind, Job]:
     return file_jobs_of(tx, dataset=version.dataset_id, version_id=version.version_id)
 
 
-def stored_facts(
-    version: Version, *, later: Mapping[FileKind, Job], series_from: int = 0
-) -> dict[str, Any]:
+def stored_facts(version: Version, *, series_from: int = 0) -> dict[str, Any]:
     """The facts route 10 serves, listing `SERIES_PAGE_SIZE` entries of `series` from the
-    entry `series_from`, with the `next_page_token` of the next entries when there are more.
-    `later` are the version's file jobs (`later_files`)."""
+    entry `series_from`, with the `next_page_token` of the next entries when there are more."""
     body: dict[str, Any] = {
         "id": version.version_id,
         "dataset": version.dataset_id,
@@ -175,7 +189,7 @@ def stored_facts(
         body["series"] = series[series_from:end]
         if end < len(series):
             body["next_page_token"] = encode_page_token({"v": version.version_id, "s": end})
-    body["files"] = _files(version, later=later, live=False)
+    body["files"] = _stored_files(version)
     return body
 
 
@@ -192,9 +206,10 @@ def retention(version: Version) -> dict[str, Any]:
 
 def live_facts(version: Version, *, later: Mapping[FileKind, Job]) -> dict[str, Any]:
     """The facts route 8 serves: route 10's, with the members that change after the build. A
-    version with no expiry leaves `expires_at` out."""
-    body = stored_facts(version, later=later)
-    body["files"] = _files(version, later=later, live=True)
+    version with no expiry leaves `expires_at` out. `later` are the version's file jobs
+    (`later_files`)."""
+    body = stored_facts(version)
+    body["files"] = _live_files(version, later=later)
     for key, value in retention(version).items():
         if value is not None:
             body[key] = value

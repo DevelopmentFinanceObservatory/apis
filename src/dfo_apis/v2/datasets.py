@@ -25,12 +25,15 @@
   the row groups of the stored Parquet that hold them (`page_rows`), in the `short` class, with
   a `page_token` bound to the version. A Parquet object the bucket no longer has answers
   `410 version_expired` with the rebuild request, and a page past the instance's open page
-  reads (`runtime.PageReads`) `503 capacity_exhausted`. A format the version has not stored
-  answers `503 service_unavailable` with cause `file_pending` and the `Retry-After` its file job
-  gives (`jobs.ready_in`), and a file whose job failed answers that job's problem, such as `422
-  too_many_rows` for an xlsx of too many rows. A bundle of a version with a source on the
-  licence deny-list answers `403 licence_not_redistributable` first. It takes `GET` alone, so a
-  `POST` answers `405` with `Allow: GET`.
+  reads (`runtime.PageReads`) `503 capacity_exhausted`. A file is signed under the name
+  `{cv}.{extension}`, `.zip` for the bundle. An xlsx or bundle the version has not stored
+  answers `503 service_unavailable` with cause `file_pending` and the `Retry-After` its live
+  file job gives (`jobs.ready_in`). The route makes sure that job exists: when the version has
+  none, or its newest failed with action `retry`, it inserts one through the join index and
+  dispatches it. A file whose newest job failed with any other problem answers that problem,
+  such as `422 too_many_rows` for an xlsx of too many rows. A bundle of a version with a source
+  on the licence deny-list answers `403 licence_not_redistributable` first. It takes `GET`
+  alone, so a `POST` answers `405` with `Allow: GET`.
 
 Routes 10 and 11 answer a withdrawn, replaced or expired version with its `410`
 (`versions.available_version`). A dataset id outside the `spec_` grammar answers
@@ -52,7 +55,15 @@ from fastapi import APIRouter, Depends, Query, Request, Response
 
 from dfo_apis.datasets.doors.computed.export_files import restricted_sources
 from dfo_apis.datasets.serving.builds.keeping import file_location
-from dfo_apis.datasets.serving.operations.jobs import FILE_KINDS, Job, ready_in
+from dfo_apis.datasets.serving.operations.dispatch import (
+    claim_and_dispatch_job,
+    dispatch_job_if_due,
+)
+from dfo_apis.datasets.serving.operations.jobs import (
+    FILE_KINDS,
+    insert_file_job,
+    ready_in,
+)
 from dfo_apis.stores.artifacts.named import ObjectMissing
 from dfo_apis.stores.database import v2_versions
 from dfo_apis.stores.database.store import Transaction
@@ -98,6 +109,7 @@ PAGE_READS_RETRY_AFTER_SECONDS = 1
 
 _SPEC_ID = r"^spec_[0-9a-f]{32}$"
 _VERSION_ID = r"^cv_[0-9a-f]{32}$"
+_EXTENSIONS = {"csv": "csv", "parquet": "parquet", "xlsx": "xlsx", "bundle": "zip"}
 _MEDIA_TYPES = {
     "csv": "text/csv",
     "parquet": "application/vnd.apache.parquet",
@@ -316,9 +328,8 @@ def datasets_router(
         with runtime.store.transaction() as tx:
             check_moved(tx, dataset_id)
             found = available_version(tx, dataset_id=dataset_id, version_id=version_id)
-            later = later_files(tx, found)
         offset = 0 if page_token is None else series_offset(page_token, found)
-        body = stored_facts(found, later=later, series_from=offset)
+        body = stored_facts(found, series_from=offset)
         response = cached_response(request, _dumps(body), CacheClass.STORED)
         response.headers["Cache-Tag"] = version_id
         return response
@@ -340,19 +351,18 @@ def datasets_router(
             found = available_version(tx, dataset_id=dataset_id, version_id=version_id)
             if format == "bundle":
                 _check_licences(tx, found)
-            later = later_files(tx, found) if format in FILE_KINDS else {}
         if format == "json":
             return _json_rows(runtime, request, found, page_size=page_size, page_token=page_token)
         recorded = found.files.get(format)
         if recorded is None:
-            raise _unwritten(found, format, later.get(format))
+            raise _unwritten(runtime, found, format)
         tier, object_name = file_location(found, format)
         url = runtime.files.signed_url(
             tier,
             object_name,
             sha256=recorded.sha256,
             content_type=_MEDIA_TYPES[format],
-            filename=f"{version_id}.{format}",
+            filename=f"{version_id}.{_EXTENSIONS[format]}",
         )
         return Response(
             status_code=302,
@@ -417,17 +427,40 @@ def _check_licences(tx: Transaction, version: Version) -> None:
         )
 
 
-def _unwritten(version: Version, file_format: str, job: Job | None) -> ProblemError:
-    """The problem of a file `version` has not stored: its file job's problem once the job
-    failed, else `503 service_unavailable` with cause `file_pending` and the job's wait
-    (`jobs.ready_in`)."""
-    if job is not None and job.status == "failed":
-        return stored_problem(job.problem)
+def _unwritten(runtime: DatasetsRuntime, version: Version, file_format: FileFormat) -> ProblemError:
+    """The problem of a file `version` has not stored. A prepared file (`FILE_KINDS`) whose
+    newest job failed with a problem the caller cannot retry answers that problem. Otherwise
+    the file has a live job, this call's when there was none or the newest failed with action
+    `retry` (`jobs.insert_file_job`, then dispatched), and the answer is `503
+    service_unavailable` with cause `file_pending` and that job's wait (`jobs.ready_in`)."""
+    if file_format not in FILE_KINDS:
+        return _file_pending(version, file_format, FILE_PENDING_RETRY_AFTER_SECONDS)
+    with runtime.store.transaction() as tx:
+        newest = later_files(tx, version).get(file_format)
+        if newest is not None and newest.status == "failed":
+            if (newest.problem or {}).get("action") != "retry":
+                return stored_problem(newest.problem)
+            newest = None
+        if newest is None:
+            newest = insert_file_job(
+                tx, dataset=version.dataset_id, version_id=version.version_id, kind=file_format
+            )
+    if newest is None:
+        return _file_pending(version, file_format, FILE_PENDING_RETRY_AFTER_SECONDS)
+    live = claim_and_dispatch_job(
+        dispatch_job_if_due(newest, job_store=runtime.job_store, task_client=runtime.task_client),
+        job_store=runtime.job_store,
+        task_client=runtime.task_client,
+    )
+    return _file_pending(version, file_format, ready_in(live))
+
+
+def _file_pending(version: Version, file_format: str, retry_after: int) -> ProblemError:
     return ProblemError(
         "service_unavailable",
         detail=f"The {file_format} file of {version.version_id} is not written yet.",
         cause="file_pending",
-        retry_after=FILE_PENDING_RETRY_AFTER_SECONDS if job is None else ready_in(job),
+        retry_after=retry_after,
     )
 
 

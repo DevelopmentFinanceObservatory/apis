@@ -7,16 +7,19 @@ from __future__ import annotations
 import os
 import threading
 import time
-from collections.abc import Iterator
+from collections.abc import Callable, Iterator, Mapping
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
+from types import SimpleNamespace
 
 import pytest
+from google.api_core.exceptions import Forbidden
 
 from dfo_apis.datasets.serving.builds import publication
 from dfo_apis.datasets.serving.builds.publication import Published, Refused, publish_version
 from dfo_apis.datasets.serving.builds.takedown import take_down
 from dfo_apis.datasets.serving.operations.jobs import LiveJobStore
+from dfo_apis.maintenance import upkeep
 from dfo_apis.stores.artifacts.store import Tier
 from dfo_apis.stores.database import v2_versions as v2
 from dfo_apis.stores.database.pool import ConnectionPool
@@ -101,6 +104,19 @@ def _withdrawals() -> list[tuple]:
     )
 
 
+def _copy_version(version_id: str, *, of: str = _BASE, inputs: str = "{}") -> None:
+    """Insert `version_id` as a copy of the version `of`, with no files and `inputs`."""
+    _sql(
+        "INSERT INTO datasets.v2_version (id, dataset_id, built_at, read_at, release, "
+        "release_read_at, facts, files, inputs) SELECT %s, dataset_id, built_at, "
+        "read_at - interval '1 hour', release, release_read_at - interval '1 hour', facts, "
+        "'{}', %s::jsonb FROM datasets.v2_version WHERE id = %s",
+        version_id,
+        inputs,
+        of,
+    )
+
+
 def _take_down(store, buckets, version_id: str = _BASE, **options):
     return take_down(
         store,
@@ -121,15 +137,8 @@ def test_a_takedown_withdraws_the_derived_chain_deletes_its_objects_and_marks_st
     _publish(store, jobs, buckets, base_dataset, _BASE)
     _publish(store, jobs, buckets, derived_dataset, _DERIVED, inputs={"x": _BASE})
     # A version derived from the derived one, which is not its dataset's latest.
-    _sql(
-        "INSERT INTO datasets.v2_version (id, dataset_id, built_at, read_at, release, "
-        "release_read_at, facts, files, inputs) SELECT %s, dataset_id, built_at, "
-        "read_at - interval '1 hour', release, release_read_at - interval '1 hour', facts, "
-        "'{}', %s::jsonb FROM datasets.v2_version WHERE id = %s",
-        _TWICE_DERIVED,
-        '{"y": "' + _DERIVED + '"}',
-        _DERIVED,
-    )
+    _copy_version(_TWICE_DERIVED, of=_DERIVED, inputs='{"y": "' + _DERIVED + '"}')
+    _copy_version(_REPLACEMENT)
     unrelated = "cv_" + "e" * 32
     with buckets[Tier.working].create(f"{unrelated}/job.1/data.csv", content_type="") as sink:
         sink.write(b"z")
@@ -156,7 +165,8 @@ def test_a_second_takedown_changes_nothing(store, jobs, buckets):
     deps = build_deps(store)
     dataset = register_definition(deps)
     _publish(store, jobs, buckets, dataset, _BASE)
-    _take_down(store, buckets)
+    _copy_version(_REPLACEMENT)
+    _take_down(store, buckets, replaced_by=_REPLACEMENT)
     withdrawals = _withdrawals()
     # The dataset's next build cleared the mark; a repeat must not set it again.
     _sql("UPDATE datasets.v2_dataset SET stale_at = NULL")
@@ -167,6 +177,131 @@ def test_a_second_takedown_changes_nothing(store, jobs, buckets):
     assert (again.deleted, again.failed_deletes) == ([], [])
     assert _withdrawals() == withdrawals
     assert _dataset(store, dataset).stale_at is None
+
+
+@pytest.fixture
+def command(monkeypatch, store) -> Callable[..., tuple[int, list[dict[str, object]]]]:
+    """`takedown_command` over `store` and the buckets each call names, returning its exit
+    status and the lines it emitted."""
+    lines: list[dict[str, object]] = []
+    current: dict[Tier, object] = {}
+    monkeypatch.setattr(
+        upkeep,
+        "MaintenanceSettings",
+        lambda: SimpleNamespace(artifact_bucket_working="w", artifact_bucket_pinned="p"),
+    )
+    monkeypatch.setattr(upkeep, "shared_pool", lambda: None)
+    monkeypatch.setattr(upkeep, "close_shared_pool", lambda: None)
+    monkeypatch.setattr(upkeep, "LiveDatasetStore", lambda connections: store)
+    monkeypatch.setattr(upkeep, "LiveArtifactInventory", lambda store: None)
+    monkeypatch.setattr(
+        upkeep,
+        "LiveArtifactStore",
+        lambda buckets, inventory: SimpleNamespace(named_objects=current.__getitem__),
+    )
+    monkeypatch.setattr(
+        upkeep, "emit", lambda event, **fields: lines.append(fields | {"event": event})
+    )
+
+    def run(
+        buckets: Mapping[Tier, object], version: str = _BASE, replaced_by: str | None = None
+    ) -> tuple[int, list[dict[str, object]]]:
+        current.clear()
+        current.update(buckets)
+        lines.clear()
+        status = upkeep.takedown_command(
+            version=version, reason="licence withdrawn", replaced_by=replaced_by, by="ops"
+        )
+        return status, list(lines)
+
+    return run
+
+
+@pytest.mark.parametrize(
+    ("version", "replaced_by", "setup", "error"),
+    [
+        pytest.param(_TWICE_DERIVED, None, None, "has no version row", id="unknown-cv"),
+        pytest.param(_BASE, _REPLACEMENT, None, "has no version row", id="unknown-replacement"),
+        pytest.param(_BASE, _REPLACEMENT, "withdrawn", "is withdrawn", id="withdrawn-replacement"),
+        pytest.param(_BASE, _REPLACEMENT, "derived", "is derived from", id="derived-replacement"),
+        pytest.param(
+            _BASE, _REPLACEMENT, "taken-down", "replaced_by=None", id="new-replaced-by-on-rerun"
+        ),
+    ],
+)
+def test_a_takedown_the_checks_refuse_writes_nothing_and_exits_1(
+    store, jobs, buckets, command, version, replaced_by, setup, error
+):
+    dataset = register_definition(build_deps(store))
+    _publish(store, jobs, buckets, dataset, _BASE)
+    match setup:
+        case "withdrawn":
+            _copy_version(_REPLACEMENT)
+            with store.transaction() as tx:
+                v2.insert_withdrawal(
+                    tx, version_id=_REPLACEMENT, withdrawn_by="ops", reason="earlier"
+                )
+        case "derived":
+            _copy_version(_REPLACEMENT, inputs='{"x": "' + _BASE + '"}')
+        case "taken-down":
+            _copy_version(_REPLACEMENT)
+            _take_down(store, buckets)
+            _sql("UPDATE datasets.v2_dataset SET stale_at = NULL")
+    withdrawals = _withdrawals()
+    names = {tier: bucket.names() for tier, bucket in buckets.items()}
+
+    status, lines = command(buckets, version=version, replaced_by=replaced_by)
+
+    assert status == 1
+    assert [(line["event"], line["severity"]) for line in lines] == [
+        ("datasets_maintenance_failed", "ERROR")
+    ]
+    assert error in str(lines[0]["error"])
+    assert _withdrawals() == withdrawals
+    assert _dataset(store, dataset).stale_at is None
+    assert {tier: bucket.names() for tier, bucket in buckets.items()} == names
+
+
+class _ForbiddenOn:
+    """A bucket whose delete of `name` is forbidden; every other call reaches `bucket`."""
+
+    def __init__(self, bucket: DirectoryObjects, name: str) -> None:
+        self._bucket = bucket
+        self._name = name
+        self.bucket = bucket.bucket
+
+    def names(self, prefix: str) -> list[str]:
+        return self._bucket.names(prefix)
+
+    def delete(self, object_name: str) -> bool:
+        if object_name == self._name:
+            raise Forbidden("no storage.objects.delete")
+        return self._bucket.delete(object_name)
+
+
+def test_a_failed_delete_is_listed_exits_1_and_a_rerun_deletes_it(store, jobs, buckets, command):
+    dataset = register_definition(build_deps(store))
+    _publish(store, jobs, buckets, dataset, _BASE)
+    kept = f"{_BASE}/job.1/data.csv"
+    failing = {
+        Tier.working: buckets[Tier.working],
+        Tier.pinned: _ForbiddenOn(buckets[Tier.pinned], kept),
+    }
+
+    status, lines = command(failing)
+
+    assert status == 1
+    assert lines[0]["event"] == "datasets_version_taken_down"
+    assert lines[0]["severity"] == "ERROR"
+    assert lines[0]["failed_deletes"] == [f"pinned:{kept}"]
+    assert buckets[Tier.working].names() == []
+    assert buckets[Tier.pinned].names() == [kept]
+
+    status, lines = command(buckets)
+
+    assert status == 0
+    assert (lines[0]["failed_deletes"], lines[0]["deleted_objects"]) == ([], 1)
+    assert buckets[Tier.pinned].names() == []
 
 
 def test_a_derived_publication_holding_the_input_lock_first_ends_withdrawn(
@@ -291,6 +426,7 @@ def test_a_refused_latest_build_of_a_withdrawn_cv_counts_as_the_check(store, job
 def test_a_replaced_cv_names_its_replacement_as_next(store, jobs, buckets):
     dataset = register_definition(build_deps(store))
     _publish(store, jobs, buckets, dataset, _BASE)
+    _copy_version(_REPLACEMENT)
     _take_down(store, buckets, replaced_by=_REPLACEMENT)
 
     outcome = publish_version(
@@ -309,6 +445,59 @@ def test_a_replaced_cv_names_its_replacement_as_next(store, jobs, buckets):
             "href": f"/v2/datasets/{dataset}/versions/{_REPLACEMENT}",
         }
     ]
+
+
+def test_a_refresh_waiting_on_a_takedown_that_commits_is_refused(store, jobs, buckets, monkeypatch):
+    dataset = register_definition(build_deps(store))
+    _publish(store, jobs, buckets, dataset, _BASE)
+    _sql("UPDATE datasets.v2_version SET expires_at = now() - interval '1 day'")
+    files = _sql("SELECT files FROM datasets.v2_version WHERE id = %s", _BASE)
+    job = _claimed(jobs, dataset)
+    locked, release = threading.Event(), threading.Event()
+    mark = v2.mark_stale_where_latest
+
+    def paused(tx, version_id):
+        # Inside the takedown's transaction, holding the version row and its withdrawal row.
+        locked.set()
+        assert release.wait(10)
+        return mark(tx, version_id)
+
+    monkeypatch.setattr(v2, "mark_stale_where_latest", paused)
+    outcomes: list[object] = []
+    taking_down = threading.Thread(target=lambda: outcomes.append(_take_down(store, buckets)))
+    taking_down.start()
+    assert locked.wait(10)
+    published: list[object] = []
+    publishing = threading.Thread(
+        target=lambda: published.append(
+            publish_version(
+                store,
+                job=job,
+                built=_built(
+                    dataset,
+                    version_id=_BASE,
+                    read_at=datetime.now(UTC),
+                    files={
+                        "csv": RecordedFile(
+                            object_name=f"{_BASE}/job.2/data.csv", bytes=1, sha256="0"
+                        )
+                    },
+                ),
+                release_revision=None,
+            )
+        )
+    )
+    publishing.start()
+    time.sleep(_BLOCKED)
+    release.set()
+    taking_down.join(10)
+    publishing.join(10)
+
+    assert isinstance(published[0], Refused)
+    assert published[0].problem["code"] == "version_withdrawn"
+    assert _sql("SELECT files FROM datasets.v2_version WHERE id = %s", _BASE) == files
+    failed = jobs.get(job.id)
+    assert failed is not None and failed.status == "failed"
 
 
 def test_a_rebuild_of_an_expired_version_records_the_new_release_and_reads(store, jobs, buckets):

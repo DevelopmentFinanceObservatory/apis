@@ -73,6 +73,8 @@ from dfo_data_tools.materialise.download.bundle_naming import sources_slug
 from dfo_data_tools.materialise.output.formats import (
     EXCEL_MAX_ROWS,
     ArrowRows,
+    ExcelIllegalCharacterError,
+    ExcelLimitError,
     Rendering,
     WrittenArtifact,
     read_canonical_frame,
@@ -91,6 +93,10 @@ MEDIA_TYPES: Mapping[FileKind, str] = {
 
 # Data rows an xlsx has room for: Excel's sheet limit less the header row.
 XLSX_MAX_ROWS = EXCEL_MAX_ROWS - 1
+
+# Where the public site serves `/v2`: the website's gateway answers `/v2/*` at its root, so the
+# bundle's links are `{site}/v2/...`.
+PUBLIC_V2_PATH = "/v2"
 
 DEFINITION_MEMBER = "definition.json"
 REQUEST_MEMBER = "request.json"
@@ -117,6 +123,17 @@ def too_many_rows(rows: int) -> Mapping[str, object]:
         "action": "fix",
         "detail": f"The version has {rows} rows and an xlsx sheet holds at most "
         f"{XLSX_MAX_ROWS}. Download the CSV or the Parquet file.",
+    }
+
+
+def xlsx_refused(refused: ExcelLimitError | ExcelIllegalCharacterError) -> Mapping[str, object]:
+    """The problem of an xlsx the writer refused: v1's code for the refusal (`excel_limit`, a
+    column or cell past Excel's limits, or `excel_illegal_character`), with its detail."""
+    return {
+        "status": 422,
+        "code": refused.code,
+        "action": "fix",
+        "detail": f"The version has no xlsx: {refused}.",
     }
 
 
@@ -157,6 +174,7 @@ def enriched_table(parquet: bytes, csv_bytes: bytes) -> ArrowRows:
     if enrichment:
         read = pacsv.read_csv(
             io.BytesIO(csv_bytes),
+            parse_options=pacsv.ParseOptions(newlines_in_values=True),
             convert_options=pacsv.ConvertOptions(
                 include_columns=enrichment,
                 column_types=dict.fromkeys(enrichment, pa.string()),
@@ -308,7 +326,7 @@ def write_bundle(
         spec={"spec_id": version.dataset_id},
         members=(member,),
         reproducing_call=ReproducingCall(
-            path=f"/v2/datasets/{version.dataset_id}/versions",
+            path=f"{PUBLIC_V2_PATH}/datasets/{version.dataset_id}/versions",
             options={"rebuild": version.version_id},
             method="POST",
         ),
@@ -320,8 +338,9 @@ def write_bundle(
             prepared_at=version.built_at,
             site_url=site,
             links=BundleLinks(
-                version=f"{site}/v2/datasets/{version.dataset_id}/versions/{version.version_id}",
-                latest=f"{site}/v2/datasets/{version.dataset_id}/versions",
+                version=f"{site}{PUBLIC_V2_PATH}/datasets/{version.dataset_id}/versions/"
+                f"{version.version_id}",
+                latest=f"{site}{PUBLIC_V2_PATH}/datasets/{version.dataset_id}/versions",
             ),
         ),
         codes=codes,
@@ -353,7 +372,9 @@ def write_later_file(
 
     Raises:
         FileRefused: An xlsx of more than `XLSX_MAX_ROWS` rows, refused from the Parquet
-            footer before any object is created.
+            footer before any object is created, or one the writer refuses for a column or
+            cell past Excel's limits or a character a workbook cannot hold (`xlsx_refused`),
+            which stores no object.
     """
     prefix = attempt_prefix(version_id=version.version_id, job_id=job.id, attempt=job.attempt_count)
     if kind == "xlsx":
@@ -361,8 +382,11 @@ def write_later_file(
         if rows > XLSX_MAX_ROWS:
             raise FileRefused(too_many_rows(rows))
         name = prefix + XLSX_FILE
-        with objects.create(name, content_type=MEDIA_TYPES["xlsx"]) as sink:
-            written = write_xlsx(parquet, csv_bytes, sink=sink)  # ty: ignore[invalid-argument-type]
+        try:
+            with objects.create(name, content_type=MEDIA_TYPES["xlsx"]) as sink:
+                written = write_xlsx(parquet, csv_bytes, sink=sink)  # ty: ignore[invalid-argument-type]
+        except (ExcelLimitError, ExcelIllegalCharacterError) as refused:
+            raise FileRefused(xlsx_refused(refused)) from refused
     else:
         if inputs is None:
             raise ValueError("a bundle needs its BundleInputs")
@@ -423,6 +447,7 @@ __all__ = [
     "BUNDLE_FILE",
     "DEFINITION_MEMBER",
     "MEDIA_TYPES",
+    "PUBLIC_V2_PATH",
     "REQUEST_MEMBER",
     "XLSX_FILE",
     "XLSX_MAX_ROWS",
@@ -436,4 +461,5 @@ __all__ = [
     "write_bundle",
     "write_later_file",
     "write_xlsx",
+    "xlsx_refused",
 ]

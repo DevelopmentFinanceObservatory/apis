@@ -9,7 +9,8 @@ contains that Spec's definition, so sentence events wait for the next event and 
 it, as they already do (`region.sentence_events.answer_events`).
 
 An id an event names without its definition beside it, such as the part of a derived whole
-(`PartScope.derived.part`), is logged once as a warning and has no row. A failed write ends the request with
+(`PartScope.derived.part`), is logged once as a warning and has no row until a later event of
+the request carries its definition. A failed write ends the request with
 `DefinitionRowsUnavailable`, a retryable 503 `service_unavailable`, since a client would
 otherwise have an id that `/v2` cannot build.
 """
@@ -69,7 +70,9 @@ def named_definitions(value: object) -> tuple[set[str], dict[str, DefinitionRow]
     return named, definitions
 
 
-async def _store(events: Iterable[Event], writer: DefinitionWriter, stored: set[str]) -> None:
+async def _store(
+    events: Iterable[Event], writer: DefinitionWriter, stored: set[str], warned: set[str]
+) -> None:
     named: set[str] = set()
     definitions: dict[str, DefinitionRow] = {}
     for event in events:
@@ -80,14 +83,15 @@ async def _store(events: Iterable[Event], writer: DefinitionWriter, stored: set[
     if not pending:
         return
     rows = {spec_id: definitions[spec_id] for spec_id in sorted(pending) if spec_id in definitions}
-    if missing := sorted(pending - rows.keys()):
+    if missing := sorted(pending - rows.keys() - warned):
         logger.warning("definition_row_missing spec_ids=%s", ",".join(missing))
+        warned.update(missing)
     if rows:
         try:
             await writer.write(rows)
         except Exception as exc:
             raise DefinitionRowsUnavailable("storing the answer's definition rows failed") from exc
-    stored |= pending
+    stored |= rows.keys()
 
 
 async def definitions_first(
@@ -95,6 +99,7 @@ async def definitions_first(
 ) -> AsyncGenerator[Event]:
     """Pass `events` on, each after the definitions of the ids it names are stored."""
     stored: set[str] = set()
+    warned: set[str] = set()
     held: list[Event] = []
     async with aclosing(events) as stream:
         async for event in stream:
@@ -102,10 +107,10 @@ async def definitions_first(
                 held.append(event)
                 continue
             batch, held = [*held, event], []
-            await _store(batch, writer, stored)
+            await _store(batch, writer, stored, warned)
             for item in batch:
                 yield item
     if held:
-        await _store(held, writer, stored)
+        await _store(held, writer, stored, warned)
         for item in held:
             yield item

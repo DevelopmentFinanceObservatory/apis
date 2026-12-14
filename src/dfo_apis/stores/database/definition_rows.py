@@ -15,6 +15,7 @@ from __future__ import annotations
 
 import asyncio
 import json
+import threading
 from collections.abc import Mapping
 from dataclasses import dataclass
 from typing import Any, cast
@@ -98,11 +99,17 @@ class DefinitionRows:
 
     def __init__(self) -> None:
         self._store: LiveDatasetStore | None = None
+        # Writes run on worker threads, so the first ones race to borrow the pool.
+        self._borrowing = threading.Lock()
+
+    def _borrowed(self) -> LiveDatasetStore:
+        with self._borrowing:
+            if self._store is None:
+                self._store = LiveDatasetStore(connections=shared_pool())
+            return self._store
 
     def _write(self, rows: Mapping[str, DefinitionRow]) -> None:
-        if self._store is None:
-            self._store = LiveDatasetStore(connections=shared_pool())
-        with self._store.transaction() as tx:
+        with self._borrowed().transaction() as tx:
             write_definition_rows(tx, rows)
 
     async def write(self, rows: Mapping[str, DefinitionRow]) -> None:
@@ -110,6 +117,7 @@ class DefinitionRows:
         await asyncio.to_thread(self._write, rows)
 
     async def aclose(self) -> None:
-        if self._store is not None:
-            self._store = None
+        with self._borrowing:
+            borrowed, self._store = self._store, None
+        if borrowed is not None:
             await asyncio.to_thread(close_shared_pool)

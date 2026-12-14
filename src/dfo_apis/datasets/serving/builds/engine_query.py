@@ -7,32 +7,35 @@ family's fixed bindings become value slots, every family property the definition
 an unbound slot, `absent` slots are dropped and `family` and `party_totals` are removed. The
 result is a version 1 shaped identity under the version 2 id, so the build core reads the
 members version 1 reads (`identities.adapter.require_legacy_data_path` lets it through) while
-the `cv_`, the facts and every body keep the version 2 id and definition. The translated
-identity is neither hashed nor stored.
+the `cv_` and every `/v2` body keep the version 2 id. The v1 manifest of the version records
+the translated query under the version 2 id, since its v1 readers (`totals_axes`, the output
+options, the xlsx split) parse that form; the public definition is read by id from the
+registry. The translated identity is never hashed.
 
 A version 2 definition the translation cannot express refuses with `DefinitionNotBuildable`:
 one whose registry form is its public document (`registry_projection` keeps `inputs`, `steps`,
-an open role beyond provider and recipient, or a null provenance facet public) and one that
-leaves party totals out. After member resolution, `check_family` refuses a build whose members
-the build core elected from a dataset outside the definition's family.
+an open role beyond provider and recipient, or a null provenance facet public), one that
+leaves party totals out, and one whose family the working taxonomy no longer states. After
+member resolution, `check_family` refuses a build whose members the build core elected from a
+dataset outside the definition's family.
 """
 
 from __future__ import annotations
 
-import json
 from collections.abc import Mapping, Sequence
 from dataclasses import replace
 
-from dfo_apis.stores.dataset_records.snapshot import ManifestFacts
+from dfo_spec_kit.identity import IdentityError
+
 from dfo_apis.stores.specs.reader import StoredDefinition
 from dfo_apis.stores.specs.runtime import enabled_rules, legacy_member_document
+from dfo_apis.stores.specs.v2 import Family
 from dfo_data_tools.materialise.run.request import MaterialisationRequest
 
 __all__ = [
     "DefinitionNotBuildable",
     "check_family",
     "legacy_build_definition",
-    "recorded_facts",
 ]
 
 
@@ -53,7 +56,8 @@ def legacy_build_definition(stored: StoredDefinition) -> StoredDefinition:
 
     Raises:
         DefinitionNotBuildable: `stored` is a version 2 definition whose registry form is its
-            public document, or one with `party_totals: left_out`.
+            public document, one with `party_totals: left_out`, or one whose family the working
+            taxonomy does not state.
     """
     if stored.identity_version != "2":
         return stored
@@ -68,7 +72,35 @@ def legacy_build_definition(stored: StoredDefinition) -> StoredDefinition:
         raise DefinitionNotBuildable(
             f"Dataset {stored.spec_id} leaves party totals out, which versions cannot build yet."
         )
-    return replace(stored, identity=legacy_member_document(identity))
+    try:
+        if identity.get("family") is not None:
+            _stated_family(stored)
+        query = legacy_member_document(identity)
+    except IdentityError as exc:
+        raise DefinitionNotBuildable(
+            f"Dataset {stored.spec_id} cannot be read as a member query: {exc}"
+        ) from exc
+    return replace(stored, identity=query)
+
+
+def _stated_family(stored: StoredDefinition) -> Family:
+    """The working taxonomy's family that `stored`'s definition names.
+
+    Raises:
+        DefinitionNotBuildable: the working taxonomy states no such family for its shape.
+    """
+    family_id = stored.identity["family"]
+    shape = stored.identity["shape"]
+    assert isinstance(shape, Mapping)
+    family = next(
+        (f for f in enabled_rules().working.families_for(shape) if f.id == family_id), None
+    )
+    if family is None:
+        raise DefinitionNotBuildable(
+            f"Dataset {stored.spec_id} states family {family_id}, which the current taxonomy "
+            "no longer holds."
+        )
+    return family
 
 
 def check_family(stored: StoredDefinition, requests: Sequence[MaterialisationRequest]) -> None:
@@ -79,20 +111,14 @@ def check_family(stored: StoredDefinition, requests: Sequence[MaterialisationReq
     datasets admits. A definition with no family is not checked.
 
     Raises:
-        DefinitionNotBuildable: a request's dataset is outside the family.
+        DefinitionNotBuildable: a request's dataset is outside the family, or the working
+            taxonomy no longer states the family.
     """
     family_id = stored.identity.get("family")
     if stored.identity_version != "2" or family_id is None:
         return
-    shape = stored.identity["shape"]
-    assert isinstance(shape, Mapping)
-    family = next(
-        (f for f in enabled_rules().working.families_for(shape) if f.id == family_id), None
-    )
-    # A family the taxonomy does not state admits no member.
-    allowed: frozenset[str | None] = (
-        frozenset() if family is None else family.datasets or frozenset({None})
-    )
+    family = _stated_family(stored)
+    allowed: frozenset[str | None] = family.datasets or frozenset({None})
     for request in requests:
         elected = None if request.dataset is None else request.dataset.provenance
         if elected not in allowed:
@@ -100,13 +126,3 @@ def check_family(stored: StoredDefinition, requests: Sequence[MaterialisationReq
                 f"Dataset {stored.spec_id} states family {family_id}, and its members resolve "
                 f"from {elected or 'the graph'}, outside that family."
             )
-
-
-def recorded_facts(stored: StoredDefinition, facts: ManifestFacts) -> ManifestFacts:
-    """The v1 manifest facts a version of `stored` records. Of a version 2 definition, the
-    facts' `definition` names the canonical public definition its id hashes, as the registry
-    stores it, in place of the query the build core read."""
-    if stored.identity_version != "2":
-        return facts
-    identity = json.loads(stored.identity_bytes)
-    return replace(facts, definition={**facts.definition, "identity": identity})

@@ -33,17 +33,30 @@ from dfo_apis.datasets.identities.import_v1 import Reference, import_base
 from dfo_apis.datasets.runtime.config import DatasetsBuildSettings
 from dfo_apis.datasets.serving.builds import later_files
 from dfo_apis.datasets.serving.builds.build import BuildServices
+from dfo_apis.datasets.serving.builds.engine_query import (
+    DefinitionNotBuildable,
+    legacy_build_definition,
+)
+from dfo_apis.datasets.serving.operations import jobs as jobs_module
 from dfo_apis.datasets.serving.operations.jobs import Job, LiveJobStore
 from dfo_apis.datasets.serving.operations.task_client import FakeTaskClient
 from dfo_apis.datasets.serving.reads.definition_deps import DefinitionDeps
 from dfo_apis.stores.artifacts.named import ObjectMissing
 from dfo_apis.stores.artifacts.store import Tier as StorageTier
+from dfo_apis.stores.database import definition_rows
 from dfo_apis.stores.database import v2_versions as v2
 from dfo_apis.stores.database.definition_rows import DefinitionRow, write_definition_rows
+from dfo_apis.stores.database.errors import PoolTimeoutError
 from dfo_apis.stores.database.pool import ConnectionPool
 from dfo_apis.stores.database.store import LiveDatasetStore
 from dfo_apis.stores.specs import runtime as identity_runtime
+from dfo_apis.stores.specs.errors import (
+    IdentityCollision,
+    IdentityQuarantined,
+    SpecRegistryStoreError,
+)
 from dfo_apis.stores.specs.identity import recompute_identity
+from dfo_apis.stores.specs.registry import LiveSpecRegistry
 from dfo_apis.stores.specs.v2 import prepare_definition
 from dfo_apis.v2 import builds
 from dfo_apis.v2 import datasets as datasets_routes
@@ -408,14 +421,14 @@ def test_a_stored_definition_row_is_promoted_and_built_like_its_version_1_source
     # The same rows under another dataset id give another version.
     assert facts["rows_sha256"] == v1_facts["rows_sha256"]
     assert facts["id"] != v1_facts["id"]
-    # The version records the definition its id hashes, and no served definition.
+    # The v1 manifest records the member query v1 readers parse, under the version 2 id, and
+    # no served definition.
     [(manifest,)] = _sql("SELECT manifest FROM datasets.v2_version WHERE id = %s", facts["id"])
     recorded = manifest["definition"]
     assert recorded["spec_id"] == dataset_id
-    rules = identity_runtime.enabled_rules()
-    assert prepare_definition(recorded["identity"], rules=rules) == prepare_definition(
-        definition, rules=rules
-    )
+    stored = rig.deps.spec_reader.read_definition(dataset_id)
+    assert stored is not None
+    assert recorded["identity"] == legacy_build_definition(stored).identity
     assert _sql("SELECT 1 FROM datasets.spec_alias WHERE posted_spec_id = %s", dataset_id) == []
     # The v1 doors still refuse the version 2 id.
     with pytest.raises(SpecNotExportable, match="v2 data path"):
@@ -454,6 +467,71 @@ def test_a_definition_the_build_cannot_read_refuses_at_the_estimate(
     assert refused.status_code == 422, refused.text
     assert refused.json()["code"] == "requested_option_unavailable"
     assert _sql("SELECT count(*) FROM datasets.operation") == [(0,)]
+
+
+def test_a_deployment_without_identity_version_2_reads_no_definition_row(
+    store, tmp_path, monkeypatch
+):
+    rig = _rig(store, tmp_path)
+    reads: list[str] = []
+    monkeypatch.setattr(
+        definition_rows, "read_definition_row", lambda _tx, dataset_id: reads.append(dataset_id)
+    )
+
+    response = rig.client.post(
+        f"/v2/datasets/{'spec_' + '2' * 32}/versions", content="{}", headers=_JSON
+    )
+
+    assert response.json()["code"] == "dataset_unknown"
+    assert reads == []
+
+
+def _raise(exc: Exception):
+    def raising(*_args, **_kwargs):
+        raise exc
+
+    return raising
+
+
+@pytest.mark.parametrize(
+    ("target", "exc", "code"),
+    [
+        (
+            (LiveSpecRegistry, "register_definition"),
+            IdentityQuarantined(subject_id="spec", id_kind="spec"),
+            "identity_quarantined",
+        ),
+        (
+            (LiveSpecRegistry, "register_definition"),
+            IdentityCollision(subject_id="spec"),
+            "identity_quarantined",
+        ),
+        (
+            (LiveSpecRegistry, "register_definition"),
+            SpecRegistryStoreError("store down"),
+            "service_unavailable",
+        ),
+        (
+            (definition_rows, "read_definition_row"),
+            PoolTimeoutError("no connection free"),
+            "service_unavailable",
+        ),
+    ],
+    ids=["quarantined", "collision", "registry-store", "pool-timeout"],
+)
+def test_a_promotion_the_registry_refuses_answers_its_problem(
+    store, tmp_path, v2_identity, monkeypatch, target, exc, code
+):
+    rig = _rig(store, tmp_path)
+    v2_identity()
+    dataset_id, definition = _promotable()
+    _store_definition(store, dataset_id, definition)
+    monkeypatch.setattr(*target, _raise(exc))
+
+    response = rig.client.post(f"/v2/datasets/{dataset_id}/versions", content="{}", headers=_JSON)
+
+    rule = code_rules()[code]
+    assert (response.status_code, response.json()["code"]) == (rule.status, code), response.text
 
 
 def test_two_concurrent_promotions_register_once_and_join_one_job(store, tmp_path, v2_identity):
@@ -535,6 +613,29 @@ def test_a_worker_build_answers_202_and_the_job_read_waits_for_its_success(store
     assert body["result"]["href"] == f"/v2/datasets/{rig.dataset}/versions/{cv}"
     assert read.headers["preference-applied"] == "wait=20"
     assert rig.client.get(body["result"]["href"]).status_code == 200
+
+
+def test_a_job_whose_definition_the_build_cannot_read_fails_with_its_422_and_a_log_line(
+    store, tmp_path, monkeypatch, caplog
+):
+    rig = _rig(store, tmp_path, sync_budget_rows=1)
+    job = rig.post(headers={"Prefer": "wait=0"}).json()
+    monkeypatch.setattr(
+        v2_jobs, "resolve_build_requests", _raise(DefinitionNotBuildable("Not buildable."))
+    )
+
+    with caplog.at_level("WARNING", logger=v2_jobs.__name__):
+        final = rig.run_worker(job["id"])
+
+    assert final.problem is not None
+    assert (final.problem["status"], final.problem["code"]) == (
+        422,
+        "requested_option_unavailable",
+    )
+    assert any(
+        record.name == v2_jobs.__name__ and job["id"] in record.getMessage()
+        for record in caplog.records
+    )
 
 
 def test_a_full_instance_answers_both_waits_at_once(store, tmp_path):
@@ -979,7 +1080,8 @@ def test_a_written_file_is_stored_on_route_8_without_digests_and_redirects(store
             f"/v2/datasets/{rig.dataset}/versions/{cv}/data?format={file_format}"
         )
         assert redirect.status_code == 302
-        assert f"filename={cv}.{file_format}" in redirect.headers["location"]
+        extension = {"xlsx": "xlsx", "bundle": "zip"}[file_format]
+        assert f"filename={cv}.{extension}&" in redirect.headers["location"]
     stored = rig.client.get(f"/v2/datasets/{rig.dataset}/versions/{cv}").json()
     assert stored["files"]["xlsx"] == {
         "href": f"/v2/datasets/{rig.dataset}/versions/{cv}/data?format=xlsx"
@@ -997,6 +1099,83 @@ def test_an_xlsx_over_the_ceiling_answers_too_many_rows_on_route_11(store, tmp_p
     assert response.status_code == 422
     assert response.json()["code"] == "too_many_rows"
     assert "xlsx" not in rig.post().json()["files"]
+    # Route 10's body is cached for the version's life, so it keeps the link.
+    stored = rig.client.get(f"/v2/datasets/{rig.dataset}/versions/{cv}").json()
+    assert stored["files"]["xlsx"] == {
+        "href": f"/v2/datasets/{rig.dataset}/versions/{cv}/data?format=xlsx"
+    }
+    assert _file_job_count(cv, "xlsx") == 1
+
+
+def _file_job_count(cv: str, file_format: str) -> int:
+    return _sql(
+        "SELECT count(*) FROM datasets.operation WHERE kind = %s AND fingerprint = %s",
+        file_format,
+        f"{cv}:{file_format}",
+    )[0][0]
+
+
+def _newest_file_job(cv: str, file_format: str) -> tuple[str, str]:
+    return _sql(
+        "SELECT id, state FROM datasets.operation WHERE kind = %s AND fingerprint = %s "
+        "ORDER BY created_at DESC, id DESC LIMIT 1",
+        file_format,
+        f"{cv}:{file_format}",
+    )[0]
+
+
+@pytest.mark.parametrize("file_format", ["xlsx", "bundle"])
+def test_route_11_starts_the_file_job_of_a_version_that_has_none(store, tmp_path, file_format):
+    rig = _rig(store, tmp_path)
+    cv = _built(rig)["id"]
+    _sql("DELETE FROM datasets.operation WHERE kind <> 'build'")
+    assert file_format not in rig.post().json()["files"]
+    stored = rig.client.get(f"/v2/datasets/{rig.dataset}/versions/{cv}").json()
+    assert set(stored["files"]) == {"csv", "parquet", "xlsx", "bundle"}
+
+    response = rig.client.get(f"/v2/datasets/{rig.dataset}/versions/{cv}/data?format={file_format}")
+
+    assert response.status_code == 503
+    assert response.json()["cause"] == "file_pending"
+    assert response.headers["retry-after"] == "8"
+    job_id, state = _newest_file_job(cv, file_format)
+    assert state == "pending"
+    assert job_id in [enqueued for enqueued, _ in rig.tasks.enqueued]
+    assert rig.post().json()["files"][file_format]["state"] == "pending"
+    again = rig.client.get(f"/v2/datasets/{rig.dataset}/versions/{cv}/data?format={file_format}")
+    assert again.status_code == 503
+    assert _file_job_count(cv, file_format) == 1
+
+
+def test_route_11_starts_a_new_file_job_after_a_retryable_failure(store, tmp_path):
+    rig = _rig(store, tmp_path)
+    cv = _built(rig)["id"]
+    failed_id, _ = _newest_file_job(cv, "xlsx")
+    claimed = rig.runtime.job_store.claim(failed_id, submission_count=0)
+    assert claimed is not None
+    rig.runtime.job_store.fail(
+        failed_id, attempt=claimed.attempt_count, problem=jobs_module.BUILD_INTERRUPTED
+    )
+    assert "xlsx" not in rig.post().json()["files"]
+
+    response = rig.client.get(f"/v2/datasets/{rig.dataset}/versions/{cv}/data?format=xlsx")
+
+    assert response.status_code == 503
+    assert response.json()["cause"] == "file_pending"
+    job_id, state = _newest_file_job(cv, "xlsx")
+    assert (job_id != failed_id, state) == (True, "pending")
+    submission = dict(rig.tasks.enqueued)[job_id]
+    assert rig.post().json()["files"]["xlsx"]["state"] == "pending"
+    rerun = rig.runtime.job_store.claim(job_id, submission_count=submission)
+    assert rerun is not None
+    v2_jobs.run_file_job(
+        job=rerun,
+        job_store=rig.runtime.job_store,
+        deps=rig.deps,
+        services=rig.runtime.build_services,
+    )
+    redirect = rig.client.get(f"/v2/datasets/{rig.dataset}/versions/{cv}/data?format=xlsx")
+    assert redirect.status_code == 302
 
 
 def test_a_bundle_of_a_source_on_the_deny_list_answers_403(store, tmp_path, monkeypatch):

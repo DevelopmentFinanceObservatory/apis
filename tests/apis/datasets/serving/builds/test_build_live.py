@@ -371,11 +371,15 @@ def test_a_withdrawn_cv_is_never_published(store, jobs, objects, caplog, replace
             replaced_by=replaced_by,
         )
 
+    uploaded = objects.names()
+
     with caplog.at_level(logging.WARNING, logger=build_module.__name__):
         again = _build(store, jobs, objects, _claimed(jobs, dataset))
 
     assert again.status == "failed"
     assert _build_warnings(caplog) == []
+    # The build refused the cv_ before it uploaded the withdrawn bytes again.
+    assert objects.names() == uploaded
     assert again.problem is not None and again.problem["code"] == code
     assert again.problem["status"] == 410
     assert _sql("SELECT count(*) FROM datasets.v2_version") == [(0,)]

@@ -1,6 +1,6 @@
 """Route 8 after a takedown (`builds.takedown`, `dfo_apis.v2.builds`), in process over a
 migrated Postgres clone: a dataset whose latest version was withdrawn builds once, and a build
-of the same bytes answers the `410` and ends the stale mark."""
+of the same bytes answers the `410`, uploads nothing and ends the stale mark."""
 
 from __future__ import annotations
 
@@ -50,6 +50,14 @@ def test_a_withdrawn_latest_builds_once_then_answers_its_410(
 ):
     rig = _rig(store, tmp_path)
     cv = _built(rig)["id"]
+    _sql(
+        "INSERT INTO datasets.v2_version (id, dataset_id, built_at, read_at, release, "
+        "release_read_at, facts, files, inputs) SELECT %s, dataset_id, built_at, "
+        "read_at - interval '1 hour', release, release_read_at - interval '1 hour', facts, "
+        "'{}', '{}' FROM datasets.v2_version WHERE id = %s",
+        _REPLACEMENT,
+        cv,
+    )
     buckets = {
         Tier.working: DirectoryObjects(tmp_path / "bucket"),
         Tier.pinned: DirectoryObjects(tmp_path / "pinned"),
@@ -83,8 +91,10 @@ def test_a_withdrawn_latest_builds_once_then_answers_its_410(
         assert response.status_code == 410, response.text
         assert response.json()["code"] == code
         assert response.json().get("next") == expected_next
-    # The first request built the same bytes, and the refusal ended the stale mark.
-    assert _sql("SELECT count(*) FROM datasets.operation") == [(2,)]
+    # The first request built the same bytes, refused them before uploading, and ended the
+    # stale mark.
+    assert buckets[Tier.working].names() == []
+    assert _sql("SELECT count(*) FROM datasets.operation WHERE kind = 'build'") == [(2,)]
     assert _sql(
         "SELECT stale_at IS NULL, checked_at IS NOT NULL, latest_version "
         "FROM datasets.v2_dataset WHERE dataset_id = %s",
