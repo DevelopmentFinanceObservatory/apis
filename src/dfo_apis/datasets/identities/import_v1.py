@@ -6,7 +6,7 @@ from dfo_spec_kit import identity
 from pydantic import BaseModel, ConfigDict, Field, ValidationError
 
 from dfo_apis.datasets.wire.models.mint import GroupbyOptions, fold_party_totals
-from dfo_apis.stores.specs.definition import public_definition
+from dfo_apis.stores.specs.definition import ENGINE_ROLES, ROLES, public_definition
 from dfo_apis.stores.specs.derived import column_name
 from dfo_apis.stores.specs.v2 import (
     IdentityRules,
@@ -47,11 +47,13 @@ def import_v1(ref: Reference, frozen: Taxonomy, rules: IdentityRules) -> dict:
         options.get("without_party_totals", False), bool
     ):
         raise Held("placement_error")
-    if any(
-        rules.aliases.get(key, key) in {"provider", "recipient", "place"} for key in doc["entities"]
-    ):
-        # The public spelling is reserved for an axis and would broaden the exact role.
-        raise Held("placement_error")
+    for role in doc["entities"]:
+        if role in ROLES:
+            continue
+        # A graph role and a public axis cannot share a wire key.
+        target = rules.aliases.get(role, role)
+        if role in ENGINE_ROLES or target in ENGINE_ROLES or target in ROLES:
+            raise Held("placement_error")
     if options.get("without_party_totals"):
         # A legacy cut also acts on implicit open axes of the built frame.
         known = set(doc.get("open_roles", [])) | {role_key_axis(role) for role in doc["entities"]}
