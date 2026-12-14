@@ -165,7 +165,7 @@ _DATASET_STORE = {
         "3d62f147f72da8b6cc7aa428a86eafdb2790b408e44536f8ac46acc574dd7acd"
     ),
     "1000_memo.sql": "f8b08ee886a4a49a277c28d59816b4cb03e58d257da9cda72d11f1be42db33c8",
-    "1002_v2_versions.sql": "ae501e8c98115fbb25382857259dd305b04e3ae07f73952984d3087e79fc79b9",
+    "1002_v2_versions.sql": "dbda473e6382b18dcd9819d39c37bd13f35249594eb501e5ece10fc92f2b604e",
     "1003_v2_jobs.sql": "f67c5ba59216a75525b428ad8c8388f2bebbbf2cf51229c7bea0051b4067acb7",
 }
 

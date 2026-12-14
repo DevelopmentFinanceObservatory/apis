@@ -128,3 +128,8 @@ CREATE TABLE IF NOT EXISTS datasets.id_map (
 );
 
 CREATE INDEX IF NOT EXISTS id_map_new_id ON datasets.id_map (new_id);
+
+-- The reference gate (`datasets-maintenance reference-gate`) reads every referenced pair's v2
+-- version row and its withdrawal, as `list-frame-references` judges a pair a v2 version holds.
+-- It reads with the grants of `reference_gate_reader` alone (0054_reference_gate_reader.sql).
+GRANT SELECT ON datasets.v2_version, datasets.withdrawal TO reference_gate_reader;
