@@ -103,6 +103,7 @@
     {
      "about": "unit:",
      "kind": "unit",
+     "node": "USDollar",
      "origin": "asked",
      "segment": "byline",
      "text": "Current US dollars"
@@ -114,6 +115,7 @@
     },
     {
      "kind": "source",
+     "node": "dc/base/WorldDevelopmentIndicators",
      "origin": "asked",
      "segment": "byline",
      "text": "World Development Indicators"

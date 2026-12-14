@@ -124,7 +124,19 @@
     {
      "kind": "text",
      "segment": "heading",
-     "text": " from 96 providers for "
+     "text": " from "
+    },
+    {
+     "about": "origin:",
+     "kind": "provider",
+     "origin": "assumed",
+     "segment": "heading",
+     "text": "96 providers"
+    },
+    {
+     "kind": "text",
+     "segment": "heading",
+     "text": " for "
     },
     {
      "about": "how:dac2aAidType",
@@ -158,6 +170,7 @@
     {
      "about": "unit:",
      "kind": "unit",
+     "node": "CurrencyUSD",
      "origin": "asked",
      "segment": "byline",
      "text": "Current US dollars"
@@ -169,6 +182,7 @@
     },
     {
      "kind": "source",
+     "node": "provenance/ONEDAC2aBilateral",
      "origin": "provider_reported",
      "segment": "byline",
      "text": "OECD DAC2a"

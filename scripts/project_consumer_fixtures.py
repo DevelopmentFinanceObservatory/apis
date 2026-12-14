@@ -15,7 +15,7 @@ same entries as its v1 path on the same recorded answer.
 With `--ref NAME=REF` the files are read with `git show REF:<path>` from that checkout, so
 nothing is read from its working tree. Every write goes under `--out`: consumer `NAME` writes
 to `<out>/<consumers.NAME.out>/`, and that directory holds its `manifest.json` and one file
-per projected answer. `--check` writes nothing and exits 1 when any file would change or a
+per projected answer, and its `equality.json`. `--check` writes nothing and exits 1 when any file would change or a
 file the old manifest lists would be left stale. The same inputs give byte-identical output.
 
 Input manifest
@@ -30,6 +30,7 @@ Input manifest
         "<name>": {
           "repo": "<repo key>",     matched by --repo and --ref
           "out": "<dir>",           under --out; the consumer's own path for its v2 copies
+          "readers": ["<name>", ...], the register's `read_by` names whose rows it reads
           "indent": 1 | 2 | null,   JSON indent of the outputs (null: compact)
           "sources": [{
             "glob": "<path glob>",  from the repo root; `*` within a segment, `**` any depth
@@ -60,9 +61,11 @@ Output manifest
 `<out>/<consumer out>/manifest.json`, sorted keys, indented as the consumer's outputs:
 
     {
-      "format": 1,
+      "format": 2,
       "consumer": "<name>",
       "release": "...", "as_of": "...", "catalogue_build": "<build id>",
+      "contract_sha256": "<sha256 of the packaged contract>",
+      "equality": {"<member>": {...}}, "surfaces": {"<surface>": {...}},  see Same entries
       "route_auto": 0.6, "route_offer": 0.3,
       "counts": {"<status>": n, ...},
       "rows": [{
@@ -93,22 +96,22 @@ answers fail it elsewhere. A consumer's equality tests read `valid` rows and may
 Same entries
 ============
 
-A consumer's v1 and v2 paths show the same entries when a small display model built from
-each side is equal. Text is never compared.
+`scripts/consumer_equality_register.csv` holds one row per v1 answer member a consumer reads:
+its class, its v2 home, the path of that home in the answer, the comparator that decides
+equality (`id`, `value`, `sequence` or `text`) and, for a row not compared, what it waits on.
+Its header documents every column. A consumer's manifest entry names the reader names of
+that register (`readers`), and its out dir gets `equality.json`: the register rows those
+readers read. On every `valid` pair the manifest counts each row under `equality`, by member:
+`equal`, `different` and `not_evidenced`, `text_differs` where a label beside an equal id
+differs, and `different_pairs`, the v2 file names of the differences; a blocked row or one whose
+home is outside the answer counts `v1_present` instead. A row whose path is `route 7` compares
+every option menu a v1 part prefetched with route 7's page for that role, `role_items` over the
+part. `surfaces` counts the five named surfaces part by part through
+`consumer_equality.offered_sets`. A consumer's equality test reads `equality.json` and holds no
+exceptions of its own; text is never compared where an id exists.
 
-| Surface         | v1 side                       | v2 side                                                    | Compared                                                                                       |
-| --------------- | ----------------------------- | ---------------------------------------------------------- | ---------------------------------------------------------------------------------------------- |
-| Measure menu    | `measureAlternatives(spec)`   | alternatives with `relation: measure`                      | labels in order, first 3; `alternatives_truncated` is true exactly when v1 has more            |
-| Unit choices    | `unitAlternatives(spec)`      | `scope` alternatives on axis `unit`                        | labels and which is active                                                                     |
-| Also available  | `relatedMeasures(spec)`       | `relation: related`                                        | title from `reason`, labels, first 5                                                           |
-| No-data callout | `noDataCallout(part)`         | `alternate` and `nearest` alternatives, refusal code       | kind and the offered sentence                                                                  |
-| Why panel       | `buildWhySummary(spec, part)` | tokens, assumptions, departures, `licence`, source options | measure label, row label and value pairs, source labels, notes                                 |
-| ai digest       | `collect(envelope)`           | `collect_v2(answer)`                                       | `DigestEntries` equal, with the confidence and `loose_match` line as the one listed difference |
-
-Approved differences: slot-level menu groups (`measureSlotGroups`) have no v2 entry in the
-answer, since route 7 serves them. A recorded envelope holds no expanded readings, so an
-ambiguous name projects as a `no_data` part with `ask` alternatives, and the v2 `candidates`
-of a name come from the engine's own offline test of the readings expansion.
+`contract_sha256` is the sha256 of the packaged contract, `src/dfo_apis/v2/openapi.json`, every
+answer was validated against, so a consumer can check that its copy of the contract is the same.
 """
 
 from __future__ import annotations
@@ -141,16 +144,15 @@ DEFAULT_MANIFEST: Mapping[str, Any] = {
     "consumers": {
         "sdk": {
             "repo": "sdk",
-            "out": "python/tests/data/v2",
+            "out": "python/tests/data-v2",
+            "readers": ["sdk-python", "sdk-typescript"],
             "indent": 1,
-            "sources": [
-                {"glob": "python/tests/data/*.json", "envelopes": [""]},
-                {"glob": "typescript/test/data/*.json", "envelopes": [""]},
-            ],
+            "sources": [{"glob": "python/tests/data/*.json", "envelopes": [""]}],
         },
         "website": {
             "repo": "website",
             "out": "src/lib/search/v2/test/fixtures/generated",
+            "readers": ["website"],
             "indent": 2,
             "sources": [
                 {
@@ -164,6 +166,7 @@ DEFAULT_MANIFEST: Mapping[str, Any] = {
         "ai": {
             "repo": "ai",
             "out": "services/data-mcp/tests/fixtures/v2_answers",
+            "readers": ["ai"],
             "indent": 2,
             "sources": [
                 {
@@ -183,6 +186,7 @@ DEFAULT_MANIFEST: Mapping[str, Any] = {
         "contract": {
             "repo": "apis",
             "out": "contract/client/scenarios-v2",
+            "readers": ["ai", "sdk-python", "sdk-typescript", "website"],
             "indent": 1,
             "sources": [
                 {
@@ -196,7 +200,8 @@ DEFAULT_MANIFEST: Mapping[str, Any] = {
 """Where each consumer's recorded v1 answers live and where its v2 copies go."""
 
 MANIFEST_NAME = "manifest.json"
-MANIFEST_FORMAT = 1
+EQUALITY_NAME = "equality.json"
+MANIFEST_FORMAT = 2
 ENVELOPE_KINDS = frozenset({"resolution", "declined", "catalogue"})
 PENDING_SEGMENT = "ask"
 """The member that holds a route 4 body, whose `parts` shape the contract has yet to adopt."""
@@ -381,6 +386,8 @@ class Projected:
 
     row: dict[str, Any]
     answer: dict[str, Any] | None
+    response: Any = None
+    """The parsed v1 response, when it parsed."""
 
 
 @cache
@@ -479,7 +486,7 @@ def project_envelope(envelope: Mapping[str, Any], *, release: str, as_of: date) 
     row: dict[str, Any] = {"status": status}
     if errors:
         row["errors"] = errors
-    return Projected(row, answer)
+    return Projected(row, answer, response)
 
 
 @contextmanager
@@ -559,6 +566,7 @@ def consumer_outputs(
     indent = consumer.get("indent")
     files: dict[str, bytes] = {}
     rows: list[dict[str, Any]] = []
+    pairs: list[Pair] = []
     for source in consumer["sources"]:
         paths = reader.paths(source["glob"])
         documents = reader.documents(paths, source)
@@ -589,12 +597,18 @@ def consumer_outputs(
                 }
                 if projected.answer is not None:
                     file_name = _output_name(path, prefix, pointer)
-                    if file_name in files or file_name == MANIFEST_NAME:
+                    if file_name in files or file_name in (MANIFEST_NAME, EQUALITY_NAME):
                         raise ValueError(f"{name}: two envelopes would write {file_name}")
                     files[file_name] = dump(projected.answer, indent)
                     row["v2"] = file_name
+                    if projected.row["status"] == "valid":
+                        pairs.append(
+                            Pair(file_name, envelope, projected.answer, projected.response)
+                        )
                 rows.append(row)
     rows.sort(key=lambda r: (r["source"], r["pointer"]))
+    pairs.sort(key=lambda p: p.id)
+    register = register_rows(consumer.get("readers") or ())
     auto, offer = route_thresholds()
     manifest = {
         "format": MANIFEST_FORMAT,
@@ -602,13 +616,148 @@ def consumer_outputs(
         "release": release,
         "as_of": as_of.isoformat(),
         "catalogue_build": catalogue_build,
+        "contract_sha256": contract_sha256(),
         "route_auto": auto,
         "route_offer": offer,
         "counts": dict(Counter(r["status"] for r in rows)),
+        "equality": equality_counts(register, pairs),
+        "surfaces": surface_counts(pairs),
         "rows": rows,
     }
+    files[EQUALITY_NAME] = dump({"format": 1, "consumer": name, "rows": register}, indent)
     files[MANIFEST_NAME] = dump(manifest, indent)
     return files
+
+
+# ---------------------------------------------------------------- equality
+
+
+@dataclass(frozen=True, slots=True)
+class Pair:
+    """One valid pair: the v2 answer's file name, the v1 envelope, the v2 answer and the
+    parsed v1 response."""
+
+    id: str
+    v1: dict[str, Any]
+    v2: dict[str, Any]
+    response: Any
+
+
+def _equality() -> Any:
+    if str(REPO_ROOT) not in sys.path:
+        sys.path.insert(0, str(REPO_ROOT))
+    from scripts import consumer_equality
+
+    return consumer_equality
+
+
+def register_rows(readers: Sequence[str]) -> list[dict[str, str]]:
+    """The register rows a consumer with these reader names reads, in register order."""
+    wanted = set(readers)
+    return [r for r in _equality().load_register() if wanted & set(r["read_by"].split())]
+
+
+def contract_sha256() -> str:
+    """The sha256 of the packaged contract, `src/dfo_apis/v2/openapi.json`, every answer is
+    validated against."""
+    return hashlib.sha256(
+        (REPO_ROOT / "src" / "dfo_apis" / "v2" / "openapi.json").read_bytes()
+    ).hexdigest()
+
+
+def route_7_outcome(pair: Pair) -> str:
+    """Whether each option menu the v1 part prefetched lists the same option ids, in order,
+    as route 7's page for that role: `role_items` over the part the definition describes,
+    which the recorded definite part is. Options with no node count on the v1 side."""
+    from dfo_apis.datasets.identities.definition import ENGINE_ROLES
+    from dfo_apis.v2.options import FACET_ROLES, role_items
+
+    roles = {axis: role for role, axis in ENGINE_ROLES.items()}
+    facets = {axis: role for role, axis in FACET_ROLES.items()}
+    outcomes = set()
+    parsed = getattr(pair.response, "parts", None) or []
+    for part, raw in zip(parsed, pair.v1.get("parts") or [], strict=False):
+        resolved = (raw.get("spec") or {}).get("resolved") or {}
+        menus = [(roles.get(m.get("role")), m) for m in resolved.get("entity_options") or []]
+        menus += [(facets.get(m.get("axis")), m) for m in resolved.get("facet_options") or []]
+        menus += [
+            (((m.get("key") or {}).get("property") or {}).get("ref"), m)
+            for m in resolved.get("slot_options") or []
+        ]
+        for role, menu in menus:
+            v1_ids = [
+                ((o.get("value") or {}).get("ref") or {}).get("ref")
+                for o in menu.get("options") or []
+            ]
+            if role is None:
+                outcomes.add("different")
+                continue
+            page = [item["id"] for item in role_items(part, role)]
+            outcomes.add("equal" if page == v1_ids else "different")
+    if "different" in outcomes:
+        return "different"
+    return "equal" if outcomes else "not_evidenced"
+
+
+def equality_counts(register: Sequence[Mapping[str, str]], pairs: Sequence[Pair]) -> dict[str, Any]:
+    """Per register row: on every valid pair, equal, different or not evidenced, with the
+    pair ids of the differences; for a row with no answer path or a blocked one, the pairs
+    whose v1 side holds the member."""
+    eq = _equality()
+    out: dict[str, Any] = {}
+    for row in register:
+        counts: dict[str, Any] = {}
+        if row["blocked"] or not row["v2_path"]:
+            counts["v1_present"] = sum(eq.v1_holds(row, p.v1) for p in pairs)
+            out[row["member"]] = counts
+            continue
+        tally: Counter[str] = Counter()
+        different: list[str] = []
+        for pair in pairs:
+            if row["v2_path"] == eq.ROUTE_7:
+                result, text_differs = (
+                    route_7_outcome(pair) if eq.v1_holds(row, pair.v1) else "not_evidenced",
+                    False,
+                )
+            else:
+                result, text_differs = eq.outcome(row, pair.v1, pair.v2)
+            tally[result] += 1
+            tally["text_differs"] += text_differs
+            if result == "different":
+                different.append(pair.id)
+        counts = {k: tally[k] for k in ("equal", "different", "not_evidenced")}
+        if tally["text_differs"]:
+            counts["text_differs"] = tally["text_differs"]
+        if different:
+            counts["different_pairs"] = different
+        out[row["member"]] = counts
+    return out
+
+
+def surface_counts(pairs: Sequence[Pair]) -> dict[str, Any]:
+    """Per named surface, the parts on which v1 and v2 offer the same keys, different keys or
+    nothing, with the pair ids of the differences."""
+    eq = _equality()
+    out: dict[str, Any] = {}
+    for surface in eq.SURFACES:
+        tally: Counter[str] = Counter()
+        different: list[str] = []
+        for pair in pairs:
+            for left, right in eq.offered_sets(pair.v1, pair.v2)[surface]:
+                result = (
+                    "not_evidenced"
+                    if not left and not right
+                    else "equal"
+                    if left == right
+                    else "different"
+                )
+                tally[result] += 1
+                if result == "different" and pair.id not in different:
+                    different.append(pair.id)
+        out[surface] = {k: tally[k] for k in ("equal", "different", "not_evidenced")}
+        if different:
+            out[surface]["different_pairs"] = different
+    return out
 
 
 def _listed(directory: Path) -> set[str]:
@@ -617,7 +766,7 @@ def _listed(directory: Path) -> set[str]:
     if not path.exists():
         return set()
     rows = json.loads(path.read_text(encoding="utf-8")).get("rows", [])
-    return {MANIFEST_NAME} | {r["v2"] for r in rows if "v2" in r}
+    return {MANIFEST_NAME, EQUALITY_NAME} | {r["v2"] for r in rows if "v2" in r}
 
 
 def changes(directory: Path, files: Mapping[str, bytes]) -> list[str]:

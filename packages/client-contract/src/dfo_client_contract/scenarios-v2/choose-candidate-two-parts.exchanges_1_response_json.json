@@ -81,6 +81,7 @@
     {
      "about": "unit:",
      "kind": "unit",
+     "node": "Per1000Persons",
      "origin": "asked",
      "segment": "heading",
      "text": "per 1,000 people"
@@ -109,6 +110,7 @@
     },
     {
      "kind": "source",
+     "node": "dc/base/WorldDevelopmentIndicators",
      "origin": "asked",
      "segment": "byline",
      "text": "World Development Indicators"
@@ -226,6 +228,7 @@
     {
      "about": "unit:",
      "kind": "unit",
+     "node": "USDollar",
      "origin": "asked",
      "segment": "byline",
      "text": "Current US dollars"
@@ -237,6 +240,7 @@
     },
     {
      "kind": "source",
+     "node": "dc/base/WorldDevelopmentIndicators",
      "origin": "asked",
      "segment": "byline",
      "text": "World Development Indicators"

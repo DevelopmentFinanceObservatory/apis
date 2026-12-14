@@ -9,7 +9,14 @@ from pathlib import Path
 
 import pytest
 
-from scripts.project_consumer_fixtures import MANIFEST_NAME, main, v1_sha256
+from scripts.consumer_equality import load_register
+from scripts.project_consumer_fixtures import (
+    EQUALITY_NAME,
+    MANIFEST_NAME,
+    contract_sha256,
+    main,
+    v1_sha256,
+)
 from tests.apis.v2.answer.conftest import schema_errors
 
 SCENARIOS = Path(__file__).parents[2] / "contract" / "client" / "scenarios"
@@ -22,6 +29,7 @@ MANIFEST = {
         "contract": {
             "repo": "contract",
             "out": OUT,
+            "readers": ["sdk-python"],
             "indent": 1,
             "sources": [{"glob": "*.json", "envelopes": ["/exchanges/*/response/json"]}],
         }
@@ -118,3 +126,29 @@ def test_the_committed_v2_scenarios_match_their_projection() -> None:
         )
         == 0
     )
+
+
+def test_the_manifest_counts_every_register_row_the_consumer_reads(
+    repo: Path, tmp_path: Path
+) -> None:
+    out = tmp_path / "out"
+    assert _run(repo, out) == 0
+    manifest = json.loads((out / OUT / MANIFEST_NAME).read_text(encoding="utf-8"))
+    equality = json.loads((out / OUT / EQUALITY_NAME).read_text(encoding="utf-8"))
+
+    read = [r for r in load_register() if "sdk-python" in r["read_by"].split()]
+    assert [r["member"] for r in equality["rows"]] == [r["member"] for r in read]
+    assert manifest["contract_sha256"] == contract_sha256()
+    valid = sorted(r["v2"] for r in manifest["rows"] if r["status"] == "valid")
+    for row in read:
+        counts = manifest["equality"][row["member"]]
+        if row["blocked"] or not row["v2_path"]:
+            assert set(counts) == {"v1_present"}
+            continue
+        assert counts["equal"] + counts["different"] + counts["not_evidenced"] == len(valid)
+        assert set(counts.get("different_pairs", [])) <= set(valid)
+        assert len(counts.get("different_pairs", [])) == counts["different"]
+    # The definite answer's unit token carries the facet node v1 states beside its label.
+    assert manifest["equality"]["ResolvedFacet.ref"]["different"] == 0
+    for surface in ("measure_menu", "also_available", "no_data_callout", "why_panel", "ai_digest"):
+        assert set(manifest["surfaces"][surface]) >= {"equal", "different", "not_evidenced"}

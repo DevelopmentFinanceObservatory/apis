@@ -51,7 +51,17 @@
      "axis": "provider",
      "label": "bilateral plus imputed multilateral, 2020 to 2024",
      "reason": "imputed_coverage",
-     "relation": "scope"
+     "relation": "scope",
+     "years": [
+      [
+       2011,
+       2016
+      ],
+      [
+       2020,
+       2024
+      ]
+     ]
     },
     {
      "active": true,
@@ -154,9 +164,17 @@
    "status": "definite",
    "tokens": [
     {
+     "about": "origin:",
+     "kind": "provider",
+     "node": "country/DEU",
+     "origin": "asked",
+     "segment": "heading",
+     "text": "Germany"
+    },
+    {
      "kind": "text",
      "segment": "heading",
-     "text": "Germany's "
+     "text": "'s "
     },
     {
      "kind": "measure",
@@ -214,6 +232,7 @@
     {
      "about": "unit:",
      "kind": "unit",
+     "node": "CurrencyUSD",
      "origin": "asked",
      "segment": "byline",
      "text": "Current US dollars"
@@ -225,6 +244,7 @@
     },
     {
      "kind": "source",
+     "node": "provenance/OECDCreditorReportingSystem",
      "origin": "provider_reported",
      "segment": "byline",
      "text": "OECD Creditor Reporting System (CRS)"

@@ -586,3 +586,23 @@ def test_a_source_option_becomes_the_difference_of_the_two_definitions() -> None
         "clear": ["roles.provider"],
     }
     assert edits.edit_between("spec_x", base, base | {"shape": {"measure": "other"}}) is None
+
+
+def test_a_partial_scope_option_states_the_years_it_covers() -> None:
+    (response,) = _scenario("answer-definite-fetch")
+    assert isinstance(response, Resolution)
+    wire = response.model_dump(mode="json", exclude_none=True)
+    choice = wire["parts"][0]["spec"]["resolved"]["scope_choices"]["choices"][0]
+    option = choice["options"][0]
+    option["availability"] = {"status": "partial", "years": [[2010, 2014], [2018, 2020]]}
+    answer = project(Resolution.model_validate(wire), context=CONTEXT)
+    assert schema_errors(answer) == []
+    (scope,) = [
+        a
+        for a in answer["parts"][0]["alternatives"]
+        if a["relation"] == "scope"
+        and a["axis"] == choice["axis"]
+        and a["label"] == option["label"]
+    ]
+    assert scope["years"] == [[2010, 2014], [2018, 2020]]
+    assert scope["available"] is True

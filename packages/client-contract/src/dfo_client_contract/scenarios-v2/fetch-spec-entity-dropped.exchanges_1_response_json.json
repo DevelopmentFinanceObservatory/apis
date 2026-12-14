@@ -193,7 +193,19 @@
     {
      "kind": "text",
      "segment": "heading",
-     "text": " from 25 providers for "
+     "text": " from "
+    },
+    {
+     "about": "origin:",
+     "kind": "provider",
+     "origin": "assumed",
+     "segment": "heading",
+     "text": "25 providers"
+    },
+    {
+     "kind": "text",
+     "segment": "heading",
+     "text": " for "
     },
     {
      "about": "how:crsPurpose",
@@ -227,6 +239,7 @@
     {
      "about": "unit:",
      "kind": "unit",
+     "node": "CurrencyUSD",
      "origin": "asked",
      "segment": "byline",
      "text": "Current US dollars"
@@ -238,6 +251,7 @@
     },
     {
      "kind": "source",
+     "node": "provenance/OECDCreditorReportingSystem",
      "origin": "provider_reported",
      "segment": "byline",
      "text": "OECD Creditor Reporting System (CRS)"

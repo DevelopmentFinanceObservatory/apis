@@ -104,6 +104,7 @@
     {
      "about": "unit:",
      "kind": "unit",
+     "node": "USDollar",
      "origin": "asked",
      "segment": "byline",
      "text": "Current US dollars"
@@ -115,6 +116,7 @@
     },
     {
      "kind": "source",
+     "node": "dc/base/WorldDevelopmentIndicators",
      "origin": "asked",
      "segment": "byline",
      "text": "World Development Indicators"
@@ -251,9 +253,17 @@
    "status": "definite",
    "tokens": [
     {
+     "about": "origin:",
+     "kind": "provider",
+     "node": "country/DEU",
+     "origin": "asked",
+     "segment": "heading",
+     "text": "Germany"
+    },
+    {
      "kind": "text",
      "segment": "heading",
-     "text": "Germany's "
+     "text": "'s "
     },
     {
      "kind": "measure",
@@ -311,6 +321,7 @@
     {
      "about": "unit:",
      "kind": "unit",
+     "node": "CurrencyUSD",
      "origin": "asked",
      "segment": "byline",
      "text": "Current US dollars"
@@ -322,6 +333,7 @@
     },
     {
      "kind": "source",
+     "node": "provenance/ONEDAC2aBilateral",
      "origin": "provider_reported",
      "segment": "byline",
      "text": "OECD DAC2a"

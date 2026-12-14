@@ -138,7 +138,20 @@
     {
      "kind": "text",
      "segment": "heading",
-     "text": " from official donors (DAC) for "
+     "text": " from "
+    },
+    {
+     "about": "origin:",
+     "kind": "provider",
+     "node": "DACOfficialDonors",
+     "origin": "asked",
+     "segment": "heading",
+     "text": "official donors (DAC)"
+    },
+    {
+     "kind": "text",
+     "segment": "heading",
+     "text": " for "
     },
     {
      "about": "how:dac2aAidType",
@@ -172,6 +185,7 @@
     {
      "about": "unit:",
      "kind": "unit",
+     "node": "CurrencyUSD",
      "origin": "asked",
      "segment": "byline",
      "text": "Current US dollars"
@@ -183,6 +197,7 @@
     },
     {
      "kind": "source",
+     "node": "provenance/ONEDAC2aBilateral",
      "origin": "provider_reported",
      "segment": "byline",
      "text": "OECD DAC2a"

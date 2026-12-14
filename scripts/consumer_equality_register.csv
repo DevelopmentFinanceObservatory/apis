@@ -1,0 +1,446 @@
+# The consumer-equality register: one row per v1 answer member a consumer of Search reads.
+#
+# A consumer's v2 path shows the same entries as its v1 path when every member it reads is
+# equal at the home this register gives, under the row's comparator, and when the five
+# surfaces below offer the same things. Rendered text and whole display models are never
+# compared. `scripts/project_consumer_fixtures.py` writes the rows a consumer reads as
+# `equality.json` beside its manifest, and counts each row on every projected pair.
+#
+# Columns:
+#   member      the v1 model and field, `Model.field`
+#   class       A: the answer holds it; R: another route serves it; G and g: a member or
+#               warning the projection adds for it (g: v1 states it only in prose or a flag)
+#   v2_home     where v2 serves it, in words
+#   v2_path     the v2 answer's member compared, from the answer root. `[]` walks a list,
+#               `[k=v,...]` keeps the items whose members equal those values, `a | b` reads
+#               both. Empty: the home is outside the answer (a route, a stream event, a header)
+#   comparator  id: the node, dataset or code beside a label; a label that differs is counted
+#               on the row as `text_differs` and is not a difference
+#               value: numbers, years, booleans and codes, exact as sets
+#               sequence: an ordered list, exact up to the contract's cap (alternatives per
+#               relation 3, 5, 3, 1 and 6 an axis; candidates 10)
+#               text: exact, only where text is the one carrier
+#   blocked     step 4 route 6: served by route 6, not built; counted, not compared
+#               v1 route: keeps being read from a v1 route that does not depend on the answer
+#   read_by     the consumers whose code reads it
+#   v1_paths    the v1 envelope paths those consumers read, `[]` a list and `{}` a map
+#
+# Outcomes per pair: equal; different (the v1 side holds the member and the v2 home is empty
+# or differs); not_evidenced (the v1 side holds nothing at the row's envelope paths; stream
+# event paths read no envelope).
+# Rows with no v2_path or a blocked row count `v1_present`, the pairs whose v1 side holds it.
+#
+# Offered sets (`scripts/consumer_equality.py` `offered_sets`), per part, keys in order:
+#   measure_menu     ("measure", dataset id), first 3
+#   also_available   ("related", dataset id), first 5
+#   no_data_callout  ("refusal", code), then ("nearest", dataset id) and ("alternate", dataset id)
+#   why_panel        ("node", token node) for every token with a node (v1: entity refs and facet
+#                    refs), ("assumption", code),
+#                    ("departure", code), ("source", option node) on the source axis
+#   ai_digest        ("dataset", id), ("candidate", dataset id), (relation, dataset id or
+#                    node) per alternative, ("scope", "axis:label") for each active option,
+#                    ("warning", code), ("departure", code), ("assumption", code)
+member,class,v2_home,v2_path,comparator,blocked,read_by,v1_paths
+Alternative.label,A,refusal.alternatives[].label,parts[].refusal.alternatives[].node,id,,sdk-typescript website,event:error:alternatives[].label
+Alternative.ref,A,refusal.alternatives[].node,parts[].refusal.alternatives[].node,id,,sdk-typescript website,event:error:alternatives[].ref
+AmbiguousEntityGroup.candidates,A,parts[].candidates,parts[].candidates[].dataset.id,sequence,,ai sdk-python sdk-typescript,parts[].no_data.ambiguous_entities[].candidates
+AmbiguousEntityGroup.text,A,parts[].candidates (name ambiguity),parts[].candidates[reason=name_ambiguous].label,text,,ai sdk-python sdk-typescript website,parts[].no_data.ambiguous_entities[].text
+Assumption.binding_ref,A,assumptions[].about,parts[].assumptions[].about,value,,sdk-python sdk-typescript website,parts[].assumptions[].binding_ref
+Assumption.kind,A,assumptions[].code,parts[].assumptions[].code,value,,ai sdk-python sdk-typescript website,parts[].assumptions[].kind
+Assumption.refs,A,assumptions[].value,parts[].assumptions[].value,id,,ai sdk-python sdk-typescript,parts[].assumptions[].refs
+Assumption.text,A,assumptions[].detail,parts[].assumptions[].detail,text,,ai sdk-python sdk-typescript website,parts[].assumptions[].text
+BaseIdentity.entities,R,route 6 GET /v2/datasets/{id}: definition.roles,,,step 4 route 6,ai sdk-python sdk-typescript website,parts[].entry.identity.entities
+BaseIdentity.facets,R,route 6 GET /v2/datasets/{id}: definition.facets,,,step 4 route 6,ai sdk-python sdk-typescript website,parts[].entry.identity.facets
+BaseIdentity.open_roles,R,route 6 GET /v2/datasets/{id}: definition.open_roles,,,step 4 route 6,ai sdk-python sdk-typescript,parts[].entry.identity.open_roles
+BaseIdentity.requested_window,R,route 6 GET /v2/datasets/{id}: definition.window,,,step 4 route 6,ai sdk-python sdk-typescript website,parts[].entry.identity.requested_window
+BaseIdentity.shape,R,route 6 GET /v2/datasets/{id}: definition.shape,,,step 4 route 6,ai website,parts[].entry.identity.shape
+BaseIdentity.slots,R,route 6 GET /v2/datasets/{id}: definition.shape.slots,,,step 4 route 6,ai website,parts[].entry.identity.slots
+BindingSet.kind,R,route 6 GET /v2/datasets/{id}: definition.shape.slots,,,step 4 route 6,website,
+BindingSet.refs,R,route 6 GET /v2/datasets/{id}: definition.shape.slots and facets,,,step 4 route 6,ai sdk-python sdk-typescript website,parts[].entry.identity.facets{}.refs
+BindingSet.values,R,route 6 GET /v2/datasets/{id}: definition.shape.slots,,,step 4 route 6,sdk-typescript website,event:sentence:slots[].binding.values
+BindingValue.kind,R,route 6 GET /v2/datasets/{id}: definition.shape.slots,,,step 4 route 6,ai sdk-python sdk-typescript website,event:sentence:slots[].binding.kind
+BindingValue.ref,R,route 6 GET /v2/datasets/{id}: definition.shape.slots and facets,,,step 4 route 6,ai sdk-python sdk-typescript website,parts[].entry.identity.facets{}.ref
+BindingValue.state,R,route 6 GET /v2/datasets/{id}: definition.shape.slots and facets,,,step 4 route 6,website,parts[].entry.identity.facets{}.state
+BindingValue.value,A,tokens[].node,parts[].tokens[].node,id,,ai sdk-python sdk-typescript website,event:sentence:slots[].binding.value
+BreadthDim.count,A,coverage.places; per role: route 7 GET /v2/datasets/{id}/options,parts[].coverage.places,value,,website,parts[].spec.resolved.coverage.dimensions[].count
+BreadthDim.label,A,coverage.places; per role: route 7 GET /v2/datasets/{id}/options,parts[].coverage.places,value,,ai sdk-python sdk-typescript website,parts[].spec.resolved.coverage.dimensions[].label
+CandidateSet.ordering,A,"parts[].candidates, in order",parts[].candidates[].dataset.id,sequence,,sdk-python sdk-typescript,parts[].candidates.ordering
+CandidateSet.specs,A,parts[].candidates,parts[].candidates[].dataset.id,sequence,,ai sdk-python sdk-typescript website,parts[].candidates.specs
+CandidateSet.truncated,A,parts[].candidates_total,parts[].candidates_total,value,,ai sdk-python sdk-typescript,parts[].candidates.truncated
+CatalogueAnswer.kind,A,"answer.status = declined, refusal.code catalogue_question",refusal.code,value,,website,
+CatalogueAnswer.scope,R,"answer.refusal.next: GET /v2, or route 15 GET /v2/graph/node/members?id=<place>&relation=variable",,,,sdk-python website,scope
+ConversionCurrency.base_year_max,R,route 7 GET /v2/datasets/{id}/options role=unit: coverage,,,,sdk-python website,parts[].spec.resolved.unit_conversion.currencies[].base_year_max
+ConversionCurrency.base_year_min,R,route 7 GET /v2/datasets/{id}/options role=unit: coverage,,,,sdk-python website,parts[].spec.resolved.unit_conversion.currencies[].base_year_min
+ConversionCurrency.code,R,route 7 GET /v2/datasets/{id}/options role=unit: id,,,,ai sdk-python sdk-typescript website,parts[].spec.resolved.unit_conversion.currencies[].code
+ConversionCurrency.constant_years,R,route 7 GET /v2/datasets/{id}/options role=unit: coverage,,,,sdk-python website,parts[].spec.resolved.unit_conversion.currencies[].constant_years
+ConversionCurrency.current_years,R,route 7 GET /v2/datasets/{id}/options role=unit: coverage,,,,sdk-python website,parts[].spec.resolved.unit_conversion.currencies[].current_years
+ConversionCurrency.noun,R,route 7 GET /v2/datasets/{id}/options role=unit: label,,,,sdk-python website,parts[].spec.resolved.unit_conversion.currencies[].noun
+Coverage.dimensions,A,"coverage.places, coverage.series; per role: route 7 GET /v2/datasets/{id}/options",parts[].coverage.places,value,,website,parts[].spec.resolved.coverage.dimensions
+Coverage.has_data,A,parts[].status (no_data),parts[].status,value,,ai website,parts[].spec.resolved.coverage.has_data
+Coverage.kind,A,coverage.gaps_known,parts[].coverage.gaps_known,value,,ai sdk-python sdk-typescript website,parts[].spec.resolved.coverage.kind
+Coverage.observation_count,A,coverage.rows,parts[].coverage.rows,value,,website,parts[].spec.resolved.coverage.observation_count
+Coverage.window,A,"coverage.from, coverage.to",parts[].coverage.from | parts[].coverage.to,value,,ai sdk-python sdk-typescript website,parts[].spec.resolved.coverage.window
+DataCommonsRef.id,R,route 14 GET /v2/graph/node/detail,,,,ai website,parts[].spec.resolved.shape.data_commons[].id
+DataCommonsRef.label,R,route 14 GET /v2/graph/node/detail,,,,ai sdk-python sdk-typescript website,parts[].spec.resolved.shape.data_commons[].label
+DatasetResubmitInput.raw_query,A,answer.question,question,text,,website,parts[].sources[].request.raw_query
+DateRange.end,A,coverage.to,parts[].coverage.to,value,,ai website,parts[].spec.resolved.stat_vars.data_date_range.end
+DateRange.start,A,coverage.from,parts[].coverage.from,value,,ai website,parts[].spec.resolved.stat_vars.data_date_range.start
+DeclinedAnswer.reason,A,answer.refusal.code,refusal.code,value,,ai sdk-python sdk-typescript website,reason
+Departure.asked,A,departures[].asked,parts[].departures[].asked,text,,ai sdk-python sdk-typescript website,parts[].departures[].asked
+Departure.binding_ref,A,departures[].about,parts[].departures[].about,value,,sdk-python sdk-typescript website,parts[].departures[].binding_ref
+Departure.code,A,departures[].code,parts[].departures[].code,value,,ai sdk-python sdk-typescript website,parts[].departures[].code
+Departure.shown,A,departures[].served,parts[].departures[].served,text,,sdk-python sdk-typescript,parts[].departures[].shown
+Departure.text,A,departures[].detail,parts[].departures[].detail,text,,ai sdk-python sdk-typescript website,parts[].departures[].text
+Diagnostics.timed_out,A,parts[].partial,parts[].partial,value,,sdk-python sdk-typescript,diagnostics.timed_out
+Diagnostics.timing_ms,R,Server-Timing header,,,,website,diagnostics.timing_ms
+Diagnostics.trace_id,R,Trace-Id header; `accepted` event trace_id,,,,ai sdk-python sdk-typescript website,diagnostics.trace_id
+Diagnostics.warnings,A,answer.warnings,warnings[].code,value,,ai sdk-python sdk-typescript website,diagnostics.warnings
+DownloadFacts.licence,A,parts[].licence,parts[].licence.label,text,,sdk-python website,parts[].spec.resolved.download.licence
+DownloadFacts.rows,A,coverage.rows,parts[].coverage.rows,value,,sdk-python sdk-typescript website,parts[].spec.resolved.download.rows
+DownloadFacts.rows_exact,A,parts[].coverage.rows_exact,parts[].coverage.rows_exact,value,,website,parts[].spec.resolved.download.rows_exact
+DownloadFacts.series,A,coverage.series,parts[].coverage.series,value,,sdk-python website,parts[].spec.resolved.download.series
+DownloadFacts.window,A,"coverage.from, coverage.to",parts[].coverage.from | parts[].coverage.to,value,,ai sdk-python sdk-typescript website,parts[].spec.resolved.download.window
+DownloadLicence.label,A,parts[].licence.label,parts[].licence.label,text,,ai sdk-python sdk-typescript website,parts[].spec.resolved.download.licence.label
+EntityGroup.entity_type,R,route 14 GET /v2/graph/node/detail: kind,,,,website,parts[].entry.entity_groups{}.entity_type
+EntityGroup.group_id,A,tokens[].node,parts[].tokens[].node,id,,ai,parts[].entry.entity_groups{}.group_id
+EntityGroup.holds_multilaterals,R,route 14 GET /v2/graph/node/detail (group): holds_multilaterals,,,,ai,parts[].entry.entity_groups{}.holds_multilaterals
+EntityGroup.label,A,tokens[].text,parts[].tokens[].node,id,,ai sdk-python sdk-typescript website,parts[].entry.entity_groups{}.label
+EntityGroup.left_out,G,a warning `members_left_out` naming the members a group reading leaves out,parts[].warnings[code=members_left_out].params.members[].node,id,,ai sdk-python,parts[].entry.entity_groups{}.left_out
+EntityGroup.ref,A,tokens[].node,parts[].tokens[].node,id,,ai sdk-python sdk-typescript website,parts[].entry.entity_groups{}.ref
+EntityGroup.side_classes,R,route 14 GET /v2/graph/node/detail (group): side_classes,,,,ai,parts[].entry.entity_groups{}.side_classes
+EntityGroup.sum_differs,G,a warning `group_total_differs` on the part,parts[].warnings[code=group_total_differs].code,value,,ai,parts[].entry.entity_groups{}.sum_differs
+EntityGroup.total,G,"tokens[].node of the group's published total, or a warning",parts[].tokens[].node,id,,ai,parts[].entry.entity_groups{}.total
+EntityGroup.whole_of,R,route 14 GET /v2/graph/node/detail (group): whole_of,,,,ai,parts[].entry.entity_groups{}.whole_of
+EntityOptions.entity_ref,R,route 7 GET /v2/datasets/{id}/options: `role=` (the role the picker is for),route 7,id,,website,parts[].spec.resolved.entity_options[].entity_ref
+EntityOptions.options,R,route 7 GET /v2/datasets/{id}/options: items,route 7,id,,ai sdk-python sdk-typescript website,parts[].spec.resolved.entity_options[].options
+EntityOptions.role,R,route 7 GET /v2/datasets/{id}/options: `role=`,route 7,id,,ai sdk-python website,parts[].spec.resolved.entity_options[].role
+EntityOptions.truncated,R,route 7 GET /v2/datasets/{id}/options: `page_token`,route 7,id,,ai sdk-python sdk-typescript website,parts[].spec.resolved.entity_options[].truncated
+ErrorEvent.code,A,"stream `error` event, problem code",,,,website,
+ErrorEvent.detail,A,"stream `error` event, problem detail",,,,website,
+FacetOptions.axis,R,route 7 GET /v2/datasets/{id}/options: `role=<facet>`,route 7,id,,ai sdk-python sdk-typescript website,parts[].spec.resolved.facet_options[].axis
+FacetOptions.options,R,route 7 GET /v2/datasets/{id}/options: items,route 7,id,,ai sdk-python sdk-typescript website,parts[].spec.resolved.facet_options[].options
+FacetOptions.truncated,R,route 7 GET /v2/datasets/{id}/options: `page_token`,route 7,id,,ai sdk-python sdk-typescript,parts[].spec.resolved.facet_options[].truncated
+GraphRef.label,A,tokens[].text (or the field the ref sits in),parts[].tokens[].node,id,,ai sdk-python sdk-typescript website,scope.place.label
+GraphRef.ref,A,tokens[].node (or the field the ref sits in),parts[].tokens[].node,id,,ai sdk-python sdk-typescript website,scope.place.ref
+Headline.missing_year,A,coverage.gaps_known; coverage.held_back,parts[].coverage.held_back,value,,website,event:observations:headline.missing_year
+Headline.named_window,A,tokens (period),parts[].tokens[kind=period].text,text,,website,event:observations:headline.named_window
+Headline.observations,A,coverage.rows,parts[].coverage.rows,value,,website,event:observations:headline.observations
+Headline.role_counts,A,coverage.places,parts[].coverage.places,value,,website,event:observations:headline.role_counts
+Headline.series,A,coverage.series,parts[].coverage.series,value,,sdk-python,event:observations:headline.series
+Headline.year,A,preview.period,parts[].preview.period,value,,website,event:observations:headline.year
+Headline.year_named,A,tokens (period).origin,parts[].tokens[kind=period].origin,value,,website,event:observations:headline.year_named
+IdentityCurrencyRole.role,R,route 6 GET /v2/datasets/{id}: definition,,,step 4 route 6,ai sdk-python website,event:frame:frame.unit.value.currency.role
+IdentityFacetValueRequest.request,R,route 6 GET /v2/datasets/{id}: definition,,,step 4 route 6,sdk-python sdk-typescript website,parts[].entry.identity.facets{}.request
+IdentityShapeDenominatorRef.ref,R,route 6 GET /v2/datasets/{id}: definition,,,step 4 route 6,ai sdk-python sdk-typescript website,parts[].entry.identity.shape.measurement_denominator.ref
+IdentityShapePin.id,R,route 6 GET /v2/datasets/{id}: definition,,,step 4 route 6,ai website,parts[].entry.identity.shape.id
+IdentityShapeSchema.kind,R,route 6 GET /v2/datasets/{id}: definition,,,step 4 route 6,ai sdk-python sdk-typescript website,parts[].entry.identity.shape.kind
+IdentityShapeSchema.measured_property,R,route 6 GET /v2/datasets/{id}: definition,,,step 4 route 6,website,parts[].entry.identity.shape.measured_property
+IdentityShapeSchema.measurement_denominator,R,route 6 GET /v2/datasets/{id}: definition,,,step 4 route 6,website,parts[].entry.identity.shape.measurement_denominator
+IdentityShapeSchema.measurement_qualifier,R,route 6 GET /v2/datasets/{id}: definition,,,step 4 route 6,website,parts[].entry.identity.shape.measurement_qualifier
+IdentityShapeSchema.population_type,R,route 6 GET /v2/datasets/{id}: definition,,,step 4 route 6,website,parts[].entry.identity.shape.population_type
+IdentityShapeSchema.stat_type,R,route 6 GET /v2/datasets/{id}: definition,,,step 4 route 6,website,parts[].entry.identity.shape.stat_type
+IdentitySlot.binding,R,route 6 GET /v2/datasets/{id}: definition,,,step 4 route 6,ai website,parts[].entry.identity.slots[].binding
+IdentitySlot.property,R,route 6 GET /v2/datasets/{id}: definition,,,step 4 route 6,ai website,parts[].entry.identity.slots[].property
+IdentityUnitRequest.base_year,R,route 6 GET /v2/datasets/{id}: definition,,,step 4 route 6,sdk-python sdk-typescript website,event:frame:frame.unit.value.base_year
+IdentityUnitRequest.currency,R,route 6 GET /v2/datasets/{id}: definition,,,step 4 route 6,sdk-python sdk-typescript website,event:frame:frame.unit.value.currency
+IdentityUnitRequest.prices,R,route 6 GET /v2/datasets/{id}: definition,,,step 4 route 6,sdk-python sdk-typescript website,event:frame:frame.unit.value.prices
+IdentityWindowAll.include,R,route 6 GET /v2/datasets/{id}: definition,,,step 4 route 6,ai,parts[].entry.identity.requested_window.include
+IdentityWindowAll.kind,R,route 6 GET /v2/datasets/{id}: definition,,,step 4 route 6,ai sdk-python sdk-typescript website,parts[].entry.identity.requested_window.kind
+IdentityWindowRange.end_year,R,route 6 GET /v2/datasets/{id}: definition,,,step 4 route 6,ai sdk-python sdk-typescript website,parts[].entry.identity.requested_window.end_year
+IdentityWindowRange.start_year,R,route 6 GET /v2/datasets/{id}: definition,,,step 4 route 6,ai sdk-python sdk-typescript website,parts[].entry.identity.requested_window.start_year
+LateDepartures.departures,A,parts[].departures (the stream's `part` event),,,,website,event:done:late_departures[].departures
+LateDepartures.part_index,A,part event index,,,,website,event:done:late_departures[].part_index
+LateDepartures.spec_id,A,part event dataset.id,,,,website,event:done:late_departures[].spec_id
+MeasureAxisValue.axis,A,tokens (slot),parts[].tokens[kind=slot].about,value,,ai sdk-python sdk-typescript website,parts[].spec.resolved.measure_axis_values[].axis
+MeasureAxisValue.value,A,tokens (slot).node,parts[].tokens[kind=slot].node,id,,ai sdk-python sdk-typescript website,parts[].spec.resolved.measure_axis_values[].value
+MissingYear.end_year,A,coverage.held_back,parts[].coverage.held_back,value,,ai sdk-python sdk-typescript website,event:observations:headline.missing_year.end_year
+MissingYear.series,A,coverage.gaps_known,parts[].coverage.gaps_known,value,,sdk-python website,event:observations:headline.missing_year.series
+MissingYear.start_year,A,coverage.held_back,parts[].coverage.held_back,value,,ai sdk-python sdk-typescript website,event:observations:headline.missing_year.start_year
+NoData.alternate_match,A,parts[].alternatives[relation=alternate],parts[].alternatives[relation=alternate].dataset.id,id,,website,parts[].no_data.alternate_match
+NoData.ambiguous_entities,A,parts[].candidates,parts[].candidates[].dataset.id,sequence,,ai website,parts[].no_data.ambiguous_entities
+NoData.ambiguous_sources,A,parts[].candidates,parts[].candidates[].dataset.id,sequence,,ai,parts[].no_data.ambiguous_sources
+NoData.category,A,parts[].refusal.code,parts[].refusal.code,value,,ai,parts[].no_data.category
+NoData.denominator,A,parts[].refusal.detail,parts[].refusal.detail,text,,website,parts[].no_data.denominator
+NoData.elected_count,g,parts[].refusal.detail states it; no member,parts[].refusal.params.elected_count,value,,ai,parts[].no_data.elected_count
+NoData.entity_terms,A,parts[].refusal.detail,parts[].refusal.detail,text,,website,parts[].no_data.entity_terms
+NoData.flagged_match,A,parts[].sentence and parts[].tokens of the no_data part (the elected reading),parts[].sentence,text,,ai website,parts[].no_data.flagged_match
+NoData.gate,A,parts[].refusal.code,parts[].refusal.code,value,,ai website,parts[].no_data.gate
+NoData.message,A,parts[].refusal.detail,parts[].refusal.detail,text,,ai sdk-python sdk-typescript,parts[].no_data.message
+NoData.nearest_real,A,parts[].alternatives[relation=nearest],parts[].alternatives[relation=nearest].dataset.id,sequence,,ai website,parts[].no_data.nearest_real
+NoData.options,A,parts[].refusal.alternatives (relation=edit; a re-ask is `ask`),parts[].refusal.alternatives[relation=edit].label,sequence,,ai sdk-python sdk-typescript website,parts[].no_data.options
+NoData.reason,A,parts[].refusal.code,parts[].refusal.code,value,,ai sdk-python sdk-typescript website,parts[].no_data.reason
+NoData.unbound_qualifiers,A,"parts[].departures (asked, not served)",parts[].departures[code=measure_not_applied].asked,text,,ai website,parts[].no_data.unbound_qualifiers
+NoData.unit_alternatives,A,parts[].refusal.alternatives (relation=edit),parts[].refusal.alternatives[relation=edit].label,sequence,,website,parts[].no_data.unit_alternatives
+NoDataDenominator.asked,A,parts[].refusal.detail,parts[].refusal.detail,text,,ai sdk-python sdk-typescript website,parts[].no_data.denominator.asked
+NoDataDenominator.found,A,parts[].refusal.detail,parts[].refusal.detail,text,,sdk-typescript website,parts[].no_data.denominator.found
+NoDataOption.data_query,A,parts[].refusal.alternatives[relation=edit].ask,parts[].refusal.alternatives[relation=edit].ask,value,,ai sdk-python sdk-typescript website,parts[].no_data.options[].data_query
+NoDataOption.entity_choice,A,refusal.alternatives[].node,parts[].refusal.alternatives[relation=edit].node,id,,ai sdk-python sdk-typescript website,parts[].no_data.options[].entity_choice
+NoDataOption.label,A,refusal.alternatives[].label,parts[].refusal.alternatives[relation=edit].label,text,,ai sdk-python sdk-typescript website,parts[].no_data.options[].label
+NoDataOption.mentions,A,refusal.alternatives[].label,parts[].refusal.alternatives[relation=edit].label,text,,ai sdk-python sdk-typescript website,parts[].no_data.options[].mentions
+ObservationPoint.date,A,"preview.period (one value); routes 8 and 10, version facts",parts[].preview.period,value,,website,event:observations:observations.series[].points[].date
+ObservationPoint.value,A,"preview.value (one value); routes 8 and 10, version facts",parts[].preview.value,value,,ai sdk-python sdk-typescript website,event:observations:observations.series[].points[].value
+ObservationSeries.axes,R,"routes 8 and 10, version facts: dimensions",,,,website,event:observations:observations.series[].axes
+ObservationSeries.conversion,R,"routes 8 and 10, version facts: trace (conversions)",,,,website,event:observations:observations.series[].conversion
+ObservationSeries.entities,R,"routes 8 and 10, version facts: series[].label",,,,ai sdk-python sdk-typescript website,event:observations:observations.series[].entities
+ObservationSeries.facet,R,"routes 8 and 10, version facts: series[].unit",,,,website,event:observations:observations.series[].facet
+ObservationSeries.points,R,"routes 8 and 10, version facts: preview; route 11 format=json",,,,website,event:observations:observations.series[].points
+ObservationSeries.source_refs,R,"routes 8 and 10, version facts: citation",,,,website,event:observations:observations.series[].source_refs
+ObservationSeries.stat_var,R,"routes 8 and 10, version facts: dimensions",,,,sdk-python website,event:observations:observations.series[].stat_var
+ObservationSeries.total_obs,R,"routes 8 and 10, version facts: coverage.rows",,,,website,event:observations:observations.series[].total_obs
+ObservationSeriesConversion.deflator_table_version,R,"routes 8 and 10, version facts: trace",,,,website,event:observations:observations.series[].conversion.deflator_table_version
+ObservationSeriesConversion.exchange_rate_table_version,R,"routes 8 and 10, version facts: trace",,,,website,event:observations:observations.series[].conversion.exchange_rate_table_version
+ObservationSeriesConversion.table_provenance,R,"routes 8 and 10, version facts: trace",,,,website,event:observations:observations.series[].conversion.table_provenance
+ObservationsOmission.cap,R,"routes 8 and 10, version facts: series_total",,,,website,event:observations:observations.omitted.cap
+ObservationsOmission.pairs,R,"routes 8 and 10, version facts: series_total",,,,website,event:observations:observations.omitted.pairs
+ObservationsOmission.reason,R,"routes 8 and 10, version facts: warnings",,,,ai sdk-python sdk-typescript website,event:observations:observations.omitted.reason
+OpenAxisValueCount.value,A,parts[].open_axes[].values[].value,parts[].open_axes[].values[].value,value,,ai sdk-python sdk-typescript website,parts[].spec.resolved.open_axis_facts[].values[].value
+OpenConstraintAxisFact.distinct_count,A,parts[].open_axes[].distinct,parts[].open_axes[].distinct,value,,website,parts[].spec.resolved.open_axis_facts[].distinct_count
+OpenConstraintAxisFact.property,A,parts[].open_axes[].axis,parts[].open_axes[].axis,value,,ai website,parts[].spec.resolved.open_axis_facts[].property
+OpenConstraintAxisFact.undeclared_count,A,parts[].open_axes[].unstated,parts[].open_axes[].unstated,value,,website,parts[].spec.resolved.open_axis_facts[].undeclared_count
+OpenConstraintAxisFact.values,A,parts[].open_axes[].values,parts[].open_axes[].values,value,,sdk-typescript website,parts[].spec.resolved.open_axis_facts[].values
+OpenConstraintAxisFact.varies,A,parts[].open_axes (only varying axes are listed),parts[].open_axes[].axis,value,,website,parts[].spec.resolved.open_axis_facts[].varies
+Operation.over,A,parts[].steps[].over,parts[].steps[].over,value,,sdk-python sdk-typescript website,parts[].operations[].over
+Operation.phrase,A,parts[].steps[].phrase,parts[].steps[].phrase,text,,sdk-python sdk-typescript website,parts[].operations[].phrase
+Operation.target_year,A,parts[].steps[].period,parts[].steps[].period,value,,sdk-python sdk-typescript website,parts[].operations[].target_year
+Operation.verb,A,parts[].steps[].verb,parts[].steps[].verb,value,,sdk-python sdk-typescript website,parts[].operations[].verb
+OptionAvailability.years,A,parts[].alternatives[relation=scope].years,parts[].alternatives[relation=scope].years,value,,ai,parts[].spec.resolved.scope_choices.choices[].options[].availability.years
+ParsedEntity.dcid,A,tokens[].node,parts[].tokens[].node,id,,ai,parts[].entry.form.entities[].dcid
+ParsedEntity.role_text,A,tokens[].kind,parts[].tokens[].kind,value,,ai sdk-python website,parts[].entry.form.entities[].role_text
+ParsedEntity.text,A,tokens[].text,parts[].tokens[].text,text,,ai sdk-python sdk-typescript website,parts[].entry.form.entities[].text
+ParsedInput.parts,A,route 4 POST /v2/search/resolve parts,,,,ai sdk-python sdk-typescript website,parts[].no_data.options[].data_query.parts
+ParsedPart.entities,A,tokens (place and role tokens),parts[].tokens,value,,ai sdk-python sdk-typescript website,parts[].entry.form.entities
+ParsedPart.open_roles,A,route 4 POST /v2/search/resolve parts[].open_roles,,,,ai sdk-python sdk-typescript,parts[].entry.form.open_roles
+ParsedPart.operations,A,parts[].steps,parts[].steps,value,,sdk-python sdk-typescript,parts[].entry.form.operations
+ParsedPart.source_code,A,tokens (kind code),parts[].tokens,value,,ai sdk-python sdk-typescript,parts[].entry.form.source_code
+ParsedPart.sources,A,tokens (source),parts[].tokens,value,,ai sdk-python sdk-typescript,parts[].entry.form.sources
+ParsedPart.time_text,A,tokens (period).text,parts[].tokens,value,,ai sdk-python sdk-typescript,parts[].entry.form.time_text
+ParsedPart.unit_text,A,tokens (unit),parts[].tokens,value,,ai,parts[].entry.form.unit_text
+ParsedPart.variable_text,A,parts[].question,parts[].question,text,,ai sdk-python sdk-typescript,parts[].entry.form.variable_text
+ParsedSource.polarity,g,tokens (source) origin `excluded`,"parts[].tokens[kind=source,origin=excluded].node",id,,ai,
+Part.asked,A,parts[].tokens origin,parts[].tokens[].origin,value,,ai sdk-python sdk-typescript,
+Part.assumptions,A,parts[].assumptions,parts[].assumptions[].code,sequence,,sdk-python sdk-typescript website,parts[].assumptions
+Part.candidates,A,parts[].candidates,parts[].candidates[].dataset.id,sequence,,ai sdk-python sdk-typescript website,
+Part.dataset_options,A,"parts[].alternatives[relation=scope, axis=source]","parts[].alternatives[relation=scope,axis=source].node",sequence,,website,
+Part.departures,A,parts[].departures,parts[].departures[].code,sequence,,ai sdk-python sdk-typescript website,
+Part.entity_refs,A,parts[].tokens[].node,parts[].tokens[].node,id,,ai,
+Part.entry,A,parts[].dataset.id (edits take `base`),parts[].dataset.id,id,,ai sdk-python sdk-typescript website,parts[].entry
+Part.no_data,A,parts[].refusal,parts[].refusal.code,value,,ai sdk-python sdk-typescript website,
+Part.operations,A,"parts[].steps (verb, phrase, over, period); answer.next names run_steps",parts[].steps[].verb,sequence,,sdk-python sdk-typescript website,
+Part.origin,A,edits take `base`,,,,ai sdk-typescript,
+Part.reading_assumptions,A,parts[].candidates[].assumptions,parts[].candidates[].assumptions[].code,value,,sdk-python sdk-typescript,
+Part.reading_entries,A,parts[].candidates[].dataset (choosing costs no call),parts[].candidates[].dataset.id,sequence,,sdk-python sdk-typescript website,
+Part.rendered_sentence,A,parts[].sentence,parts[].sentence,text,,ai sdk-python sdk-typescript,
+Part.restatement,A,"parts[].tokens (text, kind, node)",parts[].tokens[].text,text,,ai sdk-python sdk-typescript website,
+Part.sentence_plan,A,parts[].tokens,parts[].tokens[].text,text,,ai sdk-python sdk-typescript website,
+Part.separate,A,request echo; parts[].question (route 4 parts take separate),,,,ai sdk-python sdk-typescript,
+Part.sources,A,"parts[].alternatives[relation=scope, axis=source]","parts[].alternatives[relation=scope,axis=source].node",sequence,,ai sdk-python sdk-typescript website,parts[].sources
+Part.spec,A,parts[].dataset,parts[].dataset.id,id,,ai sdk-python sdk-typescript website,
+Part.status,A,parts[].status,parts[].status,value,,ai sdk-python sdk-typescript website,parts[].status
+Part.unsupported,A,parts[].refusal,parts[].refusal.code,value,,ai sdk-python sdk-typescript website,parts[].unsupported
+Part.variable_text,A,parts[].question,parts[].question,text,,ai sdk-python sdk-typescript website,
+Part.warnings,A,parts[].warnings,parts[].warnings[].code,value,,ai sdk-python sdk-typescript website,
+PartAsked.measure,A,tokens (kind measure).text,parts[].tokens[kind=measure].text,text,,ai,parts[].asked.measure
+PartSource.caveats,A,"parts[].alternatives[relation=scope, axis=source].caveats",,,,sdk-python sdk-typescript website,parts[].sources[].caveats
+PartSource.current,A,"parts[].alternatives[relation=scope, axis=source].active",,,,sdk-python sdk-typescript website,parts[].sources[].current
+PartSource.key,A,"parts[].alternatives[relation=scope, axis=source].node",,,,ai sdk-python sdk-typescript website,parts[].sources[].key
+PartSource.kind,A,"parts[].alternatives[relation=scope, axis=source] (the default row is the `edit` of the part's source departure, an equivalent that differs in measure has `about`)","parts[].alternatives[relation=scope,axis=source].node",id,,ai sdk-python sdk-typescript website,parts[].sources[].kind
+PartSource.label,A,"parts[].alternatives[relation=scope, axis=source].label","parts[].alternatives[relation=scope,axis=source].node",id,,ai sdk-python sdk-typescript website,parts[].sources[].label
+PartSource.measure_differs,A,"parts[].alternatives[relation=scope, axis=source].about (present when the measure differs)","parts[].alternatives[relation=scope,axis=source].about",value,,sdk-python sdk-typescript website,parts[].sources[].measure_differs
+PartSource.measure_label,A,"parts[].alternatives[relation=scope, axis=source].about",,,,ai sdk-python sdk-typescript website,parts[].sources[].measure_label
+PartSource.reason,A,"parts[].alternatives[relation=scope, axis=source].reason",,,,ai sdk-python sdk-typescript website,parts[].sources[].reason
+PartSource.request,A,"parts[].alternatives[relation=scope, axis=source].edit","parts[].alternatives[relation=scope,axis=source].edit",value,,sdk-python sdk-typescript website,parts[].sources[].request
+PartSource.series,R,route 7 GET /v2/datasets/{id}/options role=source: coverage,,,,sdk-python,parts[].sources[].series
+PartSource.status,A,"parts[].alternatives[relation=scope, axis=source].available",,,,ai sdk-python sdk-typescript website,parts[].sources[].status
+PartSource.years,R,route 7 GET /v2/datasets/{id}/options role=source: coverage,,,,ai website,parts[].sources[].years
+ProvenanceRef.documentation,R,route 14 GET /v2/graph/node/detail: source documentation,,,,website,parts[].spec.resolved.trace.resolved_sources[].documentation
+ProvenanceRef.label,A,tokens (source).text,parts[].tokens[kind=source].node,id,,ai sdk-python sdk-typescript website,parts[].spec.resolved.trace.resolved_sources[].label
+ProvenanceRef.ref,A,tokens (source).node,parts[].tokens[kind=source].node,id,,ai sdk-python sdk-typescript website,parts[].spec.resolved.trace.resolved_sources[].ref
+ProvenanceRef.source,A,tokens (source).text,parts[].tokens[kind=source].text,text,,ai sdk-python sdk-typescript website,parts[].spec.resolved.trace.resolved_sources[].source
+RelatedMeasure.definition,A,parts[].alternatives[relation=related].dataset,parts[].alternatives[relation=related].dataset.id,sequence,,ai sdk-python sdk-typescript website,parts[].spec.resolved.related_measures[].definition
+RelatedMeasure.stat_var,A,"parts[].alternatives[relation=related].label, .about",parts[].alternatives[relation=related].label,sequence,,sdk-python website,parts[].spec.resolved.related_measures[].stat_var
+Relaxation.axis,A,parts[].alternatives[relation=nearest].axis,parts[].alternatives[relation=nearest].axis,value,,ai sdk-python sdk-typescript,parts[].no_data.nearest_real[].relaxation.axis
+Resolution.diagnostics,A,container,,,,ai sdk-python sdk-typescript website,diagnostics
+Resolution.kind,A,answer.status,status,value,,ai sdk-python sdk-typescript website,kind
+Resolution.parts,A,answer.parts,parts[].index,value,,ai sdk-python sdk-typescript website,parts
+Resolution.rendered_sentence,A,answer.sentence,sentence,text,,ai sdk-python sdk-typescript,rendered_sentence
+Resolution.route,A,answer.route,route.mode,value,,website,route
+Resolution.sentence_plan,A,answer.sentence and parts[].tokens,sentence,text,,ai sdk-python sdk-typescript website,sentence_plan
+Resolution.skills,A,answer.guides,guides,value,,ai,skills
+Resolution.status,A,answer.status,status,value,,ai sdk-python sdk-typescript website,status
+ResolutionTrace.requested_window,R,route 6 GET /v2/datasets/{id}: definition.window,,,step 4 route 6,ai sdk-python sdk-typescript website,parts[].spec.resolved.trace.requested_window
+ResolutionTrace.resolved_entities,A,tokens[].node,parts[].tokens[].node,id,,website,parts[].spec.resolved.trace.resolved_entities
+ResolutionTrace.resolved_sources,A,tokens (source).node,parts[].tokens[kind=source].node,id,,ai website,parts[].spec.resolved.trace.resolved_sources
+ResolutionTrace.slot_filters,R,route 6 GET /v2/datasets/{id}: definition.shape.slots,,,step 4 route 6,website,parts[].spec.resolved.trace.slot_filters
+ResolvedEntity.entity_type,R,route 14 GET /v2/graph/node/detail: kind,,,,website,parts[].spec.resolved.entities[].entity_type
+ResolvedEntity.label,A,tokens[].text,parts[].tokens[].node,id,,ai sdk-python sdk-typescript website,parts[].spec.resolved.entities[].label
+ResolvedEntity.ref,A,tokens[].node,parts[].tokens[].node,id,,ai sdk-python sdk-typescript website,parts[].spec.resolved.entities[].ref
+ResolvedEntity.role,A,"tokens[].kind (provider, recipient, place)",parts[].tokens[].kind,value,,ai sdk-python website,parts[].spec.resolved.entities[].role
+ResolvedFacet.account,g,tokens (source) origin or a dataset member saying the table is provider-reported,parts[].tokens[kind=source].origin,value,,ai,parts[].spec.resolved.facets{}.account
+ResolvedFacet.basis,A,assumptions (price basis); route 6 GET /v2/datasets/{id}: definition.unit.prices,parts[].assumptions[].code,value,,website,parts[].spec.resolved.facets{}.basis
+ResolvedFacet.currency,R,route 6 GET /v2/datasets/{id}: definition.unit.currency,,,step 4 route 6,sdk-python sdk-typescript website,parts[].spec.resolved.facets{}.currency
+ResolvedFacet.data_commons,R,route 14 GET /v2/graph/node/detail,,,,website,parts[].spec.resolved.facets{}.data_commons
+ResolvedFacet.label,A,"tokens (source, unit, method).text",parts[].tokens[].node,id,,ai sdk-python sdk-typescript website,parts[].spec.resolved.facets{}.label
+ResolvedFacet.ref,A,"tokens (source, unit, method).node",parts[].tokens[].node,id,,ai sdk-python sdk-typescript website,parts[].spec.resolved.facets{}.ref
+ResolvedFacet.selection,g,parts[].warnings code `unit_per_series`,parts[].warnings[code=unit_per_series].code,value,,ai website,parts[].spec.resolved.facets{}.selection
+ResolvedFacet.source,A,tokens (source).text,parts[].tokens[kind=source].text,text,,ai sdk-python sdk-typescript website,parts[].spec.resolved.facets{}.source
+ResolvedQualifier.disposition,A,departures[].code,parts[].departures[].code,value,,ai website,parts[].no_data.unbound_qualifiers[].disposition
+ResolvedQualifier.text,A,departures[].asked,parts[].departures[].asked,text,,ai sdk-python sdk-typescript website,parts[].no_data.unbound_qualifiers[].text
+ResolvedSpec.alternative_measures,A,parts[].alternatives[relation=measure],parts[].alternatives[relation=measure].label,sequence,,ai website,parts[].spec.resolved.alternative_measures
+ResolvedSpec.concept_label,A,parts[].tokens (kind measure).text,parts[].tokens[kind=measure].text,text,,ai,parts[].spec.resolved.concept_label
+ResolvedSpec.confidence,A,"parts[].warnings and candidates[].warnings, code `loose_match`",parts[].warnings[code=loose_match].code,value,,ai,parts[].spec.resolved.confidence
+ResolvedSpec.coverage,A,parts[].coverage,parts[].coverage.rows,value,,ai sdk-python sdk-typescript website,parts[].spec.resolved.coverage
+ResolvedSpec.download,A,parts[].coverage,parts[].coverage.rows,value,,website,parts[].spec.resolved.download
+ResolvedSpec.entities,A,parts[].tokens (place and role tokens),parts[].tokens[].node,id,,ai sdk-python sdk-typescript website,parts[].spec.resolved.entities
+ResolvedSpec.entity_groups,A,parts[].tokens (group token); members by route 6 GET /v2/datasets/{id}: definition,parts[].tokens[].node,id,,ai sdk-python sdk-typescript website,parts[].spec.resolved.entity_groups
+ResolvedSpec.entity_options,R,route 7 GET /v2/datasets/{id}/options items,route 7,id,,website,parts[].spec.resolved.entity_options
+ResolvedSpec.facet_options,R,route 7 GET /v2/datasets/{id}/options items,route 7,id,,ai website,parts[].spec.resolved.facet_options
+ResolvedSpec.facets,A,"parts[].tokens (source, unit, method)",parts[].tokens[].node,id,,ai sdk-python sdk-typescript website,parts[].spec.resolved.facets
+ResolvedSpec.headline,A,parts[].coverage; parts[].preview,parts[].coverage.rows,value,,website,parts[].spec.resolved.headline
+ResolvedSpec.inapplicable_slots,A,parts[].open_axes (only axes that apply to the measure are listed),parts[].open_axes[].axis,value,,ai,parts[].spec.resolved.inapplicable_slots
+ResolvedSpec.measure_axis_values,A,parts[].tokens (slot tokens),parts[].tokens[kind=slot].node,id,,website,parts[].spec.resolved.measure_axis_values
+ResolvedSpec.measure_label,A,parts[].tokens (kind measure).text,parts[].tokens[kind=measure].node,id,,ai sdk-python sdk-typescript website,parts[].spec.resolved.measure_label
+ResolvedSpec.observations,R,"routes 8 and 10, version facts: series, preview (a build)",,,,website,parts[].spec.resolved.observations
+ResolvedSpec.open_axis_facts,A,parts[].open_axes,parts[].open_axes[].axis,value,,website,parts[].spec.resolved.open_axis_facts
+ResolvedSpec.published_tables,R,"routes 8 and 10, version facts: citation",,,,ai,parts[].spec.resolved.published_tables
+ResolvedSpec.related_group,A,parts[].alternatives[relation=related].reason,parts[].alternatives[relation=related].reason,text,,website,parts[].spec.resolved.related_group
+ResolvedSpec.related_measures,A,parts[].alternatives[relation=related],parts[].alternatives[relation=related].label,sequence,,website,parts[].spec.resolved.related_measures
+ResolvedSpec.rendered_sentence,A,parts[].sentence; candidates[].sentence,parts[].sentence,text,,ai sdk-python sdk-typescript website,parts[].spec.resolved.rendered_sentence
+ResolvedSpec.scope_choices,A,parts[].alternatives[relation=scope],parts[].alternatives[relation=scope].label,value,,ai,parts[].spec.resolved.scope_choices
+ResolvedSpec.sentence_plan,A,parts[].tokens,parts[].tokens[].text,text,,ai sdk-python sdk-typescript website,parts[].spec.resolved.sentence_plan
+ResolvedSpec.shape,A,parts[].tokens (kind measure); route 6 GET /v2/datasets/{id}: definition.shape,parts[].tokens[kind=measure].node,id,,ai website,parts[].spec.resolved.shape
+ResolvedSpec.skills,A,answer.guides,guides,value,,ai,parts[].spec.resolved.skills
+ResolvedSpec.slots,A,parts[].tokens; route 6 GET /v2/datasets/{id}: definition.shape.slots,parts[].tokens[kind=slot].node,id,,ai website,parts[].spec.resolved.slots
+ResolvedSpec.stat_vars,A,parts[].coverage.series; parts[].members,parts[].coverage.series,value,,ai sdk-python sdk-typescript website,parts[].spec.resolved.stat_vars
+ResolvedSpec.trace,A,container,,,,sdk-python website,parts[].spec.resolved.trace
+ResolvedSpec.unit_conversion,R,route 7 GET /v2/datasets/{id}/options role=unit,,,,sdk-python website,parts[].spec.resolved.unit_conversion
+ResolvedSpec.unresolved_slots,A,parts[].departures,parts[].departures[].about,value,,ai,parts[].spec.resolved.unresolved_slots
+ResolvedStatVars.data_date_range,A,"coverage.from, coverage.to",parts[].coverage.from | parts[].coverage.to,value,,website,parts[].spec.resolved.stat_vars.data_date_range
+ResolvedStatVars.member_count,A,parts[].members.count,parts[].members.count,value,,ai website,parts[].spec.resolved.stat_vars.member_count
+ResolvedStatVars.member_count_exact,A,parts[].members.exact,parts[].members.exact,value,,ai website,parts[].spec.resolved.stat_vars.member_count_exact
+ResolvedStatVars.served_count,A,coverage.series,parts[].coverage.series,value,,ai website,parts[].spec.resolved.stat_vars.served_count
+ResolvedStatVars.source_codes,G,parts[].tokens of kind `code` (the publisher's series codes) or members items with codes,parts[].tokens[kind=code].text,value,,ai sdk-python sdk-typescript website,parts[].spec.resolved.stat_vars.source_codes
+ResolvedStatVars.splices_components,g,parts[].warnings code `splices_components`,parts[].warnings[code=splices_components].code,value,,ai,parts[].spec.resolved.stat_vars.splices_components
+ResolvedStatVars.sums_components,g,parts[].warnings code `sums_components`,parts[].warnings[code=sums_components].code,value,,ai,parts[].spec.resolved.stat_vars.sums_components
+ResubmitIdentityEntry.assumptions,A,parts[].dataset.id (edits take base),,,,sdk-python sdk-typescript website,parts[].entry.assumptions
+ResubmitIdentityEntry.entity_groups,A,parts[].dataset.id (edits take base),,,,ai sdk-python sdk-typescript website,parts[].entry.entity_groups
+ResubmitIdentityEntry.identity,A,parts[].dataset.id (edits take base),,,,ai sdk-python sdk-typescript website,parts[].entry.identity
+ResubmitIdentityEntry.operations,A,parts[].dataset.id (edits take base),,,,sdk-python sdk-typescript website,parts[].entry.operations
+ResubmitIdentityEntry.variable_text,A,parts[].dataset.id (edits take base),,,,ai sdk-python sdk-typescript website,parts[].entry.variable_text
+ResubmitParsedEntry.entry_kind,A,parts[].dataset.id (edits take base),,,,website,
+Scope.place,R,answer.refusal.next: route 15 GET /v2/graph/node/members?id=<place>&relation=variable,,,,website,scope.place
+ScopeChoice.active,A,parts[].alternatives[relation=scope].active,"parts[].alternatives[relation=scope,active=true].label",text,,ai,parts[].spec.resolved.scope_choices.choices[].active
+ScopeChoice.alternatives,A,parts[].alternatives[relation=scope],parts[].alternatives[relation=scope].label,text,,ai,
+ScopeChoice.axis,A,parts[].alternatives[relation=scope].axis,parts[].alternatives[relation=scope].axis,value,,ai sdk-python sdk-typescript,parts[].spec.resolved.scope_choices.choices[].axis
+ScopeChoice.options,A,parts[].alternatives[relation=scope],parts[].alternatives[relation=scope].label,text,,ai sdk-python sdk-typescript,parts[].spec.resolved.scope_choices.choices[].options
+ScopeChoices.choices,A,parts[].alternatives[relation=scope],parts[].alternatives[relation=scope].axis,value,,ai,
+ScopeChoices.dropped_entries,A,parts[].departures (entries a scope reading dropped),parts[].departures[].code,value,,ai,
+ScopeOption.availability,A,"parts[].alternatives[relation=scope].available, .reason",parts[].alternatives[relation=scope].available,value,,ai,
+ScopeOption.option_id,A,parts[].alternatives[relation=scope].edit (the `set` that applies the option),parts[].alternatives[relation=scope].edit,value,,ai,
+SentenceToken.axis,A,tokens[].kind,parts[].tokens[].kind,value,,ai sdk-python sdk-typescript website,sentence_plan[].axis
+SentenceToken.binding_ref,A,parts[].tokens[].about,parts[].tokens[].about,value,,sdk-python sdk-typescript website,sentence_plan[].binding_ref
+SentenceToken.entity_choice,A,parts[].candidates,parts[].candidates[].dataset.id,id,,ai sdk-python sdk-typescript website,sentence_plan[].entity_choice
+SentenceToken.entity_refs,A,tokens[].node,parts[].tokens[].node,id,,ai website,sentence_plan[].entity_refs
+SentenceToken.kind,A,tokens[].kind,parts[].tokens[].kind,value,,ai sdk-python sdk-typescript website,sentence_plan[].kind
+SentenceToken.part_index,A,parts[].index,parts[].index,value,,sdk-python website,sentence_plan[].part_index
+SentenceToken.role,A,tokens[].kind,parts[].tokens[].kind,value,,ai sdk-python website,sentence_plan[].role
+SentenceToken.segment,A,parts[].tokens[].segment,parts[].tokens[].segment,value,,ai sdk-python sdk-typescript website,sentence_plan[].segment
+SentenceToken.states,A,"assumptions[].about, departures[].about",parts[].assumptions[].about | parts[].departures[].about,value,,website,sentence_plan[].states
+SentenceToken.text,A,tokens[].text,parts[].tokens[].text,text,,ai sdk-python sdk-typescript website,sentence_plan[].text
+SeriesAxisRef.label,R,"routes 8 and 10, version facts: dimensions",,,,ai sdk-python sdk-typescript website,event:observations:observations.series[].axes[].label
+SeriesAxisRef.property,R,"routes 8 and 10, version facts: dimensions",,,,ai website,event:observations:observations.series[].axes[].property
+SeriesAxisRef.ref,R,"routes 8 and 10, version facts: dimensions",,,,ai sdk-python sdk-typescript website,event:observations:observations.series[].axes[].ref
+SeriesEntityRef.label,R,"routes 8 and 10, version facts: series[].label",,,,ai sdk-python sdk-typescript website,event:observations:observations.series[].entities[].label
+SeriesEntityRef.party_kind,R,route 14 GET /v2/graph/node/detail (party): party_kind,,,,website,event:observations:observations.series[].entities[].party_kind
+SeriesEntityRef.ref,R,"routes 8 and 10, version facts: dimensions",,,,ai sdk-python sdk-typescript website,event:observations:observations.series[].entities[].ref
+SeriesEntityRef.role,R,"routes 8 and 10, version facts: dimensions",,,,ai sdk-python website,event:observations:observations.series[].entities[].role
+SeriesFacetRef.label,R,"routes 8 and 10, version facts: series[].unit",,,,ai sdk-python sdk-typescript website,event:observations:observations.series[].facet{}.label
+SeriesFacetRef.ref,R,"routes 8 and 10, version facts: series[].unit",,,,ai sdk-python sdk-typescript website,event:observations:observations.series[].facet{}.ref
+SeriesStatVarRef.label,R,"routes 8 and 10, version facts: dimensions",,,,ai sdk-python sdk-typescript website,event:observations:observations.series[].stat_var.label
+SeriesStatVarRef.ref,R,"routes 8 and 10, version facts: dimensions",,,,ai sdk-python sdk-typescript website,event:observations:observations.series[].stat_var.ref
+Shape.data_commons,R,route 14 GET /v2/graph/node/detail,,,,website,parts[].spec.resolved.shape.data_commons
+Shape.label,A,parts[].tokens (kind measure).text,parts[].tokens[kind=measure].node,id,,ai sdk-python sdk-typescript website,parts[].spec.resolved.shape.label
+Shape.member_digest,A,parts[].members.digest,parts[].members.digest,value,,ai website,parts[].spec.resolved.shape.member_digest
+Shape.upstream,R,route 14 GET /v2/graph/node/detail (source documentation),,,,website,parts[].spec.resolved.shape.upstream
+Skill.description,R,get_skill (guides are files),,,v1 route,ai,skills{}.description
+Skill.id,A,answer.guides,guides,value,,ai,skills{}.id
+Slot.binding,A,parts[].tokens[].node; route 6 GET /v2/datasets/{id}: definition.shape.slots,parts[].tokens[].node,id,,ai website,event:sentence:slots[].binding
+Slot.expansion,g,parts[].assumptions code `expanded_to_children`,parts[].assumptions[code=expanded_to_children].code,value,,ai,event:sentence:slots[].expansion
+Slot.key,A,parts[].tokens,parts[].tokens[].about,value,,ai sdk-python sdk-typescript website,event:sentence:slots[].key
+Slot.summable,R,route 5 POST /v2/datasets derive check: `rollup_not_summable` with ready alternatives,,,,ai,event:sentence:slots[].summable
+SlotExpansion.added,g,parts[].assumptions code `expanded_to_children`,parts[].assumptions[code=expanded_to_children].value,id,,ai,
+SlotKey.axis,A,tokens[].kind,parts[].tokens[].kind,value,,ai sdk-python sdk-typescript website,event:slot_options:key.axis
+SlotKey.label,A,tokens[].text,parts[].tokens[].text,text,,ai sdk-python sdk-typescript website,event:slot_options:key.label
+SlotKey.property,A,tokens[].kind,parts[].tokens[].kind,value,,ai website,event:slot_options:key.property
+SlotOption.coverage,R,route 7 GET /v2/datasets/{id}/options: item.coverage,route 7,id,,ai sdk-python sdk-typescript website,event:slot_options:options[].coverage
+SlotOption.parent,R,route 7 GET /v2/datasets/{id}/options: item.parent,route 7,id,,website,event:slot_options:options[].parent
+SlotOption.relation,R,route 7 GET /v2/datasets/{id}/options: item.parent (the website reads only whether the menu is hierarchical),route 7,id,,website,event:slot_options:options[].relation
+SlotOption.served_rows,R,route 7 GET /v2/datasets/{id}/options: item.rows,route 7,id,,website,event:slot_options:options[].served_rows
+SlotOption.served_rows_exact,R,route 7 GET /v2/datasets/{id}/options: item.rows_exact,route 7,id,,website,event:slot_options:options[].served_rows_exact
+SlotOption.value,R,"route 7 GET /v2/datasets/{id}/options: item.id, item.label",route 7,id,,ai sdk-python sdk-typescript website,event:slot_options:options[].value
+SlotValue.ref,A,tokens[].node,parts[].tokens[].node,id,,ai sdk-python sdk-typescript website,event:slot_options:options[].value.ref
+SlotValue.value_kind,R,route 6 GET /v2/datasets/{id}: definition.shape.slots,,,step 4 route 6,website,event:slot_options:options[].value.value_kind
+SourceCode.code,G,see ResolvedStatVars.source_codes,parts[].tokens[kind=code].text,value,,ai sdk-python sdk-typescript,parts[].spec.resolved.stat_vars.source_codes[].code
+SourceCode.exact,G,see ResolvedStatVars.source_codes,parts[].tokens[kind=code].text,value,,ai sdk-python sdk-typescript,parts[].spec.resolved.stat_vars.source_codes[].exact
+SourceRef.label,A,tokens (source).text,parts[].tokens[kind=source].text,text,,ai sdk-python sdk-typescript website,parts[].spec.resolved.facets{}.source.label
+Spec.definition,R,route 6 GET /v2/datasets/{id}: definition,,,step 4 route 6,ai sdk-python sdk-typescript website,parts[].spec.definition
+Spec.relaxation,A,parts[].alternatives[relation=nearest].axis,parts[].alternatives[relation=nearest].axis,value,,ai,
+Spec.resolved,A,container,,,,ai sdk-python sdk-typescript website,parts[].spec.resolved
+Spec.spec_id,A,parts[].dataset.id,parts[].dataset.id,id,,ai sdk-python sdk-typescript website,parts[].spec.spec_id
+SpecAlternativeMeasure.axis,A,parts[].alternatives[relation=measure].axis,parts[].alternatives[relation=measure].axis,value,,ai sdk-python sdk-typescript website,parts[].spec.resolved.alternative_measures[].axis
+SpecAlternativeMeasure.definition,A,"parts[].alternatives[relation=measure].dataset, .about",parts[].alternatives[relation=measure].dataset.id,sequence,,ai sdk-python sdk-typescript website,parts[].spec.resolved.alternative_measures[].definition
+SpecAlternativeMeasure.label,A,parts[].alternatives[relation=measure].label,parts[].alternatives[relation=measure].label,sequence,,ai sdk-python sdk-typescript website,parts[].spec.resolved.alternative_measures[].label
+SpecAlternativeMeasure.measure_axis_values,A,parts[].alternatives[relation=measure].about,parts[].alternatives[relation=measure].about,text,,website,parts[].spec.resolved.alternative_measures[].measure_axis_values
+SpecAlternativeMeasure.served_rows,A,parts[].alternatives[relation=measure].rows,parts[].alternatives[relation=measure].rows,value,,website,parts[].spec.resolved.alternative_measures[].served_rows
+SpecAlternativeMeasure.served_rows_exact,A,parts[].alternatives[relation=measure].rows_exact,parts[].alternatives[relation=measure].rows_exact,value,,website,parts[].spec.resolved.alternative_measures[].served_rows_exact
+SpecDefinition.identity,R,route 6 GET /v2/datasets/{id}: definition,,,step 4 route 6,ai sdk-python sdk-typescript website,parts[].spec.definition.identity
+SpecDefinition.spec_id,A,parts[].dataset.id,parts[].dataset.id,id,,ai sdk-python sdk-typescript website,parts[].spec.definition.spec_id
+SpecObservations.order,R,"routes 8 and 10, version facts: series order",,,,website,event:observations:observations.order
+SpecObservations.series,R,"routes 8 and 10, version facts: series",,,,sdk-python website,event:observations:observations.series
+SpecObservations.total_obs,A,coverage.rows,parts[].coverage.rows,value,,website,event:observations:observations.total_obs
+StudioRoute.mode,A,answer.route.mode,route.mode,value,,website,route.mode
+StudioRoute.probability,A,answer.route.probability,route.probability,value,,website,route.probability
+TimeWindow.end_year,A,coverage.to,parts[].coverage.to,value,,ai sdk-python sdk-typescript website,event:frame:frame.window.value.end_year
+TimeWindow.start_year,A,coverage.from,parts[].coverage.from,value,,ai sdk-python sdk-typescript website,event:frame:frame.window.value.start_year
+Timing.by_step,R,Server-Timing header,,,,website,parts[].timing_ms.by_step
+UnitAlternative.currency,A,refusal.alternatives[].edit,parts[].refusal.alternatives[relation=edit].edit,value,,sdk-python sdk-typescript website,parts[].no_data.unit_alternatives[].currency
+UnitAlternative.label,A,refusal.alternatives[].label,parts[].refusal.alternatives[relation=edit].label,text,,ai sdk-python sdk-typescript website,parts[].no_data.unit_alternatives[].label
+UnitConversion.currencies,R,route 7 GET /v2/datasets/{id}/options role=unit,,,,sdk-python website,parts[].spec.resolved.unit_conversion.currencies
+UnitConversion.default_base_year,R,route 7 GET /v2/datasets/{id}/options role=unit,,,,sdk-python website,parts[].spec.resolved.unit_conversion.default_base_year
+UnitConversion.role_currencies,R,route 7 GET /v2/datasets/{id}/options role=unit,,,,website,parts[].spec.resolved.unit_conversion.role_currencies
+Unresolved.ask,A,parts[].refusal.code (the code of a part whose ask resolved to nothing),parts[].refusal.code,value,,ai,parts[].no_data.category
+Unsupported.cause,A,parts[].refusal.detail,parts[].refusal.detail,text,,ai sdk-python sdk-typescript,parts[].unsupported.cause
+Unsupported.code,A,parts[].refusal.code,parts[].refusal.code,value,,ai sdk-python sdk-typescript website,parts[].unsupported.code
+Unsupported.detail,A,parts[].refusal.detail,parts[].refusal.detail,text,,ai sdk-python sdk-typescript website,parts[].unsupported.detail
+Unsupported.pointer,A,parts[].refusal.pointer,parts[].refusal.pointer,value,,ai,parts[].unsupported.pointer
+Warning.code,A,warnings[].code,warnings[].code,value,,ai sdk-python sdk-typescript website,parts[].warnings[].code
+Warning.message,A,warnings[].detail,warnings[].detail,text,,ai sdk-python sdk-typescript website,parts[].warnings[].message
+Warning.params,A,warnings[].params,warnings[].params,value,,sdk-typescript website,parts[].warnings[].params
+Warning.severity,A,warnings[].severity,warnings[].severity,value,,ai sdk-python sdk-typescript,parts[].warnings[].severity
+Warning.spec_id,A,parts[].candidates[].warnings (a warning about one candidate sits on it),parts[].candidates[].warnings[].code,value,,ai sdk-python sdk-typescript website,parts[].warnings[].spec_id
+stream.anchor_ref,R,"route 7 GET /v2/datasets/{id}/options role=place, item.parent",route 7,id,,website,event:place_options
+stream.code,A,`error` event: code,,,,website,event:error
+stream.detail,A,`error` event: detail,,,,website,event:error
+stream.entity_ref,R,route 7 GET /v2/datasets/{id}/options role=,route 7,id,,website,event:entity_options
+stream.headline,A,`part` event: coverage and preview,,,,website,event:observations
+stream.key,R,route 7 GET /v2/datasets/{id}/options role=<facet>,route 7,id,,website,event:slot_options
+stream.kind,A,event name,,,,website,event:every event
+stream.late_departures,A,`result`: parts[].departures (result waits for them),,,,website,event:done
+stream.observations,R,"route 10 version facts: preview, or route 11 format=json, after the answer (05 section 10, Changed: observation rows in the answer stream)",,,,website,event:observations
+stream.options,R,route 7 GET /v2/datasets/{id}/options items,,,,website,event:options events
+stream.pointer,A,`error` event: pointer,,,,website,event:error
+stream.ran,A,"`part` events, counted (05 section 10, Changed: step progress)",,,,website,event:step
+stream.response,A,`result` event,,,,website,event:response
+stream.role,R,route 7 GET /v2/datasets/{id}/options role=,route 7,id,,website,"event:entity_options, place_options"
+stream.route,A,`interpretation` event and answer.route,,,,website,event:route
+stream.scope,R,route 7 GET /v2/datasets/{id}/options role=place,route 7,id,,website,event:place_options
+stream.sentence_plan,A,`part` event: sentence and tokens,,,,website,event:sentence
+stream.sources,R,"route 7 GET /v2/datasets/{id}/options role=source, items",route 7,id,,website,event:facet_options
+stream.spec_id,A,`part` event: dataset.id,,,,website,"event:observations, options"
+stream.status,A,`error` event: status,,,,website,event:error
+stream.step,A,"`part` events, counted (05 section 10, Changed: step progress)",,,,website,event:step
+stream.traceId,A,`accepted` event: trace_id,,,,website,event:route
+stream.trace_id,A,`accepted` event: trace_id; `error` event,,,,website,"event:done, error"
+stream.truncated,R,route 7 GET /v2/datasets/{id}/options page_token,,,,website,event:options events
+stream.variable_index,A,`part` event: index,,,,website,"event:step, sentence"
+stream.variables,A,`interpretation` event: parts[].question,,,,website,event:interpretation
+stream.warnings,A,`result`: warnings (result waits for them),,,,website,event:done

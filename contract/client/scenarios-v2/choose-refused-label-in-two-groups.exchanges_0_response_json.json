@@ -105,7 +105,18 @@
     {
      "kind": "text",
      "segment": "heading",
-     "text": "\"Congo\" (from) and \""
+     "text": "\""
+    },
+    {
+     "kind": "provider",
+     "origin": "asked",
+     "segment": "heading",
+     "text": "Congo"
+    },
+    {
+     "kind": "text",
+     "segment": "heading",
+     "text": "\" (from) and \""
     },
     {
      "kind": "recipient",

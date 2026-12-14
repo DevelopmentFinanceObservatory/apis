@@ -62,6 +62,8 @@ _AXIS_KIND = {
 }
 _ROLE_KIND = {"origin": "provider", "destination": "recipient"}
 _GROUP_WARNINGS = ("members_left_out", "group_total_differs")
+_FACET_AXES = {"source": "provenance", "unit": "unit", "method": "measurementMethod"}
+"""Each facet token's kind and the engine's facet axis that holds its node."""
 
 
 @dataclass(frozen=True, slots=True)
@@ -365,13 +367,13 @@ def _tokens(
     codes. A group's token reads the group's published total, and the source token of a
     report by the provider has the origin `provider_reported`."""
     totals = {g["ref"]: g["total"] for g in _groups(res) if g.get("ref") and g.get("total")}
-    facets = (res.get("facets") or {}).values()
-    reported = any(f.get("account") == "provider" for f in facets)
+    by_axis = res.get("facets") or {}
+    reported = any(f.get("account") == "provider" for f in by_axis.values())
     out: list[dict[str, Any]] = []
     for tok in plan or []:
         segment = tok.get("segment") or "heading"
         text = tok.get("text") or ""
-        if tok.get("kind") == "text" or not tok.get("axis"):
+        if tok.get("kind") == "text" or not (tok.get("axis") or tok.get("role")):
             if out and out[-1]["kind"] == "text" and out[-1].get("segment") == segment:
                 out[-1]["text"] += text
             elif text:
@@ -381,11 +383,14 @@ def _tokens(
             continue
         refs = tok.get("entity_refs") or []
         ref = tok.get("binding_ref")
-        kind = _ROLE_KIND.get(tok.get("role") or "", _AXIS_KIND.get(tok["axis"], tok["axis"]))
+        axis = tok.get("axis") or ""
+        kind = _ROLE_KIND.get(tok.get("role") or "", _AXIS_KIND.get(axis, axis))
         origin = "assumed" if ref and ref in assumed else "asked"
         if kind == "source" and reported:
             origin = "provider_reported"
         node = totals.get(refs[0], refs[0]) if refs else None
+        if node is None and kind in _FACET_AXES:
+            node = (by_axis.get(_FACET_AXES[kind]) or {}).get("ref")
         out.append(
             _compact({"kind": kind, "text": text, "node": node, "origin": origin})
             | _compact({"about": ref, "segment": segment})
@@ -917,6 +922,7 @@ def _alternatives(
                     {"relation": "scope", "axis": choice["axis"], "label": option.get("label")}
                     | {"active": active, "available": availability.get("status") != "unavailable"}
                     | {"reason": availability.get("code"), "edit": edit}
+                    | {"years": [list(span) for span in availability.get("years") or ()]}
                 )
             )
     for source in p.get("sources") or []:

@@ -127,9 +127,17 @@
    "status": "definite",
    "tokens": [
     {
+     "about": "origin:",
+     "kind": "provider",
+     "node": "country/FRA",
+     "origin": "asked",
+     "segment": "heading",
+     "text": "France"
+    },
+    {
      "kind": "text",
      "segment": "heading",
-     "text": "France's "
+     "text": "'s "
     },
     {
      "kind": "measure",
@@ -187,6 +195,7 @@
     {
      "about": "unit:",
      "kind": "unit",
+     "node": "CurrencyUSD",
      "origin": "asked",
      "segment": "byline",
      "text": "Current US dollars"
@@ -198,6 +207,7 @@
     },
     {
      "kind": "source",
+     "node": "provenance/OECDCreditorReportingSystem",
      "origin": "provider_reported",
      "segment": "byline",
      "text": "OECD Creditor Reporting System (CRS)"

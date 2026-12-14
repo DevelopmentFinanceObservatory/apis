@@ -260,7 +260,19 @@
     {
      "kind": "text",
      "segment": "heading",
-     "text": " from 74 providers "
+     "text": " from "
+    },
+    {
+     "about": "origin:",
+     "kind": "provider",
+     "origin": "assumed",
+     "segment": "heading",
+     "text": "74 providers"
+    },
+    {
+     "kind": "text",
+     "segment": "heading",
+     "text": " "
     },
     {
      "about": "when:",
@@ -282,6 +294,7 @@
     {
      "about": "unit:",
      "kind": "unit",
+     "node": "CurrencyUSD",
      "origin": "asked",
      "segment": "byline",
      "text": "Current US dollars"
@@ -293,6 +306,7 @@
     },
     {
      "kind": "source",
+     "node": "provenance/OECDCreditorReportingSystem",
      "origin": "provider_reported",
      "segment": "byline",
      "text": "OECD Creditor Reporting System (CRS)"

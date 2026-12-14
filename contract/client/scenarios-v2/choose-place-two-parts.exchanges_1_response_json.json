@@ -111,7 +111,17 @@
      "axis": "provider",
      "label": "net bilateral plus imputed multilateral as published, by convention, 1989 to 2024",
      "reason": "imputed_coverage",
-     "relation": "scope"
+     "relation": "scope",
+     "years": [
+      [
+       1975,
+       1987
+      ],
+      [
+       1989,
+       2024
+      ]
+     ]
     },
     {
      "active": false,
@@ -192,9 +202,17 @@
    "status": "definite",
    "tokens": [
     {
+     "about": "origin:",
+     "kind": "provider",
+     "node": "country/DEU",
+     "origin": "asked",
+     "segment": "heading",
+     "text": "Germany"
+    },
+    {
      "kind": "text",
      "segment": "heading",
-     "text": "Germany's "
+     "text": "'s "
     },
     {
      "kind": "measure",
@@ -252,6 +270,7 @@
     {
      "about": "unit:",
      "kind": "unit",
+     "node": "CurrencyUSD",
      "origin": "asked",
      "segment": "byline",
      "text": "Current US dollars"
@@ -263,6 +282,7 @@
     },
     {
      "kind": "source",
+     "node": "provenance/ONEDAC2aBilateral",
      "origin": "provider_reported",
      "segment": "byline",
      "text": "OECD DAC2a"

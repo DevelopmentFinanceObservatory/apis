@@ -2250,6 +2250,15 @@ components:
         active: { type: boolean }
         available: { type: boolean }
         reason: { type: string }
+        years:
+          type: array
+          description: The years a partial option covers, as closed spans of first and last year. Absent when the option serves every year the part asks for or none.
+          minItems: 1
+          items:
+            type: array
+            prefixItems: [{ type: integer }, { type: integer }]
+            items: false
+            minItems: 2
         about: { type: string, description: "The measure the option would serve when it differs from the part's." }
         caveats:
           type: array

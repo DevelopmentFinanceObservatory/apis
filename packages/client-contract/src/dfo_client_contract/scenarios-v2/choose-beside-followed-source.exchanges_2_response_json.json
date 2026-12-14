@@ -81,6 +81,7 @@
     {
      "about": "unit:",
      "kind": "unit",
+     "node": "Per1000Persons",
      "origin": "asked",
      "segment": "heading",
      "text": "per 1,000 people"
@@ -109,6 +110,7 @@
     },
     {
      "kind": "source",
+     "node": "dc/base/WorldDevelopmentIndicators",
      "origin": "asked",
      "segment": "byline",
      "text": "World Development Indicators"
@@ -395,7 +397,19 @@
     {
      "kind": "text",
      "segment": "heading",
-     "text": " from 80 providers, "
+     "text": " from "
+    },
+    {
+     "about": "origin:",
+     "kind": "provider",
+     "origin": "assumed",
+     "segment": "heading",
+     "text": "80 providers"
+    },
+    {
+     "kind": "text",
+     "segment": "heading",
+     "text": ", "
     },
     {
      "about": "when:",
@@ -417,6 +431,7 @@
     {
      "about": "unit:",
      "kind": "unit",
+     "node": "CurrencyUSD",
      "origin": "asked",
      "segment": "byline",
      "text": "Current US dollars"
@@ -428,6 +443,7 @@
     },
     {
      "kind": "source",
+     "node": "provenance/OECDCreditorReportingSystem",
      "origin": "provider_reported",
      "segment": "byline",
      "text": "OECD Creditor Reporting System (CRS)"
