@@ -30,7 +30,7 @@ import logging
 import sys
 import threading
 import time
-from collections.abc import AsyncGenerator, AsyncIterator, Callable, Generator, Mapping
+from collections.abc import AsyncGenerator, AsyncIterator, Callable, Coroutine, Generator, Mapping
 from concurrent.futures import Future
 from contextlib import (
     AbstractAsyncContextManager,
@@ -40,15 +40,17 @@ from contextlib import (
     asynccontextmanager,
     contextmanager,
 )
-from typing import Annotated, NamedTuple, NotRequired, TypedDict
+from typing import Annotated, Any, NamedTuple, NotRequired, TypedDict
 
 from fastapi import APIRouter, Body, FastAPI, Query, Request
 from fastapi.exceptions import RequestValidationError
 from fastapi.responses import JSONResponse, Response, StreamingResponse
+from fastapi.routing import APIRoute
 from pydantic import ValidationError
 
 import dfo_apis.search.runtime.clients.llm as _llm_mod
 import dfo_data_tools.platform.generation.config as generation_config
+from dfo_apis.datasets.admission.principals import Grant, Principals
 from dfo_apis.search.families.values.walked_members import prepare_index_views
 from dfo_apis.search.models.doors.openapi_examples import (
     CATALOGUE_PLACE,
@@ -107,6 +109,7 @@ from dfo_apis.search.runtime.errors import (
 )
 from dfo_apis.search.runtime.extraction_store import build_extraction_store
 from dfo_apis.search.runtime.response_cache import ResponseCache
+from dfo_apis.v2.problems import problem_response
 from dfo_data_tools.datacommons.graph.read_policy import interactive_graph_reads
 from dfo_data_tools.datacommons.sdmx.client import SdmxClient as MaterialiseSdmxClient
 from dfo_data_tools.indexes.binding.catalogue import bound_catalogue, current_catalogue
@@ -807,6 +810,31 @@ async def list_options(
     return JSONResponse(result.model_dump(mode="json", by_alias=True, exclude_none=True))
 
 
+STATED_SCOPE_FIRST_PARTY_PATH = "/api/search/stated-scope-read"
+
+
+def _stated_scope_route_class(principals: Principals | None) -> type[APIRoute]:
+    """A route class that answers a caller lacking the `publish` grant under `principals`
+    (which `ai` sends) with the `/v2` `forbidden` problem, before FastAPI reads the body.
+    With no `principals` every caller is refused."""
+    known = principals or Principals(header="", secrets=())
+
+    class _FirstPartyRoute(APIRoute):
+        def get_route_handler(self) -> Callable[[Request], Coroutine[Any, Any, Response]]:
+            handler = super().get_route_handler()
+
+            async def check_then_handle(request: Request) -> Response:
+                if Grant.publish not in known.parse(request).grants:
+                    return problem_response(
+                        "forbidden", detail="This caller may not use this operation."
+                    )
+                return await handler(request)
+
+            return check_then_handle
+
+    return _FirstPartyRoute
+
+
 def read_stated_scopes(
     body: Annotated[StatedScopeRequest, Body(openapi_examples=STATED_SCOPE_BODY)],
 ) -> StatedScopeResponse:
@@ -816,6 +844,21 @@ def read_stated_scopes(
     states, as a user message or as a requirement's measure. Each text is read normalised, as
     a part's scope is (`part_scope_intakes`), and origin offsets index the normalised text.
     A plain `def`, so the regex reads run in FastAPI's threadpool, off the event loop."""
+    return _read_stated_scopes(body)
+
+
+def read_stated_scopes_first_party(
+    body: Annotated[StatedScopeRequest, Body(openapi_examples=STATED_SCOPE_BODY)],
+) -> JSONResponse:
+    """`read_stated_scopes` for a first-party caller: the same readings, answered `no-store`.
+    The route admits the Datasets publish principal alone (`stated_scope_principals`)."""
+    return JSONResponse(
+        _read_stated_scopes(body).model_dump(mode="json"),
+        headers={"Cache-Control": "no-store"},
+    )
+
+
+def _read_stated_scopes(body: StatedScopeRequest) -> StatedScopeResponse:
     limit = settings().max_query_chars
     for i, text in enumerate(body.texts):
         if len(text) > limit:
@@ -1531,8 +1574,15 @@ def search_surface(
     place_options_pool: PlaceOptionsPool | None = None,
     generation: GenerationProvider | None = None,
     conversion_catalogue: ConversionCatalogueService | None = None,
+    stated_scope_read: bool = False,
+    stated_scope_principals: Principals | None = None,
 ) -> Surface:
     """Build Search's `Surface` and a lifespan that publishes `SearchDeps`.
+
+    `stated_scope_read` registers the first-party stated-scope read, and `stated_scope_principals`
+    names who may call it at
+    `STATED_SCOPE_FIRST_PARTY_PATH`: the caller it grants `publish`, which `ai` sends. With none,
+    every caller is refused.
 
     Arguments inject dependencies. The lifespan builds and releases missing dependencies.
     Injected instances remain caller-owned. `materialise_graph` defaults to the live graph
@@ -1608,6 +1658,15 @@ def search_surface(
     )(resolve)
     router.post("/api/search/options", response_model=OptionsResponse)(list_options)
     router.post("/api/search/stated-scope", response_model=StatedScopeResponse)(read_stated_scopes)
+    if stated_scope_read:
+        router.add_api_route(
+            STATED_SCOPE_FIRST_PARTY_PATH,
+            read_stated_scopes_first_party,
+            methods=["POST"],
+            response_model=StatedScopeResponse,
+            include_in_schema=False,
+            route_class_override=_stated_scope_route_class(stated_scope_principals),
+        )
     router.get("/api/search/healthz", response_model=HealthResponse)(get_health)
     router.get(
         "/api/search/json-schema",

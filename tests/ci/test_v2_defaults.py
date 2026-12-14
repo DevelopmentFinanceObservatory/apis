@@ -177,3 +177,14 @@ def test_deploy_rechecks_tip_after_environment_approval(tmp_path, tip):
         timeout=5,
     )
     assert output.read_text() == ("sha=abc\n" if tip == "abc" else "sha=\n")
+
+
+def test_the_first_party_stated_scope_read_mounts_only_when_set(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    from dfo_apis.app import _SurfaceFlags
+
+    monkeypatch.delenv("DFO_V2_MOUNT_SEARCH", raising=False)
+    assert _SurfaceFlags().v2_mount_search is False
+    monkeypatch.setenv("DFO_V2_MOUNT_SEARCH", "true")
+    assert _SurfaceFlags().v2_mount_search is True

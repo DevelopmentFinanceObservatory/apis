@@ -74,6 +74,7 @@ class _SurfaceFlags(BaseSettings):
     v2_mount_service: bool = False
     v2_mount_datasets: bool = False
     v2_mount_jobs: bool = False
+    v2_mount_search: bool = False
 
     @field_validator(
         "datasets_surface",
@@ -88,6 +89,7 @@ class _SurfaceFlags(BaseSettings):
         "v2_mount_service",
         "v2_mount_datasets",
         "v2_mount_jobs",
+        "v2_mount_search",
         mode="before",
     )
     @classmethod
@@ -247,6 +249,9 @@ def deployed_surfaces(
     """Return enabled surfaces in mount order for `create_app()` to compose. The Datasets
     surface runs under `datasets_settings`, read from the environment when omitted, and shares
     `datasets`, a new link when omitted."""
+    from dfo_apis.datasets.admission.principals import Principals
+    from dfo_apis.datasets.runtime.config import DatasetsBuildSettings
+
     rate_cache = RateTableCache()
     flags = _SurfaceFlags()
     # Reserve the last minute of the startup probe for provisioning and required surfaces.
@@ -264,6 +269,10 @@ def deployed_surfaces(
             rate_cache=rate_cache,
             warm_before_ready=flags.warm_before_ready,
             warm_deadline=deadline,
+            stated_scope_read=flags.v2_mount_search,
+            stated_scope_principals=Principals.resolve(
+                settings=datasets_settings or DatasetsBuildSettings.from_env()
+            ),
         )
     ]
     surfaces.extend(
