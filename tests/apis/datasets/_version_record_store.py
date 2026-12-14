@@ -133,6 +133,31 @@ CREATE TABLE datasets.artifact_inventory (
     size_bytes INTEGER NOT NULL,
     created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
 );
+CREATE TABLE datasets.v2_version (
+    id TEXT PRIMARY KEY,
+    dataset_id TEXT NOT NULL,
+    built_at TEXT NOT NULL,
+    read_at TEXT,
+    release TEXT,
+    facts TEXT,
+    files TEXT,
+    window_end TEXT,
+    resolved_periods TEXT,
+    inputs TEXT,
+    manifest TEXT,
+    expires_at TEXT,
+    kept_at TEXT,
+    released_at TEXT,
+    cited_at TEXT,
+    delete_marked_at TEXT
+);
+CREATE TABLE datasets.withdrawal (
+    version_id TEXT PRIMARY KEY,
+    withdrawn_by TEXT NOT NULL,
+    reason TEXT NOT NULL,
+    withdrawn_at TEXT NOT NULL,
+    replaced_by TEXT
+);
 CREATE TABLE datasets.artifact_location (
     artifact_digest TEXT NOT NULL,
     tier TEXT NOT NULL,

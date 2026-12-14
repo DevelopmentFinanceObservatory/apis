@@ -590,7 +590,7 @@ def test_a_load_of_an_expired_unkept_v2_version_refuses_expired(
     assert raised.value.reason == "expired"
 
 
-# -- `list-frame-references` over a v2 version under `DFO_V2_KEEPING` ----------------------
+# -- `list-frame-references` over a v2 version, with `DFO_V2_KEEPING` unset ----------------------
 
 
 def _disposition(store, working, copies, version) -> references.FrameReferenceDisposition:
@@ -607,7 +607,7 @@ def _disposition(store, working, copies, version) -> references.FrameReferenceDi
 
 @pytest.fixture
 def buckets(monkeypatch):
-    monkeypatch.setenv("DFO_V2_KEEPING", "true")
+    monkeypatch.delenv("DFO_V2_KEEPING", raising=False)
     monkeypatch.setenv("DATASETS_ARTIFACT_BUCKET_WORKING", "working-bucket")
     monkeypatch.setenv("DATASETS_ARTIFACT_BUCKET_PINNED", "pinned-bucket")
 
