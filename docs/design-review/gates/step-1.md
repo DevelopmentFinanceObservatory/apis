@@ -1,6 +1,6 @@
 # Step 1 · Durable answer memo
 
-**14 December 2026 · Merged into v2. Gate stopped after two offline failures.** [APIs #806](https://github.com/DevelopmentFinanceObservatory/apis/pull/806) merged at [`ed8ef2682`](https://github.com/DevelopmentFinanceObservatory/apis/commit/ed8ef268232d84dcdf598de039c1d4a58045265d). This commit includes the [rollback fix](https://github.com/DevelopmentFinanceObservatory/apis/pull/807) and [fixture rehearsal](https://github.com/DevelopmentFinanceObservatory/apis/pull/808). The memo remains off by default. There is no gate merge into dev or production activation.
+**14 December 2026 · Merged into v2. Offline replay passed after repair. The live gate remains open.** [APIs #806](https://github.com/DevelopmentFinanceObservatory/apis/pull/806) merged at [`ed8ef2682`](https://github.com/DevelopmentFinanceObservatory/apis/commit/ed8ef268232d84dcdf598de039c1d4a58045265d). This commit includes the [rollback fix](https://github.com/DevelopmentFinanceObservatory/apis/pull/807) and [fixture rehearsal](https://github.com/DevelopmentFinanceObservatory/apis/pull/808). The memo remains off by default. There is no gate merge into dev or production activation.
 
 The PR opened at 07:41 UTC and merged at 09:17 UTC. That interval measures PR turnaround only. [Section 15](../07-migration.md#15-the-plan-at-the-teams-measured-pace) estimated 0.2 to 0.7 full-time weeks for the implementation at team pace. Record the deployment and observation intervals separately when the gate closes.
 
@@ -28,7 +28,28 @@ On 14 December the offline check ran against `fef41e437` with `DFO_V2_ANSWER_MEM
 | 4 | 552 of 645 |
 | 1 | 551 of 645 |
 
-An isolated diagnostic for `subj-education-data` matched its recorded answer. The full runs reached a read absent from the archive while checking place scope. The cause remains open. This does not establish an answer difference or a memo regression. The enabled arm and dev comparison did not run on this tree. No fixtures or expectations changed. Owner review is required before another attempt. Compare the read path on dev and v2 against the same archive before deciding whether the engine or recording needs correction.
+An isolated diagnostic for `subj-education-data` matched its recorded answer. The full runs reached a read absent from the archive while checking place scope. At the stop, the cause was unknown. This does not establish an answer difference or a memo regression. The enabled arm and dev comparison did not run on this tree. No fixtures or expectations changed. The owner authorised diagnosis and repair on 14 December.
+
+## Replay repair on 14 December
+
+[APIs #820](https://github.com/DevelopmentFinanceObservatory/apis/pull/820) changes only the isolated eval harness, tests and documentation. The interactive two-second cutoff could omit late lists before Graph divided places into batches of 50. Delaying the last 13 listings for `subj-education-data` reproduced the exact missing 30-place request at the end of 5,430 places. Waiting for all selected listings restored 8,880 places and the unchanged answer. A diagnostic on unmodified dev also lost selected listings under load and missed a different countries request.
+
+The runner now keeps probe selection independent across batches. It gives the external ten-minute watchdog priority over Search's optional pass deadlines and fails on incomplete selected listings or node checks, including failed alternate reads. It retains the probe count and size caps. Recording carries the settle deadline into worker threads, bounds duplicate waits and stops on unrecognised refusals. Live Search keeps its original limits. No case, expected answer or recorded response changed in this repair. The archive digest above still matches.
+
+The dev comparison at `e0891284a` with seed 987654 and both v2 comparisons on tree `37664e4be` with seed 0 matched 645 answers each, with zero degraded responses. The enabled arm verified 348 warm hits. The later recording-only revision passed 51 bank tests on dev and on the v2 integration tree. The v2 comparison with the memo off and seed 987654 also matched 645 answers at tree `5a2c448db`. The unawaited `asyncio.to_thread` warning previously seen in Step 0 appeared during replay. Its cause is still open.
+
+[APIs #735](https://github.com/DevelopmentFinanceObservatory/apis/pull/735) changed the live paired evaluation while the repair was in review. The updated dev integration still produced the same 645 eligible requests with SHA-256 `8d5731b007836f493acefdb867632a855d9985832a66de43e8ef77a25c621bae`. The core tier does not filter the bank. The v2 integration keeps the same automatic live eval policy as dev and both on-demand labels. All 316 focused bank, workflow, corpus, paired eval and summary tests passed on the combined tree.
+
+### Final comparison after the dev update
+
+[APIs #820](https://github.com/DevelopmentFinanceObservatory/apis/pull/820) merged into dev at `821b653da` after incorporating `99e579ec0`. [The v2 sync PR #821](https://github.com/DevelopmentFinanceObservatory/apis/pull/821) at `a86e84c19` combines `fef41e437` and `821b653da`. Its Git tree matches the tested tree `9568cb7a582af62eeac4ce46f4b566e4e3a9537f` exactly. It keeps the automatic live gate on main, on-demand eval on v2, and the watchdog on both the cold and warm POST. From a clean archive, `python -m search.eval.bank_cli replay <bank>` ran with networking blocked and the original manifest checks enabled.
+
+| DFO_V2_ANSWER_MEMO | PYTHONHASHSEED | Matched | Degraded | Verified warm hits |
+| --- | --- | --- | --- | --- |
+| false | 0 | 645/645 | 0 | Not applicable |
+| true | 987654 | 645/645 | 0 | 348 |
+
+Both passes logged the earlier coroutine warning. The in-memory adapter proves answer equality and reuse. It cannot establish cross-instance hits, database latency or the effect of a release change.
 
 ## Environment and approval
 
@@ -42,7 +63,7 @@ The GitHub environment accepts only the `v2` branch. Twelve deployment variables
 
 ## Run limits and inputs
 
-The owner set a total ceiling of USD 300. Shut down by 18 December 2026 at 18:00 Paris time (17:00 UTC). Jorge owns disposal. Use only sanitised dev Data Commons records and matching artifacts. Only sanitised weekly questions may go to the existing model providers. Exclude production stores, raw questions, user identities, sessions, tokens and credentials. Use fresh v2 credentials. Confirm access, backup retention and deletion before loading any data. The memo expires after seven days. The dedicated logging bucket and linked v2 dataset are active. The dedicated bucket retains entries for 14 days and the default bucket for 30 days. Record actual backup, default log, trace and query-result expiry at shutdown.
+The owner set a total ceiling of USD 300. Shut down by 18 December 2026 at 18:00 Paris time (17:00 UTC). Jorge owns disposal. Use only sanitised dev Data Commons records and matching artefacts. Only sanitised weekly questions may go to the existing model providers. Exclude production stores, raw questions, user identities, sessions, tokens and credentials. Use fresh v2 credentials. Confirm access, backup retention and deletion before loading any data. The memo expires after seven days. The dedicated logging bucket and linked v2 dataset are active. The dedicated bucket retains entries for 14 days and the default bucket for 30 days. Record actual backup, default log, trace and query-result expiry at shutdown.
 
 For Montréal, reserve USD 2.50 per hour for the standing compute in a planning scenario. This allows USD 1.65 for [Spanner](https://cloud.google.com/spanner/pricing), USD 0.20 for [Cloud SQL](https://cloud.google.com/sql/pricing) and USD 0.65 for [Cloud Run](https://cloud.google.com/run/pricing) at the minimum instance counts. These are allowances. At 48 hours that consumes USD 120 of the budget before jobs, scale-out, network, storage, logs, BigQuery and model calls. Check the remaining budget and teardown path before starting paid compute. Budget alerts cannot enforce the ceiling.
 
@@ -56,7 +77,7 @@ Production API logs recorded one `graph_release_swapped` event on 7 December and
 
 ## Deployment prerequisites after owner review
 
-The dev Data Commons image checks both a Data Commons key and a Maps key on startup. A missing place description can trigger a Google Places Find Place (Legacy) request. A placeholder does not prevent that request. Check isolated project eligibility and obtain separate approval for the fallback before provisioning keys or serving. The local infra proposal at `438719a` passed five mock tests and a rendered Cloud Run environment check. It orders startup after the artifact grant. It remains unpublished and unapplied. Its mock plans propose 28 resources for empty stores and 36 including serving, superseding the earlier counts if adopted. Verify the approved image, permissions and a real graph read before replay.
+The dev Data Commons image checks both a Data Commons key and a Maps key on startup. A missing place description can trigger a Google Places Find Place (Legacy) request. A placeholder does not prevent that request. The isolated project was created on 14 December 2026 and has neither Places API enabled. [Google closed ordinary Legacy activation to new projects in October](https://developers.google.com/maps/documentation/places/web-service/legacy/quick-reference). A key alone cannot enable fallback. Before serving, obtain approval for sanitised place lookups and verify temporary activation or an approved compatible mixer. No activation was requested. The local infra proposal at `438719a` passed five mock tests and a rendered Cloud Run environment check. It orders startup after the artefact grant. It remains unpublished and unapplied. Its mock plans propose 28 resources for empty stores and 36 including serving, superseding the earlier counts if adopted. Verify the approved image, permissions and a real graph read before replay.
 
 1. Supply separate v2 Gemini and Jev credentials. Confirm the workload scope before interpreting the result. Verify the isolated log link with known events.
 2. Review refreshed plans with the real predecessor outputs, verify disposal and check the remaining spend before provisioning the stores and services.
