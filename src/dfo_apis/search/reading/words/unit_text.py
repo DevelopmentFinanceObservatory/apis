@@ -561,7 +561,7 @@ def _validate_completed_request(
 ) -> None:
     """Validate before hashing. Schema errors propagate as internal failures."""
     doc = {
-        "identity_version": "spec1",
+        "identity_version": identity.IDENTITY_VERSION,
         # A minimal pin-arm shape lets the identity core validate the request.
         "shape": {"kind": "stat_var", "id": "UnitBindValidation"},
         "slots": [],

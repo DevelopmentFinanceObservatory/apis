@@ -43,7 +43,7 @@ from typing import Literal
 from dfo_apis.search.models.doors.options_door import OptionsRequest
 from dfo_apis.search.models.doors.response import DefinitePart, ResolveResponse
 from dfo_apis.search.models.spec.spec import Spec
-from dfo_apis.search.models.terms.identity import BaseIdentity
+from dfo_apis.search.models.terms.identity import BaseIdentity, legacy_read_identity
 from dfo_apis.search.retrieval.clients.graph import EngineGraphClient
 from dfo_apis.search.retrieval.clients.sdmx import EngineSdmxClient
 from dfo_apis.search.runtime.budgets.concurrency import create_owned_task
@@ -208,6 +208,7 @@ async def build_place_options_events(
     anchor_dcids = identity.entities.get("observationAbout")
     if not anchor_dcids:
         return []
+    identity = legacy_read_identity(identity)
     anchor_ref = anchor_dcids[0]
     deadline = start_ms / 1000.0 + settings().request_timeout_s
     # The request's bound origin catalogue, which every compute below reads, keys the entries.
