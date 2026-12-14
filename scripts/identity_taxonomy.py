@@ -8,6 +8,7 @@ from pathlib import Path
 
 from dfo_apis.stores.specs.v2 import FIVE_TUPLE_FIELDS, Taxonomy
 from dfo_data_tools.indexes.code_index.exchange.loader import parse_index
+from dfo_data_tools.indexes.code_index.model.composites import DECLARED_COMPOSITES
 from dfo_data_tools.release.format import Manifest
 
 
@@ -16,6 +17,18 @@ def export_taxonomy(payload: dict, release: str) -> dict:
     if not release.strip():
         raise ValueError("A named release is required")
     index = parse_index(payload)
+    # Match the source replaced by Search scope edits. A recipe with several
+    # tables can only be placed by a unique bilateral component.
+    anchors = {}
+    for ref in DECLARED_COMPOSITES:
+        recipe = index.composite(ref)
+        if recipe is None:
+            continue
+        tables = {r.dataset for r in recipe.components}
+        if len(tables) > 1 and recipe.kind == "stacked":
+            tables = {r.dataset for r in recipe.components if r.role == "bilateral"}
+        if len(tables) == 1:
+            anchors[ref] = next(iter(tables))
     families: list[dict] = []
     for shape, group in index.families_by_five_tuple.items():
         key = "|".join(getattr(shape, field) or "" for field in FIVE_TUPLE_FIELDS)
@@ -35,6 +48,9 @@ def export_taxonomy(payload: dict, release: str) -> dict:
                     "five_tuple": key,
                     "properties": sorted(family.properties),
                     "datasets": datasets,
+                    "composite_sources": sorted(
+                        ref for ref, table in anchors.items() if table in datasets
+                    ),
                     "members": {
                         member: name
                         for name in datasets

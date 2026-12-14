@@ -162,6 +162,21 @@ def _check_services():
             )
             assert result["family"] == "sector"
             assert result["slots"] == []
+            from dfo_apis.search.families.series.facts import FiveTuple
+            from dfo_apis.search.models.terms.grammar import GraphRef
+            from dfo_apis.search.retrieval.graph_reads import related
+
+            member = related.RelatedMember(
+                dcids=("other",),
+                stat_var=GraphRef(ref="other", label="Other measure"),
+                five_tuple=FiveTuple("FinancialFlow", "amount", "measuredValue", None, None),
+                constraints={"type": "Grant"},
+            )
+            group = related.Related(
+                group=GraphRef(ref="group", label="Measures"), members=(member,)
+            )
+            (measure,) = related.related_measures(group, BaseIdentity.model_validate(result))
+            assert measure.definition.identity.family == "type"
         pin = build_identity_document(
             StatVarShape(
                 stat_var="dcid:MalariaGrantDisbursements",

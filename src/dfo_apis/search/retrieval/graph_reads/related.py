@@ -208,6 +208,9 @@ def related_measures(related: Related, elected: BaseIdentity) -> list[RelatedMea
     base = elected.model_dump(exclude_none=True)
     base.pop("facets", None)
     base.pop("open_roles", None)
+    base.pop("party_totals", None)
+    # Related measures can have different constraints even on the same five-tuple.
+    base.pop("family", None)
     measures: list[RelatedMeasure] = []
     for member in related.members:
         five_tuple = member.five_tuple
@@ -222,10 +225,7 @@ def related_measures(related: Related, elected: BaseIdentity) -> list[RelatedMea
             {"property": prop, "binding": {"state": "value", "ref": value}}
             for prop, value in sorted(member.constraints.items())
         ]
-        projection = {**base, "shape": shape, "slots": slots}
-        if shape != base["shape"]:
-            projection.pop("family", None)
-        spec_id, identity = mint_identity(projection)
+        spec_id, identity = mint_identity({**base, "shape": shape, "slots": slots})
         measures.append(
             RelatedMeasure(
                 stat_var=member.stat_var,

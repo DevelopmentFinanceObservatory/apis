@@ -204,7 +204,11 @@ def _absent_readings(index: CodeIndex) -> Mapping[str, AbsentReading]:
 
 
 def build_identity_document(
-    shape: StatVarShape, *, scope: Scope | None, graph: GraphReader | None = None
+    shape: StatVarShape,
+    *,
+    scope: Scope | None,
+    graph: GraphReader | None = None,
+    version: Literal["spec1", 2] | None = None,
 ) -> dict[str, object]:
     """Build one pinned identity-core document with an empty `slots` list and the request's scope.
 
@@ -213,7 +217,7 @@ def build_identity_document(
     """
     entities = _identity_entities(shape, scope, graph=graph)
     document: dict[str, object] = {
-        "identity_version": mint_version(),
+        "identity_version": mint_version() if version is None else version,
         "shape": {"kind": "stat_var", "id": shape.stat_var.removeprefix(_STAT_VAR_PREFIX)},
         "slots": [],
         "entities": entities,

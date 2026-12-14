@@ -28,6 +28,8 @@ from contextlib import contextmanager
 from contextvars import ContextVar
 from typing import TYPE_CHECKING
 
+from dfo_spec_kit.identity import IDENTITY_VERSION
+
 from dfo_apis.search.families.identity_edit import TableRead, composite_table_identity, open_within
 from dfo_apis.search.families.shape import entities_by_role, identity_shape_for
 from dfo_apis.search.families.values.measure_election import bound_source
@@ -60,7 +62,6 @@ from dfo_apis.search.scope.axes.provider import counted_source
 from dfo_apis.search.scope.axes.provider_options import Withheld
 from dfo_apis.search.scope.state import ScopeState
 from dfo_apis.search.scope.tables import PartFacts, ScopeFacts
-from dfo_apis.stores.specs.runtime import mint_version, search_projection
 from dfo_data_tools.indexes.binding.catalogue import bound_catalogue, current_catalogue
 from dfo_data_tools.indexes.code_index.model.composites import composite_ref
 from dfo_data_tools.indexes.code_index.model.query import CodeIndex
@@ -821,14 +822,14 @@ def _pre_read_identity(
     date_request: DateRequest | None,
     index: CodeIndex,
 ) -> BaseIdentity:
-    """The identity the read will mint for a part, as far as its pre-read state names it:
+    """The dense query the legacy resolver needs before the answer is minted:
     the shape's five-tuple, a slot for each what and how slot key of `shape` bound as its
     draft in `bindings` binds a value or a set of two or more and unbound otherwise, as the
     answer's identity states its slots (`spec_build.build_slot`), the entities `place` binds
     by role key and the axes it leaves open, the read window (`_read_window`), and a
     provenance pin to the dataset the bindings or the shape name. It is in canonical form
     (`dfo_data_tools.indexes.code_index.views.members.canonical_identity`), so each slot an invariant of that dataset
-    fixes binds the invariant's value, as in the minted identity.
+    fixes binds the invariant's value. The later mint applies its own identity rules.
 
     It is no answer identity: the mint after the read settles the window, which does not
     move the provider choice."""
@@ -851,7 +852,8 @@ def _pre_read_identity(
         if dcid not in held:
             held.append(dcid)
     document: dict[str, object] = {
-        "identity_version": mint_version(),
+        # This is a dense legacy member query, never the document hashed by Search.
+        "identity_version": IDENTITY_VERSION,
         "shape": identity_shape_for(
             pop_type_dcid=shape.pop_type_dcid,
             meas_prop_dcid=shape.meas_prop_dcid,
@@ -869,8 +871,6 @@ def _pre_read_identity(
         document["open_roles"] = sorted(place.roles.open_axes)
     if dataset := bound_source(bindings) or shape.named_dataset:
         document["facets"] = {"provenance": {"state": "value", "ref": dataset}}
-    if document.get("identity_version") == 2:
-        return BaseIdentity.model_validate(search_projection(document))
     return BaseIdentity.model_validate(canonical_identity(index, document))
 
 

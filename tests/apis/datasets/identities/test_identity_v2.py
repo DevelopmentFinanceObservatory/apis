@@ -243,6 +243,48 @@ def test_null_provenance_is_a_binding():
     assert canonical(json.loads(canonical(stated))) == canonical(stated)
 
 
+@pytest.mark.parametrize(
+    ("recipe", "table"),
+    [
+        ("ONEBilateralAndImputedMultilateral", "OECDCreditorReportingSystem"),
+        ("ONEDAC2aBilateralAndImputedMultilateral", "OECDDAC2A"),
+        ("ONEDAC2aBilateral", "OECDDAC2A"),
+        ("ONEOECDHeadlineODA", "OECDDAC1"),
+    ],
+)
+def test_fresh_composite_uses_its_anchor_without_rewriting_provenance(recipe, table):
+    import gzip
+
+    from dfo_apis.stores.specs.v2 import select_family
+    from scripts.identity_taxonomy import export_taxonomy
+
+    fixture = CONTRACT.parents[1] / "tests/fixtures/code_index/index.json.gz"
+    taxonomy = Taxonomy.model_validate(
+        export_taxonomy(json.loads(gzip.decompress(fixture.read_bytes())), "fixture")
+    )
+    rules = rules_for(taxonomy, baseline=taxonomy)
+    doc = {
+        "identity_version": 2,
+        "shape": {
+            "kind": "statvar_schema",
+            "population_type": "FinancialFlow",
+            "measured_property": "amount",
+            "stat_type": "measuredValue",
+            "measurement_qualifier": "Nominal",
+        },
+        "requested_window": {"kind": "all"},
+        "slots": [],
+        "entities": {},
+        "facets": {"provenance": {"state": "value", "ref": "provenance/" + recipe}},
+    }
+    result = canonical_projection(doc, rules=rules, choose_family=True)
+    assert result["family"].startswith("provenance/" + table + "@")
+    assert result["facets"] == doc["facets"]
+    assert canonical_projection(result, rules=rules) == result
+    with pytest.raises(IdentityError, match="Ambiguous family"):
+        select_family(doc, taxonomy.families_for(doc["shape"]))
+
+
 def test_release_taxonomy_export():
     import gzip
 
@@ -390,6 +432,7 @@ def test_partial_index_does_not_infer_invariants_for_undeclared_provenance(monke
         datasets=["provenance/Undeclared", "known"], properties={"sector"}, key_sets=[{"sector"}]
     )
     index = SimpleNamespace(
+        composite=lambda ref: None,
         provenances_of=lambda name: (name,),
         families_by_five_tuple={shape: [family]},
         datasets={"known": SimpleNamespace(invariants={"sector": "Health"})},

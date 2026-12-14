@@ -48,6 +48,7 @@ class Family(BaseModel, frozen=True):
     five_tuple: str
     properties: frozenset[str]
     datasets: frozenset[str]
+    composite_sources: frozenset[str] = frozenset()
     members: Mapping[str, str] = Field(default_factory=dict, validate_default=True)
     invariants: Mapping[str, str] = Field(default_factory=dict, validate_default=True)
     dataset_invariants: Mapping[str, Mapping[str, str]] = Field(
@@ -120,6 +121,7 @@ class Taxonomy(BaseModel, frozen=True):
                 or current.members != old.members
                 or current.dataset_invariants != old.dataset_invariants
                 or current.invariants != old.invariants
+                or current.composite_sources != old.composite_sources
                 or current.datasets != old.datasets
                 or not old.properties <= current.properties
                 or not set(old.key_sets) <= set(current.key_sets)
@@ -171,6 +173,7 @@ class IdentityRules:
                     *family.five_tuple.split("|"),
                     *family.properties,
                     *family.datasets,
+                    *family.composite_sources,
                     *family.members,
                     *family.invariants.values(),
                     *(
@@ -223,8 +226,16 @@ def provenance_refs(definition: Mapping[str, Any]) -> frozenset[str]:
     return frozenset(binding.get("refs", ()))
 
 
-def select_family(doc: dict, families: tuple[Family, ...]) -> Family:
+def select_family(
+    doc: dict, families: tuple[Family, ...], *, allow_composite: bool = False
+) -> Family:
     if refs := provenance_refs(doc):
+        # A composite chooses its anchor family without inheriting the table's invariants.
+        # The legacy importer must still hold an unverified composite.
+        if allow_composite and len(refs) == 1:
+            anchors = [family for family in families if refs <= family.composite_sources]
+            if len(anchors) == 1:
+                return anchors[0]
         pinned = [
             family
             for family in families
@@ -291,7 +302,9 @@ def canonical_projection(
     if choose_family and "family" not in definition:
         families = taxonomy.families_for(projection["shape"])
         if families:
-            definition = dict(definition, family=select_family(projection, families).id)
+            definition = dict(
+                definition, family=select_family(projection, families, allow_composite=True).id
+            )
     # The v1 projection validates and NFC-normalises every property. Match on those
     # normalised names after its duplicate check, including alias-induced duplicates.
     nfc_absent = [normalize("NFC", prop) for prop in absent_input]
