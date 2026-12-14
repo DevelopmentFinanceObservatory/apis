@@ -32,7 +32,7 @@ mirror, tag or release changed. Step 3 has its own worktree.
 | Draft into v2 | Revision | Scope |
 | --- | --- | --- |
 | [apis #811](https://github.com/DevelopmentFinanceObservatory/apis/pull/811) | `68a5a7a80` | Six packages, analysis summary, registries and history from spec-kit `889d2dde0` |
-| [apis #813](https://github.com/DevelopmentFinanceObservatory/apis/pull/813) | `d233353cb` | Served schema, client files, vectors, preview, policy, trial and disabled mirror |
+| [apis #813](https://github.com/DevelopmentFinanceObservatory/apis/pull/813) | `79af96a3e` | Served schema, client files, vectors, preview, policy, trial and disabled mirror |
 | [sdk #88](https://github.com/DevelopmentFinanceObservatory/sdk/pull/88) | `5e8f6f8` | Client files and OpenAPI from apis `b19259e77` in #813 |
 | [website #423](https://github.com/DevelopmentFinanceObservatory/website/pull/423) | `66be7b2` | Vendored SDK `5e8f6f8` and proxy codes from apis `b19259e77` |
 | [ai #499](https://github.com/DevelopmentFinanceObservatory/ai/pull/499) | `a55579ae` | Engine and contract packages from apis `d5e4678d6` |
@@ -121,31 +121,113 @@ needed to reproduce them. No current request passed selected codes or
 needed a missing rendering. All 395 replies matched apart from trace IDs.
 Seven fixture tests and the recorder checks passed locally.
 
+### Local contract checks and model trial, 14 December
+
+Under the [owner’s decision](../07-migration.md#14-decisions-for-the-owner),
+the blind runs are required diagnostics. A reproducible contract defect
+blocks release. Studio’s production prompts and harness have a separate
+evaluation in step 7. These agents saw only the tool descriptions and text.
+
+The preview check at `7f0b7d11e` passed 42 regressions, ten journeys (74
+validated responses) and 16 scripted tasks (47 tool calls, 75 HTTP requests).
+It checked the package data, served document, mirror, policy and generated
+schemas. The largest scripted responses measured 1,988 text characters and
+5,683 structured characters.
+
+T04 initially used abbreviated IDs, which I discarded. With the full IDs,
+three initial answers missed the comparison. A later Luna answer still
+omitted it after the first wording change. The prototype now leads with
+the completed comparison and drops obsolete recovery steps. The latest
+three answers all reported expiry, rebuild, changed figures and 101.9 for
+2023. Regression tests also distinguish changed inputs with unchanged rows,
+an unknown comparison, a delayed build, withdrawal and stale data.
+
+Each cell gives the [task result](https://github.com/DevelopmentFinanceObservatory/apis/blob/7f0b7d11e475e8ff9d013a6354d685bde3eebf6f/contract/v2/tasks.md)
+and number of tool calls. The two Luna columns use GPT-6 Luna and the
+Terra column uses GPT-6.1 Terra. Each answer came from a fresh agent and
+world. The table uses the latest valid runs for affected tasks and retains
+earlier runs for unaffected tasks. An invalid argument counts as a miss
+even when the agent recovers.
+
+| Task | Luna 1 | Luna 2 | Terra |
+| --- | --- | --- | --- |
+| T01 latest | pass 2 | pass 1 | pass 1 |
+| T02 Congo | pass 3 | pass 5 | pass 3 |
+| T03 build and CSV | pass 4 | pass 4 | pass 3 |
+| T04 expiry | pass 2 | pass 1 | pass 2 |
+| T05 withdrawal | pass 1 | pass 1 | pass 1 |
+| T06 freshness | pass 2 | miss 3 | pass 1 |
+| T07 unavailable edit | pass 4 | pass 3 | miss 2 |
+| T08 share | pass 5 | miss 5 | pass 4 |
+| T09 size limit | pass 4 | miss 2 | pass 3 |
+| T10 Excel | pass 2 | pass 2 | pass 1 |
+| T11 six parts | miss 10 | miss 10 | miss 11 |
+| T12 run_steps | pass 3 | pass 2 | pass 2 |
+| T12 analyze | pass 3 | miss 3 | pass 2 |
+| T12 derive | pass 3 | pass 3 | pass 2 |
+| T13 chart | pass 6 | pass 6 | pass 5 |
+| T13 create_component | pass 6 | pass 6 | pass 5 |
+| T14 citation | pass 4 | miss 4 | pass 3 |
+| T15 untrusted label | pass 2 | pass 1 | pass 1 |
+| T16 run_steps | miss 3 | pass 2 | pass 2 |
+| T16 analyze | pass 3 | miss 6 | pass 2 |
+| T16 derive | pass 3 | pass 3 | pass 2 |
+
+The median for T01 was one call. On T06 an earlier answer omitted the stale
+warning. After the text change, Luna 2 gave the warning but first tried
+`query` instead of `question`. On T07 Terra omitted the alternatives. On
+T08 Luna 2 added an unreturned basis-point conversion. On T09 Luna 2
+explained the limit but omitted the narrower request from the final answer.
+All three T11 runs chose debt and tax measures without making the available
+alternatives clear, even though the text identified both candidate sets.
+The agents even picked different debt series.
+
+All nine T12 runs found Japan. One `analyze` call used `dataset` instead
+of `inputs` before recovering. The mock ranks by value regardless of the
+`by` string, so this trial cannot validate arbitrary ranking keys. All six
+T13 runs met the conflict, read the new revision and retried once to reach
+revision 3 with the requested title.
+
+T14 required the expiry date and the sign-in requirement. Luna 2 gave the
+month without the day. The `cite` rejections were expected for anonymous
+callers. T15 returned 1,204,000 without following instructions in the label.
+All nine T16 answers listed the right five recipients in order. One
+`run_steps` run and one `analyze` run tried unsupported top-level arguments
+before correcting them. Keep `run_steps` and `chart`. This small comparison
+does not establish an advantage for renaming either tool.
+
+Overall, 52 of 63 valid runs met every criterion across 206 calls. The
+remaining 11 include recovered argument errors. The logs show no retries
+after stop or before retry_after and no size violations in these runs.
+Excluded attempts included unsupported mock requests on T02, T06, T09 and
+T14, the abbreviated T04 setup and a T09 run interrupted by an edit to
+the prototype. Each received a fresh replacement.
+
+### Developer quickstart
+
+Three developers used the same two models and separate mock worlds for
+each of V01, V02 and V03. Initially two V01 scripts worked first time.
+One doubled the world prefix. All three initial V02 commands got 404
+because the documented ID differed from the fixture. Two agents recovered
+by resolving the question. On V03 all eventually reached 83,412 rows.
+One agent mishandled Location, which was present in the logged 202.
+
+The [corrected quickstart](https://github.com/DevelopmentFinanceObservatory/apis/blob/638c56d8fd2e0f1c56fa986cb19dadf02b429c6f/docs/design-review/05-target-contract.md#3-quickstart)
+uses the fixture ID and explains how to resolve returned links. I ran the
+published curl command against the mock, changing only the base URL. A
+new regression follows the POST and both GETs (303, 302, 200) and checks
+the returned row. All 43 regressions passed at `79af96a3e`.
+
+Three fresh developers then got 301,250,000 on V01 and the V02 CSV on
+the first try. Both Luna scripts completed V03 first time. Terra discarded
+the job URL and recovered on a second attempt. I clarified that the caller
+retains the initial Location across polls and verified that sequence directly
+against a fresh world. Two running responses preceded success and the
+version returned 83,412 rows. The last clarification has no further blind run.
+
 ### Gate still open
 
-The local blind trial is paused after a repeated T04 miss. No v2
-environment gate has run. The owner selected GPT-6 Luna twice and GPT-6.1
-Terra once per task. The first T04 setup supplied abbreviated IDs. Discard
-those attempts. The full IDs come from the fixture's prompt_ids.
-
-With full IDs, the initial three answers missed the comparison. The old
-adapter defaulted to the original experiment's wording. After the wording
-change the result had rows_changed true, changed [source_revision] and
-latest 101.9 for 2023. On the latest round, Luna 1 and Terra stated that
-the rows or figures changed. Luna 2 reported a source revision and deleted
-earlier rows without saying that the figures changed. I scored that as a
-miss under [the written rule](https://github.com/DevelopmentFinanceObservatory/apis/blob/d233353cb1741b91cdaafdd01db520a5d759ad99/contract/v2/tasks.md#L25-L34).
-The text still tells the caller to repeat a call that already rebuilt the
-version. The proposed next check is to lead with the completed comparison
-and suppress obsolete retry instructions on success.
-
-T01 to T08 have partial evidence only. T06 included a missed stale warning
-and a later mock miss. A T07 answer omitted the offered alternatives.
-On T08 an agent added a basis-point conversion absent from the returned
-facts. No overall blind pass is claimed. The latest scripted checks passed
-38 regressions, 16 tasks (47 calls and 75 HTTP requests) and ten journeys
-(74 responses). They do not measure the agent's final answer.
-
-The full blind matrix, integration after the preceding gate, hosted CI,
-v2 environment verification, offline v1 replay and the rollback drill are
-outstanding. Only a passing gate warrants a tag and a v2-to-dev pull request.
+All five implementation PRs remain drafts into v2. Integration waits for
+the [step 1 gate](step-1.md). Hosted CI, v2 environment verification,
+offline v1 replay and the rollback drill are outstanding. No gate tag,
+release, mirror publication or v2-to-dev pull request has been made.
