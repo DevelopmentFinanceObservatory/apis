@@ -129,3 +129,33 @@ def test_rehearsal_requires_complete_inventory_and_fixed_release_evidence():
     report = pilot(Snapshot.model_validate(doc))
     assert report["total"] == 1
     assert report["references"]["a"]["support"] == "single"
+
+
+def test_release_comparison_needs_two_full_banks_and_verified_mappings():
+    from scripts.identity_replay import compare
+
+    original = reference("original")
+    renamed = reference(
+        "renamed", shape={"kind": "statvar_schema", "measured_property": "laterAmount"}
+    )
+    data = snapshot(original, renamed)
+
+    def bank(release, ref):
+        return {
+            "scope": "full",
+            "requests_sha256": "same",
+            "files": {"graph-release-head/index": release},
+            "answers": {"question": {"answer": {"parts": [{"spec_id": ref.spec_id}]}}},
+        }
+
+    first, second = bank("A", original), bank("B", renamed)
+    with pytest.raises(ValueError, match="different graph"):
+        compare(first, first, data)
+    with pytest.raises(ValueError, match="held"):
+        compare(first, second, data)
+    original.rows_sha256 = renamed.rows_sha256 = "a" * 64
+    assert compare(first, second, data) == {"cases": 1, "references": 1, "changed_cases": 0}
+    changed = reference("changed", entities={"origin": ["country/FRA"]})
+    data.references.append(changed)
+    with pytest.raises(ValueError, match="changed in 1"):
+        compare(first, bank("B", changed), data)
