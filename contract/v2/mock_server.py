@@ -1350,7 +1350,12 @@ def post_versions(ctx: Ctx, id: str) -> Response:
             "100,000 rows or 40 source requests. Sign in on developmentfinance.org and send its token.",
         )
     if ctx.query.get("priority") == "background":
-        return job_accepted(ctx, new_job(ctx, id, {**req, "finish_on_read": 2}, rows), 0)
+        # The trial job advances by polling. It can only return a scripted version.
+        version = req.get("version") or newest_of(world, id)
+        if not version or not world.version(version):
+            return ctx.miss("this trial has no background build result for the dataset")
+        job = new_job(ctx, id, {**req, "version": version, "finish_on_read": 2}, rows)
+        return job_accepted(ctx, job, 0)
 
     status = 200
     if req["kind"] == "derive":

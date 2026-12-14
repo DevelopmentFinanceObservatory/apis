@@ -672,8 +672,13 @@ def test_restored_unsupported_operation_never_builds_as_a_sum():
     sid, raw = prepare_definition({"identity_version": 2, **request}, rules=rules)
     restored = post_datasets(name, {"id": sid, "definition": json.loads(raw)})
     assert restored.status_code == 201, restored.text
-    build = httpx.post(f"{base()}/{name}/v2/datasets/{sid}/versions", json={})
-    assert build.status_code == 501 and build.json()["code"] == "mock_miss", build.text
+    for query in ("", "?priority=background"):
+        build = httpx.post(
+            f"{base()}/{name}/v2/datasets/{sid}/versions{query}",
+            json={},
+            headers={"Authorization": "Bearer trial-signed-in-user"},
+        )
+        assert build.status_code == 501 and build.json()["code"] == "mock_miss", build.text
 
 
 def test_stored_identity_inputs_share_the_grammar():
