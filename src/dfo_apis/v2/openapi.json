@@ -1845,6 +1845,7 @@
      "licence_not_redistributable",
      "provenance_unavailable",
      "too_many_rows",
+     "capacity_exhausted",
      "service_unavailable",
      "internal_error"
     ],
@@ -2002,6 +2003,7 @@
     "x-problem-codes": [
      "not_found",
      "request_invalid",
+     "unauthenticated",
      "rate_limited",
      "internal_error",
      "service_unavailable"
@@ -2032,6 +2034,9 @@
       "$ref": "#/components/responses/Problem"
      },
      "400": {
+      "$ref": "#/components/responses/Problem"
+     },
+     "401": {
       "$ref": "#/components/responses/Problem"
      },
      "429": {

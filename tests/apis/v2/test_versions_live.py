@@ -4,12 +4,13 @@ and the worker played by the test where a build goes there."""
 
 from __future__ import annotations
 
+import base64
 import contextvars
 import json
 import os
 import threading
 from collections.abc import Iterator
-from contextlib import contextmanager, nullcontext
+from contextlib import ExitStack, contextmanager, nullcontext
 from dataclasses import dataclass
 from pathlib import Path
 from typing import BinaryIO
@@ -862,6 +863,79 @@ def test_an_unknown_or_old_job_is_not_found(store, tmp_path):
         job["id"],
     )
     assert rig.client.get(f"/v2/jobs/{job['id']}").json()["code"] == "not_found"
+
+
+@pytest.mark.parametrize("replaced_by", [None, "cv_" + "1" * 32])
+def test_route_9_leaves_a_withdrawn_or_replaced_version_out(store, tmp_path, replaced_by):
+    rig = _rig(store, tmp_path)
+    cv = _built(rig)["id"]
+    older = "cv_" + "2" * 32
+    _sql(
+        "INSERT INTO datasets.v2_version (id, dataset_id, built_at, read_at, release, "
+        "release_read_at, facts, files, expires_at) SELECT %s, dataset_id, "
+        "built_at - interval '1 day', read_at, release, release_read_at, facts, files, "
+        "expires_at FROM datasets.v2_version WHERE id = %s",
+        older,
+        cv,
+    )
+    _sql(
+        "INSERT INTO datasets.withdrawal (version_id, withdrawn_by, reason, replaced_by) "
+        "VALUES (%s, 'test', 'test', %s)",
+        cv,
+        replaced_by,
+    )
+    href = f"/v2/datasets/{rig.dataset}/versions"
+
+    listed = rig.client.get(href).json()
+    one = rig.client.get(f"{href}?version={cv}")
+
+    assert [item["version"] for item in listed["items"]] == [older]
+    assert (one.status_code, one.json()["code"]) == (404, "not_found")
+    # A withdrawn version still anchors `since=`, so its holder can find newer data.
+    since = rig.client.get(f"{href}?since={cv}")
+    assert (since.status_code, since.json()["items"]) == (200, [])
+
+
+def test_route_11_answers_capacity_exhausted_past_the_instance_page_reads(store, tmp_path):
+    rig = _rig(store, tmp_path)
+    cv = _built(rig)["id"]
+    url = f"/v2/datasets/{rig.dataset}/versions/{cv}/data?format=json"
+    reads = rig.runtime.page_reads
+
+    with ExitStack() as held:
+        assert all(held.enter_context(reads.holding()) for _ in range(reads.limit))
+        refused = rig.client.get(url)
+
+    assert refused.status_code == 503
+    assert refused.json()["code"] == "capacity_exhausted"
+    assert int(refused.headers["retry-after"]) >= 1
+    assert rig.client.get(url).status_code == 200
+
+
+@pytest.mark.parametrize("route", ["versions", "data"])
+def test_a_deeply_nested_page_token_answers_400(store, tmp_path, route):
+    rig = _rig(store, tmp_path)
+    cv = _built(rig)["id"]
+    token = base64.urlsafe_b64encode(b"[" * 2_000 + b"]" * 2_000).decode().rstrip("=")
+    path = "" if route == "versions" else f"/{cv}/data?format=json&"
+    href = f"/v2/datasets/{rig.dataset}/versions{path or '?'}page_token={token}"
+
+    response = rig.client.get(href)
+
+    assert (response.status_code, response.json()["code"]) == (400, "request_invalid")
+
+
+def test_a_wait_of_thousands_of_digits_answers_400_and_starts_no_build(store, tmp_path):
+    rig = _rig(store, tmp_path, sync_budget_rows=1)
+    huge = {"Prefer": "wait=" + "9" * 5_000}
+
+    built = rig.post(headers=huge)
+
+    assert (built.status_code, built.json()["code"]) == (400, "request_invalid")
+    assert _sql("SELECT count(*) FROM datasets.operation") == [(0,)]
+    job = rig.post(headers={"Prefer": "wait=0"}).json()
+    polled = rig.client.get(f"/v2/jobs/{job['id']}", headers=huge)
+    assert (polled.status_code, polled.json()["code"]) == (400, "request_invalid")
 
 
 def _version(store: LiveDatasetStore, version_id: str) -> v2.Version:

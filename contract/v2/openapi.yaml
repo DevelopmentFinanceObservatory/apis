@@ -757,7 +757,7 @@ paths:
         - $ref: "#/components/parameters/PageSize"
         - $ref: "#/components/parameters/PageToken"
         - $ref: "#/components/parameters/IfNoneMatch"
-      x-problem-codes: [request_invalid, allowance_exhausted, not_found, version_expired, version_replaced, version_withdrawn, dataset_not_carried_over, licence_not_redistributable, provenance_unavailable, too_many_rows, service_unavailable, internal_error]
+      x-problem-codes: [request_invalid, allowance_exhausted, not_found, version_expired, version_replaced, version_withdrawn, dataset_not_carried_over, licence_not_redistributable, provenance_unavailable, too_many_rows, capacity_exhausted, service_unavailable, internal_error]
       responses:
         "200":
           description: format=json, a page of rows.
@@ -828,7 +828,7 @@ paths:
           required: true
           schema: { $ref: "#/components/schemas/JobId" }
         - $ref: "#/components/parameters/PreferWait"
-      x-problem-codes: [not_found, request_invalid, rate_limited, internal_error, service_unavailable]
+      x-problem-codes: [not_found, request_invalid, unauthenticated, rate_limited, internal_error, service_unavailable]
       responses:
         "200":
           description: The job. Returns at once without Prefer.
@@ -842,6 +842,7 @@ paths:
               schema: { $ref: "#/components/schemas/Job" }
         "404": { $ref: "#/components/responses/Problem" }
         "400": { $ref: "#/components/responses/Problem" }
+        "401": { $ref: "#/components/responses/Problem" }
         "429": { $ref: "#/components/responses/ProblemRetry" }
         "500": { $ref: "#/components/responses/Problem" }
         "503": { $ref: "#/components/responses/ProblemRetry" }
