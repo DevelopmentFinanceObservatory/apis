@@ -160,33 +160,41 @@ class AnswerMemo:
         """Read both date variants, purge generation and model versions in one snapshot."""
 
         def read(tx: Transaction) -> tuple[list[bytes], int, dict[str, str]]:
-            row = tx.fetch_one(
+            # pg8000 decodes bytea arrays one character at a time. Return scalar
+            # bytes, retaining the generation and versions even on an empty lookup.
+            rows = tx.fetch_all(
                 f"""
-                SELECT {_GENERATION} AS generation, ARRAY(
-                    SELECT m.payload
+                WITH candidates AS (
+                    SELECT k.priority, m.payload
                       FROM unnest(%s::text[]) WITH ORDINALITY AS k(key_hash, priority)
                       JOIN datasets.memo m USING (key_hash)
                      WHERE m.kind <> 'model' AND m.expires_at > statement_timestamp()
-                     ORDER BY k.priority
-                ) AS payload, (
+                )
+                SELECT {_GENERATION} AS generation, c.payload, (
                     SELECT jsonb_object_agg(names.value, convert_from(m.payload, 'UTF8'))
                       FROM jsonb_each_text(%s::jsonb) names
                       JOIN datasets.memo m ON m.key_hash = names.key
                      WHERE m.kind = 'model' AND m.expires_at > statement_timestamp()
-                ) AS versions FROM datasets.memo_purges
+                ) AS versions
+                  FROM datasets.memo_purges
+                  LEFT JOIN candidates c ON true
+                 ORDER BY c.priority
                 """,
                 (list(keys), json.dumps({_model_key(model): model for model in models})),
             )
-            if row is None:
+            if not rows:
                 raise ValueError("missing memo generation")
-            payload, generation = row["payload"], row["generation"]
-            if (
-                not isinstance(payload, list)
-                or not all(isinstance(item, bytes) for item in payload)
-                or not isinstance(generation, int)
-            ):
+            generation = rows[0]["generation"]
+            if not isinstance(generation, int):
                 raise ValueError("invalid memo row")
-            versions = row["versions"]
+            payload = []
+            for row in rows:
+                item = row["payload"]
+                if item is not None:
+                    if not isinstance(item, bytes):
+                        raise ValueError("invalid memo row")
+                    payload.append(item)
+            versions = rows[0]["versions"]
             if versions is not None and not isinstance(versions, dict):
                 raise ValueError("invalid memo versions")
             return payload, generation, versions or {}
