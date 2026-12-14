@@ -89,6 +89,25 @@ def test_priority_retention_replacement_and_purge(store):
     asyncio.run(run())
 
 
+def test_candidate_order_and_metadata_survive_binary_and_empty_payloads(store):
+    async def run():
+        versions = {"engine": "v1"}
+        binary = bytes(range(256)) * 512
+        async with aclosing(AnswerMemo()) as memo:
+            assert await memo.observe(versions, expected={})
+            await memo.put(UNDATED, binary, question="one", datasets=())
+            await memo.put(DATED, b"", question="one", datasets=())
+            assert await memo.candidates((DATED, EXTRACTION, UNDATED), models=("engine",)) == (
+                [b"", binary],
+                0,
+                versions,
+            )
+            assert purge(store, question="one", dataset=None) == 2
+            assert await memo.candidates((UNDATED, DATED), models=("engine",)) == ([], 1, versions)
+
+    asyncio.run(run())
+
+
 def test_cleanup_handles_batches(store):
     with store.transaction() as tx:
         tx.execute("""
