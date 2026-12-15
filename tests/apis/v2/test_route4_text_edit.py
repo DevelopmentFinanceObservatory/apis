@@ -34,6 +34,7 @@ from tests.apis.search.test_v2_dataset_options import (
     VERSION_2,
     Rig,
     _no_kept_parts,  # noqa: F401  (autouse fixture: clears the shared described parts)
+    identity_version_2,  # noqa: F401  (fixture)
     rig,  # noqa: F401  (fixture)
 )
 from tests.apis.v2.answer.test_route import (
@@ -217,7 +218,9 @@ def test_a_text_no_edit_serves_is_a_refusal_inside_the_answer(rig: Rig, read, co
 
 
 @pytest.mark.parametrize("text", [None, "only France"], ids=["base-alone", "with-text"])
-def test_a_base_that_cannot_be_described_is_refused_before_any_read(rig: Rig, text):
+def test_a_base_that_cannot_be_described_is_refused_before_any_read(
+    rig: Rig, identity_version_2, text
+):
     llm, order = _with_llm(rig, _only_france())
     body: dict[str, Any] = {"base": VERSION_2.spec_id}
     if text is not None:

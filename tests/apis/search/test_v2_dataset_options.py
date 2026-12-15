@@ -16,12 +16,14 @@ from typing import Any
 
 import jsonschema
 import pytest
+from dfo_spec_kit import identity
 from fastapi.testclient import TestClient
 
 import dfo_apis.v2.answer.described as described_module
 from dfo_apis.datasets.identities.edit import apply_edit
 from dfo_apis.search.models.spec.coverage import CoverageBare
 from dfo_apis.search.models.terms.grammar import TimeWindow
+from dfo_apis.stores.specs import runtime
 from dfo_apis.stores.specs.reader import StoredDefinition
 from dfo_apis.v2 import contract
 from dfo_apis.v2.answer.described import PARTS, described_part
@@ -95,9 +97,18 @@ ANY_DONOR_TO_GUATEMALA = stored_definition(_aid_identity({"destination": [_GTM]}
 OPEN_DONOR_TO_GUATEMALA = stored_definition(
     _aid_identity({"destination": [_GTM]}) | {"open_roles": ["origin"]}
 )
-# A stored definition `describe` cannot state: hashed under identity version 2.
-VERSION_2 = dataclasses.replace(
-    stored_definition(_aid_identity({"destination": [_FRA]})), identity_version="spec2"
+# A stored definition `describe` cannot state: an identity version 2 document, read back
+# through `registry_projection` while identity version 2 is on (`identity_version_2`).
+_VERSION_2_BYTES = identity.canonicalize(
+    {"identity_version": 2, "shape": {"measure": "amount"}, "window": {"kind": "all"}}
+)
+VERSION_2 = StoredDefinition(
+    spec_id=identity.mint_spec_id(_VERSION_2_BYTES),
+    schema_version=1,
+    identity=json.loads(_VERSION_2_BYTES),
+    identity_bytes=_VERSION_2_BYTES,
+    identity_digest="sha256:test",
+    identity_version="2",
 )
 UNKNOWN = "spec_" + "0" * 32
 
@@ -107,6 +118,19 @@ _EDIT = jsonschema.Draft202012Validator(
 _OPTION_PAGE = jsonschema.Draft202012Validator(
     {"$ref": "#/components/schemas/OptionPage", "components": contract.document()["components"]}
 )
+
+
+@pytest.fixture
+def identity_version_2(monkeypatch: pytest.MonkeyPatch):
+    """Identity version 2 on, over rules with no families."""
+    taxonomy = runtime.Taxonomy(families=())
+    rules = runtime.IdentityRules(baseline=taxonomy, working=taxonomy, aliases={})
+    with monkeypatch.context() as patched:
+        patched.setattr(runtime, "runtime_rules", lambda: rules)
+        patched.setenv("DFO_V2_IDENTITY", "true")
+        runtime.mint_version.cache_clear()
+        yield
+    runtime.mint_version.cache_clear()
 
 
 @pytest.fixture(autouse=True)
@@ -385,7 +409,9 @@ def test_a_part_built_from_a_cut_read_answers_no_store_and_is_not_kept(rig, monk
         pytest.param(VERSION_2.spec_id, "not_found", id="not-describable"),
     ],
 )
-def test_a_dataset_route_7_cannot_describe_answers_404(rig: Rig, dataset_id: str, code: str):
+def test_a_dataset_route_7_cannot_describe_answers_404(
+    rig: Rig, identity_version_2, dataset_id: str, code: str
+):
     with rig.v2() as v2:
         refused = v2.get(f"/v2/datasets/{dataset_id}/options", params={"role": "provider"})
     assert (refused.status_code, refused.json()["code"]) == (404, code)

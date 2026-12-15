@@ -59,7 +59,10 @@ class _Transaction:
     def fetch_one(self, sql: str, params: Sequence[object] = ()) -> Mapping[str, object] | None:
         key = str(params[0]) if params else ""
         if "FROM datasets.id_map" in sql:
-            return None
+            new_id = self._store.id_map.get(key)
+            if new_id is None:
+                return None
+            return {"old_id": key, "new_id": new_id, "kind": "spec_v1", "support": "single"}
         if "FROM datasets.memo" in sql:
             row = self._store.rows.get(key)
             return None if row is None else {"payload": json.dumps(row)}
@@ -110,7 +113,8 @@ class _Transaction:
 
 class StoredDatasets:
     """A dataset store holding `stored`, counting its transactions. `rows` holds the
-    definition rows written to it, by id."""
+    definition rows written to it, by id. `id_map` maps old ids to their identity version 2
+    ids."""
 
     def __init__(
         self, stored: Mapping[str, StoredDefinition], *, quarantined: set[str] | None = None
@@ -119,6 +123,7 @@ class StoredDatasets:
         self.quarantined = quarantined or set()
         self.rows: dict[str, dict[str, Any]] = {}
         self.registered: dict[str, dict[str, Any]] = {}
+        self.id_map: dict[str, str] = {}
         self.transactions = 0
 
     @contextmanager

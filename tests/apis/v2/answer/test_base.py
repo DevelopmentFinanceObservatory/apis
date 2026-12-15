@@ -195,3 +195,29 @@ def test_a_base_without_the_datasets_surface_answers_service_unavailable(rig: Ri
 
     reply = asyncio.run(run())
     assert (reply.status, reply.json()["code"]) == (503, "service_unavailable")
+
+
+def test_a_base_with_an_old_id_the_map_holds_answers_the_new_ids_part_without_a_redirect(rig: Rig):
+    rig.datasets.id_map[GERMANY_TO_GUATEMALA.spec_id] = ANY_DONOR_TO_GUATEMALA.spec_id
+    buffered, streamed = _both(
+        _app(rig, Definitions(), Ledger()), _base(GERMANY_TO_GUATEMALA.spec_id)
+    )
+
+    assert (buffered.status, streamed.status) == (200, 200)
+    _assert_stream_equals_buffer(buffered, streamed)
+    (part,) = buffered.json()["parts"]
+    assert part["dataset"]["id"] == ANY_DONOR_TO_GUATEMALA.spec_id
+
+
+def test_route_7_keeps_its_308_for_an_old_id_the_map_holds(rig: Rig):
+    rig.datasets.id_map[GERMANY_TO_GUATEMALA.spec_id] = ANY_DONOR_TO_GUATEMALA.spec_id
+    with rig.v2() as v2:
+        moved = v2.get(
+            f"/v2/datasets/{GERMANY_TO_GUATEMALA.spec_id}/options",
+            params={"role": "provider"},
+            follow_redirects=False,
+        )
+    assert moved.status_code == 308
+    assert moved.headers["location"].startswith(
+        f"/v2/datasets/{ANY_DONOR_TO_GUATEMALA.spec_id}/options?"
+    )

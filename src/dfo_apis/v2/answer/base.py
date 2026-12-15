@@ -11,13 +11,19 @@ spend, and route 7 shares its cached parts. A base with text is a text edit of t
 
 from __future__ import annotations
 
+from dataclasses import replace
 from datetime import date
 
 from dfo_apis.stores.database.store import DatasetStore
-from dfo_apis.v2.answer.described import DefinitionWithheld, NotDescribed, described_part
+from dfo_apis.v2.answer.described import (
+    DefinitionWithheld,
+    NotDescribed,
+    described_part,
+)
 from dfo_apis.v2.answer.projection import Projected, project_named, projection_context
 from dfo_apis.v2.answer.request_map import BaseRequest
 from dfo_apis.v2.answer.text_edit import description_unavailable, refused_answer, text_edit_answer
+from dfo_apis.v2.known import DatasetMoved
 from dfo_apis.v2.limits.spend import RequestSpend
 from dfo_apis.v2.problems import ProblemError
 from search.engine.deps import SearchDeps
@@ -38,13 +44,21 @@ async def base_answer(
     Call inside `bound_search_deps` and the request's `spending(spend)` scope. `store` has
     the stored definitions.
 
+    A base the id map holds under an old id is answered for the id the map gives, so the
+    answer names the new id.
+
     Raises:
         ProblemError: `dataset_unknown` when the registry does not record the base or has
             no readable definition of it, `identity_quarantined` when its definition is
             quarantined, and for a text edit the problems of `text_edit_answer`.
     """
     try:
-        described = await described_part(request.base, coverage=False, deps=deps, store=store)
+        try:
+            described = await described_part(request.base, coverage=False, deps=deps, store=store)
+        except DatasetMoved as moved:
+            # An old id the id map holds answers for its identity version 2 id, with no redirect.
+            request = replace(request, base=moved.new_id)
+            described = await described_part(request.base, coverage=False, deps=deps, store=store)
     except DefinitionWithheld as exc:
         raise ProblemError(
             "identity_quarantined",
