@@ -119,6 +119,15 @@ and read `scripts/step_one_weekly.sql` in the linked log dataset. Check the
 hit, miss, and fault counts and require a lookup p95 below 20 ms. Compare
 release changes with changes in content and the hit rate.
 
+Use pinned model names for the engine, decision model, binder and Studio router.
+Search keys answers and extraction readings by the configured names.
+An injected client must expose its pin as `model_name` to participate. A new
+pin starts cold. A rollback can reuse unexpired entries for the old pin if
+the other inputs still match. Search skips durable reuse for explicit
+`latest` and `-latest` aliases. It does not track model identifiers in provider
+replies. If a provider changes behaviour under an unchanged name, change
+the pin or bump the answer version to invalidate those entries.
+
 The memo defaults to off. Switch it off to stop lookups and writes.
 The daily `age-operations` task deletes expired rows with the switch off.
 For the v2 rollback drill, prepare a reviewed push restoring the previous
