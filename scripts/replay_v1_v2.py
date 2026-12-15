@@ -713,6 +713,130 @@ def _source_edit(row: Mapping[str, str], v1: Mapping[str, Any], v2: Mapping[str,
     return bool(pairs)
 
 
+OPTION_COVERAGE_REASONS = frozenset({"provider_not_offered", "option_not_covered"})
+"""The reasons a scope option refuses for want of coverage on a release (`ScopeReasonCode`)."""
+
+
+@dataclass(frozen=True, slots=True)
+class RunRelease:
+    """The release a run projects its pairs over, as the run states it: `stamp` is the
+    stamp of the bound release's series coverage, and `another` whether that is another
+    release than the one the v1 recordings were made on."""
+
+    stamp: str
+    another: bool
+
+
+_RUN_RELEASE: ContextVar[RunRelease | None] = ContextVar("run_release", default=None)
+
+
+class ReleaseStatementError(ValueError):
+    """A run's statement of its release contradicts the stamps its recordings carry."""
+
+
+def coverage_in_hand() -> str | None:
+    """The stamp of the series coverage of the bound release, the coverage route 4 compiles
+    each scope option over, or `None` with no release bound."""
+    from dfo_data_tools.indexes.binding.release import bound_release_or_none
+    from dfo_data_tools.indexes.series_coverage.shared import get_coverage_service
+
+    if bound_release_or_none() is None:
+        return None
+    return get_coverage_service().snapshot().stamp
+
+
+def stated_release(*, another: bool, recorded: Collection[str]) -> RunRelease:
+    """The run's release, checked against `recorded`, the stamps its v1 recordings carry.
+    A run over another release finds the stamp in hand among none of them, and a run over
+    the recordings' own release finds every one of them equal to it.
+
+    Raises:
+        ReleaseStatementError: no release is bound, or a recorded stamp contradicts the
+            statement.
+    """
+    stamp = coverage_in_hand()
+    if stamp is None:
+        raise ReleaseStatementError("no release is bound, so the run states no release")
+    if another and stamp in recorded:
+        raise ReleaseStatementError(
+            f"a recording carries the coverage stamp in hand, {stamp}, so the run is not "
+            "over another release"
+        )
+    if not another and (others := sorted(set(recorded) - {stamp})):
+        raise ReleaseStatementError(
+            f"recordings carry coverage stamps {', '.join(others)}, not the one in hand, "
+            f"{stamp}, so the run is not over the recordings' release"
+        )
+    return RunRelease(stamp=stamp, another=another)
+
+
+@contextmanager
+def projecting_over(release: RunRelease) -> Generator[None]:
+    """Judge every pair inside as projected over `release`."""
+    token = _RUN_RELEASE.set(release)
+    try:
+        yield
+    finally:
+        _RUN_RELEASE.reset(token)
+
+
+def recorded_stamps(value: object) -> set[str]:
+    """Every `coverage_stamp` and `series_coverage_stamp` string inside `value`."""
+    found: set[str] = set()
+    stack = [value]
+    while stack:
+        item = stack.pop()
+        if isinstance(item, Mapping):
+            for key, member in item.items():
+                if key in ("coverage_stamp", "series_coverage_stamp") and isinstance(member, str):
+                    found.add(member)
+                else:
+                    stack.append(member)
+        elif isinstance(item, list):
+            stack.extend(item)
+    return found
+
+
+def _option_refused_on_release(
+    row: Mapping[str, str], v1: Mapping[str, Any], v2: Mapping[str, Any]
+) -> bool:
+    """The run states it projects over another release than the recordings'
+    (`projecting_over`), and each v1 scope option that differs on the row is a v2 rule
+    option on its id that is unavailable, with no edit, no years and a coverage reason
+    (`OPTION_COVERAGE_REASONS`). A v1 part that carries a `coverage_stamp` agrees with the
+    statement: its stamp is not the run's."""
+    run = _RUN_RELEASE.get()
+    if run is None or not run.another:
+        return False
+    pairs = _pairs(v1, v2)
+    refused = 0
+    for a, b in pairs:
+        spec = a.get("spec") or (a.get("no_data") or {}).get("flagged_match") or {}
+        resolved = spec.get("resolved") or {}
+        options = {
+            alt.get("id"): alt
+            for alt in b.get("alternatives") or []
+            if alt.get("relation") == "scope" and "id" in alt
+        }
+        for choice in (resolved.get("scope_choices") or {}).get("choices") or []:
+            for option in choice.get("options") or []:
+                availability = option.get("availability") or {}
+                alt = options.get(option.get("option_id")) or {}
+                if availability.get("status") == "unavailable" or (
+                    alt.get("years") == availability.get("years") and alt.get("available")
+                ):
+                    continue
+                if (
+                    resolved.get("coverage_stamp") == run.stamp
+                    or alt.get("available") is not False
+                    or {"edit", "years"} & alt.keys()
+                    or alt.get("reason") not in OPTION_COVERAGE_REASONS
+                ):
+                    return False
+                refused += 1
+    return refused > 0
+
+
 def _provenance_alone(identity: Mapping[str, Any], target: Mapping[str, Any]) -> bool:
     """Whether two identities differ in their provenance facet and nothing else."""
     differ = {k for k in identity.keys() | target.keys() if identity.get(k) != target.get(k)}
@@ -1178,6 +1302,7 @@ CHECKS: dict[str, Callable[[Mapping[str, str], Mapping[str, Any], Mapping[str, A
     "own_echo": _own_echo,
     "describe_states_no_closest_match": _describe_states_no_closest_match,
     "measure_as_basis": _measure_as_basis,
+    "option_refused_on_release": _option_refused_on_release,
 }
 """The checks a row entry can name: on the one-part pair a row differs on (the whole pair
 for an answer-level row), whether the difference is the one the entry approves."""
@@ -2149,6 +2274,7 @@ def run(
             raise BankError("eligible corpus changed")
         if bound_release_or_none() is None:
             raise BankError("no bound release")
+        release = bank_release(metadata)
         pairs = asyncio.run(
             replay(
                 bank,
@@ -2160,7 +2286,25 @@ def run(
         bank.check()
     if pairs_out is not None:
         pairs_out.write_text(json.dumps(pairs, sort_keys=True) + "\n")
-    return report(pairs, entries)
+    with projecting_over(release):
+        return report(pairs, entries)
+
+
+def bank_release(metadata: Mapping[str, Any]) -> RunRelease:
+    """The release a bank replay projects over, the bank's own: both legs run on its pinned
+    release, so every part of a recorded v1 answer that carries a `coverage_stamp` carries
+    the stamp in hand (`stated_release`).
+
+    Raises:
+        ReleaseStatementError: a recorded part carries another stamp, or no release is bound.
+    """
+    recorded = set()
+    for answer in metadata["answers"].values():
+        for part in (answer.get("answer") or {}).get("parts") or []:
+            spec = part.get("spec") or (part.get("no_data") or {}).get("flagged_match") or {}
+            if stamp := (spec.get("resolved") or {}).get("coverage_stamp"):
+                recorded.add(stamp)
+    return stated_release(another=False, recorded=recorded)
 
 
 def top_up(

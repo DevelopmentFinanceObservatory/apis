@@ -234,6 +234,20 @@ def test_a_difference_no_entry_approves_fails_the_run_and_writes_nothing(
     assert any("answer-definite-fetch" in line for line in lines)
 
 
+def test_a_recording_on_the_release_in_hand_refuses_the_run_and_writes_nothing(
+    repo: Path, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The projector states it projects over another release than the recordings'. A
+    recording that carries the coverage stamp in hand contradicts that, so the run stops."""
+    recorded = json.loads((repo / "answer-definite-fetch.json").read_text(encoding="utf-8"))
+    (stamp,) = replay_v1_v2.recorded_stamps(recorded)
+    monkeypatch.setattr(replay_v1_v2, "coverage_in_hand", lambda: stamp)
+    out = tmp_path / "out"
+    with pytest.raises(replay_v1_v2.ReleaseStatementError):
+        _run(repo, out)
+    assert not out.exists()
+
+
 def test_an_unrecorded_pointer_marks_only_the_envelopes_it_reaches(
     repo: Path, tmp_path: Path
 ) -> None:

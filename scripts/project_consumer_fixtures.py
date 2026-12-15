@@ -183,7 +183,7 @@ import sys
 import tarfile
 import tempfile
 from collections import Counter
-from collections.abc import Callable, Generator, Iterator, Mapping, Sequence
+from collections.abc import Callable, Collection, Generator, Iterator, Mapping, Sequence
 from contextlib import contextmanager
 from dataclasses import dataclass
 from datetime import date
@@ -660,9 +660,15 @@ def consumer_outputs(
     pairs: list[Pair] = []
     unrecorded = [_unrecorded_rule(entry) for entry in consumer.get("unrecorded") or ()]
     hand_written = 0
+    read = []
     for source in consumer["sources"]:
         paths = reader.paths(source["glob"])
-        documents = reader.documents(paths, source)
+        read.append((source, paths, reader.documents(paths, source)))
+    # Every scope option compiles over the release in hand, which no recording was made on.
+    run_release = fixture_release(
+        {stamp for _, _, documents in read for stamp in _replay().recorded_stamps(documents)}
+    )
+    for source, paths, documents in read:
         prefix = _static_prefix(source["glob"])
         for path in paths:
             source_hash = hashlib.sha256(reader.read(path)).hexdigest()
@@ -714,7 +720,8 @@ def consumer_outputs(
     rows.sort(key=lambda r: (r["source"], r["pointer"]))
     pairs.sort(key=lambda p: p.id)
     register = register_rows(consumer.get("readers") or ())
-    judged = judge_pairs(register, pairs, consumer.get("surfaces") or ())
+    with _replay().projecting_over(run_release):
+        judged = judge_pairs(register, pairs, consumer.get("surfaces") or ())
     if judged.unapproved:
         raise UnapprovedDifferences(name, judged.unapproved)
     auto, offer = route_thresholds()
@@ -795,6 +802,18 @@ class JudgedPairs:
     may_differ: dict[str, list[dict[str, Any]]]
     entries: dict[str, str]
     unapproved: list[str]
+
+
+def fixture_release(recorded: Collection[str]) -> Any:
+    """The release this run projects over, which `bound_build` binds: the offline test
+    suite's release, another than the one any recording was made on, so the coverage stamp
+    in hand is none of `recorded`, the coverage stamps the consumer's documents carry
+    (`replay_v1_v2.stated_release`).
+
+    Raises:
+        replay_v1_v2.ReleaseStatementError: a recording carries the stamp in hand.
+    """
+    return _replay().stated_release(another=True, recorded=recorded)
 
 
 def judge_pairs(

@@ -1615,3 +1615,109 @@ def test_every_compared_row_fails_the_pair_when_its_v2_value_changes():
     assert passed == []
     expected = UNPOPULATED.read_text(encoding="utf-8").split()
     assert sorted(unpopulated) == expected
+
+
+_RECORDED_STAMP = "a" * 64
+_IN_HAND = "b" * 64
+
+
+def _refused_option_pair(reason: str, stamp: str | None) -> tuple[dict, dict]:
+    """A part recorded on coverage `stamp` (none when `None`) whose inclusive provider option
+    serves some years, and its v2 part where that option is unavailable for `reason`."""
+    inclusive = {
+        "option_id": "provider:inclusive",
+        "label": "bilateral and imputed multilateral",
+        "binding": {"kind": "provider", "option": "inclusive"},
+        "availability": {"status": "partial", "years": [[2015, 2019]]},
+    }
+    bilateral = {
+        "option_id": "provider:bilateral",
+        "label": "bilateral",
+        "binding": {"kind": "provider", "option": "bilateral"},
+        "availability": {"status": "available"},
+    }
+    choice = {"axis": "provider", "active": "provider:bilateral"}
+    resolved: dict = {"scope_choices": {"choices": [choice | {"options": [bilateral, inclusive]}]}}
+    if stamp is not None:
+        resolved["coverage_stamp"] = stamp
+    spec = {"spec_id": "spec_" + "1" * 32, "resolved": resolved}
+    v1 = {"kind": "resolution", "parts": [{"status": "definite", "spec": spec}]}
+    alternatives = [
+        {"relation": "scope", "axis": "provider", "label": "bilateral"}
+        | {"id": "provider:bilateral", "active": True, "available": True},
+        {"relation": "scope", "axis": "provider", "label": "bilateral and imputed multilateral"}
+        | {"id": "provider:inclusive", "active": False, "available": False, "reason": reason},
+    ]
+    part = {"index": 0, "status": "definite", "alternatives": alternatives}
+    part["dataset"] = {"id": spec["spec_id"], "href": f"/v2/datasets/{spec['spec_id']}"}
+    return v1, {"status": "definite", "parts": [part]}
+
+
+@pytest.mark.parametrize(
+    ("another", "stamp", "reason", "approved"),
+    [
+        (True, _RECORDED_STAMP, "provider_not_offered", True),
+        (True, None, "option_not_covered", True),
+        (False, _IN_HAND, "provider_not_offered", False),
+        (True, _IN_HAND, "provider_not_offered", False),
+        (None, _RECORDED_STAMP, "provider_not_offered", False),
+        (True, _RECORDED_STAMP, "basis_not_published", False),
+    ],
+    ids=[
+        "another-release-stamped-part",
+        "another-release-unstamped-part",
+        "run-states-same-release",
+        "stamped-part-contradicts-the-run",
+        "run-states-nothing",
+        "not-a-coverage-reason",
+    ],
+)
+def test_an_option_refused_for_coverage_is_approved_only_over_another_release(
+    another: bool | None, stamp: str | None, reason: str, approved: bool
+):
+    from scripts.replay_v1_v2 import RunRelease, projecting_over
+
+    pair = _refused_option_pair(reason, stamp)
+    if another is None:
+        judged = judge(*pair, load_approved())
+    else:
+        with projecting_over(RunRelease(stamp=_IN_HAND, another=another)):
+            judged = judge(*pair, load_approved())
+    assert ("option_refused_on_another_release" in judged.entries) is approved
+    assert (judged.verdict == "approved") is approved, judged.unapproved
+
+
+def _bank_metadata(*stamps: str | None) -> dict:
+    parts = [
+        {"status": "definite", "spec": {"resolved": {"coverage_stamp": stamp}}} for stamp in stamps
+    ]
+    return {"answers": {"dq-1": {"answer": {"kind": "resolution", "parts": parts}}}}
+
+
+@pytest.mark.parametrize(
+    ("stamps", "holds"),
+    [
+        ((_IN_HAND, None, _IN_HAND), True),
+        ((_IN_HAND, _RECORDED_STAMP), False),
+    ],
+    ids=["every-stamp-in-hand", "a-stamp-from-another-release"],
+)
+def test_a_bank_replay_states_its_own_release_and_refuses_when_a_part_says_otherwise(
+    stamps: tuple[str | None, ...], holds: bool, monkeypatch: pytest.MonkeyPatch
+):
+    import scripts.replay_v1_v2 as replay
+
+    monkeypatch.setattr(replay, "coverage_in_hand", lambda: _IN_HAND)
+    if holds:
+        assert replay.bank_release(_bank_metadata(*stamps)) == replay.RunRelease(_IN_HAND, False)
+    else:
+        with pytest.raises(replay.ReleaseStatementError):
+            replay.bank_release(_bank_metadata(*stamps))
+
+
+def test_a_run_with_no_release_bound_states_no_release(monkeypatch: pytest.MonkeyPatch):
+    import scripts.replay_v1_v2 as replay
+
+    monkeypatch.setattr(replay, "coverage_in_hand", lambda: None)
+    with pytest.raises(replay.ReleaseStatementError):
+        replay.stated_release(another=True, recorded=())
