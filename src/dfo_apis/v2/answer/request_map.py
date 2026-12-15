@@ -2,8 +2,9 @@
 route 4 body.
 
 A `question` body is the raw-text door. A `parts` body is the parsed door, one v2 part to
-one `ParsedPart`, field by field (`PART_FIELDS`). A `base` body names a stored
-definition, which route 4 serves itself (`BaseRequest`).
+one `ParsedPart`, field by field (`PART_FIELDS`), and its `context` to the `ParsedInput`
+fields v1's parsed door reads the conversation from (`INPUT_FIELDS`). A `base` body names a
+stored definition, which route 4 serves itself (`BaseRequest`).
 
 `ask_body` is the inverse: a v1 re-ask, the one-part `ParsedInput` of a `NoDataOption` or
 a raw-text query, becomes the body of `POST /v2/search/resolve` that asks the same
@@ -67,12 +68,12 @@ ENTITY_FIELDS: Mapping[str, str] = {
 }
 """Every `ParsedEntity` field and the v2 entity row member that carries it."""
 
-UNSTATED_INPUT_FIELDS: Mapping[str, str] = {
+INPUT_FIELDS: Mapping[str, str] = {
     "raw_query": "set from the part texts joined (question_text); echo only",
-    "user_message": "no v2 member; a re-ask that sets it raises NotAskable",
-    "carried_entries": "no v2 member; a re-ask that sets it raises NotAskable",
+    "user_message": "context.user_message",
+    "carried_entries": "context.carried_entries, each entry as v1's scope Entry",
 }
-"""The `ParsedInput` fields outside the parts, and what v2 does with each."""
+"""The `ParsedInput` fields outside the parts, and the v2 member that carries each."""
 
 _ROLE_TEXT: Mapping[str, str | None] = {
     "provider": "from",
@@ -136,10 +137,12 @@ def to_resolve_request(body: Mapping[str, Any]) -> ResolveRequest | BaseRequest:
     parts = body["parts"]
     if len(parts) > PARSED_MAX_PARTS:
         raise RequestInvalid(f"a request holds at most {PARSED_MAX_PARTS} parts", pointer="/parts")
-    parsed = ParsedInput(
-        parts=[_parsed_part(part, pointer=f"/parts/{i}") for i, part in enumerate(parts)],
-        raw_query=question_text(parts),
-    )
+    data = {
+        "parts": [_parsed_part(part, pointer=f"/parts/{i}") for i, part in enumerate(parts)],
+        "raw_query": question_text(parts),
+        **body.get("context", {}),
+    }
+    parsed = _validated(ParsedInput, data, pointer="/context")
     return ResolveRequest(input=parsed, response_options=options)
 
 
@@ -152,18 +155,20 @@ def ask_body(request: ParsedInput | RawTextInput) -> dict[str, Any]:
     """The route 4 body that asks `request`, a v1 re-ask.
 
     Raises:
-        NotAskable: the re-ask states something no v2 member states (`ENTITY_FIELDS`,
-            `UNSTATED_INPUT_FIELDS`).
+        NotAskable: the re-ask states something no v2 member states (`ENTITY_FIELDS`).
     """
     if isinstance(request, RawTextInput):
         return {"question": request.query}
-    for field in ("user_message", "carried_entries"):
-        if getattr(request, field) is not None:
-            raise NotAskable(f"a re-ask with {field} has no route 4 body")
-    return {"parts": [_v2_part(part) for part in request.parts]}
+    body: dict[str, Any] = {"parts": [_v2_part(part) for part in request.parts]}
+    context = request.model_dump(
+        mode="json", include={"user_message", "carried_entries"}, exclude_none=True
+    )
+    if context:
+        body["context"] = context
+    return body
 
 
-def _validated[M: (RawTextInput, ParsedPart)](
+def _validated[M: (RawTextInput, ParsedPart, ParsedInput)](
     model: type[M], data: Mapping[str, Any], *, pointer: str
 ) -> M:
     try:
@@ -325,10 +330,10 @@ def _v2_step(operation: Operation) -> dict[str, Any]:
 
 __all__ = [
     "ENTITY_FIELDS",
+    "INPUT_FIELDS",
     "MAX_QUESTION_CHARS",
     "PART_FIELDS",
     "PART_TEXT_SEPARATOR",
-    "UNSTATED_INPUT_FIELDS",
     "BaseRequest",
     "NotAskable",
     "RequestInvalid",

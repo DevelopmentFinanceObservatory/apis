@@ -328,7 +328,7 @@ def test_a_re_ask_no_route_4_body_states_is_left_out() -> None:
     wire = response.model_dump(mode="json", exclude_none=True)
     options = wire["parts"][0]["no_data"]["options"]
     assert len(options) > 1
-    options[0]["data_query"]["user_message"] = "and only the latest year"
+    options[0]["data_query"]["parts"][0]["open_roles"] = ["partner"]
     answer = project(Resolution.model_validate(wire), context=CONTEXT)
     assert schema_errors(answer) == []
     (part,) = answer["parts"]

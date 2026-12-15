@@ -98,7 +98,7 @@ def quickstart(r: Replay) -> str | None:
     url = f"{r.base}/v2/datasets/{sid}/versions?format=csv"
     code, text, _ = curl(["-L", "-H", "Content-Type: application/json", "-d", "{}", url])
     r.check(
-        code == 200 and "301250000" in text and text.startswith("period,provider"),
+        code == 200 and "301250000" in text and text.startswith("stat_var,financingProvider"),
         f"curl -L -d '{{}}' -> {code}, the CSV with 301250000",
     )
     code, text, _ = curl(

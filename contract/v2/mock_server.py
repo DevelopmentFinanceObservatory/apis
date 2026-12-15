@@ -359,10 +359,10 @@ def frame_rows(entry: dict) -> list[dict]:
 def csv_text(entry: dict) -> str:
     if entry.get("csv"):
         return entry["csv"]
-    lines = ["period,series,unit,value,source"]
+    lines = ["series,time_period,value,unit,provenance"]
     for row in frame_rows(entry):
         label = '"' + row["series"].replace('"', '""') + '"'
-        lines.append(f"{row['period']},{label},{entry['unit']},{row['value']},{entry['source']}")
+        lines.append(f"{label},{row['period']},{row['value']},{entry['unit']},{entry['source']}")
     return "\n".join(lines) + "\n"
 
 
@@ -386,8 +386,8 @@ def file_bytes(world: World, vid: str, entry: dict, fmt: str) -> bytes:
 
         table = pa.table(
             {
-                "period": [r["period"] for r in rows],
                 "series": [r["series"] for r in rows],
+                "time_period": [r["period"] for r in rows],
                 "value": [float(r["value"]) for r in rows],
             }
         )
@@ -399,9 +399,9 @@ def file_bytes(world: World, vid: str, entry: dict, fmt: str) -> bytes:
 
         book = Workbook()
         sheet = book.active
-        sheet.append(["period", "series", "unit", "value", "source"])
+        sheet.append(["series", "time_period", "value", "unit", "provenance"])
         for r in rows:
-            sheet.append([r["period"], r["series"], entry["unit"], r["value"], entry["source"]])
+            sheet.append([r["series"], r["period"], r["value"], entry["unit"], entry["source"]])
         buf = io.BytesIO()
         book.save(buf)
         data = buf.getvalue()

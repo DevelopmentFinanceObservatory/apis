@@ -513,8 +513,15 @@ def test_quickstart_csv_uses_the_resolved_dataset_and_follows_both_redirects():
     ]
     assert response.headers["content-type"].startswith("text/csv")
     assert response.text.splitlines() == [
-        "period,provider,provider_id,provider_code,provider_kind,recipient,recipient_id,recipient_code,recipient_kind,measure,unit,value,source",
-        "2022,Germany,country/DEU,5,party,Kenya,country/KEN,KEN,party,Official development assistance,USD current,301250000,OECD DAC2a",
+        "stat_var,financingProvider,financingRecipient,time_period,value,unit,"
+        "measurementMethod,provenance,status,"
+        "financingProvider_label,financingProvider_code,financingProvider_party_kind,"
+        "financingProvider_type,financingProvider_party_class,financingProvider_party_whole,"
+        "financingRecipient_label,financingRecipient_code,financingRecipient_party_kind,"
+        "financingRecipient_type,financingRecipient_party_class,financingRecipient_party_whole",
+        "dcid:Amount_FinancialFlow_Disbursement_DAC2aAidType206_Nominal,country/DEU,country/KEN,"
+        "2022,301250000.0,USD,,provenance/OECDDAC2A,,"
+        "Germany,5,party,Country,official,false,Kenya,KEN,party,Country,official,false",
     ]
 
 

@@ -5818,6 +5818,9 @@
          "$ref": "#/components/schemas/AnswerPartRequest"
         }
        },
+       "context": {
+        "$ref": "#/components/schemas/AnswerContext"
+       },
        "skip_cache": {
         "$ref": "#/components/schemas/SkipCacheRequest"
        }
@@ -5839,6 +5842,124 @@
       }
      }
     ]
+   },
+   "AnswerContext": {
+    "type": "object",
+    "additionalProperties": false,
+    "description": "The conversation the parts are asked in. The engine reads it as the parsed door of /v1/search/resolve reads the same members.",
+    "properties": {
+     "user_message": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 4000,
+      "description": "The user's own message for the turn, as written. On a body of one part, the scope words it states, such as bilateral, excluding multilateral, net, gross, grant equivalent or commitments, become explicit scope entries and total a total intent, read in place of the part's text. A body of several parts reads each part's own text. Absent reads the part's text."
+     },
+     "carried_entries": {
+      "type": "array",
+      "maxItems": 16,
+      "description": "The scope entries the conversation settled earlier, oldest first. Each attaches to the parts that settle its axis, and an entry made for a concept only to a part asking for that concept. An entry the message states on the same axis wins, and a part leaves out an entry it cannot take.",
+      "items": {
+       "$ref": "#/components/schemas/CarriedEntry"
+      }
+     }
+    }
+   },
+   "CarriedEntry": {
+    "type": "object",
+    "additionalProperties": false,
+    "required": [
+     "axis",
+     "option_id",
+     "provenance",
+     "origin"
+    ],
+    "properties": {
+     "axis": {
+      "type": "string",
+      "enum": [
+       "sector",
+       "region",
+       "measure_basis",
+       "provider",
+       "donor",
+       "recipient"
+      ],
+      "description": "The axis the entry settles."
+     },
+     "option_id": {
+      "type": "string",
+      "maxLength": 128,
+      "pattern": "^(sector|region|measure_basis|provider|donor|recipient):[A-Za-z0-9_+]+$",
+      "description": "The option asked for. Its prefix is the axis."
+     },
+     "provenance": {
+      "type": "string",
+      "enum": [
+       "carried"
+      ]
+     },
+     "concept": {
+      "type": "string",
+      "maxLength": 64,
+      "description": "The concept the entry was made for, such as health, so it attaches only to a part asking for that concept. Absent when the axis has no concept."
+     },
+     "origin": {
+      "description": "Where the entry was read or switched.",
+      "oneOf": [
+       {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+         "kind",
+         "text",
+         "start",
+         "end"
+        ],
+        "properties": {
+         "kind": {
+          "type": "string",
+          "const": "text"
+         },
+         "text": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 256,
+          "description": "The words",
+          "as written.": null
+         },
+         "start": {
+          "type": "integer",
+          "minimum": 0
+         },
+         "end": {
+          "type": "integer",
+          "minimum": 0
+         }
+        }
+       },
+       {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+         "kind",
+         "choice_id"
+        ],
+        "properties": {
+         "kind": {
+          "type": "string",
+          "const": "choice"
+         },
+         "choice_id": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 256,
+          "description": "The scope choice the switch was made on."
+         }
+        }
+       }
+      ]
+     }
+    }
    },
    "AnswerPartRequest": {
     "type": "object",

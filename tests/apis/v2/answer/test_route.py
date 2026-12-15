@@ -58,6 +58,12 @@ PUBLISH = "publish-secret"
 PRINCIPAL_HEADER = "x-dfo-principal"
 SPEC_ID = re.compile(r"spec_[0-9a-f]{32}")
 _PANEL = dict(PANEL)
+_CARRIED = {
+    "axis": "measure_basis",
+    "option_id": "measure_basis:net",
+    "provenance": "carried",
+    "origin": {"kind": "text", "text": "net", "start": 0, "end": 3},
+}
 
 
 def _validator(schema: str):
@@ -627,6 +633,18 @@ def test_skip_cache_from_the_publish_principal_runs_uncached():
             {"parts": [{"text": "aid", "open_roles": ["provider", "recipient", "provider"]}]},
             "/parts/0/open_roles",
         ),
+        (
+            {"parts": [{"text": "aid"}], "context": {"user_message": "x" * 4001}},
+            "/context/user_message",
+        ),
+        (
+            {"parts": [{"text": "aid"}], "context": {"carried_entries": [_CARRIED] * 17}},
+            "/context/carried_entries",
+        ),
+        (
+            {"question": "q", "context": {"user_message": "aid"}},
+            "/context",
+        ),
     ],
     ids=[
         "route-on-parts",
@@ -637,6 +655,9 @@ def test_skip_cache_from_the_publish_principal_runs_uncached():
         "base-text",
         "long-step-phrase",
         "three-open-roles",
+        "long-user-message",
+        "seventeen-carried-entries",
+        "context-on-question",
     ],
 )
 @pytest.mark.parametrize("sse", [False, True], ids=["buffered", "stream"])
@@ -648,6 +669,34 @@ def test_a_body_outside_the_schema_answers_request_invalid_before_any_count(body
     assert (reply.json()["code"], reply.json()["pointer"]) == ("request_invalid", pointer)
     assert ledger.counted == []
     assert ledger.daily == {}
+
+
+def test_a_parts_body_context_reaches_the_engine_as_v1_states_it():
+    context = {"user_message": "bilateral aid to Kenya", "carried_entries": [_CARRIED]}
+    seen: list[ResolveRequest] = []
+
+    async def engine(request: ResolveRequest, **_: object) -> ResolveResponse:
+        seen.append(request)
+        return _PANEL["crs-001"]
+
+    with patch.object(route, "resolve_async", engine):
+        reply = asyncio.run(
+            call(
+                _app(_services(Definitions(), Ledger())),
+                {"parts": [{"text": "aid to Kenya"}], "context": context},
+            )
+        )
+    assert reply.status == 200
+    v1 = ResolveRequest.model_validate(
+        {"input": {"kind": "parsed", "parts": [{"variable_text": "aid to Kenya"}], **context}}
+    )
+    assert isinstance(v1.input, ParsedInput)
+    main = seen[0].input
+    assert isinstance(main, ParsedInput)
+    assert (main.user_message, main.carried_entries) == (
+        v1.input.user_message,
+        v1.input.carried_entries,
+    )
 
 
 def test_a_parts_body_with_no_model_call_counts_its_parts_when_emitted():
