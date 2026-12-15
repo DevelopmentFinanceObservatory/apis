@@ -2,8 +2,9 @@
 
 Search always mounts. `DFO_DATASETS_SURFACE`, `DFO_GRAPH_SURFACE`,
 `DFO_PRESENTATION_SURFACE`, and `DFO_SKILLS_SURFACE` gate the other surfaces.
-`DFO_V2_MOUNT_SERVICE`, `DFO_V2_MOUNT_DATASETS` and `DFO_V2_MOUNT_JOBS` each mount one `/v2`
-route group (`dfo_apis.v2`). With all three off, `/v2` is not served.
+`DFO_V2_MOUNT_SERVICE`, `DFO_V2_MOUNT_DATASETS`, `DFO_V2_MOUNT_JOBS` and `DFO_V2_MOUNT_SEARCH`
+each mount one `/v2` route group (`dfo_apis.v2`). With all four off, `/v2` is not served. The
+search group reads the `SearchDeps` the Search surface's lifespan sets in a `SearchDepsCell`.
 `build_presentation_surface` builds the Presentation surface for any app that composes it.
 Datasets requires `DATASET_STORE_RUNTIME_DB_USER` and Graph requires
 `GRAPH_DCP_BASE_URL`. Presentation requires its runtime database user and
@@ -31,7 +32,7 @@ from contextlib import asynccontextmanager
 from dataclasses import dataclass, replace
 from typing import TYPE_CHECKING
 
-from fastapi import FastAPI, Response
+from fastapi import FastAPI, Request, Response
 from pydantic import field_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
@@ -42,6 +43,7 @@ from dfo_data_tools.platform.telemetry.cloud_logging import log_event
 from dfo_data_tools.platform.web.app import Surface
 from dfo_data_tools.platform.web.app import create_app as platform_create_app
 from search.engine.app import search_surface
+from search.engine.deps import SearchDepsCell
 
 if TYPE_CHECKING:
     from dfo_apis.datasets.doors.computed.analysis import RunningAnalyses
@@ -74,6 +76,7 @@ class _SurfaceFlags(BaseSettings):
     v2_mount_service: bool = False
     v2_mount_datasets: bool = False
     v2_mount_jobs: bool = False
+    v2_mount_search: bool = False
 
     @field_validator(
         "datasets_surface",
@@ -88,6 +91,7 @@ class _SurfaceFlags(BaseSettings):
         "v2_mount_service",
         "v2_mount_datasets",
         "v2_mount_jobs",
+        "v2_mount_search",
         mode="before",
     )
     @classmethod
@@ -217,6 +221,7 @@ _V2_GROUP_FLAGS: tuple[tuple[str, str], ...] = (
     ("v2_mount_service", "service"),
     ("v2_mount_datasets", "datasets"),
     ("v2_mount_jobs", "jobs"),
+    ("v2_mount_search", "search"),
 )
 
 
@@ -243,10 +248,11 @@ def deployed_surfaces(
     *,
     datasets_settings: DatasetsBuildSettings | None = None,
     datasets: DatasetsLink | None = None,
+    search_deps: SearchDepsCell | None = None,
 ) -> list[Surface]:
     """Return enabled surfaces in mount order for `create_app()` to compose. The Datasets
     surface runs under `datasets_settings`, read from the environment when omitted, and shares
-    `datasets`, a new link when omitted."""
+    `datasets`, a new link when omitted. The Search surface's lifespan fills `search_deps`."""
     rate_cache = RateTableCache()
     flags = _SurfaceFlags()
     # Reserve the last minute of the startup probe for provisioning and required surfaces.
@@ -264,12 +270,26 @@ def deployed_surfaces(
             rate_cache=rate_cache,
             warm_before_ready=flags.warm_before_ready,
             warm_deadline=deadline,
+            stated_scope_admits=(
+                _publish_admits(datasets_settings) if flags.v2_mount_search else None
+            ),
+            deps_cell=search_deps,
         )
     ]
     surfaces.extend(
         gated.factory(shared) for gated in _GATED_SURFACES if getattr(flags, gated.flag)
     )
     return [_timed(surface) for surface in surfaces] if flags.startup_timings else surfaces
+
+
+def _publish_admits(settings: DatasetsBuildSettings | None) -> Callable[[Request], bool]:
+    """Whether a request carries the Datasets principal that grants `publish`, the one `ai`
+    sends, read from `settings` or the environment."""
+    from dfo_apis.datasets.admission.principals import Grant, Principals
+    from dfo_apis.datasets.runtime.config import DatasetsBuildSettings
+
+    principals = Principals.resolve(settings=settings or DatasetsBuildSettings.from_env())
+    return lambda request: Grant.publish in principals.parse(request).grants
 
 
 def _timed(surface: Surface) -> Surface:
@@ -332,31 +352,35 @@ def create_app() -> FastAPI:
 
         app = build_worker_app()
     else:
+        groups = v2_route_groups()
         settings: DatasetsBuildSettings | None = None
         link: DatasetsLink | None = None
+        search_deps = SearchDepsCell() if "search" in groups else None
         if flags.datasets_surface:
             from dfo_apis.datasets.runtime.config import DatasetsBuildSettings
 
             settings = DatasetsBuildSettings.from_env()
             link = datasets_link()
         app = platform_create_app(
-            deployed_surfaces(datasets_settings=settings, datasets=link),
+            deployed_surfaces(datasets_settings=settings, datasets=link, search_deps=search_deps),
             caller_settings=settings.caller if settings is not None else None,
             # One `DFO_CORS_ORIGINS` allowlist applies to every mounted surface.
             cors_origins=parse_cors_origins(),
             title="DFO APIs",
             version="1.0",
         )
-        if groups := v2_route_groups():
+        if groups:
             from dfo_apis.v2.mount import RouteGroup, build_v2_app, mount_v2
 
-            # The datasets and jobs groups read the Datasets surface's `Deps`, and route 8's
-            # `Origin` check reads the `DFO_CORS_ORIGINS` allow-list.
+            # The datasets and jobs groups read the Datasets surface's `Deps`, the search group
+            # Search's `SearchDeps`, and route 8's `Origin` check reads the `DFO_CORS_ORIGINS`
+            # allow-list.
             mount_v2(
                 app,
                 build_v2_app(
                     [RouteGroup(group) for group in groups],
                     datasets_deps=link.cell if link is not None else None,
+                    search_deps=search_deps,
                     allowed_origins=parse_cors_origins(),
                 ),
             )

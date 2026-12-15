@@ -325,6 +325,8 @@ def fold_address(
     leading zeros, then `::/` and the prefix, so `2001:db8::1` folds to `2001:db8:0:0::/64`, and
     `2001:db8:0:12ab::1` with `ipv6_prefix=56` to `2001:db8:0:1200::/56`.
     """
+    if not 0 < ipv6_prefix <= 64:
+        raise ValueError(f"ipv6_prefix {ipv6_prefix} is outside 1 to 64")
     if isinstance(address, ipaddress.IPv4Address):
         return str(address)
     if address.ipv4_mapped is not None:
@@ -376,7 +378,8 @@ def _principal_mismatch(settings: CallerSettings) -> CallerUnresolved:
 
 def resolve_caller(request: Request, settings: CallerSettings, *, ipv6_prefix: int = 64) -> Caller:
     """Name the caller of `request` for an limit. See the module docstring. A caller named by
-    its own address folds an IPv6 address to its block of `ipv6_prefix` bits (`fold_address`).
+    its own address has its IPv6 address folded to the block of `ipv6_prefix` bits; a key an
+    upstream names is taken as named.
 
     Raises:
         CallerHeaderInvalid: The caller principal matches, and `x-dfo-caller` is missing,

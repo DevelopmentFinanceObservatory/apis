@@ -1,0 +1,148 @@
+"""Doubles for route 7's tests: stored definitions behind a fake dataset store, and a model
+that fails when called."""
+
+from __future__ import annotations
+
+import json
+from collections.abc import Iterator, Mapping, Sequence
+from contextlib import contextmanager
+from types import SimpleNamespace
+from typing import Any, cast
+
+from dfo_spec_kit import identity
+
+from dfo_apis.stores.specs.reader import StoredDefinition
+
+
+def stored_definition(document: Mapping[str, Any]) -> StoredDefinition:
+    """The registry's record of the spec1 identity `document`, under the id it hashes to."""
+    projection = identity.build_projection(dict(document))
+    identity_bytes = json.dumps(projection, sort_keys=True).encode()
+    return StoredDefinition(
+        spec_id=identity.spec_id_from_value(projection),
+        schema_version=1,
+        identity=projection,
+        identity_bytes=identity_bytes,
+        identity_digest="sha256:test",
+        identity_version=str(document["identity_version"]),
+    )
+
+
+class _Transaction:
+    """Answers the registry reads `stored_dataset` and `read_stored_definitions` make, the
+    definition rows an answer writes (`definition_rows`), and the registration that promotes
+    one (`LiveSpecRegistry.register_definition`)."""
+
+    def __init__(self, store: StoredDatasets) -> None:
+        self._store = store
+
+    def execute(self, sql: str, params: Sequence[object] = ()) -> None:
+        if "INSERT INTO datasets.memo" in sql:
+            payloads = json.loads(str(params[1]))
+            for dataset_id, payload in payloads.items():
+                self._store.rows.setdefault(dataset_id, payload)
+            return
+        if "INSERT INTO datasets.spec_definition" in sql:
+            spec_id, schema_version, _ = params
+            registered = self._store.registered[str(spec_id)]
+            self._store.stored[str(spec_id)] = StoredDefinition(
+                spec_id=str(spec_id),
+                schema_version=int(cast(int, schema_version)),
+                identity=json.loads(registered["identity_bytes"]),
+                identity_bytes=registered["identity_bytes"],
+                identity_digest=registered["identity_digest"],
+                identity_version=registered["identity_version"],
+            )
+            return
+        raise AssertionError(f"route 7 writes nothing but a promotion: {sql}")
+
+    def fetch_one(self, sql: str, params: Sequence[object] = ()) -> Mapping[str, object] | None:
+        key = str(params[0]) if params else ""
+        if "FROM datasets.id_map" in sql:
+            new_id = self._store.id_map.get(key)
+            if new_id is None:
+                return None
+            return {"old_id": key, "new_id": new_id, "kind": "spec_v1", "support": "single"}
+        if "FROM datasets.memo" in sql:
+            row = self._store.rows.get(key)
+            return None if row is None else {"payload": json.dumps(row)}
+        if "INSERT INTO datasets.spec_registry" in sql:
+            if key in self._store.stored or key in self._store.registered:
+                return None
+            _, version, identity_bytes, digest, _ = params
+            self._store.registered[key] = {
+                "identity_version": version,
+                "identity_bytes": identity_bytes,
+                "identity_digest": digest,
+            }
+            return {"spec_id": key}
+        if "SELECT identity_bytes FROM datasets.spec_registry" in sql:
+            found = self._store.stored.get(key)
+            return None if found is None else {"identity_bytes": found.identity_bytes}
+        if "FROM datasets.identity_quarantine" in sql:
+            return {"?column?": 1} if str(params[1]) in self._store.quarantined else None
+        assert "identity_version FROM datasets.spec_registry" in sql, sql
+        found = self._store.stored.get(key)
+        return None if found is None else {"identity_version": found.identity_version}
+
+    def fetch_all(self, sql: str, params: Sequence[object] = ()) -> list[Mapping[str, object]]:
+        ids = [p for p in params if isinstance(p, str) and p.startswith("spec_")]
+        if "identity_quarantine" in sql:
+            return [{"subject_id": i} for i in ids if i in self._store.quarantined]
+        found = [self._store.stored[i] for i in ids if i in self._store.stored]
+        if "FROM datasets.spec_registry" in sql:
+            return [
+                {
+                    "spec_id": s.spec_id,
+                    "identity_bytes": s.identity_bytes,
+                    "identity_digest": s.identity_digest,
+                    "identity_version": s.identity_version,
+                }
+                for s in found
+            ]
+        assert "FROM datasets.spec_definition" in sql, sql
+        return [
+            {
+                "spec_id": s.spec_id,
+                "schema_version": s.schema_version,
+                "definition": {"identity": dict(s.identity)},
+            }
+            for s in found
+        ]
+
+
+class StoredDatasets:
+    """A dataset store holding `stored`, counting its transactions. `rows` holds the
+    definition rows written to it, by id. `id_map` maps old ids to their identity version 2
+    ids."""
+
+    def __init__(
+        self, stored: Mapping[str, StoredDefinition], *, quarantined: set[str] | None = None
+    ) -> None:
+        self.stored = dict(stored)
+        self.quarantined = quarantined or set()
+        self.rows: dict[str, dict[str, Any]] = {}
+        self.registered: dict[str, dict[str, Any]] = {}
+        self.id_map: dict[str, str] = {}
+        self.transactions = 0
+
+    @contextmanager
+    def transaction(self) -> Iterator[_Transaction]:
+        self.transactions += 1
+        yield _Transaction(self)
+
+    def runtime(self) -> Any:
+        """A stand-in for the Datasets runtime, with this store as its only member route 7
+        reads."""
+        return SimpleNamespace(store=self)
+
+
+class FailingLLM:
+    """A model that records each call and fails it."""
+
+    def __init__(self) -> None:
+        self.calls: list[str] = []
+
+    async def generate_structured(self, *, prompt: str, system: str, schema: type) -> Any:
+        self.calls.append(schema.__name__)
+        raise AssertionError(f"route 7 called the model for {schema.__name__}")
