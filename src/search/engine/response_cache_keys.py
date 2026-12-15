@@ -32,6 +32,8 @@ from dfo_apis.search.models.doors.request import (
 )
 from dfo_apis.search.models.doors.response import (
     RESOLVE_RESPONSE_ADAPTER,
+    ROW_IDENTITY,
+    ROW_IDENTITY_CONTEXT,
     NoDataPart,
     Part,
     ResolveResponse,
@@ -598,11 +600,12 @@ def part_memo_key(
 def to_entry(response: ResolveResponse) -> tuple[bytes, int]:
     """Encode a finished response of any kind and return its retained byte length.
 
-    The bytes include `kind`, so `from_entry` restores the same kind. The store
-    keeps these bytes. A parsed-dict size estimate would undercount
+    The bytes include `kind`, so `from_entry` restores the same kind, and each source
+    row's `identity` (`ROW_IDENTITY_CONTEXT`), so a restored row posts the identity it
+    minted. The store keeps these bytes. A parsed-dict size estimate would undercount
     memory by 2.65 to 2.75 times on recorded responses.
     """
-    encoded = response.model_dump_json().encode("utf-8")
+    encoded = response.model_dump_json(context=ROW_IDENTITY_CONTEXT).encode("utf-8")
     return encoded, len(encoded)
 
 
@@ -676,7 +679,8 @@ def to_bundle(events: Sequence[Event]) -> tuple[bytes, int]:
     """Encode a finished SSE stream from its `response` event to its `done` event.
 
     The bytes use the SSE surface (`serialize_sse`'s context and null rule), so a restored
-    event serialises to the frame the first run sent.
+    event serialises to the frame the first run sent, and keep each source row's
+    `identity` (`ROW_IDENTITY`), which that frame omits.
     """
     *streamed, done = events
     assert isinstance(done, DoneEvent)
@@ -684,7 +688,8 @@ def to_bundle(events: Sequence[Event]) -> tuple[bytes, int]:
         events=streamed,
         done=_StoredDone(warnings=done.warnings, late_departures=done.late_departures),
     )
-    encoded = bundle.model_dump_json(exclude_none=True, context={"surface": "sse"}).encode()
+    context = {"surface": "sse", ROW_IDENTITY: True}
+    encoded = bundle.model_dump_json(exclude_none=True, context=context).encode()
     return encoded, len(encoded)
 
 

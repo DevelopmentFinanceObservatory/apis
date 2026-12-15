@@ -25,7 +25,7 @@ from dfo_spec_kit import identity
 from dfo_spec_kit.identity import IdentityError
 
 from dfo_apis.stores.specs.definition import ROLES, public_definition
-from dfo_apis.stores.specs.runtime import engine_bytes
+from dfo_apis.stores.specs.runtime import registry_bytes
 
 SPEC1_PUBLIC_VERSION = 1
 """The public `identity_version` of a spec1 definition."""
@@ -39,12 +39,13 @@ _ALL_YEARS = {"kind": "all"}
 
 
 def public_of(identity_document: Mapping[str, Any]) -> dict[str, Any] | None:
-    """The public definition of an engine identity document at its identity version,
+    """The public definition of an identity document at its identity version,
     `identity_version` 1 for spec1 and 2 for identity version 2, or `None` for a document the
-    identity rules refuse."""
+    identity rules refuse. A version 2 document is engine-shaped or, as a wire identity
+    dumps it, already public (`runtime.registry_bytes` reads both)."""
     try:
         if identity_document.get("identity_version") == 2:
-            return json.loads(engine_bytes(identity_document))
+            return json.loads(registry_bytes(dict(identity_document)))
         definition = public_definition(identity.build_projection(dict(identity_document)))
     except (IdentityError, KeyError, TypeError):
         return None

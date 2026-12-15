@@ -19,12 +19,16 @@ from unittest.mock import patch
 
 import pytest
 from dfo_spec_kit import identity
+from pydantic import TypeAdapter
 
 from dfo_apis.datasets.identities.edit import apply_edit
 from dfo_apis.datasets.identities.import_v1 import Reference, import_v1
+from dfo_apis.search.models.doors.response import ROW_IDENTITY_CONTEXT, PartSource
+from dfo_apis.search.models.terms.identity import BaseIdentity, WireIdentity
 from dfo_apis.stores.specs import runtime
 from dfo_apis.stores.specs.reader import StoredDefinition
 from dfo_apis.stores.specs.v2 import Taxonomy, canonical_projection
+from dfo_apis.v2.answer import edits
 from dfo_apis.v2.answer.identity_entry import base_definition
 from dfo_apis.v2.mount import RouteGroup, build_v2_app
 from tests.apis.search.test_v2_dataset_options import (
@@ -169,3 +173,22 @@ def test_a_spec1_base_describes_on_the_version_1_path(rig: Rig):
     (part,) = answer["parts"]
     assert part["status"] == "definite"
     assert part["dataset"]["id"] == GERMANY_TO_GUATEMALA.spec_id
+
+
+def test_an_edit_reads_a_version_2_identity_in_its_engine_and_its_wire_form(
+    open_donor_v2: StoredDefinition,
+):
+    """A version 2 identity dumps engine-shaped from the engine and public on the wire
+    (`WireIdentity`), which the projection reads; both give the stored public definition.
+    A source row stored in the response cache keeps it through its public form."""
+    read = runtime.registry_projection(dict(open_donor_v2.identity), "2")
+    identity = BaseIdentity.model_validate(read)
+    engine = identity.model_dump(mode="json", exclude_none=True)
+    wire = TypeAdapter(WireIdentity).dump_python(identity, mode="json", exclude_none=True)
+    assert engine != wire
+    stored = json.loads(open_donor_v2.identity_bytes)
+    assert edits.public_of(engine) == edits.public_of(wire) == stored
+    row = PartSource(key="dataset/x", label="x", kind="equivalent", current=False, status="offered")
+    row = row.model_copy(update={"identity": identity})
+    cached = row.model_dump_json(context=ROW_IDENTITY_CONTEXT)
+    assert PartSource.model_validate_json(cached).identity == identity

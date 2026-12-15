@@ -75,8 +75,9 @@ posted one asking for the latest year reads the year its tables elect, as a comp
 
 A described dataset (`entry.describe.DescribeEntry`) takes the identity entry's promote with
 none of a fresh search's choices: its stored definition is read as stored
-(`_described_entry`), with no words, scope or origin, and its Spec is minted as that
-definition (`ResubmitIdentityPayload.minted_as`).
+(`_described_entry`), with no words or origin, and its Spec is minted as that definition
+(`ResubmitIdentityPayload.minted_as`). Its scope holds each axis on the option the
+definition holds and compiles to the definition (`_described_scope`).
 
 A part whose answer stands on less than a later request may read
 (`RegionResult.degraded`) marks the `DoneEvent` `degraded_leg`, as the parsed door does.
@@ -108,6 +109,7 @@ from dfo_apis.search.families.identity_edit import composite_table_identity
 from dfo_apis.search.families.values.measure_election import identity_dataset
 from dfo_apis.search.models.doors.request import (
     DatasetResubmitInput,
+    Operation,
     PartOrigin,
     ResubmitCandidatesEntry,
     ResubmitEntry,
@@ -247,7 +249,7 @@ class _Served:
     scope its scope entries compile to, the scope judging its record's stated entries where
     it posts none, the identity it answers, the origin it keeps and what it includes of its
     echoed `asked` where it is its origin (`_part_origin`). A described dataset
-    (`_described_entry`) has no entry, scope or origin."""
+    (`_described_entry`) has no entry or origin, and the scope it holds."""
 
     entry: ResubmitIdentityEntry | None
     scope: PartScope | None
@@ -319,12 +321,37 @@ def _served_entry(
     )
 
 
-def _described_entry(entry: DescribeEntry) -> _Served:
+def _described_entry(entry: DescribeEntry, *, coverage: CoverageSnapshot) -> _Served:
     """A described dataset as stored: its definition answered with no fresh search's choice
-    of containing total, bilateral line or latest window, no scope and no origin."""
+    of containing total, bilateral line or latest window, with the scope it holds
+    (`_described_scope`) and no origin."""
     return _Served(
-        entry=None, scope=None, stated=None, identity=entry.identity, origin=None, carried=None
+        entry=None,
+        scope=_described_scope(entry.identity, coverage=coverage),
+        stated=None,
+        identity=entry.identity,
+        origin=None,
+        carried=None,
     )
+
+
+def _described_scope(identity: BaseIdentity, *, coverage: CoverageSnapshot) -> PartScope:
+    """The scope of the stored definition `identity`, with the basis record it reads
+    (`basis.identity_basis_record`): each axis active on the option the definition holds,
+    compiled to the definition itself (`scope.build.build_part_scope` with `as_stored`), so a
+    dataset minted under an option other than its axis's first preference describes with that
+    option active. The part's facts are the definition's dataset alone: a describe posts no
+    operation, group or excluded source."""
+    basis = identity_basis_record(identity, get_index(), ())
+    built = build_part_scope(
+        base=identity,
+        entries=(),
+        records={} if basis is None else {"measure_basis": basis},
+        facts=_part_scope_facts(identity, coverage),
+        as_stored=True,
+    )
+    assert isinstance(built, PartScope), "a describe posts no entry to refuse"
+    return built
 
 
 def _excluded_sources(entry: ResubmitIdentityEntry | None) -> frozenset[str]:
@@ -416,19 +443,38 @@ def _response_warnings(regions: list[RegionResult]) -> list[Warning]:
 def _entry_scope_facts(entry: ResubmitIdentityEntry, coverage: CoverageSnapshot) -> ScopeFacts:
     """The facts `entry`'s scope is built over (`_compiled_scope`): the code index,
     `coverage`, and its operations, groups, dataset and excluded sources."""
-    dataset = identity_dataset(entry.identity)
     # The comprehension widens the posted role keys to `str`, which `dict()` cannot.
     groups: dict[str, EntityGroup] = {  # noqa: C416
         role: group for role, group in (entry.entity_groups or {}).items()
     }
+    return _part_scope_facts(
+        entry.identity,
+        coverage,
+        operations=tuple(entry.operations),
+        groups=groups,
+        excluded=frozenset(entry.excluded_sources),
+    )
+
+
+def _part_scope_facts(
+    identity: BaseIdentity,
+    coverage: CoverageSnapshot,
+    *,
+    operations: tuple[Operation, ...] = (),
+    groups: dict[str, EntityGroup] | None = None,
+    excluded: frozenset[str] = frozenset(),
+) -> ScopeFacts:
+    """The facts a scope of `identity` is built over: the code index, `coverage`, the
+    dataset `identity` reads, and the part's `operations`, `groups` and `excluded` sources."""
+    dataset = identity_dataset(identity)
     return ScopeFacts(
         index=get_index(),
         coverage=coverage,
         part=PartFacts(
-            operations=tuple(entry.operations),
-            entity_groups=groups,
+            operations=operations,
+            entity_groups=groups or {},
             datasets=() if dataset is None else (dataset,),
-            excluded=frozenset(entry.excluded_sources),
+            excluded=excluded,
         ),
     )
 
@@ -895,7 +941,7 @@ async def handle(
         memo's region for its payload or a fresh `resolve_spec_resubmit`."""
         started = now_ms()
         served = (
-            _described_entry(entry)
+            _described_entry(entry, coverage=params.coverage)
             if isinstance(entry, DescribeEntry)
             else _served_entry(entry, index=index, coverage=params.coverage)
         )
