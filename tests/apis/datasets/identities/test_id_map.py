@@ -1,0 +1,88 @@
+"""The reduction of a rehearsal's outcomes to bare-id mappings
+(`dfo_apis.datasets.identities.id_map.reduce_outcomes`)."""
+
+from __future__ import annotations
+
+import pytest
+
+from dfo_apis.datasets.identities.id_map import MappedId, reduce_outcomes
+from dfo_apis.datasets.identities.import_v1 import Reference
+
+_OLD = "spec_" + "a" * 32
+_OTHER_OLD = "spec_" + "b" * 32
+_NEW = "spec_" + "c" * 32
+_OTHER_NEW = "spec_" + "d" * 32
+
+
+def _ref(key: str, spec_id: str = _OLD, **options: object) -> Reference:
+    return Reference(key=key, spec_id=spec_id, definition=None, options=dict(options))
+
+
+def _publishable(candidate: str = _NEW, support: str = "single") -> dict[str, str]:
+    return {"status": "publishable", "support": support, "candidate": candidate}
+
+
+_HELD = {"status": "held", "reason": "no_family"}
+
+
+@pytest.mark.parametrize("support", ["single", "bytes_equal", "rows_equal"])
+def test_a_publishable_bare_id_maps_to_its_candidate_with_its_support(support):
+    reduction = reduce_outcomes(
+        [_ref("a"), _ref("b")],
+        {"a": _publishable(support=support), "b": _publishable(support=support)},
+    )
+
+    assert reduction.mapped == {_OLD: MappedId(new_id=_NEW, support=support)}
+    assert (reduction.held, reduction.ambiguous) == (frozenset(), frozenset())
+
+
+def test_a_held_reference_drops_its_old_id_and_leaves_the_others():
+    reduction = reduce_outcomes(
+        [_ref("a"), _ref("b"), _ref("c", _OTHER_OLD)],
+        {"a": _publishable(), "b": _HELD, "c": _publishable(_OTHER_NEW)},
+    )
+
+    assert reduction.mapped == {_OTHER_OLD: MappedId(new_id=_OTHER_NEW, support="single")}
+    assert reduction.held == {_OLD}
+
+
+@pytest.mark.parametrize(
+    "options",
+    [{"party_totals": False}, {"without_party_totals": True}, {"groupby": ["recipient"]}],
+    ids=["party-totals", "without-party-totals", "groupby"],
+)
+def test_a_reference_with_rendering_options_is_skipped(options):
+    # The rendered reference has no outcome, and its held or other target would otherwise
+    # drop the bare id.
+    reduction = reduce_outcomes([_ref("a"), _ref("rendered", **options)], {"a": _publishable()})
+
+    assert reduction.mapped == {_OLD: MappedId(new_id=_NEW, support="single")}
+
+
+def test_a_reference_whose_party_totals_option_is_the_default_is_bare():
+    reduction = reduce_outcomes(
+        [_ref("a"), _ref("b", without_party_totals=False)],
+        {"a": _publishable(), "b": _publishable(_OTHER_NEW)},
+    )
+
+    assert reduction.mapped == {}
+    assert reduction.ambiguous == {_OLD}
+
+
+def test_an_old_id_with_two_targets_maps_to_nothing():
+    reduction = reduce_outcomes(
+        [_ref("a"), _ref("b")], {"a": _publishable(), "b": _publishable(_OTHER_NEW)}
+    )
+
+    assert reduction.mapped == {}
+    assert reduction.ambiguous == {_OLD}
+
+
+def test_an_unknown_support_is_refused():
+    with pytest.raises(ValueError, match="unknown support"):
+        reduce_outcomes([_ref("a")], {"a": _publishable(support="graph_walk")})
+
+
+def test_a_bare_reference_without_an_outcome_is_refused():
+    with pytest.raises(KeyError):
+        reduce_outcomes([_ref("a")], {})

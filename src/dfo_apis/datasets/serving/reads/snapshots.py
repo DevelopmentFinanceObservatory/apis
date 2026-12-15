@@ -18,6 +18,8 @@ door joins before it answers, for at most `REFILL_OFFER_JOIN_SECONDS`. A reader 
 here alone gains them once the worker's refill stores them. Working artefacts expire 30 days
 after `stored_at`. Pinned artefacts are permanent. An empty servable listable-artefact set
 returns `artifact_expired`. Revocation returns `snapshot_revoked` before expiry is checked.
+A version the v1 records do not have answers from its `datasets.v2_version` row, its canonical
+Parquet and CSV listed as its files (`serving.builds.stored_v2`).
 
 Reads run on the surface's read executor (`dfo_apis.datasets.doors.deps`). Full capacity or
 shutdown returns retryable 503 `SnapshotBackpressure`. A broken executor logs and

@@ -2,19 +2,30 @@
 
 `request_version` runs, in order:
 
-1. The dataset must be registered (`spec_registry`), else `404 dataset_unknown` with `next`
-   naming `POST /v2/datasets`. For `rebuild=cv_...` the named version must have a row of this
-   dataset, else `404 dataset_unknown`, and a withdrawn or replaced one answers its `410`.
+1. An old id the id map has answers `308` to its identity version 2 dataset
+   (`known.registered_dataset`). Otherwise the dataset must be registered (`spec_registry`).
+   On a miss, a definition row an answer stored (`stores.database.definition_rows`) is
+   promoted (`promote_definition`, `stored_dataset`). Without one the request answers
+   `404 dataset_unknown` with `next` naming `POST /v2/datasets`. For `rebuild=cv_...` the
+   named version must have a row of this dataset, else `404 dataset_unknown`, and a withdrawn
+   or replaced one answers its `410`.
 2. Without `rebuild`, the dataset's latest version is served at once (`Served`) while the
-   dataset is not stale and the version has not expired.
-3. The estimate (`admission.sync_estimate`) of the dataset's served definition, read under the
-   request scope's release and catalogue. Over `CEILING_ROWS` or `CEILING_REQUESTS` answers
+   dataset is not stale and the version has not expired. A withdrawn or replaced latest version
+   answers its `410` while the dataset is not stale, expired or not. A stale dataset builds:
+   a takedown marks stale every dataset whose latest version it withdraws, and a build of the
+   same bytes is refused, clears the mark and answers that `410`
+   (`builds.publication.publish_version`), so each stale mark costs one build.
+3. The estimate (`admission.sync_estimate`) of the dataset's definition, read under the
+   request scope's release and catalogue as the build reads it (`v2_jobs.resolve_build_requests`).
+   A version 2 definition the build core cannot read answers `422 requested_option_unavailable`
+   (`engine_query.DefinitionNotBuildable`). Over `CEILING_ROWS` or `CEILING_REQUESTS` answers
    `422 too_many_rows` for every caller. Then an anonymous caller over `ANONYMOUS_ROWS` or
    `ANONYMOUS_REQUESTS`, or asking `priority=background`, answers `401 unauthenticated`. Both
    checks come before the request joins a job.
 4. Under the synchronous budget (`within_sync_budget`) and in the foreground, the build runs
    inline when this instance has a slot for the caller (`InlineSlots`). An anonymous caller that
-   finds none answers `503 capacity_exhausted`. Any other caller's build goes to the worker.
+   finds none joins the key's live job (`LiveJobStore.live_job`), and answers
+   `503 capacity_exhausted` when there is none. Any other caller's build goes to the worker.
 5. The job of the join key (`LiveJobStore.create_or_join`): the dataset, the mode (`latest`, or
    `rebuild:` the named `cv_`) and the build-rule revision. A request that would insert a worker
    job answers `429 rate_limited` once the caller has `CALLER_QUEUED_MAX` queued jobs, and one
@@ -33,29 +44,52 @@ from __future__ import annotations
 
 import asyncio
 import contextvars
+import json
 import logging
 import threading
 from dataclasses import dataclass
 from typing import Literal
 
+from dfo_spec_kit.identity import IDENTITY_VERSION as SPEC1
+from dfo_spec_kit.identity import IdentityError
+
 from dfo_apis.datasets.admission.admission import sync_estimate, within_sync_budget
-from dfo_apis.datasets.doors.minting.definition import (
-    classify_definition_exception,
-    resolve_spec_requests,
+from dfo_apis.datasets.doors.minting.definition import classify_definition_exception
+from dfo_apis.datasets.doors.worker.v2_jobs import (
+    job_problem,
+    not_buildable_problem,
+    resolve_build_requests,
+    run_build_job,
 )
-from dfo_apis.datasets.doors.worker.v2_jobs import run_build_job
 from dfo_apis.datasets.identities.adapter import identity_composite
+from dfo_apis.datasets.serving.builds.engine_query import (
+    DefinitionNotBuildable,
+    legacy_build_definition,
+)
 from dfo_apis.datasets.serving.operations.dispatch import (
     claim_and_dispatch_job,
     dispatch_job_if_due,
 )
 from dfo_apis.datasets.serving.operations.jobs import CallerQueueFull, Job, rebuild_mode
 from dfo_apis.datasets.serving.operations.store import OperationBacklogFull
-from dfo_apis.stores.database import v2_versions
+from dfo_apis.search.models.terms.vocab import SCHEMA_VERSION
+from dfo_apis.stores.database import definition_rows, v2_versions
+from dfo_apis.stores.database.errors import PoolTimeoutError
+from dfo_apis.stores.database.store import DatasetStore
 from dfo_apis.stores.database.v2_versions import Version
+from dfo_apis.stores.specs.errors import (
+    IdentityCollision,
+    IdentityQuarantined,
+    SpecIdMismatch,
+    SpecRegistryStoreError,
+    SpecRegistryUnavailable,
+)
+from dfo_apis.stores.specs.registry import LiveSpecRegistry, store_v2_definition
+from dfo_apis.stores.specs.runtime import enabled_rules, mint_version
+from dfo_apis.stores.specs.v2 import prepare_definition
 from dfo_apis.v2.callers import V2Caller
-from dfo_apis.v2.contract import code_rules
-from dfo_apis.v2.known import known_dataset
+from dfo_apis.v2.codes import DEFINITION_POST, stored_problem
+from dfo_apis.v2.known import KnownDataset, dataset_unknown, registered_dataset
 from dfo_apis.v2.problems import ProblemError
 from dfo_apis.v2.runtime import DatasetsRuntime
 from dfo_apis.v2.versions import version_problem, withdrawal_problem
@@ -89,37 +123,38 @@ class Building:
 
 
 def refusal_problem(exc: BaseException) -> ProblemError:
-    """The `/v2` problem for a refusal the build core raised, by its v1 classification. A code
-    the contract does not register answers `internal_error`."""
+    """The `/v2` problem for a refusal the build core raised: the body a failed job stores for
+    it (`doors.worker.v2_jobs.job_problem`), as `codes.stored_problem` renders it, so a
+    synchronous refusal and a failed job answer the same problem. A version 2 definition the
+    build core cannot read answers `not_buildable_problem`."""
+    if isinstance(exc, DefinitionNotBuildable):
+        return stored_problem(not_buildable_problem(exc))
     with bound_registry_endpoint("datasets.mint"):
         spec = classify_definition_exception(exc)
     if spec is None:
         raise exc
-    code = spec.code if spec.code in code_rules() else "internal_error"
-    return ProblemError(
-        code,
-        detail=spec.detail,
-        pointer=spec.pointer,
-        cause=spec.cause.code if spec.cause is not None else None,
-    )
+    return stored_problem(job_problem(spec))
 
 
 def _estimate(runtime: DatasetsRuntime, dataset_id: str) -> Estimate:
-    """The estimate of the dataset's served definition, as the build reads it
-    (`builds.build.build_and_publish`). Runs under the request scope."""
+    """The estimate of the dataset's definition, read as the build reads it
+    (`v2_jobs.resolve_build_requests`, `builds.build.build_and_publish`). Runs under the request
+    scope."""
     deps = runtime.definition_deps()
-    stored, requests = resolve_spec_requests(spec_id=dataset_id, deps=deps)
+    stored, requests = resolve_build_requests(dataset_id=dataset_id, deps=deps)
+    query = legacy_build_definition(stored)
     return sync_estimate(
         requests,
         index=deps.coverage.snapshot().index,
         member_concurrency=deps.member_concurrency,
-        composite=identity_composite(stored.identity, code_index=deps.code_index),
+        composite=identity_composite(query.identity, code_index=deps.code_index),
     )
 
 
 def admit(estimate: Estimate, *, caller: V2Caller, priority: Priority) -> None:
     """The contract ceilings, the anonymous cap and the anonymous background refusal, in that
-    order."""
+    order. The anonymous cap's `401` names `POST /v2/datasets` as its `next`, where a caller
+    stores a narrower definition."""
     if estimate.rows > CEILING_ROWS or estimate.requests > CEILING_REQUESTS:
         raise ProblemError(
             "too_many_rows",
@@ -136,8 +171,9 @@ def admit(estimate: Estimate, *, caller: V2Caller, priority: Priority) -> None:
             "unauthenticated",
             detail=(
                 f"A build over {ANONYMOUS_ROWS:,} rows or {ANONYMOUS_REQUESTS} source requests "
-                "needs a signed-in caller."
+                "needs a signed-in caller. Sign in, or post a narrower definition."
             ),
+            next_requests=[DEFINITION_POST],
         )
     if caller.anonymous and priority == "background":
         raise ProblemError("unauthenticated", detail="A background build needs a signed-in caller.")
@@ -185,6 +221,13 @@ def _job_for(
     if inline:
         slot = runtime.slots.try_acquire(caller.tier)
         if not slot and caller.anonymous:
+            live = runtime.job_store.live_job(
+                kind="build", dataset=dataset_id, mode=mode, build_rule=runtime.build_rule
+            )
+            if live is not None:
+                return claim_and_dispatch_job(
+                    live, job_store=runtime.job_store, task_client=runtime.task_client
+                )
             raise ProblemError(
                 "capacity_exhausted",
                 detail="Every build slot open to anonymous callers is busy.",
@@ -255,13 +298,113 @@ def _admitted_job(
         )
 
 
+def promote_definition(store: DatasetStore, dataset_id: str) -> str | None:
+    """Register the definition row of `dataset_id`, and return the identity version the
+    registry then records for it, or `None` when nothing is promoted.
+
+    A `spec1` row registers as the v1 mint door registers a definition
+    (`LiveSpecRegistry.register_definition`); its dataset row is written when a version of it
+    is published (`builds.publication`). A version 2 row registers and writes its dataset row
+    in one transaction (`registry.store_v2_definition`), and only while identity version 2 is
+    on. A row of another identity version, a version 2 row while identity version 2 is off,
+    and a row that does not hash to `dataset_id` promote nothing. Each registry write and the
+    dataset row insert when absent, so two concurrent promotions both succeed and write one
+    row of each.
+
+    Raises:
+        ProblemError: `409 identity_quarantined` for a quarantined id or one the registry holds
+            other bytes at, and a retryable `503 service_unavailable` when the registry or the
+            store does not answer.
+    """
+    try:
+        return _promote(store, dataset_id)
+    except (IdentityQuarantined, IdentityCollision):
+        raise quarantined(dataset_id) from None
+    except (SpecRegistryUnavailable, SpecRegistryStoreError, PoolTimeoutError):
+        raise ProblemError(
+            "service_unavailable",
+            detail="The dataset registry did not answer.",
+            retry_after=CAPACITY_RETRY_AFTER_SECONDS,
+        ) from None
+
+
+def _promote(store: DatasetStore, dataset_id: str) -> str | None:
+    with store.transaction() as tx:
+        row = definition_rows.read_definition_row(tx, dataset_id)
+    if row is None:
+        return None
+    if row.identity_version == SPEC1:
+        return _promote_spec1(store, dataset_id, row.definition)
+    if row.identity_version != 2 or mint_version() != 2:
+        return None
+    try:
+        _, canonical = prepare_definition(
+            row.definition, rules=enabled_rules(), supplied_id=dataset_id
+        )
+    except IdentityError as exc:
+        logger.warning("definition row of %s does not promote: %s", dataset_id, exc.category)
+        return None
+    with store.transaction() as tx:
+        stored = store_v2_definition(
+            tx, dataset_id=dataset_id, canonical=canonical, schema_version=SCHEMA_VERSION
+        )
+    if not stored:
+        # Quarantines the collision and raises it.
+        LiveSpecRegistry(store=store).register_definition(
+            identity_definition=json.loads(canonical),
+            schema_version=SCHEMA_VERSION,
+            supplied_spec_id=dataset_id,
+        )
+    return "2"
+
+
+def _promote_spec1(store: DatasetStore, dataset_id: str, definition: object) -> str | None:
+    try:
+        LiveSpecRegistry(store=store).register_definition(
+            identity_definition=definition,
+            schema_version=SCHEMA_VERSION,
+            supplied_spec_id=dataset_id,
+        )
+    except (SpecIdMismatch, IdentityError) as exc:
+        logger.warning("definition row of %s does not promote: %s", dataset_id, exc)
+        return None
+    return SPEC1
+
+
+def quarantined(dataset_id: str) -> ProblemError:
+    """The `409 identity_quarantined` problem for `dataset_id`."""
+    return ProblemError(
+        "identity_quarantined",
+        detail=f"Dataset {dataset_id} is quarantined after an identity collision.",
+    )
+
+
+def stored_dataset(store: DatasetStore, dataset_id: str) -> KnownDataset:
+    """The registered dataset `dataset_id`, promoting its definition row
+    (`promote_definition`) when the registry does not record it.
+
+    Raises:
+        ProblemError: `dataset_unknown` when neither the registry nor a promotable definition
+            row has the dataset.
+        DatasetMoved: the id map has `dataset_id`.
+    """
+    with store.transaction() as tx:
+        found = registered_dataset(tx, dataset_id)
+    if found is not None:
+        return found
+    identity_version = promote_definition(store, dataset_id)
+    if identity_version is None:
+        raise dataset_unknown(dataset_id)
+    return KnownDataset(id=dataset_id, identity_version=identity_version)
+
+
 def _stored_state(
     runtime: DatasetsRuntime, *, dataset_id: str, rebuild: str | None
 ) -> Served | Version | None:
     """Step 1 and 2: the served latest version, the version a rebuild names, or `None` when
     the request builds the latest version."""
+    stored_dataset(runtime.store, dataset_id)
     with runtime.store.transaction() as tx:
-        known_dataset(tx, dataset_id)
         if rebuild is not None:
             withdrawal = v2_versions.get_withdrawal(tx, rebuild)
             if withdrawal is not None:
@@ -271,7 +414,7 @@ def _stored_state(
                 raise ProblemError(
                     "dataset_unknown",
                     detail=f"Version {rebuild} of {dataset_id} is no longer stored.",
-                    next_requests=[{"method": "POST", "href": "/v2/datasets"}],
+                    next_requests=[DEFINITION_POST],
                 )
             return named
         dataset = v2_versions.get_dataset(tx, dataset_id)
@@ -322,6 +465,9 @@ __all__ = [
     "Building",
     "Served",
     "admit",
+    "promote_definition",
+    "quarantined",
     "refusal_problem",
     "request_version",
+    "stored_dataset",
 ]

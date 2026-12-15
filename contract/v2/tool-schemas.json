@@ -213,34 +213,138 @@
                     "type": "object",
                     "additionalProperties": false,
                     "required": [
-                      "measure"
+                      "variable"
                     ],
                     "properties": {
-                      "measure": {
+                      "variable": {
                         "type": "string",
-                        "description": "A Data Commons id. Contains slashes."
-                      },
-                      "slots": {
-                        "type": "object",
-                        "additionalProperties": {
-                          "type": [
-                            "string",
-                            "null"
-                          ]
-                        }
+                        "minLength": 1
                       }
                     }
                   },
                   {
                     "type": "object",
                     "additionalProperties": false,
-                    "required": [
-                      "variable"
+                    "anyOf": [
+                      {
+                        "required": [
+                          "measure"
+                        ]
+                      },
+                      {
+                        "required": [
+                          "population_type"
+                        ]
+                      },
+                      {
+                        "required": [
+                          "stat_type"
+                        ]
+                      },
+                      {
+                        "required": [
+                          "measurement_qualifier"
+                        ]
+                      },
+                      {
+                        "required": [
+                          "measurement_denominator"
+                        ]
+                      }
                     ],
                     "properties": {
-                      "variable": {
+                      "measure": {
                         "type": "string",
-                        "description": "A Data Commons id. Contains slashes."
+                        "minLength": 1
+                      },
+                      "population_type": {
+                        "type": "string",
+                        "minLength": 1
+                      },
+                      "stat_type": {
+                        "type": "string",
+                        "minLength": 1
+                      },
+                      "measurement_qualifier": {
+                        "type": "string",
+                        "minLength": 1
+                      },
+                      "measurement_denominator": {
+                        "oneOf": [
+                          {
+                            "type": "object",
+                            "required": [
+                              "ref"
+                            ],
+                            "additionalProperties": false,
+                            "properties": {
+                              "ref": {
+                                "type": "string",
+                                "minLength": 1
+                              }
+                            }
+                          },
+                          {
+                            "const": {
+                              "unresolved": true
+                            }
+                          }
+                        ]
+                      },
+                      "slots": {
+                        "type": "object",
+                        "maxProperties": 64,
+                        "additionalProperties": {
+                          "oneOf": [
+                            {
+                              "oneOf": [
+                                {
+                                  "type": "null"
+                                },
+                                {
+                                  "type": "string",
+                                  "minLength": 1
+                                },
+                                {
+                                  "type": "object",
+                                  "required": [
+                                    "set"
+                                  ],
+                                  "additionalProperties": false,
+                                  "properties": {
+                                    "set": {
+                                      "type": "array",
+                                      "minItems": 1,
+                                      "maxItems": 1024,
+                                      "items": {
+                                        "type": "string",
+                                        "minLength": 1
+                                      }
+                                    }
+                                  }
+                                }
+                              ]
+                            },
+                            {
+                              "const": {
+                                "absent": true
+                              }
+                            },
+                            {
+                              "type": "object",
+                              "required": [
+                                "exact"
+                              ],
+                              "additionalProperties": false,
+                              "properties": {
+                                "exact": {
+                                  "type": "string",
+                                  "minLength": 1
+                                }
+                              }
+                            }
+                          ]
+                        }
                       }
                     }
                   }
@@ -248,48 +352,96 @@
               },
               "roles": {
                 "type": "object",
-                "additionalProperties": false,
-                "description": "OR within a role, AND across roles (I-09).",
-                "properties": {
-                  "provider": {
-                    "type": "array",
-                    "items": {
-                      "type": "string",
-                      "description": "A Data Commons id. Contains slashes."
-                    }
-                  },
-                  "recipient": {
-                    "type": "array",
-                    "items": {
-                      "type": "string",
-                      "description": "A Data Commons id. Contains slashes."
-                    }
-                  },
-                  "place": {
-                    "type": "array",
-                    "items": {
-                      "type": "string",
-                      "description": "A Data Commons id. Contains slashes."
-                    }
+                "propertyNames": {
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 1024,
+                  "pattern": "^[^:\\s\\u0000-\\u001f\\u007f-\\u009f\\u00ad\\u0600-\\u0605\\u061c\\u06dd\\u070f\\u0890-\\u0891\\u08e2\\u180e\\u200b-\\u200f\\u202a-\\u202e\\u2060-\\u2064\\u2066-\\u206f\\ud800-\\udfff\\ufeff\\ufff9-\\ufffb𑂽𑃍𓐰-𓐿𛲠-𛲣𝅳-𝅺󠀁󠀠-󠁿]+(?![\\s\\S])",
+                  "not": {
+                    "enum": [
+                      "origin",
+                      "destination",
+                      "observationAbout"
+                    ]
+                  }
+                },
+                "maxProperties": 16,
+                "additionalProperties": {
+                  "type": "array",
+                  "minItems": 1,
+                  "maxItems": 1024,
+                  "items": {
+                    "type": "string",
+                    "minLength": 1
                   }
                 }
               },
               "open_roles": {
                 "type": "array",
-                "description": "One series per member with data.",
+                "maxItems": 16,
                 "items": {
-                  "type": "string"
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 1024,
+                  "pattern": "^[^:\\s\\u0000-\\u001f\\u007f-\\u009f\\u00ad\\u0600-\\u0605\\u061c\\u06dd\\u070f\\u0890-\\u0891\\u08e2\\u180e\\u200b-\\u200f\\u202a-\\u202e\\u2060-\\u2064\\u2066-\\u206f\\ud800-\\udfff\\ufeff\\ufff9-\\ufffb𑂽𑃍𓐰-𓐿𛲠-𛲣𝅳-𝅺󠀁󠀠-󠁿]+(?![\\s\\S])",
+                  "not": {
+                    "enum": [
+                      "origin",
+                      "destination",
+                      "observationAbout"
+                    ]
+                  }
                 }
               },
               "window": {
                 "type": "object",
-                "additionalProperties": false,
                 "required": [
                   "kind"
                 ],
+                "if": {
+                  "properties": {
+                    "kind": {
+                      "const": "range"
+                    }
+                  }
+                },
+                "then": {
+                  "anyOf": [
+                    {
+                      "required": [
+                        "from"
+                      ],
+                      "properties": {
+                        "from": {
+                          "type": "integer"
+                        }
+                      }
+                    },
+                    {
+                      "required": [
+                        "to"
+                      ],
+                      "properties": {
+                        "to": {
+                          "type": "integer"
+                        }
+                      }
+                    }
+                  ]
+                },
+                "else": {
+                  "properties": {
+                    "from": {
+                      "type": "null"
+                    },
+                    "to": {
+                      "type": "null"
+                    }
+                  }
+                },
+                "additionalProperties": false,
                 "properties": {
                   "kind": {
-                    "type": "string",
                     "enum": [
                       "all",
                       "latest",
@@ -309,20 +461,49 @@
                     ]
                   },
                   "include": {
-                    "type": "array"
+                    "type": "array",
+                    "items": {
+                      "enum": [
+                        "partial",
+                        "projected"
+                      ]
+                    }
                   }
                 }
               },
               "unit": {
                 "type": "object",
                 "additionalProperties": false,
-                "description": "base_year exactly when prices are constant (I-45).",
+                "required": [
+                  "currency",
+                  "prices"
+                ],
                 "properties": {
                   "currency": {
-                    "type": "string"
+                    "oneOf": [
+                      {
+                        "type": "string",
+                        "pattern": "^[A-Z]{3}$"
+                      },
+                      {
+                        "type": "object",
+                        "required": [
+                          "role"
+                        ],
+                        "additionalProperties": false,
+                        "properties": {
+                          "role": {
+                            "enum": [
+                              "provider",
+                              "recipient",
+                              "place"
+                            ]
+                          }
+                        }
+                      }
+                    ]
                   },
                   "prices": {
-                    "type": "string",
                     "enum": [
                       "current",
                       "constant"
@@ -331,25 +512,154 @@
                   "base_year": {
                     "type": "integer"
                   }
+                },
+                "if": {
+                  "properties": {
+                    "prices": {
+                      "const": "constant"
+                    }
+                  }
+                },
+                "then": {
+                  "required": [
+                    "base_year"
+                  ]
+                },
+                "else": {
+                  "not": {
+                    "required": [
+                      "base_year"
+                    ]
+                  }
                 }
               },
               "facets": {
                 "type": "object",
-                "description": "null is a binding (I-10).",
-                "additionalProperties": {
-                  "type": [
-                    "string",
-                    "null"
-                  ]
+                "additionalProperties": false,
+                "properties": {
+                  "provenance": {
+                    "oneOf": [
+                      {
+                        "type": "null"
+                      },
+                      {
+                        "type": "string",
+                        "minLength": 1
+                      },
+                      {
+                        "type": "object",
+                        "required": [
+                          "set"
+                        ],
+                        "additionalProperties": false,
+                        "properties": {
+                          "set": {
+                            "type": "array",
+                            "minItems": 1,
+                            "maxItems": 1024,
+                            "items": {
+                              "type": "string",
+                              "minLength": 1
+                            }
+                          }
+                        }
+                      }
+                    ]
+                  },
+                  "measurement_method": {
+                    "oneOf": [
+                      {
+                        "type": "null"
+                      },
+                      {
+                        "type": "string",
+                        "minLength": 1
+                      },
+                      {
+                        "type": "object",
+                        "required": [
+                          "set"
+                        ],
+                        "additionalProperties": false,
+                        "properties": {
+                          "set": {
+                            "type": "array",
+                            "minItems": 1,
+                            "maxItems": 1024,
+                            "items": {
+                              "type": "string",
+                              "minLength": 1
+                            }
+                          }
+                        }
+                      }
+                    ]
+                  },
+                  "unit": {
+                    "oneOf": [
+                      {
+                        "oneOf": [
+                          {
+                            "type": "null"
+                          },
+                          {
+                            "type": "string",
+                            "minLength": 1
+                          },
+                          {
+                            "type": "object",
+                            "required": [
+                              "set"
+                            ],
+                            "additionalProperties": false,
+                            "properties": {
+                              "set": {
+                                "type": "array",
+                                "minItems": 1,
+                                "maxItems": 1024,
+                                "items": {
+                                  "type": "string",
+                                  "minLength": 1
+                                }
+                              }
+                            }
+                          }
+                        ]
+                      },
+                      {
+                        "type": "object",
+                        "required": [
+                          "national_currency"
+                        ],
+                        "additionalProperties": false,
+                        "properties": {
+                          "national_currency": {
+                            "type": "object",
+                            "required": [
+                              "role"
+                            ],
+                            "additionalProperties": false,
+                            "properties": {
+                              "role": {
+                                "enum": [
+                                  "provider",
+                                  "recipient",
+                                  "place"
+                                ]
+                              }
+                            }
+                          }
+                        }
+                      }
+                    ]
+                  }
                 }
               },
               "party_totals": {
-                "type": "string",
                 "enum": [
-                  "kept",
-                  "left_out"
-                ],
-                "description": "Whether group-total rows on an open party role, such as a G7 row beside its members, are kept or left out. It changes the rows, so it belongs to the definition. It is stated and hashed in every canonical definition that has an open party role (provider or recipient), and dropped from the hash where none is open. Route 5 writes the default into a posted definition that omits it. The default is left_out. An invalid value answers 400 request_invalid."
+                  "left_out",
+                  "kept"
+                ]
               }
             }
           },
@@ -500,6 +810,7 @@
           "inputs",
           "steps"
         ],
+        "description": "An unversioned derive request. The stored definition also carries identity_version.",
         "properties": {
           "inputs": {
             "type": "object",
@@ -549,388 +860,448 @@
             "description": "Names for the datasets the steps read: a dataset id, or a dataset and a version for fixed data."
           },
           "steps": {
-            "type": "array",
-            "minItems": 1,
-            "maxItems": 20,
             "items": {
-              "discriminator": {
-                "propertyName": "op"
-              },
-              "description": "One step of a derive, split by op. Each op takes the required and optional arguments of the table in the contract design section 5, Dataset, and no others. Every step also names itself with as.",
               "oneOf": [
                 {
-                  "type": "object",
                   "additionalProperties": false,
-                  "required": [
-                    "as",
-                    "op",
-                    "input",
-                    "by"
-                  ],
-                  "description": "Rank entities identified by the input roles by their measured value at the selected period.",
                   "properties": {
                     "as": {
+                      "minLength": 1,
+                      "title": "As",
+                      "type": "string"
+                    },
+                    "input": {
+                      "minLength": 1,
+                      "title": "Input",
                       "type": "string"
                     },
                     "op": {
-                      "const": "rank"
-                    },
-                    "input": {
+                      "const": "rank",
+                      "title": "Op",
                       "type": "string"
                     },
                     "by": {
-                      "type": "string",
                       "const": "value",
-                      "description": "Rank by measured value. The input roles identify the entities."
+                      "title": "By",
+                      "type": "string"
                     },
                     "order": {
-                      "type": "string",
                       "enum": [
                         "asc",
                         "desc"
-                      ]
+                      ],
+                      "title": "Order",
+                      "type": "string"
                     },
                     "limit": {
-                      "type": "integer",
-                      "minimum": 1
+                      "minimum": 1,
+                      "title": "Limit",
+                      "type": "integer"
                     },
                     "period": {
-                      "description": "A period of a step. Relative periods resolve at build time and are recorded in resolved_periods.",
-                      "oneOf": [
+                      "anyOf": [
                         {
-                          "type": "string",
-                          "const": "latest"
+                          "const": "latest",
+                          "type": "string"
                         },
                         {
                           "type": "integer"
                         },
                         {
-                          "type": "object",
                           "additionalProperties": false,
+                          "properties": {
+                            "latest": {
+                              "maximum": 0,
+                              "title": "Latest",
+                              "type": "integer"
+                            }
+                          },
                           "required": [
                             "latest"
                           ],
-                          "properties": {
-                            "latest": {
-                              "type": "integer",
-                              "maximum": 0
-                            }
-                          }
+                          "title": "Latest",
+                          "type": "object"
                         },
                         {
-                          "type": "object",
                           "additionalProperties": false,
+                          "properties": {
+                            "last": {
+                              "minimum": 1,
+                              "title": "Last",
+                              "type": "integer"
+                            }
+                          },
                           "required": [
                             "last"
                           ],
-                          "properties": {
-                            "last": {
-                              "type": "integer",
-                              "minimum": 1
-                            }
-                          }
+                          "title": "Last",
+                          "type": "object"
                         }
-                      ]
+                      ],
+                      "title": "Period"
                     }
-                  }
-                },
-                {
-                  "type": "object",
-                  "additionalProperties": false,
+                  },
                   "required": [
                     "as",
-                    "op",
                     "input",
+                    "op",
                     "by"
                   ],
-                  "description": "One line per member of by, totalled over the other roles. A role at a level rolls its codes up to that level, and a sum that cannot be rolled up refuses 422 rollup_not_summable.",
+                  "title": "Rank",
+                  "type": "object"
+                },
+                {
+                  "additionalProperties": false,
                   "properties": {
                     "as": {
+                      "minLength": 1,
+                      "title": "As",
+                      "type": "string"
+                    },
+                    "input": {
+                      "minLength": 1,
+                      "title": "Input",
                       "type": "string"
                     },
                     "op": {
-                      "const": "aggregate"
-                    },
-                    "input": {
+                      "const": "aggregate",
+                      "title": "Op",
                       "type": "string"
                     },
                     "by": {
-                      "description": "Roles, or a role at a level of its code hierarchy, such as {\"role\":\"sector\",\"level\":1}.",
-                      "oneOf": [
+                      "anyOf": [
                         {
+                          "minLength": 1,
                           "type": "string"
                         },
                         {
-                          "type": "object",
                           "additionalProperties": false,
+                          "properties": {
+                            "role": {
+                              "minLength": 1,
+                              "title": "Role",
+                              "type": "string"
+                            },
+                            "level": {
+                              "minimum": 0,
+                              "title": "Level",
+                              "type": "integer"
+                            }
+                          },
                           "required": [
                             "role",
                             "level"
                           ],
-                          "properties": {
-                            "role": {
-                              "type": "string"
-                            },
-                            "level": {
-                              "type": "integer",
-                              "minimum": 0,
-                              "description": "A level of the role's code hierarchy."
-                            }
-                          }
+                          "title": "Level",
+                          "type": "object"
                         },
                         {
-                          "type": "array",
-                          "minItems": 1,
                           "items": {
-                            "oneOf": [
+                            "anyOf": [
                               {
+                                "minLength": 1,
                                 "type": "string"
                               },
                               {
-                                "type": "object",
                                 "additionalProperties": false,
+                                "properties": {
+                                  "role": {
+                                    "minLength": 1,
+                                    "title": "Role",
+                                    "type": "string"
+                                  },
+                                  "level": {
+                                    "minimum": 0,
+                                    "title": "Level",
+                                    "type": "integer"
+                                  }
+                                },
                                 "required": [
                                   "role",
                                   "level"
                                 ],
-                                "properties": {
-                                  "role": {
-                                    "type": "string"
-                                  },
-                                  "level": {
-                                    "type": "integer",
-                                    "minimum": 0,
-                                    "description": "A level of the role's code hierarchy."
-                                  }
-                                }
+                                "title": "Level",
+                                "type": "object"
                               }
                             ]
-                          }
+                          },
+                          "minItems": 1,
+                          "type": "array"
                         }
-                      ]
+                      ],
+                      "title": "By"
                     },
                     "operation": {
+                      "enum": [
+                        "sum",
+                        "mean",
+                        "max",
+                        "min"
+                      ],
+                      "title": "Operation",
                       "type": "string"
                     }
-                  }
-                },
-                {
-                  "type": "object",
-                  "additionalProperties": false,
+                  },
                   "required": [
                     "as",
-                    "op",
                     "input",
-                    "of"
+                    "op",
+                    "by"
                   ],
-                  "description": "input as a percentage of of, matched on by. Keys that match nothing refuse share_of_key_unmatched unless operation is quotient.",
+                  "title": "Aggregate",
+                  "type": "object"
+                },
+                {
+                  "additionalProperties": false,
                   "properties": {
                     "as": {
+                      "minLength": 1,
+                      "title": "As",
+                      "type": "string"
+                    },
+                    "input": {
+                      "minLength": 1,
+                      "title": "Input",
                       "type": "string"
                     },
                     "op": {
-                      "const": "share"
-                    },
-                    "input": {
+                      "const": "share",
+                      "title": "Op",
                       "type": "string"
                     },
                     "of": {
+                      "minLength": 1,
+                      "title": "Of",
                       "type": "string"
                     },
                     "by": {
+                      "minLength": 1,
+                      "title": "By",
                       "type": "string"
                     },
                     "operation": {
-                      "type": "string",
                       "enum": [
                         "share",
                         "quotient"
                       ],
-                      "default": "share"
+                      "title": "Operation",
+                      "type": "string"
                     }
-                  }
-                },
-                {
-                  "type": "object",
-                  "additionalProperties": false,
+                  },
                   "required": [
                     "as",
+                    "input",
                     "op",
-                    "input"
+                    "of"
                   ],
-                  "description": "One value per line of input, the change from from to to.",
+                  "title": "Share",
+                  "type": "object"
+                },
+                {
+                  "additionalProperties": false,
                   "properties": {
                     "as": {
+                      "minLength": 1,
+                      "title": "As",
+                      "type": "string"
+                    },
+                    "input": {
+                      "minLength": 1,
+                      "title": "Input",
                       "type": "string"
                     },
                     "op": {
-                      "const": "growth"
-                    },
-                    "input": {
+                      "const": "growth",
+                      "title": "Op",
                       "type": "string"
                     },
                     "period": {
-                      "type": "object",
                       "additionalProperties": false,
-                      "description": "First to latest by default.",
                       "properties": {
                         "from": {
-                          "oneOf": [
+                          "anyOf": [
                             {
-                              "type": "string",
-                              "const": "latest"
+                              "const": "latest",
+                              "type": "string"
                             },
                             {
                               "type": "integer"
                             },
                             {
-                              "type": "object",
                               "additionalProperties": false,
+                              "properties": {
+                                "latest": {
+                                  "maximum": 0,
+                                  "title": "Latest",
+                                  "type": "integer"
+                                }
+                              },
                               "required": [
                                 "latest"
                               ],
-                              "properties": {
-                                "latest": {
-                                  "type": "integer",
-                                  "maximum": 0
-                                }
-                              }
+                              "title": "Latest",
+                              "type": "object"
                             }
-                          ]
+                          ],
+                          "title": "From"
                         },
                         "to": {
-                          "oneOf": [
+                          "anyOf": [
                             {
-                              "type": "string",
-                              "const": "latest"
+                              "const": "latest",
+                              "type": "string"
                             },
                             {
                               "type": "integer"
                             },
                             {
-                              "type": "object",
                               "additionalProperties": false,
+                              "properties": {
+                                "latest": {
+                                  "maximum": 0,
+                                  "title": "Latest",
+                                  "type": "integer"
+                                }
+                              },
                               "required": [
                                 "latest"
                               ],
-                              "properties": {
-                                "latest": {
-                                  "type": "integer",
-                                  "maximum": 0
-                                }
-                              }
+                              "title": "Latest",
+                              "type": "object"
                             }
-                          ]
+                          ],
+                          "title": "To"
                         }
-                      }
+                      },
+                      "title": "Interval",
+                      "type": "object"
                     },
                     "operation": {
-                      "type": "string",
                       "enum": [
                         "difference",
                         "relative"
-                      ]
+                      ],
+                      "title": "Operation",
+                      "type": "string"
                     }
-                  }
-                },
-                {
-                  "type": "object",
-                  "additionalProperties": false,
+                  },
                   "required": [
                     "as",
-                    "op",
                     "input",
-                    "of"
+                    "op"
                   ],
-                  "description": "input less of, or the two added, period by period.",
+                  "title": "Growth",
+                  "type": "object"
+                },
+                {
+                  "additionalProperties": false,
                   "properties": {
                     "as": {
+                      "minLength": 1,
+                      "title": "As",
+                      "type": "string"
+                    },
+                    "input": {
+                      "minLength": 1,
+                      "title": "Input",
                       "type": "string"
                     },
                     "op": {
-                      "const": "compare"
-                    },
-                    "input": {
+                      "const": "compare",
+                      "title": "Op",
                       "type": "string"
                     },
                     "of": {
+                      "minLength": 1,
+                      "title": "Of",
                       "type": "string"
                     },
                     "operation": {
-                      "type": "string",
                       "enum": [
                         "difference",
                         "sum"
                       ],
-                      "default": "difference"
+                      "title": "Operation",
+                      "type": "string"
                     }
-                  }
-                },
-                {
-                  "type": "object",
-                  "additionalProperties": false,
+                  },
                   "required": [
                     "as",
-                    "op",
                     "input",
-                    "of",
-                    "by"
+                    "op",
+                    "of"
                   ],
-                  "description": "The rows of both, matched on the roles in by and the period.",
+                  "title": "Compare",
+                  "type": "object"
+                },
+                {
+                  "additionalProperties": false,
                   "properties": {
                     "as": {
+                      "minLength": 1,
+                      "title": "As",
+                      "type": "string"
+                    },
+                    "input": {
+                      "minLength": 1,
+                      "title": "Input",
                       "type": "string"
                     },
                     "op": {
-                      "const": "join"
-                    },
-                    "input": {
+                      "const": "join",
+                      "title": "Op",
                       "type": "string"
                     },
                     "of": {
+                      "minLength": 1,
+                      "title": "Of",
                       "type": "string"
                     },
                     "by": {
+                      "minLength": 1,
+                      "title": "By",
                       "type": "string"
                     }
-                  }
-                },
-                {
-                  "type": "object",
-                  "additionalProperties": false,
+                  },
                   "required": [
                     "as",
-                    "op",
                     "input",
-                    "where"
+                    "op",
+                    "of",
+                    "by"
                   ],
-                  "description": "The rows of input that meet where. in keeps the listed codes.",
+                  "title": "Join",
+                  "type": "object"
+                },
+                {
+                  "additionalProperties": false,
                   "properties": {
                     "as": {
+                      "minLength": 1,
+                      "title": "As",
+                      "type": "string"
+                    },
+                    "input": {
+                      "minLength": 1,
+                      "title": "Input",
                       "type": "string"
                     },
                     "op": {
-                      "const": "filter"
-                    },
-                    "input": {
+                      "const": "filter",
+                      "title": "Op",
                       "type": "string"
                     },
                     "where": {
-                      "oneOf": [
+                      "anyOf": [
                         {
-                          "type": "object",
                           "additionalProperties": false,
-                          "required": [
-                            "column",
-                            "comparison",
-                            "value"
-                          ],
                           "properties": {
                             "column": {
+                              "minLength": 1,
+                              "title": "Column",
                               "type": "string"
                             },
                             "comparison": {
-                              "type": "string",
                               "enum": [
                                 ">",
                                 ">=",
@@ -938,42 +1309,77 @@
                                 "<=",
                                 "=",
                                 "!="
-                              ]
+                              ],
+                              "title": "Comparison",
+                              "type": "string"
                             },
                             "value": {
-                              "type": [
-                                "string",
-                                "number"
-                              ]
+                              "anyOf": [
+                                {
+                                  "type": "string"
+                                },
+                                {
+                                  "type": "integer"
+                                },
+                                {
+                                  "type": "number"
+                                }
+                              ],
+                              "title": "Value"
                             }
-                          }
+                          },
+                          "required": [
+                            "column",
+                            "comparison",
+                            "value"
+                          ],
+                          "title": "Comparison",
+                          "type": "object"
                         },
                         {
-                          "type": "object",
                           "additionalProperties": false,
+                          "properties": {
+                            "column": {
+                              "minLength": 1,
+                              "title": "Column",
+                              "type": "string"
+                            },
+                            "in": {
+                              "items": {
+                                "minLength": 1,
+                                "type": "string"
+                              },
+                              "minItems": 1,
+                              "title": "In",
+                              "type": "array"
+                            }
+                          },
                           "required": [
                             "column",
                             "in"
                           ],
-                          "properties": {
-                            "column": {
-                              "type": "string"
-                            },
-                            "in": {
-                              "type": "array",
-                              "minItems": 1,
-                              "items": {
-                                "type": "string"
-                              }
-                            }
-                          }
+                          "title": "CodeSelection",
+                          "type": "object"
                         }
-                      ]
+                      ],
+                      "title": "Where"
                     }
-                  }
+                  },
+                  "required": [
+                    "as",
+                    "input",
+                    "op",
+                    "where"
+                  ],
+                  "title": "Filter",
+                  "type": "object"
                 }
               ]
             },
+            "maxItems": 20,
+            "minItems": 1,
+            "title": "Steps",
+            "type": "array",
             "description": "Steps in order, each named with `as`. A step has `op` and `input`, plus the arguments of its op."
           }
         }

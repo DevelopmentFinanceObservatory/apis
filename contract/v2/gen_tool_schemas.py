@@ -54,7 +54,9 @@ def inline(node: Any) -> Any:
 
 
 def inline_members(node: dict) -> dict:
-    return {k: inline(v) for k, v in node.items() if not k.startswith("x-")}
+    return {
+        k: inline(v) for k, v in node.items() if not k.startswith("x-") and k != "discriminator"
+    }
 
 
 def schema(name: str) -> dict:

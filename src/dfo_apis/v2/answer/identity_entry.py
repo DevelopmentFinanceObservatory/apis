@@ -12,8 +12,8 @@ from typing import Any
 
 from dfo_spec_kit import identity
 
-from dfo_apis.datasets.identities.definition import engine_definition, public_definition
 from dfo_apis.search.models.doors.request import ResubmitIdentityEntry
+from dfo_apis.stores.specs.definition import engine_definition, public_definition
 from dfo_apis.stores.specs.reader import StoredDefinition
 
 SPEC1_DEFINITION_VERSION = 1

@@ -100,8 +100,8 @@ def refused_answer(
         "status": "unsupported",
         "parts": [part],
     }
-    part_rows = rows.parts[0] if rows is not None and rows.parts else ()
-    return Projected(answer=answer, parts=(part_rows,), outside=())
+    part_rows = rows.parts[0] if rows is not None and rows.parts else {}
+    return Projected(answer=answer, parts=(part_rows,), outside={})
 
 
 def _refusal(code: str, detail: str, alternatives: Sequence[Mapping[str, Any]] = ()) -> dict:

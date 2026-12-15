@@ -607,15 +607,22 @@ def test_register_served_definition_maps_store_faults(exc: Exception, raised: ty
         )
 
 
-def test_registry_round_trips_identity_version_independently_of_schema():
+def test_registry_round_trips_identity_version_independently_of_schema(monkeypatch, request):
     import hashlib
     from typing import cast
 
     from dfo_spec_kit import identity
 
     from dfo_apis.stores.database.store import DatasetStore
+    from dfo_apis.stores.specs import runtime
     from dfo_apis.stores.specs.identity import RecomputedIdentity
 
+    taxonomy = runtime.Taxonomy(families=())
+    rules = runtime.IdentityRules(baseline=taxonomy, working=taxonomy, aliases={})
+    monkeypatch.setattr(runtime, "runtime_rules", lambda: rules)
+    monkeypatch.setenv("DFO_V2_IDENTITY", "true")
+    runtime.mint_version.cache_clear()
+    request.addfinalizer(runtime.mint_version.cache_clear)
     store = FakeDatasetStore()
     database = cast(DatasetStore, store)
     registry = LiveSpecRegistry(store=database)
@@ -636,12 +643,25 @@ def test_registry_round_trips_identity_version_independently_of_schema():
     inserted = registry.register_served_definition(
         served=served, schema_version=1, posted_spec_id=None
     )
+    store.state.spec_alias.append((old_id, served.spec_id))
+    assert reader.read_served_spec_ids(old_id) == (served.spec_id,)
+    assert reader.read_served_spec_ids(served.spec_id) == ()
     assert inserted.identity_version == "2"
     rows = reader.read_definitions([old_id, served.spec_id])
     assert rows[old_id].identity_version == "spec1"
     assert rows[old_id].schema_version == 2
     assert rows[served.spec_id] == inserted
     assert store.state.spec_registry[served.spec_id]["identity_version"] == "2"
+    assert recompute_identity(dict(inserted.identity)) == served
+    assert recompute_identity(dict(rows[old_id].identity)).spec_id == old_id
+    monkeypatch.delenv("DFO_V2_IDENTITY")
+    runtime.mint_version.cache_clear()
+    assert reader.read_definition(served.spec_id) is None
+    assert reader.read_served_spec_ids(old_id) == ()
+    assert reader.read_served_spec_ids(served.spec_id) is None
+    assert reader.read_definition(old_id) == rows[old_id]
+    with pytest.raises(identity.IdentityError, match="disabled"):
+        recompute_identity(dict(inserted.identity))
 
 
 @pytest.mark.parametrize("version", [None, True, 2.0, "2", "spec2", 3])

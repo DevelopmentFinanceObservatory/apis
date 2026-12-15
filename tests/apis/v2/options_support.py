@@ -7,7 +7,7 @@ import json
 from collections.abc import Iterator, Mapping, Sequence
 from contextlib import contextmanager
 from types import SimpleNamespace
-from typing import Any
+from typing import Any, cast
 
 from dfo_spec_kit import identity
 
@@ -29,25 +29,64 @@ def stored_definition(document: Mapping[str, Any]) -> StoredDefinition:
 
 
 class _Transaction:
-    """Answers the registry reads `known_dataset` and `read_stored_definitions` make."""
+    """Answers the registry reads `stored_dataset` and `read_stored_definitions` make, the
+    definition rows an answer writes (`definition_rows`), and the registration that promotes
+    one (`LiveSpecRegistry.register_definition`)."""
 
-    def __init__(self, stored: Mapping[str, StoredDefinition], quarantined: set[str]) -> None:
-        self._stored = stored
-        self._quarantined = quarantined
+    def __init__(self, store: StoredDatasets) -> None:
+        self._store = store
 
     def execute(self, sql: str, params: Sequence[object] = ()) -> None:
-        raise AssertionError(f"route 7 writes nothing: {sql}")
+        if "INSERT INTO datasets.memo" in sql:
+            payloads = json.loads(str(params[1]))
+            for dataset_id, payload in payloads.items():
+                self._store.rows.setdefault(dataset_id, payload)
+            return
+        if "INSERT INTO datasets.spec_definition" in sql:
+            spec_id, schema_version, _ = params
+            registered = self._store.registered[str(spec_id)]
+            self._store.stored[str(spec_id)] = StoredDefinition(
+                spec_id=str(spec_id),
+                schema_version=int(cast(int, schema_version)),
+                identity=json.loads(registered["identity_bytes"]),
+                identity_bytes=registered["identity_bytes"],
+                identity_digest=registered["identity_digest"],
+                identity_version=registered["identity_version"],
+            )
+            return
+        raise AssertionError(f"route 7 writes nothing but a promotion: {sql}")
 
     def fetch_one(self, sql: str, params: Sequence[object] = ()) -> Mapping[str, object] | None:
+        key = str(params[0]) if params else ""
+        if "FROM datasets.id_map" in sql:
+            return None
+        if "FROM datasets.memo" in sql:
+            row = self._store.rows.get(key)
+            return None if row is None else {"payload": json.dumps(row)}
+        if "INSERT INTO datasets.spec_registry" in sql:
+            if key in self._store.stored or key in self._store.registered:
+                return None
+            _, version, identity_bytes, digest, _ = params
+            self._store.registered[key] = {
+                "identity_version": version,
+                "identity_bytes": identity_bytes,
+                "identity_digest": digest,
+            }
+            return {"spec_id": key}
+        if "SELECT identity_bytes FROM datasets.spec_registry" in sql:
+            found = self._store.stored.get(key)
+            return None if found is None else {"identity_bytes": found.identity_bytes}
+        if "FROM datasets.identity_quarantine" in sql:
+            return {"?column?": 1} if str(params[1]) in self._store.quarantined else None
         assert "identity_version FROM datasets.spec_registry" in sql, sql
-        found = self._stored.get(str(params[0]))
+        found = self._store.stored.get(key)
         return None if found is None else {"identity_version": found.identity_version}
 
     def fetch_all(self, sql: str, params: Sequence[object] = ()) -> list[Mapping[str, object]]:
         ids = [p for p in params if isinstance(p, str) and p.startswith("spec_")]
         if "identity_quarantine" in sql:
-            return [{"subject_id": i} for i in ids if i in self._quarantined]
-        found = [self._stored[i] for i in ids if i in self._stored]
+            return [{"subject_id": i} for i in ids if i in self._store.quarantined]
+        found = [self._store.stored[i] for i in ids if i in self._store.stored]
         if "FROM datasets.spec_registry" in sql:
             return [
                 {
@@ -70,19 +109,22 @@ class _Transaction:
 
 
 class StoredDatasets:
-    """A dataset store holding `stored`, counting its transactions."""
+    """A dataset store holding `stored`, counting its transactions. `rows` holds the
+    definition rows written to it, by id."""
 
     def __init__(
         self, stored: Mapping[str, StoredDefinition], *, quarantined: set[str] | None = None
     ) -> None:
         self.stored = dict(stored)
         self.quarantined = quarantined or set()
+        self.rows: dict[str, dict[str, Any]] = {}
+        self.registered: dict[str, dict[str, Any]] = {}
         self.transactions = 0
 
     @contextmanager
     def transaction(self) -> Iterator[_Transaction]:
         self.transactions += 1
-        yield _Transaction(self.stored, self.quarantined)
+        yield _Transaction(self)
 
     def runtime(self) -> Any:
         """A stand-in for the Datasets runtime, with this store as its only member route 7

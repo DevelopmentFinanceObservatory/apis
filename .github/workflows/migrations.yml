@@ -25,7 +25,6 @@ on:
       - src/dfo_apis/stores/database/**
       - tests/apis/stores/database/**
       - src/dfo_apis/stores/specs/**
-      - tests/apis/stores/specs/test_naming_live.py
       - tests/apis/search/test_durable_memo_live.py
       - src/dfo_apis/search/runtime/durable_memo.py
       - src/dfo_apis/stores/artifacts/**
@@ -75,7 +74,6 @@ on:
       - src/dfo_apis/stores/database/**
       - tests/apis/stores/database/**
       - src/dfo_apis/stores/specs/**
-      - tests/apis/stores/specs/test_naming_live.py
       - tests/apis/search/test_durable_memo_live.py
       - src/dfo_apis/search/runtime/durable_memo.py
       - src/dfo_apis/stores/artifacts/**
@@ -265,9 +263,19 @@ jobs:
                 )
                 FROM pg_tables
                 WHERE schemaname = 'datasets'
-                  AND tablename NOT IN ('dataset_store_schema_migrations', '_privilege_probe');")
+                  AND tablename NOT IN ('dataset_store_schema_migrations', '_privilege_probe', 'withdrawal');")
           echo "runtime role has SELECT/INSERT/UPDATE/DELETE on every granted table: $TABLE_DML"
           [ "$TABLE_DML" = "t" ] || [ -z "$TABLE_DML" ] || { echo "runtime role missing a DML privilege on a datasets table"; exit 1; }
+
+          # datasets.withdrawal keeps every row as written (1002): the runtime
+          # role inserts and reads it and may neither update nor delete.
+          WITHDRAWAL_PRIVS=$(psql -h localhost -U dataset_store_migrator -d datasets -t -A -v ON_ERROR_STOP=1 \
+            -c "SELECT has_table_privilege('runtime-placeholder@ci.dev', 'datasets.withdrawal', 'SELECT')
+                  AND has_table_privilege('runtime-placeholder@ci.dev', 'datasets.withdrawal', 'INSERT')
+                  AND NOT has_table_privilege('runtime-placeholder@ci.dev', 'datasets.withdrawal', 'UPDATE')
+                  AND NOT has_table_privilege('runtime-placeholder@ci.dev', 'datasets.withdrawal', 'DELETE');")
+          echo "runtime role reads and inserts withdrawals and cannot change them: $WITHDRAWAL_PRIVS"
+          [ "$WITHDRAWAL_PRIVS" = "t" ] || { echo "runtime role privileges on datasets.withdrawal differ from 1002"; exit 1; }
 
           SEQUENCE_PRIVS=$(psql -h localhost -U dataset_store_migrator -d datasets -t -A -v ON_ERROR_STOP=1 \
             -c "SELECT bool_and(
@@ -340,7 +348,7 @@ jobs:
       - name: Run the live-gated dataset_store suite against the ephemeral instance
         env:
           DFO_DATASET_STORE_LIVE_DSN: postgresql://dataset_store_migrator:ci-throwaway@localhost:5432/datasets
-        run: uv run pytest -q tests/apis/stores/database/test_answer_memo_live.py tests/apis/search/test_durable_memo_live.py tests/apis/stores/database/test_live.py tests/apis/stores/database/test_warning_formats_live.py tests/apis/maintenance/test_warning_backfill_live.py tests/apis/datasets/test_normalise_recipes_live.py tests/apis/datasets/serving/operations/test_move_facts_sweep_live.py tests/apis/stores/database/test_v2_versions_live.py tests/apis/datasets/serving/operations/test_jobs_live.py tests/apis/datasets/serving/builds/test_build_live.py tests/apis/datasets/serving/builds/test_build_crash_live.py tests/apis/datasets/serving/builds/test_keeping_live.py tests/apis/v2/test_versions_live.py tests/apis/stores/specs/test_naming_live.py tests/apis/v2/limits/test_ledger_live.py
+        run: uv run pytest -q tests/apis/stores/database/test_answer_memo_live.py tests/apis/stores/database/test_definition_rows_live.py tests/apis/search/test_durable_memo_live.py tests/apis/stores/database/test_live.py tests/apis/stores/database/test_warning_formats_live.py tests/apis/maintenance/test_warning_backfill_live.py tests/apis/datasets/test_normalise_recipes_live.py tests/apis/datasets/serving/operations/test_move_facts_sweep_live.py tests/apis/stores/database/test_v2_versions_live.py tests/apis/datasets/serving/operations/test_jobs_live.py tests/apis/datasets/serving/builds/test_build_live.py tests/apis/datasets/serving/builds/test_build_crash_live.py tests/apis/datasets/serving/builds/test_keeping_live.py tests/apis/v2/test_versions_live.py tests/apis/datasets/serving/builds/test_takedown_live.py tests/apis/v2/test_takedown_route_live.py tests/apis/v2/test_dataset_route_live.py tests/apis/maintenance/test_load_id_map_live.py tests/apis/datasets/serving/builds/test_later_files_live.py tests/apis/v2/limits/test_ledger_live.py
 
   presentation-migrations:
     # Proves presentation_store's own migrations apply forward against an

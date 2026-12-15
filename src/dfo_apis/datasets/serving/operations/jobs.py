@@ -19,8 +19,9 @@ progress write sets `lease_seconds` to the whole seconds since `claimed_at` plus
 `JOB_LEASE_SECONDS`, so the lease ends `JOB_LEASE_SECONDS` after the last progress write. Every
 v2 claim stores `final_delivery` FALSE. v1's lease, abandonment and backlog rules in
 `operations.store` therefore read a v2 row with no edit: its renewed lease is live, and a lapsed
-one is abandoned by a v1 poll or `fail_abandoned_operations` only once the operation deadline
-has passed, which leaves the lapse to `settle_lapsed` first.
+one is abandoned by `fail_abandoned_operations` only once the operation deadline has passed,
+which leaves the lapse to `settle_lapsed` first. v1's reads by id (`LiveOperationStore.get`)
+see v1 rows only, so the v1 operations route answers 404 for a `job_` id.
 
 A lapsed lease is lost progress of unknown cause. `settle_lapsed` counts the lapsed attempt in
 `oom_attempts` when its last progress write recorded a `memory_fraction` above
@@ -34,7 +35,19 @@ included, is a live row in the counts v1 takes. An inline insert is not refused 
 backlog, since it runs in the API. A worker insert for a caller is also refused
 (`CallerQueueFull`) once the caller has `CALLER_QUEUED_MAX` queued jobs, counted under the same
 lock. Only an insert counts against either cap: a request that joins a live job is never refused
-by them.
+by them. A queued job makes v1's move facts sweep yield (`foreground_waiting`) only at
+`foreground` priority.
+
+A file job prepares one file of a published version: kind `xlsx` or `bundle`, inserted
+`pending` by the publication transaction (`insert_file_jobs`) with the fingerprint
+`<cv>:<kind>` (`file_fingerprint`), so the join index admits one live row per version and
+kind and a repeat publication of the version finds it. Route 11 inserts one the same way
+(`insert_file_job`) for a file with no live job whose newest job, if any, failed with action
+`retry`. Its mode is `file:<cv>`. It has no
+caller and `background` priority, and v1's backlog count leaves it out (`store.live_at`), so
+it stays out of the caller cap, the backlog cap and `foreground_waiting`. The worker claims it,
+renews its lease and fences its writes exactly as a build's, and the recovery of a lapsed or
+lost row is the same.
 
 Every statement reads the store's clock as `operations.store` does (`_CLOCK`): the database's
 clock, or the instant a test store passes.
@@ -69,12 +82,17 @@ from dfo_apis.datasets.wire.refusals.store_errors import DatasetsStoreUnavailabl
 from dfo_apis.stores.database.store import DatasetStore, Transaction
 from dfo_data_tools.indexes.series_coverage.coverage_types import Estimate
 
-type JobKind = Literal["build"]
+type JobKind = Literal["build", "xlsx", "bundle"]
+type FileKind = Literal["xlsx", "bundle"]
 type JobStatus = Literal["queued", "running", "succeeded", "failed"]
 type JobPriority = Literal["foreground", "background"]
 type Clock = Callable[[], datetime]
 
 JOB_ID_PREFIX = "job_"
+
+# The files the worker prepares after publication, one file job each.
+FILE_KINDS: tuple[FileKind, ...] = ("xlsx", "bundle")
+FILE_MODE_PREFIX = "file:"
 
 # A claim's lease, renewed by every progress write to this many seconds past it.
 JOB_LEASE_SECONDS = 120
@@ -200,6 +218,19 @@ def job_fingerprint(*, kind: JobKind, dataset: str, mode: str, build_rule: str) 
     return hashlib.sha256(canonical.encode()).hexdigest()
 
 
+def ready_in(job: Job) -> int:
+    """The seconds a caller waits before asking again for what `job` makes: 3 once a worker
+    has claimed it, 8 while it is queued. Route 8's `ready_in` of a pending file, route 11's
+    `Retry-After` for it and a `202`'s `Retry-After` all read it. Provisional: no measurement
+    stands behind either figure yet."""
+    return 3 if job.state == "running" else 8
+
+
+def file_fingerprint(*, version_id: str, kind: FileKind) -> str:
+    """The join key of the file job that prepares `version_id`'s `kind` file."""
+    return f"{version_id}:{kind}"
+
+
 @dataclass(frozen=True)
 class Job:
     """One v2 job row.
@@ -242,6 +273,13 @@ class Job:
     @property
     def status(self) -> JobStatus:
         return _STATUS[self.state]
+
+    @property
+    def file_version(self) -> str | None:
+        """The `cv_` a file job prepares a file of, `None` for a build."""
+        if not self.mode.startswith(FILE_MODE_PREFIX):
+            return None
+        return self.mode.removeprefix(FILE_MODE_PREFIX)
 
     def lease_lapsed(self, now: datetime) -> bool:
         """Whether this is a `running` job whose lease ended before `now`."""
@@ -379,6 +417,76 @@ def fail_job(
     )
 
 
+def insert_file_jobs(
+    tx: Transaction, *, dataset: str, version_id: str, at: datetime | None = None
+) -> list[Job]:
+    """Inserts a `pending` file job for each of `FILE_KINDS` of `version_id`, inside the
+    publication transaction, and returns every live file job of the version: the ones this
+    call inserted and any a concurrent or earlier publication left live. `at` replaces the
+    database clock in tests."""
+    jobs: list[Job] = []
+    for kind in FILE_KINDS:
+        found = insert_file_job(tx, dataset=dataset, version_id=version_id, kind=kind, at=at)
+        if found is not None:
+            jobs.append(found)
+    return jobs
+
+
+def insert_file_job(
+    tx: Transaction,
+    *,
+    dataset: str,
+    version_id: str,
+    kind: FileKind,
+    at: datetime | None = None,
+) -> Job | None:
+    """Inserts a `pending` job for `version_id`'s `kind` file through the join index and
+    returns the version's live job of that kind: the one inserted, or the one already live,
+    which the index keeps the insert from duplicating. `None` only when a concurrent
+    transaction ended that live row between the insert and the read. `at` replaces the
+    database clock in tests."""
+    fingerprint = file_fingerprint(version_id=version_id, kind=kind)
+    identity = {"dataset": dataset, "mode": FILE_MODE_PREFIX + version_id, "build_rule": ""}
+    inserted = _fetch_job(
+        tx,
+        "INSERT INTO datasets.operation (id, kind, dataset, fingerprint, request_identity, "
+        "options, coverage_stamp, state, estimate_rows, estimate_requests, rows_written, "
+        "attempt_count, priority, created_at, updated_at, submitted_at) "
+        "SELECT %s, %s, %s, %s, %s, '{}'::jsonb, '', 'pending', 0, 0, 0, 0, 'background', "
+        f"{_NOW}, {_NOW}, {_NOW} FROM {_CLOCK} WHERE TRUE "
+        f"ON CONFLICT (dataset, fingerprint) WHERE {_JOIN_KEY} DO NOTHING "
+        f"RETURNING {_COLUMNS}, updated_at AS read_at",
+        (new_job_id(), kind, dataset, fingerprint, identity, _STATEMENT_CLOCK),
+        at,
+    )
+    return inserted or _fetch_job(
+        tx,
+        f"SELECT {_COLUMNS}, {_NOW} AS read_at FROM datasets.operation, {_CLOCK} "
+        f"WHERE dataset = %s AND fingerprint = %s AND {_JOIN_KEY}",
+        (_STATEMENT_CLOCK, dataset, fingerprint),
+        at,
+    )
+
+
+def file_jobs_of(tx: Transaction, *, dataset: str, version_id: str) -> dict[FileKind, Job]:
+    """The newest file job of each kind of `version_id`, by kind. A kind with no row is
+    left out."""
+    rows = tx.fetch_all(
+        f"SELECT {_COLUMNS}, {_NOW} AS read_at FROM datasets.operation, {_CLOCK} "
+        "WHERE dataset = %s AND fingerprint = ANY(%s) ORDER BY created_at, id",
+        (
+            None,
+            dataset,
+            [file_fingerprint(version_id=version_id, kind=kind) for kind in FILE_KINDS],
+        ),
+    )
+    newest: dict[FileKind, Job] = {}
+    for row in rows:
+        job = _job_from_row(row)
+        newest[cast(FileKind, job.kind)] = job
+    return newest
+
+
 class JobStore(Protocol):
     """What a job's runner and the worker route call on the store."""
 
@@ -460,7 +568,6 @@ class LiveJobStore:
         when `caller` already has `CALLER_QUEUED_MAX` queued jobs. A key whose last job
         failed out of memory within `OOM_REPEAT_WINDOW` returns that job."""
         fingerprint = job_fingerprint(kind=kind, dataset=dataset, mode=mode, build_rule=build_rule)
-        key = (dataset, fingerprint)
 
         # `_guarded` wraps every exception but `OperationBacklogFull`, so the caller cap's
         # refusal comes back as a value and is raised past it.
@@ -468,27 +575,9 @@ class LiveJobStore:
             with self._store.transaction() as tx:
                 clock = self._clock()
                 for _ in range(3):
-                    found = _fetch_job(
-                        tx,
-                        f"SELECT {_COLUMNS}, {_NOW} AS read_at FROM datasets.operation, {_CLOCK} "
-                        f"WHERE dataset = %s AND fingerprint = %s AND {_JOIN_KEY}",
-                        (_STATEMENT_CLOCK, *key),
-                        clock,
-                    )
+                    found = _joined_job(tx, clock, dataset=dataset, fingerprint=fingerprint)
                     if found is not None:
                         return found, False
-                    repeat = _fetch_job(
-                        tx,
-                        f"SELECT {_COLUMNS}, {_NOW} AS read_at FROM datasets.operation, {_CLOCK} "
-                        "WHERE dataset = %s AND fingerprint = %s AND state = 'failed' "
-                        f"AND oom_attempts >= {OOM_ATTEMPTS_TO_FAIL} "
-                        f"AND updated_at >= {now_minus(OOM_REPEAT_WINDOW.total_seconds())} "
-                        "ORDER BY updated_at DESC LIMIT 1",
-                        (_STATEMENT_CLOCK, *key),
-                        clock,
-                    )
-                    if repeat is not None:
-                        return repeat, False
                     if not inline:
                         self._check_backlog(tx, clock)
                         if caller is not None and (full := _caller_queue_full(tx, caller)):
@@ -518,6 +607,16 @@ class LiveJobStore:
                 "each attempt to read or insert it"
             )
         return written
+
+    def live_job(self, *, kind: JobKind, dataset: str, mode: str, build_rule: str) -> Job | None:
+        """The job `create_or_join` would return for this key without inserting one: the
+        non-terminal job of the key, else its job that failed out of memory within
+        `OOM_REPEAT_WINDOW`, else `None`."""
+        fingerprint = job_fingerprint(kind=kind, dataset=dataset, mode=mode, build_rule=build_rule)
+        return self._one(
+            f"reading the live {kind} job of {dataset!r}",
+            lambda tx, clock: _joined_job(tx, clock, dataset=dataset, fingerprint=fingerprint),
+        )
 
     def _check_backlog(self, tx: Transaction, clock: datetime | None) -> None:
         tx.execute("SELECT pg_advisory_xact_lock(%s)", (_BACKLOG_LOCK_KEY,))
@@ -840,6 +939,33 @@ class LiveJobStore:
         return _guarded(f"counting the queued jobs of {caller!r}", _run)
 
 
+def _joined_job(
+    tx: Transaction, clock: datetime | None, *, dataset: str, fingerprint: str
+) -> Job | None:
+    """The job a request of the key joins: the non-terminal job of the key, else its job that
+    failed out of memory within `OOM_REPEAT_WINDOW`, whose `422` the request answers."""
+    key = (dataset, fingerprint)
+    found = _fetch_job(
+        tx,
+        f"SELECT {_COLUMNS}, {_NOW} AS read_at FROM datasets.operation, {_CLOCK} "
+        f"WHERE dataset = %s AND fingerprint = %s AND {_JOIN_KEY}",
+        (_STATEMENT_CLOCK, *key),
+        clock,
+    )
+    if found is not None:
+        return found
+    return _fetch_job(
+        tx,
+        f"SELECT {_COLUMNS}, {_NOW} AS read_at FROM datasets.operation, {_CLOCK} "
+        "WHERE dataset = %s AND fingerprint = %s AND state = 'failed' "
+        f"AND oom_attempts >= {OOM_ATTEMPTS_TO_FAIL} "
+        f"AND updated_at >= {now_minus(OOM_REPEAT_WINDOW.total_seconds())} "
+        "ORDER BY updated_at DESC LIMIT 1",
+        (_STATEMENT_CLOCK, *key),
+        clock,
+    )
+
+
 def _queued_jobs(tx: Transaction, caller: str) -> int:
     row = tx.fetch_one(
         "SELECT count(*) AS n FROM datasets.operation "
@@ -861,6 +987,8 @@ def _caller_queue_full(tx: Transaction, caller: str) -> CallerQueueFull | None:
 __all__ = [
     "BUILD_INTERRUPTED",
     "CALLER_QUEUED_MAX",
+    "FILE_KINDS",
+    "FILE_MODE_PREFIX",
     "INTERNAL_ERROR",
     "JOB_ID_PREFIX",
     "JOB_LEASE_SECONDS",
@@ -871,13 +999,20 @@ __all__ = [
     "QUEUED_REDISPATCH_AFTER",
     "TOO_MANY_ROWS",
     "CallerQueueFull",
+    "FileKind",
     "Job",
+    "JobKind",
     "JobStore",
     "LiveJobStore",
     "complete_job",
     "fail_job",
     "fence_job",
+    "file_fingerprint",
+    "file_jobs_of",
+    "insert_file_job",
+    "insert_file_jobs",
     "job_fingerprint",
     "new_job_id",
+    "ready_in",
     "rebuild_mode",
 ]

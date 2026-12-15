@@ -1,20 +1,27 @@
 from __future__ import annotations
 
+import contextlib
+import json
 from collections.abc import Callable
 from datetime import UTC, timedelta
 from functools import partial
-from typing import cast
+from pathlib import Path
+from typing import NamedTuple, cast
 
-from pydantic import Field, ValidationError
+from dfo_spec_kit import identity
+from pydantic import Field, TypeAdapter, ValidationError
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 from dfo_apis.datasets.admission.allowance import LiveAllowanceLedger
 from dfo_apis.datasets.admission.retention_admission import sweep_copy_claims
+from dfo_apis.datasets.identities.id_map import MappedId, Reduction, reduce_outcomes
+from dfo_apis.datasets.identities.import_v1 import Held, Reference, import_base
 from dfo_apis.datasets.runtime.config import (
     DEFAULT_OPERATION_DEADLINE_SECONDS,
     DatasetsConfigError,
 )
 from dfo_apis.datasets.serving.builds.keeping import recover_keeps
+from dfo_apis.datasets.serving.builds.takedown import TakedownRefused, take_down
 from dfo_apis.datasets.serving.operations.dispatch import recover_jobs
 from dfo_apis.datasets.serving.operations.jobs import LiveJobStore
 from dfo_apis.datasets.serving.operations.move_facts_sweep import FILE_READ_RETENTION
@@ -35,13 +42,25 @@ from dfo_apis.datasets.versions.storage.head_store import (
 )
 from dfo_apis.datasets.wire.refusals.store_errors import DatasetsStoreUnavailable
 from dfo_apis.maintenance.reconciliation import sweep
+from dfo_apis.search.models.terms.vocab import SCHEMA_VERSION
 from dfo_apis.stores.artifacts.inventory import LiveArtifactInventory
 from dfo_apis.stores.artifacts.store import ArtifactStore, LiveArtifactStore, Tier
 from dfo_apis.stores.database.answer_memo import delete_expired_memos, purge
 from dfo_apis.stores.database.provider import close_shared_pool, shared_pool
 from dfo_apis.stores.database.store import DatasetStore, LiveDatasetStore, Transaction
+from dfo_apis.stores.database.v2_versions import (
+    IdMapping,
+    get_id_mapping,
+    insert_id_mapping,
+    registered_identity_version,
+)
 from dfo_apis.stores.dataset_records.snapshot import WORKING_TIER_RETENTION
 from dfo_apis.stores.dataset_records.warning_formats import rewrite_old_formats
+from dfo_apis.stores.specs.errors import IdentityCollision, IdentityQuarantined
+from dfo_apis.stores.specs.reader import read_stored_definitions
+from dfo_apis.stores.specs.registry import LiveSpecRegistry, store_v2_definition
+from dfo_apis.stores.specs.runtime import enabled_rules, mint_version
+from dfo_apis.stores.specs.v2 import Taxonomy, prepare_definition
 from dfo_data_tools.platform.memo import normalise_query
 from dfo_data_tools.platform.publication.jobs import emit
 from dfo_data_tools.platform.wire.caller import CALLER_KEY_DIGEST_LENGTH, CALLER_KEY_PREFIXES
@@ -55,6 +74,9 @@ class MaintenanceSettings(BaseSettings):
     artifact_bucket_working: str = Field(min_length=1)
     artifact_bucket_pinned: str = Field(min_length=1)
 
+
+_REFERENCES = TypeAdapter(list[Reference])
+_ALIASES = TypeAdapter(dict[str, str])
 
 SWEEP_NAMES_PER_LEG = 20
 """The most object names, or digests, a sweep line carries for one leg."""
@@ -309,6 +331,229 @@ def purge_memo(*, question: str | None, dataset: str | None) -> int:
         return 0
     finally:
         close_shared_pool()
+
+
+def takedown_command(*, version: str, reason: str, replaced_by: str | None, by: str) -> int:
+    """Withdraw `version` and every version derived from it, and delete their objects from both
+    buckets (`builds.takedown.take_down`). Writes one `datasets_version_taken_down` line and
+    exits 1 when a delete failed, which a second run retries. A run the takedown checks refuse
+    writes one `datasets_maintenance_failed` line and exits 1."""
+    try:
+        settings = MaintenanceSettings()
+    except ValidationError as exc:
+        emit("datasets_maintenance_failed", severity="ERROR", task="takedown", error=str(exc))
+        return 1
+    store = LiveDatasetStore(connections=shared_pool())
+    try:
+        artifacts = LiveArtifactStore(
+            buckets={
+                Tier.working: settings.artifact_bucket_working,
+                Tier.pinned: settings.artifact_bucket_pinned,
+            },
+            inventory=LiveArtifactInventory(store=store),
+        )
+        outcome = take_down(
+            store,
+            {tier: artifacts.named_objects(tier) for tier in Tier},
+            version_id=version,
+            reason=reason,
+            withdrawn_by=by,
+            replaced_by=replaced_by,
+        )
+    except TakedownRefused as exc:
+        emit(
+            "datasets_maintenance_failed",
+            severity="ERROR",
+            task="takedown",
+            version=version,
+            error=str(exc),
+        )
+        return 1
+    finally:
+        close_shared_pool()
+    emit(
+        "datasets_version_taken_down",
+        severity="ERROR" if outcome.failed_deletes else "INFO",
+        version=outcome.version_id,
+        replaced_by=replaced_by,
+        withdrawn=outcome.withdrawn,
+        already_withdrawn=outcome.already,
+        stale_datasets=outcome.stale,
+        deleted_objects=len(outcome.deleted),
+        failed_deletes=outcome.failed_deletes,
+        not_covered=(
+            "components and pages drawn on these versions are not withdrawn, and cached "
+            "copies are not purged from the edge"
+        ),
+    )
+    return 1 if outcome.failed_deletes else 0
+
+
+class IdMapLoad(NamedTuple):
+    """What one id-map load did.
+
+    `loaded` mappings it wrote, `already_present` mappings the map had as given and
+    `targets_registered` target definitions it registered. `conflicting` mappings it refused:
+    the map has another target or support, the old id's definition does not import to the
+    target, or the registry has other bytes under the target or quarantined it.
+    `source_missing` old ids the registry has no version 1 definition for. `skipped_held` and
+    `skipped_ambiguous` old ids the reduction dropped for a `held` reference or for naming
+    more than one target."""
+
+    loaded: int
+    already_present: int
+    targets_registered: int
+    conflicting: int
+    source_missing: int
+    skipped_held: int
+    skipped_ambiguous: int
+
+
+class Rehearsal(NamedTuple):
+    """A rehearsal's reduced mappings, and the frozen taxonomy and aliases it imported under."""
+
+    reduction: Reduction
+    taxonomy: Taxonomy
+    aliases: dict[str, str]
+
+
+def read_rehearsal(report: Path, snapshot: Path) -> Rehearsal:
+    """The reduced bare-id mappings (`id_map.reduce_outcomes`) of the rehearsal report at
+    `report` over the references of the snapshot at `snapshot`, with the snapshot's taxonomy
+    and aliases.
+
+    Raises:
+        ValueError: a file is not JSON of the rehearsal's form, the two name different
+            releases, or the report lacks a reference's outcome.
+    """
+    try:
+        outcomes = json.loads(report.read_bytes())
+        source = json.loads(snapshot.read_bytes())
+        references = _REFERENCES.validate_python(source["references"])
+        taxonomy = Taxonomy.model_validate(source["taxonomy"])
+        aliases = _ALIASES.validate_python(source["aliases"])
+        release, outcome_map = outcomes["release"], outcomes["references"]
+        if release != source["release"]:
+            raise ValueError(
+                f"the report rehearses release {release!r} and the snapshot {source['release']!r}"
+            )
+        if not isinstance(outcome_map, dict):
+            raise ValueError("the report's references are not an object")
+        return Rehearsal(reduce_outcomes(references, outcome_map), taxonomy, aliases)
+    except (OSError, KeyError, TypeError, ValidationError, json.JSONDecodeError) as exc:
+        raise ValueError(f"unreadable rehearsal: {type(exc).__name__}: {exc}") from exc
+
+
+class _Refused(Exception):
+    """A mapping the load refuses, raised to roll back what its transaction wrote. `collided`
+    is the target's canonical bytes when the registry has other bytes under it."""
+
+    def __init__(self, outcome: str, collided: bytes | None = None) -> None:
+        super().__init__(outcome)
+        self.outcome = outcome
+        self.collided = collided
+
+
+def _load_one(
+    tx: Transaction, rehearsal: Rehearsal, old_id: str, target: MappedId
+) -> tuple[str, bool]:
+    """Store the target of `old_id` and write its mapping, inside `tx`. Return the outcome and
+    whether this call registered the target.
+
+    Raises:
+        _Refused: the mapping is refused, as `IdMapLoad` describes.
+    """
+    mapping = IdMapping(old_id=old_id, new_id=target.new_id, kind="spec_v1", support=target.support)
+    _, sources = read_stored_definitions(tx, [old_id])
+    source = sources.get(old_id)
+    if source is None or source.identity_version != identity.IDENTITY_VERSION:
+        raise _Refused("source_missing")
+    reference = Reference(key=old_id, spec_id=old_id, definition=dict(source.identity))
+    try:
+        imported = import_base(
+            reference, rehearsal.taxonomy, rehearsal.taxonomy, dict(rehearsal.aliases)
+        )
+        if identity.mint_spec_id(imported) != target.new_id:
+            raise _Refused("conflicting")
+        _, canonical = prepare_definition(
+            json.loads(imported), rules=enabled_rules(), supplied_id=target.new_id
+        )
+        absent = registered_identity_version(tx, target.new_id) is None
+        if not store_v2_definition(
+            tx, dataset_id=target.new_id, canonical=canonical, schema_version=SCHEMA_VERSION
+        ):
+            raise _Refused("conflicting", collided=canonical)
+    except (Held, identity.IdentityError, IdentityQuarantined):
+        raise _Refused("conflicting") from None
+    if insert_id_mapping(tx, mapping):
+        return "loaded", absent
+    if get_id_mapping(tx, old_id) == mapping:
+        return "already_present", absent
+    raise _Refused("conflicting")
+
+
+def load_id_map(store: DatasetStore, rehearsal: Rehearsal) -> IdMapLoad:
+    """For each mapping of `rehearsal`, in one transaction per mapping: read the old id's
+    version 1 definition from the registry, import it as the rehearsal did
+    (`import_v1.import_base` over the rehearsal's taxonomy and aliases), refuse it unless it
+    hashes to the mapping's target, register the target (`registry.store_v2_definition`) and
+    write the mapping with kind `spec_v1`. A refused mapping writes nothing, so a redirect
+    always reaches a stored dataset. Every write inserts when absent, so a second load writes
+    nothing. A target the registry has other bytes under is quarantined
+    (`LiveSpecRegistry.register_definition`)."""
+    counts = dict.fromkeys(("loaded", "already_present", "conflicting", "source_missing"), 0)
+    registered = 0
+    registry = LiveSpecRegistry(store=store)
+    for old_id, target in sorted(rehearsal.reduction.mapped.items()):
+        try:
+            with store.transaction() as tx:
+                outcome, stored_now = _load_one(tx, rehearsal, old_id, target)
+        except _Refused as refused:
+            counts[refused.outcome] += 1
+            if refused.collided is not None:
+                with contextlib.suppress(IdentityCollision, IdentityQuarantined):
+                    registry.register_definition(
+                        identity_definition=json.loads(refused.collided),
+                        schema_version=SCHEMA_VERSION,
+                        supplied_spec_id=target.new_id,
+                    )
+            continue
+        counts[outcome] += 1
+        registered += stored_now
+    return IdMapLoad(
+        loaded=counts["loaded"],
+        already_present=counts["already_present"],
+        targets_registered=registered,
+        conflicting=counts["conflicting"],
+        source_missing=counts["source_missing"],
+        skipped_held=len(rehearsal.reduction.held),
+        skipped_ambiguous=len(rehearsal.reduction.ambiguous),
+    )
+
+
+def load_id_map_command(*, report: Path, snapshot: Path) -> int:
+    """Load the publishable bare-id mappings of a rehearsal into the id map, storing each
+    target first (`load_id_map`). Writes one `datasets_id_map_loaded` line with the counts,
+    and exits 1 for a rehearsal it cannot read, a deployment with identity version 2 off, or
+    any refused mapping."""
+    try:
+        rehearsal = read_rehearsal(report, snapshot)
+        if mint_version() != 2:
+            raise ValueError("identity version 2 is off, so no target can be stored")
+    except ValueError as exc:
+        emit("datasets_maintenance_failed", severity="ERROR", task="load-id-map", error=str(exc))
+        return 1
+    try:
+        outcome = load_id_map(LiveDatasetStore(connections=shared_pool()), rehearsal)
+    finally:
+        close_shared_pool()
+    refused = outcome.conflicting + outcome.source_missing
+    emit(
+        "datasets_id_map_loaded",
+        severity="ERROR" if refused else "INFO",
+        **outcome._asdict(),
+    )
+    return 1 if refused else 0
 
 
 LABELLED = "'^({})$'".format(

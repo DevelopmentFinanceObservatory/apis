@@ -23,7 +23,7 @@ from typing import Any
 from dfo_spec_kit import identity
 from dfo_spec_kit.identity import IdentityError
 
-from dfo_apis.datasets.identities.definition import ROLES, public_definition
+from dfo_apis.stores.specs.definition import ROLES, public_definition
 
 PUBLIC_IDENTITY_VERSION = 1
 """The public `identity_version` of a spec1 definition."""

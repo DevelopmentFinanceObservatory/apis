@@ -5,7 +5,7 @@ The route serves one list of the dataset's described part (`described_part`, wit
 coverage), picked by `role`:
 
 - `provider`, `recipient` and `place` list the entity options on that role axis
-  (`datasets.identities.definition.ROLES`), with their coverage and no parent.
+  (`stores.specs.definition.ROLES`), with their coverage and no parent.
 - `source`, `unit` and `method` list the facet options on provenance, unit and measurement
   method.
 - Any other value is the property id of one of the dataset's constraint slots, and lists that
@@ -26,10 +26,10 @@ from typing import Annotated, Any
 
 from fastapi import APIRouter, Query, Request, Response
 
-from dfo_apis.datasets.identities.definition import ENGINE_ROLES
 from dfo_apis.search.models.doors.response import DefinitePart, Part
 from dfo_apis.search.models.spec.options import SlotOption
 from dfo_apis.stores.database.store import DatasetStore
+from dfo_apis.stores.specs.definition import ENGINE_ROLES
 from dfo_apis.v2.answer import edits
 from dfo_apis.v2.answer.described import PARTS, DescribedParts, NotDescribed, described_part
 from dfo_apis.v2.answer.named import named_dataset

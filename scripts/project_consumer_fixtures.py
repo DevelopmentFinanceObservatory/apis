@@ -669,7 +669,7 @@ def route_7_outcome(pair: Pair) -> str:
     """Whether each option menu the v1 part prefetched lists the same option ids, in order,
     as route 7's page for that role: `role_items` over the part the definition describes,
     which the recorded definite part is. Options with no node count on the v1 side."""
-    from dfo_apis.datasets.identities.definition import ENGINE_ROLES
+    from dfo_apis.stores.specs.definition import ENGINE_ROLES
     from dfo_apis.v2.options import FACET_ROLES, role_items
 
     roles = {axis: role for role, axis in ENGINE_ROLES.items()}

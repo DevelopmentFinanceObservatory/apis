@@ -4,8 +4,9 @@ the offline engine.
 Requests go to the `/v2` app as raw ASGI calls, so a test can disconnect mid-stream and then
 wait for the run it left. The engine is either the offline pipeline over the shared fakes or
 `route.resolve_async` replaced by recorded answers. Definition rows and the spend ledger are
-doubles here; their stores are tested live in `tests/apis/stores/specs/test_naming_live.py`
-and `tests/apis/v2/limits/test_ledger_live.py`.
+doubles here; their stores are tested live in
+`tests/apis/stores/database/test_definition_rows_live.py` and
+`tests/apis/v2/limits/test_ledger_live.py`.
 """
 
 from __future__ import annotations
@@ -28,8 +29,7 @@ from dfo_apis.search.runtime.clients.spend import active_scope
 from dfo_apis.search.runtime.durable_memo import Memo
 from dfo_apis.search.runtime.extraction_store import MemoryExtractionStore
 from dfo_apis.search.runtime.response_cache import ResponseCache
-from dfo_apis.stores.specs.errors import SpecRegistryUnavailable
-from dfo_apis.stores.specs.registry import NamedDefinition
+from dfo_apis.stores.database.errors import PoolTimeoutError
 from dfo_apis.v2 import contract
 from dfo_apis.v2.answer import route
 from dfo_apis.v2.answer.route import AnswerCallers, AnswerServices
@@ -78,21 +78,28 @@ _EVENT_SCHEMAS = {
 # ---------------------------------------------------------------- doubles
 
 
-class Namer:
-    """A `DefinitionNamer` double: records each call's ids, and fails the call numbered
-    `fail_on` (from 0) with `SpecRegistryUnavailable`."""
+class Definitions:
+    """A Datasets store double for route 4's definition rows: each transaction records the
+    rows its one statement writes, by id, and the transaction numbered `fail_on` (from 0)
+    fails as a store fault."""
 
     def __init__(self, fail_on: int | None = None) -> None:
         self.calls: list[list[str]] = []
+        self.rows: dict[str, dict[str, Any]] = {}
         self.fail_on = fail_on
 
-    def name_definitions(
-        self, definitions: Sequence[NamedDefinition], *, schema_version: int, trace_id=None
-    ) -> None:
+    @contextmanager
+    def transaction(self) -> Iterator[Definitions]:
+        yield self
+
+    def execute(self, sql: str, params: Sequence[object]) -> None:
+        assert "INSERT INTO datasets.memo" in sql
         if len(self.calls) == self.fail_on:
             self.calls.append([])
-            raise SpecRegistryUnavailable("pool timed out")
-        self.calls.append([d.spec_id for d in definitions])
+            raise PoolTimeoutError("pool timed out")
+        payloads = json.loads(str(params[1]))
+        self.calls.append(sorted(payloads))
+        self.rows |= payloads
 
     @property
     def written(self) -> set[str]:
@@ -134,12 +141,12 @@ class SpendingLLM:
         return await self.inner.generate_structured(prompt=prompt, system=system, schema=schema)
 
 
-def _services(namer: Namer, ledger: Ledger, **kwargs: Any) -> AnswerServices:
+def _services(definitions: Definitions, ledger: Ledger, **kwargs: Any) -> AnswerServices:
     principals = Principals(header=PRINCIPAL_HEADER, secrets=((PUBLISH, Grant.publish),))
     return AnswerServices(
         callers=AnswerCallers(principals=principals, caller=CallerSettings()),
         ledger=lambda: ledger,  # type: ignore[arg-type,return-value]
-        namer=lambda: namer,
+        definitions=lambda: definitions,
         release_id=lambda: RELEASE,
         **kwargs,
     )
@@ -326,9 +333,9 @@ def _assert_stream_equals_buffer(buffered: Reply, streamed: Reply) -> None:
 
 @pytest.mark.parametrize("case", ["crs-001", "crs-040", "weo-044", "ids-006"])
 def test_the_stream_equals_the_buffered_body_on_recorded_answers(case):
-    namer = Namer()
+    definitions = Definitions()
     with _recorded({"main": _PANEL[case]}):
-        buffered, streamed = _both(_app(_services(namer, Ledger())), {"question": "q"})
+        buffered, streamed = _both(_app(_services(definitions, Ledger())), {"question": "q"})
     assert (buffered.status, streamed.status) == (200, 200)
     _assert_stream_equals_buffer(buffered, streamed)
     _assert_contract(streamed)
@@ -339,15 +346,15 @@ def test_the_stream_equals_the_buffered_body_on_recorded_answers(case):
 
 @pytest.mark.parametrize("case", ["crs-001", "crs-040", "weo-044", "ids-006", "weo-008"])
 def test_every_id_the_answer_names_has_its_row_written_before_its_part(case):
-    namer = Namer()
+    definitions = Definitions()
     with _recorded({"main": _PANEL[case]}):
-        _, streamed = _both(_app(_services(namer, Ledger())), {"question": "q"})
+        _, streamed = _both(_app(_services(definitions, Ledger())), {"question": "q"})
     result = streamed.events()[-1][1]
     named = set(SPEC_ID.findall(json.dumps(result)))
     assert named
-    assert namer.written == named
+    assert definitions.written == named
     # The streamed run wrote its rows after the buffered run's: one call per part with ids.
-    streamed_calls = namer.calls[len(namer.calls) // 2 :]
+    streamed_calls = definitions.calls[len(definitions.calls) // 2 :]
     sent: set[str] = set()
     for kind, data in streamed.events():
         if kind == "part":
@@ -360,7 +367,7 @@ def test_every_id_the_answer_names_has_its_row_written_before_its_part(case):
 def test_a_mixed_answer_streams_both_parts_and_ends_with_result():
     response = _PANEL["weo-008"]
     with _recorded({"main": response}):
-        buffered, streamed = _both(_app(_services(Namer(), Ledger())), {"question": "q"})
+        buffered, streamed = _both(_app(_services(Definitions(), Ledger())), {"question": "q"})
     kinds = [kind for kind, _ in streamed.events()]
     assert kinds == ["accepted", "interpretation", "part", "part", "result"]
     result = buffered.json()
@@ -373,7 +380,7 @@ def test_a_mixed_answer_streams_both_parts_and_ends_with_result():
 def test_a_declined_question_is_a_200_answer_that_ends_with_result():
     with _pinned_date():
         buffered, streamed = _both(
-            _app(_services(Namer(), Ledger()), _cell(llm=_SpendingBank())),
+            _app(_services(Definitions(), Ledger()), _cell(llm=_SpendingBank())),
             {"question": _query("oos-temperature-guatemala-city")},
         )
     assert buffered.status == 200
@@ -401,7 +408,7 @@ def test_the_offline_engine_answers_the_same_on_both_transports():
     ledger = Ledger()
     with _pinned_date():
         buffered, streamed = _both(
-            _app(_services(Namer(), ledger), _cell(llm=_SpendingBank())),
+            _app(_services(Definitions(), ledger), _cell(llm=_SpendingBank())),
             {"question": _query("agricultural-land-kenya")},
         )
     assert buffered.status == 200
@@ -411,8 +418,9 @@ def test_the_offline_engine_answers_the_same_on_both_transports():
     assert ledger.counted == [1, 1]
 
 
-def _two_parts_apart() -> tuple[Resolution, set[str]]:
-    """A recorded answer whose second part names an id its first does not, and those ids."""
+def _two_parts_apart() -> tuple[Resolution, set[str], set[str]]:
+    """A recorded answer whose second part names an id its first does not, the ids of its
+    first part, and the ids only its second part names."""
     from dfo_apis.v2.answer.projection import project_named
     from tests.apis.v2.answer.conftest import CONTEXT
 
@@ -420,25 +428,30 @@ def _two_parts_apart() -> tuple[Resolution, set[str]]:
         if len(response.parts) < 2:
             continue
         projected = project_named(response, context=CONTEXT)
-        first, second = ({r.spec_id for r in rows} for rows in projected.parts[:2])
+        first, second = (set(rows) for rows in projected.parts[:2])
         if second - first:
-            return response, second - first
+            return response, first, second - first
     raise AssertionError("no recorded answer has a second part with ids of its own")
 
 
 def test_a_second_parts_row_failure_is_an_error_with_no_id_of_that_part_sent():
-    response, second_only = _two_parts_apart()
+    response, first, second_only = _two_parts_apart()
+    streamed_rows, buffered_rows = Definitions(fail_on=1), Definitions(fail_on=1)
     with _recorded({"main": response}):
 
         async def run() -> tuple[Reply, Reply]:
             streamed = await call(
-                _app(_services(Namer(fail_on=1), Ledger())), {"question": "q"}, sse=True
+                _app(_services(streamed_rows, Ledger())), {"question": "q"}, sse=True
             )
-            buffered = await call(_app(_services(Namer(fail_on=1), Ledger())), {"question": "q"})
+            buffered = await call(_app(_services(buffered_rows, Ledger())), {"question": "q"})
             await _drained()
             return streamed, buffered
 
         streamed, buffered = asyncio.run(run())
+    # The first part's rows are stored; a partial answer skips only the failed part's.
+    for rows in (streamed_rows, buffered_rows):
+        assert rows.calls[0] == sorted(first)
+        assert set(rows.rows) == first
     events = streamed.events()
     assert [kind for kind, _ in events] == ["accepted", "interpretation", "part", "error"]
     error = events[-1][1]
@@ -458,11 +471,11 @@ def test_a_client_that_leaves_mid_run_still_gets_its_rows_and_memo_written():
     """The real engine over the durable memo double: the run finishes after the client has
     gone, writes every row the answer names, and stores the answer in the memo."""
     rows = Rows()
-    namer = Namer()
+    definitions = Definitions()
 
     async def run() -> Reply:
         reply = await call(
-            _app(_services(namer, Ledger()), _cell(durable=rows)),
+            _app(_services(definitions, Ledger()), _cell(durable=rows)),
             {"question": QUERY_A},
             sse=True,
             leave_after="accepted",
@@ -474,7 +487,7 @@ def test_a_client_that_leaves_mid_run_still_gets_its_rows_and_memo_written():
     with _pinned_date():
         reply = asyncio.run(run())
     assert [kind for kind, _ in reply.events()] == ["accepted"]
-    assert namer.written
+    assert definitions.written
     assert any(write["kind"] == "answer" for write in rows.writes)
 
 
@@ -494,10 +507,10 @@ def test_a_client_that_leaves_mid_run_still_gets_its_rows_and_memo_written():
     ids=["share-spent", "ledger-fault"],
 )
 def test_a_refused_reservation_answers_model_unavailable(refusal, retry_after):
-    namer = Namer()
+    definitions = Definitions()
     with _pinned_date():
         buffered, streamed = _both(
-            _app(_services(namer, Ledger(refusal=refusal)), _cell(llm=_SpendingBank())),
+            _app(_services(definitions, Ledger(refusal=refusal)), _cell(llm=_SpendingBank())),
             {"question": _query("agricultural-land-kenya")},
         )
     assert buffered.status == 503
@@ -506,7 +519,7 @@ def test_a_refused_reservation_answers_model_unavailable(refusal, retry_after):
     events = streamed.events()
     assert [kind for kind, _ in events] == ["accepted", "error"]
     assert events[-1][1]["code"] == "model_unavailable"
-    assert namer.calls == []
+    assert definitions.calls == []
 
 
 def test_a_refusal_that_a_reading_of_an_ambiguous_name_swallows_still_answers_503():
@@ -526,21 +539,23 @@ def test_a_refusal_that_a_reading_of_an_ambiguous_name_swallows_still_answers_50
             await scope.reserve(model="gemini-3.5-flash-lite", input_tokens=10)
         return congo
 
-    namer = Namer()
+    definitions = Definitions()
     with patch.object(route, "resolve_async", engine):
         reply = asyncio.run(
-            call(_app(_services(namer, Ledger(refusal=refusal))), {"question": "aid to Congo"})
+            call(
+                _app(_services(definitions, Ledger(refusal=refusal))), {"question": "aid to Congo"}
+            )
         )
     assert reply.status == 503
     assert reply.json()["code"] == "model_unavailable"
     assert reply.headers["retry-after"] == "30"
-    assert namer.calls == []
+    assert definitions.calls == []
 
 
 def test_skip_cache_from_a_caller_that_is_not_first_party_is_forbidden_before_any_work():
     ledger = Ledger()
     with _recorded({}):
-        app = _app(_services(Namer(), ledger))
+        app = _app(_services(Definitions(), ledger))
         reply = asyncio.run(call(app, {"question": "q", "skip_cache": True}))
         allowed = asyncio.run(
             call(app, {"question": "q", "skip_cache": True}, headers={PRINCIPAL_HEADER: "nope"})
@@ -555,7 +570,7 @@ def test_skip_cache_from_the_publish_principal_runs_uncached():
     with _recorded({"main": _PANEL["crs-001"]}):
         reply = asyncio.run(
             call(
-                _app(_services(Namer(), Ledger())),
+                _app(_services(Definitions(), Ledger())),
                 {"question": "q", "skip_cache": True},
                 headers={PRINCIPAL_HEADER: PUBLISH},
             )
@@ -575,7 +590,7 @@ def test_skip_cache_from_the_publish_principal_runs_uncached():
 )
 def test_a_body_outside_the_schema_answers_request_invalid(body):
     with _recorded({}):
-        reply = asyncio.run(call(_app(_services(Namer(), Ledger())), body))
+        reply = asyncio.run(call(_app(_services(Definitions(), Ledger())), body))
     assert reply.status == 400
     assert reply.json()["code"] == "request_invalid"
 
@@ -585,7 +600,7 @@ def test_a_parts_body_counts_its_parts_before_the_run():
     response = _PANEL["crs-040"]
     body = {"parts": [{"text": "aid to Kenya"}, {"text": "aid to Ghana"}]}
     with _recorded({"main": response}):
-        reply = asyncio.run(call(_app(_services(Namer(), ledger)), body))
+        reply = asyncio.run(call(_app(_services(Definitions(), ledger)), body))
     assert reply.status == 200
     assert ledger.counted == [2]
     assert reply.json()["question"] == "aid to Kenya; aid to Ghana"
@@ -594,13 +609,13 @@ def test_a_parts_body_counts_its_parts_before_the_run():
 def test_a_question_counts_its_parts_past_the_first_when_the_answer_has_them():
     ledger = Ledger()
     with _recorded({"main": _PANEL["weo-044"]}):
-        asyncio.run(call(_app(_services(Namer(), ledger)), {"question": "q"}))
+        asyncio.run(call(_app(_services(Definitions(), ledger)), {"question": "q"}))
     assert ledger.counted == [1, 2]
 
 
 def test_the_minute_bucket_refuses_rate_limited_with_its_headers():
     with _recorded({"main": _PANEL["crs-001"]}):
-        app = _app(_services(Namer(), Ledger()))
+        app = _app(_services(Definitions(), Ledger()))
 
         async def run() -> list[Reply]:
             replies = [await call(app, {"question": "q"}) for _ in range(21)]
@@ -617,7 +632,7 @@ def test_the_minute_bucket_refuses_rate_limited_with_its_headers():
 
 
 def test_a_full_instance_refuses_a_stream_with_capacity_exhausted():
-    services = _services(Namer(), Ledger(), streams=route.OpenStreams(instance_limit=0))
+    services = _services(Definitions(), Ledger(), streams=route.OpenStreams(instance_limit=0))
     with _recorded({"main": _PANEL["crs-001"]}):
         reply = asyncio.run(call(_app(services), {"question": "q"}, sse=True))
     assert reply.status == 503
@@ -632,7 +647,7 @@ def test_a_text_edit_of_an_unregistered_base_answers_dataset_unknown_before_any_
         [RouteGroup.SEARCH],
         datasets=StoredDatasets({}).runtime(),
         search_deps=_cell(),
-        search_answers=_services(Namer(), Ledger()),
+        search_answers=_services(Definitions(), Ledger()),
     )
     with _recorded({}):
         reply = asyncio.run(call(app, body))
@@ -655,7 +670,7 @@ def test_a_definite_offline_answer_names_no_id_without_a_row():
     response = _offline("cand-r3")
     assert isinstance(response, Resolution)
     projected = project_named(response, context=CONTEXT)
-    written = {row.spec_id for rows in projected.parts for row in rows}
+    written = {dataset_id for rows in projected.parts for dataset_id in rows}
     assert written == set(SPEC_ID.findall(json.dumps(projected.answer)))
     assert written == named_ids(projected.answer)
     assert written

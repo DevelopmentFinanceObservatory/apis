@@ -48,11 +48,10 @@ from starlette.responses import StreamingResponse
 from dfo_apis.datasets.admission.principals import Grant, Principals
 from dfo_apis.search.models.doors.request import ParsedInput, ResolveRequest
 from dfo_apis.search.models.doors.response import ResolveResponse
-from dfo_apis.search.models.terms.definition import SCHEMA_VERSION
 from dfo_apis.search.runtime.errors import EngineInfraError, EngineInputError
+from dfo_apis.stores.database.definition_rows import DefinitionRow
 from dfo_apis.stores.database.provider import shared_pool
 from dfo_apis.stores.database.store import DatasetStore, LiveDatasetStore
-from dfo_apis.stores.specs.registry import DefinitionNamer, LiveSpecRegistry, NamedDefinition
 from dfo_apis.v2.answer.base import base_answer
 from dfo_apis.v2.answer.expand import expand_candidates
 from dfo_apis.v2.answer.projection import Projected, project_named, projection_context
@@ -69,7 +68,7 @@ from dfo_apis.v2.contract import code_rules, document
 from dfo_apis.v2.limits.ledger import ANSWER_CLASS, SpendLedger
 from dfo_apis.v2.limits.minute import MinuteBuckets
 from dfo_apis.v2.limits.spend import RequestSpend, live_ledger, spending
-from dfo_apis.v2.naming import name_definitions
+from dfo_apis.v2.naming import write_named
 from dfo_apis.v2.problems import ProblemError, problem_body, problem_response
 from dfo_apis.v2.search import bound_search_deps
 from dfo_data_tools.indexes.binding.release import bound_release_or_none
@@ -115,7 +114,7 @@ async def answer_events(
     *,
     caller: V2Caller,
     deps: SearchDeps,
-    namer: DefinitionNamer,
+    definitions: DatasetStore,
     ledger: SpendLedger,
     release: str,
     store: Callable[[], DatasetStore],
@@ -123,7 +122,7 @@ async def answer_events(
 ) -> AsyncGenerator[AnswerEvent]:
     """The answer to `body`, a route 4 body that passed the contract's `AnswerRequest`
     schema, as its events (module docstring). A `base` body reads its stored definition
-    from the dataset store `store` returns.
+    from the dataset store `store` returns. The definition rows go to `definitions`.
 
     Raises:
         ProblemError: the failure the buffered response answers with, and the stream's
@@ -168,9 +167,9 @@ async def answer_events(
         interpretation["route"] = answer["route"]
     yield AnswerEvent("interpretation", interpretation)
     for part, rows in zip(answer["parts"], projected.parts, strict=True):
-        await _write_rows(namer, rows)
+        await _write_rows(definitions, rows)
         yield AnswerEvent("part", part)
-    await _write_rows(namer, projected.outside)
+    await _write_rows(definitions, projected.outside)
     yield AnswerEvent("result", answer)
 
 
@@ -214,12 +213,10 @@ async def _engine_answer(
     return project_named(expanded, context=context)
 
 
-async def _write_rows(namer: DefinitionNamer, rows: tuple[NamedDefinition, ...]) -> None:
-    """Write `rows`, every id or none, before any event names one."""
+async def _write_rows(definitions: DatasetStore, rows: Mapping[str, DefinitionRow]) -> None:
+    """Write `rows` in one statement before any event names one of their ids."""
     if rows:
-        await asyncio.to_thread(
-            name_definitions, namer, rows, schema_version=SCHEMA_VERSION, trace_id=get_trace_id()
-        )
+        await asyncio.to_thread(write_named, definitions, rows)
 
 
 def problem_of(exc: BaseException) -> ProblemError:
@@ -327,9 +324,9 @@ class AnswerCallers:
         return Grant.publish in self.principals.parse(request).grants
 
 
-def live_namer() -> DefinitionNamer:
-    """The definition-row writer over the process's shared pool."""
-    return LiveSpecRegistry(store=LiveDatasetStore(connections=shared_pool()))
+def live_definitions() -> DatasetStore:
+    """The Datasets store over the process's shared pool, which the definition rows go to."""
+    return LiveDatasetStore(connections=shared_pool())
 
 
 def _bound_release_id() -> str | None:
@@ -343,7 +340,7 @@ class AnswerServices:
 
     callers: AnswerCallers
     ledger: Callable[[], SpendLedger] = live_ledger
-    namer: Callable[[], DefinitionNamer] = live_namer
+    definitions: Callable[[], DatasetStore] = live_definitions
     release_id: Callable[[], str | None] = _bound_release_id
     buckets: MinuteBuckets = field(default_factory=MinuteBuckets)
     streams: OpenStreams = field(default_factory=OpenStreams)
@@ -471,7 +468,7 @@ def answer_router(
                 body,
                 caller=caller,
                 deps=deps,
-                namer=services.namer(),
+                definitions=services.definitions(),
                 ledger=ledger,
                 release=release,
                 store=store,

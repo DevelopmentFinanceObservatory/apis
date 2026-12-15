@@ -11,15 +11,18 @@ from __future__ import annotations
 
 import atexit
 import hashlib
+import io
 import json
 import subprocess
 import sys
 import tempfile
+import zipfile
 from pathlib import Path
 from secrets import token_urlsafe
 from types import SimpleNamespace
 
 import dfo_tool
+import gen_identity_schemas
 import httpx
 import jsonschema
 import score_run
@@ -748,6 +751,136 @@ def test_the_two_503s_of_journey_i_are_served():
         assert r.headers["retry-after"] == str(r.json()["retry_after"])
 
 
+def test_bundle_uses_the_world_definition_even_when_the_version_id_is_shared():
+    sid = "spec_44d00bf6094f45ae6e0dbdd40878547a"
+    vid = "cv_a0f15d8e753cdbedc5fe302a963d7dba"
+    results = []
+    for task in ("J", "T03", "J"):
+        url = f"{base()}/{world(task)}/v2/datasets/{sid}"
+        expected = httpx.get(url).raise_for_status().json()["definition"]
+        archive = httpx.get(f"{url}/versions/{vid}/data?format=bundle", follow_redirects=True)
+        with zipfile.ZipFile(io.BytesIO(archive.raise_for_status().content)) as bundle:
+            assert json.loads(bundle.read("definition.json")) == {"id": sid, "definition": expected}
+        results.append(archive.content)
+    assert results[0] != results[1]
+    assert results[0] == results[2]
+
+
+def test_bundle_restores_the_same_identity_as_get_in_a_fresh_world():
+    name = world("T12")
+    request = steps({"as": "top", "op": "rank", "input": "aid", "by": "value"})
+    created = post_datasets(name, {"derive": request}).raise_for_status().json()
+    sid = created["id"]
+    url = f"{base()}/{name}/v2/datasets/{sid}"
+    built = httpx.post(f"{url}/versions", json={}).raise_for_status().json()
+    vid = built["id"]
+    fetched = httpx.get(url).raise_for_status().json()
+    archive = httpx.get(f"{url}/versions/{vid}/data?format=bundle", follow_redirects=True)
+    with zipfile.ZipFile(io.BytesIO(archive.raise_for_status().content)) as bundle:
+        restore = json.loads(bundle.read("definition.json"))
+    assert restore == {"id": sid, "definition": fetched["definition"]}
+    assert not schema_errors(restore, "DatasetCreateRequest")
+    fresh = world("T12")
+    assert httpx.get(f"{base()}/{fresh}/v2/datasets/{sid}").status_code == 404
+    restored = post_datasets(fresh, restore)
+    assert restored.status_code == 201, restored.text
+    assert restored.json()["id"] == sid
+    assert restored.json()["definition"] == fetched["definition"]
+
+
+def test_derived_definition_restores_only_with_its_own_id():
+    name = world("T12")
+    request = steps({"as": "top", "op": "rank", "input": "aid", "by": "value"})
+    created = post_datasets(name, {"derive": request})
+    assert created.status_code == 201, created.text
+    dataset = created.json()
+    definition = dataset["definition"]
+    explicit = steps(
+        {
+            "as": "top",
+            "op": "rank",
+            "input": "aid",
+            "by": "value",
+            "order": "desc",
+            "limit": 10,
+            "period": "latest",
+        }
+    )
+    assert definition == {"identity_version": 2, **explicit}
+    assert post_datasets(name, {"derive": explicit}).json()["id"] == dataset["id"]
+    assert not schema_errors(dataset, "Dataset")
+    restored = post_datasets(
+        world("T12"), {"id": dataset["id"], "definition": {"identity_version": 2, **request}}
+    )
+    assert restored.status_code == 201, restored.text
+    assert restored.json()["id"] == dataset["id"]
+    mismatch = post_datasets(name, {"id": T12_DATASET, "definition": definition})
+    assert mismatch.status_code == 400 and mismatch.json()["code"] == "request_invalid"
+
+
+def test_restored_unsupported_operation_never_builds_as_a_sum():
+    from dfo_apis.stores.specs.v2 import IdentityRules, Taxonomy, prepare_definition
+
+    taxonomy = Taxonomy(families=())
+    rules = IdentityRules(baseline=taxonomy, working=taxonomy, aliases={})
+    name = world("T12")
+    request = steps(
+        {"as": "diff", "op": "compare", "input": "aid", "of": "aid", "operation": "difference"}
+    )
+    sid, raw = prepare_definition({"identity_version": 2, **request}, rules=rules)
+    restored = post_datasets(name, {"id": sid, "definition": json.loads(raw)})
+    assert restored.status_code == 201, restored.text
+    for query in ("", "?priority=background"):
+        build = httpx.post(
+            f"{base()}/{name}/v2/datasets/{sid}/versions{query}",
+            json={},
+            headers={"Authorization": "Bearer trial-signed-in-user"},
+        )
+        assert build.status_code == 501 and build.json()["code"] == "mock_miss", build.text
+
+
+def test_stored_identity_inputs_share_the_grammar():
+    bad = steps(
+        {"op": "aggregate", "as": "total", "input": "aid", "operation": "median", "by": "sector"}
+    )
+    assert schema_errors({"derive": bad}, "DatasetCreateRequest")
+    for edit in (
+        {"roles": {"age": ["Y15-24"]}},
+        {"unit": {"currency": {"role": "provider"}, "prices": "current"}},
+        {"facets": {"provenance": {"set": ["one", "two"]}}},
+    ):
+        assert not schema_errors({"base": T12_DATASET, "set": edit}, "DatasetCreateRequest")
+    for edit in ({"facets": {"age": "Y15-24"}}, {"window": {"kind": "range"}}):
+        assert schema_errors({"base": T12_DATASET, "set": edit}, "DatasetCreateRequest")
+
+
+def test_stored_definition_vectors():
+    schemas = SPEC["components"]["schemas"]
+    for name, schema in gen_identity_schemas.components().items():
+        assert schemas[name] == schema, name
+    vectors = json.loads((HERE.parent / "identity-v2" / "vectors.json").read_text())
+    for vector in vectors:
+        definition = json.loads(vector["canonical"])
+        assert schemas["Dataset"]["properties"]["definition"] == {
+            "$ref": "#/components/schemas/StoredDefinitionV2"
+        }
+        assert not schema_errors(definition, "StoredDefinitionV2")
+        restore = {"id": vector["id"], "definition": definition}
+        assert not schema_errors(restore, "DatasetCreateRequest")
+        response = post_datasets(world("T12"), restore)
+        assert response.status_code == 201, response.text
+        assert response.json()["id"] == vector["id"]
+        assert response.json()["definition"] == definition
+        if "steps" in definition:
+            request = dict(definition)
+            del request["identity_version"]
+            assert not schema_errors({"derive": request}, "DatasetCreateRequest")
+            assert schema_errors({"derive": definition}, "DatasetCreateRequest")
+            assert schema_errors({**restore, "definition": request}, "DatasetCreateRequest")
+        else:
+            assert not schema_errors({"definition": definition}, "DatasetCreateRequest")
+
+
 def test_the_generator_check_passes_on_the_committed_file():
     done = subprocess.run(
         [PY, str(HERE / "gen_tool_schemas.py"), "--check"], capture_output=True, text=True
@@ -918,7 +1051,8 @@ def test_unavailable_derivations_do_not_crash_or_drop_missing_periods():
         ({"op": "rank", "by": "value", "period": 2018}, "population_empty"),
         ({"op": "rank", "by": "value", "period": {"last": 3}}, "mock_miss"),
         ({"op": "aggregate", "by": "not-a-role"}, "request_invalid"),
-        ({"op": "aggregate", "by": "provider", "operation": "unknown"}, "mock_miss"),
+        ({"op": "aggregate", "by": "provider", "operation": "unknown"}, "request_invalid"),
+        ({"op": "aggregate", "by": "provider", "operation": "mean"}, "mock_miss"),
         ({"op": "share", "of": "aid", "by": "wrong"}, "request_invalid"),
     ]
     for step, code in cases:

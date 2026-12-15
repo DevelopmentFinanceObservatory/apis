@@ -1145,6 +1145,7 @@ def test_deploy_auth_files_stay_out_of_the_docker_context(tmp_path: Path):
                 "git",
                 "ls-files",
                 "src",
+                "contract/identity-v2/definition.schema.json",
                 "packages/*/src/*",
                 "packages/*/pyproject.toml",
                 "packages/*/README.md",
@@ -1174,7 +1175,10 @@ def test_deploy_auth_files_stay_out_of_the_docker_context(tmp_path: Path):
     for path in required | excluded:
         file = context / path
         file.parent.mkdir(parents=True, exist_ok=True)
-        file.touch()
+        if path == "src/dfo_apis/stores/specs/definition.schema.json":
+            file.symlink_to((root / path).readlink())
+        else:
+            file.touch()
     output = tmp_path / "output"
     subprocess.run(
         ["docker", "build", "--network=none", "--output", f"type=local,dest={output}", "."],

@@ -7,7 +7,13 @@ from __future__ import annotations
 
 from collections.abc import Sequence
 
-from dfo_apis.datasets.identities.adapter import build_identity_document, to_materialisation_request
+from dfo_spec_kit.identity import IDENTITY_VERSION
+
+from dfo_apis.datasets.identities.adapter import (
+    build_identity_document,
+    require_legacy_data_path,
+    to_materialisation_request,
+)
 from dfo_apis.datasets.identities.shape import resolve_shape
 from dfo_apis.datasets.runtime.timings import phase
 from dfo_apis.datasets.serving.heads.kinds.spec_id import (
@@ -40,9 +46,11 @@ def mint_statvar_set(
     (stat_var,) = statvars
     with phase("resolve"):
         shape = resolve_shape(stat_var, graph=deps.graph)
+        # Legacy pins have no identity selector and must remain buildable until step 4.
         recomputed = recompute_identity(
-            build_identity_document(shape, scope=scope, graph=deps.graph)
+            build_identity_document(shape, scope=scope, graph=deps.graph, version=IDENTITY_VERSION)
         )
+        require_legacy_data_path(recomputed.identity, spec_id=recomputed.spec_id)
         check_served_window(
             recomputed.identity,
             scope=scope,

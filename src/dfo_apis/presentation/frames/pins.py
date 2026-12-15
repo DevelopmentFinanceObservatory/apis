@@ -12,15 +12,23 @@ copy skipped because its frame is pinned already spends nothing.
 
 With `DFO_V2_KEEPING` on (`keeping.keeping_enabled`), a frame ref whose version is a row of
 `datasets.v2_version` for its `spec_id` is kept instead (`keeping.keep`), with the component as
-its holder, and `release_pin` ends that holder's `hold` row (`keeping.release`). A keep spends no
-budget or limit and writes no presentation reference. A version past its expiry, or whose
-objects have gone, refuses `expired`, and a keep that did not finish refuses `io`, which a retry
-or the `recover` task finishes. With the setting off, or for any other version, every pin and
-release takes the v1 path above.
+its holder. A keep that copies the version's files, a new component's keep of a version with no
+`kept_at`, spends what a new pinned copy spends (`retention_admission.spend_keep_units`) and
+refuses as `copy_to_pinned` does, and a repeat by the same component, or a keep of a version kept
+already, spends nothing. A keep writes no presentation reference. A version
+past its expiry, or whose objects have gone, refuses `expired`, and a keep that did not finish
+refuses `io`, which a retry or the `recover` task finishes. With the setting off, or for any
+other version, every pin takes the v1 path above.
+
+`release_pin` of a frame ref whose version is a `datasets.v2_version` row ends the component's
+`hold` row (`keeping.release`) whenever the store has keeping deps, whatever the setting says,
+so holds placed while it was on are released after it is turned off. Any other release takes
+the v1 path.
 """
 
 from __future__ import annotations
 
+import functools
 import logging
 from collections.abc import Mapping, Sequence
 from typing import cast
@@ -32,6 +40,7 @@ from dfo_apis.datasets.admission.retention_admission import (
     PinBudgetExhausted,
     PinUnitHeld,
     copy_to_pinned,
+    spend_keep_units,
 )
 from dfo_apis.datasets.serving.builds import keeping
 from dfo_apis.datasets.serving.builds.keeping import Holder, KeepingDeps
@@ -219,7 +228,7 @@ def recipe_roots(deps, frame_ref: FrameRef) -> list[FrameRef]:
 
 def pin_frame(deps, frame_ref: FrameRef, *, component_id: str, caller: Caller | None) -> bool:
     if (kept := _v2_keeping(deps, frame_ref)) is not None:
-        return _keep(kept, frame_ref, component_id=component_id)
+        return _keep(kept, frame_ref, component_id=component_id, deps=deps, caller=caller)
     # The read and the write-time recheck honour revocations under the same ids.
     revoked_under = locate.revoked_ids(deps, frame_ref.spec_id)
     _, canonical = locate.canonical_location(deps, frame_ref, revoked_under=revoked_under)
@@ -286,10 +295,10 @@ def pin_frame(deps, frame_ref: FrameRef, *, component_id: str, caller: Caller | 
 
 def release_pin(deps, *, frame_ref: FrameRef, component_id: str) -> None:
     """Remove this component's reference after resolving the artefact digest. The pinned
-    copy stays available for other references or inventory sweeps. A v2 version kept through
-    `DFO_V2_KEEPING` ends the component's `hold` row instead (`keeping.release`).
+    copy stays available for other references or inventory sweeps. A v2 version ends the
+    component's `hold` row instead (`keeping.release`), with `DFO_V2_KEEPING` on or off.
     """
-    if (kept := _v2_keeping(deps, frame_ref)) is not None:
+    if (kept := _v2_version_deps(deps, frame_ref)) is not None:
         try:
             keeping.release(
                 kept.store,
@@ -315,8 +324,17 @@ def _v2_keeping(deps, frame_ref: FrameRef) -> KeepingDeps | None:
     """The keeping deps when `DFO_V2_KEEPING` is on, the store has them, and
     `datasets.v2_version` has the frame's version under its `spec_id`, else `None`. A store
     that cannot answer refuses `io`."""
+    if not keeping.keeping_enabled():
+        return None
+    return _v2_version_deps(deps, frame_ref)
+
+
+def _v2_version_deps(deps, frame_ref: FrameRef) -> KeepingDeps | None:
+    """The keeping deps when the store has them and `datasets.v2_version` has the frame's
+    version under its `spec_id`, whatever `DFO_V2_KEEPING` says, else `None`. A store that
+    cannot answer refuses `io`."""
     kept: KeepingDeps | None = deps.keeping
-    if kept is None or not keeping.keeping_enabled():
+    if kept is None:
         return None
     try:
         found = keeping.is_v2_version(
@@ -327,16 +345,38 @@ def _v2_keeping(deps, frame_ref: FrameRef) -> KeepingDeps | None:
     return kept if found else None
 
 
-def _keep(kept: KeepingDeps, frame_ref: FrameRef, *, component_id: str) -> bool:
-    """Keep the frame's v2 version for the component and return whether this call wrote its
-    `hold` row."""
+def _keep(
+    kept: KeepingDeps, frame_ref: FrameRef, *, component_id: str, deps, caller: Caller | None
+) -> bool:
+    """Keep the frame's v2 version for the component, spending for a keep that copies as
+    `copy_to_pinned` spends in `deps.allowances`, and return whether this call wrote its `hold`
+    row."""
     try:
         result = keeping.keep(
             kept.store,
             kept.copies,
             version_id=frame_ref.content_version,
             holder=Holder(kind="component", id=component_id),
+            spend=functools.partial(
+                spend_keep_units, deps.allowances, caller=caller, clock=deps.now
+            ),
         )
+    except (
+        PinBudgetExhausted,
+        OpenPinBudgetExhausted,
+        PinUnitHeld,
+        AllowanceExhausted,
+    ):
+        raise
+    except keeping.VersionWithdrawn as exc:
+        detail = (
+            f"{frame_ref.spec_id!r} at content_version {frame_ref.content_version!r} was taken down"
+        )
+        if exc.reason is not None:
+            detail += f": {exc.reason}"
+        if exc.replaced_by is not None:
+            detail += f"; replaced by {exc.replaced_by}"
+        raise FrameUnavailable(reason="revoked", detail=detail) from exc
     except (keeping.VersionExpired, keeping.VersionUnknown) as exc:
         raise FrameUnavailable(reason="expired", detail=str(exc)) from exc
     except Exception as exc:

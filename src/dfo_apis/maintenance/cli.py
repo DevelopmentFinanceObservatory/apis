@@ -27,6 +27,33 @@ lands on the UTC day that spent the unit.
 Search memo rows across versions. Only the count is logged. The daily
 `age-operations` task removes expired rows even with memo lookup disabled.
 
+`admin takedown cv_... --reason TEXT [--replaced-by cv_...] [--by NAME]` runs by hand. It
+withdraws the v2 version and every version derived from it, recursively, with `replaced_by` on
+the named version alone, marks stale each dataset whose latest version it withdrew, and deletes
+the versions' objects from both buckets (`dfo_apis.datasets.serving.builds.takedown`). It
+writes one `datasets_version_taken_down` line listing the versions it withdrew, those withdrawn
+before and the datasets it marked stale, with the count of objects deleted, and exits 1 when a
+delete failed, which a second run retries. A second run of the same `cv_` and `--replaced-by`
+changes nothing more. It refuses before writing anything, with one `datasets_maintenance_failed`
+line and exit 1, a `cv_` with no version row, a rerun whose `--replaced-by` differs from the
+stored one, which the line names, and a `--replaced-by` with no version row, already withdrawn,
+or derived from the `cv_`. The identity that runs it needs `storage.objects.delete` on both buckets. Components and
+pages drawn on the versions, and cached copies at the edge, are left as they are, as the line
+says. `--by` names who took it down, `datasets-maintenance` when not given.
+
+`admin load-id-map REPORT SNAPSHOT` runs by hand. It reduces an identity rehearsal
+(`scripts/identity_pilot.py`'s report over the snapshot it rehearsed) to the bare v1 `spec_`
+ids with one publishable target and no `held` reference, skipping references made with a
+rendering option (`datasets.identities.id_map.reduce_outcomes`). For each, in one
+transaction, it reads the old id's version 1 definition from `spec_registry`, imports it with
+`import_v1.import_base` under the snapshot's taxonomy and aliases, refuses it unless the
+import hashes to the target, registers the target and writes its dataset row
+(`registry.store_v2_definition`), then writes the mapping to `datasets.id_map` with kind
+`spec_v1` and its support. A refused mapping writes nothing, so every redirect reaches a stored
+dataset, and a second run writes nothing. It writes one `datasets_id_map_loaded` line with the
+`IdMapLoad` counts, and exits 1 for a report or snapshot it cannot read, two that name
+different releases, identity version 2 off, or any refused mapping. `ops_` ids are not loaded.
+
 `recover` finishes the keeps of v2 versions (`dfo_apis.datasets.serving.builds.keeping`): each
 version with a live `hold` row older than `KEEP_RETRY_AFTER` (10 minutes) and no `kept_at` has
 its files copied to the pinned bucket and `kept_at` set, up to `keeping.RECOVER_BATCH` versions a
@@ -754,6 +781,7 @@ import sys
 from collections.abc import Sequence
 from pathlib import Path
 
+from dfo_apis.datasets.serving.builds.takedown import VERSION_ID
 from dfo_apis.maintenance.descriptions import (
     backfill_descriptions,
     backfill_warnings,
@@ -786,13 +814,21 @@ from dfo_apis.maintenance.references import (
 from dfo_apis.maintenance.render_ahead import render_ahead_command
 from dfo_apis.maintenance.upkeep import (
     age_operations,
+    load_id_map_command,
     purge_memo,
     recover_command,
     rewrite_warnings,
     settle,
     sweep_command,
     sweep_copy_claims_command,
+    takedown_command,
 )
+
+
+def _version_id(value: str) -> str:
+    if VERSION_ID.fullmatch(value) is None:
+        raise argparse.ArgumentTypeError(f"{value!r} is not a cv_ id")
+    return value
 
 
 def main(argv: Sequence[str] | None = None) -> int:
@@ -813,14 +849,31 @@ def main(argv: Sequence[str] | None = None) -> int:
         "age-operations",
         help="fail abandoned operations and delete done and failed ones past their retention",
     ).set_defaults(run=age_operations)
-    admin = tasks.add_parser("admin", help="maintain the Search memo")
-    purge = admin.add_subparsers(required=True).add_parser(
-        "purge", help="remove stored answers and readings"
+    admin = tasks.add_parser(
+        "admin", help="maintain the Search memo and the id map, and take versions down"
     )
+    admin_tasks = admin.add_subparsers(required=True)
+    purge = admin_tasks.add_parser("purge", help="remove stored answers and readings")
     target = purge.add_mutually_exclusive_group(required=True)
     target.add_argument("--question")
     target.add_argument("--dataset")
     purge.set_defaults(run=purge_memo)
+    takedown = admin_tasks.add_parser(
+        "takedown",
+        help="withdraw a v2 version and every version derived from it, and delete their files",
+    )
+    takedown.add_argument("version", type=_version_id, metavar="cv_...")
+    takedown.add_argument("--reason", required=True)
+    takedown.add_argument("--replaced-by", type=_version_id, metavar="cv_...")
+    takedown.add_argument("--by", default="datasets-maintenance")
+    takedown.set_defaults(run=takedown_command)
+    load_id_map = admin_tasks.add_parser(
+        "load-id-map",
+        help="load an identity rehearsal's publishable bare-id mappings into the id map",
+    )
+    load_id_map.add_argument("report", type=Path, metavar="pilot-report.json")
+    load_id_map.add_argument("snapshot", type=Path, metavar="snapshot.json")
+    load_id_map.set_defaults(run=load_id_map_command)
     frame1 = tasks.add_parser(
         "backfill-frame1",
         help="link a canonical frame for every version a frame1 copy could serve once its "

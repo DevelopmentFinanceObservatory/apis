@@ -9,9 +9,14 @@ SHA-256 of the file the winning attempt wrote.
 - Both routes list at most `SERIES_PAGE_SIZE` entries of `series`. A version with more has a
   `next_page_token`, bound to that version, for route 10 to serve the next entries
   (`series_offset`).
+- Route 10 lists the links of the xlsx and the bundle of every version, with no bytes or
+  SHA-256, whatever their file jobs' state, since its body is cached for as long as the
+  version lives. Route 11 answers each link: the file, its pending state or its refusal.
 - Route 8 adds the members that change after the build (`live_facts`): `kept`, `permanent`,
-  `expires_at` and each file's `state`. A version's recorded files are stored, so every entry
-  has `state: stored`.
+  `expires_at` and each file's `state`. It lists the xlsx and the bundle once a file job
+  for them exists (`jobs.file_jobs_of`): `stored` once `files` records the file, `pending`
+  with `ready_in` (`jobs.ready_in`) while the newest job is live, and left out while the
+  newest job has failed.
 - Route 9 lists `version_ref` items: id, `built_at`, `release`, `kept`, `permanent`,
   `expires_at` and the version's `href`.
 
@@ -33,6 +38,13 @@ from collections.abc import Mapping
 from datetime import UTC, datetime
 from typing import Any
 
+from dfo_apis.datasets.serving.operations.jobs import (
+    FILE_KINDS,
+    FileKind,
+    Job,
+    file_jobs_of,
+    ready_in,
+)
 from dfo_apis.stores.database import v2_versions
 from dfo_apis.stores.database.store import Transaction
 from dfo_apis.stores.database.v2_versions import Version
@@ -49,10 +61,24 @@ def encode_page_token(value: object) -> str:
     return base64.urlsafe_b64encode(json.dumps(value).encode()).decode().rstrip("=")
 
 
+PAGE_TOKEN_MAX_LENGTH = 512
+"""The longest `page_token` a route reads. The tokens the routes issue are under 300
+characters."""
+
+
 def decode_page_token(token: str) -> Any:
+    """The JSON value `token` encodes.
+
+    Raises:
+        ProblemError: `400 request_invalid` for a token longer than `PAGE_TOKEN_MAX_LENGTH` or
+            one that is not base64 of JSON the parser reads.
+    """
+    if len(token) > PAGE_TOKEN_MAX_LENGTH:
+        raise _token_invalid()
     try:
         return json.loads(base64.urlsafe_b64decode(token + "=" * (-len(token) % 4)))
-    except (binascii.Error, ValueError):
+    except (binascii.Error, ValueError, RecursionError):
+        # RecursionError covers JSON nested deeper than the parser allows.
         raise _token_invalid() from None
 
 
@@ -104,18 +130,47 @@ def rebuild_request(dataset_id: str, version_id: str) -> dict[str, Any]:
     }
 
 
-def _files(version: Version, *, live: bool) -> dict[str, dict[str, Any]]:
+def _stored_files(version: Version) -> dict[str, dict[str, Any]]:
+    """Route 10's `files`: each recorded file with its bytes and SHA-256, and the link of each
+    prepared file (`FILE_KINDS`) whatever its job's state, since route 10's body is cached for
+    as long as the version lives."""
     files: dict[str, dict[str, Any]] = {}
-    for file_format, recorded in sorted(version.files.items()):
+    for file_format in sorted({*version.files, *FILE_KINDS}):
         entry: dict[str, Any] = {
-            "href": data_href(version.dataset_id, version.version_id, file_format),
-            "bytes": recorded.bytes,
-            "sha256": recorded.sha256,
+            "href": data_href(version.dataset_id, version.version_id, file_format)
         }
-        if live:
-            entry["state"] = "stored"
+        recorded = version.files.get(file_format)
+        if recorded is not None and file_format not in FILE_KINDS:
+            entry |= {"bytes": recorded.bytes, "sha256": recorded.sha256}
         files[file_format] = entry
     return files
+
+
+def _live_files(version: Version, *, later: Mapping[FileKind, Job]) -> dict[str, dict[str, Any]]:
+    """Route 8's `files`: each recorded file `stored`, and each prepared file whose newest job
+    is live `pending` with its `ready_in`."""
+    files: dict[str, dict[str, Any]] = {}
+    for file_format in sorted({*version.files, *later}):
+        recorded = version.files.get(file_format)
+        job = later.get(file_format)
+        if recorded is None and job is not None and job.status == "failed":
+            continue
+        entry: dict[str, Any] = {
+            "href": data_href(version.dataset_id, version.version_id, file_format)
+        }
+        if recorded is not None and file_format not in FILE_KINDS:
+            entry |= {"bytes": recorded.bytes, "sha256": recorded.sha256}
+        if recorded is not None or job is None:
+            entry["state"] = "stored"
+        else:
+            entry |= {"state": "pending", "ready_in": ready_in(job)}
+        files[file_format] = entry
+    return files
+
+
+def later_files(tx: Transaction, version: Version) -> dict[FileKind, Job]:
+    """The newest file job of each file `version`'s publication left (`jobs.file_jobs_of`)."""
+    return file_jobs_of(tx, dataset=version.dataset_id, version_id=version.version_id)
 
 
 def stored_facts(version: Version, *, series_from: int = 0) -> dict[str, Any]:
@@ -134,23 +189,27 @@ def stored_facts(version: Version, *, series_from: int = 0) -> dict[str, Any]:
         body["series"] = series[series_from:end]
         if end < len(series):
             body["next_page_token"] = encode_page_token({"v": version.version_id, "s": end})
-    body["files"] = _files(version, live=False)
+    body["files"] = _stored_files(version)
     return body
 
 
 def retention(version: Version) -> dict[str, Any]:
-    """`kept`, `permanent` and `expires_at` of a version."""
+    """`kept`, `permanent` and `expires_at` of a version. A version is kept while it is
+    permanent, or kept with a live hold: `kept_at` set and no `released_at`, since the last
+    hold to end sets `released_at` and a keep clears it (`v2_versions.end_keep`, `mark_kept`).
+    A set `expires_at` is always reported."""
     permanent = version.cited_at is not None
-    kept = permanent or version.kept_at is not None
-    expires = None if kept or version.expires_at is None else wire_time(version.expires_at)
+    kept = permanent or (version.kept_at is not None and version.released_at is None)
+    expires = None if version.expires_at is None else wire_time(version.expires_at)
     return {"kept": kept, "permanent": permanent, "expires_at": expires}
 
 
-def live_facts(version: Version) -> dict[str, Any]:
+def live_facts(version: Version, *, later: Mapping[FileKind, Job]) -> dict[str, Any]:
     """The facts route 8 serves: route 10's, with the members that change after the build. A
-    version with no expiry leaves `expires_at` out."""
+    version with no expiry leaves `expires_at` out. `later` are the version's file jobs
+    (`later_files`)."""
     body = stored_facts(version)
-    body["files"] = _files(version, live=True)
+    body["files"] = _live_files(version, later=later)
     for key, value in retention(version).items():
         if value is not None:
             body[key] = value
@@ -158,12 +217,13 @@ def live_facts(version: Version) -> dict[str, Any]:
 
 
 def version_ref(version: Version) -> dict[str, Any]:
-    """One item of route 9."""
+    """One item of route 9. A version with no expiry leaves `expires_at` out, as route 8
+    does."""
     return {
         "version": version.version_id,
         "built_at": wire_time(version.built_at),
         "release": version.release,
-        **retention(version),
+        **{key: value for key, value in retention(version).items() if value is not None},
         "href": version_href(version.dataset_id, version.version_id),
     }
 
@@ -249,6 +309,7 @@ __all__ = [
     "data_href",
     "decode_page_token",
     "encode_page_token",
+    "later_files",
     "live_facts",
     "rebuild_changes",
     "rebuild_request",

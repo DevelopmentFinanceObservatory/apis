@@ -6,8 +6,10 @@ import pytest
 
 from dfo_apis.datasets.serving.builds.keeping import keeping_enabled
 from dfo_apis.search.runtime.response_cache import reduced_cache_layers
+from dfo_apis.stores.specs.runtime import IdentitySettings
 from dfo_data_tools.platform.memo import memo_enabled
 from scripts.check_migration_numbers import check
+from search.engine.definition_rows import definition_rows_enabled
 
 
 @pytest.mark.parametrize(
@@ -16,6 +18,12 @@ from scripts.check_migration_numbers import check
         pytest.param("DFO_V2_ANSWER_MEMO", memo_enabled, "true", id="answer-memo"),
         pytest.param("DFO_V2_KEEPING", keeping_enabled, "true", id="keeping"),
         pytest.param("DFO_SEARCH_CACHE_LAYERS", reduced_cache_layers, "reduced", id="cache-layers"),
+        pytest.param(
+            "DFO_V2_IDENTITY", lambda: IdentitySettings().v2_identity, "true", id="identity"
+        ),
+        pytest.param(
+            "DFO_V2_DEFINITION_ROWS", definition_rows_enabled, "true", id="definition-rows"
+        ),
     ],
 )
 def test_v2_production_defaults(

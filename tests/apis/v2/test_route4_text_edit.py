@@ -38,8 +38,8 @@ from tests.apis.search.test_v2_dataset_options import (
 )
 from tests.apis.v2.answer.test_route import (
     SPEC_ID,
+    Definitions,
     Ledger,
-    Namer,
     _assert_contract,
     _assert_stream_equals_buffer,
     _both,
@@ -88,12 +88,12 @@ def _with_llm(rig: Rig, read: dict[str, Any]) -> tuple[EditLLM, list[str]]:
     return llm, order
 
 
-def _app(rig: Rig, namer: Namer, ledger: Ledger):
+def _app(rig: Rig, definitions: Definitions, ledger: Ledger):
     return build_v2_app(
         [RouteGroup.SEARCH],
         datasets=rig.datasets.runtime(),
         search_deps=rig.cell,
-        search_answers=_services(namer, ledger),
+        search_answers=_services(definitions, ledger),
     )
 
 
@@ -107,9 +107,9 @@ def _only_france() -> dict[str, Any]:
 
 def test_a_text_edit_is_one_part_with_its_edit_on_both_transports(rig: Rig):
     llm, order = _with_llm(rig, _only_france())
-    namer = Namer()
+    definitions = Definitions()
     ledger = OrderedLedger(order)
-    buffered, streamed = _both(_app(rig, namer, ledger), _body("only France"))
+    buffered, streamed = _both(_app(rig, definitions, ledger), _body("only France"))
 
     assert (buffered.status, streamed.status) == (200, 200), buffered.body
     _assert_stream_equals_buffer(buffered, streamed)
@@ -125,8 +125,8 @@ def test_a_text_edit_is_one_part_with_its_edit_on_both_transports(rig: Rig):
     edited_id = part["dataset"]["id"]
     assert edited_id != GERMANY_TO_GUATEMALA.spec_id
     # The edited id's definition row is written with the part that names it.
-    assert edited_id in namer.calls[0]
-    assert namer.written == set(SPEC_ID.findall(json.dumps(buffered.json()))) - {
+    assert edited_id in definitions.calls[0]
+    assert definitions.written == set(SPEC_ID.findall(json.dumps(buffered.json()))) - {
         GERMANY_TO_GUATEMALA.spec_id
     }
 
@@ -150,7 +150,7 @@ def test_a_refused_reservation_answers_the_ledgers_problem_and_calls_no_model(ri
         share=Share.ANONYMOUS, hourly=False, window=Window(limit=1, used=1, reset_seconds=60)
     )
     reply = asyncio.run(
-        call(_app(rig, Namer(), OrderedLedger(order, refusal)), _body("only France"))
+        call(_app(rig, Definitions(), OrderedLedger(order, refusal)), _body("only France"))
     )
 
     assert (reply.status, reply.json()["code"]) == (503, "model_unavailable")
@@ -159,7 +159,7 @@ def test_a_refused_reservation_answers_the_ledgers_problem_and_calls_no_model(ri
 
 def test_a_text_stating_no_change_answers_400_at_text(rig: Rig):
     _with_llm(rig, {})
-    reply = asyncio.run(call(_app(rig, Namer(), Ledger()), _body("hello")))
+    reply = asyncio.run(call(_app(rig, Definitions(), Ledger()), _body("hello")))
 
     problem = reply.json()
     assert (reply.status, problem["code"], problem["pointer"]) == (400, "request_invalid", "/text")
@@ -167,7 +167,7 @@ def test_a_text_stating_no_change_answers_400_at_text(rig: Rig):
 
 def test_a_text_longer_than_200_characters_answers_400_before_any_read(rig: Rig):
     llm, _ = _with_llm(rig, _only_france())
-    reply = asyncio.run(call(_app(rig, Namer(), Ledger()), _body("x" * 201)))
+    reply = asyncio.run(call(_app(rig, Definitions(), Ledger()), _body("x" * 201)))
 
     assert (reply.status, reply.json()["code"]) == (400, "request_invalid")
     assert llm.calls == []
@@ -175,7 +175,7 @@ def test_a_text_longer_than_200_characters_answers_400_before_any_read(rig: Rig)
 
 def test_a_change_the_base_has_answers_the_base_part_with_no_edit(rig: Rig):
     _with_llm(rig, {"roles": [{"role": "provider", "change": "only", "names": ["Germany"]}]})
-    reply = asyncio.run(call(_app(rig, Namer(), Ledger()), _body("only Germany")))
+    reply = asyncio.run(call(_app(rig, Definitions(), Ledger()), _body("only Germany")))
 
     assert reply.status == 200, reply.body
     (part,) = reply.json()["parts"]
@@ -201,8 +201,8 @@ def test_a_change_the_base_has_answers_the_base_part_with_no_edit(rig: Rig):
 )
 def test_a_text_no_edit_serves_is_a_refusal_inside_the_answer(rig: Rig, read, code):
     _with_llm(rig, read)
-    namer = Namer()
-    buffered, streamed = _both(_app(rig, namer, Ledger()), _body("some change"))
+    definitions = Definitions()
+    buffered, streamed = _both(_app(rig, definitions, Ledger()), _body("some change"))
 
     assert buffered.status == 200, buffered.body
     _assert_stream_equals_buffer(buffered, streamed)
@@ -223,8 +223,8 @@ def test_a_base_that_cannot_be_described_is_refused_before_any_read(rig: Rig, te
     if text is not None:
         body["text"] = text
     ledger = OrderedLedger(order)
-    namer = Namer()
-    buffered, streamed = _both(_app(rig, namer, ledger), body)
+    definitions = Definitions()
+    buffered, streamed = _both(_app(rig, definitions, ledger), body)
 
     assert buffered.status == 200, buffered.body
     _assert_stream_equals_buffer(buffered, streamed)
@@ -242,7 +242,7 @@ def test_a_base_that_cannot_be_described_is_refused_before_any_read(rig: Rig, te
     ]
     assert llm.calls == []
     assert order == []
-    assert namer.written == set()
+    assert definitions.written == set()
 
 
 _BASE_MODULES = ("base.py", "text_edit.py", "described.py", "route.py")

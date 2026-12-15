@@ -21,6 +21,16 @@ def _settings() -> PresentationSettings:
     )
 
 
+class _ArtifactStore:
+    """The artefact store calls the keeping deps make at construction."""
+
+    def named_copies(self, **_kwargs: object) -> object:
+        return object()
+
+    def named_objects(self, _tier: object) -> object:
+        return object()
+
+
 class _ExplodingLiveFrameStore:
     def __init__(self, **_kwargs: object) -> None:
         raise RuntimeError("boom")
@@ -32,7 +42,7 @@ def test_a_construction_failure_after_the_graph_is_built_closes_it_and_the_pool(
     monkeypatch.setattr(live, "dataset_shared_pool", lambda: object())
     monkeypatch.setattr(live, "LiveDatasetStore", lambda **_kwargs: object())
     monkeypatch.setattr(live, "LiveSnapshotReader", lambda **_kwargs: object())
-    monkeypatch.setattr(live, "LiveArtifactStore", lambda **_kwargs: object())
+    monkeypatch.setattr(live, "LiveArtifactStore", lambda **_kwargs: _ArtifactStore())
     monkeypatch.setattr(live, "LiveArtifactInventory", lambda **_kwargs: object())
     monkeypatch.setattr(live, "LiveArtifactReferenceWriter", lambda **_kwargs: object())
     monkeypatch.setattr(live, "LiveFrameStore", _ExplodingLiveFrameStore)

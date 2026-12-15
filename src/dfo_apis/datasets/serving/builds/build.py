@@ -6,7 +6,8 @@ or artefact inventory row. It reads one graph release from start to end, the one
 calling context, and takes the job's `claimed_at`, the database clock at the attempt's claim,
 as `read_at`. Under one ledger reservation of the build charge it materialises the
 definition, mints the `cv_` from the dataset id and the canonical rows
-(`version_id.base_version_id`) and writes the attempt's files (`files.write_version_files`),
+(`version_id.base_version_id`), refuses a withdrawn `cv_` before it uploads anything
+(`publication.refuse_withdrawn`), writes the attempt's files (`files.write_version_files`),
 reads the graph fields of every node the frame names once (`facts.read_entity_fields`), which
 the CSV's enrichment columns and the facts both read, and takes the preview rows. With the
 frame freed it describes the build as v1 describes a version (`facts.describe_build`),
@@ -17,7 +18,8 @@ doors load the version from. The label read is the one graph read beside
 materialisation's that runs under the build charge, since the CSV needs the labels while the
 frame is held.
 
-The version records the release id, each source it read with its revision and how the
+The version records the release id and the instant the release read the graph
+(`release_read_time`), which orders its read against other builds' for `latest_version`, each source it read with its revision and how the
 revision was known (`VersionSource`), the window its definition resolved from the clock and
 the periods a `latest` read elected. A source is known by the release when every source the
 build read is DFO's, which the dependency fingerprint states with the release's
@@ -36,7 +38,8 @@ import logging
 import threading
 from collections.abc import Callable, Generator, Mapping, Sequence
 from contextlib import contextmanager
-from dataclasses import dataclass, replace
+from dataclasses import dataclass, field, replace
+from datetime import UTC, datetime
 
 from dfo_apis.datasets.admission import pricing
 from dfo_apis.datasets.admission.admission import (
@@ -48,6 +51,7 @@ from dfo_apis.datasets.admission.ledger import rss_bytes
 from dfo_apis.datasets.identities.adapter import identity_composite, shape_measurement_qualifier
 from dfo_apis.datasets.render.bundle import native_price_basis
 from dfo_apis.datasets.runtime.config import container_memory_limit
+from dfo_apis.datasets.serving.builds.engine_query import legacy_build_definition
 from dfo_apis.datasets.serving.builds.facts import (
     describe_build,
     frame_refs,
@@ -60,6 +64,7 @@ from dfo_apis.datasets.serving.builds.publication import (
     BuiltVersion,
     Publication,
     publish_version,
+    refuse_withdrawn,
 )
 from dfo_apis.datasets.serving.builds.version_id import base_version_id
 from dfo_apis.datasets.serving.operations.jobs import Job, JobStore
@@ -70,7 +75,9 @@ from dfo_apis.datasets.serving.reads.persisted_responses import (
 )
 from dfo_apis.datasets.serving.reads.serve import materialise_definition
 from dfo_apis.datasets.versions.manifests.coverage import year_members
-from dfo_apis.stores.artifacts.named import NamedObjects
+from dfo_apis.stores.artifacts.named import NamedCopies, NamedObjects, NamedReads
+from dfo_apis.stores.artifacts.store import Tier
+from dfo_apis.stores.database import v2_versions
 from dfo_apis.stores.database.clock import utc_now
 from dfo_apis.stores.database.store import DatasetStore
 from dfo_apis.stores.database.v2_versions import VersionSource
@@ -81,6 +88,7 @@ from dfo_data_tools.materialise.facets.candidates import bound_variable_breadth
 from dfo_data_tools.materialise.run.dependencies import Dependencies
 from dfo_data_tools.materialise.run.request import MaterialisationRequest
 from dfo_data_tools.materialise.vocabulary.progress import RowProgress
+from dfo_data_tools.release.serving.service import Release
 
 logger = logging.getLogger(__name__)
 
@@ -91,10 +99,20 @@ PROGRESS_WRITE_SECONDS = 1.5
 @dataclass(frozen=True)
 class BuildServices:
     """What a v2 build writes to besides the build core's reads: the dataset store its
-    publication transaction runs on and the working bucket its files go to."""
+    publication transaction runs on and the working bucket its files go to.
+
+    A file job (`later_files`) also reads a version's stored files through `reads`, by the
+    tier `keeping.file_location` gives, copies a kept version's file to the pinned bucket
+    through `copies`, and links its bundle under `site_url`, else under
+    `DFO_PUBLIC_SITE_URL`. `dispatch` creates the task of a file job the publication left
+    `pending` (`dispatch.dispatch_job_if_due`); without it the `recover` task dispatches them."""
 
     store: DatasetStore
     objects: NamedObjects
+    reads: Mapping[Tier, NamedReads] = field(default_factory=dict)
+    copies: NamedCopies | None = None
+    dispatch: Callable[[Job], object] | None = None
+    site_url: str | None = None
 
 
 def memory_fraction() -> float:
@@ -125,22 +143,30 @@ class JobProgress(RowProgress):
         self._memory = memory
         self._estimated = job.estimate.rows
         self._stopping = threading.Event()
+        self._writer: threading.Thread | None = None
 
     def estimate(self, rows: int) -> None:
         self._estimated = rows
 
     @contextmanager
     def writing(self) -> Generator[None]:
-        """Run the writer thread for the block, with one write as it ends."""
-        writer = threading.Thread(
+        """Run the writer thread for the block, with one write as it ends or as `stop` runs."""
+        self._writer = threading.Thread(
             target=self._write_until_stopped, name=f"progress-{self._job.id}", daemon=True
         )
-        writer.start()
+        self._writer.start()
         try:
             yield
         finally:
-            self._stopping.set()
-            writer.join()
+            self.stop()
+
+    def stop(self) -> None:
+        """Make the writer's last write and wait for it. `build_and_publish` stops the writer
+        before publication, which ends the job's `running` state, so every write the fence
+        refuses means another attempt took the job."""
+        self._stopping.set()
+        if self._writer is not None:
+            self._writer.join()
 
     def _write_until_stopped(self) -> None:
         while True:
@@ -185,20 +211,24 @@ def build_and_publish(
     progress: JobProgress | None = None,
 ) -> Publication:
     """Build the version of `job.dataset` that `stored` and its resolved `requests` define,
-    under `job`'s claimed attempt, and publish it. `stored` is the served definition of the
-    job's dataset, whose id the `cv_` hashes.
+    under `job`'s claimed attempt, and publish it. `stored` is the job's dataset's definition,
+    served at version 1 and registered at version 2, whose id the `cv_` hashes. The build core
+    reads its query (`engine_query.legacy_build_definition`), and the v1 manifest facts record
+    that query under `stored`'s id, the form v1 readers parse.
 
-    Raises what the build core raises for the definition: an estimate over the async limits
+    Raises `DefinitionNotBuildable` for a version 2 definition the build core cannot read, and
+    what the build core raises for the definition: an estimate over the async limits
     refuses with `OverCeilingError` before any fetch, and materialisation refusals propagate,
     as does `MaterialisationCancelled` once the attempt lost its job."""
     release = current_release()
     read_at = job.claimed_at if job.claimed_at is not None else utc_now()
     snapshot = deps.coverage.snapshot()
+    query = legacy_build_definition(stored)
     estimate = sync_estimate(
         requests,
         index=snapshot.index,
         member_concurrency=deps.member_concurrency,
-        composite=identity_composite(stored.identity, code_index=deps.code_index),
+        composite=identity_composite(query.identity, code_index=deps.code_index),
     )
     if progress is not None:
         progress.estimate(estimate.rows)
@@ -218,7 +248,7 @@ def build_and_publish(
         bound_variable_breadth(deps.variable_breadth, refuse_unread=True),
     ):
         materialised = materialise_definition(
-            stored=stored,
+            stored=query,
             requests=requests,
             deps=serve,
             ceiling=raw_fetch_guard(estimate, floor=deps.ceiling),
@@ -229,6 +259,19 @@ def build_and_publish(
         if progress is not None:
             progress.raise_if_cancelled()
         version_id = base_version_id(dataset_id=job.dataset, rows_sha256=result.frame_sha256)
+        # A withdrawn cv_ is refused before its bytes reach the bucket again.
+        with services.store.transaction() as tx:
+            withdrawn = v2_versions.get_withdrawal(tx, version_id) is not None
+        if withdrawn:
+            if progress is not None:
+                progress.stop()
+            return refuse_withdrawn(
+                services.store,
+                job=job,
+                dataset_id=job.dataset,
+                version_id=version_id,
+                read_at=read_at,
+            )
         fields = read_entity_fields(
             deps.enrichment, frame_refs(result.frame_chunks), deadline=deps.deadline
         )
@@ -250,7 +293,7 @@ def build_and_publish(
     sources = version_sources(dependencies)
     described = describe_build(
         materialised,
-        stored=stored,
+        stored=query,
         requests=requests,
         deps=serve,
         coverage_index=snapshot.index,
@@ -274,7 +317,7 @@ def build_and_publish(
         price_basis=native_price_basis(
             deps.code_index,
             resolved_stat_var_refs=refs_from_resolved_stat_vars(result.trace.resolved_stat_vars),
-            shape_qualifier=shape_measurement_qualifier(stored.identity),
+            shape_qualifier=shape_measurement_qualifier(query.identity),
         ),
     )
     built = BuiltVersion(
@@ -282,6 +325,7 @@ def build_and_publish(
         version_id=version_id,
         read_at=read_at,
         release=release.release_id,
+        release_read_at=release_read_time(release),
         files=files,
         facts=facts,
         sources=sources,
@@ -293,12 +337,20 @@ def build_and_publish(
         manifest=manifest_facts_document(described.facts),
     )
     served = release.service.snapshot() if release.service is not None else release
+    if progress is not None:
+        progress.stop()
     return publish_version(
         services.store,
         job=job,
         built=built,
         release_revision=served.imported_data,
     )
+
+
+def release_read_time(release: Release) -> datetime:
+    """When `release` read the graph, its manifest's `read_timestamp` in UTC. Releases are
+    built in the order they read, so a later instant names a newer release."""
+    return datetime.fromisoformat(release.manifest.read_timestamp).astimezone(UTC)
 
 
 def under_recorded_window(

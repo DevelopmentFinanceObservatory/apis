@@ -1163,19 +1163,24 @@ of how the rows arrive and bounds the writer's buffer to one group."""
 _CANONICAL_FRAME_COMPRESSION = "zstd"
 
 
-def write_canonical_frame(chunks: Iterable[Frame], *, sink: Sink) -> WrittenArtifact:
+def write_canonical_frame(
+    chunks: Iterable[Frame], *, sink: Sink, row_group_rows: int | None = None
+) -> WrittenArtifact:
     """Streams the canonical frame of the rows of `chunks`, in order, into `sink` and returns
     `CANONICAL_FRAME_MEDIA_TYPE` metadata. Requires grammar `Frame` chunks sharing one column
     tuple, in canonical row order, which `Frame.from_table` trusts on read, each in the frame's
     `unit` layout: the recipe layout when a cell anywhere in the frame includes a recipe, as
     `frame_build.ParquetFrameChunks` yields a frame's chunks. The file takes the first chunk's
     layout. The bytes, digest and size equal those of one frame with every row, for one
-    PyArrow version. At most one row group of rows is buffered.
+    PyArrow version and `row_group_rows`, the rows in each row group but the last
+    (`CANONICAL_FRAME_ROW_GROUP_ROWS` when `None`). At most one row group of rows is buffered.
 
     Raises:
         MaterialisationUsageError: A chunk includes a recipe where the first chunk's layout contains
             none.
     """
+    if row_group_rows is None:
+        row_group_rows = CANONICAL_FRAME_ROW_GROUP_ROWS
     first, stream = _prepare_stream(chunks)
     recipe = cast(Frame, first).table.schema.field(UNIT_COLUMN).type == RECIPE_UNIT_TYPE
     schema = canonical_frame_schema(first.columns, recipe=recipe)
@@ -1194,12 +1199,12 @@ def write_canonical_frame(chunks: Iterable[Frame], *, sink: Sink) -> WrittenArti
             )
         pending.append(table)
         pending_rows += table.num_rows
-        while pending_rows >= CANONICAL_FRAME_ROW_GROUP_ROWS:
+        while pending_rows >= row_group_rows:
             buffered = pa.concat_tables(pending)
-            group = buffered.slice(0, CANONICAL_FRAME_ROW_GROUP_ROWS)
+            group = buffered.slice(0, row_group_rows)
             writer.write_table(group.combine_chunks(), row_group_size=group.num_rows)
-            pending = [buffered.slice(CANONICAL_FRAME_ROW_GROUP_ROWS)]
-            pending_rows -= CANONICAL_FRAME_ROW_GROUP_ROWS
+            pending = [buffered.slice(row_group_rows)]
+            pending_rows -= row_group_rows
     if pending_rows:
         group = pa.concat_tables(pending)
         writer.write_table(group.combine_chunks(), row_group_size=group.num_rows)

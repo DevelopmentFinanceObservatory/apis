@@ -1,6 +1,7 @@
 """The described part of a stored dataset, shared by the routes that read one.
 
-`described_part` looks the dataset up (`known_dataset`), reads its stored definition and runs
+`described_part` looks the dataset up (`builds.stored_dataset`, which promotes a definition row
+an answer stored on a registry miss), reads its stored definition and runs
 `describe_resolution` over it, a resubmit of the stored identity that calls no model. With
 `coverage` it asks the engine for option coverage (`include_option_coverage`), the probes that
 give each constraint-slot option its rows and parent and each entity option its coverage.
@@ -29,7 +30,8 @@ from dfo_apis.stores.database.store import DatasetStore
 from dfo_apis.stores.specs.reader import StoredDefinition, read_stored_definitions
 from dfo_apis.v2.answer.describe import describe_resolution
 from dfo_apis.v2.answer.identity_entry import NotDescribable, base_definition
-from dfo_apis.v2.known import dataset_unknown, known_dataset
+from dfo_apis.v2.builds import stored_dataset
+from dfo_apis.v2.known import dataset_unknown
 from dfo_apis.v2.problems import ProblemError
 from dfo_data_tools.platform.generation.stamp import ttu_from_stamp_key
 from search.engine.deps import SearchDeps
@@ -136,9 +138,10 @@ async def described_part(
     so the run keeps no pool connection.
 
     Raises:
-        ProblemError: `dataset_unknown` when the registry does not record the dataset or
-            has no readable definition of it, and `not_found` when its definition is
-            quarantined (`DefinitionWithheld`).
+        ProblemError: `dataset_unknown` when neither the registry nor a promotable
+            definition row records the dataset, or the registry has no readable definition of
+            it, `not_found` when its definition is quarantined (`DefinitionWithheld`), and the
+            promotion's problem when promoting it fails (`builds.promote_definition`).
         NotDescribed: the definition cannot be described: an identity version 2, derived or
             `party_totals` definition, or one the engine refuses outright.
     """
@@ -164,8 +167,8 @@ async def described_part(
 
 
 def _stored_definition(store: DatasetStore, dataset_id: str) -> StoredDefinition:
+    stored_dataset(store, dataset_id)
     with store.transaction() as tx:
-        known_dataset(tx, dataset_id)
         quarantined, found = read_stored_definitions(tx, [dataset_id])
     if quarantined:
         raise DefinitionWithheld(dataset_id)

@@ -112,7 +112,7 @@ completion done, even when it repeats the content version.
 
 `delete_terminal_operations` deletes `done` and `failed` rows whose `updated_at` is older than a
 retention window, in bounded batches, reading only the store and the clock. It never touches a
-`pending` or `running` row. The `datasets-maintenance age-operations` job calls it with the
+`pending` or `running` row, and keeps a `failed` file job while its version row exists. The `datasets-maintenance age-operations` job calls it with the
 advertised `operation_retention_days`, after `fail_abandoned_operations`.
 
 `fail` stores the caller's retryability classification. Deterministic failures are not reset on
@@ -279,10 +279,14 @@ def _resettable_at(
 
 
 def live_at(now: str, untracked_cutoff: str, deadline_cutoff: str) -> str:
-    """Rows the backlog counts at `now`: everything in flight except an abandoned row.
-    `IS NOT TRUE` counts a row whose lease columns are NULL."""
+    """Rows the backlog counts at `now`: everything in flight except an abandoned row and a
+    v2 file job (`jobs.insert_file_jobs`), which prepares a file of a published version and
+    takes no caller's place. `IS NOT TRUE` counts a row whose lease columns are NULL."""
     abandoned = _abandoned_at(now, untracked_cutoff, deadline_cutoff)
-    return f"(state IN ('pending', 'running') AND {abandoned} IS NOT TRUE)"
+    return (
+        f"(state IN ('pending', 'running') AND {abandoned} IS NOT TRUE "
+        "AND (kind IS NULL OR kind = 'build'))"
+    )
 
 
 # A request identity marker `foreground_waiting` writes into its statement as a literal.
@@ -622,11 +626,12 @@ class OperationStore(Protocol):
         `background_markers`, a mint, an export or a head check, waits for a worker now: its
         current submission has not made a claim, so it waits on no scheduled retry, and its task
         create is recorded, or was started within `ENQUEUE_RECOVERY_SECONDS`, so it is no lost
-        create."""
+        create. A v2 job counts only at `foreground` priority."""
         ...
 
     def get(self, id: str) -> Operation | None:
-        """Returns any operation state, or `None` for an unknown id."""
+        """Returns any v1 operation state, or `None` for an unknown id. A v2 job's row (`kind`
+        set) reads as `None`, so the v1 operations route answers 404 for a `job_` id."""
         ...
 
 
@@ -888,11 +893,11 @@ class LiveOperationStore:
         return now_minus(self._deadline.total_seconds())
 
     def _read(self, tx: Transaction, id: str) -> tuple[Mapping[str, object] | None, datetime]:
-        """The row `id` as one statement reads it, `None` when there is none, and that
+        """The v1 row `id` as one statement reads it, `None` when there is none, and that
         statement's instant on the store's clock."""
         row = tx.fetch_one(
             f"SELECT {_NOW} AS read_at, {_COLUMNS} FROM {_CLOCK} "
-            "LEFT JOIN datasets.operation AS op ON op.id = %s",
+            "LEFT JOIN datasets.operation AS op ON op.id = %s AND op.kind IS NULL",
             (self._clock_param(), id),
         )
         assert row is not None
@@ -1309,7 +1314,7 @@ class LiveOperationStore:
         sql = (
             "SELECT EXISTS (SELECT 1 FROM datasets.operation, "
             f"{_CLOCK} WHERE state = 'pending' AND {live} AND {unclaimed} AND {dispatched}"
-            f"{unmarked}) AS waiting"
+            f" AND (kind IS NULL OR priority = 'foreground'){unmarked}) AS waiting"
         )
 
         def _run() -> bool:
@@ -1324,7 +1329,7 @@ class LiveOperationStore:
             with self._store.transaction() as tx:
                 row = tx.fetch_one(
                     f"SELECT {_NOW} AS read_at, {_COLUMNS} FROM {_CLOCK} "
-                    "JOIN datasets.operation AS op ON op.id = %s",
+                    "JOIN datasets.operation AS op ON op.id = %s AND op.kind IS NULL",
                     (self._clock_param(), id),
                 )
             if row is None:
@@ -1375,10 +1380,17 @@ def delete_terminal_operations(
     It reads only `store` and the clock, so a job that runs it does not need any settings. Each batch of
     at most `batch_size` rows commits in its transaction, and the run stops at the first
     short batch. The outer predicate repeats the state and age test, so a row a concurrent
-    resubmit resets to `pending` between the select and the delete stays. Returns the number of
-    rows deleted.
+    resubmit resets to `pending` between the select and the delete stays. A `failed` file job
+    (kind `xlsx` or `bundle`, fingerprint `<cv>:<kind>`) stays while its `datasets.v2_version`
+    row exists, because it is the only record of the file's refusal; once the version row is
+    gone the job is deleted like any other. Returns the number of rows deleted.
     """
-    stale = f"state IN ('done', 'failed') AND updated_at < {_cutoff(older_than.total_seconds())}"
+    stale = (
+        f"state IN ('done', 'failed') AND updated_at < {_cutoff(older_than.total_seconds())} "
+        "AND (state = 'done' OR kind IS NULL OR kind NOT IN ('xlsx', 'bundle') OR NOT EXISTS ("
+        "SELECT 1 FROM datasets.v2_version AS v "
+        "WHERE substr(fingerprint, 1, length(v.id) + 1) = v.id || ':'))"
+    )
     sql = (
         f"DELETE FROM datasets.operation WHERE {stale} AND id IN "
         f"(SELECT id FROM datasets.operation WHERE {stale} LIMIT %s) RETURNING id"

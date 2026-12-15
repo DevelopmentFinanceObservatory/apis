@@ -35,6 +35,7 @@ from dfo_data_tools.platform.generation.provider import UNKNOWN_GENERATION
 from dfo_data_tools.platform.web.state import StateSlot
 from dfo_data_tools.platform.web.static_response import FrozenJSON
 from search.catalogue.service import SearchCatalogueService
+from search.engine.definition_rows import DefinitionWriter
 from search.engine.options.options_response_cache import OptionsResponseCache
 from search.engine.options.population_memo import OptionsPopulationMemo
 from search.engine.region.place_options import PlaceOptionsPool
@@ -88,6 +89,9 @@ class SearchDeps:
     # Bound around each request, so an answer naming one place breaks a facet tie on each
     # facet's places across the whole variable. None leaves the tie to the unit's name.
     variable_breadth: VariableBreadthReader | None = None
+    # Set while `DFO_V2_DEFINITION_ROWS` is on: every answer's definition rows are stored
+    # before the answer is sent (`definition_rows.definitions_first`).
+    definition_rows: DefinitionWriter | None = None
 
 
 def search_deps(
@@ -111,6 +115,7 @@ def search_deps(
     place_options_pool: PlaceOptionsPool | None = None,
     search_catalogue: SearchCatalogueService | None = None,
     variable_breadth: VariableBreadthReader | None = None,
+    definition_rows: DefinitionWriter | None = None,
 ) -> SearchDeps:
     """Assemble dependencies, using `live_graph` for `materialise_graph` and
     `UNKNOWN_GENERATION` for an unset generation provider. Other values pass through unchanged.
@@ -134,6 +139,7 @@ def search_deps(
         place_options_pool=place_options_pool,
         search_catalogue=search_catalogue,
         variable_breadth=variable_breadth,
+        definition_rows=definition_rows,
     )
 
 

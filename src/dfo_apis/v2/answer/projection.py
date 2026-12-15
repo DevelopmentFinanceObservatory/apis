@@ -26,10 +26,12 @@ from datetime import date
 from typing import Any
 from urllib.parse import quote
 
+from dfo_spec_kit.identity import IDENTITY_VERSION as SPEC1
+
 import dfo_apis.search.runtime.config as config
 from dfo_apis.search.models.doors.request import ParsedInput
 from dfo_apis.search.models.doors.response import RESOLVE_RESPONSE_ADAPTER, ResolveResponse
-from dfo_apis.stores.specs.registry import NamedDefinition
+from dfo_apis.stores.database.definition_rows import DefinitionRow
 from dfo_apis.v2 import contract
 from dfo_apis.v2.answer import edits, request_map
 from dfo_apis.v2.answer.candidates import (
@@ -138,12 +140,13 @@ class Projected:
     """A projected answer and the definition rows it needs.
 
     `parts[i]` holds the rows of every dataset id `answer["parts"][i]` names, and `outside`
-    the rows of ids the answer names outside its parts, each id once, sorted by id.
+    the rows of ids the answer names outside its parts, each by id, sorted by id. A row holds
+    the identity document the id was minted from.
     """
 
     answer: dict[str, Any]
-    parts: tuple[tuple[NamedDefinition, ...], ...]
-    outside: tuple[NamedDefinition, ...]
+    parts: tuple[dict[str, DefinitionRow], ...]
+    outside: dict[str, DefinitionRow]
 
 
 class UnmintedDataset(RuntimeError):
@@ -183,13 +186,17 @@ def named_ids(node: object) -> set[str]:
     return set()
 
 
-def _rows(node: object, minted: Mapping[str, dict[str, Any]]) -> tuple[NamedDefinition, ...]:
-    rows = []
+def _rows(node: object, minted: Mapping[str, dict[str, Any]]) -> dict[str, DefinitionRow]:
+    rows: dict[str, DefinitionRow] = {}
     for dataset_id in sorted(named_ids(node)):
         if dataset_id not in minted:
             raise UnmintedDataset(f"the answer names {dataset_id} with no identity document")
-        rows.append(NamedDefinition(spec_id=dataset_id, identity_definition=minted[dataset_id]))
-    return tuple(rows)
+        document = minted[dataset_id]
+        # A document without the member was hashed as `spec1` (`recompute_identity`).
+        rows[dataset_id] = DefinitionRow(
+            identity_version=document.get("identity_version", SPEC1), definition=document
+        )
+    return rows
 
 
 def _named(spec: Mapping[str, Any]) -> tuple[str, dict[str, Any]]:

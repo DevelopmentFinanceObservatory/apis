@@ -24,10 +24,16 @@ from dfo_apis.search.models.doors.response import (
     ResolveResponse,
 )
 from dfo_apis.search.runtime.errors import EngineInputError
+from dfo_apis.stores.specs.identity import recompute_identity
 from dfo_apis.v2.answer import edits
 from dfo_apis.v2.answer.candidates import Mark, Reading, distinct_sentences
 from dfo_apis.v2.answer.named import named_dataset
-from dfo_apis.v2.answer.projection import ALTERNATIVE_CAPS, QUALIFIER_DEPARTURES, project
+from dfo_apis.v2.answer.projection import (
+    ALTERNATIVE_CAPS,
+    QUALIFIER_DEPARTURES,
+    project,
+    project_named,
+)
 from dfo_data_tools.indexes.code_index.model.shared import get_index
 from dfo_data_tools.materialise.rates.rate_tables import RateTableCache
 from scripts.sentence_golden import golden_parts
@@ -78,6 +84,22 @@ def test_a_panel_answer_projects_onto_the_contract(case: str, response: Resoluti
     answer = project(response, context=CONTEXT)
     assert schema_errors(answer) == []
     assert [p["index"] for p in answer["parts"]] == list(range(len(response.parts)))
+
+
+def test_every_definition_row_of_the_panel_hashes_to_its_id() -> None:
+    """A row that does not hash to its id never promotes, so a route answers 404 for an id
+    an answer gave the client."""
+    checked = 0
+    for _, response in PANEL:
+        projected = project_named(response, context=CONTEXT)
+        for rows in (*projected.parts, projected.outside):
+            for dataset_id, row in rows.items():
+                assert recompute_identity(row.definition).spec_id == dataset_id
+                assert row.identity_version == row.definition.get(
+                    "identity_version", identity.IDENTITY_VERSION
+                )
+                checked += 1
+    assert checked
 
 
 @cache

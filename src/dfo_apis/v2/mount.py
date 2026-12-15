@@ -5,7 +5,8 @@
 every HTTP request whose path is `/v2` or under it to that app from the innermost layer of the
 composed app's middleware, so the platform's outer layers (the build commit in `x-dfo-commit`,
 HSTS, CORS, compression and the request log) run on `/v2` as they do on v1, and enters the
-`/v2` app's lifespan inside the composed app's.
+`/v2` app's lifespan inside the composed app's. An old dataset id the id map has answers its
+`308` (`known.install_moved_handler`).
 """
 
 from __future__ import annotations
@@ -22,6 +23,7 @@ from starlette.types import ASGIApp, Receive, Scope, Send
 from dfo_apis.stores.database.store import DatasetStore
 from dfo_apis.v2.datasets import datasets_router
 from dfo_apis.v2.jobs import jobs_router
+from dfo_apis.v2.known import install_moved_handler
 from dfo_apis.v2.options import options_router
 from dfo_apis.v2.problems import ProblemError, include_routes, install_problem_handlers
 from dfo_apis.v2.runtime import DatasetsRuntime, RuntimeCell, RuntimeNotStarted, open_live_runtime
@@ -109,6 +111,7 @@ def build_v2_app(
 
     app = FastAPI(openapi_url=None, docs_url=None, redoc_url=None, lifespan=lifespan)
     install_problem_handlers(app)
+    install_moved_handler(app)
     if RouteGroup.SERVICE in groups:
         assert release_id is not None  # set above whenever the service group mounts
         include_routes(app, service_router(release_id=release_id))
