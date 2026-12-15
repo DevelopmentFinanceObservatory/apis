@@ -28,12 +28,13 @@ A pair is excluded, by rule, as:
 - `dataset_unmapped`: its old id has no `spec_v1` mapping and no identity version 2
   registration, so its identity stays v1.
 - `holder_gone`: only pins cite it, and every component that made them is gone.
-- `requested_only`: only the export lists it, and only as the pair a card's write asked for
+- `requested_only`: of the live citers only the export lists it (a pin whose holders are all
+  gone cites nothing), and only as the pair a card's write asked for
   while the platform served another.
-- `never_served`: only the export lists it, and apis has no v1 record or v2 version of it.
-- `aged_out`: only the export lists it, and no location of its v1 record is servable today
-  (pinned, or working inside `WORKING_TIER_RETENTION`). A pin or a live reference cites its
-  pair whatever its v1 locations, so such a pair with no map row fails as `unresolved`.
+- `never_served`: of the live citers only the export lists it, and apis has no v1 record or v2 version of it.
+- `aged_out`: of the live citers only the export lists it, and no location of its v1 record is servable today
+  (pinned, or working inside `WORKING_TIER_RETENTION`). A pin with a live holder or a live
+  reference cites its pair whatever its v1 locations, so such a pair with no map row fails as `unresolved`.
 
 Every other pair fails: `objects_missing` (a kept or imported version whose object has gone,
 a tombstone reading as gone), `kept_expired` (a kept version with no live `hold` past its
@@ -144,7 +145,9 @@ class Sources:
 
     @property
     def export_only(self) -> bool:
-        return bool(self.roles) and not (self.held_pin or self.orphan_pin or self.referenced)
+        """The export names the pair and no live citer does: no pin with a live holder and no
+        live reference. A pin whose holders are all gone cites nothing."""
+        return bool(self.roles) and not (self.held_pin or self.referenced)
 
 
 @dataclass(frozen=True)

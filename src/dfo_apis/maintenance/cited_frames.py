@@ -46,7 +46,7 @@ proven copy replaces its build (`pin_migration.keep_planned`). The action is `ba
 
 Any other pair (one only the export, a live reference or a pin with no live holder cites) whose
 class is `unresolved`, `pinned_in_apis`, `expired` or `objects_missing` is imported, so a later
-chart write can keep it. The export's exclusions reach only the pairs the export alone names,
+chart write can keep it. The export's exclusions reach every pair no live pin or live reference names,
 so a pair a live reference names is imported whatever the export says of it, its rows from
 `ai`'s copy alone when no v1 location is servable. A pair whose map row names a kept version
 takes no action: a kept version is never stored again unkept, so only a holder's keep restores

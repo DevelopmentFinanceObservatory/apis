@@ -893,6 +893,21 @@ def _orphan_pin_alone(store, rig: _Rig, tmp_path: Path) -> _Inputs:
     return _Inputs(ai=_empty_ai(tmp_path), gone=(_COMPONENT,))
 
 
+def _orphan_pin_exported_aged_out(store, rig: _Rig, tmp_path: Path) -> _Inputs:
+    old, _ = _pin(
+        store,
+        rig,
+        target=_other_dataset(rig),
+        principals=(("presentation_draft", f"presentation:{_COMPONENT}"),),
+        pinned=False,
+    )
+    _sql(
+        "UPDATE datasets.artifact_location SET tier = 'working', bucket = 'working', "
+        "stored_at = now() - interval '31 days'"
+    )
+    return _Inputs(ai=_empty_ai(tmp_path), export=_export((_OLD, old, _SERVED)), gone=(_COMPONENT,))
+
+
 def _unmapped_referenced(store, rig: _Rig, tmp_path: Path) -> _Inputs:
     old, _ = _pin(store, rig, target=_other_dataset(rig))
     _sql("DELETE FROM datasets.id_map WHERE old_id = %s", _OLD)
@@ -1010,6 +1025,7 @@ _SCENARIOS: dict[str, Callable[[LiveDatasetStore, _Rig, Path], _Inputs]] = {
     "inventory-mix": _inventory_mix,
     "orphan-pin-referenced": _orphan_pin_referenced,
     "orphan-pin-alone": _orphan_pin_alone,
+    "orphan-pin-exported-aged-out": _orphan_pin_exported_aged_out,
     "unmapped-referenced": _unmapped_referenced,
     "conversation-only": _exported(),
     "requested-only": _exported(frozenset({Role.REQUESTED})),
@@ -1056,3 +1072,19 @@ def test_the_backfill_ends_each_pair_in_the_class_the_gate_gives_it(
     )
 
     assert [pair.judged for pair in backfill.pairs] == gate.judged
+
+
+def test_a_pair_only_a_dead_pin_and_the_export_name_is_excluded_as_the_export_alone_would_be(
+    store, tmp_path: Path
+):
+    """A pin whose holders are gone cites nothing, so the export's exclusions apply to its pair."""
+    from tests.apis.maintenance.test_cited_gate_live import _classes, _gate
+
+    rig = _rig(store, tmp_path)
+    inputs = _orphan_pin_exported_aged_out(store, rig, tmp_path)
+
+    backfill = _backfill(store, rig, inputs.ai, gone=inputs.gone, export=inputs.export)
+    gate = _gate(store, rig, export=inputs.export, gone=inputs.gone)
+
+    assert _classes(gate) == {"aged_out": 1}
+    assert backfill.failed == 0 and gate.failed == 0
