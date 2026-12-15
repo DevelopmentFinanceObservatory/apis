@@ -5,12 +5,15 @@ Pinned objects go in two passes, a day apart at least.
 
 1. `mark_expired` sets `delete_marked_at` on every version kept once whose `expires_at` has
    passed and that nothing keeps: no live `hold` row and no withdrawal. A cited version has no
-   `expires_at`, so it is never marked, and takedown deletes a withdrawn version's objects
-   itself. The daily `age-operations` task runs it.
+   `expires_at`, so it is never marked, and takedown writes tombstones over a withdrawn
+   version's objects itself (`takedown.reconcile_withdrawn`). The daily `age-operations` task
+   runs it.
 2. `delete_marked` takes every version marked `DELETE_AFTER_MARK` or more earlier and locks
-   its row. If the version is marked, not cited and has no live `hold` row, it deletes every
-   object under the version's `{cv}/` prefix in the pinned bucket. It then clears the version's
-   `kept_at` and mark, so the row stays as an unkept version's does. Every object a build or a
+   its row. If the version is marked, not cited, not withdrawn and has no live `hold` row, it
+   deletes every object under the version's `{cv}/` prefix in the pinned bucket. It then
+   clears the version's `kept_at` and mark, so the row stays as an unkept version's does. A
+   withdrawal voids a mark made before it: each pinned name of a withdrawn version holds a
+   tombstone, which fails any create-only write still in flight, so the pass leaves it. Every object a build or a
    keep writes for a version is named under that prefix (`files.attempt_prefix`), so the
    copies of an earlier build go too. A version whose listing or delete failed keeps its mark
    and row, and the next run deletes what is left. `admin delete-expired-pinned` runs it by
@@ -46,8 +49,8 @@ is true:
 - A stored derived definition whose dataset row stands names it, or one of its versions, in
   its `inputs`.
 
-A withdrawn version keeps nothing: takedown deleted its objects, and its withdrawal row, which
-outlives the version row, answers for its `cv_`. The registry row stays, as registry rows
+A withdrawn version keeps nothing: takedown wrote tombstones over its objects, and its
+withdrawal row, which outlives the version row, answers for its `cv_`. The registry row stays, as registry rows
 always do. The id answers `404 dataset_unknown` (`dfo_apis.v2.known.resolve_dataset`) until its
 definition is posted again, which answers `201` with the same id, or an answer names it.
 """

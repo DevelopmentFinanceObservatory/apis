@@ -958,7 +958,8 @@ def mark_expired_kept(tx: Transaction, *, limit: int) -> list[str]:
     keeps: kept once, past `expires_at`, with no live `hold`, no mark, no withdrawal and no live
     v1 reference to the canonical frame of a pair the pinned map maps to them (`_V1_REFERENCED`),
     the earliest expiry first. Return their ids. A cited version has no `expires_at`, so it is
-    never marked, and a withdrawn version's objects are takedown's to delete. Rows another
+    never marked, and takedown writes tombstones over a withdrawn version's objects
+    (`takedown.reconcile_withdrawn`). Rows another
     transaction has locked are left for the next run.
 
     The rows are locked `FOR UPDATE`, which conflicts with the `KEY SHARE` lock a `hold`
@@ -1039,10 +1040,9 @@ _INPUT_OF_LIVE_DERIVE = (
 # `pinned_version_map` row naming it as a legacy reference's dataset (a reference resolves
 # only with its dataset), no unexpired definition row in the memo (an answer named it), no v2
 # job row and no live derived definition taking it as an input (`_INPUT_OF_LIVE_DERIVE`). A
-# version keeps it
-# while it is kept, cited, marked (its pinned objects are not deleted yet) or has a `hold`,
-# unless it is withdrawn: takedown deleted a withdrawn version's objects, and its withdrawal row
-# answers for its `cv_` without the version row.
+# version keeps it while it is kept, cited, marked (its pinned objects are not deleted yet) or
+# has a `hold`, unless it is withdrawn: takedown wrote tombstones over a withdrawn version's
+# objects, and its withdrawal row answers for its `cv_` without the version row.
 _DEFINITION_UNUSED = (
     "d.last_used_at < now() - %s::interval "
     "AND NOT EXISTS (SELECT 1 FROM datasets.v2_version v WHERE v.dataset_id = d.dataset_id "
