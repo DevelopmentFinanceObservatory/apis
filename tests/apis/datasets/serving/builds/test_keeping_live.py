@@ -119,6 +119,7 @@ def _publish(
         built_at=now,
         read_at=now,
         release="0" * 64,
+        release_read_at=now,
         facts={},
         files=files,
         expires_at=expires_at if expires_at is not None else now + timedelta(days=30),
