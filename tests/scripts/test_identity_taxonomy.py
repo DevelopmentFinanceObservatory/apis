@@ -9,7 +9,7 @@ from pathlib import Path
 
 import pytest
 
-from dfo_apis.stores.specs.v2 import Taxonomy
+from dfo_apis.stores.specs.v2 import FIVE_TUPLE_FIELDS, Taxonomy
 from dfo_data_tools.indexes.code_index.exchange.loader import parse_index
 from dfo_data_tools.indexes.code_index.model.five_tuples import families_by_five_tuple
 from dfo_data_tools.indexes.code_index.model.types import StatVarRow
@@ -126,3 +126,44 @@ def test_index_and_graph_reads_give_one_five_tuple_the_same_families(payload):
     assert from_graph.keys() == index.families_by_five_tuple.keys()
     for five_tuple, families in index.families_by_five_tuple.items():
         assert placed(from_graph[five_tuple]) == placed(families)
+
+
+def test_families_sharing_a_five_tuple_record_their_variables_and_code_readings(payload):
+    exported = export_taxonomy(payload, "fixture")
+    taxonomy = Taxonomy.model_validate(exported)
+    index = parse_index(payload)
+    rows = {}
+    for row in index.statvars:
+        rows.setdefault(row.dcid, row)
+    built = families_by_five_tuple(rows.values(), index.datasets)
+    key = "FinancialFlow|amount|measuredValue|Nominal|"
+    (flows,) = (
+        group
+        for shape, group in built.items()
+        if "|".join(getattr(shape, field) or "" for field in FIVE_TUPLE_FIELDS) == key
+    )
+    assert len(flows) > 1
+    recorded = {family.id: family for family in _families(taxonomy, key)}
+    for family in flows:
+        (stored,) = (f for f in recorded.values() if f.datasets == set(family.datasets))
+        assert {tuple(sorted(v.items())) for v in stored.variables} == {
+            tuple(sorted(row.constraint_properties.items())) for row in family.rows
+        }
+    (crs,) = (
+        f for f in recorded.values() if "provenance/OECDCreditorReportingSystem" in f.datasets
+    )
+    purposes = {
+        values["crsPurpose"]
+        for family in taxonomy.families
+        for values in family.variables
+        if "crsPurpose" in values
+    }
+    read = set(crs.expansions["CRSPurposeCode110"])
+    assert read == set(index.expansion("CRSPurposeCode110")) & purposes - {"CRSPurposeCode110"}
+    assert read & {v.get("crsPurpose") for v in crs.variables}
+    # A five-tuple with one family records nothing.
+    assert all(
+        not family.variables
+        for family in taxonomy.families
+        if sum(f.five_tuple == family.five_tuple for f in taxonomy.families) == 1
+    )

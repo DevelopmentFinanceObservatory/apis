@@ -864,7 +864,7 @@ def _served(context: _Context, document: Mapping[str, object], target: str) -> B
     (`provider.with_bilateral_default`), and with each open flow side bound to `target`'s
     containing total as the door binds it (`resubmit_request.served_posted_identity`)."""
     index = context.index
-    unpinned = _identity(index, document)
+    unpinned = _identity(index, document, target=target)
     if _dataset_of(index, unpinned) == target:
         identity = unpinned
     else:
@@ -872,7 +872,7 @@ def _served(context: _Context, document: Mapping[str, object], target: str) -> B
             **cast("Mapping[str, object]", document.get("facets") or {}),
             "provenance": {"state": "value", "ref": target},
         }
-        identity = _identity(index, {**document, "facets": facets})
+        identity = _identity(index, {**document, "facets": facets}, target=target)
     identity = with_bilateral_default(identity, context.facts)
     identity, _ = served_posted_identity(
         identity, None, excluded=context.excluded, coverage=context.coverage
@@ -880,9 +880,14 @@ def _served(context: _Context, document: Mapping[str, object], target: str) -> B
     return identity
 
 
-def _identity(index: CodeIndex, document: Mapping[str, object]) -> BaseIdentity:
+def _identity(
+    index: CodeIndex, document: Mapping[str, object], *, target: str | None = None
+) -> BaseIdentity:
+    """`document` as a canonical identity. An identity version 2 document states the family
+    of the variables `target`, the dataset a request reads them from, publishes."""
     if document.get("identity_version") == 2:
-        return BaseIdentity.model_validate(import_search_query(document))
+        sources = () if target is None else (target,)
+        return BaseIdentity.model_validate(import_search_query(document, sources=sources))
     return BaseIdentity.model_validate(canonical_identity(index, document))
 
 

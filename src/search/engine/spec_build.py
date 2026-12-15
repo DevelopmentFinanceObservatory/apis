@@ -1437,6 +1437,7 @@ def answer_identity(
         open_roles=open_roles,
         requested_window=requested_window,
         explicit_facets=facet_bindings,
+        sources=[source.ref for source in resolved_sources or ()],
     )
     named_groups = _restate_whole_groups(tuple(named_groups), hashed_entities, identity_doc)
     index = get_index()

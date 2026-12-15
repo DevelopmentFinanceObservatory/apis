@@ -40,7 +40,11 @@ from dfo_apis.search.models.terms.identity import (
     IdentityShapeSchema,
 )
 from dfo_apis.search.runtime.errors import EngineInputError
-from dfo_apis.stores.specs.runtime import import_search_query, legacy_member_document
+from dfo_apis.stores.specs.runtime import (
+    family_datasets,
+    import_search_query,
+    legacy_member_document,
+)
 from dfo_data_tools.indexes.code_index.model.composites import PopulationUnavailable, table_identity
 from dfo_data_tools.indexes.code_index.model.shared import get_index
 from dfo_data_tools.indexes.code_index.model.types import (
@@ -384,7 +388,9 @@ def mint_sibling_identity(
 
     projection = {**base, "shape": sibling_shape, "slots": sibling_slots}
     if elected.identity_version == 2:
-        projection = import_search_query(projection)
+        # A sibling reads the datasets of the elected measure's family.
+        read = family_datasets(elected.model_dump(exclude_none=True))
+        projection = import_search_query(projection, sources=read)
     elif shape is not None:
         projection = dict(canonical_identity(get_index(), projection))
     spec_id, identity = mint_identity(projection)
