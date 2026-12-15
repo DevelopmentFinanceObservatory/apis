@@ -22,7 +22,9 @@ synchronous call would answer (`job_problem` of `classify_definition_exception`,
 definition the build core cannot read (`DefinitionNotBuildable`) with its `422`, an
 unclassified failure with `internal_error`. An attempt that lost its job stops at its next
 chunk and writes nothing more.
-A publication that wrote the version row hands its file jobs to `BuildServices.dispatch`.
+A publication that wrote the version row hands its file jobs to `BuildServices.dispatch`,
+and one that moved the head of a dataset that live share slots keep a version of hands it
+its pass job too.
 
 `run_file_job` prepares the xlsx or the bundle of a published version (`later_files`), with
 the same progress writes, so the lease renews while it renders. Under one ledger reservation
@@ -240,22 +242,31 @@ def run_build_job(
             job.attempt_count,
             outcome.version_id,
         )
-        _dispatch_files(outcome, services=services)
+        _dispatch_left(outcome, services=services)
 
 
-def _dispatch_files(published: Published, *, services: BuildServices) -> None:
-    """Create the task of each file job the publication left. A failure is logged and leaves
-    the job to the `recover` task."""
+def _dispatch_left(published: Published, *, services: BuildServices) -> None:
+    """Create the task of each file job and of the pass job the publication left. A failure is
+    logged and leaves the job to the `recover` task."""
     if services.dispatch is None:
         return
-    for file_job in published.file_jobs:
+    left = (
+        published.file_jobs
+        if published.pass_job is None
+        else (
+            *published.file_jobs,
+            published.pass_job,
+        )
+    )
+    for left_job in left:
         try:
-            services.dispatch(file_job)
+            services.dispatch(left_job)
         except Exception:
             logger.warning(
-                "Datasets job %r: dispatching file job %r failed; the recover task dispatches it",
+                "Datasets job %r: dispatching %s job %r failed; the recover task dispatches it",
                 published.job.id,
-                file_job.id,
+                left_job.kind,
+                left_job.id,
                 exc_info=True,
             )
 

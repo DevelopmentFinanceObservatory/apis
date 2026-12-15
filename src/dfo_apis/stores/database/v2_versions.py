@@ -516,6 +516,17 @@ def release_hold(
     return row is not None
 
 
+def has_live_share_holds(tx: Transaction, dataset_id: str) -> bool:
+    """Whether a version of `dataset_id` has a live `hold` row of kind `share`."""
+    row = tx.fetch_one(
+        "SELECT EXISTS (SELECT 1 FROM datasets.hold h "
+        "JOIN datasets.v2_version v ON v.id = h.version_id WHERE v.dataset_id = %s "
+        "AND h.holder_kind = 'share' AND h.released_at IS NULL) AS held",
+        (dataset_id,),
+    )
+    return row is not None and bool(row["held"])
+
+
 def live_holds(tx: Transaction, version_id: str) -> list[Hold]:
     """The version's live holds, oldest first."""
     rows = tx.fetch_all(

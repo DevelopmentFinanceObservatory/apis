@@ -25,6 +25,13 @@ claim moves only the due time, to when the claim expires, and leaves the frame, 
 check time of the last check for the reads that lose it. A slot's first claim inserts its row as
 `pending` on the card's frame with no check time.
 
+The slot pass (`dfo_apis.presentation.shares.slot_pass`) writes a slot's check through two
+conditional writes, each of which writes only while the stored check is on the frame the caller
+read, or absent when it read none. `set_slot_check` writes a check. `switch_slot_check` locks the
+share row `FOR NO KEY UPDATE`, requires the share live and not taken down and the slot of its
+latest revision to show the card the caller read, then writes the check `current` on the new
+frame and records the frame in `served_frame`, in one transaction.
+
 `served_frame` (migrations 0012 and 0017) is a timeline of what each slot showed. An entry is
 recorded only when it differs from the slot's newest entry, so a slot that goes back to an
 earlier frame records it again and repeated reads record nothing new. A create, replace or
@@ -459,6 +466,43 @@ class ShareStore(Protocol):
         """
         ...
 
+    def set_slot_check(
+        self,
+        *,
+        share_id: str,
+        slot: int,
+        card: ShareCard,
+        check: SlotCheck,
+        read: FrameRef | None,
+    ) -> bool:
+        """Store `check` as the check of `card` in `slot` while the stored check is on `read`,
+        or while none is stored when `read` is `None`. Returns whether it did.
+
+        Raises:
+            PresentationStoreUnavailable: The store failed.
+        """
+        ...
+
+    def switch_slot_check(
+        self,
+        *,
+        share_id: str,
+        slot: int,
+        card: ShareCard,
+        read: FrameRef | None,
+        check: SlotCheck,
+        rendering: Mapping[str, object] | None,
+    ) -> bool:
+        """In one transaction that locks the share row, store `check` as the check of `card`
+        in `slot` and record that the slot shows `check.frame` from now, while the share is
+        live and not taken down, the slot of its latest revision shows `card`, and the stored
+        check is on `read`, or none is stored when `read` is `None`. Returns whether it did.
+
+        Raises:
+            PresentationStoreUnavailable: The store failed.
+        """
+        ...
+
     def record_served(
         self,
         *,
@@ -799,6 +843,65 @@ class LiveShareStore:
             )
 
         self._in_transaction(f"recording slot {slot} of share {share_id!r}", write)
+
+    def set_slot_check(
+        self,
+        *,
+        share_id: str,
+        slot: int,
+        card: ShareCard,
+        check: SlotCheck,
+        read: FrameRef | None,
+    ) -> bool:
+        return self._in_transaction(
+            f"writing the check of slot {slot} of share {share_id!r}",
+            lambda tx: _set_check(
+                tx, share_id=share_id, slot=slot, card=card, check=check, read=read
+            ),
+        )
+
+    def switch_slot_check(
+        self,
+        *,
+        share_id: str,
+        slot: int,
+        card: ShareCard,
+        read: FrameRef | None,
+        check: SlotCheck,
+        rendering: Mapping[str, object] | None,
+    ) -> bool:
+        def write(tx: Transaction) -> bool:
+            share = tx.fetch_one(
+                "SELECT mode, deleted_at FROM presentation.share WHERE id = %s FOR NO KEY UPDATE",
+                (share_id,),
+            )
+            if share is None or share["mode"] != "live" or share["deleted_at"] is not None:
+                return False
+            shown = tx.fetch_one(
+                "SELECT component_id, component_revision FROM presentation.share_slot "
+                "WHERE share_id = %s AND slot = %s AND revision = (SELECT max(revision) "
+                "FROM presentation.share_revision WHERE share_id = %s)",
+                (share_id, slot, share_id),
+            )
+            if shown is None or (shown["component_id"], shown["component_revision"]) != (
+                card.component_id,
+                card.revision,
+            ):
+                return False
+            if not _set_check(tx, share_id=share_id, slot=slot, card=card, check=check, read=read):
+                return False
+            frame = check.frame
+            _record_shown(
+                tx,
+                share_id=share_id,
+                slot=slot,
+                shown=(card.component_id, card.revision, frame.spec_id, frame.content_version),
+                rendering=rendering,
+                at=None,
+            )
+            return True
+
+        return self._in_transaction(f"switching slot {slot} of share {share_id!r}", write)
 
     def record_served(
         self,
@@ -1206,6 +1309,51 @@ def _slot_check(tx: Transaction, *, share_id: str, slot: int, card: ShareCard) -
         checked_at=cast("datetime | None", row["checked_at"]),
         next_check_at=cast(datetime, row["next_check_at"]),
     )
+
+
+def _set_check(
+    tx: Transaction,
+    *,
+    share_id: str,
+    slot: int,
+    card: ShareCard,
+    check: SlotCheck,
+    read: FrameRef | None,
+) -> bool:
+    """`ShareStore.set_slot_check` within `tx`."""
+    values = (
+        check.frame.spec_id,
+        check.frame.content_version,
+        check.freshness,
+        check.checked_at,
+        check.next_check_at,
+    )
+    if read is None:
+        row = tx.fetch_one(
+            "INSERT INTO presentation.share_slot_check (share_id, slot, component_id, "
+            "component_revision, frame_spec_id, frame_content_version, freshness, "
+            "checked_at, next_check_at) VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s) "
+            "ON CONFLICT (share_id, slot, component_id, component_revision) DO NOTHING "
+            "RETURNING slot",
+            (share_id, slot, card.component_id, card.revision, *values),
+        )
+    else:
+        row = tx.fetch_one(
+            "UPDATE presentation.share_slot_check SET frame_spec_id = %s, "
+            "frame_content_version = %s, freshness = %s, checked_at = %s, next_check_at = %s "
+            "WHERE share_id = %s AND slot = %s AND component_id = %s AND component_revision = %s "
+            "AND frame_spec_id = %s AND frame_content_version = %s RETURNING slot",
+            (
+                *values,
+                share_id,
+                slot,
+                card.component_id,
+                card.revision,
+                read.spec_id,
+                read.content_version,
+            ),
+        )
+    return row is not None
 
 
 def _record_revision(

@@ -39,8 +39,8 @@ file job or whose newest job failed with action `retry` at the attempt cap at le
 `jobs.FILE_RESTART_BACKOFF` ago, then dispatches both. No route writes a file job.
 
 Every v2 job's task goes to the queue `job_queue` names: a build at `background` priority to
-the background queue, which dispatches one task at a time, and every other job, file jobs
-included, to the default queue. The api, the `recover` task and the worker all dispatch through
+the background queue, which dispatches one task at a time, and every other job, file and pass
+jobs included, to the default queue. The api, the `recover` task and the worker all dispatch through
 `dispatch_job_if_due`, so a background build's re-dispatch stays on its queue, and one that a
 foreground join raised (`LiveJobStore.create_or_join`) moves to the default queue.
 """
@@ -215,8 +215,9 @@ def _job_redispatch_due(job: Job, *, now: datetime) -> bool:
 
 def job_queue(job: Job) -> TaskQueue:
     """The queue `job`'s task goes to: `background` for a build at `background` priority, and
-    `default` for every other job. A file job is inserted at `background` priority too, and
-    stays on the default queue so a prepared file never waits behind a background build."""
+    `default` for every other job. A file job and a pass job are inserted at `background`
+    priority too, and stay on the default queue, so a prepared file or a slot pass never waits
+    behind a background build."""
     if job.kind == "build" and job.priority == "background":
         return "background"
     return "default"

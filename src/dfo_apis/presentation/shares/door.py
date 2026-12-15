@@ -274,6 +274,7 @@ from dfo_apis.presentation.shares.responses import (
     slot_headers,
     slot_response,
 )
+from dfo_apis.presentation.shares.slot_pass import SlotDeps
 from dfo_apis.presentation.shares.slots import (
     HISTORY_PAGE_DEFAULT,
     HISTORY_PAGE_MAX,
@@ -284,6 +285,7 @@ from dfo_apis.presentation.shares.slots import (
     SlotFormat,
     history_document,
     history_position,
+    kept_slot_check,
     named_frame,
     serve_slot,
     serve_slot_card,
@@ -471,6 +473,9 @@ class SharesDeps:
     # The words a card drawn on a newer frame is described in. `None` describes none.
     vocabulary_source: VocabularySource | None = None
     now: Callable[[], datetime] = field(default=lambda: datetime.now(UTC))
+    # What the slot pass keeps a live slot's versions through. `None` keeps none, and every
+    # live slot runs its check at read time.
+    slot_pass: SlotDeps | None = None
 
 
 SHARES_DEPS_SLOT: StateSlot[SharesDeps] = StateSlot(
@@ -879,12 +884,16 @@ def _settled_state(
 ) -> SlotState | None:
     """What slot `slot` of `share`, showing `card`, serves now, when a read need not check for
     newer data first: a note's card, a snapshot's frame, or a live slot's last check before it
-    falls due. `None` for a live slot whose check is due or has never run, so the read runs it
+    falls due, or the check of a slot the slot pass keeps (`slots.kept_slot_check`). `None` for
+    a live slot whose check is due or has never run, so the read runs it
     (`slots.serve_on_slot_frame`)."""
     if card.frame is None:
         return SlotState(frame=None, freshness="current", checked_at=None)
     if share.mode == "snapshot":
         return SlotState(frame=card.frame, freshness="current", checked_at=None)
+    kept = kept_slot_check(share=share, slot=slot, card=card, deps=deps)
+    if kept is not None:
+        return SlotState(frame=kept.frame, freshness=kept.freshness, checked_at=kept.checked_at)
     check = deps.share_store.slot_check(share_id=share.id, slot=slot, card=card)
     if check is None or check.next_check_at <= deps.now():
         return None
@@ -1181,7 +1190,8 @@ def build_shares_door(
     `share_import`, and with no `principals` refuses every caller. It pins through the frame
     store given, or through a store built here that spends nothing. The share sample route
     admits the principal `principals` grants `verify`, and with no `principals` refuses every
-    caller.
+    caller. A door that builds its frame store keeps live slots' versions through that store's
+    keeping deps (`SharesDeps.slot_pass`), and a door given a frame store keeps none.
     """
     _budget = budget if budget is not None else ShutdownBudget()
     executor = build_door_executor(
@@ -1229,6 +1239,12 @@ def build_shares_door(
             effective_frame_store = frame_store
             import_frame_store = frame_store
             effective_snapshot_reader = snapshot_reader
+            effective_share_store = (
+                share_store
+                if share_store is not None
+                else LiveShareStore(store=cast(LiveDatasetStore, presentation_db))
+            )
+            effective_slot_pass: SlotDeps | None = None
             if effective_frame_store is None:
                 live = build_live_frame_store(
                     settings=PresentationSettings.from_env(), allowances=effective_allowances
@@ -1238,12 +1254,15 @@ def build_shares_door(
                 effective_frame_store = live.frame_store
                 import_frame_store = live.unmetered_frame_store
                 effective_snapshot_reader = live.snapshot_reader
+                if live.keeping is not None:
+                    effective_slot_pass = SlotDeps(
+                        keeping=live.keeping,
+                        locks=LiveDatasetStore(connections=dataset_shared_pool()),
+                        share_store=effective_share_store,
+                    )
+                    dataset_borrows += 1
             deps = SharesDeps(
-                share_store=(
-                    share_store
-                    if share_store is not None
-                    else LiveShareStore(store=cast(LiveDatasetStore, presentation_db))
-                ),
+                share_store=effective_share_store,
                 revision_store=(
                     revision_store
                     if revision_store is not None
@@ -1263,6 +1282,7 @@ def build_shares_door(
                 vocabulary_source=(
                     vocabulary_source if vocabulary_source is not None else LiveVocabularySource()
                 ),
+                slot_pass=effective_slot_pass,
             )
             if now is not None:
                 deps.now = now
