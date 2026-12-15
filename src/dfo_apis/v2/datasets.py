@@ -15,8 +15,8 @@
   `SERIES_PAGE_SIZE` entries, and a token of another version answers `400 request_invalid`.
 - Route 11, `GET /v2/datasets/{id}/versions/{cv}/data`, answers a stored file by `302` to a
   storage URL signed for 5 minutes (`no-store`), and `format=json` by a page of rows read from
-  the row groups of the stored Parquet that hold them (`page_rows`), in the `short` class, with
-  a `page_token` bound to the version. A recorded object the bucket no longer has answers
+  the row groups of the stored Parquet that contain them (`page_rows`), in the `short` class, with
+  a `page_token` bound to the version. A recorded object missing from the bucket answers
   `410 version_expired` with the rebuild request before any URL is signed, and a page past the
   instance's open page reads (`runtime.PageReads`) `503 capacity_exhausted`. A format the
   version has not stored answers `503 service_unavailable` with cause `file_pending`. It takes
@@ -335,8 +335,8 @@ def datasets_router(
 
 
 def _expired(version: Version, *, what: str) -> ProblemError:
-    """`410 version_expired` with the rebuild request, for a recorded object of `version` the
-    bucket no longer has. `what` names the object, as "rows"."""
+    """`410 version_expired` with the rebuild request, for a recorded object of `version` that is
+    missing from the bucket. `what` names the object, as "rows"."""
     return ProblemError(
         "version_expired",
         detail=f"Storage no longer holds the {what} of {version.version_id}. Rebuild the "
@@ -368,7 +368,7 @@ def _row_offset(page_token: str | None, version: Version) -> int:
 
 def page_rows(source: BinaryIO, *, offset: int, page_size: int) -> tuple[list[dict[str, Any]], int]:
     """The rows `offset` to `offset + page_size` of the Parquet file `source`, and the file's
-    row count. Only the row groups that hold those rows are read, so a page of a large file
+    row count. Only the row groups that contain those rows are read, so a page of a large file
     reads its footer and a few row groups."""
     parquet = pq.ParquetFile(source)
     metadata = parquet.metadata
@@ -396,8 +396,8 @@ def _json_rows(
     page_size: int,
     page_token: str | None,
 ) -> Response:
-    """A page of the version's rows, read from the row groups of its stored Parquet that hold
-    them. A Parquet object the bucket no longer has answers `410 version_expired` with the
+    """A page of the version's rows, read from the row groups of its stored Parquet that contain
+    them. A Parquet object missing from the bucket answers `410 version_expired` with the
     rebuild request, and a read past the instance's open page reads (`PageReads`) answers
     `503 capacity_exhausted`."""
     offset = _row_offset(page_token, version)

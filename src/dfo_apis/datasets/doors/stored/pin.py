@@ -74,7 +74,7 @@ holder's `Principal.label` or the open caller's key. The website's snapshot shar
 version through this route, and the route knows no share id. A keep that copies the version's
 files, a new holder's keep of a version with no `kept_at`, spends the units a new pinned copy
 spends above (`retention_admission.spend_keep_units`) and refuses as that copy refuses, with no
-hold placed and nothing copied. A repeat pin by the same holder, or a keep of a version kept
+`hold` placed and nothing copied. A repeat pin by the same holder, or a keep of a version kept
 already, spends nothing, as a Presentation pin's keep does (`dfo_apis.presentation.frames.pins`).
 A keep writes no artefact reference and walks no serving frame, since it copies every file the
 version records. The body's digest must be the SHA-256 of the version's `parquet` or `csv` file, else
@@ -349,7 +349,7 @@ def keep_v2_version(
         SnapshotRevoked: The version is withdrawn.
         ArtifactNotFound: `artifact_digest` is neither the version's `parquet` nor `csv` file.
         ArtifactExpired: The version is past its expiry, or an object it names has gone.
-        CopyClaimUnsettled: The keep's copy did not finish; a retry or `recover` finishes it.
+        CopyClaimUnsettled: The keep's copy did not finish. A retry or `recover` finishes it.
     """
     with deps.store.transaction() as tx:
         version = v2_versions.get_version(tx, content_version)
@@ -384,7 +384,7 @@ def keep_v2_version(
         holds = v2_versions.live_holds(tx, content_version)
     held = [h.created_at for h in holds if (h.holder_kind, h.holder_id) == holder]
     if not held:
-        # The version's hold rows ended between the keep and this read: it expired.
+        # The version's `hold` rows ended between the keep and this read: it expired.
         raise ArtifactExpired(id=id, content_version=content_version)
     return held[0]
 
