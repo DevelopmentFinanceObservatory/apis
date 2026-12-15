@@ -7,8 +7,8 @@ retention of a definition after its last use. The memo's cleanup leaves the rows
 because they have no question and name no dataset in `datasets`. Route 8 reads a row on a
 registry miss and promotes it (`dfo_apis.v2.builds`).
 
-`DFO_V2_DEFINITION_ROWS` turns the write on in Search. It changes production behaviour, so it
-is off by default.
+`DFO_V2_DEFINITION_ROWS` turns the write on in Search (`search.engine.definition_rows`). It
+changes production behaviour, so it is off by default.
 """
 
 from __future__ import annotations
@@ -20,8 +20,6 @@ from collections.abc import Mapping
 from dataclasses import dataclass
 from typing import Any, cast
 
-from pydantic_settings import BaseSettings, SettingsConfigDict
-
 from dfo_apis.stores.database.provider import close_shared_pool, shared_pool
 from dfo_apis.stores.database.store import LiveDatasetStore, Transaction
 
@@ -29,16 +27,6 @@ KIND = "definition"
 # Renewing a row at most daily keeps repeat answers from rewriting it on every request.
 _RENEWAL = "1 day"
 _RETENTION = "12 months"
-
-
-class _Settings(BaseSettings):
-    model_config = SettingsConfigDict(env_prefix="DFO_")
-    v2_definition_rows: bool = False
-
-
-def definition_rows_enabled() -> bool:
-    """Whether `DFO_V2_DEFINITION_ROWS` is on, read on each call."""
-    return _Settings().v2_definition_rows
 
 
 @dataclass(frozen=True)

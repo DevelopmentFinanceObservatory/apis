@@ -99,10 +99,8 @@ class VersionUnknown(LookupError):
 
 class VersionExpired(Exception):
     """The version cannot be kept: its row is past `expires_at`, or an object its `files`
-    names has gone from the working bucket. No keep of it is acknowledged."""
-
-    code = "version_expired"
-    status = 410
+    names has gone from the working bucket. No keep of it is acknowledged. Each door maps it to
+    its own refusal: Presentation's frame pins to `FrameUnavailable(reason="expired")`."""
 
     def __init__(self, version_id: str, *, detail: str) -> None:
         super().__init__(f"version {version_id!r} expired: {detail}")
