@@ -3441,7 +3441,7 @@
     "name": "id",
     "in": "path",
     "required": true,
-    "description": "An identity version 2 spec_ id, or an old id that the id map has, which answers 308 to the same path on its identity version 2 dataset on routes 6, 8 and 9. Routes 10 and 11 read the version first. Old ids have the same grammars.",
+    "description": "An identity version 2 spec_ id, or an old id that the id map has, which answers 308 to the same path on its identity version 2 dataset on routes 6, 7, 8 and 9. Routes 10 and 11 read the version first. Old ids have the same grammars.",
     "schema": {
      "$ref": "#/components/schemas/DatasetOrOldId"
     }
@@ -4154,7 +4154,7 @@
     "pattern": "^cv_[0-9a-f]{32}$"
    },
    "DatasetOrOldId": {
-    "x-ruling": "R3-24 C1. A dataset id where an old id is accepted. On routes 6, 8 and 9 an old id with a publishable mapping answers 308 to the same path on its identity version 2 dataset. Routes 10 and 11 serve a version stored under the old id in place, and redirect only a mapped version. In a request body a mapped old id is replaced by its identity version 2 id before anything is stored, so a response names identity version 2 ids. Once /api/v1 is removed, an old id with a held record answers 410 dataset_not_carried_over.",
+    "x-ruling": "R3-24 C1. A dataset id where an old id is accepted. On routes 6, 7, 8 and 9 an old id with a publishable mapping answers 308 to the same path on its identity version 2 dataset. Routes 10 and 11 serve a version stored under the old id in place, and redirect only a mapped version. In a request body a mapped old id is replaced by its identity version 2 id before anything is stored, so a response names identity version 2 ids. Once /api/v1 is removed, an old id with a held record answers 410 dataset_not_carried_over.",
     "oneOf": [
      {
       "$ref": "#/components/schemas/SpecId"
@@ -5787,7 +5787,7 @@
      },
      "params": {
       "type": "object",
-      "description": "The reason's parameters, such as why for provider_not_offered (constant_prices) or entry and cause for conflicts_with.",
+      "description": "The reason's parameters, such as why for provider_not_offered (constant_prices), entry and cause for conflicts_with, or cause for an edit route 5 refuses, such as base_unreadable, unit_not_clearable or, for placement_error, the identity rules' category.",
       "additionalProperties": {
        "type": "string"
       }
@@ -5940,7 +5940,7 @@
     "required": [
      "base"
     ],
-    "description": "An edit of a stored dataset, the body of POST /v2/datasets with base. options switches scope options on, compiling the base's scope with every axis it does not name kept on the option the base has, with no model call. set and clear then apply to the result. set merges roles and facets by key and replaces window, unit and open_roles whole. clear returns the roles, open roles or facet axes it names to unstated. Any member may be absent, and an edit with none answers 400 request_invalid. An option the base's axes do not offer, or one that cannot serve, answers 422 requested_option_unavailable, and two that conflict 422 conflicting_requested_options. whole asks for the base's whole on one axis, with no model call, and goes with base alone. An edit with whole and options, set or clear answers 400 request_invalid.",
+    "description": "An edit of a stored dataset, the body of POST /v2/datasets with base. options switches scope options on, compiling the base's scope with every axis it does not name kept on the option the base has, with no model call. set and clear then apply to the result. set merges roles and facets by key and replaces window, unit and open_roles whole. clear returns the roles, open roles or facet axes it names to unstated. Any member may be absent, and an edit with none answers 400 request_invalid. An option the base's axes do not offer, or one that cannot serve, answers 422 requested_option_unavailable, and two that conflict 422 conflicting_requested_options. whole asks for the base's whole on one axis, with no model call, and goes with base alone. An edit with whole and options, set or clear answers 400 request_invalid. An unknown base, an unmapped ops_ id among them, answers 404 dataset_unknown. A derived base, or one whose definition the service does not read, answers 400 request_invalid at /base in every edit form, whole included.",
     "properties": {
      "base": {
       "$ref": "#/components/schemas/DatasetOrOldId"
@@ -8284,7 +8284,7 @@
      "inputs",
      "steps"
     ],
-    "description": "An unversioned derive request. The stored definition also carries identity_version.",
+    "description": "An unversioned derive request. The stored definition also carries identity_version. An unknown input, an unmapped ops_ id among them, answers 404 dataset_unknown at its pointer.",
     "x-bounds": "Derived inputs nest to a depth of at most 3. The build ceilings apply to the summed estimate of the whole tree.",
     "properties": {
      "inputs": {

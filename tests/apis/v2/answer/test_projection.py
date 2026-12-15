@@ -1020,14 +1020,45 @@ def test_a_source_mints_a_dataset_only_where_it_changes_the_family_or_measure(
     )
     # The rows' identities are public definitions already.
     monkeypatch.setattr(edits, "public_of", dict)
+    monkeypatch.setattr(edits, "public_base", lambda document, *, rules: dict(document))
     source = {"label": "DAC2a", "key": "OECD_DAC2A", "status": "offered", "identity": identity}
-    alternative = projection._source_alternative(source, "spec_x", _FLOW_BASE, _FLOW_BASE)
+    alternative = projection._source_alternative(source, "spec_x", _FLOW_BASE)
     assert {k: alternative.get(k) for k in expected} == expected
+    if "reason" in expected:
+        refused = edits.edit_to("spec_x", _FLOW_BASE, identity)
+        assert isinstance(refused, edits.EditRefused)
+        cause = {"cause": refused.cause} if refused.cause else None
+        assert (alternative["reason"], alternative.get("params")) == (refused.code, cause)
     assert {"edit", "dataset", "reason"} & alternative.keys() == {
         "edit",
         "dataset",
         "reason",
     } & expected.keys()
+
+
+@pytest.mark.usefixtures("fixture_rules")
+@pytest.mark.parametrize(
+    ("base", "cause"),
+    [
+        (_FLOW_BASE | {"unit": {"currency": "EUR", "prices": "current"}}, "unit_not_clearable"),
+        (None, "base_unreadable"),
+    ],
+    ids=["drops-the-unit", "unreadable-base"],
+)
+def test_a_refused_switch_states_the_code_and_cause_route_5_refuses_it_with(
+    monkeypatch: pytest.MonkeyPatch, base: dict[str, Any] | None, cause: str
+) -> None:
+    """An option route 5 refuses is unavailable with `edits.edit_to`'s code and cause: an
+    edit that drops the unit, which no `clear` removes, and one of a base route 5 cannot
+    read both answer `request_invalid`."""
+    monkeypatch.setattr(edits, "public_base", lambda document, *, rules: dict(document))
+    refused = edits.edit_to("spec_x", base, _FLOW_BASE)
+    assert refused == edits.EditRefused("request_invalid", cause)
+    assert projection._switch("spec_x", base, _FLOW_BASE) == {
+        "available": False,
+        "reason": refused.code,
+        "params": {"cause": refused.cause},
+    }
 
 
 @pytest.mark.usefixtures("fixture_rules")
@@ -1393,12 +1424,15 @@ def test_every_available_unit_alternative_of_a_recorded_part_carries_an_edit_rou
             if not isinstance(response, Resolution):
                 continue
             wire = response.model_dump(mode="json", exclude_none=True)
+            other_identity = {}
             for part in wire["parts"]:
                 if part["status"] == "definite":
                     resolved = part["spec"]["resolved"]
+                    added = _unit_alternatives(part["spec"])
+                    other_identity[part["spec"]["spec_id"]] = added[1]["definition"]["identity"]
                     resolved["alternative_measures"] = [
                         *(resolved.get("alternative_measures") or []),
-                        *_unit_alternatives(part["spec"]),
+                        *added,
                     ]
             answer = project(Resolution.model_validate(wire), context=CONTEXT)
             assert schema_errors(answer) == []
@@ -1411,7 +1445,15 @@ def test_every_available_unit_alternative_of_a_recorded_part_carries_an_edit_rou
                 if part_v1["status"] != "definite":
                     continue
                 euros, other = units["Euros"], units["Grant equivalents"]
-                assert (other["available"], other["reason"]) == (False, "placement_error")
+                refused = edits.edit_to(
+                    part_v1["spec"]["spec_id"],
+                    edits.public_of(part_v1["spec"]["definition"]["identity"]),
+                    other_identity[part_v1["spec"]["spec_id"]],
+                )
+                assert isinstance(refused, edits.EditRefused)
+                assert refused.code == "placement_error"
+                assert (other["available"], other["reason"]) == (False, refused.code)
+                assert other.get("params") == ({"cause": refused.cause} if refused.cause else None)
                 assert "edit" not in other
                 assert euros["available"] is True
                 base = edits.public_of(part_v1["spec"]["definition"]["identity"])
