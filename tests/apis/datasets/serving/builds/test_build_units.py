@@ -326,10 +326,31 @@ class _StatVarRequest:
 @pytest.mark.parametrize(
     ("window", "recorded", "pinned"),
     [
-        (RequestedWindow("latest"), {"stat_var": "dcid:A", "elected": 2025, "served": 2024}, 2024),
-        (RequestedWindow("latest"), {"stat_var": "dcid:A", "elected": 2025, "served": None}, 2025),
-        (RequestedWindow("latest"), {"stat_var": "dcid:B", "elected": 2025, "served": 2025}, None),
-        (RequestedWindow("all"), {"stat_var": "dcid:A", "elected": 2025, "served": 2025}, None),
+        (
+            RequestedWindow("latest"),
+            {"stat_var": "dcid:A", "elected": 2025, "served": 2024},
+            (2024, None),
+        ),
+        (
+            RequestedWindow("latest"),
+            {"stat_var": "dcid:A", "elected": None, "served": 2024, "served_period": "2024-01"},
+            (2024, "2024-01"),
+        ),
+        (
+            RequestedWindow("latest"),
+            {"stat_var": "dcid:A", "elected": 2025, "served": None},
+            (2025, None),
+        ),
+        (
+            RequestedWindow("latest"),
+            {"stat_var": "dcid:B", "elected": 2025, "served": 2025},
+            (None, None),
+        ),
+        (
+            RequestedWindow("all"),
+            {"stat_var": "dcid:A", "elected": 2025, "served": 2025},
+            (None, None),
+        ),
     ],
 )
 def test_a_rebuild_pins_the_latest_year_its_statvar_recorded(window, recorded, pinned) -> None:
@@ -337,4 +358,4 @@ def test_a_rebuild_pins_the_latest_year_its_statvar_recorded(window, recorded, p
         [_StatVarRequest("dcid:A", window)],  # ty: ignore[invalid-argument-type]
         {"latest_years": [recorded]},
     )
-    assert rebuilt.window.pinned_year == pinned
+    assert (rebuilt.window.pinned_year, rebuilt.window.pinned_period) == pinned
