@@ -247,7 +247,7 @@ def _imported(runtime: DatasetsRuntime, definition: object) -> tuple[Mapping[str
     this taxonomy, and an import removes the record, so the id-map load can map the id.
 
     Raises:
-        ProblemError: as `v1_id` and `import_v1` raise, and `422` with the recorded reason as
+        ProblemError: as `v1_id` and `imported_v1` raise, and `422` with the recorded reason as
             the code for a version 1 id held under this taxonomy.
     """
     old_id = v1_id(definition)
@@ -264,7 +264,7 @@ def _imported(runtime: DatasetsRuntime, definition: object) -> tuple[Mapping[str
             recorded.reason, detail=f"The importer held {old_id}: {recorded.reason}."
         )
     try:
-        imported = import_v1(old_id, definition, rules=rules)
+        imported = imported_v1(old_id, definition, rules=rules)
     except ProblemError as exc:
         if digest is not None:
             reason = cast("HeldReason", exc.code)
@@ -294,7 +294,7 @@ def v1_id(definition: object) -> str:
         raise ProblemError("request_invalid", detail=str(exc), pointer="/import") from None
 
 
-def import_v1(
+def imported_v1(
     old_id: str, definition: Mapping[str, Any], *, rules: IdentityRules
 ) -> tuple[Mapping[str, Any], str]:
     """The identity version 2 definition the version 1 `definition`, whose id is `old_id`,
@@ -309,7 +309,7 @@ def import_v1(
     try:
         canonical = import_publishable(reference, rules.baseline, dict(rules.aliases))
     except (Held, IdentityError) as exc:
-        # `import_v1` raises `Held` with a `HeldReason` only.
+        # `import_publishable` raises `Held` with a `HeldReason` only.
         reason = cast("HeldReason", str(exc)) if isinstance(exc, Held) else "placement_error"
         raise ProblemError(reason, detail=f"The importer holds {old_id}: {exc}.") from None
     return json.loads(canonical), mint_spec_id(canonical)
@@ -319,14 +319,14 @@ def imported_definition(definition: object, *, rules: IdentityRules) -> tuple[st
     """The version 1 id of `definition` and the id and canonical bytes of the identity
     version 2 dataset route 5's import form stores for it under `rules` (`enabled_rules`
     while identity version 2 is on) where the id map and the held records have no entry for
-    that id: `v1_id`, `import_v1`, then the restore canonicaliser `_post` runs.
+    that id: `v1_id`, `imported_v1`, then the restore canonicaliser `_post` runs.
 
     Raises:
         ProblemError: the problem route 5 answers the import with.
     """
     old_id = v1_id(definition)
     assert isinstance(definition, dict)
-    imported, dataset_id = import_v1(old_id, definition, rules=rules)
+    imported, dataset_id = imported_v1(old_id, definition, rules=rules)
     return (old_id, *_canonical(imported, supplied_id=dataset_id, rules=rules))
 
 

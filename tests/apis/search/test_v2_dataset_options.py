@@ -22,7 +22,12 @@ from fastapi.testclient import TestClient
 import dfo_apis.v2.answer.described as described_module
 import dfo_apis.v2.options as options_module
 from dfo_apis.search.models.spec.coverage import CoverageBare
-from dfo_apis.search.models.spec.resolved_facts import ConversionCurrency, UnitConversion
+from dfo_apis.search.models.spec.resolved_facts import (
+    ConversionCurrency,
+    PriceBasisRoute,
+    ResolvedFacet,
+    UnitConversion,
+)
 from dfo_apis.search.models.terms.grammar import TimeWindow
 from dfo_apis.stores.specs import runtime
 from dfo_apis.stores.specs.reader import StoredDefinition
@@ -751,35 +756,65 @@ def test_a_currency_the_role_cannot_take_answers_400(rig: Rig, role, params):
 
 
 @pytest.mark.parametrize(
-    ("unit", "active", "base_year"),
+    ("unit", "served", "active", "base_year"),
     [
         pytest.param(
             {"currency": "EUR", "prices": "constant", "base_year": 2020},
+            None,
             ("EUR", "constant"),
             "2020",
             id="constant-euros",
         ),
         pytest.param(
-            {"currency": "EUR", "prices": "current"}, ("EUR", "current"), None, id="current-euros"
+            {"currency": "EUR", "prices": "current"},
+            None,
+            ("EUR", "current"),
+            None,
+            id="current-euros",
         ),
         pytest.param(
             {"currency": {"role": "recipient"}, "prices": "current"},
+            ("EUR", "current"),
             ("GTQ", "current"),
             None,
-            id="recipient-currency",
+            id="recipient-currency-over-the-facet",
         ),
+        pytest.param(None, ("EUR", "current"), ("EUR", "current"), None, id="served-current"),
+        pytest.param(None, ("EUR", "constant"), ("EUR", "constant"), None, id="served-constant"),
+        pytest.param(None, ("GTQ", "constant"), None, None, id="served-unconverted-basis"),
     ],
 )
 @pytest.mark.usefixtures("converting")
 def test_the_unit_the_definition_states_is_active(
-    rig: Rig, monkeypatch: pytest.MonkeyPatch, unit, active, base_year
+    rig: Rig, monkeypatch: pytest.MonkeyPatch, unit, served, active, base_year
 ):
+    """The unit in force is the one the definition states, a role's currency read as the
+    conversion's code for that role whatever the unit facet's currency, and where the
+    definition states none, the unit facet's currency at the price basis the part serves
+    (`served`). A natively served constant-price unit states no base year a request names."""
+
     # The fixture binds no conversion tables, so the part is described from the definition
     # with no unit, and the route reads the unit from the definition it is handed.
     async def stating(*args: Any, **kwargs: Any) -> described.DescribedPart:
         part = await described_part(*args, **kwargs)
         assert part.definition is not None
-        return dataclasses.replace(part, definition=dict(part.definition) | {"unit": unit})
+        definition = {k: v for k, v in part.definition.items() if k != "unit"}
+        if served is not None:
+            code, prices = served
+            facet = ResolvedFacet(basis="bound", ref=f"Currency{code}", label=code, currency=code)
+            resolved = part.part.spec.resolved
+            resolved = resolved.model_copy(
+                update={
+                    "facets": dict(resolved.facets) | {"unit": facet},
+                    "price_bases": [PriceBasisRoute(prices=prices, via="served")],
+                }
+            )
+            spec = part.part.spec.model_copy(update={"resolved": resolved})
+            parts = [part.part.model_copy(update={"spec": spec})]
+            part = dataclasses.replace(
+                part, resolution=part.resolution.model_copy(update={"parts": parts})
+            )
+        return dataclasses.replace(part, definition=definition | ({"unit": unit} if unit else {}))
 
     monkeypatch.setattr(options_module, "described_part", stating)
     with rig.v2() as v2:
@@ -791,7 +826,7 @@ def test_the_unit_the_definition_states_is_active(
         for prices in ("current", "constant")
         if c.get(prices, {}).get("active")
     ]
-    assert marked == [active]
+    assert marked == ([active] if active else [])
     assert [y["id"] for y in years if y["active"]] == ([base_year] if base_year else [])
     # The base year the definition states has no edit, since route 5 refuses no change.
     assert all(("edit" in y) != y["active"] for y in years)
@@ -800,6 +835,29 @@ def test_the_unit_the_definition_states_is_active(
 def test_a_dataset_with_no_unit_conversion_lists_no_currency(rig: Rig):
     with rig.v2() as v2:
         assert _page(_options(v2, GERMANY_TO_GUATEMALA, "currency")) == []
+
+
+@pytest.mark.parametrize(
+    ("current", "constant", "offered"),
+    [
+        (TimeWindow(start_year=2015, end_year=2022), None, ["current"]),
+        (TimeWindow(start_year=2015, end_year=None), None, []),
+        (None, TimeWindow(start_year=None, end_year=2022), []),
+        (None, TimeWindow(start_year=2016, end_year=2022), ["constant"]),
+    ],
+    ids=["closed-current", "open-current", "open-constant", "closed-constant"],
+)
+def test_a_price_basis_whose_years_lack_a_bound_is_not_offered(current, constant, offered):
+    """`ConversionPrices.coverage` states both years, so a price basis whose conversion
+    window lacks either is left off its currency item."""
+    euros = _CONVERSION.currencies[0].model_copy(
+        update={"current_years": current, "constant_years": constant}
+    )
+    conversion = _CONVERSION.model_copy(update={"currencies": [euros]})
+    (item,) = currency_items(conversion, base_id=GERMANY_TO_GUATEMALA.spec_id, base=None)
+    assert [prices for prices in ("current", "constant") if prices in item] == offered
+    for prices in offered:
+        assert set(item[prices]["coverage"]) == {"from", "to"}
 
 
 def test_the_unit_a_base_states_has_no_edit():

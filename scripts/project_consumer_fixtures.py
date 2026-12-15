@@ -196,7 +196,10 @@ answers with: `{"id", "kind": "base", "definition", "latest_version": null, "lin
 {"versions": "/v2/datasets/<id>/versions"}}` for a dataset the store has no version of.
 `invalid` lists the definitions whose version 1 id the identity core cannot compute, so no id
 keys them. The manifest's `imports` entry names the file, the globs, every file that holds a
-definition (`sources`), and the answers counted as `imported` and by problem code.
+definition (`sources`), every matched file that cannot be read as JSON (`unreadable`, by
+`source` with its `detail`, as a projection row records `source_unreadable`), and the answers
+counted as `imported` and by problem code. Definitions written inline in other files, such as
+Python test modules, are outside it.
 
 `contract_sha256` is the sha256 of the packaged contract, `src/dfo_apis/v2/openapi.json`, every
 answer was validated against, so a consumer can check that its copy of the contract is the same.
@@ -268,7 +271,9 @@ DEFAULT_MANIFEST: Mapping[str, Any] = {
             "indent": 2,
             "imports": [
                 "evals/**/*.json",
+                "packages/common/tests/**/*.json",
                 "packages/testkit/**/*.json",
+                "services/data-mcp/tests/fixtures/**/*.json",
                 "services/harness/tests/**/*.json",
             ],
             "sources": [
@@ -887,7 +892,8 @@ def import_answers(
     the canonical definition of each dataset once, the `definition` of its route 6 body. A
     definition whose version 1 id the identity core cannot compute is listed under `invalid`
     by `source` and `pointer`, with `status` and `code`. The manifest entry lists the files
-    that hold a definition and counts the answers, `imported` and each problem code."""
+    that hold a definition, the matched files that cannot be read as JSON (`unreadable`), and
+    counts the answers, `imported` and each problem code."""
     _engine()
     from dfo_apis.stores.specs.runtime import runtime_rules
     from dfo_apis.v2.contract import code_rules
@@ -898,12 +904,14 @@ def import_answers(
     answers: dict[str, dict[str, Any]] = {}
     datasets: dict[str, Any] = {}
     invalid: list[dict[str, Any]] = []
+    unreadable: dict[str, str] = {}
     sources: set[str] = set()
     done: set[str] = set()
     for glob in globs:
         paths = reader.paths(glob)
         for path, document in reader.documents(paths, {"reader": "json"}).items():
             if isinstance(document, Unreadable):
+                unreadable[path] = document.detail
                 continue
             for pointer, definition in v1_definitions(document):
                 sources.add(path)
@@ -941,7 +949,11 @@ def import_answers(
     }
     counts = Counter(a.get("code", "imported") for a in answers.values())
     counts.update(row["code"] for row in invalid)
-    entry = {"file": IMPORTS_NAME, "globs": list(globs), "sources": sorted(sources)}
+    entry: dict[str, Any] = {"file": IMPORTS_NAME, "globs": list(globs), "sources": sorted(sources)}
+    if unreadable:
+        entry["unreadable"] = [
+            {"source": path, "detail": detail} for path, detail in sorted(unreadable.items())
+        ]
     return imports, entry | {"counts": dict(sorted(counts.items()))}
 
 
@@ -1052,10 +1064,35 @@ def contract_sha256() -> str:
     ).hexdigest()
 
 
-def route_7_outcome(pair: Pair) -> str:
-    """Whether each option menu the v1 part prefetched lists the same option ids, in order,
-    as route 7's page for that role, which is `role_items` over the part the definition
-    describes (the recorded definite part), and whether its unit conversion states what the
+# The route 7 lists a register row compares, by the v1 menu its v1 paths read.
+_ROUTE_7_LISTS = {
+    "unit_conversion": "conversion",
+    "entity_options": "entity",
+    "place_options": "entity",
+    "facet_options": "facet",
+    "slot_options": "slot",
+}
+
+
+def route_7_lists(row: Mapping[str, str]) -> frozenset[str]:
+    """The route 7 lists register row `row` compares: `conversion` for a v1 path in the unit
+    conversion, `entity`, `facet` or `slot` for one in that option menu or its stream event.
+
+    Raises:
+        ValueError: when no v1 path of `row` reads one of them.
+    """
+    lists = frozenset(kind for key, kind in _ROUTE_7_LISTS.items() if key in row["v1_paths"])
+    if not lists:
+        raise ValueError(f"{row['member']}: no route 7 list holds {row['v1_paths']!r}")
+    return lists
+
+
+def route_7_outcome(pair: Pair, lists: frozenset[str]) -> str:
+    """Whether route 7 lists what the v1 part states, judged on `lists` alone
+    (`route_7_lists`): for `entity`, `facet` and `slot`, whether each option menu of that
+    kind the v1 part prefetched lists the same option ids, in order, as route 7's page for
+    that role, which is `role_items` over the part the definition describes (the recorded
+    definite part); for `conversion`, whether its unit conversion states what the
     `currency` and `base_year` pages list (`_conversion_equal`). Options with no node count
     on the v1 side."""
     from dfo_apis.stores.specs.definition import ENGINE_ROLES
@@ -1071,12 +1108,16 @@ def route_7_outcome(pair: Pair) -> str:
             "id"
         )
         resolved = (raw.get("spec") or {}).get("resolved") or {}
-        menus = [(roles.get(m.get("role")), m) for m in resolved.get("entity_options") or []]
-        menus += [(facets.get(m.get("axis")), m) for m in resolved.get("facet_options") or []]
-        menus += [
-            (((m.get("key") or {}).get("property") or {}).get("ref"), m)
-            for m in resolved.get("slot_options") or []
-        ]
+        menus = []
+        if "entity" in lists:
+            menus += [(roles.get(m.get("role")), m) for m in resolved.get("entity_options") or []]
+        if "facet" in lists:
+            menus += [(facets.get(m.get("axis")), m) for m in resolved.get("facet_options") or []]
+        if "slot" in lists:
+            menus += [
+                (((m.get("key") or {}).get("property") or {}).get("ref"), m)
+                for m in resolved.get("slot_options") or []
+            ]
         for role, menu in menus:
             v1_ids = [
                 ((o.get("value") or {}).get("ref") or {}).get("ref")
@@ -1088,7 +1129,7 @@ def route_7_outcome(pair: Pair) -> str:
             items = role_items(part, role, base_id=base_id or "", base=None)
             page = [item["id"] for item in items]
             outcomes.add("equal" if page == v1_ids else "different")
-        if conversion := resolved.get("unit_conversion"):
+        if "conversion" in lists and (conversion := resolved.get("unit_conversion")):
             outcomes.add("equal" if _conversion_equal(part, conversion) else "different")
     if "different" in outcomes:
         return "different"
@@ -1104,10 +1145,8 @@ def _conversion_equal(part: Any, conversion: Mapping[str, Any]) -> bool:
     from dfo_apis.v2.options import role_items
 
     def span(window: Mapping[str, Any] | None) -> dict[str, int] | None:
-        if not window:
-            return None
-        bounds = {"from": window.get("start_year"), "to": window.get("end_year")}
-        return {key: year for key, year in bounds.items() if year is not None}
+        low, high = (window or {}).get("start_year"), (window or {}).get("end_year")
+        return None if low is None or high is None else {"from": low, "to": high}
 
     roles: dict[str, list[str]] = {}
     for role, code in (conversion.get("role_currencies") or {}).items():
@@ -1168,7 +1207,9 @@ def equality_counts(register: Sequence[Mapping[str, str]], pairs: Sequence[Pair]
         for pair in pairs:
             if row["v2_path"] == eq.ROUTE_7:
                 result, text_differs = (
-                    route_7_outcome(pair) if eq.v1_holds(row, pair.v1) else "not_evidenced",
+                    route_7_outcome(pair, route_7_lists(row))
+                    if eq.v1_holds(row, pair.v1)
+                    else "not_evidenced",
                     False,
                 )
             else:

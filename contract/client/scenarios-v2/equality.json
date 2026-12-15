@@ -1,7 +1,7 @@
 {
- "approved_list_sha256": "a245a902c3fe21888fed19d6ddeeaeb0eed7e611cb3e4f1c558fd603760d124e",
+ "approved_list_sha256": "a71cd69faade344d77ec30671bbbf134fc0743348e2f53371f13c1e038490909",
  "consumer": "contract",
- "contract_sha256": "d0ed0f89f51adac897b198fe8320e87e8f6788eaf26c901a6c223a7a502e9f26",
+ "contract_sha256": "b7e6d7602ca8f3a764af5aeca3dae6bf35cb71e7bb58f52d20b1f4a4c36aa566",
  "differences": {
   "answer-candidates-choose-fetch.exchanges_0_response_json.json": [
    {
@@ -2199,7 +2199,7 @@
    "member": "ConversionCurrency.constant_years",
    "read_by": "ai sdk-python website",
    "v1_paths": "parts[].spec.resolved.unit_conversion.currencies[].constant_years",
-   "v2_home": "route 7 GET /v2/datasets/{id}/options role=currency: constant.coverage",
+   "v2_home": "route 7 GET /v2/datasets/{id}/options role=currency: constant.coverage; the constant years of a currency without base years have no home (route 7 offers that currency at current prices alone)",
    "v2_path": "route 7"
   },
   {
@@ -6005,7 +6005,7 @@
    "member": "UnitConversion.default_base_year",
    "read_by": "ai sdk-python website",
    "v1_paths": "parts[].spec.resolved.unit_conversion.default_base_year",
-   "v2_home": "route 7 GET /v2/datasets/{id}/options role=currency: constant.base_year (the default within the currency's base years)",
+   "v2_home": "route 7 GET /v2/datasets/{id}/options role=currency: constant.base_year (the default held to the currency's base years; a default outside them has no home)",
    "v2_path": "route 7"
   },
   {

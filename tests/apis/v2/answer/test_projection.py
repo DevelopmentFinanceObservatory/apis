@@ -1692,6 +1692,64 @@ def test_a_constant_price_row_is_the_basis_the_conversion_serves(
     )
 
 
+_KES = {"code": "KES", "noun": "Kenyan shillings", "base_year_min": 2000, "base_year_max": 2023}
+
+
+@pytest.mark.parametrize(
+    ("unit", "facet", "expected"),
+    [
+        (
+            {"currency": {"role": "recipient"}, "prices": "current"},
+            None,
+            [("Current Kenyan shillings", True), ("Constant 2023 Kenyan shillings", False)],
+        ),
+        (
+            {"currency": {"role": "recipient"}, "prices": "current"},
+            "USD",
+            [("Current Kenyan shillings", True), ("Constant 2023 Kenyan shillings", False)],
+        ),
+        (
+            None,
+            "USD",
+            [
+                ("Current US dollars", True),
+                ("Constant 2023 US dollars", False),
+                ("Current Kenyan shillings", False),
+                ("Constant 2023 Kenyan shillings", False),
+            ],
+        ),
+    ],
+    ids=["role-currency", "role-currency-over-the-facet", "served-facet"],
+)
+@pytest.mark.usefixtures("fixture_rules")
+def test_the_active_unit_row_is_the_unit_in_force(
+    unit: dict[str, Any] | None, facet: str | None, expected: list[tuple[str, bool]]
+) -> None:
+    """A definition that states its unit in a role's currency serves the currency the
+    conversion gives that role, whatever currency the unit facet carries, and offers that
+    currency's other price basis; one that states no unit serves the unit facet's currency."""
+    base = _FLOW_BASE | ({"unit": unit} if unit else {})
+    res = {
+        "facets": {"unit": {"ref": f"Currency{facet}", "currency": facet}} if facet else {},
+        "price_bases": [
+            {"prices": "current", "via": "served"},
+            {"prices": "constant", "via": "unit_request"},
+        ],
+        "unit_conversion": {
+            "currencies": [
+                _USD | {"current_years": _WINDOW, "constant_years": _WINDOW},
+                _KES | {"current_years": _WINDOW, "constant_years": _WINDOW},
+            ],
+            "default_base_year": 2024,
+            "role_currencies": {"destination": "KES"},
+        },
+        "download": {"window": _WINDOW},
+    }
+    rows = projection._unit_alternatives(res, "spec_x", base, base)
+    assert [(row["label"], row["active"]) for row in rows] == expected
+    assert rows[0]["params"]["unit"]["currency"] == ("KES" if unit else "USD")
+
+
 def _clause_texts(part: dict[str, Any], segment: str) -> str:
     return "".join(t["text"] for t in part.get("tokens") or [] if t["segment"] == segment)
 

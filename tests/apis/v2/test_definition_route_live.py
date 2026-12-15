@@ -270,6 +270,38 @@ def test_an_import_answers_the_id_the_importer_gives_the_definition(client: Test
 
 
 @pytest.mark.parametrize(
+    "definition",
+    [_V1_FLOW, _v1_vector("shape-stat-var-pin-empty-slots")],
+    ids=["imported", "held"],
+)
+def test_the_projected_import_answer_is_the_one_route_5_gives(
+    client: TestClient, tmp_path: Path, definition: dict
+):
+    """The answer the consumer fixtures' `imports.json` holds for a version 1 definition
+    (`project_consumer_fixtures.import_answers`) is route 5's to `{"import": ...}`: its
+    status, and the id and definition of the dataset it stores or the problem's code."""
+    from scripts.project_consumer_fixtures import RepoReader, import_answers
+
+    repo = tmp_path / "repo"
+    repo.mkdir()
+    (repo / "held.json").write_text(json.dumps({"identity": definition}), encoding="utf-8")
+    imports, _ = import_answers(RepoReader(root=repo), ["*.json"])
+    (answer,) = imports["imports"].values()
+
+    response = client.post("/v2/datasets", json={"import": definition})
+
+    body = response.json()
+    assert response.status_code == answer["status"], response.text
+    if "dataset" in answer:
+        assert (body["id"], body["definition"]) == (
+            answer["dataset"],
+            imports["datasets"][answer["dataset"]],
+        )
+    else:
+        assert body["code"] == answer["code"]
+
+
+@pytest.mark.parametrize(
     ("definition", "code"),
     [
         (_v1_vector("shape-statvar-schema-single-member-sparse"), "no_family"),

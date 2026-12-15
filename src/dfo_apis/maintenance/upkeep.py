@@ -745,9 +745,10 @@ def load_id_map(store: DatasetStore, rehearsal: Rehearsal) -> IdMapLoad:
     of its old id as held. Each held old id of the reduction is then written to
     `datasets.held_id` with its reason and the digest of the rehearsal's taxonomy and aliases
     (`import_v1.import_digest`), in one transaction per id, in place of a record made under
-    another taxonomy, which route 5's import form answers. An old id is mapped or held. A
-    second load under the same taxonomy writes nothing. A target the registry has other bytes
-    under is quarantined (`LiveSpecRegistry.register_definition`)."""
+    another taxonomy, which route 5's import form answers. An old id is either mapped or held:
+    a mapping deletes its held record. A second load under the same taxonomy writes nothing.
+    A target the registry has other bytes under is quarantined
+    (`LiveSpecRegistry.register_definition`)."""
     counts = dict.fromkeys(
         (
             "loaded",

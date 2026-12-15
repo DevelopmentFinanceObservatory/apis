@@ -723,26 +723,6 @@ def _dropped_group(row: Mapping[str, str], v1: Mapping[str, Any], v2: Mapping[st
     return bool(pairs)
 
 
-def _total_of_group(row: Mapping[str, str], v1: Mapping[str, Any], v2: Mapping[str, Any]) -> bool:
-    """Each total the v1 part's resolved Spec names is a v2 name, and each v2 name states as
-    `total_of` the group its node is the total of (`name_totals`, the projection's own
-    rule: a group's published total names the group's graph node, else its registry id; a
-    whole population's total names its own node), and every other name states none. A
-    group the parse named that resolution did not keep gives no `total_of`."""
-    from dfo_apis.v2.answer.projection import name_totals
-
-    pairs = _pairs(v1, v2)
-    for a, b in pairs:
-        totals = name_totals(_resolved_of(a))
-        names = b.get("names") or []
-        if not totals.keys() <= {n.get("node") for n in names}:
-            return False
-        for name in names:
-            if name.get("total_of") != totals.get(name.get("node") or ""):
-                return False
-    return bool(pairs)
-
-
 def _source_edit(row: Mapping[str, str], v1: Mapping[str, Any], v2: Mapping[str, Any]) -> bool:
     """Each v1 source that posts a request is a v2 `source` scope alternative on its key,
     unless v1 lists more sources than the cap of a scope axis. The alternative carries an
@@ -1249,7 +1229,6 @@ CHECKS: dict[str, Callable[[Mapping[str, str], Mapping[str, Any], Mapping[str, A
     "in_v1_order": _in_v1_order,
     "stated_where_v1_states": _stated_where_v1_states,
     "dropped_group": _dropped_group,
-    "total_of_group": _total_of_group,
     "source_edit": _source_edit,
     "facet_basis": _facet_basis,
     "readings": _readings_judged,

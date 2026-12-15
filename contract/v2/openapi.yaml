@@ -4267,7 +4267,7 @@ components:
           description: The edit that picks this option on the dataset, ready to post to route 5. Absent when the option cannot be applied as an edit. A base_year item's edit states constant prices in its currency at that base year.
         active:
           type: boolean
-          description: On a base_year item, whether it is the base year of the unit in force, which the dataset's definition states as constant prices in this currency at that base year. Every other base_year item has active false, and so does each where the definition states no base year in this currency. Absent on the items of every other role.
+          description: On a base_year item, whether it is the base year of the unit in force, which the dataset's definition states as constant prices in this currency at that base year. A definition that states constant prices always states a base year, so a stated constant-price unit in this currency marks its base year active where role=base_year lists it. A constant-price unit the dataset serves natively, with no unit stated, marks none, and every other base_year item has active false. Absent on the items of every other role.
         roles:
           type: array
           items: { enum: [provider, recipient, place] }

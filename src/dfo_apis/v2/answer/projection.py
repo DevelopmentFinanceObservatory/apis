@@ -38,7 +38,7 @@ from dfo_apis.search.models.doors.response import (
 from dfo_apis.search.models.terms.grammar import SentenceToken
 from dfo_apis.search.models.terms.vocab import SCOPE_AXES
 from dfo_apis.search.render.parts.envelope import part_sentence_plan
-from dfo_apis.stores.specs.definition import ROLES
+from dfo_apis.stores.specs.definition import ENGINE_ROLES, ROLES
 from dfo_apis.stores.specs.identity import recompute_identity
 from dfo_apis.v2 import contract
 from dfo_apis.v2.answer import edits, request_map
@@ -1444,13 +1444,16 @@ def _unit_alternatives(
     unit = (res.get("facets") or {}).get("unit") or {}
     conversion = res.get("unit_conversion") or {}
     currencies = {c["code"]: c for c in conversion.get("currencies") or [] if c.get("code")}
-    stated = (base or {}).get("unit") or {}
-    served_prices = next(
-        (r["prices"] for r in res.get("price_bases") or [] if r.get("via") == "served"), None
+    served = unit_in_force(
+        (base or {}).get("unit"),
+        role_currencies=conversion.get("role_currencies") or {},
+        facet_currency=unit.get("currency"),
+        served_prices=next(
+            (r["prices"] for r in res.get("price_bases") or [] if r.get("via") == "served"),
+            None,
+        ),
     )
-    # A definition that states its unit in a role's currency serves the facet's currency.
-    stated_code = stated.get("currency")
-    served_code = stated_code if isinstance(stated_code, str) else unit.get("currency")
+    served_code, served_prices = served.get("currency"), served.get("prices")
     window = (res.get("download") or {}).get("window") or (res.get("coverage") or {}).get("window")
     rows: list[dict[str, Any]] = []
 
@@ -1496,18 +1499,40 @@ def _unit_alternatives(
     if not rows:
         return []
     noun = (currencies.get(served_code) or {}).get("noun") if served_code else None
-    served = dict(stated) or {"currency": served_code, "prices": served_prices}
-    known = (
-        noun and served.get("prices") and (served["prices"] == "current" or "base_year" in served)
-    )
+    known = noun and served_prices and (served_prices == "current" or "base_year" in served)
     label = _unit_label(served, noun) if known else unit.get("label")
     if label:
         active = {"relation": "scope", "axis": "unit", "label": label}
         state = {"active": True, "available": True}
-        # A unit stated in a role's currency serves the facet's currency (`served_code`).
-        stated_unit = served | {"currency": served_code}
-        rows.insert(0, active | (_with_unit(state, stated_unit, noun) if known else state))
+        rows.insert(0, active | (_with_unit(state, served, noun) if known else state))
     return rows
+
+
+def unit_in_force(
+    stated: Mapping[str, Any] | None,
+    *,
+    role_currencies: Mapping[Any, str],
+    facet_currency: str | None,
+    served_prices: str | None,
+) -> dict[str, Any]:
+    """The unit a part serves, as route 4's active unit option and route 7's `active` state
+    it: `currency` an ISO 4217 code, `prices` and, at constant prices, `base_year`.
+
+    A definition that states its unit (`stated`, its `unit` member, which states `prices`
+    and, at constant prices, `base_year`) serves that unit. A currency it states as a role's
+    national currency is the code the conversion gives that role (`role_currencies`, keyed
+    by engine role); a role the conversion gives no currency leaves `currency` absent. A
+    definition that states no unit serves the unit facet's currency (`facet_currency`) at
+    the price basis the part serves (`served_prices`). A member neither states is absent."""
+    if stated:
+        unit = {key: stated[key] for key in ("prices", "base_year") if key in stated}
+        code = stated.get("currency")
+        if isinstance(code, Mapping):
+            engine = ENGINE_ROLES.get(code.get("role"))
+            code = role_currencies.get(engine) if engine else None
+        return unit | ({"currency": code} if isinstance(code, str) else {})
+    unit = {"currency": facet_currency, "prices": served_prices}
+    return {key: value for key, value in unit.items() if value is not None}
 
 
 def _with_unit(option: dict[str, Any], unit: Mapping[str, Any], noun: str) -> dict[str, Any]:

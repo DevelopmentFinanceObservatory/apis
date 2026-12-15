@@ -276,7 +276,8 @@ def test_imports_hold_route_5s_answer_to_each_recorded_definition(
     """The recorded Basic health care definition imports to the dataset the importer gives
     it, keyed by the version 1 id the recording states; the same definition pinned to one
     variable answers the importer's refusal, and one the identity core cannot read is listed
-    by where it is. A change to a definition fails `--check`."""
+    by where it is, as is a matched file that is no JSON. A change to a definition fails
+    `--check`."""
     document = json.loads((repo / "answer-definite-fetch.json").read_text(encoding="utf-8"))
     recorded = document["exchanges"][0]["response"]["json"]["parts"][0]["spec"]["definition"]
     pinned = recorded["identity"] | {
@@ -286,6 +287,7 @@ def test_imports_hold_route_5s_answer_to_each_recorded_definition(
     unreadable = {k: v for k, v in recorded["identity"].items() if k != "slots"}
     held = {"a": {"identity": pinned}, "b": [{"identity": unreadable}]}
     (repo / "held.json").write_text(json.dumps(held), encoding="utf-8")
+    (repo / "broken.json").write_text("{", encoding="utf-8")
     spec = json.loads(json.dumps(MANIFEST))
     spec["consumers"]["contract"]["imports"] = ["*.json"]
     out = tmp_path / "out"
@@ -320,6 +322,7 @@ def test_imports_hold_route_5s_answer_to_each_recorded_definition(
         "request_invalid": 1,
     }
     assert "held.json" in manifest["imports"]["sources"]
+    assert [row["source"] for row in manifest["imports"]["unreadable"]] == ["broken.json"]
 
     assert _run(repo, out, "--check", spec=spec) == 0
     held["a"]["identity"] = pinned | {"requested_window": {"kind": "range", "start_year": 2020}}

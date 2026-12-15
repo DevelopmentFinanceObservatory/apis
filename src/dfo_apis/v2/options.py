@@ -49,6 +49,7 @@ from dfo_apis.stores.database.store import DatasetStore
 from dfo_apis.stores.specs.definition import ENGINE_ROLES, ROLES
 from dfo_apis.v2.answer import edits
 from dfo_apis.v2.answer.described import PARTS, DescribedParts, NotDescribed, described_part
+from dfo_apis.v2.answer.projection import unit_in_force
 from dfo_apis.v2.caching import CacheClass, cached_response
 from dfo_apis.v2.limits.admission import Admission
 from dfo_apis.v2.limits.ledger import READ_HEAVY_CLASS
@@ -198,7 +199,7 @@ def role_items(
     resolved = part.spec.resolved if isinstance(part, DefinitePart) else None
     if role in CONVERSION_ROLES:
         conversion = None if resolved is None else resolved.unit_conversion
-        in_force = unit_in_force(resolved, base)
+        in_force = _unit_in_force(resolved, base)
         if role == "currency":
             return currency_items(conversion, base_id=base_id, base=base, in_force=in_force)
         assert currency is not None  # the route refuses base_year without one
@@ -234,32 +235,17 @@ def role_items(
     return [_item(o, with_counts=True) for o in _named(options)]
 
 
-def unit_in_force(resolved: ResolvedSpec | None, base: Mapping[str, Any] | None) -> dict[str, Any]:
-    """The unit the dataset serves now, as route 4's active unit option states it: `currency`
-    the ISO 4217 code and `prices` the price basis the definition's `unit` states, else the
-    unit facet's currency and the price basis the part serves (`price_bases` via `served`),
-    and `base_year` the one the definition states at constant prices. A member neither
-    states is absent. A currency the definition states as a role's national currency reads
-    the code the conversion gives that role."""
-    stated = (base or {}).get("unit") or {}
-    unit: dict[str, Any] = {}
-    code = stated.get("currency")
-    if isinstance(code, dict) and resolved is not None and resolved.unit_conversion:
-        engine = {public: engine for engine, public in ROLES.items()}.get(code.get("role"))
-        code = resolved.unit_conversion.role_currencies.get(engine) if engine else None
-    if not isinstance(code, str) and resolved is not None and "unit" in resolved.facets:
-        code = resolved.facets["unit"].currency
-    if isinstance(code, str):
-        unit["currency"] = code
-    prices = stated.get("prices")
-    if prices is None and resolved is not None:
-        bases = resolved.price_bases or []
-        prices = next((b.prices for b in bases if b.via == "served"), None)
-    if prices is not None:
-        unit["prices"] = prices
-    if prices == "constant" and isinstance(stated.get("base_year"), int):
-        unit["base_year"] = stated["base_year"]
-    return unit
+def _unit_in_force(resolved: ResolvedSpec | None, base: Mapping[str, Any] | None) -> dict[str, Any]:
+    """The unit `resolved`, the part of definition `base`, serves now (`unit_in_force`)."""
+    facet = resolved.facets.get("unit") if resolved is not None else None
+    conversion = resolved.unit_conversion if resolved is not None else None
+    bases = (resolved.price_bases if resolved is not None else None) or []
+    return unit_in_force(
+        (base or {}).get("unit"),
+        role_currencies=conversion.role_currencies if conversion is not None else {},
+        facet_currency=facet.currency if facet is not None else None,
+        served_prices=next((b.prices for b in bases if b.via == "served"), None),
+    )
 
 
 def currency_items(
@@ -342,11 +328,12 @@ def _current(
     currency: ConversionCurrency, *, base_id: str, base: Mapping[str, Any] | None
 ) -> dict[str, Any] | None:
     """The current-price offer of `currency`: the years it shows and the edit that states it,
-    or `None` when no year converts."""
-    if currency.current_years is None:
+    or `None` when no closed run of years converts (`_years`)."""
+    coverage = _years(currency.current_years)
+    if coverage is None:
         return None
     unit = {"currency": currency.code, "prices": "current"}
-    return {"coverage": _years(currency.current_years)} | _unit_edit(base_id, base, unit)
+    return {"coverage": coverage} | _unit_edit(base_id, base, unit)
 
 
 def _constant(
@@ -359,22 +346,26 @@ def _constant(
     """The constant-price offer of `currency`: the years it shows, its base years, the base
     year a request that names none completes to (`default_base_year` within them, as route
     4's unit alternatives state it), and the edit that states it at that base year. `None`
-    when no year or no base year converts."""
+    when no closed run of years (`_years`) or no base year converts."""
     low, high = currency.base_year_min, currency.base_year_max
-    if currency.constant_years is None or low is None or high is None:
+    coverage = _years(currency.constant_years)
+    if coverage is None or low is None or high is None:
         return None
     base_year = min(max(default_base_year, low), high)
     unit = {"currency": currency.code, "prices": "constant", "base_year": base_year}
     return {
-        "coverage": _years(currency.constant_years),
+        "coverage": coverage,
         "base_years": {"from": low, "to": high},
         "base_year": base_year,
     } | _unit_edit(base_id, base, unit)
 
 
-def _years(window: TimeWindow) -> dict[str, int]:
-    bounds = {"from": window.start_year, "to": window.end_year}
-    return {key: year for key, year in bounds.items() if year is not None}
+def _years(window: TimeWindow | None) -> dict[str, int] | None:
+    """`window` as a `ConversionPrices.coverage`, which states both years, or `None` where
+    `window` is absent or lacks either year, so the price basis it covers is not offered."""
+    if window is None or window.start_year is None or window.end_year is None:
+        return None
+    return {"from": window.start_year, "to": window.end_year}
 
 
 def _unit_edit(

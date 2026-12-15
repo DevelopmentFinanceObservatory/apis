@@ -220,8 +220,19 @@ def test_an_edit_stores_as_a_new_definition_of_its_result():
         ),
         ({"set": {"shape": {**_MEASURE, "measure": "count"}}}, "edit_changes_shape", "/set/shape"),
         ({"clear": ["window"]}, "request_invalid", "/clear/0"),
+        (
+            {"set": {"unit": {"currency": "EUR", "prices": "constant"}}},
+            "request_invalid",
+            "/set",
+        ),
     ],
-    ids=["role-bound-and-open", "window-of-no-years", "measure-changed", "clear-path-grammar"],
+    ids=[
+        "role-bound-and-open",
+        "window-of-no-years",
+        "measure-changed",
+        "clear-path-grammar",
+        "constant-prices-without-base-year",
+    ],
 )
 def test_an_edit_route_5_cannot_store_is_refused_at_its_member(edit, code, pointer):
     with pytest.raises(ProblemError) as refused:

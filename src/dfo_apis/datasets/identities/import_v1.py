@@ -58,7 +58,7 @@ def import_v1(ref: Reference, frozen: Taxonomy, rules: IdentityRules) -> dict:
     version 1 source row states each property of the dataset it reads; with no such slot,
     an opt-in family is left out beside another. A definition no single family holds,
     because its slots name several or its variables fall in several families or in none, is
-    held as `placement_error`."""
+    held as `placement_error` and placed in no default family."""
     if ref.definition is None or identity.spec_id_from_value(ref.definition) != ref.spec_id:
         raise Held("placement_error")
     doc = project_v1(ref.definition, rules)
