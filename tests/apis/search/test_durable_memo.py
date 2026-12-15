@@ -431,3 +431,26 @@ def test_cancelled_lookup_is_not_a_completed_miss():
             current_metrics.reset(token)
 
     asyncio.run(run())
+
+
+def test_injected_engine_pin_controls_answers_and_readings():
+    rows = Rows()
+
+    def serve(model, cache):
+        cache.durable = Memo(rows)
+        llm = _SeededLLM(disagreeing=None, store=MemoryExtractionStore(max_bytes=1000000))
+        llm._model = model
+        _run(make_request(QUERY_A), llm=llm, cache=cache)
+        return len(llm.extraction_seeds)
+
+    assert serve("pin-one", ResponseCache()) == 2
+    assert serve("pin-two", ResponseCache()) == 2
+    assert serve("pin-one", ResponseCache()) == 0
+    assert serve("pin-two", ResponseCache()) == 0
+    local = ResponseCache()
+    before = len(rows.writes)
+    assert serve("gemini-flash-lite-latest", local) == 2
+    rows.generation += 1
+    assert serve("gemini-flash-lite-latest", local) == 2
+    assert len(rows.writes) == before
+    assert local.stats().entries == 0

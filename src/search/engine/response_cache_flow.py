@@ -361,6 +361,7 @@ class CacheScope:
         skills_index_incomplete: bool,
         generation: GenerationProvider = UNKNOWN_GENERATION,
         studio_routing: Mapping[str, object] | None = None,
+        llm: SupportsLLM | None = None,
     ) -> None:
         self._cache = cache
         self._skills_index_incomplete = skills_index_incomplete
@@ -400,7 +401,11 @@ class CacheScope:
                 build_commit=build_commit,
                 binder=binder.name,
                 model=binder.model,
-                engine_model=config.settings().engine_model,
+                engine_model=(
+                    llm.model_name
+                    if durable is not None and isinstance(llm, LLM)
+                    else config.settings().engine_model
+                ),
                 move_decision_model=config.settings().move_decision_model,
                 seed=seed,
                 today=today,
@@ -424,6 +429,9 @@ class CacheScope:
             if self.durable is not None:
                 self.active = True
                 self._scope["durable"] = self.durable.scope
+            else:
+                # A local answer without a shared generation could survive a purge.
+                self.active = self._local = False
         self._layer1_lease: Lease | None = None
         self._layer2_lease: Lease | None = None
         self._layer2_key: str | None = None

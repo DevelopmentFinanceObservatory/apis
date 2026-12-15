@@ -879,6 +879,7 @@ async def _resolve_pipeline_events(
     # response event lacks the trailing ones.
     scope = CacheScope(
         response_cache,
+        llm=llm,
         request=request,
         start_ms=start_ms,
         deadline=deadline,

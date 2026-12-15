@@ -518,6 +518,11 @@ class LLM:
         self._memo = memo
         self.extraction_store = extraction_store
 
+    @property
+    def model_name(self) -> str:
+        """The model selected by this client, including an explicit override."""
+        return self._model
+
     def sampling_identity(self) -> dict[str, object]:
         """The model id, seed and thinking level that, with the request, decide the answer."""
         return {"model": self._model, "seed": self._seed, "thinking_level": self._thinking_level}
