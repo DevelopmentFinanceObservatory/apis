@@ -55,6 +55,13 @@ set shape whose measure differs from the base's answers `422 edit_changes_shape`
 `400 request_invalid` at `/set`, or at `/clear` for an edit with no `set`, or at `/options`
 for an edit with neither.
 
+The whole form, `{"base": "spec_...", "whole": {"axis": ..., "option": ...}}`, resolves its
+base as the edit form does and stores the base's whole on that axis
+(`whole_edit.whole_definition`), with no model call. It has base and whole alone, else
+`400 request_invalid` at the other member. Its body adds `whole`, the axis, the kind, the
+whole's option and any side option it rebinds. A whole the base does not have answers 422
+with the derivation's code and cause, and a ready edit for each whole it has in its place.
+
 The derive form, `{"derive": {"inputs": {...}, "steps": [...]}}`, runs the derive checks
 (`derive.derive_definition`): bounds, input existence with each old input id replaced by the
 id the resolver gives, depth, the canonicaliser and the roll-up rule. It then stores the result
@@ -93,6 +100,7 @@ from dfo_apis.v2.limits.ledger import WRITE_CLASS
 from dfo_apis.v2.problems import ProblemError
 from dfo_apis.v2.runtime import DatasetsRuntime, RuntimeCell
 from dfo_apis.v2.scope_edit import checked_options, options_definition
+from dfo_apis.v2.whole_edit import checked_whole, whole_definition
 from dfo_data_tools.indexes.series_coverage.shared import get_coverage_service
 
 _SPEC_ID = r"^spec_[0-9a-f]{32}$"
@@ -125,7 +133,10 @@ def definitions_router(cell: RuntimeCell) -> APIRouter:
 def _post(runtime: DatasetsRuntime, body: object) -> Response:
     """Store the definition `body` posts and answer route 6's body for it."""
     canonical: bytes | None
-    if isinstance(body, dict) and "base" in body:
+    whole: dict[str, Any] | None = None
+    if isinstance(body, dict) and "whole" in body:
+        dataset_id, canonical, whole = _whole_edited(runtime, body)
+    elif isinstance(body, dict) and "base" in body:
         dataset_id, canonical = _edited(runtime, body)
     elif isinstance(body, dict) and "derive" in body:
         if extra := sorted(frozenset(body) - {"derive"}):
@@ -156,6 +167,8 @@ def _post(runtime: DatasetsRuntime, body: object) -> Response:
     serving = serving_release(runtime)
     with runtime.store.transaction() as tx:
         content = dataset_body(tx, served_definition(tx, dataset_id), serving=serving)
+    if whole is not None:
+        content["whole"] = whole
     if stored is V2Stored.NEW:
         return json_response(
             content, status_code=201, headers={"Location": f"/v2/datasets/{dataset_id}"}
@@ -288,6 +301,34 @@ def _edited(runtime: DatasetsRuntime, body: Mapping[str, Any]) -> tuple[str, byt
             pointer="/set/shape",
         )
     return _canonical(edited, supplied_id=None, pointer="/set" if "set" in body else "/clear")
+
+
+def _whole_edited(
+    runtime: DatasetsRuntime, body: Mapping[str, Any]
+) -> tuple[str, bytes, dict[str, Any]]:
+    """The id and canonical bytes of the whole edit `body`, the whole of its base on one axis
+    (`whole_edit.whole_definition`), and the response's `whole` member.
+
+    Raises:
+        ProblemError: `400 request_invalid` for a body with a member other than base and
+            whole, a base that is no dataset id, or a whole of the wrong form, and as
+            `_edit_base`, `whole_definition` and `_canonical` raise.
+    """
+    if extra := sorted(frozenset(body) - {"base", "whole"}):
+        raise ProblemError(
+            "request_invalid",
+            detail="A whole edit has base and whole alone.",
+            pointer=f"/{extra[0]}",
+        )
+    base_id = body.get("base")
+    if not isinstance(base_id, str) or not (
+        re.fullmatch(_SPEC_ID, base_id) or re.fullmatch(_OPS_ID, base_id)
+    ):
+        raise ProblemError("request_invalid", detail="The base is a dataset id.", pointer="/base")
+    request = checked_whole(body["whole"])
+    definition, member = whole_definition(runtime, _edit_base(runtime, base_id), request)
+    dataset_id, canonical = _canonical(definition, supplied_id=None, pointer="/whole")
+    return dataset_id, canonical, member
 
 
 def _edit_base(runtime: DatasetsRuntime, base_id: str) -> KnownDefinition:

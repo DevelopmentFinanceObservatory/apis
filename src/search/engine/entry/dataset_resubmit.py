@@ -352,16 +352,22 @@ def stored_scope(
     definition with the entries' options applied (`scope.build.build_part_scope` with
     `as_stored`), so a dataset minted under an option other than its axis's first preference
     describes with that option active, and a switch of one axis keeps every other. The
-    part's facts are the definition's dataset alone: a stored definition carries no
-    operation, group or excluded source."""
-    basis = identity_basis_record(identity, get_index(), ())
+    part's facts are those `stored_scope_inputs` gives."""
+    records, facts = stored_scope_inputs(identity, coverage=coverage)
     return build_part_scope(
-        base=identity,
-        entries=entries,
-        records={} if basis is None else {"measure_basis": basis},
-        facts=_part_scope_facts(identity, coverage),
-        as_stored=True,
+        base=identity, entries=entries, records=records, facts=facts, as_stored=True
     )
+
+
+def stored_scope_inputs(
+    identity: BaseIdentity, *, coverage: CoverageSnapshot
+) -> tuple[dict[ScopeAxis, AxisRecord], ScopeFacts]:
+    """The records and facts the scope of the stored definition `identity` is built over:
+    the basis record it reads (`basis.identity_basis_record`), and the facts of its dataset
+    alone, since a stored definition states no operation, group or excluded source."""
+    basis = identity_basis_record(identity, get_index(), ())
+    records: dict[ScopeAxis, AxisRecord] = {} if basis is None else {"measure_basis": basis}
+    return records, _part_scope_facts(identity, coverage)
 
 
 def _excluded_sources(entry: ResubmitIdentityEntry | None) -> frozenset[str]:
