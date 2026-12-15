@@ -287,13 +287,27 @@ def _build_values(version: Version) -> tuple[object, ...]:
     )
 
 
-def lock_version(tx: Transaction, version_id: str) -> Version | None:
-    """The version row, locked until the transaction ends, or `None` when there is none."""
+class LockedVersion(NamedTuple):
+    """A version row locked until the transaction ends, `None` when there is none, with the
+    version's withdrawal, `None` when it has none. A writer records nothing for a withdrawn
+    version."""
+
+    row: Version | None
+    withdrawal: Withdrawal | None
+
+
+def lock_version(tx: Transaction, version_id: str) -> LockedVersion:
+    """The version row, locked `FOR UPDATE` until the transaction ends, and its withdrawal,
+    read after the lock. Takedown writes the withdrawal while it holds the same lock, so under
+    READ COMMITTED a caller that waited on the lock reads the withdrawal the takedown committed,
+    and a takedown that comes later waits for the caller's transaction."""
     row = tx.fetch_one(
         f"SELECT {_VERSION_COLUMNS} FROM datasets.v2_version WHERE id = %s FOR UPDATE",
         (version_id,),
     )
-    return None if row is None else _version(row)
+    return LockedVersion(
+        row=None if row is None else _version(row), withdrawal=get_withdrawal(tx, version_id)
+    )
 
 
 def refresh_expired_version(tx: Transaction, version: Version) -> bool:
