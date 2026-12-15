@@ -60,6 +60,19 @@ version 1 definition to import, so its mapping is written with kind `ops` only o
 registry records the target at identity version 2, and is refused as `source_missing` before
 that.
 
+`admin migrate-pins [--dry-run]` runs by hand, after `admin load-id-map`, with identity version 2
+on. It keeps each version record with live `pin` or `presentation_draft` references as a v2
+version, with no byte moved (`dfo_apis.maintenance.pin_migration`): in one transaction per pin
+it writes the version row over the pinned canonical frame, kept in place, a `hold` row for the
+principal or component that made each pin, and an id map row of kind `pinned_cv` from the old
+`cv_` to the kept one, which `/v2` answers with a `308`. The kept `cv_` is the one a v2 build of
+the same rows mints, and the pinned rows must hash to the old `cv_`. A pin it cannot keep that
+way writes nothing and goes on one `datasets_pin_unmigrated` `WARNING` line with its outcome and
+evidence. It writes one `datasets_pins_migrated` line with the count of each outcome, and exits
+1 when a keep failed. `--dry-run` writes nothing and counts the same outcomes. A rerun writes
+nothing for a pin already migrated. It reads the two bucket settings, the runtime database
+settings and Presentation's database settings.
+
 `recover` finishes the keeps of v2 versions (`dfo_apis.datasets.serving.builds.keeping`): each
 version with a live `hold` row older than `KEEP_RETRY_AFTER` (10 minutes) and no `kept_at` has
 its files copied to the pinned bucket and `kept_at` set, up to `keeping.RECOVER_BATCH` versions a
@@ -814,6 +827,7 @@ from dfo_apis.maintenance.frame_facts_backfills import (
     backfill_party_kind_coverage,
     backfill_reporters_combined,
 )
+from dfo_apis.maintenance.pin_migration import migrate_pins_command
 from dfo_apis.maintenance.recipes.golden import DEFAULT_MAX_BYTES
 from dfo_apis.maintenance.recipes.restore import (
     accept_flag,
@@ -871,7 +885,8 @@ def main(argv: Sequence[str] | None = None) -> int:
         help="fail abandoned operations and delete done and failed ones past their retention",
     ).set_defaults(run=age_operations)
     admin = tasks.add_parser(
-        "admin", help="maintain the Search memo and the id map, and take versions down"
+        "admin",
+        help="maintain the Search memo and the id map, migrate pins, and take versions down",
     )
     admin_tasks = admin.add_subparsers(required=True)
     purge = admin_tasks.add_parser("purge", help="remove stored answers and readings")
@@ -895,6 +910,12 @@ def main(argv: Sequence[str] | None = None) -> int:
     load_id_map.add_argument("report", type=Path, metavar="pilot-report.json")
     load_id_map.add_argument("snapshot", type=Path, metavar="snapshot.json")
     load_id_map.set_defaults(run=load_id_map_command)
+    migrate_pins = admin_tasks.add_parser(
+        "migrate-pins",
+        help="keep every live pin as a v2 version in place, with a hold and an id map row",
+    )
+    migrate_pins.add_argument("--dry-run", action="store_true")
+    migrate_pins.set_defaults(run=migrate_pins_command)
     frame1 = tasks.add_parser(
         "backfill-frame1",
         help="link a canonical frame for every version a frame1 copy could serve once its "
