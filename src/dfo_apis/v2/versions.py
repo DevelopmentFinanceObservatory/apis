@@ -14,8 +14,6 @@ release (`release` is `None`), and its bodies leave `release` out.
   (`v2_versions.can_make`), with no bytes or SHA-256, whatever their file jobs' state, since
   its body is cached for as long as the version lives. Route 11 answers each link: the file,
   its pending state or its refusal, and `404 not_found` for a format the version cannot make.
-  A version kept from a pinned frame records the Parquet alone, so route 10 lists that link
-  alone.
 - Route 8 adds the members that change after the build (`live_facts`): `kept`, `permanent`,
   `expires_at` and each file's `state`. It lists the xlsx and the bundle once a file job
   for them exists (`jobs.file_jobs_of`): `stored` once `files` records the file, `pending`
