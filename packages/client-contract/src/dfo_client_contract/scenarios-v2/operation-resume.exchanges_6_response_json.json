@@ -96,13 +96,7 @@
     {
      "about": "origin:",
      "code": "entity_unavailable",
-     "detail": "You asked for Chile, Colombia, Costa Rica, and Mexico. The data holds no values for them.",
-     "edit": {
-      "base": "spec_7015a9a9e619bf28891417992a815946",
-      "clear": [
-       "roles.provider"
-      ]
-     }
+     "detail": "You asked for Chile, Colombia, Costa Rica, and Mexico. The data holds no values for them."
     }
    ],
    "index": 0,

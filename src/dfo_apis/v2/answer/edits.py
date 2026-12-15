@@ -1,8 +1,9 @@
 """Translate the engine's edits and re-asks into the v2 `Edit` and `ask`.
 
-A v2 edit is `{base, set, clear}` over the public definition of the base dataset
-(`dfo_apis.datasets.identities.edit.apply_edit` applies it). The engine states its edits in
-three forms, and each has one translation here:
+A v2 edit is `{base, set, clear}` over the identity version 2 public definition of the base
+dataset (`public_of`), a spec1 base's import under the cutover taxonomy, which route 5 edits
+(`dfo_apis.v2.edits`). The engine states its edits in three forms, and each has one
+translation here:
 
 - A target identity, in a source option's resubmit request or an alternative measure's
   definition: `edit_between` writes the difference of the two public definitions as
@@ -12,23 +13,22 @@ three forms, and each has one translation here:
 - A scope option's binding: `option_edit` sets the roles it names.
 
 An edit that changes the measure, its slots or its family is a new question, and an edit that
-would remove the unit conversion has no `clear` path, so both translate to `None`.
+would remove the unit conversion has no `clear` path, so both translate to `None`. Each edit is
+applied as route 5 applies it (`v2.edits.edited_definition`), and one route 5 would refuse
+translates to `None` too, so every edit offered is one route 5 stores.
 """
 
 from __future__ import annotations
 
-import json
 from collections.abc import Iterable, Mapping
 from typing import Any
 
-from dfo_spec_kit import identity
 from dfo_spec_kit.identity import IdentityError
 
-from dfo_apis.stores.specs.definition import ROLES, public_definition
-from dfo_apis.stores.specs.runtime import registry_bytes
-
-SPEC1_PUBLIC_VERSION = 1
-"""The public `identity_version` of a spec1 definition."""
+from dfo_apis.stores.specs import runtime
+from dfo_apis.stores.specs.definition import ROLES
+from dfo_apis.v2.edits import edited_definition, public_base
+from dfo_apis.v2.problems import ProblemError
 
 _KEPT = ("shape", "family")
 """Members an edit cannot change: a change is a new question."""
@@ -39,18 +39,15 @@ _ALL_YEARS = {"kind": "all"}
 
 
 def public_of(identity_document: Mapping[str, Any]) -> dict[str, Any] | None:
-    """The public definition of an identity document at its identity version,
-    `identity_version` 1 for spec1 and 2 for identity version 2, or `None` for a document the
-    identity rules refuse. A version 2 document is engine-shaped or, as a wire identity
-    dumps it, already public (`runtime.registry_bytes` reads both)."""
+    """The identity version 2 public definition an edit of the identity document applies to
+    (`v2.edits.public_base`), a spec1 document's import under the packaged cutover taxonomy,
+    or `None` for a document the identity rules refuse or the importer holds. A version 2
+    document is engine-shaped or, as a wire identity dumps it, already public
+    (`runtime.registry_bytes` reads both)."""
     try:
-        if identity_document.get("identity_version") == 2:
-            return json.loads(registry_bytes(dict(identity_document)))
-        definition = public_definition(identity.build_projection(dict(identity_document)))
-    except (IdentityError, KeyError, TypeError):
+        return public_base(identity_document, rules=runtime.runtime_rules())
+    except (IdentityError, ProblemError, KeyError, TypeError):
         return None
-    definition["identity_version"] = SPEC1_PUBLIC_VERSION
-    return definition
 
 
 def edit_between(
@@ -87,7 +84,7 @@ def edit_between(
             edit_set["window"] = dict(_ALL_YEARS)
             continue
         edit_set[member] = target[member]
-    return _edit(base_id, edit_set, clear)
+    return _edit(base_id, base, edit_set, clear)
 
 
 def clearing_edit(
@@ -101,15 +98,17 @@ def clearing_edit(
     if binding_ref == "when:":
         if base.get("window", _ALL_YEARS) == _ALL_YEARS:
             return None
-        return _edit(base_id, {"window": dict(_ALL_YEARS)}, [])
+        return _edit(base_id, base, {"window": dict(_ALL_YEARS)}, [])
     if axis := _REF_FACETS.get(binding_ref):
-        return _edit(base_id, {}, [f"facets.{axis}"]) if axis in base.get("facets", {}) else None
+        return (
+            _edit(base_id, base, {}, [f"facets.{axis}"]) if axis in base.get("facets", {}) else None
+        )
     if (role := _ref_role(base, binding_ref)) is None:
         return None
     if role in base.get("open_roles", []):
-        return _edit(base_id, {}, [f"open_roles.{role}"])
+        return _edit(base_id, base, {}, [f"open_roles.{role}"])
     if role in base.get("roles", {}):
-        return _edit(base_id, {}, [f"roles.{role}"])
+        return _edit(base_id, base, {}, [f"roles.{role}"])
     return None
 
 
@@ -129,14 +128,14 @@ def option_edit(
             added = sorted({*roles.get(role, []), *(binding.get("add") or [])})
             if not role or not added:
                 return None
-            return _edit(base_id, {"roles": {role: added}}, _reopened(role, opened))
+            return _edit(base_id, base, {"roles": {role: added}}, _reopened(role, opened))
         case "side":
             role = ROLES.get(binding.get("role") or "", binding.get("role"))
             if not role:
                 return None
             if refs := sorted(binding.get("refs") or []):
-                return _edit(base_id, {"roles": {role: refs}}, _reopened(role, opened))
-            return _edit(base_id, {}, [f"roles.{role}"]) if role in roles else None
+                return _edit(base_id, base, {"roles": {role: refs}}, _reopened(role, opened))
+            return _edit(base_id, base, {}, [f"roles.{role}"]) if role in roles else None
     return None
 
 
@@ -158,7 +157,11 @@ def _ref_role(base: Mapping[str, Any], binding_ref: str) -> str | None:
     return "place"
 
 
-def _edit(base_id: str, edit_set: Mapping[str, Any], clear: list[str]) -> dict[str, Any] | None:
+def _edit(
+    base_id: str, base: Mapping[str, Any], edit_set: Mapping[str, Any], clear: list[str]
+) -> dict[str, Any] | None:
+    """The edit of `base_id` that sets `edit_set` and clears `clear`, or `None` for an edit
+    with neither or one route 5 refuses on `base` (`v2.edits.edited_definition`)."""
     if not edit_set and not clear:
         return None
     edit: dict[str, Any] = {"base": base_id}
@@ -166,4 +169,8 @@ def _edit(base_id: str, edit_set: Mapping[str, Any], clear: list[str]) -> dict[s
         edit["set"] = dict(edit_set)
     if clear:
         edit["clear"] = clear
+    try:
+        edited_definition(base, edit, base_id=base_id, rules=runtime.runtime_rules())
+    except ProblemError:
+        return None
     return edit

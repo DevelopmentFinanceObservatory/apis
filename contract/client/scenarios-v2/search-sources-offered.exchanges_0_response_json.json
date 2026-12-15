@@ -115,13 +115,7 @@
     {
      "about": "origin:",
      "code": "whole_total_read",
-     "detail": "No donor was named, so this shows official donors (DAC), the source's total for every official donor. Private donors are outside it. To list each donor, add \"for each donor\" to the question.",
-     "edit": {
-      "base": "spec_c3692368282d16983a7cd13fbef96e01",
-      "clear": [
-       "roles.provider"
-      ]
-     }
+     "detail": "No donor was named, so this shows official donors (DAC), the source's total for every official donor. Private donors are outside it. To list each donor, add \"for each donor\" to the question."
     }
    ],
    "index": 0,

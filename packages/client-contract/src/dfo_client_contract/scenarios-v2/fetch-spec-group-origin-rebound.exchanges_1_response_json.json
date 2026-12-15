@@ -85,13 +85,7 @@
     {
      "about": "where:",
      "code": "group_read_as_members",
-     "detail": "This shows the 44 Least Developed Countries, each on its own.",
-     "edit": {
-      "base": "spec_a1a4dd1696bf239aed0d96085f9bd5be",
-      "clear": [
-       "roles.recipient"
-      ]
-     }
+     "detail": "This shows the 44 Least Developed Countries, each on its own."
     }
    ],
    "index": 0,

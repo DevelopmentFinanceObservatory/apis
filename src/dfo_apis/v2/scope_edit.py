@@ -16,19 +16,16 @@ its identity version 2 import edit to one dataset.
 
 from __future__ import annotations
 
-import json
 import re
 from collections.abc import Sequence
 from typing import Any
 
-from dfo_spec_kit import identity
-
-from dfo_apis.datasets.identities.import_v1 import Held, Reference, import_publishable
 from dfo_apis.search.models.spec.scope import ChoiceOrigin, Entry, PartScope
 from dfo_apis.search.models.terms.identity import BaseIdentity
 from dfo_apis.search.models.terms.vocab import SCOPE_OPTION_ID_PATTERN
 from dfo_apis.search.scope.vocabulary import option_axis
-from dfo_apis.stores.specs.runtime import enabled_rules, registry_bytes
+from dfo_apis.stores.specs.runtime import enabled_rules
+from dfo_apis.v2.edits import public_base
 from dfo_apis.v2.problems import ProblemError
 from dfo_data_tools.indexes.series_coverage.shared import CoverageSnapshot
 from search.engine.entry.dataset_resubmit import stored_scope
@@ -96,23 +93,11 @@ def options_definition(
 
 def public_v2(compiled: BaseIdentity) -> dict[str, Any]:
     """The identity version 2 public definition of the engine identity `compiled`, imported
-    under the cutover taxonomy when it is spec1.
+    under the cutover taxonomy when it is spec1 (`edits.public_base`).
 
     Raises:
         ProblemError: `422` with the importer's reason as the code for a spec1 identity the
             import refuses.
     """
     document = compiled.model_dump(mode="json", exclude_none=True)
-    if document.get("identity_version") == 2:
-        return json.loads(registry_bytes(document))
-    projection = identity.build_projection(document)
-    spec_id = identity.spec_id_from_value(projection)
-    rules = enabled_rules()
-    reference = Reference(key=spec_id, spec_id=spec_id, definition=projection)
-    try:
-        canonical = import_publishable(reference, rules.baseline, dict(rules.aliases))
-    except Held as held:
-        raise ProblemError(str(held), detail=f"The importer holds {spec_id}: {held}.") from None
-    except identity.IdentityError as exc:
-        raise ProblemError("placement_error", detail=str(exc)) from None
-    return json.loads(canonical)
+    return public_base(document, rules=enabled_rules())

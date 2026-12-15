@@ -46,14 +46,16 @@ a quarantined one `409 identity_quarantined`. `options` are scope option ids, ap
 compiling the base's scope with them switched on and every other axis kept
 (`scope_edit.options_definition`), with no model call, so a base at either identity version
 edits to an identity version 2 dataset. `set` and `clear` then apply to that result, or, with
-no `options`, to the base's canonical definition (`edits.apply_edit`). The result stores as a
-new definition is stored, so an edit and a posted definition with the same result answer the
-same id and status. A derived base answers `400 request_invalid` at `/base`, as does a version
-1 base an edit with no `options` names, since only the scope compiler reads its definition. A
-set shape whose measure differs from the base's answers `422 edit_changes_shape`
-(`edits.changes_shape`). An edited definition the canonicaliser refuses answers
-`400 request_invalid` at `/set`, or at `/clear` for an edit with no `set`, or at `/options`
-for an edit with neither.
+no `options`, to the base's public definition (`edits.edited_definition`): a version 2 base's
+canonical definition, and a version 1 base's import under the cutover taxonomy
+(`scope_edit.public_v2`), the import the options arm runs, so an edit of a version 1 base gives
+the identity version 2 dataset the same edit of its import gives, and a definition the
+importer holds answers `422` with its reason as the code. The result stores as a new
+definition is stored, so an edit and a posted definition with the same result answer the same
+id and status. A derived base answers `400 request_invalid` at `/base`. A set shape whose
+measure differs from the base's answers `422 edit_changes_shape` (`edits.changes_shape`). An
+edited definition the canonicaliser refuses answers `400 request_invalid` at `/set`, or at
+`/clear` for an edit with no `set`, or at `/options` for an edit with neither.
 
 The derive form, `{"derive": {"inputs": {...}, "steps": [...]}}`, runs the derive checks
 (`derive.derive_definition`): bounds, input existence with each old input id replaced by the
@@ -65,6 +67,7 @@ definition as written (`derive.check_restored`).
 from __future__ import annotations
 
 import asyncio
+import contextlib
 import functools
 import json
 import re
@@ -86,13 +89,13 @@ from dfo_apis.v2.checks import json_body
 from dfo_apis.v2.contract import document
 from dfo_apis.v2.datasets import dataset_body, served_definition, stored_definition
 from dfo_apis.v2.derive import check_restored, derive_definition
-from dfo_apis.v2.edits import apply_edit, changes_shape
+from dfo_apis.v2.edits import edited_definition
 from dfo_apis.v2.jobs import json_response
 from dfo_apis.v2.known import DatasetMoved, KnownDefinition, dataset_unknown, registered_dataset
 from dfo_apis.v2.limits.ledger import WRITE_CLASS
 from dfo_apis.v2.problems import ProblemError
 from dfo_apis.v2.runtime import DatasetsRuntime, RuntimeCell
-from dfo_apis.v2.scope_edit import checked_options, options_definition
+from dfo_apis.v2.scope_edit import checked_options, options_definition, public_v2
 from dfo_data_tools.indexes.series_coverage.shared import get_coverage_service
 
 _SPEC_ID = r"^spec_[0-9a-f]{32}$"
@@ -246,7 +249,8 @@ def _v1_validator() -> jsonschema.protocols.Validator:
 
 def _edited(runtime: DatasetsRuntime, body: Mapping[str, Any]) -> tuple[str, bytes]:
     """The id and canonical bytes of the edit `body`: its base's definition with its `options`
-    applied (`scope_edit.options_definition`), then its `set` and `clear` (`edits.apply_edit`).
+    applied (`scope_edit.options_definition`), then its `set` and `clear`
+    (`edits.edited_definition`).
 
     Raises:
         ProblemError: `400 request_invalid` for an edit of the wrong form, an edit with no
@@ -278,16 +282,7 @@ def _edited(runtime: DatasetsRuntime, body: Mapping[str, Any]) -> tuple[str, byt
         base = _options_definition(runtime, known, options)
     if "set" not in body and "clear" not in body:
         return _canonical(base, supplied_id=None, pointer="/options")
-    edited = apply_edit(base, body)
-    changes = body.get("set", {})
-    if "shape" in changes and changes_shape(base, changes["shape"], rules=enabled_rules()):
-        raise ProblemError(
-            "edit_changes_shape",
-            detail=f"An edit keeps the measure of {dataset_id}. Post a definition to ask for "
-            "another measure.",
-            pointer="/set/shape",
-        )
-    return _canonical(edited, supplied_id=None, pointer="/set" if "set" in body else "/clear")
+    return edited_definition(base, body, base_id=dataset_id, rules=enabled_rules())
 
 
 def _edit_base(runtime: DatasetsRuntime, base_id: str) -> KnownDefinition:
@@ -309,12 +304,20 @@ def _edit_base(runtime: DatasetsRuntime, base_id: str) -> KnownDefinition:
 
 
 def _base_definition(known: KnownDefinition) -> dict[str, Any]:
-    """The canonical identity version 2 base definition of the edit base `known`.
+    """The identity version 2 public definition the edit base `known` gives a `set` and
+    `clear`: a version 2 base's canonical definition, and a version 1 base's import under the
+    cutover taxonomy (`scope_edit.public_v2`) of its describe entry's identity, as the options
+    arm reads it.
 
     Raises:
-        ProblemError: `400 request_invalid` at `/base` for a version 1 or derived dataset.
+        ProblemError: `400 request_invalid` at `/base` for a derived dataset or a version 2
+            dataset this process does not read, and `422` with the importer's reason as the
+            code for a version 1 definition the import refuses.
     """
     definition = stored_definition(known)
+    if definition is None and known.dataset.identity_version != "2" and known.stored is not None:
+        with contextlib.suppress(NotDescribable):
+            definition = public_v2(describe_entry(known.stored).identity)
     if definition is None or "inputs" in definition or "steps" in definition:
         raise ProblemError(
             "request_invalid",

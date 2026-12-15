@@ -1,18 +1,23 @@
 """The edit form's pure rules (`dfo_apis.v2.edits`): how `set` and `clear` change a canonical
-base definition, and when a set shape changes the measure."""
+base definition, when a set shape changes the measure, the definition a spec1 base gives an
+edit, and the id route 5 stores an edit under."""
 
 from __future__ import annotations
 
+import copy
+import json
 from pathlib import Path
 from typing import Any
 
 import pytest
+from dfo_spec_kit.identity import mint_spec_id
 
-from dfo_apis.stores.specs.v2 import IdentityRules, Taxonomy
-from dfo_apis.v2.edits import apply_edit, changes_shape
+from dfo_apis.stores.specs.v2 import IdentityRules, Taxonomy, prepare_definition
+from dfo_apis.v2.edits import apply_edit, changes_shape, edited_definition, public_base
 from dfo_apis.v2.problems import ProblemError
 
-_TAXONOMY = Path(__file__).parents[3] / "contract" / "identity-v2" / "taxonomy.fixture.json"
+_CONTRACT = Path(__file__).parents[3] / "contract"
+_TAXONOMY = _CONTRACT / "identity-v2" / "taxonomy.fixture.json"
 _MEASURE = {"measure": "amount", "population_type": "FinancialFlow", "stat_type": "measuredValue"}
 _BASE: dict[str, Any] = {
     "identity_version": 2,
@@ -90,8 +95,10 @@ def _rules() -> IdentityRules:
 def test_set_and_clear_change_only_what_they_name(edit: dict, changed: dict[str, Any]):
     expected = {**_BASE, **changed}
     expected = {key: value for key, value in expected.items() if value is not None}
+    before = copy.deepcopy(_BASE)
 
     assert apply_edit(_BASE, edit) == expected
+    assert before == _BASE
 
 
 def test_setting_one_unit_member_replaces_the_other():
@@ -162,3 +169,62 @@ def test_a_set_shape_the_canonicaliser_refuses_is_invalid_at_the_shape():
         changes_shape(_BASE, {"measure": 5}, rules=_rules())
 
     assert (refused.value.code, refused.value.pointer) == ("request_invalid", "/set/shape")
+
+
+def _v1_vector(name: str) -> dict[str, Any]:
+    """The identity version 1 definition of the contract's identity vector `name`."""
+    return json.loads((_CONTRACT / "vectors" / "identity" / f"{name}.json").read_bytes())["input"]
+
+
+def test_a_spec1_base_is_the_definition_its_import_stores():
+    """The id the importer gives each recorded version 1 definition (`legacy.json`)."""
+    legacy = json.loads((_CONTRACT / "identity-v2" / "legacy.json").read_bytes())
+
+    base = public_base(_v1_vector("binding-states-exact"), rules=_rules())
+
+    assert base["identity_version"] == 2
+    assert (
+        mint_spec_id(json.dumps(base, separators=(",", ":"), sort_keys=True).encode())
+        == (legacy["binding-states-exact"])
+    )
+
+
+def test_a_spec1_base_the_importer_holds_refuses_with_its_reason():
+    no_family = {
+        **_v1_vector("binding-states-exact"),
+        "shape": {"kind": "statvar_schema", "measured_property": "unplacedMeasure"},
+    }
+
+    with pytest.raises(ProblemError) as refused:
+        public_base(no_family, rules=_rules())
+
+    assert refused.value.code == "no_family"
+
+
+def test_an_edit_stores_as_a_new_definition_of_its_result():
+    edit = {"set": {"roles": {"recipient": ["country/GTM"]}}, "clear": ["roles.provider"]}
+
+    stored = edited_definition(_BASE, edit, base_id="spec_base", rules=_rules())
+
+    assert stored == prepare_definition(apply_edit(_BASE, edit), rules=_rules())
+
+
+@pytest.mark.parametrize(
+    ("edit", "code", "pointer"),
+    [
+        ({"set": {"open_roles": ["provider"]}}, "request_invalid", "/set"),
+        (
+            {"clear": ["roles.provider"], "set": {"window": {"kind": "range"}}},
+            "request_invalid",
+            "/set",
+        ),
+        ({"set": {"shape": {**_MEASURE, "measure": "count"}}}, "edit_changes_shape", "/set/shape"),
+        ({"clear": ["window"]}, "request_invalid", "/clear/0"),
+    ],
+    ids=["role-bound-and-open", "window-of-no-years", "measure-changed", "clear-path-grammar"],
+)
+def test_an_edit_route_5_cannot_store_is_refused_at_its_member(edit, code, pointer):
+    with pytest.raises(ProblemError) as refused:
+        edited_definition(_BASE, edit, base_id="spec_base", rules=_rules())
+
+    assert (refused.value.code, refused.value.pointer) == (code, pointer)

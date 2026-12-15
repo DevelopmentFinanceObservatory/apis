@@ -21,7 +21,6 @@ import pytest
 from dfo_spec_kit import identity
 from pydantic import TypeAdapter
 
-from dfo_apis.datasets.identities.edit import apply_edit
 from dfo_apis.datasets.identities.import_v1 import Reference, import_v1
 from dfo_apis.search.models.doors.response import ROW_IDENTITY_CONTEXT, PartSource
 from dfo_apis.search.models.terms.identity import BaseIdentity, WireIdentity
@@ -30,6 +29,7 @@ from dfo_apis.stores.specs.reader import StoredDefinition
 from dfo_apis.stores.specs.v2 import Taxonomy, canonical_projection
 from dfo_apis.v2.answer import edits
 from dfo_apis.v2.answer.identity_entry import base_definition
+from dfo_apis.v2.edits import edited_definition
 from dfo_apis.v2.mount import RouteGroup, build_v2_app
 from tests.apis.search.test_v2_dataset_options import (
     _DEU,
@@ -140,6 +140,8 @@ def test_route_4_describes_an_identity_version_2_base_as_its_spec1_original(
 def test_route_7_edits_name_the_posted_dataset_at_its_identity_version(
     rig: Rig, open_donor_v2: StoredDefinition, version: int
 ):
+    """Each edit names the dataset as posted, and applies to its identity version 2
+    definition: a spec1 dataset's is its import, the version 2 dataset `open_donor_v2`."""
     stored = OPEN_DONOR_TO_GUATEMALA if version == 1 else open_donor_v2
     with rig.v2() as v2:
         donors = _page(_options(v2, stored, "provider"))
@@ -151,9 +153,7 @@ def test_route_7_edits_name_the_posted_dataset_at_its_identity_version(
         identity=runtime.registry_projection(dict(stored.identity), stored.identity_version),
     )
     base = base_definition(read)
-    assert base["identity_version"] == version
-    if version == 2:
-        assert base == json.loads(stored.identity_bytes)
+    assert base == json.loads(open_donor_v2.identity_bytes)
     for donor in donors:
         edit = donor["edit"]
         assert edit == {
@@ -161,8 +161,11 @@ def test_route_7_edits_name_the_posted_dataset_at_its_identity_version(
             "set": {"roles": {"provider": [donor["id"]]}},
             "clear": ["open_roles.provider"],
         }
-        picked = apply_edit(base, set=edit["set"], clear=edit.get("clear"))
-        assert picked["identity_version"] == version
+        _, canonical = edited_definition(
+            base, edit, base_id=stored.spec_id, rules=runtime.enabled_rules()
+        )
+        picked = json.loads(canonical)
+        assert picked["identity_version"] == 2
         assert picked["roles"]["provider"] == [donor["id"]]
         assert "provider" not in picked.get("open_roles", [])
 
