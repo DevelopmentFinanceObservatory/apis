@@ -1,0 +1,48 @@
+# The approved differences between a v1 search answer and the v2 answer route 4 projects from
+# the same engine run. `scripts/replay_v1_v2.py` replays the recorded bank through both and
+# fails on any difference no entry here approves.
+#
+# Columns:
+#   id          a short name for the class of difference
+#   decision    where the difference was decided: `07` for the migration document's first
+#               entry, a number for the step's decision log, `P<n>` for a register review
+#               proposal adopted under decision 66
+#   kind        row: a consumer-equality register row; surface: one of the five offered
+#               sets of `consumer_equality.offered_sets`; `*` both
+#   names       the register members (row) or surfaces (surface) it covers, space-separated;
+#               `*` any
+#   v1_part     the part's status under v1, with its reason as `status:reason`; `a|b` either,
+#               `*` any. An answer-level row matches when any part does
+#   v2_part     the same under v2
+#   v1_only     surface only: prefixes of the keys only v1 may offer (`kind:` or
+#               `kind:id`), space-separated; empty allows none, `*` any
+#   v2_only     the same for the keys only v2 may offer
+#   check       a named check (`CHECKS` in the script) the one-part pair must also pass:
+#               contained (every v1 text is inside a v2 text at the row's v2 path),
+#               in_detail (every v1 text is inside the part's refusal detail), capped (v1
+#               lists more than a scope axis's cap and v2 lists the cap), axis_capped
+#               (each varying open axis lists v1's values up to the contract's cap, in order)
+#   reason      what v2 does instead, in one sentence
+id,decision,kind,names,v1_part,v2_part,v1_only,v2_only,check,reason
+name_readings_as_candidates,07 40,*,*,no_data:entity_ambiguous,candidates,*,*,,"A name with several readings is no_data under v1 and offers each reading with data as a candidate under v2."
+elected_count_in_detail,45 P9,row,NoData.message,no_data,no_data,,,contained,"The refusal detail holds the v1 message, after the count of readings DFO elected and before the closing sentence when no dataset serves."
+entity_terms_in_detail,P9,row,NoData.entity_terms,no_data,no_data,,,in_detail,"The unresolved terms are named in the refusal detail, the register's home for them."
+tokens_per_part,47 P18,row,SentenceToken.text,*,*,,,,"Tokens are per part and name a no_data part's elected reading; the folded sentence is answer.sentence."
+breadth_has_no_home,P3 P16 67,row,BreadthDim.count BreadthDim.label Coverage.dimensions ResolvedStatVars.served_count ResolvedSpec.coverage,definite,definite,,,,"Breadth dimensions and the served count have no v2 member; coverage states rows only for an exact count."
+ordering_is_rank_order,P4,row,CandidateSet.ordering,candidates,candidates,,,,"Candidates come in rank order with no ordering member."
+catalogue_place_in_next,P8,row,GraphRef.ref GraphRef.label,*,*,,,,"A declined catalogue answer drops scope.place and names the place's read in next."
+source_token_is_served_provenance,P13,row,ProvenanceRef.ref ProvenanceRef.label ResolutionTrace.resolved_sources,definite,definite,,,,"The source token names the served facet's provenance; the upstream source is route 14's read."
+source_token_is_served_provenance_panel,P13,surface,why_panel,definite,definite,node:provenance/,node:provenance/,,"The Why panel's source node is the served facet's provenance."
+concept_label_has_no_member,P15,row,ResolvedSpec.concept_label,definite,definite,,,,"The concept label has no member beyond the question and the tokens."
+scope_active_on_digest,P17,row,ScopeChoice.active,definite,definite,,,,"The active scope choice is compared on the ai_digest surface by axis and label."
+source_alternative_without_edit,P12,row,PartSource.request,definite,definite,,,,"A shape-changing source alternative carries no edit."
+parse_entity_group_has_no_home,P6,row,EntityGroup.label EntityGroup.group_id,definite,definite,,,,"The parse-side entity group has no v2 home."
+code_token_without_exact,50,row,SourceCode.exact,definite,definite,,,,"A v2 code token carries no exact flag."
+time_text_not_echoed,P11,row,ParsedPart.time_text,*,*,,,,"The parsed time text is not echoed."
+sources_at_the_cap,P10,row,Part.sources PartSource.label,definite,definite,,,capped,"Source options stop at the contract's six per axis."
+sources_at_the_cap_panel,P10,surface,why_panel,definite,definite,source:,,,"The Why panel's source options stop at six."
+flags_only_v2_states,56 63,surface,ai_digest why_panel,*,*,,warning:loose_match assumption:expanded_to_children,,"loose_match and expanded_to_children appear only in v2; v1 held the first in spec confidence and dropped the second from its part."
+gap_departures,47 54,surface,ai_digest why_panel,*,*,,departure:measure_not_applied departure:measure_not_recognised departure:stated_choice_not_applied,,"An unbound qualifier, an unrecognised measure term and a dropped stated choice are departures in v2."
+group_total_warning,4 26,surface,ai_digest,*,*,,warning:group_total_differs,,"A group whose total differs from its members' sum states group_total_differs with its members."
+open_axis_values_at_the_cap,P10,row,OpenAxisValueCount.value,definite,definite,,,axis_capped,"An open axis lists its first values up to the contract's cap and states the distinct count."
+rows_are_download_rows,67,row,Coverage.observation_count,definite,definite,,,,"coverage.rows is the download's row count where the read states one, which can differ from the observation count."

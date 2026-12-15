@@ -9,8 +9,8 @@ import json
 import os
 import socket
 import sys
-from collections.abc import Generator
-from contextlib import AsyncExitStack, ExitStack, contextmanager
+from collections.abc import AsyncGenerator, Generator, Mapping
+from contextlib import AsyncExitStack, ExitStack, asynccontextmanager, contextmanager
 from dataclasses import asdict, replace
 from datetime import UTC, date, datetime, time, tzinfo
 from pathlib import Path
@@ -197,9 +197,10 @@ def recorded_skills(bank: Bank) -> Generator[None]:
         yield
 
 
-async def run_cases(
-    bank: Bank, *, requests: dict[str, dict[str, Any]] | None = None, concurrency: int = 3
-) -> dict[str, dict[str, Any]]:
+@asynccontextmanager
+async def serving_app(bank: Bank) -> AsyncGenerator[tuple[Any, httpx.AsyncClient, Any]]:
+    """Search's app on the bank, with its lifespan entered and its skills index built from
+    the bank: the app, a client posting to it, and its `SearchDeps`."""
     from fastapi import Request
 
     from dfo_data_tools.materialise.rates.rate_tables import RateTable, RateTableCache
@@ -218,8 +219,6 @@ async def run_cases(
             bank.snapshot(f"rate-{key}", admitted.version)
             return admitted
 
-    if requests is None:
-        requests = case_requests(())
     app = create_app(llm=BankModel(bank), generation=UNKNOWN_GENERATION, rate_cache=Rates())
     async with AsyncExitStack() as stack:
         stack.enter_context(recorded_skills(bank))
@@ -236,6 +235,17 @@ async def run_cases(
         if deps.skills_index.index is None or deps.skills_index.index.failed_reads:
             raise BankError("skills build failed")
         bank.snapshot("skills", asdict(deps.skills_index.index))
+        yield app, client, deps
+
+
+async def run_cases(
+    bank: Bank, *, requests: dict[str, dict[str, Any]] | None = None, concurrency: int = 3
+) -> dict[str, dict[str, Any]]:
+    from search.engine.deps import SEARCH_DEPS_SLOT
+
+    if requests is None:
+        requests = case_requests(())
+    async with serving_app(bank) as (app, client, deps):
         from dfo_data_tools.platform.memo import memo_enabled
 
         memo = None
@@ -259,6 +269,76 @@ async def run_cases(
                 raise BankError("no complete answers replayed from the memo")
             print(f"{memo.hits} warm memo hits verified")
         return answers
+
+
+def configure(root: Path, metadata: Mapping[str, Any]) -> None:
+    """Point Search at the staged inputs and the recorded graph base, before it reads its
+    settings."""
+    for key, directory in _DATA.items():
+        os.environ[key] = (root / directory).resolve().as_uri()
+    resolver_cache = root / ".resolvekit"
+    resolver_cache.mkdir(exist_ok=True)
+    os.environ["RESOLVEKIT_CACHE_DIR"] = str(resolver_cache.resolve())
+    os.environ["SEARCH_GRAPH_BASE"] = metadata["base"]
+    os.environ["SEARCH_BINDER"] = "gemini"
+    os.environ["SEARCH_RESPONSE_CACHE_ENABLED"] = "false"
+    os.environ["SEARCH_LLM_MEMO_MAX_BYTES"] = "0"
+    os.environ["SEARCH_EXTRACT_STORE"] = "off"
+    # Join auxiliary reads within the run's external watchdog instead of
+    # timing them out on a busy runner. Keep ordinary transport timeouts.
+    os.environ["SEARCH_REQUEST_TIMEOUT_S"] = str(READ_SECONDS)
+    os.environ["SEARCH_RESUBMIT_FULL_READ_TIMEOUT_S"] = str(READ_SECONDS)
+    for setting in (
+        "RELATED_MEASURES_TIMEOUT_S",
+        "UN_RESOLVE_TIMEOUT_S",
+        "UN_FIRST_PASS_WAIT_S",
+        "FAIL_OPEN_READ_BUDGET_S",
+        "NEAREST_REAL_BUDGET_S",
+        "LLM_SECOND_SAMPLE_SETTLE_S",
+    ):
+        os.environ["SEARCH_" + setting] = "86400"
+
+
+@contextmanager
+def replay_inputs(bank: Bank, metadata: Mapping[str, Any], *, recording: bool) -> Generator[None]:
+    """Serve every read and model sample from `bank` on the recorded day, with the staged
+    release bound. Refuses a bank recorded against other model stages."""
+    with ExitStack() as stack:
+        if not recording:
+            stack.enter_context(offline(bank))
+        stack.enter_context(data_reads(bank))
+        stack.enter_context(fixed_day(date.fromisoformat(metadata["day"])))
+        from dfo_apis.search.retrieval.units.conversion_catalogue import ConversionCatalogueService
+        from dfo_data_tools.indexes.binding.release import (
+            bound_release_or_none,
+            bound_served_release,
+        )
+        from dfo_data_tools.release.serving.service import (
+            get_release_service,
+            release_release_service,
+        )
+        from search.eval.bank_model import decision_reads, finish_samples, stage_versions
+
+        async def wait_for_rates(service: ConversionCatalogueService) -> None:
+            if not await asyncio.to_thread(service.wait_first_load, 600):
+                raise BankError("conversion catalogue unavailable")
+
+        stack.enter_context(
+            patch("search.engine.app._wait_for_conversion_catalogue", wait_for_rates)
+        )
+        stack.enter_context(decision_reads(bank))
+        stack.enter_context(finish_samples(bank))
+
+        versions = stage_versions()
+        if not recording and metadata["stages"] != versions:
+            raise BankError("model contract changed, re-record the bank")
+        # A dataset resubmission builds its identity against the code index
+        # before the request enters the app. Reuse that release during lifespan.
+        if bound_release_or_none() is None:
+            service = get_release_service()
+            stack.callback(release_release_service, service)
+            stack.enter_context(bound_served_release(service))
+        yield
 
 
 def run(
@@ -297,68 +377,16 @@ def run(
         concurrency = 3 if recording else metadata["concurrency"]
     if not 1 <= concurrency <= 8:
         raise BankError("concurrency must be between 1 and 8")
-    for key, directory in _DATA.items():
-        os.environ[key] = (root / directory).resolve().as_uri()
-    resolver_cache = root / ".resolvekit"
-    resolver_cache.mkdir(exist_ok=True)
-    os.environ["RESOLVEKIT_CACHE_DIR"] = str(resolver_cache.resolve())
-    os.environ["SEARCH_GRAPH_BASE"] = metadata["base"]
-    os.environ["SEARCH_BINDER"] = "gemini"
-    os.environ["SEARCH_RESPONSE_CACHE_ENABLED"] = "false"
-    os.environ["SEARCH_LLM_MEMO_MAX_BYTES"] = "0"
-    os.environ["SEARCH_EXTRACT_STORE"] = "off"
-    # Join auxiliary reads within the run's external watchdog instead of
-    # timing them out on a busy runner. Keep ordinary transport timeouts.
-    os.environ["SEARCH_REQUEST_TIMEOUT_S"] = str(READ_SECONDS)
-    os.environ["SEARCH_RESUBMIT_FULL_READ_TIMEOUT_S"] = str(READ_SECONDS)
-    for setting in (
-        "RELATED_MEASURES_TIMEOUT_S",
-        "UN_RESOLVE_TIMEOUT_S",
-        "UN_FIRST_PASS_WAIT_S",
-        "FAIL_OPEN_READ_BUDGET_S",
-        "NEAREST_REAL_BUDGET_S",
-        "LLM_SECOND_SAMPLE_SETTLE_S",
-    ):
-        os.environ["SEARCH_" + setting] = "86400"
+    configure(root, metadata)
     reads = root / "reads.json.gz"
     if not recording and hashlib.sha256(reads.read_bytes()).hexdigest() != metadata["reads_sha256"]:
         raise BankError("recorded reads changed")
     bank = Bank(reads, recording=recording)
     with ExitStack() as stack:
-        if not recording:
-            stack.enter_context(offline(bank))
-        stack.enter_context(data_reads(bank))
-        stack.enter_context(fixed_day(date.fromisoformat(metadata["day"])))
-        from dfo_apis.search.retrieval.units.conversion_catalogue import ConversionCatalogueService
-        from dfo_data_tools.indexes.binding.release import (
-            bound_release_or_none,
-            bound_served_release,
-        )
-        from dfo_data_tools.release.serving.service import (
-            get_release_service,
-            release_release_service,
-        )
-        from search.eval.bank_model import decision_reads, finish_samples, stage_versions
-
-        async def wait_for_rates(service: ConversionCatalogueService) -> None:
-            if not await asyncio.to_thread(service.wait_first_load, 600):
-                raise BankError("conversion catalogue unavailable")
-
-        stack.enter_context(
-            patch("search.engine.app._wait_for_conversion_catalogue", wait_for_rates)
-        )
-        stack.enter_context(decision_reads(bank))
-        stack.enter_context(finish_samples(bank))
+        stack.enter_context(replay_inputs(bank, metadata, recording=recording))
+        from search.eval.bank_model import stage_versions
 
         versions = stage_versions()
-        if not recording and metadata["stages"] != versions:
-            raise BankError("model contract changed, re-record the bank")
-        # A dataset resubmission builds its identity against the code index
-        # before the request enters the app. Reuse that release during lifespan.
-        if bound_release_or_none() is None:
-            service = get_release_service()
-            stack.callback(release_release_service, service)
-            stack.enter_context(bound_served_release(service))
         requests = case_requests(case_ids)
         if not recording and (
             requests.keys() != metadata["answers"].keys()

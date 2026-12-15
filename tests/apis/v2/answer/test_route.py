@@ -522,6 +522,39 @@ def test_a_refused_reservation_answers_model_unavailable(refusal, retry_after):
     assert definitions.calls == []
 
 
+def test_a_memo_hit_is_answered_while_the_anonymous_share_is_spent():
+    """A question the durable memo holds makes no model call, so it reserves nothing and is
+    answered with the anonymous share spent; the same question with an empty memo is
+    refused."""
+    spent = Ledger(
+        refusal=SpendExhausted(
+            share=Share.ANONYMOUS, hourly=False, window=Window(limit=1, used=1, reset_seconds=60)
+        )
+    )
+    rows = Rows()
+
+    def cell(durable: Rows) -> SearchDepsCell:
+        llm = _SeededLLM(disagreeing=None, store=MemoryExtractionStore(max_bytes=1_000_000))
+        return _cell(llm=SpendingLLM(llm), durable=durable)
+
+    async def run() -> tuple[Reply, Reply, Reply]:
+        stored = await call(_app(_services(Namer(), Ledger()), cell(rows)), {"question": QUERY_A})
+        await _drained()
+        hit = await call(_app(_services(Namer(), spent), cell(rows)), {"question": QUERY_A})
+        miss = await call(_app(_services(Namer(), spent), cell(Rows())), {"question": QUERY_A})
+        await _drained()
+        return stored, hit, miss
+
+    with _pinned_date():
+        stored, hit, miss = asyncio.run(run())
+    assert stored.status == 200
+    assert any(write["kind"] == "answer" for write in rows.writes)
+    assert hit.status == 200
+    assert hit.json()["parts"] == stored.json()["parts"]
+    assert miss.status == 503
+    assert miss.json()["code"] == "model_unavailable"
+
+
 def test_a_refusal_that_a_reading_of_an_ambiguous_name_swallows_still_answers_503():
     """The readings of an ambiguous name catch every failure of a run and mark the part
     partial (`expand._read_one`), as the fan-out turns a part's failure into a no_data part.
