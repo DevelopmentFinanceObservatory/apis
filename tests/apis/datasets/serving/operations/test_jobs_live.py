@@ -15,6 +15,7 @@ from google.api_core.exceptions import NotFound
 
 from dfo_apis.datasets.doors.worker.runner import BACKGROUND_MARKERS
 from dfo_apis.datasets.serving.operations.dispatch import (
+    RECOVER_JOBS_BATCH,
     RecoveredJobs,
     claim_and_dispatch_job,
     dispatch_job_if_due,
@@ -43,10 +44,12 @@ from dfo_apis.datasets.serving.operations.store import (
 )
 from dfo_apis.datasets.serving.operations.task_client import FakeTaskClient, LiveTaskClient
 from dfo_apis.maintenance import upkeep
+from dfo_apis.stores.artifacts.store import Tier
 from dfo_apis.stores.database import v2_versions as v2
 from dfo_apis.stores.database.pool import ConnectionPool
 from dfo_apis.stores.database.store import LiveDatasetStore
 from dfo_data_tools.indexes.series_coverage.coverage_types import Estimate
+from tests.apis.datasets.serving.builds._support import DirectoryCopies, DirectoryObjects
 from tests.apis.stores.database.live_database import (
     SERVER_DSN,
     connect_live,
@@ -318,13 +321,78 @@ def test_a_job_behind_a_long_build_keeps_its_submission(looking, clock, lookup_f
     recovered = recover_jobs(job_store=jobs, task_client=tasks)
 
     assert (read.submission_count, joined.id, created) == (0, job.id, False)
-    assert recovered == RecoveredJobs(0, 0, 0)
+    assert recovered == RecoveredJobs(
+        0, 0, 0, queue_lookup=True, lookups=1, failed_lookups=int(lookup_fails)
+    )
     assert tasks.enqueued == [(job.id, 0)]
     current = jobs.get(job.id)
     assert current is not None
     assert (current.submission_count, current.dispatched_at) == (0, job.dispatched_at)
     claimed = jobs.claim(job.id, submission_count=0)
     assert claimed is not None and claimed.attempt_count == 1
+
+
+@pytest.mark.parametrize("lookup_fails", [False, True], ids=["tasks-queued", "lookups-fail"])
+def test_recover_settles_a_lapsed_lease_behind_a_full_batch_of_queue_waiting_jobs(
+    store, looking, clock, monkeypatch, tmp_path, lookup_fails
+):
+    """With `DATASETS_JOB_QUEUE_LOOKUP` on, more than `RECOVER_JOBS_BATCH` jobs waiting in a
+    queue, all older than a lapsed lease, leave the lease to be settled in the same run. The run
+    reports its rule and its lookups, and fails when every lookup fails."""
+    jobs = looking
+    tasks = _LookupFails() if lookup_fails else FakeTaskClient()
+    with store.transaction() as tx:
+        waiting = [
+            insert_file_job(
+                tx, dataset=_DATASET, version_id=f"cv_{i:032x}", kind="xlsx", at=clock()
+            )
+            for i in range(RECOVER_JOBS_BATCH + 1)
+        ]
+    for job in waiting:
+        assert job is not None
+        dispatch_job_if_due(job, job_store=jobs, task_client=tasks)
+    clock.advance(1)
+    build, _ = _create(jobs, inline=False)
+    running = jobs.claim(build.id, submission_count=0)
+    assert running is not None
+    _lapse(clock, running)
+    clock.at = max(clock.at, _T0 + QUEUED_REDISPATCH_AFTER + timedelta(seconds=1))
+    lines: list[dict[str, object]] = []
+    monkeypatch.setattr(
+        upkeep, "emit", lambda event, **fields: lines.append(fields | {"event": event})
+    )
+    objects = DirectoryObjects(tmp_path / "bucket")
+
+    class _Artifacts:
+        def named_objects(self, tier: Tier) -> DirectoryObjects:
+            return objects
+
+        def named_copies(self, *, source: Tier, target: Tier) -> DirectoryCopies:
+            return DirectoryCopies(objects, tmp_path / "pinned")
+
+    monkeypatch.setattr(upkeep, "LiveArtifactStore", _Artifacts)
+
+    failures = upkeep.run_recover(
+        store=store,
+        artifact_store=_Artifacts(),  # ty: ignore[invalid-argument-type]
+        task_client=tasks,
+        job_store=jobs,
+    )
+
+    settled = jobs.get(build.id)
+    assert settled is not None
+    assert (settled.status, settled.submission_count) == ("queued", 1)
+    assert settled.dispatched_at is not None
+    (recovered,) = [line for line in lines if line["event"] == "datasets_recovered"]
+    assert (
+        recovered["redispatch_rule"],
+        recovered["task_lookups"],
+        recovered["failed_task_lookups"],
+    ) == ("queue_lookup", RECOVER_JOBS_BATCH, RECOVER_JOBS_BATCH if lookup_fails else 0)
+    reported = [line["event"] for line in lines if line["event"] == "datasets_task_lookups_failed"]
+    assert (failures, reported) == (
+        (1, ["datasets_task_lookups_failed"]) if lookup_fails else (0, [])
+    )
 
 
 def test_a_lost_create_is_dispatched_again_under_the_same_name(jobs, clock):
