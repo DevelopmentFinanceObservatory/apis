@@ -5,7 +5,8 @@ since every form stores an identity version 2 id.
 The route runs the body checks of `checks.json_body` without the `Content-Type` and `Origin`
 checks, which the contract names for routes 4 and 8 and `/v2/mcp` only: a body over 64 KiB
 answers `413 payload_too_large`, and a compressed body or JSON nested deeper than 32 levels
-`400 request_invalid`. Two forms store:
+`400 request_invalid`. Past the body checks it takes a token of the caller's per-minute `write`
+rate (`rates.CallerRates`) or answers `429 rate_limited` with `Retry-After`. Two forms store:
 
 - `{"definition": {...}}` canonicalises the definition (`v2.prepare_definition`) and stores it
   under the id its bytes hash to. A definition that omits `party_totals` and has an open party
@@ -49,6 +50,7 @@ from dfo_apis.v2.datasets import dataset_body
 from dfo_apis.v2.jobs import json_response
 from dfo_apis.v2.known import DatasetMoved, registered_dataset, resolve_dataset
 from dfo_apis.v2.problems import ProblemError
+from dfo_apis.v2.rates import RateClass
 from dfo_apis.v2.runtime import DatasetsRuntime, RuntimeCell
 
 _SPEC_ID = r"^spec_[0-9a-f]{32}$"
@@ -70,7 +72,10 @@ def definitions_router(cell: RuntimeCell) -> APIRouter:
         body: object = Depends(checked_body),
     ) -> Response:
         runtime = cell.get()
-        v2_caller(request, principals=runtime.principals, caller=runtime.settings.caller)
+        runtime.rates.admit(
+            v2_caller(request, principals=runtime.principals, caller=runtime.settings.caller),
+            RateClass.WRITE,
+        )
         definition, supplied_id = _stored_form(body)
         if supplied_id is not None:
             supplied_id = _current_id(runtime, supplied_id)

@@ -23,7 +23,7 @@ from dfo_apis.stores.specs.errors import (
 )
 from dfo_apis.stores.specs.v2 import canonicalize
 from dfo_apis.v2 import builds
-from dfo_apis.v2.contract import code_rules, input_bounds
+from dfo_apis.v2.contract import code_rules, input_bounds, minute_rates
 from dfo_apis.v2.mount import RouteGroup, build_v2_app
 from tests.apis.stores.database.live_database import (
     SERVER_DSN,
@@ -234,6 +234,20 @@ def test_a_registry_refusal_answers_its_problem(
 
     rule = code_rules()[code]
     _problem(response, rule.status, code)
+
+
+def test_the_twenty_first_anonymous_write_in_a_minute_is_rate_limited(client: TestClient):
+    rate = minute_rates()["anonymous"]["write"]
+    assert rate == 20
+    body = {"definition": _V2_DEFINITION}
+    statuses = [client.post("/v2/datasets", json=body).status_code for _ in range(rate)]
+    assert statuses == [201] + [200] * (rate - 1)
+
+    refused = client.post("/v2/datasets", json=body)
+
+    problem = _problem(refused, 429, "rate_limited")
+    assert problem["action"] == "retry"
+    assert refused.headers["retry-after"] == str(problem["retry_after"]) == "3"
 
 
 def test_route_5_is_undeclared_with_identity_version_2_off(store: LiveDatasetStore, tmp_path):
