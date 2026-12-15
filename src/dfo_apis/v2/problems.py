@@ -149,7 +149,7 @@ async def _on_http(request: Request, exc: Exception) -> Response:
 def _pointer(loc: Sequence[int | str]) -> str | None:
     """The JSON Pointer to the field a FastAPI error location names.
 
-    The leading part (`body`, `query`, ...) says where the field sits and is dropped, so
+    The leading part (`body`, `query`, ...) says where the field is and is dropped, so
     `("body", "definition", "rows")` is `/definition/rows` and `("query", "limit")` is `/limit`.
     A location with no field, such as a body that is not JSON, has no pointer.
     """
