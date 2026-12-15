@@ -1,5 +1,5 @@
 {
- "approved_list_sha256": "3c808b3b212a748f798b74c9a5b26c207f9309f480b441830d2f987ad78385c0",
+ "approved_list_sha256": "a3252ee9bbed1b04bf65b3a7f66b19ae6ea97669e14308695e13b0e5756a4ea1",
  "consumer": "contract",
  "contract_sha256": "aace4cd5427bb5ba4589d136ab81df9a6532ed7f5b4d43918ce48733b374c5a3",
  "differences": {
@@ -59,7 +59,7 @@
     "part": 0
    },
    {
-    "entry": "breadth_has_no_home",
+    "entry": "series_are_the_download_series",
     "kind": "row",
     "name": "ResolvedStatVars.served_count",
     "part": 0
@@ -179,13 +179,13 @@
     "part": 2
    },
    {
-    "entry": "breadth_has_no_home",
+    "entry": "rows_are_download_rows",
     "kind": "row",
     "name": "ResolvedSpec.coverage",
     "part": 0
    },
    {
-    "entry": "breadth_has_no_home",
+    "entry": "rows_are_download_rows",
     "kind": "row",
     "name": "ResolvedSpec.coverage",
     "part": 1
@@ -346,7 +346,7 @@
     "part": 1
    },
    {
-    "entry": "breadth_has_no_home",
+    "entry": "series_are_the_download_series",
     "kind": "row",
     "name": "ResolvedStatVars.served_count",
     "part": 1
@@ -408,7 +408,7 @@
     "part": 1
    },
    {
-    "entry": "breadth_has_no_home",
+    "entry": "series_are_the_download_series",
     "kind": "row",
     "name": "ResolvedStatVars.served_count",
     "part": 1
@@ -570,7 +570,7 @@
     "part": 1
    },
    {
-    "entry": "breadth_has_no_home",
+    "entry": "series_are_the_download_series",
     "kind": "row",
     "name": "ResolvedStatVars.served_count",
     "part": 1
@@ -620,7 +620,7 @@
     "part": 1
    },
    {
-    "entry": "breadth_has_no_home",
+    "entry": "series_are_the_download_series",
     "kind": "row",
     "name": "ResolvedStatVars.served_count",
     "part": 1
@@ -676,7 +676,7 @@
     "part": 1
    },
    {
-    "entry": "breadth_has_no_home",
+    "entry": "series_are_the_download_series",
     "kind": "row",
     "name": "ResolvedStatVars.served_count",
     "part": 0
@@ -744,7 +744,7 @@
     "part": 1
    },
    {
-    "entry": "breadth_has_no_home",
+    "entry": "series_are_the_download_series",
     "kind": "row",
     "name": "ResolvedStatVars.served_count",
     "part": 0
@@ -974,7 +974,7 @@
     "part": 0
    },
    {
-    "entry": "breadth_has_no_home",
+    "entry": "series_are_the_download_series",
     "kind": "row",
     "name": "ResolvedStatVars.served_count",
     "part": 0
@@ -994,7 +994,7 @@
     "part": 0
    },
    {
-    "entry": "breadth_has_no_home",
+    "entry": "series_are_the_download_series",
     "kind": "row",
     "name": "ResolvedStatVars.served_count",
     "part": 0
@@ -1038,7 +1038,7 @@
     "part": 0
    },
    {
-    "entry": "breadth_has_no_home",
+    "entry": "series_are_the_download_series",
     "kind": "row",
     "name": "ResolvedStatVars.served_count",
     "part": 0
@@ -1091,7 +1091,7 @@
     "part": 0
    },
    {
-    "entry": "breadth_has_no_home",
+    "entry": "series_are_the_download_series",
     "kind": "row",
     "name": "ResolvedStatVars.served_count",
     "part": 0
@@ -1120,7 +1120,7 @@
     "part": 0
    },
    {
-    "entry": "breadth_has_no_home",
+    "entry": "series_are_the_download_series",
     "kind": "row",
     "name": "ResolvedStatVars.served_count",
     "part": 0
@@ -1152,7 +1152,7 @@
     "part": 0
    },
    {
-    "entry": "breadth_has_no_home",
+    "entry": "series_are_the_download_series",
     "kind": "row",
     "name": "ResolvedStatVars.served_count",
     "part": 0
@@ -1193,7 +1193,7 @@
     "part": 0
    },
    {
-    "entry": "breadth_has_no_home",
+    "entry": "series_are_the_download_series",
     "kind": "row",
     "name": "ResolvedStatVars.served_count",
     "part": 0
@@ -1234,7 +1234,7 @@
     "part": 0
    },
    {
-    "entry": "breadth_has_no_home",
+    "entry": "series_are_the_download_series",
     "kind": "row",
     "name": "ResolvedStatVars.served_count",
     "part": 0
@@ -1454,7 +1454,7 @@
     "part": 0
    },
    {
-    "entry": "breadth_has_no_home",
+    "entry": "series_are_the_download_series",
     "kind": "row",
     "name": "ResolvedStatVars.served_count",
     "part": 0
@@ -1528,7 +1528,7 @@
     "part": 0
    },
    {
-    "entry": "breadth_has_no_home",
+    "entry": "series_are_the_download_series",
     "kind": "row",
     "name": "ResolvedStatVars.served_count",
     "part": 0
@@ -1617,7 +1617,7 @@
     "part": 1
    },
    {
-    "entry": "breadth_has_no_home",
+    "entry": "series_are_the_download_series",
     "kind": "row",
     "name": "ResolvedStatVars.served_count",
     "part": 0
@@ -1693,7 +1693,7 @@
     "part": 0
    },
    {
-    "entry": "breadth_has_no_home",
+    "entry": "series_are_the_download_series",
     "kind": "row",
     "name": "ResolvedStatVars.served_count",
     "part": 0
@@ -1716,7 +1716,7 @@
   ]
  },
  "entries": {
-  "breadth_has_no_home": "Breadth dimensions and the served count have no v2 member; coverage states rows only for an exact count.",
+  "breadth_has_no_home": "coverage.places is the largest headline role count; the breadth dimensions, counted per role, are route 7's.",
   "components_on_digest": "ai's v1 digest has no reader for the stat_vars component flags, and v2 states them as the warnings sums_components and splices_components.",
   "concept_label_has_no_member": "The concept label has no member beyond the question and the tokens.",
   "declined_place_dropped": "A declined answer drops scope.place: the question names no data to show.",
@@ -1727,10 +1727,11 @@
   "ordering_is_rank_order": "Candidates come in rank order with no ordering member.",
   "parse_entity_group_has_no_home": "The parse-side entity group has no v2 home.",
   "rows_are_download_rows": "coverage.rows is the download's row count where the read states one, which can differ from the observation count.",
-  "scope_active_on_digest": "The active scope choice is compared on the ai_digest surface by axis and label.",
-  "source_alternative_without_edit": "A shape-changing source alternative carries no edit.",
+  "scope_active_on_digest": "The active scope choice is the active scope alternative on its axis, by label.",
+  "series_are_the_download_series": "coverage.series is the download's series count where the read states one, else the served count.",
+  "source_alternative_without_edit": "A source alternative carries an edit exactly when its request changes the part's provenance alone; any other request is a new question that route 7's options post.",
   "source_token_is_served_provenance": "Where the question names no source, the part's source tokens name the served facet's provenance alone; the upstream source is route 14's read.",
-  "time_text_not_echoed": "The parsed time text is not echoed.",
+  "time_text_not_echoed": "The parsed time text is in the part's tokens where v1's sentence states it.",
   "tokens_per_part": "Tokens are per part, each part's heading and byline a stretch of the v1 sentence plan, and a no_data part names its elected reading; the folded sentence is answer.sentence."
  },
  "format": 2,
@@ -4357,11 +4358,11 @@
    "blocked": "",
    "class": "A",
    "comparator": "map",
-   "map": "bound=asked/served/provider_reported declared_default=assumed/served/provider_reported fallback=asked/assumed/served/provider_reported",
+   "map": "bound=asked/provider_reported declared_default=assumed/provider_reported fallback=asked/assumed/provider_reported",
    "member": "ResolvedFacet.basis",
    "read_by": "website",
    "v1_paths": "parts[].spec.resolved.facets{}.basis",
-   "v2_home": "names (unit, method).role: a bound facet is asked, a declared default assumed; the source the part reads is served; route 6 GET /v2/datasets/{id}: definition.unit.prices",
+   "v2_home": "names (unit, method).role: a bound facet is asked, a declared default assumed; names (source): a bound source facet is an asked name holding the served provenance; route 6 GET /v2/datasets/{id}: definition.unit.prices",
    "v2_path": "parts[].names[kind=source].role | parts[].names[kind=unit].role | parts[].names[kind=method].role"
   },
   {

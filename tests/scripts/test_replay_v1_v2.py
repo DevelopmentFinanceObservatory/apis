@@ -247,35 +247,32 @@ _REFUSED_WITH_A_CUT_PERIOD = [
 ]
 
 
-def _heading_slot(*, dataset: str | None, detail: str) -> tuple[dict, dict]:
-    """A one-part no_data answer: v1 heads it with the slot "aid per person", v2 states the
-    slot in the refusal detail and the elected reading in its tokens."""
-    slot = {"kind": "slot", "segment": "heading", "text": "aid per person", "part_index": 0}
-    v1 = {"sentence_plan": [], "parts": [{"status": "no_data", "sentence_plan": [slot]}]}
+def _heading_slot(*, in_tokens: bool) -> tuple[dict, dict]:
+    """A one-part no_data answer whose elected reading v1 heads "Aid to France" with the
+    slot "aid per person". v2 names the reading and states the slot in its tokens, or only
+    in the refusal detail."""
+    measure = {"kind": "measure", "segment": "heading", "text": "Aid to France"}
+    slot = {"kind": "slot", "segment": "heading", "text": " aid per person"}
+    elected = {"spec_id": "DAC1", "resolved": {"sentence_plan": [measure, slot]}}
+    v1 = {
+        "sentence_plan": [],
+        "parts": [{"status": "no_data", "no_data": {"flagged_match": elected}}],
+    }
     part = {
         "index": 0,
         "status": "no_data",
-        "refusal": {"detail": detail},
-        "tokens": [{"kind": "measure", "segment": "heading", "text": "Aid to France"}],
+        "dataset": {"id": "DAC1"},
+        "refusal": {"detail": "No series for aid per person is in that form."},
+        "tokens": [measure, slot] if in_tokens else [measure],
     }
-    return v1, {"parts": [part | ({"dataset": dataset} if dataset else {})]}
+    return v1, {"parts": [part]}
 
 
 @pytest.mark.parametrize(
     ("check", "member", "pair", "passes"),
     [
-        (
-            "tokens",
-            "SentenceToken.text",
-            _heading_slot(dataset="DAC1", detail="No series for aid per person is in that form."),
-            True,
-        ),
-        (
-            "tokens",
-            "SentenceToken.text",
-            _heading_slot(dataset=None, detail="No series for aid per person is in that form."),
-            False,
-        ),
+        ("tokens", "SentenceToken.text", _heading_slot(in_tokens=True), True),
+        ("tokens", "SentenceToken.text", _heading_slot(in_tokens=False), False),
         ("capped", "Part.sources", _sources(8, CAPS["scope"]), True),
         ("capped", "Part.sources", _sources(8, CAPS["scope"] - 1), False),
         ("over_cap", "Part.sources", _sources(CAPS["scope"] + 1, 0), True),
@@ -332,8 +329,8 @@ def _heading_slot(*, dataset: str | None, detail: str) -> tuple[dict, dict]:
         ("declined_place", "GraphRef.ref", _declined("out_of_scope", "requires_analysis"), False),
     ],
     ids=[
-        "slot-in-detail-of-elected-reading",
-        "slot-in-detail-without-dataset",
+        "elected-reading-states-its-slot",
+        "elected-reading-slot-only-in-detail",
         "capped-first-six",
         "capped-short",
         "over-cap",
@@ -361,6 +358,146 @@ def _heading_slot(*, dataset: str | None, detail: str) -> tuple[dict, dict]:
     ],
 )
 def test_each_check_approves_its_difference_and_refuses_a_near_miss(check, member, pair, passes):
+    assert CHECKS[check](_REGISTER[member], *pair) is passes
+
+
+def _definite(v1_part: dict, v2_part: dict) -> tuple[dict, dict]:
+    v1 = {"kind": "resolution", "parts": [{"status": "definite"} | v1_part]}
+    return v1, {"status": "answered", "parts": [{"index": 0, "status": "definite"} | v2_part]}
+
+
+def _resolved(resolved: dict, v2_part: dict, **v1_part: object) -> tuple[dict, dict]:
+    return _definite({"spec": {"spec_id": "s", "resolved": resolved}} | v1_part, v2_part)
+
+
+def _ordered(shown: list[str]) -> tuple[dict, dict]:
+    specs = {"ordering": "intent_rank", "specs": [{"spec_id": "a"}, {"spec_id": "b"}]}
+    v1 = {"parts": [{"status": "candidates", "candidates": specs}]}
+    candidates = [{"dataset": {"id": i}} for i in shown]
+    return v1, {"parts": [{"index": 0, "status": "candidates", "candidates": candidates}]}
+
+
+def _active(label: str) -> tuple[dict, dict]:
+    choice = {"axis": "sector", "active": "o1", "options": [{"option_id": "o1", "label": "health"}]}
+    alternative = {"relation": "scope", "axis": "sector", "active": True, "label": label}
+    return _resolved({"scope_choices": {"choices": [choice]}}, {"alternatives": [alternative]})
+
+
+def _source_request(edit: dict | None) -> tuple[dict, dict]:
+    identity = {"shape": {"kind": "x"}, "facets": {"provenance": {"ref": "p/A"}}}
+    target = {"shape": {"kind": "x"}, "facets": {"provenance": {"ref": "p/B"}}}
+    source = {"key": "p/B", "current": False, "request": {"entries": [{"identity": target}]}}
+    spec = {"spec_id": "s", "definition": {"identity": identity}, "resolved": {}}
+    alternative = {"relation": "scope", "axis": "source", "node": "p/B"}
+    return _definite(
+        {"spec": spec, "sources": [source]},
+        {"alternatives": [alternative | ({"edit": edit} if edit else {})]},
+    )
+
+
+def _group(names: list[str]) -> tuple[dict, dict]:
+    parse = {"origin": {"group_id": "groups/DAC"}}
+    resolved = {"entity_groups": {"origin": {"group_id": "groups/DAC", "total": "DACTotal"}}}
+    v2 = {"names": [{"kind": "provider", "node": n} for n in names]}
+    return _resolved(resolved, v2, entry={"entity_groups": parse})
+
+
+def _basis(asked: str) -> tuple[dict, dict]:
+    facets = {"provenance": {"ref": "p/A", "basis": "bound"}}
+    names = [
+        {"kind": "source", "node": "p/A", "role": "provider_reported"},
+        {"kind": "source", "node": asked, "role": "asked"},
+    ]
+    return _resolved({"facets": facets}, {"names": names})
+
+
+def _concept(stated: str) -> tuple[dict, dict]:
+    resolved = {"concept_label": "health", "rendered_sentence": "Aid for health."}
+    return _resolved(resolved, {"question": "aid", "names": [{"label": stated}]})
+
+
+@pytest.mark.parametrize(
+    ("check", "member", "pair", "passes"),
+    [
+        ("no_home", "ResolvedSpec.concept_label", _definite({}, {}), True),
+        ("no_home", "ResolvedSpec.concept_label", _definite({}, {"question": "aid"}), False),
+        ("in_v1_order", "CandidateSet.ordering", _ordered(["a", "b"]), True),
+        ("in_v1_order", "CandidateSet.ordering", _ordered(["b", "a"]), False),
+        ("active_scope", "ScopeChoice.active", _active("health"), True),
+        ("active_scope", "ScopeChoice.active", _active("education"), False),
+        (
+            "source_edit",
+            "PartSource.request",
+            _source_request({"base": "s", "set": {"facets": {"provenance": "p/B"}}}),
+            True,
+        ),
+        ("source_edit", "PartSource.request", _source_request(None), False),
+        (
+            "source_edit",
+            "PartSource.request",
+            _source_request({"base": "s", "set": {"facets": {"provenance": "p/C"}}}),
+            False,
+        ),
+        ("dropped_group", "EntityGroup.group_id", _group(["DACTotal"]), True),
+        ("dropped_group", "EntityGroup.group_id", _group(["country/FRA"]), False),
+        ("facet_basis", "ResolvedFacet.basis", _basis("p/A"), True),
+        ("facet_basis", "ResolvedFacet.basis", _basis("p/B"), False),
+        ("stated_where_v1_states", "ResolvedSpec.concept_label", _concept("health"), True),
+        ("stated_where_v1_states", "ResolvedSpec.concept_label", _concept("education"), False),
+        (
+            "role_count_places",
+            "BreadthDim.count",
+            _resolved({"headline": {"role_counts": {"a": 3, "b": 9}}}, {"coverage": {"places": 9}}),
+            True,
+        ),
+        (
+            "role_count_places",
+            "BreadthDim.count",
+            _resolved({"headline": {"role_counts": {"a": 3, "b": 9}}}, {"coverage": {"places": 3}}),
+            False,
+        ),
+        (
+            "series_count",
+            "ResolvedStatVars.served_count",
+            _resolved(
+                {"download": {"series": 4}, "stat_vars": {"served_count": 1}},
+                {"coverage": {"series": 4}},
+            ),
+            True,
+        ),
+        (
+            "series_count",
+            "ResolvedStatVars.served_count",
+            _resolved(
+                {"download": {"series": 4}, "stat_vars": {"served_count": 1}},
+                {"coverage": {"series": 1}},
+            ),
+            False,
+        ),
+    ],
+    ids=[
+        "no-home-empty",
+        "no-home-filled",
+        "candidates-in-v1-order",
+        "candidates-reordered",
+        "active-scope-label",
+        "active-scope-other-label",
+        "source-edit-sets-its-provenance",
+        "source-edit-missing",
+        "source-edit-other-provenance",
+        "kept-group-by-its-total",
+        "kept-group-unnamed",
+        "bound-source-asked-and-served",
+        "bound-source-asked-another",
+        "concept-stated-where-v1-states-it",
+        "concept-dropped",
+        "places-largest-role-count",
+        "places-another-count",
+        "series-from-download",
+        "series-from-served-count",
+    ],
+)
+def test_each_relation_holds_on_its_values_and_refuses_a_changed_one(check, member, pair, passes):
     assert CHECKS[check](_REGISTER[member], *pair) is passes
 
 
@@ -434,12 +571,12 @@ def _part_with_role(word: str) -> dict:
     }
 
 
-def _readings_pair(reason: str = "entity_ambiguous") -> tuple[dict, dict]:
+def _readings_pair(reason: str = "entity_ambiguous") -> tuple[dict, dict, list[dict]]:
     """A recorded v1 answer whose one part names an ambiguous place
-    (`contract/client/scenarios/choose-place-one-part.json`), and the v2 answer route 4's
-    `expand_candidates` and `project_named` make of it. The scenario recorded the re-ask of
-    one reading, which answers definite; the other has no recording, so its re-ask fails and
-    the part is partial."""
+    (`contract/client/scenarios/choose-place-one-part.json`), the v2 answer route 4's
+    `expand_candidates` and `project_named` make of it, and the re-asks as the replay
+    records them. The scenario recorded the re-ask of one reading, which answers definite;
+    the other has no recording, so its re-ask fails and the part is partial."""
     import json
     import time
 
@@ -458,10 +595,15 @@ def _readings_pair(reason: str = "entity_ambiguous") -> tuple[dict, dict]:
         json.dumps(reask["request"]["json"]["input"], sort_keys=True): reask["response"]["json"]
     }
 
+    reasks: list[dict] = []
+
     async def run(parsed):
-        key = json.dumps(parsed.model_dump(mode="json", exclude_none=True), sort_keys=True)
+        asked = parsed.model_dump(mode="json", exclude_none=True)
+        key = json.dumps(asked, sort_keys=True)
         if key not in recorded:
+            reasks.append({"input": asked, "error": "LookupError"})
             raise LookupError("no recorded answer to this re-ask")
+        reasks.append({"input": asked, "v1": recorded[key]})
         return adapter.validate_python(recorded[key])
 
     v1 = asked["response"]["json"]
@@ -473,40 +615,124 @@ def _readings_pair(reason: str = "entity_ambiguous") -> tuple[dict, dict]:
     )
     v2 = project_named(expanded, context=context).answer
     v1["parts"][0]["no_data"]["reason"] = reason
-    return v1, v2
+    return v1, v2, reasks
+
+
+def _changed_reading(change: str) -> tuple[dict, dict, list[dict] | None]:
+    """`_readings_pair` with one change to its v2 candidates part or its re-asks."""
+    v1, v2, reasks = _readings_pair()
+    part = v2["parts"][0]
+    candidate = part["candidates"][0]
+    if change == "dataset":
+        new_id = "spec_" + "a" * 32
+        assert new_id != candidate["dataset"]["id"]
+        candidate["dataset"].update(id=new_id, href=f"/v2/datasets/{new_id}")
+    elif change == "sentence":
+        candidate["sentence"] = "A different country"
+    elif change == "partial":
+        assert part.pop("partial") is True
+    elif change == "total":
+        part["candidates_total"] = 1
+    elif change == "no-reasks":
+        return v1, v2, None
+    return v1, v2, reasks
 
 
 @pytest.mark.parametrize(
-    ("reason", "verdict"),
-    [("entity_ambiguous", "approved"), ("variable_not_resolved", "unapproved")],
-    ids=["ambiguous-name", "other-no-data"],
+    ("change", "failure"),
+    [
+        ("original", None),
+        ("dataset", "Spec.spec_id"),
+        ("sentence", "ResolvedSpec.rendered_sentence"),
+        ("partial", "partial"),
+        ("total", "candidates_total"),
+        ("no-reasks", "reasks"),
+    ],
 )
-def test_an_ambiguous_name_offered_as_candidates_is_approved_by_the_first_entry(reason, verdict):
-    v1, v2 = _readings_pair(reason)
+def test_each_candidate_of_an_ambiguous_name_is_v1s_own_answer_to_its_reading(change, failure):
+    """The review's three probes (a schema-valid candidate id with a matching link, another
+    sentence, `partial` dropped) each fail on their own, through the reading they change."""
+    import jsonschema
+
+    from dfo_apis.v2 import contract
+
+    v1, v2, reasks = _changed_reading(change)
     assert [p["status"] for p in v2["parts"]] == ["candidates"]
-    judged = judge(v1, v2, load_approved())
-    assert judged.verdict == verdict
-    if verdict == "approved":
-        assert judged.entries == ["name_readings_as_candidates"]
+    answer = {"$ref": "#/components/schemas/Answer"}
+    answer["components"] = contract.document()["components"]
+    jsonschema.Draft202012Validator(answer).validate(v2)
+    judged = judge(v1, v2, load_approved(), reasks=reasks)
+    failed = {d["name"] for d in judged.unapproved if d["kind"] == "reading"}
+    if failure is None:
+        assert (judged.verdict, failed) == ("approved", set())
+        assert judged.entries[0] == "name_readings_as_candidates"
+    else:
+        assert judged.verdict == "unapproved"
+        assert failure in failed
 
 
-def _departure_pair(code: str) -> tuple[dict, dict]:
-    v1 = {"kind": "resolution", "parts": [{"status": "definite"}]}
-    part = {"index": 0, "status": "definite", "departures": [{"code": code, "about": "unit:"}]}
+def test_an_ambiguous_name_is_judged_by_its_readings_only_under_entity_ambiguous():
+    v1, v2, reasks = _readings_pair("variable_not_resolved")
+    judged = judge(v1, v2, load_approved(), reasks=reasks)
+    assert judged.verdict == "unapproved"
+    assert "name_readings_as_candidates" not in judged.entries
+
+
+@pytest.mark.parametrize(
+    ("line", "refusal"),
+    [
+        ("e,row,*,part,definite,definite,,,tokens,r", "kind and its members"),
+        ("e,*,NoData.message,part,definite,definite,,,tokens,r", "kind and its members"),
+        ("e,row,NoData.message,part,definite,definite,,,,r", "named check"),
+        ("e,row,NoData.message,part,definite,definite,,,nothing,r", "no check named"),
+        ("e,row,NoData.message,whole,definite,definite,,,tokens,r", "scope"),
+    ],
+    ids=["any-member", "any-kind", "no-check", "unknown-check", "unknown-scope"],
+)
+def test_the_list_refuses_an_entry_that_approves_without_a_relation(tmp_path, line, refusal):
+    path = tmp_path / "list.csv"
+    path.write_text(
+        "id,kind,names,scope,v1_part,v2_part,v1_only,v2_only,check,reason\n" + line + "\n"
+    )
+    with pytest.raises(ValueError, match=refusal):
+        load_approved(path)
+
+
+def _departure_pair(code: str, dropped: str | None) -> tuple[dict, dict]:
+    """A definite part whose v2 states the departure `code` about the unit axis, and whose
+    v1 Spec dropped a unit scope entry with the code `dropped` (None: no entry dropped)."""
+    entry = {"entry": {"axis": "unit", "option_id": "usd"}, "code": dropped}
+    scope = {"dropped_entries": [entry] if dropped else []}
+    v1 = {
+        "kind": "resolution",
+        "parts": [
+            {"status": "definite", "spec": {"spec_id": "s", "resolved": {"scope_choices": scope}}}
+        ],
+    }
+    part = {"index": 0, "status": "definite", "dataset": {"id": "s"}}
+    part["departures"] = [{"code": code, "about": "unit:"}]
     return v1, {"status": "answered", "parts": [part]}
 
 
 @pytest.mark.parametrize(
-    ("code", "approved"),
+    ("code", "dropped", "approved"),
     [
-        ("stated_choice_not_applied", True),
-        ("carried_choice_not_applied", True),
-        ("year_unavailable", False),
+        ("stated_choice_not_applied", "stated_choice_not_applied", True),
+        ("carried_choice_not_applied", "carried_choice_not_applied", True),
+        ("stated_choice_not_applied", None, False),
+        ("stated_choice_not_applied", "carried_choice_not_applied", False),
+        ("year_unavailable", None, False),
     ],
-    ids=["stated-choice", "carried-choice", "other-departure"],
+    ids=[
+        "stated-choice",
+        "carried-choice",
+        "no-dropped-entry",
+        "dropped-under-another-code",
+        "other-departure",
+    ],
 )
-def test_only_the_gap_departures_are_v2_only_on_the_why_panel_and_digest(code, approved):
-    judged = judge(*_departure_pair(code), load_approved())
+def test_only_the_gap_departures_are_v2_only_on_the_why_panel_and_digest(code, dropped, approved):
+    judged = judge(*_departure_pair(code, dropped), load_approved())
     surfaces = {d["name"] for d in judged.unapproved if d["kind"] == "surface"}
     assert surfaces == (set() if approved else {"why_panel", "ai_digest"})
     assert ("gap_departures" in judged.entries) is approved
@@ -652,3 +878,94 @@ def test_a_parse_side_group_ref_the_resolved_spec_dropped_is_approved_by_its_ent
     judged = judge(v1, v2, load_approved())
     assert "EntityGroup.ref" not in {d["name"] for d in judged.unapproved}
     assert "parse_entity_group_has_no_home" in judged.entries
+
+
+UNPOPULATED = Path(__file__).with_name("replay_unpopulated_rows.txt")
+"""The compared register rows no recorded contract scenario holds equal on both sides, one
+member per line: the rows the mutation test cannot exercise."""
+
+
+_CAUGHT_BY_ANOTHER_ROW = frozenset({"NoData.entity_terms"})
+"""Rows whose own entry can approve a changed v2 value, so a sibling row on the same v2
+path fails the pair: `entity_terms_in_detail` reads the refusal detail, not the row's v2
+path."""
+
+
+def _scenario_pairs() -> list[tuple[str, dict, dict]]:
+    """Each committed v2 scenario answer with the recorded v1 answer it projects."""
+    import json
+
+    root = Path(__file__).resolve().parents[2] / "contract" / "client"
+    pairs = []
+    for path in sorted((root / "scenarios-v2").glob("*.exchanges_*_response_json.json")):
+        stem, _, rest = path.name.partition(".exchanges_")
+        scenario = json.loads((root / "scenarios" / f"{stem}.json").read_text(encoding="utf-8"))
+        v1 = scenario["exchanges"][int(rest.split("_")[0])]["response"]["json"]
+        pairs.append((path.name, v1, json.loads(path.read_text(encoding="utf-8"))))
+    return pairs
+
+
+def _perturbed(value: object) -> object:
+    """`value` with every leaf changed: a text reversed behind a marker, a flag flipped, a
+    number moved by one."""
+    if isinstance(value, bool):
+        return not value
+    if isinstance(value, int | float):
+        return value + 1
+    if isinstance(value, str):
+        return "x" + value[::-1]
+    if isinstance(value, list):
+        return [_perturbed(item) for item in value]
+    if isinstance(value, dict):
+        return {key: _perturbed(item) for key, item in value.items()}
+    return value
+
+
+def test_every_compared_row_fails_the_pair_when_its_v2_value_changes():
+    """For each compared register row, the first recorded scenario pair on which the row is
+    equal, with every v2 leaf at the row's path changed (a row whose v1 member is a whole
+    object, which compares only that its home is filled, has its home dropped), is
+    unapproved. The rows no scenario holds equal are listed in `UNPOPULATED`."""
+    import copy
+
+    from scripts import consumer_equality as eq
+    from scripts.replay_v1_v2 import compared_rows
+
+    entries = load_approved()
+    pairs = _scenario_pairs()
+    unpopulated: list[str] = []
+    passed: list[str] = []
+    for row in compared_rows():
+        paths = [p.strip() for p in row["v2_path"].split("|")]
+        pair = next((p for p in pairs if eq.outcome(row, p[1], p[2])[0] == "equal"), None)
+        if pair is None:
+            unpopulated.append(row["member"])
+            continue
+        name, v1, v2 = pair
+        changed = copy.deepcopy(v2)
+        spots = {
+            (id(parent), key): (parent, key)
+            for path in paths
+            for parent, key, _ in eq.walk(changed, path)
+            if isinstance(parent, dict)
+        }
+        whole = any(
+            isinstance(item, dict)
+            for path in eq.envelope_paths(row)
+            for _, _, leaf in eq.walk(v1, path)
+            for item in (leaf if isinstance(leaf, list) else [leaf])
+        )
+        for parent, key in spots.values():
+            if whole:
+                del parent[key]
+            else:
+                parent[key] = _perturbed(parent[key])
+        judged = judge(v1, changed, entries)
+        caught = {d["name"] for d in judged.unapproved}
+        if row["member"] in _CAUGHT_BY_ANOTHER_ROW and judged.verdict == "unapproved":
+            caught.add(row["member"])
+        if row["member"] not in caught:
+            passed.append(f"{row['member']} on {name}: {judged.verdict}")
+    assert passed == []
+    expected = UNPOPULATED.read_text(encoding="utf-8").split()
+    assert sorted(unpopulated) == expected

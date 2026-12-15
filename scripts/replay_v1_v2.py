@@ -19,10 +19,16 @@ A pair is compared through the consumer-equality register (`scripts/consumer_equ
 every register row a consumer compares (not blocked, with a v2 path) under its comparator,
 and the five surfaces of `offered_sets`. Rows under `parts[]` and the surfaces are judged part
 by part. Each difference is checked against `scripts/v1_v2_approved_differences.csv`, whose
-header documents its columns. A pair is `identical` with no difference, `approved` when every
-difference matches an entry, and `unapproved` otherwise. The command exits 1 on any
-unapproved pair. A dataset resubmit runs through v1 alone and is `blocked` on route 5, which
-answers a structured edit; route 4 takes no edit.
+header documents its columns: every entry names a relation between the v1 and v2 values. A
+pair is `identical` with no difference, `approved` when every difference matches an entry,
+and `unapproved` otherwise. The command exits 1 on any unapproved pair. A dataset resubmit
+runs through v1 alone and is `blocked` on route 5, which answers a structured edit; route 4
+takes no edit. The report counts the register's rows the pairs compared, the rows no pair
+evidenced, and the blocked rows and rows with no v2 path beside the verdicts.
+
+An ambiguous name's readings are judged one by one. The pair keeps v1's answer to each
+re-ask route 4 ran (`reasks`), and each candidate of a v2 candidates part is compared, as a
+one-part definite answer, with v1's answer to its reading (`reading_failures`).
 
 A read the bank does not hold fails only its case: the case is `unreplayable`, with the reads
 it missed, and counts apart. The bank holds the reads each case made when it was recorded, so
@@ -37,6 +43,7 @@ import argparse
 import asyncio
 import csv
 import json
+import math
 import re
 import sys
 import time
@@ -80,13 +87,14 @@ class Difference:
     v1_only: tuple[str, ...] = ()
     v2_only: tuple[str, ...] = ()
     unpaired: bool = False
+    candidate: bool = False
 
 
 def _key(key: tuple[str, str | None]) -> str:
     return f"{key[0]}:{key[1]}"
 
 
-def _compared_rows() -> list[dict[str, str]]:
+def compared_rows() -> list[dict[str, str]]:
     return [
         row
         for row in eq.load_register()
@@ -106,7 +114,7 @@ def differences(v1: Mapping[str, Any], v2: Mapping[str, Any]) -> list[Difference
     out: list[Difference] = []
     v1_parts, v2_parts = v1.get("parts") or [], v2.get("parts") or []
     paired = len(v1_parts) == len(v2_parts)
-    for row in _compared_rows():
+    for row in compared_rows():
         if _in_parts(row) and paired:
             for index, (a, b) in enumerate(zip(v1_parts, v2_parts, strict=True)):
                 if eq.outcome(row, {"parts": [a]}, {"parts": [b]})[0] == "different":
@@ -151,19 +159,20 @@ class Entry:
     scope: frozenset[str] = frozenset({"part"})
 
 
-SCOPES = frozenset({"part", "answer", "count"})
+SCOPES = frozenset({"part", "answer", "count", "candidate"})
 """Where an entry approves: `part` a difference on one part of a pair with as many parts on
 each side; `answer` an answer-level row, when every part of each side matches the entry's
 parts and its check holds on the whole pair; `count` a part row of a pair whose sides have
-different part counts."""
+different part counts; `candidate` a difference between one candidate of a name's readings
+and v1's own answer to that reading (`reading_failures`)."""
 
 
 def load_approved(path: Path = APPROVED) -> list[Entry]:
     """The approved list's entries, in file order.
 
     Raises:
-        ValueError: an entry names a check `CHECKS` does not hold, or a scope outside
-            `SCOPES`.
+        ValueError: an entry names no check or one `CHECKS` does not hold, names `*` as
+            its kind or among its names, or a scope outside `SCOPES`.
     """
     lines = [line for line in path.read_text(encoding="utf-8").splitlines() if line[:1] != "#"]
     entries = [
@@ -182,8 +191,12 @@ def load_approved(path: Path = APPROVED) -> list[Entry]:
         for row in csv.DictReader(lines)
     ]
     for entry in entries:
-        if entry.check and entry.check not in CHECKS:
+        if not entry.check:
+            raise ValueError(f"{entry.id}: an entry approves by a named check")
+        if entry.check not in CHECKS:
             raise ValueError(f"{entry.id}: no check named {entry.check!r}")
+        if entry.kind not in ("row", "surface") or "*" in entry.names or not entry.names:
+            raise ValueError(f"{entry.id}: an entry names its kind and its members")
         if not entry.scope or entry.scope - SCOPES:
             raise ValueError(f"{entry.id}: scope {' '.join(sorted(entry.scope))!r}")
     return entries
@@ -251,10 +264,18 @@ def _squeezed(text: str) -> str:
 
 
 def _plans(v1: Mapping[str, Any]) -> list[list[Mapping[str, Any]]]:
-    """v1's sentence plans: the answer's, then each part's."""
+    """v1's sentence plans: the answer's, then each part's, a no_data part's being the plan
+    of the reading it elected where it elected one (v2 states that reading)."""
     plans = [v1.get("sentence_plan") or []]
-    plans += [part.get("sentence_plan") or [] for part in v1.get("parts") or []]
+    plans += [_part_plan(part) for part in v1.get("parts") or []]
     return [[t for t in plan if isinstance(t, Mapping)] for plan in plans]
+
+
+def _part_plan(part: Mapping[str, Any]) -> list[Any]:
+    elected = (part.get("no_data") or {}).get("flagged_match") or {}
+    if elected:
+        return (elected.get("resolved") or {}).get("sentence_plan") or []
+    return part.get("sentence_plan") or []
 
 
 def _unquoted(text: str) -> str:
@@ -264,11 +285,10 @@ def _unquoted(text: str) -> str:
 def _tokens(row: Mapping[str, str], v1: Mapping[str, Any], v2: Mapping[str, Any]) -> bool:
     """Spacing and quotes aside, token by token over each v2 part's tokens: a `text` token's
     text is a stretch of one v1 sentence plan (the projection merges adjacent text), any
-    other token's text is a v1 plan token's text. A no_data part that names its elected
-    reading (`dataset`), which v1 never names, is exempt. Each v1 heading slot's text is a
-    token text or a name label of the v2 part it belongs to; a part with no dataset may state
-    it inside a text token, and a no_data part with a dataset may state it in its refusal
-    detail. A part's leading token compares its first character
+    other token's text is a v1 plan token's text. A no_data part that elected a reading
+    compares with that reading's plan (`_plans`). Each v1 heading slot's text is a token
+    text or a name label of the v2 part it belongs to; a part with no dataset may state it
+    inside a text token. A part's leading token compares its first character
     case-insensitively, since v2 starts each part's sentence with a capital that v1 lowers
     mid-sentence."""
     plans = _plans(v1)
@@ -276,8 +296,6 @@ def _tokens(row: Mapping[str, str], v1: Mapping[str, Any], v2: Mapping[str, Any]
     stretches = [_unquoted("".join(t.get("text") or "" for t in plan)) for plan in plans]
     parts = v2.get("parts") or []
     for part in parts:
-        if part.get("status") == "no_data" and part.get("dataset"):
-            continue
         leading = True
         for token in part.get("tokens") or []:
             text = _squeezed(token.get("text") or "")
@@ -309,15 +327,11 @@ def _initial_cases(text: str) -> set[str]:
 
 def _states(part: Mapping[str, Any], slot: str) -> bool:
     """Whether a v2 part states a v1 heading slot: as a token's text or a name's label, the
-    part's leading token's text with its first character in either case, inside a text
-    token when the part names no dataset, or inside the refusal detail of a no_data part
-    that names one."""
+    part's leading token's text with its first character in either case, or inside a text
+    token when the part names no dataset."""
     tokens = part.get("tokens") or []
     leading = next((text for t in tokens if (text := _squeezed(t.get("text") or ""))), "")
     if leading and slot in _initial_cases(leading):
-        return True
-    detail = _unquoted((part.get("refusal") or {}).get("detail") or "")
-    if part.get("status") == "no_data" and part.get("dataset") and slot in detail:
         return True
     if any(_squeezed(n.get("label") or "") == slot for n in part.get("names") or []):
         return True
@@ -487,6 +501,564 @@ def _components_flagged(
     return True
 
 
+def _v2_paths(row: Mapping[str, str]) -> list[str]:
+    return [p.strip() for p in row["v2_path"].split("|") if p.strip()]
+
+
+def _no_home(row: Mapping[str, str], v1: Mapping[str, Any], v2: Mapping[str, Any]) -> bool:
+    """The v2 side holds nothing at any of the row's v2 paths: the member has no home in the
+    answer, and v2 states nothing in its place."""
+    return not any(
+        value not in (None, "", [], {}) for p in _v2_paths(row) for _, _, value in eq.walk(v2, p)
+    )
+
+
+def _resolved_of(part: Mapping[str, Any]) -> Mapping[str, Any]:
+    """The resolved Spec a v1 part states: its own, else the reading its refusal elected."""
+    spec = part.get("spec") or (part.get("no_data") or {}).get("flagged_match") or {}
+    return spec.get("resolved") or {}
+
+
+def _role_count_places(
+    row: Mapping[str, str], v1: Mapping[str, Any], v2: Mapping[str, Any]
+) -> bool:
+    """Each v2 part's coverage `places` is the largest of its v1 part's headline role counts,
+    and absent where v1 states none: the breadth dimensions count places, sources,
+    observations and variables, which route 7 states per role."""
+    pairs = _pairs(v1, v2)
+    for a, b in pairs:
+        counts = (_resolved_of(a).get("headline") or {}).get("role_counts") or {}
+        stated = max(counts.values()) if counts else None
+        if (b.get("coverage") or {}).get("places") != stated:
+            return False
+    return bool(pairs)
+
+
+def _series_count(row: Mapping[str, str], v1: Mapping[str, Any], v2: Mapping[str, Any]) -> bool:
+    """Each v2 part's coverage `series` is its v1 part's download series count, else its
+    served count, else its headline series count."""
+    pairs = _pairs(v1, v2)
+    for a, b in pairs:
+        res = _resolved_of(a)
+        stated = (
+            (res.get("download") or {}).get("series")
+            or (res.get("stat_vars") or {}).get("served_count")
+            or (res.get("headline") or {}).get("series")
+        )
+        if (b.get("coverage") or {}).get("series") != stated:
+            return False
+    return bool(pairs)
+
+
+def _active_scope(row: Mapping[str, str], v1: Mapping[str, Any], v2: Mapping[str, Any]) -> bool:
+    """For each v1 scope choice, the label of its active option is the label of an active
+    v2 `scope` alternative on that axis, and v2 marks no other option of the axis active."""
+    pairs = _pairs(v1, v2)
+    for a, b in pairs:
+        active: dict[str, set[str]] = {}
+        for alt in b.get("alternatives") or []:
+            if alt.get("relation") == "scope" and alt.get("active"):
+                active.setdefault(alt.get("axis") or "", set()).add(alt.get("label") or "")
+        for choice in (_resolved_of(a).get("scope_choices") or {}).get("choices") or []:
+            labels = {o.get("option_id"): o.get("label") for o in choice.get("options") or []}
+            if choice.get("active") is None:
+                continue
+            label = labels.get(choice["active"]) or choice["active"]
+            if active.get(choice.get("axis") or "") != {label}:
+                return False
+    return bool(pairs)
+
+
+def _in_v1_order(row: Mapping[str, str], v1: Mapping[str, Any], v2: Mapping[str, Any]) -> bool:
+    """Each v2 part's candidates name its v1 part's candidate Specs, in v1's order (the
+    order `ordering` names), up to the candidate cap."""
+    pairs = _pairs(v1, v2)
+    for a, b in pairs:
+        specs = [eq._spec_id(s) for s in (a.get("candidates") or {}).get("specs") or []]
+        ids = [(c.get("dataset") or {}).get("id") for c in b.get("candidates") or []]
+        if not specs or ids != specs[: eq.CAPS["candidates"]]:
+            return False
+    return bool(pairs)
+
+
+def _stated_where_v1_states(
+    row: Mapping[str, str], v1: Mapping[str, Any], v2: Mapping[str, Any]
+) -> bool:
+    """Spacing aside, each v1 text of the row is inside a v2 text at the row's v2 path
+    exactly when it is inside the v1 part's words: its question or its sentence (its plan or
+    its Spec's, rendered or not). v2 states the words v1 states."""
+    pairs = _pairs(v1, v2)
+    for a, b in pairs:
+        res = _resolved_of(a)
+        plans = [_part_plan(a), res.get("sentence_plan") or []]
+        sentence = "|".join(
+            [_squeezed("".join(t.get("text") or "" for t in plan if t)) for plan in plans]
+            + [_squeezed(a.get(k) or "") for k in ("rendered_sentence", "variable_text")]
+            + [_squeezed(res.get("rendered_sentence") or "")]
+        )
+        found = [
+            _squeezed(text)
+            for p in _v2_paths(row)
+            for _, _, leaf in eq.walk({"parts": [b]}, p)
+            for item in (leaf if isinstance(leaf, list) else [leaf])
+            if (text := eq._text_of(item))
+        ]
+        for text in _texts({"parts": [a]}, eq.envelope_paths(row)):
+            said = _squeezed(text)
+            if (said in sentence) != any(said in f for f in found):
+                return False
+    return bool(pairs)
+
+
+def _dropped_group(row: Mapping[str, str], v1: Mapping[str, Any], v2: Mapping[str, Any]) -> bool:
+    """Each group the v1 part's parse names (`entry.entity_groups`) that its resolved Spec
+    keeps (by ref or group id) is named in v2 as its words name it: by the group's
+    published total, else the group's node, else by each of the group's resolved members.
+    A group the resolution dropped is no v2 name's node."""
+    pairs = _pairs(v1, v2)
+    for a, b in pairs:
+        res = _resolved_of(a)
+        resolved = {
+            role: g
+            for role, g in (res.get("entity_groups") or {}).items()
+            if isinstance(g, Mapping)
+        }
+        nodes = {n.get("node") for n in b.get("names") or [] if n.get("node")}
+        for group in ((a.get("entry") or {}).get("entity_groups") or {}).values():
+            if not isinstance(group, Mapping):
+                continue
+            ids = {ref for ref in (group.get("ref"), group.get("group_id")) if ref}
+            kept = next(
+                (
+                    (role, g)
+                    for role, g in resolved.items()
+                    if ids & {g.get("ref"), g.get("group_id")}
+                ),
+                None,
+            )
+            if kept is None:
+                if ids & nodes:
+                    return False
+                continue
+            role, g = kept
+            if named := g.get("total") or g.get("ref"):
+                if named not in nodes:
+                    return False
+                continue
+            members = {e.get("ref") for e in res.get("entities") or [] if e.get("role") == role}
+            if not members or not members <= nodes:
+                return False
+    return bool(pairs)
+
+
+def _source_edit(row: Mapping[str, str], v1: Mapping[str, Any], v2: Mapping[str, Any]) -> bool:
+    """Each v1 source that posts a request is a v2 `source` scope alternative on its key,
+    unless v1 lists more sources than the cap of a scope axis. The alternative carries an
+    edit exactly when the request's identity for the part differs from the part's
+    definition in the provenance facet alone, and that edit sets the source's key as the
+    provenance of the v1 part's dataset. A request that changes more is a new question,
+    which route 7's options post."""
+    pairs = _pairs(v1, v2)
+    for a, b in pairs:
+        spec = a.get("spec") or {}
+        identity = (spec.get("definition") or {}).get("identity") or {}
+        offered = {
+            alt.get("node"): alt
+            for alt in b.get("alternatives") or []
+            if alt.get("relation") == "scope" and alt.get("axis") == "source"
+        }
+        sources = a.get("sources") or []
+        for source in sources:
+            if not source.get("request") or source.get("current"):
+                continue
+            alt = offered.get(source.get("key"))
+            if alt is None:
+                if len(sources) <= eq.CAPS["scope"]:
+                    return False
+                continue
+            entries = source["request"].get("entries") or []
+            index = b.get("index") or 0
+            target = (entries[index] if index < len(entries) else {}).get("identity") or {}
+            edit = alt.get("edit")
+            if _provenance_alone(identity, target) != (edit is not None):
+                return False
+            facets = ((edit or {}).get("set") or {}).get("facets") or {}
+            if edit is not None and (
+                edit.get("base") != spec.get("spec_id")
+                or facets.get("provenance") != source.get("key")
+            ):
+                return False
+    return bool(pairs)
+
+
+def _provenance_alone(identity: Mapping[str, Any], target: Mapping[str, Any]) -> bool:
+    """Whether two identities differ in their provenance facet and nothing else."""
+    differ = {k for k in identity.keys() | target.keys() if identity.get(k) != target.get(k)}
+    if differ != {"facets"}:
+        return False
+    before, after = identity.get("facets") or {}, target.get("facets") or {}
+    return {k for k in before.keys() | after.keys() if before.get(k) != after.get(k)} == {
+        "provenance"
+    }
+
+
+_FACET_KIND = {"provenance": "source", "unit": "unit", "measurementMethod": "method"}
+"""The v2 name kind of each v1 facet axis."""
+
+
+def _facet_basis(row: Mapping[str, str], v1: Mapping[str, Any], v2: Mapping[str, Any]) -> bool:
+    """Each v1 facet's basis against the v2 names of its kind: the source facet is `bound`
+    exactly when an `asked` source name holds the served provenance; a unit or method
+    facet's basis maps through the row's `map` onto a role of a name of its kind, and a
+    facet with no name of its kind is stated by no name."""
+    table = eq.parse_map(row.get("map") or "")
+    pairs = _pairs(v1, v2)
+    for a, b in pairs:
+        names = b.get("names") or []
+        for axis, facet in (_resolved_of(a).get("facets") or {}).items():
+            if not isinstance(facet, Mapping) or not facet.get("basis"):
+                continue
+            kind = _FACET_KIND.get(axis)
+            roles = {n.get("role") for n in names if n.get("kind") == kind}
+            if kind == "source":
+                asked = any(
+                    n.get("kind") == "source"
+                    and n.get("role") == "asked"
+                    and n.get("node") == facet.get("ref")
+                    for n in names
+                )
+                if (facet["basis"] == "bound") != asked:
+                    return False
+            elif roles and not table.get(facet["basis"], frozenset()) & roles:
+                return False
+    return bool(pairs)
+
+
+def _derived_flags(row: Mapping[str, str], v1: Mapping[str, Any], v2: Mapping[str, Any]) -> bool:
+    """Each `loose_match` warning v2 states is a v1 reading graded `medium` or `low` with
+    data at the place, and each `expanded_to_children` assumption names a slot whose v1
+    expansion added those children."""
+    pairs = _pairs(v1, v2)
+    for a, b in pairs:
+        res = _resolved_of(a)
+        loose = (
+            res.get("confidence") in ("medium", "low")
+            and res.get("available_at_place") is not False
+        )
+        if any(w.get("code") == "loose_match" for w in b.get("warnings") or []) and not loose:
+            return False
+        expanded = {
+            (g.get("ref"))
+            for slot in res.get("slots") or []
+            for g in (slot.get("expansion") or {}).get("added") or []
+        }
+        for assumption in b.get("assumptions") or []:
+            if assumption.get("code") != "expanded_to_children":
+                continue
+            values = {v.get("id") for v in assumption.get("value") or []}
+            if not values or not values <= expanded:
+                return False
+    return bool(pairs)
+
+
+_GAP_DEPARTURES = {
+    "measure_not_applied": "unbound",
+    "measure_not_recognised": "no_vocabulary",
+}
+
+
+def _gap_departures(row: Mapping[str, str], v1: Mapping[str, Any], v2: Mapping[str, Any]) -> bool:
+    """Each gap departure v2 states is a v1 fact: `measure_not_applied` and
+    `measure_not_recognised` an unbound qualifier of that disposition whose words v2 asks,
+    and `stated_choice_not_applied` and `carried_choice_not_applied` a dropped scope entry
+    of that code (an entry with no code is carried) on the axis it is about."""
+    pairs = _pairs(v1, v2)
+    for a, b in pairs:
+        nd = a.get("no_data") or {}
+        res = _resolved_of(a)
+        qualifiers = {
+            (q.get("disposition"), q.get("text")) for q in nd.get("unbound_qualifiers") or []
+        }
+        dropped = {
+            (
+                item.get("code") or "carried_choice_not_applied",
+                f"{(item.get('entry') or {}).get('axis')}:",
+            )
+            for item in (res.get("scope_choices") or {}).get("dropped_entries") or []
+        }
+        stated = {d.get("code") for d in a.get("departures") or []}
+        for departure in b.get("departures") or []:
+            code = departure.get("code")
+            if code in stated:
+                continue
+            if code in _GAP_DEPARTURES:
+                if (_GAP_DEPARTURES[code], departure.get("asked")) not in qualifiers:
+                    return False
+            elif (
+                code in ("stated_choice_not_applied", "carried_choice_not_applied")
+                and (code, departure.get("about")) not in dropped
+            ):
+                return False
+    return bool(pairs)
+
+
+def _group_total_differs(
+    row: Mapping[str, str], v1: Mapping[str, Any], v2: Mapping[str, Any]
+) -> bool:
+    """Each `group_total_differs` warning v2 states names the members of a v1 entity group
+    whose `sum_differs` is set."""
+    pairs = _pairs(v1, v2)
+    for a, b in pairs:
+        res = _resolved_of(a)
+        differs = [
+            role
+            for role, g in (res.get("entity_groups") or {}).items()
+            if isinstance(g, Mapping) and g.get("sum_differs")
+        ]
+        members = {e.get("ref") for e in res.get("entities") or [] if e.get("role") in differs}
+        for warning in b.get("warnings") or []:
+            if warning.get("code") != "group_total_differs":
+                continue
+            named = {
+                m.get("node") or m.get("id")
+                for m in (warning.get("params") or {}).get("members") or []
+            }
+            if not differs or not named or not named <= members:
+                return False
+    return bool(pairs)
+
+
+def _served_provenance_panel(
+    row: Mapping[str, str], v1: Mapping[str, Any], v2: Mapping[str, Any]
+) -> bool:
+    """On the Why panel, each provenance node only v2 offers is v1's served facet's
+    provenance or a source v2 names `excluded` that the v1 part excludes, and each one only
+    v1 offers is the source a v1 slot binds where v2 names the served provenance as a
+    source."""
+    pairs = _pairs(v1, v2)
+    for (a, b), (left, right) in zip(pairs, eq.offered_sets(v1, v2)["why_panel"], strict=False):
+        res = _resolved_of(a)
+        served = ((res.get("facets") or {}).get("provenance") or {}).get("ref")
+        bound = {
+            eq._slot_node(slot.get("binding") or {})
+            for slot in res.get("slots") or []
+            if (slot.get("key") or {}).get("axis") == "source"
+        }
+        roles = {
+            n.get("node"): n.get("role") for n in b.get("names") or [] if n.get("kind") == "source"
+        }
+        parse = a.get("restatement") or (a.get("entry") or {}).get("form") or {}
+        excluded = set(a.get("excluded_sources") or []) | {
+            s.get("ref") for s in parse.get("sources") or [] if s.get("polarity") == "exclude"
+        }
+        for kind, node in set(right) - set(left):
+            if kind != "node" or not node.startswith("provenance/"):
+                continue
+            if node != served and not (roles.get(node) == "excluded" and node in excluded):
+                return False
+        for kind, node in set(left) - set(right):
+            if kind != "node" or not node.startswith("provenance/"):
+                continue
+            if node not in bound or served not in roles:
+                return False
+    return bool(pairs)
+
+
+# ---------------------------------------------------------------- the readings of a name
+
+READINGS = "reading_failures"
+"""The key under which `judge` hands the reading failures to the checks, on the v1 side of
+a pair: a candidates part's list on its one-part pair, every such part's list by part index
+on the whole pair."""
+
+_CANDIDATE_HOMES = (
+    "parts[].dataset.",
+    "parts[].sentence",
+    "parts[].assumptions[]",
+    "parts[].warnings[]",
+)
+"""The v2 paths of a definite part that a candidate states: its dataset, sentence,
+assumptions and warnings."""
+
+
+def _candidate_rows() -> list[dict[str, str]]:
+    """The compared part rows whose v2 paths a candidate states."""
+    return [
+        row
+        for row in compared_rows()
+        if _in_parts(row) and all(p.startswith(_CANDIDATE_HOMES) for p in _v2_paths(row))
+    ]
+
+
+def _ambiguous_groups(part: Mapping[str, Any]) -> list[list[Mapping[str, Any]]]:
+    """The re-asks of an `entity_ambiguous` v1 part, one list per ambiguous name in query
+    order (`NoData.options` by `entity_choice`), each in resolver order."""
+    nd = part.get("no_data") or {}
+    if part.get("status") != "no_data" or nd.get("reason") != "entity_ambiguous":
+        return []
+    groups: dict[int, list[Mapping[str, Any]]] = {}
+    for option in nd.get("options") or []:
+        if option.get("entity_choice") is not None:
+            groups.setdefault(option["entity_choice"], []).append(option)
+    return [groups[k] for k in sorted(groups)]
+
+
+def reask_key(query: Mapping[str, Any]) -> str:
+    """The key of a re-ask: its parsed input as the engine reads it, without unset
+    members."""
+    from dfo_apis.search.models.doors.request import ParsedInput
+
+    parsed = ParsedInput.model_validate(query).model_dump(mode="json", exclude_none=True)
+    return json.dumps(parsed, sort_keys=True)
+
+
+@dataclass(slots=True)
+class _Readings:
+    """What v1 answered to the re-asks of one ambiguous part: each definite one-part answer
+    in reading order, the number of readings the names have, and whether a reading the cap
+    admits has no answer (cut by the deadline, or failed)."""
+
+    answers: list[Mapping[str, Any]] = field(default_factory=list)
+    total: int = 0
+    cut: bool = False
+
+
+def _readings(
+    part: Mapping[str, Any], reasks: Mapping[str, Mapping[str, Any]], cap: int
+) -> _Readings:
+    """v1's own answers to the re-asks of `part`, read as route 4 reads them: the first
+    name's choices in resolver order, each with as many of the later names' readings as the
+    cap leaves it, a re-ask that asks a later name again reading that name in turn."""
+    groups = _ambiguous_groups(part)
+    out = _Readings(total=math.prod(len(g) for g in groups))
+
+    def read(groups: Sequence[Sequence[Mapping[str, Any]]], budget: int) -> None:
+        first, rest = groups[0], groups[1:]
+        per_choice = math.prod(len(g) for g in rest)
+        for i, option in enumerate(first):
+            share = min(per_choice, budget - i * per_choice)
+            if share <= 0:
+                break
+            answer = reasks.get(reask_key(option.get("data_query") or {})) or {}
+            body = answer.get("v1")
+            if not isinstance(body, Mapping):
+                out.cut = True
+                continue
+            parts = body.get("parts") or []
+            if body.get("kind") != "resolution" or len(parts) != 1:
+                continue
+            if parts[0].get("status") == "definite":
+                out.answers.append(body)
+            elif rest and (later := _ambiguous_groups(parts[0])):
+                read(later, share)
+
+    if groups:
+        read(groups, cap)
+    return out
+
+
+def reading_failures(
+    v1: Mapping[str, Any],
+    index: int,
+    v2_part: Mapping[str, Any],
+    reasks: Sequence[Mapping[str, Any]] | None,
+    entries: Sequence[Entry],
+) -> list[dict[str, Any]]:
+    """How the candidates of v2 part `v2_part` fail to be v1's own answers to the re-asks of
+    v1 part `index`: each candidate, as a one-part definite answer, against v1's answer to
+    its reading through the register rows a candidate states (an entry of scope `candidate`
+    approving a difference), the candidate count and total, and `partial`, which is set
+    exactly when a reading was cut or v1 timed out. Empty when every candidate holds."""
+    from dfo_apis.v2.answer.projection import MAX_CANDIDATES, MAX_CANDIDATES_ALONE
+
+    if reasks is None:
+        return [{"name": "reasks", "detail": "the pair holds no re-asks"}]
+    parts = v1.get("parts") or []
+    cap = MAX_CANDIDATES_ALONE if len(parts) == 1 else MAX_CANDIDATES
+    by_key = {json.dumps(r["input"], sort_keys=True): r for r in reasks}
+    readings = _readings(parts[index], by_key, cap)
+    distinct: list[Mapping[str, Any]] = []
+    seen: set[str | None] = set()
+    for answer in readings.answers:
+        spec_id = eq._spec_id((answer["parts"][0]).get("spec"))
+        if spec_id not in seen:
+            seen.add(spec_id)
+            distinct.append(answer)
+    expected = distinct[:cap]
+    candidates = v2_part.get("candidates") or []
+    out: list[dict[str, Any]] = []
+    if len(candidates) != len(expected):
+        out.append({"name": "candidates", "v1": len(expected), "v2": len(candidates)})
+    if v2_part.get("candidates_total") != readings.total:
+        out.append(
+            {
+                "name": "candidates_total",
+                "v1": readings.total,
+                "v2": v2_part.get("candidates_total"),
+            }
+        )
+    timed_out = bool((v1.get("diagnostics") or {}).get("timed_out"))
+    if bool(v2_part.get("partial")) != (readings.cut or timed_out):
+        out.append(
+            {"name": "partial", "v1": readings.cut or timed_out, "v2": v2_part.get("partial")}
+        )
+    for number, (answer, candidate) in enumerate(zip(expected, candidates, strict=False)):
+        one = {"parts": [{"index": 0, "status": "definite"} | _candidate_members(candidate)]}
+        for row in _candidate_rows():
+            if eq.outcome(row, answer, one)[0] != "different":
+                continue
+            difference = Difference("row", row["member"], 0, candidate=True)
+            if not any(
+                _approves_row(e, difference, ["definite"], ["definite"], (answer, one))
+                for e in entries
+            ):
+                out.append({"name": row["member"], "candidate": number})
+    return out
+
+
+def _candidate_members(candidate: Mapping[str, Any]) -> dict[str, Any]:
+    return {
+        k: candidate[k]
+        for k in ("dataset", "sentence", "assumptions", "warnings")
+        if k in candidate
+    }
+
+
+def _readings_judged(row: Mapping[str, str], v1: Mapping[str, Any], v2: Mapping[str, Any]) -> bool:
+    """Every candidate of the part is v1's own answer to its reading (`reading_failures`),
+    which `judge` found for this part."""
+    return v1.get(READINGS) == []
+
+
+def _partial_cut(row: Mapping[str, str], v1: Mapping[str, Any], v2: Mapping[str, Any]) -> bool:
+    """Each v2 part is `partial` exactly when v1 timed out or, for a candidates part judged
+    by its readings, a reading was cut (`reading_failures` finds no `partial` failure)."""
+    readings = v1.get(READINGS) or {}
+    timed_out = bool((v1.get("diagnostics") or {}).get("timed_out"))
+    for index, part in enumerate(v2.get("parts") or []):
+        if index in readings:
+            if any(f["name"] in ("partial", "reasks") for f in readings[index]):
+                return False
+        elif bool(part.get("partial")) != timed_out:
+            return False
+    return True
+
+
+def _answer_status(row: Mapping[str, str], v1: Mapping[str, Any], v2: Mapping[str, Any]) -> bool:
+    """v2's answer status is its parts' one status, else `mixed`, and each v2 part has its
+    v1 part's status except a part judged by its readings, which is `candidates`."""
+    readings = v1.get(READINGS) or {}
+    parts = v2.get("parts") or []
+    statuses = {p.get("status") for p in parts}
+    if not parts or v2.get("status") != (statuses.pop() if len(statuses) == 1 else "mixed"):
+        return False
+    for index, (a, b) in enumerate(_pairs(v1, v2)):
+        expected = "candidates" if index in readings else a.get("status")
+        if b.get("status") != expected:
+            return False
+    return len(parts) == len(v1.get("parts") or [])
+
+
 CHECKS: dict[str, Callable[[Mapping[str, str], Mapping[str, Any], Mapping[str, Any]], bool]] = {
     "contained": _contained,
     "in_detail": _in_detail,
@@ -503,6 +1075,22 @@ CHECKS: dict[str, Callable[[Mapping[str, str], Mapping[str, Any], Mapping[str, A
     "years": _years,
     "slot_nodes": _slot_nodes,
     "components_flagged": _components_flagged,
+    "no_home": _no_home,
+    "role_count_places": _role_count_places,
+    "series_count": _series_count,
+    "active_scope": _active_scope,
+    "in_v1_order": _in_v1_order,
+    "stated_where_v1_states": _stated_where_v1_states,
+    "dropped_group": _dropped_group,
+    "source_edit": _source_edit,
+    "facet_basis": _facet_basis,
+    "derived_flags": _derived_flags,
+    "gap_departures": _gap_departures,
+    "group_total_differs": _group_total_differs,
+    "served_provenance_panel": _served_provenance_panel,
+    "readings": _readings_judged,
+    "partial_cut": _partial_cut,
+    "answer_status": _answer_status,
 }
 """The checks an entry can name: on the one-part pair a row or surface differs on (the
 whole pair for an answer-level row), whether the difference is the one the entry
@@ -510,6 +1098,8 @@ approves."""
 
 
 def _scope_of(difference: Difference) -> str:
+    if difference.candidate:
+        return "candidate"
     if difference.unpaired:
         return "count"
     return "answer" if difference.part is None else "part"
@@ -529,16 +1119,13 @@ def _approves_row(
     v2_kinds: Sequence[str],
     pair: tuple[Mapping[str, Any], Mapping[str, Any]],
 ) -> bool:
-    if entry.kind not in ("*", "row") or not ("*" in entry.names or difference.name in entry.names):
+    if entry.kind != "row" or difference.name not in entry.names:
         return False
     if _scope_of(difference) not in entry.scope:
         return False
     if not _matches_parts(entry, v1_kinds, v2_kinds):
         return False
-    if entry.check:
-        row = _ROWS[difference.name]
-        return CHECKS[entry.check](row, *pair)
-    return True
+    return CHECKS[entry.check](_ROWS[difference.name], *pair)
 
 
 def _approving_key(
@@ -552,9 +1139,7 @@ def _approving_key(
 ) -> Entry | None:
     """The first surface entry that approves `key`, offered only on `side` (`v1` or `v2`)."""
     for entry in entries:
-        if entry.kind not in ("*", "surface") or not (
-            "*" in entry.names or difference.name in entry.names
-        ):
+        if entry.kind != "surface" or difference.name not in entry.names:
             continue
         if _scope_of(difference) not in entry.scope:
             continue
@@ -563,7 +1148,7 @@ def _approving_key(
         pattern = entry.v1_only if side == "v1" else entry.v2_only
         if not (pattern == "*" or any(key.startswith(prefix) for prefix in pattern.split())):
             continue
-        if entry.check and not CHECKS[entry.check]({}, *pair):
+        if not CHECKS[entry.check]({}, *pair):
             continue
         return entry
     return None
@@ -587,16 +1172,37 @@ class Judged:
 _ROWS = {row["member"]: row for row in eq.load_register()}
 
 
-def judge(v1: Mapping[str, Any], v2: Mapping[str, Any], entries: Sequence[Entry]) -> Judged:
+def judge(
+    v1: Mapping[str, Any],
+    v2: Mapping[str, Any],
+    entries: Sequence[Entry],
+    *,
+    reasks: Sequence[Mapping[str, Any]] | None = None,
+) -> Judged:
     """The verdict on one pair against the approved list. A row difference needs one entry
     that approves it; a surface difference needs an entry for every key only one side
     offers. An entry approves only differences of its scope (`SCOPES`): a part's difference
-    when that part matches its parts, an answer-level row when every part does."""
+    when that part matches its parts, an answer-level row when every part does.
+
+    A v1 `entity_ambiguous` part that v2 answers with candidates is judged reading by
+    reading against v1's own answers to its re-asks, `reasks` (`{input, v1}` per re-ask v1
+    answered, `{input, error}` per one that failed): each failure `reading_failures` finds
+    is unapproved, and the `readings` check approves the part's own differences only when
+    there is none."""
     found = differences(v1, v2)
-    if not found:
-        return Judged("identical")
     v1_parts, v2_parts = v1.get("parts") or [], v2.get("parts") or []
+    readings: dict[int, list[dict[str, Any]]] = {
+        index: reading_failures(v1, index, b, reasks, entries)
+        for index, (a, b) in enumerate(_pairs(v1, v2))
+        if part_kind(a) == "no_data:entity_ambiguous" and b.get("status") == "candidates"
+    }
+    if not found and not any(readings.values()):
+        return Judged("identical")
     judged = Judged("approved")
+    for index, failed in readings.items():
+        for failure in failed:
+            judged.verdict = "unapproved"
+            judged.unapproved.append({"kind": "reading", "part": index} | failure)
 
     def use(entry: Entry) -> None:
         if entry.id not in judged.entries:
@@ -608,12 +1214,15 @@ def judge(v1: Mapping[str, Any], v2: Mapping[str, Any], entries: Sequence[Entry]
             a, b = None, None
             v1_kinds = [part_kind(p) for p in v1_parts] or ["-"]
             v2_kinds = [part_kind(p) for p in v2_parts] or ["-"]
-            pair = (v1, v2)
+            pair = ({**v1, READINGS: readings}, v2)
         else:
             a = v1_parts[index] if index < len(v1_parts) else None
             b = v2_parts[index] if index < len(v2_parts) else None
             v1_kinds, v2_kinds = [part_kind(a)], [part_kind(b)]
-            pair = ({"parts": [a] if a else []}, {"parts": [b] if b else []})
+            v1_side: dict[str, Any] = {"parts": [a] if a else []}
+            if index in readings:
+                v1_side[READINGS] = readings[index]
+            pair = (v1_side, {"parts": [b] if b else []})
         if difference.kind == "row":
             approved = [
                 e for e in entries if _approves_row(e, difference, v1_kinds, v2_kinds, pair)
@@ -920,8 +1529,25 @@ async def replay(
                 if isinstance(response, BaseException):
                     projected["v2_problem"] = problem_of(response).code
                     return
+                reasks: list[dict[str, Any]] = []
+                projected["reasks"] = reasks
+
+                async def recorded(parsed: Any) -> Any:
+                    asked = parsed.model_dump(mode="json", exclude_none=True)
+                    try:
+                        answer = await run(parsed)
+                    except BankError:
+                        raise
+                    except Exception as exc:
+                        reasks.append({"input": asked, "error": type(exc).__name__})
+                        raise
+                    reasks.append(
+                        {"input": asked, "v1": answer.model_dump(mode="json", exclude_none=True)}
+                    )
+                    return answer
+
                 try:
-                    expanded = await expand_candidates(response, run=run, deadline=deadline)
+                    expanded = await expand_candidates(response, run=recorded, deadline=deadline)
                     projected["v2"] = project_named(expanded, context=context).answer
                 except BankError:
                     raise
@@ -1013,9 +1639,29 @@ def _v1_code(body: object) -> str | None:
     return code if isinstance(code, str) else None
 
 
+def row_counts(v1_answers: Sequence[Mapping[str, Any]]) -> dict[str, int]:
+    """The register's rows by what the judge did with them over `v1_answers`, the v1 sides
+    of the judged pairs: `compared` a row with a v2 path some v1 answer holds, so a pair
+    compares it; `not_evidenced` a row with a v2 path no v1 answer holds; `blocked` a row
+    the register blocks or compares on route 7; `no_v2_path` a row whose home is outside the
+    answer."""
+    counts = Counter({"compared": 0, "not_evidenced": 0, "blocked": 0, "no_v2_path": 0})
+    for row in eq.load_register():
+        if row["blocked"] or row["v2_path"] == eq.ROUTE_7:
+            counts["blocked"] += 1
+        elif not row["v2_path"]:
+            counts["no_v2_path"] += 1
+        elif any(eq.v1_holds(row, v1) for v1 in v1_answers):
+            counts["compared"] += 1
+        else:
+            counts["not_evidenced"] += 1
+    return dict(counts)
+
+
 def report(pairs: Mapping[str, Mapping[str, Any]], entries: Sequence[Entry]) -> dict[str, Any]:
-    """Counts by verdict, by approving entry (every entry, zero included) and by mapping
-    kind, and each unapproved, problem or unreplayable case.
+    """Counts by verdict, by approving entry (every entry, zero included), by mapping kind
+    and of the register's rows (`row_counts` over the judged pairs), and each
+    unapproved, problem or unreplayable case.
 
     A pair where either side answers a problem is a `problem` only when both answer one with
     the same code, and `unapproved` otherwise. A case whose route 4 request differs from its
@@ -1027,6 +1673,7 @@ def report(pairs: Mapping[str, Mapping[str, Any]], entries: Sequence[Entry]) -> 
     by_entry: Counter[str] = Counter({entry.id: 0 for entry in entries})
     mappings: Counter[str] = Counter()
     cases: dict[str, Any] = {}
+    judged_v1: list[Mapping[str, Any]] = []
     for case_id, pair in pairs.items():
         if pair["status"] == "unreplayable":
             verdicts["unreplayable"] += 1
@@ -1060,7 +1707,8 @@ def report(pairs: Mapping[str, Mapping[str, Any]], entries: Sequence[Entry]) -> 
             verdicts[verdict] += 1
             cases[case_id] = {"verdict": verdict, "code": v1_code, "differences": refused}
             continue
-        judged = judge(pair["v1"], pair["v2"], entries)
+        judged = judge(pair["v1"], pair["v2"], entries, reasks=pair.get("reasks"))
+        judged_v1.append(pair["v1"])
         by_entry.update(judged.entries)
         verdict = "unapproved" if refused else judged.verdict
         verdicts[verdict] += 1
@@ -1072,6 +1720,7 @@ def report(pairs: Mapping[str, Mapping[str, Any]], entries: Sequence[Entry]) -> 
         "verdicts": dict(sorted(verdicts.items())),
         "approved_by_entry": dict(by_entry),
         "mapping": dict(sorted(mappings.items())),
+        "register_rows": row_counts(judged_v1),
         "cases": dict(sorted(cases.items())),
     }
 
@@ -1147,7 +1796,10 @@ def main() -> None:
     if args.out:
         args.out.write_text(text + "\n")
     print(
-        json.dumps({k: result[k] for k in ("verdicts", "approved_by_entry", "mapping")}, indent=1)
+        json.dumps(
+            {k: result[k] for k in ("verdicts", "register_rows", "approved_by_entry", "mapping")},
+            indent=1,
+        )
     )
     allowed = {i.strip() for ids in args.allow_unreplayable for i in ids.split(",") if i.strip()}
     failed = failures(result, allow_unreplayable=allowed, required=args.require_entry)

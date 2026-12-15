@@ -1,26 +1,28 @@
 # The approved differences between a v1 search answer and the v2 answer route 4 projects from
 # the same engine run. `scripts/replay_v1_v2.py` replays the recorded bank through both and
-# fails on any difference no entry here approves.
+# fails on any difference no entry here approves. Every entry approves by a relation between
+# the v1 and the v2 values: it names its kind, its members and a check, and the loader
+# refuses `*` as a kind or a member and an entry with no check.
 #
 # Columns:
 #   id          a short name for the class of difference
 #   kind        row: a consumer-equality register row; surface: one of the five offered
-#               sets of `consumer_equality.offered_sets`; `*` both
-#   names       the register members (row) or surfaces (surface) it covers, space-separated;
-#               `*` any
+#               sets of `consumer_equality.offered_sets`
+#   names       the register members (row) or surfaces (surface) it covers, space-separated
 #   scope       where it approves, space-separated (`SCOPES` in the script): part (a
 #               difference on one part, both sides having as many parts), answer (an
 #               answer-level row, when every part of each side matches v1_part and v2_part
 #               and the check holds on the whole pair), count (a part row of a pair whose
-#               sides have different part counts)
+#               sides have different part counts), candidate (a difference between one
+#               candidate of a name's readings and v1's own answer to that reading)
 #   v1_part     the part's status under v1, with its reason as `status:reason`; `a|b` either,
 #               `*` any, `-` no part
 #   v2_part     the same under v2
 #   v1_only     surface only: prefixes of the keys only v1 may offer (`kind:` or
-#               `kind:id`), space-separated; empty allows none, `*` any
+#               `kind:id`), space-separated; empty allows none
 #   v2_only     the same for the keys only v2 may offer
 #   check       a named check (`CHECKS` in the script) the one-part pair (the whole pair at
-#               answer scope) must also pass:
+#               answer scope) must pass:
 #               contained (every v1 text is inside a v2 text at the row's v2 path),
 #               in_detail (every v1 text is inside the part's refusal detail), capped (v1
 #               lists more than a scope axis's cap and v2 lists v1's first values up to the
@@ -33,7 +35,7 @@
 #               years (each v1 data date range bound's first four characters are the v2
 #               coverage year), tokens (token by token over each v2 part's tokens, a text
 #               token is a stretch of one v1 sentence plan and any other token is a v1
-#               plan token; a no_data part naming its elected reading is exempt; each v1
+#               plan token, a no_data part's plan being its elected reading's; each v1
 #               heading slot is a token or a name of its v2 part, or inside a text token of
 #               a part naming no dataset),
 #               catalogue_place (v1 is a catalogue answer, v2 declines it as
@@ -45,32 +47,61 @@
 #               left out, name v1's served facet's provenance), slot_nodes (each node only
 #               the v2 Why panel offers is the node of a slot name of its part),
 #               components_flagged (each component warning a v2 part states is a flag of
-#               its v1 part's stat_vars: sums_components a sum, splices_components a splice)
+#               its v1 part's stat_vars: sums_components a sum, splices_components a splice),
+#               no_home (v2 holds nothing at the row's v2 paths),
+#               role_count_places (v2 coverage places is the largest v1 headline role count),
+#               series_count (v2 coverage series is v1's download series, else its served
+#               count, else its headline series), active_scope (each v1 active scope option's
+#               label is the one active v2 scope alternative on its axis), in_v1_order (v2
+#               candidates are v1's candidate Specs in v1's order, up to the cap),
+#               stated_where_v1_states (each v1 text is in a v2 text at the row's v2 path
+#               exactly when it is in the v1 part's question or sentence), dropped_group
+#               (a parse-side group the resolved Spec keeps is named by its total, node or
+#               members, and a dropped one by nothing), source_edit (a source alternative
+#               carries an edit exactly when its request changes the provenance alone, and
+#               the edit sets that provenance on the part's dataset), facet_basis (a bound
+#               source facet is an asked source name holding the served provenance; a unit or
+#               method basis maps onto the role of its name), derived_flags (loose_match is a
+#               v1 medium or low confidence, expanded_to_children a v1 slot expansion),
+#               gap_departures (each gap departure is a v1 unbound qualifier or dropped scope
+#               entry of its code), group_total_differs (the warning names members of a v1
+#               group whose sum differs), served_provenance_panel (a provenance node only one
+#               side's Why panel offers is the served, an excluded or a slot-bound source),
+#               readings (every candidate is v1's own answer to its reading's re-ask, through
+#               the register, with the candidate count, total and partial flag),
+#               partial_cut (a part is partial exactly when v1 timed out or a reading was
+#               cut), answer_status (the answer status is its parts' status, a name's
+#               readings answering candidates where v1 answers no_data)
 #   reason      what v2 does instead, in one sentence
 id,kind,names,scope,v1_part,v2_part,v1_only,v2_only,check,reason
-name_readings_as_candidates,*,*,part answer,no_data:entity_ambiguous,candidates,*,*,,A name with several readings is no_data under v1 and offers each reading with data as a candidate under v2.
+name_readings_as_candidates,row,AmbiguousEntityGroup.candidates AmbiguousEntityGroup.text NoData.ambiguous_entities NoData.category NoData.entity_terms NoData.message NoData.options NoData.reason NoDataOption.data_query NoDataOption.label NoDataOption.mentions ParsedEntity.text ParsedPart.time_text Part.entry Part.status Unresolved.ask,part,no_data:entity_ambiguous,candidates,,,readings,"A name with several readings is no_data under v1 and offers each reading with data as a candidate under v2: each candidate is v1's own answer to that reading's re-ask, compared through the register."
+name_readings_offered,surface,no_data_callout ai_digest,part,no_data:entity_ambiguous,candidates,refusal:entity_ambiguous,candidate:,readings,"The ambiguity refusal v1 offers is the candidates v2 offers, each v1's own answer to its reading."
+partial_is_a_cut_reading,row,Diagnostics.timed_out,answer,*,*,,,partial_cut,"A part is partial when v1 timed out, or when the deadline or a failed re-ask cut one of its name's readings."
+status_of_readings,row,Resolution.status,answer,*,*,,,answer_status,"An answer's status is its parts' status, a name's readings answering candidates where v1 answers no_data."
 elected_count_in_detail,row,NoData.message,part,no_data,no_data,,,contained,"The refusal detail holds the v1 message, after the count of readings DFO elected and before the closing sentence when no dataset serves."
 entity_terms_in_detail,row,NoData.entity_terms,part,no_data,no_data,,,in_detail,"The unresolved terms are named in the refusal detail, the register's home for them."
 tokens_per_part,row,SentenceToken.text,answer,*,*,,,tokens,"Tokens are per part, each part's heading and byline a stretch of the v1 sentence plan, and a no_data part names its elected reading; the folded sentence is answer.sentence."
-breadth_has_no_home,row,BreadthDim.count BreadthDim.label Coverage.dimensions ResolvedStatVars.served_count ResolvedSpec.coverage,part,definite,definite,,,,Breadth dimensions and the served count have no v2 member; coverage states rows only for an exact count.
-ordering_is_rank_order,row,CandidateSet.ordering,part,candidates,candidates,,,,Candidates come in rank order with no ordering member.
+breadth_has_no_home,row,BreadthDim.count BreadthDim.label Coverage.dimensions,part,definite,definite,,,role_count_places,"coverage.places is the largest headline role count; the breadth dimensions, counted per role, are route 7's."
+ordering_is_rank_order,row,CandidateSet.ordering,part,candidates,candidates,,,in_v1_order,Candidates come in rank order with no ordering member.
 catalogue_place_in_next,row,GraphRef.ref GraphRef.label,answer,-,-,,,catalogue_place,A declined catalogue answer drops scope.place and names the place's read in next.
 declined_place_dropped,row,GraphRef.ref GraphRef.label,answer,-,-,,,declined_place,A declined answer drops scope.place: the question names no data to show.
 source_token_is_served_provenance,row,ProvenanceRef.ref ProvenanceRef.label ResolutionTrace.resolved_sources,part,definite,definite,,,served_provenance,"Where the question names no source, the part's source tokens name the served facet's provenance alone; the upstream source is route 14's read."
-source_token_is_served_provenance_panel,surface,why_panel,part,definite,definite,node:provenance/,node:provenance/,,The Why panel's source node is the served facet's provenance.
-concept_label_has_no_member,row,ResolvedSpec.concept_label,part,definite,definite,,,,The concept label has no member beyond the question and the tokens.
-scope_active_on_digest,row,ScopeChoice.active,part,definite,definite,,,,The active scope choice is compared on the ai_digest surface by axis and label.
-source_alternative_without_edit,row,PartSource.request,part,definite,definite,,,,A shape-changing source alternative carries no edit.
-parse_entity_group_has_no_home,row,EntityGroup.label EntityGroup.group_id EntityGroup.ref,part,definite,definite,,,,The parse-side entity group has no v2 home.
-time_text_not_echoed,row,ParsedPart.time_text,part,*,*,,,,The parsed time text is not echoed.
+source_basis_is_asked,row,ResolvedFacet.basis,part,definite,definite,,,facet_basis,A bound source facet is an asked source name holding the served provenance; a unit or method basis is the role of its name.
+source_token_is_served_provenance_panel,surface,why_panel,part,definite,definite,node:provenance/,node:provenance/,served_provenance_panel,The Why panel's source node is the served facet's provenance.
+concept_label_has_no_member,row,ResolvedSpec.concept_label,part,definite,definite,,,stated_where_v1_states,The concept label has no member beyond the question and the tokens.
+scope_active_on_digest,row,ScopeChoice.active,part,definite,definite,,,active_scope,"The active scope choice is the active scope alternative on its axis, by label."
+source_alternative_without_edit,row,PartSource.request,part,definite,definite,,,source_edit,A source alternative carries an edit exactly when its request changes the part's provenance alone; any other request is a new question that route 7's options post.
+parse_entity_group_has_no_home,row,EntityGroup.label EntityGroup.group_id EntityGroup.ref,part,definite,definite,,,dropped_group,The parse-side entity group has no v2 home.
+time_text_not_echoed,row,ParsedPart.time_text,part,*,*,,,stated_where_v1_states,The parsed time text is in the part's tokens where v1's sentence states it.
 sources_at_the_cap,row,Part.sources PartSource.label,part,definite,definite,,,capped,"Source options stop at the contract's six per axis: v1's first six, in v1's order."
 sources_at_the_cap_panel,surface,why_panel,part,definite,definite,source:,,over_cap,The Why panel's source options stop at six where v1 lists more than six.
-flags_only_v2_states,surface,ai_digest why_panel,part,*,*,,warning:loose_match assumption:expanded_to_children,,loose_match and expanded_to_children appear only in v2; v1 held the first in spec confidence and dropped the second from its part.
-gap_departures,surface,ai_digest why_panel,part,*,*,,departure:carried_choice_not_applied departure:measure_not_applied departure:measure_not_recognised departure:stated_choice_not_applied,,"An unbound qualifier, an unrecognised measure term and a dropped stated or carried choice are departures in v2."
-group_total_warning,surface,ai_digest,part,*,*,,warning:group_total_differs,,A group whose total differs from its members' sum states group_total_differs with its members.
+flags_only_v2_states,surface,ai_digest why_panel,part,*,*,,warning:loose_match assumption:expanded_to_children,derived_flags,loose_match and expanded_to_children appear only in v2; v1 held the first in spec confidence and dropped the second from its part.
+gap_departures,surface,ai_digest why_panel,part,*,*,,departure:carried_choice_not_applied departure:measure_not_applied departure:measure_not_recognised departure:stated_choice_not_applied,gap_departures,"An unbound qualifier, an unrecognised measure term and a dropped stated or carried choice are departures in v2."
+group_total_warning,surface,ai_digest,part,*,*,,warning:group_total_differs,group_total_differs,A group whose total differs from its members' sum states group_total_differs with its members.
 components_on_digest,surface,ai_digest,part,*,*,,warning:sums_components warning:splices_components,components_flagged,"ai's v1 digest has no reader for the stat_vars component flags, and v2 states them as the warnings sums_components and splices_components."
 open_axis_values_at_the_cap,row,OpenAxisValueCount.value,part,definite,definite,,,axis_capped,An open axis lists its first values up to the contract's cap and states the distinct count.
-rows_are_download_rows,row,Coverage.observation_count,part,definite,definite,,,download_rows,"coverage.rows is the download's row count where the read states one, which can differ from the observation count."
+rows_are_download_rows,row,Coverage.observation_count ResolvedSpec.coverage,part,definite,definite,,,download_rows,"coverage.rows is the download's row count where the read states one, which can differ from the observation count."
+series_are_the_download_series,row,ResolvedStatVars.served_count,part,definite,definite,,,series_count,"coverage.series is the download's series count where the read states one, else the served count."
 gate_is_the_refusal_code,row,NoData.reason,part,no_data:no_observations,no_data,,,gate_code,"The refusal code is the gate the elected reading failed, which refines v1's no_observations."
 role_currency_as_ask,row,NoData.unit_alternatives UnitAlternative.currency UnitAlternative.label,part,no_data:unit_not_resolved,no_data:unit_not_resolved,,,unit_choices,"A unit choice in a role's currency, or any unit choice on a part with no elected reading to edit, is a new question (ask), because a definition's unit states a fixed currency."
 coverage_dates_are_years,row,DateRange.start DateRange.end ResolvedStatVars.data_date_range,part,definite,definite,,,years,Coverage from and to are calendar years: the years of a monthly or quarterly series' first and last periods.
