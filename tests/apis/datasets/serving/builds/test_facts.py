@@ -12,7 +12,7 @@ import pytest
 from dfo_frame_grammar import stream_frame_sha256
 
 from dfo_apis.datasets.render.bundle import native_price_basis
-from dfo_apis.datasets.serving.builds.facts import change_facts, series_entries
+from dfo_apis.datasets.serving.builds.facts import change_facts, frame_refs, series_entries
 from dfo_apis.datasets.serving.builds.files import CsvEnrichment, write_version_files
 from dfo_apis.datasets.serving.builds.version_id import base_version_id
 from dfo_apis.stores.artifacts.named import GcsNamedObjects
@@ -145,6 +145,19 @@ class TestSeries:
             "Aid, Germany, Kenya",
             "Loans, Germany, Kenya",
         ]
+
+
+class TestUnitLabels:
+    def test_a_named_native_unit_is_read_and_labelled_from_the_graph(self):
+        rows = [(*row[:5], "TonnesOfCarbonDioxide", row[6]) for row in _ROWS[:2]]
+        chunks = frame_chunks_of(_COLUMNS, [rows])
+        labels = {**_LABELS, "TonnesOfCarbonDioxide": {"label": "Tonnes of CO2"}}
+
+        refs = frame_refs(chunks)
+        (entry,) = series_entries(_statistics(rows), fields=labels, price_basis=_CURRENT)
+
+        assert "TonnesOfCarbonDioxide" in refs
+        assert entry["unit"] == "Tonnes of CO2"
 
 
 def _csv_and_parquet(fields) -> tuple[list[list[str]], bytes, str]:

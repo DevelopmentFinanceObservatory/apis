@@ -42,6 +42,7 @@ from decimal import ROUND_HALF_EVEN, Decimal, localcontext
 from typing import cast
 
 import pyarrow as pa
+import pyarrow.compute as pc
 import pyarrow.parquet as pq
 from dfo_frame_grammar import Frame
 
@@ -110,7 +111,8 @@ def role_columns(columns: Sequence[str]) -> tuple[str, ...]:
 
 def frame_refs(frame_chunks: Callable[[], Iterator[Frame]]) -> list[str]:
     """Every node a frame names that a label is read for: each role cell, each `StatVar`
-    (bare), each unit node and each provenance, once each, in first-seen order."""
+    (bare), each native unit node (`_unit_refs`) and each provenance, once each, in
+    first-seen order."""
     refs: dict[str, None] = {}
     for chunk in frame_chunks():
         table = chunk.table
@@ -121,11 +123,23 @@ def frame_refs(frame_chunks: Callable[[], Iterator[Frame]]) -> list[str]:
             for cell in table.column(name).unique().to_pylist():
                 if isinstance(cell, str) and cell:
                     refs[cell.removeprefix(_STAT_VAR_PREFIX)] = None
-        if "unit" in table.column_names and pa.types.is_string(table.column("unit").type):
-            for cell in table.column("unit").unique().to_pylist():
+        if "unit" in table.column_names:
+            for cell in _unit_refs(table.column("unit")).unique().to_pylist():
                 if isinstance(cell, str) and cell:
                     refs[cell] = None
     return list(refs)
+
+
+def _unit_refs(unit: pa.ChunkedArray) -> pa.ChunkedArray:
+    """The unit node of each `unit` cell: the cell of a text column, the `ref` member of a
+    canonical frame's struct (`dfo_frame_grammar.canonical_frame_schema`), null for a cell
+    stating a converted or composed unit."""
+    if pa.types.is_struct(unit.type):
+        struct = cast("pa.StructType", unit.type)
+        if struct.get_field_index("ref") < 0:
+            return pa.chunked_array([], type=pa.string())
+        return pc.struct_field(unit, "ref")
+    return unit
 
 
 def read_entity_fields(
