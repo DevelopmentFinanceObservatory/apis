@@ -128,9 +128,11 @@ def _observed(hours: float, *, release_read_at: datetime = _T0) -> v2.Observatio
 
 def test_the_head_follows_the_latest_observation(store):
     newer_release = _T0 + timedelta(days=1)
+    newest_release = _T0 + timedelta(days=2)
     # (version, observation, moves): A then B then A returns the head to A; an older read, an
     # equal read of another version and a later read under an older release leave it; an equal
-    # read of the head's own version keeps it; a version of another dataset never takes it.
+    # read of the head's own version keeps it; the same version found under a later release
+    # moves the observation; a version of another dataset never takes it.
     steps = [
         (1, _observed(1), True),
         (2, _observed(2), True),
@@ -140,6 +142,7 @@ def test_the_head_follows_the_latest_observation(store):
         (1, _observed(3), True),
         (2, _observed(9, release_read_at=_T0 - timedelta(days=1)), False),
         (3, _observed(0, release_read_at=newer_release), True),
+        (3, _observed(-1, release_read_at=newest_release), True),
     ]
     with store.transaction() as tx:
         _dataset(tx)
@@ -158,8 +161,8 @@ def test_the_head_follows_the_latest_observation(store):
     assert head is not None
     assert (head.latest_version, head.head_release_read_at, head.head_read_at) == (
         _cv(3),
-        newer_release,
-        _T0,
+        newest_release,
+        _T0 - timedelta(hours=1),
     )
     assert unknown is False
 
