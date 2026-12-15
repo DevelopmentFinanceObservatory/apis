@@ -21,16 +21,20 @@ kept with no live hold, so the same transaction starts its expiry as `release` d
 
 `release` ends a holder's `hold` row. When the last live `hold` row of a kept version ends, the version's
 `released_at` is set, its `expires_at` is `VERSION_LIFETIME` on unless it is cited, and its
-dataset's `last_used_at` is set (`v2_versions.end_keep`).
+dataset's `last_used_at` is set (`v2_versions.end_keep`). A `pin` hold, which the datasets pin
+door places for a principal (`dfo_apis.datasets.doors.stored.pin`), is permanent until takedown
+or the pin migration, as the v1 pin reference it stands for is: no door releases it, so a
+version with one gets no `expires_at` when its other holds end.
 
 A kept version's files are read from the pinned bucket under the names `files` records
 (`file_location`), and an unkept version's from the working bucket.
 
 `DFO_V2_KEEPING` (`keeping_enabled`, default off) sends Presentation's v1 pin and share doors
-through `keep` for a v2 version (`dfo_apis.presentation.frames.pins`), and its frame loads read
-a v2 version from its row and files (`dfo_apis.presentation.frames.locate`). Presentation reads
-it on each pin and load. A release of a v2 version goes through `release` with the setting on or
-off, so holds placed while it was on end after it is turned off.
+through `keep` for a v2 version (`dfo_apis.presentation.frames.pins`), read on each pin. Once any
+v2 version exists (`dfo_apis.stores.database.v2_state.v2_state_exists`), Presentation's frame
+loads read a v2 version from its row and files (`dfo_apis.presentation.frames.locate`) and its
+releases of a v2 version go through `release`, with the setting on or off, so a v2 frame stays
+readable and its holds end after the setting is turned off.
 """
 
 from __future__ import annotations
@@ -81,7 +85,8 @@ def keeping_enabled() -> bool:
 
 
 class Holder(NamedTuple):
-    """What keeps a version: a component, page, share or kept derived version, by id."""
+    """What keeps a version: a component, page, share, principal's pin or kept derived
+    version, by id. A `pin` hold is permanent until takedown or the pin migration."""
 
     kind: HolderKind
     id: str
