@@ -12,8 +12,8 @@ coverage), picked by `role`:
   slot's options with `rows`, `rows_exact` and `parent`.
 
 A role the dataset does not take answers `400 request_invalid`, its detail listing the roles
-it takes. A page has at most `page_size` items, and `page_token` names the next page of the same role.
-A page is in the `short` cache class with an `ETag`, or `no-store` when a read behind the part
+it takes. A page has at most `page_size` items, and `page_token` names the next page of the
+same role. A page is in the `short` cache class with an `ETag`, or `no-store` when a read behind the part
 was cut.
 """
 

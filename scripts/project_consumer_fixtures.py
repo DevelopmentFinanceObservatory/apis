@@ -15,8 +15,9 @@ same entries as its v1 path on the same recorded answer.
 With `--ref NAME=REF` the files are read with `git show REF:<path>` from that checkout, so
 nothing is read from its working tree. Every write goes under `--out`: consumer `NAME` writes
 to `<out>/<consumers.NAME.out>/`, and that directory holds its `manifest.json` and one file
-per projected answer, and its `equality.json`. `--check` writes nothing and exits 1 when any file would change or a
-file the old manifest lists would be left stale. Any run exits 1, writing nothing, when a pair
+per projected answer, and its `equality.json`. `--check` writes nothing and exits 1 when any
+file would change or a file the old manifest lists would be left stale. Any run exits 1,
+writing nothing, when a pair
 differs in a way the approved list does not cover (see Same entries). The same inputs give
 byte-identical output.
 
@@ -454,7 +455,7 @@ class Projected:
 @cache
 def _engine() -> tuple[Any, ...]:
     """The projection modules, imported once the search settings can build offline."""
-    # The search settings are built at import and require a graph base; the projection
+    # The search settings are built at import and require a graph base. The projection
     # reads no graph.
     os.environ.setdefault("SEARCH_GRAPH_BASE", "https://graph.invalid")
     import jsonschema

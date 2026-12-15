@@ -28,9 +28,8 @@ MICROS_PER_USD = 1_000_000
 class ModelPrice:
     """One model's prices and output-token limit (module docstring).
 
-    `assumed` marks a row whose prices are not the provider's
-    published list prices for the model, so a reviewer replaces them before the ceiling is
-    relied on.
+    `assumed` marks a row whose prices are not the provider's published list prices for the
+    model, so they need replacing before the ceiling is relied on.
     """
 
     input_usd_per_million: Decimal
@@ -49,15 +48,15 @@ PRICES: dict[str, ModelPrice] = {
     # 112, quantity 35. One more bind answer looped to 65,519 tokens, the model's own limit;
     # the cap cuts such an answer, which fails as `LLMInfraError`. The cap of 16,384 is eight
     # times the largest finished answer, leaving room for thinking tokens, which the bank does
-    # not record. The bank should record `thoughts_token_count` before the release that turns
-    # spend on, to confirm the cap cuts no answer the model finishes today.
+    # not record. Recording `thoughts_token_count` in the bank would confirm that the cap cuts
+    # no answer the model finishes.
     "gemini-3.5-flash-lite": ModelPrice(
         input_usd_per_million=Decimal("0.10"),
         output_usd_per_million=Decimal("0.40"),
         max_output_tokens=16_384,
         assumed=True,
     ),
-    # `SearchSettings.move_decision_model`. The Decisions API bills input tokens only; the
+    # `SearchSettings.move_decision_model`. The Decisions API bills input tokens only. The
     # bank's 15 decision calls carry no usage.
     "gemini-decision-1": ModelPrice(
         input_usd_per_million=Decimal("0.10"),

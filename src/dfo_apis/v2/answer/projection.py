@@ -2,9 +2,9 @@
 
 `project` reads one `ResolveResponse`, buffered with its observations, or an `Expanded`
 answer that also holds the readings of its ambiguous names (`expand.expand_candidates`), and
-returns the v2 answer as its wire form. The
-`ProjectionContext` gives what the engine answer does not state: the release id, the UTC day
-relative dates were read against, and the Studio route thresholds.
+returns the v2 answer as its wire form. The `ProjectionContext` gives what the engine answer
+does not state: the release id, the UTC day relative dates were read against, and the Studio
+route thresholds.
 
 A member with no value is omitted, as the contract rules. Each relation of alternatives is
 capped as the contract caps it, and `alternatives_truncated` is true on a part where a cap
@@ -88,7 +88,7 @@ class ProjectionContext:
 def projection_context(
     *, release: str, as_of: date, question: str | None = None
 ) -> ProjectionContext:
-    """A context with the Studio route thresholds of today's search settings."""
+    """A context with the Studio route thresholds of the search settings."""
     settings = config.settings()
     return ProjectionContext(
         release=release,
@@ -1189,7 +1189,7 @@ def _no_data_refusal(
     `next` names a dataset that serves when one does. Its code is the reason, except that a
     gate refines `no_observations`: there the code is the gate the elected reading failed
     (`refusal_code`). The readings with data are
-    the part's own `nearest` and `alternate` alternatives (`part_alternatives`); a refusal
+    the part's `nearest` and `alternate` alternatives (`part_alternatives`). A refusal
     with readings or edits is fixed by choosing one. A unit alternative's edit replaces the
     currency of `base`'s unit, the elected reading's public definition, and keeps the rest."""
     readings = [a for a in part_alternatives if a["relation"] in ("nearest", "alternate")]

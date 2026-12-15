@@ -85,7 +85,7 @@ READ_HEAVY_CLASS = "read-heavy"
 KEEPALIVE_S = 15.0
 OPEN_STREAMS_PER_INSTANCE = 50
 """Open streams an instance serves at once, the version request's figure for open waits
-(`runtime.OPEN_WAITS_PER_INSTANCE`) until the concurrency sweep sets one."""
+(`runtime.OPEN_WAITS_PER_INSTANCE`)."""
 RATE_LIMIT_HEADERS = ("X-RateLimit-Limit", "X-RateLimit-Remaining", "X-RateLimit-Reset")
 _ROUTE_CODES = frozenset(
     document()["paths"][PATH]["post"]["x-problem-codes"],

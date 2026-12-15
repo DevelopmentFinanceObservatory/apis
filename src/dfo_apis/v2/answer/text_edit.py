@@ -263,9 +263,8 @@ def edit_of(
     members, `each` lists the role member by member, and `all` returns it to unstated. `add`
     on a role the base leaves unbound or open changes nothing, since that role already
     includes every member. A role bound where the base lists it open leaves `open_roles`
-    (`clear` names it). The
-    window replaces the base's, the unit merges over the base's unit, and the source binds
-    the provenance facet.
+    (`clear` names it). The window replaces the base's, the unit merges over the base's
+    unit, and the source binds the provenance facet.
 
     Raises:
         TextEditRefusal: `edit_changes_shape` when the read asks for a change no edit
