@@ -33,7 +33,9 @@ class Last(Closed):
     last: Annotated[int, Field(ge=1)]
 
 
-Bound = Literal["latest"] | int | Latest
+# A year as the frame grammar writes it, four digits.
+Year = Annotated[int, Field(ge=1000, le=9999)]
+Bound = Literal["latest"] | Year | Latest
 
 
 class Interval(Closed):
@@ -55,7 +57,8 @@ class Rank(Step):
     op: Literal["rank"]
     by: Literal["value"]
     order: NotRequired[Literal["asc", "desc"]]
-    limit: NotRequired[Annotated[int, Field(ge=1)]]
+    # The engine's cap (`dfo_analysis_engine.spec.op_spec.MAX_RANK_LIMIT`).
+    limit: NotRequired[Annotated[int, Field(ge=1, le=1000)]]
     period: NotRequired[Bound | Last]
 
 
@@ -70,6 +73,9 @@ class Share(Step):
     of: Name
     by: NotRequired[Name]
     operation: NotRequired[Literal["share", "quotient"]]
+    # How a share by `by` matches `of`: `keyed` on `by` when `of` has that column, `pooled`
+    # over the whole of `of` when it does not. Route 5 states it from the inputs' lines.
+    match: NotRequired[Literal["keyed", "pooled"]]
 
 
 class Growth(Step):

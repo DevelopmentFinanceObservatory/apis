@@ -319,15 +319,15 @@ def test_a_derived_publication_holding_the_input_lock_first_ends_withdrawn(
     derived_dataset = register_definition(deps, window={"kind": "latest"})
     _publish(store, jobs, buckets, base_dataset, _BASE)
     locked, release = threading.Event(), threading.Event()
-    moved = publication.release_moved
+    insert = publication.insert_file_jobs
 
-    def paused(sources, **moved_by):
+    def paused(tx, **kwargs):
         # Inside the publication transaction, after the input lock and the version row.
         locked.set()
         assert release.wait(10)
-        return moved(sources, **moved_by)
+        return insert(tx, **kwargs)
 
-    monkeypatch.setattr(publication, "release_moved", paused)
+    monkeypatch.setattr(publication, "insert_file_jobs", paused)
     derived_file = f"{_DERIVED}/job.1/data.csv"
     with buckets[Tier.working].create(derived_file, content_type="text/csv") as sink:
         sink.write(b"x")
@@ -437,6 +437,7 @@ def test_a_refused_latest_build_of_a_withdrawn_cv_counts_as_the_check(store, job
     assert after.stale_at is None
     assert before.checked_at is not None and after.checked_at is not None
     assert after.checked_at > before.checked_at
+    assert after.checked_at == after.head_read_at
     assert after.latest_version == _BASE
 
 

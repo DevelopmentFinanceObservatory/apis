@@ -10,14 +10,16 @@
    named version must have a row of this dataset, else `404 dataset_unknown`, and a withdrawn
    or replaced one answers its `410`.
 2. Without `rebuild`, the dataset's latest version is served at once (`Served`) while its
-   head is fresh (`staleness.stale_reason`, the rule route 6's `stale` reads) and the version
-   has not expired. The check writes nothing. A withdrawn or replaced latest version answers
+   head is fresh (`staleness.dataset_stale_reason`, the rule route 6's `stale` reads) and the
+   version has not expired. The check writes nothing. A withdrawn or replaced latest version answers
    its `410` while the head is fresh, expired or not. Otherwise the
    dataset builds: a takedown marks stale every dataset whose latest version it withdraws, and
    a build of the same bytes is refused, observes the head, clears the mark and answers that
    `410` (`builds.publication.publish_version`), so each stale mark costs one build.
-3. The estimate (`admission.sync_estimate`) of the dataset's definition, read under the
-   request scope's release and catalogue as the build reads it (`v2_jobs.resolve_build_requests`).
+3. The estimate of the dataset's definition (`v2_jobs.build_estimate`), read under the
+   request scope's release and catalogue as the build reads it (`v2_jobs.resolve_build_requests`):
+   a base dataset's `admission.sync_estimate`, a derived dataset's the sum over every base
+   dataset its followed inputs reach.
    A version 2 definition the build core cannot read answers `422 requested_option_unavailable`
    (`engine_query.DefinitionNotBuildable`). Over `CEILING_ROWS` or `CEILING_REQUESTS` answers
    `422 too_many_rows` for every caller. Then an anonymous caller over `ANONYMOUS_ROWS` or
@@ -52,21 +54,19 @@ import threading
 from dataclasses import dataclass
 from typing import Literal
 
-from dfo_apis.datasets.admission.admission import sync_estimate, within_sync_budget
+from dfo_apis.datasets.admission.admission import within_sync_budget
 from dfo_apis.datasets.doors.minting.definition import classify_definition_exception
 from dfo_apis.datasets.doors.worker.v2_jobs import (
+    build_estimate,
     job_problem,
     not_buildable_problem,
-    resolve_build_requests,
     run_build_job,
 )
-from dfo_apis.datasets.identities.adapter import identity_composite
 from dfo_apis.datasets.serving.builds.build import release_read_time
 from dfo_apis.datasets.serving.builds.engine_query import (
     DefinitionNotBuildable,
-    legacy_build_definition,
 )
-from dfo_apis.datasets.serving.builds.staleness import ServingRelease, stale_reason
+from dfo_apis.datasets.serving.builds.staleness import ServingRelease, dataset_stale_reason
 from dfo_apis.datasets.serving.operations.dispatch import (
     claim_and_dispatch_job,
     dispatch_job_if_due,
@@ -137,17 +137,9 @@ def refusal_problem(exc: BaseException) -> ProblemError:
 
 def _estimate(runtime: DatasetsRuntime, dataset_id: str) -> Estimate:
     """The estimate of the dataset's definition, read as the build reads it
-    (`v2_jobs.resolve_build_requests`, `builds.build.build_and_publish`). Runs under the request
-    scope."""
-    deps = runtime.definition_deps()
-    stored, requests = resolve_build_requests(dataset_id=dataset_id, deps=deps)
-    query = legacy_build_definition(stored)
-    return sync_estimate(
-        requests,
-        index=deps.coverage.snapshot().index,
-        member_concurrency=deps.member_concurrency,
-        composite=identity_composite(query.identity, code_index=deps.code_index),
-    )
+    (`v2_jobs.build_estimate`): a derived dataset's sums every base dataset its followed inputs
+    reach. Runs under the request scope."""
+    return build_estimate(dataset_id, deps=runtime.definition_deps())
 
 
 def admit(estimate: Estimate, *, caller: V2Caller, priority: Priority) -> None:
@@ -410,12 +402,7 @@ def _stored_state(
         if latest is None:
             return None
         if (
-            stale_reason(
-                dataset,
-                v2_versions.head_sources(tx, dataset),
-                serving=serving,
-                now=v2_versions.database_now(tx),
-            )
+            dataset_stale_reason(tx, dataset, serving=serving, now=v2_versions.database_now(tx))
             is not None
         ):
             return None

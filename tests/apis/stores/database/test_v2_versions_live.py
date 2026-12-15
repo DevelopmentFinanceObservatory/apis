@@ -280,11 +280,9 @@ def _wait_for_lock_wait() -> None:
     raise AssertionError("the later publication never waited on the earlier one's lock")
 
 
-def test_checked_and_stale_marks(store):
+def test_stale_marks(store):
     with store.transaction() as tx:
         _dataset(tx)
-        assert v2.set_checked(tx, _DATASET)
-        assert not v2.set_checked(tx, _OTHER)
         tx.execute(
             "UPDATE datasets.v2_dataset SET stale_at = %s WHERE dataset_id = %s",
             (_T0 + timedelta(hours=2), _DATASET),
@@ -299,7 +297,6 @@ def test_checked_and_stale_marks(store):
     assert after is not None
     assert (kept, still.stale_at) == (False, _T0 + timedelta(hours=2))
     assert (cleared, after.stale_at) == (True, None)
-    assert after.checked_at is not None
 
 
 def test_one_live_hold_per_holder(store):

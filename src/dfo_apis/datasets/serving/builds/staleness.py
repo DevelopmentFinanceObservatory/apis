@@ -29,16 +29,27 @@ A head is stale, checked in this order, when:
 The head observation decides, and the version row's own reads do not: a build under a later
 release that finds the same rows keeps the row as it was and moves only the observation, with
 the revisions it read (`v2_versions.observe_head`).
+
+A derived dataset's head, one that recorded input versions, is judged by its recorded inputs in
+place of rules 3 and 4, since its rows depend on those versions alone (`dataset_stale_reason`).
+It is stale when it is marked or unobserved, or when an input its definition names by dataset
+id, which follows that dataset's latest version, has moved on or is stale itself: the input
+dataset's latest version is not the `cv_` the head recorded for it, or its head is stale by
+these rules, its own inputs included. An input fixed to a version never makes the head stale.
 """
 
 from __future__ import annotations
 
+import json
 from collections.abc import Callable, Sequence
 from dataclasses import dataclass
 from datetime import datetime, timedelta
 from enum import StrEnum
 
+from dfo_apis.stores.database import v2_versions
+from dfo_apis.stores.database.store import Transaction
 from dfo_apis.stores.database.v2_versions import Dataset, VersionSource
+from dfo_apis.stores.specs.reader import read_stored_definitions
 
 DFO_WINDOW = timedelta(days=7)
 BASE_WINDOW = timedelta(hours=24)
@@ -52,6 +63,7 @@ class StaleReason(StrEnum):
     RELEASE = "release"
     DFO_WINDOW = "dfo_window"
     BASE_WINDOW = "base_window"
+    INPUT = "input"
 
 
 @dataclass(frozen=True)
@@ -110,11 +122,60 @@ def stale_reason(
     return None if now < dataset.head_read_at + BASE_WINDOW else StaleReason.BASE_WINDOW
 
 
+def dataset_stale_reason(
+    tx: Transaction,
+    dataset: Dataset,
+    *,
+    serving: ServingRelease | None,
+    now: datetime,
+) -> StaleReason | None:
+    """Why the head of `dataset` is stale, or `None` while it is fresh: `stale_reason` over the
+    source revisions its observation read (`v2_versions.head_sources`), or for a derived head
+    its mark, its observation, then `INPUT` when an input its definition names by dataset id
+    has another latest version than the head recorded, or a stale head, as the module
+    docstring describes. Reads inside `tx`."""
+    head = (
+        None
+        if dataset.latest_version is None
+        else v2_versions.get_version(tx, dataset.latest_version)
+    )
+    if head is None or not head.inputs:
+        return stale_reason(
+            dataset, v2_versions.head_sources(tx, dataset), serving=serving, now=now
+        )
+    if dataset.stale_at is not None:
+        return StaleReason.MARKED
+    if dataset.head_release_read_at is None or dataset.head_read_at is None:
+        return StaleReason.UNOBSERVED
+    for name, dataset_id in _followed_inputs(tx, dataset.dataset_id).items():
+        current = v2_versions.get_dataset(tx, dataset_id)
+        if current is None or current.latest_version != head.inputs.get(name):
+            return StaleReason.INPUT
+        if dataset_stale_reason(tx, current, serving=serving, now=now) is not None:
+            return StaleReason.INPUT
+    return None
+
+
+def _followed_inputs(tx: Transaction, dataset_id: str) -> dict[str, str]:
+    """The inputs of the derived definition of `dataset_id` that name a dataset, by input name:
+    those follow that dataset's latest version."""
+    _, stored = read_stored_definitions(tx, [dataset_id])
+    if dataset_id not in stored:
+        return {}
+    definition = json.loads(stored[dataset_id].identity_bytes)
+    return {
+        name: value
+        for name, value in definition.get("inputs", {}).items()
+        if isinstance(value, str)
+    }
+
+
 __all__ = [
     "BASE_WINDOW",
     "DFO_WINDOW",
     "ServingRelease",
     "StaleReason",
+    "dataset_stale_reason",
     "release_moved",
     "stale_reason",
 ]

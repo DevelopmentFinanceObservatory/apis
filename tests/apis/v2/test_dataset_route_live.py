@@ -363,11 +363,14 @@ def test_route_6_reports_stale_exactly_when_route_8_builds(
     _sql(_READ_DAYS_AGO, days_ago, days_ago, rig.dataset)
     if marked:
         _sql(_STALE_MARK, rig.dataset)
+    # Every served release but the bound one read the graph a day after the build's.
+    later = (release_read_time(first) + timedelta(days=1)).isoformat()
     if serving == "later":
-        later = release_read_time(first) + timedelta(days=1)
-        served = _release(built, read_timestamp=later.isoformat())
-    else:
+        served = _release(built, read_timestamp=later)
+    elif serving == "bound":
         served = _release(serving)
+    else:
+        served = _release(serving, read_timestamp=later)
 
     with bound_release(served):
         dataset = rig.client.get(f"/v2/datasets/{rig.dataset}")

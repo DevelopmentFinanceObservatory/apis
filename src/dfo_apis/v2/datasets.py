@@ -6,8 +6,8 @@
   route 9 item with `stale`, or `null` when it has none or the latest is withdrawn, the
   `sentence` of that latest version's facts, `checked_at` once a build confirmed it, and the
   link to its versions, with `Cache-Tag` naming the latest version. `stale` is `true` when
-  the head is stale by the rule route 8 builds by (`staleness.stale_reason`). A quarantined
-  id answers `409 identity_quarantined`. A dataset known only by the definition row an answer
+  the head is stale by the rule route 8 builds by (`staleness.dataset_stale_reason`). A
+  quarantined id answers `409 identity_quarantined`. A dataset known only by the definition row an answer
   stored (`known.Defined`) is served from that row with `latest_version` `null`, and the
   route writes nothing: route 8 promotes it.
 - Route 8, `POST /v2/datasets/{id}/versions`, runs the request checks (`checks.json_body`), takes
@@ -74,7 +74,7 @@ from fastapi import APIRouter, Depends, Query, Request, Response
 
 from dfo_apis.datasets.doors.computed.export_files import restricted_sources
 from dfo_apis.datasets.serving.builds.keeping import file_location
-from dfo_apis.datasets.serving.builds.staleness import ServingRelease, stale_reason
+from dfo_apis.datasets.serving.builds.staleness import ServingRelease, dataset_stale_reason
 from dfo_apis.datasets.serving.operations.dispatch import RECOVER_PERIOD
 from dfo_apis.datasets.serving.operations.jobs import FILE_KINDS, file_restart_at, ready_in
 from dfo_apis.stores.artifacts.named import ObjectMissing
@@ -429,8 +429,8 @@ def dataset_body(
     version 1 definition has no public form in the contract's schema. A `Defined` dataset's
     is the canonical definition its row hashes, and it has no dataset row, so no latest
     version. `sentence` is the latest version's, and is left out while the dataset has none.
-    `latest_version.stale` is route 8's rule (`staleness.stale_reason`) under the serving
-    release `serving`.
+    `latest_version.stale` is route 8's rule (`staleness.dataset_stale_reason`) under the
+    serving release `serving`.
 
     Raises:
         ProblemError: `identity_quarantined` for a quarantined id.
@@ -453,9 +453,9 @@ def dataset_body(
     if dataset is None or latest is None:
         body["latest_version"] = None
     else:
-        stale = stale_reason(
+        stale = dataset_stale_reason(
+            tx,
             dataset,
-            v2_versions.head_sources(tx, dataset),
             serving=serving,
             now=v2_versions.database_now(tx),
         )
