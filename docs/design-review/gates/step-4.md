@@ -2,6 +2,8 @@
 
 Jorge Rivera claimed implementation with Claude Code on 14 December 2026 and the step 4 review with Codex on 15 December 2026. **Changes required before the journey gate.** The [implementation review](../reviews/step-4.md) covers each of the 20 open pull requests below. The local migration and rollback checks failed. Neither gate has run. The journey pull requests wait for the step 3 gate. The takedown, file, and id-map pull requests wait for the step 4 journey gate.
 
+The [decision review](../reviews/step-4-decisions.md) covers A1–A31 and distinguishes the owner's answers from the reviewer's recommendations.
+
 ## Brief
 
 Step 4 opens with one journey, end to end, on the v2 environment, over today's engine, with the website's and ai's v2 branches. A v1 search answer comes back, the server resolves its identity version 2 id, and the version request runs inline with the shared lease. A job is resumed, a file downloaded, and the version kept through today's presentation path. v1 search writes a definition row for every dataset it names, behind a production-changing setting that is off at the gate merge. The rest of the data path (routes 1, 2, 5, 6 and 8 to 12 of `05-target-contract.md`, the id map, freshness marking, retention and Presentation rewired onto the keeping function) is built on the journey after its gate passes.
@@ -54,7 +56,7 @@ The journey tree passed 467 focused tests on a fresh database. Applying it after
 
 ### Remaining route work
 
-Route 5 (definition, restore and edit) and derivation. Route 6 serves the contract's required members and leaves out `sentence`, `members`, `based_on` and `links.options`.
+Route 5 (definition, restore, and edit) and derivation remain open. Mount route 5 only when both the dataset group and `DFO_V2_IDENTITY` are on. Route 6 should omit `sentence` and `members` until a version exists, then use the latest version's facts. Check `links.options` where applicable. The updated design drops `based_on`, which still appears in #844's OpenAPI document.
 
 The [review](../reviews/step-4.md#design-and-sequencing) also lists outstanding freshness, retention, component, and consumer work for the full gate.
 

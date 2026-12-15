@@ -4,6 +4,8 @@
 
 The [step record](../gates/step-4.md) links the 20 PRs. This review covers their separate diffs and the combined path from a v1 answer through the worker, storage, Presentation, and consumers. The [step 4 checks](../07-migration.md#step-4-the-data-path-with-retention-as-one-rule), [retention rules](../06-target-architecture.md#5-retention), and [deployment order](../08-implementation.md#10-turning-on) determine what can land.
 
+The [decision review](step-4-decisions.md) gives my assessment of A1–A31, including the manifest and gateway amendments.
+
 ## What to fix first
 
 1. **Make every landing deployable.** On a disposable database, applying the migrations from #831 and then #832 succeeded. Running the later migration command stopped at `1002_v2_versions.sql` because its checksum changed from `bf4f29cc` to `0c163bf5`. The stack also edits 1003. With the full schema on a fresh database, `verify-rollback` from `4c5f5f9ab` refused 1002 as unapproved. The deploy workflow runs the verifier in the selected image. Put the final SQL in the first PR that introduces each file before any deployment, or add forward migrations for already applied files. Establish a compatible rollback target before the first migration. Test the actual prior image against the resulting schema and rows. Keep checksum enforcement.
