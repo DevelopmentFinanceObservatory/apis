@@ -13,7 +13,9 @@ computed.
 The relative periods of the tree count from one latest period over every input, by the rule
 `half1`. The version records that period, the rule, each `growth` start it chose and the lines
 left out (`resolved_periods`), and a rebuild of a recorded version (`rebuild=cv_...`) reads its
-inputs, its period and its starts as recorded. The `cv_` hashes the dataset, the rows, every
+inputs, its period and its starts as recorded. A tree with a `growth` start the build chose and
+no relative period, such as a `growth` to a year, records the starts alone (`{"from": ...}`),
+and its facts state no `resolved_periods`. The `cv_` hashes the dataset, the rows, every
 input's `cv_` and the period, rule and starts (`version_id.derived_version_id`).
 
 The build writes the canonical Parquet and the CSV (`files.write_version_files`), states facts
@@ -381,7 +383,7 @@ def build_derived(
         if growth_from:
             resolved["from"] = dict(sorted(growth_from.items()))
     elif growth_from:
-        raise DefinitionNotBuildable("A growth with no from resolved no latest period.")
+        resolved = {"from": dict(sorted(growth_from.items()))}
 
     def chunks() -> Iterator[Frame]:
         yield frame
@@ -544,7 +546,7 @@ def derived_facts(
         "files": files_facts(files),
         "inputs": dict(inputs),
     }
-    if resolved is not None:
+    if resolved is not None and "period" in resolved:
         facts["resolved_periods"] = {
             key: resolved[key] for key in ("period", "rule", "left_out") if key in resolved
         }
