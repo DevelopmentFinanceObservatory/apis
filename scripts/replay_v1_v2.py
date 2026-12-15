@@ -26,7 +26,7 @@ unapproved pair.
 A read the bank does not hold fails only its case: the case is `unreplayable`, with the reads
 it missed, and counts apart. The bank holds the reads each case made when it was recorded, so
 an observation read for a case that asked for none, or a re-ask of an ambiguous name, is such
-a miss. Cases run one at a time; a miss by work a finished case left running counts against
+a miss. Cases run one at a time. A miss by work a finished case left running counts against
 the case running then.
 """
 
@@ -139,7 +139,6 @@ class Entry:
     """One approved class of difference (`v1_v2_approved_differences.csv`)."""
 
     id: str
-    decision: str
     kind: str
     names: frozenset[str]
     v1_part: str
@@ -169,7 +168,6 @@ def load_approved(path: Path = APPROVED) -> list[Entry]:
     entries = [
         Entry(
             id=row["id"],
-            decision=row["decision"],
             kind=row["kind"],
             names=frozenset(row["names"].split()),
             v1_part=row["v1_part"],
@@ -506,7 +504,7 @@ CHECKS: dict[str, Callable[[Mapping[str, str], Mapping[str, Any], Mapping[str, A
     "components_flagged": _components_flagged,
 }
 """The checks an entry can name: on the one-part pair a row or surface differs on (the
-whole pair for an answer-level row), whether the difference is the one its decision
+whole pair for an answer-level row), whether the difference is the one the entry
 approves."""
 
 

@@ -30,7 +30,6 @@ from tests.apis.search.support._search_app import search_app
 
 _ENTRY = Entry(
     id="example",
-    decision="1",
     kind="row",
     names=frozenset({"NoData.message"}),
     v1_part="no_data",
@@ -559,11 +558,11 @@ def test_only_the_named_cases_may_be_unreplayable(allowed, failed):
     assert failures(result, allow_unreplayable=allowed, required=()) == failed
 
 
-def test_the_list_opens_with_the_ambiguous_name_and_every_entry_names_its_decision():
+def test_the_list_opens_with_the_ambiguous_name_and_every_entry_has_a_reason():
     entries = load_approved()
     first = entries[0]
     assert (first.v1_part, first.v2_part) == ("no_data:entity_ambiguous", "candidates")
-    assert all(e.decision and e.reason for e in entries)
+    assert all(e.reason for e in entries)
     assert all(e.kind in {"row", "surface", "*"} for e in entries)
     assert len({e.id for e in entries}) == len(entries)
     assert APPROVED.exists()
