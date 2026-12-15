@@ -326,9 +326,10 @@ class Job:
     succeeded job published. `deferrals` counts the claims `defer` returned to the queue, and
     `waiting_on` is the job a deferred job waits on, kept through the next claim so the resumed
     attempt can read that job's outcome, and cleared when the attempt records its inputs
-    (`record_inputs`). `options` is the JSON object the insert stored, such as the limit tier
-    route 8 admitted a build under. `read_at` is the store's clock at the statement that returned
-    the row."""
+    (`record_inputs`). `options` is the JSON object the insert stored; route 8 stores an empty
+    one, since callers of every tier share a job and each is admitted at the door
+    (`dfo_apis.v2.builds`). `read_at` is the store's clock at the statement that returned the
+    row."""
 
     id: str
     kind: JobKind

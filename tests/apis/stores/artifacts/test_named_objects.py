@@ -1,12 +1,13 @@
 """`GcsNamedObjects`: a create is refused outside its grant, a create-only refusal at
-finalisation is `ObjectNameTaken`, and a tombstone takes a name for good."""
+finalisation is `ObjectNameTaken`, a tombstone takes a name for good, and every read treats a
+tombstone as no object."""
 
 from types import SimpleNamespace
 
 import pytest
 from google.cloud.storage.exceptions import InvalidResponse
 
-from dfo_apis.stores.artifacts.named import GcsNamedObjects, ObjectNameTaken
+from dfo_apis.stores.artifacts.named import GcsNamedObjects, ObjectMissing, ObjectNameTaken
 from dfo_apis.stores.database.write_grants import WriteGrant, WriteNotGranted
 from tests.apis.stores.artifacts.conftest import FakeGCSClient
 
@@ -81,3 +82,40 @@ def test_a_tombstone_replaces_an_object_once():
 
     assert client.bucket("working").objects[_NAME] == b""
     assert objects.is_tombstone(_NAME)
+
+
+def test_a_tombstone_reads_as_no_object():
+    client, objects = _objects()
+    with objects.create(_NAME, grant=_GRANT, content_type="text/csv") as sink:
+        sink.write(b"bytes")
+    assert (objects.exists(_NAME), objects.read(_NAME)) == (True, b"bytes")
+
+    objects.tombstone(_NAME)
+
+    assert objects.exists(_NAME) is False
+    with pytest.raises(ObjectMissing):
+        objects.read(_NAME)
+    with pytest.raises(ObjectMissing), objects.open_reader(_NAME):
+        pass
+    assert client.bucket("working").downloads == [_NAME]
+
+
+def test_a_read_downloads_only_the_generation_it_found():
+    client, objects = _objects()
+    with objects.create(_NAME, grant=_GRANT, content_type="text/csv") as sink:
+        sink.write(b"bytes")
+    bucket = client.bucket("working")
+    get_blob = bucket.get_blob
+
+    def found_then_tombstoned(name, **options):
+        found = get_blob(name, **options)
+        # The metadata as read, before a takedown overwrites the object.
+        seen = SimpleNamespace(name=name, metadata=found.metadata, generation=found.generation)
+        bucket.get_blob = get_blob  # ty: ignore[invalid-assignment]
+        objects.tombstone(name)
+        return seen
+
+    bucket.get_blob = found_then_tombstoned  # ty: ignore[invalid-assignment]
+
+    with pytest.raises(ObjectMissing):
+        objects.read(_NAME)

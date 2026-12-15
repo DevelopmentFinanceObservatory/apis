@@ -36,10 +36,15 @@ def test_a_publishable_bare_id_maps_to_its_candidate_with_its_support(support):
     assert (reduction.held, reduction.ambiguous) == (frozenset(), frozenset())
 
 
-def test_a_held_reference_drops_its_old_id_and_leaves_the_others():
+@pytest.mark.parametrize(
+    "outcome",
+    [_HELD, {"status": "pending", "support": "single", "candidate": _NEW}, {"candidate": _NEW}],
+    ids=["held", "other-status", "no-status"],
+)
+def test_a_reference_not_stated_publishable_drops_its_old_id_and_leaves_the_others(outcome):
     reduction = reduce_outcomes(
         [_ref("a"), _ref("b"), _ref("c", _OTHER_OLD)],
-        {"a": _publishable(), "b": _HELD, "c": _publishable(_OTHER_NEW)},
+        {"a": _publishable(), "b": outcome, "c": _publishable(_OTHER_NEW)},
     )
 
     assert reduction.mapped == {_OTHER_OLD: MappedId(new_id=_OTHER_NEW, support="single")}
