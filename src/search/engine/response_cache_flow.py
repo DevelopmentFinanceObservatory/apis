@@ -361,8 +361,6 @@ class CacheScope:
         skills_index_incomplete: bool,
         generation: GenerationProvider = UNKNOWN_GENERATION,
         studio_routing: Mapping[str, object] | None = None,
-        llm: SupportsLLM | None = None,
-        injected_binder: bool = True,
     ) -> None:
         self._cache = cache
         self._skills_index_incomplete = skills_index_incomplete
@@ -387,15 +385,6 @@ class CacheScope:
         self.active = self._local
         self.durable: MemoRequest | None = None
         durable = cache.durable if cache is not None and request.input.kind == "raw_text" else None
-        engine_model = config.settings().engine_model
-        if durable is not None and llm is not None:
-            # Injected clients may serve a different pin from the process default.
-            pin = getattr(llm, "model_name", None)
-            if isinstance(pin, str) and pin.strip():
-                engine_model = pin
-            else:
-                self.active = self._local = False
-                durable = None
         self._build_commit = build_commit
         self._bundle = trailing
         # The bound build's refused places, which the key's `dfo_data_tools.indexes.origin_catalogue` names.
@@ -411,7 +400,7 @@ class CacheScope:
                 build_commit=build_commit,
                 binder=binder.name,
                 model=binder.model,
-                engine_model=engine_model,
+                engine_model=config.settings().engine_model,
                 move_decision_model=config.settings().move_decision_model,
                 seed=seed,
                 today=today,
@@ -427,11 +416,6 @@ class CacheScope:
             else None
         )
         if durable is not None and self._scope is not None and request.input.kind == "raw_text":
-            # Gemini binds with this same client. Its process default may be unused.
-            if not injected_binder and binder.name == "gemini":
-                self._scope["model"] = engine_model
-            if isinstance(llm, LLM):
-                self._scope["thinking_level"] = llm.sampling_identity()["thinking_level"]
             self.durable = durable.start(
                 memo_scope(self._scope, route=request.input.studio_routing),
                 query=request.input.query,
@@ -440,10 +424,6 @@ class CacheScope:
             if self.durable is not None:
                 self.active = True
                 self._scope["durable"] = self.durable.scope
-            else:
-                # A local answer without a shared generation could survive a purge.
-                self.active = self._local = False
-        self._recovery_key: tuple[int, str] | None = None
         self._layer1_lease: Lease | None = None
         self._layer2_lease: Lease | None = None
         self._layer2_key: str | None = None
@@ -502,9 +482,6 @@ class CacheScope:
                 )
             except TimeoutError:
                 return None, None  # this request's deadline is spent. Proceed unleased
-            # Another lookup may have observed a purge while we were parked.
-            if not self._can_share():
-                return None, None
             if awaited is not None:
                 self._served_timed_out = awaited.timed_out
                 self._served_degraded_leg = awaited.degraded_leg
@@ -528,6 +505,7 @@ class CacheScope:
                 self.durable.failed = True
                 return None
             assert self._scope is not None
+            self._scope["versions"] = self.durable.versions.copy()
             if value is not None:
                 try:
                     hit = self._hit(value, query=query)
@@ -545,12 +523,6 @@ class CacheScope:
             # While PostgreSQL is unreachable, identical requests may join the
             # same flight. Its key is disjoint from every known purge generation.
             self._scope["purge_generation"] = self.durable.local_generation
-            # Freeze the last observed generation before computing an outage answer.
-            # Only a later successful database read can select this integer key.
-            previous = self.durable.outage_generation
-            if self.durable.unavailable and previous is not None and self._local:
-                key = layer1_key(query=query, scope={**self._scope, "purge_generation": previous})
-                self._recovery_key = (previous, key)
         if not self._local:
             return None
         assert self._scope is not None
@@ -633,8 +605,12 @@ class CacheScope:
         if not self._local or self._reads_query_text:
             return None
         assert self._scope is not None
-        if not self._can_share():
-            return None
+        if self.durable is not None:
+            # Extraction may have detected a revision change. Never join
+            # a layer-2 flight that began under the previous model.
+            if not self._can_share():
+                return None
+            self._scope["versions"] = self.durable.versions.copy()
         signals = compute_layer2_signals(
             query=query if text is None else text,
             entity_roles=entity_roles,
@@ -893,12 +869,14 @@ class CacheScope:
         )
 
     def _can_share(self) -> bool:
-        """A flight cannot cross a purge or a change in database availability."""
+        """A flight cannot cross a provider change or a change in database availability."""
         if self.durable is None:
             return True
         assert self._scope is not None
-        return self.durable.can_share and self.durable.local_generation == self._scope.get(
-            "purge_generation"
+        return (
+            self.durable.can_share
+            and self.durable.local_generation == self._scope.get("purge_generation")
+            and self.durable.versions == self.durable.known_versions()
         )
 
     async def _publish(self, *, layer: Literal[1, 2], final: _Final) -> None:
@@ -913,8 +891,8 @@ class CacheScope:
         if self.durable is not None and self._generation.stamp().key != self._stamp.key:
             self.durable.failed = True
             await self._abandon_leases()
-        answer = None
         if layer == 1 and self.durable is not None:
+            answer = None
             if (
                 self._extraction_agreed is True
                 and final.storable
@@ -945,13 +923,6 @@ class CacheScope:
                 await self._cache.abandon(lease)
                 return
             entry, size = final.encoded
-            if self._recovery_key is not None and answer is not None:
-                assert self.durable is not None
-                generation, key = self._recovery_key
-                if self.durable.memo.last_generation == generation:
-                    await self._cache.retain_for_recovery(
-                        key, answer, size, max_age_s=self._stamp.max_age_s
-                    )
             await self._cache.publish(
                 lease,
                 entry,

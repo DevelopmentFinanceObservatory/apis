@@ -22,8 +22,18 @@ class Rows:
         self.writes = []
         self.generation = 1
 
-    async def candidates(self, keys):
-        return [self.rows[k] for k in keys if k in self.rows], self.generation
+        self.versions = {}
+
+    async def observe(self, versions, *, expected):
+        self.versions.update(versions)
+        return True
+
+    async def candidates(self, keys, *, models=()):
+        return (
+            [self.rows[k] for k in keys if k in self.rows],
+            self.generation,
+            self.versions.copy(),
+        )
 
     async def put(self, key, payload, **meta):
         self.rows[key] = payload
@@ -70,9 +80,9 @@ def test_disagreement_skips_answer() -> None:
 @pytest.mark.parametrize("failure", ["error", "stall", "bad_row"])
 def test_failed_lookup_serves_model(failure: str) -> None:
     class Broken(Rows):
-        async def candidates(self, keys):
+        async def candidates(self, keys, *, models=()):
             if failure == "bad_row":
-                return [b"broken"], 1
+                return [b"broken"], 1, {}
             if failure == "stall":
                 await asyncio.sleep(30)
             raise OSError
@@ -83,18 +93,23 @@ def test_failed_lookup_serves_model(failure: str) -> None:
     assert answer.status == "definite"
 
 
-def test_date_and_configured_model() -> None:
+def test_date_and_returned_version() -> None:
     async def run():
         rows = Rows()
-        scope = {"model": "v1"}
-        req = MemoRequest(Memo(rows), scope, QUERY_A, "2026-12-13")
+        req = MemoRequest(Memo(rows), {}, QUERY_A, "2026-12-13")
+        req.note_model("model", "v1")
         await req.publish(b"{}")
-        other = MemoRequest(Memo(rows), scope, QUERY_A, "2026-12-14")
+        other = MemoRequest(Memo(rows), {}, QUERY_A, "2026-12-14")
         assert await other.load() is None
         req.dated = False
         await req.publish(b"{}")
         assert await other.load() == b"{}"
-        changed = MemoRequest(Memo(rows), {"model": "v2"}, QUERY_A, "2026-12-14")
+        observer = MemoRequest(Memo(rows), {}, "other question", "2026-12-14")
+        assert await observer.load() is None
+        observer.note_model("model", "v2")
+        await observer.publish(None)
+        assert rows.versions == {"model": "v2"}
+        changed = MemoRequest(Memo(rows), {}, QUERY_A, "2026-12-14")
         assert await changed.load() is None
 
     asyncio.run(run())
@@ -114,14 +129,6 @@ def test_purge_invalidates_local_layers() -> None:
     assert rows.writes[-1]["generation"] == 2
 
 
-@pytest.fixture
-def pinned_recording(monkeypatch):
-    from tests.fixtures import FakeLLM
-
-    monkeypatch.setattr(FakeLLM, "model_name", "fixture-model", raising=False)
-
-
-@pytest.mark.usefixtures("pinned_recording")
 def test_cut_read_cannot_publish_an_answer(monkeypatch: pytest.MonkeyPatch) -> None:
     from tests.apis.search.test_response_cache_e2e import _buffered, _cut_withheld_re_read
 
@@ -134,7 +141,6 @@ def test_cut_read_cannot_publish_an_answer(monkeypatch: pytest.MonkeyPatch) -> N
     assert not any(w["kind"] == "answer" for w in rows.writes)
 
 
-@pytest.mark.usefixtures("pinned_recording")
 def test_stream_replays_only_after_done() -> None:
     from dfo_apis.search.models.doors.request import ResolveOptions
     from tests.apis.search.support._harness import member_walk_reader, offline_events
@@ -185,35 +191,47 @@ def test_store_error_preserves_the_computed_answer() -> None:
     assert metrics["memo_write"] == "fault"
 
 
-def test_foreign_payload_cannot_be_served_under_a_new_pin():
+def test_discovery_invalidates_unversioned_rows() -> None:
     async def run():
-        rows = Rows()
-        old = MemoRequest(Memo(rows), {"model": "old"}, QUERY_A, "2026-12-13")
-        new = MemoRequest(Memo(rows), {"model": "new"}, QUERY_A, "2026-12-13")
-        await old.publish(b"{}")
-        rows.rows[new._key(None, new.today)] = next(iter(rows.rows.values()))
-        assert await new.load() is None
-        assert not new.failed
+        memo = Memo(Rows())
+        scope = {"model": "alias"}
+        await MemoRequest(memo, scope, QUERY_A, "2026-12-13").publish(b"{}")
+        memo.versions["other-binder"] = "v1"
+        assert await MemoRequest(memo, scope, QUERY_A, "2026-12-13").load() == b"{}"
+        memo.versions["alias"] = "v2"
+        assert await MemoRequest(memo, scope, QUERY_A, "2026-12-13").load() is None
 
     asyncio.run(run())
 
 
-def test_changed_pin_cannot_reuse_old_layer_two(monkeypatch) -> None:
+def test_live_revision_change_cannot_reuse_old_layer_two() -> None:
+    from dfo_apis.search.reading.model_reads.extract import Extraction
     from dfo_apis.search.runtime.config import settings
+    from dfo_apis.search.runtime.durable_memo import current
 
+    model = settings().engine_model
     cache = ResponseCache()
-    cache.durable = Memo(Rows())
+    cache.durable = Memo(Rows(), {model: "old"})
+
+    class Changed(_SeededLLM):
+        async def generate_structured(self, *, prompt, system, schema):
+            if schema is Extraction:
+                request = current()
+                assert request is not None
+                request.note_model(model, "new")
+            return await super().generate_structured(prompt=prompt, system=system, schema=schema)
+
     store = MemoryExtractionStore(max_bytes=1000000)
     _run(make_request(QUERY_A), llm=_SeededLLM(disagreeing="birth rate", store=store), cache=cache)
     assert cache.stats().entries == 1
-    monkeypatch.setattr(settings(), "engine_model", "new-pin")
-    _run(make_request(QUERY_A), llm=_SeededLLM(disagreeing=None, store=store), cache=cache)
+    _run(make_request(QUERY_A), llm=Changed(disagreeing=None, store=store), cache=cache)
     assert cache.stats().hits == 0
+    assert cache.durable.versions[model] == "new"
 
 
 def test_repeated_faults_do_not_share_local_answers_across_purge() -> None:
     class Broken(Rows):
-        async def candidates(self, keys):
+        async def candidates(self, keys, *, models=()):
             raise OSError
 
     rows = Broken()
@@ -232,16 +250,18 @@ def test_new_dated_answer_survives_old_undated_revision() -> None:
     async def run():
         rows = Rows()
 
-        def request(model):
-            return MemoRequest(Memo(rows), {"model": model}, QUERY_A, "2026-12-13")
+        def request():
+            return MemoRequest(Memo(rows), {"model": "engine"}, QUERY_A, "2026-12-13")
 
-        old = request("v1")
+        old = request()
         old.dated = False
+        old.note_model("engine", "v1")
         await old.publish(b"{}")
-        fresh = request("v2")
+        rows.versions["engine"] = "v2"
+        fresh = request()
         assert await fresh.load() is None
         await fresh.publish(b'{"new":true}')
-        assert await request("v2").load() == b'{"new":true}'
+        assert await request().load() == b'{"new":true}'
 
     asyncio.run(run())
 
@@ -251,7 +271,8 @@ def test_shadow_finishing_before_publication_cannot_change_answer_key() -> None:
     from dfo_apis.search.runtime.durable_memo import active_request, current
 
     async def comparison():
-        assert current() is None
+        if (request := current()) is not None:
+            request.note_model("shadow", "jev-revision")
 
     async def run():
         rows = Rows()
@@ -261,9 +282,11 @@ def test_shadow_finishing_before_publication_cannot_change_answer_key() -> None:
         try:
             await _detach(comparison())
             assert current() is served
+            served.note_model("served", "gemini-revision")
             await served.publish(b"{}")
         finally:
             active_request.reset(token)
+        assert rows.versions == {"served": "gemini-revision"}
         peer = MemoRequest(Memo(rows), scope, QUERY_A, "2026-12-13")
         assert await peer.load() == b"{}"
 
@@ -294,27 +317,31 @@ def test_mixer_refresh_or_unknown_stamp_never_reuses_previous_answer():
     assert len(rows.writes) == before
 
 
-def test_overlapping_deployments_cannot_relabel_an_old_reading():
+def test_overlapping_resolve_cannot_relabel_an_old_reading():
     async def run():
         rows = Rows()
+        app = Memo(rows)
 
-        def request(pin):
-            return MemoRequest(Memo(rows), {"model": pin}, QUERY_A, "2026-12-13")
+        def request():
+            return MemoRequest(app, {"model": "engine"}, QUERY_A, "2026-12-13")
 
-        seed = request("v1")
+        seed = request()
+        seed.note_model("engine", "v1")
         seed.stage_reading("extract", b"v1")
         await seed.publish(None)
-        slow = request("v1")
+        slow = request()
         assert await slow.reading("extract") == b"v1"
-        fast = request("v2")
+        fast = request()
         assert await fast.load() is None
-        assert await fast.reading("extract") is None
-        fast.stage_reading("extract", b"v2")
-        await fast.publish(b'{"new":true}')
-        await slow.publish(b'{"old":true}')
-        assert await request("v2").reading("extract") == b"v2"
-        assert await request("v2").load() == b'{"new":true}'
-        assert await request("v1").load() == b'{"old":true}'
+        fast.note_model("engine", "v2")
+        await fast.publish(None)
+        assert app.versions == rows.versions == {"engine": "v2"}
+        slow.note_model("engine", "v2")
+        slow.stage_reading("another", b"mixed")
+        await slow.publish(b"{}")
+        assert slow.mixed and slow.versions == {"engine": "v1"}
+        assert len(rows.writes) == 1
+        assert await request().load() is None
 
     asyncio.run(run())
 
@@ -336,6 +363,29 @@ def test_latest_memberships_read_the_pinned_day_even_for_undated_extraction():
         await req.publish(b"{}")
         assert await req.load() == b"{}"
         assert await MemoRequest(Memo(rows), {}, QUERY_A, "2026-12-31").load() is None
+
+    asyncio.run(run())
+
+
+def test_lookup_while_new_revision_is_pending_cannot_restore_previous_version():
+    async def run():
+        rows = Rows()
+        app = Memo(rows)
+
+        def request():
+            return MemoRequest(app, {"model": "engine"}, QUERY_A, "2026-12-13")
+
+        seed = request()
+        seed.note_model("engine", "v1")
+        await seed.publish(b'{"answer":"old"}')
+        observer = request()
+        assert await observer.reading("unused") is None
+        observer.note_model("engine", "v2")
+        assert await request().load() is None
+        assert app.versions == {"engine": "v2"}
+        await observer.publish(None)
+        assert await request().load() is None
+        assert rows.versions == app.versions
 
     asyncio.run(run())
 
@@ -384,7 +434,7 @@ def test_mixer_advance_during_resolve_prevents_publication():
     assert not rows.writes and not cache.stats().entries
 
 
-def test_recovery_preserves_model_isolation_and_rejects_delayed_outage_writes(monkeypatch):
+def test_recovery_rechecks_a_revision_observed_while_postgres_was_down(monkeypatch):
     from dfo_apis.search.runtime import durable_memo
 
     now = 10.0
@@ -395,24 +445,94 @@ def test_recovery_preserves_model_isolation_and_rejects_delayed_outage_writes(mo
         rows = Rows()
         app = Memo(rows)
 
-        def request(pin):
-            return MemoRequest(app, {"model": pin}, QUERY_A, "2026-12-13")
+        def request():
+            return MemoRequest(app, {"model": "engine"}, QUERY_A, "2026-12-13")
 
-        await request("v1").publish(b"{}")
-        assert await request("v1").load() == b"{}"
+        seed = request()
+        seed.note_model("engine", "v1")
+        await seed.publish(b"{}")
+        assert await request().load() == b"{}"
         app.back_off()
-        slow, fast = request("v1"), request("v2")
-        assert await slow.load() is None and slow.unavailable
-        assert await fast.load() is None and fast.unavailable
+        live = request()
+        assert await live.load() is None
+        live.note_model("engine", "v2")
+        await live.publish(None)
         now += 2
-        recovered = request("v2")
-        assert await recovered.load() is None and not recovered.failed
-        await recovered.publish(b'{"new":true}')
-        await slow.publish(b"delayed")
-        await fast.publish(b"delayed")
-        assert len(rows.writes) == 2
-        assert await request("v2").load() == b'{"new":true}'
-        assert await request("v1").load() == b"{}"
+        recovered = request()
+        assert await recovered.load() is None
+        recovered.note_model("engine", "v2")
+        await recovered.publish(None)
+        assert rows.versions == {"engine": "v2"}
+        assert await request().load() is None
+
+    asyncio.run(run())
+
+
+def test_delayed_old_reply_cannot_clear_an_outage_revision_change(monkeypatch):
+    from dfo_apis.search.runtime import durable_memo
+
+    now = 10.0
+    monkeypatch.setattr(durable_memo, "monotonic", lambda: now)
+
+    async def run():
+        nonlocal now
+        app = Memo(Rows())
+
+        def request():
+            return MemoRequest(app, {"model": "engine"}, QUERY_A, "2026-12-13")
+
+        seed = request()
+        seed.note_model("engine", "v1")
+        await seed.publish(b"{}")
+        assert await request().load() == b"{}"
+        app.back_off()
+        slow, fast = request(), request()
+        assert await slow.load() is None
+        assert await fast.load() is None
+        fast.note_model("engine", "v2")
+        slow.note_model("engine", "v1")
+        now += 2
+        recovered = request()
+        assert await recovered.load() is None
+        recovered.note_model("engine", "v2")
+        await recovered.publish(None)
+        assert not app.unconfirmed
+        assert app.versions == {"engine": "v2"}
+        assert await request().load() is None
+
+    asyncio.run(run())
+
+
+def test_outage_observation_invalidates_already_started_resolves(monkeypatch):
+    from dfo_apis.search.runtime import durable_memo
+
+    now = 10.0
+    monkeypatch.setattr(durable_memo, "monotonic", lambda: now)
+
+    async def run():
+        nonlocal now
+        rows = Rows()
+        app = Memo(rows)
+
+        def request():
+            return MemoRequest(app, {"model": "engine"}, QUERY_A, "2026-12-13")
+
+        seed = request()
+        seed.note_model("engine", "v1")
+        seed.stage_reading("extract", b"v1")
+        await seed.publish(None)
+        reader, writer = request(), request()
+        assert await reader.load() is None
+        assert await writer.reading("extract") == b"v1"
+        app.back_off()
+        live = request()
+        assert await live.load() is None
+        live.note_model("engine", "v2")
+        now += 2
+        assert await reader.reading("extract") is None
+        await writer.publish(b"{}")
+        assert not writer.can_share
+        assert len(rows.writes) == 1
 
     asyncio.run(run())
 
@@ -422,7 +542,7 @@ def test_cancelled_lookup_is_not_a_completed_miss():
         started = asyncio.Event()
 
         class Blocked(Rows):
-            async def candidates(self, keys):
+            async def candidates(self, keys, *, models=()):
                 started.set()
                 await asyncio.Event().wait()
 
@@ -440,67 +560,3 @@ def test_cancelled_lookup_is_not_a_completed_miss():
             current_metrics.reset(token)
 
     asyncio.run(run())
-
-
-def test_injected_engine_pin_controls_answers_and_readings():
-    rows = Rows()
-
-    def serve(model, cache):
-        cache.durable = Memo(rows)
-        llm = _SeededLLM(disagreeing=None, store=MemoryExtractionStore(max_bytes=1000000))
-        llm._model = model
-        _run(make_request(QUERY_A), llm=llm, cache=cache)
-        return len(llm.extraction_seeds)
-
-    assert serve("pin-one", ResponseCache()) == 2
-    assert serve("pin-two", ResponseCache()) == 2
-    assert serve("pin-one", ResponseCache()) == 0
-    assert serve("pin-two", ResponseCache()) == 0
-    local = ResponseCache()
-    before = len(rows.writes)
-    assert serve("gemini-flash-lite-latest", local) == 2
-    rows.generation += 1
-    assert serve("gemini-flash-lite-latest", local) == 2
-    assert len(rows.writes) == before
-    assert local.stats().entries == 0
-
-
-def test_injected_client_without_pin_cannot_consume_or_publish_answers():
-    rows = Rows()
-    resolve(rows)
-    before = len(rows.writes)
-    cache = ResponseCache()
-    cache.durable = Memo(rows)
-    client = _SeededLLM(disagreeing=None, store=MemoryExtractionStore(max_bytes=1000000))
-
-    class Wrapper:
-        async def generate_structured(self, **kwargs):
-            return await client.generate_structured(**kwargs)
-
-    for _ in range(2):
-        result = _run(make_request(QUERY_A), llm=Wrapper(), cache=cache)
-        assert not result.query_echo.extract_skipped
-    assert len(client.extraction_seeds) >= 2
-    assert len(rows.writes) == before
-    assert not cache.stats().entries
-
-
-def test_injected_gemini_uses_the_serving_pin_and_thinking_level(monkeypatch):
-    from dfo_apis.search.runtime.config import settings
-
-    monkeypatch.setattr(settings(), "engine_model", "gemini-flash-lite-latest")
-    rows = Rows()
-
-    def serve(level):
-        cache = ResponseCache()
-        cache.durable = Memo(rows)
-        llm = _SeededLLM(disagreeing=None, store=MemoryExtractionStore(max_bytes=1000000))
-        llm._model = "serving-pin"
-        llm._thinking_level = level
-        _run(make_request(QUERY_A), llm=llm, cache=cache)
-        return len(llm.extraction_seeds)
-
-    assert serve("low") == 2
-    assert serve("low") == 0
-    assert serve("high") == 2
-    assert serve("high") == 0

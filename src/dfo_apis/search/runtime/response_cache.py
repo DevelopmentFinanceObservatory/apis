@@ -133,24 +133,6 @@ class ResponseCache:
                 self._hits += 1
             return value
 
-    async def retain_for_recovery(
-        self, key: str, value: bytes, size: int, *, max_age_s: float | None
-    ) -> None:
-        """Keep a fallback under a verified-generation key without joining a healthy flight."""
-        async with self._lock:
-            if key in self._inflight or size > self._max_entry_bytes:
-                return
-            now = time.monotonic()
-            existing = self._store.get(key)
-            if existing is not None:
-                if existing.expires_at > now:
-                    return
-                self._drop_locked(key, existing)
-            # Speculative entries must not evict answers that are usable now.
-            if self._bytes + size <= self._max_bytes:
-                self._set_locked(key, value, size, now, max_age_s)
-                self._store.move_to_end(key, last=False)  # A verified hit earns normal priority.
-
     async def acquire(self, key: str) -> tuple[bytes | None, Lease | None]:
         """Return a live hit, or a leader/follower lease for the miss."""
         async with self._lock:
