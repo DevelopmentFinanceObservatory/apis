@@ -19,6 +19,7 @@ from dfo_apis.search.reading.model_reads.quantity_read import (
     _QUANTITY_SYSTEM_PROMPT,
     QuantityOutput,
 )
+from dfo_apis.search.runtime.clients import spend
 from dfo_apis.search.runtime.clients.llm import LLM
 from search.eval.bank import Bank, BankError, data_reads, neutral, read_key
 from search.eval.bank_cli import fixed_day, offline, staged_inputs
@@ -49,11 +50,13 @@ def test_year_normalisation_preserves_the_query_and_seed() -> None:
 
 def test_model_raw_sample_is_parsed_again_on_replay(tmp_path: Path) -> None:
     def read(bank: Bank) -> tuple[QuantityOutput, dict | None]:
-        return asyncio.run(
-            BankModel(bank).generate_structured(
-                system=_QUANTITY_SYSTEM_PROMPT, prompt="amount", schema=QuantityOutput
+        # The test calls the model client directly, so it is the entry that states the scope.
+        with spend.unmetered():
+            return asyncio.run(
+                BankModel(bank).generate_structured(
+                    system=_QUANTITY_SYSTEM_PROMPT, prompt="amount", schema=QuantityOutput
+                )
             )
-        )
 
     path = tmp_path / "reads.gz"
     recording = Bank(path, recording=True)
@@ -154,7 +157,7 @@ def test_app_round_trip_without_credentials(
         )
         return result.model_dump_json(), usage
 
-    def app(*, llm, generation, rate_cache):
+    def app(*, llm, generation, rate_cache, deps_cell=None):
         graph = FakeGraph()
         skills = Mock(spec=SharedSkillsIndex)
         skills.index = SkillsIndex(
