@@ -1576,6 +1576,13 @@ def test_an_xlsx_over_the_ceiling_answers_too_many_rows_on_route_11(store, tmp_p
     response = rig.client.get(f"/v2/datasets/{rig.dataset}/versions/{cv}/data?format=xlsx")
     assert response.status_code == 422
     assert response.json()["code"] == "too_many_rows"
+    assert response.json()["next"] == [
+        {
+            "tool": "get_data",
+            "method": "GET",
+            "href": f"/v2/datasets/{rig.dataset}/versions/{cv}/data?format=parquet",
+        }
+    ]
     assert "xlsx" not in rig.post().json()["files"]
     # Route 10's body is cached for the version's life, so it keeps the link.
     stored = rig.client.get(f"/v2/datasets/{rig.dataset}/versions/{cv}").json()

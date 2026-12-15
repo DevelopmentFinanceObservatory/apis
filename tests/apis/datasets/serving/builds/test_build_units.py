@@ -90,7 +90,7 @@ class TestVersionId:
 
 
 class TestFiles:
-    def test_an_attempt_writes_the_canonical_parquet_and_csv_under_its_own_names(self):
+    def test_an_attempt_writes_the_canonical_parquet_csv_and_codebook_under_its_own_names(self):
         client = FakeGCSClient()
         objects = GcsNamedObjects(client=client, bucket="working")  # ty: ignore[invalid-argument-type]
 
@@ -111,6 +111,7 @@ class TestFiles:
         assert {f: file.object_name for f, file in files.items()} == {
             "parquet": prefix + "canonical.parquet",
             "csv": prefix + "data.csv",
+            "codes": prefix + "codes.json",
         }
         for file in files.values():
             data = stored[file.object_name]

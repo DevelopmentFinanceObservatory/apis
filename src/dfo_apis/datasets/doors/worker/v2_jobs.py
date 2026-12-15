@@ -60,29 +60,36 @@ or, once expired, the larger of those rows and its dataset's `tree_estimate`, wi
 estimate's requests, since the build rebuilds it. A fixed input with no row, or whose unexpired
 facts record no row count, leaves the tree `uncounted`, which route 8 never runs inline.
 
-`run_file_job` prepares the xlsx or the bundle of a published version (`later_files`), with
-the same progress writes, so the lease renews while it renders. Under one ledger reservation
-of the build charge (`pricing.build`), the one a build of the version had, it reads the
-version's stored Parquet and CSV from the bucket `keeping.file_location` names and writes the
-file, then records it (`later_files.record_later_file`). A bundle of a version one of whose sources is on the
-licence deny-list (`export_files.restricted_sources`) fails with `403
-licence_not_redistributable` before anything is read, an xlsx of too many rows with `422
-too_many_rows`, an xlsx the writer refuses with its v1 code (`later_files.xlsx_refused`), a
-version whose row is gone with `404 dataset_unknown`, and a withdrawn version with the `410` a
-build of it fails with (`publication.job_withdrawal_problem`), read when the job starts and
-again before the file is written and when it is recorded. Any other failure
-leaves the lease to lapse, and the recovery runs the file again.
+`run_file_job` prepares the xlsx or the bundle of a published version (`later_files`) from
+the version's recorded files alone, with the same progress writes, so the lease renews while it
+renders. A job whose version cannot make its file (`v2_versions.can_make`), such as a bundle of a
+version with no codebook, fails with `404 not_found`. A bundle of a version one of whose sources
+is on the licence deny-list (`export_files.restricted_sources`) fails with `403
+licence_not_redistributable` before anything is read. An xlsx of more than
+`later_files.XLSX_MAX_ROWS` rows, counted from the version's facts, or from the Parquet footer
+when they record none, fails with `422 too_many_rows`, its `next` the Parquet file, before
+anything is downloaded, and so does one whose charge (`pricing.xlsx_file`, by the recorded
+Parquet and CSV bytes) is past the ledger's class cap. Under one ledger reservation, the xlsx
+charge or the build charge (`pricing.build`) for a bundle, it reads the version's files from the
+bucket `keeping.file_location` names and writes the file, then records it
+(`later_files.record_later_file`). An xlsx the writer refuses fails with its v1 code
+(`later_files.xlsx_refused`), a version whose row is gone with `404 dataset_unknown`, and a
+withdrawn version with the `410` a build of it fails with (`publication.job_withdrawal_problem`),
+read when the job starts and again before the file is written and when it is recorded. Any
+other failure leaves the lease to lapse, and the recovery runs the file again.
 """
 
 from __future__ import annotations
 
 import logging
 from collections.abc import Mapping, Sequence
+from contextlib import AbstractContextManager
 from dataclasses import dataclass
-from typing import Any, Protocol
+from typing import Any, BinaryIO, Protocol
 
 from dfo_apis.datasets.admission import pricing
 from dfo_apis.datasets.admission.admission import bounded_materialise_slot, sync_estimate
+from dfo_apis.datasets.admission.ledger import CapacityOverCeiling
 from dfo_apis.datasets.analysis.builds.build import (
     InputUnreadable,
     Recorded,
@@ -94,6 +101,7 @@ from dfo_apis.datasets.doors.computed.export_files import restricted_sources
 from dfo_apis.datasets.doors.minting.definition import classify_definition_exception
 from dfo_apis.datasets.identities.adapter import identity_composite
 from dfo_apis.datasets.runtime.timings import phase
+from dfo_apis.datasets.serving.builds import later_files
 from dfo_apis.datasets.serving.builds.build import (
     BuildServices,
     JobProgress,
@@ -107,13 +115,14 @@ from dfo_apis.datasets.serving.builds.engine_query import (
     check_family,
     legacy_build_definition,
 )
-from dfo_apis.datasets.serving.builds.facts import read_entity_fields
 from dfo_apis.datasets.serving.builds.keeping import file_location
 from dfo_apis.datasets.serving.builds.later_files import (
     BundleInputs,
     FileRefused,
     record_later_file,
+    too_many_rows,
     write_later_file,
+    xlsx_rows,
 )
 from dfo_apis.datasets.serving.builds.publication import (
     Publication,
@@ -134,6 +143,8 @@ from dfo_apis.datasets.serving.operations.jobs import (
     JobStore,
 )
 from dfo_apis.datasets.serving.reads.definition_deps import DefinitionDeps
+from dfo_apis.stores.artifacts.named import NamedReads
+from dfo_apis.stores.artifacts.store import Tier
 from dfo_apis.stores.database import v2_versions
 from dfo_apis.stores.database.store import DatasetStore
 from dfo_apis.stores.database.v2_versions import FileFormat
@@ -906,23 +917,43 @@ def run_file_job(
     if version is None or version.dataset_id != job.dataset:
         job_store.fail(job.id, attempt=job.attempt_count, problem=FILE_VERSION_GONE)
         return
+    if not v2_versions.can_make(version.files, kind):
+        job_store.fail(job.id, attempt=job.attempt_count, problem=_cannot_make(version, kind))
+        return
     if kind == "bundle" and (
         listed := restricted_version_sources(services.store, version.version_id)
     ):
         job_store.fail(job.id, attempt=job.attempt_count, problem=licence_problem(listed))
         return
+    files = _StoredFiles(services, version)
+    charge = pricing.build(deps.settings.materialise_build_charge_bytes)
+    if kind == "xlsx":
+        rows = xlsx_rows(version, files)
+        try:
+            if rows > later_files.XLSX_MAX_ROWS:
+                raise FileRefused(too_many_rows(version, rows=rows))
+            try:
+                charge = pricing.xlsx_file(
+                    deps.settings.materialise_build_charge_bytes,
+                    parquet_bytes=version.files["parquet"].bytes,
+                    csv_bytes=version.files["csv"].bytes,
+                    ledger=deps.materialise_ledger,
+                )
+            except CapacityOverCeiling as over:
+                raise FileRefused(too_many_rows(version, rows=rows)) from over
+        except FileRefused as refused:
+            job_store.fail(job.id, attempt=job.attempt_count, problem=refused.problem)
+            return
     progress = JobProgress(job=job, job_store=job_store)
     with (
         progress.writing(),
         bounded_materialise_slot(
             deps.materialise_ledger,
-            charge=pricing.build(deps.settings.materialise_build_charge_bytes),
+            charge=charge,
             wait_seconds=deps.settings.materialise_wait_seconds,
             deadline=deps.deadline,
         ),
     ):
-        parquet = _read(services, version, "parquet")
-        csv_bytes = _read(services, version, "csv")
         inputs = None
         if kind == "bundle":
             definition = deps.spec_reader.read_definition(version.dataset_id)
@@ -932,9 +963,6 @@ def run_file_job(
             inputs = BundleInputs(
                 definition=definition,
                 site_url=services.site_url or PublicSiteSettings().public_site_url,
-                lookup=lambda refs: read_entity_fields(
-                    deps.enrichment, refs, deadline=deps.deadline
-                ),
             )
         try:
             recorded = write_later_file(
@@ -942,8 +970,7 @@ def run_file_job(
                 version,
                 store=services.store,
                 job=job,
-                parquet=parquet,
-                csv_bytes=csv_bytes,
+                files=files,
                 objects=services.objects,
                 inputs=inputs,
             )
@@ -969,12 +996,56 @@ def run_file_job(
         logger.info("Datasets job %r: recorded the %s of %s", job.id, kind, version_id)
 
 
-def _read(services: BuildServices, version: v2_versions.Version, file_format: FileFormat) -> bytes:
-    tier, object_name = file_location(version, file_format)
+def _cannot_make(version: v2_versions.Version, kind: FileKind) -> Mapping[str, object]:
+    """The problem of a file job whose version cannot make its `kind`, such as a bundle of a
+    version kept from a pinned frame, which records no codebook until a build completes it."""
+    return {
+        "status": 404,
+        "code": "not_found",
+        "action": "fix",
+        "detail": f"Version {version.version_id} has no {kind}: it records no "
+        f"{' or '.join(sorted(set(_KIND_INPUTS[kind]) - set(version.files)))}.",
+    }
+
+
+_KIND_INPUTS: Mapping[FileKind, tuple[FileFormat, ...]] = {
+    "xlsx": ("csv",),
+    "bundle": ("csv", "codes"),
+}
+
+
+class _StoredFiles:
+    """`later_files.StoredFiles` of `version`, each file read from the bucket
+    `keeping.file_location` names."""
+
+    def __init__(self, services: BuildServices, version: v2_versions.Version) -> None:
+        self._services = services
+        self._version = version
+
+    def read(self, file_format: FileFormat) -> bytes:
+        return _read(self._services, self._version, file_format)
+
+    def open(self, file_format: FileFormat) -> AbstractContextManager[BinaryIO]:
+        return _open(self._services, self._version, file_format)
+
+
+def _reads(services: BuildServices, tier: Tier) -> NamedReads:
     reads = services.reads.get(tier)
     if reads is None:
         raise RuntimeError(f"the worker has no reads of the {tier} bucket")
-    return reads.read(object_name)
+    return reads
+
+
+def _read(services: BuildServices, version: v2_versions.Version, file_format: FileFormat) -> bytes:
+    tier, object_name = file_location(version, file_format)
+    return _reads(services, tier).read(object_name)
+
+
+def _open(
+    services: BuildServices, version: v2_versions.Version, file_format: FileFormat
+) -> AbstractContextManager[BinaryIO]:
+    tier, object_name = file_location(version, file_format)
+    return _reads(services, tier).open_reader(object_name)
 
 
 def not_buildable_problem(exc: DefinitionNotBuildable) -> dict[str, object]:

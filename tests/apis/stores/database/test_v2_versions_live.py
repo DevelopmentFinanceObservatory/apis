@@ -442,13 +442,24 @@ def test_the_pinned_map_resolves_an_old_cv_only_with_its_dataset(store):
 
 
 @pytest.mark.parametrize(
-    "recorded",
-    [("parquet",), ("parquet", "csv"), ("parquet", "csv", "xlsx", "bundle")],
-    ids=["parquet", "parquet-csv", "every-file"],
+    ("recorded", "makes"),
+    [
+        (("parquet",), ("parquet",)),
+        # A version kept from a pinned frame: no codebook, so no bundle.
+        (("parquet", "csv"), ("parquet", "csv", "xlsx")),
+        (("parquet", "csv", "codes"), ("parquet", "csv", "codes", "xlsx", "bundle")),
+        (
+            ("parquet", "csv", "codes", "xlsx", "bundle"),
+            ("parquet", "csv", "codes", "xlsx", "bundle"),
+        ),
+    ],
+    ids=["parquet", "parquet-csv", "build", "every-file"],
 )
-def test_can_make_sql_answers_as_can_make(store, recorded: tuple[v2.FileFormat, ...]):
+def test_can_make_sql_answers_as_can_make(
+    store, recorded: tuple[v2.FileFormat, ...], makes: tuple[v2.FileFormat, ...]
+):
     files = {kind: {"object": kind, "bytes": 1, "sha256": "0"} for kind in recorded}
-    formats: tuple[v2.FileFormat, ...] = ("parquet", "csv", "xlsx", "bundle")
+    formats: tuple[v2.FileFormat, ...] = ("parquet", "csv", "codes", "xlsx", "bundle")
     with store.transaction() as tx:
         made = {
             kind: tx.fetch_one(
@@ -461,9 +472,7 @@ def test_can_make_sql_answers_as_can_make(store, recorded: tuple[v2.FileFormat, 
     assert {kind: row and row["made"] for kind, row in made.items()} == {
         kind: v2.can_make(files, kind) for kind in formats
     }
-    assert [kind for kind in formats if v2.can_make(files, kind)] == (
-        ["parquet"] if recorded == ("parquet",) else list(formats)
-    )
+    assert tuple(kind for kind in formats if v2.can_make(files, kind)) == makes
 
 
 @pytest.fixture
