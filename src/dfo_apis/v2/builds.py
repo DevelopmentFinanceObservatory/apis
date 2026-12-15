@@ -404,14 +404,14 @@ def _stored_state(
                     next_requests=[DEFINITION_POST],
                 )
             return named
-        dataset = v2_versions.get_dataset(tx, dataset_id)
-        if dataset is None or dataset.latest_version is None:
+        head = v2_versions.get_head(tx, dataset_id)
+        if head is None or head.dataset.latest_version is None:
             return None
-        latest = v2_versions.get_version(tx, dataset.latest_version)
+        latest = v2_versions.get_version(tx, head.dataset.latest_version)
         if latest is None:
             return None
         if (
-            dataset_stale_reason(tx, dataset, serving=serving, now=v2_versions.database_now(tx))
+            dataset_stale_reason(tx, head, serving=serving, now=v2_versions.database_now(tx))
             is not None
         ):
             return None

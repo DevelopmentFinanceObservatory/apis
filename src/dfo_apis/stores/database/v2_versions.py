@@ -73,7 +73,7 @@ class Dataset:
     when the release that build read under read the graph, and `head_read_at`, when the build
     began reading its sources. `checked_at` is `head_read_at`. The four are `None` until a
     build moves the head. `head_sources_read_at` is the `head_read_at` of the observation whose
-    source revisions `head_source` stores (`head_sources`). It differs from `head_read_at` when a
+    source revisions `head_source` stores (`get_head`). It differs from `head_read_at` when a
     writer moved the head without recording them."""
 
     dataset_id: str
@@ -244,7 +244,7 @@ def observe_head(
 ) -> bool:
     """Record that a build read `observation` and the source revisions `sources`, and found
     `version_id`. The dataset's head moves to the version, with the observation and with
-    `sources` in place of any recorded before (`head_sources`), when the dataset has no head,
+    `sources` in place of any recorded before (`get_head`), when the dataset has no head,
     when the observation is later than the head's, or when it equals the head's and names the
     same version. Return whether it moved. An older observation, such as a slower attempt
     publishing late, leaves the head as it was. A move sets the dataset's `checked_at` to the
@@ -292,18 +292,37 @@ def observe_head(
     return True
 
 
-def head_sources(tx: Transaction, dataset: Dataset) -> list[VersionSource] | None:
-    """The source revisions the observation that established `dataset`'s head read, by
-    source, or `None` when no observation recorded them: the dataset has no head, or a writer
-    that records none moved it (`Dataset.head_sources_read_at`)."""
-    if dataset.head_read_at is None or dataset.head_sources_read_at != dataset.head_read_at:
-        return None
-    rows = tx.fetch_all(
-        "SELECT source, revision, known_by FROM datasets.head_source "
-        "WHERE dataset_id = %s ORDER BY source",
-        (dataset.dataset_id,),
+@dataclass(frozen=True)
+class Head:
+    """A dataset row and the source revisions the observation that established its head read,
+    by source, read in one statement (`get_head`), so the sources belong to the head the row
+    names. `sources` is `None` when no observation recorded them: the dataset has no head, or a
+    writer that records none moved it (`Dataset.head_sources_read_at`)."""
+
+    dataset: Dataset
+    sources: tuple[VersionSource, ...] | None
+
+
+def get_head(tx: Transaction, dataset_id: str) -> Head | None:
+    """The dataset row with its head's source revisions (`Head`), or `None` when there is no
+    row. One statement reads both, so under READ COMMITTED a publication that commits between
+    a caller's statements cannot pair this head with another observation's sources."""
+    row = tx.fetch_one(
+        f"SELECT {_DATASET_COLUMNS}, (SELECT coalesce(jsonb_agg(jsonb_build_object("
+        "'source', s.source, 'revision', s.revision, 'known_by', s.known_by) "
+        "ORDER BY s.source), '[]'::jsonb) FROM datasets.head_source s "
+        "WHERE s.dataset_id = d.dataset_id) AS sources "
+        "FROM datasets.v2_dataset d WHERE d.dataset_id = %s",
+        (dataset_id,),
     )
-    return [VersionSource(**cast("dict[str, Any]", row)) for row in rows]
+    if row is None:
+        return None
+    fields = cast("dict[str, Any]", dict(row))
+    recorded = cast("list[dict[str, Any]]", fields.pop("sources"))
+    dataset = Dataset(**fields)
+    if dataset.head_read_at is None or dataset.head_sources_read_at != dataset.head_read_at:
+        return Head(dataset=dataset, sources=None)
+    return Head(dataset=dataset, sources=tuple(VersionSource(**source) for source in recorded))
 
 
 def clear_stale(tx: Transaction, *, dataset_id: str, read_at: datetime) -> bool:
