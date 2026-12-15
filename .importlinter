@@ -701,7 +701,7 @@ layers =
     coverage | resolved_facts | scope | spec_id | trace
 
 [importlinter:contract:search-models-terms-layers]
-name = Search models.terms: definition, entity on top, base, role_kinds, vocab at the bottom
+name = Search models.terms: definition, entity on top, base, dataset_ref, role_kinds, vocab at the bottom
 type = layers
 containers = dfo_apis.search.models.terms
 exhaustive = True
@@ -709,7 +709,7 @@ layers =
     definition | entity
     identity | scope_window | statvar
     grammar
-    base | role_kinds | vocab
+    base | dataset_ref | role_kinds | vocab
 
 [importlinter:contract:search-reading-layers]
 name = Search reading: frame on top, interpretation, words at the bottom
