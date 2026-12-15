@@ -693,6 +693,22 @@ def test_anonymous_background_is_unauthenticated_and_signed_in_background_answer
     assert signed_in.status_code == 202
     assert signed_in.json()["status"] == "queued"
     assert "preference-applied" not in signed_in.headers
+    assert rig.tasks.queues == ["background"]
+
+
+def test_a_foreground_request_joining_a_queued_background_build_moves_it_to_the_default_queue(
+    store, tmp_path
+):
+    """The joined build stays queued for the worker, inline budget or not."""
+    rig = _rig(store, tmp_path)
+    background = rig.post("?priority=background", headers=_SIGNED_IN)
+
+    joined = rig.post(headers={**_FIRST_PARTY, "Prefer": "wait=0"})
+
+    assert joined.status_code == 202, joined.text
+    assert (joined.json()["id"], joined.json()["status"]) == (background.json()["id"], "queued")
+    assert rig.tasks.queues == ["background", "default"]
+    assert [count for _id, count in rig.tasks.enqueued] == [0, 1]
 
 
 def test_an_anonymous_build_meets_the_kept_slot_and_a_signed_in_one_takes_it(store, tmp_path):

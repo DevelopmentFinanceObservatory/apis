@@ -457,6 +457,7 @@ async def open_deps(
             task_settings = TaskClientSettings.from_env()
             live_task_client = build_live_task_client(
                 queue=task_settings.tasks_queue,
+                background_queue=task_settings.tasks_background_queue,
                 worker_url=task_settings.worker_url,
                 worker_invoker_service_account=task_settings.worker_invoker_service_account,
             )

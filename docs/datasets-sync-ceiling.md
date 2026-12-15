@@ -269,6 +269,12 @@ to verify, and `DFO_TASKS_QUEUE` to schedule its retries, with the queue's enque
 `DATASETS_SDMX_BASE_URL` the API doors read, since it materialises through the same
 `current.serve_current` entry point the synchronous doors call.
 
+`DFO_TASKS_BACKGROUND_QUEUE` is optional on the API, the worker and the `recover` maintenance
+job. It names a second queue, with `max_concurrent_dispatches = 1`, that takes the tasks of v2
+builds asked at `priority=background` (`dispatch.job_queue`), so they run one at a time. File
+jobs, foreground builds and a queued background build that a foreground request joins and
+raises stay on `DFO_TASKS_QUEUE`. Unset, every task goes to `DFO_TASKS_QUEUE`.
+
 ## The mid-fetch and post-fetch backstop
 
 The worker, and every synchronous door, passes an explicit `ceiling` to each

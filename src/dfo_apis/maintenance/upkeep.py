@@ -179,6 +179,7 @@ def recover_command() -> int:
         return 1
     task_client = build_live_task_client(
         queue=settings.tasks_queue,
+        background_queue=settings.tasks_background_queue,
         worker_url=settings.worker_url,
         worker_invoker_service_account=settings.worker_invoker_service_account,
     )

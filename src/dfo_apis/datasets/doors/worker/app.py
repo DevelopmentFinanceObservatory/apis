@@ -266,7 +266,8 @@ class WorkerSettings(BaseSettings):
     """No-safe-default env this module reads on its own, independent of
     `DatasetsSettings.from_env()`. `DFO_TASKS_QUEUE` is optional: with it the worker schedules
     a transient failure's retry as a new task on that queue, and without it the queue's own
-    backoff retries the delivery.
+    backoff retries the delivery. `DFO_TASKS_BACKGROUND_QUEUE`, also optional, is the queue
+    the worker's dispatch of a background build goes to (`dispatch.job_queue`).
     """
 
     model_config = SettingsConfigDict()
@@ -276,6 +277,9 @@ class WorkerSettings(BaseSettings):
         min_length=1, validation_alias="DFO_WORKER_INVOKER_SERVICE_ACCOUNT"
     )
     tasks_queue: str | None = Field(default=None, min_length=1, validation_alias="DFO_TASKS_QUEUE")
+    tasks_background_queue: str | None = Field(
+        default=None, min_length=1, validation_alias="DFO_TASKS_BACKGROUND_QUEUE"
+    )
 
     @classmethod
     def from_env(cls) -> WorkerSettings:
@@ -286,11 +290,15 @@ class WorkerSettings(BaseSettings):
 
 
 class RetryQueueSettings(BaseSettings):
-    """`DFO_TASKS_QUEUE` alone, for a worker whose URL and invoker account were injected."""
+    """`DFO_TASKS_QUEUE` and `DFO_TASKS_BACKGROUND_QUEUE` alone, for a worker whose URL and
+    invoker account were injected."""
 
     model_config = SettingsConfigDict()
 
     tasks_queue: str | None = Field(default=None, min_length=1, validation_alias="DFO_TASKS_QUEUE")
+    tasks_background_queue: str | None = Field(
+        default=None, min_length=1, validation_alias="DFO_TASKS_BACKGROUND_QUEUE"
+    )
 
     @classmethod
     def from_env(cls) -> RetryQueueSettings:
@@ -386,7 +394,8 @@ def build_worker_app(
     missing or unloadable `ORIGIN_CATALOGUE_URI` fails construction. `release` defaults to the
     process-wide graph release service, so an unset `GRAPH_RELEASE_URI` or an unreadable release
     fails construction. `retry_client` schedules a transient failure's next run; when omitted, a
-    lifespan that builds live dependencies builds one on `DFO_TASKS_QUEUE` if it is set, and
+    lifespan that builds live dependencies builds one on `DFO_TASKS_QUEUE`, with
+    `DFO_TASKS_BACKGROUND_QUEUE` as its background queue, if it is set, and
     otherwise transient failures answer 503. Injected `deps` serve every run as given. Deps the
     lifespan builds take the code index each run reads under its bindings, since it can change
     between runs. The lifespan reads it once under the served release, so a missing or malformed
@@ -483,19 +492,20 @@ def build_worker_app(
                     if _retry_client is None:
                         # With the URL and invoker injected, only the optional queue is read
                         # from the environment, so the required pair is never demanded.
-                        tasks_queue = (
-                            worker_settings.tasks_queue
+                        queues = (
+                            worker_settings
                             if worker_settings is not None
-                            else RetryQueueSettings.from_env().tasks_queue
+                            else RetryQueueSettings.from_env()
                         )
-                        if tasks_queue is None:
+                        if queues.tasks_queue is None:
                             logger.warning(
                                 "Datasets worker: DFO_TASKS_QUEUE is unset, so a transient "
                                 "failure waits for the queue's own retry backoff"
                             )
                         else:
                             live_retry_client = build_live_task_client(
-                                queue=tasks_queue,
+                                queue=queues.tasks_queue,
+                                background_queue=queues.tasks_background_queue,
                                 worker_url=_worker_url,
                                 worker_invoker_service_account=_worker_invoker_service_account,
                             )

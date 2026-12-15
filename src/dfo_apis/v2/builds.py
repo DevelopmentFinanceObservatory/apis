@@ -33,7 +33,8 @@
    that joins a live job is never refused by that cap. A new inline job starts its build in
    a thread, under a copy of the request's context with the release and catalogue bound, as the
    worker binds them (`doors.worker.v2_jobs.run_build_job`, which writes progress under
-   `JobProgress.writing`). A new worker job is dispatched, and a joined one goes through its
+   `JobProgress.writing`). A new worker job is dispatched, and so is a queued background build
+   a foreground request raised to the default queue. Any other joined job goes through its
    recovery.
 
 The route then waits on the job (`jobs.wait_for_job`) unless the request has
@@ -262,7 +263,9 @@ def _job_for(
                 detail=f"A caller may have {exc.limit} queued builds.",
                 retry_after=60,
             ) from None
-        if inserted and inline:
+        # A build this call raised from `background` (`create_or_join`) is still queued, and
+        # goes to the worker on the default queue.
+        if inserted and inline and job.state == "running":
             _start_inline(runtime, job)
             slot = False
             return job

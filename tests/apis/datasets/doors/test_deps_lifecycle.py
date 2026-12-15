@@ -272,6 +272,33 @@ def test_live_clients_take_the_sdmx_timeout_and_searchs_graph_cache_sizes(
     }
 
 
+@pytest.mark.parametrize(
+    "background_queue", ["projects/p/locations/l/queues/background", None], ids=["set", "unset"]
+)
+def test_the_task_client_takes_the_background_queue_when_it_is_set(
+    pool: _RecordingPool, monkeypatch: pytest.MonkeyPatch, background_queue: str | None
+) -> None:
+    built: list[dict[str, object]] = []
+
+    def build(**kwargs: object) -> _RecordingTaskClient:
+        built.append(kwargs)
+        return _RecordingTaskClient()
+
+    if background_queue is None:
+        monkeypatch.delenv("DFO_TASKS_BACKGROUND_QUEUE", raising=False)
+    else:
+        monkeypatch.setenv("DFO_TASKS_BACKGROUND_QUEUE", background_queue)
+    monkeypatch.setattr(deps_module, "build_live_task_client", build)
+
+    _open_and_close(_overrides(**_every_store_injected()))
+
+    [kwargs] = built
+    assert (kwargs["queue"], kwargs["background_queue"]) == (
+        _SETTINGS_ENV["DFO_TASKS_QUEUE"],
+        background_queue,
+    )
+
+
 def test_the_live_clients_built_here_are_closed_and_injected_ones_are_not(
     pool: _RecordingPool,
 ) -> None:

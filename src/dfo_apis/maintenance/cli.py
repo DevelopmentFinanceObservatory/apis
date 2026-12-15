@@ -60,8 +60,10 @@ its files copied to the pinned bucket and `kept_at` set, up to `keeping.RECOVER_
 run. A version whose working object has gone ends its `hold` rows. It then recovers up to
 `dispatch.RECOVER_JOBS_BATCH` v2 jobs (`dispatch.recover_jobs`): a job whose lease lapsed is settled
 and dispatched again to the worker queue, and a queued job whose task create was lost or that was
-never claimed is dispatched again. v1 operations are left alone. It reads the worker queue from
-`DFO_TASKS_QUEUE`, `DFO_WORKER_URL` and `DFO_WORKER_INVOKER_SERVICE_ACCOUNT`. It writes one
+never claimed is dispatched again, on the queue `dispatch.job_queue` names. v1 operations are
+left alone. It reads the worker queue from `DFO_TASKS_QUEUE`, `DFO_WORKER_URL` and
+`DFO_WORKER_INVOKER_SERVICE_ACCOUNT`, and the background queue from the optional
+`DFO_TASKS_BACKGROUND_QUEUE`. It writes one
 `datasets_recovered` line with the finished, expired and failed keeps and the dispatched, failed
 and undispatched jobs, and exits 1 when a keep failed again or a job's task create failed. No
 Cloud Scheduler job runs it.

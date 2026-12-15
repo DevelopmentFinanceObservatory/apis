@@ -6,6 +6,7 @@ import json
 import time
 from datetime import UTC, datetime, timedelta
 
+import pytest
 from google.api_core.exceptions import AlreadyExists
 
 from dfo_apis.datasets.serving.operations.dispatch import ENQUEUE_RECOVERY_SECONDS, dispatch_if_due
@@ -137,3 +138,33 @@ def test_a_recovered_create_answered_already_exists_is_recorded() -> None:
 
     assert again.dispatched_at == now_box["t"]
     assert list(cloud_tasks.tasks) == [f"{_QUEUE}/tasks/{operation.id}-0"]
+
+
+@pytest.mark.parametrize(
+    ("background_queue", "expected"),
+    [
+        pytest.param(f"{_QUEUE}-background", f"{_QUEUE}-background", id="set"),
+        pytest.param(None, _QUEUE, id="unset"),
+    ],
+)
+def test_a_background_task_takes_the_background_queue_and_a_retry_the_default(
+    background_queue: str | None, expected: str
+) -> None:
+    cloud_tasks = _DedupingCloudTasks()
+    client = LiveTaskClient(
+        client=cloud_tasks,
+        queue=_QUEUE,
+        background_queue=background_queue,
+        worker_url="https://worker.example.org/",
+        worker_invoker_service_account="invoker@example.iam.gserviceaccount.com",
+    )
+
+    client.enqueue(operation_id="job_a", submission_count=0, queue="background")
+    client.enqueue(operation_id="job_b", submission_count=0)
+    client.enqueue_retry(operation_id="op_c", submission_count=0, generation=1, delay_seconds=60)
+
+    assert list(cloud_tasks.tasks) == [
+        f"{expected}/tasks/job_a-0",
+        f"{_QUEUE}/tasks/job_b-0",
+        f"{_QUEUE}/tasks/op_c-0-retry1",
+    ]
