@@ -921,3 +921,17 @@ def test_what_the_sentence_leaves_out_gets_a_token_past_the_sentence() -> None:
         ("measure", "amount"),
     }
     assert "sums_components" in {w["code"] for w in part["warnings"]}
+
+
+@pytest.mark.parametrize(("case", "group"), [("mls-011", "GroupOfSeven"), ("crs-005", None)])
+def test_words_naming_a_groups_members_name_the_group(case: str, group: str | None) -> None:
+    """Words naming "the 7 Group of Seven members" are a token for the group, or a token with no
+    node when the graph has none for the group, and each member has its own token past the
+    sentence."""
+    response = dict(PANEL)[case]
+    (token,) = [t for t in response.sentence_plan or [] if len(t.entity_refs) > 1]
+    (part,) = project(response, context=CONTEXT)["parts"]
+    (heading,) = [t for t in part["tokens"] if t["text"] == token.text]
+    assert heading.get("node") == group
+    members = [t["node"] for t in part["tokens"] if "segment" not in t and t["kind"] == "provider"]
+    assert members == token.entity_refs

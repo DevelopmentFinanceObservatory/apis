@@ -147,7 +147,6 @@
     {
      "about": "where:",
      "kind": "recipient",
-     "node": "country/AFG",
      "origin": "asked",
      "segment": "heading",
      "text": "the 44 Least Developed Countries"
@@ -211,6 +210,12 @@
      "kind": "text",
      "segment": "byline",
      "text": "."
+    },
+    {
+     "kind": "recipient",
+     "node": "country/AFG",
+     "origin": "asked",
+     "text": "Afghanistan"
     },
     {
      "kind": "recipient",

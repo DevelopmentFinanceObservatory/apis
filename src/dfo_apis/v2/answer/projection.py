@@ -427,7 +427,7 @@ def _tokens(
         origin = "assumed" if ref and ref in assumed else "asked"
         if kind == "source" and reported:
             origin = "provider_reported"
-        node = totals.get(refs[0], refs[0]) if refs else None
+        node = _entity_node(refs, totals, (res.get("entity_groups") or {}).get(tok.get("role")))
         if node is None and kind in _FACET_AXES:
             node = (by_axis.get(_FACET_AXES[kind]) or {}).get("ref")
         if node is None and kind == "measure":
@@ -460,10 +460,28 @@ def _tokens(
     return out
 
 
+def _entity_node(
+    refs: Sequence[str], totals: Mapping[str, str], group: Mapping[str, Any] | None
+) -> str | None:
+    """The node of a token whose words name the entities `refs`: the entity's node, or the
+    published total of the group it is. Words that name a group's members ("the 7 Group of
+    Seven members") name the group, so their token has the group's total, else the group's
+    node, else none when the graph has no node for the group; each member then gets a token
+    past the sentence. `group` is the group of the token's role."""
+    if not refs:
+        return None
+    if refs[0] in totals:
+        return totals[refs[0]]
+    if len(refs) > 1 and isinstance(group, Mapping):
+        return group.get("total") or group.get("ref")
+    return refs[0]
+
+
 def _unstated(res: Mapping[str, Any], named: set[str], reported: bool) -> list[dict[str, Any]]:
     """A token past the sentence, with no segment, for each entity, group, facet and the
     measure the part resolved whose node no sentence token holds: a token names one node, so
-    the second and later members of a set its words name each get one here. Its text is the
+    the members of a group and the second and later members of a set its words name each get
+    one here. Its text is the
     node's label. A facet's origin follows its basis: a facet the question bound is asked,
     one DFO chose is assumed."""
     out: list[dict[str, Any]] = []
