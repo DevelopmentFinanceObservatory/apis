@@ -386,6 +386,15 @@ class CacheScope:
         self.active = self._local
         self.durable: MemoRequest | None = None
         durable = cache.durable if cache is not None and request.input.kind == "raw_text" else None
+        engine_model = config.settings().engine_model
+        if durable is not None and llm is not None:
+            # Injected clients may serve a different pin from the process default.
+            pin = getattr(llm, "model_name", None)
+            if isinstance(pin, str) and pin.strip():
+                engine_model = pin
+            else:
+                self.active = self._local = False
+                durable = None
         self._build_commit = build_commit
         self._bundle = trailing
         # The bound build's refused places, which the key's `dfo_data_tools.indexes.origin_catalogue` names.
@@ -401,11 +410,7 @@ class CacheScope:
                 build_commit=build_commit,
                 binder=binder.name,
                 model=binder.model,
-                engine_model=(
-                    llm.model_name
-                    if durable is not None and isinstance(llm, LLM)
-                    else config.settings().engine_model
-                ),
+                engine_model=engine_model,
                 move_decision_model=config.settings().move_decision_model,
                 seed=seed,
                 today=today,

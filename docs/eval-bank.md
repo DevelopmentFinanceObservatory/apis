@@ -120,7 +120,8 @@ hit, miss, and fault counts and require a lookup p95 below 20 ms. Compare
 release changes with changes in content and the hit rate.
 
 Use pinned model names for the engine, decision model, binder and Studio router.
-Search keys answers and extraction readings by the configured names. A new
+Search keys answers and extraction readings by the configured names.
+An injected client must expose its pin as `model_name` to participate. A new
 pin starts cold. A rollback can reuse unexpired entries for the old pin if
 the other inputs still match. Search skips durable reuse for explicit
 `latest` and `-latest` aliases. It does not track model identifiers in provider

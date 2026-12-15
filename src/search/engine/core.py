@@ -877,6 +877,13 @@ async def _resolve_pipeline_events(
     # The cache key includes the resolved candidate cap and PAC setting. A transport that
     # streams trailing events stores the events from `response` to `done`, since the
     # response event lacks the trailing ones.
+    if (
+        extract_llm is not None
+        and response_cache is not None
+        and response_cache.durable is not None
+    ):
+        # A parser override is outside the serving client's pinned scope.
+        response_cache = None
     scope = CacheScope(
         response_cache,
         llm=llm,

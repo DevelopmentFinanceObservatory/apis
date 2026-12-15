@@ -114,6 +114,14 @@ def test_purge_invalidates_local_layers() -> None:
     assert rows.writes[-1]["generation"] == 2
 
 
+@pytest.fixture
+def pinned_recording(monkeypatch):
+    from tests.fixtures import FakeLLM
+
+    monkeypatch.setattr(FakeLLM, "model_name", "fixture-model", raising=False)
+
+
+@pytest.mark.usefixtures("pinned_recording")
 def test_cut_read_cannot_publish_an_answer(monkeypatch: pytest.MonkeyPatch) -> None:
     from tests.apis.search.test_response_cache_e2e import _buffered, _cut_withheld_re_read
 
@@ -126,6 +134,7 @@ def test_cut_read_cannot_publish_an_answer(monkeypatch: pytest.MonkeyPatch) -> N
     assert not any(w["kind"] == "answer" for w in rows.writes)
 
 
+@pytest.mark.usefixtures("pinned_recording")
 def test_stream_replays_only_after_done() -> None:
     from dfo_apis.search.models.doors.request import ResolveOptions
     from tests.apis.search.support._harness import member_walk_reader, offline_events
@@ -454,3 +463,23 @@ def test_injected_engine_pin_controls_answers_and_readings():
     assert serve("gemini-flash-lite-latest", local) == 2
     assert len(rows.writes) == before
     assert local.stats().entries == 0
+
+
+def test_injected_client_without_pin_cannot_consume_or_publish_answers():
+    rows = Rows()
+    resolve(rows)
+    before = len(rows.writes)
+    cache = ResponseCache()
+    cache.durable = Memo(rows)
+    client = _SeededLLM(disagreeing=None, store=MemoryExtractionStore(max_bytes=1000000))
+
+    class Wrapper:
+        async def generate_structured(self, **kwargs):
+            return await client.generate_structured(**kwargs)
+
+    for _ in range(2):
+        result = _run(make_request(QUERY_A), llm=Wrapper(), cache=cache)
+        assert not result.query_echo.extract_skipped
+    assert len(client.extraction_seeds) >= 2
+    assert len(rows.writes) == before
+    assert not cache.stats().entries
