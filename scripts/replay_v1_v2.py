@@ -1103,11 +1103,15 @@ KEY_KINDS = frozenset(
         "dataset",
         "scope",
         "code",
+        "served",
+        "asked",
     }
 )
 """The kinds of a surface key, `kind:id`: a graph node, a source option by its node, an
 assumption, departure, warning or refusal by its code, a candidate or alternative dataset by
-its id, an active scope option as `scope:axis:label`, and a publisher code by its text."""
+its id, an active scope option as `scope:axis:label`, a publisher code by its text, and the
+years a part serves as `served:from-to`, or as `asked:from-to` where they read as the years
+asked."""
 
 Keys = tuple[list[str], list[str]]
 
@@ -1250,6 +1254,63 @@ def _group_total_keys(a: Mapping[str, Any], b: Mapping[str, Any]) -> Keys:
     return [], ["warning:group_total_differs"]
 
 
+_COMPONENT_FLAGS = ("sums_components", "splices_components")
+
+
+def _component_warning_keys(a: Mapping[str, Any], b: Mapping[str, Any]) -> Keys:
+    """Each component warning v2 states whose flag v1's `stat_vars` sets:
+    `sums_components` and `splices_components`. A code one side states alone gives no key."""
+    flags = _resolved_of(a).get("stat_vars") or {}
+    stated = {w.get("code") for w in b.get("warnings") or []}
+    return [], [f"warning:{c}" for c in _COMPONENT_FLAGS if flags.get(c) is True and c in stated]
+
+
+def _requested_window(part: Mapping[str, Any]) -> Mapping[str, Any]:
+    """The v1 part's record of the years asked (`entry.identity.requested_window`)."""
+    return ((part.get("entry") or {}).get("identity") or {}).get("requested_window") or {}
+
+
+def _served_span(part: Mapping[str, Any]) -> tuple[int, int] | None:
+    """The years an exact v2 coverage serves, `(from, to)`; None for any other coverage."""
+    coverage = part.get("coverage") or {}
+    start, end = coverage.get("from"), coverage.get("to")
+    if coverage.get("kind") != "exact" or not isinstance(start, int) or not isinstance(end, int):
+        return None
+    return start, end
+
+
+def _served_year_keys(a: Mapping[str, Any], b: Mapping[str, Any]) -> Keys:
+    """The years an exact v2 coverage serves, where v1's exact coverage states no window
+    because the question asked no years (no requested window, or `all`) and the years are
+    v1's data date range."""
+    span = _served_span(b)
+    res = _resolved_of(a)
+    coverage = res.get("coverage") or {}
+    dates = (res.get("stat_vars") or {}).get("data_date_range") or {}
+    if (
+        span is None
+        or coverage.get("kind") != "exact"
+        or coverage.get("window")
+        or _requested_window(a).get("kind", "all") != "all"
+        or (_year_of(dates.get("start")), _year_of(dates.get("end"))) != span
+    ):
+        return [], []
+    return [], [f"served:{span[0]}-{span[1]}"]
+
+
+def _open_range_keys(a: Mapping[str, Any], b: Mapping[str, Any]) -> Keys:
+    """The years an exact v2 coverage serves, read as the years asked, where v1's requested
+    window is a range open at one end and every served year lies inside it."""
+    span = _served_span(b)
+    window = _requested_window(a)
+    start, end = window.get("start_year"), window.get("end_year")
+    if span is None or window.get("kind") != "range" or (start is None) == (end is None):
+        return [], []
+    if (start is not None and span[0] < start) or (end is not None and span[1] > end):
+        return [], []
+    return [], [f"asked:{span[0]}-{span[1]}"]
+
+
 def _slot_node_keys(a: Mapping[str, Any], b: Mapping[str, Any]) -> Keys:
     """The node of each v2 slot name: the value a constraint slot binds, which v1 serves by
     route 6."""
@@ -1275,6 +1336,9 @@ KEY_RELATIONS: dict[str, Callable[[Mapping[str, Any], Mapping[str, Any]], Keys]]
     "group_total_differs": _group_total_keys,
     "slot_nodes": _slot_node_keys,
     "readings": _readings_offered_keys,
+    "component_warnings": _component_warning_keys,
+    "served_years": _served_year_keys,
+    "open_range_asked": _open_range_keys,
 }
 """The relations a surface entry can name: from one v1 part and its v2 part, the concrete
 keys a consumer surface may offer only on the v1 side and only on the v2 side. A relation
