@@ -1,6 +1,6 @@
 # Step 5 · The answer projection and the five-event stream
 
-Claimed by Jorge Rivera with Claude Code on 14 December 2026. Status **pull requests open**. Every piece is a ready-for-review pull request into its repository's step 4 stack, and merges into `v2` after step 4's gate passes. The step 5 gate runs on the v2 environment and has not been read. Gates remain ordered.
+Jorge Rivera claimed implementation with Claude Code on 14 December 2026 and the step 5 review with Codex on 15 December 2026. **Review in progress.** The review covers the 17 open pull requests below. Implementation is on hold after two offline comparisons found differences outside the approved list. The step 5 gate has yet to run on the v2 environment and follows the step 4 gate.
 
 ## Brief
 
