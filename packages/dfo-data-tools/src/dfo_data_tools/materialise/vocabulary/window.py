@@ -29,6 +29,10 @@ class RequestedWindow:
     `pinned_year` is, for a `latest` window, the year the read serves in place of the year
     the coverage index elects (`served_rows.family_latest_year`): the year a recorded
     version served, which a rebuild of it reads again. None elects as usual.
+
+    `pinned_period` is, beside `pinned_year`, the period of that year the recorded version
+    served (`2024-01`), which the read serves in place of the year's newest period while a
+    row has it (`latest_period`). None serves the year's newest period.
     """
 
     kind: Literal["all", "latest", "range"]
@@ -37,6 +41,7 @@ class RequestedWindow:
     end_unstated: bool = False
     include: frozenset[str] = frozenset()
     pinned_year: int | None = None
+    pinned_period: str | None = None
 
 
 def current_year() -> int:
@@ -97,13 +102,17 @@ def leading_year(time_period: str | None) -> int | None:
         return None
 
 
-def latest_period(periods: Iterable[str | None], *, year: int | None = None) -> str | None:
+def latest_period(
+    periods: Iterable[str | None], *, year: int | None = None, pinned: str | None = None
+) -> str | None:
     """The period a `latest` window serves for one `StatVar` that elected no year. It is the
     newest of `periods`, the greatest leading year and, within that year, the greatest period
     string, which orders zero-padded `YYYY`, `YYYY-MM` and `YYYY-MM-DD` chronologically. Null
     periods and periods without a leading year are skipped. None when none is left. With
     `year`, the newest of the periods whose leading year it is: the period a `StatVar` that
-    elected `year` serves (`LatestYear`).
+    elected `year` serves (`LatestYear`). With `year` and `pinned`, a period of `year` a
+    rebuild pins (`RequestedWindow.pinned_period`), `pinned` itself when it is among
+    `periods`, so a newer period of the same year does not displace it.
 
     A `StatVar` serves its one period on every read, place-keyed and role-bearing alike, and
     only from groups with a row in that period. A Datasets
@@ -116,6 +125,8 @@ def latest_period(periods: Iterable[str | None], *, year: int | None = None) -> 
             continue
         if year is not None and leading != year:
             continue
+        if year is not None and period == pinned:
+            return period
         if newest is None or (leading, period) > newest:
             newest = (leading, period)
     return newest[1] if newest is not None else None

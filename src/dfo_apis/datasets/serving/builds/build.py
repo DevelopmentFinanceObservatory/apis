@@ -494,22 +494,33 @@ def under_recorded_periods(
     """`requests` as a rebuild of a recorded version reads them: a `latest` request whose
     `StatVar` the version recorded a year for (`resolved_periods`, as `build_and_publish`
     writes it) pins that year (`RequestedWindow.pinned_year`), the year its rows had, else the
-    year the index elected, in place of the year the index elects today. Every other request,
-    and every request of a version that recorded no periods, stays as it is."""
+    year the index elected, in place of the year the index elects today, and the exact period
+    its rows had in that year (`RequestedWindow.pinned_period`, from `served_period`), so a
+    newer month of the same year does not displace it. Every other request, and every request
+    of a version that recorded no periods, stays as it is."""
     recorded = resolved_periods.get("latest_years") if resolved_periods is not None else None
-    years: dict[str, int] = {}
+    pins: dict[str, tuple[int, str | None]] = {}
     for entry in recorded if isinstance(recorded, list) else ():
         if not isinstance(entry, Mapping):
             continue
         year = entry.get("served")
+        period = entry.get("served_period")
         if not isinstance(year, int):
             year = entry.get("elected")
+            period = None
         stat_var = entry.get("stat_var")
         if isinstance(stat_var, str) and isinstance(year, int):
-            years[stat_var] = year
+            pins[stat_var] = (year, period if isinstance(period, str) else None)
     return tuple(
-        replace(request, window=replace(request.window, pinned_year=years[request.stat_var]))
-        if request.window.kind == "latest" and request.stat_var in years
+        replace(
+            request,
+            window=replace(
+                request.window,
+                pinned_year=pins[request.stat_var][0],
+                pinned_period=pins[request.stat_var][1],
+            ),
+        )
+        if request.window.kind == "latest" and request.stat_var in pins
         else request
         for request in requests
     )

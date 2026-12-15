@@ -303,44 +303,50 @@ def year_mask(table: pa.Table, *, year: int) -> pa.BooleanArray:
     return as_boolean_array(pc.fill_null(in_year, _FALSE_SCALAR))
 
 
-def latest_rows(table: pa.Table, *, year: int | None = None) -> pa.Table:
+def latest_rows(table: pa.Table, *, year: int | None = None, pinned: str | None = None) -> pa.Table:
     """Keeps the rows at the table's latest period (`window.latest_period` over its distinct
     `TIME_PERIOD`s), in input order. A table with one `StatVar`'s rows keeps the one period
     its `latest` window serves when it elected no year, and only the observation groups with a row in that period. With
     `year`, the year the `StatVar` elected, the rows at the newest period in `year` are kept
-    beside them, for `elected_rows` to choose between. Rows without a parseable period are
+    beside them, for `elected_rows` to choose between, or the rows at `pinned` when it is a
+    period of `year` a row has (`window.latest_period`). Rows without a parseable period are
     dropped. Empty input returns empty."""
     periods = table[_TIME_PERIOD_COLUMN]
     distinct = pc.unique(periods).to_pylist()
     kept = [
         period
-        for period in (latest_period(distinct), latest_period(distinct, year=year))
+        for period in (latest_period(distinct), latest_period(distinct, year=year, pinned=pinned))
         if period is not None
     ]
     return table.filter(pc.is_in(periods, value_set=pa.array(kept, type=pa.string())))
 
 
-def elected_rows(table: pa.Table, *, year: int | None) -> pa.Table:
+def elected_rows(table: pa.Table, *, year: int | None, pinned: str | None = None) -> pa.Table:
     """The rows a `latest` window serves of `table`, the rows after `latest_rows` of a `StatVar`
     read alone. These are the rows at the newest period in `year`, the year the `StatVar`
-    elected. For `year=None` or an absent year, return all of `table`. In either
+    elected, or at `pinned` when it is a period of `year` a row has (`window.latest_period`). For `year=None` or an absent year, return all of `table`. In either
     case, `latest_rows` supplied only the rows at the newest period overall.
     A family member uses `family_rows` and yields an empty table if the year is absent."""
     periods = table[_TIME_PERIOD_COLUMN]
-    elected = latest_period(pc.unique(periods).to_pylist(), year=year) if year is not None else None
+    elected = (
+        latest_period(pc.unique(periods).to_pylist(), year=year, pinned=pinned)
+        if year is not None
+        else None
+    )
     if elected is None:
         return table
     return table.filter(pc.equal(periods, pa.scalar(elected, type=pa.string())))
 
 
-def family_rows(table: pa.Table, *, year: int) -> pa.Table:
+def family_rows(table: pa.Table, *, year: int, pinned: str | None = None) -> pa.Table:
     """The rows a `latest` read of a family of statistical variables serves of one member's `table`: those
-    at the newest period in `year`, the year the family elected
+    at the newest period in `year`, or at `pinned` when it is a period of `year` a row has
+    (`window.latest_period`), the year the family elected
     (`dfo_data_tools.materialise.run.served_rows.family_latest_year`), and none when no row falls in `year`. A
     member with no row in the family's year serves nothing, so every member of the read
     serves the same year."""
     periods = table[_TIME_PERIOD_COLUMN]
-    elected = latest_period(pc.unique(periods).to_pylist(), year=year)
+    elected = latest_period(pc.unique(periods).to_pylist(), year=year, pinned=pinned)
     if elected is None:
         return table.slice(0, 0)
     return table.filter(pc.equal(periods, pa.scalar(elected, type=pa.string())))
