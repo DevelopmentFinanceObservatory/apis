@@ -412,9 +412,13 @@ def fixture_index(
     `parents` is hierarchical, each such code a child of its parent, and its parent rows
     are apart from their children's when `disjoint` (`disjoint_from_children`), else
     their totals. A code system in `defaults` declares that default. Each dataset declares
-    as invariants the values every one of its rows holds (`_invariants`)."""
+    as invariants the values every one of its rows holds (`_invariants`). Every provenance
+    a row carries is a declared dataset, as in an exported index: those `ranks` leaves out
+    rank after its own, in name order."""
     parents = parents or {}
     defaults = defaults or {}
+    unranked = sorted({p for row in rows for p in row.datasets} - ranks.keys())
+    ranks = {**ranks, **{p: len(ranks) + i for i, p in enumerate(unranked)}}
     return CodeIndex(
         stamp=IndexStamp(
             graph_endpoint="test",

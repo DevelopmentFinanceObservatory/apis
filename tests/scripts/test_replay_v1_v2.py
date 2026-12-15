@@ -1273,6 +1273,138 @@ def test_only_a_describe_leaves_out_v1s_closest_match_departure(base, approved):
         assert {d["name"] for d in judged.unapproved} == _DESCRIBED
 
 
+def _measure(population: str, measured: str, *slots: tuple[str, str]) -> dict:
+    """A spec1 identity of France's CRS 15110 flows on one measure, its measure slots
+    `slots`."""
+    return {
+        "identity_version": "spec1",
+        "entities": {"origin": ["country/FRA"]},
+        "shape": {
+            "kind": "statvar_schema",
+            "population_type": population,
+            "measured_property": measured,
+            "measurement_qualifier": "Nominal",
+            "stat_type": "measuredValue",
+        },
+        "slots": sorted(
+            [
+                {"property": prop, "binding": {"state": "value", "ref": ref}}
+                for prop, ref in [("crsPurpose", "CRSPurposeCode15110"), *slots]
+            ],
+            key=lambda slot: slot["property"],
+        ),
+    }
+
+
+def _axes(population: str, *slots: tuple[str, str]) -> list[dict]:
+    return [
+        {"axis": "populationType", "value": {"ref": population}},
+        *({"axis": prop, "value": {"ref": ref}} for prop, ref in slots),
+    ]
+
+
+_GROSS = (("financialFlowType", "Disbursement"), ("nettingBasis", "Gross"))
+_NET = (("financialFlowType", "Disbursement"), ("nettingBasis", "Net"))
+_COMMITMENTS = (("financialObligationType", "Commitment"),)
+
+
+def _basis_pair(
+    *, net: dict | None = None, options: list[dict] | None = None, rows: int = 428
+) -> tuple[dict, dict]:
+    """v1 lists net disbursements and commitments as alternative measures of gross
+    disbursements; v2 offers them as inactive measure_basis scope alternatives."""
+
+    def alternative(label: str, identity: dict, population: str, slots: tuple) -> dict:
+        return {
+            "axis": "what",
+            "label": label,
+            "definition": {"spec_id": f"spec_{label}", "identity": identity},
+            "measure_axis_values": _axes(population, *slots),
+            "served_rows": rows,
+            "served_rows_exact": True,
+        }
+
+    alternatives = [
+        alternative(
+            "net disbursements",
+            net or _measure("FinancialFlow", "amount", *_NET),
+            "FinancialFlow",
+            _NET,
+        ),
+        alternative(
+            "commitments",
+            _measure("FinancialObligation", "amount", *_COMMITMENTS),
+            "FinancialObligation",
+            _COMMITMENTS,
+        ),
+    ]
+    spec = {
+        "definition": {"identity": _measure("FinancialFlow", "amount", *_GROSS)},
+        "resolved": {
+            "measure_axis_values": _axes("FinancialFlow", *_GROSS),
+            "alternative_measures": alternatives,
+        },
+    }
+    v1 = {"kind": "resolution", "parts": [{"status": "definite", "spec": spec}]}
+    basis = [
+        {"relation": "scope", "axis": "measure_basis", "label": label, "active": active}
+        | {"available": True}
+        for label, active in [
+            ("gross disbursements, current EUR", True),
+            ("net disbursements, current EUR", False),
+            ("grant equivalents, current EUR", False),
+            ("commitments, current EUR", False),
+        ]
+    ]
+    part = {"index": 0, "status": "definite", "alternatives": basis if options is None else options}
+    return v1, {"status": "definite", "parts": [part]}
+
+
+def _without(label: str) -> list[dict]:
+    return [o for o in _basis_pair()[1]["parts"][0]["alternatives"] if o["label"] != label]
+
+
+def _unavailable(label: str) -> list[dict]:
+    return [
+        o | {"available": o["label"] != label} for o in _basis_pair()[1]["parts"][0]["alternatives"]
+    ]
+
+
+@pytest.mark.parametrize(
+    ("pair", "approved"),
+    [
+        (_basis_pair(), True),
+        (_basis_pair(options=_without("net disbursements, current EUR")), False),
+        (_basis_pair(options=_unavailable("commitments, current EUR")), False),
+        (_basis_pair(rows=0), False),
+        (
+            _basis_pair(
+                net=_measure("FinancialFlow", "amount", *_NET, ("crsTypeOfFlow", "CRSTypeOfFlow10"))
+            ),
+            False,
+        ),
+    ],
+    ids=[
+        "each-basis-measure-is-a-basis-option",
+        "a-measure-with-no-option",
+        "availability-differs",
+        "no-rows-yet-available",
+        "differs-off-the-basis",
+    ],
+)
+def test_an_alternative_measure_on_a_basis_alone_is_a_measure_basis_option(pair, approved):
+    judged = judge(*pair, load_approved())
+    measure_rows = {d["name"] for d in judged.unapproved} & {
+        "ResolvedSpec.alternative_measures",
+        "SpecAlternativeMeasure.label",
+    }
+    if approved:
+        assert judged.verdict == "approved"
+        assert "alternative_measure_as_basis_option" in judged.entries
+    else:
+        assert measure_rows
+
+
 def test_a_parse_side_group_ref_the_resolved_spec_dropped_is_approved_by_its_entry():
     v1 = {
         "kind": "resolution",

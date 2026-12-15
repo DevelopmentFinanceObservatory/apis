@@ -1035,6 +1035,111 @@ def _describe_states_no_closest_match(
     return bool(texts)
 
 
+_MEASURE_SHAPE = ("population_type", "measured_property")
+"""The shape members a measure axis value states; the slots on its other axes state the rest."""
+
+
+def _outside_measure(identity: Mapping[str, Any], axes: Collection[str]) -> dict[str, Any]:
+    """`identity` without what its measure states: the shape's population type and measured
+    property, and the slots on `axes`, the measure axes."""
+    shape = {k: v for k, v in (identity.get("shape") or {}).items() if k not in _MEASURE_SHAPE}
+    slots = [slot for slot in identity.get("slots") or [] if slot.get("property") not in axes]
+    return {**identity, "shape": shape, "slots": slots}
+
+
+def _holds_basis(identity: Mapping[str, Any]) -> bool:
+    """Whether a v1 identity counts on a declared measure basis (`BASIS_MEASURES`), as
+    `scope.axes.basis.held_measure` reads one: its shape's population type and measured
+    property, with the netting basis its slots bind."""
+    from dfo_data_tools.indexes.code_index.model.scope_conventions import (
+        BASIS_MEASURES,
+        NETTING_BASIS_SLOT,
+    )
+
+    shape = identity.get("shape") or {}
+    netting = next(
+        (
+            (slot.get("binding") or {}).get("ref")
+            for slot in identity.get("slots") or []
+            if slot.get("property") == NETTING_BASIS_SLOT
+            and (slot.get("binding") or {}).get("state") == "value"
+        ),
+        None,
+    )
+    held = (shape.get("population_type"), shape.get("measured_property"), netting)
+    return any(
+        (m.population_type, m.measured_property, m.netting_basis) == held for m in BASIS_MEASURES
+    )
+
+
+def _on_basis_alone(alternative: Mapping[str, Any], served: Mapping[str, Any]) -> bool:
+    """Whether v1 `alternative`, an alternative measure of the v1 Spec `served`, counts on a
+    declared measure basis (`_holds_basis`) and differs from the served measure's identity
+    on its measure axes alone: entities, facets, window, measurement qualifier and every
+    other slot equal."""
+    identity = (alternative.get("definition") or {}).get("identity") or {}
+    own = ((served.get("definition") or {}).get("identity")) or {}
+    axes = {
+        value.get("axis")
+        for values in (
+            alternative.get("measure_axis_values"),
+            (served.get("resolved") or {}).get("measure_axis_values"),
+        )
+        for value in values or []
+    }
+    if not _holds_basis(identity):
+        return False
+    return _outside_measure(identity, axes) == _outside_measure(own, axes)
+
+
+def _basis_option(label: str, option: Mapping[str, Any]) -> bool:
+    """Whether v2 scope alternative `option` names the measure a v1 alternative labelled
+    `label` names: its label is that label, alone or followed by the unit after a comma."""
+    stated = option.get("label") or ""
+    return bool(label) and (stated == label or stated.startswith(f"{label}, "))
+
+
+def _measure_as_basis(row: Mapping[str, str], v1: Mapping[str, Any], v2: Mapping[str, Any]) -> bool:
+    """Each v1 alternative measure on a basis alone (`_on_basis_alone`) is one inactive v2
+    `measure_basis` scope alternative of its own, naming the same measure (`_basis_option`),
+    available exactly when the v1 measure serves rows; and with those left out, the v1
+    part's other alternative measures hold the row equal to v2's measure alternatives. A
+    described part lists its measure-basis choice, which a fresh answer lists too, and the
+    choice is its one route to such a measure."""
+    pairs = _pairs(v1, v2)
+    if len(pairs) != 1:
+        return False
+    a, b = pairs[0]
+    spec = a.get("spec") or {}
+    alternatives = (spec.get("resolved") or {}).get("alternative_measures") or []
+    basis = [alt for alt in alternatives if _on_basis_alone(alt, spec)]
+    if not basis:
+        return False
+    options = [
+        alt
+        for alt in b.get("alternatives") or []
+        if alt.get("relation") == "scope" and alt.get("axis") == "measure_basis"
+    ]
+    taken: set[int] = set()
+    for alt in basis:
+        rows = alt.get("served_rows")
+        match = [
+            index
+            for index, option in enumerate(options)
+            if index not in taken
+            and not option.get("active")
+            and _basis_option(alt.get("label") or "", option)
+            and bool(option.get("available")) == (rows is None or rows > 0)
+        ]
+        if len(match) != 1:
+            return False
+        taken.add(match[0])
+    rest = [alt for alt in alternatives if alt not in basis]
+    resolved = {**(spec.get("resolved") or {}), "alternative_measures": rest or None}
+    kept = {**a, "spec": {**spec, "resolved": resolved}}
+    return eq.outcome(row, {"parts": [kept]}, {"parts": [b]})[0] != "different"
+
+
 CHECKS: dict[str, Callable[[Mapping[str, str], Mapping[str, Any], Mapping[str, Any]], bool]] = {
     "contained": _contained,
     "in_detail": _in_detail,
@@ -1064,6 +1169,7 @@ CHECKS: dict[str, Callable[[Mapping[str, str], Mapping[str, Any], Mapping[str, A
     "problem_code": _problem_code,
     "own_echo": _own_echo,
     "describe_states_no_closest_match": _describe_states_no_closest_match,
+    "measure_as_basis": _measure_as_basis,
 }
 """The checks a row entry can name: on the one-part pair a row differs on (the whole pair
 for an answer-level row), whether the difference is the one the entry approves."""
