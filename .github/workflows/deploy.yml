@@ -843,6 +843,21 @@ jobs:
             --project="${{ vars.PROJECT_ID }}" \
             --quiet
 
+      # A rollback checks the datasets migrations before anything moves, and a
+      # job a running image enqueues after that check can still hold a
+      # migration's precondition false. Once the serving revisions and jobs
+      # run the rollback image, the check runs again against the store as it
+      # is, and a refusal fails the run naming the migration. Other runs skip it.
+      - name: Verify the datasets rollback again after the switch
+        if: steps.decide.outputs.deploy == 'true' && github.event_name == 'workflow_dispatch' && github.event.inputs.rollback == 'true'
+        run: |
+          set -euo pipefail
+          gcloud run jobs execute "${{ vars.JOB_DATASETS_MIGRATE }}" \
+            --region="${{ vars.REGION }}" \
+            --project="${{ vars.PROJECT_ID }}" \
+            --wait \
+            --args=-m,dfo_apis.stores.database.migrate,verify-rollback
+
       # Until the apis service moved, the previous image could still write a
       # pin reference holding the raw shared secret, the shape migration 0026
       # converted. `datasets-maintenance settle` repeats that migration's
