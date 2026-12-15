@@ -192,10 +192,10 @@ def _v2_disposition(
     the card load judges it (`dfo_apis.presentation.frames.locate.v2_location`): a withdrawn
     or replaced version, or one with no manifest or Parquet, is `artifact_missing`, an unkept
     version past its `expires_at` is `artifact_expired`, and any other waits on the object at
-    the tier `keeping.file_location` gives, `served` when the bucket holds it, else
-    `artifact_expired`. `None` when no v2 version row holds the pair, so the v1 path judges it.
-    A card names a v2 version only where the API's keeping put it there, so `DFO_V2_KEEPING` is
-    not read; the bucket names come from `MaintenanceSettings`."""
+    the tier `keeping.file_location` gives, `served` when the bucket has it, else
+    `artifact_expired`. `None` when no v2 version row has the pair, so the v1 path judges it.
+    A v2 version appears on a card only where the API's keeping put it there, so `DFO_V2_KEEPING` is
+    not read. The bucket names come from `MaintenanceSettings`."""
     from dfo_apis.presentation.frames.locate import v2_location, v2_version
     from dfo_data_tools.assembler.core.ports import FrameRef, FrameUnavailable
 
