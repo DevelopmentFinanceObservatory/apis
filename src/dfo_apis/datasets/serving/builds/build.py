@@ -23,7 +23,7 @@ A version 2 definition stating `party_totals: left_out` is cut as v1 cuts a `wit
 rendering (`dfo_apis.datasets.frames.party_totals`): for each open party role of the query
 (`open_party_roles`), the rows whose party the code index declares a total in the row's dataset
 leave the frame, cell by cell. The cut replaces the materialisation's result before any read of
-it, so the `cv_`, the files, the preview, the series statistics, the coverage counts, the
+it, so the `cv_`, the files, the preview, the `series_statistics`, the coverage counts, the
 output profile and the v1 manifest all describe the cut rows (`leave_party_totals_out`). The v1
 manifest's trace lists the totals left out under `party_totals_left_out`, the key a v1 cut
 version records, and the facts name each party left out (`party_totals_left_out`). A cut that
@@ -402,7 +402,7 @@ def leave_party_totals_out(
     the code index's `parties`, and the cut's trace entries (`PartyTotalsCut.trace_entries`).
 
     The cut result reads the cut frame alone: its chunks, hash and `content_version`, its
-    coverage counts and refs, its series statistics, counted with the continuations its trace
+    coverage counts and refs, its `series_statistics`, counted with the continuations its trace
     records as v1 counts a derived version's (`serve.derived_statistics_file`), and its output
     profile. Every other member describes the materialisation's reads, which the cut leaves as
     they were. A frame with no rows, or no total to cut, is `result` itself with no entries."""
