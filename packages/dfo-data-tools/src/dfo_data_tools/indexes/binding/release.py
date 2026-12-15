@@ -144,6 +144,9 @@ class ServedRevisions:
             lambda release: callback(release.manifest.dc_serving_revision)
         )
 
+    def on_swap(self, callback: Callable[[str], None]) -> Callable[[], None]:
+        return self._service.on_swap(lambda release: callback(release.manifest.dc_serving_revision))
+
 
 __all__ = [
     "URI_ENV_VAR",

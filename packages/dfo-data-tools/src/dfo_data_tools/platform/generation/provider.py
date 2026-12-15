@@ -12,7 +12,9 @@ no-op default for unconfigured caches.
 With a release (`DFO_GRAPH_GENERATION_FOLLOWS_RELEASE`), the stamp's token is the bound release's
 `dc_serving_revision`, so it never goes stale, and `stamp()` and `refresh_if_stale` start no read.
 A new release whose revision differs from the served one clears registered caches before it
-serves, ahead of what the release's preparation seeds. Reads still run at startup and for
+serves, ahead of what the release's preparation seeds. A cache registered with
+`after_release_serve`, one whose clear starts a reload that binds the served release, is
+cleared once the new release serves instead, so the reload reads it. Reads still run at startup and for
 `refresh_for_swap`, and `mixer_token` reports them for the mixer check of a release swap. A read
 token change then clears nothing."""
 
@@ -100,11 +102,15 @@ class GraphGeneration:
         if catalogue is not None:
             catalogue.on_swap(self._on_catalogue_swap)
         self._release = release
-        self._unfollow_release: Callable[[], None] | None = None
+        self._unfollow_release: tuple[Callable[[], None], ...] = ()
         self._served_revision: str | None = None
+        self._swapped_revision: str | None = None
         if release is not None:
-            self._served_revision = release.request_revision()
-            self._unfollow_release = release.before_serve(self._on_release_serve)
+            self._served_revision = self._swapped_revision = release.request_revision()
+            self._unfollow_release = (
+                release.before_serve(self._on_release_serve),
+                release.on_swap(self._on_release_swapped),
+            )
 
     @property
     def follows_release(self) -> bool:
@@ -112,9 +118,9 @@ class GraphGeneration:
 
     def close(self) -> None:
         """Stop following the release. Repeated calls have no effect."""
-        if self._unfollow_release is not None:
-            self._unfollow_release()
-            self._unfollow_release = None
+        unfollow, self._unfollow_release = self._unfollow_release, ()
+        for stop in unfollow:
+            stop()
 
     def stamp(self) -> GenerationStamp:
         catalogue = None if self._catalogue is None else self._catalogue.request_build_id()
@@ -181,10 +187,18 @@ class GraphGeneration:
         stats: Callable[[], Mapping[str, int]],
         clear: Callable[[], None],
         clear_on_catalogue_swap: bool = True,
+        after_release_serve: bool = False,
     ) -> RegistrationHandle:
-        """Only bounded caches keyed and prepared by catalogue build may survive its swap."""
+        """Only bounded caches keyed and prepared by catalogue build may survive its swap.
+        `after_release_serve` defers a release-driven clear until the new release serves, for a
+        clear that starts a reload binding the served release; a token change clears it at
+        once."""
         handle = self._registry.register(
-            name, stats=stats, clear=clear, clear_on_catalogue_swap=clear_on_catalogue_swap
+            name,
+            stats=stats,
+            clear=clear,
+            clear_on_catalogue_swap=clear_on_catalogue_swap,
+            after_release_serve=after_release_serve,
         )
         if self._release is not None:
             logger.info("graph generation: registered cache %r (token follows the release)", name)
@@ -251,12 +265,20 @@ class GraphGeneration:
             return
         self._served_revision = revision
         logger.info(
-            "graph generation: release revision change (%r -> %r); clearing every registered cache",
+            "graph generation: release revision change (%r -> %r); clearing registered caches",
             previous,
             revision,
         )
-        self._registry.clear_all()
+        self._registry.clear_all(after_release_serve=False)
         mark_refreeze_due()
+
+    def _on_release_swapped(self, revision: str) -> None:
+        """Runs in the release recheck thread once the new release serves, the only writer of
+        `_swapped_revision`."""
+        if revision == self._swapped_revision:
+            return
+        self._swapped_revision = revision
+        self._registry.clear_all(after_release_serve=True)
 
     def _run_refresh_thread(self, future: concurrent.futures.Future[bool]) -> None:
         success = False
