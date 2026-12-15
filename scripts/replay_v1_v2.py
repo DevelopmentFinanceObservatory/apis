@@ -36,10 +36,11 @@ import argparse
 import asyncio
 import csv
 import json
+import re
 import sys
 import time
 from collections import Counter
-from collections.abc import Awaitable, Callable, Generator, Mapping, Sequence
+from collections.abc import Awaitable, Callable, Collection, Generator, Mapping, Sequence
 from contextlib import contextmanager
 from contextvars import ContextVar
 from dataclasses import dataclass, field, replace
@@ -77,6 +78,7 @@ class Difference:
     part: int | None
     v1_only: tuple[str, ...] = ()
     v2_only: tuple[str, ...] = ()
+    unpaired: bool = False
 
 
 def _key(key: tuple[str, str | None]) -> str:
@@ -99,7 +101,7 @@ def _in_parts(row: Mapping[str, str]) -> bool:
 def differences(v1: Mapping[str, Any], v2: Mapping[str, Any]) -> list[Difference]:
     """Every register row and surface on which `v1` (a v1 envelope) and `v2` (its v2 answer)
     differ. Part rows compare part by part when both have as many parts, and the pair as a
-    whole otherwise."""
+    whole otherwise, marked `unpaired`."""
     out: list[Difference] = []
     v1_parts, v2_parts = v1.get("parts") or [], v2.get("parts") or []
     paired = len(v1_parts) == len(v2_parts)
@@ -109,7 +111,7 @@ def differences(v1: Mapping[str, Any], v2: Mapping[str, Any]) -> list[Difference
                 if eq.outcome(row, {"parts": [a]}, {"parts": [b]})[0] == "different":
                     out.append(Difference("row", row["member"], index))
         elif eq.outcome(row, v1, v2)[0] == "different":
-            out.append(Difference("row", row["member"], None))
+            out.append(Difference("row", row["member"], None, unpaired=_in_parts(row)))
     for surface, per_part in eq.offered_sets(v1, v2).items():
         for index, (left, right) in enumerate(per_part):
             if left != right:
@@ -146,13 +148,22 @@ class Entry:
     v2_only: str
     check: str
     reason: str
+    scope: frozenset[str] = frozenset({"part"})
+
+
+SCOPES = frozenset({"part", "answer", "count"})
+"""Where an entry approves: `part` a difference on one part of a pair with as many parts on
+each side; `answer` an answer-level row, when every part of each side matches the entry's
+parts and its check holds on the whole pair; `count` a part row of a pair whose sides have
+different part counts."""
 
 
 def load_approved(path: Path = APPROVED) -> list[Entry]:
     """The approved list's entries, in file order.
 
     Raises:
-        ValueError: an entry names a check `CHECKS` does not hold.
+        ValueError: an entry names a check `CHECKS` does not hold, or a scope outside
+            `SCOPES`.
     """
     lines = [line for line in path.read_text(encoding="utf-8").splitlines() if line[:1] != "#"]
     entries = [
@@ -167,12 +178,15 @@ def load_approved(path: Path = APPROVED) -> list[Entry]:
             v2_only=row["v2_only"],
             check=row["check"],
             reason=row["reason"],
+            scope=frozenset(row["scope"].split()),
         )
         for row in csv.DictReader(lines)
     ]
     for entry in entries:
         if entry.check and entry.check not in CHECKS:
             raise ValueError(f"{entry.id}: no check named {entry.check!r}")
+        if not entry.scope or entry.scope - SCOPES:
+            raise ValueError(f"{entry.id}: scope {' '.join(sorted(entry.scope))!r}")
     return entries
 
 
@@ -219,11 +233,134 @@ def _in_detail(row: Mapping[str, str], v1: Mapping[str, Any], v2: Mapping[str, A
 
 
 def _capped(row: Mapping[str, str], v1: Mapping[str, Any], v2: Mapping[str, Any]) -> bool:
-    """v1 lists more than the contract's cap of one scope axis, and v2 lists that many."""
-    left = _texts(v1, eq.envelope_paths(row))
-    right = _texts(v2, [p.strip() for p in row["v2_path"].split("|")])
+    """v1 lists more sources than the contract's cap of one scope axis, and v2 lists v1's
+    first sources up to that cap, in v1's order, compared by id (`Part.sources`)."""
+    sources = _ROWS["Part.sources"]
+    left = _texts(v1, eq.envelope_paths(sources))
+    right = _texts(v2, [p.strip() for p in sources["v2_path"].split("|")])
     cap = eq.CAPS["scope"]
-    return len(left) > cap and len(right) == cap
+    return len(left) > cap and right == left[:cap]
+
+
+def _over_cap(row: Mapping[str, str], v1: Mapping[str, Any], v2: Mapping[str, Any]) -> bool:
+    """v1 lists more sources than the contract's cap of one scope axis."""
+    return len(_texts(v1, eq.envelope_paths(_ROWS["Part.sources"]))) > eq.CAPS["scope"]
+
+
+def _squeezed(text: str) -> str:
+    return "".join(text.split())
+
+
+def _plans(v1: Mapping[str, Any]) -> list[list[Mapping[str, Any]]]:
+    """v1's sentence plans: the answer's, then each part's."""
+    plans = [v1.get("sentence_plan") or []]
+    plans += [part.get("sentence_plan") or [] for part in v1.get("parts") or []]
+    return [[t for t in plan if isinstance(t, Mapping)] for plan in plans]
+
+
+def _unquoted(text: str) -> str:
+    return _squeezed(text).replace('"', "")
+
+
+def _tokens(row: Mapping[str, str], v1: Mapping[str, Any], v2: Mapping[str, Any]) -> bool:
+    """Spacing and quotes aside, token by token over each v2 part's tokens with a segment: a
+    `text` token's text is a stretch of one v1 sentence plan (the projection merges adjacent
+    text), any other token's text is a v1 plan token's text. A no_data part that names its
+    elected reading (`dataset`), which v1 never names, is exempt. Each v1 heading slot's
+    text is a token text of the v2 part it belongs to; a part with no dataset may state it
+    inside a text token."""
+    plans = _plans(v1)
+    known = {_squeezed(t.get("text") or "") for plan in plans for t in plan}
+    stretches = [_unquoted("".join(t.get("text") or "" for t in plan)) for plan in plans]
+    parts = v2.get("parts") or []
+    for part in parts:
+        if part.get("status") == "no_data" and part.get("dataset"):
+            continue
+        for token in part.get("tokens") or []:
+            text = _squeezed(token.get("text") or "")
+            if not token.get("segment") or not text:
+                continue
+            if token.get("kind") == "text":
+                if not any(_unquoted(text) in stretch for stretch in stretches):
+                    return False
+            elif text not in known:
+                return False
+    slots = [(t, t.get("part_index")) for t in plans[0]]
+    slots += [(t, index) for index, plan in enumerate(plans[1:]) for t in plan]
+    for t, index in slots:
+        slot = _squeezed(t.get("text") or "")
+        if t.get("kind") != "slot" or t.get("segment") != "heading" or not slot:
+            continue
+        owners = parts if index is None or index >= len(parts) else [parts[index]]
+        if not any(_states(part, slot) for part in owners):
+            return False
+    return True
+
+
+def _states(part: Mapping[str, Any], slot: str) -> bool:
+    """Whether a v2 part states a v1 heading slot: as a token's text, or inside a text
+    token when the part names no dataset."""
+    for token in part.get("tokens") or []:
+        text = _squeezed(token.get("text") or "")
+        if text == slot:
+            return True
+        if not part.get("dataset") and token.get("kind") == "text" and slot in _unquoted(text):
+            return True
+    return False
+
+
+def _catalogue_place(row: Mapping[str, str], v1: Mapping[str, Any], v2: Mapping[str, Any]) -> bool:
+    """v1 is a catalogue answer, v2 declines it as `catalogue_question`, and each place v1
+    scopes it to is a read v2's refusal names in `next`."""
+    from urllib.parse import quote
+
+    refusal = v2.get("refusal") or {}
+    if v1.get("kind") != "catalogue" or refusal.get("code") != "catalogue_question":
+        return False
+    hrefs = [n.get("href") or "" for n in refusal.get("next") or []]
+    places = _texts(v1, ["scope.place.ref"])
+    return all(any(f"id={quote(ref, safe='')}" in h for h in hrefs) for ref in places)
+
+
+def _declined_place(row: Mapping[str, str], v1: Mapping[str, Any], v2: Mapping[str, Any]) -> bool:
+    """v1 declines the question as `requires_analysis` or `out_of_scope`, and v2 refuses it
+    with that code and no parts."""
+    reason = v1.get("reason")
+    return (
+        v1.get("kind") == "declined"
+        and reason in ("requires_analysis", "out_of_scope")
+        and (v2.get("refusal") or {}).get("code") == reason
+        and not v2.get("parts")
+    )
+
+
+def _download_rows(row: Mapping[str, str], v1: Mapping[str, Any], v2: Mapping[str, Any]) -> bool:
+    """Each v2 part's coverage rows are v1's download row count, or its observation count
+    where the read states no download."""
+    for a, b in _pairs(v1, v2):
+        resolved = (a.get("spec") or {}).get("resolved") or {}
+        stated = (resolved.get("download") or {}).get("rows")
+        if stated is None:
+            stated = (resolved.get("coverage") or {}).get("observation_count")
+        if (b.get("coverage") or {}).get("rows") != stated:
+            return False
+    return True
+
+
+def _served_provenance(
+    row: Mapping[str, str], v1: Mapping[str, Any], v2: Mapping[str, Any]
+) -> bool:
+    """Each v2 part's source nodes at the row's v2 path (the sources the answer read, an
+    excluded source left out) name the provenance of v1's served facet, and nothing else."""
+    paths = [p.strip() for p in row["v2_path"].split("|")]
+    pairs = _pairs(v1, v2)
+    for a, b in pairs:
+        facets = ((a.get("spec") or {}).get("resolved") or {}).get("facets") or {}
+        served = (facets.get("provenance") or {}).get("ref")
+        nodes = set(_texts({"parts": [b]}, paths))
+        if served is None or nodes != {served}:
+            return False
+    return bool(pairs)
 
 
 def _axis_capped(row: Mapping[str, str], v1: Mapping[str, Any], v2: Mapping[str, Any]) -> bool:
@@ -305,13 +442,33 @@ CHECKS: dict[str, Callable[[Mapping[str, str], Mapping[str, Any], Mapping[str, A
     "contained": _contained,
     "in_detail": _in_detail,
     "capped": _capped,
+    "over_cap": _over_cap,
     "axis_capped": _axis_capped,
+    "tokens": _tokens,
+    "catalogue_place": _catalogue_place,
+    "declined_place": _declined_place,
+    "download_rows": _download_rows,
+    "served_provenance": _served_provenance,
     "gate_code": _gate_code,
     "unit_choices": _unit_choices,
     "years": _years,
 }
-"""The checks an entry can name: on the one-part pair a row differs on, whether the
-difference is the one its decision approves."""
+"""The checks an entry can name: on the one-part pair a row or surface differs on (the
+whole pair for an answer-level row), whether the difference is the one its decision
+approves."""
+
+
+def _scope_of(difference: Difference) -> str:
+    if difference.unpaired:
+        return "count"
+    return "answer" if difference.part is None else "part"
+
+
+def _matches_parts(entry: Entry, v1_kinds: Sequence[str], v2_kinds: Sequence[str]) -> bool:
+    """Every part on each side matches the entry's parts."""
+    return all(_matches_kind(entry.v1_part, [k]) for k in v1_kinds) and all(
+        _matches_kind(entry.v2_part, [k]) for k in v2_kinds
+    )
 
 
 def _approves_row(
@@ -323,7 +480,9 @@ def _approves_row(
 ) -> bool:
     if entry.kind not in ("*", "row") or not ("*" in entry.names or difference.name in entry.names):
         return False
-    if not (_matches_kind(entry.v1_part, v1_kinds) and _matches_kind(entry.v2_part, v2_kinds)):
+    if _scope_of(difference) not in entry.scope:
+        return False
+    if not _matches_parts(entry, v1_kinds, v2_kinds):
         return False
     if entry.check:
         row = _ROWS[difference.name]
@@ -338,6 +497,7 @@ def _approving_key(
     side: str,
     v1_kinds: Sequence[str],
     v2_kinds: Sequence[str],
+    pair: tuple[Mapping[str, Any], Mapping[str, Any]],
 ) -> Entry | None:
     """The first surface entry that approves `key`, offered only on `side` (`v1` or `v2`)."""
     for entry in entries:
@@ -345,11 +505,16 @@ def _approving_key(
             "*" in entry.names or difference.name in entry.names
         ):
             continue
-        if not (_matches_kind(entry.v1_part, v1_kinds) and _matches_kind(entry.v2_part, v2_kinds)):
+        if _scope_of(difference) not in entry.scope:
+            continue
+        if not _matches_parts(entry, v1_kinds, v2_kinds):
             continue
         pattern = entry.v1_only if side == "v1" else entry.v2_only
-        if pattern == "*" or any(key.startswith(prefix) for prefix in pattern.split()):
-            return entry
+        if not (pattern == "*" or any(key.startswith(prefix) for prefix in pattern.split())):
+            continue
+        if entry.check and not CHECKS[entry.check]({}, *pair):
+            continue
+        return entry
     return None
 
 
@@ -369,7 +534,8 @@ _ROWS = {row["member"]: row for row in eq.load_register()}
 def judge(v1: Mapping[str, Any], v2: Mapping[str, Any], entries: Sequence[Entry]) -> Judged:
     """The verdict on one pair against the approved list. A row difference needs one entry
     that approves it; a surface difference needs an entry for every key only one side
-    offers. An answer-level difference matches an entry when any part matches its parts."""
+    offers. An entry approves only differences of its scope (`SCOPES`): a part's difference
+    when that part matches its parts, an answer-level row when every part does."""
     found = differences(v1, v2)
     if not found:
         return Judged("identical")
@@ -407,7 +573,7 @@ def judge(v1: Mapping[str, Any], v2: Mapping[str, Any], entries: Sequence[Entry]
                 ("v2", difference.v2_only, right),
             ):
                 for key in keys:
-                    entry = _approving_key(entries, difference, key, side, v1_kinds, v2_kinds)
+                    entry = _approving_key(entries, difference, key, side, v1_kinds, v2_kinds, pair)
                     if entry is None:
                         out.append(key)
                     else:
@@ -426,6 +592,134 @@ def judge(v1: Mapping[str, Any], v2: Mapping[str, Any], entries: Sequence[Entry]
                 }
             )
     return judged
+
+
+# ---------------------------------------------------------------- route 4's request
+
+
+def _any(_v1: object, _v2: object) -> bool:
+    return True
+
+
+def debt_party(role_text: str) -> str | None:
+    """The debt party a role word names, or None: the one party the engine reads from a
+    role word (`role_text._DEBT_PARTIES`)."""
+    from dfo_apis.search.reading.words.role_text import party_for_text
+
+    party = party_for_text(role_text)
+    return party if party in ("creditor", "debtor") else None
+
+
+def _same_role(v1: object, v2: object) -> bool:
+    """Both words name one flow axis and one debt party, or none (`request_map._v2_role`).
+    The engine reads a role word's party only as a debt party, so `recipient` and `to` ask
+    the same."""
+    from dfo_data_tools.platform.vocabulary.roles import role_axis_for_text
+
+    if not (isinstance(v1, str) and isinstance(v2, str)):
+        return False
+    axis = role_axis_for_text(v1)
+    return axis is not None and axis == role_axis_for_text(v2) and debt_party(v1) == debt_party(v2)
+
+
+def _same_axis(v1: object, v2: object) -> bool:
+    """Both open-role words name one flow axis (`request_map._v2_open_role`)."""
+    from dfo_data_tools.platform.vocabulary.roles import role_axis_for_text
+
+    return (
+        isinstance(v1, str)
+        and isinstance(v2, str)
+        and role_axis_for_text(v1) is not None
+        and role_axis_for_text(v1) == role_axis_for_text(v2)
+    )
+
+
+def _folded(_v1: object, v2: object) -> bool:
+    """v2 leaves the field unset: `ParsedPart` folds it into `sources`, which the engine
+    reads and the comparison holds to equality."""
+    return v2 is None
+
+
+MAPPING_DIFFERENCES: dict[str, tuple[str, Callable[[object, object], bool]]] = {
+    "response_options": (
+        "Route 4 asks every question with observations and no other option "
+        "(`request_map.to_resolve_request`); the replay's run mode sets v1's options.",
+        _any,
+    ),
+    "input.raw_query": (
+        "A parts body's question is its part texts joined (`request_map.question_text`).",
+        _any,
+    ),
+    "input.parts[].entities[].role_text": (
+        "A role word is its flow axis's word, or the debt party itself (`ENTITY_FIELDS`); "
+        "the engine reads no other party from it.",
+        _same_role,
+    ),
+    "input.parts[].open_roles[]": (
+        "An open-role word is its flow axis's role (`PART_FIELDS`).",
+        _same_axis,
+    ),
+    "input.parts[].source_text": ("A source text is a `sources` mention.", _folded),
+    "input.parts[].provenance": ("A source node is a `sources` mention.", _folded),
+}
+"""The members in which the engine request route 4 asks may differ from the v1 request it
+was built from: each with the mapping's documented reason and the test a differing value
+must pass. Paths write list positions as `[]`."""
+
+
+def _documented(path: str, v1: object, v2: object) -> bool:
+    general = re.sub(r"\[\d+\]", "[]", path)
+    return any(
+        (general == member or general.startswith(member + ".")) and holds(v1, v2)
+        for member, (_, holds) in MAPPING_DIFFERENCES.items()
+    )
+
+
+def _leaves(value: object, path: str = "") -> Generator[tuple[str, object]]:
+    if isinstance(value, Mapping):
+        for key, item in value.items():
+            yield from _leaves(item, f"{path}.{key}" if path else str(key))
+    elif isinstance(value, list):
+        for index, item in enumerate(value):
+            yield from _leaves(item, f"{path}[{index}]")
+    else:
+        yield path, value
+
+
+def mapping(request: Mapping[str, Any]) -> dict[str, Any]:
+    """Whether route 4 asks the engine what the v1 `request` asks: the route 4 body that
+    states the request (`request_map.ask_body`, with `route` and `skip_cache`), mapped
+    through `request_map.to_resolve_request`, compared with the request member by member.
+
+    `kind` is `resubmit` for a dataset resubmit (route 4 has no such door, so no check),
+    `not_askable` for a request no route 4 body states, else `mapped`, with `differences`
+    the members that differ outside `MAPPING_DIFFERENCES`.
+    """
+    from dfo_apis.search.models.doors.request import RawTextInput, ResolveRequest
+    from dfo_apis.v2.answer.request_map import NotAskable, ask_body, to_resolve_request
+
+    v1 = ResolveRequest.model_validate(request)
+    if v1.input.kind == "dataset_resubmit":
+        return {"kind": "resubmit"}
+    try:
+        body = ask_body(v1.input)
+    except NotAskable as exc:
+        return {"kind": "not_askable", "detail": str(exc)}
+    if isinstance(v1.input, RawTextInput) and v1.input.studio_routing:
+        body["route"] = True
+    if v1.response_options is not None and v1.response_options.skip_cache:
+        body["skip_cache"] = True
+    left = dict(_leaves(v1.model_dump(mode="json")))
+    mapped = to_resolve_request(body)
+    assert isinstance(mapped, ResolveRequest)  # a body without `base` asks the engine
+    right = dict(_leaves(mapped.model_dump(mode="json")))
+    differ = sorted(
+        path
+        for path in left.keys() | right.keys()
+        if left.get(path) != right.get(path)
+        and not _documented(path, left.get(path), right.get(path))
+    )
+    return {"kind": "mapped", "differences": differ}
 
 
 # ---------------------------------------------------------------- the replay
@@ -462,8 +756,11 @@ class CaseBank(Bank):
 
 
 type Project = Callable[[Any, Callable[[Any], Awaitable[Any]], float], Awaitable[None]]
-"""Given the engine response, a function that resolves one parsed re-ask as route 4 does,
-and the expansion deadline, projects the v2 answer."""
+"""Given the engine response (or the exception the engine run raised), a function that
+resolves one parsed re-ask as route 4 does, and the expansion deadline, projects the v2
+answer, or keeps the problem route 4 answers. Route 4 reaches a dataset resubmit through a
+base with text, so an engine refusal of one keeps the code that edit answers inside the
+answer (`text_edit.edit_refusal_code`)."""
 
 _PROJECT: ContextVar[Project | None] = ContextVar("v2_projection", default=None)
 
@@ -478,11 +775,15 @@ def v2_beside_v1() -> Generator[None]:
     resolve_async = engine_app.resolve_async
 
     async def resolve_then_project(request: Any, **kwargs: Any) -> Any:
-        response = await resolve_async(request, **kwargs)
         project = _PROJECT.get()
         if project is None:
-            return response
+            return await resolve_async(request, **kwargs)
         _PROJECT.set(None)
+        try:
+            response = await resolve_async(request, **kwargs)
+        except Exception as exc:
+            await project(exc, _never, 0.0)
+            raise
         bound = {k: v for k, v in kwargs.items() if k not in ("budget", "record")}
         options = request.response_options
 
@@ -500,6 +801,10 @@ def v2_beside_v1() -> Generator[None]:
 
     with patch.object(engine_app, "resolve_async", resolve_then_project):
         yield
+
+
+async def _never(_: Any) -> Never:
+    raise AssertionError("a failed engine run has no readings to re-ask")
 
 
 def _question(request: Mapping[str, Any]) -> str | None:
@@ -520,8 +825,11 @@ async def replay(
 ) -> dict[str, dict[str, Any]]:
     """Each case's v1 body and v2 answer, or the reads it missed. With `observations` every
     case asks for observations; without, each keeps its recorded options."""
+    from dfo_apis.search.runtime.errors import EngineInputError
     from dfo_apis.v2.answer.expand import expand_candidates
     from dfo_apis.v2.answer.projection import project_named, projection_context
+    from dfo_apis.v2.answer.route import problem_of
+    from dfo_apis.v2.answer.text_edit import edit_refusal_code
     from search.engine.deps import SEARCH_DEPS_SLOT
     from search.eval.bank_cli import serving_app
     from search.eval.runner import RESOLVE_PATH
@@ -537,6 +845,7 @@ async def replay(
                     "include_observations": True,
                 }
             context = projection_context(release=release, as_of=as_of, question=_question(request))
+            resubmit = request["input"]["kind"] == "dataset_resubmit"
             projected: dict[str, Any] = {}
 
             async def project(
@@ -544,10 +853,23 @@ async def replay(
                 run: Callable[[Any], Awaitable[Any]],
                 deadline: float,
                 context: Any = context,
+                resubmit: bool = resubmit,
                 projected: dict[str, Any] = projected,
             ) -> None:
-                expanded = await expand_candidates(response, run=run, deadline=deadline)
-                projected["v2"] = project_named(expanded, context=context).answer
+                if isinstance(response, BaseException):
+                    projected["v2_problem"] = (
+                        edit_refusal_code(response)
+                        if resubmit and isinstance(response, EngineInputError)
+                        else problem_of(response).code
+                    )
+                    return
+                try:
+                    expanded = await expand_candidates(response, run=run, deadline=deadline)
+                    projected["v2"] = project_named(expanded, context=context).answer
+                except BankError:
+                    raise
+                except Exception as exc:  # route 4 answers any failure here as a problem
+                    projected["v2_problem"] = problem_of(exc).code
 
             bank.case = case_id
             _PROJECT.set(project)
@@ -556,7 +878,12 @@ async def replay(
                 async with asyncio.timeout(CASE_SECONDS):
                     served = await client.post(RESOLVE_PATH, json=body)
                 bank.check()
-                row = {"status": served.status_code, "v1": served.json(), **projected}
+                row = {
+                    "status": served.status_code,
+                    "v1": served.json(),
+                    "request": body,
+                    **projected,
+                }
             except BankError:
                 if case_id not in bank.misses:
                     raise
@@ -618,32 +945,96 @@ def run(
     return report(pairs, entries)
 
 
+def _v1_code(body: object) -> str | None:
+    """The code of a v1 problem body: its `code`, or `error.code`."""
+    if not isinstance(body, Mapping):
+        return None
+    error = body.get("error")
+    code = body.get("code") or (error.get("code") if isinstance(error, Mapping) else None)
+    return code if isinstance(code, str) else None
+
+
 def report(pairs: Mapping[str, Mapping[str, Any]], entries: Sequence[Entry]) -> dict[str, Any]:
-    """Counts by verdict and by approving entry, and each unapproved or unreplayable case."""
+    """Counts by verdict, by approving entry (every entry, zero included) and by mapping
+    kind, and each unapproved, problem or unreplayable case.
+
+    A pair where either side answers a problem is a `problem` only when both answer one with
+    the same code, and `unapproved` otherwise. A case whose route 4 request differs from its
+    v1 request outside `MAPPING_DIFFERENCES`, or that no route 4 body states, is
+    `unapproved` too.
+    """
     verdicts: Counter[str] = Counter()
-    by_entry: Counter[str] = Counter()
+    by_entry: Counter[str] = Counter({entry.id: 0 for entry in entries})
+    mappings: Counter[str] = Counter()
     cases: dict[str, Any] = {}
     for case_id, pair in pairs.items():
         if pair["status"] == "unreplayable":
             verdicts["unreplayable"] += 1
-            cases[case_id] = {"verdict": "unreplayable", "misses": pair["misses"]}
+            cases[case_id] = {"verdict": "unreplayable", "misses": pair.get("misses", [])}
             continue
-        if "v2" not in pair:
-            # A problem response has no answer to project; route 4 answers it as a problem.
-            verdicts["problem"] += 1
+        mapped = mapping(pair["request"]) if "request" in pair else {"kind": "unmeasured"}
+        kind = mapped["kind"]
+        if kind == "mapped" and mapped["differences"]:
+            kind = "differs"
+        mappings[kind] += 1
+        refused: list[dict[str, Any]] = []
+        if kind in ("differs", "not_askable"):
+            refused.append(
+                {
+                    "kind": "mapping",
+                    "name": kind,
+                    "members": mapped.get("differences", []),
+                    "detail": mapped.get("detail"),
+                }
+            )
+        v1_code = _v1_code(pair["v1"]) if pair["status"] != 200 else None
+        v2_code = pair.get("v2_problem")
+        if v1_code is not None or v2_code is not None or "v2" not in pair:
+            if v1_code is None or v1_code != v2_code:
+                refused.append({"kind": "problem", "name": "code", "v1": v1_code, "v2": v2_code})
+            verdict = "unapproved" if refused else "problem"
+            verdicts[verdict] += 1
+            cases[case_id] = {"verdict": verdict, "code": v1_code, "differences": refused}
             continue
         judged = judge(pair["v1"], pair["v2"], entries)
-        verdicts[judged.verdict] += 1
         by_entry.update(judged.entries)
-        if judged.verdict == "unapproved":
-            cases[case_id] = {"verdict": "unapproved", "differences": judged.unapproved}
-        elif judged.verdict == "approved":
-            cases[case_id] = {"verdict": "approved", "entries": judged.entries}
+        verdict = "unapproved" if refused else judged.verdict
+        verdicts[verdict] += 1
+        if verdict == "unapproved":
+            cases[case_id] = {"verdict": verdict, "differences": refused + judged.unapproved}
+        elif verdict == "approved":
+            cases[case_id] = {"verdict": verdict, "entries": judged.entries}
     return {
         "verdicts": dict(sorted(verdicts.items())),
-        "approved_by_entry": dict(sorted(by_entry.items())),
+        "approved_by_entry": dict(by_entry),
+        "mapping": dict(sorted(mappings.items())),
         "cases": dict(sorted(cases.items())),
     }
+
+
+def failures(
+    result: Mapping[str, Any], *, allow_unreplayable: Collection[str], required: Sequence[str]
+) -> list[str]:
+    """Why a report fails the check: any unapproved pair, an unreplayable case outside
+    `allow_unreplayable` (case ids), or a `required` entry that approved no pair."""
+    out: list[str] = []
+    verdicts = result["verdicts"]
+    if verdicts.get("unapproved"):
+        out.append(f"{verdicts['unapproved']} unapproved")
+    unallowed = sorted(
+        case_id
+        for case_id, case in result["cases"].items()
+        if case["verdict"] == "unreplayable" and case_id not in allow_unreplayable
+    )
+    if unallowed:
+        out.append(f"unreplayable and not allowed: {', '.join(unallowed)}")
+    by_entry = result["approved_by_entry"]
+    for entry_id in required:
+        if entry_id not in by_entry:
+            out.append(f"{entry_id} is no entry of the list")
+        elif not by_entry[entry_id]:
+            out.append(f"{entry_id} judged no pair")
+    return out
 
 
 def main() -> None:
@@ -662,6 +1053,20 @@ def main() -> None:
         action="store_true",
         help="keep each case's recorded options instead of asking every case for observations",
     )
+    parser.add_argument(
+        "--allow-unreplayable",
+        action="append",
+        default=[],
+        metavar="ID[,ID...]",
+        help="pass when this case is unreplayable (repeatable, or a comma list)",
+    )
+    parser.add_argument(
+        "--require-entry",
+        action="append",
+        default=[],
+        metavar="ID",
+        help="fail when this approved entry judges no pair (repeatable)",
+    )
     parser.add_argument("--out", type=Path, help="write the report as JSON")
     parser.add_argument("--pairs", type=Path, help="write every pair as JSON")
     args = parser.parse_args()
@@ -677,8 +1082,13 @@ def main() -> None:
     text = json.dumps(result, indent=1, sort_keys=True)
     if args.out:
         args.out.write_text(text + "\n")
-    print(json.dumps({k: result[k] for k in ("verdicts", "approved_by_entry")}, indent=1))
-    if result["verdicts"].get("unapproved"):
+    print(
+        json.dumps({k: result[k] for k in ("verdicts", "approved_by_entry", "mapping")}, indent=1)
+    )
+    allowed = {i.strip() for ids in args.allow_unreplayable for i in ids.split(",") if i.strip()}
+    failed = failures(result, allow_unreplayable=allowed, required=args.require_entry)
+    if failed:
+        print("failed: " + "; ".join(failed), file=sys.stderr)
         sys.exit(1)
 
 

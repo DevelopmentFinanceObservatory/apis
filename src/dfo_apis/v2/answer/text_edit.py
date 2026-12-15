@@ -66,6 +66,13 @@ def _route_refusal_codes() -> frozenset[str]:
     )
 
 
+def edit_refusal_code(exc: EngineInputError) -> str:
+    """The refusal code an answer carries when the engine refuses an edited request: the
+    engine's code where the route lists it as a refusal, else
+    `requested_option_unavailable`."""
+    return exc.code if exc.code in _route_refusal_codes() else "requested_option_unavailable"
+
+
 # ---------------------------------------------------------------- refusals
 
 
@@ -566,8 +573,7 @@ async def _edited_answer(
     try:
         resolution = await describe_resolution(edited, context=deps)
     except EngineInputError as exc:
-        code = exc.code if exc.code in _route_refusal_codes() else "requested_option_unavailable"
-        raise TextEditRefusal(code, str(exc)) from exc
+        raise TextEditRefusal(edit_refusal_code(exc), str(exc)) from exc
     except (NotDescribable, IdentityError) as exc:
         raise TextEditRefusal("requested_option_unavailable", str(exc)) from exc
     projected = project_named(resolution, context=projection_context(**context_args))

@@ -11,13 +11,16 @@ from unittest.mock import AsyncMock, Mock, patch
 
 import pytest
 
+from scripts.consumer_equality import CAPS, load_register
 from scripts.replay_v1_v2 import (
     APPROVED,
     CHECKS,
     CaseBank,
     Entry,
+    failures,
     judge,
     load_approved,
+    mapping,
     replay,
     v2_beside_v1,
 )
@@ -117,6 +120,327 @@ _ISO_EDIT = {"edit": {"base": "s", "set": {"unit": {"currency": "EUR"}}}}
 )
 def test_a_named_check_passes_only_the_difference_its_entry_states(check, pair, passes):
     assert CHECKS[check]({}, *pair) is passes
+
+
+_REGISTER = {row["member"]: row for row in load_register()}
+
+
+def _sources(count: int, shown: int) -> tuple[dict, dict]:
+    keys = [f"provenance/S{i}" for i in range(count)]
+    v1 = {"parts": [{"sources": [{"key": k} for k in keys]}]}
+    alternatives = [{"relation": "scope", "axis": "source", "node": k} for k in keys[:shown]]
+    return v1, {"parts": [{"alternatives": alternatives}]}
+
+
+def _axis(values: list[str], shown: list[str]) -> tuple[dict, dict]:
+    fact = {"property": "sector", "varies": True, "values": [{"value": {"ref": v}} for v in values]}
+    v1 = {"parts": [{"spec": {"resolved": {"open_axis_facts": [fact]}}}]}
+    axis = {"axis": "sector", "values": [{"value": v} for v in shown]}
+    return v1, {"parts": [{"open_axes": [axis]}]}
+
+
+def _terms(detail: str) -> tuple[dict, dict]:
+    v1 = {"parts": [{"no_data": {"entity_terms": ["Atlantis"]}}]}
+    return v1, {"parts": [{"refusal": {"detail": detail}}]}
+
+
+def _catalogue(href: str) -> tuple[dict, dict]:
+    v1 = {"kind": "catalogue", "scope": {"place": {"ref": "country/KEN", "label": "Kenya"}}}
+    refusal = {"code": "catalogue_question", "next": [{"href": href}]}
+    return v1, {"refusal": refusal, "parts": []}
+
+
+def _rows(download: int | None, observations: int, rows: int) -> tuple[dict, dict]:
+    resolved: dict = {"coverage": {"observation_count": observations}}
+    if download is not None:
+        resolved["download"] = {"rows": download}
+    return {"parts": [{"spec": {"resolved": resolved}}]}, {"parts": [{"coverage": {"rows": rows}}]}
+
+
+def _served(*sources: tuple[str, str]) -> tuple[dict, dict]:
+    facets = {"provenance": {"ref": "provenance/DAC2a"}}
+    tokens = [{"kind": "source", "node": node, "origin": origin} for node, origin in sources]
+    return {"parts": [{"spec": {"resolved": {"facets": facets}}}]}, {"parts": [{"tokens": tokens}]}
+
+
+def _declined(reason: str, code: str) -> tuple[dict, dict]:
+    v1 = {"kind": "declined", "reason": reason, "scope": {"place": {"ref": "country/MWI"}}}
+    return v1, {"status": "declined", "refusal": {"code": code}, "parts": []}
+
+
+def _slot(text: str, part: int | None, segment: str = "heading") -> dict:
+    return {"kind": "slot", "segment": segment, "text": text, "part_index": part}
+
+
+def _text(text: str, part: int | None, segment: str = "heading") -> dict:
+    return {"kind": "text", "segment": segment, "text": text, "part_index": part}
+
+
+def _two_parts(refused: list[dict], *, period: str = "2015 to 2020") -> tuple[dict, dict]:
+    """A two-part answer whose second part is refused: v1's sentence plan and its parts,
+    and the v2 parts with `refused` as the refused part's tokens."""
+    plan = [
+        _text("Answered 1 of 2 parts.", None, "coverage"),
+        _slot("Kenya", 0),
+        _text("'s ", 0),
+        _slot("GDP growth", 0),
+        _text(", ", 0),
+        _slot(period, 0),
+        _text(".", 0),
+        _text(" ", None),
+        _text("No match for ", 1),
+        _slot("weather", 1),
+        _text(". Try a different wording.", 1),
+    ]
+    message = 'Could not match "weather". Try a different wording.'
+    v1 = {
+        "sentence_plan": plan,
+        "parts": [
+            {"status": "definite"},
+            {"status": "no_data", "sentence_plan": [_text(message, 1)]},
+        ],
+    }
+    definite = [
+        {"kind": "place", "segment": "heading", "text": "Kenya"},
+        {"kind": "text", "segment": "heading", "text": "'s "},
+        {"kind": "measure", "segment": "heading", "text": "GDP growth"},
+        {"kind": "text", "segment": "heading", "text": ", "},
+        {"kind": "period", "segment": "heading", "text": period},
+        {"kind": "text", "segment": "heading", "text": "."},
+        {"kind": "place", "text": "Kenya"},
+    ]
+    v2 = {
+        "parts": [
+            {"status": "definite", "dataset": {"id": "d"}, "tokens": definite},
+            {"status": "no_data", "tokens": refused},
+        ]
+    }
+    return v1, v2
+
+
+_REFUSED_IN_ITS_OWN_WORDS = [
+    {
+        "kind": "text",
+        "segment": "heading",
+        "text": 'Could not match "weather". Try a different wording.',
+    }
+]
+_REFUSED_WITH_A_CUT_PERIOD = [
+    {"kind": "text", "segment": "heading", "text": "No match for weather"},
+    {"kind": "period", "segment": "heading", "text": "2015"},
+]
+
+
+@pytest.mark.parametrize(
+    ("check", "member", "pair", "passes"),
+    [
+        ("capped", "Part.sources", _sources(8, CAPS["scope"]), True),
+        ("capped", "Part.sources", _sources(8, CAPS["scope"] - 1), False),
+        ("over_cap", "Part.sources", _sources(CAPS["scope"] + 1, 0), True),
+        ("over_cap", "Part.sources", _sources(CAPS["scope"], 0), False),
+        ("axis_capped", "OpenAxisValueCount.value", _axis(["a", "b", "c"], ["a", "b", "c"]), True),
+        ("axis_capped", "OpenAxisValueCount.value", _axis(["a", "b", "c"], ["b", "a", "c"]), False),
+        ("in_detail", "NoData.entity_terms", _terms("No place matches Atlantis."), True),
+        ("in_detail", "NoData.entity_terms", _terms("No place matches."), False),
+        ("tokens", "SentenceToken.text", _two_parts(_REFUSED_IN_ITS_OWN_WORDS), True),
+        ("tokens", "SentenceToken.text", _two_parts(_REFUSED_WITH_A_CUT_PERIOD), False),
+        ("catalogue_place", "GraphRef.ref", _catalogue("/v2/graph/node?id=country%2FKEN"), True),
+        ("catalogue_place", "GraphRef.ref", _catalogue("/v2/graph/node?id=country%2FUGA"), False),
+        ("download_rows", "Coverage.observation_count", _rows(12, 10, 12), True),
+        ("download_rows", "Coverage.observation_count", _rows(None, 10, 10), True),
+        ("download_rows", "Coverage.observation_count", _rows(12, 10, 10), False),
+        (
+            "served_provenance",
+            "ProvenanceRef.ref",
+            _served(("provenance/DAC2a", "provider_reported"), ("provenance/CRS", "excluded")),
+            True,
+        ),
+        (
+            "served_provenance",
+            "ProvenanceRef.ref",
+            _served(("provenance/DAC2a", "provider_reported"), ("provenance/CRS", "asked")),
+            False,
+        ),
+        (
+            "declined_place",
+            "GraphRef.ref",
+            _declined("requires_analysis", "requires_analysis"),
+            True,
+        ),
+        ("declined_place", "GraphRef.ref", _declined("out_of_scope", "requires_analysis"), False),
+    ],
+    ids=[
+        "capped-first-six",
+        "capped-short",
+        "over-cap",
+        "at-cap",
+        "axis-in-order",
+        "axis-reordered",
+        "term-in-detail",
+        "term-missing",
+        "tokens-refused-part-in-its-words",
+        "tokens-refused-part-cuts-a-period",
+        "catalogue-place-in-next",
+        "catalogue-other-place",
+        "download-rows",
+        "observation-count-without-download",
+        "rows-not-download",
+        "served-beside-excluded",
+        "served-beside-another-source",
+        "declined-same-code",
+        "declined-other-code",
+    ],
+)
+def test_each_check_approves_its_difference_and_refuses_a_near_miss(check, member, pair, passes):
+    assert CHECKS[check](_REGISTER[member], *pair) is passes
+
+
+def _place_pair(v1_kind: str, code: str) -> tuple[dict, dict]:
+    place = {"place": {"ref": "country/MWI", "label": "Malawi"}}
+    if v1_kind == "definite":
+        v1 = {"kind": "resolution", "scope": place, "parts": [{"status": "definite"}]}
+        return v1, {"status": "answered", "parts": [{"index": 0, "status": "definite"}]}
+    v1 = {"kind": "declined", "reason": "requires_analysis", "scope": place}
+    return v1, {"status": "declined", "refusal": {"code": code}, "parts": []}
+
+
+@pytest.mark.parametrize(
+    ("pair", "approved"),
+    [
+        (_place_pair("declined", "requires_analysis"), True),
+        (_place_pair("declined", "out_of_scope"), False),
+        (_place_pair("definite", ""), False),
+    ],
+    ids=["declined-drops-its-place", "declined-under-another-code", "definite-loses-its-place"],
+)
+def test_only_a_declined_answer_drops_its_place(pair, approved):
+    judged = judge(*pair, load_approved())
+    place_rows = {"GraphRef.ref", "GraphRef.label"}
+    if approved:
+        assert judged.verdict == "approved"
+        assert "declined_place_dropped" in judged.entries
+    else:
+        assert place_rows <= {d["name"] for d in judged.unapproved}
+
+
+def test_every_role_word_and_its_route_4_word_read_the_same_in_the_engine():
+    """Route 4 states a role word as its axis's word or its debt party
+    (`request_map._v2_role`), which the replay's mapping check accepts. The engine reads a
+    party from a role word only through `role_text._preceding_contradicts` and
+    `role_text.role_text_for`; both answer the same for every word of the lexicon and its
+    mapped word, under each preposition."""
+    from dfo_apis.search.reading.words.role_text import (
+        _preceding_contradicts,
+        party_for_text,
+        role_text_for,
+    )
+    from dfo_apis.v2.answer.request_map import _ROLE_TEXT, _v2_role
+    from dfo_data_tools.platform.vocabulary.roles import ROLE_TEXT_AXES, role_axis_for_text
+
+    words = sorted(ROLE_TEXT_AXES)
+    assert words
+    for word in words:
+        mapped = _ROLE_TEXT[_v2_role(word)]
+        assert mapped is not None
+        axis = role_axis_for_text(word)
+        assert axis is not None and role_axis_for_text(mapped) == axis
+        parties = (party_for_text(word), party_for_text(mapped))
+        assert role_text_for(axis, party=parties[0]) == role_text_for(axis, party=parties[1]), word
+        for preceding in ([], ["from"], ["to"], ["from", "to"]):
+            assert _preceding_contradicts(
+                preceding, axis=axis, party=parties[0]
+            ) == _preceding_contradicts(preceding, axis=axis, party=parties[1]), (word, preceding)
+        assert mapping({"input": {"kind": "parsed", "parts": [_part_with_role(word)]}}) == {
+            "kind": "mapped",
+            "differences": [],
+        }, word
+
+
+def _part_with_role(word: str) -> dict:
+    return {
+        "variable_text": "aid",
+        "entities": [{"text": "Kenya", "role_text": word}],
+        "sources": [],
+        "operations": [],
+    }
+
+
+def _readings_pair(reason: str = "entity_ambiguous") -> tuple[dict, dict]:
+    """A recorded v1 answer whose one part names an ambiguous place
+    (`contract/client/scenarios/choose-place-one-part.json`), and the v2 answer route 4's
+    `expand_candidates` and `project_named` make of it. The scenario recorded the re-ask of
+    one reading, which answers definite; the other has no recording, so its re-ask fails and
+    the part is partial."""
+    import json
+    import time
+
+    from pydantic import TypeAdapter
+
+    from dfo_apis.search.models.doors.response import ResolveResponse
+    from dfo_apis.v2.answer.expand import expand_candidates
+    from dfo_apis.v2.answer.projection import project_named, projection_context
+
+    scenario = (
+        Path(__file__).resolve().parents[2] / "contract/client/scenarios/choose-place-one-part.json"
+    )
+    asked, reask = json.loads(scenario.read_text(encoding="utf-8"))["exchanges"]
+    adapter = TypeAdapter(ResolveResponse)
+    recorded = {
+        json.dumps(reask["request"]["json"]["input"], sort_keys=True): reask["response"]["json"]
+    }
+
+    async def run(parsed):
+        key = json.dumps(parsed.model_dump(mode="json", exclude_none=True), sort_keys=True)
+        if key not in recorded:
+            raise LookupError("no recorded answer to this re-ask")
+        return adapter.validate_python(recorded[key])
+
+    v1 = asked["response"]["json"]
+    expanded = asyncio.run(
+        expand_candidates(adapter.validate_python(v1), run=run, deadline=time.monotonic() + 5)
+    )
+    context = projection_context(
+        release="ab" * 32, as_of=date(2026, 12, 5), question=v1["query_echo"]["raw_query"]
+    )
+    v2 = project_named(expanded, context=context).answer
+    v1["parts"][0]["no_data"]["reason"] = reason
+    return v1, v2
+
+
+@pytest.mark.parametrize(
+    ("reason", "verdict"),
+    [("entity_ambiguous", "approved"), ("variable_not_resolved", "unapproved")],
+    ids=["ambiguous-name", "other-no-data"],
+)
+def test_an_ambiguous_name_offered_as_candidates_is_approved_by_the_first_entry(reason, verdict):
+    v1, v2 = _readings_pair(reason)
+    assert [p["status"] for p in v2["parts"]] == ["candidates"]
+    judged = judge(v1, v2, load_approved())
+    assert judged.verdict == verdict
+    if verdict == "approved":
+        assert judged.entries == ["name_readings_as_candidates"]
+
+
+def _result(**verdicts: str) -> dict:
+    counts: dict[str, int] = {}
+    for verdict in verdicts.values():
+        counts[verdict] = counts.get(verdict, 0) + 1
+    cases = {case_id: {"verdict": verdict} for case_id, verdict in verdicts.items()}
+    return {"verdicts": counts, "cases": cases, "approved_by_entry": {}}
+
+
+@pytest.mark.parametrize(
+    ("allowed", "failed"),
+    [
+        ({"a", "b"}, []),
+        ({"a", "c"}, ["unreplayable and not allowed: b"]),
+        (set(), ["unreplayable and not allowed: a, b"]),
+    ],
+    ids=["named", "one-unnamed", "none-named"],
+)
+def test_only_the_named_cases_may_be_unreplayable(allowed, failed):
+    result = _result(a="unreplayable", b="unreplayable", c="approved")
+    assert failures(result, allow_unreplayable=allowed, required=()) == failed
 
 
 def test_the_list_opens_with_the_ambiguous_name_and_every_entry_names_its_decision():

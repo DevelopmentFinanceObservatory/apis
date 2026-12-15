@@ -84,7 +84,7 @@ def test_a_call_costing_more_than_an_average_answer_is_corrected_to_its_cost(led
     average = ledger.reserve(_SIGNED_IN, 20_000, now=_NOON)
     ledger.settle(average, 3_000)
     costly = ledger.reserve(_SIGNED_IN, 500_000, now=_NOON)
-    assert _spend(store, "other", "2026-12-14") == 503_000
+    assert _spend(store, "other", "2026-12-14") == 503_000 <= _SETTINGS.other_micros
     ledger.settle(costly, 450_000)
     assert _spend(store, "other", "2026-12-14") == 453_000 <= _SETTINGS.other_micros
 
@@ -94,8 +94,10 @@ def test_a_retry_reserves_again_and_an_unknown_outcome_keeps_its_reservation(led
     retry = ledger.reserve(_ANONYMOUS, 30_000, now=_NOON)
     ledger.settle(retry, 1_000)
     assert first.amount_micros == 30_000
-    for hour in (None, 12):
-        assert _spend(store, "anonymous", "2026-12-14", hour) == 31_000
+    assert _spend(store, "anonymous", "2026-12-14") == 31_000 <= _SETTINGS.anonymous_micros
+    assert (
+        _spend(store, "anonymous", "2026-12-14", 12) == 31_000 <= _SETTINGS.anonymous_hourly_micros
+    )
     # The hour holds 66,666: the kept reservation and the retry's cost leave no room for a
     # third maximum of 40,000.
     with pytest.raises(SpendExhausted) as refused:
@@ -109,10 +111,14 @@ def test_a_call_spanning_midnight_is_corrected_in_the_day_it_reserved(ledger, st
     reservation = ledger.reserve(_ANONYMOUS, 50_000, now=before)
     ledger.reserve(_ANONYMOUS, 10_000, now=datetime(2026, 12, 15, 0, 0, 1, tzinfo=UTC))
     ledger.settle(reservation, 2_000)
-    assert _spend(store, "anonymous", "2026-12-14") == 2_000
-    assert _spend(store, "anonymous", "2026-12-14", 23) == 2_000
-    assert _spend(store, "anonymous", "2026-12-15") == 10_000
-    assert _spend(store, "anonymous", "2026-12-15", 0) == 10_000
+    assert _spend(store, "anonymous", "2026-12-14") == 2_000 <= _SETTINGS.anonymous_micros
+    assert (
+        _spend(store, "anonymous", "2026-12-14", 23) == 2_000 <= _SETTINGS.anonymous_hourly_micros
+    )
+    assert _spend(store, "anonymous", "2026-12-15") == 10_000 <= _SETTINGS.anonymous_micros
+    assert (
+        _spend(store, "anonymous", "2026-12-15", 0) == 10_000 <= _SETTINGS.anonymous_hourly_micros
+    )
 
 
 def test_concurrent_reservations_never_overrun_the_ceiling(ledger, store, monkeypatch):
