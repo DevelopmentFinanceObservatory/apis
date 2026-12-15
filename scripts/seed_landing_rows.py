@@ -109,6 +109,13 @@ def _seed_versions(tx: Transaction) -> None:
         ),
     )
     assert v2.advance_latest_version(tx, dataset_id=_DATASET, version_id=_VERSION)
+    # The store on this tree has no writer for the head observation, so the seed writes the
+    # pair a build records with the head, and the base's checks read a row that carries one.
+    tx.execute(
+        "UPDATE datasets.v2_dataset SET head_release_read_at = %s, head_read_at = %s "
+        "WHERE dataset_id = %s",
+        (_T0, _T0, _DATASET),
+    )
     assert v2.insert_hold(tx, version_id=_VERSION, holder_kind="component", holder_id="seed")
     assert v2.insert_withdrawal(tx, version_id=_REPLACEMENT, withdrawn_by="landing", reason="seed")
     v2.record_version_sources(
