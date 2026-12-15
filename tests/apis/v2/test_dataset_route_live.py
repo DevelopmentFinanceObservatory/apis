@@ -8,6 +8,7 @@ import json
 import os
 from collections.abc import Iterator
 from pathlib import Path
+from urllib.parse import urlsplit
 
 import pytest
 
@@ -111,11 +112,13 @@ def test_a_mapped_old_id_answers_308_to_the_same_path_on_its_new_id(
 
 
 @pytest.mark.parametrize(
-    "suffix",
-    ["", "/data?format=json&page_size=2"],
-    ids=["route-10", "route-11-json"],
+    ("suffix", "status"),
+    [("", 200), ("/data?format=json&page_size=2", 200), ("/data?format=csv", 302)],
+    ids=["route-10", "route-11-json", "route-11-file"],
 )
-def test_a_version_stored_under_a_moved_dataset_is_served_in_place(store, tmp_path: Path, suffix):
+def test_a_version_stored_under_a_moved_dataset_is_served_in_place(
+    store, tmp_path: Path, suffix, status
+):
     rig = _rig(store, tmp_path)
     cv = _built(rig)["id"]
     url = f"/v2/datasets/{rig.dataset}/versions/{cv}{suffix}"
@@ -124,8 +127,11 @@ def test_a_version_stored_under_a_moved_dataset_is_served_in_place(store, tmp_pa
 
     response = rig.client.get(url)
 
-    assert response.status_code == 200, response.text
+    assert response.status_code == status, response.text
     assert response.content == before.content
+    assert response.headers.get("location") == before.headers.get("location")
+    if status == 302:
+        assert urlsplit(response.headers["location"]).path.startswith(f"/working/{cv}/")
 
 
 def test_a_cited_version_url_answers_after_its_dataset_moves_to_a_version_2_id(
@@ -169,13 +175,15 @@ def test_a_pinned_version_the_map_has_answers_308_to_its_kept_version_under_its_
     assert rig.client.get(location).status_code == 200
 
 
+@pytest.mark.parametrize("kind", ["spec_v1", "ops"])
 def test_a_version_of_a_moved_dataset_with_no_row_answers_404_naming_the_new_dataset(
-    store, tmp_path: Path
+    store, tmp_path: Path, kind
 ):
     rig = _rig(store, tmp_path)
-    _map(store, rig.dataset)
+    old = rig.dataset if kind == "spec_v1" else "ops_" + "1" * 32
+    _map(store, old, kind=kind)
 
-    response = rig.client.get(f"/v2/datasets/{rig.dataset}/versions/cv_{'0' * 32}")
+    response = rig.client.get(f"/v2/datasets/{old}/versions/cv_{'0' * 32}")
 
     assert response.status_code == 404
     problem = response.json()
