@@ -64,6 +64,7 @@ from dfo_apis.v2 import datasets as datasets_routes
 from dfo_apis.v2.callers import Tier
 from dfo_apis.v2.contract import code_rules
 from dfo_apis.v2.mount import RouteGroup, build_v2_app
+from dfo_apis.v2.rates import CallerRates
 from dfo_apis.v2.runtime import DatasetsRuntime, InlineSlots
 from dfo_data_tools.indexes.binding.release import bound_release, current_release
 from dfo_data_tools.indexes.series_coverage.coverage_types import Estimate
@@ -215,6 +216,8 @@ def _rig(
             header="x-dfo-principal", secrets=(("first-party-secret", Grant.publish),)
         ),
         slots=InlineSlots(slots),
+        # A frozen clock: no bucket refills mid-test, so a refusal's Retry-After is exact.
+        rates=CallerRates(clock=lambda: 1_000.0),
     )
     app = build_v2_app(
         [RouteGroup.DATASETS, RouteGroup.JOBS],
