@@ -1388,7 +1388,10 @@ def _unit_alternatives(
     base years. Each row is available with the edit route 5 stores, else unavailable with
     the code and cause route 5 refuses it with (`_unit_choice`, `_switch`). A row covers
     the years its conversion states (`years`) where they are fewer than the part serves.
-    A part with no other unit lists none, not even its served one."""
+    Each row whose label is built from a unit (`_unit_label`) states that unit and its noun
+    as `params.unit` (`_with_unit`), the served one included; a row of another definition,
+    labelled by it, and a served unit whose price basis is unknown, labelled by its own name,
+    state none. A part with no other unit lists none, not even its served one."""
     unit = (res.get("facets") or {}).get("unit") or {}
     conversion = res.get("unit_conversion") or {}
     currencies = {c["code"]: c for c in conversion.get("currencies") or [] if c.get("code")}
@@ -1414,11 +1417,12 @@ def _unit_alternatives(
             target["base_year"] = min(max(default, low), high)
         if years is None or (code, prices) == (served_code, served_prices):
             return
+        noun = currency.get("noun") or code
         rows.append(
             _compact(
                 {"relation": "scope", "axis": "unit"}
-                | {"label": _unit_label(target, currency.get("noun") or code), "active": False}
-                | _unit_choice(base_id, edit_base, target)
+                | {"label": _unit_label(target, noun), "active": False}
+                | _with_unit(_unit_choice(base_id, edit_base, target), target, noun)
                 | {"years": _fewer_years(years, window)}
             )
         )
@@ -1450,8 +1454,19 @@ def _unit_alternatives(
     label = _unit_label(served, noun) if known else unit.get("label")
     if label:
         active = {"relation": "scope", "axis": "unit", "label": label}
-        rows.insert(0, active | {"active": True, "available": True})
+        state = {"active": True, "available": True}
+        # A unit stated in a role's currency serves the facet's currency (`served_code`).
+        stated_unit = served | {"currency": served_code}
+        rows.insert(0, active | (_with_unit(state, stated_unit, noun) if known else state))
     return rows
+
+
+def _with_unit(option: dict[str, Any], unit: Mapping[str, Any], noun: str) -> dict[str, Any]:
+    """`option` with `params.unit`: the definition's `unit` member `unit` (`currency`,
+    `prices` and, at constant prices, `base_year`) and the `noun` its label is built from
+    (`_unit_label`), beside any refusal's `cause`."""
+    stated = {key: unit[key] for key in ("currency", "prices", "base_year") if key in unit}
+    return option | {"params": (option.get("params") or {}) | {"unit": stated | {"noun": noun}}}
 
 
 def _unit_label(unit: Mapping[str, Any], noun: str) -> str:

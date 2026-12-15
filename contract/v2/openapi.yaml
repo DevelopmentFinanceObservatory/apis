@@ -2476,8 +2476,26 @@ components:
           description: "Why the option cannot serve. On a rule axis, the answer's scope reason (provider_not_offered, imputed_coverage, basis_not_published, residuals_need_summed_region, conflicts_with, option_not_covered, contributions_counted, multilateral_destination, part_outside_whole, coverage_unknown or source_excluded), or, for an option route 5's options form refuses, the cause of that refusal, such as option_not_applicable, else its code, such as no_family, pinned_variable or placement_error. On a greyed source, why it offers no request (source_excluded, role_not_published, no_counterpart, not_declared, measure_not_published, facet_not_available, no_data or mint_failed). On a unit or source switch route 5 refuses, the code it answers: dataset_unknown, request_invalid, edit_changes_shape, placement_error, no_family or pinned_variable. Only route 4 sends the identity rules' category (such as schema_violation or reversed_range) as the reason, for a source or option whose definition the identity rules refuse."
         params:
           type: object
-          description: "The reason's parameters. On a rule axis: why for provider_not_offered (such as constant_prices), with slot where why is slot_not_served and pointer where why is composite_not_servable; source for source_excluded; dataset for basis_not_published and contributions_counted; destination for multilateral_destination; total, the group total, for option_not_covered and coverage_unknown on a donor or recipient option, with outside, the members it leaves out, for part_outside_whole; and entry and cause for conflicts_with. On a unit or source switch route 5 refuses, cause, which only route 4 sends: shape or family for edit_changes_shape, the identity rules' category for placement_error, and no_change, unit_not_clearable or party_totals_not_clearable for request_invalid."
+          description: "The reason's parameters. On a rule axis: why for provider_not_offered (such as constant_prices), with slot where why is slot_not_served and pointer where why is composite_not_servable; source for source_excluded; dataset for basis_not_published and contributions_counted; destination for multilateral_destination; total, the group total, for option_not_covered and coverage_unknown on a donor or recipient option, with outside, the members it leaves out, for part_outside_whole; and entry and cause for conflicts_with. On a unit or source switch route 5 refuses, cause, which only route 4 sends: shape or family for edit_changes_shape, the identity rules' category for placement_error, and no_change, unit_not_clearable or party_totals_not_clearable for request_invalid. On the unit axis, unit states the option's unit, so a reader never parses the label."
           additionalProperties: { type: string }
+          properties:
+            unit:
+              type: object
+              additionalProperties: false
+              required: [currency, prices, noun]
+              description: "The unit a unit-axis option serves, the active one included: the definition's unit member (currency, prices and, at constant prices, base_year) and the noun its label is built from, such as US dollars. The label is \"Current {noun}\" at current prices and \"Constant {base_year} {noun}\" at constant prices. Absent where the label is not built from them: a definition of the measure counted in another unit, labelled by that definition, and a served unit whose currency or price basis the part does not state, labelled by its own name."
+              properties:
+                currency: { type: string, pattern: "^[A-Z]{3}$" }
+                prices: { enum: [current, constant] }
+                base_year: { type: integer }
+                noun: { type: string }
+              if:
+                properties:
+                  prices: { const: constant }
+              then:
+                required: [base_year]
+              else:
+                not: { required: [base_year] }
         years:
           type: array
           description: The years a partial option covers, as closed spans of first and last year. Absent when the option serves every year the part asks for or none.

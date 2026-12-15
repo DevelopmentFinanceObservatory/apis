@@ -15,6 +15,13 @@
      "available": true,
      "axis": "unit",
      "label": "Current US dollars",
+     "params": {
+      "unit": {
+       "currency": "USD",
+       "noun": "US dollars",
+       "prices": "current"
+      }
+     },
      "relation": "scope"
     },
     {
@@ -32,6 +39,14 @@
       }
      },
      "label": "Constant 2024 US dollars",
+     "params": {
+      "unit": {
+       "base_year": 2024,
+       "currency": "USD",
+       "noun": "US dollars",
+       "prices": "constant"
+      }
+     },
      "relation": "scope"
     },
     {
@@ -48,6 +63,13 @@
       }
      },
      "label": "Current Ethiopian birr",
+     "params": {
+      "unit": {
+       "currency": "ETB",
+       "noun": "Ethiopian birr",
+       "prices": "current"
+      }
+     },
      "relation": "scope"
     },
     {
@@ -65,6 +87,14 @@
       }
      },
      "label": "Constant 2024 Ethiopian birr",
+     "params": {
+      "unit": {
+       "base_year": 2024,
+       "currency": "ETB",
+       "noun": "Ethiopian birr",
+       "prices": "constant"
+      }
+     },
      "relation": "scope"
     },
     {

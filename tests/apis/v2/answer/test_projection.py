@@ -1038,6 +1038,59 @@ def test_a_source_mints_a_dataset_only_where_it_changes_the_family_or_measure(
     } & expected.keys()
 
 
+def _crs_commitments(*extra: str) -> dict[str, Any]:
+    """The spec1 identity of CRS commitments to Kenya a recorded v1 part states, with each
+    of `extra` as one more unbound slot, as a v1 source row adds its dataset's properties."""
+    unbound = ["crsCooperationModality", "crsPurpose", "crsTypeOfFinance", "crsTypeOfFlow"]
+    slots: list[dict[str, Any]] = [
+        {"binding": {"state": "unbound"}, "property": prop} for prop in [*unbound, *extra]
+    ]
+    slots.append(
+        {"binding": {"ref": "Commitment", "state": "value"}, "property": "financialObligationType"}
+    )
+    shape = {
+        "kind": "statvar_schema",
+        "measured_property": "amount",
+        "measurement_qualifier": "Nominal",
+        "population_type": "FinancialObligation",
+        "stat_type": "measuredValue",
+    }
+    return {
+        "entities": {"destination": ["country/KEN"]},
+        "identity_version": "spec1",
+        "requested_window": {"kind": "all"},
+        "shape": shape,
+        "slots": slots,
+    }
+
+
+@pytest.mark.parametrize(
+    ("extra", "listed"), [(("iatiTransactionType",), True), ((), False)], ids=["iati", "crs"]
+)
+def test_a_source_row_whose_slots_name_another_family_reads_its_own_dataset(
+    extra: tuple[str, ...], listed: bool
+) -> None:
+    """A v1 IATI source row beside a CRS part states IATI's transaction type, unbound, which
+    only the IATI family's schema holds: under the packaged rules it imports to that family,
+    so the row is available with the dataset it mints. The same row with no such slot reads
+    the part's own definition and folds into the active row."""
+    base = edits.public_of(_crs_commitments())
+    assert base is not None
+    iati = "dataset/InternationalAidTransparencyInitiative"
+    document = _crs_commitments(*extra)
+    source = {"label": "IATI", "key": iati, "status": "offered", "identity": document}
+
+    alternative = projection._source_alternative(source, "spec_x", base, active_listed=True)
+
+    if not listed:
+        assert alternative is None
+        return
+    assert alternative is not None
+    assert (alternative["available"], alternative.get("edit")) == (True, None)
+    assert alternative["dataset"]["id"] == recompute_identity(document).spec_id
+    assert (edits.public_of(document) or {})["family"].startswith(iati + "@")
+
+
 @pytest.mark.usefixtures("fixture_rules")
 @pytest.mark.parametrize("current", [True, False], ids=["beside-the-current-row", "alone"])
 def test_a_source_row_reading_the_part_s_own_definition_is_the_one_active_row(
@@ -1525,7 +1578,9 @@ def test_a_recorded_part_offers_each_price_basis_it_serves_as_a_unit_row_route_5
     served unit is the one active row, listed first, and each basis a unit request reaches
     in the served currency is an available row whose edit sets that basis and route 5
     stores over the part's public definition (`v2.edits.edited_definition`), as is every
-    other available unit row. A part whose Spec states no conversion lists no unit row."""
+    other available unit row. Every row states its unit as `params.unit`, whose noun and
+    unit member build its label, the active row's in the served currency and every other
+    row's the unit its edit sets. A part whose Spec states no conversion lists no unit row."""
     from dfo_apis.v2.edits import edited_definition
 
     checked = 0
@@ -1556,6 +1611,16 @@ def test_a_recorded_part_offers_each_price_basis_it_serves_as_a_unit_row_route_5
                 if a.get("available") and not a["active"]
             }
             assert {(served, prices) for prices in requested} <= offered, name
+            for row in units:
+                stated = dict(row["params"]["unit"])
+                noun = stated.pop("noun")
+                prices = "Current" if stated["prices"] == "current" else "Constant"
+                year = f" {stated['base_year']}" if prices == "Constant" else ""
+                assert row["label"] == f"{prices}{year} {noun}", (name, row)
+                if row["active"]:
+                    assert stated["currency"] == served, (name, row)
+                else:
+                    assert stated == row["edit"]["set"]["unit"], (name, row)
             for row in units[1:]:
                 assert row["available"], (name, row)
                 edited_definition(

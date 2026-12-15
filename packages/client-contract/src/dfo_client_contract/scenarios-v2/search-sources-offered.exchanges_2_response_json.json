@@ -8,6 +8,13 @@
      "available": true,
      "axis": "unit",
      "label": "Current US dollars",
+     "params": {
+      "unit": {
+       "currency": "USD",
+       "noun": "US dollars",
+       "prices": "current"
+      }
+     },
      "relation": "scope"
     },
     {
@@ -25,6 +32,14 @@
       }
      },
      "label": "Constant 2024 US dollars",
+     "params": {
+      "unit": {
+       "base_year": 2024,
+       "currency": "USD",
+       "noun": "US dollars",
+       "prices": "constant"
+      }
+     },
      "relation": "scope"
     },
     {
@@ -41,6 +56,13 @@
       }
      },
      "label": "Current Kenyan shillings",
+     "params": {
+      "unit": {
+       "currency": "KES",
+       "noun": "Kenyan shillings",
+       "prices": "current"
+      }
+     },
      "relation": "scope",
      "years": [
       [
@@ -64,6 +86,14 @@
       }
      },
      "label": "Constant 2024 Kenyan shillings",
+     "params": {
+      "unit": {
+       "base_year": 2024,
+       "currency": "KES",
+       "noun": "Kenyan shillings",
+       "prices": "constant"
+      }
+     },
      "relation": "scope"
     },
     {
@@ -535,6 +565,13 @@
      "available": true,
      "axis": "unit",
      "label": "Current US dollars",
+     "params": {
+      "unit": {
+       "currency": "USD",
+       "noun": "US dollars",
+       "prices": "current"
+      }
+     },
      "relation": "scope"
     },
     {
@@ -552,6 +589,14 @@
       }
      },
      "label": "Constant 2024 US dollars",
+     "params": {
+      "unit": {
+       "base_year": 2024,
+       "currency": "USD",
+       "noun": "US dollars",
+       "prices": "constant"
+      }
+     },
      "relation": "scope"
     },
     {
@@ -568,6 +613,13 @@
       }
      },
      "label": "Current Ghanaian cedis",
+     "params": {
+      "unit": {
+       "currency": "GHS",
+       "noun": "Ghanaian cedis",
+       "prices": "current"
+      }
+     },
      "relation": "scope",
      "years": [
       [
@@ -591,6 +643,14 @@
       }
      },
      "label": "Constant 2024 Ghanaian cedis",
+     "params": {
+      "unit": {
+       "base_year": 2024,
+       "currency": "GHS",
+       "noun": "Ghanaian cedis",
+       "prices": "constant"
+      }
+     },
      "relation": "scope"
     },
     {

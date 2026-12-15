@@ -695,9 +695,10 @@ def test_open_property_conflict_precedes_invariant_elision():
         canonical(doc)
 
 
-def _flow_families(*, crs_flows=("Disbursement",)) -> Taxonomy:
+def _flow_families(*, crs_flows=("Disbursement",), ids_properties=()) -> Taxonomy:
     """Two families on one five-tuple: CRS variables carry a purpose code beneath
-    `CRSPurposeCode110`, IDS variables carry only a flow type."""
+    `CRSPurposeCode110`, IDS variables carry only a flow type, and the IDS schema holds
+    `ids_properties` besides."""
     five_tuple = "FinancialFlow|amount|measuredValue||"
     return Taxonomy(
         families=(
@@ -715,7 +716,7 @@ def _flow_families(*, crs_flows=("Disbursement",)) -> Taxonomy:
             Family(
                 id="ids",
                 five_tuple=five_tuple,
-                properties=frozenset({"flowType"}),
+                properties=frozenset({"flowType", *ids_properties}),
                 datasets=frozenset({"provenance/IDS"}),
                 key_sets=(frozenset({"flowType"}),),
                 variables=({"flowType": "Disbursement"}, {"flowType": "Commitment"}),
@@ -747,6 +748,9 @@ _OPEN_PURPOSE = ("crsPurpose", {"state": "unbound"})
         (_legacy(_PURPOSE, ("flowType", {"state": "value", "ref": "Disbursement"})), "crs"),
         # An open purpose admits both kinds of variable, but no CRS variable is a commitment.
         (_legacy(_OPEN_PURPOSE, ("flowType", {"state": "value", "ref": "Commitment"})), "ids"),
+        # Both families admit a disbursement, and the open purpose slot names the CRS, the
+        # one whose schema holds it.
+        (_legacy(_OPEN_PURPOSE, ("flowType", {"state": "value", "ref": "Disbursement"})), "crs"),
     ],
 )
 def test_import_elects_the_family_of_the_variables_a_definition_admits(legacy, family):
@@ -760,8 +764,13 @@ def test_import_elects_the_family_of_the_variables_a_definition_admits(legacy, f
 @pytest.mark.parametrize(
     "legacy",
     [
-        # The admitted variables fall in both families.
-        _legacy(_OPEN_PURPOSE, ("flowType", {"state": "value", "ref": "Disbursement"})),
+        # The admitted variables fall in both families, and the open purpose and creditor
+        # slots name one each.
+        _legacy(
+            _OPEN_PURPOSE,
+            ("idsCreditorType", {"state": "unbound"}),
+            ("flowType", {"state": "value", "ref": "Disbursement"}),
+        ),
         # No variable carries a refugee flow.
         _legacy(_OPEN_PURPOSE, ("flowType", {"state": "value", "ref": "Refugee"})),
         # A provenance no family publishes, such as an unverified composite, places nothing
@@ -772,7 +781,7 @@ def test_import_elects_the_family_of_the_variables_a_definition_admits(legacy, f
 def test_import_holds_a_definition_whose_variables_span_families_or_none(legacy):
     from dfo_apis.datasets.identities.import_v1 import Held, import_v1
 
-    taxonomy = _flow_families()
+    taxonomy = _flow_families(ids_properties=("idsCreditorType",))
     ref = Reference(key="k", definition=legacy, spec_id=identity.spec_id_from_value(legacy))
     with pytest.raises(Held, match="placement_error"):
         import_v1(ref, taxonomy, rules_for(taxonomy, baseline=taxonomy))
@@ -812,9 +821,12 @@ _COMMITMENT = ("flowType", {"state": "value", "ref": "Commitment"})
 @pytest.mark.parametrize(
     ("legacy", "family"),
     [
-        # Both families hold the variable; a query naming no dataset reads the CRS.
+        # Both families hold the variable, and no slot names one; a query naming no dataset
+        # reads the CRS.
         (_legacy(_COMMITMENT), "crs"),
-        (_legacy(_COMMITMENT, ("iatiTransactionType", {"state": "unbound"})), "crs"),
+        # An open transaction type names IATI, the one family whose schema holds it, as a
+        # version 1 IATI source row states it.
+        (_legacy(_COMMITMENT, ("iatiTransactionType", {"state": "unbound"})), "iati"),
         # Only IATI carries a transaction type, so no other family serves the query.
         (
             _legacy(_COMMITMENT, ("iatiTransactionType", {"state": "value", "ref": "Outgoing"})),
@@ -841,8 +853,8 @@ def test_sources_an_engine_read_elect_among_admitted_families():
     families = taxonomy.families_for(doc["shape"])
     assert select_family(doc, families, sources=frozenset({"provenance/IDS"})).id == "ids"
     assert select_family(doc, families, sources=frozenset({"provenance/CRS"})).id == "crs"
-    with pytest.raises(IdentityError, match="Ambiguous family"):
-        select_family(doc, families)
+    # With no sources, the open purpose slot names the CRS.
+    assert select_family(doc, families).id == "crs"
 
 
 def test_variable_records_must_stay_within_their_family():

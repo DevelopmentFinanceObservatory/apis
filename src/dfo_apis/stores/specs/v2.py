@@ -405,8 +405,11 @@ def select_family(
     publishes, such as a composite outside `allow_composite`, places nothing. Otherwise
     `sources`, the datasets an engine read the query's variables from, keep the families
     publishing one of them, when some do. Among several, the family holding every variable
-    the query admits (`admitting_families`) is elected, leaving out an opt-in family
-    (`Family.opt_in`) a query naming no provenance admits beside another. Raises
+    the query admits (`admitting_families`) is elected. Where several admit it, a slot of the
+    query, bound or unbound, that only one admitting family's schema holds names that family
+    (`_named_by_slots`), as a version 1 source row states each property of the dataset it
+    reads; slots naming several families place nothing. With no such slot, an opt-in family
+    (`Family.opt_in`) a query naming no provenance admits beside another is left out. Raises
     `IdentityError` when the admitted variables fall in several families or in none."""
     if refs := provenance_refs(doc):
         # A composite chooses its anchor family without inheriting the table's invariants.
@@ -429,6 +432,10 @@ def select_family(
         return families[0]
     if any(family.variables for family in families):
         admitted = admitting_families(doc, families)
+        if len(admitted) > 1 and (named := _named_by_slots(doc, admitted)):
+            if len(named) != 1:
+                raise _invalid("Ambiguous family")
+            return named[0]
         if not refs:
             # Version 1 reads an opt-in dataset only when named, or where no other serves.
             admitted = tuple(family for family in admitted if not family.opt_in) or admitted
@@ -449,6 +456,21 @@ def select_family(
     if len(smallest) != 1:
         raise _invalid("Ambiguous family")
     return smallest[0]
+
+
+def _named_by_slots(doc: Mapping[str, Any], families: tuple[Family, ...]) -> tuple[Family, ...]:
+    """The families of `families` whose schema alone, among them, holds a property the
+    query `doc` states a slot for, bound or unbound."""
+    stated = {slot["property"] for slot in doc["slots"]}
+    return tuple(
+        family
+        for family in families
+        if any(
+            prop in family.properties
+            and not any(prop in other.properties for other in families if other is not family)
+            for prop in stated
+        )
+    )
 
 
 def import_v1_slots(doc: dict, family: Family) -> None:
