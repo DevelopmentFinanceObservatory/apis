@@ -3102,7 +3102,7 @@ def _axis_index(
         (_PARTIAL_ROWS + _FULL_ROWS, _PARTIAL, True),
         (_PARTIAL_ROWS, None, True),
         (_UNPUBLISHED_ROWS, None, False),
-        (_PARTIAL_ROWS + _UNPUBLISHED_ROWS, None, True),
+        (_PARTIAL_ROWS + _UNPUBLISHED_ROWS, None, False),
     ],
     ids=[
         "beside-a-full-publisher",
@@ -3120,9 +3120,10 @@ def test_a_shape_declares_the_recipient_when_a_table_the_part_reads_holds_it_on_
     part keeps the shape though `_PARTIAL`'s total lacks it. Alone, `_PARTIAL` holds it on
     one row only, and the shape lacks it, as DAC1's provider totals do. A part naming
     `_PARTIAL` reads that table alone (`_dataset_candidates`), so its shape lacks the
-    recipient beside `_FULL`, as the election of its identity finds. A family no dataset
-    publishes declares what its rows hold. Beside `_PARTIAL` those rows serve no part, so
-    the shape lacks the recipient as `_PARTIAL` alone does."""
+    recipient beside `_FULL`, as the election of its identity finds. Rows with no recorded
+    provenance form the family of undeclared rows, which declares what its rows hold.
+    Beside `_PARTIAL`'s family, on the same keys, the shape selects neither, so the index
+    does not decide and the shape declares its members' roles, the recipient among them."""
     _axis_index(monkeypatch, rows)
     shape = _flow_shape(_SHARED, roles=_DONOR_RECIPIENT, index_rows=rows, source=named)
     state = _repair_state(shape, {"Kenya": "destination"}, {})
