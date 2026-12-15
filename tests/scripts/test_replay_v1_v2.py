@@ -806,6 +806,25 @@ def _group_total(sum_differs: bool) -> tuple[dict, dict]:
     return {"parts": [{"spec": {"resolved": resolved}}]}, {"parts": [{"warnings": [warning]}]}
 
 
+def _components(flag: str | None, warning: str | None) -> tuple[dict, dict]:
+    stat_vars = {flag: True} if flag else {}
+    warnings = [{"code": warning}] if warning else []
+    return {"parts": [{"spec": {"resolved": {"stat_vars": stat_vars}}}]}, {
+        "parts": [{"warnings": warnings}]
+    }
+
+
+def _served(window: dict | None, requested: dict | None) -> tuple[dict, dict]:
+    """A v1 exact coverage over 1960 to 2024 with `window`, asked `requested`, and its v2
+    exact coverage over the same years."""
+    resolved = {
+        "coverage": {"kind": "exact", "window": window},
+        "stat_vars": {"data_date_range": {"start": "1960", "end": "2024"}},
+    }
+    v1 = {"spec": {"resolved": resolved}, "entry": {"identity": {"requested_window": requested}}}
+    return {"parts": [v1]}, {"parts": [{"coverage": {"kind": "exact", "from": 1960, "to": 2024}}]}
+
+
 @pytest.mark.parametrize(
     ("check", "pair", "keys"),
     [
@@ -834,6 +853,43 @@ def _group_total(sum_differs: bool) -> tuple[dict, dict]:
         ("derived_flags", _flags("high", "loose_match"), ([], [])),
         ("group_total_differs", _group_total(True), ([], ["warning:group_total_differs"])),
         ("group_total_differs", _group_total(False), ([], [])),
+        (
+            "component_warnings",
+            _components("sums_components", "sums_components"),
+            ([], ["warning:sums_components"]),
+        ),
+        (
+            "component_warnings",
+            _components("splices_components", "splices_components"),
+            ([], ["warning:splices_components"]),
+        ),
+        ("component_warnings", _components("sums_components", None), ([], [])),
+        ("component_warnings", _components(None, "sums_components"), ([], [])),
+        ("component_warnings", _components("splices_components", "sums_components"), ([], [])),
+        ("served_years", _served(None, None), ([], ["served:1960-2024"])),
+        ("served_years", _served(None, {"kind": "all"}), ([], ["served:1960-2024"])),
+        (
+            "served_years",
+            _served({"start_year": 1960, "end_year": 2024}, {"kind": "all"}),
+            ([], []),
+        ),
+        ("served_years", _served(None, {"kind": "latest"}), ([], [])),
+        (
+            "open_range_asked",
+            _served(None, {"kind": "range", "start_year": 1960}),
+            ([], ["asked:1960-2024"]),
+        ),
+        (
+            "open_range_asked",
+            _served(None, {"kind": "range", "end_year": 2024}),
+            ([], ["asked:1960-2024"]),
+        ),
+        ("open_range_asked", _served(None, {"kind": "range", "start_year": 1961}), ([], [])),
+        (
+            "open_range_asked",
+            _served(None, {"kind": "range", "start_year": 1960, "end_year": 2024}),
+            ([], []),
+        ),
     ],
     ids=[
         "slot-node",
@@ -849,6 +905,19 @@ def _group_total(sum_differs: bool) -> tuple[dict, dict]:
         "close-reading",
         "group-sum-differs",
         "group-sum-holds",
+        "sums-flag-and-warning",
+        "splices-flag-and-warning",
+        "sums-flag-without-warning",
+        "sums-warning-without-flag",
+        "splices-flag-sums-warning",
+        "served-no-years-asked",
+        "served-all-years-asked",
+        "served-v1-window",
+        "served-latest-asked",
+        "asked-open-end",
+        "asked-open-start",
+        "asked-served-before-start",
+        "asked-closed-range",
     ],
 )
 def test_each_key_relation_gives_the_keys_of_its_pair_and_none_of_a_near_miss(check, pair, keys):
@@ -871,14 +940,27 @@ def test_a_name_whose_readings_hold_licenses_its_refusal_and_candidates():
     assert changed == {}
 
 
-def test_a_component_warning_is_licensed_by_no_entry():
-    """A v2 component warning beside a v1 stat_vars flag is no register difference (the
-    warning row compares v1's warnings as a subset), and no surface entry licenses it."""
-    spec = {"spec_id": "s", "resolved": {"stat_vars": {"sums_components": True}}}
+@pytest.mark.parametrize(
+    ("flag", "warning", "licensed"),
+    [(True, True, True), (True, False, False), (False, True, False)],
+    ids=["flag-and-warning", "flag-alone", "warning-alone"],
+)
+def test_a_component_warning_is_licensed_on_the_digest_only_beside_its_v1_flag(
+    flag, warning, licensed
+):
+    stat_vars = {"sums_components": True} if flag else {}
+    spec = {"spec_id": "s", "resolved": {"stat_vars": stat_vars}}
     v1 = {"kind": "resolution", "parts": [{"status": "definite", "spec": spec}]}
     part = {"index": 0, "status": "definite", "dataset": {"id": "s"}}
-    v2 = {"status": "answered", "parts": [part | {"warnings": [{"code": "sums_components"}]}]}
-    assert may_differ(v1, v2, load_approved()) == [{}]
+    warnings = [{"code": "sums_components"}] if warning else []
+    v2 = {"status": "answered", "parts": [part | {"warnings": warnings}]}
+    expected = {
+        "digest": {
+            "v1_only": {},
+            "v2_only": {"warning:sums_components": "component_flags_as_warnings"},
+        }
+    }
+    assert may_differ(v1, v2, load_approved()) == [expected if licensed else {}]
 
 
 def _result(**verdicts: str) -> dict:

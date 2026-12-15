@@ -1,5 +1,5 @@
 {
- "approved_list_sha256": "8a400d957d936d624dbfee21ee6f1b1d0e35eb4765a3b989e018513034a267aa",
+ "approved_list_sha256": "813692d8bc5ffd17f1813bb9b17112ef1941cb891c09adb45299767de11459e6",
  "consumer": "contract",
  "contract_sha256": "9601baad55d2156425763715670eed240d2b6153f5742abac1037a75d24cc43d",
  "differences": {
@@ -1449,6 +1449,7 @@
   ]
  },
  "entries": {
+  "component_flags_as_warnings": "A variable summed or spliced from components is a stat_vars flag in v1 and a warning of the same code in v2.",
   "concept_label_stated_where_v1_states": "The concept label has no member beyond the question and the tokens.",
   "declined_place_dropped": "A declined answer drops scope.place: the question names no data to show.",
   "elected_count_in_detail": "The refusal detail holds the v1 message, after the count of readings DFO elected and before the closing sentence when no dataset serves.",
@@ -1462,6 +1463,7 @@
   "rows_are_download_rows": "coverage.rows is the download's row count where the read states one, which can differ from the observation count.",
   "scope_active_on_digest": "The active scope choice is the active scope alternative on its axis, by label.",
   "series_are_the_download_series": "coverage.series is the download's series count where the read states one, else the served count.",
+  "served_years_without_window": "v1 states served years only for a window the question asks; v2 states the years of every exact coverage.",
   "slot_node_in_panel": "A slot token holds the bound value as its node; v1 serves bound slots by route 6, so its answer holds none.",
   "source_alternative_without_edit": "A source alternative carries an edit exactly when its request changes the part's provenance alone; any other request is a new question that route 7's options post.",
   "source_token_is_served_provenance": "Where the question names no source, the part's source tokens name the served facet's provenance alone; the upstream source is route 14's read.",
@@ -1473,6 +1475,12 @@
  "may_differ": {
   "answer-definite-fetch.exchanges_0_response_json.json": [
    {
+    "digest": {
+     "v1_only": {},
+     "v2_only": {
+      "served:1995-2024": "served_years_without_window"
+     }
+    },
     "why_panel": {
      "v1_only": {},
      "v2_only": {
@@ -1484,6 +1492,12 @@
   ],
   "answer-mixed-fetch-partial.exchanges_0_response_json.json": [
    {
+    "digest": {
+     "v1_only": {},
+     "v2_only": {
+      "served:1970-2025": "served_years_without_window"
+     }
+    },
     "why_panel": {
      "v1_only": {},
      "v2_only": {
@@ -1495,6 +1509,12 @@
   ],
   "answer-mixed-fetch-raises.exchanges_0_response_json.json": [
    {
+    "digest": {
+     "v1_only": {},
+     "v2_only": {
+      "served:1970-2025": "served_years_without_window"
+     }
+    },
     "why_panel": {
      "v1_only": {},
      "v2_only": {
@@ -1539,11 +1559,24 @@
      }
     }
    },
-   {}
+   {
+    "digest": {
+     "v1_only": {},
+     "v2_only": {
+      "served:1960-2025": "served_years_without_window"
+     }
+    }
+   }
   ],
   "choose-beside-followed-source.exchanges_0_response_json.json": [
    {},
    {
+    "digest": {
+     "v1_only": {},
+     "v2_only": {
+      "warning:sums_components": "component_flags_as_warnings"
+     }
+    },
     "why_panel": {
      "v1_only": {},
      "v2_only": {
@@ -1578,6 +1611,12 @@
   "choose-candidate-echoes-assumptions.exchanges_0_response_json.json": [
    {},
    {
+    "digest": {
+     "v1_only": {},
+     "v2_only": {
+      "warning:sums_components": "component_flags_as_warnings"
+     }
+    },
     "why_panel": {
      "v1_only": {},
      "v2_only": {
@@ -1590,6 +1629,12 @@
   "choose-candidate-echoes-assumptions.exchanges_1_response_json.json": [
    {},
    {
+    "digest": {
+     "v1_only": {},
+     "v2_only": {
+      "warning:sums_components": "component_flags_as_warnings"
+     }
+    },
     "why_panel": {
      "v1_only": {},
      "v2_only": {
@@ -1602,6 +1647,12 @@
   "choose-option-beside-definite.exchanges_1_response_json.json": [
    {},
    {
+    "digest": {
+     "v1_only": {},
+     "v2_only": {
+      "warning:sums_components": "component_flags_as_warnings"
+     }
+    },
     "why_panel": {
      "v1_only": {},
      "v2_only": {
@@ -1613,6 +1664,12 @@
   ],
   "choose-part-by-mention.exchanges_1_response_json.json": [
    {
+    "digest": {
+     "v1_only": {},
+     "v2_only": {
+      "warning:sums_components": "component_flags_as_warnings"
+     }
+    },
     "why_panel": {
      "v1_only": {},
      "v2_only": {
@@ -1624,6 +1681,12 @@
   ],
   "choose-place-one-part.exchanges_1_response_json.json": [
    {
+    "digest": {
+     "v1_only": {},
+     "v2_only": {
+      "warning:sums_components": "component_flags_as_warnings"
+     }
+    },
     "why_panel": {
      "v1_only": {},
      "v2_only": {
@@ -1636,6 +1699,12 @@
   "choose-place-two-parts.exchanges_1_response_json.json": [
    {},
    {
+    "digest": {
+     "v1_only": {},
+     "v2_only": {
+      "warning:sums_components": "component_flags_as_warnings"
+     }
+    },
     "why_panel": {
      "v1_only": {},
      "v2_only": {
@@ -1647,6 +1716,12 @@
   ],
   "fetch-spec-entity-dropped.exchanges_1_response_json.json": [
    {
+    "digest": {
+     "v1_only": {},
+     "v2_only": {
+      "served:1995-2024": "served_years_without_window"
+     }
+    },
     "why_panel": {
      "v1_only": {},
      "v2_only": {
@@ -1658,6 +1733,12 @@
   ],
   "fetch-spec-entity-rebound.exchanges_1_response_json.json": [
    {
+    "digest": {
+     "v1_only": {},
+     "v2_only": {
+      "served:2019-2021": "served_years_without_window"
+     }
+    },
     "why_panel": {
      "v1_only": {},
      "v2_only": {
@@ -1669,6 +1750,12 @@
   ],
   "fetch-spec-group-narrowed.exchanges_1_response_json.json": [
    {
+    "digest": {
+     "v1_only": {},
+     "v2_only": {
+      "warning:sums_components": "component_flags_as_warnings"
+     }
+    },
     "why_panel": {
      "v1_only": {},
      "v2_only": {
@@ -1680,6 +1767,12 @@
   ],
   "fetch-spec-group-origin-rebound.exchanges_1_response_json.json": [
    {
+    "digest": {
+     "v1_only": {},
+     "v2_only": {
+      "warning:sums_components": "component_flags_as_warnings"
+     }
+    },
     "why_panel": {
      "v1_only": {},
      "v2_only": {
@@ -1702,6 +1795,12 @@
   ],
   "fetch-spec-party-totals-kept.exchanges_1_response_json.json": [
    {
+    "digest": {
+     "v1_only": {},
+     "v2_only": {
+      "warning:sums_components": "component_flags_as_warnings"
+     }
+    },
     "why_panel": {
      "v1_only": {},
      "v2_only": {
@@ -1713,6 +1812,12 @@
   ],
   "fetch-spec-party-totals-left-out.exchanges_1_response_json.json": [
    {
+    "digest": {
+     "v1_only": {},
+     "v2_only": {
+      "warning:sums_components": "component_flags_as_warnings"
+     }
+    },
     "why_panel": {
      "v1_only": {},
      "v2_only": {
@@ -1724,6 +1829,12 @@
   ],
   "operation-resume.exchanges_6_response_json.json": [
    {
+    "digest": {
+     "v1_only": {},
+     "v2_only": {
+      "warning:sums_components": "component_flags_as_warnings"
+     }
+    },
     "why_panel": {
      "v1_only": {},
      "v2_only": {
@@ -1735,6 +1846,12 @@
   ],
   "search-sources-offered.exchanges_0_response_json.json": [
    {
+    "digest": {
+     "v1_only": {},
+     "v2_only": {
+      "warning:sums_components": "component_flags_as_warnings"
+     }
+    },
     "why_panel": {
      "v1_only": {},
      "v2_only": {
@@ -1756,6 +1873,12 @@
   ],
   "search-sources-offered.exchanges_2_response_json.json": [
    {
+    "digest": {
+     "v1_only": {},
+     "v2_only": {
+      "served:1973-2024": "served_years_without_window"
+     }
+    },
     "why_panel": {
      "v1_only": {
       "node:provenance/OECDCreditorReportingSystem": "source_token_is_served_provenance_panel"
@@ -1766,6 +1889,12 @@
     }
    },
    {
+    "digest": {
+     "v1_only": {},
+     "v2_only": {
+      "warning:sums_components": "component_flags_as_warnings"
+     }
+    },
     "why_panel": {
      "v1_only": {},
      "v2_only": {
@@ -1777,6 +1906,12 @@
   ],
   "search-sources-offered.exchanges_3_response_json.json": [
    {
+    "digest": {
+     "v1_only": {},
+     "v2_only": {
+      "warning:sums_components": "component_flags_as_warnings"
+     }
+    },
     "why_panel": {
      "v1_only": {},
      "v2_only": {
@@ -1786,6 +1921,12 @@
     }
    },
    {
+    "digest": {
+     "v1_only": {},
+     "v2_only": {
+      "warning:sums_components": "component_flags_as_warnings"
+     }
+    },
     "why_panel": {
      "v1_only": {},
      "v2_only": {
@@ -1797,6 +1938,12 @@
   ],
   "search-warning-top5.exchanges_0_response_json.json": [
    {
+    "digest": {
+     "v1_only": {},
+     "v2_only": {
+      "warning:sums_components": "component_flags_as_warnings"
+     }
+    },
     "why_panel": {
      "v1_only": {},
      "v2_only": {
