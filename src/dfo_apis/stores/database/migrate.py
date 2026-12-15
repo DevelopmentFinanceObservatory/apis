@@ -170,7 +170,7 @@ _ROLLBACK_SAFE = {
     ),
     # New v2 tables and grants on them alone; their foreign key's `spec_registry` rows stay.
     (_BOOKKEEPING_TABLE, "1002_v2_versions.sql"): RollbackApproval(
-        "2c366387d02c2d3dc38fdc689124949210e1faccbc50d00a9d1e318f1963c0e6"
+        "3a03abadc6a11440eefb48ab96e9c8722c6d1d2a3e754b451632fd4e328e7609"
     ),
     # Nullable or defaulted `operation` columns the prior image never names. That image has no
     # `kind IS NULL` filter: it reads a v2 job by id as a v1 operation, claims one a task
