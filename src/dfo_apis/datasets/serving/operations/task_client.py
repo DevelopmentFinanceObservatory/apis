@@ -19,6 +19,11 @@ A live client has two queues: the default queue, and the background queue
 logical queue the caller picked (`TaskQueue`, `dispatch.job_queue`), and a client with no
 background queue sends `background` tasks to the default queue. Task names are per queue, so
 one submission may have a task on each, and the worker's claim admits one of them.
+
+`exists` asks the queue whether a submission's first-delivery task is still there: queued,
+or delivered and awaiting a retry. Cloud Tasks deletes a task once a delivery answers 2xx, so
+a task found gone never comes back, and the `recover` task re-dispatches a job whose task is
+gone (`dispatch.recover_jobs`). The lookup needs `cloudtasks.tasks.get` on the queue.
 """
 
 from __future__ import annotations
@@ -91,6 +96,21 @@ class TaskClient(Protocol):
         """
         ...
 
+    def exists(
+        self,
+        *,
+        operation_id: str,
+        submission_count: int,
+        queue: TaskQueue = "default",
+        timeout: float = ENQUEUE_TIMEOUT_SECONDS,
+    ) -> bool:
+        """Whether the task `enqueue` names for this submission is still on `queue`.
+
+        Raises:
+            Whatever the lookup raises when the queue cannot answer.
+        """
+        ...
+
 
 class RetryTaskClient(Protocol):
     def enqueue_retry(
@@ -120,16 +140,29 @@ class NullTaskClient:
     ) -> None:
         raise NotImplementedError(f"NullTaskClient cannot enqueue operation {operation_id!r}")
 
+    def exists(
+        self,
+        *,
+        operation_id: str,
+        submission_count: int,
+        queue: TaskQueue = "default",
+        timeout: float = ENQUEUE_TIMEOUT_SECONDS,
+    ) -> bool:
+        raise NotImplementedError(f"NullTaskClient cannot look up operation {operation_id!r}")
+
 
 class FakeTaskClient:
     """Records enqueues, the timeout and queue each was given, and can synchronously forward
-    each task to a test worker."""
+    each task to a test worker. A task it enqueued exists (`exists`) until a test removes it
+    from `queued` or a forward delivers it."""
 
     def __init__(self, *, on_enqueue: Callable[[str, int], None] | None = None) -> None:
         self.enqueued: list[tuple[str, int]] = []
         self.retries: list[tuple[str, int, int, int]] = []
         self.timeouts: list[float] = []
         self.queues: list[TaskQueue] = []
+        self.queued: set[tuple[str, int, TaskQueue]] = set()
+        self.lookups: list[tuple[str, int, TaskQueue]] = []
         self._on_enqueue = on_enqueue
 
     def enqueue(
@@ -145,6 +178,21 @@ class FakeTaskClient:
         self.enqueued.append((operation_id, submission_count))
         if self._on_enqueue is not None:
             self._on_enqueue(operation_id, submission_count)
+        else:
+            self.queued.add((operation_id, submission_count, queue))
+
+    def exists(
+        self,
+        *,
+        operation_id: str,
+        submission_count: int,
+        queue: TaskQueue = "default",
+        timeout: float = ENQUEUE_TIMEOUT_SECONDS,
+    ) -> bool:
+        """Records the lookup and answers whether the task is in `queued`."""
+        key = (operation_id, submission_count, queue)
+        self.lookups.append(key)
+        return key in self.queued
 
     def enqueue_retry(
         self,
@@ -199,6 +247,23 @@ class LiveTaskClient:
             schedule_at=None,
             timeout=timeout,
         )
+
+    def exists(
+        self,
+        *,
+        operation_id: str,
+        submission_count: int,
+        queue: TaskQueue = "default",
+        timeout: float = ENQUEUE_TIMEOUT_SECONDS,
+    ) -> bool:
+        from google.api_core.exceptions import NotFound
+
+        name = f"{self._queues[queue]}/tasks/{operation_id}-{submission_count}"
+        try:
+            self._client.get_task(request={"name": name}, timeout=timeout)
+        except NotFound:
+            return False
+        return True
 
     def enqueue_retry(
         self,
