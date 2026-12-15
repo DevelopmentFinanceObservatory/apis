@@ -170,7 +170,7 @@ def test_a_growth_to_a_year_records_the_start_it_chose_and_rebuilds_from_it(rig)
     facts = created.json()
     assert not schema_errors("VersionFacts", facts), schema_errors("VersionFacts", facts)
     assert [(row["period"], row["value"]) for row in facts["preview"]] == [("2015/2016", 1000.0)]
-    assert "resolved_periods" not in facts
+    assert facts["resolved_periods"] == {"from": {"grown": "2015"}}
     [(inputs, resolved)] = _sql(
         "SELECT inputs, resolved_periods FROM datasets.v2_version WHERE id = %s", facts["id"]
     )
