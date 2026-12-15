@@ -167,17 +167,25 @@ def renew_stale(
     *,
     older_than: timedelta,
 ) -> list[str]:
-    """Set `registered_at` to the database clock for each of `names` under `version_id` in
-    `tier` registered more than `older_than` ago, and return those names in order. The caller
+    """Register again, at the database clock, each of `names` under `version_id` in `tier`
+    registered more than `older_than` ago, and return those names in order. Registrations are
+    inserted and deleted, never updated (`1017_v2_version_write.sql` revokes UPDATE from the
+    runtime role), so each stale row is deleted and inserted again with its inputs. The caller
     holds the version's advisory lock (`register`, in the same transaction) and deletes the
     objects under the returned names before the transaction commits, so a later object under
     one is created after its new `registered_at`."""
     rows = tx.fetch_all(
-        "UPDATE datasets.version_write SET registered_at = now() "
+        "DELETE FROM datasets.version_write "
         "WHERE version_id = %s AND tier = %s AND object_name = ANY (%s::text[]) "
-        "AND registered_at <= now() - %s::interval RETURNING object_name",
+        "AND registered_at <= now() - %s::interval RETURNING object_name, inputs",
         (version_id, tier, sorted(set(names)), older_than),
     )
+    for row in rows:
+        tx.execute(
+            "INSERT INTO datasets.version_write (version_id, tier, object_name, inputs) "
+            "VALUES (%s, %s, %s, %s)",
+            (version_id, tier, row["object_name"], row["inputs"]),
+        )
     return sorted(cast(str, row["object_name"]) for row in rows)
 
 
