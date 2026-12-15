@@ -900,8 +900,6 @@
   why: Internet users in Ethiopia answers from the ITU share of individuals using the Internet, in WDI or its UN SDG copy, or candidates over both.
   tags:
     conjunction: none
-  # Known failure: search answers the ITU household-survey series HHU4212 as the closest match, with sex and urbanisation unbound.
-  known_failure: {issue: 762, checks: [measure, provenance]}
   expect:
     definite:
       measure: {family: [base.internet_users, un.sdg_internet_use]}
