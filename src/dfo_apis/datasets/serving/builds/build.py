@@ -16,7 +16,7 @@ computes the version's facts (`facts.version_facts`) and publishes
 v1's version record stores them (`snapshot.manifest_facts_document`), which Presentation's v1
 doors load the version from. The label read is the one graph read beside
 materialisation's that runs under the build charge, since the CSV needs the labels while the
-frame is held.
+frame is in memory.
 
 The version records the release id and the instant the release read the graph
 (`release_read_time`), which with `read_at` is the build's observation for the dataset's head,
@@ -106,7 +106,7 @@ class BuildServices:
     tier `keeping.file_location` gives, copies a kept version's file to the pinned bucket
     through `copies`, and links its bundle under `site_url`, else under
     `DFO_PUBLIC_SITE_URL`. `dispatch` creates the task of a file job the publication left
-    `pending` (`dispatch.dispatch_job_if_due`); without it the `recover` task dispatches them."""
+    `pending` (`dispatch.dispatch_job_if_due`). Without it the `recover` task dispatches them."""
 
     store: DatasetStore
     objects: NamedObjects
