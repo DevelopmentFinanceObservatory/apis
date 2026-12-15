@@ -152,6 +152,16 @@ CREATE TABLE datasets.v2_version (
     cited_at TEXT,
     delete_marked_at TEXT
 );
+CREATE TABLE datasets.hold (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    version_id TEXT NOT NULL,
+    holder_kind TEXT NOT NULL,
+    holder_id TEXT NOT NULL,
+    created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    released_at TEXT,
+    charge TEXT,
+    charged_at TEXT
+);
 CREATE TABLE datasets.withdrawal (
     version_id TEXT PRIMARY KEY,
     withdrawn_by TEXT NOT NULL,
