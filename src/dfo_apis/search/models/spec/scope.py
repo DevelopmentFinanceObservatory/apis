@@ -13,6 +13,7 @@ from typing import Annotated, Literal
 from pydantic import Field, model_validator
 
 from dfo_apis.search.models.terms.base import StrictModel
+from dfo_apis.search.models.terms.dataset_ref import DatasetRef
 from dfo_apis.search.models.terms.definition import SpecDefinition
 from dfo_apis.search.models.terms.identity import WireIdentity
 from dfo_apis.search.models.terms.vocab import (
@@ -281,7 +282,7 @@ class Component(StrictModel):
 class CompiledScope(StrictModel):
     """The identity the active options compile to."""
 
-    spec_id: str = Field(description="the spec_id of `identity`")
+    spec_id: DatasetRef = Field(description="the spec_id of `identity`")
     identity: WireIdentity = Field(description="the compiled identity")
     components: list[Component] = Field(
         min_length=1, description="one for a plain Spec, one per series of a composite"
@@ -305,7 +306,7 @@ class DerivedSide(StrictModel):
     """One figure of a derived pair: its spec_id, the option it holds on the derived axis
     and on the provider axis, and the parties each flow side names."""
 
-    spec_id: str = Field(description="the figure's spec_id")
+    spec_id: DatasetRef = Field(description="the figure's spec_id")
     option_id: OptionId = Field(description="the option the figure holds on the derived axis")
     provider: OptionId | None = Field(
         default=None,
@@ -369,7 +370,7 @@ class PartScope(StrictModel):
     """Every scope choice of one part, the entries that settled them and the identity they
     compile to."""
 
-    id: str = Field(description="the scope's id: the spec_id of `base`")
+    id: DatasetRef = Field(description="the scope's id: the spec_id of `base`")
     base: SpecDefinition = Field(
         description="the identity the part resolved; its bindings carry the constraints"
     )

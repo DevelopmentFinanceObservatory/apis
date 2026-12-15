@@ -76,6 +76,7 @@ from tests.apis.datasets.serving.builds._support import (
     build_deps,
     register_definition,
 )
+from tests.apis.search.test_definition_rows_v2 import run_at_identity_version_2
 from tests.apis.stores.database.live_database import (
     SERVER_DSN,
     connect_live,
@@ -219,7 +220,7 @@ def _rig(
         ),
         slots=InlineSlots(slots),
         # A frozen clock: no bucket refills mid-test, so a refusal's Retry-After is exact.
-        rates=CallerRates(clock=lambda: 1_000.0),
+        rates=CallerRates(clock=lambda: 1_000 * 10**9),
     )
     app = build_v2_app(
         [RouteGroup.DATASETS, RouteGroup.JOBS],
@@ -518,6 +519,29 @@ def test_a_stored_definition_row_is_promoted_and_built_like_its_version_1_source
         resolve_spec_requests(spec_id=dataset_id, deps=rig.deps)
 
 
+def test_the_row_search_writes_for_a_minted_spec_is_built_by_route_8(store, tmp_path, v2_identity):
+    """Search mints an identity version 2 Spec and `definitions_first` writes its row, in a
+    child process with the setting on. Route 8 on the Spec's id promotes the row and builds
+    it."""
+    rig = _rig(store, tmp_path)
+    v2_identity()
+    dataset_id, _ = _promotable()
+    rows = run_at_identity_version_2(
+        "test_the_rows_of_a_minted_spec", tmp_path / "rows", definition=_V2_DEFINITION
+    )
+    assert rows.keys() == {dataset_id}
+    with store.transaction() as tx:
+        write_definition_rows(tx, rows)
+
+    created = rig.client.post(f"/v2/datasets/{dataset_id}/versions", content="{}", headers=_JSON)
+
+    assert created.status_code == 201, created.text
+    assert created.json()["dataset"] == dataset_id
+    assert _sql(
+        "SELECT identity_version FROM datasets.spec_registry WHERE spec_id = %s", dataset_id
+    ) == [("2",)]
+
+
 def test_a_definition_the_build_cannot_read_refuses_at_the_estimate(store, tmp_path, v2_identity):
     rig = _rig(store, tmp_path)
     v2_identity()
@@ -782,7 +806,8 @@ def test_the_eleventh_anonymous_build_in_a_minute_is_rate_limited_and_a_signed_i
     store, tmp_path
 ):
     rig = _rig(store, tmp_path)
-    assert [rig.post().status_code for _ in range(10)] == [201] + [200] * 9
+    responses = [rig.post() for _ in range(10)]
+    assert [response.status_code for response in responses] == [201] + [200] * 9
 
     refused = rig.post("?rebuild=cv_" + "0" * 32)
 
@@ -790,6 +815,11 @@ def test_the_eleventh_anonymous_build_in_a_minute_is_rate_limited_and_a_signed_i
     problem = refused.json()
     assert (problem["code"], problem["action"]) == ("rate_limited", "retry")
     assert refused.headers["retry-after"] == str(problem["retry_after"]) == "6"
+    counts = [
+        tuple(response.headers[f"x-ratelimit-{name}"] for name in ("limit", "remaining", "reset"))
+        for response in [*responses, refused]
+    ]
+    assert counts == [("10", str(9 - n), str(6 * (n + 1))) for n in range(10)] + [("10", "0", "60")]
     assert _sql("SELECT count(*) FROM datasets.operation WHERE kind = 'build'") == [(1,)]
     assert rig.post(headers=_SIGNED_IN).status_code == 200
 

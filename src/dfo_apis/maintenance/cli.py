@@ -110,6 +110,12 @@ failed or a frame raised. `--dry-run` writes nothing and counts the same outcome
 nothing for a kept frame. It reads `BUCKET` and writes nothing to it, so its identity needs object
 read on that bucket.
 
+`admin repair-definition-rows` runs by hand, once per environment, with identity version 2 on
+(`dfo_apis.maintenance.definition_repair`). It deletes each identity version 2 definition row
+whose definition route 8 would not read as defining its dataset, and writes one
+`datasets_definition_rows_repaired` line with the rows checked and deleted. A second run
+deletes nothing.
+
 `recover` finishes the keeps of v2 versions (`dfo_apis.datasets.serving.builds.keeping`): each
 version with a live `hold` row older than `KEEP_RETRY_AFTER` (10 minutes) and no `kept_at` has
 its files copied to the pinned bucket and `kept_at` set, up to `keeping.RECOVER_BATCH` versions a
@@ -864,6 +870,7 @@ from pathlib import Path
 
 from dfo_apis.datasets.serving.builds.takedown import VERSION_ID
 from dfo_apis.maintenance.cited_frames import backfill_cited_frames_command
+from dfo_apis.maintenance.definition_repair import repair_definition_rows_command
 from dfo_apis.maintenance.descriptions import (
     backfill_descriptions,
     backfill_warnings,
@@ -986,6 +993,10 @@ def main(argv: Sequence[str] | None = None) -> int:
     cited_frames.add_argument("--ai-bucket", required=True, metavar="BUCKET")
     cited_frames.add_argument("--dry-run", action="store_true")
     cited_frames.set_defaults(run=backfill_cited_frames_command)
+    admin_tasks.add_parser(
+        "repair-definition-rows",
+        help="delete the identity version 2 definition rows that do not define their dataset",
+    ).set_defaults(run=repair_definition_rows_command)
     frame1 = tasks.add_parser(
         "backfill-frame1",
         help="link a canonical frame for every version a frame1 copy could serve once its "
