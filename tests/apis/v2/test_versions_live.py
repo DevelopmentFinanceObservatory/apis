@@ -899,26 +899,70 @@ def test_an_expired_version_answers_410_with_the_rebuild_request(store, tmp_path
     assert rig.post().status_code == 201
 
 
+_REPLACEMENT = "cv_" + "1" * 32
+
+
 @pytest.mark.parametrize(
-    ("replaced_by", "code"), [(None, "version_withdrawn"), ("cv_" + "1" * 32, "version_replaced")]
+    ("replacement", "code"),
+    [
+        pytest.param(None, "version_withdrawn", id="withdrawn"),
+        pytest.param("stored", "version_replaced", id="replaced-from-another-dataset"),
+        pytest.param("missing", "version_replaced", id="replacement-has-no-row"),
+        pytest.param("withdrawn", "version_replaced", id="replacement-withdrawn"),
+        pytest.param("expired", "version_replaced", id="replacement-expired"),
+    ],
 )
-def test_a_withdrawn_or_replaced_version_answers_its_410(store, tmp_path, replaced_by, code):
+def test_a_withdrawn_or_replaced_version_answers_its_410(store, tmp_path, replacement, code):
     rig = _rig(store, tmp_path)
     cv = _built(rig)["id"]
+    if replacement in ("stored", "withdrawn", "expired"):
+        # The replacement is a version of another dataset.
+        other = register_definition(rig.deps, window={"kind": "latest"})
+        with store.transaction() as tx:
+            identity_version = v2.registered_identity_version(tx, other)
+            assert identity_version is not None
+            v2.insert_dataset(tx, dataset_id=other, identity_version=identity_version)
+        _sql(
+            "INSERT INTO datasets.v2_version (id, dataset_id, built_at, read_at, release, "
+            "release_read_at, facts, files, expires_at) SELECT %s, %s, built_at, read_at, "
+            "release, release_read_at, facts, files, expires_at FROM datasets.v2_version "
+            "WHERE id = %s",
+            _REPLACEMENT,
+            other,
+            cv,
+        )
+    if replacement == "withdrawn":
+        _sql(
+            "INSERT INTO datasets.withdrawal (version_id, withdrawn_by, reason) "
+            "VALUES (%s, 'test', 'test')",
+            _REPLACEMENT,
+        )
+    if replacement == "expired":
+        _sql(
+            "UPDATE datasets.v2_version SET expires_at = now() - interval '1 second' WHERE id = %s",
+            _REPLACEMENT,
+        )
     _sql(
         "INSERT INTO datasets.withdrawal (version_id, withdrawn_by, reason, replaced_by) "
         "VALUES (%s, 'test', 'test', %s)",
         cv,
-        replaced_by,
+        None if replacement is None else _REPLACEMENT,
     )
 
-    response = rig.client.get(f"/v2/datasets/{rig.dataset}/versions/{cv}")
+    for path in ("", "/data?format=csv"):
+        response = rig.client.get(f"/v2/datasets/{rig.dataset}/versions/{cv}{path}")
 
-    assert response.status_code == 410
-    problem = response.json()
-    assert (problem["code"], problem["action"]) == (code, code_rules()[code].action)
-    if replaced_by is not None:
-        assert problem["next"][0]["href"] == f"/v2/datasets/{rig.dataset}/versions/{replaced_by}"
+        assert response.status_code == 410
+        problem = response.json()
+        assert (problem["code"], problem["action"]) == (code, code_rules()[code].action)
+        if replacement != "stored":
+            assert "next" not in problem
+            continue
+        [following] = problem["next"]
+        assert following["href"] == f"/v2/datasets/{other}/versions/{_REPLACEMENT}"
+        followed = rig.client.get(following["href"])
+        assert followed.status_code == 200
+        assert followed.json()["id"] == _REPLACEMENT
 
 
 def test_route_11_redirects_a_stored_file_and_pages_json_rows(store, tmp_path):
