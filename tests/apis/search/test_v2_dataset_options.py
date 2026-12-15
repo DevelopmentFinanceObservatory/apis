@@ -20,7 +20,6 @@ import pytest
 from fastapi.testclient import TestClient
 
 import dfo_apis.v2.answer.described as described_module
-from dfo_apis.datasets.identities.edit import apply_edit
 from dfo_apis.search.models.spec.coverage import CoverageBare
 from dfo_apis.search.models.terms.grammar import TimeWindow
 from dfo_apis.stores.specs import runtime
@@ -30,6 +29,7 @@ from dfo_apis.v2 import contract
 from dfo_apis.v2.answer.described import PARTS, described_part
 from dfo_apis.v2.answer.identity_entry import base_definition
 from dfo_apis.v2.answer.route import AnswerCallers, AnswerServices
+from dfo_apis.v2.edits import edited_definition
 from dfo_apis.v2.limits.ledger import CountExhausted, Window
 from dfo_apis.v2.mount import RouteGroup, build_v2_app
 from dfo_apis.v2.search import bound_search_deps
@@ -561,6 +561,7 @@ def test_an_entity_item_carries_the_edit_that_picks_it(rig: Rig, stored, clears)
         donors = _page(_options(v2, stored, "provider"))
     assert [d["id"] for d in donors] == [_DEU, _FRA]
     base = base_definition(stored)
+    assert base is not None
     for donor in donors:
         edit = donor["edit"]
         assert list(_EDIT.iter_errors(edit)) == []
@@ -569,7 +570,10 @@ def test_an_entity_item_carries_the_edit_that_picks_it(rig: Rig, stored, clears)
             "set": {"roles": {"provider": [donor["id"]]}},
             **({"clear": clears} if clears else {}),
         }
-        picked = apply_edit(base, set=edit["set"], clear=edit.get("clear"))
+        _, canonical = edited_definition(
+            base, edit, base_id=stored.spec_id, rules=runtime.runtime_rules()
+        )
+        picked = json.loads(canonical)
         assert picked["roles"]["provider"] == [donor["id"]]
         assert "provider" not in picked.get("open_roles", [])
 

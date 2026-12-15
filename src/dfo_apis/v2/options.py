@@ -135,13 +135,14 @@ def _offset(page_token: str, role: str) -> int:
 def role_items(
     part: Part, role: str, *, base_id: str, base: Mapping[str, Any] | None
 ) -> list[dict[str, Any]]:
-    """The `OptionItem`s `role` lists on `part`, the part of dataset `base_id`, whose stored
-    public definition is `base`. With no `base`, no item has an `edit`.
+    """The `OptionItem`s `role` lists on `part`, the part of dataset `base_id`, whose
+    public definition is `base` (`identity_entry.base_definition`). With no `base`, no item
+    has an `edit`.
 
     An entity item carries the `edit` of `base_id` that sets its role to the item
     (`edits.option_edit`, which the answer's scope alternatives use), clearing the role from
-    `open_roles` when `base` leaves it open. The edit reads `base`, the definition as stored
-    at its identity version, and never the member query the engine read for it. A facet or
+    `open_roles` when `base` leaves it open. The edit reads `base`, the identity version 2
+    definition route 5 edits, and never the member query the engine read for it. A facet or
     constraint-slot item has no edit form there, so it has no `edit`.
 
     Raises:

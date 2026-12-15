@@ -29,6 +29,7 @@ from dfo_apis.search.models.doors.response import (
 from dfo_apis.search.models.spec.scope import Entry
 from dfo_apis.search.models.terms.vocab import DeclinedReason, NoDataGate, NoDataReason
 from dfo_apis.search.runtime.errors import EngineInputError
+from dfo_apis.stores.specs import runtime
 from dfo_apis.stores.specs.identity import recompute_identity
 from dfo_apis.v2.answer import edits
 from dfo_apis.v2.answer.candidates import Mark, Reading, distinct_sentences
@@ -59,6 +60,28 @@ PANEL_DIR = Path(__file__).parents[3] / "fixtures" / "sentence_panel"
 RECORDED_DIR = Path(__file__).parents[3] / "fixtures" / "recorded_answers"
 SCENARIO_DIR = Path(__file__).parents[4] / "contract" / "client" / "scenarios"
 _ENVELOPE = {"engine_build": "panel", "trace_id": "panel", "warnings": []}
+_TAXONOMY = Path(__file__).parents[4] / "contract" / "identity-v2" / "taxonomy.fixture.json"
+# A base of the fixture taxonomy's `flow` family, which publishes two datasets.
+_FLOW_BASE: dict[str, Any] = {
+    "identity_version": 2,
+    "family": "flow",
+    "shape": {"measure": "developmentFinanceFlow"},
+    "roles": {"provider": ["country/DEU"], "recipient": ["country/KEN"]},
+    "facets": {"provenance": "OECD_DAC2A"},
+    "window": {"kind": "all"},
+}
+
+
+def _use_fixture_rules(monkeypatch: pytest.MonkeyPatch) -> None:
+    """The contract's fixture taxonomy as the packaged rules an offered edit is checked by."""
+    taxonomy = runtime.Taxonomy.model_validate_json(_TAXONOMY.read_bytes())
+    rules = runtime.IdentityRules(baseline=taxonomy, working=taxonomy, aliases={})
+    monkeypatch.setattr(runtime, "runtime_rules", lambda: rules)
+
+
+@pytest.fixture
+def fixture_rules(monkeypatch: pytest.MonkeyPatch) -> None:
+    _use_fixture_rules(monkeypatch)
 
 
 def _panel() -> list[tuple[str, Resolution]]:
@@ -923,7 +946,9 @@ def test_the_named_identity_hashes_to_the_named_id(case: str, response: Resoluti
         assert identity.spec_id_from_value(projection) == dataset_id
 
 
-def test_an_open_role_assumption_clears_the_open_role_it_lists() -> None:
+def test_an_open_role_assumption_clears_the_open_role_it_lists(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
     """An open role read member by member clears with `open_roles.<role>`. An open role
     read as the total over its members states no role, so no edit clears it."""
     listed = total = 0
@@ -946,36 +971,36 @@ def test_an_open_role_assumption_clears_the_open_role_it_lists() -> None:
                     assert "edit" not in assumption
     assert total
     assert listed == 0, "a recorded open role is listed: assert its edit here"
-    listed_base = {"shape": {"measure": "amount"}, "open_roles": ["provider"]}
+    _use_fixture_rules(monkeypatch)
+    listed_base = {key: value for key, value in _FLOW_BASE.items() if key != "roles"}
+    listed_base["open_roles"] = ["provider"]
     assert edits.clearing_edit("spec_x", listed_base, "origin:") == {
         "base": "spec_x",
         "clear": ["open_roles.provider"],
     }
 
 
+@pytest.mark.usefixtures("fixture_rules")
 def test_a_source_option_becomes_the_difference_of_the_two_definitions() -> None:
-    base = {
-        "identity_version": 1,
-        "shape": {"measure": "amount"},
-        "roles": {"provider": ["country/DEU"], "recipient": ["country/KEN"]},
-        "facets": {"provenance": "dc/s/OECD_CRS"},
-        "window": {"kind": "all"},
-    }
+    base = _FLOW_BASE
     target = base | {
-        "facets": {"provenance": "dc/s/OECD_DAC2a"},
+        "facets": {"provenance": "test/CaféFixture"},
         "roles": {"recipient": ["country/KEN"]},
     }
     assert edits.edit_between("spec_x", base, target) == {
         "base": "spec_x",
-        "set": {"facets": {"provenance": "dc/s/OECD_DAC2a"}},
+        "set": {"facets": {"provenance": "test/CaféFixture"}},
         "clear": ["roles.provider"],
     }
     assert edits.edit_between("spec_x", base, base | {"shape": {"measure": "other"}}) is None
-    unset = base | {"facets": {"provenance": "dc/s/OECD_CRS", "measurement_method": None}}
+    unset = base | {"facets": {"provenance": "OECD_DAC2A", "measurement_method": None}}
     assert edits.edit_between("spec_x", base, unset) == {
         "base": "spec_x",
         "set": {"facets": {"measurement_method": None}},
     }
+    # An edit route 5 would refuse, here a window that ends before it starts, is not offered.
+    backwards = base | {"window": {"kind": "range", "from": 2020, "to": 2010}}
+    assert edits.edit_between("spec_x", base, backwards) is None
 
 
 def test_a_partial_scope_option_states_the_years_it_covers() -> None:
@@ -1072,30 +1097,37 @@ def test_a_source_row_edits_its_own_part_and_names_a_differing_measure(posted: s
     """A later part's source edit comes from that row's minted identity
     (`PartSource.identity`), whether the row posts a request or, on a part with no words,
     carries its identity alone; a source whose measure differs names the measure in
-    `about`."""
+    `about`. The recorded part reads `ONEDAC2aBilateral`, which the cutover import holds
+    (two families publish it), so route 5 cannot edit it and its rows offer no edit; read
+    as DAC2a, the part imports and its row's identity gives the edit."""
     response = _scenario("choose-beside-followed-source")[0]
     wire = response.model_dump(mode="json", exclude_none=True)
     part = wire["parts"][1]
     identity = part["spec"]["definition"]["identity"]
-    target = identity | {
-        "facets": {"provenance": {"state": "value", "ref": "provenance/OECDDAC2A"}}
-    }
     (crs,) = [s for s in part["sources"] if s["key"] == "provenance/OECDCreditorReportingSystem"]
     if posted == "alone":
         del crs["request"]
-    crs["identity"] = target
-    answer = project(Resolution.model_validate(wire), context=CONTEXT)
-    assert schema_errors(answer) == []
-    sources = {
-        a["node"]: a
-        for a in answer["parts"][1]["alternatives"]
-        if a["relation"] == "scope" and a["axis"] == "source"
+    crs["identity"] = identity | {"requested_window": {"kind": "all"}}
+
+    def sources() -> dict[str, dict[str, Any]]:
+        answer = project(Resolution.model_validate(wire), context=CONTEXT)
+        assert schema_errors(answer) == []
+        return {
+            a["node"]: a
+            for a in answer["parts"][1]["alternatives"]
+            if a["relation"] == "scope" and a["axis"] == "source"
+        }
+
+    held = sources()
+    assert "edit" not in held["provenance/OECDCreditorReportingSystem"]
+    assert "about" not in held["provenance/OECDCreditorReportingSystem"]
+    assert held["dataset/InternationalAidTransparencyInitiative"]["about"] == "disbursements"
+
+    identity["facets"] = {"provenance": {"state": "value", "ref": "provenance/OECDDAC2A"}}
+    crs["identity"] = identity | {"requested_window": {"kind": "all"}}
+    assert sources()["provenance/OECDCreditorReportingSystem"]["edit"]["set"] == {
+        "window": {"kind": "all"}
     }
-    assert sources["provenance/OECDCreditorReportingSystem"]["edit"]["set"] == {
-        "facets": {"provenance": "provenance/OECDDAC2A"}
-    }
-    assert "about" not in sources["provenance/OECDCreditorReportingSystem"]
-    assert sources["dataset/InternationalAidTransparencyInitiative"]["about"] == "disbursements"
 
 
 def test_what_the_sentence_leaves_out_is_a_name() -> None:

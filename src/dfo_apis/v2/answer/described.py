@@ -58,15 +58,16 @@ class DescribedPart:
     answer projects, and the public `definition` it describes. `coverage` is true when the
     engine ran the option coverage probes for it, `answer` when it read the observations and
     skills a route 4 answer shows, and `cut` when a read behind it was cut or failed, so the
-    part may lack options or counts a complete read would give. `definition` is at the
-    stored definition's identity version (`identity_entry.base_definition`)."""
+    part may lack options or counts a complete read would give. `definition` is the identity
+    version 2 public definition an edit of the dataset applies to, `None` for a spec1
+    definition the importer holds (`identity_entry.base_definition`)."""
 
     dataset_id: str
     resolution: Resolution
     coverage: bool
     answer: bool
     cut: bool
-    definition: Mapping[str, Any]
+    definition: Mapping[str, Any] | None
 
     @property
     def part(self) -> Part:

@@ -6,12 +6,12 @@ from collections.abc import Iterator
 from pathlib import Path
 
 import pytest
-from dfo_spec_kit import identity
 
+from dfo_apis.datasets.identities.import_v1 import Held, Reference, import_publishable
 from dfo_apis.search.models.spec.spec_id import identity_spec_id
-from dfo_apis.stores.specs.definition import engine_definition
 from dfo_apis.stores.specs.identity import recompute_identity
 from dfo_apis.stores.specs.reader import StoredDefinition
+from dfo_apis.stores.specs.runtime import runtime_rules
 from dfo_apis.stores.specs.v2 import IdentityRules, Taxonomy, prepare_definition
 from dfo_apis.v2.answer.identity_entry import NotDescribable, base_definition, describe_entry
 
@@ -81,16 +81,29 @@ def test_a_stored_definition_is_described_as_stored_under_its_id(stored):
     assert entry.identity.model_dump(mode="json", exclude_none=True) == stored.identity
 
 
-@pytest.mark.parametrize("stored", RECORDED.values(), ids=RECORDED.keys())
-def test_a_spec1_base_definition_round_trips_to_the_stored_bytes(stored):
-    base = base_definition(stored)
-    assert base["identity_version"] == 1
-    document = engine_definition({**base, "identity_version": identity.IDENTITY_VERSION})
-    # A spec1 document omits an empty facet map and an empty open-role list.
-    for member in ("facets", "open_roles"):
-        if not document[member]:
-            del document[member]
-    assert identity.canonicalize(identity.build_projection(document)) == stored.identity_bytes
+def test_a_spec1_base_definition_is_its_import_under_the_cutover_taxonomy():
+    """The definition an edit of a spec1 dataset applies to is the identity version 2
+    definition the importer gives it, the one route 5's import form stores, and none for a
+    definition the importer holds."""
+    rules = runtime_rules()
+    imported = held = 0
+    for stored in RECORDED.values():
+        reference = Reference(key="base", spec_id=stored.spec_id, definition=stored.identity)
+        try:
+            expected = json.loads(
+                import_publishable(reference, rules.baseline, dict(rules.aliases))
+            )
+        except Held:
+            expected = None
+        base = base_definition(stored)
+        assert base == expected, stored.spec_id
+        if base is None:
+            held += 1
+        else:
+            imported += 1
+            assert base["identity_version"] == 2
+    assert imported >= 40
+    assert held
 
 
 def test_a_derived_definition_is_not_describable():

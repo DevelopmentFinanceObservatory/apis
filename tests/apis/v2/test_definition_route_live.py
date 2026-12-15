@@ -925,6 +925,33 @@ def test_an_edit_of_a_mapped_old_base_edits_its_new_dataset(
 
 
 @pytest.mark.parametrize(
+    "edit",
+    [{"set": {"window": {"kind": "latest"}}}, {"clear": ["roles.provider"]}],
+    ids=["set", "clear"],
+)
+def test_a_set_or_clear_of_a_version_1_base_edits_its_import(
+    client: TestClient, store: LiveDatasetStore, edit: dict
+):
+    """A version 1 base takes `set` and `clear` on its import under the cutover taxonomy, so
+    it edits to the dataset the same edit of its import gives. A derived base still refuses."""
+    old_id = spec_id_from_value(_V1_FLOW)
+    _store_definition(store, old_id, _V1_FLOW)
+
+    by_v1 = client.post("/v2/datasets", json={"base": old_id, **edit})
+
+    assert by_v1.status_code == 201, by_v1.text
+    assert by_v1.json()["definition"]["identity_version"] == 2
+    imported = client.post("/v2/datasets", json={"import": _V1_FLOW})
+    assert imported.status_code == 201, imported.text
+    by_import = client.post("/v2/datasets", json={"base": imported.json()["id"], **edit})
+    assert by_import.status_code == 200, by_import.text
+    assert by_import.json() == by_v1.json()
+    derived = _derived(client, {"a": imported.json()["id"]})
+    refused = client.post("/v2/datasets", json={"base": derived, **edit})
+    assert _problem(refused, 400, "request_invalid")["pointer"] == "/base"
+
+
+@pytest.mark.parametrize(
     ("base", "status", "code"),
     [
         ("spec_" + "c" * 32, 404, "dataset_unknown"),
