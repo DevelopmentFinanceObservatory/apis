@@ -23,7 +23,13 @@ from typing import Self
 from dfo_spec_kit import identity
 from pydantic import BaseModel, Field, model_validator
 
-from dfo_apis.datasets.identities.import_v1 import Held, Reference, grouped_definition, import_base
+from dfo_apis.datasets.identities.import_v1 import (
+    Held,
+    Reference,
+    grouped_definition,
+    import_base,
+    import_publishable,
+)
 from dfo_apis.stores.specs.definition import engine_definition
 from dfo_apis.stores.specs.v2 import (
     Family,
@@ -106,12 +112,8 @@ def rehearse_public(ref: Reference, snapshot: Snapshot) -> bytes:
     frozen, aliases = snapshot.taxonomy, snapshot.aliases
     if ref.source in {"identity_quarantine", "collection_registry"}:
         raise Held("placement_error")
-    expected = import_base(ref, frozen, frozen, aliases)
+    expected = import_publishable(ref, frozen, aliases)
     stored = json.loads(expected)
-    if "variable" in stored["shape"]:
-        raise Held("pinned_variable")
-    if "family" not in stored:
-        raise Held("no_family")
     family = next(f for f in frozen.families if f.id == stored["family"])
     extra = Family(
         id="pilot/newFamily",

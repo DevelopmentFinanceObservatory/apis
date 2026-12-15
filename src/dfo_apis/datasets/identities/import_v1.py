@@ -1,5 +1,6 @@
 """Import legacy references using the cutover taxonomy alone for placement."""
 
+import json
 from collections.abc import Mapping
 
 from dfo_spec_kit import identity
@@ -82,6 +83,23 @@ def import_base(
     projection = canonical_projection(draft, rules=rules)
     doc = public_definition(projection)
     return canonicalize(doc, rules=rules)
+
+
+def import_publishable(ref: Reference, frozen: Taxonomy, aliases: dict[str, str]) -> bytes:
+    """The canonical bytes `ref` imports to under the cutover taxonomy `frozen`
+    (`import_base`), when they can be published.
+
+    Raises:
+        Held: `pinned_variable` for a definition pinned to one variable, `no_family` for one
+            whose shape has no family in `frozen`, and `placement_error` from `import_v1`.
+    """
+    data = import_base(ref, frozen, frozen, aliases)
+    stored = json.loads(data)
+    if "variable" in stored["shape"]:
+        raise Held("pinned_variable")
+    if "family" not in stored:
+        raise Held("no_family")
+    return data
 
 
 def grouped_definition(

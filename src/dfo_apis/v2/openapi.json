@@ -413,6 +413,18 @@
    "status": 410,
    "action": "stop"
   },
+  "no_family": {
+   "status": 422,
+   "action": "stop"
+  },
+  "placement_error": {
+   "status": 422,
+   "action": "stop"
+  },
+  "pinned_variable": {
+   "status": 422,
+   "action": "stop"
+  },
   "edit_conflict": {
    "status": 412,
    "action": "fix"
@@ -1095,7 +1107,7 @@
     "tags": [
      "datasets"
     ],
-    "summary": "Route 5. Store a definition, apply a set edit, or derive",
+    "summary": "Route 5. Store a definition, apply a set edit, derive, or import a version 1 definition",
     "x-route": 5,
     "x-cache-class": "no-store",
     "x-caller": "any",
@@ -1134,6 +1146,9 @@
      "dataset_unknown",
      "dataset_not_carried_over",
      "identity_quarantined",
+     "no_family",
+     "placement_error",
+     "pinned_variable",
      "edit_changes_shape",
      "rollup_not_summable",
      "open_role_unavailable",
@@ -7248,6 +7263,673 @@
      }
     ]
    },
+   "DefinitionV1": {
+    "properties": {
+     "identity_version": {
+      "type": "string",
+      "const": "spec1",
+      "title": "Identity Version",
+      "description": "the identity domain separator this Spec was hashed under",
+      "default": "spec1"
+     },
+     "shape": {
+      "oneOf": [
+       {
+        "$ref": "#/components/schemas/DefinitionV1_IdentityShapeSchema"
+       },
+       {
+        "$ref": "#/components/schemas/DefinitionV1_IdentityShapePin"
+       }
+      ],
+      "title": "Shape",
+      "description": "the shape this Spec was hashed under",
+      "discriminator": {
+       "propertyName": "kind",
+       "mapping": {
+        "stat_var": "#/components/schemas/DefinitionV1_IdentityShapePin",
+        "statvar_schema": "#/components/schemas/DefinitionV1_IdentityShapeSchema"
+       }
+      }
+     },
+     "slots": {
+      "items": {
+       "$ref": "#/components/schemas/DefinitionV1_IdentitySlot"
+      },
+      "type": "array",
+      "maxItems": 64,
+      "title": "Slots",
+      "description": "the what/how slots that feed identity -- where/when/source are excluded. A what/how property the identity leaves out is one no member it serves asserts: an identity over a family with no total carries only the slots the request binds or opens, or its one breakdown, so a member asserting any other is excluded"
+     },
+     "entities": {
+      "additionalProperties": {
+       "items": {
+        "type": "string",
+        "maxLength": 1024
+       },
+       "type": "array",
+       "maxItems": 1024,
+       "minItems": 1
+      },
+      "type": "object",
+      "maxProperties": 16,
+      "title": "Entities",
+      "description": "the bound entities, keyed by role (observationAbout/origin/destination); {} when none were bound -- always present, never omitted. A role that appears carries at least one dcid: the identity core refuses a role with zero members, so an empty list must not be expressible here"
+     },
+     "requested_window": {
+      "oneOf": [
+       {
+        "$ref": "#/components/schemas/DefinitionV1_IdentityWindowAll"
+       },
+       {
+        "$ref": "#/components/schemas/DefinitionV1_IdentityWindowLatest"
+       },
+       {
+        "$ref": "#/components/schemas/DefinitionV1_IdentityWindowRange"
+       }
+      ],
+      "title": "Requested Window",
+      "description": "the requested date window this Spec was hashed under; always present -- {\"kind\": \"all\"} means no date was requested at all",
+      "discriminator": {
+       "propertyName": "kind",
+       "mapping": {
+        "all": "#/components/schemas/DefinitionV1_IdentityWindowAll",
+        "latest": "#/components/schemas/DefinitionV1_IdentityWindowLatest",
+        "range": "#/components/schemas/DefinitionV1_IdentityWindowRange"
+       }
+      }
+     },
+     "facets": {
+      "anyOf": [
+       {
+        "additionalProperties": {
+         "oneOf": [
+          {
+           "$ref": "#/components/schemas/DefinitionV1_IdentityBindingValue"
+          },
+          {
+           "$ref": "#/components/schemas/DefinitionV1_IdentityBindingSet"
+          },
+          {
+           "$ref": "#/components/schemas/DefinitionV1_IdentityFacetValueRequest"
+          },
+          {
+           "$ref": "#/components/schemas/DefinitionV1_IdentityFacetValueAbsent"
+          },
+          {
+           "$ref": "#/components/schemas/DefinitionV1_IdentityFacetValueNationalCurrency"
+          }
+         ]
+        },
+        "type": "object"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Facets",
+      "description": "sparse facet bindings (provenance/measurementMethod/unit); omitted entirely when no facet axis is bound, never an empty object. A facet axis that appears is bound -- value, set, or (unit axis only) the request or national-currency form -- never unbound: the identity core refuses an unbound facet binding state, since a sparse map omits what is not bound rather than carrying it as unbound"
+     },
+     "open_roles": {
+      "anyOf": [
+       {
+        "items": {
+         "$ref": "#/components/schemas/DefinitionV1_RoleAxis"
+        },
+        "type": "array"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Open Roles",
+      "description": "the flow axes asked for member by member (every creditor, every donor), sorted and de-duplicated; omitted when none is. A role absent from both entities and open_roles asks for the total over that role. An open role is never also an entities key, and a pinned shape (kind='stat_var') carries none"
+     }
+    },
+    "additionalProperties": false,
+    "type": "object",
+    "required": [
+     "shape",
+     "slots",
+     "requested_window"
+    ],
+    "title": "BaseIdentity",
+    "description": "The spec1 identity-core projection document for one Spec: exactly what\ngets hashed to produce its spec_id, serialised once and echoed back\nverbatim -- never re-derived by a second, parallel implementation.\n\nEvery Spec carries one, on `Spec.definition.identity` (see\n`SpecDefinition`). A dataset_resubmit identity entry posts a prior Spec's own\n`definition.identity` byte-for-byte as its edited `identity`. Directional\nentities live directly in `identity.entities.origin` and\n`identity.entities.destination`. StatVar members are graph state, derived from the\nidentity, and no member here.\n\nThe document is hashed whole. `\"spec_\"` plus the first 32 hex digits of\nthe SHA-256 of its RFC 8785 serialisation, with null members omitted, is\nthe Spec's spec_id."
+   },
+   "DefinitionV1_HeldKind": {
+    "type": "string",
+    "enum": [
+     "partial",
+     "projected"
+    ]
+   },
+   "DefinitionV1_IdentityBindingExact": {
+    "properties": {
+     "state": {
+      "type": "string",
+      "const": "exact",
+      "title": "State",
+      "default": "exact"
+     },
+     "ref": {
+      "type": "string",
+      "maxLength": 1024,
+      "title": "Ref",
+      "description": "the bound dcid, denoting that code alone"
+     }
+    },
+    "additionalProperties": false,
+    "type": "object",
+    "required": [
+     "ref"
+    ],
+    "title": "IdentityBindingExact",
+    "description": "A single bound dcid, denoting that code alone -- never its subtree,\neven where the code is a hierarchical (non-leaf) code (see\n`docs/identity-v1.md` in `spec-kit` for the denotation rule: `value`\ndenotes a hierarchical code's whole subtree, `exact` denotes the code\nalone). Slot-only: `_build_facet_binding` refuses `exact` on a facet.\nNo engine `Binding` arm maps onto this state and no minting site\nproduces it -- see `IdentityBinding`'s own docstring."
+   },
+   "DefinitionV1_IdentityBindingSet": {
+    "properties": {
+     "state": {
+      "type": "string",
+      "const": "set",
+      "title": "State",
+      "default": "set"
+     },
+     "refs": {
+      "items": {
+       "type": "string",
+       "maxLength": 1024
+      },
+      "type": "array",
+      "maxItems": 1024,
+      "minItems": 1,
+      "title": "Refs",
+      "description": "the bound dcids (dfo_spec_kit sorts and de-duplicates)"
+     }
+    },
+    "additionalProperties": false,
+    "type": "object",
+    "required": [
+     "refs"
+    ],
+    "title": "IdentityBindingSet",
+    "description": "A bound dcid set, in the identity core's own binding wire shape."
+   },
+   "DefinitionV1_IdentityBindingUnbound": {
+    "properties": {
+     "state": {
+      "type": "string",
+      "const": "unbound",
+      "title": "State",
+      "default": "unbound"
+     }
+    },
+    "additionalProperties": false,
+    "type": "object",
+    "title": "IdentityBindingUnbound",
+    "description": "An unbound slot/facet binding."
+   },
+   "DefinitionV1_IdentityBindingValue": {
+    "properties": {
+     "state": {
+      "type": "string",
+      "const": "value",
+      "title": "State",
+      "default": "value"
+     },
+     "ref": {
+      "type": "string",
+      "maxLength": 1024,
+      "title": "Ref",
+      "description": "the bound dcid"
+     }
+    },
+    "additionalProperties": false,
+    "type": "object",
+    "required": [
+     "ref"
+    ],
+    "title": "IdentityBindingValue",
+    "description": "A single bound dcid, in the identity core's own binding wire shape."
+   },
+   "DefinitionV1_IdentityCurrencyRole": {
+    "properties": {
+     "role": {
+      "type": "string",
+      "enum": [
+       "observationAbout",
+       "origin",
+       "destination"
+      ],
+      "title": "Role",
+      "description": "the entity role whose bound entity's currency this request means"
+     }
+    },
+    "additionalProperties": false,
+    "type": "object",
+    "required": [
+     "role"
+    ],
+    "title": "IdentityCurrencyRole",
+    "description": "The role-shaped form of a unit request's `currency`: the currency of\nthe entity bound to this spec role, resolved per row. Field-for-field mirror\nof the identity core's own `_CURRENCY_ROLE_KEYS`/`_CURRENCY_ROLES`\n(`dfo_spec_kit.identity`'s `_build_currency`, the object arm)."
+   },
+   "DefinitionV1_IdentityFacetValueAbsent": {
+    "properties": {
+     "state": {
+      "type": "string",
+      "const": "value",
+      "title": "State",
+      "default": "value"
+     },
+     "ref": {
+      "type": "null",
+      "title": "Ref",
+      "description": "null: the facet declares no value on this axis"
+     }
+    },
+    "additionalProperties": false,
+    "type": "object",
+    "required": [
+     "ref"
+    ],
+    "title": "IdentityFacetValueAbsent",
+    "description": "A measurementMethod or unit facet bound to no declared value:\n`{\"state\": \"value\", \"ref\": null}` asks for the facets that declare no value\non the axis, the ones Data Commons serves without that member. An unbound\naxis admits every facet; this binding admits only those without a value.\nMirrors the identity core's null facet ref (`docs/identity-v1.md` in\n`spec-kit`). `ref` serialises as `null` even under `exclude_none`, since\nthe identity core refuses a value binding with neither `ref` nor `request`."
+   },
+   "DefinitionV1_IdentityFacetValueNationalCurrency": {
+    "properties": {
+     "state": {
+      "type": "string",
+      "const": "value",
+      "title": "State",
+      "default": "value"
+     },
+     "national_currency": {
+      "$ref": "#/components/schemas/DefinitionV1_IdentityCurrencyRole",
+      "description": "the entity role whose bound entity's own currency the facets carry"
+     }
+    },
+    "additionalProperties": false,
+    "type": "object",
+    "required": [
+     "national_currency"
+    ],
+    "title": "IdentityFacetValueNationalCurrency",
+    "description": "A unit-axis facet bound to each entity's own currency: at each entity bound to\n`national_currency.role`, the facets whose unit is the one currency the graph's\n`nationalCurrencyOf` names for that entity, served as published and never converted.\nThe conversion request naming the same role (`IdentityFacetValueRequest` with an\n`IdentityCurrencyRole` currency) converts each row instead, and mints a different id.\nMirrors the identity core's national-currency binding (`docs/identity-v1.md` in\n`spec-kit`)."
+   },
+   "DefinitionV1_IdentityFacetValueRequest": {
+    "properties": {
+     "state": {
+      "type": "string",
+      "const": "value",
+      "title": "State",
+      "default": "value"
+     },
+     "request": {
+      "$ref": "#/components/schemas/DefinitionV1_IdentityUnitRequest",
+      "description": "the completed unit-conversion request"
+     }
+    },
+    "additionalProperties": false,
+    "type": "object",
+    "required": [
+     "request"
+    ],
+    "title": "IdentityFacetValueRequest",
+    "description": "A unit-axis facet bound via the request form: \"serve whatever facet\nhonours this completed currency/prices/base_year request\" rather than a\nliteral graph ref. `state` reuses the value-state spelling since this is\nstill a single-valued binding to the identity core -- `request` is what\ndistinguishes it from `IdentityBindingValue`'s `ref` form (see\n`_facet_binding_tag`, this union's discriminator)."
+   },
+   "DefinitionV1_IdentityShapeDenominatorRef": {
+    "properties": {
+     "ref": {
+      "type": "string",
+      "maxLength": 1024,
+      "title": "Ref",
+      "description": "the resolved denominator StatVar's dcid"
+     }
+    },
+    "additionalProperties": false,
+    "type": "object",
+    "required": [
+     "ref"
+    ],
+    "title": "IdentityShapeDenominatorRef",
+    "description": "The described arm's `measurement_denominator`, resolved to a dcid."
+   },
+   "DefinitionV1_IdentityShapeDenominatorUnresolved": {
+    "properties": {
+     "unresolved": {
+      "type": "boolean",
+      "const": true,
+      "title": "Unresolved",
+      "description": "always the literal true -- the arc exists but names no dcid",
+      "default": true
+     }
+    },
+    "additionalProperties": false,
+    "type": "object",
+    "title": "IdentityShapeDenominatorUnresolved",
+    "description": "The described arm's `measurement_denominator`, present on the graph but\nnever resolved to a dcid (e.g. a dcid-less ProvisionalNode) -- distinct\nfrom the member being absent entirely, which means no denominator arc\nexists at all."
+   },
+   "DefinitionV1_IdentityShapePin": {
+    "properties": {
+     "kind": {
+      "type": "string",
+      "const": "stat_var",
+      "title": "Kind",
+      "default": "stat_var"
+     },
+     "id": {
+      "type": "string",
+      "maxLength": 1024,
+      "title": "Id",
+      "description": "the pinned StatVar's dcid"
+     }
+    },
+    "additionalProperties": false,
+    "type": "object",
+    "required": [
+     "id"
+    ],
+    "title": "IdentityShapePin",
+    "description": "The pinned-ask arm of the identity core's `shape` union\n(`kind: \"stat_var\"`): a single StatVar dcid, minted by Datasets'\nstatvar_set. See `BaseIdentity`'s cross-member validator -- when this arm\nis chosen, `slots` must be empty."
+   },
+   "DefinitionV1_IdentityShapeSchema": {
+    "properties": {
+     "kind": {
+      "type": "string",
+      "const": "statvar_schema",
+      "title": "Kind",
+      "default": "statvar_schema"
+     },
+     "population_type": {
+      "anyOf": [
+       {
+        "type": "string",
+        "maxLength": 1024
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Population Type",
+      "description": "the graph populationType dcid"
+     },
+     "measured_property": {
+      "anyOf": [
+       {
+        "type": "string",
+        "maxLength": 1024
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Measured Property",
+      "description": "the graph measuredProperty dcid"
+     },
+     "stat_type": {
+      "anyOf": [
+       {
+        "type": "string",
+        "maxLength": 1024
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Stat Type",
+      "description": "the graph statType dcid, e.g. measuredValue"
+     },
+     "measurement_qualifier": {
+      "anyOf": [
+       {
+        "type": "string",
+        "maxLength": 1024
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Measurement Qualifier",
+      "description": "the graph measurementQualifier dcid, present only when the measured property is qualified"
+     },
+     "measurement_denominator": {
+      "anyOf": [
+       {
+        "oneOf": [
+         {
+          "$ref": "#/components/schemas/DefinitionV1_IdentityShapeDenominatorRef"
+         },
+         {
+          "$ref": "#/components/schemas/DefinitionV1_IdentityShapeDenominatorUnresolved"
+         }
+        ]
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Measurement Denominator",
+      "description": "the graph measurementDenominator, present only on a ratio or per-capita measure: {'ref': dcid} when resolved, {'unresolved': true} when the arc exists but names no dcid"
+     }
+    },
+    "additionalProperties": false,
+    "type": "object",
+    "title": "IdentityShapeSchema",
+    "description": "The described-ask arm of the identity core's `shape` union\n(`kind: \"statvar_schema\"`): up to five sparse schema members mapping 1:1\nonto Search's FiveTuple (see `engine.shape.identity_shape_for`, the\nadapter that builds this from a ShapeDraft's or a grounded wire Shape's\nfive-tuple dcids). Minted by Search for every standard and family shape.\n\nEvery member is optional and sparse -- an absent member contributes no\nbytes, the same sparse rule the facets map follows -- but an arm\ndescribing nothing is invalid: at least one member must be present (see\n`_at_least_one_schema_member`)."
+   },
+   "DefinitionV1_IdentitySlot": {
+    "properties": {
+     "property": {
+      "type": "string",
+      "maxLength": 1024,
+      "title": "Property",
+      "description": "the constraint property dcid"
+     },
+     "binding": {
+      "oneOf": [
+       {
+        "$ref": "#/components/schemas/DefinitionV1_IdentityBindingValue"
+       },
+       {
+        "$ref": "#/components/schemas/DefinitionV1_IdentityBindingSet"
+       },
+       {
+        "$ref": "#/components/schemas/DefinitionV1_IdentityBindingUnbound"
+       },
+       {
+        "$ref": "#/components/schemas/DefinitionV1_IdentityBindingExact"
+       }
+      ],
+      "title": "Binding",
+      "description": "this slot's bound state",
+      "discriminator": {
+       "propertyName": "state",
+       "mapping": {
+        "exact": "#/components/schemas/DefinitionV1_IdentityBindingExact",
+        "set": "#/components/schemas/DefinitionV1_IdentityBindingSet",
+        "unbound": "#/components/schemas/DefinitionV1_IdentityBindingUnbound",
+        "value": "#/components/schemas/DefinitionV1_IdentityBindingValue"
+       }
+      }
+     }
+    },
+    "additionalProperties": false,
+    "type": "object",
+    "required": [
+     "property",
+     "binding"
+    ],
+    "title": "IdentitySlot",
+    "description": "One what/how slot's identity contribution: property dcid + binding state.\n\nNever a where/when/source slot: `where` is carried by entity roles instead,\n`when` is carried by `requested_window` instead, and `source` is carried by\n`facets.provenance` instead -- all three would otherwise hash resolved\ngraph state rather than what was actually asked. Every IdentitySlot here\ncarries a real constraint property by construction of the shape grammar."
+   },
+   "DefinitionV1_IdentityUnitRequest": {
+    "properties": {
+     "currency": {
+      "anyOf": [
+       {
+        "type": "string",
+        "pattern": "^[A-Z]{3}$"
+       },
+       {
+        "$ref": "#/components/schemas/DefinitionV1_IdentityCurrencyRole"
+       }
+      ],
+      "title": "Currency",
+      "description": "the requested currency, upper-case ISO 4217 (e.g. 'USD'), or a role object"
+     },
+     "prices": {
+      "type": "string",
+      "enum": [
+       "current",
+       "constant"
+      ],
+      "title": "Prices",
+      "description": "'current' (nominal) prices, or 'constant' (real, base_year-anchored) prices"
+     },
+     "base_year": {
+      "anyOf": [
+       {
+        "type": "integer",
+        "maximum": 9007199254740991.0,
+        "minimum": -9007199254740991.0
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Base Year",
+      "description": "required exactly when prices=='constant'; absent when prices=='current'"
+     }
+    },
+    "additionalProperties": false,
+    "type": "object",
+    "required": [
+     "currency",
+     "prices"
+    ],
+    "title": "IdentityUnitRequest",
+    "description": "A completed unit-conversion request, in the identity core's own wire\nshape (`dfo_spec_kit.identity`'s `_build_unit_request`) -- legal only\ninside a unit-axis facet binding's `request` member\n(`IdentityFacetValueRequest`; see `BaseIdentity`'s model validator, which\nrefuses this form on any other axis).\n\nField-for-field mirror of the identity core's own `_UNIT_REQUEST_KEYS`\nschema: `currency` is upper-case ISO 4217 or a role object naming\nthe spec role whose bound entity's currency to use (see\n`IdentityCurrency`; the identity core NFC-normalises a string spelling\nbut does not case-fold, so a lower-case currency refuses here rather\nthan silently normalising to a different meaning at hash time), `prices`\nis current (nominal) or constant (real, anchored to\n`base_year`), and `base_year` is present exactly when `prices==\"constant\"`\n-- both directions enforced below, matching the identity core's own\n`invalid_unit_request` pair of checks. `base_year` is `StrictInt`,\nmatching `_require_integral_number`'s own exclusion of `bool` (a Python\n`int` subclass) and of numeric strings -- a lax `int` field would coerce\nJSON `true` to `1` and `\"2023\"` to `2023`, hashing a malformed request\nunder an unintended base year instead of refusing it. Under simultaneous\nviolations\n(e.g. a lower-case currency together with a missing base_year) the two\nlayers can report a different invariant first: this model's per-field\n`currency` pattern validates ahead of `_base_year_matches_prices` (a\n`mode=\"after\"` validator, which never runs once a field has already\nfailed), while the identity core checks `prices`-vs-`base_year` before\nthe currency regex. Same HTTP status/code either way -- message content\nonly."
+   },
+   "DefinitionV1_IdentityWindowAll": {
+    "properties": {
+     "include": {
+      "anyOf": [
+       {
+        "items": {
+         "$ref": "#/components/schemas/DefinitionV1_HeldKind"
+        },
+        "type": "array"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Include",
+      "description": "the held-back years this window serves: \"partial\" for a source's partly reported period, \"projected\" for projected rows; absent serves neither"
+     },
+     "kind": {
+      "type": "string",
+      "const": "all",
+      "title": "Kind",
+      "default": "all"
+     }
+    },
+    "additionalProperties": false,
+    "type": "object",
+    "title": "IdentityWindowAll",
+    "description": "No date signal was requested at all."
+   },
+   "DefinitionV1_IdentityWindowLatest": {
+    "properties": {
+     "include": {
+      "anyOf": [
+       {
+        "items": {
+         "$ref": "#/components/schemas/DefinitionV1_HeldKind"
+        },
+        "type": "array"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Include",
+      "description": "the held-back years this window serves: \"partial\" for a source's partly reported period, \"projected\" for projected rows; absent serves neither"
+     },
+     "kind": {
+      "type": "string",
+      "const": "latest",
+      "title": "Kind",
+      "default": "latest"
+     }
+    },
+    "additionalProperties": false,
+    "type": "object",
+    "title": "IdentityWindowLatest",
+    "description": "An explicit latest-ask: re-resolve to whatever year is CURRENTLY latest."
+   },
+   "DefinitionV1_IdentityWindowRange": {
+    "properties": {
+     "include": {
+      "anyOf": [
+       {
+        "items": {
+         "$ref": "#/components/schemas/DefinitionV1_HeldKind"
+        },
+        "type": "array"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Include",
+      "description": "the held-back years this window serves: \"partial\" for a source's partly reported period, \"projected\" for projected rows; absent serves neither"
+     },
+     "kind": {
+      "type": "string",
+      "const": "range",
+      "title": "Kind",
+      "default": "range"
+     },
+     "start_year": {
+      "anyOf": [
+       {
+        "type": "integer",
+        "maximum": 9007199254740991.0,
+        "minimum": -9007199254740991.0
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Start Year",
+      "description": "absent means open-ended start"
+     },
+     "end_year": {
+      "anyOf": [
+       {
+        "type": "integer",
+        "maximum": 9007199254740991.0,
+        "minimum": -9007199254740991.0
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "End Year",
+      "description": "absent means open-ended end"
+     }
+    },
+    "additionalProperties": false,
+    "type": "object",
+    "title": "IdentityWindowRange",
+    "description": "A concrete requested date range; at least one bound is always present."
+   },
+   "DefinitionV1_RoleAxis": {
+    "type": "string",
+    "enum": [
+     "origin",
+     "destination"
+    ]
+   },
    "DefinitionSet": {
     "type": "object",
     "description": "The set of an edit. roles and facets merge by key, so a named role or facet axis is replaced whole and every other one stays. window, unit and open_roles are replaced whole. null inside facets is a binding, as in a definition. Removal is clear, beside set. A shape change refuses 422 edit_changes_shape.",
@@ -7361,6 +8043,19 @@
       "properties": {
        "derive": {
         "$ref": "#/components/schemas/DefinitionDerived"
+       }
+      }
+     },
+     {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+       "import"
+      ],
+      "description": "Import an identity version 1 definition, from an old SDK or a saved JSON, through the importer and the cutover taxonomy snapshot, and store the identity version 2 definition it imports to. The same definition always gets the id it got, or would have got, at cutover. A definition the importer holds answers 422 with its reason as the code. no_family names a shape with no family in the snapshot, pinned_variable a definition pinned to one variable, and placement_error a definition the importer cannot place.",
+      "properties": {
+       "import": {
+        "$ref": "#/components/schemas/DefinitionV1"
        }
       }
      }

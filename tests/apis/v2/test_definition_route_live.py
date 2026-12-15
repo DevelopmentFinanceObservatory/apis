@@ -24,6 +24,7 @@ from dfo_apis.stores.specs.errors import (
 from dfo_apis.stores.specs.v2 import canonicalize
 from dfo_apis.v2 import builds
 from dfo_apis.v2.contract import code_rules, input_bounds, minute_rates
+from dfo_apis.v2.limits.admission import Admission
 from dfo_apis.v2.mount import RouteGroup, build_v2_app
 from tests.apis.stores.database.live_database import (
     SERVER_DSN,
@@ -52,6 +53,16 @@ _FLOW = {
     },
     "window": {"kind": "all"},
 }
+_CONTRACT = Path(__file__).resolve().parents[3] / "contract"
+
+
+def _v1_vector(name: str) -> dict:
+    """The identity version 1 definition of the contract's identity vector `name`."""
+    return json.loads((_CONTRACT / "vectors" / "identity" / f"{name}.json").read_bytes())["input"]
+
+
+# A recorded identity version 1 definition of the fixture taxonomy's flow family.
+_V1_FLOW = _v1_vector("binding-states-exact")
 
 
 @pytest.fixture
@@ -163,9 +174,52 @@ def test_a_restore_under_a_mapped_old_id_stores_its_new_id(
     assert _sql("SELECT count(*) FROM datasets.spec_registry WHERE spec_id = %s", old_id) == [(0,)]
 
 
+def test_an_import_answers_the_id_the_importer_gives_the_definition(client: TestClient):
+    # The importer's id for each recorded version 1 definition, over the fixture taxonomy.
+    legacy = json.loads((_CONTRACT / "identity-v2" / "legacy.json").read_bytes())
+    dataset_id = legacy["binding-states-exact"]
+
+    first = client.post("/v2/datasets", json={"import": _V1_FLOW})
+
+    assert first.status_code == 201, first.text
+    assert first.headers["location"] == f"/v2/datasets/{dataset_id}"
+    body = first.json()
+    assert not schema_errors("Dataset", body), schema_errors("Dataset", body)
+    assert body["id"] == dataset_id
+    assert body["definition"]["identity_version"] == 2
+    assert body["definition"]["family"] == "flow"
+    assert _sql(
+        "SELECT identity_version FROM datasets.spec_registry WHERE spec_id = %s", dataset_id
+    ) == [("2",)]
+
+    again = client.post("/v2/datasets", json={"import": _V1_FLOW})
+
+    assert again.status_code == 200, again.text
+    assert again.json() == body
+
+
+@pytest.mark.parametrize(
+    ("definition", "code"),
+    [
+        (_v1_vector("shape-statvar-schema-single-member-sparse"), "no_family"),
+        (_v1_vector("shape-stat-var-pin-empty-slots"), "pinned_variable"),
+        # A public role named as a version 1 entity key.
+        ({**_V1_FLOW, "entities": {"recipient": ["country/KEN"]}}, "placement_error"),
+    ],
+    ids=["no-family", "pinned-variable", "placement-error"],
+)
+def test_an_import_the_importer_holds_answers_its_reason(client: TestClient, definition, code):
+    _problem(client.post("/v2/datasets", json={"import": definition}), 422, code)
+
+    assert _sql("SELECT count(*) FROM datasets.spec_registry WHERE identity_version = '2'") == [
+        (0,)
+    ]
+
+
 @pytest.mark.parametrize(
     ("body", "pointer"),
     [
+        ({"import": {**_V1_FLOW, "shape": 5}}, "/import/shape"),
         ({"definition": {**_V2_DEFINITION, "shape": 5}}, "/definition"),
         ({"definition": {**_V2_DEFINITION, "identity_version": 1}}, "/definition"),
         ({"id": "spec_" + "0" * 32, "definition": _V2_DEFINITION}, "/id"),
@@ -173,7 +227,15 @@ def test_a_restore_under_a_mapped_old_id_stores_its_new_id(
         ({"definition": _V2_DEFINITION, "extra": 1}, "/extra"),
         ([_V2_DEFINITION], ""),
     ],
-    ids=["bad-shape", "version-1", "id-mismatch", "id-grammar", "extra-member", "not-object"],
+    ids=[
+        "import-bad-shape",
+        "bad-shape",
+        "version-1",
+        "id-mismatch",
+        "id-grammar",
+        "extra-member",
+        "not-object",
+    ],
 )
 def test_an_invalid_body_answers_request_invalid_and_stores_nothing(
     client: TestClient, body, pointer
@@ -248,6 +310,22 @@ def test_the_twenty_first_anonymous_write_in_a_minute_is_rate_limited(client: Te
     problem = _problem(refused, 429, "rate_limited")
     assert problem["action"] == "retry"
     assert refused.headers["retry-after"] == str(problem["retry_after"]) == "3"
+
+
+def test_an_import_is_admitted_as_a_write(client: TestClient, monkeypatch: pytest.MonkeyPatch):
+    classes: list[str] = []
+    admit = Admission.admit
+
+    async def spy(self, request, metered_class, **kwargs):
+        classes.append(metered_class)
+        return await admit(self, request, metered_class, **kwargs)
+
+    monkeypatch.setattr(Admission, "admit", spy)
+
+    response = client.post("/v2/datasets", json={"import": _V1_FLOW})
+
+    assert response.status_code == 201, response.text
+    assert classes == ["write"]
 
 
 def test_route_5_is_undeclared_with_identity_version_2_off(store: LiveDatasetStore, tmp_path):
