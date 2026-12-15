@@ -5,6 +5,8 @@ directory bucket, and every v2 row in the live tables. No v1 row or artefact is 
 from __future__ import annotations
 
 import functools
+import hashlib
+import json
 import logging
 import os
 from collections.abc import Iterator
@@ -792,6 +794,62 @@ def test_a_definition_leaving_party_totals_out_publishes_the_cut_rows(
     assert left_out.facts["party_totals_left_out"] == [
         {"id": party_fixture._DAC_TOTAL, "label": party_fixture._DAC_TOTAL}
     ]
+
+
+# The SHA-256 of each build's facts, as canonical JSON, and of its CSV, for the plain fixture
+# and both party-totals definitions. Moving the build's frame work under its reservation and
+# slicing the CSV's enrichment leave every byte as it was.
+_FACTS_AND_CSV_SHA256 = {
+    "plain": (
+        "d7535f367fc955536c07642bd45e5e80caa6249a4a5483c85db28a9d1ef285ef",
+        "4c025eddc32b1338606df69efc3cf682d9de281227d7481ccec3e46a1a72ef58",
+    ),
+    "kept": (
+        "bfc0853dda582173726a29d261de7c8aee78c6ace3ce1ddbd55155f45a48db87",
+        "59fa0c36dd2bdab2aafe98f24facb2b387933397ef781863b5610076715b49e3",
+    ),
+    "left_out": (
+        "25ed79e92ec07b24196d519c86db9d8b396ce91984ff8a76136a66673a250ec1",
+        "a14ab87e70e804da6ecad7a53ca28cf25068237e1c2365b75451083defcdc64d",
+    ),
+}
+
+
+def _facts_and_csv_sha256(store, objects, final: Job) -> tuple[str, str]:
+    assert final.result_version is not None
+    version = _version(store, final.result_version)
+    facts = json.dumps(version.facts, sort_keys=True, separators=(",", ":")).encode()
+    return hashlib.sha256(facts).hexdigest(), objects.sha256(version.files["csv"].object_name)
+
+
+def test_the_facts_and_csv_bytes_of_the_plain_build_are_pinned(store, jobs, objects):
+    final = _build(store, jobs, objects, _claimed(jobs, register_definition(build_deps(store))))
+
+    digests = _facts_and_csv_sha256(store, objects, final)
+    assert digests == _FACTS_AND_CSV_SHA256["plain"]
+
+
+@pytest.mark.parametrize("totals", ["kept", "left_out"])
+def test_the_facts_and_csv_bytes_of_a_party_totals_build_are_pinned(
+    store, jobs, objects, v2_identity, totals
+):
+    definition = {
+        "facets": {
+            "measurement_method": "GrantEquivalent",
+            "provenance": party_fixture._PROVENANCE,
+            "unit": "USD",
+        },
+        "identity_version": 2,
+        "open_roles": ["provider"],
+        "party_totals": totals,
+        "roles": {"recipient": [party_fixture._KENYA]},
+        "shape": {"measure": "amount", "population_type": "DevelopmentFinance"},
+        "window": {"kind": "all"},
+    }
+    final = _build_with(store, jobs, objects, _claimed(jobs, _store_v2(store, definition)))
+
+    digests = _facts_and_csv_sha256(store, objects, final)
+    assert digests == _FACTS_AND_CSV_SHA256[totals]
 
 
 def test_checked_at_is_the_head_observations_read_time(store, jobs):
