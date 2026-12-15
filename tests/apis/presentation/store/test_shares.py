@@ -341,7 +341,7 @@ def test_a_slot_check_is_claimed_once_when_due_and_reset_by_another_card():
             share_id=share.id, slot=1, card=card, now=now, claim_until=until
         )
 
-    store.record_slot_check(share_id=share.id, slot=1, card=card, check=check)
+    store.set_slot_check(share_id=share.id, slot=1, card=card, check=check, read=None)
     early = claim(due - timedelta(seconds=1))
     first = claim(due)
     second = claim(due)
@@ -399,11 +399,12 @@ def test_a_create_a_replace_and_a_snapshot_each_record_what_their_slots_show_at_
         renderings={("cmp_a", 1): rendering},
     )
     # Slot 1's check moved to a newer frame, which no read has recorded yet.
-    store.record_slot_check(
+    store.set_slot_check(
         share_id=created.id,
         slot=1,
         card=a,
         check=SlotCheck(frame=_NEWER, freshness="current", checked_at=_AT, next_check_at=_AT),
+        read=None,
     )
     after_create = _timeline(store, created.id)
 

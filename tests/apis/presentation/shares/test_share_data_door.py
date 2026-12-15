@@ -35,7 +35,7 @@ from dfo_apis.presentation.reads.newest_frames import (
     NewestUnreplayable,
 )
 from dfo_apis.presentation.shares.door import SHARES_DEPS_SLOT
-from dfo_apis.presentation.store.shares import LiveShareStore
+from dfo_apis.presentation.store.shares import LiveShareStore, SlotCheck
 from dfo_apis.presentation.store.store_errors import PresentationStoreUnavailable
 from dfo_data_tools.assembler.core.errors import ConstraintViolation, ReleaseMismatch
 from dfo_data_tools.assembler.core.ports import FrameRef, FrameUnavailable, ResolvedFrame
@@ -524,6 +524,41 @@ def test_a_read_during_a_check_states_the_last_check_and_runs_none_of_its_own(do
     assert due.headers["x-dfo-checked-at"] == (_START + timedelta(minutes=15)).isoformat()
 
 
+def test_a_read_time_check_leaves_a_check_the_slot_pass_wrote_while_it_ran(door: Door):
+    share = door.share(door.card(), latest=True)
+    deps = getattr(door.client.app.state, SHARES_DEPS_SLOT.name)
+    card = deps.share_store.read_share(share_id=share["id"]).slots[0].card
+    passed = FrameRef(spec_id=STORED.spec_id, content_version="cv_" + "c" * 32)
+    switched = []
+
+    def pass_switches() -> None:
+        # The slot pass moves the slot from the frame the read's check started from.
+        switched.append(
+            deps.share_store.set_slot_check(
+                share_id=share["id"],
+                slot=1,
+                card=card,
+                read=STORED,
+                check=SlotCheck(
+                    frame=passed,
+                    freshness="current",
+                    checked_at=door.clock(),
+                    next_check_at=door.clock() + timedelta(days=1),
+                ),
+            )
+        )
+
+    door.newest.answer = MOVED
+    door.newest.during = pass_switches
+    read = door.data(share["id"])
+
+    assert switched == [True]
+    assert stated(read)[:2] == ("current", MOVED.content_version)
+    check = deps.share_store.slot_check(share_id=share["id"], slot=1, card=card)
+    assert check is not None
+    assert (check.frame, check.freshness) == (passed, "current")
+
+
 def test_a_claim_whose_read_never_records_its_check_expires_within_two_minutes(door: Door):
     share = door.share(door.card(), latest=True)
     door.data(share["id"])
@@ -537,7 +572,9 @@ def test_a_claim_whose_read_never_records_its_check_expires_within_two_minutes(d
     door.data(share["id"])
     # Put back the claim as a read that died before recording its check would have left it.
     (claim,) = claims
-    deps.share_store.record_slot_check(share_id=share["id"], slot=1, card=card, check=claim)
+    deps.share_store.record_slot_check(
+        share_id=share["id"], slot=1, card=card, check=claim, read=claim.frame
+    )
 
     door.clock.at = claim.next_check_at - timedelta(seconds=1)
     held = door.data(share["id"])

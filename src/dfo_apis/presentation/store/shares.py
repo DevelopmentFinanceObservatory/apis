@@ -23,7 +23,9 @@ serves, its freshness, when the check ran and when the next one is due. `claim_s
 claims a due check in one statement, so of two reads finding it due only one runs the check. The
 claim moves only the due time, to when the claim expires, and leaves the frame, freshness and
 check time of the last check for the reads that lose it. A slot's first claim inserts its row as
-`pending` on the card's frame with no check time.
+`pending` on the card's frame with no check time. The read that ran the check stores it with
+`record_slot_check`, a compare-and-set on the frame its check started from, so a check the slot
+pass wrote meanwhile stands.
 
 The slot pass (`dfo_apis.presentation.shares.slot_pass`) writes a slot's check through two
 conditional writes, each of which writes only while the stored check is on the frame the caller
@@ -457,9 +459,11 @@ class ShareStore(Protocol):
         ...
 
     def record_slot_check(
-        self, *, share_id: str, slot: int, card: ShareCard, check: SlotCheck
-    ) -> None:
-        """Store `check` as the latest check of `card` in `slot`.
+        self, *, share_id: str, slot: int, card: ShareCard, check: SlotCheck, read: FrameRef
+    ) -> bool:
+        """Store `check`, a read-time check, as the latest check of `card` in `slot` while the
+        stored check is still on `read`, the frame the read's check started from. Returns
+        whether it did. A check the slot pass or another read wrote since stands.
 
         Raises:
             PresentationStoreUnavailable: The store failed.
@@ -817,32 +821,14 @@ class LiveShareStore:
         return self._in_transaction(f"claiming slot {slot} of share {share_id!r}", write)
 
     def record_slot_check(
-        self, *, share_id: str, slot: int, card: ShareCard, check: SlotCheck
-    ) -> None:
-        def write(tx: Transaction) -> None:
-            tx.execute(
-                "INSERT INTO presentation.share_slot_check (share_id, slot, component_id, "
-                "component_revision, frame_spec_id, frame_content_version, freshness, "
-                "checked_at, next_check_at) VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s) "
-                "ON CONFLICT (share_id, slot, component_id, component_revision) DO UPDATE SET "
-                "frame_spec_id = EXCLUDED.frame_spec_id, "
-                "frame_content_version = EXCLUDED.frame_content_version, "
-                "freshness = EXCLUDED.freshness, checked_at = EXCLUDED.checked_at, "
-                "next_check_at = EXCLUDED.next_check_at",
-                (
-                    share_id,
-                    slot,
-                    card.component_id,
-                    card.revision,
-                    check.frame.spec_id,
-                    check.frame.content_version,
-                    check.freshness,
-                    check.checked_at,
-                    check.next_check_at,
-                ),
-            )
-
-        self._in_transaction(f"recording slot {slot} of share {share_id!r}", write)
+        self, *, share_id: str, slot: int, card: ShareCard, check: SlotCheck, read: FrameRef
+    ) -> bool:
+        return self._in_transaction(
+            f"recording slot {slot} of share {share_id!r}",
+            lambda tx: _set_check(
+                tx, share_id=share_id, slot=slot, card=card, check=check, read=read
+            ),
+        )
 
     def set_slot_check(
         self,

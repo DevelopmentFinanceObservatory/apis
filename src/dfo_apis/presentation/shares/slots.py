@@ -396,7 +396,11 @@ def serve_on_slot_frame[T](
                 drawn = draw(card.frame)
             ran = True
         if ran:
-            deps.share_store.record_slot_check(share_id=share.id, slot=slot, card=card, check=check)
+            # A compare-and-set on the frame the check started from, so a check the slot pass
+            # wrote meanwhile stands.
+            deps.share_store.record_slot_check(
+                share_id=share.id, slot=slot, card=card, check=check, read=last
+            )
         frame, freshness, checked_at = check.frame, check.freshness, check.checked_at
     deps.share_store.record_served(
         share_id=share.id,
