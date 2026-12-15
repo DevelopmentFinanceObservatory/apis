@@ -74,7 +74,7 @@ holder's `Principal.label` or the open caller's key. The website's snapshot shar
 version through this route, and the route knows no share id. A keep that copies the version's
 files, a new holder's keep of a version with no `kept_at`, spends the units a new pinned copy
 spends above (`retention_admission.spend_keep_units`) and refuses as that copy refuses, with no
-hold placed and nothing copied. A repeat pin by the same holder, or a keep of a version kept
+`hold` placed and nothing copied. A repeat pin by the same holder, or a keep of a version kept
 already, spends nothing, as a Presentation pin's keep does (`dfo_apis.presentation.frames.pins`).
 A keep writes no artefact reference and walks no serving frame, since it copies every file the
 version records. The body's digest must be the SHA-256 of the version's `parquet` or `csv` file, else

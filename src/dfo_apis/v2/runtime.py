@@ -233,7 +233,7 @@ async def open_live_runtime(cell: RuntimeCell, *, datasets: object) -> AsyncGene
     """Set `cell` to the runtime built from the Datasets surface's dependency cell `datasets`
     (`dfo_apis.datasets.doors.deps.DepsCell`) for the block, over a borrow of the shared
     dataset-store pool. Call it inside the composed app's lifespan, after the Datasets
-    surface's has set its `Deps`. It holds the process's catalogue and graph release services
+    surface's has set its `Deps`. It keeps the process's catalogue and graph release services
     for the block, taken in a worker thread since a first take loads them, and gives both back
     on exit."""
     from dfo_apis.datasets.doors.deps import DepsCell
