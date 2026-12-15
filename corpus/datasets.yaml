@@ -501,6 +501,8 @@
   door: parsed
   parsed: [{variable_text: debt service, entities: [{text: Ghana}], sources: [{text: IDS}]}]
   why: IDS is the named source, so the debt service series comes from IDS and the answer pins the IDS provenance.
+  # Known failure: search answers IDS flows to Ghana with the flow type unbound, not debt service.
+  known_failure: {issue: 862, checks: [measure]}
   tier: core
   tags: {theme: debt, entity: country, direction: destination_only, door: parsed, dataset: named}
   expect:

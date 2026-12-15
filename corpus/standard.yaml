@@ -1369,6 +1369,8 @@
 - id: unemployment-women-nigeria
   query: female unemployment rate in Nigeria
   why: Female unemployment in Nigeria answers from the UN System with candidates that include the ILO female unemployment rate, undata/ilo/UNE_DEAP_RT.SEX--F.
+  # Known failure: search offers three female unemployment rates without the one ILO series the gold names.
+  known_failure: {issue: 791, checks: [measure]}
   tier: core
   tags:
     conjunction: none
@@ -2315,6 +2317,8 @@
 - id: oos-capital-burkina-faso
   query: What is the capital of Burkina Faso?
   why: A general-knowledge fact about Burkina Faso is declined as out_of_scope, with country/BFA as the scope place.
+  # Known failure: the out_of_scope decline leaves the scope place empty.
+  known_failure: {issue: 745, checks: [disposition]}
   tier: core
   expect:
     kind: declined

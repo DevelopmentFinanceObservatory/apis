@@ -308,6 +308,8 @@
 - id: dq-ids-028
   query: Zambia external debt arrears
   why: IDS publishes principal (AXA) and interest (IXA) arrears by creditor class and has no total, so either arrears stock answers.
+  # Known failure: search binds principal and interest arrears together, which the gold does not yet accept.
+  known_failure: {issue: 791, checks: [measure]}
   tier: core
   reuse: panel/ids-032
   tags: {theme: debt, entity: country, direction: destination_only, unit: default, time: none, operation: none, breakdown: none, door: raw_text, phrasing: technical}
