@@ -714,19 +714,19 @@ def _dropped_group(row: Mapping[str, str], v1: Mapping[str, Any], v2: Mapping[st
 def _total_without_group_node(
     row: Mapping[str, str], v1: Mapping[str, Any], v2: Mapping[str, Any]
 ) -> bool:
-    """Each total a v1 part's parse states for a group (`entry.entity_groups`) is a v2 name's
-    node. The name states the group as `total_of` where the group has a graph node, and
-    states none where the group has no node (a whole population such as "official donors
-    (DAC)", or a registry group): `total_of` holds a node, and route 14 states that the
-    party is a total."""
+    """Each v2 name states as `total_of` the group its node is the published total of, by
+    the groups of the v1 part's resolved Spec (`group_totals`, the projection's own rule), and
+    every other name states none. A group without a graph node (a whole population such as
+    "official donors (DAC)", or a registry group), and a group the parse named that
+    resolution did not keep, give no `total_of`: `total_of` holds a node, and route 14 states
+    that the party is a total."""
+    from dfo_apis.v2.answer.projection import group_totals
+
     pairs = _pairs(v1, v2)
     for a, b in pairs:
-        names = [n for n in b.get("names") or [] if n.get("node")]
-        for group in ((a.get("entry") or {}).get("entity_groups") or {}).values():
-            if not isinstance(group, Mapping) or not group.get("total"):
-                continue
-            linked = {n.get("total_of") for n in names if n["node"] == group["total"]}
-            if linked != {group.get("ref")}:
+        totals = group_totals(_resolved_of(a))
+        for name in b.get("names") or []:
+            if name.get("total_of") != totals.get(name.get("node") or ""):
                 return False
     return bool(pairs)
 

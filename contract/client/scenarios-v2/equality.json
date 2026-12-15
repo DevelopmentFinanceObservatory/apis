@@ -1,5 +1,5 @@
 {
- "approved_list_sha256": "09f0175842fff64c54e4128d49bad6d0e4a97ad666843673d732eba06e685214",
+ "approved_list_sha256": "548280f2599fefa6e05d8fba7d71b54a727d9f0a7f8022cfa9eadd0a7a3b155b",
  "consumer": "contract",
  "contract_sha256": "f4dac8a561679eb168b9ce2563f59b7955986de82ca6043aed870e61f9cf8e20",
  "differences": {
@@ -1404,7 +1404,7 @@
   "source_token_is_served_provenance_panel": "The Why panel's source node is the served facet's provenance.",
   "time_text_stated_where_v1_states": "The parsed time text is in the part's tokens where v1's sentence states it.",
   "tokens_per_part": "Tokens are per part, each part's heading and byline a stretch of the v1 sentence plan, a definite part closing with its own departures and assumptions, which a folded v1 plan states once, and a no_data part names its elected reading; the folded sentence is answer.sentence.",
-  "total_named_without_group_node": "A group's published total is named; its name states the group as total_of only where the group has a graph node."
+  "total_named_without_group_node": "A group's published total is named; its name states the group as total_of only where the part resolved the group and the group has a graph node."
  },
  "format": 3,
  "may_differ": {

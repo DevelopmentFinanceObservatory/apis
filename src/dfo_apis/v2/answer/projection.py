@@ -550,7 +550,7 @@ def _total_of(names: list[dict[str, Any]], res: Mapping[str, Any]) -> list[dict[
     `total_of`, the group's own node where the dataset publishes the total under it (the
     Group of Seven). The code index lists a total apart from its group's members
     (`PartyRow.totals`), so a total is not a member and does not have `member_of`."""
-    groups = {g["total"]: g["ref"] for g in _groups(res) if g.get("ref") and g.get("total")}
+    groups = group_totals(res)
     entity_kinds = {*_ROLE_KIND.values(), "place"}
     return [
         n | {"total_of": groups[n["node"]]}
@@ -558,6 +558,14 @@ def _total_of(names: list[dict[str, Any]], res: Mapping[str, Any]) -> list[dict[
         else n
         for n in names
     ]
+
+
+def group_totals(res: Mapping[str, Any]) -> dict[str, str]:
+    """The group each published total stands for, by the total's node: each group the
+    resolved Spec `res` holds (`entity_groups`) with a total and a graph node (`ref`). A group
+    the parse named and resolution did not keep has no entry, nor has a group without a node
+    (a whole population such as "official donors (DAC)", or a registry group)."""
+    return {g["total"]: g["ref"] for g in _groups(res) if g.get("ref") and g.get("total")}
 
 
 def _source_names(p: Mapping[str, Any]) -> list[dict[str, Any]]:

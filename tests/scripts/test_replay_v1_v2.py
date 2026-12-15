@@ -535,11 +535,21 @@ def _group(names: list[str]) -> tuple[dict, dict]:
 
 
 def _total(group: str | None, total_of: str | None) -> tuple[dict, dict]:
-    """A v1 group, with the node `group` or none, whose total DACTotal its v2 name links to
-    `total_of`."""
-    parse = {"origin": {"label": "DAC", "total": "DACTotal"} | ({"ref": group} if group else {})}
+    """A resolved group, with the node `group` or none, whose total DACTotal its v2 name links
+    to `total_of`."""
+    kept = {"origin": {"label": "DAC", "total": "DACTotal"} | ({"ref": group} if group else {})}
     name = {"kind": "provider", "node": "DACTotal"} | ({"total_of": total_of} if total_of else {})
-    return _resolved({}, {"names": [name]}, entry={"entity_groups": parse})
+    return _resolved({"entity_groups": kept}, {"names": [name]})
+
+
+def _parsed_total(total_of: str | None) -> tuple[dict, dict]:
+    """A group with a node the parse names and resolution does not keep, its total DACAfrica a
+    resolved entity in its own right ("G7 aid to Africa as a share of its aid to developing
+    countries"), whose v2 name links to `total_of`."""
+    parse = {"destination": {"ref": "africa", "total": "DACAfrica"}}
+    entities = [{"role": "destination", "ref": "DACAfrica"}]
+    name = {"kind": "recipient", "node": "DACAfrica"} | ({"total_of": total_of} if total_of else {})
+    return _resolved({"entities": entities}, {"names": [name]}, entry={"entity_groups": parse})
 
 
 def _basis(asked: str) -> tuple[dict, dict]:
@@ -584,6 +594,8 @@ def _concept(stated: str) -> tuple[dict, dict]:
         ("total_without_group_node", "EntityGroup.total", _total("G", "G"), True),
         ("total_without_group_node", "EntityGroup.total", _total("G", None), False),
         ("total_without_group_node", "EntityGroup.total", _total(None, "G"), False),
+        ("total_without_group_node", "EntityGroup.total", _parsed_total(None), True),
+        ("total_without_group_node", "EntityGroup.total", _parsed_total("africa"), False),
         ("facet_basis", "ResolvedFacet.basis", _basis("p/A"), True),
         ("facet_basis", "ResolvedFacet.basis", _basis("p/B"), False),
         ("stated_where_v1_states", "ResolvedSpec.concept_label", _concept("health"), True),
@@ -617,6 +629,8 @@ def _concept(stated: str) -> tuple[dict, dict]:
         "group-total-linked",
         "group-total-unlinked",
         "nodeless-group-total-linked",
+        "unresolved-group-total-unlinked",
+        "unresolved-group-total-linked",
         "bound-source-asked-and-served",
         "bound-source-asked-another",
         "concept-stated-where-v1-states-it",
