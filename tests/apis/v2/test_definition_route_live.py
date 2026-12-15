@@ -15,6 +15,7 @@ from fastapi.testclient import TestClient
 
 from dfo_apis.datasets.identities.import_v1 import Reference, import_base
 from dfo_apis.stores.database import v2_versions as v2
+from dfo_apis.stores.database.definition_rows import confirm_definitions
 from dfo_apis.stores.database.pool import ConnectionPool
 from dfo_apis.stores.database.store import LiveDatasetStore
 from dfo_apis.stores.specs import runtime as identity_runtime
@@ -147,6 +148,25 @@ def test_a_new_definition_answers_201_then_200(client: TestClient):
     assert unknown["next"] == [{"method": "POST", "href": "/v2/datasets"}]
     assert restored.status_code == 201, restored.text
     assert restored.json() == body
+
+
+def test_an_answer_naming_a_deleted_definition_makes_it_known_again(
+    client: TestClient, store: LiveDatasetStore
+):
+    dataset_id, canonical = _canonical(_V2_DEFINITION)
+    assert client.post("/v2/datasets", json={"definition": _V2_DEFINITION}).status_code == 201
+    # The daily delete removes the dataset row of an unused definition and keeps the registry
+    # row.
+    _sql("DELETE FROM datasets.v2_dataset WHERE dataset_id = %s", dataset_id)
+    _problem(client.get(f"/v2/datasets/{dataset_id}"), 404, "dataset_unknown")
+
+    with store.transaction() as tx:
+        confirmed = confirm_definitions(tx, [dataset_id])
+    response = client.get(f"/v2/datasets/{dataset_id}")
+
+    assert confirmed == {dataset_id}
+    assert response.status_code == 200, response.text
+    assert response.json()["definition"] == canonical
 
 
 @pytest.mark.parametrize("door", ["register_definition", "register_served_definition"])
