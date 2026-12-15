@@ -12,6 +12,7 @@ import signal
 import subprocess
 import sys
 from collections.abc import Callable, Iterator
+from dataclasses import replace
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from typing import cast
@@ -420,13 +421,19 @@ def _rebuild(store: LiveDatasetStore, working: DirectoryObjects) -> dict[str, v2
             (_VERSION,),
         )
         now = v2.database_now(tx)
+        expired = v2.lock_version(tx, _VERSION)
+        assert expired is not None
         assert v2.refresh_expired_version(
             tx,
-            version_id=_VERSION,
-            files=files,
-            manifest=None,
-            built_at=now,
-            expires_at=now + timedelta(days=30),
+            replace(
+                expired,
+                files=files,
+                manifest=None,
+                built_at=now,
+                read_at=now,
+                release_read_at=now,
+                expires_at=now + timedelta(days=30),
+            ),
         )
     return files
 
