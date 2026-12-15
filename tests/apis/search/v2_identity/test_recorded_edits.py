@@ -1,10 +1,15 @@
-"""Every edit a recorded answer offers is one route 5 stores.
+"""Every edit a recorded answer offers is one route 5 stores, and every source a recorded
+answer offers is a ready action.
 
 Each answer of the contract's recorded client scenarios is projected as route 4 projects it,
 and each edit its parts offer posts to route 5 over a store holding the recorded bases, all
 spec1, under the packaged taxonomy. A `set` and `clear` edit applies to the base's import,
 and a scope option edit (`options`) compiles over the coverage of the release the tests
 bind, the release route 4 checked it against.
+
+A recording drops each source row's identity (`PartSource.identity`), which the engine sets
+to the identity the row's request posts for the part; `_with_row_identities` restores it from
+that request.
 """
 
 from __future__ import annotations
@@ -15,12 +20,14 @@ from typing import Any
 
 from fastapi.testclient import TestClient
 
+from dfo_apis.search.models.doors.request import ResubmitIdentityEntry
 from dfo_apis.search.models.doors.response import DefinitePart, Resolution
 from dfo_apis.stores.specs.identity import recompute_identity
 from dfo_apis.stores.specs.reader import StoredDefinition
 from dfo_apis.v2.answer.named import named_dataset
-from dfo_apis.v2.answer.projection import project
+from dfo_apis.v2.answer.projection import project, project_named
 from dfo_apis.v2.mount import RouteGroup, build_v2_app
+from dfo_apis.v2.naming import write_named
 from tests.apis.search.v2_identity.test_offered_edits import _Admitted, _offered
 from tests.apis.v2.answer.conftest import CONTEXT
 from tests.apis.v2.answer.test_projection import _recorded_responses
@@ -56,12 +63,15 @@ def _recorded() -> tuple[dict[str, StoredDefinition], list[dict[str, Any]]]:
     return stored, offered
 
 
+def _client(store: StoredDatasets) -> TestClient:
+    """Route 5 and 6 over `store`."""
+    runtime = SimpleNamespace(store=store, admission=_Admitted(), request_scope=nullcontext)
+    return TestClient(build_v2_app([RouteGroup.DATASETS], datasets=runtime))  # type: ignore[arg-type]
+
+
 def test_every_edit_a_recorded_answer_offers_stores_on_route_5():
     stored, offered = _recorded()
-    runtime = SimpleNamespace(
-        store=StoredDatasets(stored), admission=_Admitted(), request_scope=nullcontext
-    )
-    client = TestClient(build_v2_app([RouteGroup.DATASETS], datasets=runtime))  # type: ignore[arg-type]
+    client = _client(StoredDatasets(stored))
     refused = []
     for edit in offered:
         assert edit["base"] in stored
@@ -73,3 +83,52 @@ def test_every_edit_a_recorded_answer_offers_stores_on_route_5():
     assert sum("options" in edit for edit in offered) >= 15
     assert sum("set" in edit or "clear" in edit for edit in offered) >= 15
     assert refused == []
+
+
+def _with_row_identities(response: Resolution) -> Resolution:
+    """`response` with each source row's identity the engine sets: the identity its request
+    posts for the row's part."""
+    for index, part in enumerate(response.parts):
+        for source in getattr(part, "sources", None) or []:
+            entry = source.request.entries[index] if source.request else None
+            if isinstance(entry, ResubmitIdentityEntry):
+                source.identity = entry.identity
+    return response
+
+
+def test_every_source_a_recorded_answer_offers_is_an_edit_route_5_stores_or_a_stored_dataset():
+    """Each available source a part does not read from carries one action: an edit, which
+    route 5 stores, or the dataset its row's identity mints, which route 4 stores before it
+    sends the answer and route 6 then serves. CRS beside DAC2a, and IATI, are other
+    families, so the recordings offer datasets."""
+    stored, _ = _recorded()
+    store = StoredDatasets(stored)
+    client = _client(store)
+    actions = {"edit": 0, "dataset": 0}
+    failed = []
+    for case, response in _recorded_responses():
+        if "/" not in case or not isinstance(response, Resolution):
+            continue
+        projected = project_named(_with_row_identities(response), context=CONTEXT)
+        write_named(store, projected.named.unwritten(projected.answer))
+        for part in projected.answer.get("parts") or []:
+            for alternative in part.get("alternatives") or []:
+                if alternative.get("axis") != "source" or alternative.get("active"):
+                    continue
+                if not alternative.get("available"):
+                    assert "edit" not in alternative and "dataset" not in alternative
+                    continue
+                assert ("edit" in alternative) != ("dataset" in alternative), (case, alternative)
+                if "edit" in alternative:
+                    actions["edit"] += 1
+                    reply = client.post("/v2/datasets", json=alternative["edit"])
+                    ok = reply.status_code in (200, 201)
+                else:
+                    actions["dataset"] += 1
+                    dataset_id = alternative["dataset"]["id"]
+                    reply = client.get(f"/v2/datasets/{dataset_id}")
+                    ok = reply.status_code == 200 and reply.json()["id"] == dataset_id
+                if not ok:
+                    failed.append((case, alternative["label"], reply.json()))
+    assert failed == []
+    assert actions["dataset"] >= 10, actions

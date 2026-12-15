@@ -74,18 +74,12 @@
     },
     {
      "active": false,
-     "available": true,
+     "available": false,
      "axis": "provider",
      "id": "provider:inclusive",
      "label": "bilateral plus imputed multilateral, 2011 to 2024",
-     "reason": "imputed_coverage",
-     "relation": "scope",
-     "years": [
-      [
-       2011,
-       2024
-      ]
-     ]
+     "reason": "provider_not_offered",
+     "relation": "scope"
     },
     {
      "active": true,
@@ -558,18 +552,12 @@
     },
     {
      "active": false,
-     "available": true,
+     "available": false,
      "axis": "provider",
      "id": "provider:inclusive",
      "label": "bilateral plus imputed multilateral, 2011 to 2024",
-     "reason": "imputed_coverage",
-     "relation": "scope",
-     "years": [
-      [
-       2011,
-       2024
-      ]
-     ]
+     "reason": "provider_not_offered",
+     "relation": "scope"
     },
     {
      "active": true,

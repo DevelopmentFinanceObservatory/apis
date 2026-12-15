@@ -14,10 +14,11 @@
     },
     {
      "active": false,
-     "available": true,
+     "available": false,
      "axis": "measure_basis",
      "id": "measure_basis:gross",
      "label": "gross disbursements, current USD",
+     "reason": "option_not_covered",
      "relation": "scope"
     },
     {
@@ -55,10 +56,11 @@
     },
     {
      "active": false,
-     "available": true,
+     "available": false,
      "axis": "provider",
      "id": "provider:inclusive",
      "label": "net bilateral plus imputed multilateral as published, by convention",
+     "reason": "provider_not_offered",
      "relation": "scope"
     },
     {

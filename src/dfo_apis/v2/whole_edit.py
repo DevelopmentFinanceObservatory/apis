@@ -94,22 +94,33 @@ def whole_definition(
             refused whole (`refused_whole`).
     """
     dataset_id = known.dataset.id
-    if known.stored is None:
-        raise dataset_unknown(dataset_id)
-    try:
-        base = describe_entry(known.stored).identity
-    except NotDescribable:
-        raise ProblemError(
-            "request_invalid",
-            detail="A derived dataset has no scope to take the whole of.",
-            pointer="/base",
-        ) from None
+    base = stored_base(known)
     with runtime.request_scope():
         coverage = get_coverage_service().snapshot()
         found = stored_whole(base, request, coverage=coverage)
         if isinstance(found, WholeRefusal):
             raise refused_whole(found, base_id=dataset_id, axis=request.axis)
         return public_v2(found.scope.compiled.identity), found.member
+
+
+def stored_base(known: KnownDefinition) -> BaseIdentity:
+    """The identity of the edit base `known` as stored, at either identity version, which its
+    describe entry states (`identity_entry.describe_entry`).
+
+    Raises:
+        ProblemError: `404 dataset_unknown` for a base whose definition this process does not
+            read, and `400 request_invalid` at `/base` for a derived base.
+    """
+    if known.stored is None:
+        raise dataset_unknown(known.dataset.id)
+    try:
+        return describe_entry(known.stored).identity
+    except NotDescribable:
+        raise ProblemError(
+            "request_invalid",
+            detail="A derived dataset has no scope, roles, window, unit or facets to edit.",
+            pointer="/base",
+        ) from None
 
 
 def stored_whole(

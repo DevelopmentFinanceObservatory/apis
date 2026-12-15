@@ -1,7 +1,7 @@
 {
- "approved_list_sha256": "773f7f4118a18223abde1a8562607243ed87ce9bb45a39aec370cbade77d1cae",
+ "approved_list_sha256": "b21047fbd2d3e3f48f2021d24b1ce0c012ef49d67deed087334b01f9e1711980",
  "consumer": "contract",
- "contract_sha256": "0396eb5d12b4e2b10e4e78e0d05d8e89b207b56c7ab401ec4c0af45e78b14f0a",
+ "contract_sha256": "5213cddf7117c3b0313c66881fd1683dbeb189d4c8bd9b16058631cf30fb1441",
  "differences": {
   "answer-candidates-choose-fetch.exchanges_0_response_json.json": [
    {
@@ -53,6 +53,11 @@
    {
     "entry": "places_is_the_largest_role_count",
     "name": "BreadthDim.label",
+    "part": 0
+   },
+   {
+    "entry": "option_refused_on_another_release",
+    "name": "OptionAvailability.years",
     "part": 0
    },
    {
@@ -165,6 +170,16 @@
     "entry": "places_is_the_largest_role_count",
     "name": "Coverage.dimensions",
     "part": 2
+   },
+   {
+    "entry": "option_refused_on_another_release",
+    "name": "OptionAvailability.years",
+    "part": 0
+   },
+   {
+    "entry": "option_refused_on_another_release",
+    "name": "OptionAvailability.years",
+    "part": 1
    },
    {
     "entry": "rows_are_download_rows",
@@ -765,6 +780,11 @@
     "entry": "elected_count_in_detail",
     "name": "NoData.message",
     "part": 0
+   },
+   {
+    "entry": "option_refused_on_another_release",
+    "name": "OptionAvailability.years",
+    "part": 1
    },
    {
     "entry": "source_alternative_without_edit",
@@ -1456,6 +1476,7 @@
   "flags_only_v2_states": "loose_match and expanded_to_children appear only in v2; v1 held the first in spec confidence and dropped the second from its part.",
   "gap_departures": "An unbound qualifier, an unrecognised measure term and a dropped stated or carried choice are departures in v2.",
   "open_axis_values_at_the_cap": "An open axis lists its first values up to the contract's cap and states the distinct count.",
+  "option_refused_on_another_release": "A scope option the v1 answer offers is unavailable on v2 where route 5 cannot compile it over the coverage of the release in hand, in a run over another release than the one the v1 answer was recorded on.",
   "ordering_is_rank_order": "Candidates come in rank order with no ordering member.",
   "parse_group_named_where_kept": "A parse-side group the resolution keeps is named by its total, its node or its members; one it dropped is named by nothing.",
   "part_sentence_closes_with_its_clauses": "A definite part's sentence is its Spec's sentence, its heading, byline and coverage tokens, followed by the part's own departures and assumptions.",

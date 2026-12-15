@@ -311,11 +311,14 @@ def test_a_described_part_mints_every_row_with_no_words_and_route_4_offers_them(
 
     answer = project(response, context=projection_context(release="r", as_of=date(2024, 6, 1)))
     available = {
-        a["node"]
+        a["node"]: a
         for a in answer["parts"][0]["alternatives"]
         if a["relation"] == "scope" and a["axis"] == "source" and a["available"]
     }
-    assert {row.key for row in offered} <= available
+    assert {row.key for row in offered} <= available.keys()
+    # Each carries one action: an edit, or the dataset its identity mints.
+    for row in offered:
+        assert ("edit" in available[row.key]) != ("dataset" in available[row.key]), row.key
 
 
 def _source_alternatives(response: ResolveResponse) -> list[dict[str, Any]]:

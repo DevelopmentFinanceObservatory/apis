@@ -36,6 +36,7 @@ NoDataDenominator.found
 ObservationPoint.date
 ObservationPoint.value
 Operation.target_year
+OptionAvailability.years
 ParsedEntity.dcid
 ParsedPart.operations
 ParsedPart.source_code

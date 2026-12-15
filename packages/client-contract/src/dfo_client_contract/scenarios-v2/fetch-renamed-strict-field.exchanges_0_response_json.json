@@ -74,22 +74,12 @@
     },
     {
      "active": false,
-     "available": true,
+     "available": false,
      "axis": "provider",
      "id": "provider:inclusive",
      "label": "bilateral plus imputed multilateral, 2020 to 2024",
-     "reason": "imputed_coverage",
-     "relation": "scope",
-     "years": [
-      [
-       2011,
-       2016
-      ],
-      [
-       2020,
-       2024
-      ]
-     ]
+     "reason": "provider_not_offered",
+     "relation": "scope"
     },
     {
      "active": true,

@@ -5704,7 +5704,7 @@
      "axis",
      "label"
     ],
-    "description": "An option on a scope axis, such as unit, provider level or source. At most 6 an axis [A] on the unit and source axes. A rule axis (sector, region, measure_basis, provider, donor, recipient) lists every option it offers. The active option of every axis is listed with active true, and an option that cannot serve has available false and its reason. An available option that is not active has its edit. The sources of a part are scope alternatives on the source axis. The way back to the default source is the edit of the part's source departure (I-25).",
+    "description": "An option on a scope axis, such as unit, provider level or source. At most 6 an axis [A] on the unit and source axes. A rule axis (sector, region, measure_basis, provider, donor, recipient) lists every option it offers. The active option of every axis is listed with active true, and an option that cannot serve has available false and its reason. An available option that is not active has its edit. The sources of a part are scope alternatives on the source axis; an available source that is not active has its edit, or its dataset where reading from it changes the family, measure or shape. The way back to the default source is the edit of the part's source departure (I-25).",
     "properties": {
      "relation": {
       "const": "scope"
@@ -5785,6 +5785,10 @@
      },
      "edit": {
       "$ref": "#/components/schemas/Edit"
+     },
+     "dataset": {
+      "$ref": "#/components/schemas/DatasetRef",
+      "description": "On an available source that is not active, where reading from it changes the family, measure or shape, the dataset that reads from it. A source alternative carries one of edit and dataset."
      }
     }
    },

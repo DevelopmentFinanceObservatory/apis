@@ -83,7 +83,11 @@
 #               declared basis that differs from the served measure on its measure axes alone
 #               is one inactive v2 measure_basis scope alternative naming it, available
 #               exactly when it serves rows, and v1's other alternative measures hold the row
-#               equal)
+#               equal), option_refused_on_release (each v1 scope option that differs is a v2
+#               rule option, unavailable with no edit, no years and the reason
+#               provider_not_offered or option_not_covered, in a run that states it
+#               projects over another release than the recordings' (`projecting_over`);
+#               a v1 part that carries a coverage_stamp carries one other than the run's)
 #               surface: a key relation (`KEY_RELATIONS` in the script) that gives, from one
 #               v1 part and its v2 part, the concrete keys each side alone may offer:
 #               readings (where every candidate is v1's answer to its reading: v1's
@@ -99,8 +103,7 @@
 #               (each v2 slot name's node), component_warnings (sums_components and
 #               splices_components where v1's stat_vars sets that flag), served_years (an
 #               exact coverage's years where v1's states no window because no years were
-#               asked, and they are v1's data date range), open_range_asked (the served years
-#               as the years asked where the asked range is open at one end and holds them)
+#               asked, and they are v1's data date range)
 #   reason      what v2 does instead, in one sentence
 id,kind,names,scope,v1_part,v2_part,v1_only,v2_only,check,reason
 name_readings_as_candidates,row,AmbiguousEntityGroup.candidates AmbiguousEntityGroup.text NoData.ambiguous_entities NoData.category NoData.entity_terms NoData.message NoData.options NoData.reason NoDataOption.data_query NoDataOption.label NoDataOption.mentions ParsedEntity.text ParsedPart.time_text Part.entry Part.status Unresolved.ask,part,no_data:entity_ambiguous,candidates,,,readings,"A name with several readings is no_data under v1 and offers each reading with data as a candidate under v2: each candidate is v1's own answer to that reading's re-ask, compared through the register."
@@ -139,7 +142,7 @@ problem_is_the_part_refusal,row,code,answer,-,unsupported:facet_binding_unsuppor
 part_sentence_closes_with_its_clauses,row,ResolvedSpec.rendered_sentence,part,definite,definite,,,spec_sentence,"A definite part's sentence is its Spec's sentence, its heading, byline and coverage tokens, followed by the part's own departures and assumptions."
 component_flags_as_warnings,surface,digest,part,*,*,,warning:sums_components warning:splices_components,component_warnings,"A variable summed or spliced from components is a stat_vars flag in v1 and a warning of the same code in v2."
 served_years_without_window,surface,digest,part,definite,definite,,served:,served_years,"v1 states served years only for a window the question asks; v2 states the years of every exact coverage."
-open_range_is_asked,surface,digest,part,definite,definite,,asked:,open_range_asked,"A range asked open at one end is the years asked when every served year lies inside it; v1 reads only a closed range as asked."
 resubmit_echoes_its_own_question,row,DatasetResubmitInput.raw_query,answer,*,*,,,own_echo,"Each side echoes its own posted question: v1's resubmit requests carry v1's raw query, and route 4 states the question its body asked, a parts body's texts joined."
 describe_states_no_closest_match,row,Departure.code Departure.shown Departure.text Resolution.rendered_sentence Resolution.sentence_plan,part answer,definite,definite,,,describe_states_no_closest_match,"A described dataset posts no words, so route 4 states no closest_match departure where v1, resubmitting the original words, states one and closes its sentence with it."
 alternative_measure_as_basis_option,row,ResolvedSpec.alternative_measures SpecAlternativeMeasure.axis SpecAlternativeMeasure.definition SpecAlternativeMeasure.label SpecAlternativeMeasure.measure_axis_values SpecAlternativeMeasure.served_rows SpecAlternativeMeasure.served_rows_exact,part,definite,definite,,,measure_as_basis,"An alternative measure that differs from the served one on its basis alone is an option of the part's measure-basis scope choice, the one route v2 offers to it."
+option_refused_on_another_release,row,OptionAvailability.years ScopeOption.availability,part,definite|no_data,definite|no_data,,,option_refused_on_release,"A scope option the v1 answer offers is unavailable on v2 where route 5 cannot compile it over the coverage of the release in hand, in a run over another release than the one the v1 answer was recorded on."
