@@ -169,6 +169,16 @@ def test_the_digest_keeps_every_nearest_reading_with_or_without_a_refusal_code()
     assert sets["ai_digest"] == [([("nearest", "spec_n")], [("nearest", "spec_n")])]
 
 
+def test_the_digest_lists_what_ai_lists_on_each_side() -> None:
+    stat_vars = {"sums_components": True, "splices_components": True}
+    v1 = {"parts": [{"spec": {"spec_id": "s", "resolved": {"stat_vars": stat_vars}}}]}
+    codes = ["sums_components", "loose_match", "group_total_differs", "unit_per_series"]
+    v2 = {"parts": [{"dataset": {"id": "s"}, "warnings": [{"code": code} for code in codes]}]}
+    sets = offered_sets(v1, v2)
+    dataset = ("dataset", "s")
+    assert sets["ai_digest"] == [([dataset], [dataset, ("warning", "sums_components")])]
+
+
 _UNIONS = {"Resolution": ResolveResponse, "Coverage": Coverage, "Part": Part}
 """Models the register names by a union: the envelope (`Resolution.kind` reads every
 envelope's kind), coverage and the part (aliases over their arms)."""

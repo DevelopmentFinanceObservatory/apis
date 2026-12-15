@@ -472,6 +472,22 @@ def _slot_nodes(row: Mapping[str, str], v1: Mapping[str, Any], v2: Mapping[str, 
     return True
 
 
+def _components_flagged(
+    row: Mapping[str, str], v1: Mapping[str, Any], v2: Mapping[str, Any]
+) -> bool:
+    """Each component warning a v2 part states is a flag of the stat_vars of its v1 part's
+    Spec, or of the reading its no_data refusal elected: `sums_components` a sum,
+    `splices_components` a splice."""
+    for a, b in _pairs(v1, v2):
+        spec = a.get("spec") or (a.get("no_data") or {}).get("flagged_match") or {}
+        stat_vars = (spec.get("resolved") or {}).get("stat_vars") or {}
+        for warning in b.get("warnings") or []:
+            code = warning.get("code")
+            if code in ("sums_components", "splices_components") and not stat_vars.get(code):
+                return False
+    return True
+
+
 CHECKS: dict[str, Callable[[Mapping[str, str], Mapping[str, Any], Mapping[str, Any]], bool]] = {
     "contained": _contained,
     "in_detail": _in_detail,
@@ -487,6 +503,7 @@ CHECKS: dict[str, Callable[[Mapping[str, str], Mapping[str, Any], Mapping[str, A
     "unit_choices": _unit_choices,
     "years": _years,
     "slot_nodes": _slot_nodes,
+    "components_flagged": _components_flagged,
 }
 """The checks an entry can name: on the one-part pair a row or surface differs on (the
 whole pair for an answer-level row), whether the difference is the one its decision

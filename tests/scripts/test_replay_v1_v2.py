@@ -513,6 +513,30 @@ def test_only_the_gap_departures_are_v2_only_on_the_why_panel_and_digest(code, a
     assert ("gap_departures" in judged.entries) is approved
 
 
+def _components_pair(flag: str, code: str) -> tuple[dict, dict]:
+    spec = {"spec_id": "s", "resolved": {"stat_vars": {flag: True}}}
+    v1 = {"kind": "resolution", "parts": [{"status": "definite", "spec": spec}]}
+    part = {"index": 0, "status": "definite", "dataset": {"id": "s"}}
+    part["warnings"] = [{"code": code}]
+    return v1, {"status": "answered", "parts": [part]}
+
+
+@pytest.mark.parametrize(
+    ("flag", "code", "approved"),
+    [
+        ("sums_components", "sums_components", True),
+        ("splices_components", "splices_components", True),
+        ("sums_components", "splices_components", False),
+    ],
+    ids=["flagged-sum", "flagged-splice", "splice-without-its-flag"],
+)
+def test_a_component_warning_on_the_digest_is_approved_where_v1_flags_it(flag, code, approved):
+    judged = judge(*_components_pair(flag, code), load_approved())
+    surfaces = {d["name"] for d in judged.unapproved if d["kind"] == "surface"}
+    assert surfaces == (set() if approved else {"ai_digest"})
+    assert ("components_on_digest" in judged.entries) is approved
+
+
 def _result(**verdicts: str) -> dict:
     counts: dict[str, int] = {}
     for verdict in verdicts.values():

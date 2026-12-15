@@ -1,5 +1,5 @@
 {
- "approved_list_sha256": "d4cef3916073c745a514b63bdf7064c882a6642b781b7db153e75b33b372e5ed",
+ "approved_list_sha256": "4a6bb92d1b629dd7eb80366564620fb8b3bee8ab3a73bf305f232fc0390f173e",
  "consumer": "contract",
  "contract_sha256": "664a8339f1073a33a4edae80dd0151bb81a1d0a44ded4920b8b07b70a388e2ef",
  "differences": {
@@ -309,6 +309,15 @@
     "kind": "row",
     "name": "SentenceToken.text",
     "part": null
+   },
+   {
+    "kind": "surface",
+    "name": "ai_digest",
+    "part": 1,
+    "v1_only": {},
+    "v2_only": {
+     "warning:sums_components": "components_on_digest"
+    }
    }
   ],
   "choose-beside-followed-source.exchanges_1_response_json.json": [
@@ -471,6 +480,15 @@
     "kind": "row",
     "name": "SentenceToken.text",
     "part": null
+   },
+   {
+    "kind": "surface",
+    "name": "ai_digest",
+    "part": 1,
+    "v1_only": {},
+    "v2_only": {
+     "warning:sums_components": "components_on_digest"
+    }
    }
   ],
   "choose-candidate-echoes-assumptions.exchanges_1_response_json.json": [
@@ -527,6 +545,15 @@
     "kind": "row",
     "name": "SentenceToken.text",
     "part": null
+   },
+   {
+    "kind": "surface",
+    "name": "ai_digest",
+    "part": 1,
+    "v1_only": {},
+    "v2_only": {
+     "warning:sums_components": "components_on_digest"
+    }
    }
   ],
   "choose-candidate-two-parts.exchanges_0_response_json.json": [
@@ -745,6 +772,15 @@
     "kind": "row",
     "name": "SentenceToken.text",
     "part": null
+   },
+   {
+    "kind": "surface",
+    "name": "ai_digest",
+    "part": 1,
+    "v1_only": {},
+    "v2_only": {
+     "warning:sums_components": "components_on_digest"
+    }
    }
   ],
   "choose-part-by-mention.exchanges_0_response_json.json": [
@@ -791,6 +827,15 @@
     "kind": "row",
     "name": "ScopeChoice.active",
     "part": 0
+   },
+   {
+    "kind": "surface",
+    "name": "ai_digest",
+    "part": 0,
+    "v1_only": {},
+    "v2_only": {
+     "warning:sums_components": "components_on_digest"
+    }
    }
   ],
   "choose-place-one-part.exchanges_0_response_json.json": [
@@ -837,6 +882,15 @@
     "kind": "row",
     "name": "ScopeChoice.active",
     "part": 0
+   },
+   {
+    "kind": "surface",
+    "name": "ai_digest",
+    "part": 0,
+    "v1_only": {},
+    "v2_only": {
+     "warning:sums_components": "components_on_digest"
+    }
    }
   ],
   "choose-place-two-parts.exchanges_0_response_json.json": [
@@ -901,6 +955,15 @@
     "kind": "row",
     "name": "SentenceToken.text",
     "part": null
+   },
+   {
+    "kind": "surface",
+    "name": "ai_digest",
+    "part": 1,
+    "v1_only": {},
+    "v2_only": {
+     "warning:sums_components": "components_on_digest"
+    }
    }
   ],
   "fetch-spec-entity-dropped.exchanges_1_response_json.json": [
@@ -991,6 +1054,15 @@
     "kind": "row",
     "name": "ResolvedStatVars.served_count",
     "part": 0
+   },
+   {
+    "kind": "surface",
+    "name": "ai_digest",
+    "part": 0,
+    "v1_only": {},
+    "v2_only": {
+     "warning:sums_components": "components_on_digest"
+    }
    }
   ],
   "fetch-spec-group-origin-rebound.exchanges_1_response_json.json": [
@@ -1035,6 +1107,15 @@
     "kind": "row",
     "name": "ResolvedStatVars.served_count",
     "part": 0
+   },
+   {
+    "kind": "surface",
+    "name": "ai_digest",
+    "part": 0,
+    "v1_only": {},
+    "v2_only": {
+     "warning:sums_components": "components_on_digest"
+    }
    }
   ],
   "fetch-spec-narrowed.exchanges_1_response_json.json": [
@@ -1087,6 +1168,15 @@
     "kind": "row",
     "name": "ResolvedStatVars.served_count",
     "part": 0
+   },
+   {
+    "kind": "surface",
+    "name": "ai_digest",
+    "part": 0,
+    "v1_only": {},
+    "v2_only": {
+     "warning:sums_components": "components_on_digest"
+    }
    }
   ],
   "fetch-spec-party-totals-left-out.exchanges_1_response_json.json": [
@@ -1119,6 +1209,15 @@
     "kind": "row",
     "name": "ResolvedStatVars.served_count",
     "part": 0
+   },
+   {
+    "kind": "surface",
+    "name": "ai_digest",
+    "part": 0,
+    "v1_only": {},
+    "v2_only": {
+     "warning:sums_components": "components_on_digest"
+    }
    }
   ],
   "operation-resume.exchanges_6_response_json.json": [
@@ -1151,6 +1250,15 @@
     "kind": "row",
     "name": "ResolvedStatVars.served_count",
     "part": 0
+   },
+   {
+    "kind": "surface",
+    "name": "ai_digest",
+    "part": 0,
+    "v1_only": {},
+    "v2_only": {
+     "warning:sums_components": "components_on_digest"
+    }
    }
   ],
   "resubmit-candidates-sibling.exchanges_0_response_json.json": [
@@ -1315,6 +1423,15 @@
     "kind": "row",
     "name": "ScopeChoice.active",
     "part": 0
+   },
+   {
+    "kind": "surface",
+    "name": "ai_digest",
+    "part": 0,
+    "v1_only": {},
+    "v2_only": {
+     "warning:sums_components": "components_on_digest"
+    }
    }
   ],
   "search-sources-offered.exchanges_1_response_json.json": [
@@ -1445,6 +1562,15 @@
     "kind": "row",
     "name": "SentenceToken.text",
     "part": null
+   },
+   {
+    "kind": "surface",
+    "name": "ai_digest",
+    "part": 1,
+    "v1_only": {},
+    "v2_only": {
+     "warning:sums_components": "components_on_digest"
+    }
    }
   ],
   "search-sources-offered.exchanges_3_response_json.json": [
@@ -1513,6 +1639,24 @@
     "kind": "row",
     "name": "SentenceToken.text",
     "part": null
+   },
+   {
+    "kind": "surface",
+    "name": "ai_digest",
+    "part": 0,
+    "v1_only": {},
+    "v2_only": {
+     "warning:sums_components": "components_on_digest"
+    }
+   },
+   {
+    "kind": "surface",
+    "name": "ai_digest",
+    "part": 1,
+    "v1_only": {},
+    "v2_only": {
+     "warning:sums_components": "components_on_digest"
+    }
    }
   ],
   "search-two-parts-place-ambiguous.exchanges_0_response_json.json": [
@@ -1571,12 +1715,22 @@
     "kind": "row",
     "name": "ScopeChoice.active",
     "part": 0
+   },
+   {
+    "kind": "surface",
+    "name": "ai_digest",
+    "part": 0,
+    "v1_only": {},
+    "v2_only": {
+     "warning:sums_components": "components_on_digest"
+    }
    }
   ]
  },
  "entries": {
   "breadth_has_no_home": "Breadth dimensions and the served count have no v2 member; coverage states rows only for an exact count.",
   "code_token_without_exact": "A v2 code token carries no exact flag.",
+  "components_on_digest": "ai's v1 digest has no reader for the stat_vars component flags, and v2 states them as the warnings sums_components and splices_components.",
   "concept_label_has_no_member": "The concept label has no member beyond the question and the tokens.",
   "declined_place_dropped": "A declined answer drops scope.place: the question names no data to show.",
   "elected_count_in_detail": "The refusal detail holds the v1 message, after the count of readings DFO elected and before the closing sentence when no dataset serves.",
