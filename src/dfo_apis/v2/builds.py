@@ -317,7 +317,7 @@ def promote_definition(runtime: DatasetsRuntime, dataset_id: str) -> bool:
     succeed and write one row of each.
 
     Raises:
-        ProblemError: `409 identity_quarantined` for a quarantined id or one the registry holds
+        ProblemError: `409 identity_quarantined` for a quarantined id or one the registry stores
             other bytes at, and a retryable `503 service_unavailable` when the registry or the
             store does not answer.
     """
