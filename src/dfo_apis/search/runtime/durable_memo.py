@@ -143,8 +143,9 @@ class MemoRequest:
     def can_share(self) -> bool:
         if self.unavailable:
             return id(self) in self.memo.outage_requests
+        latest = self.memo.last_generation
         return not self.failed and (
-            self.generation is None or self.generation == self.memo.last_generation
+            latest is None or self.generation is None or self.generation >= latest
         )
 
     def clock_day(self) -> date:
