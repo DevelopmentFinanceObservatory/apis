@@ -663,7 +663,7 @@ def revoke_pinned_pairs(tx: Transaction, version_id: str, *, reason: str) -> lis
 
 def revoked_unwithdrawn(tx: Transaction) -> list[PinnedPair]:
     """Every revoked v1 pair whose `content_version` an id map row of kind `pinned_cv` maps to
-    a v2 version with no withdrawal, by version: v1 no longer serves the pair, and v2 still
+    a v2 version with no withdrawal, by version: v1 does not serve the pair, and v2
     serves its kept version."""
     rows = tx.fetch_all(
         "SELECT r.subject_id, r.content_version, m.new_id FROM datasets.version_revocation r "
@@ -818,7 +818,7 @@ _WITHDRAWN = "EXISTS (SELECT 1 FROM datasets.withdrawal w WHERE w.version_id = v
 
 # A version kept from a frame v1 pinned, as `v`, whose old pair's canonical frame a live v1
 # reference still names: an id map row of kind `pinned_cv` maps an old `cv_` to the version,
-# and a live `artifact_reference` row names the digest that pair links under the canonical
+# and a live `artifact_reference` row has the digest that pair links under the canonical
 # frame rendering. v1 still serves the pair, so the v2 version stays kept.
 _V1_REFERENCED = (
     "EXISTS (SELECT 1 FROM datasets.id_map m "
@@ -832,7 +832,7 @@ _V1_REFERENCED = (
 
 def mark_expired_kept(tx: Transaction, *, limit: int) -> list[str]:
     """Set `delete_marked_at` to now on up to `limit` versions whose pinned objects nothing
-    keeps: kept once, past `expires_at`, with no live hold, no mark, no withdrawal and no live
+    keeps: kept once, past `expires_at`, with no live `hold`, no mark, no withdrawal and no live
     v1 reference to the canonical frame of a pair the id map has as theirs (`_V1_REFERENCED`),
     the earliest expiry first. Return their ids. A cited version has no `expires_at`, so it is
     never marked, and a withdrawn version's objects are takedown's to delete. Rows another
@@ -849,7 +849,7 @@ def mark_expired_kept(tx: Transaction, *, limit: int) -> list[str]:
 
 
 # A marked version whose pinned objects may go: marked at least the given interval ago, not
-# cited, with no live hold and no live v1 reference (`_V1_REFERENCED`). A keep clears the mark
+# cited, with no live `hold` and no live v1 reference (`_V1_REFERENCED`). A keep clears the mark
 # (`mark_kept`), so a keep placed after the mark wins.
 _DELETABLE = (
     f"v.delete_marked_at <= now() - %s::interval AND v.cited_at IS NULL AND NOT {_LIVE_HOLD} "

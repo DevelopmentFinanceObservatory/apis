@@ -159,7 +159,7 @@ class DatasetUnregistered(LookupError):
 
 class VersionStoredOtherwise(Exception):
     """The `cv_` has a row recording other files, or no `kept_at`. `keep` keeps that row from
-    its own objects."""
+    its objects."""
 
     def __init__(self, version_id: str) -> None:
         super().__init__(f"version {version_id!r} is stored with other files or unkept")
@@ -299,7 +299,7 @@ def keep_in_place(
     absent, so a rerun writes nothing.
 
     Raises:
-        ValueError: `holders` is empty, since a kept version with no hold would never expire.
+        ValueError: `holders` is empty, since a kept version with no `hold` would never expire.
         VersionWithdrawn: The `cv_` is withdrawn or replaced.
         VersionStoredOtherwise: The `cv_` has a row recording other files, or no `kept_at`.
         DatasetUnregistered: `spec_registry` does not record `version.dataset_id`.

@@ -141,7 +141,7 @@ def encode_version_files(
 
 
 def recorded_file(object_name: str, data: bytes) -> RecordedFile:
-    """The record of the object `object_name` holding `data`."""
+    """The record of the object `object_name` containing `data`."""
     return RecordedFile(
         object_name=object_name, bytes=len(data), sha256=hashlib.sha256(data).hexdigest()
     )
