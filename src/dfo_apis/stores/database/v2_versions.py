@@ -2,9 +2,9 @@
 
 Every function runs inside a caller's `Transaction`, so one publication transaction can
 insert a version, record its sources and move `latest_version` together. The functions apply
-only the rules the SQL states: a version row is written once and only an expired one is
-rewritten, whole, from a later build, the dataset's head moves only to an observation read no
-earlier than the one that established it (`observe_head`), a holder has one live `hold` on a
+only the rules the SQL states. A version row is written once, and only an expired one is
+rewritten, whole, from a later build. The dataset's head moves only to an observation read no
+earlier than the one that established it (`observe_head`). A holder has one live `hold` on a
 version, and a withdrawal is kept for good. Timestamps the functions write come from the
 database clock, read by `database_now` where a caller passes them.
 """
