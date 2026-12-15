@@ -10,7 +10,7 @@ transaction sets `kept_at` and, while a `hold` row is live, clears `expires_at` 
 are in the pinned bucket and `kept_at` is set. A version kept before skips the copy.
 
 Each transaction reads the version's withdrawal under its row lock (`v2_versions.lock_version`),
-the lock takedown holds while it writes the withdrawal. A last transaction that finds one
+the lock takedown takes while it writes the withdrawal. A last transaction that finds one
 records nothing: it ends the version's unkept `hold` rows and raises `VersionWithdrawn`. The
 objects the copy placed in the pinned bucket stay for takedown's reconcile to delete. When the
 keep commits first, takedown finds the version kept and deletes its objects from both buckets.
@@ -35,7 +35,7 @@ through `keep` for a v2 version (`dfo_apis.presentation.frames.pins`), read on e
 v2 version exists (`dfo_apis.stores.database.v2_state.v2_state_exists`), Presentation's frame
 loads read a v2 version from its row and files (`dfo_apis.presentation.frames.locate`) and its
 releases of a v2 version go through `release`, with the setting on or off, so a v2 frame stays
-readable and its holds end after the setting is turned off.
+readable and its `hold` rows end after the setting is turned off.
 """
 
 from __future__ import annotations
@@ -98,7 +98,7 @@ class VersionUnknown(LookupError):
 class VersionExpired(Exception):
     """The version cannot be kept: its row is past `expires_at`, or an object its `files`
     names has gone from the working bucket. No keep of it is acknowledged. Each door maps it to
-    its own refusal: Presentation's frame pins to `FrameUnavailable(reason="expired")`."""
+    its refusal: Presentation's frame pins to `FrameUnavailable(reason="expired")`."""
 
     def __init__(self, version_id: str, *, detail: str) -> None:
         super().__init__(f"version {version_id!r} expired: {detail}")

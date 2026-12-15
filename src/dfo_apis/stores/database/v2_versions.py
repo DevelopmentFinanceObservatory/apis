@@ -545,8 +545,8 @@ _LIVE_HOLD = (
 
 def mark_kept(tx: Transaction, version_id: str) -> bool:
     """Set the version's `kept_at` to now, keeping an earlier instant, and, while the version
-    has a live hold, clear its `expires_at` and `released_at`. Return whether the version
-    exists. The caller locks the version row first (`lock_version`), so the hold check reads
+    has a live `hold` row, clear its `expires_at` and `released_at`. Return whether the version
+    exists. The caller locks the version row first (`lock_version`), so the `hold` check reads
     after every release that committed before the lock."""
     row = tx.fetch_one(
         "UPDATE datasets.v2_version v SET kept_at = COALESCE(v.kept_at, now()), "
@@ -559,9 +559,9 @@ def mark_kept(tx: Transaction, version_id: str) -> bool:
 
 
 def end_keep(tx: Transaction, version_id: str, *, lifetime: timedelta) -> bool:
-    """When a kept version has no live hold, set its `released_at` to now, its `expires_at`
+    """When a kept version has no live `hold` row, set its `released_at` to now, its `expires_at`
     `lifetime` later unless it is cited, and its dataset's `last_used_at` to now. Return
-    whether it did. A version never kept, or still held, stays as it was. The caller locks the
+    whether it did. A version never kept, or with a live `hold` row, stays as it was. The caller locks the
     version row first (`lock_version`)."""
     row = tx.fetch_one(
         "UPDATE datasets.v2_version v SET released_at = now(), "
@@ -580,8 +580,8 @@ def end_keep(tx: Transaction, version_id: str, *, lifetime: timedelta) -> bool:
 
 
 def release_unkept_holds(tx: Transaction, version_id: str) -> int:
-    """End every live hold on a version with no `kept_at`, and return how many. A kept
-    version's holds stay. The caller locks the version row first (`lock_version`)."""
+    """End every live `hold` row on a version with no `kept_at`, and return how many. A kept
+    version's `hold` rows stay. The caller locks the version row first (`lock_version`)."""
     rows = tx.fetch_all(
         "UPDATE datasets.hold h SET released_at = now() FROM datasets.v2_version v "
         "WHERE h.version_id = v.id AND v.id = %s AND v.kept_at IS NULL "
@@ -592,8 +592,8 @@ def release_unkept_holds(tx: Transaction, version_id: str) -> int:
 
 
 def unkept_versions(tx: Transaction, *, older_than: timedelta, limit: int) -> list[str]:
-    """Up to `limit` versions with no `kept_at` and no withdrawal that have a live hold placed
-    more than `older_than` ago, the oldest such hold first."""
+    """Up to `limit` versions with no `kept_at` and no withdrawal that have a live `hold` row placed
+    more than `older_than` ago, the oldest such `hold` row first."""
     rows = tx.fetch_all(
         "SELECT h.version_id FROM datasets.hold h "
         "JOIN datasets.v2_version v ON v.id = h.version_id "
