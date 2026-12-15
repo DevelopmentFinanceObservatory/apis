@@ -53,8 +53,9 @@ version with its `410`. A token of another query answers `400 request_invalid`.
 
 An old id the id map has moves. On routes 6, 8 and 9 it answers `308` to the same path on its
 identity version 2 dataset, with the query kept (`known.DatasetMoved`). On routes 10 and 11 a
-version with a row under the path's dataset is served there, moved dataset or not. A `cv_` the
-map has as `pinned_cv` answers `308` to the kept version under its dataset. Any other
+version with a row under the path's dataset is served there, moved dataset or not. An old
+`cv_` the pinned map maps under the path's dataset answers `308` to the kept version under its
+dataset. Any other
 version of a moved dataset answers `404 not_found` with `next` naming the new dataset. An `ops_`
 id is an old id alone: mapped, it answers `308` on routes 6, 8 and 9 as above, a `cv_` under
 it answers as under any moved dataset, and an `ocv_` under it answers `308` to the new dataset
@@ -110,6 +111,7 @@ from dfo_apis.v2.problems import ProblemError
 from dfo_apis.v2.rates import RateClass
 from dfo_apis.v2.runtime import DatasetsRuntime, RuntimeCell
 from dfo_apis.v2.versions import (
+    available_version,
     data_href,
     decode_page_token,
     encode_page_token,
@@ -154,8 +156,8 @@ def _check_dataset_id(
     runtime: DatasetsRuntime, dataset_id: str, *, version_id: str | None = None
 ) -> None:
     """Pass a `spec_` id, and a `cv_` (`version_id`) under an `ops_` id, which
-    `known.resolve_version` answers as under any dataset id: a `308` for a `pinned_cv` the id
-    map has, and `404 not_found` with `next` naming the dataset a mapped `ops_` moved to. An
+    `known.resolve_version` answers as under any dataset id: a `308` for an old `cv_` the
+    pinned map maps under it, and `404 not_found` with `next` naming the dataset a mapped `ops_` moved to. An
     `ops_` id the id map has moves: a dataset route answers `308` to the same path on its new
     id, and an `ocv_` of it `308` to the new dataset alone.
 
@@ -193,17 +195,22 @@ def _version_response(
     requested: Version | None,
     headers: dict[str, str],
 ) -> Response:
-    """The `200` or `201` with the live facts, or the `303` to the data link with `format`."""
+    """The `200` or `201` with the live facts, or the `303` to the data link with `format`.
+    The version is read again through `available_version` in the transaction that reads its
+    facts, so a version withdrawn since the caller read it answers its `410`."""
     location = version_href(version.dataset_id, version.version_id)
-    if file_format is not None:
-        return Response(
-            status_code=303,
-            headers={
-                "Location": data_href(version.dataset_id, version.version_id, file_format),
-                "Cache-Control": CacheClass.NO_STORE.cache_control,
-            },
-        )
     with runtime.store.transaction() as tx:
+        version = available_version(
+            tx, dataset_id=version.dataset_id, version_id=version.version_id
+        )
+        if file_format is not None:
+            return Response(
+                status_code=303,
+                headers={
+                    "Location": data_href(version.dataset_id, version.version_id, file_format),
+                    "Cache-Control": CacheClass.NO_STORE.cache_control,
+                },
+            )
         body = live_facts(version, later=later_files(tx, version))
         if requested is not None:
             body.update(rebuild_changes(tx, requested, built=version))

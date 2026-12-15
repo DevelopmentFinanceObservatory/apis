@@ -321,9 +321,15 @@ def test_an_unused_definition_goes_with_its_versions_and_a_kept_one_stays(store)
             tx, {answered: DefinitionRow(identity_version=2, definition={"a": 1})}
         )
         tx.execute(
-            "INSERT INTO datasets.id_map (old_id, new_id, kind, support) VALUES "
-            "(%s, %s, 'spec_v1', 'single'), (%s, %s, 'pinned_cv', 'single')",
-            (_spec(99), mapped, "cv_" + "9" * 32, _cv(10, 0)),
+            "INSERT INTO datasets.id_map (old_id, new_id, kind, support) "
+            "VALUES (%s, %s, 'spec_v1', 'single')",
+            (_spec(99), mapped),
+        )
+        tx.execute(
+            "INSERT INTO datasets.pinned_version_map "
+            "(old_dataset, old_version, dataset_id, new_version, support) "
+            "VALUES (%s, %s, %s, %s, 'rows_equal')",
+            (_spec(98), "cv_" + "9" * 32, pinned_map, _cv(10, 0)),
         )
         tx.execute(
             "INSERT INTO datasets.memo (key_hash, kind, payload, datasets, versions_hash, "

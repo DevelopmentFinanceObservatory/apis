@@ -14,6 +14,7 @@ from urllib.parse import urlsplit
 import pytest
 
 from dfo_apis.datasets.serving.builds.build import release_read_time
+from dfo_apis.stores.database import pinned_map
 from dfo_apis.stores.database import v2_versions as v2
 from dfo_apis.stores.database.pool import ConnectionPool
 from dfo_apis.stores.database.store import LiveDatasetStore
@@ -171,15 +172,22 @@ def test_a_pinned_version_the_map_has_answers_308_to_its_kept_version_under_its_
     rig = _rig(store, tmp_path)
     kept = _built(rig)["id"]
     old = "cv_" + "a" * 32
-    _map(store, old, kept, kind="pinned_cv")
-
-    response = rig.client.get(f"/v2/datasets/{_MOVED_TO}/versions/{old}{suffix}")
-
-    assert response.status_code == 308, response.text
+    with store.transaction() as tx:
+        assert pinned_map.insert_pinned_mapping(
+            tx, pinned_map.PinnedMapping(_MOVED_TO, old, rig.dataset, kept, "rows_equal")
+        )
     location = f"/v2/datasets/{rig.dataset}/versions/{kept}{suffix}"
-    assert response.headers["location"] == location
-    assert response.headers["cache-control"] == _SHORT
+
+    # The v1 pair's dataset, and the dataset it moved to, both follow the pair.
+    for path_dataset in (_MOVED_TO, rig.dataset):
+        response = rig.client.get(f"/v2/datasets/{path_dataset}/versions/{old}{suffix}")
+
+        assert response.status_code == 308, response.text
+        assert response.headers["location"] == location
+        assert response.headers["cache-control"] == _SHORT
     assert rig.client.get(location).status_code == 200
+    # Another dataset with the same old `cv_` is not redirected to this pair's version.
+    assert rig.client.get(f"/v2/datasets/{'spec_' + 'f' * 32}/versions/{old}").status_code == 404
 
 
 @pytest.mark.parametrize("kind", ["spec_v1", "ops"])

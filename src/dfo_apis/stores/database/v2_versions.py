@@ -26,7 +26,7 @@ from dfo_apis.stores.database.store import Transaction
 type FileFormat = Literal["parquet", "csv", "xlsx", "bundle"]
 type HolderKind = Literal["component", "page", "share", "version", "pin"]
 type KnownBy = Literal["release", "refresh_date", "age"]
-type MappingKind = Literal["spec_v1", "ops", "pinned_cv"]
+type MappingKind = Literal["spec_v1", "ops"]
 type MappingSupport = Literal["single", "bytes_equal", "rows_equal"]
 
 # The recorded file each format is written from. A file job writes the xlsx and the bundle from
@@ -475,22 +475,28 @@ def complete_unbuilt_version(tx: Transaction, version: Version) -> bool:
 
 
 def replace_build(
-    tx: Transaction, version: Version, *, expected: Mapping[FileFormat, RecordedFile]
+    tx: Transaction,
+    version: Version,
+    *,
+    expected: Mapping[FileFormat, RecordedFile],
+    expired: bool = False,
 ) -> bool:
     """Write the build `version` onto the unexpired row of the same `cv_` whose `files` are
     still `expected`, the files a repair found an object of missing: every column the build
     wrote (`_BUILD_COLUMNS`) but `expires_at`, the files whole, so an xlsx or bundle written
     from the old CSV goes with it. The row keeps its `kept_at`, `released_at`, `cited_at`,
     `delete_marked_at`, `expires_at` and `hold` rows. Return whether it did. A row whose
-    `files` moved since, and an expired one, stay as they were. The caller locks the row first
-    (`lock_version`) and replaces the version's sources with the same build's
-    (`record_version_sources`)."""
+    `files` moved since stays as it was, and so does an expired one unless `expired` is set,
+    as when proven kept files replace an expired row (`keeping.keep_in_place`). The caller
+    locks the row first (`lock_version`) and replaces the version's sources with the same
+    build's (`record_version_sources`)."""
     columns = _BUILD_COLUMNS.removesuffix(", expires_at")
     values = _build_values(version)[:-1]
     row = tx.fetch_one(
         f"UPDATE datasets.v2_version SET ({columns}) = ROW({', '.join(['%s'] * len(values))}) "
-        "WHERE id = %s AND files = %s::jsonb AND (expires_at IS NULL OR expires_at > %s) RETURNING id",
-        (*values, version.version_id, _files_json(expected), version.built_at),
+        "WHERE id = %s AND files = %s::jsonb "
+        "AND (%s OR expires_at IS NULL OR expires_at > %s) RETURNING id",
+        (*values, version.version_id, _files_json(expected), expired, version.built_at),
     )
     return row is not None
 
@@ -725,54 +731,6 @@ def insert_withdrawal(
     return row is not None
 
 
-class PinnedPair(NamedTuple):
-    """A v1 version record an id map row of kind `pinned_cv` maps to the v2 version
-    `version_id`."""
-
-    subject_id: str
-    content_version: str
-    version_id: str
-
-
-def revoke_pinned_pairs(tx: Transaction, version_id: str, *, reason: str) -> list[PinnedPair]:
-    """Write the v1 revocation (`datasets.version_revocation`) of every version record whose
-    `content_version` an id map row of kind `pinned_cv` maps to `version_id`, and return the
-    pairs this call revoked. A pair revoked before keeps its row."""
-    rows = tx.fetch_all(
-        "INSERT INTO datasets.version_revocation (subject_id, content_version, reason, "
-        "revoked_at) SELECT r.subject_id, r.content_version, %s, now() "
-        "FROM datasets.version_record r JOIN datasets.id_map m ON m.old_id = r.content_version "
-        "WHERE m.new_id = %s AND m.kind = 'pinned_cv' "
-        "ON CONFLICT (subject_id, content_version) DO NOTHING "
-        "RETURNING subject_id, content_version",
-        (reason, version_id),
-    )
-    return sorted(
-        PinnedPair(cast(str, row["subject_id"]), cast(str, row["content_version"]), version_id)
-        for row in rows
-    )
-
-
-def revoked_unwithdrawn(tx: Transaction) -> list[PinnedPair]:
-    """Every revoked v1 pair whose `content_version` an id map row of kind `pinned_cv` maps to
-    a v2 version with no withdrawal, by version: v1 does not serve the pair, and v2
-    serves its kept version."""
-    rows = tx.fetch_all(
-        "SELECT r.subject_id, r.content_version, m.new_id FROM datasets.version_revocation r "
-        "JOIN datasets.id_map m ON m.old_id = r.content_version AND m.kind = 'pinned_cv' "
-        "WHERE NOT EXISTS (SELECT 1 FROM datasets.withdrawal w WHERE w.version_id = m.new_id) "
-        "ORDER BY m.new_id, r.subject_id, r.content_version"
-    )
-    return [
-        PinnedPair(
-            cast(str, row["subject_id"]),
-            cast(str, row["content_version"]),
-            cast(str, row["new_id"]),
-        )
-        for row in rows
-    ]
-
-
 def get_withdrawal(tx: Transaction, version_id: str) -> Withdrawal | None:
     row = tx.fetch_one(
         "SELECT version_id, withdrawn_by, reason, withdrawn_at, replaced_by "
@@ -909,23 +867,25 @@ def touch_dataset(tx: Transaction, dataset_id: str, *, throttle: timedelta) -> b
 _WITHDRAWN = "EXISTS (SELECT 1 FROM datasets.withdrawal w WHERE w.version_id = v.id)"
 
 # A version kept from a frame v1 pinned, as `v`, whose old pair's canonical frame a live v1
-# reference still names: an id map row of kind `pinned_cv` maps an old `cv_` to the version,
-# and a live `artifact_reference` row has the digest that pair links under the canonical
-# frame rendering. v1 still serves the pair, so the v2 version stays kept.
+# reference still names: a `pinned_version_map` row maps a v1 pair to the version, and a live
+# `artifact_reference` row of that pair has the digest the pair links under the canonical frame
+# rendering. v1 still serves the pair, so the v2 version stays kept.
 _V1_REFERENCED = (
-    "EXISTS (SELECT 1 FROM datasets.id_map m "
-    "JOIN datasets.version_artifact a ON a.content_version = m.old_id "
+    "EXISTS (SELECT 1 FROM datasets.pinned_version_map m "
+    "JOIN datasets.version_artifact a ON a.subject_id = m.old_dataset "
+    "AND a.content_version = m.old_version "
     'AND a.rendering = \'{"format": "frame"}\'::jsonb '
-    "JOIN datasets.artifact_reference r ON r.artifact_digest = a.artifact_digest "
+    "JOIN datasets.artifact_reference r ON r.subject_id = m.old_dataset "
+    "AND r.content_version = m.old_version AND r.artifact_digest = a.artifact_digest "
     "AND r.removed_at IS NULL "
-    "WHERE m.new_id = v.id AND m.kind = 'pinned_cv')"
+    "WHERE m.new_version = v.id)"
 )
 
 
 def mark_expired_kept(tx: Transaction, *, limit: int) -> list[str]:
     """Set `delete_marked_at` to now on up to `limit` versions whose pinned objects nothing
     keeps: kept once, past `expires_at`, with no live `hold`, no mark, no withdrawal and no live
-    v1 reference to the canonical frame of a pair the id map has as theirs (`_V1_REFERENCED`),
+    v1 reference to the canonical frame of a pair the pinned map maps to them (`_V1_REFERENCED`),
     the earliest expiry first. Return their ids. A cited version has no `expires_at`, so it is
     never marked, and a withdrawn version's objects are takedown's to delete. Rows another
     transaction has locked are left for the next run."""
@@ -996,9 +956,11 @@ _INPUT_OF_LIVE_DERIVE = (
 )
 
 # A dataset whose definition may be deleted, with the dataset row as `d`: unused for the
-# given interval, with no version that keeps it, no id map row naming it or one of its
-# versions, no unexpired definition row in the memo (an answer named it), no v2 job row and no
-# live derived definition taking it as an input (`_INPUT_OF_LIVE_DERIVE`). A version keeps it
+# given interval, with no version that keeps it, no id map row naming it, no
+# `pinned_version_map` row naming it as a legacy reference's dataset (a reference resolves
+# only with its dataset), no unexpired definition row in the memo (an answer named it), no v2
+# job row and no live derived definition taking it as an input (`_INPUT_OF_LIVE_DERIVE`). A
+# version keeps it
 # while it is kept, cited, marked (its pinned objects are not deleted yet) or has a `hold`,
 # unless it is withdrawn: takedown deleted a withdrawn version's objects, and its withdrawal row
 # answers for its `cv_` without the version row.
@@ -1007,8 +969,9 @@ _DEFINITION_UNUSED = (
     "AND NOT EXISTS (SELECT 1 FROM datasets.v2_version v WHERE v.dataset_id = d.dataset_id "
     f"AND NOT {_WITHDRAWN} AND (v.kept_at IS NOT NULL OR v.cited_at IS NOT NULL "
     f"OR v.delete_marked_at IS NOT NULL OR {_LIVE_HOLD})) "
-    "AND NOT EXISTS (SELECT 1 FROM datasets.id_map m WHERE m.new_id = d.dataset_id "
-    "OR m.new_id IN (SELECT v.id FROM datasets.v2_version v WHERE v.dataset_id = d.dataset_id)) "
+    "AND NOT EXISTS (SELECT 1 FROM datasets.id_map m WHERE m.new_id = d.dataset_id) "
+    "AND NOT EXISTS (SELECT 1 FROM datasets.pinned_version_map p "
+    "WHERE p.dataset_id = d.dataset_id) "
     "AND NOT EXISTS (SELECT 1 FROM datasets.memo m WHERE m.key_hash = d.dataset_id "
     "AND m.kind = 'definition' AND m.expires_at > now()) "
     "AND NOT EXISTS (SELECT 1 FROM datasets.operation o WHERE o.dataset = d.dataset_id "

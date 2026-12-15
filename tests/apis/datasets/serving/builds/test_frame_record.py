@@ -29,12 +29,13 @@ def _missed():
     raise SnapshotNotFound(id=_DATASET, content_version=_VERSION)
 
 
-def _resolve(error: Exception):
+def _resolve(error: Exception, *, strict: bool = False):
     return frame_record.resolve_frame(
         _missed,
         _FailingStore(error),  # ty: ignore[invalid-argument-type]
         version_id=_VERSION,
         dataset_ids=(_DATASET,),
+        strict=strict,
     )
 
 
@@ -59,3 +60,10 @@ def test_a_programming_error_in_the_keyed_read_propagates(caplog):
         _resolve(TypeError("bad argument"))
 
     assert caplog.records == []
+
+
+def test_a_strict_read_refuses_a_store_failure_with_every_setting_off():
+    with pytest.raises(frame_record.V2RecordUnreadable) as refused:
+        _resolve(DatasetStoreConnectionError("connection lost"), strict=True)
+
+    assert refused.value.version_id == _VERSION

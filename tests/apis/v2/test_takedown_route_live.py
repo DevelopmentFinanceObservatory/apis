@@ -1,6 +1,7 @@
 """Route 8 after a takedown (`builds.takedown`, `dfo_apis.v2.builds`), in process over a
 migrated Postgres clone: a dataset whose latest version was withdrawn builds once, and a build
-of the same bytes answers the `410`, uploads nothing and ends the stale mark."""
+of the same bytes answers the `410`, uploads nothing and ends the stale mark, and a version
+withdrawn after route 8 read it answers the `410` in place of its facts."""
 
 from __future__ import annotations
 
@@ -14,6 +15,7 @@ from dfo_apis.datasets.serving.builds.takedown import take_down
 from dfo_apis.stores.artifacts.store import Tier
 from dfo_apis.stores.database.pool import ConnectionPool
 from dfo_apis.stores.database.store import LiveDatasetStore
+from dfo_apis.v2 import datasets as datasets_routes
 from tests.apis.datasets.serving.builds._support import DirectoryObjects
 from tests.apis.stores.database.live_database import (
     SERVER_DSN,
@@ -100,3 +102,53 @@ def test_a_withdrawn_latest_builds_once_then_answers_its_410(
         "FROM datasets.v2_dataset WHERE dataset_id = %s",
         rig.dataset,
     ) == [(True, True, cv)]
+
+
+def _withdraw(version_id: str) -> None:
+    _sql(
+        "INSERT INTO datasets.withdrawal (version_id, withdrawn_by, reason) "
+        "VALUES (%s, 'ops', 'licence withdrawn')",
+        version_id,
+    )
+
+
+@pytest.mark.parametrize("query", ["", "?format=csv"])
+def test_a_waiter_whose_version_is_withdrawn_before_it_answers_gets_the_410(
+    store, tmp_path: Path, monkeypatch, query
+):
+    rig = _rig(store, tmp_path)
+    read = datasets_routes._stored_version
+
+    def withdrawn_after_the_read(runtime, version_id):
+        # The job succeeded and the waiter read its row; the takedown commits before the
+        # response reads the facts.
+        built = read(runtime, version_id)
+        _withdraw(version_id)
+        return built
+
+    monkeypatch.setattr(datasets_routes, "_stored_version", withdrawn_after_the_read)
+
+    response = rig.post(query)
+
+    assert response.status_code == 410, response.text
+    assert response.json()["code"] == "version_withdrawn"
+
+
+def test_a_served_version_withdrawn_before_it_answers_gets_the_410(
+    store, tmp_path: Path, monkeypatch
+):
+    rig = _rig(store, tmp_path)
+    cv = _built(rig)["id"]
+    request = datasets_routes.request_version
+
+    async def withdrawn_after_the_read(runtime, **kwargs):
+        served = await request(runtime, **kwargs)
+        _withdraw(cv)
+        return served
+
+    monkeypatch.setattr(datasets_routes, "request_version", withdrawn_after_the_read)
+
+    response = rig.post()
+
+    assert response.status_code == 410, response.text
+    assert response.json()["code"] == "version_withdrawn"
