@@ -388,7 +388,7 @@ def _stored_state(
 ) -> Served | Version | None:
     """Step 1 and 2: the served latest version, the version a rebuild names, or `None` when
     the request builds the latest version. The serving release is read before the store
-    transaction opens, so no release binding runs while the transaction holds a connection."""
+    transaction opens, so no release binding runs while the transaction has a connection checked out."""
     stored_dataset(runtime, dataset_id)
     serving = serving_release_read_at(runtime)
     with runtime.store.transaction() as tx:
@@ -433,7 +433,7 @@ def _stored_state(
 def serving_release_read_at(runtime: DatasetsRuntime) -> datetime:
     """When the request scope's bound release, the one an inline build of this request
     reads under, read the graph. Routes read it before their store transaction opens, so no
-    release binding runs while the transaction holds a connection."""
+    release binding runs while the transaction has a connection checked out."""
     with runtime.request_scope():
         return release_read_time(current_release())
 
