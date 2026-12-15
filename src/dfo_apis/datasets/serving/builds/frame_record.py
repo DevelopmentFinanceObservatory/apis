@@ -41,6 +41,7 @@ __all__ = [
     "V2RecordUnreadable",
     "read_v2_frame",
     "resolve_frame",
+    "unreadable",
     "v2_serving_enabled",
 ]
 
@@ -74,6 +75,16 @@ class V2RecordUnreadable(Exception):
         super().__init__(f"reading v2 version {version_id!r} failed: {detail}")
         self.version_id = version_id
         self.unavailable = unavailable
+
+
+def unreadable(exc: Exception, *, version_id: str) -> V2RecordUnreadable:
+    """The `V2RecordUnreadable` a keyed read of `version_id` that raised `exc`, one of
+    `STORE_FAILURES`, answers."""
+    return V2RecordUnreadable(
+        version_id=version_id,
+        unavailable=isinstance(exc, PoolTimeoutError),
+        detail=safe_diagnostics(exc),
+    )
 
 
 class _MountSettings(BaseSettings):
@@ -140,11 +151,7 @@ def resolve_frame[T](
                 safe_diagnostics(exc),
             )
             raise missing from None
-        raise V2RecordUnreadable(
-            version_id=version_id,
-            unavailable=isinstance(exc, PoolTimeoutError),
-            detail=safe_diagnostics(exc),
-        ) from None
+        raise unreadable(exc, version_id=version_id) from None
     if found is None:
         raise missing
     return found
