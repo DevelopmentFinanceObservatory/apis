@@ -159,7 +159,10 @@ def edit_description(
     bound = definition.get("roles") or {}
     opened = definition.get("open_roles") or []
     for role in ROLES:
-        offered = [item["label"] or item["id"] for item in role_items(part, role)]
+        offered = [
+            item["label"] or item["id"]
+            for item in role_items(part, role, base_id=described.dataset_id)
+        ]
         if role in bound:
             names = [labels.get(ref, ref) for ref in bound[role]]
             lines.append(f"{role.capitalize()}: restricted to {_listed(names)}")
@@ -173,7 +176,7 @@ def edit_description(
     if (years := _data_years(resolved)) is not None:
         lines.append(f"Years with data: {years[0]} to {years[1]}")
     lines.append(f"Unit: {_unit(definition.get('unit'))}")
-    sources = role_items(part, "source")[:SOURCES_LISTED]
+    sources = role_items(part, "source", base_id=described.dataset_id)[:SOURCES_LISTED]
     if sources:
         lines.append("Sources:")
         lines += [f"- {item['id']}: {item['label'] or item['id']}" for item in sources]
@@ -420,7 +423,7 @@ async def resolve_names(
             case Group(entity=Entity(dcid=dcid)):
                 resolved[name] = dcid
             case Ambiguous(candidates=candidates):
-                offered = {item["id"] for item in role_items(part, role)}
+                offered = {item["id"] for item in role_items(part, role, base_id=base_id)}
                 held = [c for c in candidates if c.dcid in offered]
                 if len(held) == 1:
                     resolved[name] = held[0].dcid
@@ -535,7 +538,7 @@ async def _edited_answer(
     if read.other:
         edit_of(read, base, {})  # raises the shape refusal before any name is resolved
     resolved = await resolve_names(read, part, deps=deps, base_id=base_id, base=base)
-    sources = [item["id"] for item in role_items(part, "source")[:SOURCES_LISTED]]
+    sources = [item["id"] for item in role_items(part, "source", base_id=base_id)[:SOURCES_LISTED]]
     edit_set, clear = edit_of(read, base, resolved, sources=sources)
     if not edit_set and not clear:
         return base_projected
