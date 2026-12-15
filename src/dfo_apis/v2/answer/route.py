@@ -3,9 +3,17 @@
 `answer_events` is the one sequence both transports drain. It maps the body, sends `accepted`,
 runs the engine buffered with its observations under the request budget and the caller's spend
 scope, reads each ambiguous name's readings (`expand.expand_candidates`), projects the answer
-once (`projection.project_named`), and sends `interpretation`. For each part in order it writes
-the definition rows of every dataset id the part names, then sends the part, the same object
-as `result.parts[i]`. Last it sends `result`, the answer. The engine writes the durable answer
+once (`projection.project_named`), and sends `interpretation`. Then it sends each part in
+order, the same object as `result.parts[i]`, and last `result`, the answer and the buffered
+body.
+
+Every event leaves through `emitted`, the one emit function. It walks the event's data for
+every dataset id it names (part datasets, candidates, alternatives, edit bases, refusal and
+base links), takes each one's definition row from the request's `naming.Named` map, which the
+projection and the described base fill, and writes the rows the request has not yet written
+before the event leaves. An id missing from the map is logged and fails the answer, `503
+upstream_unavailable` in service and `500 internal_error` under `AnswerServices.strict_names`,
+which tests set; no event naming it is sent. The engine writes the durable answer
 memo itself when its run completes, before projection: a timed-out run is never memoised, and
 the memo stores the answer before its names are read, so a partial reading is never memoised
 either.
@@ -50,7 +58,6 @@ from dfo_apis.datasets.admission.principals import Grant, Principals
 from dfo_apis.search.models.doors.request import ParsedInput, ResolveRequest
 from dfo_apis.search.models.doors.response import ResolveResponse
 from dfo_apis.search.runtime.errors import EngineInfraError, EngineInputError
-from dfo_apis.stores.database.definition_rows import DefinitionRow
 from dfo_apis.stores.database.store import DatasetStore
 from dfo_apis.v2.answer.base import base_answer
 from dfo_apis.v2.answer.expand import expand_candidates
@@ -68,7 +75,7 @@ from dfo_apis.v2.contract import code_rules, document
 from dfo_apis.v2.limits.ledger import ANSWER_CLASS, SpendLedger
 from dfo_apis.v2.limits.minute import MinuteBuckets
 from dfo_apis.v2.limits.spend import RequestSpend, live_ledger, spending
-from dfo_apis.v2.naming import write_named
+from dfo_apis.v2.naming import Named, UnnamedDataset, write_named
 from dfo_apis.v2.problems import ProblemError, problem_body, problem_response
 from dfo_apis.v2.search import bound_search_deps
 from dfo_data_tools.indexes.binding.release import bound_release_or_none
@@ -119,10 +126,12 @@ async def answer_events(
     release: str,
     store: Callable[[], DatasetStore],
     user_agent: str | None = None,
+    strict_names: bool = False,
 ) -> AsyncGenerator[AnswerEvent]:
     """The answer to `body`, a route 4 body that passed the contract's `AnswerRequest`
     schema, as its events (module docstring). A `base` body reads its stored definition
-    from the dataset store `store` returns. The definition rows go to `definitions`.
+    from the dataset store `store` returns. The definition rows go to `definitions`, and
+    `strict_names` makes an id missing from the request's map an `internal_error`.
 
     Raises:
         ProblemError: the failure the buffered response answers with, and the stream's
@@ -134,12 +143,16 @@ async def answer_events(
     except RequestInvalid as exc:
         raise ProblemError("request_invalid", detail=str(exc), pointer=exc.pointer) from exc
     as_of = datetime.now(UTC).date()
-    yield AnswerEvent("accepted", {"release": release, "trace_id": get_trace_id()})
+    named = Named()
+    emit = functools.partial(
+        emitted, named=named, definitions=definitions, strict_names=strict_names
+    )
+    yield await emit("accepted", {"release": release, "trace_id": get_trace_id()})
     spend = RequestSpend(ledger=ledger, caller=caller)
     if isinstance(request, BaseRequest):
         with spending(spend):
             projected = await base_answer(
-                request, deps=deps, store=store(), release=release, as_of=as_of
+                request, deps=deps, store=store(), release=release, as_of=as_of, named=named
             )
     else:
         question = body["question"] if "question" in body else question_text(body["parts"])
@@ -151,6 +164,7 @@ async def answer_events(
             as_of=as_of,
             question=question,
             user_agent=user_agent,
+            named=named,
         )
         if "question" in body and len(projected.answer["parts"]) > 1:
             # The route counted a question's first part before the run.
@@ -165,12 +179,40 @@ async def answer_events(
     }
     if "route" in answer:
         interpretation["route"] = answer["route"]
-    yield AnswerEvent("interpretation", interpretation)
-    for part, rows in zip(answer["parts"], projected.parts, strict=True):
-        await _write_rows(definitions, rows)
-        yield AnswerEvent("part", part)
-    await _write_rows(definitions, projected.outside)
-    yield AnswerEvent("result", answer)
+    yield await emit("interpretation", interpretation)
+    for part in answer["parts"]:
+        yield await emit("part", part)
+    yield await emit("result", answer)
+
+
+async def emitted(
+    kind: str,
+    data: Mapping[str, Any],
+    *,
+    named: Named,
+    definitions: DatasetStore,
+    strict_names: bool,
+) -> AnswerEvent:
+    """The event `kind` with `data`, once the definition row of every dataset id `data` names
+    is stored: the rows `named` has not yet written go to `definitions` in one statement.
+
+    Raises:
+        ProblemError: `upstream_unavailable` when the rows cannot be written or, without
+            `strict_names`, when `data` names an id missing from `named`, which is
+            `internal_error` with it.
+    """
+    try:
+        rows = named.unwritten(data)
+    except UnnamedDataset as exc:
+        logger.error(
+            "route 4's %s event names %s with no definition", kind, sorted(exc.dataset_ids)
+        )
+        code = "internal_error" if strict_names else "upstream_unavailable"
+        raise ProblemError(code, detail="The answer names a dataset it cannot store.") from exc
+    if rows:
+        await asyncio.to_thread(write_named, definitions, rows)
+        named.wrote(rows)
+    return AnswerEvent(kind, data)
 
 
 async def _engine_answer(
@@ -182,8 +224,10 @@ async def _engine_answer(
     as_of: date,
     question: str,
     user_agent: str | None,
+    named: Named,
 ) -> Projected:
-    """Run the engine buffered with observations, read the ambiguous names, and project.
+    """Run the engine buffered with observations, read the ambiguous names, and project,
+    putting every id the projection mints into `named`.
 
     A refusal of the ledger raises here even where code between this call and the model
     caught it, since a model call never runs without its reservation.
@@ -210,13 +254,7 @@ async def _engine_answer(
                     if spend.refusal is not None:
                         raise spend.refusal
     context = projection_context(release=release, as_of=as_of, question=question)
-    return project_named(expanded, context=context)
-
-
-async def _write_rows(definitions: DatasetStore, rows: Mapping[str, DefinitionRow]) -> None:
-    """Write `rows` in one statement before any event names one of their ids."""
-    if rows:
-        await asyncio.to_thread(write_named, definitions, rows)
+    return project_named(expanded, context=context, named=named)
 
 
 def problem_of(exc: BaseException) -> ProblemError:
@@ -365,6 +403,8 @@ class AnswerServices:
     `definitions` returns the store the definition rows go to. Omitted, the rows go to the
     dataset store the route reads a `base` body from, the Datasets runtime's store, which the
     `/v2` app's lifespan builds once over a borrow of the shared pool and releases.
+    `strict_names` answers an event naming an id missing from the request's definitions with
+    `500 internal_error`, as tests run, where the service answers `503 upstream_unavailable`.
     """
 
     callers: AnswerCallers
@@ -373,6 +413,7 @@ class AnswerServices:
     release_id: Callable[[], str | None] = _bound_release_id
     buckets: MinuteBuckets = field(default_factory=MinuteBuckets)
     streams: OpenStreams = field(default_factory=OpenStreams)
+    strict_names: bool = False
 
 
 def _accepts_sse(request: Request) -> bool:
@@ -552,6 +593,7 @@ def answer_router(
                 release=release,
                 store=store,
                 user_agent=user_agent,
+                strict_names=services.strict_names,
             )
             async with aclosing(events):
                 async for event in events:

@@ -1,14 +1,16 @@
 """Route 4's answer for a body that names a stored definition: `{"base"}`
 (`request_map.BaseRequest`).
 
-The answer is the dataset's described part (`described.described_part`, without option
-coverage), projected as a one-part answer. It calls no model and reserves no spend, and route 7
+The base is promoted into the registry first (`builds.stored_dataset`), since the answer
+names it as a dataset a version request builds. The answer is the dataset's described part
+(`described.described_part`, without option coverage), projected as a one-part answer. It calls no model and reserves no spend, and route 7
 shares its cached parts. A base that cannot be described is a one-part `unsupported` answer
 (`description_unavailable`).
 """
 
 from __future__ import annotations
 
+import asyncio
 from collections.abc import Mapping
 from dataclasses import replace
 from datetime import date
@@ -23,8 +25,10 @@ from dfo_apis.v2.answer.described import (
 )
 from dfo_apis.v2.answer.projection import Projected, project_named, projection_context
 from dfo_apis.v2.answer.request_map import BaseRequest
+from dfo_apis.v2.builds import stored_dataset
 from dfo_apis.v2.contract import code_rules, document
 from dfo_apis.v2.known import DatasetMoved
+from dfo_apis.v2.naming import Named
 from dfo_apis.v2.problems import ProblemError
 from search.engine.deps import SearchDeps
 
@@ -38,9 +42,10 @@ async def base_answer(
     store: DatasetStore,
     release: str,
     as_of: date,
+    named: Named,
 ) -> Projected:
-    """The one-part answer for `request` and the definition rows it needs: the described
-    dataset.
+    """The one-part answer for `request`: the described dataset. `named` keeps the base's
+    stored definition and every id the projection mints.
 
     Call inside `bound_search_deps`. `store` has the stored definitions.
 
@@ -48,17 +53,20 @@ async def base_answer(
     answer names the new id.
 
     Raises:
-        ProblemError: `dataset_unknown` when the registry does not record the base or has
-            no readable definition of it, and `identity_quarantined` when its definition is
-            quarantined.
+        ProblemError: `dataset_unknown` when neither the registry nor a definition row records
+            the base, or the registry has no readable definition of it, and
+            `identity_quarantined` when its definition is quarantined.
     """
     try:
-        try:
-            described = await described_part(request.base, coverage=False, deps=deps, store=store)
-        except DatasetMoved as moved:
-            # An old id the id map holds answers for its identity version 2 id, with no redirect.
-            request = replace(request, base=moved.new_id)
-            described = await described_part(request.base, coverage=False, deps=deps, store=store)
+        await asyncio.to_thread(stored_dataset, store, request.base)
+    except DatasetMoved as moved:
+        # An old id the id map holds answers for its identity version 2 id, with no redirect.
+        request = replace(request, base=moved.new_id)
+        await asyncio.to_thread(stored_dataset, store, request.base)
+    try:
+        described = await described_part(
+            request.base, coverage=False, deps=deps, store=store, named=named
+        )
     except DefinitionWithheld as exc:
         raise ProblemError(
             "identity_quarantined",
@@ -70,13 +78,14 @@ async def base_answer(
             release=release,
             as_of=as_of,
             refusal=description_unavailable(exc),
+            named=named,
         )
     context = projection_context(release=release, as_of=as_of)
-    return project_named(described.resolution, context=context)
+    return project_named(described.resolution, context=context, named=named)
 
 
 def refused_answer(
-    *, question: str, release: str, as_of: date, refusal: Mapping[str, Any]
+    *, question: str, release: str, as_of: date, refusal: Mapping[str, Any], named: Named
 ) -> Projected:
     """The one-part `unsupported` answer whose part has `refusal`."""
     part = {"index": 0, "status": "unsupported", "refusal": dict(refusal)}
@@ -87,7 +96,7 @@ def refused_answer(
         "status": "unsupported",
         "parts": [part],
     }
-    return Projected(answer=answer, parts=({},), outside={})
+    return Projected(answer=answer, named=named)
 
 
 def description_unavailable(exc: NotDescribed) -> dict[str, Any]:

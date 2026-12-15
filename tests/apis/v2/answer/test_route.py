@@ -142,7 +142,10 @@ class SpendingLLM:
 
 
 def _services(definitions: Definitions, ledger: Ledger, **kwargs: Any) -> AnswerServices:
+    """Route 4's services over the doubles, an id missing from the request's definitions an
+    `internal_error` unless `strict_names=False`."""
     principals = Principals(header=PRINCIPAL_HEADER, secrets=((PUBLISH, Grant.publish),))
+    kwargs.setdefault("strict_names", True)
     return AnswerServices(
         callers=AnswerCallers(principals=principals, caller=CallerSettings()),
         ledger=lambda: ledger,  # type: ignore[arg-type,return-value]
@@ -428,7 +431,7 @@ def _two_parts_apart() -> tuple[Resolution, set[str], set[str]]:
         if len(response.parts) < 2:
             continue
         projected = project_named(response, context=CONTEXT)
-        first, second = (set(rows) for rows in projected.parts[:2])
+        first, second = (set(projected.named.rows_of(p)) for p in projected.answer["parts"][:2])
         if second - first:
             return response, first, second - first
     raise AssertionError("no recorded answer has a second part with ids of its own")
@@ -465,6 +468,33 @@ def test_a_second_parts_row_failure_is_an_error_with_no_id_of_that_part_sent():
     assert buffered.status == 503
     assert buffered.json()["code"] == "upstream_unavailable"
     assert buffered.headers["retry-after"] == str(error["retry_after"])
+
+
+def test_a_failed_row_write_on_a_candidate_id_is_an_error_on_both_transports():
+    response = _offline("cand-r3")
+    assert isinstance(response, Resolution)
+    rows = (Definitions(), Definitions(fail_on=0), Definitions(fail_on=0))
+    with _recorded({"main": response}):
+
+        async def run() -> tuple[Reply, Reply, Reply]:
+            whole = await call(_app(_services(rows[0], Ledger())), {"question": "q"})
+            streamed = await call(_app(_services(rows[1], Ledger())), {"question": "q"}, sse=True)
+            buffered = await call(_app(_services(rows[2], Ledger())), {"question": "q"})
+            await _drained()
+            return whole, streamed, buffered
+
+        whole, streamed, buffered = asyncio.run(run())
+    (part,) = whole.json()["parts"]
+    candidates = {c["dataset"]["id"] for c in part["candidates"]}
+    assert candidates
+    assert set(rows[0].calls[0]) >= candidates
+
+    events = streamed.events()
+    assert [kind for kind, _ in events] == ["accepted", "interpretation", "error"]
+    assert (events[-1][1]["status"], events[-1][1]["code"]) == (503, "upstream_unavailable")
+    assert not SPEC_ID.search(streamed.body.decode())
+    assert (buffered.status, buffered.json()["code"]) == (503, "upstream_unavailable")
+    assert rows[1].rows == rows[2].rows == {}
 
 
 def test_a_client_that_leaves_mid_run_still_gets_its_rows_and_memo_written():
@@ -706,35 +736,56 @@ def test_route_4_is_absent_without_the_search_group():
 
 def test_a_definite_offline_answer_names_no_id_without_a_row():
     """`project_named` over the offline candidates answer names exactly the ids it minted."""
-    from dfo_apis.v2.answer.projection import named_ids, project_named
+    from dfo_apis.v2.answer.projection import project_named
+    from dfo_apis.v2.naming import named_ids
     from tests.apis.v2.answer.conftest import CONTEXT
 
     response = _offline("cand-r3")
     assert isinstance(response, Resolution)
     projected = project_named(response, context=CONTEXT)
-    written = {dataset_id for rows in projected.parts for dataset_id in rows}
+    written = set(projected.named.rows_of(projected.answer))
     assert written == set(SPEC_ID.findall(json.dumps(projected.answer)))
     assert written == named_ids(projected.answer)
     assert written
 
 
-def test_an_answer_naming_an_id_it_did_not_mint_fails_the_projection(monkeypatch):
+@pytest.mark.parametrize(
+    ("strict", "status", "code"),
+    [
+        pytest.param(True, 500, "internal_error", id="tests"),
+        pytest.param(False, 503, "upstream_unavailable", id="service"),
+    ],
+)
+def test_an_answer_naming_an_id_outside_its_definitions_sends_no_part_naming_it(
+    monkeypatch, caplog, strict: bool, status: int, code: str
+):
+    """A step after the projection that adds an id fails at the emit, on both transports,
+    and no event names the id."""
     from dfo_apis.v2.answer import projection
     from dfo_apis.v2.answer.named import dataset_ref
 
-    response = _PANEL["crs-001"]
+    stray = "spec_" + "f" * 32
     real = projection.project
 
     def leaky(response: ResolveResponse, *, context):
         answer = real(response, context=context)
-        answer["parts"][0]["dataset"] = dataset_ref("spec_" + "f" * 32)
+        answer["parts"][0]["dataset"] = dataset_ref(stray)
         return answer
 
     monkeypatch.setattr(projection, "project", leaky)
-    from tests.apis.v2.answer.conftest import CONTEXT
+    definitions = Definitions()
+    with _recorded({"main": _PANEL["crs-001"]}):
+        buffered, streamed = _both(
+            _app(_services(definitions, Ledger(), strict_names=strict)), {"question": "q"}
+        )
 
-    with pytest.raises(projection.UnmintedDataset):
-        projection.project_named(response, context=CONTEXT)
+    assert (buffered.status, buffered.json()["code"]) == (status, code)
+    events = streamed.events()
+    assert [kind for kind, _ in events] == ["accepted", "interpretation", "error"]
+    assert (events[-1][1]["status"], events[-1][1]["code"]) == (status, code)
+    assert stray not in streamed.body.decode()
+    assert stray not in definitions.written
+    assert any(stray in record.getMessage() for record in caplog.records)
 
 
 def test_an_id_in_the_words_of_a_question_names_no_dataset():
@@ -747,4 +798,4 @@ def test_an_id_in_the_words_of_a_question_names_no_dataset():
     )
     projected = projection.project_named(response, context=CONTEXT)
     assert projected.answer["question"] == words
-    assert words not in {dataset_id for rows in projected.parts for dataset_id in rows}
+    assert words not in projected.named.rows_of(projected.answer)

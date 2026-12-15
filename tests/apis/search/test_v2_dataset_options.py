@@ -427,6 +427,28 @@ def test_a_quarantined_definition_answers_404(rig: Rig):
     assert rig.describes == []
 
 
+@pytest.mark.parametrize(
+    ("change", "status"),
+    [pytest.param("move", 308, id="moved"), pytest.param("quarantine", 404, id="quarantined")],
+)
+def test_a_kept_part_never_answers_for_an_id_moved_or_quarantined_since(
+    rig: Rig, change: str, status: int
+):
+    with rig.v2() as v2:
+        _page(_options(v2, GERMANY_TO_GUATEMALA, _PURPOSE))
+        if change == "move":
+            rig.datasets.id_map[GERMANY_TO_GUATEMALA.spec_id] = ANY_DONOR_TO_GUATEMALA.spec_id
+        else:
+            rig.datasets.quarantined.add(GERMANY_TO_GUATEMALA.spec_id)
+        after = v2.get(
+            f"/v2/datasets/{GERMANY_TO_GUATEMALA.spec_id}/options",
+            params={"role": _PURPOSE},
+            follow_redirects=False,
+        )
+    assert after.status_code == status
+    assert rig.describes == [True]
+
+
 def test_parts_are_kept_per_generation_and_a_coverage_part_serves_an_ask_without(rig: Rig):
     async def ask(coverage: bool):
         async with bound_search_deps(rig.cell) as deps:

@@ -137,7 +137,7 @@ def test_route_6_serves_a_version_1_dataset_with_its_latest_version(store, tmp_p
     assert again.status_code == 304
 
 
-def test_route_6_promotes_a_definition_row_and_serves_its_canonical_definition(
+def test_route_6_serves_a_definition_rows_canonical_definition_and_registers_nothing(
     store, tmp_path: Path, monkeypatch: pytest.MonkeyPatch, request: pytest.FixtureRequest
 ):
     rig = _rig(store, tmp_path)
@@ -155,11 +155,11 @@ def test_route_6_promotes_a_definition_row_and_serves_its_canonical_definition(
     assert body["kind"] == "base"
     assert body["definition"] == json.loads(canonical)
     assert body["latest_version"] is None
-    assert _sql(
-        "SELECT identity_version FROM datasets.spec_registry WHERE spec_id = %s", dataset_id
-    ) == [("2",)]
+    assert _sql("SELECT count(*) FROM datasets.spec_registry WHERE spec_id = %s", dataset_id) == [
+        (0,)
+    ]
     assert _sql("SELECT count(*) FROM datasets.v2_dataset WHERE dataset_id = %s", dataset_id) == [
-        (1,)
+        (0,)
     ]
 
 

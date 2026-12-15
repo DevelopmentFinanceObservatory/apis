@@ -5,8 +5,10 @@
   the canonical public definition of an identity version 2 dataset, its latest version as a
   route 9 item, or `null` when it has none or the latest is withdrawn, `checked_at` once a
   build confirmed it, and the link to its versions, with `Cache-Tag` naming the latest
-  version. A quarantined id answers `409 identity_quarantined`. A dataset known only through a definition row an answer stored is promoted first,
-  as route 8 promotes it (`builds.stored_dataset`).
+  version. A quarantined id answers `409 identity_quarantined`. The dataset is looked up
+  read-only (`known.known_definition`): a dataset known only through a definition row an
+  answer stored is served from that row while it hashes to the id, and the GET registers
+  nothing.
 - Route 8, `POST /v2/datasets/{id}/versions`, runs the request checks (`checks.json_body`), takes
   the body `{}`, and answers the stored latest version (`200`), a version built inside the wait
   (`201`) or the job (`202`), as `builds.request_version` decides. `format=` turns a `200` or
@@ -68,8 +70,7 @@ from dfo_apis.stores.artifacts.named import ObjectMissing
 from dfo_apis.stores.database import v2_versions
 from dfo_apis.stores.database.store import Transaction
 from dfo_apis.stores.database.v2_versions import Version, VersionCursor
-from dfo_apis.stores.specs.reader import read_stored_definitions
-from dfo_apis.v2.builds import Served, quarantined, request_version, stored_dataset
+from dfo_apis.v2.builds import Served, quarantined, request_version
 from dfo_apis.v2.caching import CacheClass, cached_response
 from dfo_apis.v2.callers import v2_caller
 from dfo_apis.v2.checks import json_body
@@ -82,7 +83,13 @@ from dfo_apis.v2.jobs import (
     prefer_wait,
     wait_for_job,
 )
-from dfo_apis.v2.known import KnownDataset, check_moved, known_dataset
+from dfo_apis.v2.known import (
+    DefinitionQuarantined,
+    KnownDefinition,
+    check_moved,
+    known_dataset,
+    known_definition,
+)
 from dfo_apis.v2.problems import ProblemError
 from dfo_apis.v2.runtime import DatasetsRuntime, RuntimeCell
 from dfo_apis.v2.versions import (
@@ -181,8 +188,11 @@ def datasets_router(
     def get_dataset(dataset_id: str, request: Request) -> Response:
         runtime = cell.get()
         _check_dataset_id(dataset_id)
-        known = stored_dataset(runtime.store, dataset_id)
         with runtime.store.transaction() as tx:
+            try:
+                known = known_definition(tx, dataset_id)
+            except DefinitionQuarantined:
+                raise quarantined(dataset_id) from None
             body = dataset_body(tx, known)
         response = cached_response(request, _dumps(body), CacheClass.SHORT)
         if body["latest_version"] is not None:
@@ -372,27 +382,21 @@ def datasets_router(
     return router
 
 
-def dataset_body(tx: Transaction, known: KnownDataset) -> dict[str, Any]:
+def dataset_body(tx: Transaction, known: KnownDefinition) -> dict[str, Any]:
     """Route 6's body for `known`. Only an identity version 2 dataset has a `definition`: a
-    version 1 definition has no public form in the contract's schema.
-
-    Raises:
-        ProblemError: `identity_quarantined` for a quarantined id.
-    """
-    body: dict[str, Any] = {"id": known.id}
+    version 1 definition has no public form in the contract's schema."""
+    dataset_id = known.dataset.id
+    body: dict[str, Any] = {"id": dataset_id}
     definition: dict[str, Any] | None = None
-    quarantined_ids, stored = read_stored_definitions(tx, [known.id])
-    if quarantined_ids:
-        raise quarantined(known.id)
-    if known.identity_version == "2" and known.id in stored:
-        # The registry's identity version 2 bytes are the canonical public definition
-        # the id hashes (`runtime.registry_bytes`).
-        definition = json.loads(stored[known.id].identity_bytes)
+    if known.dataset.identity_version == "2" and known.stored is not None:
+        # The identity version 2 bytes are the canonical public definition the id hashes
+        # (`runtime.registry_bytes`).
+        definition = json.loads(known.stored.identity_bytes)
     derived = definition is not None and ("inputs" in definition or "steps" in definition)
     body["kind"] = "derived" if derived else "base"
     if definition is not None:
         body["definition"] = definition
-    dataset = v2_versions.get_dataset(tx, known.id)
+    dataset = v2_versions.get_dataset(tx, dataset_id)
     latest = None
     if dataset is not None and dataset.latest_version is not None:
         latest = v2_versions.get_version(tx, dataset.latest_version)
@@ -401,7 +405,7 @@ def dataset_body(tx: Transaction, known: KnownDataset) -> dict[str, Any]:
     body["latest_version"] = None if latest is None else version_ref(latest)
     if dataset is not None and dataset.checked_at is not None:
         body["checked_at"] = wire_time(dataset.checked_at)
-    body["links"] = {"versions": f"/v2/datasets/{known.id}/versions"}
+    body["links"] = {"versions": f"/v2/datasets/{dataset_id}/versions"}
     return body
 
 

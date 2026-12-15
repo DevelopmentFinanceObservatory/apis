@@ -10,16 +10,14 @@ A member with no value is omitted, as the contract rules. Each relation of alter
 capped as the contract caps it, and `alternatives_truncated` is true on a part where a cap
 cut the list. Dataset ids come from `named_dataset`, and edits from `edits`.
 
-`project_named` returns the answer with the definition rows it needs (`Projected`): for each
-part, every dataset id a reference member of the part names (`named_ids`), with the identity
-document the projection minted it from. An id the projection did not mint fails the
-projection, so the rows a route writes are exactly the ids the answer names.
+`project_named` returns the answer with the request's `naming.Named` map (`Projected`), into
+which the projection puts every id it mints with the identity document it minted the id from.
+Route 4 writes the row of each id an event names from that map before it sends the event.
 """
 
 from __future__ import annotations
 
 import json
-import re
 from collections.abc import Iterable, Mapping, Sequence
 from contextvars import ContextVar
 from dataclasses import dataclass
@@ -27,12 +25,9 @@ from datetime import date
 from typing import Any
 from urllib.parse import quote
 
-from dfo_spec_kit.identity import IDENTITY_VERSION as SPEC1
-
 import dfo_apis.search.runtime.config as config
 from dfo_apis.search.models.doors.request import ParsedEntity, ParsedInput, SourceMention
 from dfo_apis.search.models.doors.response import RESOLVE_RESPONSE_ADAPTER, ResolveResponse
-from dfo_apis.stores.database.definition_rows import DefinitionRow
 from dfo_apis.v2 import contract
 from dfo_apis.v2.answer import edits, request_map
 from dfo_apis.v2.answer.candidates import (
@@ -43,6 +38,7 @@ from dfo_apis.v2.answer.candidates import (
     distinct_sentences,
 )
 from dfo_apis.v2.answer.named import dataset_ref, named_dataset
+from dfo_apis.v2.naming import Named
 
 MAX_CANDIDATES = 6
 """Candidates of a part in an answer of several parts."""
@@ -129,90 +125,39 @@ def project(response: ResolveResponse | Expanded, *, context: ProjectionContext)
     return answer
 
 
-DATASET_ID = re.compile(r"spec_[0-9a-f]{32}(?![0-9a-f])")
-"""A dataset id in a reference member: an edit's base or an href."""
-
-_MINTED: ContextVar[dict[str, dict[str, Any]] | None] = ContextVar("v2_minted", default=None)
+_NAMED: ContextVar[Named | None] = ContextVar("v2_named", default=None)
 
 
 @dataclass(frozen=True, slots=True)
 class Projected:
-    """A projected answer and the definition rows it needs.
-
-    `parts[i]` holds the rows of every dataset id `answer["parts"][i]` names, and `outside`
-    the rows of ids the answer names outside its parts, each by id, sorted by id. A row holds
-    the identity document the id was minted from.
-    """
+    """A projected answer and the request's map of the definitions it can name, every id
+    the projection minted among them."""
 
     answer: dict[str, Any]
-    parts: tuple[dict[str, DefinitionRow], ...]
-    outside: dict[str, DefinitionRow]
+    named: Named
 
 
-class UnmintedDataset(RuntimeError):
-    """The projected answer names a dataset id the projection did not mint, so no identity
-    document exists for its definition row."""
-
-
-def project_named(response: ResolveResponse | Expanded, *, context: ProjectionContext) -> Projected:
-    """`project`, with the definition rows of every dataset id the answer names.
-
-    Raises:
-        UnmintedDataset: the answer names an id that no `named_dataset` call in the
-            projection minted.
-    """
-    minted: dict[str, dict[str, Any]] = {}
-    token = _MINTED.set(minted)
+def project_named(
+    response: ResolveResponse | Expanded,
+    *,
+    context: ProjectionContext,
+    named: Named | None = None,
+) -> Projected:
+    """`project`, putting every id it mints into `named`, a new map when omitted."""
+    named = Named() if named is None else named
+    token = _NAMED.set(named)
     try:
         answer = project(response, context=context)
     finally:
-        _MINTED.reset(token)
-    rest = {key: value for key, value in answer.items() if key != "parts"}
-    return Projected(
-        answer=answer,
-        parts=tuple(_rows(part, minted) for part in answer["parts"]),
-        outside=_rows(rest, minted),
-    )
-
-
-def named_ids(node: object) -> set[str]:
-    """Every dataset id a reference member of `node`, a wire value, names: a `dataset` member's
-    `id`, an edit's `base` and the target of an `href`. Text the question or the engine
-    states (a question, a sentence, a token's words, an `ask` body) names none."""
-    found: set[str] = set()
-    if isinstance(node, Mapping):
-        for key, value in node.items():
-            if key == "dataset" and isinstance(value, Mapping) and isinstance(value.get("id"), str):
-                found.add(value["id"])
-            elif key == "base" and isinstance(value, str) and DATASET_ID.fullmatch(value):
-                found.add(value)
-            elif key == "href" and isinstance(value, str):
-                found.update(DATASET_ID.findall(value))
-            found |= named_ids(value)
-    elif isinstance(node, list | tuple):
-        for item in node:
-            found |= named_ids(item)
-    return found
-
-
-def _rows(node: object, minted: Mapping[str, dict[str, Any]]) -> dict[str, DefinitionRow]:
-    rows: dict[str, DefinitionRow] = {}
-    for dataset_id in sorted(named_ids(node)):
-        if dataset_id not in minted:
-            raise UnmintedDataset(f"the answer names {dataset_id} with no identity document")
-        document = minted[dataset_id]
-        # A document without the member was hashed as `spec1` (`recompute_identity`).
-        rows[dataset_id] = DefinitionRow(
-            identity_version=document.get("identity_version", SPEC1), definition=document
-        )
-    return rows
+        _NAMED.reset(token)
+    return Projected(answer=answer, named=named)
 
 
 def _named(spec: Mapping[str, Any]) -> tuple[str, dict[str, Any]]:
-    """`named_dataset`, recording the id and its document for `project_named`."""
+    """`named_dataset`, putting the id and its document into the projection's map."""
     dataset_id, document = named_dataset(spec)
-    if (minted := _MINTED.get()) is not None:
-        minted.setdefault(dataset_id, document)
+    if (named := _NAMED.get()) is not None:
+        named.put(dataset_id, document)
     return dataset_id, document
 
 

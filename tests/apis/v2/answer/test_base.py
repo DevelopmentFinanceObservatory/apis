@@ -22,11 +22,13 @@ from tests.apis.search.test_v2_dataset_options import (
     ANY_DONOR_TO_GUATEMALA,
     GERMANY_TO_GUATEMALA,
     UNKNOWN,
+    VERSION_2,
     Rig,
     _aid_identity,
     _no_kept_parts,  # noqa: F401  (autouse fixture: clears the shared described parts)
     _options,
     _page,
+    identity_version_2,  # noqa: F401  (fixture)
     rig,  # noqa: F401  (fixture)
 )
 from tests.apis.v2.answer.test_route import (
@@ -138,7 +140,7 @@ def test_an_id_an_answer_named_and_nobody_built_opens_on_route_4_and_route_7(rig
         assert _page(_options(v2, ANY_DONOR_TO_GUATEMALA, _PURPOSE))
 
 
-def test_route_7_promotes_a_definition_row_on_its_first_lookup(rig: Rig):
+def test_route_6_and_route_7_serve_a_definition_row_and_register_nothing(rig: Rig):
     alternative = ANY_DONOR_TO_GUATEMALA.spec_id
     del rig.datasets.stored[alternative]
     document = _aid_identity({"destination": [_GTM]})
@@ -147,9 +149,32 @@ def test_route_7_promotes_a_definition_row_on_its_first_lookup(rig: Rig):
         {alternative: DefinitionRow(identity_version="spec1", definition=document)},
     )
 
-    with rig.v2() as v2:
+    with rig.v2(groups=(RouteGroup.SEARCH, RouteGroup.DATASETS)) as v2:
         assert _page(_options(v2, ANY_DONOR_TO_GUATEMALA, _PURPOSE))
-    assert alternative in rig.datasets.stored
+        dataset = v2.get(f"/v2/datasets/{alternative}")
+
+    assert dataset.status_code == 200, dataset.text
+    assert dataset.json() == {
+        "id": alternative,
+        "kind": "base",
+        "latest_version": None,
+        "links": {"versions": f"/v2/datasets/{alternative}/versions"},
+    }
+    assert alternative not in rig.datasets.stored
+    assert rig.datasets.registered == {}
+
+
+def test_a_refusal_naming_its_base_writes_the_bases_row(rig: Rig, identity_version_2):
+    definitions = Definitions()
+    buffered, streamed = _both(_app(rig, definitions, Ledger()), _base(VERSION_2.spec_id))
+
+    assert (buffered.status, streamed.status) == (200, 200)
+    (part,) = buffered.json()["parts"]
+    assert part["refusal"]["code"] == "description_unavailable"
+    assert set(SPEC_ID.findall(json.dumps(part["refusal"]))) == {VERSION_2.spec_id}
+    assert definitions.written == {VERSION_2.spec_id}
+    row = definitions.rows[VERSION_2.spec_id]
+    assert (row["identity_version"], row["definition"]) == (2, json.loads(VERSION_2.identity_bytes))
 
 
 @pytest.mark.parametrize(
@@ -209,11 +234,16 @@ def test_a_base_with_an_old_id_the_map_holds_answers_the_new_ids_part_without_a_
     assert part["dataset"]["id"] == ANY_DONOR_TO_GUATEMALA.spec_id
 
 
-def test_route_7_keeps_its_308_for_an_old_id_the_map_holds(rig: Rig):
-    rig.datasets.id_map[GERMANY_TO_GUATEMALA.spec_id] = ANY_DONOR_TO_GUATEMALA.spec_id
+@pytest.mark.parametrize(
+    "old_id",
+    [GERMANY_TO_GUATEMALA.spec_id, "ops_" + "0" * 32],
+    ids=["spec-v1", "ops"],
+)
+def test_route_7_keeps_its_308_for_an_old_id_the_map_holds(rig: Rig, old_id: str):
+    rig.datasets.id_map[old_id] = ANY_DONOR_TO_GUATEMALA.spec_id
     with rig.v2() as v2:
         moved = v2.get(
-            f"/v2/datasets/{GERMANY_TO_GUATEMALA.spec_id}/options",
+            f"/v2/datasets/{old_id}/options",
             params={"role": "provider"},
             follow_redirects=False,
         )

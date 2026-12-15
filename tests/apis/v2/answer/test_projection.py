@@ -121,14 +121,13 @@ def test_every_definition_row_of_the_panel_hashes_to_its_id() -> None:
     checked = 0
     for _, response in PANEL:
         projected = project_named(response, context=CONTEXT)
-        for rows in (*projected.parts, projected.outside):
-            for dataset_id, row in rows.items():
-                assert row.definition, dataset_id
-                assert recompute_identity(row.definition).spec_id == dataset_id
-                assert row.identity_version == row.definition.get(
-                    "identity_version", identity.IDENTITY_VERSION
-                )
-                checked += 1
+        for dataset_id, row in projected.named.rows_of(projected.answer).items():
+            assert row.definition, dataset_id
+            assert recompute_identity(row.definition).spec_id == dataset_id
+            assert row.identity_version == row.definition.get(
+                "identity_version", identity.IDENTITY_VERSION
+            )
+            checked += 1
     assert checked
 
 
@@ -597,8 +596,8 @@ def test_each_relation_is_capped_and_marks_the_cut(relation: str) -> None:
     assert {a["dataset"]["id"] for a in listed} == {definition["spec_id"]}
     projected = project_named(_with_resolved(response, **resolved), context=CONTEXT)
     assert schema_errors(projected.answer) == []
-    (rows,) = projected.parts
-    row = rows[definition["spec_id"]]
+    (part,) = projected.answer["parts"]
+    row = projected.named.rows_of(part)[definition["spec_id"]]
     assert recompute_identity(row.definition).spec_id == definition["spec_id"]
 
 

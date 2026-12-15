@@ -11,6 +11,11 @@ coverage), picked by `role`:
 - Any other value is the property id of one of the dataset's constraint slots, and lists that
   slot's options with `rows`, `rows_exact` and `parent`.
 
+The dataset is looked up read-only (`known.known_definition`): an id the id map has answers
+`308` whatever its spelling, an `ops_` id included, a quarantined one `404 not_found`, and an
+id neither the registry nor a definition row an answer stored records `404 dataset_unknown`.
+A GET registers nothing.
+
 A role the dataset does not take answers `400 request_invalid`, its detail listing the roles
 it takes. A page has at most `page_size` items, and `page_token` names the next page of the
 same role. A page is in the `short` cache class with an `ETag`, or `no-store` when a read behind the part
@@ -20,7 +25,6 @@ was cut.
 from __future__ import annotations
 
 import json
-import re
 from collections.abc import Callable, Sequence
 from typing import Annotated, Any
 
@@ -34,7 +38,6 @@ from dfo_apis.v2.answer import edits
 from dfo_apis.v2.answer.described import PARTS, DescribedParts, NotDescribed, described_part
 from dfo_apis.v2.answer.named import named_dataset
 from dfo_apis.v2.caching import CacheClass, cached_response
-from dfo_apis.v2.known import dataset_unknown
 from dfo_apis.v2.problems import ProblemError
 from dfo_apis.v2.search import bound_search_deps
 from dfo_apis.v2.versions import decode_page_token, encode_page_token
@@ -47,8 +50,6 @@ FACET_ROLES = {"source": "provenance", "unit": "unit", "method": "measurementMet
 """Each facet role and the engine's facet axis it lists."""
 
 RESERVED_ROLES = (*ENGINE_ROLES, *FACET_ROLES)
-
-_SPEC_ID = r"^spec_[0-9a-f]{32}$"
 
 
 def _dumps(body: object) -> bytes:
@@ -73,8 +74,6 @@ def options_router(
         page_size: Annotated[int, Query(ge=1, le=PAGE_SIZE_MAX)] = PAGE_SIZE_DEFAULT,
         page_token: Annotated[str | None, Query()] = None,
     ) -> Response:
-        if not re.fullmatch(_SPEC_ID, dataset_id):
-            raise dataset_unknown(dataset_id)
         offset = 0 if page_token is None else _offset(page_token, role)
         async with bound_search_deps(search) as deps:
             try:

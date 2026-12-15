@@ -1,15 +1,16 @@
 """The described part of a stored dataset, shared by the routes that read one.
 
-`described_part` looks the dataset up (`builds.stored_dataset`, which promotes a definition row
-an answer stored on a registry miss), reads its stored definition and runs
-`describe_resolution` over it, a resubmit of the stored identity that calls no model. With
+`described_part` looks the dataset up (`known.known_definition`, which reads the registry and
+then a definition row an answer stored, and writes nothing), and runs `describe_resolution`
+over its definition, a resubmit of the stored identity that calls no model. With
 `coverage` it asks the engine for option coverage (`include_option_coverage`), the probes that
 give each constraint-slot option its rows and parent and each entity option its coverage.
 
 Parts are cached per instance in `DescribedParts`, keyed by the generation stamp the request
-binds, the dataset id and the coverage flag, so a visitor who opens several pickers on one
+binds, the dataset id, its definition's digest and the coverage flag, so a visitor who opens several pickers on one
 dataset costs one describe. An entry built with coverage also serves an ask without it. A part
-built from a cut read (`DescribedPart.cut`) is returned and never cached.
+built from a cut read (`DescribedPart.cut`) is returned and never cached. The lookup runs before
+the cache, so a moved or quarantined id never answers from it.
 """
 
 from __future__ import annotations
@@ -27,11 +28,16 @@ from dfo_spec_kit.identity import IdentityError
 from dfo_apis.search.models.doors.response import Part, Resolution
 from dfo_apis.search.runtime.errors import EngineInputError
 from dfo_apis.stores.database.store import DatasetStore
-from dfo_apis.stores.specs.reader import StoredDefinition, read_stored_definitions
+from dfo_apis.stores.specs.reader import StoredDefinition
 from dfo_apis.v2.answer.describe import describe_resolution
 from dfo_apis.v2.answer.identity_entry import NotDescribable, base_definition
-from dfo_apis.v2.builds import stored_dataset
-from dfo_apis.v2.known import dataset_unknown
+from dfo_apis.v2.known import (
+    DefinitionQuarantined,
+    KnownDefinition,
+    dataset_unknown,
+    known_definition,
+)
+from dfo_apis.v2.naming import Named
 from dfo_apis.v2.problems import ProblemError
 from dfo_data_tools.platform.generation.stamp import ttu_from_stamp_key
 from search.engine.deps import SearchDeps
@@ -86,7 +92,7 @@ class NotDescribed(Exception):
         self.cause = cause
 
 
-type _Key = tuple[str, str, bool]
+type _Key = tuple[str, str, str, bool]
 
 
 class DescribedParts:
@@ -99,20 +105,25 @@ class DescribedParts:
         )
         self._lock = threading.Lock()
 
-    def lookup(self, stamp: str, dataset_id: str, *, coverage: bool) -> DescribedPart | None:
+    def lookup(
+        self, stamp: str, stored: StoredDefinition, *, coverage: bool
+    ) -> DescribedPart | None:
         """The kept part for the ask, a coverage entry serving an ask without coverage."""
+        key = (stamp, stored.spec_id, stored.identity_digest)
         with self._lock:
-            found = self._entries.get((stamp, dataset_id, True))
+            found = self._entries.get((*key, True))
             if found is None and not coverage:
-                found = self._entries.get((stamp, dataset_id, False))
+                found = self._entries.get((*key, False))
         return found
 
-    def keep(self, stamp: str, described: DescribedPart) -> None:
-        """Keep `described` under `stamp`, unless a read behind it was cut."""
+    def keep(self, stamp: str, stored: StoredDefinition, described: DescribedPart) -> None:
+        """Keep `described`, the part of `stored`, under `stamp`, unless a read behind it was
+        cut."""
         if described.cut:
             return
+        key = (stamp, stored.spec_id, stored.identity_digest, described.coverage)
         with self._lock:
-            self._entries[(stamp, described.dataset_id, described.coverage)] = described
+            self._entries[key] = described
 
     def clear(self) -> None:
         with self._lock:
@@ -130,26 +141,31 @@ async def described_part(
     deps: SearchDeps,
     store: DatasetStore,
     parts: DescribedParts = PARTS,
+    named: Named | None = None,
 ) -> DescribedPart:
     """The described part of the stored dataset `dataset_id`, from `parts` when kept there.
 
     Call inside `bound_search_deps`, whose generation stamp keys the entry. The stored
     definition is read in a short transaction on `store` that closes before the engine runs,
-    so the run keeps no pool connection.
+    so the run keeps no pool connection, and before `parts`, so a moved or quarantined id
+    never answers from it. `named` keeps the stored definition, which route 4 writes as the
+    dataset's definition row before it names the id, a refusal's links included.
 
     Raises:
-        ProblemError: `dataset_unknown` when neither the registry nor a promotable
-            definition row records the dataset, or the registry has no readable definition of
-            it, `not_found` when its definition is quarantined (`DefinitionWithheld`), and the
-            promotion's problem when promoting it fails (`builds.promote_definition`).
+        DatasetMoved: the id map has `dataset_id`.
+        ProblemError: `dataset_unknown` when neither the registry nor a definition row that
+            hashes to the id records the dataset, or the registry has no readable definition
+            of it, and `not_found` when its definition is quarantined (`DefinitionWithheld`).
         NotDescribed: the definition cannot be described: an identity version 2, derived or
             `party_totals` definition, or one the engine refuses outright.
     """
+    stored = await asyncio.to_thread(_stored_definition, store, dataset_id)
+    if named is not None:
+        named.put_stored(stored)
     stamp = deps.generation.stamp().key
-    kept = parts.lookup(stamp, dataset_id, coverage=coverage)
+    kept = parts.lookup(stamp, stored, coverage=coverage)
     if kept is not None:
         return kept
-    stored = await asyncio.to_thread(_stored_definition, store, dataset_id)
     try:
         definition = base_definition(stored)
         resolution = await describe_resolution(definition, context=deps, option_coverage=coverage)
@@ -162,20 +178,19 @@ async def described_part(
         cut=_cut(resolution),
         definition=definition,
     )
-    parts.keep(stamp, described)
+    parts.keep(stamp, stored, described)
     return described
 
 
 def _stored_definition(store: DatasetStore, dataset_id: str) -> StoredDefinition:
-    stored_dataset(store, dataset_id)
-    with store.transaction() as tx:
-        quarantined, found = read_stored_definitions(tx, [dataset_id])
-    if quarantined:
-        raise DefinitionWithheld(dataset_id)
-    stored = found.get(dataset_id)
-    if stored is None:
+    try:
+        with store.transaction() as tx:
+            known: KnownDefinition = known_definition(tx, dataset_id)
+    except DefinitionQuarantined as exc:
+        raise DefinitionWithheld(dataset_id) from exc
+    if known.stored is None:
         raise dataset_unknown(dataset_id)
-    return stored
+    return known.stored
 
 
 def _not_described_kind(stored: StoredDefinition) -> NotDescribedKind:
