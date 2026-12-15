@@ -14,6 +14,7 @@ import json
 import logging
 import time
 from collections.abc import Sequence
+from datetime import date
 from types import SimpleNamespace
 from typing import Any, cast
 
@@ -80,11 +81,13 @@ from dfo_apis.search.reading.model_reads.extract import Extraction
 from dfo_apis.search.reading.model_reads.extracted import ExtractedEntity
 from dfo_apis.search.runtime.config import settings as search_settings
 from dfo_apis.search.runtime.errors import EngineInputError
+from dfo_apis.v2.answer.projection import project, projection_context
 from dfo_data_tools.indexes.code_index.model.shared import get_index
 from search.engine import core as search_core
 from search.engine import enrichment
 from search.engine.asked import measure_id, noting_left_out_once
 from search.engine.entry import raw_text
+from search.engine.entry.describe import DescribeEntry, DescribeInput, DescribeRequest
 from search.engine.envelope import make_query_echo
 from search.engine.events import FacetOptionsEvent, ResponseEvent, serialize_sse
 from search.engine.region import option_coverage, phase_election
@@ -274,6 +277,43 @@ def test_every_offered_row_of_a_question_answers_its_spec_and_measure():
     assert (iati.measure_differs, iati.caveats) == (True, ["overlapping_reporters"])
     assert iati.years is not None and (iati.years.first, iati.years.last) == (2024, 2024)
     _assert_every_request_answers_its_row([part], 0)
+
+
+def test_a_described_part_mints_every_row_with_no_words_and_route_4_offers_them():
+    """A describe posts no words, so its rows post no request: each offered row carries the
+    identity the posted identity entry's row posts for it, no row fails to mint, and route
+    4's source alternatives offer each one."""
+    document = dac2a("DAC2aAidType216")
+    (posted,) = _posted(document)
+    identity = BaseIdentity.model_validate(document)
+    entry = DescribeEntry(dataset_id=identity_spec_id(identity), identity=identity)
+    response = offline_resolve(
+        DescribeRequest(input=DescribeInput(entry=entry), response_options=ResolveOptions()),
+        graph=minted_graph("ODA"),
+        llm=_NoCallLLM(),
+        sdmx=FakeSdmxClient(observations={}, availability={}),
+    )
+    (described,) = _definite(response.parts)
+
+    assert described.variable_text is None
+    assert _menu(described) == _menu(posted)
+    assert all(row.reason != "mint_failed" for row in described.sources)
+    offered = [row for row in posted.sources if row.request is not None]
+    assert offered
+    for row in offered:
+        own = _row(described, row.key)
+        assert own.request is None
+        assert own.identity == row.request.entries[0].identity, row.key
+        # The v1 wire leaves the identity out.
+        assert "identity" not in own.model_dump(mode="json", exclude_none=True)
+
+    answer = project(response, context=projection_context(release="r", as_of=date(2024, 6, 1)))
+    available = {
+        a["node"]
+        for a in answer["parts"][0]["alternatives"]
+        if a["relation"] == "scope" and a["axis"] == "source" and a["available"]
+    }
+    assert {row.key for row in offered} <= available
 
 
 def test_every_offered_row_of_a_two_part_answer_answers_its_spec_and_keeps_the_other():
@@ -482,6 +522,7 @@ def _offer(origin: PartOrigin, dataset: str, *, home: bool) -> SourceOffer:
     identity = origin.identity if home else BaseIdentity.model_validate(_identity(f"in-{dataset}"))
     return SourceOffer(
         dataset=dataset,
+        identity=identity,
         entry=ResubmitIdentityEntry(variable_text="ODA", identity=identity, origin=origin),
         spec_id=f"s-{dataset}",
         origin=home,

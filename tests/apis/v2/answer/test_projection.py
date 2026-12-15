@@ -902,9 +902,12 @@ def test_a_partial_scope_option_states_the_years_it_covers() -> None:
     assert scope["available"] is True
 
 
-def test_a_source_row_edits_its_own_part_and_names_a_differing_measure() -> None:
+@pytest.mark.parametrize("posted", ["request", "identity"])
+def test_a_source_row_edits_its_own_part_and_names_a_differing_measure(posted: str) -> None:
     """A source's request posts one entry per part, so a later part's source edit comes from
-    that part's entry; a source whose measure differs names the measure in `about`."""
+    that part's entry; a source whose measure differs names the measure in `about`. A row of a
+    part with no words posts no request and carries its identity alone
+    (`PartSource.identity`), which the edit reads the same way."""
     response = _scenario("choose-beside-followed-source")[0]
     wire = response.model_dump(mode="json", exclude_none=True)
     part = wire["parts"][1]
@@ -913,8 +916,12 @@ def test_a_source_row_edits_its_own_part_and_names_a_differing_measure() -> None
         "facets": {"provenance": {"state": "value", "ref": "provenance/OECDDAC2A"}}
     }
     (crs,) = [s for s in part["sources"] if s["key"] == "provenance/OECDCreditorReportingSystem"]
-    first, entry = crs["request"]["entries"]
-    crs["request"]["entries"] = [first, entry | {"identity": target}]
+    if posted == "request":
+        first, entry = crs["request"]["entries"]
+        crs["request"]["entries"] = [first, entry | {"identity": target}]
+    else:
+        del crs["request"]
+        crs["identity"] = target
     answer = project(Resolution.model_validate(wire), context=CONTEXT)
     assert schema_errors(answer) == []
     sources = {

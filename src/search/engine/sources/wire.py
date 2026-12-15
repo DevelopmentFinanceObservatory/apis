@@ -598,7 +598,7 @@ def _sources(
     if any(entry is None for entry in others.values()):
         return []
     inputs = {
-        "variable_text": part.variable_text or "",
+        "variable_text": part.variable_text,
         "operations": part.operations,
         "excluded": reading.excluded,
     }
@@ -693,6 +693,7 @@ def _default_row(
         current=False,
         status="offered",
         request=request(entry),
+        identity=entry.identity,
     )
 
 
@@ -752,7 +753,9 @@ def _minted_row(
     row: MintedSource, part: DefinitePart | NoDataPart, answered: str | None, *, request: _Request
 ) -> PartSource:
     """The wire row of a minted row. An offer is current when it is the origin's row of a
-    part that is its origin, or, on a part a switch rebuilt, when it matches the answer's spec id (`answered`). A current or greyed row posts nothing."""
+    part that is its origin, or, on a part a switch rebuilt, when it matches the answer's spec id (`answered`). A current or greyed row posts nothing. An offer carries its minted
+    identity (`PartSource.identity`), and posts no request on a part with no words, whose
+    rows have no entry (`mint.SourceOffer.entry`)."""
     label = get_index().datasets[row.dataset].label
     if isinstance(row, GreyedSource):
         return PartSource(
@@ -776,7 +779,8 @@ def _minted_row(
         years=None if row.years is None else PartSourceYears(first=row.years[0], last=row.years[1]),
         series=row.series,
         caveats=list(row.caveats),
-        request=None if current else request(row.entry),
+        request=None if current or row.entry is None else request(row.entry),
+        identity=row.identity,
     )
 
 
@@ -824,6 +828,7 @@ def _same_series(
                 status="offered",
                 measure_label=spec.resolved.measure_label,
                 request=None if here else request(entry),
+                identity=entry.identity,
             )
         )
     return rows

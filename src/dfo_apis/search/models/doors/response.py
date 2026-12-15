@@ -6,10 +6,14 @@ from pydantic import (
     BaseModel,
     ConfigDict,
     Field,
+    SerializationInfo,
+    SerializerFunctionWrapHandler,
     TypeAdapter,
     computed_field,
     field_validator,
+    model_serializer,
 )
+from pydantic.json_schema import SkipJsonSchema
 
 from dfo_apis.search.models.doors.outcomes import CandidateSet, NoData
 from dfo_apis.search.models.doors.request import (
@@ -31,6 +35,7 @@ from dfo_apis.search.models.parts.envelope import Diagnostics, QueryEcho, Timing
 from dfo_apis.search.models.spec.spec import Spec
 from dfo_apis.search.models.terms.base import StrictModel
 from dfo_apis.search.models.terms.grammar import GraphRef, SentenceToken
+from dfo_apis.search.models.terms.identity import BaseIdentity, WireIdentity
 from dfo_apis.search.models.terms.vocab import (
     SCHEMA_VERSION,
     DeclinedReason,
@@ -76,6 +81,15 @@ class PartSourceYears(StrictModel):
 
     first: int = Field(description="the first year it holds within the question's window")
     last: int = Field(description="the last year it holds within the question's window")
+
+
+_WIRE_IDENTITY: TypeAdapter[BaseIdentity] = TypeAdapter(WireIdentity)
+
+ROW_IDENTITY = "row_identity"
+"""The serialisation context key under which a dumped `PartSource` carries its `identity`."""
+
+ROW_IDENTITY_CONTEXT = {ROW_IDENTITY: True}
+"""The serialisation context that dumps each source row's `identity` (`PartSource.identity`)."""
 
 
 class PartSource(StrictModel):
@@ -208,6 +222,30 @@ class PartSource(StrictModel):
             "part's spec_id has no entry of its own"
         ),
     )
+    identity: SkipJsonSchema[WireIdentity | None] = Field(
+        default=None,
+        exclude=True,
+        description=(
+            "the identity this part posts from this source, the one `request` posts for it, "
+            "set on every offered row, including a row of a part with no words, which posts "
+            "no request. Only the engine sets it, and a dump carries it only under the "
+            "`ROW_IDENTITY_CONTEXT` serialisation context"
+        ),
+    )
+
+    @model_serializer(mode="wrap")
+    def _serialize(self, handler: SerializerFunctionWrapHandler, info: SerializationInfo):
+        # Unannotated on purpose: pydantic publishes a wrap serialiser's return annotation as
+        # the model's serialisation schema. The v1 wire leaves `identity` out; a caller that
+        # reads rows of a part with no words passes `ROW_IDENTITY_CONTEXT` to see it.
+        data = handler(self)
+        if self.identity is not None and info.context and info.context.get(ROW_IDENTITY):
+            data["identity"] = _WIRE_IDENTITY.dump_python(
+                self.identity,
+                mode="json" if info.mode_is_json() else "python",
+                exclude_none=info.exclude_none,
+            )
+        return data
 
 
 class _PartBase(StrictModel):

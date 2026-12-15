@@ -27,7 +27,11 @@ from urllib.parse import quote
 
 import dfo_apis.search.runtime.config as config
 from dfo_apis.search.models.doors.request import ParsedEntity, ParsedInput, SourceMention
-from dfo_apis.search.models.doors.response import RESOLVE_RESPONSE_ADAPTER, ResolveResponse
+from dfo_apis.search.models.doors.response import (
+    RESOLVE_RESPONSE_ADAPTER,
+    ROW_IDENTITY_CONTEXT,
+    ResolveResponse,
+)
 from dfo_apis.v2 import contract
 from dfo_apis.v2.answer import edits, request_map
 from dfo_apis.v2.answer.candidates import (
@@ -103,7 +107,9 @@ def project(response: ResolveResponse | Expanded, *, context: ProjectionContext)
     readings: Mapping[int, PartReadings] = {}
     if isinstance(response, Expanded):
         response, readings = response.response, response.readings
-    wire = RESOLVE_RESPONSE_ADAPTER.dump_python(response, mode="json", exclude_none=True)
+    wire = RESOLVE_RESPONSE_ADAPTER.dump_python(
+        response, mode="json", exclude_none=True, context=ROW_IDENTITY_CONTEXT
+    )
     echo = wire.get("query_echo") or {}
     parts_v1 = wire.get("parts") or []
     question = (
@@ -1213,15 +1219,18 @@ def _source_alternative(
     index: int, source: Mapping[str, Any], base_id: str | None, base: dict | None
 ) -> dict:
     """A source of the part as a `scope` alternative on the `source` axis. Its edit is the
-    difference between the part's definition and the identity the source's request posts
-    for this part: the request has one entry per part of the answer, in part order."""
+    difference between the part's definition and the row's identity (`PartSource.identity`),
+    which a row of a part with no words, such as a described dataset, carries with no
+    request. A row read back from a stored v1 response has no identity, and its request's
+    entry for this part posts it: the request has one entry per part, in part order."""
     current = bool(source.get("current"))
     edit = None
-    request = source.get("request") or {}
-    entries = request.get("entries") or []
-    entry = entries[index] if index < len(entries) else {}
-    if base_id and not current and entry.get("identity"):
-        edit = edits.edit_between(base_id, base, edits.public_of(entry["identity"]))
+    identity = source.get("identity")
+    if identity is None:
+        entries = (source.get("request") or {}).get("entries") or []
+        identity = (entries[index] if index < len(entries) else {}).get("identity")
+    if base_id and not current and identity:
+        edit = edits.edit_between(base_id, base, edits.public_of(identity))
     key = source.get("key")
     return _compact(
         {"relation": "scope", "axis": "source", "label": source.get("label")}
