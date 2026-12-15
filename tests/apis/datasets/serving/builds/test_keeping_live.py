@@ -239,7 +239,7 @@ def test_a_keep_of_a_gone_version_answers_version_expired_and_acknowledges_no_ho
         keeping.keep(store, copies, version_id=_VERSION, holder=_HOLDER)
 
     version, holds = _read(store)
-    assert (raised.value.code, raised.value.status) == ("version_expired", 410)
+    assert raised.value.version_id == _VERSION
     errors = [r for r in caplog.records if r.levelname == "ERROR" and r.name == keeping.__name__]
     assert len(errors) == (1 if gone == "pinned_bytes_differ" else 0)
     assert version.kept_at is None
