@@ -36,6 +36,7 @@ import sys
 import time
 import zipfile
 from collections.abc import Callable, Mapping
+from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from typing import Any
 
@@ -342,6 +343,9 @@ def check_expiry(client: httpx.Client, spec: str, version: str) -> list[str]:
     _, gone_data = read_data(client, spec, version, "csv", expect=410)
     if gone["code"] != "version_expired" or gone_data["code"] != "version_expired":
         raise SmokeFailure(f"expired {version} answered {gone} and {gone_data}")
+    # `built_at` is served to the second, so the rebuild starts in a later second than the build.
+    built = datetime.fromisoformat(built_at.replace("Z", "+00:00"))
+    time.sleep(max(0.0, (built + timedelta(seconds=1) - datetime.now(UTC)).total_seconds()))
     _, rebuilt = create_version(client, spec, expect=201, rebuild=version)
     if rebuilt["id"] != version or rebuilt["built_at"] <= built_at:
         raise SmokeFailure(
