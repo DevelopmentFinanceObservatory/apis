@@ -66,7 +66,7 @@ from dfo_apis.datasets.admission.admission import (
     refuse_async_over_ceiling,
     sync_estimate,
 )
-from dfo_apis.datasets.admission.ledger import rss_bytes
+from dfo_apis.datasets.admission.ledger import ByteLedger, rss_bytes
 from dfo_apis.datasets.frames.party_totals import (
     YEARS_DIMENSION,
     cut_frame,
@@ -284,7 +284,9 @@ def build_and_publish(
     with (
         bounded_materialise_slot(
             deps.materialise_ledger,
-            charge=build_charge(stored, rows=estimate.rows, deps=deps),
+            charge=build_charge(
+                stored, rows=estimate.rows, deps=deps, ledger=deps.materialise_ledger
+            ),
             wait_seconds=deps.settings.materialise_wait_seconds,
             deadline=deps.deadline,
         ),
@@ -329,10 +331,13 @@ def build_and_publish(
     )
 
 
-def build_charge(stored: StoredDefinition, *, rows: int, deps: DefinitionDeps) -> pricing.Price:
+def build_charge(
+    stored: StoredDefinition, *, rows: int, deps: DefinitionDeps, ledger: ByteLedger | None
+) -> pricing.Price:
     """The bytes a build of `stored`, estimated at `rows`, reserves: the build charge, or for a
     definition that leaves party totals out, the cut's price by its rows
-    (`pricing.party_totals_cut_build`).
+    (`pricing.party_totals_cut_build`), checked against the class cap of `ledger`, the ledger
+    of the process the build runs in.
 
     Raises:
         CapacityOverCeiling: a cut past the ledger's class cap, refused before the build
@@ -342,7 +347,7 @@ def build_charge(stored: StoredDefinition, *, rows: int, deps: DefinitionDeps) -
         return pricing.party_totals_cut_build(
             deps.settings.materialise_build_charge_bytes,
             rows=rows,
-            ledger=deps.materialise_ledger,
+            ledger=ledger,
         )
     return pricing.build(deps.settings.materialise_build_charge_bytes)
 

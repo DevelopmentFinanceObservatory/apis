@@ -26,18 +26,21 @@
 3. The cost of the dataset's whole tree (`v2_jobs.tree_estimate`), read under the request
    scope's release and catalogue as the build reads it (`v2_jobs.resolve_build_requests`): a
    base dataset's `admission.sync_estimate`, a derived dataset's the sum over its followed and
-   fixed inputs. A version 2 definition the build core cannot read answers
+   fixed inputs, or for a rebuild over the input versions the named version recorded, as the
+   worker's recheck counts them. A version 2 definition the build core cannot read answers
    `422 requested_option_unavailable` (`engine_query.DefinitionNotBuildable`). The limits of
    the caller's tier (`v2_jobs.limit_problem`) refuse it next: over `CEILING_ROWS` or
    `CEILING_REQUESTS` `422 too_many_rows` for every caller, then an anonymous caller over
    `ANONYMOUS_ROWS` or `ANONYMOUS_REQUESTS` `401 unauthenticated`. An anonymous caller asking
-   `priority=background` answers `401 unauthenticated`. A base definition that leaves party
-   totals out answers the `422 too_many_rows` its build would fail with when the cut's price
-   passes the caller's class cap (`build.build_charge`). Every check comes before the request
+   `priority=background` answers `401 unauthenticated`. Every check comes before the request
    joins a job.
 4. Under the synchronous budget (`within_sync_budget`), with every row of the tree counted, and
    in the foreground, the build runs inline when this instance has a slot for the caller
-   (`InlineSlots`). Any other signed-in or first-party caller's build goes to the worker. An
+   (`InlineSlots`). A base definition that leaves party totals out then answers the
+   `422 too_many_rows` its build would fail with when the cut's price passes the caller's class
+   cap (`build.build_charge`) in the ledger of the process the build runs in: this process's
+   for an inline build, and for any other a one-holder ledger of the worker's
+   `single_holder_bytes`, read from the settings. Any other signed-in or first-party caller's build goes to the worker. An
    anonymous caller never inserts a worker job: with no slot, or past the budget, it joins the
    key's live job (`LiveJobStore.join_live`), raising a queued background build to the
    foreground as any join does, and with none answers `503 capacity_exhausted` when the build
@@ -45,9 +48,9 @@
 5. The job of the join key (`LiveJobStore.create_or_join`): the dataset, the mode (`latest`, or
    `rebuild:` the named `cv_`) and the build-rule revision. A request that would insert a worker
    job answers `429 rate_limited` once the caller has `CALLER_QUEUED_MAX` queued jobs, and one
-   that joins a live job is never refused by that cap. A new job stores the caller's tier in its
-   `options`, which the worker's recheck reads (`v2_jobs.admitted_tier`). A new inline job
-   starts its build in
+   that joins a live job is never refused by that cap. A job stores no tier: callers of every
+   tier share it, and the worker's recheck holds it to the limits of every caller alone. A new
+   inline job starts its build in
    a thread, under a copy of the request's context with the release and catalogue bound, as the
    worker binds them (`doors.worker.v2_jobs.run_build_job`, which writes progress under
    `JobProgress.writing`). The thread's reads and every upload and copy it makes stop at a work
@@ -73,6 +76,7 @@ from dataclasses import dataclass, replace
 from typing import Literal
 
 from dfo_apis.datasets.admission.admission import within_sync_budget
+from dfo_apis.datasets.admission.ledger import ByteLedger
 from dfo_apis.datasets.analysis.builds.build import derived_definition
 from dfo_apis.datasets.doors.minting.definition import classify_definition_exception
 from dfo_apis.datasets.doors.worker.v2_jobs import (
@@ -168,10 +172,13 @@ def refusal_problem(exc: BaseException) -> ProblemError:
     return stored_problem(job_problem(spec))
 
 
-def _estimate(runtime: DatasetsRuntime, dataset_id: str) -> TreeEstimate:
+def _estimate(runtime: DatasetsRuntime, dataset_id: str, recorded: Version | None) -> TreeEstimate:
     """The cost of the dataset's whole tree, read as the build reads it
-    (`v2_jobs.tree_estimate`). Runs under the request scope."""
-    return tree_estimate(dataset_id, deps=runtime.definition_deps(), store=runtime.store)
+    (`v2_jobs.tree_estimate`), for a rebuild of `recorded` over the inputs it recorded. Runs
+    under the request scope."""
+    return tree_estimate(
+        dataset_id, deps=runtime.definition_deps(), store=runtime.store, recorded=recorded
+    )
 
 
 def admit(estimate: Estimate, *, caller: V2Caller, priority: Priority) -> None:
@@ -183,18 +190,30 @@ def admit(estimate: Estimate, *, caller: V2Caller, priority: Priority) -> None:
         raise ProblemError("unauthenticated", detail="A background build needs a signed-in caller.")
 
 
-def _refuse_cut_over_cap(runtime: DatasetsRuntime, dataset_id: str, *, rows: int) -> None:
-    """Price a base definition's build as the build reserves it (`build.build_charge`), so a
-    cut of party totals past the caller's class cap is refused before any job exists. Runs
-    under the request scope.
+def _refuse_cut_over_cap(
+    runtime: DatasetsRuntime, dataset_id: str, *, rows: int, inline: bool
+) -> None:
+    """Price a base definition's build as the build reserves it (`build.build_charge`), against
+    this process's ledger for an `inline` build and the worker's one-holder ledger otherwise,
+    so a cut of party totals past the caller's class cap is refused before any job exists.
+    Runs under the request scope.
 
     Raises:
-        CapacityOverCeiling: as `build_charge`.
+        ProblemError: the `422 too_many_rows` of a cut past the cap (`refusal_problem`).
     """
     deps = runtime.definition_deps()
     stored = deps.spec_reader.read_definition(dataset_id)
-    if stored is not None and derived_definition(stored) is None:
-        build_charge(stored, rows=rows, deps=deps)
+    if stored is None or derived_definition(stored) is not None:
+        return
+    ledger = (
+        deps.materialise_ledger
+        if inline
+        else ByteLedger.single(runtime.settings.single_holder_bytes)
+    )
+    try:
+        build_charge(stored, rows=rows, deps=deps, ledger=ledger)
+    except Exception as exc:
+        raise refusal_problem(exc) from exc
 
 
 def _start_inline(runtime: DatasetsRuntime, job: Job) -> None:
@@ -209,9 +228,16 @@ def _start_inline(runtime: DatasetsRuntime, job: Job) -> None:
         services = runtime.build_services
         try:
             run_build_job(
+                inline=True,
                 job=job,
                 job_store=runtime.job_store,
-                deps=replace(runtime.definition_deps(), deadline=deadline, work_deadline=deadline),
+                # The attempt's recheck reads the synchronous budget route 8 admitted it by.
+                deps=replace(
+                    runtime.definition_deps(),
+                    deadline=deadline,
+                    work_deadline=deadline,
+                    settings=runtime.settings,
+                ),
                 services=replace(
                     services,
                     objects=DeadlineObjects(services.objects, deadline=deadline),
@@ -245,10 +271,11 @@ def _job_for(
         sync_budget_requests=runtime.settings.sync_budget_requests,
     )
     slot = budget and priority == "foreground" and runtime.slots.try_acquire(caller.tier)
-    if caller.anonymous and not slot:
-        return _joined_only(runtime, dataset_id=dataset_id, mode=mode, budget=budget)
     inline = slot
     try:
+        _refuse_cut_over_cap(runtime, dataset_id, rows=cost.estimate.rows, inline=inline)
+        if caller.anonymous and not inline:
+            return _joined_only(runtime, dataset_id=dataset_id, mode=mode, budget=budget)
         try:
             job, inserted = runtime.job_store.create_or_join(
                 kind="build",
@@ -259,7 +286,6 @@ def _job_for(
                 inline=inline,
                 priority=priority,
                 caller=caller.key,
-                options={"tier": caller.tier.value},
             )
         except OperationBacklogFull:
             raise ProblemError(
@@ -323,14 +349,14 @@ def _admitted_job(
     *,
     dataset_id: str,
     mode: str,
+    recorded: Version | None,
     caller: V2Caller,
     priority: Priority,
 ) -> Job:
     with runtime.request_scope():
         try:
-            cost = _estimate(runtime, dataset_id)
+            cost = _estimate(runtime, dataset_id, recorded)
             admit(cost.estimate, caller=caller, priority=priority)
-            _refuse_cut_over_cap(runtime, dataset_id, rows=cost.estimate.rows)
         except ProblemError:
             raise
         except Exception as exc:
@@ -540,6 +566,7 @@ async def request_version(
         # A rebuild builds under the dataset the named version's row records.
         dataset_id=dataset_id if state is None else state.dataset_id,
         mode=mode,
+        recorded=state,
         caller=caller,
         priority=priority,
     )

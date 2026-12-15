@@ -30,9 +30,15 @@ and one that moved the head of a dataset that live share slots keep a version of
 its pass job too.
 
 A derived dataset's build (`analysis.builds.build.build_derived`) first checks its cost: each
-attempt recomputes `tree_estimate` and refuses it under the limits of the tier route 8 admitted
-the job at (`admitted_tier`, stored in the job's `options`) by `limit_problem`, failing the job
-with the problem route 8 would answer and starting no input build. A job resumed while it waits
+attempt recomputes the cost of its whole tree (`tree_estimate`, from the inputs a
+`rebuild:cv_...` job's named version recorded) and checks it against the limits that hold for
+every caller, starting no input build when it fails them. Over the contract's ceiling
+(`ceiling_problem`) fails the job with `422 too_many_rows`. An inline attempt, one route 8
+started in its own process (`run_build_job`'s `inline`), past the synchronous budget or with a
+row of its tree uncounted fails it with a retryable `503 service_unavailable`
+(`OVER_SYNC_BUDGET`), so each caller comes back through route 8 and is admitted, or refused,
+under its own tier. A job holds no tier: callers of different tiers share it, and each is
+checked against the tier limits at route 8 alone. A job resumed while it waits
 on an input's job (`waiting_on`) reads that job first: a failed one fails the job with its
 problem, a live one defers the job again, and any other outcome lets the attempt go on. The
 build then takes the version of every input (`input_versions`). A fixed input is its version,
@@ -46,7 +52,7 @@ version has not expired, else the version a build of it returns. Each input buil
 input's `build` job (`LiveJobStore.create_or_join`): a new one runs here, inside the
 derived job's slot. When the input's job is live in another caller's hands, the derived job
 goes back on the queue waiting on that job (`LiveJobStore.defer`), using no attempt, and frees
-its slot. An input build runs under the derived job's admitted tier. The input job's finish
+its slot. The input job's finish
 dispatches it (`dispatch.dispatch_waiters`), and its next attempt reads the input's outcome. The `recover` task's re-dispatch of a queued job stays the
 fallback. A failed input build fails the derived job with the input's problem. The job records the input versions (`LiveJobStore.record_inputs`)
 before it computes. A `rebuild:cv_...` job reads the inputs, the latest period and the
@@ -88,7 +94,11 @@ from dataclasses import dataclass
 from typing import Any, BinaryIO, Protocol
 
 from dfo_apis.datasets.admission import pricing
-from dfo_apis.datasets.admission.admission import bounded_materialise_slot, sync_estimate
+from dfo_apis.datasets.admission.admission import (
+    bounded_materialise_slot,
+    sync_estimate,
+    within_sync_budget,
+)
 from dfo_apis.datasets.admission.ledger import CapacityOverCeiling
 from dfo_apis.datasets.analysis.builds.build import (
     InputUnreadable,
@@ -186,7 +196,18 @@ ANONYMOUS_ROWS = 100_000
 ANONYMOUS_REQUESTS = 40
 
 ANONYMOUS_TIER = "anonymous"
-"""The `options["tier"]` of a build route 8 admitted for an anonymous caller."""
+"""The tier (`V2Caller.tier`) of an anonymous caller, whom `limit_problem` holds to
+`ANONYMOUS_ROWS` and `ANONYMOUS_REQUESTS`."""
+
+# The problem an inline derived attempt past the synchronous budget fails with: each caller
+# retries through route 8, which sends the build to the worker or refuses it.
+OVER_SYNC_BUDGET: Mapping[str, object] = {
+    "status": 503,
+    "code": "service_unavailable",
+    "action": "retry",
+    "detail": "The build grew past what runs while you wait. Ask again to queue it.",
+    "retry_after": 1,
+}
 
 
 @dataclass(frozen=True)
@@ -198,19 +219,10 @@ class TreeEstimate:
     uncounted: bool = False
 
 
-def admitted_tier(job: Job) -> str | None:
-    """The limit tier route 8 admitted `job` under (`options["tier"]`), `None` when it stored
-    none, as for a job inserted by another path."""
-    tier = job.options.get("tier")
-    return tier if isinstance(tier, str) else None
-
-
-def limit_problem(estimate: Estimate, *, tier: str | None) -> Mapping[str, object] | None:
-    """The problem a build of `estimate` is refused with under `tier`'s limits, or `None`
-    within them: over `CEILING_ROWS` or `CEILING_REQUESTS`, `422 too_many_rows` for every
-    tier; then for the anonymous tier, over `ANONYMOUS_ROWS` or `ANONYMOUS_REQUESTS`,
-    `401 unauthenticated` naming `POST /v2/datasets`, where a caller stores a narrower
-    definition. Route 8 and the worker's recheck both refuse by it."""
+def ceiling_problem(estimate: Estimate) -> Mapping[str, object] | None:
+    """The `422 too_many_rows` a build of `estimate` over `CEILING_ROWS` or `CEILING_REQUESTS`
+    is refused with for every caller, or `None` within them. Route 8 (`limit_problem`) and the
+    worker's recheck both refuse by it."""
     if estimate.rows > CEILING_ROWS or estimate.requests > CEILING_REQUESTS:
         return {
             "status": 422,
@@ -222,6 +234,16 @@ def limit_problem(estimate: Estimate, *, tier: str | None) -> Mapping[str, objec
                 "build may read. Ask for fewer places, years or members."
             ),
         }
+    return None
+
+
+def limit_problem(estimate: Estimate, *, tier: str) -> Mapping[str, object] | None:
+    """The problem route 8 refuses a build of `estimate` with under the caller's `tier`, or
+    `None` within its limits: `ceiling_problem` for every tier, then for `ANONYMOUS_TIER`,
+    over `ANONYMOUS_ROWS` or `ANONYMOUS_REQUESTS`, `401 unauthenticated` naming
+    `POST /v2/datasets`, where a caller stores a narrower definition."""
+    if (refused := ceiling_problem(estimate)) is not None:
+        return refused
     if tier == ANONYMOUS_TIER and (
         estimate.rows > ANONYMOUS_ROWS or estimate.requests > ANONYMOUS_REQUESTS
     ):
@@ -299,19 +321,25 @@ def _retry_after(headers: Mapping[str, str] | None) -> int | None:
 
 
 def run_build_job(
-    *, job: Job, job_store: JobStore, deps: DefinitionDeps, services: BuildServices
+    *,
+    job: Job,
+    job_store: JobStore,
+    deps: DefinitionDeps,
+    services: BuildServices,
+    inline: bool = False,
 ) -> None:
     """Builds and publishes the version a claimed `build` job asks for, as the module
     docstring describes, then hands the jobs that wait on it to `BuildServices.dispatch` once
-    it has finished (`_dispatch_waiters`)."""
+    it has finished (`_dispatch_waiters`). `inline` says route 8 runs the attempt in its own
+    process, where a derived build past the synchronous budget does not run."""
     try:
-        _run_build(job=job, job_store=job_store, deps=deps, services=services)
+        _run_build(job=job, job_store=job_store, deps=deps, services=services, inline=inline)
     finally:
         _dispatch_waiters(job.id, job_store=job_store, services=services)
 
 
 def _run_build(
-    *, job: Job, job_store: JobStore, deps: DefinitionDeps, services: BuildServices
+    *, job: Job, job_store: JobStore, deps: DefinitionDeps, services: BuildServices, inline: bool
 ) -> None:
     recorded: v2_versions.Version | None = None
     repairable = False
@@ -339,6 +367,7 @@ def _run_build(
                     services=services,
                     progress=progress,
                     lost=lost,
+                    inline=inline,
                 )
                 if outcome is None:
                     return
@@ -462,6 +491,7 @@ def _derived_outcome(
     services: BuildServices,
     progress: JobProgress,
     lost: Mapping[FileFormat, v2_versions.RecordedFile] | None,
+    inline: bool,
 ) -> Publication | None:
     """Check the tree's cost and the job it waited on, take the input versions, record them
     on the job and build the derived version, as the module docstring describes, repairing the
@@ -470,13 +500,13 @@ def _derived_outcome(
         job, job_store=job_store, services=services
     ):
         return None
-    inputs = (
-        definition["inputs"]
-        if recorded is None
-        else {name: {"version": cv} for name, cv in recorded.inputs.items()}
+    cost = _inputs_estimate(
+        _estimated_inputs(definition, recorded), deps=deps, store=services.store
     )
-    cost = _inputs_estimate(inputs, deps=deps, store=services.store)
-    if (refused := limit_problem(cost.estimate, tier=admitted_tier(job))) is not None:
+    refused = ceiling_problem(cost.estimate)
+    if refused is None and inline and not _within_sync_budget(cost, deps=deps):
+        refused = OVER_SYNC_BUDGET
+    if refused is not None:
         job_store.fail(job.id, attempt=job.attempt_count, problem=refused)
         return None
     try:
@@ -514,6 +544,26 @@ def _derived_outcome(
             raise
         job_store.fail(job.id, attempt=job.attempt_count, problem=withdrawn)
         return None
+
+
+def _within_sync_budget(cost: TreeEstimate, *, deps: DefinitionDeps) -> bool:
+    """Whether a tree of `cost` runs inline: every row counted and within the synchronous
+    budget of the settings the run reads."""
+    return not cost.uncounted and within_sync_budget(
+        cost.estimate,
+        sync_budget_rows=deps.settings.sync_budget_rows,
+        sync_budget_requests=deps.settings.sync_budget_requests,
+    )
+
+
+def _estimated_inputs(
+    definition: Mapping[str, Any], recorded: v2_versions.Version | None
+) -> Mapping[str, Any]:
+    """The inputs a derived build's cost is counted over: the definition's, or for a
+    `rebuild:cv_...` job each input version `recorded` names, as a fixed input."""
+    if recorded is None:
+        return definition["inputs"]
+    return {name: {"version": cv} for name, cv in recorded.inputs.items()}
 
 
 def _waited_job_settled(job: Job, *, job_store: JobStore, services: BuildServices) -> bool:
@@ -711,7 +761,7 @@ def _input_build(
     services: BuildServices,
 ) -> str:
     """The `cv_` the build of `dataset_id` in `mode` returns. A job this call inserts runs here,
-    in the derived job's slot, under the derived job's admitted tier.
+    in the derived job's slot.
 
     Raises:
         InputBuildFailed: The build failed.
@@ -727,7 +777,6 @@ def _input_build(
         inline=True,
         priority=job.priority,
         caller=job.caller,
-        options=job.options,
     )
     if inserted and input_job.state == "running":
         run_build_job(job=input_job, job_store=job_store, deps=deps, services=services)
@@ -745,9 +794,17 @@ def _input_build(
     raise InputBuilding(current.id)
 
 
-def tree_estimate(dataset_id: str, *, deps: DefinitionDeps, store: DatasetStore) -> TreeEstimate:
+def tree_estimate(
+    dataset_id: str,
+    *,
+    deps: DefinitionDeps,
+    store: DatasetStore,
+    recorded: v2_versions.Version | None = None,
+) -> TreeEstimate:
     """The cost route 8 admits a build of `dataset_id` by, as the module docstring describes.
-    Runs under the request scope or the worker's bound release.
+    For a rebuild of `recorded`, a derived dataset's cost is counted over the input versions
+    `recorded` names, as the worker's recheck counts it. Runs under the request scope or the
+    worker's bound release.
 
     Raises:
         As `resolve_build_requests`.
@@ -764,7 +821,7 @@ def tree_estimate(dataset_id: str, *, deps: DefinitionDeps, store: DatasetStore)
                 composite=identity_composite(query.identity, code_index=deps.code_index),
             )
         )
-    return _inputs_estimate(derived["inputs"], deps=deps, store=store)
+    return _inputs_estimate(_estimated_inputs(derived, recorded), deps=deps, store=store)
 
 
 def _inputs_estimate(
@@ -1103,11 +1160,12 @@ __all__ = [
     "CEILING_ROWS",
     "FILE_VERSION_GONE",
     "JOB_RUNNERS",
+    "OVER_SYNC_BUDGET",
     "REBUILD_MODE_PREFIX",
     "VERSION_GONE",
     "JobRunner",
     "TreeEstimate",
-    "admitted_tier",
+    "ceiling_problem",
     "job_problem",
     "licence_problem",
     "limit_problem",
