@@ -218,20 +218,149 @@ async def run(bank, client, requests, **kwargs):
                 payload = canonical([value, tail])
             else:
                 assert payload == expected[k]
-            answers[n, i, enabled, phase] = payload
+            answers[j if burst else n, i, enabled, phase] = payload
             return r
         finally:
             cv.reset(token)
 
     print(dm.__file__, flush=True)
+    burst = sys.argv[6:] == ["burst"]
+    if sys.argv[6:] == ["recovery"]:
+        from dfo_apis.stores.database.answer_memo import purge
+
+        # Use a dedicated fresh cluster. Refuse a socket outside the scratch directory.
+        if (
+            sock.parent.resolve() != out.parent.resolve()
+            or not (sock.parent / "db" / "PG_VERSION").exists()
+        ):
+            raise ValueError("use a disposable local cluster under the output directory")
+        with store._store.transaction() as tx:
+            directory = tx.fetch_one("SELECT current_setting('data_directory') AS path")
+            if Path(directory["path"]).resolve() != (sock.parent / "db").resolve():
+                raise RuntimeError("expected the disposable cluster under the socket directory")
+        assert size == 36
+        n = 1
+        enabled = True
+        ids = [3, 0, 1, 10, 2, 5]
+        read = store.candidates
+
+        async def fail(keys):
+            raise OSError("injected local outage")
+
+        with out.open("x") as f:
+            for scenario in ("same", "purged", "graph", "unknown"):
+                generation = uuid.uuid4().hex
+                cache = ResponseCache()
+                cache.durable = dm.Memo(store)
+                model = BankModel(bank)
+                model._memo = build_memo()
+                model.extraction_store = build_extraction_store("memory")
+                SEARCH_DEPS_SLOT.set(
+                    app,
+                    replace(deps, llm=model, response_cache=cache, part_memo=PartMemo()),
+                )
+                if scenario != "unknown":
+                    phase = "prime"
+                    result = await one(8)
+                    assert result.get("memo_result") == "miss"
+                phase = "fault"
+                store.candidates = fail
+                try:
+                    failed = [await one(i) for i in ids]
+                finally:
+                    store.candidates = read
+                assert all(x["memo_result"] in ("fault", "backoff") for x in failed)
+                if scenario == "purged":
+                    await asyncio.to_thread(
+                        purge,
+                        store._store,
+                        question=requests[cases[ids[0]]]["input"]["query"],
+                        dataset=None,
+                    )
+                if scenario == "graph":
+                    generation = uuid.uuid4().hex
+                await asyncio.sleep(1.05)
+                phase = "recovered"
+                recovered = [await one(i) for i in ids]
+                if scenario == "same" and hasattr(cache.durable, "last_generation"):
+                    assert [r["calls"] == 0 for r in recovered] == [True, False] * 3
+                    assert cache.stats().hits == 3
+                for i, r in zip(ids, recovered, strict=True):
+                    assert answers[n, i, enabled, "fault"] == answers[n, i, enabled, "recovered"]
+                    assert r["memo_result"] == "miss" and not r["reading_hits"]
+                    if scenario != "same":
+                        assert r["calls"] > 0
+                print(
+                    scenario,
+                    [x["calls"] for x in failed],
+                    [x["calls"] for x in recovered],
+                    flush=True,
+                )
+                print(
+                    json.dumps({"scenario": scenario, "failed": failed, "recovered": recovered}),
+                    file=f,
+                )
+        bank.check()
+        store._store = None
+        await store.aclose()
+        pool.close_all()
+        raise Done
+    if sys.argv[6:] and not burst:
+        raise ValueError("unknown scenario")
+    if burst:
+        assert size == 36
+        import gc
+
+        gc_times = []
+
+        def record_gc(phase, info):
+            if info["generation"] == 2:
+                gc_times.append((phase, now()))
+
+        gc.callbacks.append(record_gc)
+        transaction = store._transaction
+        marker = contextvars.ContextVar("read")
+
+        def worker(op, deadline):
+            row = marker.get(None)
+            if row is not None:
+                row["worker"] = now()
+            try:
+                return transaction(op, deadline)
+            except Exception as e:
+                if row is not None:
+                    row["error"] = type(e).__name__
+                raise
+            finally:
+                if row is not None:
+                    row["finish"] = now()
+
+        store._transaction = worker
+        orig_candidates = store.candidates
+
+        async def candidates(keys):
+            row = {"start": now()}
+            cv.get().setdefault("reads", []).append(row)
+            tok = marker.set(row)
+            try:
+                return await orig_candidates(keys)
+            finally:
+                row["resume"] = now()
+                marker.reset(tok)
+
+        store.candidates = candidates
+
     # Reverse the order of the arms for the second half of each workload.
     with out.open("x") as f:
-        for n in (1, 6):
-            for j in range(2):
-                ids = range(j * size // 2, (j + 1) * size // 2)
-                for enabled in [False, True] if j == 0 else [True, False]:
+        for n in (6,) if burst else (1, 6):
+            for j in range(3 if burst else 2):
+                ids = [11, 12, 13, 14, 0, 3] if burst else range(j * size // 2, (j + 1) * size // 2)
+                for enabled in [True, False] if j == 1 else [False, True]:
                     generation = uuid.uuid4().hex
-                    for phase in ("cold", "warm", "reset", "changed"):
+                    phases = (
+                        ("cold", "warm", "reset") if burst else ("cold", "warm", "reset", "changed")
+                    )
+                    for phase in phases:
                         if phase == "changed":
                             generation = uuid.uuid4().hex
                         if phase != "warm":
@@ -296,6 +425,9 @@ async def run(bank, client, requests, **kwargs):
                             file=f,
                             flush=True,
                         )
+    if burst:
+        gc.callbacks.remove(record_gc)
+        out.with_suffix(".frames").write_text(json.dumps(gc_times))
     diffs = [k for k, v in answers.items() if v != answers[k[0], k[1], False, "cold"]]
     print("answer mismatches", len(diffs), diffs[:10], flush=True)
     if diffs:
@@ -311,7 +443,7 @@ async def run(bank, client, requests, **kwargs):
         ]:
             print(line[:120])
     assert not diffs
-    assert len(answers) == size * 16
+    assert len(answers) == (108 if burst else size * 16)
     bank.check()
     store._store = None
     await store.aclose()

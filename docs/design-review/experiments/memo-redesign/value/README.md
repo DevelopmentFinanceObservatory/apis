@@ -4,6 +4,8 @@
 
 The strongest use case is a repeated API question that reaches an instance whose local caches are empty. The deployment decision also depends on the price every other request pays. Measure the two separately before renting v2.
 
+[Recovery follow-up](recovery.md) · The controlled outage trial reduced model calls on recovery from 37 to 19. One process pause still disrupted five reads in a six-question burst.
+
 ## Start with the week we actually have
 
 [The EU query](week.sql) joins the existing Search analytics and original resolve log lines on insert ID. It returns aggregates only. All 1,153 text requests on 7–13 December UTC joined. One first occurrence lacked timing and usage. The 727 parsed requests and 253 dataset resubmissions remain outside this analysis. No question text, caller IDs or per-request digests leave BigQuery.
