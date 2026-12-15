@@ -23,6 +23,7 @@ from dfo_apis.datasets.serving.operations.dispatch import (
 from dfo_apis.datasets.serving.operations.jobs import (
     BUILD_INTERRUPTED,
     INTERNAL_ERROR,
+    JOB_KINDS,
     JOB_LEASE_SECONDS,
     OOM_REPEAT_WINDOW,
     QUEUED_REDISPATCH_AFTER,
@@ -41,6 +42,7 @@ from dfo_apis.datasets.serving.operations.store import (
     fail_abandoned_operations,
 )
 from dfo_apis.datasets.serving.operations.task_client import FakeTaskClient, LiveTaskClient
+from dfo_apis.maintenance import upkeep
 from dfo_apis.stores.database import v2_versions as v2
 from dfo_apis.stores.database.pool import ConnectionPool
 from dfo_apis.stores.database.store import LiveDatasetStore
@@ -503,7 +505,10 @@ def test_v1_abandonment_reads_both_row_kinds_by_their_lease(store, jobs, clock):
 
     def sweep() -> int:
         return fail_abandoned_operations(
-            store=store, deadline=timedelta(seconds=_DEADLINE_SECONDS), now=clock
+            store=store,
+            deadline=timedelta(seconds=_DEADLINE_SECONDS),
+            kinds=JOB_KINDS,
+            now=clock,
         )
 
     # Past the v2 claim's first lease, inside its renewed one.
@@ -746,6 +751,36 @@ def test_a_store_leaves_every_job_of_a_kind_it_does_not_name(store, jobs, clock)
     # The control: a store that names both kinds recovers both.
     assert recover_jobs(job_store=jobs, task_client=tasks).dispatched == 2
     assert sorted(tasks.enqueued) == sorted([(pending.id, 0), (running.id, 1)])
+
+
+def test_the_age_sweep_leaves_a_pending_job_of_a_kind_it_does_not_name(store, clock):
+    """`run_age_operations` fails a pending job of a kind its image names once the operation
+    deadline passes, and leaves a pending job of a kind a later release added."""
+    # A later release widens the kind check, as 1008 did for `pass`.
+    admin = connect_live()
+    try:
+        admin.run("ALTER TABLE datasets.operation DROP CONSTRAINT operation_kind_check")
+        admin.commit()
+    finally:
+        admin.close()
+    with store.transaction() as tx:
+        known = insert_file_job(
+            tx, dataset=_DATASET, version_id="cv_" + "f" * 32, kind="xlsx", at=clock()
+        )
+        later = insert_file_job(
+            tx, dataset=_DATASET, version_id="cv_" + "e" * 32, kind="xlsx", at=clock()
+        )
+        assert known is not None and later is not None
+        tx.execute("UPDATE datasets.operation SET kind = 'later' WHERE id = %s", (later.id,))
+    clock.advance(_DEADLINE_SECONDS + 1)
+
+    upkeep.run_age_operations(store=store, deadline=timedelta(seconds=_DEADLINE_SECONDS), now=clock)
+
+    with store.transaction() as tx:
+        rows = tx.fetch_all(
+            "SELECT id, state FROM datasets.operation WHERE id = ANY(%s)", ([known.id, later.id],)
+        )
+    assert {row["id"]: row["state"] for row in rows} == {known.id: "failed", later.id: "pending"}
 
 
 @pytest.mark.parametrize(("memory", "counted"), [(0.85, 0), (0.86, 1)])

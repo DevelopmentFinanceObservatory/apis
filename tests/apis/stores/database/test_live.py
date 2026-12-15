@@ -60,6 +60,7 @@ from dfo_apis.datasets.render.renditions import CANONICAL_FRAME_RENDERING
 from dfo_apis.datasets.runtime.config import DatasetsBuildSettings, PublicSiteSettings
 from dfo_apis.datasets.serving.heads.kinds.spec_id import served_spec_id
 from dfo_apis.datasets.serving.heads.render_ahead import heads_read_since
+from dfo_apis.datasets.serving.operations.jobs import JOB_KINDS
 from dfo_apis.datasets.serving.operations.lease import LEASE_SECONDS
 from dfo_apis.datasets.serving.operations.store import (
     UNTRACKED_LEASE,
@@ -2921,13 +2922,15 @@ def test_operation_ageing_fails_abandoned_rows_and_deletes_terminal_ones(live_st
     later = t0 + timedelta(days=2)
     if clock == "injected":
         failed = fail_abandoned_operations(
-            store=live_store, deadline=timedelta(days=1), now=lambda: later
+            store=live_store, deadline=timedelta(days=1), kinds=JOB_KINDS, now=lambda: later
         )
         deleted = delete_terminal_operations(
             store=live_store, older_than=timedelta(hours=1), now=lambda: later + timedelta(hours=2)
         )
     else:
-        failed = fail_abandoned_operations(store=live_store, deadline=timedelta(days=1))
+        failed = fail_abandoned_operations(
+            store=live_store, deadline=timedelta(days=1), kinds=JOB_KINDS
+        )
         deleted = delete_terminal_operations(store=live_store, older_than=timedelta(0))
 
     assert failed >= 1 and deleted >= 1

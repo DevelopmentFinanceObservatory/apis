@@ -38,7 +38,7 @@ from dfo_apis.datasets.serving.builds.takedown import (
     unwithdrawn_revocations,
 )
 from dfo_apis.datasets.serving.operations.dispatch import RECOVER_JOBS_BATCH, recover_jobs
-from dfo_apis.datasets.serving.operations.jobs import KEEP_RETRY_AFTER, LiveJobStore
+from dfo_apis.datasets.serving.operations.jobs import JOB_KINDS, KEEP_RETRY_AFTER, LiveJobStore
 from dfo_apis.datasets.serving.operations.move_facts_sweep import FILE_READ_RETENTION
 from dfo_apis.datasets.serving.operations.store import (
     Clock,
@@ -347,7 +347,7 @@ def run_age_operations(
     A failed refusal or read delete is logged, its count emitted as `None` beside the others,
     and returned as one failure. Operations are judged on the database's clock, which `now`
     replaces in a test."""
-    failed = fail_abandoned_operations(store=store, deadline=deadline, now=now)
+    failed = fail_abandoned_operations(store=store, deadline=deadline, kinds=JOB_KINDS, now=now)
     deleted = delete_terminal_operations(store=store, older_than=WORKING_TIER_RETENTION, now=now)
     refusals: int | None = None
     try:
