@@ -416,7 +416,7 @@
     }
    ],
    "question": "dataset",
-   "sentence": "France's net disbursements (bilateral flows) to the 44 Least Developed Countries for official development assistance, 1960 to 2024. Current US dollars · OECD DAC2a.",
+   "sentence": "France's net disbursements (bilateral flows) to the 44 Least Developed Countries for official development assistance, 1960 to 2024. Current US dollars · OECD DAC2a. This shows net disbursements (bilateral flows), the closest measure the data holds. This shows the 44 Least Developed Countries, each on its own.",
    "status": "definite",
    "tokens": [
     {
@@ -510,6 +510,11 @@
      "kind": "text",
      "segment": "byline",
      "text": "."
+    },
+    {
+     "kind": "text",
+     "segment": "departure",
+     "text": " This shows net disbursements (bilateral flows), the closest measure the data holds. This shows the 44 Least Developed Countries, each on its own."
     }
    ],
    "warnings": [

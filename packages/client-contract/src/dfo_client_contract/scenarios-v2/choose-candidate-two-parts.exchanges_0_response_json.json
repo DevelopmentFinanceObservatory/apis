@@ -451,7 +451,7 @@
     }
    ],
    "question": "GDP",
-   "sentence": "GDP in the 48 countries in Sub-Saharan Africa, 2013 to 2022. Current US dollars · World Development Indicators.",
+   "sentence": "GDP in the 48 countries in Sub-Saharan Africa, 2013 to 2022. Current US dollars · World Development Indicators. The data holds no values for 1 of the 48 countries in Sub-Saharan Africa. You asked for sub-Saharan Africa. This shows the countries in it, each on its own.",
    "status": "definite",
    "tokens": [
     {
@@ -519,6 +519,11 @@
      "kind": "text",
      "segment": "byline",
      "text": "."
+    },
+    {
+     "kind": "text",
+     "segment": "departure",
+     "text": " The data holds no values for 1 of the 48 countries in Sub-Saharan Africa. You asked for sub-Saharan Africa. This shows the countries in it, each on its own."
     }
    ]
   }

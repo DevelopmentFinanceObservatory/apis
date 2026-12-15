@@ -107,7 +107,7 @@
    ],
    "partial": true,
    "question": "debt service",
-   "sentence": "Kenya's external debt service owed to all creditors, 1970 to 2025. Current US dollars · World Bank International Debt Statistics (IDS).",
+   "sentence": "Kenya's external debt service owed to all creditors, 1970 to 2025. Current US dollars · World Bank International Debt Statistics (IDS). You named Kenya without a direction. Only the data with Kenya as the debtor holds values, so this reads it as the debtor. Assumed: every creditor.",
    "status": "definite",
    "tokens": [
     {
@@ -188,6 +188,16 @@
      "kind": "text",
      "segment": "byline",
      "text": "."
+    },
+    {
+     "kind": "text",
+     "segment": "departure",
+     "text": " You named Kenya without a direction. Only the data with Kenya as the debtor holds values, so this reads it as the debtor."
+    },
+    {
+     "kind": "text",
+     "segment": "assumption",
+     "text": " Assumed: every creditor."
     }
    ]
   },

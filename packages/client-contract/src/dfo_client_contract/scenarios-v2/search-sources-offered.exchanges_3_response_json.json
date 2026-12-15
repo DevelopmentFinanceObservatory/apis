@@ -143,7 +143,7 @@
     }
    ],
    "question": "gross ODA",
-   "sentence": "Gross disbursements (bilateral flows) to Kenya from 126 providers and 1 unspecified provider for official development assistance, 1960 to 2024. Current US dollars · OECD DAC2a.",
+   "sentence": "Gross disbursements (bilateral flows) to Kenya from 126 providers and 1 unspecified provider for official development assistance, 1960 to 2024. Current US dollars · OECD DAC2a. Assumed: every provider.",
    "status": "definite",
    "tokens": [
     {
@@ -237,6 +237,11 @@
      "kind": "text",
      "segment": "byline",
      "text": "."
+    },
+    {
+     "kind": "text",
+     "segment": "assumption",
+     "text": " Assumed: every provider."
     }
    ],
    "warnings": [
@@ -423,7 +428,7 @@
     }
    ],
    "question": "net ODA",
-   "sentence": "Net disbursements (bilateral flows) to Ghana from official donors (DAC) for official development assistance, 1960 to 2024. Current US dollars · OECD DAC2a.",
+   "sentence": "Net disbursements (bilateral flows) to Ghana from official donors (DAC) for official development assistance, 1960 to 2024. Current US dollars · OECD DAC2a. No donor was named, so this shows official donors (DAC), the source's total for every official donor. Private donors are outside it. To list each donor, add \"for each donor\" to the question. You named Ghana without a direction. Only the data with Ghana as the recipient holds values, so this reads it as the recipient.",
    "status": "definite",
    "tokens": [
     {
@@ -518,6 +523,11 @@
      "kind": "text",
      "segment": "byline",
      "text": "."
+    },
+    {
+     "kind": "text",
+     "segment": "departure",
+     "text": " No donor was named, so this shows official donors (DAC), the source's total for every official donor. Private donors are outside it. To list each donor, add \"for each donor\" to the question. You named Ghana without a direction. Only the data with Ghana as the recipient holds values, so this reads it as the recipient."
     }
    ],
    "warnings": [

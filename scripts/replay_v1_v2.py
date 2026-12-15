@@ -228,6 +228,25 @@ def _contained(row: Mapping[str, str], v1: Mapping[str, Any], v2: Mapping[str, A
     return all(any(t in f for f in found) for t in _texts(v1, eq.envelope_paths(row)))
 
 
+_SPEC_SEGMENTS = frozenset({"heading", "byline", "coverage"})
+"""The segments of a part's sentence that its Spec's own sentence states."""
+
+
+def _spec_sentence(row: Mapping[str, str], v1: Mapping[str, Any], v2: Mapping[str, Any]) -> bool:
+    """The v2 part's sentence is the join of its tokens, and every v1 text at the row's paths
+    equals the join of its heading, byline and coverage tokens: the part's sentence is its
+    Spec's sentence followed by the part's departures and assumptions."""
+    parts = v2.get("parts") or []
+    if len(parts) != 1 or not parts[0].get("tokens"):
+        return False
+    tokens = parts[0]["tokens"]
+    if parts[0].get("sentence") != "".join(t.get("text") or "" for t in tokens):
+        return False
+    spec = "".join(t.get("text") or "" for t in tokens if t.get("segment") in _SPEC_SEGMENTS)
+    texts = _texts(v1, eq.envelope_paths(row))
+    return bool(texts) and all(text == spec for text in texts)
+
+
 def _in_detail(row: Mapping[str, str], v1: Mapping[str, Any], v2: Mapping[str, Any]) -> bool:
     """Every v1 text at the row's paths is part of the part's refusal detail."""
     details = _texts(v2, ["parts[].refusal.detail"])
@@ -900,6 +919,7 @@ def _problem_code(row: Mapping[str, str], v1: Mapping[str, Any], v2: Mapping[str
 CHECKS: dict[str, Callable[[Mapping[str, str], Mapping[str, Any], Mapping[str, Any]], bool]] = {
     "contained": _contained,
     "in_detail": _in_detail,
+    "spec_sentence": _spec_sentence,
     "capped": _capped,
     "axis_capped": _axis_capped,
     "tokens": _tokens,

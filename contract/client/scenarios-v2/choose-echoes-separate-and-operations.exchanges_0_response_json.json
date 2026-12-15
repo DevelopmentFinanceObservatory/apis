@@ -213,7 +213,7 @@
     }
    ],
    "question": "GDP",
-   "sentence": "GDP in the 19 Group of Twenty members in 2015. Current US dollars · World Development Indicators.",
+   "sentence": "GDP in the 19 Group of Twenty members in 2015. Current US dollars · World Development Indicators. You asked for G20. This shows its members, each on its own.",
    "status": "definite",
    "steps": [
     {
@@ -288,6 +288,11 @@
      "kind": "text",
      "segment": "byline",
      "text": "."
+    },
+    {
+     "kind": "text",
+     "segment": "departure",
+     "text": " You asked for G20. This shows its members, each on its own."
     }
    ]
   },

@@ -14,6 +14,7 @@ from typing import Any, get_args
 
 import pytest
 from dfo_spec_kit import identity
+from pydantic import ValidationError
 
 from dfo_apis.search.models.doors.request import ResolveRequest
 from dfo_apis.search.models.doors.response import (
@@ -40,6 +41,7 @@ from dfo_apis.v2.answer.projection import (
 from dfo_data_tools.indexes.code_index.model.shared import get_index
 from dfo_data_tools.materialise.rates.rate_tables import RateTableCache
 from scripts.consumer_equality import load_register, outcome
+from scripts.project_consumer_fixtures import is_envelope
 from scripts.replay_v1_v2 import judge, load_approved
 from scripts.sentence_golden import golden_parts
 from search.engine.events import ResponseEvent
@@ -1016,28 +1018,39 @@ def test_each_source_the_question_names_is_a_name_beside_the_served_one(
     }
 
 
-SCENARIO_V2_DIR = SCENARIO_DIR.parent / "scenarios-v2"
+def _recorded_responses() -> list[tuple[str, ResolveResponse]]:
+    """Every recorded answer: each response of the contract's client scenarios that
+    validates as a v1 answer, and the sentence panel."""
+    out: list[tuple[str, ResolveResponse]] = []
+    for path in sorted(SCENARIO_DIR.glob("*.json")):
+        for number, exchange in enumerate(json.loads(path.read_text())["exchanges"]):
+            body = (exchange.get("response") or {}).get("json")
+            if not isinstance(body, dict) or not is_envelope(body):
+                continue
+            try:
+                response = RESOLVE_RESPONSE_ADAPTER.validate_python(body)
+            except ValidationError:
+                continue
+            out.append((f"{path.stem}/{number}", response))
+    return [*out, *PANEL]
 
 
-def _recorded_projections() -> list[tuple[str, dict[str, Any]]]:
-    """Every recorded answer projected: the contract's client scenarios as
-    `project_consumer_fixtures.py` writes them, and the sentence panel."""
-    out = [
-        (path.stem, json.loads(path.read_text()))
-        for path in sorted(SCENARIO_V2_DIR.glob("*.exchanges_*.json"))
-    ]
-    out += [(case, project(response, context=CONTEXT)) for case, response in PANEL]
-    return out
+def _clause_texts(part: dict[str, Any], segment: str) -> str:
+    return "".join(t["text"] for t in part.get("tokens") or [] if t["segment"] == segment)
 
 
 def test_every_recorded_parts_tokens_are_its_sentence_and_its_names_hold_their_nodes() -> None:
-    """A part's token texts concatenate to its sentence, and every node a token holds is a
-    node of its names."""
-    projections = _recorded_projections()
-    tokened = 0
+    """Over every recorded answer projected now: a part's token texts concatenate to its
+    sentence, every node a token holds is a node of its names, a definite part's sentence
+    closes with its own departures and assumptions, and a lone definite part's sentence is
+    the v1 answer's sentence."""
+    recorded = _recorded_responses()
+    tokened = lone = 0
     broken = []
-    for case, answer in projections:
-        for part in answer.get("parts") or []:
+    for case, response in recorded:
+        answer = project(response, context=CONTEXT)
+        parts_v1 = response.parts if isinstance(response, Resolution) else []
+        for part_v1, part in zip(parts_v1, answer.get("parts") or [], strict=True):
             tokens = part.get("tokens") or []
             if not tokens:
                 continue
@@ -1047,10 +1060,81 @@ def test_every_recorded_parts_tokens_are_its_sentence_and_its_names_hold_their_n
                 "".join(t["text"] for t in tokens) != part.get("sentence")
                 or not {t["node"] for t in tokens if "node" in t} <= named
             ):
-                broken.append((case, part["index"]))
-    assert len(projections) > 250
-    assert tokened > 250
+                broken.append((case, part["index"], "join"))
+            if part_v1.status == "definite" and (
+                _clause_texts(part, "departure")
+                != "".join(f" {text}" for text in dict.fromkeys(d.text for d in part_v1.departures))
+                or not all(a.text in _clause_texts(part, "assumption") for a in part_v1.assumptions)
+            ):
+                broken.append((case, part["index"], "clauses"))
+        if len(parts_v1) == 1 and parts_v1[0].status == "definite" and response.rendered_sentence:
+            lone += 1
+            if answer["parts"][0].get("sentence") != response.rendered_sentence:
+                broken.append((case, 0, "lone"))
+    assert len(recorded) > 250
+    assert tokened > 200
+    assert lone > 100
     assert broken == []
+
+
+def _parts_of(name: str, exchange: int) -> tuple[Resolution, list[dict[str, Any]]]:
+    response = _scenario(name)[exchange]
+    assert isinstance(response, Resolution)
+    answer = project(response, context=CONTEXT)
+    assert schema_errors(answer) == []
+    return response, answer["parts"]
+
+
+def test_a_definite_parts_sentence_closes_with_its_departures() -> None:
+    response, (part,) = _parts_of("fetch-spec-group-narrowed", 0)
+    (part_v1,) = response.parts
+    assert len(part_v1.departures) == 3
+    departures = [t for t in part["tokens"] if t["segment"] == "departure"]
+    assert "".join(t["text"] for t in departures) == "".join(
+        f" {d.text}" for d in part_v1.departures
+    )
+    assert part["sentence"] == response.rendered_sentence
+    assert part["sentence"] == "".join(t["text"] for t in part["tokens"])
+
+
+def test_a_definite_parts_sentence_closes_with_its_assumptions_clause() -> None:
+    response, (part,) = _parts_of("fetch-spec-entity-dropped", 0)
+    (part_v1,) = response.parts
+    (assumption,) = part_v1.assumptions
+    assert part["tokens"][-1] == {
+        "kind": "text",
+        "text": f" Assumed: {assumption.text}.",
+        "segment": "assumption",
+    }
+    assert part["sentence"] == response.rendered_sentence
+
+
+def test_each_of_several_parts_states_its_own_clauses_and_not_its_siblings() -> None:
+    response, parts = _parts_of("choose-candidate-echoes-assumptions", 1)
+    assert [p.status for p in response.parts] == ["definite", "definite"]
+    for part_v1, part in zip(response.parts, parts, strict=True):
+        assumptions = [a.text for a in part_v1.assumptions]
+        clause = f" Assumed: {'; '.join(assumptions)}." if assumptions else ""
+        assert _clause_texts(part, "departure") == "".join(f" {d.text}" for d in part_v1.departures)
+        assert _clause_texts(part, "assumption") == clause
+        heading = "".join(t["text"] for t in part["tokens"] if t["segment"] != "departure")
+        assert heading.startswith(part_v1.spec.resolved.rendered_sentence)
+    assert parts[0]["sentence"] != parts[1]["sentence"]
+
+
+def test_a_part_whose_spec_states_no_plan_has_no_tokens_and_its_specs_sentence() -> None:
+    """Two definite parts whose answer plan joins them ("Germany's X and Y to Kenya") and
+    whose Specs state no plan: each part's sentence is its Spec's, never a stretch of the
+    joined plan with its connectors lost."""
+    (response,) = _scenario("search-sources-offered")[3:4]
+    wire = response.model_dump(mode="json", exclude_none=True)
+    assert wire["sentence_plan"]
+    for p in wire["parts"]:
+        del p["spec"]["resolved"]["sentence_plan"]
+    answer = project(Resolution.model_validate(wire), context=CONTEXT)
+    for p, part in zip(wire["parts"], answer["parts"], strict=True):
+        assert "tokens" not in part
+        assert part["sentence"] == p["spec"]["resolved"]["rendered_sentence"]
 
 
 @pytest.mark.parametrize("exact", [True, False])

@@ -141,6 +141,22 @@ def _axis(values: list[str], shown: list[str]) -> tuple[dict, dict]:
     return v1, {"parts": [{"open_axes": [axis]}]}
 
 
+def _spec_sentence(spec: str) -> tuple[dict, dict]:
+    """A definite part whose Spec states `spec` and whose v2 sentence states "GDP of Kenya."
+    closed by a departure and an assumptions clause."""
+    tokens = [
+        {"kind": "text", "text": "GDP of ", "segment": "heading"},
+        {"kind": "place", "text": "Kenya", "segment": "heading"},
+        {"kind": "text", "text": ".", "segment": "heading"},
+        {"kind": "text", "text": " Shown as members.", "segment": "departure"},
+        {"kind": "text", "text": " Assumed: every donor.", "segment": "assumption"},
+    ]
+    v1_part = {"status": "definite", "spec": {"resolved": {"rendered_sentence": spec}}}
+    sentence = "".join(t["text"] for t in tokens)
+    v2_part = {"index": 0, "status": "definite", "sentence": sentence, "tokens": tokens}
+    return {"kind": "resolution", "parts": [v1_part]}, {"parts": [v2_part]}
+
+
 def _terms(detail: str) -> tuple[dict, dict]:
     v1 = {"parts": [{"no_data": {"entity_terms": ["Atlantis"]}}]}
     return v1, {"parts": [{"refusal": {"detail": detail}}]}
@@ -281,6 +297,8 @@ def _heading_slot(*, in_tokens: bool) -> tuple[dict, dict]:
         ("axis_capped", "OpenAxisValueCount.value", _axis(["a", "b", "c"], ["b", "a", "c"]), False),
         ("in_detail", "NoData.entity_terms", _terms("No place matches Atlantis."), True),
         ("in_detail", "NoData.entity_terms", _terms("No place matches."), False),
+        ("spec_sentence", "ResolvedSpec.rendered_sentence", _spec_sentence("GDP of Kenya."), True),
+        ("spec_sentence", "ResolvedSpec.rendered_sentence", _spec_sentence("GDP of Ghana."), False),
         ("tokens", "SentenceToken.text", _two_parts(_REFUSED_IN_ITS_OWN_WORDS), True),
         ("tokens", "SentenceToken.text", _two_parts(_REFUSED_WITH_A_CUT_PERIOD), False),
         (
@@ -335,6 +353,8 @@ def _heading_slot(*, in_tokens: bool) -> tuple[dict, dict]:
         "axis-reordered",
         "term-in-detail",
         "term-missing",
+        "spec-sentence-heads-the-part",
+        "spec-sentence-another-heading",
         "tokens-refused-part-in-its-words",
         "tokens-refused-part-cuts-a-period",
         "tokens-leading-capital",

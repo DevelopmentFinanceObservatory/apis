@@ -28,6 +28,8 @@ from urllib.parse import quote
 import dfo_apis.search.runtime.config as config
 from dfo_apis.search.models.doors.request import ParsedEntity, ParsedInput, SourceMention
 from dfo_apis.search.models.doors.response import RESOLVE_RESPONSE_ADAPTER, ResolveResponse
+from dfo_apis.search.models.terms.grammar import SentenceToken
+from dfo_apis.search.render.parts.envelope import part_sentence_plan
 from dfo_apis.v2 import contract
 from dfo_apis.v2.answer import edits, request_map
 from dfo_apis.v2.answer.candidates import (
@@ -272,26 +274,17 @@ def _part(
     own_plan, own_sentence = p.get("sentence_plan"), p.get("rendered_sentence")
     if flagged:
         own_plan, own_sentence = None, None
-    plan = own_plan or res.get("sentence_plan")
-    if plan is None and top_plan:
-        # The answer's own words belong to every part, except a heading's connector between
-        # parts (" and "), which belongs to none.
-        plan = [
-            t
-            for t in top_plan
-            if t.get("part_index") == index
-            or (
-                t.get("part_index") is None
-                and (alone or t.get("segment") != "heading" or t.get("axis") or t.get("role"))
-            )
-        ]
+    plan = own_plan or _spec_plan(p, res, definite=p["status"] == "definite")
     out: dict[str, Any] = {"index": index, "status": status}
     _put(out, "question", p.get("variable_text"))
     if (status == "definite" or flagged) and base_id:
         out["dataset"] = dataset_ref(base_id)
-    _put(out, "sentence", own_sentence or res.get("rendered_sentence"))
     assumed = {a["binding_ref"] for a in p.get("assumptions") or []}
     tokens = _tokens(plan, assumed, res)
+    # The tokens are the sentence. A part with no sentence plan has no tokens, and its
+    # sentence is the engine's rendered words.
+    joined = "".join(t["text"] for t in tokens)
+    _put(out, "sentence", joined or own_sentence or res.get("rendered_sentence"))
     names = _sentence_names(plan, tokens, res)
     if status == "candidates":
         names += _asked_measure(index, top_plan, assumed, res, names)
@@ -353,6 +346,24 @@ def _part(
     if partial:
         out["partial"] = True
     return out
+
+
+def _spec_plan(
+    p: Mapping[str, Any], res: Mapping[str, Any], *, definite: bool
+) -> list[dict[str, Any]] | None:
+    """The sentence plan of the reading a part states: a definite part's own sentence, its
+    Spec's heading and byline closed by the part's departures and assumptions
+    (`part_sentence_plan`), else the reading's Spec plan as it stands. None when the Spec
+    states no plan."""
+    plan = res.get("sentence_plan")
+    if plan is None or not definite:
+        return plan
+    tokens = part_sentence_plan(
+        [SentenceToken.model_validate(t) for t in plan],
+        [d["text"] for d in p.get("departures") or []],
+        [a["text"] for a in p.get("assumptions") or []],
+    )
+    return [t.model_dump(mode="json", exclude_none=True) for t in tokens]
 
 
 def _tokens(

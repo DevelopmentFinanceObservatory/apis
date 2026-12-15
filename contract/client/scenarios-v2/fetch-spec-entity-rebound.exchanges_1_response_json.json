@@ -172,7 +172,7 @@
     }
    ],
    "question": "dataset",
-   "sentence": "France's gross ODA disbursements to Nigeria for basic health care, 2019 to 2021. Current US dollars · OECD Creditor Reporting System (CRS).",
+   "sentence": "France's gross ODA disbursements to Nigeria for basic health care, 2019 to 2021. Current US dollars · OECD Creditor Reporting System (CRS). This shows gross ODA disbursements, the closest measure the data holds.",
    "status": "definite",
    "tokens": [
     {
@@ -267,6 +267,11 @@
      "kind": "text",
      "segment": "byline",
      "text": "."
+    },
+    {
+     "kind": "text",
+     "segment": "departure",
+     "text": " This shows gross ODA disbursements, the closest measure the data holds."
     }
    ]
   }

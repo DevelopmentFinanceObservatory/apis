@@ -236,7 +236,7 @@
     }
    ],
    "question": "aid flows",
-   "sentence": "Net disbursements (bilateral flows) to Kenya from official donors (DAC) for official development assistance, 2013 to 2022. Current US dollars · OECD DAC2a.",
+   "sentence": "Net disbursements (bilateral flows) to Kenya from official donors (DAC) for official development assistance, 2013 to 2022. Current US dollars · OECD DAC2a. No donor was named, so this shows official donors (DAC), the source's total for every official donor. Private donors are outside it. To list each donor, add \"for each donor\" to the question. Assumed: official development assistance.",
    "status": "definite",
    "tokens": [
     {
@@ -331,6 +331,16 @@
      "kind": "text",
      "segment": "byline",
      "text": "."
+    },
+    {
+     "kind": "text",
+     "segment": "departure",
+     "text": " No donor was named, so this shows official donors (DAC), the source's total for every official donor. Private donors are outside it. To list each donor, add \"for each donor\" to the question."
+    },
+    {
+     "kind": "text",
+     "segment": "assumption",
+     "text": " Assumed: official development assistance."
     }
    ],
    "warnings": [

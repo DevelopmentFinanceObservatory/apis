@@ -98,7 +98,7 @@
     }
    ],
    "question": "mortality",
-   "sentence": "Kenya's deaths rate per 1,000 people, 2013 to 2022. World Development Indicators.",
+   "sentence": "Kenya's deaths rate per 1,000 people, 2013 to 2022. World Development Indicators. You asked for mortality. This shows deaths rate, the closest measure the data holds.",
    "status": "definite",
    "tokens": [
     {
@@ -166,6 +166,11 @@
      "kind": "text",
      "segment": "byline",
      "text": "."
+    },
+    {
+     "kind": "text",
+     "segment": "departure",
+     "text": " You asked for mortality. This shows deaths rate, the closest measure the data holds."
     }
    ]
   },
@@ -460,7 +465,7 @@
     }
    ],
    "question": "aid flows",
-   "sentence": "Net ODA disbursements to Kenya from 80 providers, 2013 to 2022. Current US dollars · OECD Creditor Reporting System (CRS).",
+   "sentence": "Net ODA disbursements to Kenya from 80 providers, 2013 to 2022. Current US dollars · OECD Creditor Reporting System (CRS). Assumed: every provider.",
    "status": "definite",
    "tokens": [
     {
@@ -541,6 +546,11 @@
      "kind": "text",
      "segment": "byline",
      "text": "."
+    },
+    {
+     "kind": "text",
+     "segment": "assumption",
+     "text": " Assumed: every provider."
     }
    ],
    "warnings": [

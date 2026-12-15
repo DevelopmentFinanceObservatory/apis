@@ -1,5 +1,5 @@
 {
- "approved_list_sha256": "92f5d23c66f2dea19477abdf5cef244fae22472e11ddb5c70f3a54a8490ed54e",
+ "approved_list_sha256": "8a400d957d936d624dbfee21ee6f1b1d0e35eb4765a3b989e018513034a267aa",
  "consumer": "contract",
  "contract_sha256": "26f4857e2ffb8896ac288de7c4b11381b1ee37103a29cd0e618a75044fd15c90",
  "differences": {
@@ -24,6 +24,11 @@
    {
     "entry": "places_is_the_largest_role_count",
     "name": "Coverage.dimensions",
+    "part": 0
+   },
+   {
+    "entry": "part_sentence_closes_with_its_clauses",
+    "name": "ResolvedSpec.rendered_sentence",
     "part": 0
    }
   ],
@@ -78,6 +83,11 @@
     "part": 1
    },
    {
+    "entry": "part_sentence_closes_with_its_clauses",
+    "name": "ResolvedSpec.rendered_sentence",
+    "part": 0
+   },
+   {
     "entry": "tokens_per_part",
     "name": "SentenceToken.text",
     "part": null
@@ -98,6 +108,11 @@
     "entry": "elected_count_in_detail",
     "name": "NoData.message",
     "part": 1
+   },
+   {
+    "entry": "part_sentence_closes_with_its_clauses",
+    "name": "ResolvedSpec.rendered_sentence",
+    "part": 0
    },
    {
     "entry": "tokens_per_part",
@@ -162,6 +177,11 @@
     "part": 1
    },
    {
+    "entry": "part_sentence_closes_with_its_clauses",
+    "name": "ResolvedSpec.rendered_sentence",
+    "part": 2
+   },
+   {
     "entry": "scope_active_on_digest",
     "name": "ScopeChoice.active",
     "part": 0
@@ -209,6 +229,11 @@
     "part": 1
    },
    {
+    "entry": "part_sentence_closes_with_its_clauses",
+    "name": "ResolvedSpec.rendered_sentence",
+    "part": 1
+   },
+   {
     "entry": "scope_active_on_digest",
     "name": "ScopeChoice.active",
     "part": 1
@@ -248,6 +273,11 @@
    {
     "entry": "concept_label_stated_where_v1_states",
     "name": "ResolvedSpec.concept_label",
+    "part": 1
+   },
+   {
+    "entry": "part_sentence_closes_with_its_clauses",
+    "name": "ResolvedSpec.rendered_sentence",
     "part": 1
    },
    {
@@ -303,6 +333,16 @@
     "part": 1
    },
    {
+    "entry": "part_sentence_closes_with_its_clauses",
+    "name": "ResolvedSpec.rendered_sentence",
+    "part": 0
+   },
+   {
+    "entry": "part_sentence_closes_with_its_clauses",
+    "name": "ResolvedSpec.rendered_sentence",
+    "part": 1
+   },
+   {
     "entry": "series_are_the_download_series",
     "name": "ResolvedStatVars.served_count",
     "part": 1
@@ -342,6 +382,11 @@
    {
     "entry": "source_token_is_served_provenance",
     "name": "ResolutionTrace.resolved_sources",
+    "part": 1
+   },
+   {
+    "entry": "part_sentence_closes_with_its_clauses",
+    "name": "ResolvedSpec.rendered_sentence",
     "part": 1
    },
    {
@@ -397,6 +442,16 @@
     "part": 1
    },
    {
+    "entry": "part_sentence_closes_with_its_clauses",
+    "name": "ResolvedSpec.rendered_sentence",
+    "part": 0
+   },
+   {
+    "entry": "part_sentence_closes_with_its_clauses",
+    "name": "ResolvedSpec.rendered_sentence",
+    "part": 1
+   },
+   {
     "entry": "tokens_per_part",
     "name": "SentenceToken.text",
     "part": null
@@ -421,6 +476,11 @@
    {
     "entry": "places_is_the_largest_role_count",
     "name": "Coverage.dimensions",
+    "part": 1
+   },
+   {
+    "entry": "part_sentence_closes_with_its_clauses",
+    "name": "ResolvedSpec.rendered_sentence",
     "part": 1
    },
    {
@@ -463,6 +523,16 @@
    {
     "entry": "places_is_the_largest_role_count",
     "name": "Coverage.dimensions",
+    "part": 1
+   },
+   {
+    "entry": "part_sentence_closes_with_its_clauses",
+    "name": "ResolvedSpec.rendered_sentence",
+    "part": 0
+   },
+   {
+    "entry": "part_sentence_closes_with_its_clauses",
+    "name": "ResolvedSpec.rendered_sentence",
     "part": 1
    },
    {
@@ -511,6 +581,11 @@
     "entry": "time_text_stated_where_v1_states",
     "name": "ParsedPart.time_text",
     "part": 1
+   },
+   {
+    "entry": "part_sentence_closes_with_its_clauses",
+    "name": "ResolvedSpec.rendered_sentence",
+    "part": 0
    },
    {
     "entry": "series_are_the_download_series",
@@ -568,6 +643,11 @@
     "entry": "source_token_is_served_provenance",
     "name": "ResolutionTrace.resolved_sources",
     "part": 1
+   },
+   {
+    "entry": "part_sentence_closes_with_its_clauses",
+    "name": "ResolvedSpec.rendered_sentence",
+    "part": 0
    },
    {
     "entry": "series_are_the_download_series",
@@ -734,6 +814,11 @@
     "part": 0
    },
    {
+    "entry": "part_sentence_closes_with_its_clauses",
+    "name": "ResolvedSpec.rendered_sentence",
+    "part": 0
+   },
+   {
     "entry": "series_are_the_download_series",
     "name": "ResolvedStatVars.served_count",
     "part": 0
@@ -748,6 +833,11 @@
    {
     "entry": "places_is_the_largest_role_count",
     "name": "BreadthDim.label",
+    "part": 0
+   },
+   {
+    "entry": "part_sentence_closes_with_its_clauses",
+    "name": "ResolvedSpec.rendered_sentence",
     "part": 0
    },
    {
@@ -788,6 +878,11 @@
     "part": 0
    },
    {
+    "entry": "part_sentence_closes_with_its_clauses",
+    "name": "ResolvedSpec.rendered_sentence",
+    "part": 0
+   },
+   {
     "entry": "series_are_the_download_series",
     "name": "ResolvedStatVars.served_count",
     "part": 0
@@ -825,6 +920,11 @@
     "part": 0
    },
    {
+    "entry": "part_sentence_closes_with_its_clauses",
+    "name": "ResolvedSpec.rendered_sentence",
+    "part": 0
+   },
+   {
     "entry": "series_are_the_download_series",
     "name": "ResolvedStatVars.served_count",
     "part": 0
@@ -839,6 +939,11 @@
    {
     "entry": "places_is_the_largest_role_count",
     "name": "BreadthDim.label",
+    "part": 0
+   },
+   {
+    "entry": "part_sentence_closes_with_its_clauses",
+    "name": "ResolvedSpec.rendered_sentence",
     "part": 0
    },
    {
@@ -869,6 +974,11 @@
     "part": 0
    },
    {
+    "entry": "part_sentence_closes_with_its_clauses",
+    "name": "ResolvedSpec.rendered_sentence",
+    "part": 0
+   },
+   {
     "entry": "series_are_the_download_series",
     "name": "ResolvedStatVars.served_count",
     "part": 0
@@ -896,6 +1006,11 @@
     "part": 0
    },
    {
+    "entry": "part_sentence_closes_with_its_clauses",
+    "name": "ResolvedSpec.rendered_sentence",
+    "part": 0
+   },
+   {
     "entry": "series_are_the_download_series",
     "name": "ResolvedStatVars.served_count",
     "part": 0
@@ -920,6 +1035,11 @@
    {
     "entry": "source_token_is_served_provenance",
     "name": "ResolutionTrace.resolved_sources",
+    "part": 0
+   },
+   {
+    "entry": "part_sentence_closes_with_its_clauses",
+    "name": "ResolvedSpec.rendered_sentence",
     "part": 0
    },
    {
@@ -967,6 +1087,11 @@
     "part": 0
    },
    {
+    "entry": "part_sentence_closes_with_its_clauses",
+    "name": "ResolvedSpec.rendered_sentence",
+    "part": 0
+   },
+   {
     "entry": "tokens_per_part",
     "name": "SentenceToken.text",
     "part": null
@@ -1009,6 +1134,11 @@
     "entry": "elected_count_in_detail",
     "name": "NoData.message",
     "part": 1
+   },
+   {
+    "entry": "part_sentence_closes_with_its_clauses",
+    "name": "ResolvedSpec.rendered_sentence",
+    "part": 0
    },
    {
     "entry": "tokens_per_part",
@@ -1062,6 +1192,11 @@
     "part": 0
    },
    {
+    "entry": "part_sentence_closes_with_its_clauses",
+    "name": "ResolvedSpec.rendered_sentence",
+    "part": 0
+   },
+   {
     "entry": "scope_active_on_digest",
     "name": "ScopeChoice.active",
     "part": 0
@@ -1091,6 +1226,11 @@
    {
     "entry": "concept_label_stated_where_v1_states",
     "name": "ResolvedSpec.concept_label",
+    "part": 0
+   },
+   {
+    "entry": "part_sentence_closes_with_its_clauses",
+    "name": "ResolvedSpec.rendered_sentence",
     "part": 0
    },
    {
@@ -1154,6 +1294,16 @@
     "entry": "concept_label_stated_where_v1_states",
     "name": "ResolvedSpec.concept_label",
     "part": 0
+   },
+   {
+    "entry": "part_sentence_closes_with_its_clauses",
+    "name": "ResolvedSpec.rendered_sentence",
+    "part": 0
+   },
+   {
+    "entry": "part_sentence_closes_with_its_clauses",
+    "name": "ResolvedSpec.rendered_sentence",
+    "part": 1
    },
    {
     "entry": "series_are_the_download_series",
@@ -1223,6 +1373,16 @@
     "part": 1
    },
    {
+    "entry": "part_sentence_closes_with_its_clauses",
+    "name": "ResolvedSpec.rendered_sentence",
+    "part": 0
+   },
+   {
+    "entry": "part_sentence_closes_with_its_clauses",
+    "name": "ResolvedSpec.rendered_sentence",
+    "part": 1
+   },
+   {
     "entry": "series_are_the_download_series",
     "name": "ResolvedStatVars.served_count",
     "part": 0
@@ -1272,6 +1432,11 @@
     "part": 0
    },
    {
+    "entry": "part_sentence_closes_with_its_clauses",
+    "name": "ResolvedSpec.rendered_sentence",
+    "part": 0
+   },
+   {
     "entry": "series_are_the_download_series",
     "name": "ResolvedStatVars.served_count",
     "part": 0
@@ -1292,6 +1457,7 @@
   "open_axis_values_at_the_cap": "An open axis lists its first values up to the contract's cap and states the distinct count.",
   "ordering_is_rank_order": "Candidates come in rank order with no ordering member.",
   "parse_group_named_where_kept": "A parse-side group the resolution keeps is named by its total, its node or its members; one it dropped is named by nothing.",
+  "part_sentence_closes_with_its_clauses": "A definite part's sentence is its Spec's sentence, its heading, byline and coverage tokens, followed by the part's departures and assumptions.",
   "places_is_the_largest_role_count": "coverage.places is the largest headline role count; the breadth dimensions, counted per role, are route 7's.",
   "rows_are_download_rows": "coverage.rows is the download's row count where the read states one, which can differ from the observation count.",
   "scope_active_on_digest": "The active scope choice is the active scope alternative on its axis, by label.",
