@@ -749,12 +749,25 @@ def end_pinned(tx: Transaction, version_id: str) -> bool:
     return row is not None
 
 
+# A stored derived definition whose dataset row stands names the dataset `d` or one of its
+# versions among its `inputs`: a dataset id, or a fixed input `{"dataset", "version"}`. The
+# registry stores each canonical definition under `identity` in `spec_definition`.
+_INPUT_OF_LIVE_DERIVE = (
+    "EXISTS (SELECT 1 FROM datasets.v2_dataset u "
+    "JOIN datasets.spec_definition s ON s.spec_id = u.dataset_id "
+    "CROSS JOIN LATERAL jsonb_each(s.definition -> 'identity' -> 'inputs') AS i(name, value) "
+    "WHERE i.value = to_jsonb(d.dataset_id) OR i.value ->> 'dataset' = d.dataset_id "
+    "OR i.value ->> 'version' IN "
+    "(SELECT v.id FROM datasets.v2_version v WHERE v.dataset_id = d.dataset_id))"
+)
+
 # A dataset whose definition may be deleted, with the dataset row as `d`: unused for the
 # given interval, with no version that keeps it, no id map row naming it or one of its
-# versions, no unexpired definition row in the memo (an answer named it) and no v2 job row. A
-# version keeps it while it is kept, cited, marked (its pinned objects are not deleted yet) or
-# held, unless it is withdrawn: takedown deleted a withdrawn version's objects, and its
-# withdrawal row answers for its `cv_` without the version row.
+# versions, no unexpired definition row in the memo (an answer named it), no v2 job row and no
+# live derived definition taking it as an input (`_INPUT_OF_LIVE_DERIVE`). A version keeps it
+# while it is kept, cited, marked (its pinned objects are not deleted yet) or held, unless it
+# is withdrawn: takedown deleted a withdrawn version's objects, and its withdrawal row answers
+# for its `cv_` without the version row.
 _DEFINITION_UNUSED = (
     "d.last_used_at < now() - %s::interval "
     "AND NOT EXISTS (SELECT 1 FROM datasets.v2_version v WHERE v.dataset_id = d.dataset_id "
@@ -765,7 +778,8 @@ _DEFINITION_UNUSED = (
     "AND NOT EXISTS (SELECT 1 FROM datasets.memo m WHERE m.key_hash = d.dataset_id "
     "AND m.kind = 'definition' AND m.expires_at > now()) "
     "AND NOT EXISTS (SELECT 1 FROM datasets.operation o WHERE o.dataset = d.dataset_id "
-    "AND o.fingerprint IS NOT NULL)"
+    "AND o.fingerprint IS NOT NULL) "
+    f"AND NOT {_INPUT_OF_LIVE_DERIVE}"
 )
 
 
