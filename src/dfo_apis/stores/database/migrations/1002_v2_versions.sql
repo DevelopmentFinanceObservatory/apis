@@ -31,8 +31,9 @@ CREATE TABLE IF NOT EXISTS datasets.v2_dataset (
 -- build. `files` maps a format to the object name, bytes and SHA-256 the winning attempt
 -- wrote, and every read resolves files through it. `read_at` is when the build began
 -- reading its sources under its one release, and `release_read_at` when that release read the
--- graph (its manifest's `read_timestamp`). The pair `(release_read_at, read_at)` orders two
--- builds' reads for `latest_version`, so a build under an older release never moves it back. `window_end` and `resolved_periods` are what `rebuild=cv_` reads under.
+-- graph (its manifest's `read_timestamp`). A build that moves `latest_version` copies the pair
+-- into the dataset's head observation, and the version row orders nothing. `window_end` and
+-- `resolved_periods` are what `rebuild=cv_` reads under.
 -- `inputs` maps a derived version's input names to the `cv_` each read, and is `{}` for a
 -- base version. `manifest` holds the v1 manifest facts the build described, keyed by the fact
 -- columns of `version_record`, from which Presentation's v1 doors load the version; it sits
