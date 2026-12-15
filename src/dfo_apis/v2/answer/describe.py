@@ -41,6 +41,7 @@ async def describe_resolution(
     *,
     context: SearchDeps,
     option_coverage: bool = False,
+    answer: bool = False,
     budget: RequestBudget | None = None,
 ) -> Resolution:
     """The whole buffered resolution `describe` takes its one part from, with the
@@ -48,10 +49,20 @@ async def describe_resolution(
 
     `option_coverage` sets `include_option_coverage`, so the part's slot, entity and facet
     options carry what the coverage probes found: each slot option's rows and parent, and
-    each option's coverage. `budget` is the caller's request budget, whose deadlines the run
-    keeps; without one the run starts its own. Raises as `describe` does.
+    each option's coverage. `answer` sets `include_observations` and `include_skills`, the
+    reads a route 4 answer shows: the part's preview and the departures its observations
+    raise, and the answer's `guides`. `budget` is the caller's request budget, whose
+    deadlines the run keeps; without one the run starts its own. Raises as `describe` does.
     """
-    options = ResolveOptions(include_option_coverage=True) if option_coverage else None
+    options = (
+        ResolveOptions(
+            include_option_coverage=option_coverage,
+            include_observations=answer,
+            include_skills=answer,
+        )
+        if option_coverage or answer
+        else None
+    )
     request = ResolveRequest(
         input=DatasetResubmitInput(entries=[identity_entry(definition)]),
         response_options=options,

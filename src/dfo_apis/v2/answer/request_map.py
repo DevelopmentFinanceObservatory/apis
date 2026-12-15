@@ -110,7 +110,8 @@ def to_resolve_request(body: Mapping[str, Any]) -> ResolveRequest | BaseRequest:
     """The engine request a route 4 `body` asks, or a `BaseRequest` for a `base` body.
 
     `body` has passed the contract's `AnswerRequest` schema. Every request sets
-    `include_observations`, which the answer's previews read.
+    `include_observations`, which the answer's previews read, and `include_skills`, which
+    its `guides` read.
 
     Raises:
         RequestInvalid: the body breaks a bound of the engine's request models that the
@@ -119,7 +120,7 @@ def to_resolve_request(body: Mapping[str, Any]) -> ResolveRequest | BaseRequest:
     skip_cache = bool(body.get("skip_cache", False))
     if "base" in body:
         return BaseRequest(base=body["base"], skip_cache=skip_cache)
-    options = ResolveOptions(include_observations=True, skip_cache=skip_cache)
+    options = ResolveOptions(include_observations=True, include_skills=True, skip_cache=skip_cache)
     if "question" in body:
         question = body["question"]
         if len(question) > MAX_QUESTION_CHARS:

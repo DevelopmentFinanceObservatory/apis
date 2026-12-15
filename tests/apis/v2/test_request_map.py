@@ -175,13 +175,14 @@ def test_a_reask_v2_cannot_state_is_not_askable(parsed: ParsedInput) -> None:
         ask_body(parsed)
 
 
-def test_a_question_maps_to_raw_text_with_routing_and_skip_cache() -> None:
+def test_a_question_maps_to_raw_text_with_routing_skip_cache_observations_and_skills() -> None:
     request = to_resolve_request({"question": "aid to Kenya", "route": True, "skip_cache": True})
     assert not isinstance(request, BaseRequest)
     assert request.input == RawTextInput(query="aid to Kenya", studio_routing=True)
     assert request.response_options is not None
     assert request.response_options.skip_cache is True
     assert request.response_options.include_observations is True
+    assert request.response_options.include_skills is True
 
 
 @pytest.mark.parametrize(("length", "refused"), [(2000, False), (2001, True)])

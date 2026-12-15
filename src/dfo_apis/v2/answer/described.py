@@ -4,13 +4,15 @@
 then a definition row an answer stored, and writes nothing), and runs `describe_resolution`
 over its definition, a resubmit of the stored identity that calls no model. With
 `coverage` it asks the engine for option coverage (`include_option_coverage`), the probes that
-give each constraint-slot option its rows and parent and each entity option its coverage.
+give each constraint-slot option its rows and parent and each entity option its coverage. With
+`answer` it asks for the reads a route 4 answer shows, observations and skills.
 
 Parts are cached per instance in `DescribedParts`, keyed by the generation stamp the request
-binds, the dataset id, its definition's digest and the coverage flag, so a visitor who opens several pickers on one
-dataset costs one describe. An entry built with coverage also serves an ask without it. A part
-built from a cut read (`DescribedPart.cut`) is returned and never cached. The lookup runs before
-the cache, so a moved or quarantined id never answers from it.
+binds, the dataset id, its definition's digest and the coverage and answer flags, so a visitor
+who opens several pickers on one dataset costs one describe. An entry built with coverage or
+answer reads also serves an ask without them. A part built from a cut read
+(`DescribedPart.cut`) is returned and never cached. The lookup runs before the cache, so a
+moved or quarantined id never answers from it.
 """
 
 from __future__ import annotations
@@ -54,12 +56,14 @@ touches, well under an instance's memory."""
 class DescribedPart:
     """One dataset's described part, with the one-part `resolution` it came from, which an
     answer projects, and the public `definition` it describes. `coverage` is true when the
-    engine ran the option coverage probes for it, and `cut` when a read behind it was cut or
-    failed, so the part may lack options or counts a complete read would give."""
+    engine ran the option coverage probes for it, `answer` when it read the observations and
+    skills a route 4 answer shows, and `cut` when a read behind it was cut or failed, so the
+    part may lack options or counts a complete read would give."""
 
     dataset_id: str
     resolution: Resolution
     coverage: bool
+    answer: bool
     cut: bool
     definition: Mapping[str, Any]
 
@@ -93,7 +97,10 @@ class NotDescribed(Exception):
         self.cause = cause
 
 
-type _Key = tuple[str, str, str, bool]
+type _Key = tuple[str, str, str, bool, bool]
+
+_SERVING_FLAGS = ((True, True), (True, False), (False, True), (False, False))
+"""The coverage and answer flags of the entries `DescribedParts.lookup` tries, fullest first."""
 
 
 class DescribedParts:
@@ -107,22 +114,27 @@ class DescribedParts:
         self._lock = threading.Lock()
 
     def lookup(
-        self, stamp: str, stored: StoredDefinition, *, coverage: bool
+        self, stamp: str, stored: StoredDefinition, *, coverage: bool, answer: bool = False
     ) -> DescribedPart | None:
-        """The kept part for the ask, a coverage entry serving an ask without coverage."""
+        """The kept part for the ask, an entry with coverage or answer reads serving an ask
+        without them."""
         key = (stamp, stored.spec_id, stored.identity_digest)
         with self._lock:
-            found = self._entries.get((*key, True))
-            if found is None and not coverage:
-                found = self._entries.get((*key, False))
-        return found
+            for flags in _SERVING_FLAGS:
+                if (
+                    flags[0] >= coverage
+                    and flags[1] >= answer
+                    and (found := self._entries.get((*key, *flags)))
+                ):
+                    return found
+        return None
 
     def keep(self, stamp: str, stored: StoredDefinition, described: DescribedPart) -> None:
         """Keep `described`, the part of `stored`, under `stamp`, unless a read behind it was
         cut."""
         if described.cut:
             return
-        key = (stamp, stored.spec_id, stored.identity_digest, described.coverage)
+        key = (stamp, stored.spec_id, stored.identity_digest, described.coverage, described.answer)
         with self._lock:
             self._entries[key] = described
 
@@ -141,6 +153,7 @@ async def described_part(
     coverage: bool,
     deps: SearchDeps,
     store: DatasetStore,
+    answer: bool = False,
     parts: DescribedParts = PARTS,
     named: Named | None = None,
     budget: RequestBudget | None = None,
@@ -151,8 +164,9 @@ async def described_part(
     definition is read in a short transaction on `store` that closes before the engine runs,
     so the run keeps no pool connection, and before `parts`, so a moved or quarantined id
     never answers from it. `named` keeps the stored definition, which route 4 writes as the
-    dataset's definition row before it names the id, a refusal's links included. A describe
-    runs under `budget`, the caller's request budget, or its own when omitted.
+    dataset's definition row before it names the id, a refusal's links included. `answer`
+    asks for the observations and skills a route 4 answer shows. A describe runs under
+    `budget`, the caller's request budget, or its own when omitted.
 
     Raises:
         DatasetMoved: the id map has `dataset_id`.
@@ -166,13 +180,13 @@ async def described_part(
     if named is not None:
         named.put_stored(stored)
     stamp = deps.generation.stamp().key
-    kept = parts.lookup(stamp, stored, coverage=coverage)
+    kept = parts.lookup(stamp, stored, coverage=coverage, answer=answer)
     if kept is not None:
         return kept
     try:
         definition = base_definition(stored)
         resolution = await describe_resolution(
-            definition, context=deps, option_coverage=coverage, budget=budget
+            definition, context=deps, option_coverage=coverage, answer=answer, budget=budget
         )
     except (NotDescribable, IdentityError, EngineInputError) as exc:
         raise NotDescribed(dataset_id, _not_described_kind(stored), exc) from exc
@@ -180,6 +194,7 @@ async def described_part(
         dataset_id=dataset_id,
         resolution=resolution,
         coverage=coverage,
+        answer=answer,
         cut=_cut(resolution),
         definition=definition,
     )

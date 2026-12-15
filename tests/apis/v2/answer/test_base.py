@@ -103,22 +103,17 @@ def test_the_rows_written_are_the_ids_the_base_answer_names(rig: Rig):
     assert definitions.written == named
 
 
-def test_a_base_alone_reads_the_part_route_7_kept(rig: Rig):
-    """A coverage part route 7 kept serves the base body, and the answer is the one a
-    describe without coverage gives."""
+def test_a_base_alone_describes_with_the_reads_an_answer_shows(rig: Rig):
+    """A coverage part route 7 kept has no observations or skills, which a base answer reads,
+    so the base body describes again and keeps its own part for the next base body."""
     with rig.v2() as v2:
         _page(_options(v2, GERMANY_TO_GUATEMALA, _PURPOSE))
-    after_route_7 = asyncio.run(
-        call(_app(rig, Definitions(), Ledger()), _base(GERMANY_TO_GUATEMALA.spec_id))
-    )
-    assert rig.describes == [True]
-
-    rig.generation.advance("g2")
-    alone = asyncio.run(
-        call(_app(rig, Definitions(), Ledger()), _base(GERMANY_TO_GUATEMALA.spec_id))
+    first, again = (
+        asyncio.run(call(_app(rig, Definitions(), Ledger()), _base(GERMANY_TO_GUATEMALA.spec_id)))
+        for _ in range(2)
     )
     assert rig.describes == [True, False]
-    assert after_route_7.json() == alone.json()
+    assert first.json() == again.json()
 
 
 def test_an_id_an_answer_named_and_nobody_built_opens_on_route_4_and_route_7(rig: Rig):
@@ -288,7 +283,7 @@ def test_a_describe_past_the_hard_deadline_ends_the_base_answer_there(
     built = short_budget(monkeypatch, soft=0.2, hard=0.5)
     budgets: list[object] = []
 
-    async def slow(definition, *, context, option_coverage=False, budget=None):
+    async def slow(definition, *, context, option_coverage=False, answer=False, budget=None):
         budgets.append(budget)
         await asyncio.sleep(30)
         raise AssertionError("the describe outlived its deadline")

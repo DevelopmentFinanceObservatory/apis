@@ -12,6 +12,7 @@ from __future__ import annotations
 import dataclasses
 import json
 from contextlib import nullcontext
+from types import SimpleNamespace
 from typing import Any
 
 import jsonschema
@@ -49,7 +50,7 @@ from tests.apis.search.test_served_slot_options import (
     _ROWS,
     _index_member_nodes,
 )
-from tests.apis.v2.answer.test_route import Ledger
+from tests.apis.v2.answer.test_route import _SKILLS, Ledger
 from tests.apis.v2.options_support import FailingLLM, StoredDatasets, stored_definition
 from tests.data_tools.materialise._rate_table_support import CONVERTIBLE_STAT_VAR_ARCS
 from tests.data_tools.materialise.conftest import FakeGraphReader
@@ -211,6 +212,7 @@ def rig(monkeypatch: pytest.MonkeyPatch) -> Rig:
             documents=search_documents(),
             generation=generation,
             materialise_graph=materialise_graph,
+            skills_index=SimpleNamespace(index=_SKILLS),  # type: ignore[arg-type]
         ),
         request_scope=nullcontext,
     )
@@ -228,10 +230,14 @@ def rig(monkeypatch: pytest.MonkeyPatch) -> Rig:
     describes: list[bool] = []
     real = described_module.describe_resolution
 
-    async def counted(definition, *, context, option_coverage=False, budget=None):
+    async def counted(definition, *, context, option_coverage=False, answer=False, budget=None):
         describes.append(option_coverage)
         return await real(
-            definition, context=context, option_coverage=option_coverage, budget=budget
+            definition,
+            context=context,
+            option_coverage=option_coverage,
+            answer=answer,
+            budget=budget,
         )
 
     monkeypatch.setattr(described_module, "describe_resolution", counted)
@@ -320,9 +326,13 @@ def _with_entity_coverage(resolution):
 def test_each_role_class_lists_its_options(rig: Rig, monkeypatch: pytest.MonkeyPatch):
     counted = described_module.describe_resolution
 
-    async def covered(definition, *, context, option_coverage=False, budget=None):
+    async def covered(definition, *, context, option_coverage=False, answer=False, budget=None):
         resolution = await counted(
-            definition, context=context, option_coverage=option_coverage, budget=budget
+            definition,
+            context=context,
+            option_coverage=option_coverage,
+            answer=answer,
+            budget=budget,
         )
         return _with_entity_coverage(resolution)
 
@@ -429,9 +439,13 @@ def test_a_repeat_naming_the_etag_answers_304(rig: Rig):
 def test_a_part_built_from_a_cut_read_answers_no_store_and_is_not_kept(rig, monkeypatch):
     counted = described_module.describe_resolution
 
-    async def timed_out(definition, *, context, option_coverage=False, budget=None):
+    async def timed_out(definition, *, context, option_coverage=False, answer=False, budget=None):
         resolution = await counted(
-            definition, context=context, option_coverage=option_coverage, budget=budget
+            definition,
+            context=context,
+            option_coverage=option_coverage,
+            answer=answer,
+            budget=budget,
         )
         diagnostics = resolution.diagnostics.model_copy(update={"timed_out": True})
         return resolution.model_copy(update={"diagnostics": diagnostics})

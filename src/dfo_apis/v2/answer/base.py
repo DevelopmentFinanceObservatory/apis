@@ -3,7 +3,8 @@
 
 The base is promoted into the registry first (`builds.stored_dataset`), since the answer
 names it as a dataset a version request builds. The answer is the dataset's described part
-(`described.described_part`, without option coverage), projected as a one-part answer. It calls no model and reserves no spend, and route 7
+(`described.described_part`, without option coverage, with the observations and skills an
+answer to a question reads), projected as a one-part answer. It calls no model and reserves no spend, and route 7
 shares its cached parts. A base that cannot be described is a one-part `unsupported` answer
 (`description_unavailable`).
 """
@@ -68,7 +69,13 @@ async def base_answer(
         await asyncio.to_thread(stored_dataset, store, request.base)
     try:
         described = await described_part(
-            request.base, coverage=False, deps=deps, store=store, named=named, budget=budget
+            request.base,
+            coverage=False,
+            answer=True,
+            deps=deps,
+            store=store,
+            named=named,
+            budget=budget,
         )
     except DefinitionWithheld as exc:
         raise ProblemError(

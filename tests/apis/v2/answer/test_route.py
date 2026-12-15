@@ -18,6 +18,7 @@ import time
 from collections.abc import Iterator, Mapping
 from contextlib import contextmanager, nullcontext
 from datetime import date
+from types import SimpleNamespace
 from typing import Any
 from unittest.mock import patch
 
@@ -40,6 +41,7 @@ from dfo_apis.v2.limits.ledger import (
     Window,
 )
 from dfo_apis.v2.mount import RouteGroup, build_v2_app
+from dfo_data_tools.indexes.skills_index.types import SkillsIndex
 from dfo_data_tools.platform.generation.fake import FakeGeneration
 from dfo_data_tools.platform.runtime.config import CallerSettings
 from search.engine.core import RequestBudget
@@ -106,6 +108,11 @@ def _services(definitions: Definitions, ledger: Ledger, **kwargs: Any) -> Answer
     )
 
 
+_SKILLS = SkillsIndex(skills={}, node_to_skills={}, issues=(), may_omit_published_skills=False)
+"""A built skills index that matches no skill, so every answer that asks for skills reads one
+and stays storable."""
+
+
 def _cell(*, llm: object | None = None, durable: Rows | None = None) -> SearchDepsCell:
     graph = FakeGraph()
     cache = None
@@ -122,6 +129,7 @@ def _cell(*, llm: object | None = None, durable: Rows | None = None) -> SearchDe
         documents=None,  # type: ignore[arg-type]
         materialise_graph=member_walk_reader(graph),
         generation=FakeGeneration(token="gen-a"),
+        skills_index=SimpleNamespace(index=_SKILLS),  # type: ignore[arg-type]
         response_cache=cache,
     )
     cell = SearchDepsCell()

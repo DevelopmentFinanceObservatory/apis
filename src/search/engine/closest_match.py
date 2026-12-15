@@ -1,7 +1,8 @@
 """Closest match: an answer that shows a measure other than the one the request named.
 
 `closest_match_fact` raises the departure at any retrieval score. A publisher code
-the words have that stands for the answer (`SourceCode.exact`) clears it.
+the words have that stands for the answer (`SourceCode.exact`) clears it, and so does the
+answer's own dataset id (`spec_closest_match_fact`).
 
 When the request's words for the variable name declared measures
 (`qualifier_match.declared_measures_named`: a label, `also_called` entry or declared acronym,
@@ -285,13 +286,17 @@ def reading_inputs(
 def spec_closest_match_fact(
     spec: Spec, *, variable_text: str, measure_noun: str
 ) -> DepartureFact | None:
-    """`closest_match_fact` for the reading `spec` answers with, on its `reading_inputs`."""
+    """`closest_match_fact` for the reading `spec` answers with, on its `reading_inputs`.
+
+    The reading's own dataset id (`Spec.spec_id`) stands for it as a publisher code does, so
+    words that hold it, such as the id a describe of a stored dataset posts as its words,
+    ask for the measure the reading shows."""
     evidence, bound_codes, series_codes = reading_inputs(spec, measure_noun=measure_noun)
     return closest_match_fact(
         variable_text=variable_text,
         evidence=evidence,
         bound_codes=bound_codes,
-        series_codes=series_codes,
+        series_codes=(*series_codes, spec.spec_id),
     )
 
 
