@@ -1589,7 +1589,7 @@
      "versions"
     ],
     "summary": "Route 9. Versions newest first",
-    "description": "Every item has kept, permanent and expires_at, as fresh as the short class makes them. since= lists later versions, and version= returns that one item. A permanent version has permanent true, kept true and no expires_at.",
+    "description": "Every item has kept and permanent, and an item that is not kept has expires_at, as fresh as the short class makes them. since= lists later versions, and version= returns that one item. A permanent version has permanent true, kept true and no expires_at.",
     "x-route": 9,
     "x-cache-class": "short",
     "x-caller": "any",
@@ -1745,7 +1745,7 @@
         "$ref": "#/components/headers/DfoCommit"
        },
        "ETag": {
-        "$ref": "#/components/headers/ETagStrong"
+        "$ref": "#/components/headers/VersionETag"
        }
       },
       "content": {
@@ -3344,11 +3344,11 @@
      "type": "string"
     }
    },
-   "ETagStrong": {
-    "description": "Strong ETag.",
+   "VersionETag": {
+    "description": "The facts' entity tag. It is strong on an uncompressed body, and a gzip body carries the same tag weakened (W/\"...\"). If-None-Match takes either form.",
     "schema": {
      "type": "string",
-     "pattern": "^\""
+     "pattern": "^(W/)?\""
     }
    },
    "ComponentETag": {
