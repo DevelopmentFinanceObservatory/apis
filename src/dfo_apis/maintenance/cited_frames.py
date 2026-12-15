@@ -55,9 +55,11 @@ such a version, the backfill places `hold` rows for pins alone, and a kept versi
 stored again unkept, so only a holder's keep serves the pair again.
 
 The run then takes each pair of `ai`'s conversation export (`conversation_export`) that no
-kept pin covers and the inventory does not name; a pair the inventory names is judged as above,
-whatever the export says of it. A conversation alone names such a pair, so it has no holder and cannot be kept;
-the run imports it instead, so a later chart write can keep it. A pair whose pinned map row
+kept pin covers. No pin holds such a pair, so it cannot be kept; the run imports it instead, so
+a later chart write can keep it. A pair the inventory names as well is imported the same way
+when the inventory judges it `unreached`, and takes none of the export's exclusions below: with
+no v1 record it stays `unreached`, and with no servable location its rows come from `ai`'s copy
+alone. A pair whose pinned map row
 names an unkept version not yet past its expiry, with every object its files record in the
 working bucket, is `imported` already, and one the inventory
 judgement passes (`already_kept`, `v2_version`, `derived_frame`) ends there. A pair only a card's
@@ -344,23 +346,19 @@ def backfill_cited_frames(
     if exported and (working is None or working_writes is None):
         raise ValueError("a conversation export needs the working bucket's reads and writes")
     referenced = list(dict.fromkeys(inventory))
-    # A pair a live reference names is judged by the inventory even when the export names it,
-    # so the export's exclusions reach only the pairs the export alone names.
+    # The export's exclusions reach only the pairs the export alone names.
     inventoried = set(referenced)
     for spec_id, content_version in dict.fromkeys([*referenced, *exported]):
         if (spec_id, content_version) in pinned_pairs:
             continue
-        cited = (
-            None
-            if (spec_id, content_version) in inventoried
-            else exported.get((spec_id, content_version))
-        )
+        cited = exported.get((spec_id, content_version))
         if cited is not None:
             assert working is not None and working_writes is not None
             try:
                 outcome = _conversation_pair(
                     store,
                     cited,
+                    referenced=(spec_id, content_version) in inventoried,
                     snapshots=snapshots,
                     pinned=pinned,
                     working=working,
@@ -457,6 +455,7 @@ def _conversation_pair(
     store: DatasetStore,
     cited: ExportedPair,
     *,
+    referenced: bool,
     snapshots: SnapshotReader,
     pinned: NamedReads,
     working: NamedReads,
@@ -465,12 +464,14 @@ def _conversation_pair(
     dry_run: bool,
 ) -> Outcome:
     """Judge a pair the conversation export names and no kept pin covers, and import it when
-    the API can serve it today, as the module docstring states. Return its outcome.
+    the API can serve it today, as the module docstring states. Return its outcome. A pair a
+    live reference names (`referenced`) takes none of the export's exclusions: one with no v1
+    record is `unreached`, and one with no servable location is read from `ai`'s copy alone.
 
     Raises:
         PinSkipped: An outcome the pin migration's checks give for the v1 record or the rows.
-        _Skip: `requested_only`, `never_served`, `aged_out`, `objects_missing`, `withdrawn`,
-            `mapping_conflict` or `keep_failed`.
+        _Skip: `requested_only`, `never_served`, `aged_out`, `unreached`, `objects_missing`,
+            `withdrawn`, `mapping_conflict`, `kept_expired` or `keep_failed`.
         InventoryUnreadable: The keyed v2 read of the pair failed.
     """
     spec_id, old_id = cited.pair
@@ -481,9 +482,11 @@ def _conversation_pair(
         raise _Skip(judged, _INVENTORY_FAILURES[judged])
     if judged is not Outcome.UNREACHED:
         return judged
-    if cited.roles == {Role.REQUESTED}:
+    if not referenced and cited.roles == {Role.REQUESTED}:
         raise _Skip(Outcome.REQUESTED_ONLY, "only a card's write names it; no card was served it")
     if snapshots.read_version(spec_id, old_id) is None:
+        if referenced:
+            raise _Skip(Outcome.UNREACHED, _INVENTORY_FAILURES[Outcome.UNREACHED])
         raise _Skip(Outcome.NEVER_SERVED, "apis has no v1 record and no v2 version of it")
     basis = record_basis(store, subject_id=spec_id, content_version=old_id, snapshots=snapshots)
     with store.transaction() as tx:
@@ -494,7 +497,7 @@ def _conversation_pair(
         if location.tier == Tier.pinned.value
         or not working_tier_expired(location.stored_at, now=now)
     ]
-    if not servable:
+    if not servable and not referenced:
         raise _Skip(Outcome.AGED_OUT, "no location of its v1 record is servable today")
     source, data = _servable_frame(
         spec_id, old_id, servable, ai_frames=ai_frames, pinned=pinned, working=working

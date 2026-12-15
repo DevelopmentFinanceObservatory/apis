@@ -523,13 +523,15 @@ def _version(store, version_id: str) -> tuple[v2.Version, datetime]:
     return version, now
 
 
+@pytest.mark.parametrize("referenced", [False, True], ids=["exported", "referenced"])
 @pytest.mark.parametrize("objects", ["kept-by-the-bucket", "deleted-by-the-lifecycle"])
 def test_an_imported_version_past_its_expiry_is_imported_again_by_a_rerun(
-    store, tmp_path: Path, objects
+    store, tmp_path: Path, objects, referenced
 ):
     """The row expired, its names were registered 30 days ago, and the bucket still has the
     objects or its lifecycle deleted them. The rerun writes the objects afresh, the row takes a
-    fresh `expires_at`, and the gate passes it as `imported`."""
+    fresh `expires_at`, and the gate passes it as `imported`, whether or not a live reference
+    names the pair as well."""
     rig = _rig(store, tmp_path)
     ai, export, imported = _imported(store, rig, tmp_path)
     version, _ = _version(store, imported)
@@ -549,8 +551,9 @@ def test_an_imported_version_past_its_expiry_is_imported_again_by_a_rerun(
         else:
             path.write_bytes(b"stale")
     assert _gate_classes(store, rig, export) == {"expired": 1}
+    inventory = [export.pairs[0].pair] if referenced else []
 
-    assert _counts(_backfill(store, rig, ai, export=export)) == {"imported": 1}
+    assert _counts(_backfill(store, rig, ai, export=export, inventory=inventory)) == {"imported": 1}
 
     again, now = _version(store, imported)
     assert again.files == version.files and again.kept_at is None
@@ -694,21 +697,42 @@ def test_a_takedown_between_registration_and_import_answers_withdrawn(
     assert rig.files.objects.live_names(f"{imported}/") == []
 
 
-@pytest.mark.parametrize(
-    "roles", [frozenset({Role.REQUESTED}), _SERVED], ids=["requested", "served"]
-)
-def test_a_pair_a_live_reference_names_is_judged_by_the_inventory_whatever_the_export_says(
-    store, tmp_path: Path, roles
+@pytest.mark.parametrize("case", ["requested", "served", "aged_out"])
+def test_a_pair_a_live_reference_names_is_imported_whatever_the_export_says(
+    store, tmp_path: Path, case
 ):
-    """A live share slot names the pair, and the export lists it too. The export's exclusions
-    and its import do not reach it: no pin keeps it, so it is `unreached` and the run fails."""
+    """A live share slot names the pair, and the export lists it too. No pin keeps it, so the
+    run imports it, and the export's exclusions do not reach it: a pair only a card's write
+    requested, or whose v1 locations aged out, is imported from `ai`'s copy."""
+    rig = _rig(store, tmp_path)
+    old, imported = _pin(store, rig, target=_other_dataset(rig), principals=(), pinned=False)
+    ai = _ai_copy(rig, old)
+    roles = frozenset({Role.REQUESTED}) if case == "requested" else _SERVED
+    if case == "aged_out":
+        _sql(
+            "UPDATE datasets.artifact_location SET tier = 'working', bucket = 'working', "
+            "stored_at = now() - interval '31 days'"
+        )
+    export = _export((_OLD, old, roles))
+
+    backfill = _backfill(store, rig, ai, inventory=[(_OLD, old)], export=export)
+
+    assert _counts(backfill) == {"imported": 1}
+    assert backfill.unresolved == 0
+    with store.transaction() as tx:
+        mapping = pinned_map.get_pinned_mapping(tx, _OLD, old)
+    assert mapping is not None and mapping.new_version == imported
+    assert _gate_classes(store, rig, export) == {"imported": 1}
+
+
+def test_a_referenced_pair_with_no_v1_record_stays_unreached(store, tmp_path: Path):
     rig = _rig(store, tmp_path)
     old, _ = _pin(store, rig, target=_other_dataset(rig), principals=(), pinned=False)
-    ai = _ai_copy(rig, old)
+    pair = (_OLD, "cv_" + "6" * 32)
     before = _state()
 
     backfill = _backfill(
-        store, rig, ai, inventory=[(_OLD, old)], export=_export((_OLD, old, roles))
+        store, rig, _ai_copy(rig, old), inventory=[pair], export=_export((*pair, _SERVED))
     )
 
     assert _counts(backfill) == {"unreached": 1}
