@@ -11,7 +11,9 @@ from contextlib import AsyncExitStack, nullcontext
 from dataclasses import replace
 
 import pytest
+from dfo_spec_kit import identity as identity_kit
 from fastapi.testclient import TestClient
+from pydantic import BaseModel
 
 from dfo_apis.search.models.doors.request import (
     DatasetResubmitInput,
@@ -19,19 +21,32 @@ from dfo_apis.search.models.doors.request import (
     ResubmitIdentityEntry,
     WholeRequest,
 )
-from dfo_apis.search.models.doors.response import RESOLVE_RESPONSE_ADAPTER, Resolution
+from dfo_apis.search.models.doors.response import (
+    RESOLVE_RESPONSE_ADAPTER,
+    DeclinedAnswer,
+    Resolution,
+    Scope,
+)
 from dfo_apis.search.models.spec.spec_id import identity_spec_id
+from dfo_apis.search.models.terms.dataset_ref import SPEC_ID, dataset_refs, marked_fields
 from dfo_apis.search.models.terms.identity import BaseIdentity
 from dfo_apis.stores.database import definition_rows as definition_rows_store
 from dfo_apis.stores.database.definition_rows import DefinitionRow, DefinitionRows
+from dfo_apis.stores.specs.v2 import prepare_definition
 from search.engine.app import _definition_rows
-from search.engine.definition_rows import named_ids
 from search.engine.deps import SEARCH_DEPS_SLOT
 from search.engine.envelope import make_diagnostics, make_query_echo
 from search.engine.events import DoneEvent, DoneTelemetry, ResponseEvent, SentenceEvent
 from tests.apis.search import test_dac2a_destination_populations as dac2a
-from tests.apis.search.support._harness import EMPTY_SDMX, offline_resolve, parse_sse
+from tests.apis.search.support._harness import (
+    EMPTY_SDMX,
+    offline_events,
+    offline_resolve,
+    parse_sse,
+)
 from tests.apis.search.support._search_app import search_app
+from tests.apis.search.test_dac2a_destination_populations import HELD, SCENARIOS
+from tests.apis.search.test_definition_rows_v2 import fixture_rules, run_at_identity_version_2
 from tests.fixtures import FakeGraph, FakeLLM, make_resolver
 
 _BODY = {"input": {"kind": "raw_text", "query": "fertility rate in Kenya"}}
@@ -142,17 +157,11 @@ def test_each_named_dataset_is_stored_once_before_any_event_names_it(
 
     assert served.status_code == 200
     writes = [entry for entry in log if entry[0] == "write"]
-    assert writes == [
-        (
-            "write",
-            {
-                spec.spec_id: DefinitionRow(
-                    identity_version=spec.definition.identity.identity_version,
-                    definition=spec.definition.identity.model_dump(mode="json", exclude_none=True),
-                )
-            },
-        )
-    ]
+    assert len(writes) == 1
+    (row,) = writes[0][1].values()  # ty: ignore[unresolved-attribute]
+    assert writes[0][1].keys() == {spec.spec_id}  # ty: ignore[unresolved-attribute]
+    assert row.identity_version == spec.definition.identity.identity_version
+    assert identity_kit.spec_id_from_value(row.definition) == spec.spec_id
     # Both answer events were produced before the write, and none was sent before it.
     assert [entry[0] for entry in log] == ["emitted", "emitted", "write"]
     if transport == "sse":
@@ -205,6 +214,36 @@ def test_an_id_the_run_did_not_mint_is_sent_once_the_store_confirms_it(
 
     assert served.status_code == 200
     assert log == [("confirm", {_SPEC_ID})]
+
+
+@pytest.mark.parametrize("transport", ["buffered", "sse"])
+def test_a_question_with_the_form_of_an_id_names_no_dataset(monkeypatch, transport):
+    """A declined answer echoes its question. A question that is an unregistered `spec_` id is
+    free text, so the answer is sent with no write and no read."""
+    log: list[tuple[str, object]] = []
+    declined = DeclinedAnswer(
+        query_echo=make_query_echo(_SPEC_ID, extract_skipped=False),
+        diagnostics=make_diagnostics("test-build", [], {}, 5),
+        reason="out_of_scope",
+        scope=Scope(),
+    )
+
+    async def _pipeline(*_args, **_kwargs):
+        yield ResponseEvent(response=declined)
+        yield _done()
+
+    client = _client(monkeypatch, declined, _Writer(log))  # ty: ignore[invalid-argument-type]
+    monkeypatch.setattr("search.engine.core._resolve_pipeline_events", _pipeline)
+    headers = {"Accept": "text/event-stream"} if transport == "sse" else {}
+
+    served = client.post("/api/search/resolve", json=_BODY, headers=headers)
+
+    assert served.status_code == 200
+    if transport == "buffered":
+        assert served.json()["kind"] == "declined"
+    else:
+        assert [kind for kind, _ in parse_sse(served.text)].count("response") == 1
+    assert log == []
 
 
 def test_without_a_writer_the_answer_is_unchanged(monkeypatch, worked_example_response):
@@ -264,9 +303,9 @@ def test_the_part_of_a_derived_whole_is_stored_from_its_mint(monkeypatch):
         assert kind == "write"
         written |= rows  # ty: ignore[unsupported-operator]
     assert scope.derived.part.spec_id in written
-    assert named_ids(response.model_dump(mode="json")) <= written.keys()
+    assert dataset_refs(response) <= written.keys()
     for spec_id, row in written.items():
-        assert identity_spec_id(BaseIdentity.model_validate(row.definition)) == spec_id
+        assert identity_kit.spec_id_from_value(row.definition) == spec_id
 
 
 def test_concurrent_first_writes_borrow_the_shared_pool_once(monkeypatch):
@@ -295,3 +334,128 @@ def test_concurrent_first_writes_borrow_the_shared_pool_once(monkeypatch):
     asyncio.run(write_twice())
 
     assert len(borrows) == 1
+
+
+# Free-text fields: an id-shaped string there is the client's words, never a dataset.
+_FREE_TEXT = frozenset({("QueryEcho", "raw_query"), ("QueryEcho", "normalized_query")})
+
+
+def _unmarked_ids(value: object, into: set[tuple[str, str]], found: set[str]) -> None:
+    """Add to `into` each (model, field) whose value has a `spec_` id outside a `DatasetRef`
+    field, and to `found` every id-shaped string anywhere in `value`."""
+    if isinstance(value, BaseModel):
+        marked = marked_fields(type(value))
+        for name in type(value).model_fields:
+            member = getattr(value, name)
+            strings: set[str] = set()
+            _strings(member, strings)
+            found |= strings
+            if name in marked:
+                continue
+            if any(SPEC_ID.fullmatch(text) for text in _direct_strings(member)):
+                into.add((type(value).__name__, name))
+            _unmarked_ids(member, into, found)
+    elif isinstance(value, Mapping):
+        for member in value.values():
+            _unmarked_ids(member, into, found)
+    elif isinstance(value, list | tuple | set | frozenset):
+        for member in value:
+            _unmarked_ids(member, into, found)
+
+
+def _direct_strings(value: object) -> list[str]:
+    """The strings a field holds without a model between: the value, or its members."""
+    if isinstance(value, str):
+        return [value]
+    if isinstance(value, Mapping):
+        return [text for member in value.values() for text in _direct_strings(member)]
+    if isinstance(value, list | tuple | set | frozenset):
+        return [text for member in value for text in _direct_strings(member)]
+    return []
+
+
+def _strings(value: object, into: set[str]) -> None:
+    if isinstance(value, str):
+        if SPEC_ID.fullmatch(value):
+            into.add(value)
+    elif isinstance(value, BaseModel):
+        for name in type(value).model_fields:
+            _strings(getattr(value, name), into)
+    elif isinstance(value, Mapping):
+        for member in value.values():
+            _strings(member, into)
+    elif isinstance(value, list | tuple | set | frozenset):
+        for member in value:
+            _strings(member, into)
+
+
+@pytest.mark.usefixtures(
+    "_held_families_read_off_the_loop",
+    "_label_reads_inline",
+    "_pin_extract_date",
+    "_related_reads_inline",
+    "_reset_trace_id",
+)
+def test_every_field_that_names_a_dataset_is_a_dataset_ref(monkeypatch, worked_example_response):
+    """Every string field of the events of a plain answer, a composite answer and a derived
+    whole that holds a `spec_` id is typed `DatasetRef`, apart from the echoed question, so
+    `dataset_refs` lists every dataset an answer names."""
+    events: list = [*_answer(_resolution(worked_example_response))]
+    dac2a.patched_coverage(monkeypatch, HELD)
+    events += offline_events(
+        SCENARIOS["H1"](),
+        graph=dac2a.graph_with_parties(),
+        llm=dac2a.ScriptedLLM(dac2a.VARIABLE),
+        sdmx=dac2a.fake_sdmx(),
+    )
+    dac2a.patched_coverage(monkeypatch, dac2a._AT_DEVELOPING)
+    part = dac2a._france_answer(None)
+    held = {**dac2a._AT_DEVELOPING, (dac2a.DAC2A_MEMBER, dac2a.FRA, dac2a.ALL_RECIPIENTS): 500}
+    dac2a.patched_coverage(monkeypatch, held)
+    choices = part.spec.resolved.scope_choices
+    assert choices is not None
+    events += offline_events(
+        ResolveRequest(
+            input=DatasetResubmitInput(
+                entries=[
+                    ResubmitIdentityEntry(
+                        variable_text=dac2a.VARIABLE,
+                        identity=choices.base.identity,
+                        scope_entries=choices.entries,
+                        whole=WholeRequest(axis="provider"),
+                    )
+                ]
+            )
+        ),
+        graph=dac2a.graph_with_parties(),
+        llm=dac2a.ScriptedLLM(dac2a.VARIABLE),
+        sdmx=dac2a.fake_sdmx(held),
+    )
+    asked = "spec_" + "2" * 32
+    echoed = make_query_echo(asked, extract_skipped=False)
+
+    unmarked: set[tuple[str, str]] = set()
+    found: set[str] = set()
+    _unmarked_ids([*events, echoed], unmarked, found)
+
+    assert unmarked <= _FREE_TEXT, sorted(unmarked - _FREE_TEXT)
+    assert unmarked >= _FREE_TEXT
+    named = set().union(*(dataset_refs(event) for event in events))
+    # The fixtures name a composite and a derived whole's part beside the plain Spec.
+    assert len(named) >= 4
+    assert named == found - {asked}
+
+
+def test_every_row_an_identity_version_2_answer_writes_defines_its_dataset(tmp_path):
+    """At identity version 2 each row of a DAC2a answer is the public definition whose hash is
+    its key, as route 8 reads it (`prepare_definition`). Runs in a child process with the
+    setting on, which takes a few seconds."""
+    rows = run_at_identity_version_2("test_the_rows_of_a_composite_answer", tmp_path / "rows")
+
+    assert rows
+    rules = fixture_rules()
+    for dataset_id, row in rows.items():
+        assert row.identity_version == 2
+        assert prepare_definition(row.definition, rules=rules, supplied_id=dataset_id)[0] == (
+            dataset_id
+        )
