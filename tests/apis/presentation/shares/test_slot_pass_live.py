@@ -23,7 +23,8 @@ import dfo_apis.presentation.shares.slot_pass as slot_pass
 from dfo_apis.app import DatasetsLink
 from dfo_apis.datasets.doors.computed.analysis import RunningAnalyses
 from dfo_apis.datasets.doors.deps import Deps, DepsCell
-from dfo_apis.datasets.serving.builds.keeping import KeepingDeps
+from dfo_apis.datasets.serving.builds import keeping
+from dfo_apis.datasets.serving.builds.keeping import Holder, KeepingDeps
 from dfo_apis.datasets.serving.builds.publication import Published, publish_version
 from dfo_apis.datasets.serving.builds.share_holds import slot_holder
 from dfo_apis.datasets.serving.operations.dispatch import claim_and_dispatch_job
@@ -224,6 +225,13 @@ class World:
             if (holder := cast(str, row["holder_id"])) in found:
                 found[holder].append(cast(str, row["version_id"]))
         return found
+
+    def component(self, holder: str) -> str:
+        """The component of the card the slot `holder` shows."""
+        share_id, _, slot = holder.rpartition(":")
+        card = self.shares.read_share(share_id=share_id).slots[int(slot) - 1].card
+        assert card is not None
+        return card.component_id
 
     def check(self, holder: str) -> SlotCheck | None:
         share_id, _, slot = holder.rpartition(":")
@@ -795,12 +803,15 @@ def test_reconcile_settles_every_slot_and_builds_a_stale_dataset_only_shares_rea
         cards=[card],
         renderings={},
     )
-    world.holders.append(slot_holder(unsettled.id, 1).id)
+    unsettled_holder = slot_holder(unsettled.id, 1).id
+    world.holders.append(unsettled_holder)
     with world.store.transaction() as tx:
         tx.execute(
             "UPDATE datasets.v2_dataset SET stale_at = now() WHERE dataset_id = %s", (_DATASET,)
         )
     tasks = FakeTaskClient()
+
+    pins = _KeepingPins(world)
 
     def reconcile() -> Reconciled:
         return run_reconcile_slot_holds(
@@ -808,6 +819,7 @@ def test_reconcile_settles_every_slot_and_builds_a_stale_dataset_only_shares_rea
             copies=world.copies,
             task_client=tasks,
             presentation=world.presentation,
+            pins=pins,
             job_store=world.jobs,
         )
 
@@ -830,8 +842,64 @@ def test_reconcile_settles_every_slot_and_builds_a_stale_dataset_only_shares_rea
     monkeypatch.delenv("DFO_V2_LIVE_SLOT_PASS")
     off = reconcile()
 
-    assert off.builds == 0
+    assert (off.builds, off.failed) == (0, 0)
     assert world.holds() == {holder: [] for holder in world.holders}
+    # Each live slot's frame stays held by its card's component.
+    # Presentation's database outlives the test, so other tests' shares are left out.
+    live = sorted((world.component(holder), _O) for holder in (settled, unsettled_holder))
+    mine = {component for component, _ in live}
+    assert sorted(pin for pin in pins.pinned if pin[0] in mine) == live
+    assert [hold for hold in _component_holds(world) if hold[0] in mine] == live
+
+
+def test_reconcile_with_the_setting_off_leaves_a_slots_holds_whose_pin_fails(world, monkeypatch):
+    [holder] = world.live_slots(1)
+    pins = _KeepingPins(world, fails=True)
+    monkeypatch.delenv("DFO_V2_LIVE_SLOT_PASS")
+
+    done = run_reconcile_slot_holds(
+        store=world.store,
+        copies=world.copies,
+        task_client=FakeTaskClient(),
+        presentation=world.presentation,
+        pins=pins,
+        job_store=world.jobs,
+    )
+
+    assert done.failed == 1
+    assert world.holds() == {holder: [_O]}
+
+
+class _KeepingPins:
+    """A frame store's pin of a v2 version (`pins.pin_frame` with `DFO_V2_KEEPING` on): a keep
+    for the holder it is given."""
+
+    def __init__(self, world: World, *, fails: bool = False) -> None:
+        self.world = world
+        self.fails = fails
+        self.pinned: list[tuple[str, str]] = []
+
+    def pin(self, *, frame_ref, component_id, holder=None) -> bool:
+        if self.fails:
+            raise RuntimeError("the keep failed")
+        assert holder == Holder(kind="component", id=component_id)
+        keeping.keep(
+            self.world.store,
+            self.world.copies,
+            version_id=frame_ref.content_version,
+            holder=holder,
+        )
+        self.pinned.append((component_id, frame_ref.content_version))
+        return True
+
+
+def _component_holds(world: World) -> list[tuple[str, str]]:
+    with world.store.transaction() as tx:
+        rows = tx.fetch_all(
+            "SELECT holder_id, version_id FROM datasets.hold WHERE holder_kind = 'component' "
+            "AND released_at IS NULL ORDER BY holder_id"
+        )
+    return [(row["holder_id"], row["version_id"]) for row in rows]
 
 
 def _stale_share_only_datasets(world: World, heads: dict[str, int]) -> None:
@@ -885,6 +953,7 @@ def test_reconcile_builds_the_oldest_stale_heads_first_and_dispatches_each_as_it
         copies=world.copies,
         task_client=FakeTaskClient(on_enqueue=on_enqueue),
         presentation=world.presentation,
+        pins=None,
         job_store=jobs,
     )
 

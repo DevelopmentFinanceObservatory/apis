@@ -19,7 +19,11 @@ dataset's head observation to the back, so the next run starts with the datasets
 left.
 
 With the setting off every settle ends the slot's `hold` rows, so a run after the setting goes
-off leaves none.
+off leaves none. Before it does, each slot a live share shows with a frame pins the version
+the slot holds of that frame (its check's frame, else its card's) for the card's component
+(`pins.pin` with the component holder), under the slot's lock, so the card keeps its frame as
+it does when a share is written with the setting off. A pin that fails counts as a failure and
+leaves the slot's `hold` rows as they were, for the next run.
 
 It runs once before the setting goes on, once after a roll forward, and daily. It writes one
 `datasets_slot_holds_reconciled` line with the counts, and exits 1 when a settle, a build or a
@@ -28,15 +32,18 @@ dispatch failed.
 
 from __future__ import annotations
 
-from typing import NamedTuple
+from typing import NamedTuple, Protocol
 
 from dfo_apis.datasets.runtime.config import DatasetsConfigError
-from dfo_apis.datasets.serving.builds.keeping import KeepingDeps
+from dfo_apis.datasets.serving.builds.keeping import Holder, KeepingDeps
 from dfo_apis.datasets.serving.builds.share_holds import (
     held_datasets,
+    holder_holds,
     holder_slot,
     live_slot_pass_enabled,
+    lock_slot,
     share_holders,
+    slot_holder,
 )
 from dfo_apis.datasets.serving.builds.staleness import dataset_stale_reason
 from dfo_apis.datasets.serving.operations.dispatch import dispatch_job_if_due
@@ -49,18 +56,27 @@ from dfo_apis.datasets.serving.operations.task_client import (
 )
 from dfo_apis.datasets.wire.version import DATASETS_CAPABILITY_VERSION
 from dfo_apis.maintenance.upkeep import run_over_artifacts
+from dfo_apis.presentation.config import PresentationSettings
+from dfo_apis.presentation.reads.live import LiveFrames, build_live_frame_store
 from dfo_apis.presentation.shares.slot_pass import SlotDeps, settle_slot
 from dfo_apis.presentation.store.provider import close_shared_pool as close_presentation_pool
 from dfo_apis.presentation.store.provider import shared_pool as presentation_shared_pool
-from dfo_apis.presentation.store.shares import LiveShareStore, live_share_frames
+from dfo_apis.presentation.store.shares import LiveShareFrame, LiveShareStore, live_share_frames
 from dfo_apis.stores.artifacts.named import NamedCopies
 from dfo_apis.stores.artifacts.store import ArtifactStore, LiveArtifactStore, Tier
 from dfo_apis.stores.database import v2_versions
+from dfo_apis.stores.database.provider import close_shared_pool as close_dataset_pool
 from dfo_apis.stores.database.store import DatasetStore, LiveDatasetStore
+from dfo_data_tools.assembler.core.ports import FrameRef
 from dfo_data_tools.indexes.series_coverage.coverage_types import Estimate
 from dfo_data_tools.platform.publication.jobs import emit
 
-__all__ = ["Reconciled", "reconcile_slot_holds_command", "run_reconcile_slot_holds"]
+__all__ = [
+    "ComponentPins",
+    "Reconciled",
+    "reconcile_slot_holds_command",
+    "run_reconcile_slot_holds",
+]
 
 # The holders one page of `share_holders` reads.
 _HOLDER_PAGE = 500
@@ -68,6 +84,15 @@ _HOLDER_PAGE = 500
 # A background build of a dataset only live shares read waits behind every other build, so its
 # estimate does not affect admission.
 _NO_ESTIMATE = Estimate(rows=0, requests=0)
+
+
+class ComponentPins(Protocol):
+    """A frame store whose pin keeps a frame for a holder it is given
+    (`dfo_apis.presentation.frames.frame_store.LiveFrameStore.pin`)."""
+
+    def pin(
+        self, *, frame_ref: FrameRef, component_id: str, holder: Holder | None = None
+    ) -> bool | None: ...
 
 
 class Reconciled(NamedTuple):
@@ -98,6 +123,31 @@ def _slots(store: DatasetStore, presentation: DatasetStore) -> list[tuple[str, i
         after = page[-1]
 
 
+def _live_frames(presentation: DatasetStore) -> dict[tuple[str, int], LiveShareFrame]:
+    """The frame of every slot a live share shows with one, by share id and slot."""
+    with presentation.transaction() as tx:
+        return {(frame.share_id, frame.slot): frame for frame in live_share_frames(tx)}
+
+
+def _pin_for_component(frame: LiveShareFrame, *, deps: SlotDeps, pins: ComponentPins) -> None:
+    """Pin, for the card's component, each version of `frame` the slot holds: its check's
+    frame and its card's. Runs under the slot's lock, released before the settle takes it."""
+    holder = slot_holder(frame.share_id, frame.slot)
+    card = FrameRef(spec_id=frame.spec_id, content_version=frame.content_version)
+    refs = dict.fromkeys(ref for ref in (frame.checked, card) if ref is not None)
+    with deps.locks.transaction() as lock_tx:
+        lock_slot(lock_tx, holder.id)
+        with deps.keeping.store.transaction() as tx:
+            held = {hold.version_id for hold in holder_holds(tx, holder.id)}
+        for ref in refs:
+            if ref.content_version in held:
+                pins.pin(
+                    frame_ref=ref,
+                    component_id=frame.component_id,
+                    holder=Holder(kind="component", id=frame.component_id),
+                )
+
+
 def _stale_held(store: DatasetStore) -> list[str]:
     """The datasets live shares keep a version of whose head is stale, oldest head
     observation first, a dataset with none first, then by id."""
@@ -120,11 +170,20 @@ def run_reconcile_slot_holds(
     copies: NamedCopies,
     task_client: TaskClient,
     presentation: DatasetStore,
+    pins: ComponentPins | None,
     job_store: LiveJobStore | None = None,
 ) -> Reconciled:
     """Settle every slot, then build the stale datasets live shares keep, by the steps of the
-    module docstring. `copies` copies a kept version to the pinned bucket, and `presentation`
-    is Presentation's database."""
+    module docstring. `copies` copies a kept version to the pinned bucket, `presentation`
+    is Presentation's database, and `pins` pins a slot's frame for its card's component while
+    the setting is off; `None` is for a run with the setting on.
+
+    Raises:
+        ValueError: the setting is off and `pins` is `None`.
+    """
+    slot_pass = live_slot_pass_enabled()
+    if not slot_pass and pins is None:
+        raise ValueError("a run with DFO_V2_LIVE_SLOT_PASS off needs pins")
     jobs = job_store if job_store is not None else LiveJobStore(store=store)
     deps = SlotDeps.over(
         KeepingDeps(store=store, copies=copies, objects={}),
@@ -143,8 +202,12 @@ def run_reconcile_slot_holds(
             failed += 1
 
     passes: set[str] = set()
+    frames = {} if slot_pass else _live_frames(presentation)
     for share_id, slot in _slots(store, presentation):
         try:
+            if (frame := frames.get((share_id, slot))) is not None:
+                assert pins is not None
+                _pin_for_component(frame, deps=deps, pins=pins)
             inserted = settle_slot(share_id, slot, deps)
         except Exception as exc:
             failed += 1
@@ -161,7 +224,7 @@ def run_reconcile_slot_holds(
             passes.add(inserted.id)
             dispatch(inserted)
     builds = 0
-    if live_slot_pass_enabled():
+    if slot_pass:
         stale = _stale_held(store)
         for index, dataset_id in enumerate(stale):
             try:
@@ -209,14 +272,21 @@ def reconcile_slot_holds_command() -> int:
         worker_invoker_service_account=settings.worker_invoker_service_account,
     )
     presentation = LiveDatasetStore(connections=presentation_shared_pool())
+    # With the setting off a slot's frame is pinned for its component, through a frame store
+    # that spends no limit or budget: the frame was paid for when the slot kept it.
+    live: LiveFrames | None = None
 
     def run(*, store: DatasetStore, artifact_store: ArtifactStore) -> int:
+        nonlocal live
         assert isinstance(artifact_store, LiveArtifactStore)
+        if not live_slot_pass_enabled():
+            live = build_live_frame_store(settings=PresentationSettings.from_env(), allowances=None)
         done = run_reconcile_slot_holds(
             store=store,
             copies=artifact_store.named_copies(source=Tier.working, target=Tier.pinned),
             task_client=task_client,
             presentation=presentation,
+            pins=None if live is None else live.unmetered_frame_store,
         )
         emit("datasets_slot_holds_reconciled", **done._asdict())
         return done.failed
@@ -224,5 +294,8 @@ def reconcile_slot_holds_command() -> int:
     try:
         return run_over_artifacts("reconcile-slot-holds", run)
     finally:
+        if live is not None:
+            live.graph.close()
+            close_dataset_pool()
         close_presentation_pool()
         task_client.close()
