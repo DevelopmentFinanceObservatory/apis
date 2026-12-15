@@ -175,13 +175,15 @@ def test_a_pinned_version_the_map_has_answers_308_to_its_kept_version_under_its_
     assert rig.client.get(location).status_code == 200
 
 
+@pytest.mark.parametrize("kind", ["spec_v1", "ops"])
 def test_a_version_of_a_moved_dataset_with_no_row_answers_404_naming_the_new_dataset(
-    store, tmp_path: Path
+    store, tmp_path: Path, kind
 ):
     rig = _rig(store, tmp_path)
-    _map(store, rig.dataset)
+    old = rig.dataset if kind == "spec_v1" else "ops_" + "1" * 32
+    _map(store, old, kind=kind)
 
-    response = rig.client.get(f"/v2/datasets/{rig.dataset}/versions/cv_{'0' * 32}")
+    response = rig.client.get(f"/v2/datasets/{old}/versions/cv_{'0' * 32}")
 
     assert response.status_code == 404
     problem = response.json()
