@@ -51,7 +51,8 @@ race to a same-key insert joins that job. A queued job makes v1's move facts swe
 
 A build asked at `background` priority goes to the background queue, which dispatches one task
 at a time (`dispatch.job_queue`). A `foreground` request that joins such a build while it is
-still queued raises it to `foreground` (`create_or_join`). When background builds have a queue
+still queued raises it to `foreground` (`create_or_join`, and `join_live`, which joins and
+never inserts). When background builds have a queue
 of their own, the raise also moves the build to a new submission with no recorded dispatch, so
 the caller dispatches it on the default queue and the background queue's task finds itself
 superseded. When both priorities share the default queue, the build keeps its submission and
@@ -230,7 +231,7 @@ _COLUMNS = (
     "id, kind, dataset, fingerprint, request_identity, state, estimate_rows, estimate_requests, "
     "rows_written, memory_fraction, attempt_count, oom_attempts, claimed_at, lease_seconds, "
     "final_delivery, submission_count, dispatched_at, submitted_at, priority, caller, inputs, "
-    "problem, result_version, created_at, updated_at, deferrals, waiting_on"
+    "problem, result_version, created_at, updated_at, deferrals, waiting_on, options"
 )
 
 # Selects only v2 rows, so no statement here reads or writes a v1 operation.
@@ -325,7 +326,9 @@ class Job:
     succeeded job published. `deferrals` counts the claims `defer` returned to the queue, and
     `waiting_on` is the job a deferred job waits on, kept through the next claim so the resumed
     attempt can read that job's outcome, and cleared when the attempt records its inputs
-    (`record_inputs`). `read_at` is the store's clock at the statement that returned the row."""
+    (`record_inputs`). `options` is the JSON object the insert stored, such as the limit tier
+    route 8 admitted a build under. `read_at` is the store's clock at the statement that returned
+    the row."""
 
     id: str
     kind: JobKind
@@ -354,6 +357,7 @@ class Job:
     updated_at: datetime
     deferrals: int
     waiting_on: str | None
+    options: Mapping[str, object] = field(default_factory=dict, kw_only=True)
     read_at: datetime = field(kw_only=True, compare=False)
 
     @property
@@ -414,6 +418,7 @@ def _job_from_row(row: Mapping[str, object]) -> Job:
         updated_at=cast(datetime, row["updated_at"]),
         deferrals=cast(int, row["deferrals"]),
         waiting_on=cast("str | None", row["waiting_on"]),
+        options=cast("Mapping[str, object] | None", row["options"]) or {},
     )
 
 
@@ -839,6 +844,7 @@ class JobStore(Protocol):
         inline: bool,
         priority: JobPriority = "foreground",
         caller: str | None = None,
+        options: Mapping[str, object] | None = None,
     ) -> tuple[Job, bool]: ...
 
     def defer(self, id: str, *, attempt: int, waiting_on: str) -> Job | None: ...
@@ -923,6 +929,7 @@ class LiveJobStore:
         inline: bool,
         priority: JobPriority = "foreground",
         caller: str | None = None,
+        options: Mapping[str, object] | None = None,
     ) -> tuple[Job, bool]:
         """Returns the non-terminal job of this key, or inserts a new one, with whether this
         call wrote it for the caller to start or dispatch. An inline job starts `running` at
@@ -931,7 +938,8 @@ class LiveJobStore:
         a write. A worker job starts `pending` with no dispatch, and its insert raises
         `OperationBacklogFull` when the live rows reach the backlog cap and `CallerQueueFull`
         when `caller` already has `CALLER_QUEUED_MAX` queued jobs. A key whose last job
-        failed out of memory within `OOM_REPEAT_WINDOW` returns that job."""
+        failed out of memory within `OOM_REPEAT_WINDOW` returns that job. A new row stores
+        `options`; a joined one keeps its own."""
         fingerprint = job_fingerprint(kind=kind, dataset=dataset, mode=mode, build_rule=build_rule)
 
         # `_guarded` wraps every exception but `OperationBacklogFull`, so the caller cap's
@@ -948,13 +956,7 @@ class LiveJobStore:
                         _lock_backlog(tx)
                         found = _joined_job(tx, clock, dataset=dataset, fingerprint=fingerprint)
                     if found is not None:
-                        if priority == "foreground" and _waits_in_background(found):
-                            raised = _raise_to_foreground(
-                                tx, clock, found, moves_queue=self._background_queue
-                            )
-                            if raised is not None:
-                                return raised, True
-                        return found, False
+                        return self._joined(tx, clock, found, priority=priority)
                     if not inline:
                         self._check_backlog(tx, clock)
                         if caller is not None and (full := _caller_queue_full(tx, caller)):
@@ -970,6 +972,7 @@ class LiveJobStore:
                         inline=inline,
                         priority=priority,
                         caller=caller,
+                        options=options or {},
                     )
                     if inserted is not None:
                         return inserted, True
@@ -985,15 +988,41 @@ class LiveJobStore:
             )
         return written
 
-    def live_job(self, *, kind: JobKind, dataset: str, mode: str, build_rule: str) -> Job | None:
-        """The job `create_or_join` would return for this key without inserting one: the
+    def join_live(
+        self,
+        *,
+        kind: JobKind,
+        dataset: str,
+        mode: str,
+        build_rule: str,
+        priority: JobPriority = "foreground",
+    ) -> tuple[Job, bool] | None:
+        """What `create_or_join` returns for a key with a job, written by the same join: the
         non-terminal job of the key, else its job that failed out of memory within
-        `OOM_REPEAT_WINDOW`, else `None`."""
+        `OOM_REPEAT_WINDOW`, raised to `foreground` as `create_or_join` raises it, with whether
+        this call raised it. `None` when the key has no such job: this call never inserts."""
         fingerprint = job_fingerprint(kind=kind, dataset=dataset, mode=mode, build_rule=build_rule)
-        return self._one(
-            f"reading the live {kind} job of {dataset!r}",
-            lambda tx, clock: _joined_job(tx, clock, dataset=dataset, fingerprint=fingerprint),
-        )
+
+        def _run() -> tuple[Job, bool] | None:
+            with self._store.transaction() as tx:
+                clock = self._clock()
+                found = _joined_job(tx, clock, dataset=dataset, fingerprint=fingerprint)
+                if found is None:
+                    return None
+                return self._joined(tx, clock, found, priority=priority)
+
+        return _guarded(f"joining the live {kind} job of {dataset!r}", _run)
+
+    def _joined(
+        self, tx: Transaction, clock: datetime | None, found: Job, *, priority: JobPriority
+    ) -> tuple[Job, bool]:
+        """`found`, joined at `priority`: a `foreground` join of a queued background build
+        raises it (`_raise_to_foreground`), and the raise counts as a write."""
+        if priority == "foreground" and _waits_in_background(found):
+            raised = _raise_to_foreground(tx, clock, found, moves_queue=self._background_queue)
+            if raised is not None:
+                return raised, True
+        return found, False
 
     def _check_backlog(self, tx: Transaction, clock: datetime | None) -> None:
         """Raises `OperationBacklogFull` at the cap, under the backlog lock (`_lock_backlog`),
@@ -1023,9 +1052,10 @@ class LiveJobStore:
         inline: bool,
         priority: JobPriority,
         caller: str | None,
+        options: Mapping[str, object],
     ) -> Job | None:
-        """Inserts the job, or returns `None` when a concurrent insert of the key committed
-        first. An inline job is inserted claimed: `running`, attempt 1, leased now."""
+        """Inserts the job with `options`, or returns `None` when a concurrent insert of the key
+        committed first. An inline job is inserted claimed: `running`, attempt 1, leased now."""
         if inline:
             state, attempt, claimed_at, lease, final = (
                 "'running'",
@@ -1043,7 +1073,7 @@ class LiveJobStore:
             "options, coverage_stamp, state, estimate_rows, estimate_requests, rows_written, "
             "attempt_count, claimed_at, lease_seconds, final_delivery, priority, caller, "
             "created_at, updated_at, submitted_at) "
-            f"SELECT %s, %s, %s, %s, %s, '{{}}'::jsonb, '', {state}, %s, %s, 0, %s, "
+            f"SELECT %s, %s, %s, %s, %s, %s, '', {state}, %s, %s, 0, %s, "
             f"{claimed_at}, %s, {final}, %s, %s, {_NOW}, {_NOW}, {_NOW} FROM {_CLOCK} WHERE TRUE "
             f"ON CONFLICT (dataset, fingerprint) WHERE {_JOIN_KEY} DO NOTHING "
             f"RETURNING {_COLUMNS}, updated_at AS read_at",
@@ -1053,6 +1083,7 @@ class LiveJobStore:
                 dataset,
                 fingerprint,
                 dict(identity),
+                dict(options),
                 estimate.rows,
                 estimate.requests,
                 attempt,
