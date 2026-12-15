@@ -11,7 +11,7 @@ SHA-256 of the file the winning attempt wrote.
   (`series_offset`).
 - Route 10 lists the links of the xlsx and the bundle of every version, with no bytes or
   SHA-256, whatever their file jobs' state, since its body is cached for as long as the
-  version lives. Route 11 answers each link: the file, its pending state or its refusal.
+  version exists. Route 11 answers each link: the file, its pending state or its refusal.
 - Route 8 adds the members that change after the build (`live_facts`): `kept`, `permanent`,
   `expires_at` and each file's `state`. It lists the xlsx and the bundle once a file job
   for them exists (`jobs.file_jobs_of`): `stored` once `files` records the file, `pending`
@@ -134,7 +134,7 @@ def rebuild_request(dataset_id: str, version_id: str) -> dict[str, Any]:
 def _stored_files(version: Version) -> dict[str, dict[str, Any]]:
     """Route 10's `files`: each recorded file with its bytes and SHA-256, and the link of each
     prepared file (`FILE_KINDS`) whatever its job's state, since route 10's body is cached for
-    as long as the version lives."""
+    as long as the version exists."""
     files: dict[str, dict[str, Any]] = {}
     for file_format in sorted({*version.files, *FILE_KINDS}):
         entry: dict[str, Any] = {

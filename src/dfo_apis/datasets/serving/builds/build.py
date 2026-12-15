@@ -106,7 +106,7 @@ class BuildServices:
     tier `keeping.file_location` gives, copies a kept version's file to the pinned bucket
     through `copies`, and links its bundle under `site_url`, else under
     `DFO_PUBLIC_SITE_URL`. `dispatch` creates the task of a file job the publication left
-    `pending` (`dispatch.dispatch_job_if_due`); without it the `recover` task dispatches them."""
+    `pending` (`dispatch.dispatch_job_if_due`). Without it the `recover` task dispatches them."""
 
     store: DatasetStore
     objects: NamedObjects

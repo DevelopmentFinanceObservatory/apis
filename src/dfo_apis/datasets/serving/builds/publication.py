@@ -298,7 +298,7 @@ def job_withdrawal_problem(
 ) -> Mapping[str, object]:
     """The `410` a job of a withdrawn version fails with: a build (`publish_version`), a file
     job (`later_files`) and a file job takedown ends (`takedown.take_down`). A replaced
-    version's `next` reads the replacing version (route 10) under the replacement's own
+    version's `next` reads the replacing version (route 10) under the replacement's
     dataset, read from its row while it is readable (`v2_versions.readable_replacement`), as
     route 10's `410` does."""
     if withdrawal.replaced_by is None:

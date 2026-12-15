@@ -21,7 +21,7 @@
   instance's open page reads (`runtime.PageReads`) `503 capacity_exhausted`. A file is signed
   under the name `{cv}.{extension}`, `.zip` for the bundle. An xlsx or bundle the version has
   not stored is read from its newest file job, and the route writes nothing: publication and
-  the `recover` task own every file job (`dispatch.recover_jobs`). A live job answers `503
+  the `recover` task are responsible for every file job (`dispatch.recover_jobs`). A live job answers `503
   service_unavailable` with cause `file_pending` and the `Retry-After` the job gives
   (`jobs.ready_in`). No job answers the same with the `Retry-After` of the `recover` period
   (`dispatch.RECOVER_PERIOD`), and a failed job `recover` starts again or replaces answers it

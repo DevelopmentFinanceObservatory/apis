@@ -137,7 +137,7 @@ def _recovered(runtime: DatasetsRuntime, job: Job) -> Job:
 
 async def read_job(runtime: DatasetsRuntime, job_id: str) -> Job | None:
     """The job row after its recovery, or `None` for an id that names no readable job. A file
-    job (`jobs.insert_file_jobs`) is the worker's own work and no caller's, so it is not
+    job (`jobs.insert_file_jobs`) is the worker's work and no caller's, so it is not
     readable here: its file's state is on the version (route 8)."""
     job = await asyncio.to_thread(runtime.job_store.get, job_id)
     if job is None or job.kind != "build" or job.created_at < job.read_at - JOB_READABLE_FOR:
