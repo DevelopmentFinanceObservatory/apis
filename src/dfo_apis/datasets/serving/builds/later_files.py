@@ -7,6 +7,13 @@ so no attempt overwrites another's bytes. `record_later_file` then adds it to th
 `files` and marks the job done in one transaction, fenced on the job's attempt, so a lapsed
 attempt that finishes late records nothing and its object is an orphan.
 
+A withdrawn version gets no file. `write_later_file` reads the withdrawal before it creates the
+object, and `record_later_file` reads it under the version's row lock
+(`v2_versions.lock_version`), the lock takedown holds while it writes the withdrawal and fails
+the version's live file jobs. When the withdrawal commits first, the record finds the job failed
+or the withdrawal, and records nothing; takedown deletes the object it finds under `{cv}/`.
+When the record commits first, takedown finds the recorded file there and deletes it.
+
 The xlsx has the CSV's columns: the canonical Parquet's, read typed, then the CSV's
 enrichment columns, the labels, codes and party kinds the build read and froze
 (`enriched_table`). The writer is v1's (`formats.write_excel`), which sanitises formula
@@ -47,7 +54,14 @@ import pyarrow.parquet as pq
 from dfo_apis.datasets.render.reshape import ZIP_FIXED_DATE_TIME
 from dfo_apis.datasets.serving.builds.facts import role_columns
 from dfo_apis.datasets.serving.builds.files import attempt_prefix
-from dfo_apis.datasets.serving.operations.jobs import FileKind, Job, complete_job, fence_job
+from dfo_apis.datasets.serving.builds.publication import job_withdrawal_problem
+from dfo_apis.datasets.serving.operations.jobs import (
+    FileKind,
+    Job,
+    complete_job,
+    fail_job,
+    fence_job,
+)
 from dfo_apis.stores.artifacts.named import NamedCopies, NamedObjects
 from dfo_apis.stores.database import v2_versions
 from dfo_apis.stores.database.store import DatasetStore
@@ -361,6 +375,7 @@ def write_later_file(
     kind: FileKind,
     version: Version,
     *,
+    store: DatasetStore,
     job: Job,
     parquet: bytes,
     csv_bytes: bytes,
@@ -371,11 +386,17 @@ def write_later_file(
     object name, size and SHA-256. A bundle needs `inputs`.
 
     Raises:
+        FileRefused: A withdrawn version, read from `store` before the object is created, with
+            the `410` its jobs fail with (`publication.job_withdrawal_problem`).
         FileRefused: An xlsx of more than `XLSX_MAX_ROWS` rows, refused from the Parquet
             footer before any object is created, or one the writer refuses for a column or
             cell past Excel's limits or a character a workbook cannot hold (`xlsx_refused`),
             which stores no object.
     """
+    with store.transaction() as tx:
+        withdrawal = v2_versions.get_withdrawal(tx, version.version_id)
+        if withdrawal is not None:
+            raise FileRefused(job_withdrawal_problem(tx, withdrawal, subject=version.version_id))
     prefix = attempt_prefix(version_id=version.version_id, job_id=job.id, attempt=job.attempt_count)
     if kind == "xlsx":
         rows = parquet_rows(parquet)
@@ -415,8 +436,10 @@ def record_later_file(
     """Record `file` as the `kind` file of the version `job` prepares and mark the job done,
     in one transaction fenced on the job's attempt, as the module docstring describes. Return
     whether this attempt recorded it: `False` when another attempt owns the job, the job left
-    `running`, or the version row is gone. A version that already records a `kind` file keeps
-    it, and the job is done.
+    `running`, or the version row is gone, and when the version is withdrawn, which fails the
+    job with its `410`. A version that already records a `kind` file keeps it, and the job is
+    done. The transaction locks the version row before the job row, the order takedown takes
+    them in.
 
     Raises:
         ValueError: The version is kept and no `copies` were given.
@@ -426,9 +449,13 @@ def record_later_file(
     copied = False
     while True:
         with store.transaction() as tx:
+            version, withdrawal = v2_versions.lock_version(tx, version_id)
             if fence_job(tx, job_id=job.id, attempt=job.attempt_count) is None:
                 return False
-            version = v2_versions.lock_version(tx, version_id)
+            if withdrawal is not None:
+                problem = job_withdrawal_problem(tx, withdrawal, subject=version_id)
+                fail_job(tx, job_id=job.id, attempt=job.attempt_count, problem=problem)
+                return False
             if version is None:
                 return False
             if version.kept_at is None or copied:
