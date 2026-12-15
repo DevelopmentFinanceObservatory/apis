@@ -243,7 +243,7 @@ def test_a_pin_becomes_a_kept_version_with_its_holds_and_a_map_row(store, tmp_pa
     assert _sql(
         "SELECT kind, state FROM datasets.operation WHERE fingerprint LIKE %s ORDER BY 1",
         kept + ":%",
-    ) == [("bundle", "pending"), ("xlsx", "pending")]
+    ) == [("xlsx", "pending")]
     # The v1 pinned object and its location row stay with v1.
     digest = _sql(
         "SELECT artifact_digest FROM datasets.artifact_reference WHERE content_version = %s",
@@ -275,7 +275,8 @@ def test_the_old_id_answers_308_on_route_10_to_the_kept_version(store, tmp_path:
         "StoredVersionFacts", facts
     )
     assert "release" not in facts
-    assert set(facts["files"]) == {"parquet", "csv", "xlsx", "bundle"}
+    # No codebook, so no bundle until a build completes the row.
+    assert set(facts["files"]) == {"parquet", "csv", "xlsx"}
     assert facts["series_total"] == len(facts["series"]) > 0
 
 
@@ -370,7 +371,9 @@ def _with_copies(rig: _Rig) -> None:
     object.__setattr__(rig.runtime, "build_services", services)
 
 
-def test_a_migrated_version_serves_every_format_once_its_file_jobs_ran(store, tmp_path: Path):
+def test_a_migrated_version_serves_every_format_but_the_bundle_once_its_file_jobs_ran(
+    store, tmp_path: Path
+):
     rig = _rig(store, tmp_path)
     _with_copies(rig)
     target = _other_dataset(rig)
@@ -382,12 +385,14 @@ def test_a_migrated_version_serves_every_format_once_its_file_jobs_ran(store, tm
 
     _run_file_jobs(rig, kept)
 
-    for query in ("?format=xlsx", "?format=bundle"):
-        served = rig.client.get(path + query)
-        assert served.status_code == 302, served.text
+    served = rig.client.get(path + "?format=xlsx")
+    assert served.status_code == 302, served.text
+    # The row records no codebook, so it makes no bundle until a build completes it.
+    refused = rig.client.get(path + "?format=bundle")
+    assert (refused.status_code, refused.json()["code"]) == (404, "not_found")
     with store.transaction() as tx:
         version = v2.get_version(tx, kept)
-    assert version is not None and set(version.files) == {"parquet", "csv", "xlsx", "bundle"}
+    assert version is not None and set(version.files) == {"parquet", "csv", "xlsx"}
     for recorded in version.files.values():
         assert recorded.object_name.startswith(f"{kept}/")
         assert (rig.files.pinned.root / recorded.object_name).is_file()
@@ -427,8 +432,12 @@ def test_a_build_of_the_same_rows_completes_the_migrated_version(store, tmp_path
     assert version is not None
     assert version.release == built["release"]
     assert version.kept_at == migrated.kept_at and version.expires_at is None
-    assert set(version.files) == {"parquet", "csv"}
+    assert set(version.files) == {"parquet", "csv", "codes"}
     assert version.files != migrated.files
+    # The build wrote the codebook and the source rows, so the bundle has its job now.
+    assert ("bundle", "pending") in _sql(
+        "SELECT kind, state FROM datasets.operation WHERE fingerprint LIKE %s", kept + ":%"
+    )
     for recorded in version.files.values():
         assert (rig.files.pinned.root / recorded.object_name).is_file()
     assert {(h.holder_kind, h.holder_id) for h in holds} == {
@@ -887,7 +896,7 @@ def test_a_built_version_past_its_expiry_or_missing_its_objects_takes_the_proven
         "SELECT kind, state FROM datasets.operation WHERE fingerprint LIKE %s "
         "AND state IN ('pending', 'running') ORDER BY 1",
         kept + ":%",
-    ) == [("bundle", "pending"), ("xlsx", "pending")]
+    ) == [("xlsx", "pending")]
     assert _counts(_migrate(store, rig)) == {"already_migrated": 1}
 
 

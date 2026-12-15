@@ -135,13 +135,14 @@ def rebuild_request(dataset_id: str, version_id: str) -> dict[str, Any]:
 
 
 def _stored_files(version: Version) -> dict[str, dict[str, Any]]:
-    """Route 10's `files`: each recorded file with its bytes and SHA-256, and the link of each
+    """Route 10's `files`: each recorded file but the internal ones
+    (`v2_versions.INTERNAL_FORMATS`) with its bytes and SHA-256, and the link of each
     prepared file (`FILE_KINDS`) the version can make (`v2_versions.can_make`). A link is listed
     whatever its job's state, since route 10's body is cached for as long as the version
     exists."""
     files: dict[str, dict[str, Any]] = {}
     prepared = [kind for kind in FILE_KINDS if v2_versions.can_make(version.files, kind)]
-    for file_format in sorted({*version.files, *prepared}):
+    for file_format in sorted({*version.files, *prepared} - v2_versions.INTERNAL_FORMATS):
         entry: dict[str, Any] = {
             "href": data_href(version.dataset_id, version.version_id, file_format)
         }
@@ -153,10 +154,10 @@ def _stored_files(version: Version) -> dict[str, dict[str, Any]]:
 
 
 def _live_files(version: Version, *, later: Mapping[FileKind, Job]) -> dict[str, dict[str, Any]]:
-    """Route 8's `files`: each recorded file `stored`, and each prepared file whose newest job
-    is live `pending` with its `ready_in`."""
+    """Route 8's `files`: each recorded file but the internal ones `stored`, and each prepared
+    file whose newest job is live `pending` with its `ready_in`."""
     files: dict[str, dict[str, Any]] = {}
-    for file_format in sorted({*version.files, *later}):
+    for file_format in sorted({*version.files, *later} - v2_versions.INTERNAL_FORMATS):
         recorded = version.files.get(file_format)
         job = later.get(file_format)
         if recorded is None and job is not None and job.status == "failed":
