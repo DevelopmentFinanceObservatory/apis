@@ -137,8 +137,8 @@ Today's API key is a credential and not a route of the served schema, so it sits
 | F-04 | Answer `refusal`                                                    | core  | ok          | `out_of_scope`, `requires_analysis` with `next` naming `run_steps` or the Studio handover                  |
 | F-05 | Part `candidates`                                                   | core  | ok          | Every candidate names its dataset, so choosing one does not need another call                                                |
 | F-06 | 5 `base` and `set` | core | ok | No model call (I-13). A `base` an answer named is read from the memo |
-| F-07 | 7                                                                   | core  | ok          | Choices with data, coverage, row counts and parents                                                        |
-| F-08 | First-party operation of `api`                                      | core  | ok          | Same behaviour and batch size. `POST /v2/search/resolve` with `base` and `text` is the public edit by words |
+| F-07 | 7                                                                   | core  | ok          | Choices with data and coverage, with row counts and parents on a constraint slot's options and a ready edit on an entity's |
+| F-08 | First-party operation of `api`                                      | core  | ok          | Same behaviour and batch size. `POST /v2/search/resolve` with `base` and `text` is the public edit by words, by a separate model read |
 | F-09 | Definition `unit` by a `set`                                        | core  | ok          |                                                                                                            |
 | F-10 | Coverage `held_back`, window `include`                              | core  | ok          | I-37                                                                                                       |
 | F-11 | Part `preview`                                                      | core  | ok          |                                                                                                            |

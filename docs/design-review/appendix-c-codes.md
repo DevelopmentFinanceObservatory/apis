@@ -158,6 +158,7 @@ Codes and warnings the contract names that no current code maps to. Routes are t
 | answers    | refusal | 4                                                                     | `out_of_scope`             | 200 in answer        | stop   | a question that is not a data lookup                                                                                                                                                                                                 |
 | answers    | refusal | 4                                                                     | `requires_analysis`        | 200 in answer        | fix    | `next` names `run_steps` or the Studio handover                                                                                                                                                                                      |
 | answers    | refusal | 4                                                                     | `catalogue_question`       | 200 in answer        | fix    | `next` names the exact read: `GET /v2` for counts and examples, or the `variable` relation on the place for a count by place                                                                                                         |
+| answers    | refusal | 4                                                                     | `description_unavailable`  | 200 in answer        | stop   | a part refusal: a base route 4 cannot describe, a derived, `party_totals` or identity version 2 dataset, with or without `text`. `next` names the routes that serve it |
 | datasets   | problem | 5                                                                     | `edit_changes_shape`       | 422                  | fix    | a `set` edit that changes the shape                                                                                                                                                                                                  |
 | components | problem | 16, 19                                                                | `select_limit_exceeded`    | 422                  | fix    | a component `select` over its limit                                                                                                                                                                                                  |
 | versions   | problem | 8, 10, 11, 16, 19                                                     | `version_replaced`         | 410                  | fix    | a corrected version. `next` names the correction. A replaced `cv_` answers it for good, also after its definition expired and was stored again                                                                                       |
@@ -171,7 +172,7 @@ Codes and warnings the contract names that no current code maps to. Routes are t
 | platform   | problem | any call with an API key                                              | `invalid_api_key`          | 401                  | fix    | an API key that is unknown, revoked or malformed. The call is never served as anonymous. The website gateway answers this code today                                                                                                 |
 | components | warning | 16, 18                                                                | `not_kept`                 | none, in a component | none   | a component made by a guest or without a token keeps nothing. `params` give the version and its `expires_at`                                                                                                                         |
 
-The candidate reason `name_ambiguous` and the warnings `not_refreshed` and `binding_folded` are not problem codes either. A warning has no status and no action.
+The candidate reason `name_ambiguous` and the warnings `not_refreshed`, `binding_folded`, `loose_match`, `members_left_out`, `group_total_differs`, `unit_per_series`, `sums_components` and `splices_components` are not problem codes either. A warning has no status and no action.
 
 ## Counts
 
@@ -183,4 +184,5 @@ The candidate reason `name_ambiguous` and the warnings `not_refreshed` and `bind
 | Total current codes               |   140 |
 | New in v2 (problem codes)         |    11 |
 | New in v2 (answer-level refusals) |     3 |
+| New in v2 (part refusals)         |     1 |
 | New in v2 (warnings)              |     1 |
