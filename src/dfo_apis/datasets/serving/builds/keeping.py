@@ -11,10 +11,15 @@ of the pinned delete wins (`expiry`), and, while a `hold` row is live, clears `e
 are in the pinned bucket and `kept_at` is set. A version kept before skips the copy.
 The first transaction pays for the keep through its caller's `spend` (the pin budgets, through
 `retention_admission.spend_keep_units`) when it inserts the holder's `hold` row on a version with
-no `kept_at`. The `hold_live` unique index admits one live row per holder and version, so one
-call pays and the charge commits with the row: a retry by the same holder, and a keep of a
-version kept already, pay nothing. The paying call gives the payment back when its copy finds
-the version gone (`VersionExpired`) or withdrawn (`VersionWithdrawn`).
+no `kept_at`, and records what it spent on that row as its charge (`v2_versions.charge_hold`).
+The `hold_live` unique index admits one live row per holder and version, so one call pays and
+the charge commits with the row: a retry by the same holder, and a keep of a version kept
+already, pay nothing. The charge stands once the version is kept. Every transaction that ends a
+`hold` row on a version still unkept refunds the row's charge as it ends it
+(`v2_versions.release_unkept_holds`, `v2_versions.release_hold`): a copy that finds the version
+gone or withdrawn, the `recover` task, takedown and a holder's `release`. A refund so depends on
+no process staying alive between the spend and the outcome, and a hold ends once, so its units
+come back once.
 
 Each transaction reads the version's withdrawal under its row lock (`v2_versions.lock_version`),
 the lock takedown takes while it writes the withdrawal. A last transaction that finds one
@@ -34,7 +39,8 @@ rebuild that gave the row new files during the copy answers `KeepUnfinished` and
 row, whether the copy finished or found an object gone, and the `recover` task copies the new
 ones. The last transaction also marks the version kept only while its `files` are the ones this
 keep copied, so a file recorded during the copy is copied by the next keep. A keep whose holder released it during the copy leaves the version kept with no live
-`hold` row, so the same transaction starts its expiry as `release` does.
+`hold` row, so the same transaction starts its expiry as `release` does. That release refunded
+the holder's charge, so the copy stands unpaid.
 
 `release` ends a holder's `hold` row. When the last live `hold` row of a kept version ends, the version's
 `released_at` is set, its `expires_at` is `VERSION_LIFETIME` on unless it is cited, and its
@@ -97,7 +103,13 @@ from dfo_apis.stores.artifacts.store import Tier
 from dfo_apis.stores.database import pinned_map, v2_versions
 from dfo_apis.stores.database.pinned_map import PinnedMapping
 from dfo_apis.stores.database.store import DatasetStore, Transaction
-from dfo_apis.stores.database.v2_versions import FileFormat, HolderKind, RecordedFile, Version
+from dfo_apis.stores.database.v2_versions import (
+    FileFormat,
+    HoldCharge,
+    HolderKind,
+    RecordedFile,
+    Version,
+)
 from dfo_data_tools.platform.runtime.flags import lenient_bool
 
 logger = logging.getLogger(__name__)
@@ -266,7 +278,7 @@ def keep(
     *,
     version_id: str,
     holder: Holder,
-    spend: Callable[[Transaction], Callable[[], None]] | None = None,
+    spend: Callable[[Transaction], HoldCharge | None] | None = None,
     built: Version | None = None,
 ) -> Kept:
     """Keep `version_id` for `holder`, by the steps the module docstring states, and return
@@ -277,11 +289,11 @@ def keep(
     whose row a build rewrote since places no `hold` row and copies nothing.
 
     `spend` pays for the keep in the first transaction, when that transaction inserts the
-    holder's `hold` row on a version with no `kept_at`, and returns the function that gives the
-    payment back. The payment commits with the `hold` row, and a refusal or store failure of
-    that transaction rolls both back. The payment comes back only when the copy then finds the
-    version gone or withdrawn, and stays when the keep finishes or is left unfinished for the
-    `recover` task.
+    holder's `hold` row on a version with no `kept_at`, and returns the charge, which the same
+    transaction records on the row. The payment commits with the `hold` row, and a refusal or
+    store failure of that transaction rolls both back. The charge is refunded by whichever
+    transaction ends the row while the version is unkept, and stands once the version is
+    kept.
 
     Raises:
         VersionUnknown: No v2 version row has the id.
@@ -313,13 +325,16 @@ def keep(
         if version.kept_at is not None:
             v2_versions.mark_kept(tx, version_id)
             return Kept(version_id=version_id, placed=placed, copied=0)
-        refund = spend(tx) if spend is not None and placed else None
-    try:
-        copied = _finish(store, copies, version)
-    except (VersionExpired, VersionWithdrawn):
-        if refund is not None:
-            refund()
-        raise
+        charge = spend(tx) if spend is not None and placed else None
+        if charge is not None:
+            v2_versions.charge_hold(
+                tx,
+                version_id=version_id,
+                holder_kind=holder.kind,
+                holder_id=holder.id,
+                charge=charge,
+            )
+    copied = _finish(store, copies, version)
     return Kept(version_id=version_id, placed=placed, copied=copied)
 
 
@@ -444,6 +459,7 @@ def _replace_lost(
 def release(store: DatasetStore, *, version_id: str, holder: Holder) -> bool:
     """End `holder`'s `hold` row on `version_id`, and when it was the kept version's last live
     one, start the version's expiry (`v2_versions.end_keep`) unless the version is withdrawn.
+    A row ended on a version not yet kept refunds its charge (`v2_versions.release_hold`).
     Return whether the holder had a live `hold` row."""
     with store.transaction() as tx:
         version, withdrawal = v2_versions.lock_version(tx, version_id)

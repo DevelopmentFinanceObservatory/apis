@@ -252,6 +252,20 @@ def test_recorded_groups_multiply_the_roles_and_stat_vars_but_not_the_years() ->
             id="party-totals-cut-by-its-rows",
         ),
         pytest.param(
+            lambda: pricing.xlsx_file(
+                480 * _MIB, parquet_bytes=10 * _MIB, csv_bytes=20 * _MIB, ledger=None
+            ),
+            (480 * _MIB, PriceKind.build),
+            id="xlsx-under-the-build-charge",
+        ),
+        pytest.param(
+            lambda: pricing.xlsx_file(
+                480 * _MIB, parquet_bytes=100 * _MIB, csv_bytes=200 * _MIB, ledger=None
+            ),
+            (3 * 300 * _MIB, PriceKind.build),
+            id="xlsx-by-its-stored-bytes",
+        ),
+        pytest.param(
             lambda: pricing.export_shape(100 * _MIB, format="xlsx", bundle=True, ledger=None),
             (16 * _MIB + math.ceil(2.47 * 100 * _MIB), PriceKind.export_shape),
             id="export-shape",
@@ -405,6 +419,12 @@ def test_the_root_rows_a_class_fits(
                 480 * _MIB, rows=2_000_000, ledger=ledger
             ),
             id="party-totals-cut-build",
+        ),
+        pytest.param(
+            lambda ledger: pricing.xlsx_file(
+                480 * _MIB, parquet_bytes=1 << 30, csv_bytes=1 << 30, ledger=ledger
+            ),
+            id="xlsx-file",
         ),
         pytest.param(
             lambda ledger: pricing.observations(

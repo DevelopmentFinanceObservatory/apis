@@ -104,6 +104,12 @@ from dfo_apis.datasets.serving.builds.files import (
 )
 from dfo_apis.datasets.serving.builds.keeping import Holder
 from dfo_apis.datasets.serving.builds.version_id import base_version_id
+from dfo_apis.datasets.serving.builds.writer_deadline import (
+    PIN_KEEP_SECONDS,
+    DeadlineCopies,
+    DeadlineObjects,
+    deadline_after,
+)
 from dfo_apis.datasets.versions.manifests.manifest import stored_manifest
 from dfo_apis.datasets.versions.storage.reference_store import PIN_REFERENCE_KIND
 from dfo_apis.maintenance.upkeep import MaintenanceSettings
@@ -297,20 +303,29 @@ def migrate_pins(
     `snapshots` reads the v1 records, `pinned` and `pinned_writes` read and write the pinned
     bucket's objects, `copies` copies a built version's objects for `keep`, and
     `missing_components` names the component ids Presentation has no row of. With `dry_run`
-    nothing is written."""
+    nothing is written. Each pin's writes and copies stop `writer_deadline.PIN_KEEP_SECONDS`
+    after its migration starts. A copy past it leaves the keep unfinished (`keep_failed`) and a
+    placement past it fails the pin (`error`); a rerun finishes either."""
     pins = live_pins(store)
     gone = frozenset(missing_components(component_ids(pins)))
     migration = PinMigration()
     for pin in pins:
+        # Counted before the pin's withdrawal is read, so nothing of it lands past the fence
+        # takedown trusts (`writer_deadline`).
+        deadline = deadline_after(PIN_KEEP_SECONDS)
         try:
             planned, encoded = _plan(store, pin, snapshots=snapshots, pinned=pinned, gone=gone)
             outcome, placed = keep_planned(
                 store,
                 planned,
-                copies=copies,
+                copies=DeadlineCopies(copies, deadline=deadline),
                 dry_run=dry_run,
                 place_files=partial(
-                    place_kept_files, pinned, pinned_writes, planned.version.files, encoded
+                    place_kept_files,
+                    pinned,
+                    DeadlineObjects(pinned_writes, deadline=deadline),
+                    planned.version.files,
+                    encoded,
                 ),
             )
         except PinSkipped as skip:

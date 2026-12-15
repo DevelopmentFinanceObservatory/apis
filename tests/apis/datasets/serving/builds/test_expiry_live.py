@@ -208,6 +208,28 @@ def test_the_mark_skips_a_version_something_keeps(store, working, copies):
     assert _sql("SELECT delete_marked_at FROM datasets.v2_version") == [(None,)]
 
 
+def test_the_mark_skips_a_version_whose_hold_is_being_inserted(store, working, copies):
+    _kept_and_released(store, working, copies)
+    inserting = connect_live()
+    try:
+        cursor = inserting.cursor()
+        # An uncommitted hold, which this transaction's foreign key check holds `KEY SHARE` on
+        # the version for, and which the mark's snapshot cannot see.
+        cursor.execute(
+            "INSERT INTO datasets.hold (version_id, holder_kind, holder_id) "
+            "VALUES (%s, 'component', 'cmp_new')",
+            (_VERSION,),
+        )
+        with store.transaction() as tx:
+            marked = v2.mark_expired_kept(tx, limit=10)
+        inserting.commit()
+    finally:
+        inserting.close()
+
+    assert marked == []
+    assert _sql("SELECT delete_marked_at FROM datasets.v2_version") == [(None,)]
+
+
 def test_the_mark_skips_an_unexpired_or_never_kept_version(store, working):
     _publish(store, working)
     unexpired = expiry.mark_expired(store)

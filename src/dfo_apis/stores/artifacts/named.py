@@ -76,6 +76,15 @@ class NamedReads(Protocol):
         """
         ...
 
+    def open_reader(self, object_name: str) -> AbstractContextManager[BinaryIO]:
+        """A seekable reader of the object `object_name`, which downloads the byte ranges its
+        reads ask for.
+
+        Raises:
+            ObjectMissing: The bucket has no object under the name.
+        """
+        ...
+
 
 class NamedObjects(Protocol):
     @property

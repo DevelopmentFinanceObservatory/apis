@@ -1,4 +1,5 @@
-"""The files a v2 build writes: the canonical Parquet and the CSV of the same rows.
+"""The files a v2 build writes: the canonical Parquet, the CSV of the same rows and the
+codebook a bundle reads.
 
 Each attempt writes under `{cv}/{job_id}.{attempt}/`, create-only (`NamedObjects.create`), so
 no attempt overwrites another's bytes and a losing attempt's objects are orphans the working
@@ -10,10 +11,17 @@ its text, then the enrichment columns of every role in column order (`enriched_c
 `<role>_label`, `<role>_code` and, for a role on a flow axis, `<role>_party_kind`. Each file's
 size and SHA-256 come from the bytes written.
 
-A version `admin migrate-pins` keeps from a frame v1 pinned has the same two files, written by
-the same writers from the pinned rows under `{cv}/kept/` (`kept_prefix`, `encode_version_files`)
-in the pinned bucket. It reads no graph and no code index, so its CSV's enrichment columns are
-empty, as a build's are after a failed label read.
+The codebook (`codebook`, `codes.json`) is internal: no route serves it. It has every code the
+rows use with its label and kind, from the same graph read that fills the CSV's enrichment
+columns (`bundle_columns.bundle_codes`), and the scan of the frame the bundle documents its
+columns and coverage from (`TableScan.record`), so a bundle reads no graph and no Parquet rows
+and its bytes are a function of the version's row and its recorded files.
+
+A version `admin migrate-pins` keeps from a frame v1 pinned has the Parquet and the CSV,
+written by the same writers from the pinned rows under `{cv}/kept/` (`kept_prefix`,
+`encode_version_files`) in the pinned bucket. It reads no graph and no code index, so its CSV's
+enrichment columns are empty, and it has no codebook, so it has no bundle until a build
+completes its row.
 """
 
 from __future__ import annotations
@@ -21,6 +29,7 @@ from __future__ import annotations
 import hashlib
 import io
 import itertools
+import json
 from collections.abc import Callable, Iterator, Mapping, Sequence
 from dataclasses import dataclass
 
@@ -29,6 +38,8 @@ from dfo_frame_grammar import VALUE_COLUMN, Frame
 from dfo_apis.stores.artifacts.named import NamedObjects
 from dfo_apis.stores.database.v2_versions import FileFormat, RecordedFile
 from dfo_data_tools.indexes.code_index.model.query import CodeIndex
+from dfo_data_tools.materialise.download.bundle import CodeEntry
+from dfo_data_tools.materialise.download.bundle_columns import TableScan, bundle_codes
 from dfo_data_tools.materialise.frames.statistics import FIXED_COLUMNS
 from dfo_data_tools.materialise.output.formats import (
     CANONICAL_FRAME_MEDIA_TYPE,
@@ -46,6 +57,7 @@ PARQUET_FILE = "canonical.parquet"
 PARQUET_ROW_GROUP_ROWS = 10_000
 """Rows in each row group of a v2 build's canonical Parquet but the last."""
 CSV_FILE = "data.csv"
+CODES_FILE = "codes.json"
 ENRICHMENT_SLICE_ROWS = 8_000
 """Rows of a chunk the CSV's enrichment builds as Python objects at once."""
 KEPT_DIRECTORY = "kept"
@@ -127,6 +139,52 @@ def enriched_chunks(chunks: Iterator[Frame], enrichment: CsvEnrichment) -> Itera
             yield table
 
 
+@dataclass(frozen=True)
+class Codebook:
+    """A version's codebook: one entry per code the rows use, sorted by code, and the scan of
+    its canonical frame (`TableScan`, over the role columns)."""
+
+    codes: tuple[CodeEntry, ...]
+    scan: TableScan
+
+
+def codebook(frame_chunks: Iterator[Frame], fields: Mapping[str, Mapping[str, str]]) -> bytes:
+    """The codebook of the frame `frame_chunks` yields, as `codes.json`'s bytes: each code
+    labelled and kinded from `fields`, the graph fields the build read for the CSV
+    (`facts.read_entity_fields`), as `bundle_codes` reads a lookup's, and the scan the bundle
+    documents the frame from. A source code is labelled with itself."""
+    scan: TableScan | None = None
+    for chunk in frame_chunks:
+        if scan is None:
+            scan = TableScan(
+                role_columns=[column for column in chunk.columns if column not in FIXED_COLUMNS]
+            )
+        for _ in scan.observe((chunk,)):
+            pass
+    if scan is None:
+        scan = TableScan(role_columns=())
+    codes = bundle_codes(
+        (scan,), known_labels={}, lookup=lambda refs: {ref: fields.get(ref, {}) for ref in refs}
+    )
+    document = {
+        "codes": [
+            {"code": entry.code, "label": entry.label, "kind": entry.kind}
+            for entry in codes.entries
+        ],
+        "scan": scan.record(),
+    }
+    return (json.dumps(document, sort_keys=True, separators=(",", ":")) + "\n").encode()
+
+
+def read_codebook(data: bytes) -> Codebook:
+    """The codebook `codes.json`'s bytes `data` hold (`codebook`)."""
+    document = json.loads(data)
+    return Codebook(
+        codes=tuple(CodeEntry(**entry) for entry in document["codes"]),
+        scan=TableScan.from_record(document["scan"]),
+    )
+
+
 def attempt_prefix(*, version_id: str, job_id: str, attempt: int) -> str:
     """The object-name prefix every file of one build attempt shares."""
     return f"{version_id}/{job_id}.{attempt}/"
@@ -172,12 +230,17 @@ def recorded_file(object_name: str, data: bytes) -> RecordedFile:
     )
 
 
-FILE_NAMES: Mapping[FileFormat, str] = {"parquet": PARQUET_FILE, "csv": CSV_FILE}
+FILE_NAMES: Mapping[FileFormat, str] = {
+    "parquet": PARQUET_FILE,
+    "csv": CSV_FILE,
+    "codes": CODES_FILE,
+}
 """The file name of each file a build writes, under its prefix."""
 
 MEDIA_TYPES: Mapping[FileFormat, str] = {
     "parquet": CANONICAL_FRAME_MEDIA_TYPE,
     "csv": "text/csv",
+    "codes": "application/json",
 }
 """The media type each file a build writes is stored with."""
 
@@ -192,10 +255,10 @@ def write_version_files(
     enrichment: CsvEnrichment,
     progress: RowProgress | None = None,
 ) -> Mapping[FileFormat, RecordedFile]:
-    """Write the canonical Parquet, then the CSV with its enrichment columns
-    (`enriched_chunks`), of the frame `frame_chunks` yields, under the attempt's prefix, and
-    return each file's object name, size and SHA-256. A cancelled `progress` stops the writes
-    between files (`MaterialisationCancelled`)."""
+    """Write the canonical Parquet, the CSV with its enrichment columns (`enriched_chunks`)
+    and the codebook (`codebook`) of the frame `frame_chunks` yields, under the attempt's
+    prefix, and return each file's object name, size and SHA-256. A cancelled `progress` stops
+    the writes between files (`MaterialisationCancelled`)."""
     prefix = attempt_prefix(version_id=version_id, job_id=job_id, attempt=attempt)
     files: dict[FileFormat, RecordedFile] = {}
     name = prefix + PARQUET_FILE
@@ -208,6 +271,13 @@ def write_version_files(
     with objects.create(name, content_type=MEDIA_TYPES["csv"]) as sink:
         written = _write_csv(frame_chunks(), enrichment, sink)
     files["csv"] = _recorded(name, written)
+    if progress is not None:
+        progress.raise_if_cancelled()
+    data = codebook(frame_chunks(), enrichment.fields)
+    name = prefix + CODES_FILE
+    with objects.create(name, content_type=MEDIA_TYPES["codes"]) as sink:
+        sink.write(data)
+    files["codes"] = recorded_file(name, data)
     return files
 
 
@@ -220,6 +290,7 @@ def _recorded(object_name: str, written: WrittenArtifact) -> RecordedFile:
 
 
 __all__ = [
+    "CODES_FILE",
     "CSV_FILE",
     "ENRICHMENT_SLICE_ROWS",
     "FILE_NAMES",
@@ -227,12 +298,15 @@ __all__ = [
     "MEDIA_TYPES",
     "NO_ENRICHMENT",
     "PARQUET_FILE",
+    "Codebook",
     "CsvEnrichment",
     "attempt_prefix",
+    "codebook",
     "csv_column_types",
     "encode_version_files",
     "enriched_chunks",
     "kept_prefix",
+    "read_codebook",
     "recorded_file",
     "standard_code",
     "write_version_files",
