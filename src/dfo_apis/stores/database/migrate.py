@@ -218,7 +218,7 @@ _ROLLBACK_SAFE = {
     ),
     # A new held-id table; the prior image reads no object it touches.
     (_BOOKKEEPING_TABLE, "1011_held_id.sql"): RollbackApproval(
-        "03b46f40d16dd589b33b449318d435b39ec2d681e1a2a590eefb4193c1ad799a"
+        "e3d2a1be6c8fe97187ab43e01229e13c7daa0ad74636f69e5b5f8a19eeb5008e"
     ),
 }
 

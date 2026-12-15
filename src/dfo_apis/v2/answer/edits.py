@@ -7,7 +7,8 @@ translation here:
 
 - A target identity, in a source option's resubmit request or an alternative measure's
   definition: `edit_between` writes the difference of the two public definitions as
-  `set` and `clear`.
+  `set` and `clear`, and `edit_to` gives that edit or the code and cause route 5 refuses it
+  with (`EditRefused`).
 - A binding ref (`origin:`, `where:`, `source:`, `method:`, `when:`), as an assumption or a
   departure names it: `clearing_edit` returns the bound value to unstated.
 - A scope option's binding: `option_edit` sets the roles it names.
@@ -20,16 +21,20 @@ would remove the unit conversion has no `clear` path, so both translate to `None
 applied as route 5 applies it (`v2.edits.edited_definition`), and one route 5 would refuse
 translates to `None` too, so every edit offered is one route 5 stores. An `options` edit is
 compiled over the bound release's coverage and stored as route 5 stores it, and one that does
-not compile translates to the reason it does not.
+not compile translates to the reason it does not. Inside `option_checks`, the options of one
+base compile from its stored scope read once (`dataset_resubmit.read_stored_scope`).
 """
 
 from __future__ import annotations
 
-from collections.abc import Iterable, Mapping
+import logging
+from collections.abc import Generator, Iterable, Mapping
+from contextlib import contextmanager
+from contextvars import ContextVar
+from dataclasses import dataclass
 from typing import Any
 
 from dfo_spec_kit.identity import IdentityError
-from pydantic import ValidationError
 
 from dfo_apis.search.models.terms.identity import BaseIdentity
 from dfo_apis.stores.specs import runtime
@@ -40,6 +45,7 @@ from dfo_apis.v2.problems import ProblemError
 from dfo_apis.v2.scope_edit import options_definition
 from dfo_data_tools.indexes.binding.release import bound_release_or_none
 from dfo_data_tools.indexes.series_coverage.shared import get_coverage_service
+from search.engine.entry.dataset_resubmit import StoredScope, read_stored_scope
 
 _KEPT = ("shape", "family")
 """Members an edit cannot change: a change is a new question."""
@@ -47,6 +53,11 @@ _MERGED = ("roles", "facets")
 _REPLACED = ("window", "unit", "party_totals")
 _REF_FACETS = {"source:": "provenance", "method:": "measurement_method"}
 _ALL_YEARS = {"kind": "all"}
+logger = logging.getLogger(__name__)
+
+_STORED_SCOPES: ContextVar[dict[str, StoredScope] | None] = ContextVar(
+    "v2_option_check_scopes", default=None
+)
 
 
 def public_of(identity_document: Mapping[str, Any]) -> dict[str, Any] | None:
@@ -57,19 +68,67 @@ def public_of(identity_document: Mapping[str, Any]) -> dict[str, Any] | None:
     (`runtime.registry_bytes` reads both)."""
     try:
         return public_base(identity_document, rules=runtime.runtime_rules())
-    except (IdentityError, ProblemError, KeyError, TypeError):
+    except (IdentityError, ProblemError):
         return None
+
+
+@dataclass(frozen=True)
+class EditRefused:
+    """Why route 5 refuses the edit an alternative would carry: `code`, one route 5 lists, and
+    `cause` where one names what refused it."""
+
+    code: str
+    cause: str | None = None
+
+
+def edit_to(
+    base_id: str, base: Mapping[str, Any] | None, identity_document: Mapping[str, Any]
+) -> dict[str, Any] | EditRefused:
+    """The edit of `base_id` that turns its public definition `base` into the public
+    definition of the engine identity `identity_document` (`public_of`), or why route 5
+    refuses it:
+
+    - `request_invalid`, cause `base_unreadable`, when `base` is missing;
+    - the importer's reason, such as `no_family`, when the importer holds the target, and
+      `placement_error`, with the identity error's category, when the identity rules do not
+      read it;
+    - `edit_changes_shape`, cause `shape` or `family`, when the target has another measure
+      or family, which is a new question;
+    - `request_invalid`, cause `no_change`, when the two are equal, and cause
+      `<member>_not_clearable` when the target drops the unit or the party totals, which no
+      `clear` path removes;
+    - the code and cause route 5 answers the edit with (`v2.edits.edited_definition`).
+    """
+    if base is None:
+        return EditRefused("request_invalid", "base_unreadable")
+    try:
+        target = public_base(identity_document, rules=runtime.runtime_rules())
+    except ProblemError as refused:
+        return EditRefused(refused.code, refused.cause)
+    except IdentityError as refused:
+        return EditRefused("placement_error", refused.category)
+    return _edit_to_target(base_id, base, target)
 
 
 def edit_between(
     base_id: str, base: Mapping[str, Any] | None, target: Mapping[str, Any] | None
 ) -> dict[str, Any] | None:
     """The edit of `base_id` that turns the public definition `base` into `target`, or
-    `None` when either is missing, they are equal, or the change is not an edit."""
+    `None` when either is missing or route 5 refuses the edit (`edit_to` says why)."""
     if base is None or target is None:
         return None
-    if any(base.get(member) != target.get(member) for member in _KEPT):
-        return None
+    edit = _edit_to_target(base_id, base, target)
+    return None if isinstance(edit, EditRefused) else edit
+
+
+def _edit_to_target(
+    base_id: str, base: Mapping[str, Any], target: Mapping[str, Any]
+) -> dict[str, Any] | EditRefused:
+    """The edit of `base_id` that turns the public definition `base` into `target`, or why
+    route 5 refuses it (`edit_to`)."""
+    for member in _KEPT:
+        if base.get(member) != target.get(member):
+            return EditRefused("edit_changes_shape", member)
     edit_set: dict[str, Any] = {}
     clear: list[str] = []
     for member in _MERGED:
@@ -91,11 +150,11 @@ def edit_between(
             continue
         if member not in target:
             if member != "window":
-                return None
+                return EditRefused("request_invalid", f"{member}_not_clearable")
             edit_set["window"] = dict(_ALL_YEARS)
             continue
         edit_set[member] = target[member]
-    return _edit(base_id, base, edit_set, clear)
+    return _checked_edit(base_id, base, edit_set, clear)
 
 
 def clearing_edit(
@@ -150,34 +209,57 @@ def option_edit(
     return None
 
 
+@contextmanager
+def option_checks() -> Generator[None]:
+    """Within it, `options_edit` reads the stored scope of each base once and compiles every
+    option of that base from it."""
+    token = _STORED_SCOPES.set({})
+    try:
+        yield
+    finally:
+        _STORED_SCOPES.reset(token)
+
+
 def options_edit(
     base_id: str, identity_document: Mapping[str, Any], option_id: str
 ) -> dict[str, Any] | str:
     """The edit that switches on the scope option `option_id` of the dataset `base_id`, whose
     engine identity is `identity_document`, or, for one route 5 refuses, the reason it
-    refuses. Route 5's `options` compile the option over the bound release's coverage
-    (`scope_edit.options_definition`) and store the result as a new definition
-    (`v2.prepare_definition`). The reason is the compile's cause, an option reason such as
-    `provider_not_offered` or `option_not_covered`, else the code of the refusal, such as an
-    importer's `no_family`. With no release bound the coverage is unknown
-    (`coverage_unknown`)."""
+    refuses. Route 5's `options` compile the option over the base's stored scope under the
+    bound release's coverage (`scope_edit.options_definition`) and store the result as a new
+    definition (`v2.prepare_definition`). The reason is the compile's cause, an option reason
+    such as `provider_not_offered` or `option_not_covered`, else the code of the refusal, such
+    as an importer's `no_family`, or the category of the identity error the store raises.
+    With no release bound the coverage is unknown (`coverage_unknown`). Any other exception
+    is no refusal: it is logged with the option and the base, and raises."""
     if bound_release_or_none() is None:
         return "coverage_unknown"
     rules = runtime.runtime_rules()
     try:
-        base = BaseIdentity.model_validate(dict(identity_document))
-        coverage = get_coverage_service().snapshot()
         definition = options_definition(
-            base, [option_id], base_id=base_id, coverage=coverage, rules=rules
+            _stored_scope(base_id, identity_document), [option_id], base_id=base_id, rules=rules
         )
         prepare_definition(definition, rules=rules)
     except ProblemError as refused:
         return refused.cause or refused.code
     except IdentityError as refused:
         return refused.category
-    except ValidationError:
-        return "schema_violation"
+    except Exception:
+        logger.exception("scope option %s of %s failed its check", option_id, base_id)
+        raise
     return {"base": base_id, "options": [option_id]}
+
+
+def _stored_scope(base_id: str, identity_document: Mapping[str, Any]) -> StoredScope:
+    """The stored scope of `base_id`, read once inside `option_checks`."""
+    scopes = _STORED_SCOPES.get()
+    if scopes is not None and (stored := scopes.get(base_id)) is not None:
+        return stored
+    base = BaseIdentity.model_validate(dict(identity_document))
+    stored = read_stored_scope(base, coverage=get_coverage_service().snapshot())
+    if scopes is not None:
+        scopes[base_id] = stored
+    return stored
 
 
 def _reopened(role: str, opened: Iterable[str]) -> list[str]:
@@ -202,9 +284,19 @@ def _edit(
     base_id: str, base: Mapping[str, Any], edit_set: Mapping[str, Any], clear: list[str]
 ) -> dict[str, Any] | None:
     """The edit of `base_id` that sets `edit_set` and clears `clear`, or `None` for an edit
-    with neither or one route 5 refuses on `base` (`v2.edits.edited_definition`)."""
+    with neither or one route 5 refuses on `base` (`_checked_edit`)."""
+    edit = _checked_edit(base_id, base, edit_set, clear)
+    return None if isinstance(edit, EditRefused) else edit
+
+
+def _checked_edit(
+    base_id: str, base: Mapping[str, Any], edit_set: Mapping[str, Any], clear: list[str]
+) -> dict[str, Any] | EditRefused:
+    """The edit of `base_id` that sets `edit_set` and clears `clear`, or why route 5 refuses
+    it on `base` (`v2.edits.edited_definition`): `request_invalid`, cause `no_change`, for an
+    edit with neither, else route 5's code and cause."""
     if not edit_set and not clear:
-        return None
+        return EditRefused("request_invalid", "no_change")
     edit: dict[str, Any] = {"base": base_id}
     if edit_set:
         edit["set"] = dict(edit_set)
@@ -212,6 +304,6 @@ def _edit(
         edit["clear"] = clear
     try:
         edited_definition(base, edit, base_id=base_id, rules=runtime.runtime_rules())
-    except ProblemError:
-        return None
+    except ProblemError as refused:
+        return EditRefused(refused.code, refused.cause)
     return edit

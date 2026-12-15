@@ -157,7 +157,7 @@ from dfo_apis.search.runtime.errors import EngineInputError
 from dfo_apis.search.scope.axes.basis import identity_basis_record
 from dfo_apis.search.scope.axes.provider import elect_latest_window
 from dfo_apis.search.scope.axes.region import region_groups
-from dfo_apis.search.scope.build import build_part_scope, refusal_error
+from dfo_apis.search.scope.build import PartTables, build_part_scope, part_tables, refusal_error
 from dfo_apis.search.scope.compile import Refusal
 from dfo_apis.search.scope.state import AxisRecord, ScopeState
 from dfo_apis.search.scope.tables import PartFacts, ScopeFacts
@@ -343,31 +343,51 @@ def _described_scope(identity: BaseIdentity, *, coverage: CoverageSnapshot) -> P
     return built
 
 
+@dataclasses.dataclass(frozen=True)
+class StoredScope:
+    """What the scope of the stored definition `identity` is built over, read once: the basis
+    record it reads (`basis.identity_basis_record`) in `records`, the facts of its dataset
+    alone in `facts`, since a stored definition states no operation, group or excluded
+    source, and its axis tables (`scope.build.part_tables`). `compile` builds its scope
+    under any entries from them."""
+
+    identity: BaseIdentity
+    records: dict[ScopeAxis, AxisRecord]
+    facts: ScopeFacts
+    tables: PartTables
+
+    def compile(self, entries: Sequence[Entry] = ()) -> PartScope | Refusal:
+        """The scope of the definition under `entries`, or the refusal of an entry. Each axis
+        holds the option the definition holds (`PartTables.held`) unless an entry settles it
+        or conflicts with that option, so the definition compiles to itself with no entry, a
+        dataset minted under an option other than its axis's first preference describes
+        with that option active, and a switch of one axis keeps every other option it does
+        not conflict with (`scope.compile.HeldEntry`)."""
+        return build_part_scope(
+            base=self.identity,
+            entries=entries,
+            records=self.records,
+            facts=self.facts,
+            held=self.tables.held,
+            prepared=self.tables,
+        )
+
+
+def read_stored_scope(identity: BaseIdentity, *, coverage: CoverageSnapshot) -> StoredScope:
+    """What the scope of the stored definition `identity` is built over, under `coverage`."""
+    basis = identity_basis_record(identity, get_index(), ())
+    records: dict[ScopeAxis, AxisRecord] = {} if basis is None else {"measure_basis": basis}
+    facts = _part_scope_facts(identity, coverage)
+    tables = part_tables(base=identity, records=records, facts=facts)
+    return StoredScope(identity=identity, records=records, facts=facts, tables=tables)
+
+
 def stored_scope(
     identity: BaseIdentity, *, coverage: CoverageSnapshot, entries: Sequence[Entry] = ()
 ) -> PartScope | Refusal:
-    """The scope of the stored definition `identity` under `entries`, with the basis record
-    it reads (`basis.identity_basis_record`), or the refusal of an entry. Every axis no entry
-    settles stays on the option the definition holds and the scope compiles to the
-    definition with the entries' options applied (`scope.build.build_part_scope` with
-    `as_stored`), so a dataset minted under an option other than its axis's first preference
-    describes with that option active, and a switch of one axis keeps every other. The
-    part's facts are those `stored_scope_inputs` gives."""
-    records, facts = stored_scope_inputs(identity, coverage=coverage)
-    return build_part_scope(
-        base=identity, entries=entries, records=records, facts=facts, as_stored=True
-    )
-
-
-def stored_scope_inputs(
-    identity: BaseIdentity, *, coverage: CoverageSnapshot
-) -> tuple[dict[ScopeAxis, AxisRecord], ScopeFacts]:
-    """The records and facts the scope of the stored definition `identity` is built over:
-    the basis record it reads (`basis.identity_basis_record`), and the facts of its dataset
-    alone, since a stored definition states no operation, group or excluded source."""
-    basis = identity_basis_record(identity, get_index(), ())
-    records: dict[ScopeAxis, AxisRecord] = {} if basis is None else {"measure_basis": basis}
-    return records, _part_scope_facts(identity, coverage)
+    """The scope of the stored definition `identity` under `entries`, or the refusal of an
+    entry (`StoredScope.compile`)."""
+    return read_stored_scope(identity, coverage=coverage).compile(entries)
 
 
 def _excluded_sources(entry: ResubmitIdentityEntry | None) -> frozenset[str]:

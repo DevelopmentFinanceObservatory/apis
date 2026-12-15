@@ -11,15 +11,24 @@ from __future__ import annotations
 
 import dataclasses
 from collections.abc import Callable, Sequence
+from contextlib import nullcontext
+from types import SimpleNamespace
 
 import pytest
+from dfo_spec_kit.identity import IdentityError
 
 from dfo_apis.search.models.doors.request import ResubmitIdentityEntry, WholeRequest
 from dfo_apis.search.models.spec.scope import Entry, PartScope
 from dfo_apis.search.models.terms.entity import EntityGroup
 from dfo_apis.search.models.terms.identity import BaseIdentity, IdentityWindowLatest
 from dfo_apis.search.runtime.errors import EngineInputError
-from dfo_apis.v2.whole_edit import StoredWhole, stored_whole
+from dfo_apis.search.scope.edits import ScopeTableError
+from dfo_apis.stores.specs.reader import StoredDefinition
+from dfo_apis.v2 import definitions, scope_edit, whole_edit
+from dfo_apis.v2.known import KnownDataset, KnownDefinition
+from dfo_apis.v2.problems import ProblemError
+from dfo_apis.v2.scope_edit import options_definition
+from dfo_apis.v2.whole_edit import StoredWhole, stored_base, stored_whole, whole_definition
 from dfo_data_tools.indexes.series_coverage.schema import ABSENT_ENTITY, FacetMetadata, RoleNames
 from dfo_data_tools.indexes.series_coverage.shared import CoverageSnapshot
 from search.engine import core as search_core
@@ -322,3 +331,108 @@ def test_a_composite_whole_of_a_latest_part_reads_one_year(monkeypatch: pytest.M
     assert isinstance(found, StoredWhole) and found.member["option"]["id"] == "provider:inclusive"
     window = found.scope.compiled.identity.requested_window
     assert window.kind == "range" and window.start_year == window.end_year
+
+
+_BASE_ID = "spec_" + "a" * 32
+
+
+def _known(stored: StoredDefinition | None, version: str = "spec1") -> KnownDefinition:
+    return KnownDefinition(
+        dataset=KnownDataset(id=_BASE_ID, identity_version=version), stored=stored, registered=True
+    )
+
+
+def _unread_spec1() -> StoredDefinition:
+    """A version 1 definition this process's identity model cannot read."""
+    return StoredDefinition(
+        spec_id=_BASE_ID,
+        schema_version=1,
+        identity={"identity_version": "spec1", "shape": {"kind": "unknown"}},
+        identity_bytes=b"{}",
+        identity_digest="0" * 64,
+    )
+
+
+@pytest.mark.parametrize(
+    "known",
+    [
+        pytest.param(lambda: _known(None, "2"), id="version-2-not-read"),
+        pytest.param(lambda: _known(_unread_spec1()), id="identity-not-read"),
+    ],
+)
+@pytest.mark.parametrize(
+    "form",
+    [
+        pytest.param(definitions._base_definition, id="set-and-clear"),
+        pytest.param(stored_base, id="options-and-whole"),
+    ],
+)
+def test_a_base_this_process_cannot_read_is_refused_alike_by_every_edit_form(known, form):
+    """Route 5's set and clear read the base's public definition (`_base_definition`), its
+    options and whole the base's identity (`stored_base`): each refuses an unreadable base
+    with one problem, `400 request_invalid` at `/base`."""
+    with pytest.raises(ProblemError) as refused:
+        form(known())
+
+    assert (refused.value.code, refused.value.pointer) == ("request_invalid", "/base")
+
+
+def test_options_the_base_identity_cannot_take_are_refused_as_unavailable():
+    """A compile whose option edits raise `ScopeTableError` (`scope.edits.apply_binding`)
+    refuses the options as unavailable, with no 500."""
+
+    class Unapplied:
+        def compile(self, entries):
+            raise ScopeTableError("the identity's source binds a set")
+
+    with pytest.raises(ProblemError) as refused:
+        options_definition(Unapplied(), ["provider:inclusive"], base_id=_BASE_ID)  # type: ignore[arg-type]
+
+    problem = refused.value
+    assert (problem.code, problem.cause, problem.pointer) == (
+        "requested_option_unavailable",
+        "option_not_applicable",
+        "/options",
+    )
+
+
+def test_a_whole_the_base_identity_cannot_take_is_refused_as_unavailable(
+    monkeypatch: pytest.MonkeyPatch,
+):
+    """`whole_definition` answers a `ScopeTableError` of the whole's compile as an
+    unavailable whole at `/whole`, with no 500."""
+
+    def unapplied(*_args, **_kwargs):
+        raise ScopeTableError("the identity's source binds a set")
+
+    monkeypatch.setattr(
+        whole_edit, "stored_base", lambda known: provider_fixture._dac2a_identity("Gross")
+    )
+    monkeypatch.setattr(whole_edit, "stored_whole", unapplied)
+    runtime = SimpleNamespace(request_scope=nullcontext)
+
+    with pytest.raises(ProblemError) as refused:
+        whole_definition(runtime, _known(None), WholeRequest(axis="provider"))  # type: ignore[arg-type]
+
+    problem = refused.value
+    assert (problem.code, problem.cause, problem.pointer) == (
+        "requested_option_unavailable",
+        "option_not_applicable",
+        "/whole",
+    )
+
+
+def test_a_result_the_identity_rules_do_not_read_is_a_placement_error(
+    monkeypatch: pytest.MonkeyPatch,
+):
+    """`public_v2` answers an identity error of the public form as `422 placement_error`."""
+
+    def unread(*_args, **_kwargs):
+        raise IdentityError("schema_violation", "unreadable")
+
+    monkeypatch.setattr(scope_edit, "public_base", unread)
+
+    with pytest.raises(ProblemError) as refused:
+        scope_edit.public_v2(provider_fixture._dac2a_identity("Gross"))
+
+    assert refused.value.code == "placement_error"

@@ -25,8 +25,9 @@ count, or `429` with `Retry-After`. Three forms store:
   the cutover rehearsal runs), so the definition gets the id it got, or would have got, at
   cutover. The imported definition is stored as a restore under that id. The version 1 id is
   looked up first: one the id map has answers `200` with the dataset it maps to, and one the
-  id-map load recorded as held (`datasets.held_id`) answers `422` with the recorded reason as
-  the code, `merge_unverified` among them. A definition the importer holds answers `422` with
+  id-map load recorded as held (`datasets.held_id`) under the taxonomy this process imports
+  under answers `422` with the recorded reason as the code, `merge_unverified` among them; one
+  held under another taxonomy is imported again (`_imported`). A definition the importer holds answers `422` with
   its reason as the code: `no_family`, `pinned_variable` or `placement_error`.
 
 Each form stores through `builds.store_definition`, the store and registry problems route 8's
@@ -41,10 +42,10 @@ that does not answer gives a retryable `503 service_unavailable`.
 The edit form, `{"base": "spec_...", "options": [...], "set": {...}, "clear": [...]}`, has at
 least one of `options`, `set` and `clear`. The base resolves as route 6 resolves a dataset id
 (`known.known_definition`): an old id the id map has is replaced by its identity version 2 id,
-an unknown base answers `404 dataset_unknown` (`404 not_found` for an unmapped `ops_` id), and
-a quarantined one `409 identity_quarantined`. `options` are scope option ids, applied first by
-compiling the base's scope with them switched on and every other axis kept
-(`scope_edit.options_definition`), with no model call, so a base at either identity version
+an unknown base answers `404 dataset_unknown`, an unmapped `ops_` id among them, and a
+quarantined one `409 identity_quarantined`. `options` are scope option ids, applied first by
+compiling the base's scope with them switched on and every other axis kept unless it
+conflicts with them (`scope_edit.options_definition`), with no model call, so a base at either identity version
 edits to an identity version 2 dataset. `set` and `clear` then apply to that result, or, with
 no `options`, to the base's public definition (`edits.edited_definition`): a version 2 base's
 canonical definition, and a version 1 base's import under the cutover taxonomy
@@ -52,7 +53,8 @@ canonical definition, and a version 1 base's import under the cutover taxonomy
 the identity version 2 dataset the same edit of its import gives, and a definition the
 importer holds answers `422` with its reason as the code. The result stores as a new
 definition is stored, so an edit and a posted definition with the same result answer the same
-id and status. A derived base answers `400 request_invalid` at `/base`. A set shape whose
+id and status. A derived base, and one whose definition this process does not read, answer
+`400 request_invalid` at `/base` in every form. A set shape whose
 measure differs from the base's answers `422 edit_changes_shape` (`edits.changes_shape`). An
 edited definition the canonicaliser refuses answers `400 request_invalid` at `/set`, or at
 `/clear` for an edit with no `set`, or at `/options` for an edit with neither.
@@ -78,14 +80,26 @@ import functools
 import json
 import re
 from collections.abc import Mapping
-from typing import Any
+from typing import Any, cast
 
 import jsonschema
 from dfo_spec_kit.identity import IdentityError, mint_spec_id, spec_id_from_value
 from fastapi import APIRouter, Depends, Request, Response
 
-from dfo_apis.datasets.identities.import_v1 import Held, Reference, import_publishable
-from dfo_apis.stores.database.v2_versions import get_held_reason, get_id_mapping
+from dfo_apis.datasets.identities.import_v1 import (
+    Held,
+    Reference,
+    import_digest,
+    import_publishable,
+)
+from dfo_apis.stores.database.v2_versions import (
+    HeldId,
+    HeldReason,
+    delete_held_id,
+    get_held_id,
+    get_id_mapping,
+    put_held_id,
+)
 from dfo_apis.stores.specs.registry import V2Stored
 from dfo_apis.stores.specs.runtime import enabled_rules
 from dfo_apis.stores.specs.v2 import canonicalize, prepare_definition
@@ -96,13 +110,14 @@ from dfo_apis.v2.datasets import dataset_body, served_definition, stored_definit
 from dfo_apis.v2.derive import check_restored, derive_definition
 from dfo_apis.v2.edits import edited_definition
 from dfo_apis.v2.jobs import json_response
-from dfo_apis.v2.known import DatasetMoved, KnownDefinition, registered_dataset
+from dfo_apis.v2.known import DatasetMoved, KnownDefinition, dataset_unknown, registered_dataset
 from dfo_apis.v2.limits.ledger import WRITE_CLASS
 from dfo_apis.v2.problems import ProblemError
 from dfo_apis.v2.runtime import DatasetsRuntime, RuntimeCell
 from dfo_apis.v2.scope_edit import checked_options, options_definition, public_v2
-from dfo_apis.v2.whole_edit import checked_whole, stored_base, whole_definition
+from dfo_apis.v2.whole_edit import checked_whole, stored_base, unreadable_base, whole_definition
 from dfo_data_tools.indexes.series_coverage.shared import get_coverage_service
+from search.engine.entry.dataset_resubmit import read_stored_scope
 
 _SPEC_ID = r"^spec_[0-9a-f]{32}$"
 _OPS_ID = r"^ops_[0-9a-f]{32}$"
@@ -218,11 +233,16 @@ def _imported(runtime: DatasetsRuntime, definition: object) -> tuple[Mapping[str
     cutover taxonomy, and its id. A version 1 id the id map has gives no definition and the id
     it maps to, before any import.
 
+    A version 1 id recorded as held (`datasets.held_id`) under the taxonomy and aliases this
+    process imports under (`import_v1.import_digest`) answers its recorded reason. One recorded
+    under another taxonomy is imported again: a hold replaces the record with its reason under
+    this taxonomy, and an import removes the record, so the id-map load can map the id.
+
     Raises:
         ProblemError: `400 request_invalid` for a definition the `DefinitionV1` schema or the
             version 1 identity core refuses, with the pointer of the member it refuses, and
-            `422` with the reason as the code for a version 1 id the id-map load recorded as
-            held or a definition the importer holds.
+            `422` with the reason as the code for a version 1 id held under this taxonomy or a
+            definition the importer holds.
     """
     error = jsonschema.exceptions.best_match(_v1_validator().iter_errors(definition))
     if error is not None:
@@ -235,19 +255,28 @@ def _imported(runtime: DatasetsRuntime, definition: object) -> tuple[Mapping[str
         raise ProblemError("request_invalid", detail=str(exc), pointer="/import") from None
     with runtime.store.transaction() as tx:
         mapping = get_id_mapping(tx, old_id)
-        recorded = None if mapping is not None else get_held_reason(tx, old_id)
+        recorded = None if mapping is not None else get_held_id(tx, old_id)
     if mapping is not None:
         return None, mapping.new_id
-    if recorded is not None:
-        raise ProblemError(recorded, detail=f"The importer held {old_id}: {recorded}.")
     rules = enabled_rules()
+    digest = None if recorded is None else import_digest(rules.baseline, rules.aliases)
+    if recorded is not None and recorded.taxonomy_digest == digest:
+        raise ProblemError(
+            recorded.reason, detail=f"The importer held {old_id}: {recorded.reason}."
+        )
     reference = Reference(key=old_id, spec_id=old_id, definition=definition)
     try:
         canonical = import_publishable(reference, rules.baseline, dict(rules.aliases))
-    except Held as held:
-        raise ProblemError(str(held), detail=f"The importer holds {old_id}: {held}.") from None
-    except IdentityError as exc:
-        raise ProblemError("placement_error", detail=str(exc)) from None
+    except (Held, IdentityError) as exc:
+        # `import_v1` raises `Held` with a `HeldReason` only.
+        reason = cast("HeldReason", str(exc)) if isinstance(exc, Held) else "placement_error"
+        if digest is not None:
+            with runtime.store.transaction() as tx:
+                put_held_id(tx, old_id, HeldId(reason=reason, taxonomy_digest=digest))
+        raise ProblemError(reason, detail=f"The importer holds {old_id}: {exc}.") from None
+    if digest is not None:
+        with runtime.store.transaction() as tx:
+            delete_held_id(tx, old_id)
     return json.loads(canonical), mint_spec_id(canonical)
 
 
@@ -329,13 +358,12 @@ def _edit_base(runtime: DatasetsRuntime, base_id: str) -> KnownDefinition:
     id map has replaced by its identity version 2 id.
 
     Raises:
-        ProblemError: `404 not_found` for an `ops_` id the id map does not have, `404
-            dataset_unknown` for an unknown id, and `409 identity_quarantined` for a
-            quarantined one.
+        ProblemError: `404 dataset_unknown` for an unknown id, an `ops_` id the id map does
+            not have among them, and `409 identity_quarantined` for a quarantined one.
     """
     with runtime.store.transaction() as tx:
         if re.fullmatch(_OPS_ID, base_id) and get_id_mapping(tx, base_id) is None:
-            raise ProblemError("not_found", detail=f"No dataset {base_id}.")
+            raise dataset_unknown(base_id)
         try:
             return served_definition(tx, base_id)
         except DatasetMoved as moved:
@@ -349,14 +377,17 @@ def _base_definition(known: KnownDefinition) -> dict[str, Any]:
     reads too (`whole_edit.stored_base`).
 
     Raises:
-        ProblemError: `400 request_invalid` at `/base` for a derived dataset or a version 2
-            dataset this process does not read, and `422` with the importer's reason as the
-            code for a version 1 definition the import refuses.
+        ProblemError: `400 request_invalid` at `/base` for a derived dataset or a dataset
+            this process does not read (`whole_edit.unreadable_base`), `422` with the
+            importer's reason as the code for a version 1 definition the import refuses, and
+            `422 placement_error` for one the identity rules do not read.
     """
     definition = stored_definition(known)
     if definition is None and known.dataset.identity_version != "2":
         definition = public_v2(stored_base(known))
-    if definition is None or "inputs" in definition or "steps" in definition:
+    if definition is None:
+        raise unreadable_base(known.dataset.id)
+    if "inputs" in definition or "steps" in definition:
         raise ProblemError(
             "request_invalid",
             detail=f"{known.dataset.id} has no identity version 2 base definition to edit.",
@@ -373,14 +404,13 @@ def _options_definition(
     under the bound release's coverage.
 
     Raises:
-        ProblemError: `404 dataset_unknown` for a base whose definition this process does not
-            read, `400 request_invalid` at `/base` for a derived base, and each code
+        ProblemError: as `whole_edit.stored_base` raises for the base, and each code
             `options_definition` refuses with.
     """
     base = stored_base(known)
     with runtime.request_scope():
-        coverage = get_coverage_service().snapshot()
-        return options_definition(base, options, base_id=known.dataset.id, coverage=coverage)
+        stored = read_stored_scope(base, coverage=get_coverage_service().snapshot())
+        return options_definition(stored, options, base_id=known.dataset.id)
 
 
 def _current_id(runtime: DatasetsRuntime, dataset_id: str) -> str:

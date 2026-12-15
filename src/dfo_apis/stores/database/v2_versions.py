@@ -745,21 +745,37 @@ def get_id_mapping(tx: Transaction, old_id: str) -> IdMapping | None:
     return None if row is None else IdMapping(**cast("dict[str, Any]", row))
 
 
-def insert_held_id(tx: Transaction, old_id: str, reason: HeldReason) -> bool:
-    """Record that the importer held `old_id` for `reason`. Return whether this call wrote it.
-    An old id has one reason, and an existing row stays as it was."""
-    row = tx.fetch_one(
-        "INSERT INTO datasets.held_id (old_id, reason) VALUES (%s, %s) "
-        "ON CONFLICT (old_id) DO NOTHING RETURNING old_id",
-        (old_id, reason),
+@dataclass(frozen=True, slots=True)
+class HeldId:
+    """An old id the importer held: its `reason`, and the digest of the taxonomy and aliases
+    the import that held it ran under (`import_v1.import_digest`)."""
+
+    reason: HeldReason
+    taxonomy_digest: str
+
+
+def put_held_id(tx: Transaction, old_id: str, held: HeldId) -> None:
+    """Record that the importer held `old_id` as `held`, in place of any record of it."""
+    tx.execute(
+        "INSERT INTO datasets.held_id (old_id, reason, taxonomy_digest) VALUES (%s, %s, %s) "
+        "ON CONFLICT (old_id) DO UPDATE SET reason = EXCLUDED.reason, "
+        "taxonomy_digest = EXCLUDED.taxonomy_digest, created_at = now()",
+        (old_id, held.reason, held.taxonomy_digest),
     )
+
+
+def get_held_id(tx: Transaction, old_id: str) -> HeldId | None:
+    """The record of the importer holding `old_id`, or `None` when it holds none."""
+    row = tx.fetch_one(
+        "SELECT reason, taxonomy_digest FROM datasets.held_id WHERE old_id = %s", (old_id,)
+    )
+    return None if row is None else HeldId(**cast("dict[str, Any]", row))
+
+
+def delete_held_id(tx: Transaction, old_id: str) -> bool:
+    """Remove the record of the importer holding `old_id`. Return whether one was removed."""
+    row = tx.fetch_one("DELETE FROM datasets.held_id WHERE old_id = %s RETURNING old_id", (old_id,))
     return row is not None
-
-
-def get_held_reason(tx: Transaction, old_id: str) -> HeldReason | None:
-    """The reason the importer held `old_id` for, or `None` when it holds no record of it."""
-    row = tx.fetch_one("SELECT reason FROM datasets.held_id WHERE old_id = %s", (old_id,))
-    return None if row is None else cast("HeldReason", row["reason"])
 
 
 _LIVE_HOLD = (

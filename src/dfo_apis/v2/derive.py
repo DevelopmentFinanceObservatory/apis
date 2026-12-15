@@ -9,8 +9,8 @@ in this order:
    request_invalid` at the input.
 2. Inputs. Each input's dataset resolves as route 6 resolves a dataset id
    (`datasets.served_definition`): an old id the id map has is replaced by its identity version 2
-   id, an `ops_` id the map does not have answers `404 not_found`, an unknown id `404
-   dataset_unknown` and a quarantined one `409 identity_quarantined`. The version of a fixed
+   id, an unknown id answers `404 dataset_unknown`, an `ops_` id the map does not have among
+   them, and a quarantined one `409 identity_quarantined`. The version of a fixed
    input must have a row of that dataset. A `cv_` the id map has as `pinned_cv` is replaced by
    the kept version and its dataset. Any other answers `404 dataset_unknown` at the
    input's `version`. A dataset known only by the definition row an answer stored
@@ -257,11 +257,11 @@ def _known(tx: Transaction, dataset_id: str, *, pointer: str, tree: _Tree) -> Kn
     """What `dataset_id` names, an old id the id map has resolved to the dataset it moved to.
 
     Raises:
-        ProblemError: `404 not_found` for an `ops_` id the map does not have, `404
-            dataset_unknown` for an unknown id, at `pointer`.
+        ProblemError: `404 dataset_unknown` for an unknown id, an `ops_` id the map does
+            not have among them, at `pointer`.
     """
     if re.fullmatch(_OPS_ID, dataset_id) and v2_versions.get_id_mapping(tx, dataset_id) is None:
-        raise ProblemError("not_found", detail=f"No dataset {dataset_id}.", pointer=pointer)
+        raise ProblemError("dataset_unknown", detail=f"No dataset {dataset_id}.", pointer=pointer)
     try:
         return tree.resolve(tx, dataset_id)
     except ProblemError as problem:

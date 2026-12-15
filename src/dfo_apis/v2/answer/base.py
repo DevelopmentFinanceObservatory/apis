@@ -19,14 +19,22 @@ from dataclasses import replace
 from datetime import date
 from typing import Any
 
+from dfo_apis.search.models.doors.response import ResolveResponse
 from dfo_apis.search.runtime.errors import EngineInputError
 from dfo_apis.stores.database.store import DatasetStore
+from dfo_apis.v2.answer import edits
+from dfo_apis.v2.answer.candidates import Expanded
 from dfo_apis.v2.answer.described import (
     DefinitionWithheld,
     NotDescribed,
     described_part,
 )
-from dfo_apis.v2.answer.projection import Projected, project_named, projection_context
+from dfo_apis.v2.answer.projection import (
+    Projected,
+    ProjectionContext,
+    project_named,
+    projection_context,
+)
 from dfo_apis.v2.answer.request_map import BaseRequest
 from dfo_apis.v2.builds import stored_dataset
 from dfo_apis.v2.contract import code_rules, document
@@ -95,13 +103,27 @@ async def base_answer(
     context = projection_context(
         release=release, as_of=as_of, question=request.base, described=True
     )
-    projected = project_named(described.resolution, context=context, named=named)
+    projected = await project_checked(described.resolution, context=context, named=named)
     # The part states its question beside its index and status, where a question part does.
     projected.answer["parts"] = [
         {"index": part["index"], "status": part["status"], "question": request.base, **part}
         for part in projected.answer["parts"]
     ]
     return projected
+
+
+async def project_checked(
+    response: ResolveResponse | Expanded, *, context: ProjectionContext, named: Named
+) -> Projected:
+    """`project_named` in a worker thread, so the route 5 option checks its scope options run
+    (`edits.options_edit`) leave the event loop free, inside `edits.option_checks`, so each
+    base's stored scope is read once."""
+
+    def checked() -> Projected:
+        with edits.option_checks():
+            return project_named(response, context=context, named=named)
+
+    return await asyncio.to_thread(checked)
 
 
 def refused_answer(

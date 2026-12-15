@@ -5,7 +5,7 @@ request's one budget (`request_budget`), whose absolute deadlines bound whicheve
 describe of a `base`, or for a question or parts the engine run, buffered with its
 observations under the caller's spend scope, and the readings of each ambiguous name
 (`expand.expand_candidates`), which stop at the soft deadline. Every leg ends at the hard
-deadline. It projects the answer once (`projection.project_named`) and sends
+deadline. It projects the answer once, off the event loop (`base.project_checked`), and sends
 `interpretation`, then each part in order, the same object as `result.parts[i]`, and last
 `result`, the answer and the buffered body.
 
@@ -72,12 +72,11 @@ from dfo_apis.search.models.doors.request import ParsedInput, ResolveRequest
 from dfo_apis.search.models.doors.response import ResolveResponse
 from dfo_apis.search.runtime.errors import EngineInfraError, EngineInputError
 from dfo_apis.stores.database.store import DatasetStore
-from dfo_apis.v2.answer.base import base_answer
+from dfo_apis.v2.answer.base import base_answer, project_checked
 from dfo_apis.v2.answer.expand import expand_candidates
 from dfo_apis.v2.answer.projection import (
     Projected,
     ProjectionContext,
-    project_named,
     project_route,
     projection_context,
 )
@@ -340,7 +339,7 @@ async def _engine_answer(
             expanded = await expand_candidates(response, run=run, deadline=budget.soft)
             if spend.refusal is not None:
                 raise spend.refusal
-    return project_named(expanded, context=context, named=named)
+    return await project_checked(expanded, context=context, named=named)
 
 
 def problem_of(exc: BaseException) -> ProblemError:
