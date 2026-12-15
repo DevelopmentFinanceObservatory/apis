@@ -49,7 +49,7 @@
 7. When the observation moved the head: the stale mark cleared when it was set at or before
    the build's `read_at`, then a new stale mark when a source the build knew by the release
    has another revision in the release the service now serves, when that release read the
-   graph after the build's (`serving`). A derived version, one with inputs, takes no such
+   graph after the build's (`serving`). A derived version, one with inputs, does not take such a
    mark: its head is judged by its recorded inputs (`staleness.dataset_stale_reason`), so
    `Published.stale` says whether an input moved or went stale while it built. When a version
    of the dataset has a live `hold` row of kind `share` (`v2_versions.has_live_share_holds`),
