@@ -28,11 +28,11 @@ its pass job too.
 
 A derived dataset's build (`analysis.builds.build.build_derived`) first takes the version of every
 input (`input_versions`). A fixed input is its version, rebuilt from its recorded window when it
-has expired; a rebuild that returns another `cv_` fails the job with `410 version_expired` for
+has expired. A rebuild that returns another `cv_` fails the job with `410 version_expired` for
 that input, its `next` naming the rebuilt version. An input that names a dataset is that
 dataset's latest version while its head is fresh (`staleness.dataset_stale_reason`) and the
 version has not expired, else the version a build of it returns. Each input build is the
-input's own `build` job (`LiveJobStore.create_or_join`): a new one runs here, inside the
+input's `build` job (`LiveJobStore.create_or_join`): a new one runs here, inside the
 derived job's slot. When the input's job is live in another caller's hands, the derived job
 goes back on the queue (`LiveJobStore.defer`) and frees its slot, and the re-dispatch of a
 queued job runs it again later, when the input's latest version is read afresh. A failed input
@@ -44,7 +44,7 @@ inputs that name a dataset reach, through derived inputs, since each may be buil
 
 `run_file_job` prepares the xlsx or the bundle of a published version (`later_files`), with
 the same progress writes, so the lease renews while it renders. Under one ledger reservation
-of the build charge (`pricing.build`), the one a build of the version held, it reads the
+of the build charge (`pricing.build`), the one a build of the version had, it reads the
 version's stored Parquet and CSV from the bucket `keeping.file_location` names and writes the
 file, then records it (`later_files.record_later_file`). A bundle of a version one of whose sources is on the
 licence deny-list (`export_files.restricted_sources`) fails with `403
@@ -491,7 +491,7 @@ def _input_build(
 
     Raises:
         InputBuildFailed: The build failed.
-        InputBuilding: Another caller's build of the input is live, or the input's own build
+        InputBuilding: Another caller's build of the input is live, or the input's build
             waits on one.
     """
     input_job, inserted = job_store.create_or_join(

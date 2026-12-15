@@ -8,9 +8,9 @@ closure and the authored rows, and refuses a snapshot the release format cannot 
 Given each provenance's value fingerprint (`provenance_value_fingerprints`), `stage_platform_parts`
 also writes the `source_revisions` part (`source_revisions_document`): one revision per facet
 provenance, which moves when that provenance's import moves what a mint reads of it. A
-provenance's own content is its `series` files, its facet rows and the fingerprint of its
-observations' values, which the `series` part does not hold. Its revision digests its own
-content and that of every provenance holding one of its variables, since facet election ranks
+provenance's content is its `series` files, its facet rows and the fingerprint of its
+observations' values, which the `series` part does not contain. Its revision digests that
+content and that of every provenance that has one of its variables, since facet election ranks
 those against it, with every `edges` and `nodes` file, which no provenance owns alone: a
 variable's definition sits under the provenance that declared it. A change to one provenance
 then moves the revisions of the provenances that share a variable with it, and a change to
@@ -224,11 +224,11 @@ def stage_platform_parts(
 
 
 def provenance_value_fingerprints(series_summary: pa.Table, facets: pa.Table) -> dict[str, int]:
-    """The `BIT_XOR` of the `value_fingerprint` of every series of each provenance, by the
-    provenance `facets` gives the series' facet (`reads.series_sql`). The fold is unordered, and
-    each series' fingerprint binds its key, so it moves when any value of the provenance's
-    observations does. Raises `ValueError` for a series with no fingerprint or a facet
-    `facets` lacks."""
+    """The `BIT_XOR` of the `value_fingerprint` of every `TimeSeries` row of each provenance, by
+    the provenance `facets` gives the row's facet (`reads.series_sql`). The fold is unordered,
+    and each row's fingerprint binds its key, so it moves when any value of the provenance's
+    observations does. Raises `ValueError` for a row with no fingerprint or a facet `facets`
+    lacks."""
     fingerprints = series_summary["value_fingerprint"]
     if fingerprints.null_count:
         raise ValueError(f"{fingerprints.null_count} series have no value fingerprint")
@@ -260,10 +260,10 @@ def source_revisions_document(
     """The `source_revisions` part: `{"revisions": {provenance: "sha256:<hex>"}}`, one entry per
     provenance of `facets`, as the module docstring defines it. `refs` are the platform files
     written: each provenance's `series` files, and every `edges` and `nodes` file. `variables`
-    has the variables of each provenance's series and `value_fingerprints` the fold of their
-    values (`provenance_value_fingerprints`). A provenance with no series has no files, no
-    variables and no fingerprint. The bytes are compact JSON with sorted keys, so equal inputs
-    give equal bytes."""
+    has the variables of each provenance's `TimeSeries` rows and `value_fingerprints` the fold of
+    their values (`provenance_value_fingerprints`). A provenance with no `TimeSeries` rows has no
+    files, no variables and no fingerprint. The bytes are compact JSON with sorted keys, so equal
+    inputs give equal bytes."""
     series: dict[str, list[str]] = {}
     for ref in refs:
         if ref.name == "series" and ref.provenance is not None:

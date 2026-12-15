@@ -14,11 +14,11 @@ plus `-retry{generation}`, where the generation is the failed claim's place in t
 with the submission's task or an earlier retry, and a repeated create of the same retry is
 an `AlreadyExists` no-op.
 
-A live client holds two queues: the default queue, and the background queue
+A live client has two queues: the default queue, and the background queue
 (`DFO_TASKS_BACKGROUND_QUEUE`), which dispatches one task at a time. `enqueue` takes the
 logical queue the caller picked (`TaskQueue`, `dispatch.job_queue`), and a client with no
 background queue sends `background` tasks to the default queue. Task names are per queue, so
-one submission may hold a task on each, and the worker's claim admits one of them.
+one submission may have a task on each, and the worker's claim admits one of them.
 """
 
 from __future__ import annotations
