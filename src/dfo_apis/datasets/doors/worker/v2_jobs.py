@@ -26,11 +26,11 @@ A publication that wrote the version row hands its file jobs to `BuildServices.d
 
 A derived dataset's build (`analysis.builds.build.build_derived`) first takes the version of every
 input (`input_versions`). A fixed input is its version, rebuilt from its recorded window when it
-has expired; a rebuild that returns another `cv_` fails the job with `410 version_expired` for
+has expired. A rebuild that returns another `cv_` fails the job with `410 version_expired` for
 that input, its `next` naming the rebuilt version. An input that names a dataset is that
 dataset's latest version while its head is fresh (`staleness.dataset_stale_reason`) and the
 version has not expired, else the version a build of it returns. Each input build is the
-input's own `build` job (`LiveJobStore.create_or_join`): a new one runs here, inside the
+input's `build` job (`LiveJobStore.create_or_join`): a new one runs here, inside the
 derived job's slot. When the input's job is live in another caller's hands, the derived job
 goes back on the queue (`LiveJobStore.defer`) and frees its slot, and the re-dispatch of a
 queued job runs it again later, when the input's latest version is read afresh. A failed input
@@ -488,7 +488,7 @@ def _input_build(
 
     Raises:
         InputBuildFailed: The build failed.
-        InputBuilding: Another caller's build of the input is live, or the input's own build
+        InputBuilding: Another caller's build of the input is live, or the input's build
             waits on one.
     """
     input_job, inserted = job_store.create_or_join(

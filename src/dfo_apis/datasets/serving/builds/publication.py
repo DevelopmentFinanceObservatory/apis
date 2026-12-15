@@ -41,7 +41,7 @@
 7. When the observation moved the head: the stale mark cleared when it was
    set at or before the build's `read_at`, then a new stale mark when a source the build knew
    by the release has another revision in the release the service now serves
-   (`release_revision`). A derived version, one with inputs, takes no such mark: its head is
+   (`release_revision`). A derived version, one with inputs, does not take such a mark: its head is
    judged by its recorded inputs (`staleness.dataset_stale_reason`), so `Published.stale`
    says whether an input moved or went stale while it built.
 8. The file jobs, when this publication wrote the version row or refreshed it: one `pending`
