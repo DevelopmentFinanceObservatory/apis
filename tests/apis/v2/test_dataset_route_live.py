@@ -7,16 +7,20 @@ from __future__ import annotations
 import json
 import os
 from collections.abc import Iterator
+from datetime import timedelta
 from pathlib import Path
 from urllib.parse import urlsplit
 
 import pytest
 
+from dfo_apis.datasets.serving.builds.build import release_read_time
 from dfo_apis.stores.database import v2_versions as v2
 from dfo_apis.stores.database.pool import ConnectionPool
 from dfo_apis.stores.database.store import LiveDatasetStore
 from dfo_apis.stores.specs import runtime as identity_runtime
 from dfo_apis.stores.specs.v2 import prepare_definition
+from dfo_data_tools.indexes.binding.release import bound_release, current_release
+from dfo_data_tools.materialise.run import dependencies
 from tests.apis.stores.database.live_database import (
     SERVER_DSN,
     connect_live,
@@ -32,6 +36,7 @@ from tests.apis.v2.test_versions_live import (
     _sql,
     _store_definition,
 )
+from tests.data_tools.release.support import release_with
 
 pytestmark = [
     pytest.mark.live,
@@ -271,7 +276,7 @@ def test_route_6_serves_a_version_1_dataset_with_its_latest_version(store, tmp_p
     body = response.json()
     assert not schema_errors("Dataset", body), schema_errors("Dataset", body)
     [listed] = rig.client.get(f"/v2/datasets/{rig.dataset}/versions").json()["items"]
-    assert body["latest_version"] == listed
+    assert body["latest_version"] == {**listed, "stale": False}
     assert listed["version"] == cv
     assert body["sentence"] == "Malaria grants to Kenya"
     # An edit's base is not a member: two edits from different bases reach one dataset.
@@ -283,6 +288,64 @@ def test_route_6_serves_a_version_1_dataset_with_its_latest_version(store, tmp_p
     etag = response.headers["etag"]
     again = rig.client.get(f"/v2/datasets/{rig.dataset}", headers={"If-None-Match": etag})
     assert again.status_code == 304
+
+
+_STALE_MARK = "UPDATE datasets.v2_dataset SET stale_at = now() WHERE dataset_id = %s"
+_READ_DAYS_AGO = (
+    "UPDATE datasets.v2_dataset SET head_read_at = now() - make_interval(days => %s) "
+    "WHERE dataset_id = %s"
+)
+
+
+@pytest.mark.parametrize(
+    ("dfo", "days_ago", "marked", "later_release", "stale"),
+    [
+        pytest.param(False, 0, True, False, True, id="stale-mark"),
+        pytest.param(True, 8, False, False, True, id="past-dfo-window"),
+        pytest.param(False, 2, False, False, True, id="past-base-window"),
+        pytest.param(True, 0, False, True, True, id="older-release"),
+        pytest.param(True, 2, False, False, False, id="fresh-dfo"),
+        pytest.param(False, 0, False, False, False, id="fresh-base"),
+    ],
+)
+def test_route_6_reports_stale_exactly_when_route_8_builds(
+    store,
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    dfo,
+    days_ago,
+    marked,
+    later_release,
+    stale,
+):
+    if dfo:
+        # The build knows its one source by the bound release's import, as for a DFO source.
+        monkeypatch.setattr(
+            dependencies,
+            "run_imported_data",
+            lambda *, stat_vars, provenances: current_release().imported_data,
+        )
+    rig = _rig(store, tmp_path)
+    first = current_release()
+    cv = _built(rig)["id"]
+    known_by = "release" if dfo else "refresh_date"
+    assert _sql("SELECT known_by FROM datasets.version_source WHERE version_id = %s", cv) == [
+        (known_by,)
+    ]
+    _sql(_READ_DAYS_AGO, days_ago, rig.dataset)
+    if marked:
+        _sql(_STALE_MARK, rig.dataset)
+    later = release_read_time(first) + timedelta(days=1)
+    serving = release_with(read_timestamp=later.isoformat()) if later_release else first
+
+    with bound_release(serving):
+        dataset = rig.client.get(f"/v2/datasets/{rig.dataset}")
+        version = rig.post()
+
+    assert dataset.status_code == 200, dataset.text
+    assert version.is_success, version.text
+    reported = dataset.json()["latest_version"]["stale"]
+    assert (reported, version.status_code != 200) == (stale, stale)
 
 
 def test_routes_6_and_9_serve_a_definition_row_and_write_nothing(
