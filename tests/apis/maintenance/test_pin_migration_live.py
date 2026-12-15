@@ -338,6 +338,48 @@ def test_a_migrated_version_serves_every_format_once_its_file_jobs_ran(store, tm
         assert (rig.files.pinned.root / recorded.object_name).is_file()
 
 
+def test_a_build_of_the_same_rows_completes_the_migrated_version(store, tmp_path: Path):
+    rig = _rig(store, tmp_path)
+    _with_copies(rig)
+    _, kept = _pin(store, rig, target=rig.dataset)
+    # Leave the migrated row alone in the dataset, as before any build of it.
+    _sql("UPDATE datasets.operation SET result_version = NULL WHERE result_version = %s", kept)
+    _sql("UPDATE datasets.v2_dataset SET latest_version = NULL WHERE dataset_id = %s", rig.dataset)
+    _sql("DELETE FROM datasets.version_source WHERE version_id = %s", kept)
+    _sql("DELETE FROM datasets.operation WHERE fingerprint LIKE %s", kept + ":%")
+    _sql("DELETE FROM datasets.v2_version WHERE id = %s", kept)
+    _migrate(store, rig)
+    with store.transaction() as tx:
+        migrated = v2.get_version(tx, kept)
+    assert migrated is not None and migrated.release is None
+
+    built = _built(rig)
+
+    assert built["id"] == kept
+    assert built["release"]
+    with store.transaction() as tx:
+        version = v2.get_version(tx, kept)
+        holds = v2.live_holds(tx, kept)
+        sources = v2.version_sources(tx, kept)
+        dataset = v2.get_dataset(tx, rig.dataset)
+    assert version is not None
+    assert version.release == built["release"]
+    assert version.kept_at == migrated.kept_at and version.expires_at is None
+    assert set(version.files) == {"parquet", "csv"}
+    assert version.files != migrated.files
+    for recorded in version.files.values():
+        assert (rig.files.pinned.root / recorded.object_name).is_file()
+    assert {(h.holder_kind, h.holder_id) for h in holds} == {
+        ("component", _COMPONENT),
+        ("pin", _PRINCIPAL),
+    }
+    assert sources
+    assert dataset is not None and dataset.latest_version == kept
+    served = rig.client.get(f"/v2/datasets/{rig.dataset}/versions/{kept}")
+    assert served.status_code == 200, served.text
+    assert served.json()["release"] == built["release"]
+
+
 def test_the_expiry_passes_leave_a_migrated_version_while_v1_references_its_frame(
     store, tmp_path: Path
 ):

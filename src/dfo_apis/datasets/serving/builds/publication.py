@@ -25,12 +25,18 @@
    release, reads, window, periods, inputs and the v1 manifest facts, `built_at` now by the
    database clock and `expires_at` `VERSION_LIFETIME` later. A `cv_` that exists and has
    expired is rewritten whole from this build (`v2_versions.refresh_expired_version`). An
-   unexpired one stays as it was. So publishing is idempotent on the `cv_`, and a row is one
-   build's output. An existing row is locked before the rewrite, and the lock returns its
-   withdrawal (`v2_versions.lock_version`), so a takedown that committed while publication
-   waited on the lock refuses the version as step 2 does.
-5. `version_source`: when the row was inserted or rewritten, the source revisions this build
-   read, in place of any recorded before.
+   unexpired row that no release built, one `admin migrate-pins` kept (`release` `None`), is
+   completed from this build: its release, reads, files, facts, window, periods, inputs and
+   manifest become this build's, and it keeps its `kept_at`, `expires_at` and `hold` rows
+   (`v2_versions.complete_unbuilt_version`). A kept row reads its files from the pinned
+   bucket, so this build's files are copied there first (`copies`): a transaction that finds
+   such a row before they are copied rolls back, copies them and runs again. Any other
+   unexpired row stays as it was. So publishing is idempotent on the `cv_`, and a row with a
+   release is one build's output. An existing row is locked before the rewrite, and the lock
+   returns its withdrawal (`v2_versions.lock_version`), so a takedown that committed while
+   publication waited on the lock refuses the version as step 2 does.
+5. `version_source`: when the row was inserted, rewritten or completed, the source revisions
+   this build read, in place of any recorded before.
 6. The head (`v2_versions.observe_head`): the dataset's `latest_version` moves to the `cv_`,
    with the source revisions this build read, when the build's observation, its release's
    graph read then its own read, is later than the one that established the head, or equal
@@ -44,7 +50,7 @@
    takes no such mark: its head is judged by its recorded inputs
    (`staleness.dataset_stale_reason`), so `Published.stale` says whether an input moved or went
    stale while it built.
-8. The file jobs, when this publication wrote the version row or refreshed it: one `pending`
+8. The file jobs, when this publication wrote, refreshed or completed the version row: one `pending`
    row per prepared file, xlsx and bundle (`jobs.insert_file_jobs`), which the caller
    dispatches after the commit (`Published.file_jobs`). Route 8 lists those files as
    `pending` until the worker records them in `files`. A crash between the commit and the
@@ -70,6 +76,7 @@ from dfo_apis.datasets.serving.operations.jobs import (
     fence_job,
     insert_file_jobs,
 )
+from dfo_apis.stores.artifacts.named import NamedCopies
 from dfo_apis.stores.database import v2_versions
 from dfo_apis.stores.database.store import DatasetStore, Transaction
 from dfo_apis.stores.database.v2_versions import FileFormat, RecordedFile, VersionSource
@@ -103,11 +110,12 @@ class BuiltVersion:
 @dataclass(frozen=True)
 class Published:
     """The version a job published. `inserted` says whether this publication wrote its row,
-    `refreshed` whether it rewrote an expired row, `latest` whether the version is the
+    `refreshed` whether it rewrote an expired row, `completed` whether it completed a row no
+    release built, `latest` whether the version is the
     dataset's latest afterwards, and `stale` whether the dataset's head is stale afterwards
     (`staleness.dataset_stale_reason`), under the release the publishing process serves.
-    `file_jobs` are the version's live file jobs when this publication wrote or refreshed the
-    row, for the caller to dispatch, and empty otherwise."""
+    `file_jobs` are the version's live file jobs when this publication wrote, refreshed or
+    completed the row, for the caller to dispatch, and empty otherwise."""
 
     version_id: str
     inserted: bool
@@ -116,6 +124,7 @@ class Published:
     stale: bool
     job: Job
     file_jobs: tuple[Job, ...] = ()
+    completed: bool = False
 
 
 @dataclass(frozen=True)
@@ -149,16 +158,56 @@ class DatasetNotRegistered(RuntimeError):
         self.dataset_id = dataset_id
 
 
+class _PinnedCopyNeeded(Exception):
+    """The `cv_` has a kept row no release built, and this build's files are not yet in the
+    pinned bucket."""
+
+
 def publish_version(
     store: DatasetStore,
     *,
     job: Job,
     built: BuiltVersion,
     serving: ServingRelease | None,
+    copies: NamedCopies | None = None,
 ) -> Publication:
     """Publish `built` for the attempt of `job` that built it, as the module docstring
     describes. `serving` is the release the service now serves, `None` when the caller
-    knows none."""
+    knows none. `copies` copies the built files to the pinned bucket for a kept row no
+    release built.
+
+    Raises:
+        ValueError: The `cv_` has a kept row no release built and no `copies` were given.
+    """
+    copied = False
+    while True:
+        try:
+            return _publish(store, job=job, built=built, serving=serving, copied=copied)
+        except _PinnedCopyNeeded:
+            if copies is None:
+                raise ValueError(
+                    f"version {built.version_id} is kept and its build's files need the pinned copy"
+                ) from None
+            for recorded in built.files.values():
+                copies.copy(recorded.object_name, size=recorded.bytes, sha256=recorded.sha256)
+            copied = True
+
+
+def _publish(
+    store: DatasetStore,
+    *,
+    job: Job,
+    built: BuiltVersion,
+    serving: ServingRelease | None,
+    copied: bool,
+) -> Publication:
+    """One transaction of `publish_version`. `copied` says whether the built files are in the
+    pinned bucket.
+
+    Raises:
+        _PinnedCopyNeeded: The `cv_` has a kept row no release built and `copied` is false,
+            which rolls the transaction back.
+    """
     with store.transaction() as tx:
         fenced = fence_job(tx, job_id=job.id, attempt=job.attempt_count)
         if fenced is None:
@@ -185,7 +234,7 @@ def publish_version(
             tx, dataset_id=built.dataset_id, identity_version=identity_version
         )
         now = v2_versions.database_now(tx)
-        written = _write_version(tx, built=built, now=now)
+        written = _write_version(tx, built=built, now=now, copied=copied)
         if isinstance(written, v2_versions.Withdrawal):
             return _refuse(
                 tx,
@@ -197,13 +246,14 @@ def publish_version(
                 problem=job_withdrawal_problem(tx, written, subject=built.version_id),
                 own=True,
             )
-        inserted, refreshed = written
+        inserted, refreshed, completed = written
+        rewritten = inserted or refreshed or completed
         file_jobs = (
             insert_file_jobs(tx, dataset=built.dataset_id, version_id=built.version_id)
-            if inserted or refreshed
+            if rewritten
             else []
         )
-        if inserted or refreshed:
+        if rewritten:
             v2_versions.record_version_sources(tx, built.version_id, built.sources)
         observed = job.mode == "latest" and v2_versions.observe_head(
             tx,
@@ -225,19 +275,20 @@ def publish_version(
         dataset = v2_versions.get_dataset(tx, built.dataset_id)
         # The dataset row was inserted above when there was none.
         assert dataset is not None
-        completed = complete_job(
+        succeeded = complete_job(
             tx, job_id=job.id, attempt=job.attempt_count, version_id=built.version_id
         )
         # The fence locked the row at this attempt, so the completion cannot miss.
-        assert completed is not None
+        assert succeeded is not None
         return Published(
             version_id=built.version_id,
             inserted=inserted,
             refreshed=refreshed,
             latest=dataset.latest_version == built.version_id,
             stale=_head_stale(tx, dataset, serving=serving, now=now),
-            job=completed,
+            job=succeeded,
             file_jobs=tuple(file_jobs),
+            completed=completed,
         )
 
 
@@ -354,10 +405,15 @@ def job_withdrawal_problem(
 
 
 def _write_version(
-    tx: Transaction, *, built: BuiltVersion, now: datetime
-) -> tuple[bool, bool] | v2_versions.Withdrawal:
-    """Insert the version row, or rewrite an expired one. Returns (inserted, refreshed), or the
-    version's withdrawal when a takedown committed while this waited on the row lock."""
+    tx: Transaction, *, built: BuiltVersion, now: datetime, copied: bool
+) -> tuple[bool, bool, bool] | v2_versions.Withdrawal:
+    """Insert the version row, rewrite an expired one, or complete an unexpired one no release
+    built. Returns (inserted, refreshed, completed), or the version's withdrawal when a
+    takedown committed while this waited on the row lock.
+
+    Raises:
+        _PinnedCopyNeeded: The row to complete is kept and `copied` is false.
+    """
     version = v2_versions.Version(
         version_id=built.version_id,
         dataset_id=built.dataset_id,
@@ -374,10 +430,15 @@ def _write_version(
         expires_at=now + VERSION_LIFETIME,
     )
     if v2_versions.insert_version(tx, version):
-        return True, False
-    if (withdrawal := v2_versions.lock_version(tx, built.version_id).withdrawal) is not None:
+        return True, False, False
+    row, withdrawal = v2_versions.lock_version(tx, built.version_id)
+    if withdrawal is not None:
         return withdrawal
-    return False, v2_versions.refresh_expired_version(tx, version)
+    if row is not None and row.release is None and (row.expires_at is None or row.expires_at > now):
+        if row.kept_at is not None and not copied:
+            raise _PinnedCopyNeeded
+        return False, False, v2_versions.complete_unbuilt_version(tx, version)
+    return False, v2_versions.refresh_expired_version(tx, version), False
 
 
 def _head_stale(

@@ -397,6 +397,23 @@ def refresh_expired_version(tx: Transaction, version: Version) -> bool:
     return row is not None
 
 
+def complete_unbuilt_version(tx: Transaction, version: Version) -> bool:
+    """Write the build `version` onto the row of the same `cv_` that no release built
+    (`release` `None`, a version `admin migrate-pins` kept): every column the build wrote
+    (`_BUILD_COLUMNS`) but `expires_at`. The row keeps its `kept_at`, `released_at`,
+    `cited_at`, `delete_marked_at`, `expires_at` and `hold` rows. Return whether it did. A row
+    with a release stays as it was. The caller replaces the version's sources with the same
+    build's (`record_version_sources`)."""
+    columns = _BUILD_COLUMNS.removesuffix(", expires_at")
+    values = _build_values(version)[:-1]
+    row = tx.fetch_one(
+        f"UPDATE datasets.v2_version SET ({columns}) = ROW({', '.join(['%s'] * len(values))}) "
+        "WHERE id = %s AND release IS NULL RETURNING id",
+        (*values, version.version_id),
+    )
+    return row is not None
+
+
 def record_file(
     tx: Transaction, *, version_id: str, file_format: FileFormat, file: RecordedFile
 ) -> bool:
