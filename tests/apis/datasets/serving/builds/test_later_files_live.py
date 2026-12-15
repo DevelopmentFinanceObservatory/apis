@@ -349,7 +349,7 @@ def test_a_takedown_during_a_kept_version_s_xlsx_leaves_both_buckets_empty(
 
     def taken_down_first(*args, **kwargs):
         _take_down(store, objects, copies, version_id)
-        assert objects.names() == [] and copies.target.names() == []
+        assert objects.live_names() == [] and copies.target.live_names() == []
         return original(*args, **kwargs)
 
     monkeypatch.setattr(v2_jobs, patched, taken_down_first)
@@ -360,13 +360,13 @@ def test_a_takedown_during_a_kept_version_s_xlsx_leaves_both_buckets_empty(
         "failed",
         "version_withdrawn",
     )
-    assert (objects.names(), copies.target.names()) == ([], [])
+    assert (objects.live_names(), copies.target.live_names()) == ([], [])
     assert "xlsx" not in _version(store, version_id).files
     # The takedown ended the version's other file job too.
     assert _file_jobs(dataset, version_id)["bundle"][3] == "failed"
 
 
-def test_a_file_recorded_before_the_takedown_is_deleted_from_both_buckets(
+def test_a_file_recorded_before_the_takedown_is_tombstoned_in_both_buckets(
     store, jobs, objects, copies, services
 ):
     dataset, version_id = _published(store, jobs, services)
@@ -378,8 +378,8 @@ def test_a_file_recorded_before_the_takedown_is_deleted_from_both_buckets(
 
     outcome = _take_down(store, objects, copies, version_id)
 
-    assert outcome.failed_deletes == []
-    assert (objects.names(), copies.target.names()) == ([], [])
+    assert (outcome.failed, outcome.withdrawing) == ([], [])
+    assert (objects.live_names(), copies.target.live_names()) == ([], [])
 
 
 def test_a_file_job_of_a_withdrawn_version_fails_before_it_reads(
@@ -399,7 +399,7 @@ def test_a_file_job_of_a_withdrawn_version_fails_before_it_reads(
         "failed",
         "version_withdrawn",
     )
-    assert (objects.names(), copies.target.names()) == ([], [])
+    assert (objects.live_names(), copies.target.live_names()) == ([], [])
 
 
 _PARQUET_NEXT = {"tool": "get_data", "method": "GET"}

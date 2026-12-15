@@ -179,7 +179,7 @@ class DirectoryObjects:
     `tier`: an object lands by a hard link from a temporary file, which fails when the name
     exists, so a write is create-only and a process killed mid-write leaves no object. A create
     needs a grant of the name in `tier`, as the GCS store does. A tombstone is an empty file
-    with a `.part-tombstone` sibling, which `names` does not list."""
+    with a `.part-tombstone` sibling marker, which `names` does not list."""
 
     def __init__(self, root: Path, *, tier: str = "working") -> None:
         self.root = root
@@ -215,6 +215,10 @@ class DirectoryObjects:
             and ".part-" not in path.name
             and (name := str(path.relative_to(self.root))).startswith(prefix)
         )
+
+    def live_names(self, prefix: str = "") -> list[str]:
+        """The names `names` lists that are not tombstones."""
+        return [name for name in self.names(prefix) if not self.is_tombstone(name)]
 
     def delete(self, object_name: str) -> bool:
         path = self.root / object_name
