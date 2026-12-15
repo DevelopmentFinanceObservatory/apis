@@ -9,7 +9,8 @@ read once:
   `coverage.year_coverage`), `places` from the coverage dimension of the first role on no
   origin axis.
 - `series` has one entry per observation group of v1's `series-statistics/1` table
-  (`statistics.compute_series_statistics_table`), whose first, latest, lowest and highest
+  (`statistics.compute_series_statistics_table`), with an estimate continuation folded into
+  the group it continues (`folded_series`), whose first, latest, lowest and highest
   values are row values. `change_value` is that table's `change_absolute`
   (`statistics.compute_change`, decimal arithmetic on the row values) and `change` is
   `change_value` over `first`, in decimal arithmetic, rounded half-even to three places.
@@ -44,7 +45,7 @@ from typing import cast
 import pyarrow as pa
 import pyarrow.compute as pc
 import pyarrow.parquet as pq
-from dfo_frame_grammar import Frame
+from dfo_frame_grammar import Frame, parse_time_period
 
 from dfo_apis.datasets.frames.party_totals import TRACE_KEY
 from dfo_apis.datasets.render.unit_labels import unit_currency, unit_label
@@ -77,7 +78,12 @@ from dfo_data_tools.indexes.series_coverage.index import CoverageIndex
 from dfo_data_tools.materialise.conversion.series_conversion import SeriesConversion, SeriesKey
 from dfo_data_tools.materialise.facets.held_runs import HeldRun
 from dfo_data_tools.materialise.frames.reported_share import YearTotals
-from dfo_data_tools.materialise.frames.statistics import FIXED_COLUMNS, SeriesStatisticsFile
+from dfo_data_tools.materialise.frames.statistics import (
+    FIXED_COLUMNS,
+    SeriesStatisticsFile,
+    compute_change,
+    series_identity,
+)
 from dfo_data_tools.materialise.output.profile import OutputProfile
 from dfo_data_tools.materialise.output.projection import PriceBasis, split_unit
 from dfo_data_tools.materialise.output.unit_cells import unit_key_text
@@ -86,6 +92,10 @@ from dfo_data_tools.materialise.reads.provenance_doc import read_source_citation
 from dfo_data_tools.materialise.run.dependencies import Dependencies
 from dfo_data_tools.materialise.run.request import MaterialisationRequest
 from dfo_data_tools.materialise.vocabulary.codes import MaterialisationWarning
+from dfo_data_tools.materialise.vocabulary.continued_series import (
+    ContinuedSeries,
+    continuation_leads,
+)
 from dfo_data_tools.materialise.vocabulary.trace import ManifestTrace
 from dfo_data_tools.materialise.vocabulary.window import Coverage, LatestYear, ReadSeries
 
@@ -389,15 +399,18 @@ def series_entries(
     *,
     fields: EntityFields,
     price_basis: Callable[[object], PriceBasis | None],
+    continuing: Sequence[ContinuedSeries] = (),
 ) -> list[dict[str, object]]:
     """One entry per observation group of v1's `series-statistics/1` table, in frame order.
+    A row `continuing` admits folds into the row it continues, by the rule the statistics
+    sink counts by (`folded_series`), so a group and its estimate continuation are one entry.
     The label names the group's entities by role order, after its variable when the version
     has two or more variables. `price_basis` gives a native unit's price basis from the
     group's `stat_var`, as v1's long layout reads it (`bundle.native_price_basis`)."""
     table = pq.read_table(io.BytesIO(statistics)) if statistics else None
     if table is None or table.num_rows == 0:
         return []
-    rows = table.to_pylist()
+    rows = folded_series(table.to_pylist(), continuing=continuing)
     several = len({row["stat_var"] for row in rows}) > 1
     entries: list[dict[str, object]] = []
     for row in rows:
@@ -419,6 +432,67 @@ def series_entries(
         entry |= change_facts(first=row["first_value"], change_value=row["change_absolute"])
         entries.append(entry)
     return entries
+
+
+def folded_series(
+    rows: Sequence[Mapping[str, object]], *, continuing: Sequence[ContinuedSeries]
+) -> list[Mapping[str, object]]:
+    """The `series-statistics/1` `rows` with each row `continuing` admits folded into the row
+    it continues (`continued_series.continuation_leads`, matched as `FiguresFold` matches,
+    by `statistics.series_identity`), in order of the rows they fold into. A folded row's first
+    point is the earlier first, its latest the later latest, its lowest and highest the
+    extremes of both, and its change the latest value less the first
+    (`statistics.compute_change`). A continuing row with no row to continue stays apart."""
+    if not continuing:
+        return list(rows)
+    facets = [cast("dict[str, object]", json.loads(str(row["facet"]))) for row in rows]
+    leads = continuation_leads(
+        continuing,
+        identities=[
+            series_identity(
+                str(row["stat_var"]), cast("list[dict[str, str]]", row["entities"]), facet
+            )
+            for row, facet in zip(rows, facets, strict=True)
+        ],
+        methods=[facet.get("measurementMethod") for facet in facets],
+        provenances=[facet.get("provenance") for facet in facets],
+    )
+    folded: dict[int, dict[str, object]] = {}
+    for position, (row, lead) in enumerate(zip(rows, leads, strict=True)):
+        if lead is None:
+            folded.setdefault(position, dict(row))
+        else:
+            into = folded.setdefault(lead, dict(rows[lead]))
+            folded[lead] = _fold(into, row)
+    return [folded[position] for position in sorted(folded)]
+
+
+def _fold(into: Mapping[str, object], row: Mapping[str, object]) -> dict[str, object]:
+    """`into` with the points of `row`, a continuation of its observation group, folded in."""
+
+    def start(period: object) -> str:
+        return parse_time_period(str(period)).start
+
+    def end(period: object) -> str:
+        return parse_time_period(str(period)).end
+
+    folded = dict(into)
+    if start(row["first_period"]) < start(into["first_period"]):
+        folded["first_period"], folded["first_value"] = row["first_period"], row["first_value"]
+    if end(row["latest_period"]) > end(into["latest_period"]):
+        folded["latest_period"], folded["latest_value"] = row["latest_period"], row["latest_value"]
+    if cast("float", row["minimum_value"]) < cast("float", into["minimum_value"]):
+        folded["minimum_period"] = row["minimum_period"]
+        folded["minimum_value"] = row["minimum_value"]
+    if cast("float", row["maximum_value"]) > cast("float", into["maximum_value"]):
+        folded["maximum_period"] = row["maximum_period"]
+        folded["maximum_value"] = row["maximum_value"]
+    folded["observations"] = cast("int", into["observations"]) + cast("int", row["observations"])
+    folded["change_absolute"], folded["change_percent"] = compute_change(
+        first_value=cast("float", folded["first_value"]),
+        latest_value=cast("float", folded["latest_value"]),
+    )
+    return folded
 
 
 def _year(period: str | None) -> int | None:
@@ -596,14 +670,19 @@ def version_facts(
     sources: Sequence[VersionSource],
     dependencies: Dependencies,
     price_basis: Callable[[object], PriceBasis | None],
+    continuing: Sequence[ContinuedSeries] = (),
     party_totals_left_out: Sequence[str] | None = None,
 ) -> dict[str, object]:
     """The facts a v2 version stores, every member route 10 serves but `id`, `dataset` and
     `built_at`, which the version row has. `release` is the graph release the build bound.
-    `party_totals_left_out` are the parties a definition that leaves party totals out left out
-    of the frame, `None` for any other definition, which states no such member."""
+    `continuing` are the continuations the statistics sink counted by, so `series_total` and
+    `coverage.series` count the same entries. `party_totals_left_out` are the parties a
+    definition that leaves party totals out left out of the frame, `None` for any other
+    definition, which states no such member."""
     manifest = described.manifest
-    series = series_entries(statistics, fields=fields, price_basis=price_basis)
+    series = series_entries(
+        statistics, fields=fields, price_basis=price_basis, continuing=continuing
+    )
     facts: dict[str, object] = {"release": release}
     if described.title:
         facts["sentence"] = described.title
@@ -641,6 +720,7 @@ __all__ = [
     "coverage_facts",
     "describe_build",
     "dimension_facts",
+    "folded_series",
     "frame_refs",
     "preview_rows",
     "read_entity_fields",

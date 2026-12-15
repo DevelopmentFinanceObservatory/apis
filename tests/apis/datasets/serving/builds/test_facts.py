@@ -17,7 +17,11 @@ from dfo_apis.datasets.serving.builds.files import CsvEnrichment, write_version_
 from dfo_apis.datasets.serving.builds.version_id import base_version_id
 from dfo_apis.stores.artifacts.named import GcsNamedObjects
 from dfo_data_tools.indexes.code_index.model.types import CodeRow, PartyRow
-from dfo_data_tools.materialise.frames.statistics import compute_series_statistics_table
+from dfo_data_tools.materialise.frames.statistics import (
+    SeriesStatisticsSink,
+    compute_series_statistics_table,
+)
+from dfo_data_tools.materialise.vocabulary.continued_series import ContinuedSeries
 from tests.apis.datasets._frame_chunks import frame_chunks_of
 from tests.apis.stores.artifacts.conftest import FakeGCSClient
 
@@ -145,6 +149,46 @@ class TestSeries:
             "Aid, Germany, Kenya",
             "Loans, Germany, Kenya",
         ]
+
+
+_METHOD_COLUMNS = ("stat_var", "recipient", "time_period", "value", "measurementMethod", "unit")
+_ESTIMATED = ContinuedSeries(method="Estimated", continues="Reported", provenance=None)
+
+
+class TestContinuations:
+    def test_an_estimate_continuation_folds_into_the_series_it_continues(self):
+        rows = [
+            ("dcid:SV_A", "country/KEN", "2019", 50.0, "Reported", "USD"),
+            ("dcid:SV_A", "country/KEN", "2020", 100.0, "Reported", "USD"),
+            ("dcid:SV_A", "country/KEN", "2021", 130.0, "Estimated", "USD"),
+            # No reported row for Uganda: its estimates stay a series of their own.
+            ("dcid:SV_A", "country/UGA", "2021", 7.0, "Estimated", "USD"),
+        ]
+        frame = next(frame_chunks_of(_METHOD_COLUMNS, [rows])())
+        sink = SeriesStatisticsSink(continuing=(_ESTIMATED,))
+        sink.write(compute_series_statistics_table(frame))
+        finished = sink.finish()
+        labels = {**_LABELS, "country/UGA": {"label": "Uganda"}}
+
+        entries = series_entries(
+            finished.data, fields=labels, price_basis=_CURRENT, continuing=(_ESTIMATED,)
+        )
+
+        assert len(entries) == finished.figures.series == 2
+        kenya, uganda = entries
+        assert kenya["label"] == "Kenya"
+        assert (kenya["first"], kenya["latest"]) == (
+            {"period": "2019", "value": 50.0},
+            {"period": "2021", "value": 130.0},
+        )
+        assert (kenya["lowest"], kenya["highest"]) == (
+            {"period": "2019", "value": 50.0},
+            {"period": "2021", "value": 130.0},
+        )
+        assert (kenya["change_value"], kenya["change"]) == (80.0, 1.6)
+        assert uganda["label"] == "Uganda"
+        assert uganda["first"] == uganda["latest"] == {"period": "2021", "value": 7.0}
+        assert "change_value" not in uganda
 
 
 class TestUnitLabels:

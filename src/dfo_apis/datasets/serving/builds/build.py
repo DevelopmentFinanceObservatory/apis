@@ -371,6 +371,7 @@ def build_and_publish(
             resolved_stat_var_refs=refs_from_resolved_stat_vars(result.trace.resolved_stat_vars),
             shape_qualifier=shape_measurement_qualifier(query.identity),
         ),
+        continuing=continued_series_of_trace(result.trace.to_dict()),
         party_totals_left_out=None if left_out is None else left_out_refs,
     )
     built = BuiltVersion(
