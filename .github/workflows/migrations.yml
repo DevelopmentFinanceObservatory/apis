@@ -29,6 +29,8 @@ on:
       - src/dfo_apis/stores/artifacts/**
       - tests/apis/stores/artifacts/**
       - src/dfo_apis/datasets/**
+      - src/dfo_apis/v2/**
+      - src/dfo_apis/maintenance/**
       - packages/dfo-data-tools/src/dfo_data_tools/materialise/run/finish.py
       - packages/dfo-data-tools/src/dfo_data_tools/materialise/facets/facets.py
       - packages/dfo-data-tools/src/dfo_data_tools/materialise/facets/candidates.py
@@ -88,6 +90,8 @@ on:
       - src/dfo_apis/stores/artifacts/**
       - tests/apis/stores/artifacts/**
       - src/dfo_apis/datasets/**
+      - src/dfo_apis/v2/**
+      - src/dfo_apis/maintenance/**
       - packages/dfo-data-tools/src/dfo_data_tools/materialise/run/finish.py
       - packages/dfo-data-tools/src/dfo_data_tools/materialise/facets/facets.py
       - packages/dfo-data-tools/src/dfo_data_tools/materialise/facets/candidates.py
