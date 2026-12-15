@@ -18,9 +18,9 @@ refuses `io`, which a retry or the `recover` task finishes. With the setting off
 other version, every pin takes the v1 path above.
 
 `release_pin` of a frame ref whose version is a `datasets.v2_version` row ends the component's
-`hold` row (`keeping.release`) whenever the store has keeping deps, whatever the setting says,
-so holds placed while it was on are released after it is turned off. Any other release takes
-the v1 path.
+`hold` row (`keeping.release`) whatever the setting says, so holds placed while it was on are
+released after it is turned off. It asks the v2 store only once any v2 version exists
+(`dfo_apis.stores.database.v2_state.v2_state_exists`). Any other release takes the v1 path.
 """
 
 from __future__ import annotations
@@ -44,6 +44,7 @@ from dfo_apis.presentation.frames.admission import io_failure
 from dfo_apis.presentation.frames.refs import DERIVED_SPEC_PREFIX
 from dfo_apis.stores.artifacts.errors import ArtifactNotFoundError
 from dfo_apis.stores.artifacts.store import Tier
+from dfo_apis.stores.database import v2_state
 from dfo_apis.stores.dataset_records.snapshot import ArtifactNotFound, SnapshotRevoked
 from dfo_data_tools.assembler.core.ports import TRANSIENT_FRAME_REASONS, FrameRef, FrameUnavailable
 from dfo_data_tools.platform.wire.caller import Caller
@@ -226,7 +227,7 @@ def pin_frame(deps, frame_ref: FrameRef, *, component_id: str, caller: Caller | 
         return _keep(kept, frame_ref, component_id=component_id)
     # The read and the write-time recheck honour revocations under the same ids.
     revoked_under = locate.revoked_ids(deps, frame_ref.spec_id)
-    _, canonical = locate.canonical_location(deps, frame_ref, revoked_under=revoked_under)
+    _, canonical = locate.v1_location(deps, frame_ref, revoked_under=revoked_under)
     if canonical.tier != Tier.pinned.value:
         try:
             copy_to_pinned(
@@ -303,7 +304,7 @@ def release_pin(deps, *, frame_ref: FrameRef, component_id: str) -> None:
         except Exception as exc:
             raise _keeping_failure(frame_ref, exc) from None
         return
-    _, canonical = locate.canonical_location(deps, frame_ref)
+    _, canonical = locate.v1_location(deps, frame_ref)
     principal = f"{PRESENTATION_PRINCIPAL_PREFIX}{component_id}"
     deps.reference_writer.remove_reference(
         principal=principal,
@@ -325,14 +326,15 @@ def _v2_keeping(deps, frame_ref: FrameRef) -> KeepingDeps | None:
 
 
 def _v2_version_deps(deps, frame_ref: FrameRef) -> KeepingDeps | None:
-    """The keeping deps when the store has them and `datasets.v2_version` has the frame's
-    version under its `spec_id`, whatever `DFO_V2_KEEPING` says, else `None`. A store that
-    cannot answer refuses `io`."""
+    """The keeping deps when the store has them, any v2 version exists
+    (`v2_state.v2_state_exists`), and `datasets.v2_version` has the frame's version under its
+    `spec_id`, whatever `DFO_V2_KEEPING` says, else `None`. A store that cannot answer refuses
+    `io`."""
     kept: KeepingDeps | None = deps.keeping
     if kept is None:
         return None
     try:
-        found = keeping.is_v2_version(
+        found = v2_state.v2_state_exists(kept.store) and keeping.is_v2_version(
             kept.store, dataset_id=frame_ref.spec_id, version_id=frame_ref.content_version
         )
     except Exception as exc:
