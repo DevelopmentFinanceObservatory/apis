@@ -11,7 +11,7 @@
    or replaced one answers its `410`.
 2. The dataset's `last_used_at` moves to now when it is a day or more old
    (`v2_versions.touch_dataset`, `expiry.LAST_USED_THROTTLE`), whether the request is served or
-   builds, in its own transaction, so a request answered with a `410` records it too and a
+   builds, in a separate transaction, so a request answered with a `410` records it too and a
    dataset requested daily keeps its definition. Without `rebuild`, the dataset's
    latest version is served at once (`Served`) while its head is fresh
    (`staleness.dataset_stale_reason`, the rule route 6's `stale` reads) and the version has not
@@ -44,7 +44,7 @@
    recovery.
 
 The route then waits on the job (`jobs.wait_for_job`) unless the request has
-`priority=background` or the wait finds no room (`runtime.OpenWaits`): the caller already has
+`priority=background` or no room is left for the wait (`runtime.OpenWaits`): the caller already has
 `OPEN_WAITS_PER_CALLER` open waits, or the instance `OPEN_WAITS_PER_INSTANCE`.
 """
 
@@ -316,7 +316,7 @@ def store_definition(runtime: DatasetsRuntime, *, dataset_id: str, canonical: by
     (`LiveSpecRegistry.register_definition`) and answered.
 
     Raises:
-        ProblemError: `409 identity_quarantined` for a quarantined id or one the registry holds
+        ProblemError: `409 identity_quarantined` for a quarantined id or one the registry stores
             other bytes at, a retryable `503 service_unavailable` when the registry or the
             store does not answer, and `500 internal_error` when `canonical` does not hash to
             `dataset_id`.
@@ -383,10 +383,10 @@ def _stored_state(
     runtime: DatasetsRuntime, *, dataset_id: str, rebuild: str | None
 ) -> Served | Version | None:
     """Step 1 and 2: the served latest version, the version a rebuild names, or `None` when
-    the request builds the latest version. The dataset's use is committed in its own
-    transaction first, so a request answered with a `410` or `404` still records it. The
-    serving release is read before the store transaction opens, so no release binding runs
-    while the transaction holds a connection."""
+    the request builds the latest version. The dataset's use is committed in a separate
+    transaction first, so the use is recorded even for a request answered with a `410` or
+    `404`. The serving release is read before the store transaction opens, so no release
+    binding runs while the transaction has a connection checked out."""
     stored_dataset(runtime, dataset_id)
     with runtime.store.transaction() as tx:
         v2_versions.touch_dataset(tx, dataset_id, throttle=LAST_USED_THROTTLE)
@@ -426,10 +426,10 @@ def _stored_state(
 
 
 def serving_release(runtime: DatasetsRuntime) -> ServingRelease:
-    """The request scope's bound release, the one an inline build of this request reads under:
-    when it read the graph and the revision it gives a source (`Release.source_revision`).
+    """The request scope's bound release, the one an inline build of this request reads under,
+    as the time it read the graph and the revision it gives a source (`Release.source_revision`).
     Routes take it before their store transaction opens, so no release binding runs while the
-    transaction holds a connection: the revision reads the release object alone."""
+    transaction has a connection checked out. The revision reads the release object alone."""
     with runtime.request_scope():
         release = current_release()
         return ServingRelease(read_at=release_read_time(release), revision=release.source_revision)

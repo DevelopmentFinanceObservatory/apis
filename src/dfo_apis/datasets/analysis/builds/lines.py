@@ -12,7 +12,7 @@ periods:
 - `ratio`: a `share`, whose value is a ratio.
 
 A base definition's key columns are its open roles, each role bound to more than one member and
-each slot bound to a set of more than one node, since each member has its own line. A role bound
+each slot bound to a set of more than one node, since each member has a line. A role bound
 to one member is a column of the frame and identifies no line. An open role that is no party
 (`provider`, `recipient` or `place`), such as `sector`, and a slot bound to a set are properties
 of the statistical variables, which the build keeps as `stat_var_<slot>` columns (`base_lines`).

@@ -21,7 +21,7 @@ refuses `io`, which a retry or the `recover` task finishes. With the setting off
 other version, every pin takes the v1 path above.
 
 `release_pin` of a frame ref whose version is a `datasets.v2_version` row ends the component's
-`hold` row (`keeping.release`) whatever the setting says, so holds placed while it was on are
+`hold` row (`keeping.release`) whatever the setting says, so `hold` rows placed while it was on are
 released after it is turned off. It asks the v2 store only once any v2 version exists
 (`dfo_apis.stores.database.v2_state.v2_state_exists`). Any other release takes the v1 path,
 and when the id map has the ref's `content_version` as `pinned_cv`, the pin migration's map

@@ -2,11 +2,11 @@
 head's source revisions (`1006_v2_head_source.sql`).
 
 Every function runs inside a caller's `Transaction`, so one publication transaction can
-insert a version, record its sources and move `latest_version` together. The functions contain
-no rule beyond what the SQL states: a version row is written once and only an expired one is
-rewritten, whole, from a later build, as an unkept version, the dataset's head moves only to an
-observation read no earlier than the one that established it (`observe_head`), a holder has one
-live `hold` row on a version, a kept version has no `expires_at` while a `hold` row on it is
+insert a version, record its sources and move `latest_version` together. The functions apply
+only the rules the SQL states. A version row is written once, and only an expired one is
+rewritten, whole, from a later build, as an unkept version. The dataset's head moves only to an
+observation read no earlier than the one that established it (`observe_head`). A holder has one
+live `hold` row on a version. A kept version has no `expires_at` while a `hold` row on it is
 live and gets one when the last ends, and a withdrawal is kept for good. Timestamps the
 functions write come from the database clock, read by `database_now` where a caller passes
 them.
@@ -71,7 +71,7 @@ class Dataset:
     when the release that build read under read the graph, and `head_read_at`, when the build
     began reading its sources. `checked_at` is `head_read_at`. The four are `None` until a
     build moves the head. `head_sources_read_at` is the `head_read_at` of the observation whose
-    source revisions `head_source` holds (`head_sources`). It differs from `head_read_at` when a
+    source revisions `head_source` stores (`head_sources`). It differs from `head_read_at` when a
     writer moved the head without recording them."""
 
     dataset_id: str
@@ -90,7 +90,7 @@ class Dataset:
 class Version:
     """A v2 version row. `release_read_at` is when the graph release the build read under was
     read (its manifest's `read_timestamp`), and `read_at` when the build began reading its
-    sources. They describe the build that wrote the row. The dataset's head carries its own
+    sources. They describe the build that wrote the row. The dataset's head has a separate
     observation, so they order nothing. `release` is the graph release the build read under,
     `None` on a version kept from a frame v1 pinned, which no release built. `manifest` is the
     v1 manifest facts the build described
@@ -363,7 +363,7 @@ class LockedVersion(NamedTuple):
 
 def lock_version(tx: Transaction, version_id: str) -> LockedVersion:
     """The version row, locked `FOR UPDATE` until the transaction ends, and its withdrawal,
-    read after the lock. Takedown writes the withdrawal while it holds the same lock, so under
+    read after the lock. Takedown writes the withdrawal while it has the same lock, so under
     READ COMMITTED a caller that waited on the lock reads the withdrawal the takedown committed,
     and a takedown that comes later waits for the caller's transaction."""
     row = tx.fetch_one(
@@ -571,8 +571,8 @@ def _version(row: Mapping[str, object]) -> Version:
 def insert_hold(
     tx: Transaction, *, version_id: str, holder_kind: HolderKind, holder_id: str
 ) -> bool:
-    """Place a live hold on the version. Return whether this call placed it. A second call
-    for the same holder and version leaves the one live hold."""
+    """Place a live `hold` on the version. Return whether this call placed it. A second call
+    for the same holder and version leaves the one live `hold`."""
     row = tx.fetch_one(
         "INSERT INTO datasets.hold (version_id, holder_kind, holder_id) VALUES (%s, %s, %s) "
         "ON CONFLICT (version_id, holder_kind, holder_id) WHERE released_at IS NULL "
@@ -585,7 +585,7 @@ def insert_hold(
 def release_hold(
     tx: Transaction, *, version_id: str, holder_kind: HolderKind, holder_id: str
 ) -> bool:
-    """End the holder's live hold on the version. Return whether there was one."""
+    """End the holder's live `hold` on the version. Return whether there was one."""
     row = tx.fetch_one(
         "UPDATE datasets.hold SET released_at = now() "
         "WHERE version_id = %s AND holder_kind = %s AND holder_id = %s "
@@ -607,7 +607,7 @@ def has_live_share_holds(tx: Transaction, dataset_id: str) -> bool:
 
 
 def live_holds(tx: Transaction, version_id: str) -> list[Hold]:
-    """The version's live holds, oldest first."""
+    """The version's live `hold` rows, oldest first."""
     rows = tx.fetch_all(
         f"SELECT {_HOLD_COLUMNS} FROM datasets.hold "
         "WHERE version_id = %s AND released_at IS NULL ORDER BY created_at, id",
@@ -674,7 +674,7 @@ def revoke_pinned_pairs(tx: Transaction, version_id: str, *, reason: str) -> lis
 
 def revoked_unwithdrawn(tx: Transaction) -> list[PinnedPair]:
     """Every revoked v1 pair whose `content_version` an id map row of kind `pinned_cv` maps to
-    a v2 version with no withdrawal, by version: v1 no longer serves the pair, and v2 still
+    a v2 version with no withdrawal, by version: v1 does not serve the pair, and v2
     serves its kept version."""
     rows = tx.fetch_all(
         "SELECT r.subject_id, r.content_version, m.new_id FROM datasets.version_revocation r "
@@ -752,9 +752,9 @@ _LIVE_HOLD = (
 def mark_kept(tx: Transaction, version_id: str) -> bool:
     """Set the version's `kept_at` to now, keeping an earlier instant, clear its
     `delete_marked_at`, since its pinned objects are wanted again, and, while the version has a
-    live hold, clear its `expires_at` and `released_at`. Return whether the version exists. The
-    caller locks the version row first (`lock_version`), so the hold check reads after every
-    release that committed before the lock."""
+    live `hold` row, clear its `expires_at` and `released_at`. Return whether the version
+    exists. The caller locks the version row first (`lock_version`), so the `hold` check reads
+    after every release that committed before the lock."""
     row = tx.fetch_one(
         "UPDATE datasets.v2_version v SET kept_at = COALESCE(v.kept_at, now()), "
         "delete_marked_at = NULL, "
@@ -767,9 +767,9 @@ def mark_kept(tx: Transaction, version_id: str) -> bool:
 
 
 def end_keep(tx: Transaction, version_id: str, *, lifetime: timedelta) -> bool:
-    """When a kept version has no live hold, set its `released_at` to now, its `expires_at`
+    """When a kept version has no live `hold` row, set its `released_at` to now, its `expires_at`
     `lifetime` later unless it is cited, and its dataset's `last_used_at` to now. Return
-    whether it did. A version never kept, or still held, stays as it was. The caller locks the
+    whether it did. A version never kept, or with a live `hold` row, stays as it was. The caller locks the
     version row first (`lock_version`)."""
     row = tx.fetch_one(
         "UPDATE datasets.v2_version v SET released_at = now(), "
@@ -788,8 +788,8 @@ def end_keep(tx: Transaction, version_id: str, *, lifetime: timedelta) -> bool:
 
 
 def release_unkept_holds(tx: Transaction, version_id: str) -> int:
-    """End every live hold on a version with no `kept_at`, and return how many. A kept
-    version's holds stay. The caller locks the version row first (`lock_version`)."""
+    """End every live `hold` row on a version with no `kept_at`, and return how many. A kept
+    version's `hold` rows stay. The caller locks the version row first (`lock_version`)."""
     rows = tx.fetch_all(
         "UPDATE datasets.hold h SET released_at = now() FROM datasets.v2_version v "
         "WHERE h.version_id = v.id AND v.id = %s AND v.kept_at IS NULL "
@@ -800,8 +800,8 @@ def release_unkept_holds(tx: Transaction, version_id: str) -> int:
 
 
 def unkept_versions(tx: Transaction, *, older_than: timedelta, limit: int) -> list[str]:
-    """Up to `limit` versions with no `kept_at` and no withdrawal that have a live hold placed
-    more than `older_than` ago, the oldest such hold first."""
+    """Up to `limit` versions with no `kept_at` and no withdrawal that have a live `hold` row placed
+    more than `older_than` ago, the oldest such `hold` row first."""
     rows = tx.fetch_all(
         "SELECT h.version_id FROM datasets.hold h "
         "JOIN datasets.v2_version v ON v.id = h.version_id "
@@ -829,7 +829,7 @@ _WITHDRAWN = "EXISTS (SELECT 1 FROM datasets.withdrawal w WHERE w.version_id = v
 
 # A version kept from a frame v1 pinned, as `v`, whose old pair's canonical frame a live v1
 # reference still names: an id map row of kind `pinned_cv` maps an old `cv_` to the version,
-# and a live `artifact_reference` row names the digest that pair links under the canonical
+# and a live `artifact_reference` row has the digest that pair links under the canonical
 # frame rendering. v1 still serves the pair, so the v2 version stays kept.
 _V1_REFERENCED = (
     "EXISTS (SELECT 1 FROM datasets.id_map m "
@@ -843,7 +843,7 @@ _V1_REFERENCED = (
 
 def mark_expired_kept(tx: Transaction, *, limit: int) -> list[str]:
     """Set `delete_marked_at` to now on up to `limit` versions whose pinned objects nothing
-    keeps: kept once, past `expires_at`, with no live hold, no mark, no withdrawal and no live
+    keeps: kept once, past `expires_at`, with no live `hold`, no mark, no withdrawal and no live
     v1 reference to the canonical frame of a pair the id map has as theirs (`_V1_REFERENCED`),
     the earliest expiry first. Return their ids. A cited version has no `expires_at`, so it is
     never marked, and a withdrawn version's objects are takedown's to delete. Rows another
@@ -860,7 +860,7 @@ def mark_expired_kept(tx: Transaction, *, limit: int) -> list[str]:
 
 
 # A marked version whose pinned objects may go: marked at least the given interval ago, not
-# cited, with no live hold and no live v1 reference (`_V1_REFERENCED`). A keep clears the mark
+# cited, with no live `hold` and no live v1 reference (`_V1_REFERENCED`). A keep clears the mark
 # (`mark_kept`), so a keep placed after the mark wins.
 _DELETABLE = (
     f"v.delete_marked_at <= now() - %s::interval AND v.cited_at IS NULL AND NOT {_LIVE_HOLD} "
@@ -882,7 +882,7 @@ def deletable_marked(tx: Transaction, *, marked_before: timedelta, limit: int) -
 def still_deletable(tx: Transaction, version_id: str, *, marked_before: timedelta) -> bool:
     """Whether the version's pinned objects may still be deleted (`_DELETABLE`). The caller
     locks the version row first (`lock_version`), so a keep that committed before the lock has
-    cleared the mark or placed a live hold, and one that comes later waits."""
+    cleared the mark or placed a live `hold`, and one that comes later waits."""
     row = tx.fetch_one(
         f"SELECT 1 FROM datasets.v2_version v WHERE v.id = %s AND {_DELETABLE}",
         (version_id, marked_before),
@@ -918,9 +918,9 @@ _INPUT_OF_LIVE_DERIVE = (
 # given interval, with no version that keeps it, no id map row naming it or one of its
 # versions, no unexpired definition row in the memo (an answer named it), no v2 job row and no
 # live derived definition taking it as an input (`_INPUT_OF_LIVE_DERIVE`). A version keeps it
-# while it is kept, cited, marked (its pinned objects are not deleted yet) or held, unless it
-# is withdrawn: takedown deleted a withdrawn version's objects, and its withdrawal row answers
-# for its `cv_` without the version row.
+# while it is kept, cited, marked (its pinned objects are not deleted yet) or has a `hold`,
+# unless it is withdrawn: takedown deleted a withdrawn version's objects, and its withdrawal row
+# answers for its `cv_` without the version row.
 _DEFINITION_UNUSED = (
     "d.last_used_at < now() - %s::interval "
     "AND NOT EXISTS (SELECT 1 FROM datasets.v2_version v WHERE v.dataset_id = d.dataset_id "
@@ -954,7 +954,7 @@ def delete_definition(tx: Transaction, dataset_id: str, *, unused_for: str) -> i
     withdrawals stay.
 
     The version rows are locked before the dataset row, the order a keep, a release and
-    takedown take, so a keep that commits first is found and one that comes later finds no
+    takedown take, so a keep that commits first is found and one that comes later does not find a
     row."""
     tx.fetch_all(
         "SELECT id FROM datasets.v2_version WHERE dataset_id = %s ORDER BY id FOR UPDATE",
