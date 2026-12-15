@@ -32,7 +32,8 @@ its pass job too.
 A derived dataset's build (`analysis.builds.build.build_derived`) first takes the version of every
 input (`input_versions`). A fixed input is its version, rebuilt from its recorded window when it
 has expired. A rebuild that returns another `cv_` fails the job with `410 version_expired` for
-that input, its `next` naming the rebuilt version. An input that names a dataset is that
+that input, its `next` naming the rebuilt version. A `rebuild:cv_...` job takes each input
+version the named version recorded the same way, as a fixed input of its recorded dataset. An input that names a dataset is that
 dataset's latest version while its head is fresh (`staleness.dataset_stale_reason`) and the
 version has not expired, else the version a build of it returns. Each input build is the
 input's `build` job (`LiveJobStore.create_or_join`): a new one runs here, inside the
@@ -423,10 +424,13 @@ def _recorded_versions(
     deps: DefinitionDeps,
     services: BuildServices,
 ) -> dict[str, InputVersion]:
-    """The input versions `recorded` names.
+    """The input versions `recorded` names, each taken as a fixed input of the dataset its row
+    records (`_fixed_version`), so an expired one is rebuilt.
 
     Raises:
-        InputBuildFailed: An input's row is gone.
+        InputBuildFailed: An input's row is gone, its rebuild failed or returned another
+            `cv_`.
+        InputBuilding: As `_input_build`.
     """
     with services.store.transaction() as tx:
         rows = {name: v2_versions.get_version(tx, cv) for name, cv in recorded.inputs.items()}
@@ -434,7 +438,14 @@ def _recorded_versions(
     for name, row in sorted(rows.items()):
         if row is None:
             raise InputBuildFailed(VERSION_GONE)
-        versions[name] = InputVersion(dataset_id=row.dataset_id, version_id=row.version_id)
+        versions[name] = _fixed_version(
+            name,
+            {"dataset": row.dataset_id, "version": row.version_id},
+            job=job,
+            job_store=job_store,
+            deps=deps,
+            services=services,
+        )
     return versions
 
 
