@@ -233,11 +233,16 @@
     },
     {
      "active": false,
-     "available": false,
+     "available": true,
      "axis": "measure_basis",
+     "edit": {
+      "base": "spec_bd72a89e859771ac04e1082c6bdbede3",
+      "options": [
+       "measure_basis:gross"
+      ]
+     },
      "id": "measure_basis:gross",
      "label": "gross disbursements, current USD",
-     "reason": "option_not_covered",
      "relation": "scope"
     },
     {
@@ -275,12 +280,28 @@
     },
     {
      "active": false,
-     "available": false,
+     "available": true,
      "axis": "provider",
+     "edit": {
+      "base": "spec_bd72a89e859771ac04e1082c6bdbede3",
+      "options": [
+       "provider:inclusive"
+      ]
+     },
      "id": "provider:inclusive",
      "label": "net bilateral plus imputed multilateral as published, by convention, 1989 to 2024",
-     "reason": "provider_not_offered",
-     "relation": "scope"
+     "reason": "imputed_coverage",
+     "relation": "scope",
+     "years": [
+      [
+       1975,
+       1987
+      ],
+      [
+       1989,
+       2024
+      ]
+     ]
     },
     {
      "active": false,

@@ -86,7 +86,15 @@ def test_three_envelopes_project_onto_the_contract(repo: Path, tmp_path: Path) -
         assert bool(schema_errors(answer)) == (row["status"] != "valid")
         answers[source] = answer
 
-    assert answers["answer-definite-fetch.json"]["parts"][0]["status"] == "definite"
+    definite = answers["answer-definite-fetch.json"]["parts"][0]
+    assert definite["status"] == "definite"
+    # Germany's imputed basic health care to Nigeria, as the recording's release serves it.
+    (inclusive,) = (a for a in definite["alternatives"] if a.get("id") == "provider:inclusive")
+    assert (inclusive["available"], inclusive["reason"], inclusive["years"]) == (
+        True,
+        "imputed_coverage",
+        [[2011, 2016], [2020, 2024]],
+    )
     assert answers["answer-declined.json"]["status"] == "declined"
     congo = answers["search-place-ambiguous.json"]["parts"][0]
     assert (congo["status"], congo["refusal"]["code"]) == ("no_data", "entity_ambiguous")
@@ -232,20 +240,6 @@ def test_a_difference_no_entry_approves_fails_the_run_and_writes_nothing(
     assert main(argv, echo=lines.append) == 1
     assert not out.exists()
     assert any("answer-definite-fetch" in line for line in lines)
-
-
-def test_a_recording_on_the_release_in_hand_refuses_the_run_and_writes_nothing(
-    repo: Path, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    """The projector states it projects over another release than the recordings'. A
-    recording that carries the coverage stamp in hand contradicts that, so the run stops."""
-    recorded = json.loads((repo / "answer-definite-fetch.json").read_text(encoding="utf-8"))
-    (stamp,) = replay_v1_v2.recorded_stamps(recorded)
-    monkeypatch.setattr(replay_v1_v2, "coverage_in_hand", lambda: stamp)
-    out = tmp_path / "out"
-    with pytest.raises(replay_v1_v2.ReleaseStatementError):
-        _run(repo, out)
-    assert not out.exists()
 
 
 def test_an_unrecorded_pointer_marks_only_the_envelopes_it_reaches(
