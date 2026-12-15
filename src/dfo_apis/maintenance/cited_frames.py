@@ -48,7 +48,8 @@ an `ops_` pair is `derived_frame`, a pair whose map row points to a kept version
 pair (`InventoryUnreadable`).
 
 The run then takes each pair of `ai`'s conversation export (`conversation_export`) that no
-kept pin covers. A conversation alone names such a pair, so it has no holder and cannot be kept;
+kept pin covers and the inventory does not name; a pair the inventory names is judged as above,
+whatever the export says of it. A conversation alone names such a pair, so it has no holder and cannot be kept;
 the run imports it instead, so a later chart write can keep it. A pair whose pinned map row
 names an unkept version not yet past its expiry is `imported` already, and one the inventory
 judgement passes (`already_kept`, `v2_version`, `derived_frame`) ends there. A pair only a card's
@@ -329,10 +330,18 @@ def backfill_cited_frames(
     exported = {} if export is None else {pair.pair: pair for pair in export.pairs}
     if exported and (working is None or working_writes is None):
         raise ValueError("a conversation export needs the working bucket's reads and writes")
-    for spec_id, content_version in dict.fromkeys([*inventory, *exported]):
+    referenced = list(dict.fromkeys(inventory))
+    # A pair a live reference names is judged by the inventory even when the export names it,
+    # so the export's exclusions reach only the pairs the export alone names.
+    inventoried = set(referenced)
+    for spec_id, content_version in dict.fromkeys([*referenced, *exported]):
         if (spec_id, content_version) in pinned_pairs:
             continue
-        cited = exported.get((spec_id, content_version))
+        cited = (
+            None
+            if (spec_id, content_version) in inventoried
+            else exported.get((spec_id, content_version))
+        )
         if cited is not None:
             assert working is not None and working_writes is not None
             try:

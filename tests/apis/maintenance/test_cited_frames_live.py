@@ -643,3 +643,25 @@ def test_a_takedown_between_registration_and_import_answers_withdrawn(
 
     assert _counts(backfill) == {"withdrawn": 1}
     assert rig.files.objects.live_names(f"{imported}/") == []
+
+
+@pytest.mark.parametrize(
+    "roles", [frozenset({Role.REQUESTED}), _SERVED], ids=["requested", "served"]
+)
+def test_a_pair_a_live_reference_names_is_judged_by_the_inventory_whatever_the_export_says(
+    store, tmp_path: Path, roles
+):
+    """A live share slot names the pair, and the export lists it too. The export's exclusions
+    and its import do not reach it: no pin keeps it, so it is `unreached` and the run fails."""
+    rig = _rig(store, tmp_path)
+    old, _ = _pin(store, rig, target=_other_dataset(rig), principals=(), pinned=False)
+    ai = _ai_copy(rig, old)
+    before = _state()
+
+    backfill = _backfill(
+        store, rig, ai, inventory=[(_OLD, old)], export=_export((_OLD, old, roles))
+    )
+
+    assert _counts(backfill) == {"unreached": 1}
+    assert backfill.unresolved == 1
+    assert _state() == before
