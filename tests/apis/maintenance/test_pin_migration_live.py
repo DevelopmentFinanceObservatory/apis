@@ -7,6 +7,7 @@ from __future__ import annotations
 
 import hashlib
 import os
+import time
 from collections.abc import Collection, Iterator, Sequence
 from dataclasses import replace
 from datetime import UTC, datetime
@@ -17,7 +18,7 @@ from dfo_frame_grammar import mint_content_version
 
 from dfo_apis.datasets.doors.worker import v2_jobs
 from dfo_apis.datasets.render.renditions import CANONICAL_FRAME_RENDERING
-from dfo_apis.datasets.serving.builds import expiry, frame_record
+from dfo_apis.datasets.serving.builds import expiry, frame_record, writer_deadline
 from dfo_apis.datasets.serving.builds.keeping import KeepingDeps
 from dfo_apis.datasets.serving.builds.takedown import take_down
 from dfo_apis.datasets.serving.builds.version_id import base_version_id
@@ -294,6 +295,27 @@ def test_a_pin_of_rows_a_build_published_keeps_the_built_version(store, tmp_path
     assert version.files == built.files
     assert (rig.files.pinned.root / built.files["csv"].object_name).is_file()
     assert mapping is not None and mapping.new_version == kept
+
+
+@pytest.mark.parametrize(("built", "outcome"), [(True, "keep_failed"), (False, "error")])
+def test_a_pin_past_its_work_deadline_lands_nothing_in_the_pinned_bucket(
+    store, tmp_path: Path, monkeypatch, built, outcome
+):
+    rig = _rig(store, tmp_path)
+    _, kept = _pin(store, rig, target=rig.dataset if built else _other_dataset(rig))
+    before = rig.files.pinned.names()
+    started: list[float] = []
+
+    def now() -> float:
+        # The pin's deadline is counted from the real clock, and every check finds it past.
+        started.append(time.monotonic())
+        return started[0] + (0 if len(started) == 1 else writer_deadline.PIN_KEEP_SECONDS)
+
+    monkeypatch.setattr(writer_deadline, "_now", now)
+
+    assert _counts(_migrate(store, rig)) == {outcome: 1}
+    assert [n for n in rig.files.pinned.names() if n.startswith(kept)] == []
+    assert rig.files.pinned.names() == before
 
 
 def test_a_rerun_and_a_dry_run_write_nothing(store, tmp_path: Path):
