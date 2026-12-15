@@ -2,8 +2,10 @@
 
 import json
 import os
+import shutil
 import subprocess
 import sys
+import zipfile
 from pathlib import Path
 
 import pytest
@@ -27,6 +29,34 @@ def test_release_requires_separate_working_and_cutover_files(tmp_path):
     (tmp_path / "working.json").write_text('{"families":[]}')
     with pytest.raises(ValueError, match="rewrites family"):
         runtime.load_rules(tmp_path)
+
+
+def test_packaged_taxonomy_names_its_release_and_covers_served_five_tuples():
+    runtime.runtime_rules.cache_clear()
+    rules = runtime.runtime_rules()
+    assert rules.baseline.release and rules.baseline.release == rules.working.release
+    assert rules.baseline.catalogue_build
+    shape = {
+        "kind": "statvar_schema",
+        "population_type": "undata/sdg/SERIES-SP_DYN_ADKL",
+        "measured_property": "value",
+        "stat_type": "measuredValue",
+    }
+    assert rules.working.families_for(shape)
+
+
+def test_wheel_ships_the_packaged_taxonomy(tmp_path):
+    uv = shutil.which("uv")
+    assert uv is not None, "building the wheel needs uv on PATH"
+    subprocess.run(
+        [uv, "build", "--wheel", "--out-dir", str(tmp_path), str(CONTRACT.parents[1])],
+        check=True,
+        capture_output=True,
+    )
+    (wheel,) = tmp_path.glob("*.whl")
+    names = set(zipfile.ZipFile(wheel).namelist())
+    for name in ("cutover.json", "working.json", "aliases.json"):
+        assert f"dfo_apis/stores/specs/taxonomy/{name}" in names
 
 
 def test_registry_refuses_version_disagreement():

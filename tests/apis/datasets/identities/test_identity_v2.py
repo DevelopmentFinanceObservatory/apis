@@ -484,18 +484,29 @@ def test_unpublished_family_keeps_properties_and_no_fixed_values():
 def test_partial_index_does_not_infer_invariants_for_undeclared_provenance(monkeypatch):
     from types import SimpleNamespace
 
-    from dfo_data_tools.indexes.code_index.model.five_tuples import FiveTuple
+    from dfo_data_tools.indexes.code_index.model.types import StatVarRow
     from scripts import identity_taxonomy
 
-    shape = FiveTuple("FinancialFlow", "amount", "measuredValue", None, None)
-    family = SimpleNamespace(
-        datasets=["provenance/Undeclared", "known"], properties={"sector"}, key_sets=[{"sector"}]
+    rows = tuple(
+        StatVarRow(
+            dcid=f"Flow_{dataset}",
+            population_type="FinancialFlow",
+            measured_property="amount",
+            stat_type="measuredValue",
+            measurement_qualifier=None,
+            measurement_denominator=None,
+            observation_properties=(),
+            constraint_properties={"sector": "Health"},
+            datasets=(dataset,),
+        )
+        for dataset in ("provenance/Undeclared", "known")
     )
     index = SimpleNamespace(
         composite=lambda ref: None,
         provenances_of=lambda name: (name,),
-        families_by_five_tuple={shape: [family]},
-        datasets={"known": SimpleNamespace(invariants={"sector": "Health"})},
+        statvars=rows,
+        listed_statvars=(),
+        datasets={"known": SimpleNamespace(invariants={"sector": "Health"}, rank=0)},
     )
     monkeypatch.setattr(identity_taxonomy, "parse_index", lambda payload: index)
     result = identity_taxonomy.export_taxonomy({"stamp": {"content_hash": "fixture"}}, "fixture")

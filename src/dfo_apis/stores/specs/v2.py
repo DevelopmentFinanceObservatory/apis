@@ -25,6 +25,9 @@ FIVE_TUPLE_FIELDS = (
     "measurement_qualifier",
     "measurement_denominator",
 )
+UNRESOLVED_MEMBER = "<unresolved>"
+"""How a five-tuple key writes a member the shape states as unresolved, such as a
+`measurementDenominator` whose target the graph types only `ProvisionalNode`."""
 
 
 def _refuse_bound_open_axes(projection: dict[str, object]) -> None:
@@ -91,6 +94,8 @@ class Family(BaseModel, frozen=True):
 class Taxonomy(BaseModel, frozen=True):
     release: str | None = None
     content_hash: str | None = None
+    catalogue_build: str | None = None
+    """The origin catalogue build whose variables joined the release's code index."""
     families: tuple[Family, ...]
 
     @model_validator(mode="after")
@@ -153,7 +158,7 @@ class Taxonomy(BaseModel, frozen=True):
         for field in FIVE_TUPLE_FIELDS:
             value = shape.get(field)
             if isinstance(value, dict):
-                value = value.get("ref", "<unresolved>")
+                value = value.get("ref", UNRESOLVED_MEMBER)
             if value and "|" in value:
                 raise _invalid("Ambiguous five-tuple member")
             values.append(value or "")
