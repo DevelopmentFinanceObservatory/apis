@@ -6,6 +6,8 @@ from __future__ import annotations
 
 from types import SimpleNamespace
 
+import pytest
+
 from dfo_apis.datasets.analysis.builds.build import derived_facts, input_continuations
 from dfo_apis.datasets.analysis.builds.lines import Lines
 from dfo_apis.datasets.analysis.builds.tree import InputVersion, derived_request
@@ -73,6 +75,27 @@ def test_an_estimate_continuation_folds_into_the_series_it_continues():
         {"period": "2021", "value": 130.0},
     )
     assert kenya["change_value"] == 80.0
+
+
+@pytest.mark.parametrize(
+    "resolved",
+    [
+        {"from": {"grown": "2015"}},
+        {"period": "2021", "rule": "half1", "left_out": [], "from": {"grown": "2015"}},
+    ],
+)
+def test_the_facts_state_every_resolved_period_with_the_growth_starts(resolved):
+    facts = derived_facts(
+        lambda: iter([_filtered_frame()]),
+        rows_sha256="0" * 64,
+        fields={},
+        files={},
+        release="r",
+        resolved=resolved,
+        inputs={"a": _A.version_id},
+    )
+
+    assert facts["resolved_periods"] == resolved
 
 
 def test_the_continuations_come_from_every_base_version_under_the_inputs():

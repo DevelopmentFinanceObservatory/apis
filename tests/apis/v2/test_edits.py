@@ -12,6 +12,7 @@ import pytest
 from dfo_apis.stores.specs.v2 import IdentityRules, Taxonomy
 from dfo_apis.v2.edits import apply_edit, changes_shape
 from dfo_apis.v2.problems import ProblemError
+from tests.apis.v2.support import schema_errors
 
 _TAXONOMY = Path(__file__).parents[3] / "contract" / "identity-v2" / "taxonomy.fixture.json"
 _MEASURE = {"measure": "amount", "population_type": "FinancialFlow", "stat_type": "measuredValue"}
@@ -115,10 +116,13 @@ def test_setting_one_unit_member_replaces_the_other():
 def test_a_clear_names_any_role_a_definition_can_bind(role: str):
     base = {**_BASE, "roles": {**_BASE["roles"], role: ["country/FRA"]}, "open_roles": [role]}
 
-    cleared = apply_edit(base, {"clear": [f"roles.{role}", f"open_roles.{role}"]})
+    clear = [f"roles.{role}", f"open_roles.{role}"]
+
+    cleared = apply_edit(base, {"clear": clear})
 
     assert cleared["roles"] == _BASE["roles"]
     assert "open_roles" not in cleared
+    assert not schema_errors("EditClear", clear)
 
 
 def test_a_clear_matches_a_role_in_its_canonical_form():

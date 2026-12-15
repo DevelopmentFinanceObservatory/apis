@@ -44,6 +44,11 @@ for a minute is full again, the same as no bucket, so an eviction loses a count 
 first. A bucket and its key take about 280 bytes, so the map stays under 15 MiB."""
 
 
+RATE_LIMIT_HEADERS = ("X-RateLimit-Limit", "X-RateLimit-Remaining", "X-RateLimit-Reset")
+"""The headers of a count (`RateCount.headers`), which the composed app's CORS layer exposes to
+browser scripts."""
+
+
 class RateClass(StrEnum):
     """The metered classes `/v2` counts per minute in process."""
 
@@ -63,11 +68,8 @@ class RateCount:
     @property
     def headers(self) -> dict[str, str]:
         """The `X-RateLimit-*` headers of the count."""
-        return {
-            "X-RateLimit-Limit": str(self.limit),
-            "X-RateLimit-Remaining": str(self.remaining),
-            "X-RateLimit-Reset": str(self.reset),
-        }
+        limit, remaining, reset = RATE_LIMIT_HEADERS
+        return {limit: str(self.limit), remaining: str(self.remaining), reset: str(self.reset)}
 
 
 def _whole_seconds(scaled: int, capacity: int) -> int:
@@ -161,4 +163,4 @@ class CallerRates:
         return len(self._full_at)
 
 
-__all__ = ["RATE_BUCKETS_MAX", "CallerRates", "RateClass", "RateCount"]
+__all__ = ["RATE_BUCKETS_MAX", "RATE_LIMIT_HEADERS", "CallerRates", "RateClass", "RateCount"]
