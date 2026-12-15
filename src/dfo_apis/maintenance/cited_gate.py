@@ -319,16 +319,15 @@ def _mapped(
         return GateClass.MAPPING_CONFLICT, f"the pinned map names {version_id}, which has no row"
     if withdrawal is not None:
         return GateClass.WITHDRAWN, f"{version_id} is withdrawn"
-    past_expiry = row.expires_at is not None and row.expires_at <= now
-    if row.kept_at is not None:
-        if not held and past_expiry:
+    if not v2_versions.serves_cited(row, withdrawn=False, held=held, now=now):
+        if row.kept_at is not None:
             return (
                 GateClass.KEPT_EXPIRED,
                 f"{version_id} is kept with no live hold and past its expiry",
             )
-        return _objects_present(row, pinned) or (GateClass.KEPT, f"{version_id} is kept")
-    if past_expiry:
         return GateClass.EXPIRED, f"{version_id} is unkept and past its expiry"
+    if row.kept_at is not None:
+        return _objects_present(row, pinned) or (GateClass.KEPT, f"{version_id} is kept")
     return _objects_present(row, working) or (
         GateClass.IMPORTED,
         f"{version_id} is stored unkept",

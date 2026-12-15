@@ -602,6 +602,37 @@ def test_a_rerun_that_finds_days_old_objects_caps_the_expiry_at_their_lifecycle(
     assert timedelta(days=19) < version.expires_at - now < timedelta(days=20)
 
 
+@pytest.mark.parametrize("referenced", [False, True], ids=["exported", "referenced"])
+def test_a_kept_version_with_no_live_hold_past_its_expiry_fails_the_backfill_as_the_gate(
+    store, tmp_path: Path, referenced
+):
+    """A component kept the imported version, then released it, and its expiry passed: the
+    gate fails the pair as `kept_expired`, and so does the backfill, writing nothing."""
+    rig = _rig(store, tmp_path)
+    ai, export, imported = _imported(store, rig, tmp_path)
+    keeping.keep(
+        store,
+        DirectoryCopies(rig.files.objects, rig.files.pinned.root),
+        version_id=imported,
+        holder=Holder(kind="component", id=_COMPONENT),
+    )
+    _sql("UPDATE datasets.hold SET released_at = now() WHERE version_id = %s", imported)
+    _sql(
+        "UPDATE datasets.v2_version SET expires_at = now() - interval '1 hour' WHERE id = %s",
+        imported,
+    )
+    before = (_state(), _files(rig.files.objects.root))
+    inventory = [export.pairs[0].pair] if referenced else []
+
+    backfill = _backfill(store, rig, ai, export=export, inventory=inventory)
+
+    assert _counts(backfill) == {"kept_expired": 1}
+    assert backfill.unresolved == 1
+    assert [s.outcome for s in backfill.skipped] == [Outcome.KEPT_EXPIRED]
+    assert (_state(), _files(rig.files.objects.root)) == before
+    assert _gate_classes(store, rig, export) == {"kept_expired": 1}
+
+
 @pytest.mark.parametrize("gone", ["deleted", "tombstoned"])
 def test_an_imported_version_whose_working_object_is_gone_fails_the_gate(
     store, tmp_path: Path, gone

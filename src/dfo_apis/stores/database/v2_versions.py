@@ -809,6 +809,18 @@ def has_live_share_holds(tx: Transaction, dataset_id: str) -> bool:
     return row is not None and bool(row["held"])
 
 
+def serves_cited(row: Version | None, *, withdrawn: bool, held: bool, now: datetime) -> bool:
+    """Whether `row`, the version a cited pair maps to, serves it at `now`, its objects aside:
+    the row exists with no withdrawal, and is kept with a live `hold` (`held`) or is not past
+    its `expires_at`. A kept row with no live `hold` past `expires_at` is one the expiry passes
+    mark and delete. The cited frames gate and backfill both judge a mapped pair by this rule."""
+    if row is None or withdrawn:
+        return False
+    if row.kept_at is not None and held:
+        return True
+    return row.expires_at is None or row.expires_at > now
+
+
 def live_holds(tx: Transaction, version_id: str) -> list[Hold]:
     """The version's live `hold` rows, oldest first."""
     rows = tx.fetch_all(

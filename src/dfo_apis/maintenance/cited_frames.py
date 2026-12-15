@@ -42,10 +42,17 @@ The run then reconciles its pins with the inventory of live references
 (`references.reference_pairs`: card heads and live share slots). A pair the inventory names
 that is no pin, or whose pin was skipped as `holder_gone` or `dataset_unmapped`
 (`REJUDGED`), is judged by its own record, read in strict mode (`frame_record.resolve_frame`):
-an `ops_` pair is `derived_frame`, a pair whose map row points to a kept version is
-`already_kept`, a version `datasets.v2_version` records under the pair's dataset is
+an `ops_` pair is `derived_frame`, a pair whose map row points to a kept version that serves
+it is `already_kept`, a version `datasets.v2_version` records under the pair's dataset is
 `v2_version`, and any other is `unreached`. A keyed read that fails stops the run, naming the
 pair (`InventoryUnreadable`).
+
+A mapped version serves a cited pair by the rule the gate applies (`v2_versions.serves_cited`):
+it has no withdrawal, and is kept with a live `hold` row or is not past its `expires_at`. A
+pair whose map row points to a kept version with no live `hold` past its `expires_at` is
+`kept_expired`, which fails the run as it fails the gate: the expiry passes mark and delete
+such a version, the backfill places `hold` rows for pins alone, and a kept version is never
+stored again unkept, so only a holder's keep serves the pair again.
 
 The run then takes each pair of `ai`'s conversation export (`conversation_export`) that no
 kept pin covers and the inventory does not name; a pair the inventory names is judged as above,
@@ -76,7 +83,7 @@ nothing.
 
 An eligible pair is unresolved while it ends `objects_missing`, `rows_unproven`,
 `mapping_conflict`, `pinned_in_apis` (which `migrate-pins` has not kept yet), `keep_failed`,
-`error` or `unreached` (`UNRESOLVED`). The command exits 1 while any pair is unresolved: the
+`error`, `unreached` or `kept_expired` (`UNRESOLVED`). The command exits 1 while any pair is unresolved: the
 gate a cutover waits on.
 
 `--dry-run` reads the same rows and objects, writes nothing, and counts the same outcomes. A rerun
@@ -186,6 +193,7 @@ class Outcome(StrEnum):
     AGED_OUT = "aged_out"
     REQUESTED_ONLY = "requested_only"
     NEVER_SERVED = "never_served"
+    KEPT_EXPIRED = "kept_expired"
 
 
 UNRESOLVED = frozenset(
@@ -197,6 +205,7 @@ UNRESOLVED = frozenset(
         Outcome.KEEP_FAILED,
         Outcome.ERROR,
         Outcome.UNREACHED,
+        Outcome.KEPT_EXPIRED,
     }
 )
 """The outcomes that leave an eligible pair with no servable v2 version. Any of them fails the
@@ -375,16 +384,17 @@ def backfill_cited_frames(
             continue
         outcome = _inventory_outcome(store, snapshots, spec_id, content_version)
         backfill.outcomes[outcome] += 1
-        if outcome is Outcome.UNREACHED:
+        if outcome in _INVENTORY_FAILURES:
             backfill.skipped.append(
-                Skipped(
-                    spec_id,
-                    content_version,
-                    outcome,
-                    "a live reference names it, and it has no kept pin, map row or v2 version",
-                )
+                Skipped(spec_id, content_version, outcome, _INVENTORY_FAILURES[outcome])
             )
     return backfill
+
+
+_INVENTORY_FAILURES = {
+    Outcome.UNREACHED: "a live reference names it, and it has no kept pin, map row or v2 version",
+    Outcome.KEPT_EXPIRED: "its map row names a kept version with no live hold past its expiry",
+}
 
 
 def _inventory_outcome(
@@ -401,8 +411,13 @@ def _inventory_outcome(
     with store.transaction() as tx:
         mapped = pinned_map.get_pinned_mapping(tx, spec_id, content_version)
         kept = None if mapped is None else v2_versions.get_version(tx, mapped.new_version)
-    if kept is not None and kept.kept_at is not None:
-        return Outcome.ALREADY_KEPT
+        withdrawn = kept is not None and v2_versions.get_withdrawal(tx, kept.version_id) is not None
+        held = kept is not None and bool(v2_versions.live_holds(tx, kept.version_id))
+        now = v2_versions.database_now(tx)
+    if kept is not None and kept.kept_at is not None and not withdrawn:
+        if v2_versions.serves_cited(kept, withdrawn=False, held=held, now=now):
+            return Outcome.ALREADY_KEPT
+        return Outcome.KEPT_EXPIRED
 
     def read_v1() -> None:
         try:
@@ -462,6 +477,8 @@ def _conversation_pair(
     if _imported_already(store, working, spec_id, old_id):
         return Outcome.IMPORTED
     judged = _inventory_outcome(store, snapshots, spec_id, old_id)
+    if judged is Outcome.KEPT_EXPIRED:
+        raise _Skip(judged, _INVENTORY_FAILURES[judged])
     if judged is not Outcome.UNREACHED:
         return judged
     if cited.roles == {Role.REQUESTED}:
@@ -492,10 +509,14 @@ def _conversation_pair(
     with store.transaction() as tx:
         row = v2_versions.get_version(tx, version_id)
         withdrawal = v2_versions.get_withdrawal(tx, version_id)
+        held = row is not None and bool(v2_versions.live_holds(tx, version_id))
         mapped = pinned_map.get_pinned_mapping(tx, spec_id, old_id)
         now = v2_versions.database_now(tx)
     if withdrawal is not None:
         raise _Skip(Outcome.WITHDRAWN, f"{version_id} is withdrawn")
+    serves = v2_versions.serves_cited(row, withdrawn=False, held=held, now=now)
+    if row is not None and row.kept_at is not None and not serves:
+        raise _Skip(Outcome.KEPT_EXPIRED, f"{version_id} is kept with no live hold past its expiry")
     if mapped is not None and mapped != mapping:
         raise _Skip(
             Outcome.MAPPING_CONFLICT,
@@ -503,9 +524,8 @@ def _conversation_pair(
         )
     if dry_run:
         return Outcome.IMPORTED
-    servable_row = row is not None and (
-        row.kept_at is not None
-        or ((row.expires_at is None or row.expires_at > now) and not _missing(working, row))
+    servable_row = (
+        row is not None and serves and (row.kept_at is not None or not _missing(working, row))
     )
     try:
         if not servable_row:
@@ -588,10 +608,8 @@ def _imported_already(store: DatasetStore, working: NamedReads, spec_id: str, ol
         now = v2_versions.database_now(tx)
     return (
         row is not None
-        and withdrawal is None
         and row.kept_at is None
-        and row.expires_at is not None
-        and row.expires_at > now
+        and v2_versions.serves_cited(row, withdrawn=withdrawal is not None, held=False, now=now)
         and not _missing(working, row)
     )
 
