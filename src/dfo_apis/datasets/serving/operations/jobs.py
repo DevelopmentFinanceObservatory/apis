@@ -48,6 +48,8 @@ caller and `background` priority, and v1's backlog count leaves it out (`store.l
 it stays out of the caller cap, the backlog cap and `foreground_waiting`. The worker claims it,
 renews its lease and fences its writes exactly as a build's, and the recovery of a lapsed or
 lost row is the same.
+A takedown fails the live file jobs of each version it withdraws, whatever their attempt
+(`fail_live_file_jobs`), so nothing is left to retry.
 
 Every statement reads the store's clock as `operations.store` does (`_CLOCK`): the database's
 clock, or the instant a test store passes.
@@ -485,6 +487,32 @@ def file_jobs_of(tx: Transaction, *, dataset: str, version_id: str) -> dict[File
         job = _job_from_row(row)
         newest[cast(FileKind, job.kind)] = job
     return newest
+
+
+def fail_live_file_jobs(
+    tx: Transaction,
+    *,
+    version_id: str,
+    problem: Mapping[str, object],
+    at: datetime | None = None,
+) -> list[str]:
+    """Fails every `pending` or `running` file job of `version_id` with `problem`, whatever its
+    attempt, inside the caller's transaction, and returns their ids, sorted. A running attempt
+    then finds its job failed and records nothing (`fence_job`). `at` replaces the database
+    clock in tests."""
+    rows = tx.fetch_all(
+        "UPDATE datasets.operation SET state = 'failed', problem = %s, refusal_code = %s, "
+        f"retryable = %s, updated_at = {_NOW} FROM {_CLOCK} "
+        f"WHERE {_V2} AND fingerprint = ANY(%s) AND {_NON_TERMINAL} RETURNING id",
+        (
+            dict(problem),
+            problem["code"],
+            problem.get("action") == "retry",
+            at,
+            [file_fingerprint(version_id=version_id, kind=kind) for kind in FILE_KINDS],
+        ),
+    )
+    return sorted(cast(str, row["id"]) for row in rows)
 
 
 class JobStore(Protocol):
@@ -1006,6 +1034,7 @@ __all__ = [
     "LiveJobStore",
     "complete_job",
     "fail_job",
+    "fail_live_file_jobs",
     "fence_job",
     "file_fingerprint",
     "file_jobs_of",

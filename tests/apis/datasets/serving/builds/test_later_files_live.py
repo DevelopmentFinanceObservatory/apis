@@ -33,12 +33,14 @@ from dfo_apis.datasets.serving.builds.build import BuildServices
 from dfo_apis.datasets.serving.builds.files import attempt_prefix
 from dfo_apis.datasets.serving.builds.keeping import Holder, keep
 from dfo_apis.datasets.serving.builds.later_files import BUNDLE_FILE, XLSX_FILE
+from dfo_apis.datasets.serving.builds.takedown import take_down
 from dfo_apis.datasets.serving.operations.dispatch import recover_jobs
 from dfo_apis.datasets.serving.operations.jobs import (
     FILE_KINDS,
     Job,
     LiveJobStore,
     file_fingerprint,
+    insert_file_job,
 )
 from dfo_apis.datasets.serving.operations.task_client import FakeTaskClient
 from dfo_apis.datasets.wire.refusals.mint import MintBackpressure
@@ -297,6 +299,87 @@ def test_a_file_written_after_the_keep_goes_to_the_pinned_bucket(
     assert final.status == "succeeded"
     recorded = _version(store, version_id).files["xlsx"]
     assert copies.target.sha256(recorded.object_name) == recorded.sha256
+
+
+def _take_down(store, objects: DirectoryObjects, copies: DirectoryCopies, version_id: str):
+    return take_down(
+        store,
+        {Tier.working: objects, Tier.pinned: copies.target},
+        version_id=version_id,
+        reason="test",
+        withdrawn_by="test",
+    )
+
+
+@pytest.mark.parametrize(
+    "patched",
+    [
+        # The takedown commits before the attempt creates its object.
+        pytest.param("write_later_file", id="before-the-upload"),
+        # The object is in the working bucket; the takedown commits before the record.
+        pytest.param("record_later_file", id="between-upload-and-record"),
+    ],
+)
+def test_a_takedown_during_a_kept_version_s_xlsx_leaves_both_buckets_empty(
+    store, jobs, objects, copies, services, monkeypatch, patched
+):
+    dataset, version_id = _published(store, jobs, services)
+    keep(store, copies, version_id=version_id, holder=Holder(kind="component", id="cmp_a"))
+    original = getattr(v2_jobs, patched)
+
+    def taken_down_first(*args, **kwargs):
+        _take_down(store, objects, copies, version_id)
+        assert objects.names() == [] and copies.target.names() == []
+        return original(*args, **kwargs)
+
+    monkeypatch.setattr(v2_jobs, patched, taken_down_first)
+
+    final = _run_file(jobs, store, services, _file_jobs(dataset, version_id)["xlsx"][0])
+
+    assert (final.status, final.problem and final.problem["code"]) == (
+        "failed",
+        "version_withdrawn",
+    )
+    assert (objects.names(), copies.target.names()) == ([], [])
+    assert "xlsx" not in _version(store, version_id).files
+    # The takedown ended the version's other file job too.
+    assert _file_jobs(dataset, version_id)["bundle"][3] == "failed"
+
+
+def test_a_file_recorded_before_the_takedown_is_deleted_from_both_buckets(
+    store, jobs, objects, copies, services
+):
+    dataset, version_id = _published(store, jobs, services)
+    keep(store, copies, version_id=version_id, holder=Holder(kind="component", id="cmp_a"))
+    final = _run_file(jobs, store, services, _file_jobs(dataset, version_id)["xlsx"][0])
+    assert final.status == "succeeded"
+    recorded = _version(store, version_id).files["xlsx"].object_name
+    assert recorded in objects.names() and recorded in copies.target.names()
+
+    outcome = _take_down(store, objects, copies, version_id)
+
+    assert outcome.failed_deletes == []
+    assert (objects.names(), copies.target.names()) == ([], [])
+
+
+def test_a_file_job_of_a_withdrawn_version_fails_before_it_reads(
+    store, jobs, objects, copies, services, monkeypatch
+):
+    dataset, version_id = _published(store, jobs, services)
+    _take_down(store, objects, copies, version_id)
+    # A job a concurrent publication inserted after the takedown failed the live ones.
+    with store.transaction() as tx:
+        inserted = insert_file_job(tx, dataset=dataset, version_id=version_id, kind="bundle")
+    assert inserted is not None and inserted.status == "queued"
+    monkeypatch.setattr(v2_jobs, "_read", lambda *a: pytest.fail("a withdrawn version was read"))
+
+    final = _run_file(jobs, store, services, inserted.id)
+
+    assert (final.status, final.problem and final.problem["code"]) == (
+        "failed",
+        "version_withdrawn",
+    )
+    assert (objects.names(), copies.target.names()) == ([], [])
 
 
 def test_an_xlsx_over_the_row_ceiling_fails_with_too_many_rows(

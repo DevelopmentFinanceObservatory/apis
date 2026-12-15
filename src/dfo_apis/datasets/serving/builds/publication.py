@@ -183,7 +183,7 @@ def publish_version(
                 dataset_id=built.dataset_id,
                 version_id=built.version_id,
                 observation=observation,
-                problem=_withdrawal_problem(tx, written, subject=built.version_id),
+                problem=job_withdrawal_problem(tx, written, subject=built.version_id),
                 own=True,
             )
         inserted, refreshed = written
@@ -244,7 +244,7 @@ def refuse_withdrawn(
             dataset_id=dataset_id,
             version_id=version_id,
             observation=observation,
-            problem=_withdrawal_problem(tx, withdrawal, subject=version_id),
+            problem=job_withdrawal_problem(tx, withdrawal, subject=version_id),
             own=True,
         )
 
@@ -286,16 +286,20 @@ def _withdrawn(tx: Transaction, *, built: BuiltVersion) -> tuple[Mapping[str, ob
     v2_versions.lock_input_versions(tx, input_ids)
     own = v2_versions.get_withdrawal(tx, built.version_id)
     if own is not None:
-        return _withdrawal_problem(tx, own, subject=built.version_id), True
+        return job_withdrawal_problem(tx, own, subject=built.version_id), True
     for withdrawal in v2_versions.withdrawals_of(tx, input_ids):
-        return _withdrawal_problem(tx, withdrawal, subject=f"input {withdrawal.version_id}"), False
+        return job_withdrawal_problem(
+            tx, withdrawal, subject=f"input {withdrawal.version_id}"
+        ), False
     return None, False
 
 
-def _withdrawal_problem(
+def job_withdrawal_problem(
     tx: Transaction, withdrawal: v2_versions.Withdrawal, *, subject: str
 ) -> Mapping[str, object]:
-    """The stored `410` of `withdrawal`. A replaced version's `next` reads the replacing
+    """The `410` a job of a withdrawn version fails with: a build (`publish_version`), a file
+    job (`later_files`) and a file job takedown ends (`takedown.take_down`). A replaced version's
+    `next` reads the replacing
     version (route 10) under the replacement's own dataset, read from its row. A replacement
     with no row, or one withdrawn or expired itself, leaves `next` out, as route 10 answers."""
     if withdrawal.replaced_by is None:
@@ -370,6 +374,7 @@ __all__ = [
     "Published",
     "Refused",
     "Superseded",
+    "job_withdrawal_problem",
     "publish_version",
     "refuse_withdrawn",
 ]

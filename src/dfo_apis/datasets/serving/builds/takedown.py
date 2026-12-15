@@ -16,26 +16,28 @@ takedown`).
    `replaced_by` on the named version alone), marks stale every dataset whose `latest_version`
    it is when the row is new, ends the version's pending work, commits, and then reads the
    versions derived from it. The pending work is every live `hold` row of a version with no
-   `kept_at`, so no keep of it finishes and the `recover` task has nothing to retry. A derived
-   publication that locked the row first commits before the read and is found, and one that
-   locks it later finds the withdrawal and is refused, so a derived version publishing at the
-   same moment ends withdrawn or unpublished. `latest_version` stays: route 8 builds a stale
+   `kept_at`, so no keep of it finishes, and every live file job of the version, failed with
+   the `410` a build of it fails with (`jobs.fail_live_file_jobs`), so the `recover` task has
+   nothing to retry. A derived publication that locked the row first commits before the read
+   and is found, and one that locks it later finds the withdrawal and is refused, so a derived
+   version publishing at the same moment ends withdrawn or unpublished. `latest_version` stays: route 8 builds a stale
    dataset again, and a build of the same bytes is refused and clears the mark
    (`publication.publish_version`). Whether a version is kept or permanent plays no part. The walk visits versions
    withdrawn before too, so a run cut short is finished by the next.
 3. The objects (`reconcile_withdrawn`). For every version the walk reached, each object under
    its `{cv}/` prefix is deleted from the working and the pinned bucket. Every object a build
-   writes for a version is named under that prefix (`files.attempt_prefix`), and a keep's
-   pinned copy keeps its working name. A listing or delete that fails is listed in
+   or a file job writes for a version is named under that prefix (`files.attempt_prefix`), and
+   a keep's pinned copy keeps its working name. A listing or delete that fails is listed in
    `failed_deletes`, and a second run deletes what is left.
 
 Every writer of a version's objects uploads before it records them, and records them in a
 transaction that takes the version's row lock and reads its withdrawal there
-(`v2_versions.lock_version`): publication and a keep (`keeping.keep`). When the withdrawal
-commits first, the writer records nothing and its objects are under `{cv}/` for the third part
-to delete. When the writer commits first, the third part finds what it wrote. Only an upload or
-copy already in flight when the withdrawal commits can land after the third part lists the
-prefix, once per attempt, since each writer reads the withdrawal before it starts. `recover`
+(`v2_versions.lock_version`): publication, a keep (`keeping.keep`) and a file job
+(`later_files.record_later_file`). When the withdrawal commits first, the writer records
+nothing and its objects are under `{cv}/` for the third part to delete. When the writer commits
+first, the third part finds what it wrote. Only an upload or copy already in flight when the
+withdrawal commits can land after the third part lists the prefix, once per attempt, since each
+writer reads the withdrawal before it starts. `recover`
 runs `reconcile_withdrawn` over every withdrawn version in check mode and exits 1 naming each
 object it finds, and a rerun of `admin takedown` for that version deletes them.
 
@@ -54,6 +56,8 @@ from dataclasses import dataclass, field
 
 from google.api_core.exceptions import GoogleAPICallError
 
+from dfo_apis.datasets.serving.builds.publication import job_withdrawal_problem
+from dfo_apis.datasets.serving.operations.jobs import fail_live_file_jobs
 from dfo_apis.stores.artifacts.named import NamedDeletes
 from dfo_apis.stores.artifacts.store import Tier
 from dfo_apis.stores.database import v2_versions
@@ -140,6 +144,13 @@ def take_down(
             else:
                 outcome.already.append(current)
             v2_versions.release_unkept_holds(tx, current)
+            withdrawal = v2_versions.get_withdrawal(tx, current)
+            assert withdrawal is not None
+            fail_live_file_jobs(
+                tx,
+                version_id=current,
+                problem=job_withdrawal_problem(tx, withdrawal, subject=current),
+            )
         # Read after the commit, so a derived publication that locked the row first is found.
         with store.transaction() as tx:
             derived = v2_versions.derived_versions(tx, current)
