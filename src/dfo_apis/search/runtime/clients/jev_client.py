@@ -53,7 +53,6 @@ from typesafe_sdk import (
     TypeSafeError,
 )
 
-from dfo_apis.search.runtime import durable_memo
 from dfo_apis.search.runtime.clients.jev_split import split_questions
 from dfo_apis.search.runtime.clients.loop_local import LoopLocal
 from dfo_apis.search.runtime.config import JEV_POOL_CONNECTIONS
@@ -485,9 +484,6 @@ async def ask(
         response = _merge(responses, started=started)
         if not questions.keys() <= response.nouls.keys() | response.choices.keys():
             raise JevError(None, "unanswered")
-        if (memo := durable_memo.current()) is not None:
-            for chunk in responses:
-                memo.note_model(model or settings.jev_model, chunk.model)
         ok = True
         return response
     except JevError as exc:
