@@ -2,7 +2,7 @@
  "as_of": "2026-12-14",
  "catalogue_build": "20261012T084113Z-21663d22",
  "consumer": "contract",
- "contract_sha256": "359dce5abcf0e69952343af53538450ca078d5717f0c34e965f239b2593ef7c8",
+ "contract_sha256": "7f819da9e4910a84b1ecdae94106d4ce6c7c2739b898ba86e07f40bf17816542",
  "counts": {
   "not_projected": 16,
   "valid": 86
@@ -385,8 +385,16 @@
    "not_evidenced": 43
   },
   "EntityGroup.total": {
-   "different": 0,
-   "equal": 6,
+   "different": 6,
+   "different_pairs": [
+    "choose-beside-followed-source.exchanges_0_response_json.json",
+    "choose-candidate-echoes-assumptions.exchanges_0_response_json.json",
+    "choose-candidate-echoes-assumptions.exchanges_1_response_json.json",
+    "search-sources-offered.exchanges_0_response_json.json",
+    "search-sources-offered.exchanges_2_response_json.json",
+    "search-sources-offered.exchanges_3_response_json.json"
+   ],
+   "equal": 0,
    "not_evidenced": 37
   },
   "EntityGroup.whole_of": {

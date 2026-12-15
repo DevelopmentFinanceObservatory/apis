@@ -115,7 +115,7 @@ EntityGroup.left_out,G,a warning `members_left_out` naming the members a group r
 EntityGroup.ref,A,names[].node,parts[].names[].node,id,,ai sdk-python sdk-typescript website,parts[].entry.entity_groups{}.ref,
 EntityGroup.side_classes,R,route 14 GET /v2/graph/node/detail (group): side_classes,,,,ai,parts[].entry.entity_groups{}.side_classes,
 EntityGroup.sum_differs,G,a warning `group_total_differs` on the part,parts[].warnings[code=group_total_differs].code,map,,ai,parts[].entry.entity_groups{}.sum_differs,true=group_total_differs false=-
-EntityGroup.total,G,"names[].node of the group's published total, or a warning",parts[].names[].node,id,,ai,parts[].entry.entity_groups{}.total,
+EntityGroup.total,G,"names[].node of the name whose total_of is the group, the total its dataset publishes for it",parts[].names[total_of!=].node,id,,ai,parts[].entry.entity_groups{}.total,
 EntityGroup.whole_of,R,route 14 GET /v2/graph/node/detail (group): whole_of,,,,ai,parts[].entry.entity_groups{}.whole_of,
 EntityOptions.entity_ref,R,route 7 GET /v2/datasets/{id}/options: `role=` (the role the picker is for),route 7,id,,website,parts[].spec.resolved.entity_options[].entity_ref,
 EntityOptions.options,R,route 7 GET /v2/datasets/{id}/options: items,route 7,id,,ai sdk-python sdk-typescript website,parts[].spec.resolved.entity_options[].options,

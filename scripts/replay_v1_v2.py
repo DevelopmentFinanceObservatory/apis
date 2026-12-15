@@ -711,6 +711,26 @@ def _dropped_group(row: Mapping[str, str], v1: Mapping[str, Any], v2: Mapping[st
     return bool(pairs)
 
 
+def _total_without_group_node(
+    row: Mapping[str, str], v1: Mapping[str, Any], v2: Mapping[str, Any]
+) -> bool:
+    """Each total a v1 part's parse states for a group (`entry.entity_groups`) is a v2 name's
+    node. The name states the group as `total_of` where the group has a graph node, and
+    states none where the group has no node (a whole population such as "official donors
+    (DAC)", or a registry group): `total_of` holds a node, and route 14 states that the
+    party is a total."""
+    pairs = _pairs(v1, v2)
+    for a, b in pairs:
+        names = [n for n in b.get("names") or [] if n.get("node")]
+        for group in ((a.get("entry") or {}).get("entity_groups") or {}).values():
+            if not isinstance(group, Mapping) or not group.get("total"):
+                continue
+            linked = {n.get("total_of") for n in names if n["node"] == group["total"]}
+            if linked != {group.get("ref")}:
+                return False
+    return bool(pairs)
+
+
 def _source_edit(row: Mapping[str, str], v1: Mapping[str, Any], v2: Mapping[str, Any]) -> bool:
     """Each v1 source that posts a request is a v2 `source` scope alternative on its key,
     unless v1 lists more sources than the cap of a scope axis. The alternative carries an
@@ -1355,6 +1375,7 @@ CHECKS: dict[str, Callable[[Mapping[str, str], Mapping[str, Any], Mapping[str, A
     "in_v1_order": _in_v1_order,
     "stated_where_v1_states": _stated_where_v1_states,
     "dropped_group": _dropped_group,
+    "total_without_group_node": _total_without_group_node,
     "source_edit": _source_edit,
     "facet_basis": _facet_basis,
     "readings": _readings_judged,

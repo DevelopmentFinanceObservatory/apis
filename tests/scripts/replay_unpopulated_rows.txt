@@ -9,6 +9,7 @@ Diagnostics.warnings
 EntityGroup.group_id
 EntityGroup.left_out
 EntityGroup.sum_differs
+EntityGroup.total
 GraphRef.label
 GraphRef.ref
 Headline.missing_year

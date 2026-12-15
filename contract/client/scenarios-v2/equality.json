@@ -1,7 +1,7 @@
 {
- "approved_list_sha256": "80d406f5cc3bffdec1808b2c0e53d0da781567d0588516dae18cfd0b8ff6b5ef",
+ "approved_list_sha256": "f56ecbeaf17a4ea0473503c6c46c17e5a4af03078cc5586fc50dd7fab84071e2",
  "consumer": "contract",
- "contract_sha256": "359dce5abcf0e69952343af53538450ca078d5717f0c34e965f239b2593ef7c8",
+ "contract_sha256": "7f819da9e4910a84b1ecdae94106d4ce6c7c2739b898ba86e07f40bf17816542",
  "differences": {
   "answer-candidates-choose-fetch.exchanges_0_response_json.json": [
    {
@@ -219,6 +219,11 @@
     "part": 1
    },
    {
+    "entry": "total_named_without_group_node",
+    "name": "EntityGroup.total",
+    "part": 1
+   },
+   {
     "entry": "source_alternative_without_edit",
     "name": "PartSource.request",
     "part": 1
@@ -365,6 +370,11 @@
     "part": 1
    },
    {
+    "entry": "total_named_without_group_node",
+    "name": "EntityGroup.total",
+    "part": 1
+   },
+   {
     "entry": "source_alternative_without_edit",
     "name": "PartSource.request",
     "part": 1
@@ -419,6 +429,11 @@
    {
     "entry": "parse_group_named_where_kept",
     "name": "EntityGroup.label",
+    "part": 1
+   },
+   {
+    "entry": "total_named_without_group_node",
+    "name": "EntityGroup.total",
     "part": 1
    },
    {
@@ -1117,6 +1132,11 @@
     "part": 0
    },
    {
+    "entry": "total_named_without_group_node",
+    "name": "EntityGroup.total",
+    "part": 0
+   },
+   {
     "entry": "source_alternative_without_edit",
     "name": "PartSource.request",
     "part": 0
@@ -1201,6 +1221,11 @@
     "part": 1
    },
    {
+    "entry": "total_named_without_group_node",
+    "name": "EntityGroup.total",
+    "part": 1
+   },
+   {
     "entry": "open_axis_values_at_the_cap",
     "name": "OpenAxisValueCount.value",
     "part": 0
@@ -1265,6 +1290,11 @@
    {
     "entry": "parse_group_named_where_kept",
     "name": "EntityGroup.label",
+    "part": 1
+   },
+   {
+    "entry": "total_named_without_group_node",
+    "name": "EntityGroup.total",
     "part": 1
    },
    {
@@ -1394,7 +1424,8 @@
   "source_token_is_served_provenance": "Where the question names no source, the part's source tokens name the served facet's provenance alone; the upstream source is route 14's read.",
   "source_token_is_served_provenance_panel": "The Why panel's source node is the served facet's provenance.",
   "time_text_stated_where_v1_states": "The parsed time text is in the part's tokens where v1's sentence states it.",
-  "tokens_per_part": "Tokens are per part, each part's heading and byline a stretch of the v1 sentence plan, a definite part closing with its own departures and assumptions, which a folded v1 plan states once, and a no_data part names its elected reading; the folded sentence is answer.sentence."
+  "tokens_per_part": "Tokens are per part, each part's heading and byline a stretch of the v1 sentence plan, a definite part closing with its own departures and assumptions, which a folded v1 plan states once, and a no_data part names its elected reading; the folded sentence is answer.sentence.",
+  "total_named_without_group_node": "A group's published total is named; its name states the group as total_of only where the group has a graph node."
  },
  "format": 3,
  "may_differ": {
@@ -2647,8 +2678,8 @@
    "member": "EntityGroup.total",
    "read_by": "ai",
    "v1_paths": "parts[].entry.entity_groups{}.total",
-   "v2_home": "names[].node of the group's published total, or a warning",
-   "v2_path": "parts[].names[].node"
+   "v2_home": "names[].node of the name whose total_of is the group, the total its dataset publishes for it",
+   "v2_path": "parts[].names[total_of!=].node"
   },
   {
    "blocked": "",

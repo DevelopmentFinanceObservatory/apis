@@ -1860,3 +1860,23 @@ def test_a_member_of_an_expanded_group_names_the_group_and_a_named_set_does_not(
     as_set = [n for n in _first_definite(wire)["names"] if n.get("node") in members]
     assert as_set
     assert all("member_of" not in n for n in as_set)
+
+
+@pytest.mark.parametrize("own_node", [False, True], ids=["total-node", "group-node"])
+def test_the_total_a_role_binds_names_its_group_as_total_of(own_node: bool) -> None:
+    """A role that binds the total its dataset publishes for a group names the total with
+    the group as `total_of`, so a reader counting the parties the part serves can leave the
+    total out. A total published under the group's own node (the Group of Seven) is one
+    name with that node as `total_of`."""
+    wire, resolved = _recorded_wire("choose-candidate-two-parts")
+    ((role, group),) = resolved["entity_groups"].items()
+    total = group["ref"] if own_node else f"{group['ref']}Total"
+    group["total"] = total
+    first = next(e for e in resolved["entities"] if e["role"] == role)
+    others = [e for e in resolved["entities"] if e["role"] != role]
+    resolved["entities"] = [first | {"ref": total, "label": "Sub-Saharan Africa, total"}, *others]
+    names = {n.get("node"): n for n in _first_definite(wire)["names"]}
+    assert names[total].get("total_of") == group["ref"]
+    assert "member_of" not in names[total]
+    assert [n for n in names.values() if n.get("total_of")] == [names[total]]
+    assert group["ref"] in names

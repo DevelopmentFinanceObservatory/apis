@@ -519,7 +519,8 @@ def _sentence_names(
 ) -> list[dict[str, Any]]:
     """A name for each token of the sentence other than its text, its label the token's words
     and its role the token's origin, except that the served source has the role `served`
-    (`provider_reported` for a report by the provider). The names `_unstated` gives follow."""
+    (`provider_reported` for a report by the provider). The names `_unstated` gives follow.
+    The name of a group's published total states the group as `total_of` (`_total_of`)."""
     reported = _reported(res)
     out = []
     for token in tokens:
@@ -540,7 +541,23 @@ def _sentence_names(
         if (refs := tok.get("entity_refs") or []) and refs[0] in totals
         for ref in refs
     }
-    return out + _unstated(res, named, reported, measure_asked=measure_asked)
+    return _total_of(out + _unstated(res, named, reported, measure_asked=measure_asked), res)
+
+
+def _total_of(names: list[dict[str, Any]], res: Mapping[str, Any]) -> list[dict[str, Any]]:
+    """`names`, each entity name whose node is the total a dataset publishes for a group the
+    part resolved ("DAC countries, total" for DAC countries) with that group's node as
+    `total_of`, the group's own node where the dataset publishes the total under it (the
+    Group of Seven). The code index lists a total apart from its group's members
+    (`PartyRow.totals`), so a total is not a member and does not have `member_of`."""
+    groups = {g["total"]: g["ref"] for g in _groups(res) if g.get("ref") and g.get("total")}
+    entity_kinds = {*_ROLE_KIND.values(), "place"}
+    return [
+        n | {"total_of": groups[n["node"]]}
+        if n["kind"] in entity_kinds and n.get("node") in groups
+        else n
+        for n in names
+    ]
 
 
 def _source_names(p: Mapping[str, Any]) -> list[dict[str, Any]]:

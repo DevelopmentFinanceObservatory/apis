@@ -2134,6 +2134,9 @@ components:
             member_of:
               $ref: "#/components/schemas/NodeId"
               description: The group whose members the part reads in its place, on the name of each member, where the part expands a named group ("the 7 Group of Seven members"). Absent on a member of a set the question named one by one, and on a group read as the total its dataset publishes.
+            total_of:
+              $ref: "#/components/schemas/NodeId"
+              description: The group a name's node is the published total of, on the name of the total a dataset publishes for a group the part resolved ("DAC countries, total" for DAC countries). Where the dataset publishes the total under the group's own node, as for the Group of Seven, total_of is that node. The total stands for the group's members, so it is not one of the parties the part counts. Absent on every other name, and where the graph has no node for the group.
         - type: object
           additionalProperties: false
           required: [kind, text, exact]
