@@ -141,8 +141,8 @@ def stored_facts(version: Version, *, series_from: int = 0) -> dict[str, Any]:
 
 def retention(version: Version) -> dict[str, Any]:
     """`kept`, `permanent` and `expires_at` of a version. A version is kept while it is
-    permanent, or kept with a live hold: `kept_at` set and no `released_at`, since the last
-    hold to end sets `released_at` and a keep clears it (`v2_versions.end_keep`, `mark_kept`).
+    permanent, or kept with a live `hold` row: `kept_at` set and no `released_at`, since the last
+    `hold` row to end sets `released_at` and a keep clears it (`v2_versions.end_keep`, `mark_kept`).
     A set `expires_at` is always reported."""
     permanent = version.cited_at is not None
     kept = permanent or (version.kept_at is not None and version.released_at is None)
