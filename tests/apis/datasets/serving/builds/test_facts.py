@@ -12,8 +12,13 @@ import pytest
 from dfo_frame_grammar import stream_frame_sha256
 
 from dfo_apis.datasets.render.bundle import native_price_basis
+from dfo_apis.datasets.serving.builds import files as files_module
 from dfo_apis.datasets.serving.builds.facts import change_facts, frame_refs, series_entries
-from dfo_apis.datasets.serving.builds.files import CsvEnrichment, write_version_files
+from dfo_apis.datasets.serving.builds.files import (
+    ENRICHMENT_SLICE_ROWS,
+    CsvEnrichment,
+    write_version_files,
+)
 from dfo_apis.datasets.serving.builds.version_id import base_version_id
 from dfo_apis.stores.artifacts.named import GcsNamedObjects
 from dfo_data_tools.indexes.code_index.model.types import CodeRow, PartyRow
@@ -151,6 +156,9 @@ class TestSeries:
         ]
 
 
+# The CSV of `test_a_large_frame_writes_the_pinned_csv_bytes_one_slice_at_a_time`, as each chunk enriched whole
+# wrote it.
+_LARGE_CSV_SHA256 = "9a4832cb2a2f00f2911e242a184868d52463028a9b2044356bbc33eea9df7faa"
 _METHOD_COLUMNS = ("stat_var", "recipient", "time_period", "value", "measurementMethod", "unit")
 _ESTIMATED = ContinuedSeries(method="Estimated", continues="Reported", provenance=None)
 
@@ -279,3 +287,35 @@ class TestCsvEnrichment:
         cells = [dict(zip(header, line, strict=True)) for line in lines]
         assert {cell["recipient_label"] for cell in cells} == {""}
         assert {cell["provider_code"] for cell in cells} == {"", "20001"}
+
+    def test_a_large_frame_writes_the_pinned_csv_bytes_one_slice_at_a_time(self, monkeypatch):
+        """A frame past one enrichment slice, with a first chunk past it too, in chunks the
+        slices do not divide. No more than one slice of rows is enriched at once."""
+        enriched: list[int] = []
+        fill = files_module.fill_lookup_columns
+
+        def _fill(table, **options):
+            enriched.append(table.num_rows)
+            return fill(table, **options)
+
+        monkeypatch.setattr(files_module, "fill_lookup_columns", _fill)
+        rows = [
+            ("dcid:SV_A", provider, f"country/R{recipient:03d}", str(year), 1.5 * year, "USD", "p1")
+            for provider in ("country/DEU", "dfo/G7")
+            for recipient in range(350)
+            for year in range(2000, 2030)
+        ]
+        chunks = frame_chunks_of(_COLUMNS, [rows[:12_000], rows[12_000:]])
+        client = FakeGCSClient()
+        files = write_version_files(
+            chunks,
+            version_id=base_version_id(dataset_id=_DATASET, rows_sha256="0" * 64),
+            job_id="job_1",
+            attempt=1,
+            objects=GcsNamedObjects(client=client, bucket="working"),  # ty: ignore[invalid-argument-type]
+            enrichment=CsvEnrichment(fields=_LABELS, code_index=_index()),  # ty: ignore[invalid-argument-type]
+        )
+
+        assert files["csv"].sha256 == _LARGE_CSV_SHA256
+        assert sum(enriched) == len(rows)
+        assert max(enriched) == ENRICHMENT_SLICE_ROWS
