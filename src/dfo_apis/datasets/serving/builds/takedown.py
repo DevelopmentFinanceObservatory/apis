@@ -3,12 +3,13 @@ takedown`).
 
 `take_down` runs in three parts.
 
-1. The checks, which write nothing. It refuses (`TakedownRefused`) a `cv_` with no version
-   row, and a second run whose `replaced_by` differs from the one the stored withdrawal holds,
-   since withdrawal rows are kept for good and as written. It then reads the versions derived
-   from the `cv_`, recursively, and refuses a `replaced_by` with no version row, with a
-   withdrawal row, or among those versions, since each would send `next` to a `404` or a
-   `410`.
+1. The checks, which write nothing. It refuses (`TakedownRefused`) a `cv_` with neither a
+   version row nor a withdrawal row, and a second run whose `replaced_by` differs from the one
+   the stored withdrawal holds, since withdrawal rows are kept for good and as written. A
+   withdrawn `cv_` whose version row is gone has nothing left to walk, so the run goes
+   straight to the third part for it alone. Otherwise it reads the versions derived from the
+   `cv_`, recursively, and refuses a `replaced_by` with no version row, with a withdrawal row,
+   or among those versions, since each would send `next` to a `404` or a `410`.
 2. The walk, from the named `cv_` through every version whose `inputs` name a version the walk
    reached, recursively. Each version takes one transaction: it locks the version row `FOR
    UPDATE`, the lock publication takes `FOR SHARE` on the rows of a build's inputs
@@ -37,7 +38,8 @@ to delete. When the writer commits first, the third part finds what it wrote. On
 copy already in flight when the withdrawal commits can land after the third part lists the
 prefix, once per attempt, since each writer reads the withdrawal before it starts. `recover`
 runs `reconcile_withdrawn` over every withdrawn version in check mode and exits 1 naming each
-object it finds, and a rerun of `admin takedown` for that version deletes them.
+object it finds, and a rerun of `admin takedown` for that version deletes them, whether or not
+its version row is still there.
 
 A second takedown of the same `cv_` and `replaced_by` writes no row, marks nothing stale and
 deletes only what landed under the versions' prefixes since the first.
@@ -117,8 +119,13 @@ def take_down(
         raise ValueError("a version cannot replace itself")
     if not reason.strip() or not withdrawn_by.strip():
         raise ValueError("a takedown needs a reason and who took it down")
-    _check(store, version_id=version_id, replaced_by=replaced_by)
     outcome = Takedown(version_id=version_id)
+    if not _check(store, version_id=version_id, replaced_by=replaced_by):
+        reconciled = reconcile_withdrawn(store, buckets, delete=True, versions=[version_id])
+        outcome.already.append(version_id)
+        outcome.deleted = reconciled.deleted
+        outcome.failed_deletes = reconciled.failed
+        return outcome
     reached = [version_id]
     queue = [version_id]
     seen = {version_id}
@@ -188,18 +195,23 @@ def reconcile_withdrawn(
     return outcome
 
 
-def _check(store: DatasetStore, *, version_id: str, replaced_by: str | None) -> None:
+def _check(store: DatasetStore, *, version_id: str, replaced_by: str | None) -> bool:
+    """Run the module docstring's first part, and return whether `version_id` has a version
+    row: `False` for a withdrawn version whose row is gone."""
     with store.transaction() as tx:
-        if v2_versions.get_version(tx, version_id) is None:
-            raise TakedownRefused(f"{version_id} has no version row")
+        row = v2_versions.get_version(tx, version_id)
         stored = v2_versions.get_withdrawal(tx, version_id)
+        if row is None and stored is None:
+            raise TakedownRefused(f"{version_id} has no version row and no withdrawal")
         if stored is not None and stored.replaced_by != replaced_by:
             raise TakedownRefused(
                 f"{version_id} was withdrawn with replaced_by={stored.replaced_by}, and a "
                 "withdrawal is kept as written"
             )
+        if row is None:
+            return False
         if replaced_by is None:
-            return
+            return True
         if v2_versions.get_version(tx, replaced_by) is None:
             raise TakedownRefused(f"replacement {replaced_by} has no version row")
         if v2_versions.get_withdrawal(tx, replaced_by) is not None:
@@ -215,6 +227,7 @@ def _check(store: DatasetStore, *, version_id: str, replaced_by: str | None) -> 
                 if child not in seen:
                     seen.add(child)
                     queue.append(child)
+    return True
 
 
 def _delete(bucket: NamedDeletes, tier: Tier, name: str, *, into: Reconciled) -> None:

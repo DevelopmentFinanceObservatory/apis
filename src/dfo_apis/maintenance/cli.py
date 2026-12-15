@@ -35,9 +35,11 @@ object under each version's `{cv}/` prefix. It ends the versions' unkept `hold` 
 writes one `datasets_version_taken_down` line listing the versions it withdrew, those withdrawn
 before and the datasets it marked stale, with the count of objects deleted, and exits 1 when a
 delete failed, which a second run retries. A second run of the same `cv_` and `--replaced-by`
-writes no row and deletes only objects that landed under the prefixes since the first. It refuses before writing anything, with one `datasets_maintenance_failed`
-line and exit 1, a `cv_` with no version row, a rerun whose `--replaced-by` differs from the
-stored one, which the line names, and a `--replaced-by` with no version row, already withdrawn,
+writes no row and deletes only objects that landed under the prefixes since the first. A run
+for a withdrawn `cv_` whose version row is gone deletes the objects under its prefix and
+nothing else. It refuses before writing anything, with one `datasets_maintenance_failed`
+line and exit 1, a `cv_` with neither a version row nor a withdrawal, a rerun whose
+`--replaced-by` differs from the stored one, which the line names, and a `--replaced-by` with no version row, already withdrawn,
 or derived from the `cv_`. The identity that runs it needs `storage.objects.delete` on both buckets. Components and
 pages drawn on the versions, and cached copies at the edge, are left as they are, as the line
 says. `--by` names who took it down, `datasets-maintenance` when not given.
@@ -55,7 +57,8 @@ and undispatched jobs. It then lists each withdrawn version's `{cv}/` prefix in 
 (`takedown.reconcile_withdrawn`) and deletes nothing, since its identity has no delete rights: an
 upload or copy that was in flight when a takedown committed lands there after the takedown
 deleted the prefix. Each object it finds goes on one `datasets_withdrawn_objects_found` `ERROR`
-line with its version, and a rerun of `admin takedown` for that version deletes it. It exits 1
+line with its version, and a rerun of `admin takedown` for that version deletes it, with or
+without its version row. It exits 1
 when a keep failed again, a job's task create failed, or the check found an object or failed to
 list a prefix. No Cloud Scheduler job runs it.
 
