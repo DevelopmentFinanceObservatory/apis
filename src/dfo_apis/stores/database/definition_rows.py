@@ -1,8 +1,11 @@
 """Definition rows: the memo rows of kind `definition` that keep each dataset an answer names.
 
 A row is keyed by the dataset's `spec_` id, and its payload is `{identity_version, definition}`
-as Search minted the definition. Every write sets the row's `expires_at` to 12 months on, the
-retention of a definition after its last use. The memo's cleanup leaves the rows alone:
+as Search minted the definition. A row is served only while its `expires_at` is later than
+`now()` on the database clock; an expired row stays stored, unserved. Every answer naming the
+dataset leaves the expiry at least 12 months on: a write, or `confirm_definitions`, renews a
+row expiring within 12 months to 12 months and a day on, so a row renewed at most daily never
+lapses short of 12 months after the last answer. The memo's cleanup leaves the rows alone:
 `answer_memo.delete_expired_memos` skips them, and `answer_memo.purge` cannot match them,
 because they have no question and name no dataset in `datasets`. Route 8 reads a row on a
 registry miss and promotes it (`dfo_apis.v2.builds`).
@@ -16,7 +19,7 @@ from __future__ import annotations
 import asyncio
 import json
 import threading
-from collections.abc import Mapping
+from collections.abc import Collection, Mapping
 from dataclasses import dataclass
 from typing import Any, cast
 
@@ -24,9 +27,12 @@ from dfo_apis.stores.database.provider import close_shared_pool, shared_pool
 from dfo_apis.stores.database.store import LiveDatasetStore, Transaction
 
 KIND = "definition"
-# Renewing a row at most daily keeps repeat answers from rewriting it on every request.
+# Renewing a row at most daily keeps repeat answers from rewriting it on every request. A
+# renewal adds this period to the retention, so a row left unrenewed for up to a day still
+# lasts the retention from the last answer.
 _RENEWAL = "1 day"
 _RETENTION = "12 months"
+_EXPIRY = f"now() + interval '{_RETENTION}' + interval '{_RENEWAL}'"
 
 
 @dataclass(frozen=True)
@@ -42,7 +48,8 @@ def write_definition_rows(tx: Transaction, rows: Mapping[str, DefinitionRow]) ->
     """Insert the rows by dataset id in one statement, or renew the expiry of rows that exist.
 
     Rows are inserted in id order, so two writers lock shared rows in the same order. An
-    existing row keeps its payload, since a `spec_` id hashes exactly one definition.
+    existing row keeps its payload, since a `spec_` id hashes exactly one definition. A row
+    expiring within the retention, expired or not, is renewed.
     """
     if not rows:
         return
@@ -54,23 +61,24 @@ def write_definition_rows(tx: Transaction, rows: Mapping[str, DefinitionRow]) ->
         f"""
         INSERT INTO datasets.memo (key_hash, kind, payload, datasets, versions_hash, expires_at)
         SELECT key, %s, convert_to(value::text, 'UTF8'), '{{}}', '',
-               now() + interval '{_RETENTION}'
+               {_EXPIRY}
           FROM jsonb_each(%s::jsonb)
          ORDER BY key
         ON CONFLICT (key_hash) DO UPDATE
            SET expires_at = excluded.expires_at
          WHERE memo.kind = %s
-           AND memo.expires_at < excluded.expires_at - interval '{_RENEWAL}'
+           AND memo.expires_at < now() + interval '{_RETENTION}'
         """,
         (KIND, json.dumps(payloads), KIND),
     )
 
 
 def read_definition_row(tx: Transaction, dataset_id: str) -> DefinitionRow | None:
-    """The definition row of `dataset_id`, or `None` when no row is stored."""
+    """The definition row of `dataset_id`, or `None` when no row is stored or the row has
+    expired on the database clock."""
     row = tx.fetch_one(
         "SELECT convert_from(payload, 'UTF8') AS payload FROM datasets.memo "
-        "WHERE key_hash = %s AND kind = %s",
+        "WHERE key_hash = %s AND kind = %s AND expires_at > now()",
         (dataset_id, KIND),
     )
     if row is None:
@@ -79,6 +87,36 @@ def read_definition_row(tx: Transaction, dataset_id: str) -> DefinitionRow | Non
     return DefinitionRow(
         identity_version=payload["identity_version"], definition=payload["definition"]
     )
+
+
+def confirm_definitions(tx: Transaction, dataset_ids: Collection[str]) -> set[str]:
+    """The ids of `dataset_ids` that have a definition: registered in `spec_registry`, or with
+    an unexpired row, which is renewed as `write_definition_rows` renews it.
+
+    Rows are locked in id order, as `write_definition_rows` locks them.
+    """
+    if not dataset_ids:
+        return set()
+    ids = sorted(dataset_ids)
+    rows = tx.fetch_all(
+        f"""
+        WITH renewed AS (
+            UPDATE datasets.memo SET expires_at = {_EXPIRY}
+             WHERE key_hash IN (
+                   SELECT key_hash FROM datasets.memo
+                    WHERE key_hash = ANY(%s) AND kind = %s AND expires_at > now()
+                      AND expires_at < now() + interval '{_RETENTION}'
+                    ORDER BY key_hash
+                      FOR UPDATE)
+        )
+        SELECT id FROM unnest(%s::text[]) AS named(id)
+         WHERE EXISTS (SELECT 1 FROM datasets.memo
+                        WHERE key_hash = id AND kind = %s AND expires_at > now())
+            OR EXISTS (SELECT 1 FROM datasets.spec_registry WHERE spec_id = id)
+        """,
+        (ids, KIND, ids, KIND),
+    )
+    return {cast(str, row["id"]) for row in rows}
 
 
 class DefinitionRows:
@@ -103,6 +141,15 @@ class DefinitionRows:
     async def write(self, rows: Mapping[str, DefinitionRow]) -> None:
         """Write `rows`. Raises whatever the store raises."""
         await asyncio.to_thread(self._write, rows)
+
+    def _confirm(self, dataset_ids: Collection[str]) -> set[str]:
+        with self._borrowed().transaction() as tx:
+            return confirm_definitions(tx, dataset_ids)
+
+    async def confirm(self, dataset_ids: Collection[str]) -> set[str]:
+        """The ids of `dataset_ids` that have a definition (`confirm_definitions`). Raises
+        whatever the store raises."""
+        return await asyncio.to_thread(self._confirm, dataset_ids)
 
     async def aclose(self) -> None:
         with self._borrowing:
