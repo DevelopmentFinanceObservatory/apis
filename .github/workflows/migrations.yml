@@ -467,8 +467,9 @@ jobs:
             fi
           else
             cat verify_stderr.txt
-            [ -n "$EXPECTED" ] && grep -qxF "$EXPECTED" verify_stderr.txt \
-              || { echo "the base's refusal differs from the one its approvals require"; exit 1; }
+            if [ -z "$EXPECTED" ] || ! grep -qxF "$EXPECTED" verify_stderr.txt; then
+              echo "the base's refusal differs from the one its approvals require"; exit 1
+            fi
           fi
 
       - name: Drain the seeded v2 jobs
