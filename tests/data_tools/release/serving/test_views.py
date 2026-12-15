@@ -402,7 +402,23 @@ _CRS = "provenance/OECDCreditorReportingSystem"
 _DAC1 = "provenance/OECDDAC1"
 _IATI = "dataset/InternationalAidTransparencyInitiative"
 _IATI_MEMBER = "provenance/IATICanadaGlobalAffairsCanada"
-_RECORDED = {_CRS: "sha256:crs-1", _DAC1: "sha256:dac1-1", _IATI_MEMBER: "sha256:iati-1"}
+_IATI_MEMBERS = (
+    "AfricanDevelopmentBank",
+    "BelgianDevelopmentCooperation",
+    "CanadaGlobalAffairsCanada",
+    "EuropeanInvestmentBank",
+    "IrelandDepartmentOfForeignAffairs",
+    "SwedenThroughSwedishInternationalDevelopmentCooperationAgency",
+    "UKForeignCommonwealthAndDevelopmentOffice",
+    "UnitedNationsHighCommissionerForRefugees",
+    "UnitedNationsPopulationFund",
+    "UnitedNationsReliefAndWorksAgencyForPalestineRefugeesInTheNearEast",
+)
+_RECORDED = {
+    _CRS: "sha256:crs-1",
+    _DAC1: "sha256:dac1-1",
+    **{f"provenance/IATI{name}": "sha256:iati-1" for name in _IATI_MEMBERS},
+}
 
 
 def _recorded(revisions: dict[str, str], **manifest_changes: object) -> Release:
@@ -444,6 +460,16 @@ def test_a_release_without_source_revisions_gives_every_source_its_imported_data
     assert bound.source_revisions is None
     assert bound.source_revision(_CRS) == bound.source_revision(_IATI) == bound.imported_data
     assert recorded.source_revision(_CRS) not in {bound.imported_data, recorded.imported_data}
+
+
+def test_a_source_with_a_member_the_part_does_not_list_has_its_imported_data():
+    """A missing member would leave the digest moving only with the view inputs, so the source
+    falls back to the revision every import moves."""
+    complete = _recorded(_RECORDED)
+    missing = _recorded({key: value for key, value in _RECORDED.items() if key != _IATI_MEMBER})
+
+    assert missing.source_revision(_IATI) == missing.imported_data
+    assert missing.source_revision(_CRS) == complete.source_revision(_CRS)
 
 
 @pytest.mark.parametrize(

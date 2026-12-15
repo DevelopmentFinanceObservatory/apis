@@ -433,16 +433,18 @@ class Release:
         provenance that shares no variable with them leaves it. A release without the part
         gives every source its `imported_data`, which every import moves. The two kinds of
         digest never compare equal, so a source recorded under one release compares correctly
-        with another of either kind."""
+        with another of either kind. A source with a member the part records no revision for
+        (a provenance without series, or a spelling the part does not list) also gets its
+        `imported_data`, since a missing member would otherwise leave the digest moving only with
+        the view inputs and never with an import."""
         revisions = self.source_revisions
         if revisions is None:
             return self.imported_data
         index = self.views.code_index
-        return source_revision(
-            view_inputs=self._view_inputs,
-            members=index.provenances_of(index.dataset_of(source)),
-            revisions=revisions,
-        )
+        members = index.provenances_of(index.dataset_of(source))
+        if not revisions.keys() >= set(members):
+            return self.imported_data
+        return source_revision(view_inputs=self._view_inputs, members=members, revisions=revisions)
 
 
 class LocalFiles:
