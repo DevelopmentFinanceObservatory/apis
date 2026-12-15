@@ -97,6 +97,8 @@ class FakeRegistryState:
     identity_quarantine: list[dict] = field(default_factory=list)
     # (posted_spec_id, served_spec_id) rows, oldest binding first.
     spec_alias: list[tuple[str, str]] = field(default_factory=list)
+    # `v2_dataset` ids, each with its identity version.
+    v2_dataset: dict[str, str] = field(default_factory=dict)
     lock: threading.Lock = field(default_factory=threading.Lock)
 
 
@@ -228,6 +230,13 @@ class FakeTransaction:
             if (posted_spec_id, served_spec_id) not in s.spec_alias:
                 s.spec_alias.append((posted_spec_id, served_spec_id))
             return []
+
+        if "INSERT INTO datasets.v2_dataset" in sql:
+            dataset_id, identity_version = params
+            if dataset_id in s.v2_dataset:
+                return []
+            s.v2_dataset[dataset_id] = identity_version
+            return [{"dataset_id": dataset_id}]
 
         if "SELECT served_spec_id FROM datasets.spec_alias" in sql:
             posted_spec_id, enabled = params

@@ -23,6 +23,8 @@ from dfo_apis.stores.specs.errors import (
     IdentityQuarantined,
     SpecRegistryStoreError,
 )
+from dfo_apis.stores.specs.identity import recompute_identity
+from dfo_apis.stores.specs.registry import LiveSpecRegistry
 from dfo_apis.stores.specs.v2 import canonicalize
 from dfo_apis.v2 import builds
 from dfo_apis.v2.contract import code_rules, input_bounds, minute_rates
@@ -145,6 +147,30 @@ def test_a_new_definition_answers_201_then_200(client: TestClient):
     assert unknown["next"] == [{"method": "POST", "href": "/v2/datasets"}]
     assert restored.status_code == 201, restored.text
     assert restored.json() == body
+
+
+@pytest.mark.parametrize("door", ["register_definition", "register_served_definition"])
+def test_an_identity_version_2_definition_a_version_1_door_registers_is_known_on_v2(
+    client: TestClient, store: LiveDatasetStore, door: str
+):
+    dataset_id, canonical = _canonical(_V2_DEFINITION)
+    registry = LiveSpecRegistry(store=store)
+    if door == "register_definition":
+        registry.register_definition(
+            identity_definition=canonical, schema_version=1, supplied_spec_id=dataset_id
+        )
+    else:
+        registry.register_served_definition(
+            served=recompute_identity(canonical), schema_version=1, posted_spec_id=None
+        )
+
+    response = client.get(f"/v2/datasets/{dataset_id}")
+
+    assert response.status_code == 200, response.text
+    assert response.json()["id"] == dataset_id
+    assert _sql(
+        "SELECT identity_version FROM datasets.v2_dataset WHERE dataset_id = %s", dataset_id
+    ) == [("2",)]
 
 
 def test_a_definition_without_party_totals_is_stored_left_out(client: TestClient):
