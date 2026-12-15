@@ -20,14 +20,8 @@ class _Rows:
     def __init__(self) -> None:
         self.rows: dict[str, bytes] = {}
 
-        self.versions = {}
-
-    async def observe(self, versions, *, expected):
-        self.versions.update(versions)
-        return True
-
-    async def candidates(self, keys, *, models=()):
-        return [self.rows[k] for k in keys if k in self.rows], 1, self.versions.copy()
+    async def candidates(self, keys):
+        return [self.rows[k] for k in keys if k in self.rows], 1
 
     async def put(
         self,
@@ -37,12 +31,10 @@ class _Rows:
         question,
         datasets,
         kind="answer",
-        versions_hash="",
         generation=None,
-        versions=None,
     ) -> None:
         assert kind == "extraction"
-        assert versions_hash and versions_hash != key
+        assert generation == 1
         self.rows[key] = payload
 
 
@@ -74,20 +66,20 @@ def _install(monkeypatch, provider: _Model) -> None:
     monkeypatch.setattr(llm, "get_client", lambda: client)
 
 
-async def _run(rows: _Rows, *, day: str, seed: int = 1):
+async def _run(rows: _Rows, *, day: str, seed: int = 1, pin: str = "model-1"):
     app = durable_memo.Memo(rows)
-    request = durable_memo.MemoRequest(app, {}, "GDP", day)
+    request = durable_memo.MemoRequest(app, {"engine_model": pin}, "GDP", day)
     token = durable_memo.active_request.set(request)
     holder = llm.SecondSamples()
     try:
         result = await _read_and_extract(
             "GDP",
-            llm=holder.bind(llm.LLM(model="alias", seed=seed)),
+            llm=holder.bind(llm.LLM(model=pin, seed=seed)),
             deadline=time.monotonic() + 10,
         )
         agreed = await llm_clients.settle(result.agreed)
         await request.publish(None)
-        assert request.versions == {"alias": "revision-1"}
+        assert not request.failed and not app.failures
         return agreed, result.extract_result.extraction
     finally:
         await holder.aclose()
@@ -121,23 +113,34 @@ def test_disagreement_saves_only_the_exclusion_read(monkeypatch):
     assert provider.calls.count("Extraction") == 4
 
 
-def test_local_model_memo_propagates_versions_and_separates_revisions(monkeypatch):
+def test_shared_readings_follow_pin_even_if_response_metadata_changes(monkeypatch):
+    provider = _Model()
+    _install(monkeypatch, provider)
+    rows = _Rows()
+    first = asyncio.run(_run(rows, day="2026-03-01"))
+    provider.version = "different-reported-revision"
+    assert asyncio.run(_run(rows, day="2026-03-01")) == first
+    assert len(provider.calls) == 4
+    assert asyncio.run(_run(rows, day="2026-03-01", pin="model-2")) == first
+    assert len(provider.calls) == 8
+    assert len(rows.rows) == 4
+
+
+def test_local_model_memo_separates_configured_pins(monkeypatch):
     provider = _Model()
     _install(monkeypatch, provider)
     local = llm.LLMMemo(max_bytes=100000, max_entry_bytes=10000, ttl_s=60)
 
-    async def run(version: str) -> str:
-        app = durable_memo.Memo(_Rows(), versions={"alias": version})
-        request = durable_memo.MemoRequest(app, {}, "GDP", "2026-03-01")
+    async def run(pin: str) -> None:
+        app = durable_memo.Memo(_Rows())
+        request = durable_memo.MemoRequest(app, {"engine_model": pin}, "GDP", "2026-03-01")
         token = durable_memo.active_request.set(request)
         try:
-            await extract("GDP", llm=llm.LLM(model="alias", memo=local))
+            await extract("GDP", llm=llm.LLM(model=pin, memo=local))
             assert not request.failed
-            return request.versions["alias"]
         finally:
             durable_memo.active_request.reset(token)
 
-    for version in ("revision-1", "revision-1", "revision-2"):
-        provider.version = version
-        assert asyncio.run(run(version)) == version
+    for pin in ("model-1", "model-1", "model-2"):
+        asyncio.run(run(pin))
     assert provider.calls == ["Extraction"] * 4
