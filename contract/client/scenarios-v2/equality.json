@@ -1,7 +1,7 @@
 {
- "approved_list_sha256": "b21047fbd2d3e3f48f2021d24b1ce0c012ef49d67deed087334b01f9e1711980",
+ "approved_list_sha256": "8233056b762723aca69aad125c66708b9fdd415a0c1ec89d97705af25b1ecc1a",
  "consumer": "contract",
- "contract_sha256": "5213cddf7117c3b0313c66881fd1683dbeb189d4c8bd9b16058631cf30fb1441",
+ "contract_sha256": "a5b65cb54b61a51ba10f737bf2ffbf130e5ddf31c955b4f7acceaee6aa59ac2f",
  "differences": {
   "answer-candidates-choose-fetch.exchanges_0_response_json.json": [
    {
@@ -58,11 +58,6 @@
    {
     "entry": "option_refused_on_another_release",
     "name": "OptionAvailability.years",
-    "part": 0
-   },
-   {
-    "entry": "series_are_the_download_series",
-    "name": "ResolvedStatVars.served_count",
     "part": 0
    },
    {
@@ -296,11 +291,6 @@
     "part": 1
    },
    {
-    "entry": "series_are_the_download_series",
-    "name": "ResolvedStatVars.served_count",
-    "part": 1
-   },
-   {
     "entry": "tokens_per_part",
     "name": "SentenceToken.text",
     "part": null
@@ -355,11 +345,6 @@
    {
     "entry": "part_sentence_closes_with_its_clauses",
     "name": "ResolvedSpec.rendered_sentence",
-    "part": 1
-   },
-   {
-    "entry": "series_are_the_download_series",
-    "name": "ResolvedStatVars.served_count",
     "part": 1
    },
    {
@@ -499,11 +484,6 @@
     "part": 1
    },
    {
-    "entry": "series_are_the_download_series",
-    "name": "ResolvedStatVars.served_count",
-    "part": 1
-   },
-   {
     "entry": "tokens_per_part",
     "name": "SentenceToken.text",
     "part": null
@@ -551,11 +531,6 @@
     "part": 1
    },
    {
-    "entry": "series_are_the_download_series",
-    "name": "ResolvedStatVars.served_count",
-    "part": 1
-   },
-   {
     "entry": "tokens_per_part",
     "name": "SentenceToken.text",
     "part": null
@@ -600,11 +575,6 @@
    {
     "entry": "part_sentence_closes_with_its_clauses",
     "name": "ResolvedSpec.rendered_sentence",
-    "part": 0
-   },
-   {
-    "entry": "series_are_the_download_series",
-    "name": "ResolvedStatVars.served_count",
     "part": 0
    },
    {
@@ -662,11 +632,6 @@
    {
     "entry": "part_sentence_closes_with_its_clauses",
     "name": "ResolvedSpec.rendered_sentence",
-    "part": 0
-   },
-   {
-    "entry": "series_are_the_download_series",
-    "name": "ResolvedStatVars.served_count",
     "part": 0
    },
    {
@@ -837,11 +802,6 @@
     "entry": "part_sentence_closes_with_its_clauses",
     "name": "ResolvedSpec.rendered_sentence",
     "part": 0
-   },
-   {
-    "entry": "series_are_the_download_series",
-    "name": "ResolvedStatVars.served_count",
-    "part": 0
    }
   ],
   "fetch-spec-entity-rebound.exchanges_1_response_json.json": [
@@ -858,11 +818,6 @@
    {
     "entry": "part_sentence_closes_with_its_clauses",
     "name": "ResolvedSpec.rendered_sentence",
-    "part": 0
-   },
-   {
-    "entry": "series_are_the_download_series",
-    "name": "ResolvedStatVars.served_count",
     "part": 0
    }
   ],
@@ -901,11 +856,6 @@
     "entry": "part_sentence_closes_with_its_clauses",
     "name": "ResolvedSpec.rendered_sentence",
     "part": 0
-   },
-   {
-    "entry": "series_are_the_download_series",
-    "name": "ResolvedStatVars.served_count",
-    "part": 0
    }
   ],
   "fetch-spec-group-origin-rebound.exchanges_1_response_json.json": [
@@ -943,11 +893,6 @@
     "entry": "part_sentence_closes_with_its_clauses",
     "name": "ResolvedSpec.rendered_sentence",
     "part": 0
-   },
-   {
-    "entry": "series_are_the_download_series",
-    "name": "ResolvedStatVars.served_count",
-    "part": 0
    }
   ],
   "fetch-spec-narrowed.exchanges_1_response_json.json": [
@@ -964,11 +909,6 @@
    {
     "entry": "part_sentence_closes_with_its_clauses",
     "name": "ResolvedSpec.rendered_sentence",
-    "part": 0
-   },
-   {
-    "entry": "series_are_the_download_series",
-    "name": "ResolvedStatVars.served_count",
     "part": 0
    }
   ],
@@ -997,11 +937,6 @@
     "entry": "part_sentence_closes_with_its_clauses",
     "name": "ResolvedSpec.rendered_sentence",
     "part": 0
-   },
-   {
-    "entry": "series_are_the_download_series",
-    "name": "ResolvedStatVars.served_count",
-    "part": 0
    }
   ],
   "fetch-spec-party-totals-left-out.exchanges_1_response_json.json": [
@@ -1029,11 +964,6 @@
     "entry": "part_sentence_closes_with_its_clauses",
     "name": "ResolvedSpec.rendered_sentence",
     "part": 0
-   },
-   {
-    "entry": "series_are_the_download_series",
-    "name": "ResolvedStatVars.served_count",
-    "part": 0
    }
   ],
   "operation-resume.exchanges_6_response_json.json": [
@@ -1060,11 +990,6 @@
    {
     "entry": "part_sentence_closes_with_its_clauses",
     "name": "ResolvedSpec.rendered_sentence",
-    "part": 0
-   },
-   {
-    "entry": "series_are_the_download_series",
-    "name": "ResolvedStatVars.served_count",
     "part": 0
    }
   ],
@@ -1252,11 +1177,6 @@
     "entry": "part_sentence_closes_with_its_clauses",
     "name": "ResolvedSpec.rendered_sentence",
     "part": 0
-   },
-   {
-    "entry": "series_are_the_download_series",
-    "name": "ResolvedStatVars.served_count",
-    "part": 0
    }
   ],
   "search-sources-offered.exchanges_2_response_json.json": [
@@ -1324,11 +1244,6 @@
     "entry": "part_sentence_closes_with_its_clauses",
     "name": "ResolvedSpec.rendered_sentence",
     "part": 1
-   },
-   {
-    "entry": "series_are_the_download_series",
-    "name": "ResolvedStatVars.served_count",
-    "part": 0
    },
    {
     "entry": "scope_active_on_digest",
@@ -1403,11 +1318,6 @@
     "part": 1
    },
    {
-    "entry": "series_are_the_download_series",
-    "name": "ResolvedStatVars.served_count",
-    "part": 0
-   },
-   {
     "entry": "tokens_per_part",
     "name": "SentenceToken.text",
     "part": null
@@ -1457,11 +1367,6 @@
     "part": 0
    },
    {
-    "entry": "series_are_the_download_series",
-    "name": "ResolvedStatVars.served_count",
-    "part": 0
-   },
-   {
     "entry": "scope_active_on_digest",
     "name": "ScopeChoice.active",
     "part": 0
@@ -1483,7 +1388,6 @@
   "places_is_the_largest_role_count": "coverage.places is the largest headline role count; the breadth dimensions, counted per role, are route 7's.",
   "rows_are_download_rows": "coverage.rows is the download's row count where the read states one, which can differ from the observation count.",
   "scope_active_on_digest": "The active scope choice is the active scope alternative on its axis, by label.",
-  "series_are_the_download_series": "coverage.series is the download's series count where the read states one, else the served count.",
   "served_years_without_window": "v1 states served years only for a window the question asks; v2 states the years of every exact coverage.",
   "slot_node_in_panel": "A slot token holds the bound value as its node; v1 serves bound slots by route 6, so its answer holds none.",
   "source_alternative_without_edit": "A source alternative carries an edit exactly when its request changes the part's provenance alone; any other request is a new question that route 7's options post.",
@@ -5053,8 +4957,8 @@
    "member": "ResolvedStatVars.served_count",
    "read_by": "ai website",
    "v1_paths": "parts[].spec.resolved.stat_vars.served_count",
-   "v2_home": "coverage.series",
-   "v2_path": "parts[].coverage.series"
+   "v2_home": "members.served",
+   "v2_path": "parts[].members.served"
   },
   {
    "blocked": "",
@@ -5154,6 +5058,17 @@
    "v1_paths": "",
    "v2_home": "parts[].dataset.id (edits take base)",
    "v2_path": ""
+  },
+  {
+   "blocked": "",
+   "class": "A",
+   "comparator": "value",
+   "map": "",
+   "member": "RoleAxisFact.member_count",
+   "read_by": "ai",
+   "v1_paths": "parts[].spec.resolved.role_axis_facts[].member_count",
+   "v2_home": "entity_axes[].members",
+   "v2_path": "parts[].entity_axes[].members"
   },
   {
    "blocked": "",
@@ -5586,14 +5501,14 @@
   },
   {
    "blocked": "",
-   "class": "R",
-   "comparator": "",
+   "class": "A",
+   "comparator": "value",
    "map": "",
    "member": "Slot.summable",
    "read_by": "ai",
    "v1_paths": "event:sentence:slots[].summable",
-   "v2_home": "route 5 POST /v2/datasets derive check: `rollup_not_summable` with ready alternatives",
-   "v2_path": ""
+   "v2_home": "open_axes[].summable, the summable of the slot on each open axis",
+   "v2_path": "parts[].open_axes[].summable"
   },
   {
    "blocked": "",

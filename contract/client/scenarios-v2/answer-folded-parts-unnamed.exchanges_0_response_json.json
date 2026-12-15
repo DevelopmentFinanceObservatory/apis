@@ -281,7 +281,8 @@
    "members": {
     "count": 123,
     "digest": "5c91c0a8d90f4619a1ff7122cacdc8b0bc48b22c70516d7673aec42caf6da0d4",
-    "exact": true
+    "exact": true,
+    "served": 634
    },
    "names": [
     {
@@ -334,6 +335,7 @@
     {
      "axis": "crsTypeOfFinance",
      "distinct": 2,
+     "summable": true,
      "unstated": 0,
      "values": [
       {
@@ -349,6 +351,7 @@
     {
      "axis": "crsCooperationModality",
      "distinct": 7,
+     "summable": true,
      "unstated": 22,
      "values": [
       {
@@ -759,7 +762,8 @@
    "members": {
     "count": 123,
     "digest": "5c91c0a8d90f4619a1ff7122cacdc8b0bc48b22c70516d7673aec42caf6da0d4",
-    "exact": true
+    "exact": true,
+    "served": 634
    },
    "names": [
     {
@@ -812,6 +816,7 @@
     {
      "axis": "crsTypeOfFinance",
      "distinct": 2,
+     "summable": true,
      "unstated": 0,
      "values": [
       {
@@ -827,6 +832,7 @@
     {
      "axis": "crsCooperationModality",
      "distinct": 7,
+     "summable": true,
      "unstated": 22,
      "values": [
       {
@@ -1028,7 +1034,8 @@
    "members": {
     "count": 41,
     "digest": "73519eeb75639bdae33042fc844830cd46becc08e4f9122dfcd0886e9875f657",
-    "exact": false
+    "exact": false,
+    "served": 1
    },
    "names": [
     {

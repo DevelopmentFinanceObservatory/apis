@@ -38,6 +38,8 @@ from dfo_apis.search.models.doors.response import (
 from dfo_apis.search.models.terms.grammar import SentenceToken
 from dfo_apis.search.models.terms.vocab import SCOPE_AXES
 from dfo_apis.search.render.parts.envelope import part_sentence_plan
+from dfo_apis.stores.specs import runtime
+from dfo_apis.stores.specs.definition import ROLES
 from dfo_apis.stores.specs.identity import recompute_identity
 from dfo_apis.v2 import contract
 from dfo_apis.v2.answer import edits, request_map
@@ -49,7 +51,9 @@ from dfo_apis.v2.answer.candidates import (
     distinct_sentences,
 )
 from dfo_apis.v2.answer.named import dataset_ref, named_dataset
+from dfo_apis.v2.edits import public_base
 from dfo_apis.v2.naming import Named
+from dfo_apis.v2.problems import ProblemError
 
 MAX_CANDIDATES = 6
 """Candidates of a part in an answer of several parts."""
@@ -355,6 +359,7 @@ def _part(
         _candidates(out, p, alone=alone)
     if status == "definite":
         _put(out, "open_axes", _open_axes(res))
+        _put(out, "entity_axes", _entity_axes(res))
         _put(out, "licence", _licence(p, res))
         _put(out, "preview", _preview(res))
     alternatives, truncated = _alternatives(index, p, res, base_id, base, document)
@@ -460,8 +465,9 @@ def words_named_measure(res: Mapping[str, Any], asked: Sequence[Mapping[str, Any
     `measure_axis_values` differ is named. "germany adaptation disbursements" names
     Disbursement, which sets it apart from commitments, though the engine elected the
     population type; a reading whose every value the engine elected (gross disbursements
-    for "DAC2b other official flows", with net offered) is not. A reading with no other
-    count is named by its words."""
+    for "DAC2b other official flows", with net offered) is not, and nor is one beside a
+    count with no `measure_axis_values`, whose values no word can be shown to differ from.
+    A reading with no other count is named by its words."""
     others = [
         m
         for m in res.get("alternative_measures") or []
@@ -475,7 +481,7 @@ def words_named_measure(res: Mapping[str, Any], asked: Sequence[Mapping[str, Any
     ours = _axis_values(res.get("measure_axis_values"))
     for other in others:
         theirs = _axis_values(other.get("measure_axis_values"))
-        if not any(
+        if not theirs or not any(
             (axis, value) in named
             for axis, value in ours.items()
             if value is not None and theirs.get(axis) != value
@@ -914,13 +920,40 @@ def _clear(base_id: str | None, base: dict | None, ref: str | None) -> dict | No
 
 
 def _members(res: Mapping[str, Any]) -> dict | None:
+    """The part's members: how many carry observations at its places (`count`, a floor
+    unless `exact`), how many variables a build of its dataset serves (`served`, absent
+    where Search could not settle the membership) and the members' digest."""
     stat_vars = res.get("stat_vars") or {}
     if stat_vars.get("member_count") is None:
         return None
     return _compact(
         {"count": stat_vars["member_count"], "exact": stat_vars.get("member_count_exact")}
+        | {"served": stat_vars.get("served_count")}
         | {"digest": (res.get("shape") or {}).get("member_digest")}
     )
+
+
+_FLOW_ROLES = frozenset({"origin", "destination"})
+
+
+def _entity_axes(res: Mapping[str, Any]) -> list[dict[str, Any]]:
+    """Each role the part names no entity on, with how many entities the dataset holds on
+    it (`members`, null where Search could not count them), sorted by role. A flow side's
+    count is its `role_axis_facts` entry, which leaves out the group totals; the place
+    axis, and a flow side with no count, count the members of the defaulted `scope`."""
+    counts: dict[str, int | None] = {
+        fact["role"]: fact.get("member_count") for fact in res.get("role_axis_facts") or []
+    }
+    scope = res.get("scope") or {}
+    if (axis := scope.get("axis")) and (axis not in _FLOW_ROLES or counts.get(axis) is None):
+        counts[axis] = len(scope.get("members") or [])
+    bound = {entity.get("role") for entity in res.get("entities") or []}
+    axes = [
+        {"role": ROLES.get(axis, axis), "members": count}
+        for axis, count in counts.items()
+        if axis not in bound
+    ]
+    return sorted(axes, key=lambda entry: entry["role"])
 
 
 def _year(value: object) -> int | None:
@@ -992,6 +1025,13 @@ def _preview(res: Mapping[str, Any]) -> dict | None:
 
 
 def _open_axes(res: Mapping[str, Any]) -> list[dict]:
+    """Each constraint axis that varies across the part's members, with its values, and
+    whether a build sums its members over the axis into one complete series: the
+    `summable` of the slot on the axis's property."""
+    summable = {
+        ((slot.get("key") or {}).get("property") or {}).get("ref"): bool(slot.get("summable"))
+        for slot in res.get("slots") or []
+    }
     out = []
     for fact in res.get("open_axis_facts") or []:
         if not fact.get("varies"):
@@ -1007,6 +1047,7 @@ def _open_axes(res: Mapping[str, Any]) -> list[dict]:
                 "values": values,
                 "distinct": fact.get("distinct_count") or len(values),
                 "unstated": fact.get("undeclared_count") or 0,
+                "summable": summable.get(fact.get("property"), False),
             }
         )
     return out
@@ -1261,11 +1302,11 @@ def _alternatives(
     for m in res.get("alternative_measures") or []:
         dataset_id, document = _named_definition(m["definition"])
         if m.get("axis") == "unit":
-            edit = edits.edit_between(base_id, base, edits.public_of(document)) if base_id else None
             scope.setdefault("unit", []).append(
                 _compact(
                     {"relation": "scope", "axis": "unit", "label": m.get("label")}
-                    | {"active": False, "available": True, "edit": edit}
+                    | {"active": False}
+                    | _switch(base_id, base, base_document, document)
                 )
             )
             continue
@@ -1320,7 +1361,9 @@ def _alternatives(
                 )
             )
     for source in p.get("sources") or []:
-        scope.setdefault("source", []).append(_source_alternative(source, base_id, base))
+        scope.setdefault("source", []).append(
+            _source_alternative(source, base_id, base, base_document)
+        )
     out: list[dict] = []
     truncated = False
     for relation, items in by_relation.items():
@@ -1394,42 +1437,124 @@ def _reading_alternative(relation: str, spec: Mapping[str, Any], extra: dict) ->
     )
 
 
-def _source_alternative(source: Mapping[str, Any], base_id: str | None, base: dict | None) -> dict:
+def _source_alternative(
+    source: Mapping[str, Any],
+    base_id: str | None,
+    base: dict | None,
+    base_document: Mapping[str, Any] | None,
+) -> dict:
     """A source of the part as a `scope` alternative on the `source` axis. An offered row
     that is not current carries the identity the part reads from it (`PartSource.identity`),
-    and its alternative carries one action: the edit that turns the part's definition into
-    that identity, else, where the change is no edit (another family, measure or shape), the
-    dataset the identity mints (`_source_dataset`)."""
+    and its alternative carries one action: where reading from it keeps the family and the
+    measure, the edit that turns the part's definition into that identity (`_switch`), and
+    where it changes them (`_NEW_QUESTION`), the dataset the identity mints
+    (`_source_dataset`). A row whose identity is the part's own definition is the active
+    one, and an offered row route 5 or the identity rules refuse is unavailable with the
+    refusal's reason."""
     current = bool(source.get("current"))
     identity = source.get("identity") if not current else None
-    edit = (
-        edits.edit_between(base_id, base, edits.public_of(identity))
-        if base_id and identity
-        else None
-    )
-    dataset = _source_dataset(identity) if identity and edit is None else None
+    action: dict[str, Any] = {"available": current or source.get("status") == "offered"}
+    if base_id and identity:
+        target = edits.public_of(identity)
+        if base is not None and target is not None and base == target:
+            current = True
+        elif (
+            base is not None
+            and target is not None
+            and any(base.get(member) != target.get(member) for member in _NEW_QUESTION)
+        ):
+            action |= _source_dataset(identity)
+        else:
+            switched = _switch(base_id, base, base_document, identity, target=target)
+            action |= switched if action["available"] else {"edit": switched.get("edit")}
     key = source.get("key")
     return _compact(
         {"relation": "scope", "axis": "source", "label": source.get("label")}
         | {"node": key if key and key != "default" else None, "active": current}
-        | {"available": current or source.get("status") == "offered"}
         | {"reason": source.get("reason")}
         | {"about": source.get("measure_label") if source.get("measure_differs") else None}
-        | {"caveats": source.get("caveats"), "edit": edit, "dataset": dataset}
+        | {"caveats": source.get("caveats")}
+        | action
     )
 
 
-def _source_dataset(identity: Mapping[str, Any]) -> dict[str, str] | None:
+_NEW_QUESTION = ("family", "shape")
+"""Public definition members a source switch that changes them reads as another dataset:
+another family, or another measure or shape."""
+
+
+def _switch(
+    base_id: str | None,
+    base: Mapping[str, Any] | None,
+    base_document: Mapping[str, Any] | None,
+    document: Mapping[str, Any] | None,
+    *,
+    target: Mapping[str, Any] | None = None,
+) -> dict[str, Any]:
+    """An option that turns dataset `base_id`, whose public definition is `base` and engine
+    identity `base_document`, into the engine identity `document` (`target` its public
+    definition when already read): available with the edit route 5 stores
+    (`edits.edit_between`), else unavailable with the reason route 5 refuses it
+    (`_refusal`)."""
+    if not base_id or document is None:
+        return {"available": False, "reason": "dataset_unknown"}
+    if target is None:
+        target = edits.public_of(document)
+    if (edit := edits.edit_between(base_id, base, target)) is not None:
+        return {"available": True, "edit": edit}
+    return {"available": False, "reason": _refusal(base, base_document, target, document)}
+
+
+def _refusal(
+    base: Mapping[str, Any] | None,
+    base_document: Mapping[str, Any] | None,
+    target: Mapping[str, Any] | None,
+    document: Mapping[str, Any],
+) -> str:
+    """The code route 5 refuses the edit of public definition `base` into `target` with,
+    for one `edits.edit_between` does not offer: the import's refusal of either engine
+    identity (`base_document`, `document`), `edit_changes_shape` for another family or
+    measure, `unit_request_unsupported` for an edit that would remove the unit conversion,
+    which has no `clear` path, else `request_invalid`, the set and clear check's refusal of
+    the edited definition."""
+    if base is None:
+        return _import_refusal(base_document)
+    if target is None:
+        return _import_refusal(document)
+    if any(base.get(m) != target.get(m) for m in _NEW_QUESTION):
+        return "edit_changes_shape"
+    if "unit" in base and "unit" not in target:
+        return "unit_request_unsupported"
+    return "request_invalid"
+
+
+def _import_refusal(document: Mapping[str, Any] | None) -> str:
+    """The code the import of the engine identity `document` refuses under: the importer's
+    reason, or the identity rules' category."""
+    if document is None:
+        return "dataset_unknown"
+    try:
+        public_base(document, rules=runtime.runtime_rules())
+    except ProblemError as refused:
+        return refused.code
+    except IdentityError as refused:
+        return refused.category
+    except (KeyError, TypeError):
+        pass
+    return "placement_error"
+
+
+def _source_dataset(identity: Mapping[str, Any]) -> dict[str, Any]:
     """The `dataset` member naming the id `identity`, a source row's identity document,
-    mints, put into the projection's map so route 4 stores its row; `None` for a document the
-    identity rules refuse."""
+    mints, put into the projection's map so route 4 stores its row; for a document the
+    identity rules refuse, unavailable with the rules' category."""
     try:
         recomputed = recompute_identity(identity)
-    except IdentityError:
-        return None
+    except IdentityError as refused:
+        return {"available": False, "reason": refused.category}
     if (named := _NAMED.get()) is not None:
         named.put(recomputed.spec_id, identity)
-    return dataset_ref(recomputed.spec_id)
+    return {"dataset": dataset_ref(recomputed.spec_id)}
 
 
 # ---------------------------------------------------------------- refusals
@@ -1445,16 +1570,17 @@ def _no_data_refusal(
     (`refusal_code`). The readings with data are
     the part's `nearest` and `alternate` alternatives (`part_alternatives`). A refusal
     with readings or edits is fixed by choosing one. A unit alternative's edit replaces the
-    currency of `base`'s unit, the elected reading's public definition, and keeps the rest."""
+    currency of `base`'s unit, the elected reading's public definition, and keeps the rest;
+    it is offered where route 5 stores it (`edits.edit_between`)."""
     readings = [a for a in part_alternatives if a["relation"] in ("nearest", "alternate")]
     flagged = nd.get("flagged_match") or {}
     base_id = flagged.get("spec_id")
     alternatives = [a for o in nd.get("options") or [] if (a := _option(o)) is not None]
     for unit in nd.get("unit_alternatives") or []:
-        if base_id and isinstance(unit.get("currency"), str):
-            stated = dict((base or {}).get("unit") or {})
-            edit = {"base": base_id, "set": {"unit": stated | {"currency": unit["currency"]}}}
-            alternatives.append({"relation": "edit", "label": unit["label"], "edit": edit})
+        if base_id and base is not None and isinstance(unit.get("currency"), str):
+            stated = dict(base.get("unit") or {}) | {"currency": unit["currency"]}
+            if edit := edits.edit_between(base_id, base, dict(base) | {"unit": stated}):
+                alternatives.append({"relation": "edit", "label": unit["label"], "edit": edit})
     serving = [a["dataset"]["id"] for a in readings if a.get("dataset")]
     sentences = []
     if (count := nd.get("elected_count")) is not None:

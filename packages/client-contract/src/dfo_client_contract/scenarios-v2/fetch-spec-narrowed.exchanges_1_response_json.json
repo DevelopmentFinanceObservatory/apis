@@ -104,7 +104,8 @@
    "members": {
     "count": 1,
     "digest": "9fd3643bbde505d9542fd3d090ddd549349765d12b6bad95b17271cbf297ea8c",
-    "exact": true
+    "exact": true,
+    "served": 21
    },
    "names": [
     {
