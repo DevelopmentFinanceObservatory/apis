@@ -13,12 +13,13 @@ from dfo_apis.search.models.doors.request import (
     ParsedInput,
     ParsedPart,
     RawTextInput,
+    ResolveRequest,
 )
 from dfo_apis.search.reading.words.role_text import party_for_text
 from dfo_apis.v2.answer.request_map import (
     ENTITY_FIELDS,
+    INPUT_FIELDS,
     PART_FIELDS,
-    UNSTATED_INPUT_FIELDS,
     BaseRequest,
     NotAskable,
     RequestInvalid,
@@ -157,7 +158,6 @@ def test_a_raw_text_reask_becomes_a_question() -> None:
 @pytest.mark.parametrize(
     "parsed",
     [
-        ParsedInput(parts=[ParsedPart(variable_text="aid")], user_message="bilateral aid"),
         ParsedInput(
             parts=[
                 ParsedPart(
@@ -168,7 +168,7 @@ def test_a_raw_text_reask_becomes_a_question() -> None:
         ),
         ParsedInput(parts=[ParsedPart(variable_text="aid", open_roles=["partner"])]),
     ],
-    ids=["user_message", "unrecognised_role", "unrecognised_open_role"],
+    ids=["unrecognised_role", "unrecognised_open_role"],
 )
 def test_a_reask_v2_cannot_state_is_not_askable(parsed: ParsedInput) -> None:
     with pytest.raises(NotAskable):
@@ -272,4 +272,45 @@ def test_a_base_body_is_returned_for_route_4() -> None:
 def test_the_field_tables_name_every_engine_field() -> None:
     assert PART_FIELDS.keys() == ParsedPart.model_fields.keys()
     assert ENTITY_FIELDS.keys() == ParsedEntity.model_fields.keys()
-    assert UNSTATED_INPUT_FIELDS.keys() | {"kind", "parts"} == ParsedInput.model_fields.keys()
+    assert INPUT_FIELDS.keys() | {"kind", "parts"} == ParsedInput.model_fields.keys()
+
+
+CARRIED = {
+    "axis": "measure_basis",
+    "option_id": "measure_basis:net",
+    "provenance": "carried",
+    "concept": "oda",
+    "origin": {"kind": "choice", "choice_id": "part-0/measure_basis"},
+}
+CONTEXT = {"user_message": "what about bilateral aid in 2019", "carried_entries": [CARRIED]}
+
+
+def test_a_parts_body_context_reaches_the_engine_as_v1_parsed_input_states_it() -> None:
+    parts = [{"text": "aid", "entities": [{"text": "Kenya", "role": "recipient"}]}]
+    request = to_resolve_request({"parts": parts, "context": CONTEXT})
+    assert not isinstance(request, BaseRequest)
+    assert isinstance(request.input, ParsedInput)
+    v1 = ResolveRequest.model_validate(
+        {"input": {"kind": "parsed", "parts": [{"variable_text": "aid"}], **CONTEXT}}
+    )
+    assert isinstance(v1.input, ParsedInput)
+    assert request.input.user_message == v1.input.user_message
+    assert request.input.carried_entries == v1.input.carried_entries
+
+
+def test_a_reask_with_conversation_context_round_trips() -> None:
+    parsed = ParsedInput.model_validate({"parts": [{"variable_text": "aid"}], **CONTEXT})
+    body = ask_body(parsed)
+    assert body["context"] == CONTEXT
+    back = _round_trip(parsed)
+    assert (back.user_message, back.carried_entries) == (
+        parsed.user_message,
+        parsed.carried_entries,
+    )
+
+
+def test_an_entry_off_its_axis_refuses_at_the_context_member() -> None:
+    entry = {**CARRIED, "option_id": "sector:health"}
+    with pytest.raises(RequestInvalid) as raised:
+        to_resolve_request({"parts": [{"text": "aid"}], "context": {"carried_entries": [entry]}})
+    assert raised.value.pointer == "/context/carried_entries/0"

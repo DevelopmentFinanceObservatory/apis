@@ -129,7 +129,10 @@ class TestFiles:
         assert not any(column.endswith("_name") for column in columns)
         assert table.num_rows == len(_ROWS)
         header, *lines = stored[prefix + "data.csv"].decode().splitlines()
-        enrichment = ("recipient_label", "recipient_code", "recipient_party_kind")
+        enrichment = tuple(
+            f"recipient_{field}"
+            for field in ("label", "code", "party_kind", "type", "party_class", "party_whole")
+        )
         assert header == ",".join((*columns, *enrichment))
         assert len(lines) == len(_ROWS)
 

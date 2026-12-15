@@ -5,19 +5,26 @@ from __future__ import annotations
 
 import csv
 import io
+import json
 from dataclasses import dataclass, field
+from pathlib import Path
 
 import pyarrow.parquet as pq
 import pytest
-from dfo_frame_grammar import stream_frame_sha256
+from dfo_frame_grammar import derive_columns, stream_frame_sha256
 
+from dfo_apis.datasets.frames.default_enrichment import with_default_enrichment
 from dfo_apis.datasets.render.bundle import native_price_basis
+from dfo_apis.datasets.render.renditions import FRAME_LAYOUT
+from dfo_apis.datasets.render.reshape import RenderReads, reshape_select_pivot_enrich
 from dfo_apis.datasets.serving.builds.facts import change_facts, series_entries
 from dfo_apis.datasets.serving.builds.files import CsvEnrichment, write_version_files
 from dfo_apis.datasets.serving.builds.version_id import base_version_id
+from dfo_apis.datasets.wire.models.mint import MintOptions
 from dfo_apis.stores.artifacts.named import GcsNamedObjects
-from dfo_data_tools.indexes.code_index.model.types import CodeRow, PartyRow
+from dfo_data_tools.indexes.code_index.model.types import CodeRow, PartyRow, WholeMarker
 from dfo_data_tools.materialise.frames.statistics import compute_series_statistics_table
+from dfo_data_tools.materialise.output.reshape import Table as ReshapeTable
 from tests.apis.datasets._frame_chunks import frame_chunks_of
 from tests.apis.stores.artifacts.conftest import FakeGCSClient
 
@@ -173,9 +180,15 @@ class TestCsvEnrichment:
             "provider_label",
             "provider_code",
             "provider_party_kind",
+            "provider_type",
+            "provider_party_class",
+            "provider_party_whole",
             "recipient_label",
             "recipient_code",
             "recipient_party_kind",
+            "recipient_type",
+            "recipient_party_class",
+            "recipient_party_whole",
         ]
         frame_columns = pq.read_table(io.BytesIO(parquet)).column_names
         assert set(_COLUMNS) <= set(frame_columns)
@@ -222,3 +235,194 @@ class TestCsvEnrichment:
         cells = [dict(zip(header, line, strict=True)) for line in lines]
         assert {cell["recipient_label"] for cell in cells} == {""}
         assert {cell["provider_code"] for cell in cells} == {"", "20001"}
+
+
+_FLOW_COLUMNS = (
+    "stat_var",
+    "financingProvider",
+    "financingRecipient",
+    "time_period",
+    "value",
+    "unit",
+    "provenance",
+)
+_FLOW_ROWS = [
+    ("dcid:SV_A", "country/DEU", "country/KEN", "2020", 100.0, "USD", "p1"),
+    ("dcid:SV_A", "dfo/G7", "country/KEN", "2021", 6.0, "USD", "p1"),
+    ("dcid:SV_A", "dfo/OfficialDonors", "nuts/FI2", "2022", 7.0, "USD", "p1"),
+]
+_FLOW_FIELDS = {
+    "country/DEU": {"label": "Germany", "iso3": "DEU", "type": "Country"},
+    "country/KEN": {"label": "Kenya", "iso3": "KEN", "type": "Country"},
+    "nuts/FI2": {"label": "Åland", "type": "AdministrativeArea1,Country,EurostatNUTS1"},
+    "dfo/G7": {"label": "G7"},
+}
+_FLOW_PARTIES = {
+    "country/DEU": PartyRow(
+        dcid="country/DEU", kind="party", party_class="official", published=(("p1", "origin"),)
+    ),
+    "dfo/G7": PartyRow(dcid="dfo/G7", kind="total", published=(("p1", "origin"),)),
+    "dfo/OfficialDonors": PartyRow(
+        dcid="dfo/OfficialDonors",
+        kind="total",
+        party_class="official",
+        published=(("p1", "origin"),),
+        whole=(WholeMarker(dataset="p1", covers=("official",)),),
+    ),
+    "country/KEN": PartyRow(
+        dcid="country/KEN",
+        kind="party",
+        party_class="official",
+        published=(("p1", "destination"),),
+    ),
+}
+
+
+class _Lookup:
+    """The graph fields of every node, as `EnrichmentLookup.lookup` returns them."""
+
+    def lookup(self, refs, *, deadline=None):
+        return {ref: _FLOW_FIELDS.get(ref, {}) for ref in refs}
+
+
+def _v1_default_enrichment() -> dict[str, list[str]]:
+    """The cells a v1 mint's `options.enrichment: "default"` gives the flow rows: its
+    columns resolved against the frame's roles and rendered as a frame-layout file."""
+    roles = ("financingProvider", "financingRecipient")
+    columns = with_default_enrichment(None, roles=roles)
+    assert columns is not None
+    table = reshape_select_pivot_enrich(
+        ReshapeTable(columns=_FLOW_COLUMNS, rows=tuple(_FLOW_ROWS)),  # ty: ignore[invalid-argument-type]
+        decode_plan=None,
+        options=MintOptions(format="parquet", bundle=False, layout=FRAME_LAYOUT, columns=columns),
+        entity_columns=roles,
+        reads=RenderReads(
+            enrichment=_Lookup(),  # ty: ignore[invalid-argument-type]
+            parties=_FLOW_PARTIES,
+            known={},
+            deadline=None,
+        ),
+        pivot_max_output_cells=0,
+        warnings=[],
+        collapse=None,
+        code_index=None,
+    ).table
+    added = [name for name in table.columns if name not in _FLOW_COLUMNS]
+    return {
+        name: ["" if row[i] is None else str(row[i]) for row in table.rows]
+        for i, name in enumerate(table.columns)
+        if name in added
+    }
+
+
+@pytest.mark.parametrize(
+    ("provider", "recipient"),
+    [("financingProvider", "financingRecipient"), ("provider", "recipient")],
+    ids=["graph-roles", "bare-roles"],
+)
+def test_the_csv_has_each_place_roles_v1_type_kind_class_and_whole_cells(provider, recipient):
+    """A frame's flow roles get v1's default enrichment of their graph property, so a
+    `recipient` column has the cells a v1 mint gives `financingRecipient`."""
+    renamed = {"financingProvider": provider, "financingRecipient": recipient}
+    columns = tuple(renamed.get(column, column) for column in _FLOW_COLUMNS)
+    client = FakeGCSClient()
+    objects = GcsNamedObjects(client=client, bucket="working")  # ty: ignore[invalid-argument-type]
+    files = write_version_files(
+        frame_chunks_of(columns, [_FLOW_ROWS]),
+        version_id="cv_" + "b" * 32,
+        job_id="job_1",
+        attempt=1,
+        objects=objects,
+        enrichment=CsvEnrichment(
+            fields=_FLOW_FIELDS,
+            code_index=_CodeIndex(parties=_FLOW_PARTIES),  # ty: ignore[invalid-argument-type]
+        ),
+    )
+    text = client.bucket("working").objects[files["csv"].object_name].decode()
+    header, *lines = list(csv.reader(io.StringIO(text)))
+    cells = {name: [line[i] for line in lines] for i, name in enumerate(header)}
+
+    v1 = _v1_default_enrichment()
+    fields = ("type", "party_kind", "party_class", "party_whole")
+    assert set(v1) == {f"{role}_{field}" for role in renamed for field in fields}
+    assert {
+        f"{graph}_{field}": cells[f"{role}_{field}"]
+        for graph, role in renamed.items()
+        for field in fields
+    } == v1
+    assert cells[f"{recipient}_type"] == [
+        "Country",
+        "Country",
+        "AdministrativeArea1,Country,EurostatNUTS1",
+    ]
+    assert cells[f"{provider}_party_whole"] == ["false", "false", "true"]
+    assert header[-6:] == [
+        f"{recipient}_{field}"
+        for field in ("label", "code", "party_kind", "type", "party_class", "party_whole")
+    ]
+
+
+_TRIAL_FIXTURE = Path(__file__).resolve().parents[5] / "contract" / "v2" / "fixtures" / "V02.json"
+
+
+def test_the_trial_csv_of_a_dac2a_version_is_the_writers():
+    """The CSV the trial mock serves for its DAC2a version, which
+    `contract/v2/test_trial_conformance.py` pins, is the file this writer stores for its row."""
+    (trial,) = [
+        entry["csv"]
+        for entry in json.loads(_TRIAL_FIXTURE.read_text())["versions"].values()
+        if entry.get("csv")
+    ]
+    columns = derive_columns(["financingProvider", "financingRecipient"])
+    cells = {
+        "stat_var": "dcid:Amount_FinancialFlow_Disbursement_DAC2aAidType206_Nominal",
+        "financingProvider": "country/DEU",
+        "financingRecipient": "country/KEN",
+        "time_period": "2022",
+        "value": 301250000.0,
+        "unit": "USD",
+        "provenance": "provenance/OECDDAC2A",
+    }
+    dataset = "provenance/OECDDAC2A"
+    index = _CodeIndex(
+        codes={
+            "country/DEU": CodeRow(
+                dcid="country/DEU",
+                code_system="donor",
+                code="5",
+                label="Germany",
+                synonyms=(),
+                parent=None,
+            )
+        },
+        parties={
+            "country/DEU": PartyRow(
+                dcid="country/DEU",
+                kind="party",
+                party_class="official",
+                published=((dataset, "origin"),),
+            ),
+            "country/KEN": PartyRow(
+                dcid="country/KEN",
+                kind="party",
+                party_class="official",
+                published=((dataset, "destination"),),
+            ),
+        },
+    )
+    fields = {
+        "country/DEU": {"label": "Germany", "iso3": "DEU", "type": "Country"},
+        "country/KEN": {"label": "Kenya", "iso3": "KEN", "type": "Country"},
+    }
+    client = FakeGCSClient()
+    objects = GcsNamedObjects(client=client, bucket="working")  # ty: ignore[invalid-argument-type]
+    files = write_version_files(
+        frame_chunks_of(columns, [[tuple(cells.get(column) for column in columns)]]),
+        version_id="cv_" + "c" * 32,
+        job_id="job_1",
+        attempt=1,
+        objects=objects,
+        enrichment=CsvEnrichment(fields=fields, code_index=index),  # ty: ignore[invalid-argument-type]
+    )
+    written = client.bucket("working").objects[files["csv"].object_name].decode()
+    assert written.splitlines() == trial.splitlines()
