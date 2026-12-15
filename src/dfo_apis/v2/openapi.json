@@ -1078,7 +1078,7 @@
     "tags": [
      "datasets"
     ],
-    "summary": "Route 6. Definition, sentence, members, latest version",
+    "summary": "Route 6. Definition, sentence, latest version",
     "description": "An identity version 1 spec_ id, or an ops_ id, that has a publishable mapping answers 308 to its identity version 2 dataset, for as long as the id map exists, which is for good. An ocv_ id is not mapped.",
     "x-route": 6,
     "x-cache-class": "short",
@@ -5049,9 +5049,6 @@
      },
      "definition": {
       "$ref": "#/components/schemas/StoredDefinitionV2"
-     },
-     "members": {
-      "$ref": "#/components/schemas/Members"
      },
      "latest_version": {
       "oneOf": [
