@@ -185,9 +185,12 @@ _ROLLBACK_SAFE = {
     (_BOOKKEEPING_TABLE, "1004_memo_definition.sql"): RollbackApproval(
         "408c80c7d0ff46f6a0787cb996a26a9302ed93e82ece2bc9506640dae62ebf25"
     ),
-    # Widened `kind` check. The prior image writes `build` rows and fails a file job it claims.
+    # Widened `kind` check. The prior image writes `build` rows and fails a file job it claims,
+    # so it runs only once no file job is queued or running.
     (_BOOKKEEPING_TABLE, "1005_v2_file_jobs.sql"): RollbackApproval(
-        "67937918f7572dfd56bf6f05e08b49e8c72a1c690db3ce0e8b9321d4de2e0e30"
+        "67937918f7572dfd56bf6f05e08b49e8c72a1c690db3ce0e8b9321d4de2e0e30",
+        precondition="SELECT id FROM datasets.operation "
+        "WHERE kind IN ('xlsx', 'bundle') AND state IN ('pending', 'running')",
     ),
     # A nullable `v2_dataset` column and a new table the prior image never names. A head it
     # observes leaves `head_sources_read_at` behind, which the later image reads as unobserved.
@@ -208,16 +211,62 @@ _ROLLBACK_SAFE = {
         "WHERE kind = 'pass' AND state IN ('pending', 'running')",
     ),
     # Two `operation` columns the prior image never names. Its cap counts a deferred claim as an
-    # attempt, as it did before the columns existed.
+    # attempt, so it runs only once no live job has deferred.
     (_BOOKKEEPING_TABLE, "1009_v2_job_waits.sql"): RollbackApproval(
-        "a78b6c5e84744ea1b8008d460c8ff43aba4b364d6e90d140972bf01035019fc9"
+        "a78b6c5e84744ea1b8008d460c8ff43aba4b364d6e90d140972bf01035019fc9",
+        precondition="SELECT id FROM datasets.operation "
+        "WHERE deferrals > 0 AND state IN ('pending', 'running')",
+    ),
+    # `v2_dataset` rows for registered definitions, of the shape route 5 writes.
+    (_BOOKKEEPING_TABLE, "1010_v2_dataset_backfill.sql"): RollbackApproval(
+        "b3b413137e2892b7abb8ded862d0cd19331bd37ff723e5c42dab85812127a0b7"
+    ),
+    # A new table the prior image never names. It reads pinned redirects from `id_map`, so it
+    # runs only while the new table is empty.
+    (_BOOKKEEPING_TABLE, "1011_v2_pinned_version_map.sql"): RollbackApproval(
+        "b2f4a38bbbfd644bf5e7fd7a7c618747eeb8cc6938c276053a08cddf4970b7d3",
+        precondition="SELECT old_dataset, old_version FROM datasets.pinned_version_map",
+    ),
+    # An append-only table and a unique index on `withdrawal` the prior image never names.
+    (_BOOKKEEPING_TABLE, "1012_v2_withdrawal_purge.sql"): RollbackApproval(
+        "12ec4b1f582ba7a6293c0258716b216623482c57b57d15fd0b032742a1cca9a0"
+    ),
+    # Paired nullable `hold` columns. A charged `hold` row the prior image ends leaves its units
+    # spent.
+    (_BOOKKEEPING_TABLE, "1013_v2_hold_charge.sql"): RollbackApproval(
+        "e5fd5c5f87641c45b3cc1a585637160223b694e0545648e0c34d631ca056e057"
+    ),
+    # An append-only table the prior image never names.
+    (_BOOKKEEPING_TABLE, "1014_v2_ops_proof.sql"): RollbackApproval(
+        "8918cee6dd636e57a835ec7403ccb16535d53f649b6b72fa146bbd89f72872b6"
+    ),
+    # Paired nullable `v2_dataset` columns. A head the prior image moves keeps an activation
+    # read stamp that differs from `head_read_at`, which the later image reads as unobserved.
+    (_BOOKKEEPING_TABLE, "1015_v2_head_activation.sql"): RollbackApproval(
+        "a33efa7ed9bcafd29afc5372efa14529f9c68089723a760c6a5dc52eb8332bc3"
+    ),
+    # Moves pinned redirects out of `id_map` and narrows its `kind` check. The prior image reads
+    # them from `id_map`, so it runs only while the new table is empty.
+    (_BOOKKEEPING_TABLE, "1016_v2_id_map_pinned_move.sql"): RollbackApproval(
+        "e6cff701257f8272afa82b37b52e52d7727dff7b77d9cf62fb9e312d21c51db8",
+        precondition="SELECT old_dataset, old_version FROM datasets.pinned_version_map",
+    ),
+    # The `version_write` table, which the prior image never reads, and a purge row without
+    # `writer_deadline`. The prior image's purge insert names that column, so a rollback waits
+    # until every withdrawal has its purge row.
+    (_BOOKKEEPING_TABLE, "1017_v2_version_write.sql"): RollbackApproval(
+        "49e33a9ad52342a8e893411976e1f5469a355f0b510fa6b9b3aa01193e71208d",
+        precondition=(
+            "SELECT version_id FROM datasets.withdrawal w WHERE NOT EXISTS"
+            " (SELECT 1 FROM datasets.withdrawal_purge p WHERE p.version_id = w.version_id)"
+        ),
     ),
     # A new daily count table. The prior image reads no object it touches.
-    (_BOOKKEEPING_TABLE, "1010_daily_count.sql"): RollbackApproval(
+    (_BOOKKEEPING_TABLE, "1018_daily_count.sql"): RollbackApproval(
         "970649cfef990c268f47c53d08fb17be587bb789b97f1e2702e0d1608a72ca76"
     ),
     # A new held-id table. The prior image reads no object it touches.
-    (_BOOKKEEPING_TABLE, "1011_held_id.sql"): RollbackApproval(
+    (_BOOKKEEPING_TABLE, "1019_held_id.sql"): RollbackApproval(
         "e3d2a1be6c8fe97187ab43e01229e13c7daa0ad74636f69e5b5f8a19eeb5008e"
     ),
 }
