@@ -1354,6 +1354,8 @@ def _job(*, state: OperationState = "pending", submission_count: int = 0) -> Job
         result_version=None,
         created_at=_CONFIRMED_AT,
         updated_at=_CONFIRMED_AT,
+        deferrals=0,
+        waiting_on=None,
         read_at=_CONFIRMED_AT,
     )
 

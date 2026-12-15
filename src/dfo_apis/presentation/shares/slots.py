@@ -19,6 +19,13 @@ check is due again after the retry time the refresh or the run gave, between one
 
 A snapshot slot states `current`, since its rows are the share's for good.
 
+A live slot whose card draws a v2 version, while `DFO_V2_LIVE_SLOT_PASS` is on
+(`share_holds.slot_pass_keeps`), runs no check at read time: the slot pass moves it
+(`dfo_apis.presentation.shares.slot_pass`). A read serves its stored check as it stands, or the
+card's frame `pending` before the pass or the share's write stored one (`kept_slot_check`), and
+records nothing. When the check's frame cannot be drawn, the read serves the card's frame
+`stale`.
+
 `serve_on_slot_frame` makes that choice for both of a slot's reads, its data and its card, so
 the two serve one frame. It draws the read on the frame the check chose, and when that fails on
 a newer frame it serves an earlier one `stale`: the last good frame until the failure's wait
@@ -72,6 +79,7 @@ import pyarrow.parquet as pq
 from dfo_apis.datasets.doors.computed.export_files import resolve_endpoint
 from dfo_apis.datasets.doors.surface import classify_datasets_exception
 from dfo_apis.datasets.render.retention import RetentionUnreadable
+from dfo_apis.datasets.serving.builds.share_holds import slot_pass_keeps
 from dfo_apis.presentation.config import PRESENTATION_COMPONENTS_TIMEOUT_SECONDS
 from dfo_apis.presentation.doors.components import classify_components_exception
 from dfo_apis.presentation.reads import retention as frame_retentions
@@ -125,9 +133,11 @@ __all__ = [
     "SlotData",
     "SlotFormat",
     "SlotServed",
+    "drawing_refusal_fields",
     "history_cursor",
     "history_document",
     "history_position",
+    "kept_slot_check",
     "named_frame",
     "serve_on_slot_frame",
     "serve_slot",
@@ -320,6 +330,10 @@ def serve_on_slot_frame[T](
     """
     assert card.frame is not None
     draw = _replaying(draw)
+    if share.mode == "live" and (
+        kept := kept_slot_check(share=share, slot=slot, card=card, deps=deps)
+    ):
+        return _serve_kept(kept, share=share, slot=slot, card=card, draw=draw)
     if share.mode == "snapshot":
         frame, freshness, checked_at = card.frame, "current", None
         drawn = draw(frame)
@@ -393,6 +407,66 @@ def serve_on_slot_frame[T](
         rendering=record.frame_rendering,
     )
     return SlotServed(drawn=drawn, frame=frame, freshness=freshness, checked_at=checked_at)
+
+
+def kept_slot_check(
+    *, share: ShareRecord, slot: int, card: ShareCard, deps: SharesDeps
+) -> SlotCheck | None:
+    """The check a live slot the slot pass keeps serves: its stored check, or `pending` on the
+    card's frame with no check time before one is stored. `None` for a slot the read-time check
+    serves, with the setting off, no slot pass deps, or a card frame that is no v2 version.
+    `card.frame` must be set."""
+    assert card.frame is not None
+    slots = deps.slot_pass
+    if slots is None or not slot_pass_keeps(
+        slots.keeping.store,
+        dataset_id=card.frame.spec_id,
+        version_id=card.frame.content_version,
+    ):
+        return None
+    check = deps.share_store.slot_check(share_id=share.id, slot=slot, card=card)
+    if check is not None:
+        return check
+    return SlotCheck(
+        frame=card.frame, freshness="pending", checked_at=None, next_check_at=deps.now()
+    )
+
+
+def _serve_kept[T](
+    check: SlotCheck,
+    *,
+    share: ShareRecord,
+    slot: int,
+    card: ShareCard,
+    draw: Callable[[FrameRef], T],
+) -> SlotServed[T]:
+    """Draw `card` on the frame of `check`, the slot pass's, or on the card's frame `stale`
+    when that fails. Records nothing."""
+    assert card.frame is not None
+    try:
+        return SlotServed(
+            drawn=draw(check.frame),
+            frame=check.frame,
+            freshness=check.freshness,
+            checked_at=check.checked_at,
+        )
+    except ExcelIllegalCharacterError:
+        raise
+    except Exception as exc:
+        if check.frame == card.frame:
+            raise
+        logger.warning(
+            "Share %s slot %s cannot draw %s on %s; serving its own frame",
+            share.id,
+            slot,
+            card.component_id,
+            check.frame,
+            exc_info=True,
+            extra={JSON_FIELDS_ATTR: _refusal_fields(_drawing_refusal(exc))},
+        )
+    return SlotServed(
+        drawn=draw(card.frame), frame=card.frame, freshness="stale", checked_at=check.checked_at
+    )
 
 
 def named_frame(
@@ -717,6 +791,13 @@ def _drawing_refusal(exc: Exception) -> ProblemSpec | None:
     except Exception:
         logger.exception("Cannot classify why a draw failed: %s", type(exc).__name__)
         return None
+
+
+def drawing_refusal_fields(exc: Exception) -> dict[str, str]:
+    """The log fields naming the refusal a draw of a card raised (`exc`), as the components
+    door classifies it: `code`, and `constraint_id` where the refusal has one. Empty for a
+    failure no refusal names."""
+    return _refusal_fields(_drawing_refusal(exc))
 
 
 def _newest_refusal_fields(exc: Exception) -> dict[str, str]:

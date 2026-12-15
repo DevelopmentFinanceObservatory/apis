@@ -35,8 +35,11 @@ each source it read with its revision and how the revision was known (`VersionSo
 window its definition resolved from the clock and the periods a `latest` read elected. A
 source is known by the release when every source the build read is DFO's, which the dependency
 fingerprint states with the release's imported-data digest (`Dependencies.imported_data`). Its
-revision is that digest. Otherwise a source with a refresh date is known by it, and one
-without by its age.
+revision is the one the release gives it (`Release.source_revision`): the revision of the
+provenances it reads where the release records one per provenance, the imported-data digest
+where it does not. Otherwise a source with a refresh date is known by it, and one without by
+its age. The same revisions go with the build's observation of the dataset's head
+(`publication.publish_version`), which the staleness rule reads.
 
 `JobProgress` is the row counter an attempt's build reports to: a writer thread writes the rows
 written, the estimate and the instance's memory use over its limit every `interval`, each
@@ -86,6 +89,7 @@ from dfo_apis.datasets.serving.builds.publication import (
     publish_version,
     refuse_withdrawn,
 )
+from dfo_apis.datasets.serving.builds.staleness import ServingRelease
 from dfo_apis.datasets.serving.builds.version_id import base_version_id
 from dfo_apis.datasets.serving.operations.jobs import Job, JobStore
 from dfo_apis.datasets.serving.reads.definition_deps import DefinitionDeps, serve_deps
@@ -296,6 +300,7 @@ def build_and_publish(
         if progress is not None:
             progress.raise_if_cancelled()
         version_id = base_version_id(dataset_id=job.dataset, rows_sha256=result.frame_sha256)
+        sources = version_sources(result.dependencies, release=release)
         # A withdrawn cv_ is refused before its bytes reach the bucket again.
         with services.store.transaction() as tx:
             withdrawn = v2_versions.get_withdrawal(tx, version_id) is not None
@@ -310,6 +315,7 @@ def build_and_publish(
                 observation=v2_versions.Observation(
                     release_read_at=release_read_time(release), read_at=read_at
                 ),
+                sources=sources,
             )
         left_out_refs = _left_out_refs(left_out or ())
         fields = read_entity_fields(
@@ -332,7 +338,6 @@ def build_and_publish(
         progress.raise_if_cancelled()
     dependencies = result.dependencies
     encoded = dependencies.as_json()
-    sources = version_sources(dependencies)
     described = describe_build(
         materialised,
         stored=query,
@@ -387,7 +392,8 @@ def build_and_publish(
         services.store,
         job=job,
         built=built,
-        release_revision=served.imported_data,
+        serving=ServingRelease(read_at=release_read_time(served), revision=served.source_revision),
+        copies=services.copies,
     )
 
 
@@ -512,14 +518,17 @@ def release_read_time(release: Release) -> datetime:
     return datetime.fromisoformat(release.manifest.read_timestamp).astimezone(UTC)
 
 
-def version_sources(dependencies: Dependencies) -> tuple[VersionSource, ...]:
+def version_sources(dependencies: Dependencies, *, release: Release) -> tuple[VersionSource, ...]:
     """Each source and rate-table source the build read, with its revision and how the
-    revision was known, sorted by source."""
+    revision was known, sorted by source. A source is known by `release`, the release the
+    build read under, when the fingerprint is keyed on its import
+    (`Dependencies.imported_data`), and its revision is the one `release` gives it
+    (`Release.source_revision`)."""
     tokens = dict(dependencies.sources) | dict(dependencies.conversion_sources)
-    imported = dependencies.imported_data
+    keyed = dependencies.imported_data is not None
     return tuple(
-        VersionSource(source=source, revision=imported, known_by="release")
-        if imported is not None
+        VersionSource(source=source, revision=release.source_revision(source), known_by="release")
+        if keyed
         else VersionSource(source=source, revision=token, known_by="refresh_date")
         if token is not None
         else VersionSource(source=source, revision="", known_by="age")

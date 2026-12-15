@@ -30,6 +30,8 @@ on:
       - src/dfo_apis/stores/artifacts/**
       - tests/apis/stores/artifacts/**
       - src/dfo_apis/datasets/**
+      - src/dfo_apis/v2/**
+      - src/dfo_apis/maintenance/**
       - packages/dfo-data-tools/src/dfo_data_tools/materialise/run/finish.py
       - packages/dfo-data-tools/src/dfo_data_tools/materialise/facets/facets.py
       - packages/dfo-data-tools/src/dfo_data_tools/materialise/facets/candidates.py
@@ -41,6 +43,20 @@ on:
       - packages/dfo-data-tools/src/dfo_data_tools/materialise/facets/group_facets.py
       - packages/dfo-data-tools/src/dfo_data_tools/materialise/vocabulary/window.py
       - tests/apis/maintenance/test_warning_backfill_live.py
+      - tests/apis/datasets/serving/builds/test_build_crash_live.py
+      - tests/apis/datasets/serving/builds/test_build_live.py
+      - tests/apis/datasets/serving/builds/test_expiry_live.py
+      - tests/apis/datasets/serving/builds/test_keeping_live.py
+      - tests/apis/datasets/serving/builds/test_later_files_live.py
+      - tests/apis/datasets/serving/builds/test_takedown_live.py
+      - tests/apis/datasets/serving/operations/test_jobs_live.py
+      - tests/apis/maintenance/test_load_id_map_live.py
+      - tests/apis/v2/test_dataset_route_live.py
+      - tests/apis/v2/test_definition_route_live.py
+      - tests/apis/v2/test_takedown_route_live.py
+      - tests/apis/v2/test_versions_live.py
+      - src/dfo_apis/maintenance/pin_migration.py
+      - tests/apis/maintenance/test_pin_migration_live.py
       - src/dfo_apis/v2/limits/**
       - tests/apis/v2/limits/**
       - src/dfo_apis/presentation/store/**
@@ -80,6 +96,8 @@ on:
       - src/dfo_apis/stores/artifacts/**
       - tests/apis/stores/artifacts/**
       - src/dfo_apis/datasets/**
+      - src/dfo_apis/v2/**
+      - src/dfo_apis/maintenance/**
       - packages/dfo-data-tools/src/dfo_data_tools/materialise/run/finish.py
       - packages/dfo-data-tools/src/dfo_data_tools/materialise/facets/facets.py
       - packages/dfo-data-tools/src/dfo_data_tools/materialise/facets/candidates.py
@@ -91,6 +109,20 @@ on:
       - packages/dfo-data-tools/src/dfo_data_tools/materialise/facets/group_facets.py
       - packages/dfo-data-tools/src/dfo_data_tools/materialise/vocabulary/window.py
       - tests/apis/maintenance/test_warning_backfill_live.py
+      - tests/apis/datasets/serving/builds/test_build_crash_live.py
+      - tests/apis/datasets/serving/builds/test_build_live.py
+      - tests/apis/datasets/serving/builds/test_expiry_live.py
+      - tests/apis/datasets/serving/builds/test_keeping_live.py
+      - tests/apis/datasets/serving/builds/test_later_files_live.py
+      - tests/apis/datasets/serving/builds/test_takedown_live.py
+      - tests/apis/datasets/serving/operations/test_jobs_live.py
+      - tests/apis/maintenance/test_load_id_map_live.py
+      - tests/apis/v2/test_dataset_route_live.py
+      - tests/apis/v2/test_definition_route_live.py
+      - tests/apis/v2/test_takedown_route_live.py
+      - tests/apis/v2/test_versions_live.py
+      - src/dfo_apis/maintenance/pin_migration.py
+      - tests/apis/maintenance/test_pin_migration_live.py
       - src/dfo_apis/v2/limits/**
       - tests/apis/v2/limits/**
       - src/dfo_apis/presentation/store/**
@@ -350,7 +382,7 @@ jobs:
       - name: Run the live-gated dataset_store suite against the ephemeral instance
         env:
           DFO_DATASET_STORE_LIVE_DSN: postgresql://dataset_store_migrator:ci-throwaway@localhost:5432/datasets
-        run: uv run pytest -q tests/apis/stores/database/test_answer_memo_live.py tests/apis/stores/database/test_definition_rows_live.py tests/apis/search/test_durable_memo_live.py tests/apis/stores/database/test_live.py tests/apis/stores/database/test_warning_formats_live.py tests/apis/maintenance/test_warning_backfill_live.py tests/apis/datasets/test_normalise_recipes_live.py tests/apis/datasets/serving/operations/test_move_facts_sweep_live.py tests/apis/stores/database/test_v2_versions_live.py tests/apis/datasets/serving/operations/test_jobs_live.py tests/apis/datasets/serving/builds/test_build_live.py tests/apis/datasets/serving/builds/test_build_crash_live.py tests/apis/datasets/serving/builds/test_keeping_live.py tests/apis/v2/test_versions_live.py tests/apis/datasets/serving/builds/test_takedown_live.py tests/apis/v2/test_takedown_route_live.py tests/apis/v2/test_dataset_route_live.py tests/apis/v2/test_definition_route_live.py tests/apis/maintenance/test_load_id_map_live.py tests/apis/datasets/serving/builds/test_later_files_live.py tests/apis/v2/limits/test_ledger_live.py
+        run: uv run pytest -q tests/apis/stores/database/test_answer_memo_live.py tests/apis/stores/database/test_definition_rows_live.py tests/apis/search/test_durable_memo_live.py tests/apis/stores/database/test_live.py tests/apis/stores/database/test_warning_formats_live.py tests/apis/maintenance/test_warning_backfill_live.py tests/apis/datasets/test_normalise_recipes_live.py tests/apis/datasets/serving/operations/test_move_facts_sweep_live.py tests/apis/stores/database/test_v2_versions_live.py tests/apis/datasets/serving/operations/test_jobs_live.py tests/apis/datasets/serving/builds/test_build_live.py tests/apis/datasets/serving/builds/test_build_crash_live.py tests/apis/datasets/serving/builds/test_keeping_live.py tests/apis/v2/test_versions_live.py tests/apis/datasets/serving/builds/test_takedown_live.py tests/apis/v2/test_takedown_route_live.py tests/apis/v2/test_dataset_route_live.py tests/apis/v2/test_definition_route_live.py tests/apis/maintenance/test_load_id_map_live.py tests/apis/datasets/serving/builds/test_later_files_live.py tests/apis/datasets/serving/builds/test_expiry_live.py tests/apis/maintenance/test_pin_migration_live.py tests/apis/v2/limits/test_ledger_live.py
 
   landing:
     # Proves a pull request lands over its base and rolls back to it. One

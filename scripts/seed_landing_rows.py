@@ -36,6 +36,7 @@ _DATASET = "spec_" + "5eed" * 8
 _VERSION = "cv_" + "5eed" * 8
 _REPLACEMENT = "cv_" + "0" * 32
 _T0 = datetime(2026, 12, 1, tzinfo=UTC)
+_SOURCES = [v2.VersionSource(source="dfo/seed", revision="r1", known_by="release")]
 _ESTIMATE = Estimate(rows=1_000, requests=1)
 _LIVE_JOBS = (
     "SELECT id, state, attempt_count, submission_count FROM datasets.operation "
@@ -113,12 +114,11 @@ def _seed_versions(tx: Transaction) -> None:
         dataset_id=_DATASET,
         version_id=_VERSION,
         observation=v2.Observation(release_read_at=_T0, read_at=_T0),
+        sources=_SOURCES,
     )
     assert v2.insert_hold(tx, version_id=_VERSION, holder_kind="component", holder_id="seed")
     assert v2.insert_withdrawal(tx, version_id=_REPLACEMENT, withdrawn_by="landing", reason="seed")
-    v2.record_version_sources(
-        tx, _VERSION, [v2.VersionSource(source="dfo/seed", revision="r1", known_by="release")]
-    )
+    v2.record_version_sources(tx, _VERSION, _SOURCES)
     assert v2.insert_id_mapping(
         tx,
         v2.IdMapping(old_id="spec_" + "1" * 32, new_id=_DATASET, kind="spec_v1", support="single"),

@@ -189,12 +189,35 @@ _ROLLBACK_SAFE = {
     (_BOOKKEEPING_TABLE, "1005_v2_file_jobs.sql"): RollbackApproval(
         "67937918f7572dfd56bf6f05e08b49e8c72a1c690db3ce0e8b9321d4de2e0e30"
     ),
+    # A nullable `v2_dataset` column and a new table the prior image never names. A head it
+    # observes leaves `head_sources_read_at` behind, which the later image reads as unobserved.
+    (_BOOKKEEPING_TABLE, "1006_v2_head_source.sql"): RollbackApproval(
+        "7c0571eab677172f361a0037d1b2ccc26380ccd61d1292d47054a1336af92a8a"
+    ),
+    # A nullable `v2_version.release`. The prior image sends `release` as a string on every
+    # version, so it runs only once no version lacks one.
+    (_BOOKKEEPING_TABLE, "1007_v2_version_release_nullable.sql"): RollbackApproval(
+        "866fb4afb6e0dfd81b7d0cd1f4b8205f789bbe7c305cfbd32feafffbc1fc9481",
+        precondition="SELECT id FROM datasets.v2_version WHERE release IS NULL",
+    ),
+    # Widened `kind` check and a cursor column only a `pass` row holds. The prior image fails a
+    # pass job it claims, so it runs only once no pass job is queued or running.
+    (_BOOKKEEPING_TABLE, "1008_v2_pass_jobs.sql"): RollbackApproval(
+        "023d851b52fbe06794f4538a94cfe8945e19ab627db5b1ce93033279c04d4d95",
+        precondition="SELECT id FROM datasets.operation "
+        "WHERE kind = 'pass' AND state IN ('pending', 'running')",
+    ),
+    # Two `operation` columns the prior image never names. Its cap counts a deferred claim as an
+    # attempt, as it did before the columns existed.
+    (_BOOKKEEPING_TABLE, "1009_v2_job_waits.sql"): RollbackApproval(
+        "a78b6c5e84744ea1b8008d460c8ff43aba4b364d6e90d140972bf01035019fc9"
+    ),
     # A new daily count table; the prior image reads no object it touches.
-    (_BOOKKEEPING_TABLE, "1006_daily_count.sql"): RollbackApproval(
+    (_BOOKKEEPING_TABLE, "1010_daily_count.sql"): RollbackApproval(
         "970649cfef990c268f47c53d08fb17be587bb789b97f1e2702e0d1608a72ca76"
     ),
     # A new held-id table; the prior image reads no object it touches.
-    (_BOOKKEEPING_TABLE, "1007_held_id.sql"): RollbackApproval(
+    (_BOOKKEEPING_TABLE, "1011_held_id.sql"): RollbackApproval(
         "03b46f40d16dd589b33b449318d435b39ec2d681e1a2a590eefb4193c1ad799a"
     ),
 }

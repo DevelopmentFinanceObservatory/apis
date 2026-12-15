@@ -652,6 +652,7 @@ def test_registry_round_trips_identity_version_independently_of_schema(monkeypat
     assert rows[old_id].schema_version == 2
     assert rows[served.spec_id] == inserted
     assert store.state.spec_registry[served.spec_id]["identity_version"] == "2"
+    assert store.state.v2_dataset == {served.spec_id: "2"}
     assert recompute_identity(dict(inserted.identity)) == served
     assert recompute_identity(dict(rows[old_id].identity)).spec_id == old_id
     monkeypatch.delenv("DFO_V2_IDENTITY")

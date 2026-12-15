@@ -28,6 +28,7 @@ from dfo_apis.datasets.serving.operations.jobs import (
     Job,
     LiveJobStore,
     insert_file_job,
+    insert_pass_job,
     rebuild_mode,
 )
 from dfo_apis.datasets.serving.operations.lease import LEASE_SECONDS
@@ -569,3 +570,30 @@ def test_a_file_job_and_a_foreground_join_go_to_the_default_queue(store, jobs, c
     # A running build has nothing to raise, and a later join only joins it.
     joined, wrote_again = _create(jobs, inline=True)
     assert (joined.id, joined.priority, wrote_again) == (queued.id, "foreground", False)
+
+
+@pytest.mark.parametrize("background", [_BACKGROUND_QUEUE, None])
+def test_a_pass_job_takes_the_default_queue_and_no_place_in_the_backlog(store, clock, background):
+    """A pass job is inserted at `background` priority with no caller, takes the default queue,
+    and leaves a v1 backlog of one room for an operation."""
+    cloud_tasks = _QueueRecordingCloudTasks()
+    tasks = _two_queue_client(cloud_tasks, background=background)
+    capped = LiveJobStore(store=store, now=clock, backlog_max=1, deadline_seconds=_DEADLINE_SECONDS)
+    operations = LiveOperationStore(
+        store=store, now=clock, backlog_max=1, deadline_seconds=_DEADLINE_SECONDS
+    )
+    with store.transaction() as tx:
+        passing = insert_pass_job(tx, dataset=_DATASET, version_id="cv_" + "f" * 32, at=clock())
+    assert (passing.kind, passing.priority, passing.state) == ("pass", "background", "pending")
+
+    dispatched = dispatch_job_if_due(passing, job_store=capped, task_client=tasks)
+    operations.create_or_get(
+        request_identity={"subject_id": "spec_x"},
+        options={},
+        coverage_stamp="cov",
+        origin_catalogue_build_id="b",
+        estimate=_ESTIMATE,
+    )
+
+    assert dispatched.dispatched_at is not None
+    assert cloud_tasks.queues == [_DEFAULT_QUEUE]

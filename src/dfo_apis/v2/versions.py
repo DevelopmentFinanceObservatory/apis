@@ -3,15 +3,17 @@
 A version row's `facts` are an opaque object frozen at build. Every body here is those facts
 with the row's `id`, `dataset`, `built_at` and `release` over them, and `files` built from the
 row's recorded files: an `href` to the version's data link per format, with the bytes and
-SHA-256 of the file the winning attempt wrote.
+SHA-256 of the file the winning attempt wrote. A version kept from a pinned frame records no
+release (`release` is `None`), and its bodies leave `release` out.
 
 - Route 10 serves that body (`stored_facts`) and nothing that changes after the build.
 - Both routes list at most `SERIES_PAGE_SIZE` entries of `series`. A version with more has a
   `next_page_token`, bound to that version, for route 10 to serve the next entries
   (`series_offset`).
-- Route 10 lists the links of the xlsx and the bundle of every version, with no bytes or
-  SHA-256, whatever their file jobs' state, since its body is cached for as long as the
-  version lives. Route 11 answers each link: the file, its pending state or its refusal.
+- Route 10 lists the links of the xlsx and the bundle of every version that can make them
+  (`v2_versions.can_make`), with no bytes or SHA-256, whatever their file jobs' state, since
+  its body is cached for as long as the version lives. Route 11 answers each link: the file,
+  its pending state or its refusal, and `404 not_found` for a format the version cannot make.
 - Route 8 adds the members that change after the build (`live_facts`): `kept`, `permanent`,
   `expires_at` and each file's `state`. It lists the xlsx and the bundle once a file job
   for them exists (`jobs.file_jobs_of`): `stored` once `files` records the file, `pending`
@@ -133,10 +135,11 @@ def rebuild_request(dataset_id: str, version_id: str) -> dict[str, Any]:
 
 def _stored_files(version: Version) -> dict[str, dict[str, Any]]:
     """Route 10's `files`: each recorded file with its bytes and SHA-256, and the link of each
-    prepared file (`FILE_KINDS`) whatever its job's state, since route 10's body is cached for
-    as long as the version lives."""
+    prepared file (`FILE_KINDS`) the version can make (`v2_versions.can_make`) whatever its
+    job's state, since route 10's body is cached for as long as the version lives."""
     files: dict[str, dict[str, Any]] = {}
-    for file_format in sorted({*version.files, *FILE_KINDS}):
+    prepared = [kind for kind in FILE_KINDS if v2_versions.can_make(version.files, kind)]
+    for file_format in sorted({*version.files, *prepared}):
         entry: dict[str, Any] = {
             "href": data_href(version.dataset_id, version.version_id, file_format)
         }
@@ -181,8 +184,9 @@ def stored_facts(version: Version, *, series_from: int = 0) -> dict[str, Any]:
         "id": version.version_id,
         "dataset": version.dataset_id,
         "built_at": wire_time(version.built_at),
-        "release": version.release,
     }
+    if version.release is not None:
+        body["release"] = version.release
     body.update((k, v) for k, v in version.facts.items() if k not in _ROW_MEMBERS)
     if "series" in body:
         series = _series(version)
@@ -217,28 +221,37 @@ def live_facts(version: Version, *, later: Mapping[FileKind, Job]) -> dict[str, 
     return body
 
 
-def version_ref(version: Version) -> dict[str, Any]:
-    """One item of route 9. A version with no expiry leaves `expires_at` out, as route 8
-    does."""
+def version_ref(version: Version, *, stale: bool | None) -> dict[str, Any]:
+    """One item of route 9, and route 6's `latest_version`. `stale` is whether the version is
+    the dataset's head and that head is stale (`staleness.dataset_stale_reason`), and is left
+    out when `None`: route 6 sets it, route 9 does not. A version with no expiry leaves
+    `expires_at` out, as route 8 does."""
     return {
         "version": version.version_id,
         "built_at": wire_time(version.built_at),
-        "release": version.release,
+        **({} if version.release is None else {"release": version.release}),
+        **({} if stale is None else {"stale": stale}),
         **{key: value for key, value in retention(version).items() if value is not None},
         "href": version_href(version.dataset_id, version.version_id),
     }
 
 
-def withdrawal_problem(tx: Transaction, withdrawal: v2_versions.Withdrawal) -> ProblemError:
-    """The `410` of a withdrawn version, as the module docstring describes."""
+def withdrawal_problem(
+    tx: Transaction, withdrawal: v2_versions.Withdrawal, *, pointer: str | None = None
+) -> ProblemError:
+    """The `410` of a withdrawn version, as the module docstring describes, at `pointer`
+    when a request member named the version."""
     if withdrawal.replaced_by is None:
         return ProblemError(
-            "version_withdrawn", detail=f"Version {withdrawal.version_id} was withdrawn."
+            "version_withdrawn",
+            detail=f"Version {withdrawal.version_id} was withdrawn.",
+            pointer=pointer,
         )
     replacement = v2_versions.readable_replacement(tx, withdrawal.replaced_by)
     return ProblemError(
         "version_replaced",
         detail=f"Version {withdrawal.version_id} was replaced by {withdrawal.replaced_by}.",
+        pointer=pointer,
         next_requests=None
         if replacement is None
         else [

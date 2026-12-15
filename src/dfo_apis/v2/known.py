@@ -6,6 +6,11 @@ definition row an answer stored (`stores.database.definition_rows`), served only
 to the id. A route that needs a registry row promotes the definition row instead
 (`builds.stored_dataset`). `dataset_unknown` is the `404` for an id neither records.
 
+A registered identity version 2 dataset is stored while its dataset row stands
+(`dataset_stands`): the daily delete removes the row of a definition unused for 12 months and
+keeps the registry row, and the id then answers `404 dataset_unknown` until its definition is
+posted again or an answer names it.
+
 An old id the id map (`datasets.id_map`) has is moved. A dataset id the map has, an identity
 version 1 `spec_` or an `ops_`, answers `308` to the same path on its identity version 2
 dataset, with the query kept, for as long as the map has the row. Only publishable mappings
@@ -114,6 +119,13 @@ def registered_dataset(tx: Transaction, dataset_id: str) -> KnownDataset | None:
     return KnownDataset(id=dataset_id, identity_version=identity_version)
 
 
+def dataset_stands(tx: Transaction, known: KnownDataset) -> bool:
+    """Whether the registered dataset `known` is stored: a version 1 dataset always, an
+    identity version 2 one while its dataset row stands. The daily delete of unused definitions
+    removes the dataset row and keeps the registry row."""
+    return known.identity_version != "2" or v2_versions.get_dataset(tx, known.id) is not None
+
+
 @dataclass(frozen=True, slots=True)
 class KnownDefinition:
     """A dataset a read route serves: one the registry records, or one only a definition row
@@ -141,8 +153,8 @@ def known_definition(tx: Transaction, dataset_id: str) -> KnownDefinition:
     Raises:
         DatasetMoved: the id map has `dataset_id`, whatever its spelling.
         DefinitionQuarantined: `dataset_id` is quarantined.
-        ProblemError: `dataset_unknown` when neither the registry nor a definition row that
-            hashes to `dataset_id` records it.
+        ProblemError: `dataset_unknown` when neither a stored registered dataset
+            (`dataset_stands`) nor a definition row that hashes to `dataset_id` records it.
     """
     check_moved(tx, dataset_id)
     quarantined_ids, found = read_stored_definitions(tx, [dataset_id])
@@ -151,7 +163,8 @@ def known_definition(tx: Transaction, dataset_id: str) -> KnownDefinition:
     identity_version = v2_versions.registered_identity_version(tx, dataset_id)
     if identity_version is not None:
         known = KnownDataset(id=dataset_id, identity_version=identity_version)
-        return KnownDefinition(dataset=known, stored=found.get(dataset_id), registered=True)
+        if dataset_stands(tx, known):
+            return KnownDefinition(dataset=known, stored=found.get(dataset_id), registered=True)
     stored = _row_definition(tx, dataset_id)
     if stored is None:
         raise dataset_unknown(dataset_id)
@@ -285,6 +298,7 @@ __all__ = [
     "KnownDefinition",
     "Relocated",
     "check_moved",
+    "dataset_stands",
     "dataset_unknown",
     "install_moved_handler",
     "known_definition",

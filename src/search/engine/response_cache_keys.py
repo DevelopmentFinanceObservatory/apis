@@ -154,6 +154,8 @@ def scope_document(
     `definition_rows` is whether the request stores the definition rows of the ids its
     answer names (`definition_rows.definitions_first`): an answer stored without them names
     ids `/v2` may not know, so it never serves a request that must send only stored ids. The
+    member appears only when it is true, so a request that stores no rows keys as it would
+    without the member. The
     cap, the
     place default, the coverage mode and its bar can change answers without changing the build
     commit. A catalogue
@@ -184,10 +186,9 @@ def scope_document(
         "conversion_catalogue": conversion_catalogue,
         "origin_catalogue": origin_catalogue,
         "un_system_enabled": un_system_enabled,
-        "definition_rows": definition_rows,
         "bundle": bundle,
         "studio_routing": dict(studio_routing) if studio_routing is not None else None,
-    }
+    } | ({"definition_rows": True} if definition_rows else {})
 
 
 def _digest(prefix: str, document: dict) -> str:

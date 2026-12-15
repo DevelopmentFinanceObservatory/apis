@@ -3,13 +3,14 @@
 
 - Route 6, `GET /v2/datasets/{id}`, serves the dataset in the `short` class: its `id`, `kind`,
   the canonical public definition of an identity version 2 dataset, its latest version as a
-  route 9 item, or `null` when it has none or the latest is withdrawn, the `sentence` of that
-  latest version's facts, `checked_at` once a build confirmed it, and the link to its
-  versions, with `Cache-Tag` naming the latest version. A quarantined id answers
-  `409 identity_quarantined`. The dataset is looked up read-only (`known.known_definition`):
-  a dataset known only through a definition row an answer stored is served from that row
-  while it hashes to the id, with `latest_version` `null`, and the GET registers nothing:
-  route 8 promotes it.
+  route 9 item with `stale`, or `null` when it has none or the latest is withdrawn, the
+  `sentence` of that latest version's facts, `checked_at` once a build confirmed it, and the
+  link to its versions, with `Cache-Tag` naming the latest version. `stale` is `true` when
+  the head is stale by the rule route 8 builds by (`staleness.dataset_stale_reason`). A
+  quarantined id answers `409 identity_quarantined`. The dataset is looked up read-only
+  (`known.known_definition`): a dataset known only through a definition row an answer stored
+  is served from that row while it hashes to the id, with `latest_version` `null`, and the GET
+  registers nothing: route 8 promotes it.
 - Route 8, `POST /v2/datasets/{id}/versions`, runs the request checks (`checks.json_body`), takes
   the body `{}`, and answers the stored latest version (`200`), a version built inside the wait
   (`201`) or the job (`202`), as `builds.request_version` decides. `format=` turns a `200` or
@@ -32,7 +33,8 @@
   a `page_token` bound to the version. A recorded object the bucket no longer has answers
   `410 version_expired` with the rebuild request before any URL is signed, and a page past the
   instance's open page reads (`runtime.PageReads`) `503 capacity_exhausted`. A file is signed
-  under the name `{cv}.{extension}`, `.zip` for the bundle. An xlsx or bundle the version has
+  under the name `{cv}.{extension}`, `.zip` for the bundle. A format the version cannot make
+  (`v2_versions.can_make`) answers `404 not_found` naming the formats it can. An xlsx or bundle the version can make but has
   not stored is read from its newest file job, and the route writes nothing: publication and
   the `recover` task own every file job (`dispatch.recover_jobs`). A live job answers `503
   service_unavailable` with cause `file_pending` and the `Retry-After` the job gives
@@ -76,13 +78,14 @@ from fastapi import APIRouter, Depends, Query, Request, Response
 
 from dfo_apis.datasets.doors.computed.export_files import restricted_sources
 from dfo_apis.datasets.serving.builds.keeping import file_location
+from dfo_apis.datasets.serving.builds.staleness import ServingRelease, dataset_stale_reason
 from dfo_apis.datasets.serving.operations.dispatch import RECOVER_PERIOD
 from dfo_apis.datasets.serving.operations.jobs import FILE_KINDS, file_restart_at, ready_in
 from dfo_apis.stores.artifacts.named import ObjectMissing
 from dfo_apis.stores.database import v2_versions
 from dfo_apis.stores.database.store import Transaction
 from dfo_apis.stores.database.v2_versions import Version, VersionCursor
-from dfo_apis.v2.builds import Served, quarantined, request_version
+from dfo_apis.v2.builds import Served, quarantined, request_version, serving_release
 from dfo_apis.v2.caching import CacheClass, cached_response
 from dfo_apis.v2.checks import json_body
 from dfo_apis.v2.codes import stored_problem
@@ -227,8 +230,9 @@ def datasets_router(
     def get_dataset(dataset_id: str, request: Request) -> Response:
         runtime = cell.get()
         _check_dataset_id(runtime, dataset_id)
+        serving = serving_release(runtime)
         with runtime.store.transaction() as tx:
-            body = dataset_body(tx, served_definition(tx, dataset_id))
+            body = dataset_body(tx, served_definition(tx, dataset_id), serving=serving)
         response = cached_response(request, _dumps(body), CacheClass.SHORT)
         if body["latest_version"] is not None:
             response.headers["Cache-Tag"] = body["latest_version"]["version"]
@@ -352,7 +356,7 @@ def datasets_router(
                     tx, dataset_id, limit=page_size + 1, after=after, since=floor
                 )
                 items, more = found[:page_size], len(found) > page_size
-        page: dict[str, Any] = {"items": [version_ref(item) for item in items]}
+        page: dict[str, Any] = {"items": [version_ref(item, stale=None) for item in items]}
         headers: dict[str, str] = {}
         if more:
             last = items[-1]
@@ -402,6 +406,8 @@ def datasets_router(
                 _check_licences(tx, found)
         if format == "json":
             return _json_rows(runtime, request, found, page_size=page_size, page_token=page_token)
+        if not v2_versions.can_make(found.files, format):
+            raise _cannot_make(found, format)
         recorded = found.files.get(format)
         if recorded is None:
             raise _unwritten(runtime, found, format)
@@ -438,18 +444,28 @@ def served_definition(tx: Transaction, dataset_id: str) -> KnownDefinition:
         raise quarantined(dataset_id) from None
 
 
-def dataset_body(tx: Transaction, known: KnownDefinition) -> dict[str, Any]:
-    """Route 6's body for `known`. Only an identity version 2 dataset has a `definition`: a
-    version 1 definition has no public form in the contract's schema. A dataset known only by
-    its definition row has no dataset row, so no latest version. `sentence` is the latest
-    version's, and is left out while the dataset has none."""
+def stored_definition(known: KnownDefinition) -> dict[str, Any] | None:
+    """The canonical public definition of `known`: the identity version 2 bytes its id hashes
+    (`runtime.registry_bytes`), the registry's or those of the definition row it is known by.
+    `None` for a version 1 definition, which has no public form, and for a registered identity
+    version 2 dataset this process does not read."""
+    if known.dataset.identity_version == "2" and known.stored is not None:
+        return json.loads(known.stored.identity_bytes)
+    return None
+
+
+def dataset_body(
+    tx: Transaction, known: KnownDefinition, *, serving: ServingRelease
+) -> dict[str, Any]:
+    """Route 6's body for `known`. Only an identity version 2 dataset has a `definition`
+    (`stored_definition`): a version 1 definition has no public form in the contract's schema.
+    A dataset known only by its definition row has no dataset row, so no latest version.
+    `sentence` is the latest version's, and is left out while the dataset has none.
+    `latest_version.stale` is route 8's rule (`staleness.dataset_stale_reason`) under the
+    serving release `serving`."""
     dataset_id = known.dataset.id
     body: dict[str, Any] = {"id": dataset_id}
-    definition: dict[str, Any] | None = None
-    if known.dataset.identity_version == "2" and known.stored is not None:
-        # The identity version 2 bytes are the canonical public definition the id hashes
-        # (`runtime.registry_bytes`).
-        definition = json.loads(known.stored.identity_bytes)
+    definition = stored_definition(known)
     derived = definition is not None and ("inputs" in definition or "steps" in definition)
     body["kind"] = "derived" if derived else "base"
     dataset = v2_versions.get_dataset(tx, dataset_id)
@@ -463,7 +479,16 @@ def dataset_body(tx: Transaction, known: KnownDefinition) -> dict[str, Any]:
         body["sentence"] = sentence
     if definition is not None:
         body["definition"] = definition
-    body["latest_version"] = None if latest is None else version_ref(latest)
+    if dataset is None or latest is None:
+        body["latest_version"] = None
+    else:
+        stale = dataset_stale_reason(
+            tx,
+            dataset,
+            serving=serving,
+            now=v2_versions.database_now(tx),
+        )
+        body["latest_version"] = version_ref(latest, stale=stale is not None)
     if dataset is not None and dataset.checked_at is not None:
         body["checked_at"] = wire_time(dataset.checked_at)
     body["links"] = {"versions": f"/v2/datasets/{dataset_id}/versions"}
@@ -490,6 +515,18 @@ def _check_licences(tx: Transaction, version: Version) -> None:
             detail=f"The licence of {', '.join(listed)} does not allow redistribution, so "
             f"{version.version_id} has no bundle.",
         )
+
+
+def _cannot_make(version: Version, file_format: FileFormat) -> ProblemError:
+    """`404 not_found` for a format `version` cannot make (`v2_versions.can_make`), naming
+    the formats it can."""
+    formats: tuple[FileFormat, ...] = ("parquet", "csv", "xlsx", "bundle")
+    made = [made for made in formats if v2_versions.can_make(version.files, made)]
+    return ProblemError(
+        "not_found",
+        detail=f"{version.version_id} has no {file_format} file and cannot make one. Its "
+        f"files: {', '.join(made)}.",
+    )
 
 
 def _unwritten(runtime: DatasetsRuntime, version: Version, file_format: FileFormat) -> ProblemError:
@@ -629,4 +666,5 @@ __all__ = [
     "datasets_router",
     "page_rows",
     "served_definition",
+    "stored_definition",
 ]

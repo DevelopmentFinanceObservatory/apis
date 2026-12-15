@@ -25,7 +25,7 @@ The surface maps refusals to RFC 9457 problem details through the platform `Enve
 from __future__ import annotations
 
 import logging
-from collections.abc import Generator
+from collections.abc import Callable, Generator
 from contextlib import AsyncExitStack, asynccontextmanager, contextmanager
 
 from fastapi import FastAPI
@@ -35,6 +35,7 @@ from dfo_apis.datasets.admission.door_executor import build_door_executor
 from dfo_apis.datasets.admission.live_refresh import LiveRefreshPrincipal
 from dfo_apis.datasets.admission.principals import Principals
 from dfo_apis.datasets.analysis.recipes.store import RecipeReader
+from dfo_apis.datasets.serving.operations.jobs import Job
 from dfo_apis.presentation.config import PRESENTATION_FRAMES_BARE_MAX_CONCURRENCY
 from dfo_apis.presentation.doors.components import build_components_door
 from dfo_apis.presentation.doors.frames import build_frames_door
@@ -89,6 +90,7 @@ def presentation_surface(
     caller_settings: CallerSettings | None = None,
     principals: Principals | None = None,
     newest_frames: NewestFrames | None = None,
+    dispatch_pass: Callable[[Job], object] | None = None,
 ) -> Surface:
     """Build the Presentation `Surface`. Unset stores use live dependencies. Injected stores
     are shared across doors. The pinned release supplies the surface capability version.
@@ -113,7 +115,8 @@ def presentation_surface(
     newer data (`dfo_apis.presentation.reads.newest_frames`); with none, every live slot serves its card's
     frame and states it stale. The frames door's bare `spec_id` route and a component create
     whose `frame_ref` names a dataset id alone resolve through it too, and refuse
-    `frame_unavailable` without one.
+    `frame_unavailable` without one. `dispatch_pass` dispatches the pass job a share write's
+    settle inserts. Without one the job waits for the `recover` task.
 
     Each request binds the origin catalogue's loaded snapshot and the release service's served
     graph release, so an unset `GRAPH_RELEASE_URI` or an unreadable release fails startup.
@@ -165,6 +168,7 @@ def presentation_surface(
                 frame_store=frame_store,
                 snapshot_reader=snapshot_reader,
                 newest=newest_frames,
+                dispatch_pass=dispatch_pass,
                 vocabulary_source=vocabulary_source,
                 allowances=allowances,
                 caller=caller_settings,

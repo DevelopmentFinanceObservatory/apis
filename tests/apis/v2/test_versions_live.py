@@ -63,6 +63,7 @@ from dfo_apis.v2 import builds
 from dfo_apis.v2 import datasets as datasets_routes
 from dfo_apis.v2.callers import Tier
 from dfo_apis.v2.contract import code_rules
+from dfo_apis.v2.limits.minute import MinuteBuckets
 from dfo_apis.v2.mount import RouteGroup, build_v2_app
 from dfo_apis.v2.runtime import DatasetsRuntime, InlineSlots
 from dfo_data_tools.indexes.binding.release import bound_release, current_release
@@ -215,6 +216,8 @@ def _rig(
             header="x-dfo-principal", secrets=(("first-party-secret", Grant.publish),)
         ),
         slots=InlineSlots(slots),
+        # A frozen clock: no bucket refills mid-test, so a refusal's Retry-After is exact.
+        buckets=MinuteBuckets(clock=lambda: 1_000.0),
     )
     app = build_v2_app(
         [RouteGroup.DATASETS, RouteGroup.JOBS],
@@ -310,7 +313,7 @@ def _built(rig: _Rig) -> dict:
 
 def _estimate(monkeypatch: pytest.MonkeyPatch, rows: int, requests: int = 1) -> None:
     monkeypatch.setattr(
-        builds, "sync_estimate", lambda *a, **k: Estimate(rows=rows, requests=requests)
+        v2_jobs, "sync_estimate", lambda *a, **k: Estimate(rows=rows, requests=requests)
     )
 
 
@@ -344,6 +347,55 @@ def test_an_inline_build_answers_201_then_the_stored_version_200(store, tmp_path
     assert stored.headers["content-location"] == f"/v2/datasets/{rig.dataset}/versions/{cv}"
     assert stored.json() == facts
     assert _sql("SELECT count(*) FROM datasets.operation WHERE kind = 'build'") == [(1,)]
+
+
+def _last_used(dataset_id: str):
+    [(last_used,)] = _sql(
+        "SELECT last_used_at FROM datasets.v2_dataset WHERE dataset_id = %s", dataset_id
+    )
+    return last_used
+
+
+def _unused_for_two_days(dataset_id: str) -> None:
+    _sql(
+        "UPDATE datasets.v2_dataset SET last_used_at = now() - interval '2 days' "
+        "WHERE dataset_id = %s",
+        dataset_id,
+    )
+
+
+def test_a_version_request_writes_last_used_at_at_most_once_a_day(store, tmp_path):
+    rig = _rig(store, tmp_path)
+    _built(rig)
+    _unused_for_two_days(rig.dataset)
+    _sql("UPDATE datasets.v2_dataset SET stale_at = now() WHERE dataset_id = %s", rig.dataset)
+
+    built = rig.post()
+    after_build = _last_used(rig.dataset)
+    _unused_for_two_days(rig.dataset)
+    served = rig.post()
+    after_serve = _last_used(rig.dataset)
+    again = rig.post()
+
+    assert built.status_code in (200, 201), built.text
+    assert _sql("SELECT count(*) FROM datasets.operation WHERE kind = 'build'") == [(2,)]
+    assert served.status_code == again.status_code == 200
+    now = _sql("SELECT now()")[0][0]
+    assert now - after_build < timedelta(minutes=1)
+    assert now - after_serve < timedelta(minutes=1)
+    assert _last_used(rig.dataset) == after_serve
+
+    # A request answered with the latest version's 410 is a use too.
+    _sql(
+        "INSERT INTO datasets.withdrawal (version_id, withdrawn_by, reason) "
+        "SELECT latest_version, 'test', 'test' FROM datasets.v2_dataset WHERE dataset_id = %s",
+        rig.dataset,
+    )
+    _unused_for_two_days(rig.dataset)
+    withdrawn = rig.post()
+
+    assert withdrawn.status_code == 410, withdrawn.text
+    assert _sql("SELECT now()")[0][0] - _last_used(rig.dataset) < timedelta(minutes=1)
 
 
 def test_format_answers_303_to_the_data_link(store, tmp_path):
@@ -843,8 +895,8 @@ def test_a_head_read_past_its_sources_window_builds_again(store, tmp_path):
     _built(rig)
     # The rig's one source is known by its refresh date, fresh for a day after the head's read.
     _sql(
-        "UPDATE datasets.v2_dataset SET head_read_at = now() - interval '8 days' "
-        "WHERE dataset_id = %s",
+        "UPDATE datasets.v2_dataset SET head_read_at = now() - interval '8 days', "
+        "head_sources_read_at = now() - interval '8 days' WHERE dataset_id = %s",
         rig.dataset,
     )
 
@@ -895,14 +947,14 @@ def test_a_release_that_left_the_rows_unchanged_rebuilds_once_then_serves(
 def test_route_8_reads_the_serving_release_before_its_transaction(store, tmp_path, monkeypatch):
     rig = _rig(store, tmp_path)
     _built(rig)
-    read = builds._serving_release_read_at
+    read = builds.serving_release
     in_transaction: list[bool] = []
 
-    def serving_release_read_at(runtime: DatasetsRuntime):
+    def serving_release(runtime: DatasetsRuntime):
         in_transaction.append(getattr(store._local, "in_transaction", False))
         return read(runtime)
 
-    monkeypatch.setattr(builds, "_serving_release_read_at", serving_release_read_at)
+    monkeypatch.setattr(builds, "serving_release", serving_release)
 
     assert rig.post().status_code == 200
     assert in_transaction == [False]

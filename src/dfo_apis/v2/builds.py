@@ -3,22 +3,29 @@
 `request_version` runs, in order:
 
 1. An old id the id map has answers `308` to its identity version 2 dataset
-   (`known.registered_dataset`). Otherwise the dataset must be registered (`spec_registry`).
+   (`known.registered_dataset`). Otherwise the dataset must be registered (`spec_registry`),
+   and an identity version 2 one must have its dataset row (`known.dataset_stands`).
    On a miss, a definition row an answer stored (`stores.database.definition_rows`) is
    promoted (`promote_definition`, `stored_dataset`), the one promotion any route makes.
    Without one the request answers
    `404 dataset_unknown` with `next` naming `POST /v2/datasets`. For `rebuild=cv_...` the
    named version must have a row of this dataset, else `404 dataset_unknown`, and a withdrawn
    or replaced one answers its `410`.
-2. Without `rebuild`, the dataset's latest version is served at once (`Served`) while the
-   dataset has no stale mark, its head is fresh (`head_is_fresh`) and the version has not
-   expired. The check writes nothing. A withdrawn or replaced latest version answers its `410`
-   while the dataset has no stale mark and its head is fresh, expired or not. Otherwise the
+2. The dataset's `last_used_at` moves to now when it is a day or more old
+   (`v2_versions.touch_dataset`, `expiry.LAST_USED_THROTTLE`), whether the request is served or
+   builds, in its own transaction, so a request answered with a `410` records it too and a
+   dataset requested daily keeps its definition. Without `rebuild`, the dataset's
+   latest version is served at once (`Served`) while its head is fresh
+   (`staleness.dataset_stale_reason`, the rule route 6's `stale` reads) and the version has not
+   expired. The check writes nothing else. A withdrawn or replaced latest version answers its
+   `410` while the head is fresh, expired or not. Otherwise the
    dataset builds: a takedown marks stale every dataset whose latest version it withdraws, and
    a build of the same bytes is refused, observes the head, clears the mark and answers that
    `410` (`builds.publication.publish_version`), so each stale mark costs one build.
-3. The estimate (`admission.sync_estimate`) of the dataset's definition, read under the
-   request scope's release and catalogue as the build reads it (`v2_jobs.resolve_build_requests`).
+3. The estimate of the dataset's definition (`v2_jobs.build_estimate`), read under the
+   request scope's release and catalogue as the build reads it (`v2_jobs.resolve_build_requests`):
+   a base dataset's `admission.sync_estimate`, a derived dataset's the sum over every base
+   dataset its followed inputs reach.
    A version 2 definition the build core cannot read answers `422 requested_option_unavailable`
    (`engine_query.DefinitionNotBuildable`). Over `CEILING_ROWS` or `CEILING_REQUESTS` answers
    `422 too_many_rows` for every caller. Then an anonymous caller over `ANONYMOUS_ROWS` or
@@ -50,28 +57,26 @@ import contextvars
 import json
 import logging
 import threading
-from collections.abc import Sequence
 from dataclasses import dataclass
-from datetime import datetime, timedelta
 from typing import Literal
 
 from dfo_spec_kit.identity import IDENTITY_VERSION as SPEC1
 from dfo_spec_kit.identity import IdentityError
 
-from dfo_apis.datasets.admission.admission import sync_estimate, within_sync_budget
+from dfo_apis.datasets.admission.admission import within_sync_budget
 from dfo_apis.datasets.doors.minting.definition import classify_definition_exception
 from dfo_apis.datasets.doors.worker.v2_jobs import (
+    build_estimate,
     job_problem,
     not_buildable_problem,
-    resolve_build_requests,
     run_build_job,
 )
-from dfo_apis.datasets.identities.adapter import identity_composite
 from dfo_apis.datasets.serving.builds.build import release_read_time
 from dfo_apis.datasets.serving.builds.engine_query import (
     DefinitionNotBuildable,
-    legacy_build_definition,
 )
+from dfo_apis.datasets.serving.builds.expiry import LAST_USED_THROTTLE
+from dfo_apis.datasets.serving.builds.staleness import ServingRelease, dataset_stale_reason
 from dfo_apis.datasets.serving.operations.dispatch import (
     claim_and_dispatch_job,
     dispatch_job_if_due,
@@ -82,7 +87,7 @@ from dfo_apis.search.models.terms.vocab import SCHEMA_VERSION
 from dfo_apis.stores.database import definition_rows, v2_versions
 from dfo_apis.stores.database.errors import PoolTimeoutError
 from dfo_apis.stores.database.store import DatasetStore
-from dfo_apis.stores.database.v2_versions import Observation, Version, VersionSource
+from dfo_apis.stores.database.v2_versions import Version
 from dfo_apis.stores.specs.errors import (
     IdentityCollision,
     IdentityQuarantined,
@@ -95,7 +100,7 @@ from dfo_apis.stores.specs.runtime import enabled_rules, mint_version
 from dfo_apis.stores.specs.v2 import prepare_definition
 from dfo_apis.v2.callers import V2Caller
 from dfo_apis.v2.codes import DEFINITION_POST, stored_problem
-from dfo_apis.v2.known import KnownDataset, dataset_unknown, registered_dataset
+from dfo_apis.v2.known import KnownDataset, dataset_stands, dataset_unknown, registered_dataset
 from dfo_apis.v2.problems import ProblemError
 from dfo_apis.v2.runtime import DatasetsRuntime
 from dfo_apis.v2.versions import version_problem, withdrawal_problem
@@ -110,12 +115,6 @@ CEILING_REQUESTS = 800
 ANONYMOUS_ROWS = 100_000
 ANONYMOUS_REQUESTS = 40
 CAPACITY_RETRY_AFTER_SECONDS = 3
-# How long a head stays fresh after its build began reading, by how the version knew a
-# source's revision: a DFO source, known by the release, for edits made without an import,
-# and a base Data Commons or UN System source, known by its refresh date or its age. A DFO
-# source is also stale once the bound release read the graph after the head's release did.
-DFO_FRESHNESS = timedelta(days=7)
-BASE_FRESHNESS = timedelta(hours=24)
 
 type Priority = Literal["foreground", "background"]
 
@@ -151,17 +150,9 @@ def refusal_problem(exc: BaseException) -> ProblemError:
 
 def _estimate(runtime: DatasetsRuntime, dataset_id: str) -> Estimate:
     """The estimate of the dataset's definition, read as the build reads it
-    (`v2_jobs.resolve_build_requests`, `builds.build.build_and_publish`). Runs under the request
-    scope."""
-    deps = runtime.definition_deps()
-    stored, requests = resolve_build_requests(dataset_id=dataset_id, deps=deps)
-    query = legacy_build_definition(stored)
-    return sync_estimate(
-        requests,
-        index=deps.coverage.snapshot().index,
-        member_concurrency=deps.member_concurrency,
-        composite=identity_composite(query.identity, code_index=deps.code_index),
-    )
+    (`v2_jobs.build_estimate`): a derived dataset's sums every base dataset its followed inputs
+    reach. Runs under the request scope."""
+    return build_estimate(dataset_id, deps=runtime.definition_deps())
 
 
 def admit(estimate: Estimate, *, caller: V2Caller, priority: Priority) -> None:
@@ -420,7 +411,8 @@ def quarantined(dataset_id: str) -> ProblemError:
 
 def stored_dataset(store: DatasetStore, dataset_id: str) -> KnownDataset:
     """The registered dataset `dataset_id`, promoting its definition row
-    (`promote_definition`) when the registry does not record it.
+    (`promote_definition`) when the registry does not record it or records an identity version
+    2 dataset whose dataset row the daily delete removed (`known.dataset_stands`).
 
     Raises:
         ProblemError: `dataset_unknown` when neither the registry nor a promotable definition
@@ -431,6 +423,8 @@ def stored_dataset(store: DatasetStore, dataset_id: str) -> KnownDataset:
     try:
         with store.transaction() as tx:
             found = registered_dataset(tx, dataset_id)
+            if found is not None and not dataset_stands(tx, found):
+                found = None
     except PoolTimeoutError:
         raise _registry_unavailable() from None
     if found is not None:
@@ -445,10 +439,14 @@ def _stored_state(
     runtime: DatasetsRuntime, *, dataset_id: str, rebuild: str | None
 ) -> Served | Version | None:
     """Step 1 and 2: the served latest version, the version a rebuild names, or `None` when
-    the request builds the latest version. The serving release is read before the store
-    transaction opens, so no release binding runs while the transaction holds a connection."""
+    the request builds the latest version. The dataset's use is committed in its own
+    transaction first, so a request answered with a `410` or `404` still records it. The
+    serving release is read before the store transaction opens, so no release binding runs
+    while the transaction holds a connection."""
     stored_dataset(runtime.store, dataset_id)
-    serving_release_read_at = _serving_release_read_at(runtime)
+    with runtime.store.transaction() as tx:
+        v2_versions.touch_dataset(tx, dataset_id, throttle=LAST_USED_THROTTLE)
+    serving = serving_release(runtime)
     with runtime.store.transaction() as tx:
         if rebuild is not None:
             withdrawal = v2_versions.get_withdrawal(tx, rebuild)
@@ -463,23 +461,14 @@ def _stored_state(
                 )
             return named
         dataset = v2_versions.get_dataset(tx, dataset_id)
-        if dataset is None or dataset.latest_version is None or dataset.stale_at is not None:
+        if dataset is None or dataset.latest_version is None:
             return None
         latest = v2_versions.get_version(tx, dataset.latest_version)
         if latest is None:
             return None
-        observation = (
-            None
-            if dataset.head_release_read_at is None or dataset.head_read_at is None
-            else Observation(
-                release_read_at=dataset.head_release_read_at, read_at=dataset.head_read_at
-            )
-        )
-        if not head_is_fresh(
-            observation,
-            v2_versions.version_sources(tx, latest.version_id),
-            serving_release_read_at=serving_release_read_at,
-            now=v2_versions.database_now(tx),
+        if (
+            dataset_stale_reason(tx, dataset, serving=serving, now=v2_versions.database_now(tx))
+            is not None
         ):
             return None
         problem = version_problem(
@@ -492,41 +481,14 @@ def _stored_state(
         raise problem
 
 
-def head_is_fresh(
-    observation: Observation | None,
-    sources: Sequence[VersionSource],
-    *,
-    serving_release_read_at: datetime,
-    now: datetime,
-) -> bool:
-    """Whether the dataset's head, established by `observation`, may be served without a
-    build. Every source the head version read must be fresh: one known by the release while
-    the serving release (`serving_release_read_at`, when it read the graph) read no later
-    than the release the head was observed under, and within `DFO_FRESHNESS` of the head's
-    read; one known by its refresh date or its age within `BASE_FRESHNESS`. A head with no
-    observation is never fresh, and one that recorded no source is fresh for
-    `BASE_FRESHNESS`.
-
-    The observation decides, and the version row's recorded revisions do not: a build under
-    a later release that finds the same rows keeps the row as it was and moves only the
-    observation (`v2_versions.observe_head`)."""
-    if observation is None:
-        return False
-    window = BASE_FRESHNESS if not sources else DFO_FRESHNESS
-    for source in sources:
-        if source.known_by == "release":
-            if observation.release_read_at < serving_release_read_at:
-                return False
-        else:
-            window = BASE_FRESHNESS
-    return now < observation.read_at + window
-
-
-def _serving_release_read_at(runtime: DatasetsRuntime) -> datetime:
-    """When the request scope's bound release, the one an inline build of this request
-    reads under, read the graph."""
+def serving_release(runtime: DatasetsRuntime) -> ServingRelease:
+    """The request scope's bound release, the one an inline build of this request reads under:
+    when it read the graph and the revision it gives a source (`Release.source_revision`).
+    Routes take it before their store transaction opens, so no release binding runs while the
+    transaction holds a connection: the revision reads the release object alone."""
     with runtime.request_scope():
-        return release_read_time(current_release())
+        release = current_release()
+        return ServingRelease(read_at=release_read_time(release), revision=release.source_revision)
 
 
 async def request_version(
@@ -565,6 +527,7 @@ __all__ = [
     "quarantined",
     "refusal_problem",
     "request_version",
+    "serving_release",
     "store_definition",
     "stored_dataset",
 ]

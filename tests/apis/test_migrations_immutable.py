@@ -170,8 +170,14 @@ _DATASET_STORE = {
     "1003_v2_jobs.sql": "e619632a6bcc7fa6f4951481f91f00f93efff4f398ce3433d4b9d2bd5ec07ad5",
     "1004_memo_definition.sql": "408c80c7d0ff46f6a0787cb996a26a9302ed93e82ece2bc9506640dae62ebf25",
     "1005_v2_file_jobs.sql": "67937918f7572dfd56bf6f05e08b49e8c72a1c690db3ce0e8b9321d4de2e0e30",
-    "1006_daily_count.sql": "970649cfef990c268f47c53d08fb17be587bb789b97f1e2702e0d1608a72ca76",
-    "1007_held_id.sql": "03b46f40d16dd589b33b449318d435b39ec2d681e1a2a590eefb4193c1ad799a",
+    "1006_v2_head_source.sql": "7c0571eab677172f361a0037d1b2ccc26380ccd61d1292d47054a1336af92a8a",
+    "1007_v2_version_release_nullable.sql": (
+        "866fb4afb6e0dfd81b7d0cd1f4b8205f789bbe7c305cfbd32feafffbc1fc9481"
+    ),
+    "1008_v2_pass_jobs.sql": "023d851b52fbe06794f4538a94cfe8945e19ab627db5b1ce93033279c04d4d95",
+    "1009_v2_job_waits.sql": "a78b6c5e84744ea1b8008d460c8ff43aba4b364d6e90d140972bf01035019fc9",
+    "1010_daily_count.sql": "970649cfef990c268f47c53d08fb17be587bb789b97f1e2702e0d1608a72ca76",
+    "1011_held_id.sql": "03b46f40d16dd589b33b449318d435b39ec2d681e1a2a590eefb4193c1ad799a",
 }
 
 _PRESENTATION_STORE = {

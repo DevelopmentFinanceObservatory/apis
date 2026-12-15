@@ -39,7 +39,7 @@ from __future__ import annotations
 import gzip
 import hashlib
 import json
-from collections.abc import Callable, Mapping
+from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass
 from datetime import UTC, datetime
 from typing import Final, cast
@@ -70,7 +70,12 @@ from dfo_data_tools.indexes.entity_resolution.pack.entities import (
 from dfo_data_tools.indexes.series_coverage.index import CoverageIndex
 from dfo_data_tools.indexes.series_coverage.schema import FACET_COLUMN, FacetMetadata
 from dfo_data_tools.platform.vocabulary.roles import RoleAxis
-from dfo_data_tools.release.format import PLATFORM, LoadedRelease, Manifest
+from dfo_data_tools.release.format import (
+    PLATFORM,
+    SOURCE_REVISIONS_PART,
+    LoadedRelease,
+    Manifest,
+)
 from dfo_data_tools.release.parts.coverage import HORIZON, coverage_rows, role_map, withheld_rows
 from dfo_data_tools.release.parts.platform import PlatformRefusal
 from dfo_data_tools.release.serving.coverage_loader import CoverageArtifactError, checked_index
@@ -328,12 +333,30 @@ def release_entities(loaded: LoadedRelease) -> ReleaseEntities:
 def imported_data_digest(loaded: LoadedRelease) -> str:
     """`sha256:` and the hex digest of what a mint reads from `loaded` that only an import or a
     serving-view change moves: the import execution id, the hashes of the platform parts (the
-    copy of Spanner the import left), the `code_index_blocks` part's hash (the code index,
-    which includes composites, parties and families), and of the `declarations` part the role
-    axes and build year the coverage view takes (`release_coverage_index`). The DC serving
-    revision, the builder and declarations hashes, the rest of the `declarations` part and the
-    `base_parties` part, which reaches a mint only through the code index, stay out. Raises
-    `ViewRefused` for a release that lacks the `code_index_blocks` or `declarations` part."""
+    copy of Spanner the import left) less the `source_revisions` part, which digests them, and
+    the view inputs (`mint_view_inputs`). The DC serving revision, the builder and
+    declarations hashes, the rest of the `declarations` part and the `base_parties` part, which
+    reaches a mint only through the code index, stay out. Raises `ViewRefused` for a release
+    that lacks the `code_index_blocks` or `declarations` part."""
+    manifest = loaded.manifest
+    payload = {
+        "import_execution_id": manifest.import_execution_id,
+        "platform_parts": sorted(
+            ref.sha256
+            for ref in manifest.parts
+            if ref.layer == PLATFORM and ref.name != SOURCE_REVISIONS_PART
+        ),
+        **mint_view_inputs(loaded),
+    }
+    return _digest(payload)
+
+
+def mint_view_inputs(loaded: LoadedRelease) -> dict[str, object]:
+    """What a mint reads of `loaded`'s DFO layer and manifest beside the platform parts: the
+    `code_index_blocks` part's hash (the code index, which includes composites, parties and
+    families), and of the `declarations` part the role axes and build year the coverage view
+    takes (`release_coverage_index`). Raises `ViewRefused` for a release that lacks the
+    `code_index_blocks` or `declarations` part."""
     manifest = loaded.manifest
     code_index = [ref.sha256 for ref in manifest.parts if ref.name == CODE_INDEX_PART]
     declarations = loaded.blobs.get(DECLARATIONS_PART)
@@ -341,13 +364,57 @@ def imported_data_digest(loaded: LoadedRelease) -> str:
         raise ViewRefused(
             f"the release holds no {CODE_INDEX_PART} or {DECLARATIONS_PART} part to key on"
         )
-    payload = {
-        "import_execution_id": manifest.import_execution_id,
-        "platform_parts": sorted(ref.sha256 for ref in manifest.parts if ref.layer == PLATFORM),
+    return {
         "code_index_blocks": code_index,
         "role_axes": dict(declared_role_axes(declarations)),
         "build_year": _read_at(manifest).year,
     }
+
+
+def release_source_revisions(loaded: LoadedRelease) -> Mapping[str, str] | None:
+    """The revision of each facet provenance the `source_revisions` part records
+    (`dfo_data_tools.release.parts.platform.source_revisions_document`), or `None` for a release
+    built without the part. Raises `ViewRefused` for a part that is not an object of string
+    revisions under `revisions`."""
+    data = loaded.blobs.get(SOURCE_REVISIONS_PART)
+    return None if data is None else parse_source_revisions(data)
+
+
+def parse_source_revisions(data: bytes) -> dict[str, str]:
+    """The `revisions` of a `source_revisions` part's bytes. Raises `ViewRefused` for bytes that
+    are not an object of string revisions under `revisions`."""
+    try:
+        revisions = json.loads(data)["revisions"]
+    except (json.JSONDecodeError, KeyError, TypeError) as exc:
+        raise ViewRefused(f"the {SOURCE_REVISIONS_PART} part is malformed: {exc!r}") from exc
+    if not isinstance(revisions, dict) or not all(
+        isinstance(key, str) and isinstance(value, str) for key, value in revisions.items()
+    ):
+        raise ViewRefused(f"the {SOURCE_REVISIONS_PART} part is malformed")
+    return cast("dict[str, str]", revisions)
+
+
+def source_revision(
+    *,
+    view_inputs: Mapping[str, object],
+    members: Sequence[str],
+    revisions: Mapping[str, str],
+) -> str:
+    """`sha256:` and the hex digest of the recorded revision of each of `members`, the
+    provenances of one source (`null` for a member `revisions` lacks), with the release's view
+    inputs (`mint_view_inputs`). It moves when an import moves one of the members or a
+    provenance sharing a variable with one, or when the graph's arcs or nodes, the code index,
+    the role axes or the build year move, and stays when only another provenance's import
+    does."""
+    return _digest(
+        {
+            "members": {member: revisions.get(member) for member in sorted(members)},
+            **view_inputs,
+        }
+    )
+
+
+def _digest(payload: Mapping[str, object]) -> str:
     encoded = json.dumps(payload, sort_keys=True, separators=(",", ":")).encode("utf-8")
     return f"sha256:{hashlib.sha256(encoded).hexdigest()}"
 
@@ -368,11 +435,15 @@ __all__ = [
     "declared_role_axes",
     "entities_view_build",
     "imported_data_digest",
+    "mint_view_inputs",
+    "parse_source_revisions",
     "read_document",
     "release_code_indexes",
     "release_coverage_index",
     "release_entities",
     "release_exported_at",
+    "release_source_revisions",
+    "source_revision",
     "staged_code_indexes",
     "view_build",
 ]

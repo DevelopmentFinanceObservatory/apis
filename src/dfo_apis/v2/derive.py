@@ -1,0 +1,585 @@
+"""The derive form of route 5: the checks a derived definition must pass before it is stored.
+
+A stored id is permanent, so every check the definition alone decides runs before the store,
+in this order:
+
+1. Bounds. A derive has at most `derive_inputs` inputs and `derive_steps` steps
+   (`x-input-bounds`), else `400 request_invalid` at `/derive/inputs` or `/derive/steps`. An
+   input is a dataset id, `spec_` or an old `ops_` id, or `{dataset, version}`, else `400
+   request_invalid` at the input.
+2. Inputs. Each input's dataset resolves as route 6 resolves a dataset id
+   (`datasets.served_definition`): an old id the id map has is replaced by its identity version 2
+   id, an `ops_` id the map does not have answers `404 not_found`, an unknown id `404
+   dataset_unknown` and a quarantined one `409 identity_quarantined`. The version of a fixed
+   input must have a row of that dataset. A `cv_` the id map has as `pinned_cv` is replaced by
+   the kept version and its dataset. Any other answers `404 dataset_unknown` at the
+   input's `version`. A dataset known only by the definition row an answer stored
+   (`KnownDefinition.registered` false) is promoted into the registry
+   (`builds.promote_definition`) once every check has passed, since the stored derive names
+   it for good.
+3. Depth. A base dataset has depth 0 and a derived dataset one more than its deepest input.
+   The walk reads each dataset of the tree once and stops below `derive_depth`, so a derive
+   deeper than `derive_depth` answers `400 request_invalid` at the input that makes it so.
+4. The definition. The canonicaliser (`v2.prepare_definition`, `derived.canonical_derived`)
+   refuses a step of the wrong form, a step whose `input` or `of` names neither an input nor an
+   earlier step, and a name used twice, with `400 request_invalid` at the step.
+5. Lines. Each input's lines come from its stored definition, and each step's from its inputs'
+   (`lines.tree_lines`). A step the lines rule out answers `422` at its member:
+
+   - an `aggregate` by a role at a level over anything but an input that is a base dataset,
+     by a role with no code hierarchy whose codes add up to their ancestors (`level_axes` of
+     the code index's declarations), or by an `operation` other than `sum`:
+     `rollup_not_summable`;
+   - a `growth` over a span of periods (a `growth`, or a `rank` over `{"last": n}` with n of 2
+     or more, through any `filter`), or a period counted from the latest period over one:
+     `derived_input_unusable`;
+   - a `share` by a column its input lacks: `share_of_key_unknown`;
+   - an `aggregate` by, a `join` by or a `filter` on a column its input lacks, and a
+     `compare` whose sides have different key columns: `role_ambiguous`.
+
+   A `share` by `by` states how it matches `of` (`match`): `keyed` when `of` has the `by`
+   column, else `pooled`. A posted `match` that differs, or one on a share with no `by`,
+   answers `400 request_invalid`.
+6. The tree. A `growth` whose `from` is not before its `to`, a step no later step reads other
+   than the last, and a tree that expands past `max_nodes` analysis nodes, a step read twice
+   counted twice (`lines.expanded_nodes`), answer `400 request_invalid`.
+
+A restore of a derived definition (`{"id", "definition"}`) runs the same checks on the
+definition as written, with no input replaced, since its bytes must hash to its id. An old id
+among its inputs is checked as the dataset it moved to, and a `share` by `by` must state the
+`match` its lines give.
+"""
+
+from __future__ import annotations
+
+import json
+import re
+from collections.abc import Mapping, Sequence
+from dataclasses import dataclass, field
+from typing import Any
+
+from dfo_spec_kit.identity import IdentityError
+from pydantic import ValidationError
+
+from dfo_apis.datasets.analysis.builds import lines as line_rules
+from dfo_apis.datasets.analysis.builds.lines import PERIOD, VALUE, Lines
+from dfo_apis.datasets.analysis.runner.requests import DEFAULT_MAX_NODES
+from dfo_apis.stores.database import v2_versions
+from dfo_apis.stores.database.store import Transaction
+from dfo_apis.stores.specs.derived import DERIVED, column_name
+from dfo_apis.stores.specs.runtime import enabled_rules
+from dfo_apis.stores.specs.v2 import prepare_definition
+from dfo_apis.v2.builds import promote_definition
+from dfo_apis.v2.contract import input_bounds
+from dfo_apis.v2.datasets import served_definition, stored_definition
+from dfo_apis.v2.known import DatasetMoved, KnownDefinition
+from dfo_apis.v2.problems import ProblemError
+from dfo_apis.v2.runtime import DatasetsRuntime
+from dfo_apis.v2.versions import withdrawal_problem
+from dfo_data_tools.indexes.code_index.model.types import level_axes
+
+_SPEC_ID = r"^spec_[0-9a-f]{32}$"
+_OPS_ID = r"^ops_[0-9a-f]{32}$"
+_CV_ID = r"^cv_[0-9a-f]{32}$"
+_FIXED = frozenset({"dataset", "version"})
+_DERIVE = frozenset({"inputs", "steps"})
+
+
+@dataclass(slots=True)
+class _Tree:
+    """What the walk of one derive has read, so it reads each dataset once: each dataset id's
+    resolution and stored definition, and the datasets known only by a definition row, which
+    the store promotes."""
+
+    known: dict[str, KnownDefinition] = field(default_factory=dict)
+    definitions: dict[str, dict[str, Any] | None] = field(default_factory=dict)
+    defined: set[str] = field(default_factory=set)
+    lines: dict[str, Lines] = field(default_factory=dict)
+
+    def resolve(self, tx: Transaction, dataset_id: str) -> KnownDefinition:
+        """What `dataset_id` names, an old id the id map has resolved to the dataset it
+        moved to."""
+        if dataset_id not in self.known:
+            try:
+                found = served_definition(tx, dataset_id)
+            except DatasetMoved as moved:
+                found = served_definition(tx, moved.new_id)
+            if not found.registered:
+                self.defined.add(found.dataset.id)
+            self.known[dataset_id] = found
+        return self.known[dataset_id]
+
+    def definition(self, known: KnownDefinition) -> dict[str, Any] | None:
+        """The canonical public definition of `known` (`datasets.stored_definition`)."""
+        dataset_id = known.dataset.id
+        if dataset_id not in self.definitions:
+            self.definitions[dataset_id] = stored_definition(known)
+        return self.definitions[dataset_id]
+
+    def lines_of(self, tx: Transaction, known: KnownDefinition) -> Lines:
+        """The lines of `known`'s frame: a base definition's (`lines.base_lines`), or the
+        last step's of a derived one over its inputs' lines (`lines.output_lines`)."""
+        if known.dataset.id not in self.lines:
+            definition = self.definition(known) or {}
+            if "steps" in definition:
+                inputs = {
+                    name: self.lines_of(tx, self.resolve(tx, _dataset_of(value)))
+                    for name, value in definition["inputs"].items()
+                }
+                self.lines[known.dataset.id] = line_rules.output_lines(definition, inputs)
+            else:
+                aliases = enabled_rules().aliases
+                self.lines[known.dataset.id] = line_rules.base_lines(
+                    definition, name=lambda word: column_name(word, aliases)
+                )
+        return self.lines[known.dataset.id]
+
+
+def derive_definition(runtime: DatasetsRuntime, derive: object) -> tuple[str, bytes]:
+    """The id and canonical bytes of the derive `derive`, the body's `derive` member, with
+    each old input id replaced by its identity version 2 id and each `share` by `by` stating
+    its `match`, after every check of the module docstring.
+
+    Raises:
+        ProblemError: as the module docstring lists.
+    """
+    pointer = "/derive"
+    inputs, steps = _checked_form(derive, pointer=pointer)
+    tree = _Tree()
+    with runtime.store.transaction() as tx:
+        resolved = {
+            name: _resolved_input(tx, value, pointer=f"{pointer}/inputs/{name}", tree=tree)
+            for name, value in inputs.items()
+        }
+    definition = {"identity_version": 2, "inputs": resolved, "steps": steps}
+    _, canonical = _canonical(definition, pointer=pointer)
+    document = json.loads(canonical)
+    _check_lines(runtime, document, posted=steps, tree=tree, pointer=pointer, restored=False)
+    dataset_id, canonical = _canonical(document, pointer=pointer)
+    _promote(runtime, tree)
+    return dataset_id, canonical
+
+
+def check_restored(runtime: DatasetsRuntime, definition: Mapping[str, Any]) -> None:
+    """Run the checks of the module docstring on the restored derived `definition` as
+    written: bounds, inputs, depth, lines and the tree. The canonicaliser and the id check
+    run where the restore is stored, so a definition the canonicaliser refuses is left to it.
+
+    Raises:
+        ProblemError: as the module docstring lists, at `/definition`.
+    """
+    pointer = "/definition"
+    members = {key: value for key, value in definition.items() if key != "identity_version"}
+    inputs, steps = _checked_form(members, pointer=pointer)
+    tree = _Tree()
+    with runtime.store.transaction() as tx:
+        for name, value in inputs.items():
+            _resolved_input(tx, value, pointer=f"{pointer}/inputs/{name}", tree=tree)
+    try:
+        _, canonical = prepare_definition(definition, rules=enabled_rules())
+    except IdentityError:
+        return
+    document = json.loads(canonical)
+    _check_lines(runtime, document, posted=steps, tree=tree, pointer=pointer, restored=True)
+    _promote(runtime, tree)
+
+
+def _checked_form(derive: object, *, pointer: str) -> tuple[dict[str, Any], list[Any]]:
+    """`derive`'s inputs and steps, within the contract's bounds."""
+    if not isinstance(derive, dict):
+        raise _invalid("A derive is a JSON object of inputs and steps.", pointer=pointer)
+    if extra := sorted(frozenset(derive) - _DERIVE):
+        raise _invalid("A derive has inputs and steps.", pointer=f"{pointer}/{extra[0]}")
+    inputs, steps = derive.get("inputs"), derive.get("steps")
+    bounds = input_bounds()
+    if not isinstance(inputs, dict) or not inputs:
+        raise _invalid("The inputs are a JSON object of named inputs.", pointer=f"{pointer}/inputs")
+    if len(inputs) > bounds["derive_inputs"]:
+        raise _invalid(
+            f"A derive takes at most {bounds['derive_inputs']} inputs.",
+            pointer=f"{pointer}/inputs",
+        )
+    if not isinstance(steps, list) or not steps:
+        raise _invalid("The steps are a list of at least one step.", pointer=f"{pointer}/steps")
+    if len(steps) > bounds["derive_steps"]:
+        raise _invalid(
+            f"A derive takes at most {bounds['derive_steps']} steps.", pointer=f"{pointer}/steps"
+        )
+    for name, value in inputs.items():
+        if not _input_form(value):
+            raise _invalid(
+                "An input is a dataset id or {dataset, version}.",
+                pointer=f"{pointer}/inputs/{name}",
+            )
+    for index, step in enumerate(steps):
+        if not isinstance(step, dict):
+            raise _invalid("A step is a JSON object.", pointer=f"{pointer}/steps/{index}")
+    return inputs, steps
+
+
+def _input_form(value: object) -> bool:
+    if isinstance(value, str):
+        return _dataset_id_form(value)
+    return (
+        isinstance(value, dict)
+        and frozenset(value) == _FIXED
+        and isinstance(value["dataset"], str)
+        and _dataset_id_form(value["dataset"])
+        and isinstance(value["version"], str)
+        and re.fullmatch(_CV_ID, value["version"]) is not None
+    )
+
+
+def _dataset_id_form(value: str) -> bool:
+    return bool(re.fullmatch(_SPEC_ID, value) or re.fullmatch(_OPS_ID, value))
+
+
+def _resolved_input(tx: Transaction, value: object, *, pointer: str, tree: _Tree) -> object:
+    """The input `value` as it is stored, an old dataset id replaced by its identity version 2
+    id and a mapped `cv_` by its kept version, after the input's existence and its depth are
+    checked."""
+    if isinstance(value, str):
+        known = _known(tx, value, pointer=pointer, tree=tree)
+        _check_depth(tx, known, pointer=pointer, tree=tree)
+        return known.dataset.id
+    assert isinstance(value, dict)
+    known = _known(tx, value["dataset"], pointer=f"{pointer}/dataset", tree=tree)
+    dataset_id, version_id = _fixed_version(
+        tx, dataset_id=known.dataset.id, version_id=value["version"], pointer=f"{pointer}/version"
+    )
+    if dataset_id != known.dataset.id:
+        known = _known(tx, dataset_id, pointer=f"{pointer}/dataset", tree=tree)
+    _check_depth(tx, known, pointer=pointer, tree=tree)
+    return {"dataset": known.dataset.id, "version": version_id}
+
+
+def _known(tx: Transaction, dataset_id: str, *, pointer: str, tree: _Tree) -> KnownDefinition:
+    """What `dataset_id` names, an old id the id map has resolved to the dataset it moved to.
+
+    Raises:
+        ProblemError: `404 not_found` for an `ops_` id the map does not have, `404
+            dataset_unknown` for an unknown id, at `pointer`.
+    """
+    if re.fullmatch(_OPS_ID, dataset_id) and v2_versions.get_id_mapping(tx, dataset_id) is None:
+        raise ProblemError("not_found", detail=f"No dataset {dataset_id}.", pointer=pointer)
+    try:
+        return tree.resolve(tx, dataset_id)
+    except ProblemError as problem:
+        problem.pointer = pointer
+        raise
+
+
+def _fixed_version(
+    tx: Transaction, *, dataset_id: str, version_id: str, pointer: str
+) -> tuple[str, str]:
+    """The dataset and version a fixed input names: `version_id` when it has a row of
+    `dataset_id`, else the version the id map keeps for it, with that version's dataset.
+
+    Raises:
+        ProblemError: at `pointer`, the `410` of a withdrawn or replaced version
+            (`versions.withdrawal_problem`), and `404 dataset_unknown` for any other version
+            with no row.
+    """
+    withdrawal = v2_versions.get_withdrawal(tx, version_id)
+    if withdrawal is not None:
+        raise withdrawal_problem(tx, withdrawal, pointer=pointer)
+    version = v2_versions.get_version(tx, version_id)
+    if version is not None and version.dataset_id == dataset_id:
+        return dataset_id, version_id
+    mapping = v2_versions.get_id_mapping(tx, version_id)
+    kept = None if mapping is None else v2_versions.get_version(tx, mapping.new_id)
+    if kept is not None:
+        return kept.dataset_id, kept.version_id
+    raise ProblemError(
+        "dataset_unknown",
+        detail=f"Version {version_id} of {dataset_id} is not stored.",
+        pointer=pointer,
+    )
+
+
+def _check_depth(tx: Transaction, known: KnownDefinition, *, pointer: str, tree: _Tree) -> None:
+    """Refuse an input whose depth makes the derive deeper than `derive_depth`."""
+    limit = input_bounds()["derive_depth"]
+    if _depth(tx, known, tree=tree, budget=limit) >= limit:
+        raise _invalid(
+            f"Derived inputs nest to a depth of at most {limit}, and {known.dataset.id} is "
+            f"derived {limit} deep or more.",
+            pointer=pointer,
+        )
+
+
+def _depth(tx: Transaction, known: KnownDefinition, *, tree: _Tree, budget: int) -> int:
+    """The depth of `known`, or `budget` when it is at least that deep. The walk reads no
+    level below `budget`."""
+    if budget == 0:
+        return 0
+    definition = tree.definition(known)
+    if definition is None or "inputs" not in definition:
+        return 0
+    deepest = 0
+    for value in definition["inputs"].values():
+        inner = tree.resolve(tx, value if isinstance(value, str) else value["dataset"])
+        deepest = max(deepest, _depth(tx, inner, tree=tree, budget=budget - 1))
+        if deepest == budget - 1:
+            break
+    return 1 + deepest
+
+
+def _canonical(definition: Mapping[str, Any], *, pointer: str) -> tuple[str, bytes]:
+    """The id and canonical bytes of the derived `definition`.
+
+    Raises:
+        ProblemError: `400 request_invalid` at the step or input the canonicaliser refuses.
+    """
+    _check_references(definition, pointer=pointer)
+    try:
+        DERIVED.validate_python(definition, strict=True)
+    except ValidationError as error:
+        location = error.errors()[0]["loc"]
+        at = "/".join(str(part) for part in location[:2])
+        raise _invalid(
+            "The derive does not match the derived definition schema.",
+            pointer=f"{pointer}/{at}" if at else pointer,
+        ) from None
+    try:
+        return prepare_definition(definition, rules=enabled_rules())
+    except IdentityError as exc:
+        raise _invalid(str(exc), pointer=pointer) from None
+
+
+def _check_references(definition: Mapping[str, Any], *, pointer: str) -> None:
+    """Refuse a step that names neither an input nor an earlier step, and a name used twice,
+    at the step's member."""
+    available = set(definition["inputs"])
+    for index, step in enumerate(definition["steps"]):
+        at = f"{pointer}/steps/{index}"
+        if not isinstance(step, dict):
+            raise _invalid("A step is a JSON object.", pointer=at)
+        for member in ("input", "of"):
+            name = step.get(member)
+            if isinstance(name, str) and name not in available:
+                raise _invalid(
+                    f"{member} names {name!r}, which is neither an input nor an earlier step.",
+                    pointer=f"{at}/{member}",
+                )
+        name = step.get("as")
+        if isinstance(name, str):
+            if name in available:
+                raise _invalid(f"{name!r} names an input or step already.", pointer=f"{at}/as")
+            available.add(name)
+
+
+def _check_lines(
+    runtime: DatasetsRuntime,
+    document: dict[str, Any],
+    *,
+    posted: Sequence[Any],
+    tree: _Tree,
+    pointer: str,
+    restored: bool,
+) -> None:
+    """Run the line and tree checks of the module docstring on the canonical derived
+    `document`, whose steps are the `posted` steps in canonical form, and state each share's
+    `match` in it. A `restored` definition must state the `match` already.
+
+    Raises:
+        ProblemError: as the module docstring's steps 5 and 6 list, at the posted member.
+    """
+    with runtime.store.transaction() as tx:
+        lines = {
+            name: tree.lines_of(tx, tree.resolve(tx, _dataset_of(value)))
+            for name, value in document["inputs"].items()
+        }
+    aliases = enabled_rules().aliases
+    steps = document["steps"]
+    for index, step in enumerate(steps):
+        at = f"{pointer}/steps/{index}"
+        source = lines[step["input"]]
+        posted_step = posted[index]
+        match step["op"]:
+            case "rank" | "growth":
+                _check_periods(step, source, at=at)
+            case "aggregate":
+                _check_aggregate(runtime, step, posted_step, source, at=at, aliases=aliases)
+            case "share":
+                _check_share(step, posted_step, lines, at=at, restored=restored)
+            case "compare":
+                if source.keys != lines[step["of"]].keys:
+                    raise ProblemError(
+                        "role_ambiguous",
+                        detail=(
+                            f"{step['input']} has the key columns {_listed(source.keys)} and "
+                            f"{step['of']} has {_listed(lines[step['of']].keys)}. A compare "
+                            "matches sides with the same key columns."
+                        ),
+                        pointer=f"{at}/of",
+                    )
+            case "join":
+                for side in (step["input"], step["of"]):
+                    _check_column(step["by"], lines[side], name=side, pointer=f"{at}/by")
+            case "filter":
+                column = step["where"]["column"]
+                if column not in (PERIOD, VALUE):
+                    _check_column(column, source, name=step["input"], pointer=f"{at}/where/column")
+        lines[step["as"]] = line_rules.step_lines(step, lines)
+    _check_tree(steps, pointer=pointer)
+
+
+def _check_periods(step: Mapping[str, Any], source: Lines, *, at: str) -> None:
+    """Refuse a `growth` over a span of periods, a period counted from the latest period over
+    one, and a `growth` whose `from` is not before its `to`."""
+    if source.kind == "span" and (step["op"] == "growth" or line_rules.relative_periods(step)):
+        raise ProblemError(
+            "derived_input_unusable",
+            detail=(
+                f"{step['input']} labels each line with one span of periods, so a "
+                f"{step['op']} over it has no period to read."
+            ),
+            pointer=f"{at}/input",
+        )
+    if step["op"] != "growth":
+        return
+    start, end = step["period"].get("from"), step["period"]["to"]
+    if isinstance(start, int) and isinstance(end, int):
+        ordered = start < end
+    else:
+        first, last = line_rules.offset(start), line_rules.offset(end)
+        ordered = first is None or last is None or first < last
+    if not ordered:
+        raise _invalid("A growth's from comes before its to.", pointer=f"{at}/period")
+
+
+def _check_aggregate(
+    runtime: DatasetsRuntime,
+    step: Mapping[str, Any],
+    posted: Any,
+    source: Lines,
+    *,
+    at: str,
+    aliases: Mapping[str, str],
+) -> None:
+    """Refuse an `aggregate` by a column its input lacks, and a roll-up by level the module
+    docstring's step 5 rules out."""
+    for item in step["by"]:
+        word = item["role"] if line_rules.is_level(item) else item
+        item_at = _by_pointer(posted, word, at=at, aliases=aliases)
+        if word != PERIOD:
+            _check_column(word, source, name=step["input"], pointer=item_at)
+        if not line_rules.is_level(item):
+            continue
+        if not source.base:
+            raise ProblemError(
+                "rollup_not_summable",
+                detail=(
+                    f"{step['input']} is no base dataset's frame, so its codes cannot be "
+                    "rolled up by level. Aggregate by level directly over an input that is a "
+                    "base dataset."
+                ),
+                pointer=item_at,
+            )
+        with runtime.request_scope():
+            allowed = level_axes(runtime.definition_deps().code_index.declarations)
+        if word not in allowed:
+            raise ProblemError(
+                "rollup_not_summable",
+                detail=(
+                    f"{item['role']} has no code hierarchy whose codes add up to their "
+                    f"ancestors. Roles that roll up by level: {', '.join(sorted(allowed))}."
+                ),
+                pointer=item_at,
+            )
+        if step["operation"] != "sum":
+            raise ProblemError(
+                "rollup_not_summable",
+                detail="A role at a level rolls its codes up by sum alone.",
+                pointer=f"{at}/operation",
+            )
+
+
+def _check_share(
+    step: dict[str, Any],
+    posted: Any,
+    lines: Mapping[str, Lines],
+    *,
+    at: str,
+    restored: bool,
+) -> None:
+    """Refuse a `share` by a column its input lacks, and state its `match`."""
+    by = step.get("by")
+    if by is not None and by not in lines[step["input"]].names:
+        raise ProblemError(
+            "share_of_key_unknown",
+            detail=(
+                f"{step['input']} has no column {by}. Its columns: "
+                f"{_listed(lines[step['input']].names)}."
+            ),
+            pointer=f"{at}/by",
+        )
+    match = line_rules.share_match(step, lines)
+    stated = posted.get("match") if isinstance(posted, dict) else None
+    if (stated is not None or restored) and stated != match:
+        expected = "no match" if match is None else f"match {match!r}"
+        raise _invalid(f"This share states {expected}.", pointer=f"{at}/match")
+    if match is not None:
+        step["match"] = match
+
+
+def _check_column(word: str, lines: Lines, *, name: str, pointer: str) -> None:
+    if word not in lines.names:
+        raise ProblemError(
+            "role_ambiguous",
+            detail=f"{name} has no column {word}. Its columns: {_listed(lines.names)}.",
+            pointer=pointer,
+        )
+
+
+def _check_tree(steps: Sequence[Mapping[str, Any]], *, pointer: str) -> None:
+    """Refuse a step no later step reads other than the last, and a tree that expands past
+    `max_nodes` analysis nodes."""
+    read = {name for step in steps for name in (step["input"], step.get("of")) if name}
+    for index, step in enumerate(steps[:-1]):
+        if step["as"] not in read:
+            raise _invalid(
+                f"No later step reads {step['as']}. Every step but the last is read.",
+                pointer=f"{pointer}/steps/{index}",
+            )
+    if (nodes := line_rules.expanded_nodes(steps)) > DEFAULT_MAX_NODES:
+        raise _invalid(
+            f"The steps expand to {nodes} analysis nodes, a step read twice counted twice, "
+            f"and a derive expands to at most {DEFAULT_MAX_NODES}.",
+            pointer=f"{pointer}/steps",
+        )
+
+
+def _by_pointer(posted: Any, word: str, *, at: str, aliases: Mapping[str, str]) -> str:
+    """The pointer to the posted `by` item of an `aggregate` that names `word`."""
+    by = posted.get("by") if isinstance(posted, dict) else None
+    if not isinstance(by, list):
+        return f"{at}/by"
+    for position, item in enumerate(by):
+        named = item.get("role") if isinstance(item, dict) else item
+        if isinstance(named, str) and column_name(named, aliases) == word:
+            return f"{at}/by/{position}"
+    return f"{at}/by"
+
+
+def _dataset_of(value: Any) -> str:
+    """The dataset id an input names."""
+    return value if isinstance(value, str) else value["dataset"]
+
+
+def _listed(words: frozenset[str]) -> str:
+    return ", ".join(sorted(words)) or "none"
+
+
+def _promote(runtime: DatasetsRuntime, tree: _Tree) -> None:
+    """Register each dataset of the tree known only by a definition row."""
+    for dataset_id in tree.defined:
+        promote_definition(runtime.store, dataset_id)
+
+
+def _invalid(detail: str, *, pointer: str) -> ProblemError:
+    return ProblemError("request_invalid", detail=detail, pointer=pointer)
+
+
+__all__ = ["check_restored", "derive_definition"]

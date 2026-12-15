@@ -5,7 +5,8 @@ from __future__ import annotations
 
 import json
 from collections.abc import Iterator, Mapping, Sequence
-from contextlib import contextmanager
+from contextlib import contextmanager, nullcontext
+from datetime import UTC, datetime
 from types import SimpleNamespace
 from typing import Any, cast
 
@@ -26,6 +27,9 @@ def stored_definition(document: Mapping[str, Any]) -> StoredDefinition:
         identity_digest="sha256:test",
         identity_version=str(document["identity_version"]),
     )
+
+
+_CREATED = datetime(2026, 1, 1, tzinfo=UTC)
 
 
 class _Transaction:
@@ -63,9 +67,24 @@ class _Transaction:
             if new_id is None:
                 return None
             return {"old_id": key, "new_id": new_id, "kind": "spec_v1", "support": "single"}
-        if any(
-            f"FROM datasets.{table}" in sql for table in ("v2_dataset", "v2_version", "withdrawal")
-        ):
+        if "FROM datasets.v2_dataset" in sql:
+            # A registered identity version 2 dataset has its dataset row, with no version built.
+            found = self._store.stored.get(key)
+            if found is None or found.identity_version != "2":
+                return None
+            return {
+                "dataset_id": key,
+                "identity_version": "2",
+                "latest_version": None,
+                "head_release_read_at": None,
+                "head_read_at": None,
+                "checked_at": None,
+                "last_used_at": _CREATED,
+                "stale_at": None,
+                "created_at": _CREATED,
+                "head_sources_read_at": None,
+            }
+        if any(f"FROM datasets.{table}" in sql for table in ("v2_version", "withdrawal")):
             # No dataset has a version built.
             return None
         if "FROM datasets.memo" in sql:
@@ -137,9 +156,9 @@ class StoredDatasets:
         yield _Transaction(self)
 
     def runtime(self) -> Any:
-        """A stand-in for the Datasets runtime, with this store as its only member route 7
-        reads."""
-        return SimpleNamespace(store=self)
+        """A stand-in for the Datasets runtime: this store, the member route 7 reads, and the
+        request scope route 6 reads the serving release under."""
+        return SimpleNamespace(store=self, request_scope=nullcontext)
 
 
 class FailingLLM:
