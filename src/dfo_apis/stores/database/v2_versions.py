@@ -1,10 +1,10 @@
 """Rows of the v2 dataset, version and retention tables (`1002_v2_versions.sql`).
 
 Every function runs inside a caller's `Transaction`, so one publication transaction can
-insert a version, record its sources and move `latest_version` together. The functions contain
-no rule beyond what the SQL states: a version row is written once, `latest_version` moves only
+insert a version, record its sources and move `latest_version` together. The functions apply
+only the rules the SQL states: a version row is written once, `latest_version` moves only
 to a version built under a release read no earlier and, under one release, read its sources
-later, a holder has one live hold on a version, and a
+later, a holder has one live `hold` on a version, and a
 withdrawal is kept for good. Timestamps the functions write come from the database clock.
 """
 
@@ -287,8 +287,8 @@ def _version(row: Mapping[str, object]) -> Version:
 def insert_hold(
     tx: Transaction, *, version_id: str, holder_kind: HolderKind, holder_id: str
 ) -> bool:
-    """Place a live hold on the version. Return whether this call placed it. A second call
-    for the same holder and version leaves the one live hold."""
+    """Place a live `hold` on the version. Return whether this call placed it. A second call
+    for the same holder and version leaves the one live `hold`."""
     row = tx.fetch_one(
         "INSERT INTO datasets.hold (version_id, holder_kind, holder_id) VALUES (%s, %s, %s) "
         "ON CONFLICT (version_id, holder_kind, holder_id) WHERE released_at IS NULL "
@@ -301,7 +301,7 @@ def insert_hold(
 def release_hold(
     tx: Transaction, *, version_id: str, holder_kind: HolderKind, holder_id: str
 ) -> bool:
-    """End the holder's live hold on the version. Return whether there was one."""
+    """End the holder's live `hold` on the version. Return whether there was one."""
     row = tx.fetch_one(
         "UPDATE datasets.hold SET released_at = now() "
         "WHERE version_id = %s AND holder_kind = %s AND holder_id = %s "
@@ -312,7 +312,7 @@ def release_hold(
 
 
 def live_holds(tx: Transaction, version_id: str) -> list[Hold]:
-    """The version's live holds, oldest first."""
+    """The version's live `hold` rows, oldest first."""
     rows = tx.fetch_all(
         f"SELECT {_HOLD_COLUMNS} FROM datasets.hold "
         "WHERE version_id = %s AND released_at IS NULL ORDER BY created_at, id",
