@@ -5,8 +5,11 @@ and when eval-request.yml dispatches it for the `run-eval` label. A push or a la
 event never starts it: a run that skipped its jobs would replace the failed check on a
 commit with a skipped one, which GitHub counts as satisfied; ci.yml records the same
 hazard. The eval is advisory: the verdict job fails only when the eval could not judge
-the PR, and the comment job posts the report as one sticky PR comment. The verdict's
-combining step and the comment job's shell steps run here under bash, with `gh` stubbed.
+the PR, and the comment job posts the report as one sticky PR comment. A run that judged
+the PR records it as an `eval-judged-<scope>-<head>-<base>` artifact, and a later run for
+the same head and base at a scope that record covers skips the eval. The verdict's
+combining step, the judgement lookup and the comment job's shell steps run here under
+bash, with `gh` stubbed.
 """
 
 import json
@@ -29,6 +32,8 @@ _NOT_FORK = "github.event.pull_request.head.repo.fork != true"
 # Every job skips on a draft; a dispatched run has no pull_request payload.
 _NOT_DRAFT = "github.event.pull_request.draft != true"
 _PR_NUMBER = "github.event.pull_request.number || inputs.pr"
+# A run that found an earlier judgement of the same head and base skips these jobs.
+_NOT_JUDGED = "needs.changes.outputs.judged != 'true'"
 
 
 def _clauses(condition: str) -> set[str]:
@@ -36,11 +41,13 @@ def _clauses(condition: str) -> set[str]:
     return {clause.strip() for clause in condition.split("&&")}
 
 
-def test_neither_a_push_nor_a_label_starts_the_gate():
+def test_a_push_to_a_main_pr_starts_the_gate_and_a_label_does_not():
     pull_request = set(_TRIGGERS["pull_request"]["types"])
 
     assert set(_TRIGGERS) == {"pull_request", "workflow_dispatch"}
-    assert {"synchronize", "labeled", "edited"}.isdisjoint(pull_request)
+    assert _TRIGGERS["pull_request"]["branches"] == ["main"]
+    assert "synchronize" in pull_request
+    assert {"labeled", "edited"}.isdisjoint(pull_request)
     assert "ready_for_review" in pull_request
     pr_input = _TRIGGERS["workflow_dispatch"]["inputs"]["pr"]
     assert pr_input["required"] is True and pr_input["type"] == "number"
@@ -292,9 +299,21 @@ def test_one_changes_job_gates_a_matrix_of_shards_that_do_not_cancel_each_other(
     run = jobs["run"]
 
     assert _clauses(jobs["changes"]["if"]) == {_NOT_DRAFT, _NOT_FORK}
-    assert set(jobs["changes"]["outputs"]) == {"eval", "merge", "shards"}
+    assert set(jobs["changes"]["outputs"]) == {
+        "eval",
+        "merge",
+        "base",
+        "judged",
+        "judged_run",
+        "shards",
+    }
     assert run["needs"] == "changes"
-    assert _clauses(run["if"]) == {"needs.changes.outputs.eval == 'true'", _NOT_DRAFT, _NOT_FORK}
+    assert _clauses(run["if"]) == {
+        "needs.changes.outputs.eval == 'true'",
+        _NOT_JUDGED,
+        _NOT_DRAFT,
+        _NOT_FORK,
+    }
     assert run["strategy"]["fail-fast"] is False
     assert run["strategy"]["matrix"]["shard"] == "${{ fromJSON(needs.changes.outputs.shards) }}"
     assert "matrix.shard" in run["name"]
@@ -356,7 +375,12 @@ def _combine(tmp_path: Path, codes: list[str | None]) -> tuple[int, str]:
         (shards / f"eval-gate-{index}").mkdir(parents=True)
         if code is not None:
             (shards / f"eval-gate-{index}" / "code").write_text(f"{code}\n")
-    env = {**os.environ, "EVAL_SHARDS": str(len(codes)), "SHARDS_DIR": str(shards)}
+    env = {
+        **os.environ,
+        "EVAL_SHARDS": str(len(codes)),
+        "SHARDS_DIR": str(shards),
+        "GITHUB_OUTPUT": str(tmp_path / "output"),
+    }
     done = subprocess.run(
         ["bash", "-c", step["run"]], env=env, capture_output=True, text=True, check=False
     )
@@ -423,6 +447,7 @@ def test_the_report_job_runs_after_a_failed_shard_but_not_after_a_cancel():
     assert _clauses(report["if"]) == {
         "!cancelled()",
         "needs.changes.outputs.eval == 'true'",
+        _NOT_JUDGED,
         _NOT_DRAFT,
         _NOT_FORK,
     }
@@ -452,7 +477,7 @@ def test_the_comment_job_writes_comments_and_runs_no_pr_code():
     comment = _WORKFLOW["jobs"]["comment"]
 
     assert set(comment["needs"]) == {"changes", "report", "verdict"}
-    assert _clauses(comment["if"]) == {"!cancelled()", _NOT_DRAFT, _NOT_FORK}
+    assert _clauses(comment["if"]) == {"!cancelled()", _NOT_JUDGED, _NOT_DRAFT, _NOT_FORK}
     assert comment["permissions"] == {"pull-requests": "write"}
     uses = [str(step["uses"]) for step in comment["steps"] if "uses" in step]
     assert uses and all(use.startswith("actions/download-artifact") for use in uses)
@@ -606,3 +631,152 @@ def test_a_failed_change_check_posts_did_not_complete(tmp_path):
     assert "change detection failed, often a stale merge ref" in body
     assert "add the run-eval label again" in body
     assert "skipped" not in body
+
+
+@pytest.mark.parametrize(
+    ("codes", "code"),
+    [(["0", "0"], "0"), (["0", "1"], "1"), (["1", "3"], "3"), (["0", None], None)],
+    ids=["judged clean", "judged a regression", "infra", "missing code"],
+)
+def test_only_a_run_that_judged_records_its_judgement(tmp_path, codes, code):
+    """The record steps run on the combined code 0 or 1, which the combining step
+    outputs; a shard that wrote no code leaves no combined code."""
+    _combine(tmp_path, codes)
+    output = tmp_path / "output"
+    lines = output.read_text().splitlines() if output.exists() else []
+    write, upload = (s for s in _steps("verdict") if "judgement record" in s["name"])
+
+    assert lines == ([] if code is None else [f"code={code}"])
+    on_judged = "steps.combine.outputs.code == '0' || steps.combine.outputs.code == '1'"
+    assert write["if"] == upload["if"] == on_judged
+    assert upload["with"]["name"] == (
+        "eval-judged-${{ env.EVAL_SCOPE }}-"
+        "${{ github.event.pull_request.head.sha || github.sha }}-"
+        "${{ needs.changes.outputs.base }}"
+    )
+    assert upload["with"]["retention-days"] == 30
+    assert upload["with"]["overwrite"] is True
+
+
+def _lookup(
+    tmp_path: Path, scope: str, records: list[str], *, force: str = "false"
+) -> tuple[dict[str, str], list[str]]:
+    """Run the changes job's judgement lookup with ``records`` (artifact names) on file;
+    return its outputs and the ``gh`` calls."""
+    step = next(s for s in _steps("changes") if s.get("id") == "judged")
+    bin_dir = tmp_path / "bin"
+    bin_dir.mkdir()
+    log = tmp_path / "gh.log"
+    names = " ".join(records)
+    # Prints the run id 42 for an artifact on file, and nothing otherwise, as the
+    # lookup's --jq filter does.
+    (bin_dir / "gh").write_text(
+        "#!/bin/bash\n"
+        f'echo "$*" >> "{log}"\n'
+        'name="${2#*name=}"\n'
+        f'for record in {names}; do [ "$record" = "$name" ] && echo 42; done\n'
+        "exit 0\n"
+    )
+    (bin_dir / "gh").chmod(0o755)
+    output = tmp_path / "output"
+    env = {
+        **os.environ,
+        "PATH": f"{bin_dir}{os.pathsep}{os.environ['PATH']}",
+        "EVAL_SCOPE": scope,
+        "FORCE": force,
+        "REPO": "o/r",
+        "HEAD_SHA": "h1",
+        "BASE_SHA": "b1",
+        "GITHUB_SERVER_URL": "https://github.com",
+        "GITHUB_OUTPUT": str(output),
+        "GITHUB_STEP_SUMMARY": str(tmp_path / "summary"),
+    }
+    done = subprocess.run(
+        ["bash", "-c", step["run"]], env=env, capture_output=True, text=True, check=False
+    )
+    assert done.returncode == 0, done.stderr
+    outputs = dict(line.split("=", 1) for line in output.read_text().splitlines())
+    return outputs, log.read_text().splitlines() if log.exists() else []
+
+
+@pytest.mark.parametrize(
+    ("scope", "records", "judged"),
+    [
+        ("core", ["eval-judged-core-h1-b1"], True),
+        ("core", ["eval-judged-full-h1-b1"], True),
+        ("full", ["eval-judged-full-h1-b1"], True),
+        ("full", ["eval-judged-core-h1-b1"], False),
+        ("core", ["eval-judged-core-h1-b2", "eval-judged-full-h2-b1"], False),
+        ("core", [], False),
+    ],
+    ids=[
+        "core accepts core",
+        "core accepts full",
+        "full accepts full",
+        "full rejects core",
+        "another head or base",
+        "no record",
+    ],
+)
+def test_a_run_skips_when_a_record_covers_its_head_base_and_scope(tmp_path, scope, records, judged):
+    outputs, calls = _lookup(tmp_path, scope, records)
+
+    assert outputs["judged"] == ("true" if judged else "false")
+    if judged:
+        assert outputs["run"] == "https://github.com/o/r/actions/runs/42"
+        assert "https://github.com/o/r/actions/runs/42" in (tmp_path / "summary").read_text()
+    assert all(call.startswith("api repos/o/r/actions/artifacts?name=") for call in calls)
+
+
+def test_force_runs_the_eval_without_looking_for_a_record(tmp_path):
+    force = _TRIGGERS["workflow_dispatch"]["inputs"]["force"]
+    step = next(s for s in _steps("changes") if s.get("id") == "judged")
+
+    outputs, calls = _lookup(tmp_path, "core", ["eval-judged-core-h1-b1"], force="true")
+
+    assert force["type"] == "boolean" and force["default"] is False
+    assert step["env"]["FORCE"] == "${{ inputs.force || false }}"
+    assert outputs == {"judged": "false"}
+    assert calls == []
+
+
+def test_only_the_changes_job_may_read_artifacts():
+    jobs = _WORKFLOW["jobs"]
+    readers = [name for name, job in jobs.items() if "actions" in (job.get("permissions") or {})]
+
+    assert readers == ["changes"]
+    assert jobs["changes"]["permissions"]["actions"] == "read"
+    step = next(s for s in _steps("changes") if s.get("id") == "judged")
+    assert step["if"] == "steps.filter.outputs.eval == 'true'"
+    assert step["env"]["BASE_SHA"] == "${{ steps.merge.outputs.base }}"
+
+
+def _check_jobs(tmp_path: Path, **env: str) -> tuple[subprocess.CompletedProcess, str]:
+    step = next(s for s in _steps("verdict") if s.get("id") == "jobs")
+    output = tmp_path / "output"
+    full = {**os.environ, "GITHUB_OUTPUT": str(output), "CHANGES": "success", **env}
+    done = subprocess.run(
+        ["bash", "-c", step["run"]], env=full, capture_output=True, text=True, check=False
+    )
+    return done, output.read_text() if output.exists() else ""
+
+
+def test_a_judged_head_passes_the_verdict_with_a_notice_naming_the_earlier_run(tmp_path):
+    step = next(s for s in _steps("verdict") if s.get("id") == "jobs")
+    assert step["env"]["JUDGED"] == "${{ needs.changes.outputs.judged }}"
+    assert step["env"]["JUDGED_RUN"] == "${{ needs.changes.outputs.judged_run }}"
+
+    done, output = _check_jobs(
+        tmp_path, EVAL="true", JUDGED="true", JUDGED_RUN="https://run/1", RUN="skipped"
+    )
+
+    assert done.returncode == 0, done.stdout
+    assert output == "eval=false\n"
+    assert "::notice::https://run/1 already judged this head on this base" in done.stdout
+
+
+def test_a_skipped_run_job_still_fails_the_verdict_when_nothing_judged(tmp_path):
+    done, _ = _check_jobs(tmp_path, EVAL="true", JUDGED="false", RUN="skipped")
+
+    assert done.returncode == 1
+    assert "::error::An eval run shard ended with skipped" in done.stdout

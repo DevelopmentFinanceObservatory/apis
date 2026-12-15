@@ -7,12 +7,84 @@ from collections.abc import Collection, Mapping, Sequence
 from types import MappingProxyType
 from typing import TYPE_CHECKING, cast
 
-from code_index.shared import get_index
-from dfo_platform import Cause
-from dfo_platform.roles import FlowFamily
-from search.engine.asked import QuestionInputs, part_asked
-from search.engine.closest_match import spec_closest_match_fact, substituted_readings_fact
-from search.engine.departures import (
+from dfo_apis.search.models.doors.outcomes import (
+    AmbiguousEntityGroup,
+    AmbiguousSourceGroup,
+    CandidateSet,
+    NoData,
+    NoDataDenominator,
+    NoDataOption,
+    UnitAlternative,
+)
+from dfo_apis.search.models.doors.request import (
+    Operation,
+    ParsedPart,
+    PartOrigin,
+)
+from dfo_apis.search.models.doors.response import (
+    CandidatesPart,
+    DefinitePart,
+    EntityRefs,
+    NoDataPart,
+    Unsupported,
+    UnsupportedPart,
+)
+from dfo_apis.search.models.parts.asked import (
+    AskedExclusion,
+    PartAsked,
+)
+from dfo_apis.search.models.parts.assumption import (
+    Assumption,
+)
+from dfo_apis.search.models.parts.departure import (
+    UNIT_REF,
+    Departure,
+)
+from dfo_apis.search.models.parts.envelope import (
+    Timing,
+    Warning,
+)
+from dfo_apis.search.models.parts.warning_codes import ELECTED_SHAPE_NO_DATA
+from dfo_apis.search.models.spec.scope import (
+    PartScope,
+)
+from dfo_apis.search.models.spec.trace import (
+    ResolvedQualifier,
+)
+from dfo_apis.search.models.terms.vocab import (
+    UNRESOLVED_NO_DATA_REASONS,
+    DepartureCode,
+    EntityRoleKey,
+    NoDataGate,
+    NoDataReason,
+    Ordering,
+)
+from dfo_apis.search.reading.matches.qualifier_lookup import normalize
+from dfo_apis.search.render.facts.departure_fact import DepartureFact, ordered_facts
+from dfo_apis.search.render.heading import (
+    HeadingPlan,
+    declared_axis_names,
+    heading_for,
+    sibling_how_properties,
+)
+from dfo_apis.search.render.parts.assumptions import (
+    NameCorrection,
+    assumptions_for,
+    common_assumptions,
+)
+from dfo_apis.search.render.parts.candidates import candidate_differences, candidates_sentence_plan
+from dfo_apis.search.render.parts.departures import departures_from_facts
+from dfo_apis.search.render.parts.no_data import (
+    ScopeSources,
+    UnlistedPopulation,
+    alternate_preserves_bound_role,
+    no_data_message,
+    no_data_sentence_plan,
+)
+from dfo_apis.search.render.plan import render_sentence_plan
+from dfo_apis.search.render.tokens import plan_words, sentence_from_plan
+from dfo_apis.search.retrieval.graph_reads.skills import match_spec_skills
+from dfo_apis.search.retrieval.units.departures import (
     NO_ENTITY_WORDS,
     member_unavailable_fact,
     merged_entity_facts,
@@ -22,74 +94,28 @@ from search.engine.departures import (
     stated_facts,
     without_request_words,
 )
-from search.engine.qualifier_match import _normalize
-from search.engine.region.codes import ELECTED_SHAPE_NO_DATA
-from search.engine.skills import match_spec_skills
-from search.heading.departure_fact import DepartureFact, ordered_facts
-from search.models import (
-    _UNRESOLVED_NO_DATA_REASONS,
-    UNIT_REF,
-    AmbiguousEntityGroup,
-    AmbiguousSourceGroup,
-    AskedExclusion,
-    Assumption,
-    CandidateSet,
-    CandidatesPart,
-    DefinitePart,
-    Departure,
-    DepartureCode,
-    EntityRefs,
-    EntityRoleKey,
-    NoData,
-    NoDataDenominator,
-    NoDataGate,
-    NoDataOption,
-    NoDataPart,
-    NoDataReason,
-    Operation,
-    Ordering,
-    ParsedPart,
-    PartAsked,
-    PartOrigin,
-    PartScope,
-    ResolvedQualifier,
+from dfo_apis.search.scope.axes.basis import offers_basis_of, with_deflation_basis
+from dfo_apis.search.scope.composite import composite_exclusions
+from dfo_data_tools.indexes.code_index.model.shared import get_index
+from dfo_data_tools.indexes.skills_index.types import SkillsIndex
+from dfo_data_tools.platform.vocabulary.roles import (
+    FlowFamily,
     RoleAxis,
-    Timing,
-    UnitAlternative,
-    Unsupported,
-    UnsupportedPart,
-    Warning,
 )
-from search.render.assumptions import NameCorrection, assumptions_for, common_assumptions
-from search.render.candidates import candidate_differences, candidates_sentence_plan
-from search.render.departures import departures_from_facts
-from search.render.heading import (
-    HeadingPlan,
-    declared_axis_names,
-    heading_for,
-    sibling_how_properties,
-)
-from search.render.no_data import (
-    ScopeSources,
-    UnlistedPopulation,
-    alternate_preserves_bound_role,
-    no_data_message,
-    no_data_sentence_plan,
-)
-from search.render.plan import render_sentence_plan
-from search.render.tokens import plan_words, sentence_from_plan
-from search.scope.basis import offers_basis_of, with_deflation_basis
-from search.scope.composite import composite_exclusions
-from skills_index import SkillsIndex
+from dfo_data_tools.platform.wire.problem import Cause
+from search.engine.asked import QuestionInputs, part_asked
+from search.engine.closest_match import spec_closest_match_fact, substituted_readings_fact
 
 if TYPE_CHECKING:
-    from search.engine.region.result import RegionResult
-    from search.engine.source_code import SourceCodeRefusal
-    from search.models import (  # Circular at runtime. Safe under TYPE_CHECKING.
-        GraphRef,
+    from dfo_apis.search.binding.source_code import SourceCodeRefusal
+    from dfo_apis.search.models.spec.spec import (  # Circular at runtime. Safe under TYPE_CHECKING.
         NearestRealSpec,
         Spec,
     )
+    from dfo_apis.search.models.terms.grammar import (  # Circular at runtime. Safe under TYPE_CHECKING.
+        GraphRef,
+    )
+    from search.engine.region.result import RegionResult
 
 # Part-scoped warning for omitted observations in a candidates part.
 OBSERVATIONS_OMITTED = "observations_omitted"
@@ -261,7 +287,7 @@ def unapplied_qualifier_warnings(
     return [
         warning
         for warning, phrase in zip(qualifier_warnings, phrases, strict=True)
-        if _normalize(phrase) not in admitted
+        if normalize(phrase) not in admitted
     ]
 
 
@@ -709,7 +735,7 @@ def build_no_data_part(
         ],
         operations=operations,
     )
-    if reason in _UNRESOLVED_NO_DATA_REASONS:
+    if reason in UNRESOLVED_NO_DATA_REASONS:
         # The request was never read into the graph, so no check ran to leave anything
         # out. Only what Search itself does not do departs, and no source limited it.
         facts = tuple(fact for fact in facts if fact.code in _SEARCH_DEPARTURE_CODES)

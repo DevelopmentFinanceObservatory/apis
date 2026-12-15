@@ -10,6 +10,7 @@ import pytest
 import yaml
 from pydantic import ValidationError
 
+from dfo_apis.search.models.terms.vocab import StatusLiteral
 from search.eval.cases import (
     CHECK_NAMES,
     CandidatesExpect,
@@ -30,7 +31,6 @@ from search.eval.cases import (
     unconfirmed_paths,
     validate_case,
 )
-from search.models import StatusLiteral
 
 FAMILIES = {
     "crs.yaml": """

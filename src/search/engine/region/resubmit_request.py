@@ -3,71 +3,46 @@
 from __future__ import annotations
 
 import logging
-from collections.abc import Callable, Iterable, Mapping, Sequence
+from collections.abc import Callable, Generator, Iterable, Mapping, Sequence
 from concurrent.futures import ThreadPoolExecutor
-from contextlib import AbstractContextManager
+from contextlib import AbstractContextManager, contextmanager
 
-from code_index.composites import DECLARED_COMPOSITES
-from code_index.members import pinned_refs
-from code_index.query import CodeIndex
-from code_index.shared import get_index
-from code_index.types import ANY_DATASET
-from dfo_platform.executor import submit_with_context
-from dfo_platform.roles import role_key_axis
-from entity_resolution import shared_membership_policy
-from entity_resolution.membership import Membership, MembershipPolicy, UnknownMembership
-from entity_resolution.regions import replacing_group_id
-from entity_resolution.shared import shared_memberships
-from materialise import facet_axis_value
-from origin_catalogue import (
-    UnitEmptied,
-    scoped_reads,
-    unit_emptied_record,
-    unit_held_reads,
-)
-from search.engine.axis import classify_axis
-from search.engine.clients.graph import EngineGraphClient, SubjectsCoverage
-from search.engine.config import settings
-from search.engine.degraded_reads import fail_open_reads, note_lost_read
-from search.engine.errors import EngineInputError, GraphInfraError
-from search.engine.extract import DateRequest
-from search.engine.named_group import NamedGroup
-from search.engine.place import expand_places
-from search.engine.region.facets import (
-    _facet_source_dcid,
-    binding_admits_value,
-    identity_unit_hold,
-    unit_binding_unheld,
-)
-from search.engine.region.grounding import (
-    reject_reversed_window,
-    requested_window_from_date_request,
-)
-from search.engine.region.refs import provenance_labels
-from search.engine.region.result import FacetAxisFilter
-from search.engine.region.whole_totals import containing_reading, with_containing_total
-from search.engine.retrieval.bound_values import identity_dataset
-from search.engine.retrieval.facts import read_constraints
-from search.engine.retrieval.whole_reading import (
+from dfo_apis.search.binding.whole_reading import (
     plain_whole_set,
     total_label,
     whole_groups_over_identity,
 )
-from search.engine.source_scope import read_provenances
-from search.engine.unit.refs import expressible as _unit_request_expressible
-from search.engine.unit.refs import satisfies as _unit_request_satisfies
-from search.models import (
+from dfo_apis.search.families.axis import classify_axis
+from dfo_apis.search.families.places.named_group import NamedGroup
+from dfo_apis.search.families.places.place import expand_places
+from dfo_apis.search.families.series.facts import read_constraints
+from dfo_apis.search.families.values.measure_election import identity_dataset
+from dfo_apis.search.models.doors.request import (
+    ResubmitIdentityPayload,
+)
+from dfo_apis.search.models.parts.asked import (
     AskedSet,
-    BaseIdentity,
+)
+from dfo_apis.search.models.spec.scope import (
+    Entry,
+)
+from dfo_apis.search.models.terms.entity import (
+    EntityGroup,
+)
+from dfo_apis.search.models.terms.grammar import (
     Binding,
     BindingSet,
     BindingUnbound,
     BindingValue,
-    EntityGroup,
-    EntityRoleKey,
-    Entry,
-    FacetBasis,
     GraphRef,
+    RequestedWindow,
+    Slot,
+    SlotKey,
+    SlotValue,
+    TimeWindow,
+)
+from dfo_apis.search.models.terms.identity import (
+    BaseIdentity,
     IdentityBinding,
     IdentityBindingSet,
     IdentityBindingUnbound,
@@ -84,18 +59,66 @@ from search.models import (
     IdentityWindowAll,
     IdentityWindowLatest,
     IdentityWindowRange,
-    RequestedWindow,
-    ResubmitIdentityPayload,
-    Slot,
-    SlotKey,
-    SlotValue,
-    TimeWindow,
+)
+from dfo_apis.search.models.terms.vocab import (
+    EntityRoleKey,
+    FacetBasis,
     ValueKind,
 )
-from search.scope.provider import without_uncounted_inclusive
-from search.scope.region import without_residuals
-from search.scope.tables import PartFacts, ScopeFacts
-from series_coverage.shared import CoverageSnapshot
+from dfo_apis.search.reading.model_reads.extracted import DateRequest
+from dfo_apis.search.retrieval.clients.graph import EngineGraphClient, SubjectsCoverage
+from dfo_apis.search.retrieval.units.unit_refs import expressible as _unit_request_expressible
+from dfo_apis.search.retrieval.units.unit_refs import satisfies as _unit_request_satisfies
+from dfo_apis.search.runtime.config import settings
+from dfo_apis.search.runtime.degraded_reads import (
+    fail_open_reads,
+    note_degraded_read,
+    note_lost_read,
+)
+from dfo_apis.search.runtime.errors import EngineInputError, GraphInfraError, graph_read_cut
+from dfo_apis.search.scope.axes.provider import without_uncounted_inclusive
+from dfo_apis.search.scope.axes.region import without_residuals
+from dfo_apis.search.scope.sources import read_provenances
+from dfo_apis.search.scope.tables import PartFacts, ScopeFacts
+from dfo_data_tools.datacommons.graph.errors import GraphDeadlineExceededError
+from dfo_data_tools.indexes.binding.catalogue import (
+    UnitEmptied,
+    scoped_reads,
+    unit_emptied_record,
+    unit_held_reads,
+)
+from dfo_data_tools.indexes.code_index.model.composites import DECLARED_COMPOSITES
+from dfo_data_tools.indexes.code_index.model.query import CodeIndex
+from dfo_data_tools.indexes.code_index.model.shared import get_index
+from dfo_data_tools.indexes.code_index.model.types import ANY_DATASET
+from dfo_data_tools.indexes.code_index.views.members import pinned_refs
+from dfo_data_tools.indexes.entity_resolution.pack.membership import (
+    Membership,
+    MembershipPolicy,
+    UnknownMembership,
+)
+from dfo_data_tools.indexes.entity_resolution.pack.regions import replacing_group_id
+from dfo_data_tools.indexes.entity_resolution.shared import (
+    shared_membership_policy,
+    shared_memberships,
+)
+from dfo_data_tools.indexes.series_coverage.shared import CoverageSnapshot
+from dfo_data_tools.materialise.facets.facets import facet_axis_value
+from dfo_data_tools.platform.runtime.executor import submit_with_context
+from dfo_data_tools.platform.vocabulary.roles import role_key_axis
+from search.engine.region.facets import (
+    _facet_source_dcid,
+    binding_admits_value,
+    identity_unit_hold,
+    unit_binding_unheld,
+)
+from search.engine.region.grounding import (
+    reject_reversed_window,
+    requested_window_from_date_request,
+)
+from search.engine.region.refs import provenance_labels
+from search.engine.region.result import FacetAxisFilter
+from search.engine.region.whole_totals import containing_reading, with_containing_total
 
 logger = logging.getLogger(__name__)
 
@@ -185,7 +208,7 @@ def _requested_window_from_identity(window: IdentityWindow) -> RequestedWindow |
 def _source_dcids_from_facets_provenance(
     facets: dict[str, IdentityFacetBinding] | None,
 ) -> list[str]:
-    """Return the posted `facets.provenance` refs (`code_index.members.pinned_refs`), the
+    """Return the posted `facets.provenance` refs (`dfo_data_tools.indexes.code_index.views.members.pinned_refs`), the
     one source of a resubmit's provenance pin. `[]` when provenance is unbound."""
     binding = (facets or {}).get("provenance")
     if binding is None:
@@ -197,11 +220,11 @@ def pinned_provenance_scope(
     facets: dict[str, IdentityFacetBinding] | None, *, code_index: CodeIndex
 ) -> AbstractContextManager[object]:
     """Bind the request's catalogue narrowed to the provenances the posted
-    `facets.provenance` refs name under `code_index` (`source_scope.read_provenances`, every
+    `facets.provenance` refs name under `dfo_data_tools.indexes.code_index` (`source_scope.read_provenances`, every
     member provenance of a dataset's id and a member's id alone;
-    `origin_catalogue.scoped_reads`), so a pinned source is admitted before DFO precedence and a base pin serves at a place where a DFO table also contains data. Binds nothing when
+    `dfo_data_tools.indexes.binding.catalogue.scoped_reads`), so a pinned source is admitted before DFO precedence and a base pin serves at a place where a DFO table also contains data. Binds nothing when
     provenance is unbound, or binds a declared composite, whose reads are those of the
-    identity its option was set on (`code_index.composites.table_identity`), which pins no
+    identity its option was set on (`dfo_data_tools.indexes.code_index.model.composites.table_identity`), which pins no
     provenance."""
     binding = (facets or {}).get("provenance")
     if isinstance(binding, IdentityBindingValue) and binding.ref in DECLARED_COMPOSITES:
@@ -215,7 +238,7 @@ def identity_unit_held_reads(
 ) -> AbstractContextManager[UnitEmptied | None]:
     """Bind a resubmit's reads of its elected `members` to the identity's literal unit, set
     of units or national-currency form, applied at facet admission
-    (`facets.identity_unit_hold`, `origin_catalogue.unit_held_reads`), as a Datasets mint
+    (`facets.identity_unit_hold`, `dfo_data_tools.indexes.binding.catalogue.unit_held_reads`), as a Datasets mint
     of the identity serves them: availability, window gaps, year spans and the election of
     `members` see only the bound unit's facets, and any other `StatVar` read under it, a
     related measure's among them, keeps every unit. Yields the record of the (`StatVar`,
@@ -608,6 +631,32 @@ def _registry_named_group(
     )
 
 
+def _note_confirmation_loss(
+    name: str, dcids: list[str], exc: BaseException, *, cut_members: set[str] | None = None
+) -> None:
+    logger.warning("resubmit lost %s for %s: %s", name, dcids, exc)
+    # The part memo checks for cuts before posted sets mark their regions degraded.
+    note_lost_read(name, exc)
+    if graph_read_cut(exc):
+        note_degraded_read(name)
+        if cut_members is not None:
+            cut_members.update(dcids)
+
+
+@contextmanager
+def _confirmation_read(
+    name: str, dcids: list[str], *, cut_members: set[str] | None = None
+) -> Generator[None]:
+    """Keep the optional metadata budget, but report a transport cut that drops membership."""
+    with fail_open_reads(name, budget_s=settings().fail_open_read_budget_s, about={"dcids": dcids}):
+        try:
+            yield
+        except GraphDeadlineExceededError as exc:
+            if not graph_read_cut(exc):
+                raise
+            _note_confirmation_loss(name, dcids, exc, cut_members=cut_members)
+
+
 def resubmit_named_groups(
     inp: ResubmitIdentityPayload, *, graph: EngineGraphClient, deadline: float | None
 ) -> tuple[NamedGroup, ...]:
@@ -732,21 +781,18 @@ def resubmit_named_groups(
     membership = shared_membership_policy()
     group_members = _policy_members(read_as_members, membership)
     member_dcids = [dcid for dcid in read_as_members if dcid not in group_members]
-    budget = settings().fail_open_read_budget_s
 
     def read_labels() -> dict[str, str] | None:
         if not read_as_members:
             return {}
-        with fail_open_reads(
-            "named group labels", budget_s=budget, about={"dcids": read_as_members}
-        ):
+        with _confirmation_read("named group labels", read_as_members):
             return graph.node_labels_batch(read_as_members)
         return None
 
     with ThreadPoolExecutor(max_workers=1, thread_name_prefix="group-labels") as pool:
         labels_read = submit_with_context(pool, read_labels)
         types: dict[str, str] | None = None
-        with fail_open_reads("named group types", budget_s=budget, about={"dcids": dcids}):
+        with _confirmation_read("named group types", dcids):
             types = {dcid: found[0] for dcid, found in graph.node_types_batch(dcids).items()}
         if types is not None and member_dcids:
             # The members read keeps the request's deadline: a large node's members took 1 to
@@ -757,8 +803,7 @@ def resubmit_named_groups(
                     member_dcids, graph=graph, membership=membership, deadline=deadline
                 )
             except GraphInfraError as exc:
-                logger.warning("resubmit dropped groups %s: members read failed: %s", dcids, exc)
-                note_lost_read("named group members", exc)
+                _note_confirmation_loss("named group members", member_dcids, exc)
                 return tuple(named)
         labels = labels_read.result()
     if types is None:
@@ -795,7 +840,11 @@ def resubmit_named_groups(
 
 
 def confirmed_named_sets(
-    recorded: Sequence[AskedSet], *, graph: EngineGraphClient, deadline: float | None
+    recorded: Sequence[AskedSet],
+    *,
+    graph: EngineGraphClient,
+    deadline: float | None,
+    cut_members: set[str] | None = None,
 ) -> list[AskedSet | None]:
     """Each set of a posted question record (`AskedQuestion.named_sets`) as the graph or the
     membership registry confirms it, in `recorded` order, `None` for one neither confirms.
@@ -812,7 +861,8 @@ def confirmed_named_sets(
     of its group, and a set posting neither a dcid nor a `group_id` drops. The reads run as
     `resubmit_named_groups` runs them: labels and types under the fail-open budget, members
     under the request's deadline, and a lost read drops the sets it covers. Each dropped set
-    is logged at info."""
+    is logged at info. `cut_members` collects the node ids a transport cut dropped
+    before the entry's read record starts."""
     confirmed: list[AskedSet | None] = [None] * len(recorded)
     by_ref: dict[str, list[int]] = {}
     for index, item in enumerate(recorded):
@@ -828,12 +878,11 @@ def confirmed_named_sets(
     dcids = sorted(by_ref)
     membership = shared_membership_policy()
     members = _policy_members(dcids, membership)
-    budget = settings().fail_open_read_budget_s
     labels: dict[str, str] | None = None
     types: dict[str, str] | None = None
-    with fail_open_reads("named set labels", budget_s=budget, about={"dcids": dcids}):
+    with _confirmation_read("named set labels", dcids, cut_members=cut_members):
         labels = graph.node_labels_batch(dcids)
-    with fail_open_reads("named set types", budget_s=budget, about={"dcids": dcids}):
+    with _confirmation_read("named set types", dcids, cut_members=cut_members):
         types = {dcid: found[0] for dcid, found in graph.node_types_batch(dcids).items()}
     if labels is None or types is None:
         return confirmed
@@ -841,8 +890,7 @@ def confirmed_named_sets(
         try:
             members |= _graph_members(rest, graph=graph, membership=membership, deadline=deadline)
         except GraphInfraError as exc:
-            logger.warning("resubmit dropped sets %s: members read failed: %s", rest, exc)
-            note_lost_read("named set members", exc)
+            _note_confirmation_loss("named set members", rest, exc, cut_members=cut_members)
     for dcid, indices in by_ref.items():
         for index in indices:
             item = recorded[index]

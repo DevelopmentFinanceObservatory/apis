@@ -8,7 +8,7 @@ from __future__ import annotations
 
 import re
 
-from search.engine.shape import ShapeDraft
+from dfo_apis.search.families.shape import ShapeDraft
 
 _RATE_HEAD_RE = re.compile(
     r"\b(?P<head>[a-z0-9]+)\s+(?:rates?|proportions?|percentages?|percent)\b"

@@ -52,8 +52,6 @@
   tags:
     feature: skills
     conjunction: none
-  # Known failure: search binds CRS humanitarian purpose codes 720-740, not DAC2a line 216.
-  known_failure: {issue: 650, checks: [measure, provenance]}
   expect:
     definite:
       measure: {family: dac2a.humanitarian_aid}

@@ -6,7 +6,7 @@ A weak score is stated as `retrieval_score_weak` and lowers confidence beside a 
 
 from __future__ import annotations
 
-from search.engine.config import settings
+from dfo_apis.search.runtime.config import settings
 
 
 def _representative_score_is_weak(score: float | None) -> bool:
