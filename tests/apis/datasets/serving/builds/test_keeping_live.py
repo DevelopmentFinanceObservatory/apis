@@ -437,7 +437,7 @@ def _rebuild(store: LiveDatasetStore, working: DirectoryObjects) -> dict[str, v2
             (_VERSION,),
         )
         now = v2.database_now(tx)
-        expired = v2.lock_version(tx, _VERSION)
+        expired = v2.lock_version(tx, _VERSION).row
         assert expired is not None
         assert v2.refresh_expired_version(
             tx,
@@ -497,6 +497,68 @@ def test_a_rebuild_during_the_copy_leaves_the_keep_to_recover_the_new_files(stor
     assert version.kept_at is not None
     assert sorted(copies.copied[-2:]) == sorted(f.object_name for f in rebuilt.values())
     assert _pinned_bytes(copies, version) == _FILES
+
+
+def _withdraw(store: LiveDatasetStore) -> None:
+    with store.transaction() as tx:
+        v2.insert_withdrawal(tx, version_id=_VERSION, withdrawn_by="ops", reason="takedown")
+
+
+def test_a_withdrawal_during_the_copy_leaves_the_keep_unrecorded(
+    store, working, copies, monkeypatch
+):
+    _publish(store, working)
+    copy = copies.copy
+
+    def withdrawn_first(object_name: str, *, size: int, sha256: str) -> bool:
+        with store.transaction() as tx:
+            withdrawn = v2.get_withdrawal(tx, _VERSION) is not None
+        if not withdrawn:
+            _withdraw(store)
+        return copy(object_name, size=size, sha256=sha256)
+
+    monkeypatch.setattr(copies, "copy", withdrawn_first)
+
+    with pytest.raises(keeping.VersionWithdrawn):
+        keeping.keep(store, copies, version_id=_VERSION, holder=_HOLDER)
+
+    version, holds = _read(store)
+    assert (version.kept_at, holds) == (None, [])
+    assert version.expires_at is not None
+    assert keeping.recover_keeps(store, copies, older_than=timedelta(0)) == (
+        keeping.RecoveredKeeps(finished=0, expired=0, failed=0)
+    )
+
+
+def test_recover_copies_nothing_of_a_withdrawn_version_and_a_release_starts_no_expiry(
+    store, working, copies
+):
+    _publish(store, working)
+    with store.transaction() as tx:
+        v2.insert_hold(tx, version_id=_VERSION, holder_kind="component", holder_id="cmp_crashed")
+    _withdraw(store)
+
+    recovered = keeping.recover_keeps(store, copies, older_than=timedelta(0))
+
+    assert recovered == keeping.RecoveredKeeps(finished=0, expired=0, failed=0)
+    assert (copies.copied, copies.target.names()) == ([], [])
+
+    other = "cv_" + "c" * 32
+    with store.transaction() as tx:
+        tx.execute(
+            "INSERT INTO datasets.v2_version (id, dataset_id, built_at, read_at, release, "
+            "release_read_at, facts, files) SELECT %s, dataset_id, built_at, read_at, release, "
+            "release_read_at, facts, files FROM datasets.v2_version WHERE id = %s",
+            (other, _VERSION),
+        )
+    keeping.keep(store, copies, version_id=other, holder=_HOLDER)
+    with store.transaction() as tx:
+        v2.insert_withdrawal(tx, version_id=other, withdrawn_by="ops", reason="takedown")
+
+    assert keeping.release(store, version_id=other, holder=_HOLDER)
+    released, holds = _read_version(store, other)
+    assert holds == []
+    assert (released.released_at, released.expires_at) == (None, None)
 
 
 def _keeping(store: LiveDatasetStore, copies: DirectoryCopies) -> KeepingDeps:
