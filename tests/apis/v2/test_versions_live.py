@@ -12,6 +12,7 @@ import threading
 from collections.abc import Callable, Iterator
 from contextlib import ExitStack, contextmanager, nullcontext
 from dataclasses import dataclass
+from datetime import timedelta
 from pathlib import Path
 from typing import BinaryIO
 from urllib.parse import parse_qs, urlsplit
@@ -31,7 +32,7 @@ from dfo_apis.datasets.doors.worker.v2_jobs import run_build_job
 from dfo_apis.datasets.identities.adapter import SpecNotExportable
 from dfo_apis.datasets.identities.import_v1 import Reference, import_base
 from dfo_apis.datasets.runtime.config import DatasetsBuildSettings
-from dfo_apis.datasets.serving.builds.build import BuildServices
+from dfo_apis.datasets.serving.builds.build import BuildServices, release_read_time
 from dfo_apis.datasets.serving.builds.engine_query import (
     DefinitionNotBuildable,
     legacy_build_definition,
@@ -61,7 +62,9 @@ from dfo_apis.v2.callers import Tier
 from dfo_apis.v2.contract import code_rules
 from dfo_apis.v2.mount import RouteGroup, build_v2_app
 from dfo_apis.v2.runtime import DatasetsRuntime, InlineSlots
+from dfo_data_tools.indexes.binding.release import bound_release, current_release
 from dfo_data_tools.indexes.series_coverage.coverage_types import Estimate
+from dfo_data_tools.materialise.run import dependencies
 from dfo_data_tools.platform.runtime.config import CallerSettings
 from tests.apis.datasets.serving.builds._support import (
     DirectoryObjects,
@@ -75,6 +78,7 @@ from tests.apis.stores.database.live_database import (
     live_database,  # noqa: F401 (fixture)
 )
 from tests.apis.v2.support import schema_errors
+from tests.data_tools.release.support import release_with
 
 pytestmark = [
     pytest.mark.live,
@@ -359,6 +363,22 @@ def test_route_8_runs_the_request_checks(store, tmp_path, headers, body, code):
         f"/v2/datasets/{rig.dataset}/versions", content=body, headers={**_JSON, **headers}
     )
     assert response.json()["code"] == code
+
+
+@pytest.mark.parametrize(
+    ("method", "query", "pointer"),
+    [("POST", "?rebuild=bad", "/rebuild"), ("GET", "?page_size=501", "/page_size")],
+    ids=["route-8-rebuild", "route-9-page-size"],
+)
+def test_a_query_parameter_the_route_refuses_is_named_by_the_pointer(
+    store, tmp_path, method, query, pointer
+):
+    rig = _rig(store, tmp_path)
+    response = rig.client.request(
+        method, f"/v2/datasets/{rig.dataset}/versions{query}", content="{}", headers=_JSON
+    )
+    assert response.status_code == 400, response.text
+    assert (response.json()["code"], response.json()["pointer"]) == ("request_invalid", pointer)
 
 
 @pytest.mark.parametrize("stored", [None, "spec1"], ids=["no-row", "version-1-row"])
@@ -770,6 +790,60 @@ def test_a_caller_at_the_queue_cap_joins_a_live_job_and_is_refused_a_new_one(
     assert refused.status_code == 429
     assert (refused.json()["code"], refused.json()["action"]) == ("rate_limited", "retry")
     assert _sql("SELECT count(*) FROM datasets.operation") == [(5,)]
+
+
+def test_a_head_read_past_its_sources_window_builds_again(store, tmp_path):
+    rig = _rig(store, tmp_path)
+    _built(rig)
+    # The rig's one source is known by its refresh date, fresh for a day after the head's read.
+    _sql(
+        "UPDATE datasets.v2_dataset SET head_read_at = now() - interval '8 days' "
+        "WHERE dataset_id = %s",
+        rig.dataset,
+    )
+
+    assert rig.post().is_success
+    assert _sql("SELECT count(*) FROM datasets.operation WHERE kind = 'build'") == [(2,)]
+    assert _sql(
+        "SELECT head_read_at > now() - interval '1 hour' FROM datasets.v2_dataset "
+        "WHERE dataset_id = %s",
+        rig.dataset,
+    ) == [(True,)]
+
+
+def test_a_release_that_left_the_rows_unchanged_rebuilds_once_then_serves(
+    store, tmp_path, monkeypatch
+):
+    # The build knows its one source by the bound release's import, as for a DFO source.
+    monkeypatch.setattr(
+        dependencies,
+        "run_imported_data",
+        lambda *, stat_vars, provenances: current_release().imported_data,
+    )
+    rig = _rig(store, tmp_path)
+    first = current_release()
+    cv = _built(rig)["id"]
+    assert _sql(
+        "SELECT known_by, revision FROM datasets.version_source WHERE version_id = %s", cv
+    ) == [("release", first.imported_data)]
+    later = release_read_time(first) + timedelta(days=1)
+    second = release_with(read_timestamp=later.isoformat(), import_execution_id="exec-2")
+    assert second.imported_data != first.imported_data
+
+    with bound_release(second):
+        rebuilt = rig.post()
+        served = rig.post()
+
+    assert rebuilt.status_code == 201, rebuilt.text
+    assert rebuilt.json()["id"] == cv
+    assert served.status_code == 200, served.text
+    assert served.json()["id"] == cv
+    assert _sql("SELECT count(*) FROM datasets.operation WHERE kind = 'build'") == [(2,)]
+    assert _sql(
+        "SELECT latest_version, head_release_read_at FROM datasets.v2_dataset "
+        "WHERE dataset_id = %s",
+        rig.dataset,
+    ) == [(cv, later)]
 
 
 def test_a_rebuild_of_the_same_rows_returns_the_same_version(store, tmp_path):
