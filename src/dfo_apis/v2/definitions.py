@@ -105,7 +105,7 @@ from dfo_apis.stores.database.v2_versions import (
 )
 from dfo_apis.stores.specs.registry import V2Stored
 from dfo_apis.stores.specs.runtime import enabled_rules
-from dfo_apis.stores.specs.v2 import canonicalize, prepare_definition
+from dfo_apis.stores.specs.v2 import IdentityRules, canonicalize, prepare_definition
 from dfo_apis.v2.builds import serving_release, store_definition
 from dfo_apis.v2.checks import json_body
 from dfo_apis.v2.contract import document
@@ -247,20 +247,11 @@ def _imported(runtime: DatasetsRuntime, definition: object) -> tuple[Mapping[str
     this taxonomy, and an import removes the record, so the id-map load can map the id.
 
     Raises:
-        ProblemError: `400 request_invalid` for a definition the `DefinitionV1` schema or the
-            version 1 identity core refuses, with the pointer of the member it refuses, and
-            `422` with the reason as the code for a version 1 id held under this taxonomy or a
-            definition the importer refuses.
+        ProblemError: as `v1_id` and `import_v1` raise, and `422` with the recorded reason as
+            the code for a version 1 id held under this taxonomy.
     """
-    error = jsonschema.exceptions.best_match(_v1_validator().iter_errors(definition))
-    if error is not None:
-        pointer = "".join(f"/{step}" for step in error.absolute_path)
-        raise ProblemError("request_invalid", detail=error.message, pointer=f"/import{pointer}")
+    old_id = v1_id(definition)
     assert isinstance(definition, dict)
-    try:
-        old_id = spec_id_from_value(definition)
-    except IdentityError as exc:
-        raise ProblemError("request_invalid", detail=str(exc), pointer="/import") from None
     with runtime.store.transaction() as tx:
         mapping = get_id_mapping(tx, old_id)
         recorded = None if mapping is not None else get_held_id(tx, old_id)
@@ -272,20 +263,71 @@ def _imported(runtime: DatasetsRuntime, definition: object) -> tuple[Mapping[str
         raise ProblemError(
             recorded.reason, detail=f"The importer held {old_id}: {recorded.reason}."
         )
-    reference = Reference(key=old_id, spec_id=old_id, definition=definition)
+    try:
+        imported = import_v1(old_id, definition, rules=rules)
+    except ProblemError as exc:
+        if digest is not None:
+            reason = cast("HeldReason", exc.code)
+            with runtime.store.transaction() as tx:
+                put_held_id(tx, old_id, HeldId(reason=reason, taxonomy_digest=digest))
+        raise
+    if digest is not None:
+        with runtime.store.transaction() as tx:
+            delete_held_id(tx, old_id)
+    return imported
+
+
+def v1_id(definition: object) -> str:
+    """The version 1 id of the identity version 1 `definition` an import posts.
+
+    Raises:
+        ProblemError: `400 request_invalid` for a definition the `DefinitionV1` schema or the
+            version 1 identity core refuses, with the pointer of the member it refuses.
+    """
+    error = jsonschema.exceptions.best_match(_v1_validator().iter_errors(definition))
+    if error is not None:
+        pointer = "".join(f"/{step}" for step in error.absolute_path)
+        raise ProblemError("request_invalid", detail=error.message, pointer=f"/import{pointer}")
+    try:
+        return spec_id_from_value(definition)
+    except IdentityError as exc:
+        raise ProblemError("request_invalid", detail=str(exc), pointer="/import") from None
+
+
+def import_v1(
+    old_id: str, definition: Mapping[str, Any], *, rules: IdentityRules
+) -> tuple[Mapping[str, Any], str]:
+    """The identity version 2 definition the version 1 `definition`, whose id is `old_id`,
+    imports to through the importer over the cutover taxonomy snapshot of `rules`
+    (`import_v1.import_publishable`), and its id.
+
+    Raises:
+        ProblemError: `422` with the importer's reason as the code for a definition it
+            refuses, `placement_error` for one the identity core refuses on the way.
+    """
+    reference = Reference(key=old_id, spec_id=old_id, definition=dict(definition))
     try:
         canonical = import_publishable(reference, rules.baseline, dict(rules.aliases))
     except (Held, IdentityError) as exc:
         # `import_v1` raises `Held` with a `HeldReason` only.
         reason = cast("HeldReason", str(exc)) if isinstance(exc, Held) else "placement_error"
-        if digest is not None:
-            with runtime.store.transaction() as tx:
-                put_held_id(tx, old_id, HeldId(reason=reason, taxonomy_digest=digest))
         raise ProblemError(reason, detail=f"The importer holds {old_id}: {exc}.") from None
-    if digest is not None:
-        with runtime.store.transaction() as tx:
-            delete_held_id(tx, old_id)
     return json.loads(canonical), mint_spec_id(canonical)
+
+
+def imported_definition(definition: object, *, rules: IdentityRules) -> tuple[str, str, bytes]:
+    """The version 1 id of `definition` and the id and canonical bytes of the identity
+    version 2 dataset route 5's import form stores for it under `rules` (`enabled_rules`
+    while identity version 2 is on) where the id map and the held records have no entry for
+    that id: `v1_id`, `import_v1`, then the restore canonicaliser `_post` runs.
+
+    Raises:
+        ProblemError: the problem route 5 answers the import with.
+    """
+    old_id = v1_id(definition)
+    assert isinstance(definition, dict)
+    imported, dataset_id = import_v1(old_id, definition, rules=rules)
+    return (old_id, *_canonical(imported, supplied_id=dataset_id, rules=rules))
 
 
 @functools.cache
@@ -438,17 +480,22 @@ def _current_id(runtime: DatasetsRuntime, dataset_id: str) -> str:
 
 
 def _canonical(
-    definition: Mapping[str, Any], *, supplied_id: str | None, pointer: str = "/definition"
+    definition: Mapping[str, Any],
+    *,
+    supplied_id: str | None,
+    pointer: str = "/definition",
+    rules: IdentityRules | None = None,
 ) -> tuple[str, bytes]:
-    """The id and canonical bytes of `definition`. A new definition (`supplied_id` is `None`)
-    runs the family requirement (`v2.prepare_definition`), and a restore checks only that its
-    bytes hash to `supplied_id`.
+    """The id and canonical bytes of `definition` under `rules`, `enabled_rules` by default.
+    A new definition (`supplied_id` is `None`) runs the family requirement
+    (`v2.prepare_definition`), and a restore checks only that its bytes hash to
+    `supplied_id`.
 
     Raises:
         ProblemError: `400 request_invalid` at `pointer` for a definition the canonicaliser
             refuses, and at `/id` for a restore whose bytes hash to another id.
     """
-    rules = enabled_rules()
+    rules = enabled_rules() if rules is None else rules
     try:
         if supplied_id is None:
             return prepare_definition(definition, rules=rules)
@@ -465,4 +512,4 @@ def _canonical(
     return dataset_id, canonical
 
 
-__all__ = ["definitions_router"]
+__all__ = ["definitions_router", "imported_definition"]

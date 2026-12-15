@@ -37,6 +37,8 @@ Input manifest
           "surfaces": ["<surface>", ...], the consumer surfaces its equality.json licenses
                                     keys for (`replay_v1_v2.SURFACES`)
           "indent": 1 | 2 | null,   JSON indent of the outputs (null: compact)
+          "imports": ["<path glob>", ...],  files whose identity version 1 definitions get
+                                    route 5's import answer in imports.json (see Imports)
           "unrecorded": ["<path glob>[#<pointer pattern>]", ...],  hand-written envelopes:
                                     every one in a matching file, or those the pattern reaches
           "sources": [{
@@ -169,6 +171,33 @@ from `equals`, are hand-written, not recorded answers; their rows say `recorded:
 are left out of the counts, `differences` and `may_differ`, and the manifest counts them under
 `unrecorded`.
 
+Imports
+=======
+
+A consumer with `imports` gets `imports.json` in its out dir: route 5's answer to
+`POST /v2/datasets {"import": <definition>}` for every identity version 1 definition the
+matched files hold, each member `identity` that is an object with an object `shape` and an
+`identity_version` of `spec1` or none. The answers come from the import route 5 runs
+(`dfo_apis.v2.definitions.imported_definition`) under the packaged rules, for a store whose id
+map and held records have no entry for the definition's version 1 id. Sorted keys, indented as
+the consumer's outputs:
+
+    {
+      "format": 1, "contract_sha256": "...",
+      "imports": {"<v1 id>": {"status": 201, "dataset": "<v2 id>"}
+                           | {"status": 422, "code": "<problem code>"}},
+      "datasets": {"<v2 id>": <canonical definition>},
+      "invalid": [{"source": "<path>", "pointer": "<RFC 6901 pointer>",
+                   "status": 400, "code": "request_invalid"}]
+    }
+
+`datasets` holds each dataset's definition once, the `definition` of the route 6 body route 5
+answers with: `{"id", "kind": "base", "definition", "latest_version": null, "links":
+{"versions": "/v2/datasets/<id>/versions"}}` for a dataset the store has no version of.
+`invalid` lists the definitions whose version 1 id the identity core cannot compute, so no id
+keys them. The manifest's `imports` entry names the file, the globs, every file that holds a
+definition (`sources`), and the answers counted as `imported` and by problem code.
+
 `contract_sha256` is the sha256 of the packaged contract, `src/dfo_apis/v2/openapi.json`, every
 answer was validated against, so a consumer can check that its copy of the contract is the same.
 `approved_list_sha256` names the approved list the differences were judged against, so a
@@ -237,6 +266,11 @@ DEFAULT_MANIFEST: Mapping[str, Any] = {
             "readers": ["ai"],
             "surfaces": ["digest"],
             "indent": 2,
+            "imports": [
+                "evals/**/*.json",
+                "packages/testkit/**/*.json",
+                "services/harness/tests/**/*.json",
+            ],
             "sources": [
                 {
                     "glob": "evals/src/evals/planner_entry/cases/**/answers/*.json",
@@ -279,6 +313,10 @@ DEFAULT_MANIFEST: Mapping[str, Any] = {
 
 MANIFEST_NAME = "manifest.json"
 EQUALITY_NAME = "equality.json"
+IMPORTS_NAME = "imports.json"
+IMPORTS_FORMAT = 1
+IDENTITY_POINTER = "**/identity"
+"""Where an import source holds its identity version 1 definitions: any member `identity`."""
 MANIFEST_FORMAT = 3
 EQUALITY_FORMAT = 3
 ENVELOPE_KINDS = frozenset({"resolution", "declined", "catalogue"})
@@ -765,7 +803,11 @@ def consumer_outputs(
                     row["recorded"] = False
                 if projected.answer is not None:
                     file_name = _output_name(path, prefix, pointer)
-                    if file_name in files or file_name in (MANIFEST_NAME, EQUALITY_NAME):
+                    if file_name in files or file_name in (
+                        MANIFEST_NAME,
+                        EQUALITY_NAME,
+                        IMPORTS_NAME,
+                    ):
                         raise ValueError(f"{name}: two envelopes would write {file_name}")
                     files[file_name] = dump(projected.answer, indent)
                     row["v2"] = file_name
@@ -808,8 +850,99 @@ def consumer_outputs(
         "rows": register,
     }
     files[EQUALITY_NAME] = dump(equality, indent)
+    if "imports" in consumer:
+        imports, manifest["imports"] = import_answers(reader, consumer["imports"])
+        files[IMPORTS_NAME] = dump(imports, indent)
     files[MANIFEST_NAME] = dump(manifest, indent)
     return files
+
+
+# ---------------------------------------------------------------- route 5 imports
+
+
+def v1_definitions(document: Any) -> list[tuple[str, dict[str, Any]]]:
+    """The identity version 1 definitions `document` holds, by pointer: each member
+    `identity` that is an object with an object `shape` and an `identity_version` of `spec1`
+    or none."""
+    return [
+        (_pointer(steps), value)
+        for steps, value in _matches(document, _segments(IDENTITY_POINTER), ())
+        if isinstance(value, dict)
+        and isinstance(value.get("shape"), dict)
+        and value.get("identity_version", "spec1") == "spec1"
+    ]
+
+
+def import_answers(
+    reader: RepoReader, globs: Sequence[str]
+) -> tuple[dict[str, Any], dict[str, Any]]:
+    """Route 5's answer to `{"import": <definition>}` for each identity version 1 definition
+    the files `globs` match hold (`v1_definitions`), and the manifest's `imports` entry.
+
+    Each answer is the one `definitions.imported_definition` gives, the import route 5 runs,
+    under the packaged rules (`runtime.runtime_rules`), for a store whose id map and held
+    records have no entry for the version 1 id, so a definition that imports answers `201`
+    with a new dataset. The file keys each answer by version 1 id: `status` and `dataset`,
+    the id of the dataset it stores, or `status` and `code` the problem's. `datasets` holds
+    the canonical definition of each dataset once, the `definition` of its route 6 body. A
+    definition whose version 1 id the identity core cannot compute is listed under `invalid`
+    by `source` and `pointer`, with `status` and `code`. The manifest entry lists the files
+    that hold a definition and counts the answers, `imported` and each problem code."""
+    _engine()
+    from dfo_apis.stores.specs.runtime import runtime_rules
+    from dfo_apis.v2.contract import code_rules
+    from dfo_apis.v2.definitions import imported_definition, v1_id
+    from dfo_apis.v2.problems import ProblemError
+
+    rules = runtime_rules()
+    answers: dict[str, dict[str, Any]] = {}
+    datasets: dict[str, Any] = {}
+    invalid: list[dict[str, Any]] = []
+    sources: set[str] = set()
+    done: set[str] = set()
+    for glob in globs:
+        paths = reader.paths(glob)
+        for path, document in reader.documents(paths, {"reader": "json"}).items():
+            if isinstance(document, Unreadable):
+                continue
+            for pointer, definition in v1_definitions(document):
+                sources.add(path)
+                key = json.dumps(definition, sort_keys=True, separators=(",", ":"))
+                try:
+                    old_id = v1_id(definition)
+                except ProblemError as exc:
+                    status = code_rules()[exc.code].status
+                    invalid.append(
+                        {"source": path, "pointer": pointer, "status": status, "code": exc.code}
+                    )
+                    continue
+                if key in done:
+                    continue
+                done.add(key)
+                try:
+                    _, dataset_id, canonical = imported_definition(definition, rules=rules)
+                except ProblemError as exc:
+                    answer: dict[str, Any] = {
+                        "status": code_rules()[exc.code].status,
+                        "code": exc.code,
+                    }
+                else:
+                    answer = {"status": 201, "dataset": dataset_id}
+                    datasets[dataset_id] = json.loads(canonical)
+                if answers.setdefault(old_id, answer) != answer:
+                    raise ValueError(f"{old_id}: two definitions of one id import differently")
+    invalid.sort(key=lambda row: (row["source"], row["pointer"]))
+    imports = {
+        "format": IMPORTS_FORMAT,
+        "contract_sha256": contract_sha256(),
+        "imports": dict(sorted(answers.items())),
+        "datasets": dict(sorted(datasets.items())),
+        "invalid": invalid,
+    }
+    counts = Counter(a.get("code", "imported") for a in answers.values())
+    counts.update(row["code"] for row in invalid)
+    entry = {"file": IMPORTS_NAME, "globs": list(globs), "sources": sorted(sources)}
+    return imports, entry | {"counts": dict(sorted(counts.items()))}
 
 
 # ---------------------------------------------------------------- equality
@@ -1000,13 +1133,22 @@ def _conversion_equal(part: Any, conversion: Mapping[str, Any]) -> bool:
             "current": {"coverage": current} if current else None,
             "constant": constant,
         }
-        if {key: item.get(key) for key in stated} != stated:
+        # v1 states no unit in force, so the comparison leaves out route 7's `active`.
+        served = {key: _without_active(item.get(key)) for key in stated}
+        if served != stated:
             return False
         years = role_items(part, "base_year", base_id="", base=None, currency=currency["code"])
         expected = [] if low is None or high is None else list(range(low, high + 1))
         if [int(year["id"]) for year in years] != expected:
             return False
     return True
+
+
+def _without_active(value: Any) -> Any:
+    """`value` without its `active` member where it is a mapping."""
+    if isinstance(value, Mapping):
+        return {key: member for key, member in value.items() if key != "active"}
+    return value
 
 
 def equality_counts(register: Sequence[Mapping[str, str]], pairs: Sequence[Pair]) -> dict[str, Any]:
@@ -1049,8 +1191,10 @@ def _listed(directory: Path) -> set[str]:
     path = directory / MANIFEST_NAME
     if not path.exists():
         return set()
-    rows = json.loads(path.read_text(encoding="utf-8")).get("rows", [])
-    return {MANIFEST_NAME, EQUALITY_NAME} | {r["v2"] for r in rows if "v2" in r}
+    manifest = json.loads(path.read_text(encoding="utf-8"))
+    imports = {manifest["imports"]["file"]} if "imports" in manifest else set()
+    rows = manifest.get("rows", [])
+    return {MANIFEST_NAME, EQUALITY_NAME} | imports | {r["v2"] for r in rows if "v2" in r}
 
 
 def changes(directory: Path, files: Mapping[str, bytes]) -> list[str]:

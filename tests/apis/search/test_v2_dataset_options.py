@@ -20,6 +20,7 @@ import pytest
 from fastapi.testclient import TestClient
 
 import dfo_apis.v2.answer.described as described_module
+import dfo_apis.v2.options as options_module
 from dfo_apis.search.models.spec.coverage import CoverageBare
 from dfo_apis.search.models.spec.resolved_facts import ConversionCurrency, UnitConversion
 from dfo_apis.search.models.terms.grammar import TimeWindow
@@ -675,18 +676,19 @@ def test_currencies_list_the_unit_conversion_with_the_edits_that_state_each(rig:
         {
             "id": "EUR",
             "label": "euros",
-            "current": {"coverage": {"from": 2015, "to": 2022}},
+            "current": {"coverage": {"from": 2015, "to": 2022}, "active": False},
             "constant": {
                 "coverage": {"from": 2016, "to": 2022},
                 "base_years": {"from": 2019, "to": 2021},
                 "base_year": 2021,
+                "active": False,
             },
         },
         {
             "id": "GTQ",
             "label": "Guatemalan quetzales",
             "roles": ["recipient"],
-            "current": {"coverage": {"from": 2015, "to": 2022}},
+            "current": {"coverage": {"from": 2015, "to": 2022}, "active": False},
         },
     ]
     assert [
@@ -710,7 +712,9 @@ def test_a_currencys_base_years_each_carry_the_edit_that_states_it(rig: Rig):
             v2, GERMANY_TO_GUATEMALA, "base_year", currency="EUR", page_size=1, page_token=token
         )
         other = _options(v2, GERMANY_TO_GUATEMALA, "base_year", currency="GTQ", page_token=token)
-    assert [(y["id"], y["label"]) for y in years] == [(str(y), str(y)) for y in (2019, 2020, 2021)]
+    assert [(y["id"], y["label"], y["active"]) for y in years] == [
+        (str(y), str(y), False) for y in (2019, 2020, 2021)
+    ]
     assert [_applied_unit(GERMANY_TO_GUATEMALA, y["edit"]) for y in years] == [
         {"currency": "EUR", "prices": "constant", "base_year": year} for year in (2019, 2020, 2021)
     ]
@@ -738,6 +742,53 @@ def test_a_currency_the_role_cannot_take_answers_400(rig: Rig, role, params):
         "request_invalid",
         "/currency",
     )
+
+
+@pytest.mark.parametrize(
+    ("unit", "active", "base_year"),
+    [
+        pytest.param(
+            {"currency": "EUR", "prices": "constant", "base_year": 2020},
+            ("EUR", "constant"),
+            "2020",
+            id="constant-euros",
+        ),
+        pytest.param(
+            {"currency": "EUR", "prices": "current"}, ("EUR", "current"), None, id="current-euros"
+        ),
+        pytest.param(
+            {"currency": {"role": "recipient"}, "prices": "current"},
+            ("GTQ", "current"),
+            None,
+            id="recipient-currency",
+        ),
+    ],
+)
+@pytest.mark.usefixtures("converting")
+def test_the_unit_the_definition_states_is_active(
+    rig: Rig, monkeypatch: pytest.MonkeyPatch, unit, active, base_year
+):
+    # The fixture binds no conversion tables, so the part is described from the definition
+    # with no unit, and the route reads the unit from the definition it is handed.
+    async def stating(*args: Any, **kwargs: Any) -> described.DescribedPart:
+        part = await described_part(*args, **kwargs)
+        assert part.definition is not None
+        return dataclasses.replace(part, definition=dict(part.definition) | {"unit": unit})
+
+    monkeypatch.setattr(options_module, "described_part", stating)
+    with rig.v2() as v2:
+        currencies = _page(_options(v2, GERMANY_TO_GUATEMALA, "currency"))
+        years = _page(_options(v2, GERMANY_TO_GUATEMALA, "base_year", currency="EUR"))
+    marked = [
+        (c["id"], prices)
+        for c in currencies
+        for prices in ("current", "constant")
+        if c.get(prices, {}).get("active")
+    ]
+    assert marked == [active]
+    assert [y["id"] for y in years if y["active"]] == ([base_year] if base_year else [])
+    # The base year the definition states has no edit, since route 5 refuses no change.
+    assert all(("edit" in y) != y["active"] for y in years)
 
 
 def test_a_dataset_with_no_unit_conversion_lists_no_currency(rig: Rig):

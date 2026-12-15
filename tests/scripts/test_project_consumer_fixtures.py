@@ -8,11 +8,15 @@ import shutil
 from pathlib import Path
 
 import pytest
+from dfo_spec_kit.identity import mint_spec_id, spec_id_from_value
 
+from dfo_apis.datasets.identities.import_v1 import Reference, import_publishable
+from dfo_apis.stores.specs.runtime import runtime_rules
 from scripts import replay_v1_v2
 from scripts.consumer_equality import load_register
 from scripts.project_consumer_fixtures import (
     EQUALITY_NAME,
+    IMPORTS_NAME,
     MANIFEST_NAME,
     approved_list_sha256,
     contract_sha256,
@@ -264,3 +268,60 @@ def test_an_unrecorded_pointer_marks_only_the_envelopes_it_reaches(
     assert "recorded" not in rows[("registry.json", "/exchanges/0/response/json")]
     assert rows[("answer-declined.json", "/exchanges/0/response/json")]["recorded"] is False
     assert manifest["unrecorded"] == 2
+
+
+def test_imports_hold_route_5s_answer_to_each_recorded_definition(
+    repo: Path, tmp_path: Path
+) -> None:
+    """The recorded Basic health care definition imports to the dataset the importer gives
+    it, keyed by the version 1 id the recording states; the same definition pinned to one
+    variable answers the importer's refusal, and one the identity core cannot read is listed
+    by where it is. A change to a definition fails `--check`."""
+    document = json.loads((repo / "answer-definite-fetch.json").read_text(encoding="utf-8"))
+    recorded = document["exchanges"][0]["response"]["json"]["parts"][0]["spec"]["definition"]
+    pinned = recorded["identity"] | {
+        "shape": {"kind": "stat_var", "id": "Count_Person"},
+        "slots": [],
+    }
+    unreadable = {k: v for k, v in recorded["identity"].items() if k != "slots"}
+    held = {"a": {"identity": pinned}, "b": [{"identity": unreadable}]}
+    (repo / "held.json").write_text(json.dumps(held), encoding="utf-8")
+    spec = json.loads(json.dumps(MANIFEST))
+    spec["consumers"]["contract"]["imports"] = ["*.json"]
+    out = tmp_path / "out"
+    assert _run(repo, out, spec=spec) == 0
+
+    imports = json.loads((out / OUT / IMPORTS_NAME).read_text(encoding="utf-8"))
+    rules = runtime_rules()
+    canonical = import_publishable(
+        Reference(key="k", spec_id=recorded["spec_id"], definition=recorded["identity"]),
+        rules.baseline,
+        dict(rules.aliases),
+    )
+    dataset_id = mint_spec_id(canonical)
+    pinned_id = spec_id_from_value(pinned)
+    assert imports["imports"] == {
+        recorded["spec_id"]: {"status": 201, "dataset": dataset_id},
+        pinned_id: {"status": 422, "code": "pinned_variable"},
+    }
+    assert imports["datasets"] == {dataset_id: json.loads(canonical)}
+    assert imports["invalid"] == [
+        {
+            "source": "held.json",
+            "pointer": "/b/0/identity",
+            "status": 400,
+            "code": "request_invalid",
+        }
+    ]
+    manifest = json.loads((out / OUT / MANIFEST_NAME).read_text(encoding="utf-8"))
+    assert manifest["imports"]["counts"] == {
+        "imported": 1,
+        "pinned_variable": 1,
+        "request_invalid": 1,
+    }
+    assert "held.json" in manifest["imports"]["sources"]
+
+    assert _run(repo, out, "--check", spec=spec) == 0
+    held["a"]["identity"] = pinned | {"requested_window": {"kind": "range", "start_year": 2020}}
+    (repo / "held.json").write_text(json.dumps(held), encoding="utf-8")
+    assert _run(repo, out, "--check", spec=spec) == 1

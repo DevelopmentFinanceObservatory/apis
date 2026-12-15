@@ -11,7 +11,7 @@ coverage), picked by `role`:
 - `currency` lists the currencies the part's unit conversion converts to
   (`ResolvedSpec.unit_conversion`), and `base_year` with `currency` the base years a
   constant-price request in that currency converts at, each with the route 5 edit that states
-  it as the definition's `unit`.
+  it as the definition's `unit` and `active` true on the unit in force (`unit_in_force`).
 - Any other value is the property id of one of the dataset's constraint slots, and lists that
   slot's options with `rows`, `rows_exact` and `parent`.
 
@@ -43,6 +43,7 @@ from fastapi import APIRouter, Query, Request, Response
 from dfo_apis.search.models.doors.response import DefinitePart, Part
 from dfo_apis.search.models.spec.options import SlotOption
 from dfo_apis.search.models.spec.resolved_facts import ConversionCurrency, UnitConversion
+from dfo_apis.search.models.spec.spec import ResolvedSpec
 from dfo_apis.search.models.terms.grammar import TimeWindow
 from dfo_apis.stores.database.store import DatasetStore
 from dfo_apis.stores.specs.definition import ENGINE_ROLES, ROLES
@@ -197,10 +198,11 @@ def role_items(
     resolved = part.spec.resolved if isinstance(part, DefinitePart) else None
     if role in CONVERSION_ROLES:
         conversion = None if resolved is None else resolved.unit_conversion
+        in_force = unit_in_force(resolved, base)
         if role == "currency":
-            return currency_items(conversion, base_id=base_id, base=base)
+            return currency_items(conversion, base_id=base_id, base=base, in_force=in_force)
         assert currency is not None  # the route refuses base_year without one
-        return base_year_items(conversion, currency, base_id=base_id, base=base)
+        return base_year_items(conversion, currency, base_id=base_id, base=base, in_force=in_force)
     if role in ENGINE_ROLES:
         axis = ENGINE_ROLES[role]
         menus = [] if resolved is None else resolved.entity_options
@@ -232,13 +234,46 @@ def role_items(
     return [_item(o, with_counts=True) for o in _named(options)]
 
 
+def unit_in_force(resolved: ResolvedSpec | None, base: Mapping[str, Any] | None) -> dict[str, Any]:
+    """The unit the dataset serves now, as route 4's active unit option states it: `currency`
+    the ISO 4217 code and `prices` the price basis the definition's `unit` states, else the
+    unit facet's currency and the price basis the part serves (`price_bases` via `served`),
+    and `base_year` the one the definition states at constant prices. A member neither
+    states is absent. A currency the definition states as a role's national currency reads
+    the code the conversion gives that role."""
+    stated = (base or {}).get("unit") or {}
+    unit: dict[str, Any] = {}
+    code = stated.get("currency")
+    if isinstance(code, dict) and resolved is not None and resolved.unit_conversion:
+        engine = {public: engine for engine, public in ROLES.items()}.get(code.get("role"))
+        code = resolved.unit_conversion.role_currencies.get(engine) if engine else None
+    if not isinstance(code, str) and resolved is not None and "unit" in resolved.facets:
+        code = resolved.facets["unit"].currency
+    if isinstance(code, str):
+        unit["currency"] = code
+    prices = stated.get("prices")
+    if prices is None and resolved is not None:
+        bases = resolved.price_bases or []
+        prices = next((b.prices for b in bases if b.via == "served"), None)
+    if prices is not None:
+        unit["prices"] = prices
+    if prices == "constant" and isinstance(stated.get("base_year"), int):
+        unit["base_year"] = stated["base_year"]
+    return unit
+
+
 def currency_items(
-    conversion: UnitConversion | None, *, base_id: str, base: Mapping[str, Any] | None
+    conversion: UnitConversion | None,
+    *,
+    base_id: str,
+    base: Mapping[str, Any] | None,
+    in_force: Mapping[str, Any] | None = None,
 ) -> list[dict[str, Any]]:
     """One item per currency `conversion` converts to, in its order (by code): `id` the ISO
     4217 code, `label` the noun, `roles` the public roles whose one bound entity has it as
     national currency (`role_currencies`), and `current` and `constant`, the price bases it
-    converts at (`_current`, `_constant`). No conversion lists none."""
+    converts at (`_current`, `_constant`), each `active` where it is the currency and price
+    basis of `in_force` (`unit_in_force`). No conversion lists none."""
     if conversion is None:
         return []
     roles: dict[str, list[str]] = {}
@@ -250,10 +285,10 @@ def currency_items(
         if currency.code in roles:
             item["roles"] = sorted(roles[currency.code])
         if (current := _current(currency, base_id=base_id, base=base)) is not None:
-            item["current"] = current
+            item["current"] = current | {"active": _active(in_force, currency.code, "current")}
         constant = _constant(currency, conversion.default_base_year, base_id=base_id, base=base)
         if constant is not None:
-            item["constant"] = constant
+            item["constant"] = constant | {"active": _active(in_force, currency.code, "constant")}
         items.append(item)
     return items
 
@@ -264,10 +299,12 @@ def base_year_items(
     *,
     base_id: str,
     base: Mapping[str, Any] | None,
+    in_force: Mapping[str, Any] | None = None,
 ) -> list[dict[str, Any]]:
     """One item per base year a constant-price request in the currency `code` converts at,
-    from `base_year_min` to `base_year_max`: `id` and `label` the year, and the `edit` that
-    states constant prices in `code` at that base year.
+    from `base_year_min` to `base_year_max`: `id` and `label` the year, the `edit` that
+    states constant prices in `code` at that base year, and `active`, true on the base year
+    of `in_force` (`unit_in_force`) where it states constant prices in `code`.
 
     Raises:
         ProblemError: `request_invalid` when `conversion` does not convert to `code`.
@@ -285,11 +322,20 @@ def base_year_items(
         )
     if currency.base_year_min is None or currency.base_year_max is None:
         return []
+    active_year = (in_force or {}).get("base_year") if _active(in_force, code, "constant") else None
     return [
-        {"id": str(year), "label": str(year)}
+        {"id": str(year), "label": str(year), "active": year == active_year}
         | _unit_edit(base_id, base, {"currency": code, "prices": "constant", "base_year": year})
         for year in range(currency.base_year_min, currency.base_year_max + 1)
     ]
+
+
+def _active(in_force: Mapping[str, Any] | None, code: str, prices: str) -> bool:
+    """Whether `in_force` is the currency `code` at the price basis `prices`."""
+    return in_force is not None and (in_force.get("currency"), in_force.get("prices")) == (
+        code,
+        prices,
+    )
 
 
 def _current(

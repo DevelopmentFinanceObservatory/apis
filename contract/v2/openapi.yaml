@@ -4265,6 +4265,9 @@ components:
         edit:
           $ref: "#/components/schemas/Edit"
           description: The edit that picks this option on the dataset, ready to post to route 5. Absent when the option cannot be applied as an edit. A base_year item's edit states constant prices in its currency at that base year.
+        active:
+          type: boolean
+          description: On a base_year item, whether it is the base year of the unit in force, which the dataset's definition states as constant prices in this currency at that base year. Every other base_year item has active false, and so does each where the definition states no base year in this currency. Absent on the items of every other role.
         roles:
           type: array
           items: { enum: [provider, recipient, place] }
@@ -4279,7 +4282,7 @@ components:
     ConversionPrices:
       type: object
       additionalProperties: false
-      required: [coverage]
+      required: [coverage, active]
       description: One price basis a currency converts the dataset at, on a currency item of route 7, whose id is the currency's ISO 4217 code and label its plural noun, such as euros.
       properties:
         coverage:
@@ -4304,6 +4307,9 @@ components:
         edit:
           $ref: "#/components/schemas/Edit"
           description: The edit that states this currency at this price basis (at constant prices, at base_year) as the dataset's unit, ready to post to route 5. Absent when route 5 refuses it, the unit the dataset already states included.
+        active:
+          type: boolean
+          description: Whether this currency at this price basis is the unit in force, as route 4's active unit option states it. The currency and price basis are the ones the definition's unit states, a role's national currency read as the code the conversion gives that role, and where the definition states none, the unit facet's currency and the price basis the dataset serves. At most one price basis of one currency item is active. At constant prices role=base_year with this currency marks the stated base year active, which can differ from base_year.
 
     # ---------- version ----------
     VersionFacts:
