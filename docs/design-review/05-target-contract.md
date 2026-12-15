@@ -387,7 +387,7 @@ An answer writes a definition row for every dataset id it names before any event
 ### Dataset
 
 ```text
-{"id":"spec_c13e...","kind":"base","based_on":"spec_8e41...",
+{"id":"spec_c13e...","kind":"base",
  "sentence":"Aid from Germany to Kenya and Uganda by sector, 2022, in current US dollars, from OECD CRS.",
  "definition":{...},
  "members":{"count":2,"items":[{"id":"country/KEN","label":"Kenya"},{"id":"country/UGA","label":"Uganda"}]},

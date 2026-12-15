@@ -42,7 +42,7 @@ The mounting settings, one per `/v2` route group:
 | Setting                   | Route group                                                   | Step | In production | In the v2 environment |
 | ------------------------- | ------------------------------------------------------------- | ---- | ------------- | --------------------- |
 | `DFO_V2_MOUNT_SERVICE`    | Routes 1 and 2: the service document and the OpenAPI document | 4    | Off           | On                    |
-| `DFO_V2_MOUNT_DATASETS`   | Routes 5, 6 and 8 to 11: datasets and versions                | 4    | Off           | On                    |
+| `DFO_V2_MOUNT_DATASETS`   | Routes 5, 6 and 8 to 11: datasets and versions; route 5 only with `DFO_V2_IDENTITY` on | 4    | Off           | On                    |
 | `DFO_V2_MOUNT_JOBS`       | Route 12: jobs                                                | 4    | Off           | On                    |
 | `DFO_V2_MOUNT_SEARCH`     | Routes 4 and 7: the answer, its stream and options            | 5    | Off           | On                    |
 | `DFO_V2_MOUNT_GRAPH`      | Routes 13 to 15: graph nodes                                  | 6    | Off           | On                    |
