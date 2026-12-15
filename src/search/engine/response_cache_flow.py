@@ -288,13 +288,13 @@ class CacheScope:
     observations events and the `done` event, published when `done` arrives (`observe`).
     Place options stay out of it. They run on a best-effort budget and the options cache
     keeps them, so a hit runs them again (`hit_events`). Any other request stores its
-    response, also published when `done` arrives. A hit sends either entry through
-    `hit_events`. A follower of an in-flight leader therefore waits for the leader's
-    `done` before it sends anything.
+    response at the `response` event, or at `done` when it stores definition rows. A hit
+    sends either entry through `hit_events`. A follower of an in-flight streamed leader
+    therefore waits for the leader's `done` before it sends anything.
     `resolve_events` observes `done` only after its consumer has taken the `response`, and
     a consumer that stores the answer's definition rows (`definition_rows.definitions_first`)
-    stores them before it takes the next event, so no follower replays an answer whose
-    rows the leader has not stored. The generation stamp is read once and sets both the key
+    stores them before it takes the next event, so publishing at `done` means no follower
+    replays an answer whose rows the leader has not stored. The generation stamp is read once and sets both the key
     and entry lifetime. New stamps produce new keys, leaving old entries unreachable.
     `binder` is the binder the request was routed to. Its name and model join the key,
     so answers two binders give never share one. Layer 2 serves one query's answer to
@@ -332,7 +332,8 @@ class CacheScope:
     and leave the second to the scope's holder (`hold_samples`), which ends each second
     `llm_second_sample_settle_s` after its first is read. Each second is judged as it
     answers, and an agreed read enters the extraction store then, whatever happens to the
-    request after. Layer 2 publishes at `done`, and layer 1 after it, once the agreements
+    request after. A request without trailing events publishes layer 2 at `response`, or at
+    `done` when it stores definition rows. Layer 1 publishes at `done`, once the agreements
     have ended, and `release` cancels and
     awaits any second sample still running. The LLM memo replays each sample of a
     wording for `llm_memo_ttl_s` whether or not they agreed. Cache clearing belongs to
@@ -394,6 +395,9 @@ class CacheScope:
         durable = cache.durable if cache is not None and request.input.kind == "raw_text" else None
         self._build_commit = build_commit
         self._bundle = trailing
+        # Whether the request stores the definition rows its answer names before it takes the
+        # next event (`definition_rows.definitions_first`), read once for the key and `observe`.
+        self._rows_first = definition_rows_enabled()
         # The bound build's refused places, which the key's `dfo_data_tools.indexes.origin_catalogue` names.
         self._refused_at_build = origin.un_blocked_places
         self._scope = (
@@ -416,7 +420,7 @@ class CacheScope:
                 conversion_catalogue=conversion.revision if conversion is not None else None,
                 origin_catalogue=origin.build_id,
                 un_system_enabled=origin.un_system_enabled,
-                definition_rows=definition_rows_enabled(),
+                definition_rows=self._rows_first,
                 bundle=trailing,
                 studio_routing=studio_routing,
             )
@@ -785,10 +789,12 @@ class CacheScope:
     async def observe(self, event: Event) -> None:
         """Take one event of the live stream. Publish the answer once it is complete.
 
-        Both entries publish at `done`, which `resolve_events` observes after its consumer
-        took the `response`: layer 2 first, since it keys on the reading itself and its
-        followers do not need any agreement, then layer 1, once the reads' second samples
-        have settled (`_settle_extraction`). Settling can delay `done` after the `response`
+        A request without trailing events publishes layer 2 at `response`, since layer 2
+        keys on the reading itself and its followers do not need any agreement. A request
+        that stores definition rows publishes it at `done` instead, which `resolve_events`
+        observes after its consumer took the `response` and stored the rows. Layer 1
+        publishes at `done`, once the reads' second samples have settled
+        (`_settle_extraction`). Settling can delay `done` after the `response`
         frame. A request without trailing events stores its response. A bundle request
         records events from `response` on, leaving out place options, which a hit runs again,
         and its bundle is complete only at `done`. The entry and its storability verdict are taken
@@ -813,8 +819,11 @@ class CacheScope:
         if not self._bundle:
             if isinstance(event, ResponseEvent):
                 self._final = self._finalise(event.response)
+                if not self._rows_first:
+                    await self._publish(layer=2, final=self._final)
             elif isinstance(event, DoneEvent) and self._final is not None:
-                await self._publish(layer=2, final=self._final)
+                if self._rows_first:
+                    await self._publish(layer=2, final=self._final)
                 await self._settle_extraction()
                 await self._publish(layer=1, final=self._final)
             return
