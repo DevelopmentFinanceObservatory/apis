@@ -961,7 +961,7 @@
      "requested_option_unavailable",
      "conflicting_requested_options"
     ],
-    "x-note": "A base whose definition the engine refuses outright answers 200 with one unsupported part whose refusal has the engine's code, such as requested_option_unavailable. A base that cannot be described, a derived, party_totals or identity version 2 dataset, answers 200 with one unsupported part whose refusal is description_unavailable.",
+    "x-note": "A base whose definition the engine refuses outright answers 200 with one unsupported part whose refusal has the engine's code, such as requested_option_unavailable. A derived base cannot be described and answers 200 with one unsupported part whose refusal is description_unavailable. A base at either identity version, with or without party_totals, is described.",
     "x-sse-events": {
      "description": "Five events, accepted, interpretation, part, result and error, and a comment every 15 s to keep the connection alive. After accepted has been sent, a failure that would have made the buffered response a non-2xx status is the error event, which has the problem and its retry_after, and the stream ends. Nothing else ends a stream with error. A refusal of the question or of a part stays inside the answer, as in the buffered body. A declined answer, or a no_data or unsupported part, ends the stream with result, and a two-part question with one definite part and one refused part streams both parts and a result whose status is mixed. The result event equals the buffered body of the same request. A buffered response answers a failure with the status and the Retry-After header.",
      "accepted": {
@@ -1400,7 +1400,7 @@
       "name": "role",
       "in": "query",
       "required": true,
-      "description": "provider, recipient and place list the part's entity options, with coverage, no parent, and the edit that picks each. source, unit and method list the facet options on provenance, unit and measurement method. Any other value is the property id of one of the dataset's constraint slots, and its options carry rows, rows_exact and parent. A value the dataset does not take answers 400 request_invalid, and the detail lists the values it does. A dataset whose definition cannot be described (a derived, party_totals or identity version 2 definition) answers 404 not_found.",
+      "description": "provider, recipient and place list the part's entity options, with coverage, no parent, and the edit that picks each. source, unit and method list the facet options on provenance, unit and measurement method. Any other value is the property id of one of the dataset's constraint slots, and its options carry rows, rows_exact and parent. A value the dataset does not take answers 400 request_invalid, and the detail lists the values it does. A derived dataset lists no options and answers 404 not_found. A dataset at either identity version, with or without party_totals, lists its options, and each edit names that dataset as its base.",
       "schema": {
        "type": "string"
       }

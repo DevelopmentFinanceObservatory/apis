@@ -21,9 +21,9 @@ from tests.apis.search.test_v2_dataset_options import (
     _GTM,
     _PURPOSE,
     ANY_DONOR_TO_GUATEMALA,
+    DERIVED,
     GERMANY_TO_GUATEMALA,
     UNKNOWN,
-    VERSION_2,
     Rig,
     _aid_identity,
     _no_kept_parts,  # noqa: F401  (autouse fixture: clears the shared described parts)
@@ -72,10 +72,15 @@ def test_a_base_alone_is_its_described_part_on_both_transports(rig: Rig):
         "part",
         "result",
     ]
-    (part,) = buffered.json()["parts"]
+    answer = buffered.json()
+    (part,) = answer["parts"]
     assert part["status"] == "definite"
     assert part["dataset"]["id"] == GERMANY_TO_GUATEMALA.spec_id
     assert "edit" not in part
+    # The describe posts no words: the question is the base id, and no departure is a
+    # closest match to a question.
+    assert answer["question"] == part["question"] == GERMANY_TO_GUATEMALA.spec_id
+    assert "closest_match" not in {d["code"] for d in part.get("departures", [])}
     # The second request is served from the kept part: one describe, without coverage.
     assert rig.describes == [False]
 
@@ -161,17 +166,21 @@ def test_route_6_and_route_7_serve_a_definition_row_and_register_nothing(rig: Ri
     assert rig.datasets.registered == {}
 
 
-def test_a_refusal_naming_its_base_writes_the_bases_row(rig: Rig, identity_version_2):
+def test_a_derived_base_is_refused_and_its_refusal_writes_the_bases_row(
+    rig: Rig, identity_version_2
+):
     definitions = Definitions()
-    buffered, streamed = _both(_app(rig, definitions, Ledger()), _base(VERSION_2.spec_id))
+    buffered, streamed = _both(_app(rig, definitions, Ledger()), _base(DERIVED.spec_id))
 
     assert (buffered.status, streamed.status) == (200, 200)
     (part,) = buffered.json()["parts"]
     assert part["refusal"]["code"] == "description_unavailable"
-    assert set(SPEC_ID.findall(json.dumps(part["refusal"]))) == {VERSION_2.spec_id}
-    assert definitions.written == {VERSION_2.spec_id}
-    row = definitions.rows[VERSION_2.spec_id]
-    assert (row["identity_version"], row["definition"]) == (2, json.loads(VERSION_2.identity_bytes))
+    assert "derived" in part["refusal"]["detail"]
+    assert set(SPEC_ID.findall(json.dumps(part["refusal"]))) == {DERIVED.spec_id}
+    assert definitions.written == {DERIVED.spec_id}
+    row = definitions.rows[DERIVED.spec_id]
+    assert (row["identity_version"], row["definition"]) == (2, json.loads(DERIVED.identity_bytes))
+    assert rig.describes == []
 
 
 @pytest.mark.parametrize(

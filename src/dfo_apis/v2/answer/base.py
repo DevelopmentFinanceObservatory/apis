@@ -4,9 +4,10 @@
 The base is promoted into the registry first (`builds.stored_dataset`), since the answer
 names it as a dataset a version request builds. The answer is the dataset's described part
 (`described.described_part`, without option coverage, with the observations and skills an
-answer to a question reads), projected as a one-part answer. It calls no model and reserves no spend, and route 7
-shares its cached parts. A base that cannot be described is a one-part `unsupported` answer
-(`description_unavailable`).
+answer to a question reads), projected as a one-part answer whose question, and its part's,
+is the base id: the describe posts no words. It calls no model and reserves no spend, and
+route 7 shares its cached parts. A derived base, or one the engine refuses, is a one-part
+`unsupported` answer (`description_unavailable`).
 """
 
 from __future__ import annotations
@@ -90,8 +91,14 @@ async def base_answer(
             refusal=description_unavailable(exc),
             named=named,
         )
-    context = projection_context(release=release, as_of=as_of)
-    return project_named(described.resolution, context=context, named=named)
+    context = projection_context(release=release, as_of=as_of, question=request.base)
+    projected = project_named(described.resolution, context=context, named=named)
+    # The part states its question beside its index and status, where a question part does.
+    projected.answer["parts"] = [
+        {"index": part["index"], "status": part["status"], "question": request.base, **part}
+        for part in projected.answer["parts"]
+    ]
+    return projected
 
 
 def refused_answer(
@@ -122,8 +129,6 @@ def description_unavailable(exc: NotDescribed) -> dict[str, Any]:
         return _refusal(cause.code, str(cause))
     what = {
         "derived": "a derived dataset",
-        "party_totals": "a dataset of party totals",
-        "identity_version": "a dataset hashed under identity version 2",
         "engine": "a dataset the engine cannot read again",
     }[exc.kind]
     refusal = _refusal(

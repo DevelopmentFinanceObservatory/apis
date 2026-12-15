@@ -885,7 +885,8 @@ def route_7_outcome(pair: Pair) -> str:
             if role is None:
                 outcomes.add("different")
                 continue
-            page = [item["id"] for item in role_items(part, role, base_id=base_id or "")]
+            items = role_items(part, role, base_id=base_id or "", base=None)
+            page = [item["id"] for item in items]
             outcomes.add("equal" if page == v1_ids else "different")
     if "different" in outcomes:
         return "different"

@@ -30,7 +30,7 @@ was cut.
 from __future__ import annotations
 
 import json
-from collections.abc import Callable, Sequence
+from collections.abc import Callable, Mapping, Sequence
 from typing import Annotated, Any
 
 from fastapi import APIRouter, Query, Request, Response
@@ -41,7 +41,6 @@ from dfo_apis.stores.database.store import DatasetStore
 from dfo_apis.stores.specs.definition import ENGINE_ROLES
 from dfo_apis.v2.answer import edits
 from dfo_apis.v2.answer.described import PARTS, DescribedParts, NotDescribed, described_part
-from dfo_apis.v2.answer.named import named_dataset
 from dfo_apis.v2.caching import CacheClass, cached_response
 from dfo_apis.v2.limits.admission import Admission
 from dfo_apis.v2.limits.ledger import READ_HEAVY_CLASS
@@ -91,14 +90,15 @@ def options_router(
                     dataset_id, coverage=True, deps=deps, store=store(), parts=parts
                 )
             except NotDescribed as exc:
+                detail = (
+                    "a derived dataset lists no options"
+                    if exc.kind == "derived"
+                    else "the engine cannot read its definition again"
+                )
                 raise ProblemError(
-                    "not_found",
-                    detail=(
-                        f"{dataset_id} cannot be described: derived, party_totals and identity "
-                        "version 2 datasets list no options yet."
-                    ),
+                    "not_found", detail=f"{dataset_id} cannot be described: {detail}."
                 ) from exc
-        items = role_items(described.part, role, base_id=dataset_id)
+        items = role_items(described.part, role, base_id=dataset_id, base=described.definition)
         page: dict[str, Any] = {"items": items[offset : offset + page_size]}
         headers: dict[str, str] = {}
         if offset + page_size < len(items):
@@ -132,13 +132,17 @@ def _offset(page_token: str, role: str) -> int:
     return offset
 
 
-def role_items(part: Part, role: str, *, base_id: str) -> list[dict[str, Any]]:
-    """The `OptionItem`s `role` lists on `part`, the part of dataset `base_id`.
+def role_items(
+    part: Part, role: str, *, base_id: str, base: Mapping[str, Any] | None
+) -> list[dict[str, Any]]:
+    """The `OptionItem`s `role` lists on `part`, the part of dataset `base_id`, whose stored
+    public definition is `base`. With no `base`, no item has an `edit`.
 
-    An entity item carries the `edit` that sets its role to the item (`edits.option_edit`,
-    which the answer's scope alternatives use), clearing the role from `open_roles` when the
-    dataset leaves it open. A facet or constraint-slot item has no edit form there, so it has
-    no `edit`.
+    An entity item carries the `edit` of `base_id` that sets its role to the item
+    (`edits.option_edit`, which the answer's scope alternatives use), clearing the role from
+    `open_roles` when `base` leaves it open. The edit reads `base`, the definition as stored
+    at its identity version, and never the member query the engine read for it. A facet or
+    constraint-slot item has no edit form there, so it has no `edit`.
 
     Raises:
         ProblemError: `request_invalid` when `role` is neither a reserved role nor the
@@ -149,7 +153,6 @@ def role_items(part: Part, role: str, *, base_id: str) -> list[dict[str, Any]]:
         axis = ENGINE_ROLES[role]
         menus = [] if resolved is None else resolved.entity_options
         options = [o for menu in menus if menu.role == axis for o in menu.options]
-        base = _base(part)
         return [
             _item(o, with_counts=False) | _entity_edit(base_id, base, role, o)
             for o in _named(options)
@@ -177,16 +180,8 @@ def role_items(part: Part, role: str, *, base_id: str) -> list[dict[str, Any]]:
     return [_item(o, with_counts=True) for o in _named(options)]
 
 
-def _base(part: Part) -> dict[str, Any] | None:
-    """The public definition of the dataset `part` describes, or `None` for a part without
-    one."""
-    if not isinstance(part, DefinitePart):
-        return None
-    return edits.public_of(named_dataset(part.spec)[1])
-
-
 def _entity_edit(
-    base_id: str, base: dict[str, Any] | None, role: str, option: SlotOption
+    base_id: str, base: Mapping[str, Any] | None, role: str, option: SlotOption
 ) -> dict[str, Any]:
     """`{"edit": ...}` for the edit that picks the entity `option` on `role`, or `{}`."""
     ref = option.value.ref

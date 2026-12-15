@@ -286,17 +286,13 @@ def reading_inputs(
 def spec_closest_match_fact(
     spec: Spec, *, variable_text: str, measure_noun: str
 ) -> DepartureFact | None:
-    """`closest_match_fact` for the reading `spec` answers with, on its `reading_inputs`.
-
-    The reading's own dataset id (`Spec.spec_id`) stands for it as a publisher code does, so
-    words that hold it, such as the id a describe of a stored dataset posts as its words,
-    ask for the measure the reading shows."""
+    """`closest_match_fact` for the reading `spec` answers with, on its `reading_inputs`."""
     evidence, bound_codes, series_codes = reading_inputs(spec, measure_noun=measure_noun)
     return closest_match_fact(
         variable_text=variable_text,
         evidence=evidence,
         bound_codes=bound_codes,
-        series_codes=(*series_codes, spec.spec_id),
+        series_codes=series_codes,
     )
 
 

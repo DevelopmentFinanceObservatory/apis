@@ -1,6 +1,6 @@
-"""`describe` answers one definition through the identity-entry resubmit path, and the
-engine's describe entry answers a stored dataset as stored, with no model call, on the
-offline fixture graph the dataset_resubmit tests use."""
+"""`describe` answers a stored dataset through the engine's describe entry, which answers it
+as stored, with no words and no model call, on the offline fixture graph the
+dataset_resubmit tests use."""
 
 from __future__ import annotations
 
@@ -9,13 +9,16 @@ from unittest.mock import patch
 
 import pytest
 
-from dfo_apis.search.models.doors.request import DatasetResubmitInput, ResolveRequest
+from dfo_apis.search.models.doors.request import (
+    DatasetResubmitInput,
+    ResolveRequest,
+    ResubmitIdentityEntry,
+)
 from dfo_apis.search.models.terms.identity import BaseIdentity, IdentityWindowLatest
 from dfo_apis.search.runtime.errors import MintedQueryMismatch
 from dfo_apis.stores.specs.identity import recompute_identity
 from dfo_apis.stores.specs.reader import StoredDefinition
 from dfo_apis.v2.answer.describe import describe
-from dfo_apis.v2.answer.identity_entry import base_definition, stored_identity_entry
 from search.engine.app import search_documents
 from search.engine.deps import search_deps
 from search.engine.entry import dataset_resubmit
@@ -68,7 +71,15 @@ def _gdp_of_india() -> StoredDefinition:
     )
 
 
-def test_describe_answers_the_part_the_identity_entry_resubmit_answers():
+def _stored_identity_entry(stored: StoredDefinition) -> ResubmitIdentityEntry:
+    """The identity entry that resubmits `stored` with its spec id as its words, as a v1
+    caller posts a stored definition."""
+    return ResubmitIdentityEntry.model_validate(
+        {"variable_text": stored.spec_id, "identity": dict(stored.identity)}
+    )
+
+
+def test_describe_answers_the_part_the_describe_entry_answers_with_no_words():
     stored = _gdp_of_india()
     graph = FakeGraph()
     context = search_deps(
@@ -80,16 +91,17 @@ def test_describe_answers_the_part_the_identity_entry_resubmit_answers():
         materialise_graph=member_walk_reader(graph),
     )
 
-    part = asyncio.run(describe(base_definition(stored), context=context))
+    part = asyncio.run(describe(stored, context=context))
 
-    resubmitted = offline_resolve(
-        ResolveRequest(input=DatasetResubmitInput(entries=[stored_identity_entry(stored)]))
-    )
+    (described,) = offline_resolve(_described(stored), llm=_NoModelLLM()).parts
     assert part.status == "definite"
     assert part.spec.spec_id == stored.spec_id
+    assert part.variable_text is None
+    # A describe asks for no measure, so it departs from none.
+    assert "closest_match" not in {departure.code for departure in part.departures}
     # Timing is the one member two runs of one path differ on.
     untimed = {"timing_ms"}
-    assert part.model_dump(mode="json", exclude=untimed) == resubmitted.parts[0].model_dump(
+    assert part.model_dump(mode="json", exclude=untimed) == described.model_dump(
         mode="json", exclude=untimed
     )
 
@@ -114,7 +126,7 @@ def test_describe_entry_answers_the_stored_definition_with_no_words():
         (part,) = offline_resolve(_described(stored), llm=_NoModelLLM()).parts
 
     (resubmitted,) = offline_resolve(
-        ResolveRequest(input=DatasetResubmitInput(entries=[stored_identity_entry(stored)]))
+        ResolveRequest(input=DatasetResubmitInput(entries=[_stored_identity_entry(stored)]))
     ).parts
     assert part.status == "definite"
     assert part.spec.spec_id == stored.spec_id
@@ -134,7 +146,7 @@ def test_describe_entry_refuses_an_answer_read_as_another_query():
     with patch.object(promote_validate, "canonicalise_identity", side_effect=_read_elsewhere):
         # A resubmit answers the identity it read.
         (resubmitted,) = offline_resolve(
-            ResolveRequest(input=DatasetResubmitInput(entries=[stored_identity_entry(stored)]))
+            ResolveRequest(input=DatasetResubmitInput(entries=[_stored_identity_entry(stored)]))
         ).parts
         assert resubmitted.spec.spec_id != stored.spec_id
         with pytest.raises(MintedQueryMismatch, match=stored.spec_id) as mismatch:
