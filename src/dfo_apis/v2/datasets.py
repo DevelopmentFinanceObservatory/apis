@@ -95,6 +95,7 @@ from dfo_apis.v2.jobs import (
     job_retry_after,
     json_response,
     prefer_wait,
+    wait_deadline,
     wait_for_job,
 )
 from dfo_apis.v2.known import (
@@ -255,11 +256,14 @@ def datasets_router(
                 detail="A version request sends the body {}. Its options are query parameters.",
                 pointer="",
             )
-        _check_dataset_id(runtime, dataset_id)
+        # An `ops_` id reads the id map: off the event loop, as every store read here.
+        await asyncio.to_thread(_check_dataset_id, runtime, dataset_id)
         caller = v2_caller(request, principals=runtime.principals, caller=runtime.settings.caller)
         count = runtime.rates.meter(request, caller, RateClass.BUILD)
-        # Read before the request, so a malformed wait starts no build.
+        # Read before the request, so a malformed wait starts no build. The wait's deadline
+        # counts admission, the build's start and every poll.
         wait = prefer_wait(request, default=DEFAULT_WAIT_SECONDS)
+        deadline = wait_deadline(wait)
         outcome = await request_version(
             runtime,
             dataset_id=dataset_id,
@@ -282,7 +286,7 @@ def datasets_router(
         if priority is None:
             with runtime.waits.holding(caller.key) as admitted:
                 if admitted:
-                    job = await wait_for_job(runtime, job, seconds=wait)
+                    job = await wait_for_job(runtime, job, deadline=deadline)
                     headers["Preference-Applied"] = f"wait={wait}"
         if job.status == "succeeded" and job.result_version is not None:
             built = await asyncio.to_thread(_stored_version, runtime, job.result_version)

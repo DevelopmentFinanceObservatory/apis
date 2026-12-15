@@ -13,7 +13,9 @@ and dispatched to the worker, and a queued job whose dispatch was lost is dispat
 makes the read the one `GET` that writes.
 
 `Prefer: wait=N` (at most 60) reads the row every 250 ms until the job ends or the wait runs
-out. The wait counts against the open waits of the caller and the instance
+out. The wait runs to one monotonic deadline taken as the request arrives, so the first read
+and its recovery count against it, no read starts past it, and a read still recovering at it
+is left to finish in its thread while the route answers the job as last read. The wait counts against the open waits of the caller and the instance
 (`runtime.OpenWaits`), as route 8's does, and finding no room it answers at once with no
 `Preference-Applied`. Without `Prefer` the route answers at once. A job row created more than `JOB_READABLE_FOR` ago
 answers `404 not_found`, as one removed by the daily delete (`delete_terminal_operations`, run
@@ -145,15 +147,27 @@ async def read_job(runtime: DatasetsRuntime, job_id: str) -> Job | None:
     return await asyncio.to_thread(_recovered, runtime, job)
 
 
-async def wait_for_job(runtime: DatasetsRuntime, job: Job, *, seconds: float) -> Job:
-    """`job` as it stands once it ends or `seconds` pass, read every `POLL_SECONDS`."""
-    deadline = time.monotonic() + seconds
+def wait_deadline(seconds: float) -> float:
+    """The `time.monotonic` deadline of a wait of `seconds` that starts now."""
+    return time.monotonic() + seconds
+
+
+async def wait_for_job(runtime: DatasetsRuntime, job: Job, *, deadline: float) -> Job:
+    """`job` as it stands once it ends or the `time.monotonic` `deadline` passes, read every
+    `POLL_SECONDS`. No read starts at or past the deadline, and a read with its recovery
+    still running at it leaves `job` as last read; the read finishes in its thread."""
     while job.status in ("queued", "running"):
         remaining = deadline - time.monotonic()
         if remaining <= 0:
             break
         await asyncio.sleep(min(POLL_SECONDS, remaining))
-        current = await read_job(runtime, job.id)
+        remaining = deadline - time.monotonic()
+        if remaining <= 0:
+            break
+        try:
+            current = await asyncio.wait_for(read_job(runtime, job.id), timeout=remaining)
+        except TimeoutError:
+            break
         if current is not None:
             job = current
     return job
@@ -170,10 +184,11 @@ def jobs_router(cell: RuntimeCell | None = None) -> APIRouter:
         runtime = cell.get()
         if not _JOB_ID.fullmatch(job_id):
             raise ProblemError("not_found", detail=f"No job {job_id}.")
+        wait = prefer_wait(request, default=0)
+        deadline = wait_deadline(wait)
         job = await read_job(runtime, job_id)
         if job is None:
             raise ProblemError("not_found", detail=f"No job {job_id}.")
-        wait = prefer_wait(request, default=0)
         headers: dict[str, str] = {}
         if wait:
             caller = v2_caller(
@@ -181,7 +196,7 @@ def jobs_router(cell: RuntimeCell | None = None) -> APIRouter:
             )
             with runtime.waits.holding(caller.key) as admitted:
                 if admitted:
-                    job = await wait_for_job(runtime, job, seconds=wait)
+                    job = await wait_for_job(runtime, job, deadline=deadline)
                     headers["Preference-Applied"] = f"wait={wait}"
         body = await asyncio.to_thread(job_body, runtime, job)
         return json_response(body, headers=headers)
@@ -201,5 +216,6 @@ __all__ = [
     "json_response",
     "prefer_wait",
     "read_job",
+    "wait_deadline",
     "wait_for_job",
 ]
