@@ -40,7 +40,8 @@ A frame whose backfill raises anything else is logged with its traceback and cou
 
 The run then reconciles its pins with the inventory of live references
 (`references.reference_pairs`: card heads and live share slots). A pair the inventory names
-that is no pin is judged by its own record, read in strict mode (`frame_record.resolve_frame`):
+that is no pin, or whose pin was skipped as `holder_gone` or `dataset_unmapped`
+(`REJUDGED`), is judged by its own record, read in strict mode (`frame_record.resolve_frame`):
 an `ops_` pair is `derived_frame`, a pair whose map row points to a kept version is
 `already_kept`, a version `datasets.v2_version` records under the pair's dataset is
 `v2_version`, and any other is `unreached`. A keyed read that fails stops the run, naming the
@@ -151,6 +152,10 @@ UNRESOLVED = frozenset(
 """The outcomes that leave an eligible pair with no servable v2 version. Any of them fails the
 run."""
 
+REJUDGED = frozenset({Outcome.HOLDER_GONE, Outcome.DATASET_UNMAPPED})
+"""The pin outcomes that say nothing of a live reference's frame: a pair the inventory names
+whose pin ended in one is judged as a pair no pin names."""
+
 type FramePair = tuple[str, str]
 """A frame pair, `(spec_id, content_version)`."""
 
@@ -221,7 +226,8 @@ def backfill_cited_frames(
     dry_run: bool = False,
 ) -> CitedFrameBackfill:
     """Keep every cited frame apis lost from `ai`'s copy, as the module docstring states, and
-    count each frame's outcome, then judge each pair of `inventory` no pin names. `snapshots` reads the v1 records, `pinned` and `pinned_writes`
+    count each frame's outcome, then judge each pair of `inventory` no pin names or whose pin
+    was skipped as one of `REJUDGED`. `snapshots` reads the v1 records, `pinned` and `pinned_writes`
     read and write the pinned bucket, `ai_frames` reads `ai`'s frame bucket, `copies` copies a
     built version's objects for `keep`, and `missing_components` names the component ids
     Presentation has no row of. A frame whose backfill raises anything but a skip is logged
@@ -264,7 +270,12 @@ def backfill_cited_frames(
         backfill.holds_placed += placed
         if outcome is Outcome.BACKFILLED:
             backfill.holders_gone += basis.holders_gone
-    pinned_pairs = {(pin.subject_id, pin.content_version) for pin in pins}
+    rejudged = {
+        (skip.subject_id, skip.content_version)
+        for skip in backfill.skipped
+        if skip.outcome in REJUDGED
+    }
+    pinned_pairs = {(pin.subject_id, pin.content_version) for pin in pins} - rejudged
     for spec_id, content_version in dict.fromkeys(inventory):
         if (spec_id, content_version) in pinned_pairs:
             continue
@@ -276,7 +287,7 @@ def backfill_cited_frames(
                     spec_id,
                     content_version,
                     outcome,
-                    "a live reference names it, and it has no pin, map row or v2 version",
+                    "a live reference names it, and it has no kept pin, map row or v2 version",
                 )
             )
     return backfill
@@ -500,6 +511,7 @@ def backfill_cited_frames_command(
 
 __all__ = [
     "AI_FRAME_PREFIX",
+    "REJUDGED",
     "UNRESOLVED",
     "CitedFrameBackfill",
     "InventoryUnreadable",
