@@ -13,20 +13,24 @@
 3. The dataset row. It refuses a dataset whose definition `spec_registry` does not have
    (`DatasetNotRegistered`, which rolls the transaction back), and inserts the dataset row
    when there is none.
-4. The version row. A new `cv_` is inserted with the attempt's files, the facts, the v1
-   manifest facts, `built_at` now by the database clock and `expires_at` `VERSION_LIFETIME`
-   later. A `cv_` that exists and has expired takes the attempt's object names, manifest,
-   `built_at` and `expires_at` (`v2_versions.refresh_expired_version`). An unexpired one keeps its names, `built_at` and
-   `expires_at`. So publishing is idempotent on the `cv_`.
-5. `version_source`: the source revisions the build read, a source already recorded keeping
-   its first revision.
-6. `latest_version`, forward only by `read_at` (`v2_versions.advance_latest_version`), except
-   for a `rebuild:cv_...` job, which leaves the dataset's latest version, `checked_at` and its
-   stale mark as they were.
-7. When the version is the dataset's latest afterwards: `checked_at` now, the stale mark
-   cleared when it was set at or before the build's `read_at`, then a new stale mark when a
-   source the build knew by the release has another revision in the release the service now
-   serves (`release_revision`).
+4. The version row. A new `cv_` is inserted with everything the build wrote: files, facts,
+   release, reads, window, periods, inputs and the v1 manifest facts, `built_at` now by the
+   database clock and `expires_at` `VERSION_LIFETIME` later. A `cv_` that exists and has
+   expired is rewritten whole from this build (`v2_versions.refresh_expired_version`). An
+   unexpired one stays as it was. So publishing is idempotent on the `cv_`, and a row is one
+   build's output.
+5. `version_source`: when the row was inserted or rewritten, the source revisions this build
+   read, in place of any recorded before.
+6. The head (`v2_versions.observe_head`): the dataset's `latest_version` moves to the `cv_`
+   when the build's observation, its release's graph read then its own read, is later than
+   the one that established the head, or equal to it with the same `cv_`. So A, then B, then
+   A again returns the head to A, and a slower attempt that read earlier and publishes late
+   leaves it. A `rebuild:cv_...` job observes nothing, so it leaves the head, `checked_at` and
+   the stale mark as they were.
+7. When the observation moved the head: `checked_at` now, the stale mark cleared when it was
+   set at or before the build's `read_at`, then a new stale mark when a source the build knew
+   by the release has another revision in the release the service now serves
+   (`release_revision`).
 8. The job, `succeeded` with the `cv_` as its result (`jobs.complete_job`).
 """
 
@@ -70,7 +74,7 @@ class BuiltVersion:
 @dataclass(frozen=True)
 class Published:
     """The version a job published. `inserted` says whether this publication wrote its row,
-    `refreshed` whether it gave an expired row its files, `latest` whether the version is the
+    `refreshed` whether it rewrote an expired row, `latest` whether the version is the
     dataset's latest afterwards, and `stale` whether the dataset is marked stale afterwards."""
 
     version_id: str
@@ -138,12 +142,17 @@ def publish_version(
         )
         now = v2_versions.database_now(tx)
         inserted, refreshed = _write_version(tx, built=built, now=now)
-        v2_versions.record_version_sources(tx, built.version_id, built.sources)
-        rebuild = job.mode != "latest"
-        latest = not rebuild and v2_versions.advance_latest_version(
-            tx, dataset_id=built.dataset_id, version_id=built.version_id
+        if inserted or refreshed:
+            v2_versions.record_version_sources(tx, built.version_id, built.sources)
+        observed = job.mode == "latest" and v2_versions.observe_head(
+            tx,
+            dataset_id=built.dataset_id,
+            version_id=built.version_id,
+            observation=v2_versions.Observation(
+                release_read_at=built.release_read_at, read_at=built.read_at
+            ),
         )
-        if latest:
+        if observed:
             v2_versions.set_checked(tx, built.dataset_id)
             v2_versions.clear_stale(tx, dataset_id=built.dataset_id, read_at=built.read_at)
             if _release_moved(built.sources, release_revision):
@@ -158,7 +167,7 @@ def publish_version(
             version_id=built.version_id,
             inserted=inserted,
             refreshed=refreshed,
-            latest=latest,
+            latest=dataset is not None and dataset.latest_version == built.version_id,
             stale=dataset is not None and dataset.stale_at is not None,
             job=completed,
         )
@@ -198,38 +207,26 @@ def _withdrawal_problem(
 
 
 def _write_version(tx: Transaction, *, built: BuiltVersion, now: datetime) -> tuple[bool, bool]:
-    """Insert the version row, or refresh an expired one. Returns (inserted, refreshed)."""
-    expires_at = now + VERSION_LIFETIME
-    inserted = v2_versions.insert_version(
-        tx,
-        v2_versions.Version(
-            version_id=built.version_id,
-            dataset_id=built.dataset_id,
-            built_at=now,
-            read_at=built.read_at,
-            release=built.release,
-            release_read_at=built.release_read_at,
-            facts=built.facts,
-            files=built.files,
-            window_end=built.window_end,
-            resolved_periods=built.resolved_periods,
-            inputs=built.inputs,
-            manifest=built.manifest,
-            expires_at=expires_at,
-        ),
+    """Insert the version row, or rewrite an expired one. Returns (inserted, refreshed)."""
+    version = v2_versions.Version(
+        version_id=built.version_id,
+        dataset_id=built.dataset_id,
+        built_at=now,
+        read_at=built.read_at,
+        release=built.release,
+        release_read_at=built.release_read_at,
+        facts=built.facts,
+        files=built.files,
+        window_end=built.window_end,
+        resolved_periods=built.resolved_periods,
+        inputs=built.inputs,
+        manifest=built.manifest,
+        expires_at=now + VERSION_LIFETIME,
     )
-    if inserted:
+    if v2_versions.insert_version(tx, version):
         return True, False
     v2_versions.lock_version(tx, built.version_id)
-    refreshed = v2_versions.refresh_expired_version(
-        tx,
-        version_id=built.version_id,
-        files=built.files,
-        manifest=built.manifest,
-        built_at=now,
-        expires_at=expires_at,
-    )
-    return False, refreshed
+    return False, v2_versions.refresh_expired_version(tx, version)
 
 
 def _release_moved(sources: Sequence[VersionSource], release_revision: str | None) -> bool:

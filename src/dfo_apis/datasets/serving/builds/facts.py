@@ -33,6 +33,7 @@ from __future__ import annotations
 import io
 import json
 import logging
+import math
 from collections.abc import Callable, Iterable, Iterator, Mapping, Sequence
 from dataclasses import dataclass, replace
 from decimal import ROUND_HALF_EVEN, Decimal, localcontext
@@ -304,16 +305,36 @@ def describe_build(
 def change_facts(*, first: float, change_value: float | None) -> dict[str, float]:
     """`change_value`, and `change`, `change_value` over `first` in decimal arithmetic on the
     row values, rounded half-even to three places. Both are left out when `change_value` is
-    `None`, and `change` when `first` is zero or below."""
+    `None`, and `change` when `first` is zero or below or the rounded ratio is no finite
+    float."""
     if change_value is None:
         return {}
     facts = {"change_value": change_value}
     if first > 0:
-        with localcontext() as context:
-            context.prec = 60
-            ratio = Decimal(str(change_value)) / Decimal(str(first))
-        facts["change"] = float(ratio.quantize(Decimal("0.001"), rounding=ROUND_HALF_EVEN))
+        change = _change(Decimal(str(first)), Decimal(str(change_value)))
+        if change is not None:
+            facts["change"] = change
     return facts
+
+
+# Digits the division carries past the third decimal place, so the half-even rounding to three
+# places reads the quotient's own digits.
+_GUARD_DIGITS = 20
+
+
+def _change(first: Decimal, change_value: Decimal) -> float | None:
+    """`change_value / first` rounded half-even to three places, or `None` when it is no
+    finite float. The context's precision holds every integer digit of the quotient, sized
+    from the operands' exponents, plus three places and the guard digits, so the quantise
+    never exceeds it."""
+    if not (first.is_finite() and change_value.is_finite()):
+        return None
+    integer_digits = max(change_value.adjusted() - first.adjusted() + 2, 1)
+    with localcontext() as context:
+        context.prec = integer_digits + 3 + _GUARD_DIGITS
+        ratio = (change_value / first).quantize(Decimal("0.001"), rounding=ROUND_HALF_EVEN)
+    change = float(ratio)
+    return change if math.isfinite(change) else None
 
 
 def _label(fields: EntityFields, ref: str) -> str:

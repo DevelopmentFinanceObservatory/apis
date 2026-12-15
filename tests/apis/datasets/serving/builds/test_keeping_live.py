@@ -6,6 +6,7 @@ directories (`DirectoryObjects`, `DirectoryCopies`), so a child killed mid-keep
 from __future__ import annotations
 
 import dataclasses
+import functools
 import hashlib
 import io
 import os
@@ -13,6 +14,7 @@ import signal
 import subprocess
 import sys
 from collections.abc import Callable, Iterator
+from dataclasses import replace
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from typing import cast
@@ -28,6 +30,7 @@ from dfo_apis.datasets.admission.allowance import (
     LiveAllowanceLedger,
 )
 from dfo_apis.datasets.admission.principals import Principal
+from dfo_apis.datasets.admission.retention_admission import spend_keep_units
 from dfo_apis.datasets.doors.stored.files import build_files_door
 from dfo_apis.datasets.doors.stored.observations import build_observations_door
 from dfo_apis.datasets.doors.stored.pin import build_pin_door
@@ -46,10 +49,11 @@ from dfo_apis.presentation.app import presentation_surface
 from dfo_apis.presentation.frames.frame_store import LiveFrameStore
 from dfo_apis.presentation.store.card_pins import pin_card_frames
 from dfo_apis.stores.artifacts.store import Tier
+from dfo_apis.stores.database import v2_state
 from dfo_apis.stores.database import v2_versions as v2
 from dfo_apis.stores.database.errors import PoolTimeoutError
 from dfo_apis.stores.database.pool import ConnectionPool
-from dfo_apis.stores.database.store import LiveDatasetStore
+from dfo_apis.stores.database.store import LiveDatasetStore, Transaction
 from dfo_apis.stores.dataset_records.snapshot import (
     StoredArtifactLocation,
     StoredVersion,
@@ -182,6 +186,12 @@ def _pinned_bytes(copies: DirectoryCopies, version: v2.Version) -> dict[str, byt
         assert tier == Tier.pinned
         found[format_] = (roots[tier] / name).read_bytes()
     return found
+
+
+def test_v2_state_exists_once_a_version_row_does(store, working):
+    assert not v2_state.any_v2_version(store)
+    _publish(store, working)
+    assert v2_state.any_v2_version(store)
 
 
 def test_a_keep_copies_every_file_to_pinned_and_reads_resolve_there(store, working, copies):
@@ -394,6 +404,22 @@ def test_a_release_during_the_copy_leaves_the_version_kept_and_expiring(store, w
     assert retention(version)["kept"] is False
 
 
+def test_a_version_holding_a_pin_gets_no_expiry_when_its_last_component_leaves(
+    store, working, copies
+):
+    _publish(store, working)
+    pin = Holder(kind="pin", id="principal_a")
+    keeping.keep(store, copies, version_id=_VERSION, holder=pin)
+    keeping.keep(store, copies, version_id=_VERSION, holder=_HOLDER)
+
+    assert keeping.release(store, version_id=_VERSION, holder=_HOLDER)
+
+    version, holds = _read(store)
+    assert [(h.holder_kind, h.holder_id) for h in holds] == [("pin", "principal_a")]
+    assert (version.expires_at, version.released_at) == (None, None)
+    assert version.kept_at is not None
+
+
 def _rebuild(store: LiveDatasetStore, working: DirectoryObjects) -> dict[str, v2.RecordedFile]:
     """Expire the version, then refresh it with files a second build wrote, as publication
     does for a rebuild that returns the same `cv_`."""
@@ -411,13 +437,19 @@ def _rebuild(store: LiveDatasetStore, working: DirectoryObjects) -> dict[str, v2
             (_VERSION,),
         )
         now = v2.database_now(tx)
+        expired = v2.lock_version(tx, _VERSION)
+        assert expired is not None
         assert v2.refresh_expired_version(
             tx,
-            version_id=_VERSION,
-            files=files,
-            manifest=None,
-            built_at=now,
-            expires_at=now + timedelta(days=30),
+            replace(
+                expired,
+                files=files,
+                manifest=None,
+                built_at=now,
+                read_at=now,
+                release_read_at=now,
+                expires_at=now + timedelta(days=30),
+            ),
         )
     return files
 
@@ -711,14 +743,11 @@ def test_a_card_on_a_v2_version_loads_through_the_v1_door_as_v1_loads_it(
     )
     frames = _frame_store(store, copies)
 
-    # With the setting off the load reads the v1 records, as it does today.
+    # The setting gates new holds alone: once a v2 version exists a load reads it, on or off.
     monkeypatch.delenv("DFO_V2_KEEPING", raising=False)
-    with pytest.raises(AssertionError, match="v1 artefact store"):
-        frames.load(frame_ref=frame_ref)
-
-    monkeypatch.setenv("DFO_V2_KEEPING", "true")
     loaded = frames.load(frame_ref=frame_ref)
     expected = v1_frames.load(frame_ref=frame_ref)
+    monkeypatch.setenv("DFO_V2_KEEPING", "true")
 
     columns = cast("list[str]", loaded.frame["columns"])
     loaded_rows = [dict(zip(columns, row, strict=True)) for row in loaded.frame["rows"]]
@@ -751,6 +780,15 @@ def test_a_card_on_a_v2_version_loads_through_the_v1_door_as_v1_loads_it(
     (working.root / version.files["parquet"].object_name).unlink()
     reloaded = _frame_store(store, copies).load(frame_ref=frame_ref)
     assert reloaded.frame == loaded.frame
+
+    # With the setting switched off the kept version still loads, and its hold still ends.
+    monkeypatch.delenv("DFO_V2_KEEPING")
+    switched_off = _frame_store(store, copies)
+    assert switched_off.load(frame_ref=frame_ref).frame == loaded.frame
+    switched_off.release_pin(frame_ref=frame_ref, component_id=component_id)
+    released, holds = _read_version(store, version.version_id)
+    assert holds == []
+    assert released.released_at is not None and released.expires_at is not None
 
 
 @pytest.mark.parametrize("replaced", [False, True])
@@ -1022,7 +1060,7 @@ def test_a_new_holder_of_a_kept_version_spends_nothing_and_a_refused_keep_gives_
         )
     spent: list[str] = []
 
-    def spend() -> Callable[[], None]:
+    def spend(tx: Transaction) -> Callable[[], None]:
         spent.append("unit")
         return spent.clear
 
@@ -1033,40 +1071,63 @@ def test_a_new_holder_of_a_kept_version_spends_nothing_and_a_refused_keep_gives_
     assert spent == []
 
 
-class _FailsOnTransaction:
-    """A dataset store whose `fail_on`th transaction raises, and which otherwise runs `store`."""
-
-    def __init__(self, store: LiveDatasetStore, *, fail_on: int) -> None:
-        self._store = store
-        self._fail_on = fail_on
-        self._calls = 0
-
-    def transaction(self):
-        self._calls += 1
-        if self._calls == self._fail_on:
-            raise OSError("connection lost")
-        return self._store.transaction()
+def _keep_spend(store: LiveDatasetStore) -> Callable[[Transaction], Callable[[], None]]:
+    """The pin door's `spend` for a granted caller, over a limit ledger on `store`."""
+    return functools.partial(
+        spend_keep_units, _ledger(store), caller=None, clock=lambda: datetime.now(UTC)
+    )
 
 
-def test_a_keep_whose_store_fails_before_its_hold_gives_its_units_back_and_a_retry_spends_once(
-    store, working, copies
-):
+def test_a_keep_retried_during_its_copy_pays_once(store, working, copies, monkeypatch):
     _publish(store, working)
-    held: list[str] = []
+    paid: list[int] = []
 
-    def spend() -> Callable[[], None]:
-        held.append("unit")
-        return held.pop
+    def spend(tx: Transaction) -> Callable[[], None]:
+        paid.append(1)
+        return paid.pop
 
-    # The first transaction is the `_copies` check, the second the keep's own.
-    failing = _FailsOnTransaction(store, fail_on=2)
+    copy = copies.copy
+
+    def retry_then_copy(object_name: str, *, size: int, sha256: str) -> bool:
+        monkeypatch.setattr(copies, "copy", copy)
+        retry = keeping.keep(store, copies, version_id=_VERSION, holder=_HOLDER, spend=spend)
+        assert (retry.placed, retry.copied) == (False, 2)
+        return copy(object_name, size=size, sha256=sha256)
+
+    monkeypatch.setattr(copies, "copy", retry_then_copy)
+    first = keeping.keep(store, copies, version_id=_VERSION, holder=_HOLDER, spend=spend)
+
+    # The first call placed the hold and paid; the retry copied every file.
+    assert (first.placed, first.copied) == (True, 0)
+    assert paid == [1]
+    assert _read(store)[0].kept_at is not None
+
+
+def test_a_keep_whose_copy_finds_its_version_gone_gives_its_units_back(store, working, copies):
+    published = _publish(store, working)
+    (working.root / published.files["csv"].object_name).unlink()
+
+    with pytest.raises(VersionExpired):
+        keeping.keep(store, copies, version_id=_VERSION, holder=_HOLDER, spend=_keep_spend(store))
+
+    assert (_read(store)[1], _spent(store)) == ([], {})
+
+
+def test_a_keep_s_units_roll_back_with_its_hold_and_a_retry_spends_once(store, working, copies):
+    _publish(store, working)
+    spend = _keep_spend(store)
+
+    def spend_then_fail(tx: Transaction) -> Callable[[], None]:
+        spend(tx)
+        raise OSError("connection lost")
+
     with pytest.raises(OSError, match="connection lost"):
-        keeping.keep(failing, copies, version_id=_VERSION, holder=_HOLDER, spend=spend)
-    assert held == []
-    assert _read(store)[1] == []
+        keeping.keep(store, copies, version_id=_VERSION, holder=_HOLDER, spend=spend_then_fail)
+    assert (_read(store)[1], _spent(store)) == ([], {})
 
     keeping.keep(store, copies, version_id=_VERSION, holder=_HOLDER, spend=spend)
-    assert held == ["unit"]
+    keeping.keep(store, copies, version_id=_VERSION, holder=_HOLDER, spend=spend)
+    assert _spent(store) == {("all", "pin_budget"): 1}
 
 
 def test_a_pin_door_pin_of_an_expired_v2_version_refuses_artifact_expired(
@@ -1345,6 +1406,32 @@ def test_a_v1_door_refuses_a_version_neither_record_has_as_before(
     response = _get(_v2_doors(store, copies), door, asked)
 
     assert (response.status_code, response.json()["code"]) == (404, "snapshot_not_found")
+
+
+@pytest.mark.parametrize("door", ["version", "observations", "files"])
+def test_a_v1_miss_stays_404_with_the_v2_store_down_and_a_stored_v2_version_still_opens(
+    store, working, copies, monkeypatch, door
+):
+    for setting in ("DFO_V2_KEEPING", "DFO_V2_MOUNT_DATASETS", "DFO_V2_MOUNT_JOBS"):
+        monkeypatch.delenv(setting, raising=False)
+    version = _built(store, working)
+    # A process that has seen no v2 version yet, whose v2 store is down.
+    down = _FailingStore(RuntimeError("connection lost"))
+    v2_state.bind_latch(down, v2_state.V2StateLatch(lambda: False))
+    before = _door_clients(
+        {
+            "spec_reader": LiveSpecReader(store=store),
+            "snapshot_reader": FakeSnapshotReader(),
+            "artifact_store": _Signer(),
+            "v2_files": V2Files(store=down, objects={}),  # ty: ignore[invalid-argument-type]
+        }
+    )
+
+    missed = _get(before, door, version)
+    opened = _get(_v2_doors(store, copies), door, version)
+
+    assert (missed.status_code, missed.json()["code"]) == (404, "snapshot_not_found")
+    assert opened.status_code == (302 if door == "files" else 200), opened.text
 
 
 def test_the_observations_door_refuses_a_v2_file_whose_bytes_do_not_hash_to_the_record(

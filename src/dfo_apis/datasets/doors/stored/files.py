@@ -339,7 +339,7 @@ def resolve_link(*, id: str, content_version: str, digest: str, deps: Deps) -> R
     stored, _subject_ids, location = v1_or_v2(
         lambda: _read(id=id, content_version=content_version, digest=digest, deps=deps),
         lambda stored: (stored, (), _v2_file(stored, id=id, digest=digest)),
-        files=lambda: deps.v2_files,
+        files=lambda: deps.stored_v2_files(),
         id=id,
         content_version=content_version,
         now=deps.now,
