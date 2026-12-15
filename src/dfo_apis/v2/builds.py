@@ -40,7 +40,7 @@
    recovery.
 
 The route then waits on the job (`jobs.wait_for_job`) unless the request has
-`priority=background` or the wait finds no room (`runtime.OpenWaits`): the caller already has
+`priority=background` or no room is left for the wait (`runtime.OpenWaits`): the caller already has
 `OPEN_WAITS_PER_CALLER` open waits, or the instance `OPEN_WAITS_PER_INSTANCE`.
 """
 
@@ -312,7 +312,7 @@ def store_definition(runtime: DatasetsRuntime, *, dataset_id: str, canonical: by
     (`LiveSpecRegistry.register_definition`) and answered.
 
     Raises:
-        ProblemError: `409 identity_quarantined` for a quarantined id or one the registry holds
+        ProblemError: `409 identity_quarantined` for a quarantined id or one the registry stores
             other bytes at, a retryable `503 service_unavailable` when the registry or the
             store does not answer, and `500 internal_error` when `canonical` does not hash to
             `dataset_id`.
@@ -380,7 +380,8 @@ def _stored_state(
 ) -> Served | Version | None:
     """Step 1 and 2: the served latest version, the version a rebuild names, or `None` when
     the request builds the latest version. The serving release is read before the store
-    transaction opens, so no release binding runs while the transaction holds a connection."""
+    transaction opens, so no release binding runs while the transaction has a connection
+    checked out."""
     stored_dataset(runtime, dataset_id)
     serving = serving_release_read_at(runtime)
     with runtime.store.transaction() as tx:
@@ -422,7 +423,7 @@ def _stored_state(
 def serving_release_read_at(runtime: DatasetsRuntime) -> datetime:
     """When the request scope's bound release, the one an inline build of this request
     reads under, read the graph. Routes read it before their store transaction opens, so no
-    release binding runs while the transaction holds a connection."""
+    release binding runs while the transaction has a connection checked out."""
     with runtime.request_scope():
         return release_read_time(current_release())
 

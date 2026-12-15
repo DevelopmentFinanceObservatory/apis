@@ -19,7 +19,7 @@ A head is stale, checked in this order, when:
    Commons or UN System source known by its refresh date or its age, and of a version that
    recorded no source.
 
-The head observation decides, and the version row's own reads do not: a build under a later
+The head observation decides, and the version row's reads do not: a build under a later
 release that finds the same rows keeps the row as it was and moves only the observation
 (`v2_versions.observe_head`).
 
