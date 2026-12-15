@@ -367,6 +367,19 @@ def test_an_input_of_a_live_derived_definition_stays_until_the_derived_one_goes(
     with store.transaction() as tx:
         store_v2_definition(tx, dataset_id=derived, canonical=canonical, schema_version=1)
 
+    # Storing the derived definition is a use of its inputs.
+    renewed = _sql(
+        "SELECT count(*) FROM datasets.v2_dataset WHERE dataset_id IN (%s, %s) "
+        "AND last_used_at > now() - interval '1 minute'",
+        named,
+        fixed,
+    )
+    _sql(
+        "UPDATE datasets.v2_dataset SET last_used_at = now() - interval '14 months' "
+        "WHERE dataset_id IN (%s, %s)",
+        named,
+        fixed,
+    )
     live = expiry.delete_unused_definitions(store)
     left_live = _left()
     _sql(
@@ -377,6 +390,7 @@ def test_an_input_of_a_live_derived_definition_stays_until_the_derived_one_goes(
     # The derived definition goes first, and its inputs are listed again after it.
     unused = expiry.delete_unused_definitions(store)
 
+    assert renewed == [(2,)]
     assert live.definitions == 0
     assert left_live == {named: 1, fixed: 1, derived: 0}
     assert unused == expiry.DefinitionsDeleted(definitions=3, versions=2, definition_rows=0)
