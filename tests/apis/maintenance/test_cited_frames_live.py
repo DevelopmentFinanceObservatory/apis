@@ -618,6 +618,24 @@ def test_an_imported_version_whose_working_object_is_gone_fails_the_gate(
     assert _gate_classes(store, rig, export) == {"objects_missing": 1}
 
 
+def test_a_rerun_places_again_the_working_object_an_unexpired_import_lost(store, tmp_path: Path):
+    """The row is unexpired but one of its working objects has gone: the rerun writes it back
+    with the recorded bytes, keeps the row's `expires_at`, and the gate passes the pair."""
+    rig = _rig(store, tmp_path)
+    ai, export, imported = _imported(store, rig, tmp_path)
+    version, _ = _version(store, imported)
+    lost = rig.files.objects.root / version.files["csv"].object_name
+    lost.unlink()
+    assert _gate_classes(store, rig, export) == {"objects_missing": 1}
+
+    assert _counts(_backfill(store, rig, ai, export=export)) == {"imported": 1}
+
+    again, _ = _version(store, imported)
+    assert hashlib.sha256(lost.read_bytes()).hexdigest() == version.files["csv"].sha256
+    assert (again.files, again.expires_at) == (version.files, version.expires_at)
+    assert _gate_classes(store, rig, export) == {"imported": 1}
+
+
 def test_a_takedown_between_registration_and_import_answers_withdrawn(
     store, tmp_path: Path, monkeypatch
 ):

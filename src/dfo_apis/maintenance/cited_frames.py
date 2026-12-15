@@ -51,7 +51,8 @@ The run then takes each pair of `ai`'s conversation export (`conversation_export
 kept pin covers and the inventory does not name; a pair the inventory names is judged as above,
 whatever the export says of it. A conversation alone names such a pair, so it has no holder and cannot be kept;
 the run imports it instead, so a later chart write can keep it. A pair whose pinned map row
-names an unkept version not yet past its expiry is `imported` already, and one the inventory
+names an unkept version not yet past its expiry, with every object its files record in the
+working bucket, is `imported` already, and one the inventory
 judgement passes (`already_kept`, `v2_version`, `derived_frame`) ends there. A pair only a card's
 write named, with the platform serving another, is `requested_only`; one with no v1 record is
 `never_served`; one whose v1 record no location can serve today (pinned, or a working location
@@ -67,7 +68,10 @@ before the bucket's lifecycle deletes an object, its file jobs and the pinned ma
 v1 pair. A version of the same `cv_` already servable takes only the map row. An imported version
 past its expiry is imported again: the objects under names registered
 `keeping.IMPORTED_OBJECT_LIFETIME` or more ago are deleted under the version's write lock and
-written afresh, and the row takes a fresh `expires_at`. The outcome is `imported`. `requested_only`, `never_served` and `aged_out` are exclusions and fail
+written afresh, and the row takes a fresh `expires_at`. An unexpired imported version missing an
+object, a tombstone reading as missing, has its files placed again the same way and keeps its
+`expires_at`, which the names' registrations already bound. The outcome is `imported`, or
+`objects_missing` when an object its row records is still absent. `requested_only`, `never_served` and `aged_out` are exclusions and fail
 nothing.
 
 An eligible pair is unresolved while it ends `objects_missing`, `rows_unproven`,
@@ -455,7 +459,7 @@ def _conversation_pair(
         InventoryUnreadable: The keyed v2 read of the pair failed.
     """
     spec_id, old_id = cited.pair
-    if _imported_already(store, spec_id, old_id):
+    if _imported_already(store, working, spec_id, old_id):
         return Outcome.IMPORTED
     judged = _inventory_outcome(store, snapshots, spec_id, old_id)
     if judged is not Outcome.UNREACHED:
@@ -500,13 +504,21 @@ def _conversation_pair(
     if dry_run:
         return Outcome.IMPORTED
     servable_row = row is not None and (
-        row.kept_at is not None or row.expires_at is None or row.expires_at > now
+        row.kept_at is not None
+        or ((row.expires_at is None or row.expires_at > now) and not _missing(working, row))
     )
     try:
         if not servable_row:
             grant = _register_fresh(store, working_writes, version_id, files)
             place_kept_files(working, working_writes, files, encoded, grant)
         keeping.store_in_place(store, version=version, mapping=mapping)
+        with store.transaction() as tx:
+            stored = v2_versions.get_version(tx, version_id)
+        if stored is not None and stored.kept_at is None and (missing := _missing(working, stored)):
+            raise _Skip(
+                Outcome.OBJECTS_MISSING,
+                f"gs://{working.bucket} has no object {', '.join(missing)}",
+            )
     except keeping.VersionWithdrawn:
         raise _Skip(Outcome.WITHDRAWN, f"{version_id} is withdrawn") from None
     except keeping.MappingConflict:
@@ -553,9 +565,20 @@ def _register_fresh(
     return grant
 
 
-def _imported_already(store: DatasetStore, spec_id: str, old_id: str) -> bool:
+def _missing(working: NamedReads, row: v2_versions.Version) -> list[str]:
+    """The names `row.files` records that the working bucket has no object under, a
+    tombstone reading as none, as the gate reads them."""
+    return sorted(
+        recorded.object_name
+        for recorded in row.files.values()
+        if not working.exists(recorded.object_name)
+    )
+
+
+def _imported_already(store: DatasetStore, working: NamedReads, spec_id: str, old_id: str) -> bool:
     """Whether the pinned map has the pair, naming an unkept version not yet past its
-    `expires_at` and not withdrawn."""
+    `expires_at`, not withdrawn, and with every object its `files` record in the working
+    bucket."""
     with store.transaction() as tx:
         mapped = pinned_map.get_pinned_mapping(tx, spec_id, old_id)
         if mapped is None:
@@ -569,6 +592,7 @@ def _imported_already(store: DatasetStore, spec_id: str, old_id: str) -> bool:
         and row.kept_at is None
         and row.expires_at is not None
         and row.expires_at > now
+        and not _missing(working, row)
     )
 
 
