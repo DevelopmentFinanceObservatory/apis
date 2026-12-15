@@ -22,7 +22,7 @@ from dfo_apis.datasets.serving.operations.jobs import LiveJobStore
 from dfo_apis.datasets.serving.operations.task_client import FakeTaskClient
 from dfo_apis.datasets.versions.storage.version_store import LiveVersionRecordWriter
 from dfo_apis.datasets.wire.records.versions import ArtifactRecord, VersionRecord
-from dfo_apis.maintenance import upkeep
+from dfo_apis.maintenance import pin_migration, upkeep
 from dfo_apis.maintenance.pin_migration import Outcome, PinMigration, migrate_pins
 from dfo_apis.maintenance.reconciliation import sweep_tier
 from dfo_apis.stores.artifacts.store import Tier
@@ -445,3 +445,42 @@ def test_recover_names_a_revoked_pair_whose_kept_version_is_not_withdrawn(
     ]
     take_down(store, {}, version_id=kept, reason="licence", withdrawn_by="test")
     assert recover() == (0, [])
+
+
+def test_a_pin_that_raises_is_counted_as_an_error_and_the_run_goes_on(
+    store, tmp_path: Path, monkeypatch
+):
+    rig = _rig(store, tmp_path)
+    old, kept = _pin(store, rig, target=_other_dataset(rig))
+    broken = pin_migration.Pin(
+        subject_id="spec_" + "2" * 32,
+        content_version=old,
+        references=(("pin", _PRINCIPAL),),
+    )
+    found = pin_migration.live_pins
+    monkeypatch.setattr(pin_migration, "live_pins", lambda s: [broken, *found(s)])
+    snapshots = LiveSnapshotReader(store=store, facts_stamp=NO_FACTS)
+    read_version = snapshots.read_version
+
+    def raising(subject_id: str, content_version: str):
+        if subject_id == broken.subject_id:
+            raise RuntimeError("the record read failed")
+        return read_version(subject_id, content_version)
+
+    monkeypatch.setattr(snapshots, "read_version", raising)
+
+    migration = migrate_pins(
+        store,
+        snapshots=snapshots,
+        pinned=rig.files.pinned,
+        copies=DirectoryCopies(rig.files.objects, rig.files.pinned.root),
+        missing_components=lambda ids: [],
+    )
+
+    assert _counts(migration) == {"error": 1, "migrated": 1}
+    assert migration.failed == 1
+    assert [(s.subject_id, s.outcome) for s in migration.skipped] == [
+        (broken.subject_id, Outcome.ERROR)
+    ]
+    with store.transaction() as tx:
+        assert v2.get_version(tx, kept) is not None

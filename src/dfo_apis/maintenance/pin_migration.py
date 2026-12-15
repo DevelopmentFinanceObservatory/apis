@@ -43,8 +43,10 @@ a pin whose holders are all gone (no `presentation.component` row) or that has n
 canonical frame missing from the pinned bucket or with other bytes than its digest, a
 pinned frame1 document with no canonical frame (`backfill-frame1` converts it), rows that do
 not mint the old `cv_` or do not read as a canonical frame, a withdrawn kept `cv_`, an id map
-row naming another target, and a keep of a built version that failed. A holder that is gone
-beside a live one does not get a `hold` row and is counted in `holders_gone`.
+row naming another target, and a keep of a built version that failed. A holder that is gone beside a live one does not get a
+`hold` row and is counted in `holders_gone`. A pin whose migration raises anything else is
+logged with its traceback and counted as `error`, and the run goes on to the next pin; a
+rerun takes it again.
 
 `--dry-run` reads the same rows and objects, writes nothing and counts the same outcomes, with
 `already_migrated` for a pin whose version, `hold` rows and map row are all present. A rerun writes
@@ -137,6 +139,7 @@ class Outcome(StrEnum):
     WITHDRAWN = "withdrawn"
     MAPPING_CONFLICT = "mapping_conflict"
     KEEP_FAILED = "keep_failed"
+    ERROR = "error"
 
 
 SKIPPED = frozenset(Outcome) - {Outcome.MIGRATED, Outcome.ALREADY_MIGRATED}
@@ -174,8 +177,9 @@ class PinMigration:
 
     @property
     def failed(self) -> int:
-        """The pins a run should have migrated and did not."""
-        return self.outcomes[Outcome.KEEP_FAILED]
+        """The pins a run should have migrated and did not: a keep that failed, and a pin
+        whose migration raised."""
+        return self.outcomes[Outcome.KEEP_FAILED] + self.outcomes[Outcome.ERROR]
 
 
 class _Skip(Exception):
@@ -240,10 +244,11 @@ def migrate_pins(
     dry_run: bool = False,
 ) -> PinMigration:
     """Keep every live pin as a v2 version, as the module docstring states, one transaction
-    per pin, and count each pin's outcome. `snapshots` reads the v1 records, `pinned` the
-    pinned bucket's objects, `copies` copies a built version's objects for `keep`, and
-    `missing_components` names the component ids Presentation has no row of. With `dry_run`
-    nothing is written."""
+    per pin, and count each pin's outcome. A pin whose migration raises anything but a skip is
+    logged with its traceback, counted as `error`, and the run goes on to the next pin.
+    `snapshots` reads the v1 records, `pinned` the pinned bucket's objects, `copies` copies a
+    built version's objects for `keep`, and `missing_components` names the component ids
+    Presentation has no row of. With `dry_run` nothing is written."""
     pins = live_pins(store)
     gone = frozenset(missing_components(_component_ids(pins)))
     migration = PinMigration()
@@ -255,6 +260,18 @@ def migrate_pins(
             migration.outcomes[skip.outcome] += 1
             migration.skipped.append(
                 Skipped(pin.subject_id, pin.content_version, skip.outcome, skip.detail)
+            )
+            continue
+        except Exception as exc:
+            logger.exception("migrating the pin %s@%s raised", pin.subject_id, pin.content_version)
+            migration.outcomes[Outcome.ERROR] += 1
+            migration.skipped.append(
+                Skipped(
+                    pin.subject_id,
+                    pin.content_version,
+                    Outcome.ERROR,
+                    f"{type(exc).__name__}: {exc}",
+                )
             )
             continue
         migration.outcomes[outcome] += 1
@@ -512,8 +529,8 @@ def migrate_pins_command(*, dry_run: bool) -> int:
     """Run `migrate_pins` over the runtime store, the pinned bucket and Presentation's
     components, once, when Presentation switches to v2 ids. Writes one `datasets_pin_unmigrated` `WARNING` line per skipped pin with its
     outcome and evidence, then one `datasets_pins_migrated` line with the counts and
-    `dry_run`. Exits 1 for unreadable settings, identity version 2 off, or a keep that
-    failed."""
+    `dry_run`. Exits 1 for unreadable settings, identity version 2 off, a keep that failed, or a
+    pin whose migration raised, after the summary line."""
     # Presentation is another surface's store, so its modules load for this task alone.
     from dfo_apis.presentation.store import provider as presentation_provider
     from dfo_apis.presentation.store.revisions import LivePresentationStore
