@@ -11,6 +11,7 @@ from unittest.mock import patch
 import pytest
 from dfo_spec_kit import identity
 
+from dfo_apis.datasets.doors.worker.v2_jobs import not_buildable_problem
 from dfo_apis.datasets.identities.import_v1 import Reference, import_base
 from dfo_apis.datasets.serving.builds.engine_query import (
     DefinitionNotBuildable,
@@ -118,7 +119,7 @@ def test_a_version_1_definition_is_its_own_query():
 def test_a_definition_the_build_cannot_read_refuses(definition):
     with pytest.raises(DefinitionNotBuildable) as refusal:
         legacy_build_definition(_stored(definition))
-    assert refusal.value.code == "requested_option_unavailable"
+    assert not_buildable_problem(refusal.value)["code"] == "requested_option_unavailable"
 
 
 def _requests(*datasets: str | None) -> list:
@@ -171,4 +172,4 @@ def test_a_family_the_taxonomy_no_longer_states_refuses_the_build():
         pytest.raises(DefinitionNotBuildable) as refusal,
     ):
         legacy_build_definition(stored)
-    assert refusal.value.code == "requested_option_unavailable"
+    assert not_buildable_problem(refusal.value)["code"] == "requested_option_unavailable"

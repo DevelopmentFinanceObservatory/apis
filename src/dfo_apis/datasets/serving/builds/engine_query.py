@@ -40,10 +40,8 @@ __all__ = [
 
 
 class DefinitionNotBuildable(Exception):
-    """A version 2 definition the build core cannot build as written. Route 8 answers it with
-    `422 requested_option_unavailable` and `detail`."""
-
-    code = "requested_option_unavailable"
+    """A version 2 definition the build core cannot build as written. `/v2` answers it with
+    `doors.worker.v2_jobs.not_buildable_problem`."""
 
     def __init__(self, detail: str) -> None:
         self.detail = detail
