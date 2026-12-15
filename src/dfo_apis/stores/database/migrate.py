@@ -251,6 +251,16 @@ _ROLLBACK_SAFE = {
         "e6cff701257f8272afa82b37b52e52d7727dff7b77d9cf62fb9e312d21c51db8",
         precondition="SELECT old_dataset, old_version FROM datasets.pinned_version_map",
     ),
+    # The `version_write` table, which the prior image never reads, and a purge row without
+    # `writer_deadline`. The prior image's purge insert names that column, so a rollback waits
+    # until every withdrawal has its purge row.
+    (_BOOKKEEPING_TABLE, "1017_v2_version_write.sql"): RollbackApproval(
+        "49e33a9ad52342a8e893411976e1f5469a355f0b510fa6b9b3aa01193e71208d",
+        precondition=(
+            "SELECT version_id FROM datasets.withdrawal w WHERE NOT EXISTS"
+            " (SELECT 1 FROM datasets.withdrawal_purge p WHERE p.version_id = w.version_id)"
+        ),
+    ),
 }
 
 
