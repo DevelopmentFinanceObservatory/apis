@@ -16,10 +16,10 @@
 - Route 11, `GET /v2/datasets/{id}/versions/{cv}/data`, answers a stored file by `302` to a
   storage URL signed for 5 minutes (`no-store`), and `format=json` by a page of rows read from
   the row groups of the stored Parquet that hold them (`page_rows`), in the `short` class, with
-  a `page_token` bound to the version. A Parquet object the bucket no longer has answers
-  `410 version_expired` with the rebuild request, and a page past the instance's open page
-  reads (`runtime.PageReads`) `503 capacity_exhausted`. A file is signed under the name
-  `{cv}.{extension}`, `.zip` for the bundle. An xlsx or bundle the version has not stored
+  a `page_token` bound to the version. A recorded object the bucket no longer has answers
+  `410 version_expired` with the rebuild request before any URL is signed, and a page past the
+  instance's open page reads (`runtime.PageReads`) `503 capacity_exhausted`. A file is signed
+  under the name `{cv}.{extension}`, `.zip` for the bundle. An xlsx or bundle the version has not stored
   answers `503 service_unavailable` with cause `file_pending` and the `Retry-After` its live
   file job gives (`jobs.ready_in`). The route makes sure that job exists: when the version has
   none, or its newest failed with action `retry`, it inserts one through the join index and
@@ -332,13 +332,16 @@ def datasets_router(
         if recorded is None:
             raise _unwritten(runtime, found, format)
         tier, object_name = file_location(found, format)
-        url = runtime.files.signed_url(
-            tier,
-            object_name,
-            sha256=recorded.sha256,
-            content_type=_MEDIA_TYPES[format],
-            filename=f"{version_id}.{_EXTENSIONS[format]}",
-        )
+        try:
+            url = runtime.files.signed_url(
+                tier,
+                object_name,
+                sha256=recorded.sha256,
+                content_type=_MEDIA_TYPES[format],
+                filename=f"{version_id}.{_EXTENSIONS[format]}",
+            )
+        except ObjectMissing:
+            raise _expired(found, what=f"{format} file") from None
         return Response(
             status_code=302,
             headers={"Location": url, "Cache-Control": CacheClass.NO_STORE.cache_control},
@@ -403,6 +406,17 @@ def _file_pending(version: Version, file_format: str, retry_after: int) -> Probl
         detail=f"The {file_format} file of {version.version_id} is not written yet.",
         cause="file_pending",
         retry_after=retry_after,
+    )
+
+
+def _expired(version: Version, *, what: str) -> ProblemError:
+    """`410 version_expired` with the rebuild request, for a recorded object of `version` the
+    bucket no longer has. `what` names the object, as "rows"."""
+    return ProblemError(
+        "version_expired",
+        detail=f"Storage no longer holds the {what} of {version.version_id}. Rebuild the "
+        "version to read it again.",
+        next_requests=[rebuild_request(version.dataset_id, version.version_id)],
     )
 
 
@@ -482,12 +496,7 @@ def _json_rows(
             with runtime.files.open(tier, object_name) as source:
                 rows, total = page_rows(source, offset=offset, page_size=page_size)
     except ObjectMissing:
-        raise ProblemError(
-            "version_expired",
-            detail=f"The rows of {version.version_id} are no longer stored. Rebuild it to "
-            "read them again.",
-            next_requests=[rebuild_request(version.dataset_id, version.version_id)],
-        ) from None
+        raise _expired(version, what="rows") from None
     page: dict[str, Any] = {"items": rows}
     if offset + page_size < total:
         page["next_page_token"] = encode_page_token(
