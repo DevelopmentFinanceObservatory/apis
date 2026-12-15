@@ -648,15 +648,18 @@ def test_a_copy_in_flight_at_the_takedown_lands_late_and_recover_names_it(
     name = f"{_BASE}/job.1/data.csv"
     buckets[Tier.pinned].delete(name)
     copies = _copies(buckets)
-    copy = copies.copy
 
-    def taken_down_first(object_name: str, *, size: int, sha256: str) -> bool:
-        # The copy started before the takedown and lands after it listed the prefix.
+    def taken_down_mid_copy(object_name: str, *, size: int, sha256: str) -> bool:
+        # The copy has read its source; the takedown commits and lists the prefix before the
+        # copy's object lands in the pinned bucket.
+        data = (buckets[Tier.working].root / object_name).read_bytes()
         outcome = _take_down(store, buckets)
         assert outcome.withdrawn == [_BASE]
-        return copy(object_name, size=size, sha256=sha256)
+        with buckets[Tier.pinned].create(object_name, content_type="") as sink:
+            sink.write(data)
+        return True
 
-    copies.copy = taken_down_first
+    copies.copy = taken_down_mid_copy
 
     with pytest.raises(keeping.VersionWithdrawn):
         keeping.keep(store, copies, version_id=_BASE, holder=keeping.Holder("component", "cmp_a"))
