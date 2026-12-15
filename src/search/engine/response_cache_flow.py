@@ -257,11 +257,20 @@ class _Final:
         return to_entry(self.entry)
 
 
-def _mixer_verified(generation: GenerationProvider) -> bool:
+# How long a durable memo check waits for a mixer poll when the last read is over one poll
+# interval old: the 1 s wait `GenerationProvider.refresh_if_stale` gives a stale stamp.
+MIXER_VERIFY_TIMEOUT_S = 1.0
+
+
+async def mixer_verified(generation: GenerationProvider) -> bool:
     """Whether the live mixer serves the revision `generation`'s stamp names. A stamp that
     follows the release names the bound release's revision, which the mixer a materialise
-    read reaches need not serve. A polled stamp names the mixer read itself."""
-    return not isinstance(generation, GraphGeneration) or generation.mixer_serves_release()
+    read reaches need not serve, so this awaits a fresh enough mixer read
+    (`GraphGeneration.verify_mixer_serves_release`). A polled stamp names the mixer read
+    itself."""
+    return not isinstance(
+        generation, GraphGeneration
+    ) or await generation.verify_mixer_serves_release(timeout_s=MIXER_VERIFY_TIMEOUT_S)
 
 
 def _folded(text: str) -> str:
@@ -345,6 +354,9 @@ class CacheScope:
     awaits any second sample still running. The LLM memo replays each sample of a
     wording for `llm_memo_ttl_s` whether or not they agreed. Cache clearing belongs to
     app wiring.
+    `mixer_verified` is whether the live mixer serves the revision `generation`'s stamp names,
+    as the caller awaited it (`mixer_verified`) when it took the stamp; without it a durable
+    memo admits nothing.
     `studio_routing` is the routing a routed request runs under
     (`studio_router.StudioRouting.key_document`), None for any other, and joins the scope.
     A routed request whose router had not answered when its parse returned, or failed in a
@@ -374,6 +386,7 @@ class CacheScope:
         coverage: CoverageSnapshot,
         trailing: bool,
         skills_index_incomplete: bool,
+        mixer_verified: bool,
         generation: GenerationProvider = UNKNOWN_GENERATION,
         studio_routing: Mapping[str, object] | None = None,
     ) -> None:
@@ -439,7 +452,7 @@ class CacheScope:
                 memo_scope(self._scope, route=request.input.studio_routing),
                 query=request.input.query,
                 today=today,
-                mixer_verified=_mixer_verified(self._generation),
+                mixer_verified=mixer_verified,
             )
             if self.durable is not None:
                 self.active = True
@@ -521,7 +534,7 @@ class CacheScope:
         """
         if self.durable is not None:
             value = await self.durable.load()
-            if self._generation.stamp().key != self._stamp.key or not _mixer_verified(
+            if self._generation.stamp().key != self._stamp.key or not await mixer_verified(
                 self._generation
             ):
                 self.durable.failed = True
@@ -916,7 +929,8 @@ class CacheScope:
         generation stamp captured before lookup.
         """
         if self.durable is not None and (
-            self._generation.stamp().key != self._stamp.key or not _mixer_verified(self._generation)
+            self._generation.stamp().key != self._stamp.key
+            or not await mixer_verified(self._generation)
         ):
             self.durable.failed = True
             await self._abandon_leases()

@@ -109,7 +109,7 @@ class Memo:
         self, material: dict | None, *, query: str, today: str, mixer_verified: bool
     ) -> MemoRequest | None:
         """`mixer_verified` says whether the live mixer serves the revision the stamp names
-        (`GraphGeneration.mixer_serves_release`)."""
+        (`GraphGeneration.verify_mixer_serves_release`, which the caller awaits)."""
         if material is None:
             return None
         # A stale stamp, split traffic or an unverified mixer cannot identify the mixer that

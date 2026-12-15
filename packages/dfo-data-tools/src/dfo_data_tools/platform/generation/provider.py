@@ -15,9 +15,11 @@ A new release whose revision differs from the served one clears registered cache
 serves, ahead of what the release's preparation seeds. A cache registered with
 `after_release_serve`, one whose clear starts a reload that binds the served release, is
 cleared once the new release serves instead, so the reload reads it. Reads still run at startup, for
-`refresh_for_swap`, and from `mixer_serves_release` once per poll interval. `mixer_token` reports
-them for the mixer check of a release swap, and `mixer_serves_release` compares them with the
-bound release for values a live mixer read produced, accepting a read at most one poll interval old. A read token change then clears nothing."""
+`refresh_for_swap`, and from `verify_mixer_serves_release`. `mixer_token` reports them for the
+mixer check of a release swap, and `verify_mixer_serves_release` compares them with the bound
+release for values a live mixer read produced: it judges a read at most one poll interval old,
+and otherwise awaits a poll, since Cloud Run throttles CPU between requests and no background
+poll keeps the read fresh. A read token change then clears nothing."""
 
 from __future__ import annotations
 
@@ -49,9 +51,8 @@ STALE_AFTER_SECONDS = 300.0
 
 POLL_INTERVAL_SECONDS = 60.0
 
-# Maximum age of a successful read that `mixer_serves_release` accepts: one poll interval, so a
-# mixer that splits or moves is caught by the next poll, and a failed poll, which leaves the
-# read's age running, refuses once this passes.
+# Maximum age of a successful read that `verify_mixer_serves_release` judges without awaiting a
+# poll: one poll interval, so a mixer that splits or moves is caught within it.
 MIXER_FRESH_SECONDS = POLL_INTERVAL_SECONDS
 
 _STATS_LOG_INTERVAL_SECONDS = 900.0
@@ -158,25 +159,41 @@ class GraphGeneration:
             return None
         return snapshot.token
 
-    def mixer_serves_release(self) -> bool:
+    async def verify_mixer_serves_release(self, *, timeout_s: float) -> bool:
         """Whether the live mixer serves the bound release's revision alone, for a value a live
-        mixer read produced under a stamp that follows the release. With a release, the last
-        read, at most `stale_after` old, must equal the bound release's `dc_serving_revision`,
-        so an unknown, split (`rev-a+rev-b`) or different read answers False. The read must be
-        less than `mixer_fresh_for` (one poll interval) old, a bound separate from
-        `stale_after`; a failed poll leaves the read's age running. Starts a read once the poll
-        interval has passed, without waiting for it. Without a release, the stamp's token is
-        the read itself, and this answers True."""
-        if self._release is None:
+        mixer read produced under a stamp that follows the release. With a release, a read
+        less than `mixer_fresh_for` (one poll interval) old must equal the bound release's
+        `dc_serving_revision`, so a split (`rev-a+rev-b`) or different read answers False. When
+        the last read is older, or there is none, this forces or joins the single poll and
+        waits up to `timeout_s` for it off the event loop, then judges the read it produced; a
+        failed or timed-out poll answers False. A fresh read also starts the next poll once the
+        poll interval has passed, without waiting for it. Without a release, the stamp's token
+        is the read itself, and this answers True."""
+        release = self._release
+        if release is None:
             return True
-        # Judge the read this call found, so a poll it starts decides only later calls.
         snapshot = self._snapshot
         now = self._clock()
-        self._maybe_start_refresh(now=now, force=False)
-        if snapshot.read_at is None or (now - snapshot.read_at) >= self._mixer_fresh_for:
-            return False
+        if self._fresh_for_mixer(snapshot, now):
+            self._maybe_start_refresh(now=now, force=False)
+        else:
+            future = self._maybe_start_refresh(now=now, force=True)
+            if future is None:
+                return False
+            # Bound this caller's wait without cancelling the poll, which keeps running.
+            try:
+                if not await asyncio.to_thread(future.result, timeout_s):
+                    return False
+            except TimeoutError:
+                return False
+            snapshot = self._snapshot
+            if not self._fresh_for_mixer(snapshot, self._clock()):
+                return False
         token = snapshot.token
-        return token is not None and "+" not in token and token == self._release.request_revision()
+        return token is not None and "+" not in token and token == release.request_revision()
+
+    def _fresh_for_mixer(self, snapshot: _Snapshot, now: float) -> bool:
+        return snapshot.read_at is not None and (now - snapshot.read_at) < self._mixer_fresh_for
 
     async def refresh_if_stale(self, *, timeout_s: float = 1.0) -> None:
         if self._release is not None:
