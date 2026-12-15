@@ -92,7 +92,8 @@ _NO_WAIT = {**_JSON, "Prefer": "wait=0"}
 
 class _Files:
     """Version files in a directory per tier, signed as a URL naming the tier, the object and
-    the download name."""
+    the download name. Signing a name the directory has no file under raises `ObjectMissing`,
+    as the bucket read does."""
 
     def __init__(self, objects: DirectoryObjects) -> None:
         self.objects = objects
@@ -104,6 +105,8 @@ class _Files:
     def signed_url(
         self, tier: StorageTier, object_name: str, *, sha256: str, content_type: str, filename: str
     ) -> str:
+        if not (self._root(tier) / object_name).exists():
+            raise ObjectMissing(bucket=tier.value, object_name=object_name)
         return (
             f"https://storage.test/{tier.value}/{object_name}"
             f"?ttl=300&filename={filename}&sha256={sha256}"
@@ -133,6 +136,12 @@ class _Rig:
             content=body,
             headers={**_JSON, **(headers or {})},
         )
+
+    @property
+    def files(self) -> _Files:
+        files = self.runtime.files
+        assert isinstance(files, _Files)
+        return files
 
     def run_worker(self, job_id: str) -> Job:
         """Claim the queued job as the worker's delivery would, and build it."""
@@ -987,7 +996,7 @@ def test_route_11_redirects_a_stored_file_and_pages_json_rows(store, tmp_path):
     page = first.json()
     assert len(page["items"]) == 1
     second = rig.client.get(f"{base}?format=json&page_size=1&page_token={page['next_page_token']}")
-    parquet = rig.runtime.files.objects.root / _version(store, cv).files["parquet"].object_name
+    parquet = rig.files.objects.root / _version(store, cv).files["parquet"].object_name
     table_rows = pq.read_table(parquet).num_rows
     assert table_rows == 2
     assert second.json()["items"] != page["items"]
@@ -1010,12 +1019,13 @@ def test_route_11_redirects_a_stored_file_and_pages_json_rows(store, tmp_path):
     assert (foreign.status_code, foreign.json()["code"]) == (400, "request_invalid")
 
 
-def test_route_11_answers_rows_whose_parquet_is_gone_as_expired(store, tmp_path):
+@pytest.mark.parametrize(("stored", "query"), [("parquet", "json"), ("csv", "csv")])
+def test_route_11_answers_a_recorded_object_that_is_gone_as_expired(store, tmp_path, stored, query):
     rig = _rig(store, tmp_path)
     cv = _built(rig)["id"]
-    (rig.runtime.files.objects.root / _version(store, cv).files["parquet"].object_name).unlink()
+    (rig.files.objects.root / _version(store, cv).files[stored].object_name).unlink()
 
-    response = rig.client.get(f"/v2/datasets/{rig.dataset}/versions/{cv}/data?format=json")
+    response = rig.client.get(f"/v2/datasets/{rig.dataset}/versions/{cv}/data?format={query}")
 
     assert response.status_code == 410
     problem = response.json()
@@ -1027,7 +1037,7 @@ def test_a_kept_version_serves_route_11_from_the_pinned_bucket(store, tmp_path):
     rig = _rig(store, tmp_path)
     cv = _built(rig)["id"]
     version = _version(store, cv)
-    files = rig.runtime.files
+    files = rig.files
     for recorded in version.files.values():
         target = files.pinned.root / recorded.object_name
         target.parent.mkdir(parents=True, exist_ok=True)

@@ -132,6 +132,10 @@ class GcsNamedObjects:
         except PreconditionFailed as exc:
             raise ObjectNameTaken(bucket=self._bucket, object_name=object_name) from exc
 
+    def exists(self, object_name: str) -> bool:
+        """Whether the bucket has an object under `object_name`, by one metadata read."""
+        return self._client.bucket(self._bucket).get_blob(object_name) is not None
+
     def read(self, object_name: str) -> bytes:
         """The bytes of the object `object_name`.
 
