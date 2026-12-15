@@ -228,15 +228,19 @@ def _run_build(
     *, job: Job, job_store: JobStore, deps: DefinitionDeps, services: BuildServices
 ) -> None:
     recorded: v2_versions.Version | None = None
+    repairable = False
     if job.mode.startswith(REBUILD_MODE_PREFIX):
         with services.store.transaction() as tx:
             recorded = v2_versions.get_version(tx, job.mode.removeprefix(REBUILD_MODE_PREFIX))
+            read_at = v2_versions.database_now(tx)
         if recorded is None or recorded.dataset_id != job.dataset:
             job_store.fail(job.id, attempt=job.attempt_count, problem=VERSION_GONE)
             return
-    lost = None if recorded is None else _lost_files(services, recorded)
+        # Publication repairs the files of an unexpired row only; an expired one is refreshed.
+        repairable = recorded.expires_at is None or recorded.expires_at > read_at
     progress = JobProgress(job=job, job_store=job_store)
     try:
+        lost = _lost_files(services, recorded) if recorded is not None and repairable else None
         with progress.writing():
             derived = derived_definition(deps.spec_reader.read_definition(job.dataset))
             if derived is not None:
@@ -301,7 +305,7 @@ def _lost_files(
 ) -> Mapping[FileFormat, v2_versions.RecordedFile] | None:
     """`recorded.files` when an object they name is missing from the bucket it is read from
     (`keeping.file_location`), else `None`. A tier the worker has no reads of checks
-    nothing."""
+    nothing. A failed lookup raises, and the build fails as for any other error."""
     for file_format in recorded.files:
         tier, object_name = file_location(recorded, file_format)
         reads = services.reads.get(tier)
