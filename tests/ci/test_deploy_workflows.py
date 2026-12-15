@@ -199,7 +199,7 @@ def test_every_name_comes_from_the_environment_variables():
         )
     ]
     # Only one of the two maintenance updates runs per deployment.
-    # Ten job update sites, twelve job executions, two service updates, two reads of the apis
+    # Ten job update sites, thirteen job executions, two service updates, two reads of the apis
     # service, four traffic updates, and three reads of the verify execution: two of its status and one of its task.
     assert Counter(targets) == {
         "tasks list \\": 1,
@@ -207,7 +207,7 @@ def test_every_name_comes_from_the_environment_variables():
         **{
             f'"${{{{ vars.{name} }}}}"': count
             for name, count in {
-                "JOB_DATASETS_MIGRATE": 2,
+                "JOB_DATASETS_MIGRATE": 3,
                 "JOB_PRESENTATION_MIGRATE": 2,
                 "JOB_DATASETS_MAINTENANCE": 6,
                 "JOB_ORIGIN_CATALOGUE": 1,
@@ -590,13 +590,14 @@ def test_one_named_revision_is_staged_probed_given_traffic_and_checked():
     latest revision again without the tag, then check the released image serves."""
     names = [step.get("name") for step in _steps()]
 
-    assert names[-15:] == [
+    assert names[-16:] == [
         "Stage the new revision with no traffic",
         "Warm the candidate revision",
         "Fail on errors the candidate revision answered while warming",
         "Point the datasets worker at the new image",
         "Move traffic to the candidate revision",
         "Point the scheduled jobs at the staged revision's image",
+        "Verify the datasets rollback again after the switch",
         "Settle rows the previous image wrote",
         "Rewrite warnings in an old format",
         "Backfill warning counts",
@@ -925,7 +926,7 @@ def test_decide_step_runs_gcloud_describe_and_git_diff_and_gates_every_later_ste
 
     steps = _steps()
     later = steps[steps.index(decide) + 1 :]
-    assert len(later) == 31
+    assert len(later) == 32
     for step in later:
         if step.get("name") not in (
             "Follow the latest revision after a failure",
@@ -934,6 +935,11 @@ def test_decide_step_runs_gcloud_describe_and_git_diff_and_gates_every_later_ste
             guard = "steps.decide.outputs.deploy == 'true'"
             if step.get("name") == "Point the datasets maintenance job at the new image":
                 guard += " && inputs.environment != 'v2'"
+            if step.get("name") == "Verify the datasets rollback again after the switch":
+                guard += (
+                    " && github.event_name == 'workflow_dispatch'"
+                    " && github.event.inputs.rollback == 'true'"
+                )
             assert step["if"] == guard, step
 
 
