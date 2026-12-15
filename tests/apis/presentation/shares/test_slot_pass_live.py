@@ -382,6 +382,72 @@ def test_a_late_b_writes_no_pass_and_a_pass_to_it_by_hand_moves_no_slot(world):
     _all_on(world, _A)
 
 
+@pytest.mark.parametrize("pause", ["after-head-read", "after-keep"])
+def test_a_b_switch_paused_while_the_head_returns_to_a_leaves_the_slot_on_a(
+    world, monkeypatch, pause
+):
+    """A switch to B paused while the head returns to A ends with the slot on A and one hold:
+    paused after its head read, A's pass finds no slot off A and completes first; paused after
+    its keep, A's pass waits on the slot's lock."""
+    [holder] = world.live_slots(1)
+    pass_a = world.publish(_A, minutes=1).pass_job
+    assert pass_a is not None and world.run(pass_a).completed
+    pass_b = world.publish(_B, minutes=2).pass_job
+    assert pass_b is not None
+    paused, go = threading.Event(), threading.Event()
+    runs: list[PassRun] = []
+    switching = threading.Thread(target=lambda: runs.append(world.run(pass_b)))
+
+    def pause_here() -> None:
+        if threading.current_thread() is switching:
+            paused.set()
+            assert go.wait(timeout=10)
+
+    if pause == "after-head-read":
+        real_read = slot_pass._read_slot
+        reads = 0
+
+        def read_slot(*args, **kwargs):
+            nonlocal reads
+            if threading.current_thread() is switching:
+                # The switch's second read follows its head read under the slot's lock.
+                reads += 1
+                if reads == 2:
+                    pause_here()
+            return real_read(*args, **kwargs)
+
+        monkeypatch.setattr(slot_pass, "_read_slot", read_slot)
+    else:
+        real_keep = slot_pass.keeping.keep
+
+        def keep(*args, **kwargs):
+            kept = real_keep(*args, **kwargs)
+            pause_here()
+            return kept
+
+        monkeypatch.setattr(slot_pass.keeping, "keep", keep)
+
+    switching.start()
+    assert paused.wait(timeout=10)
+    pass_a_again = world.publish(_A, minutes=3).pass_job
+    assert pass_a_again is not None
+    if pause == "after-head-read":
+        assert world.run(pass_a_again).completed
+        go.set()
+    else:
+        passing = threading.Thread(target=lambda: runs.append(world.run(pass_a_again)))
+        passing.start()
+        _waits_on_a_row_lock(passing)
+        go.set()
+        passing.join(timeout=10)
+    switching.join(timeout=10)
+
+    assert not switching.is_alive()
+    assert runs[0].completed and runs[0].outcomes[Switch.MOVED] == 1
+    assert world.holds() == {holder: [_A]}
+    assert world.checks() == {holder: (_A, "current")}
+
+
 def _waits_on_a_row_lock(settling: threading.Thread) -> None:
     """Returns once `settling` has ended or a session of the test's database waits on a lock,
     and fails the test when neither happens within ten seconds."""
