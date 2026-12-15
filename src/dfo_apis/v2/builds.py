@@ -2,19 +2,20 @@
 
 `request_version` runs, in order:
 
-1. An old id the id map has answers `308` to its identity version 2 dataset
-   (`known.registered_dataset`). Otherwise the dataset must be registered (`spec_registry`).
-   On a miss, a version 2 definition row an answer stored (`stores.database.definition_rows`)
-   is promoted (`promote_definition`, `stored_dataset`). Without one the request answers
+1. The dataset id resolves (`known.resolve_dataset`): an old id the id map has answers `308`
+   to its identity version 2 dataset, a registered dataset is built, and a dataset known by
+   the version 2 definition row an answer stored is promoted first (`promote_definition`,
+   `stored_dataset`), the one promotion any route makes. Any other id answers
    `404 dataset_unknown` with `next` naming `POST /v2/datasets`. For `rebuild=cv_...` the
    named version must have a row of this dataset, else `404 dataset_unknown`, and a withdrawn
    or replaced one answers its `410`.
 2. Without `rebuild`, the dataset's latest version is served at once (`Served`) while the
-   dataset is not stale and the version has not expired. A withdrawn or replaced latest version
-   answers its `410` while the dataset is not stale, expired or not. A stale dataset builds:
-   a takedown marks stale every dataset whose latest version it withdraws, and a build of the
-   same bytes is refused, clears the mark and answers that `410`
-   (`builds.publication.publish_version`), so each stale mark costs one build.
+   dataset has no stale mark, its head is fresh (`head_is_fresh`) and the version has not
+   expired. The check writes nothing. A withdrawn or replaced latest version answers its `410`
+   while the dataset has no stale mark and its head is fresh, expired or not. Otherwise the
+   dataset builds: a takedown marks stale every dataset whose latest version it withdraws, and
+   a build of the same bytes is refused, observes the head, clears the mark and answers that
+   `410` (`builds.publication.publish_version`), so each stale mark costs one build.
 3. The estimate (`admission.sync_estimate`) of the dataset's definition, read under the
    request scope's release and catalogue as the build reads it (`v2_jobs.resolve_build_requests`).
    A version 2 definition the build core cannot read answers `422 requested_option_unavailable`
@@ -47,10 +48,10 @@ import contextvars
 import json
 import logging
 import threading
+from collections.abc import Sequence
 from dataclasses import dataclass
+from datetime import datetime, timedelta
 from typing import Literal
-
-from dfo_spec_kit.identity import IdentityError
 
 from dfo_apis.datasets.admission.admission import sync_estimate, within_sync_budget
 from dfo_apis.datasets.doors.minting.definition import classify_definition_exception
@@ -72,24 +73,24 @@ from dfo_apis.datasets.serving.operations.dispatch import (
 from dfo_apis.datasets.serving.operations.jobs import CallerQueueFull, Job, rebuild_mode
 from dfo_apis.datasets.serving.operations.store import OperationBacklogFull
 from dfo_apis.search.models.terms.vocab import SCHEMA_VERSION
-from dfo_apis.stores.database import definition_rows, v2_versions
+from dfo_apis.stores.database import v2_versions
 from dfo_apis.stores.database.errors import PoolTimeoutError
-from dfo_apis.stores.database.v2_versions import Version
+from dfo_apis.stores.database.v2_versions import Observation, Version, VersionSource
 from dfo_apis.stores.specs.errors import (
     IdentityCollision,
     IdentityQuarantined,
+    SpecIdMismatch,
     SpecRegistryStoreError,
     SpecRegistryUnavailable,
 )
 from dfo_apis.stores.specs.registry import LiveSpecRegistry, V2Stored, store_v2_definition
-from dfo_apis.stores.specs.runtime import enabled_rules, mint_version
-from dfo_apis.stores.specs.v2 import prepare_definition
 from dfo_apis.v2.callers import V2Caller
 from dfo_apis.v2.codes import DEFINITION_POST, stored_problem
-from dfo_apis.v2.known import KnownDataset, dataset_unknown, registered_dataset
+from dfo_apis.v2.known import Defined, Registered, resolve_dataset
 from dfo_apis.v2.problems import ProblemError
 from dfo_apis.v2.runtime import DatasetsRuntime
 from dfo_apis.v2.versions import version_problem, withdrawal_problem
+from dfo_data_tools.indexes.binding.release import current_release
 from dfo_data_tools.indexes.series_coverage.coverage_types import Estimate
 from dfo_data_tools.platform.wire.codes import bound_registry_endpoint
 
@@ -100,6 +101,11 @@ CEILING_REQUESTS = 800
 ANONYMOUS_ROWS = 100_000
 ANONYMOUS_REQUESTS = 40
 CAPACITY_RETRY_AFTER_SECONDS = 3
+# How long a head stays fresh after its build began reading, by how the version knew a
+# source's revision: a DFO source, known by the release, for edits made without an import,
+# and a base Data Commons or UN System source, known by its refresh date or its age.
+DFO_FRESHNESS = timedelta(days=7)
+BASE_FRESHNESS = timedelta(hours=24)
 
 type Priority = Literal["foreground", "background"]
 
@@ -295,59 +301,60 @@ def _admitted_job(
         )
 
 
-def promote_definition(runtime: DatasetsRuntime, dataset_id: str) -> bool:
-    """Register the version 2 definition row of `dataset_id` and write its dataset row, in one
-    transaction (`registry.store_v2_definition`). Return whether the dataset is registered
-    afterwards.
+def promote_definition(runtime: DatasetsRuntime, defined: Defined) -> Registered:
+    """Register the canonical definition of `defined` and write its dataset row
+    (`store_definition`), and return the registered dataset. The registry write and the
+    dataset row each insert when absent, so two concurrent promotions both succeed and write
+    one row of each.
 
-    A deployment with identity version 2 off reads no row and promotes nothing, and so do a
-    row of another identity version and a row that does not hash to `dataset_id`. The registry
-    write and the dataset row each insert when absent, so two concurrent promotions both
-    succeed and write one row of each.
+    Raises:
+        ProblemError: as `store_definition` raises it.
+    """
+    store_definition(runtime, dataset_id=defined.id, canonical=defined.canonical)
+    return Registered(id=defined.id, identity_version="2")
+
+
+def store_definition(runtime: DatasetsRuntime, *, dataset_id: str, canonical: bytes) -> V2Stored:
+    """Register the canonical identity version 2 definition `canonical` under `dataset_id` and
+    write its dataset row, in one transaction (`registry.store_v2_definition`), the store that
+    route 8's promotion and route 5 share. A collision is quarantined
+    (`LiveSpecRegistry.register_definition`) and answered.
 
     Raises:
         ProblemError: `409 identity_quarantined` for a quarantined id or one the registry holds
-            other bytes at, and a retryable `503 service_unavailable` when the registry or the
-            store does not answer.
+            other bytes at, a retryable `503 service_unavailable` when the registry or the
+            store does not answer, and `500 internal_error` when `canonical` does not hash to
+            `dataset_id`.
     """
-    if mint_version() != 2:
-        return False
     try:
-        return _promote(runtime, dataset_id)
+        with runtime.store.transaction() as tx:
+            stored = store_v2_definition(
+                tx, dataset_id=dataset_id, canonical=canonical, schema_version=SCHEMA_VERSION
+            )
+        if stored is V2Stored.COLLIDED:
+            # Quarantines the collision and raises it.
+            LiveSpecRegistry(store=runtime.store).register_definition(
+                identity_definition=json.loads(canonical),
+                schema_version=SCHEMA_VERSION,
+                supplied_spec_id=dataset_id,
+            )
     except (IdentityQuarantined, IdentityCollision):
         raise quarantined(dataset_id) from None
     except (SpecRegistryUnavailable, SpecRegistryStoreError, PoolTimeoutError):
+        raise _registry_unavailable() from None
+    except SpecIdMismatch:
         raise ProblemError(
-            "service_unavailable",
-            detail="The dataset registry did not answer.",
-            retry_after=CAPACITY_RETRY_AFTER_SECONDS,
+            "internal_error", detail=f"The stored bytes of {dataset_id} do not hash to it."
         ) from None
+    return stored
 
 
-def _promote(runtime: DatasetsRuntime, dataset_id: str) -> bool:
-    with runtime.store.transaction() as tx:
-        row = definition_rows.read_definition_row(tx, dataset_id)
-    if row is None or row.identity_version != 2:
-        return False
-    try:
-        _, canonical = prepare_definition(
-            row.definition, rules=enabled_rules(), supplied_id=dataset_id
-        )
-    except IdentityError as exc:
-        logger.warning("definition row of %s does not promote: %s", dataset_id, exc.category)
-        return False
-    with runtime.store.transaction() as tx:
-        stored = store_v2_definition(
-            tx, dataset_id=dataset_id, canonical=canonical, schema_version=SCHEMA_VERSION
-        )
-    if stored is V2Stored.COLLIDED:
-        # Quarantines the collision and raises it.
-        LiveSpecRegistry(store=runtime.store).register_definition(
-            identity_definition=json.loads(canonical),
-            schema_version=SCHEMA_VERSION,
-            supplied_spec_id=dataset_id,
-        )
-    return stored is not V2Stored.COLLIDED
+def _registry_unavailable() -> ProblemError:
+    return ProblemError(
+        "service_unavailable",
+        detail="The dataset registry did not answer.",
+        retry_after=CAPACITY_RETRY_AFTER_SECONDS,
+    )
 
 
 def quarantined(dataset_id: str) -> ProblemError:
@@ -358,22 +365,23 @@ def quarantined(dataset_id: str) -> ProblemError:
     )
 
 
-def stored_dataset(runtime: DatasetsRuntime, dataset_id: str) -> KnownDataset:
-    """The registered dataset `dataset_id`, promoting its version 2 definition row
+def stored_dataset(runtime: DatasetsRuntime, dataset_id: str) -> Registered:
+    """The registered dataset `dataset_id`, promoting the dataset its definition row defines
     (`promote_definition`) when the registry does not record it.
 
     Raises:
-        ProblemError: `dataset_unknown` when neither the registry nor a promotable definition
-            row has the dataset.
+        ProblemError: `dataset_unknown` when neither the registry nor a definition row has the
+            dataset, and a retryable `503 service_unavailable` when the store does not answer.
         DatasetMoved: the id map has `dataset_id`.
     """
-    with runtime.store.transaction() as tx:
-        found = registered_dataset(tx, dataset_id)
-    if found is not None:
-        return found
-    if not promote_definition(runtime, dataset_id):
-        raise dataset_unknown(dataset_id)
-    return KnownDataset(id=dataset_id, identity_version="2")
+    try:
+        with runtime.store.transaction() as tx:
+            found = resolve_dataset(tx, dataset_id)
+    except PoolTimeoutError:
+        raise _registry_unavailable() from None
+    if isinstance(found, Defined):
+        return promote_definition(runtime, found)
+    return found
 
 
 def _stored_state(
@@ -386,7 +394,7 @@ def _stored_state(
         if rebuild is not None:
             withdrawal = v2_versions.get_withdrawal(tx, rebuild)
             if withdrawal is not None:
-                raise withdrawal_problem(withdrawal, dataset_id=dataset_id)
+                raise withdrawal_problem(tx, withdrawal)
             named = v2_versions.get_version(tx, rebuild)
             if named is None or named.dataset_id != dataset_id:
                 raise ProblemError(
@@ -401,6 +409,26 @@ def _stored_state(
         latest = v2_versions.get_version(tx, dataset.latest_version)
         if latest is None:
             return None
+        observation = (
+            None
+            if dataset.head_release_read_at is None or dataset.head_read_at is None
+            else Observation(
+                release_read_at=dataset.head_release_read_at, read_at=dataset.head_read_at
+            )
+        )
+        sources = v2_versions.version_sources(tx, latest.version_id)
+        serving_revision = (
+            _serving_revision(runtime)
+            if any(source.known_by == "release" for source in sources)
+            else None
+        )
+        if not head_is_fresh(
+            observation,
+            sources,
+            serving_revision=serving_revision,
+            now=v2_versions.database_now(tx),
+        ):
+            return None
         problem = version_problem(
             tx, dataset_id=dataset_id, version_id=latest.version_id, version=latest
         )
@@ -409,6 +437,40 @@ def _stored_state(
         if problem.code == "version_expired":
             return None
         raise problem
+
+
+def head_is_fresh(
+    observation: Observation | None,
+    sources: Sequence[VersionSource],
+    *,
+    serving_revision: str | None,
+    now: datetime,
+) -> bool:
+    """Whether the dataset's head, established by `observation`, may be served without a
+    build. Every source the head version read must be fresh: one known by the release while
+    its revision is the serving release's (`serving_revision`, `None` when that release
+    names none) and within `DFO_FRESHNESS` of the head's read, one known by its refresh date
+    or its age within `BASE_FRESHNESS`. A head with no observation is never fresh, and one
+    that recorded no source is fresh for `BASE_FRESHNESS`."""
+    if observation is None:
+        return False
+    window = BASE_FRESHNESS if not sources else DFO_FRESHNESS
+    for source in sources:
+        if source.known_by == "release":
+            if serving_revision is not None and source.revision != serving_revision:
+                return False
+        else:
+            window = BASE_FRESHNESS
+    return now < observation.read_at + window
+
+
+def _serving_revision(runtime: DatasetsRuntime) -> str | None:
+    """The imported-data digest of the release this instance serves, the revision a source
+    known by the release carries, as publication reads it (`builds.build.build_and_publish`)."""
+    with runtime.request_scope():
+        release = current_release()
+        served = release.service.snapshot() if release.service is not None else release
+        return served.imported_data
 
 
 async def request_version(
@@ -447,5 +509,6 @@ __all__ = [
     "quarantined",
     "refusal_problem",
     "request_version",
+    "store_definition",
     "stored_dataset",
 ]

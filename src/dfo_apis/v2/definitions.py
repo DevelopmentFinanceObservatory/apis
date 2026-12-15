@@ -14,15 +14,17 @@ answers `413 payload_too_large`, and a compressed body or JSON nested deeper tha
   families to choose from.
 - `{"id": "spec_...", "definition": {...}}` restores: the definition is stored as written when
   its canonical bytes hash to `id`, with no family requirement, else `400 request_invalid` at
-  `/id`. An old id the id map has is replaced by its identity version 2 id first, so a restore
+  `/id`. An old id the id map has, by the rule route 6 resolves it with
+  (`known.registered_dataset`), is replaced by its identity version 2 id first, so a restore
   under an old id stores, and answers, the dataset the old id moved to.
 
-Both store through `registry.store_v2_definition`, the path route 8's promotion and the id-map
-loader take. A dataset this call registered answers `201` with `Location`, one the registry
-already had `200`, each with route 6's body (`datasets.dataset_body`) and `no-store`. A
-quarantined id, or one the registry has other bytes under, answers `409 identity_quarantined`
-and quarantines the collision. A registry or store that does not answer gives a retryable
-`503 service_unavailable`.
+Both store through `builds.store_definition`, the store and registry problems route 8's
+promotion shares, over `registry.store_v2_definition`, the path the id-map loader also takes. A
+dataset this call registered answers `201` with `Location`, one the registry already had
+`200`, each with route 6's body for the stored dataset (`known.resolve_dataset`,
+`datasets.dataset_body`) and `no-store`. A quarantined id, or one the registry has other bytes
+under, answers `409 identity_quarantined` and quarantines the collision. A registry or store
+that does not answer gives a retryable `503 service_unavailable`.
 
 The edit form (`base`, `set`, `clear`) and the `derive` form are not served yet: each answers
 `422 requested_option_unavailable`.
@@ -30,34 +32,22 @@ The edit form (`base`, `set`, `clear`) and the `derive` form are not served yet:
 
 from __future__ import annotations
 
-import json
 import re
-from collections.abc import Generator, Mapping
-from contextlib import contextmanager
+from collections.abc import Mapping
 from typing import Any
 
 from dfo_spec_kit.identity import IdentityError, mint_spec_id
 from fastapi import APIRouter, Depends, Request, Response
 
-from dfo_apis.search.models.terms.vocab import SCHEMA_VERSION
-from dfo_apis.stores.database import v2_versions
-from dfo_apis.stores.database.errors import PoolTimeoutError
-from dfo_apis.stores.specs.errors import (
-    IdentityCollision,
-    IdentityQuarantined,
-    SpecIdMismatch,
-    SpecRegistryStoreError,
-    SpecRegistryUnavailable,
-)
-from dfo_apis.stores.specs.registry import LiveSpecRegistry, V2Stored, store_v2_definition
+from dfo_apis.stores.specs.registry import V2Stored
 from dfo_apis.stores.specs.runtime import enabled_rules
 from dfo_apis.stores.specs.v2 import canonicalize, prepare_definition
-from dfo_apis.v2.builds import CAPACITY_RETRY_AFTER_SECONDS, quarantined
+from dfo_apis.v2.builds import store_definition
 from dfo_apis.v2.callers import v2_caller
 from dfo_apis.v2.checks import json_body
 from dfo_apis.v2.datasets import dataset_body
 from dfo_apis.v2.jobs import json_response
-from dfo_apis.v2.known import KnownDataset
+from dfo_apis.v2.known import DatasetMoved, registered_dataset, resolve_dataset
 from dfo_apis.v2.problems import ProblemError
 from dfo_apis.v2.runtime import DatasetsRuntime, RuntimeCell
 
@@ -85,9 +75,9 @@ def definitions_router(cell: RuntimeCell) -> APIRouter:
         if supplied_id is not None:
             supplied_id = _current_id(runtime, supplied_id)
         dataset_id, canonical = _canonical(definition, supplied_id=supplied_id)
-        stored = _store(runtime, dataset_id, canonical)
+        stored = store_definition(runtime, dataset_id=dataset_id, canonical=canonical)
         with runtime.store.transaction() as tx:
-            content = dataset_body(tx, KnownDataset(id=dataset_id, identity_version="2"))
+            content = dataset_body(tx, resolve_dataset(tx, dataset_id))
         if stored is V2Stored.NEW:
             return json_response(
                 content, status_code=201, headers={"Location": f"/v2/datasets/{dataset_id}"}
@@ -141,10 +131,14 @@ def _stored_form(body: object) -> tuple[Mapping[str, Any], str | None]:
 
 
 def _current_id(runtime: DatasetsRuntime, dataset_id: str) -> str:
-    """`dataset_id`, or the identity version 2 id the id map moved it to."""
-    with runtime.store.transaction() as tx:
-        mapping = v2_versions.get_id_mapping(tx, dataset_id)
-    return dataset_id if mapping is None else mapping.new_id
+    """`dataset_id`, or the identity version 2 id the id map moved it to, by the resolver's
+    rule (`known.registered_dataset`): a registered identity version 2 id reads no map row."""
+    try:
+        with runtime.store.transaction() as tx:
+            registered_dataset(tx, dataset_id)
+    except DatasetMoved as moved:
+        return moved.new_id
+    return dataset_id
 
 
 def _canonical(definition: Mapping[str, Any], *, supplied_id: str | None) -> tuple[str, bytes]:
@@ -171,48 +165,6 @@ def _canonical(definition: Mapping[str, Any], *, supplied_id: str | None) -> tup
             pointer="/id",
         )
     return dataset_id, canonical
-
-
-def _store(runtime: DatasetsRuntime, dataset_id: str, canonical: bytes) -> V2Stored:
-    """Register `canonical` under `dataset_id` and write its dataset row, quarantining a
-    collision (`LiveSpecRegistry.register_definition`)."""
-    with _registry_problems(dataset_id):
-        with runtime.store.transaction() as tx:
-            stored = store_v2_definition(
-                tx, dataset_id=dataset_id, canonical=canonical, schema_version=SCHEMA_VERSION
-            )
-        if stored is V2Stored.COLLIDED:
-            # Quarantines the collision and raises it.
-            LiveSpecRegistry(store=runtime.store).register_definition(
-                identity_definition=json.loads(canonical),
-                schema_version=SCHEMA_VERSION,
-                supplied_spec_id=dataset_id,
-            )
-    return stored
-
-
-@contextmanager
-def _registry_problems(dataset_id: str) -> Generator[None]:
-    """Answer a registry failure with its problem, as `builds.promote_definition` does.
-
-    Raises:
-        ProblemError: `409 identity_quarantined`, a retryable `503 service_unavailable`, or
-            `500 internal_error` when the canonical bytes do not hash to the id.
-    """
-    try:
-        yield
-    except (IdentityQuarantined, IdentityCollision):
-        raise quarantined(dataset_id) from None
-    except (SpecRegistryUnavailable, SpecRegistryStoreError, PoolTimeoutError):
-        raise ProblemError(
-            "service_unavailable",
-            detail="The dataset registry did not answer.",
-            retry_after=CAPACITY_RETRY_AFTER_SECONDS,
-        ) from None
-    except SpecIdMismatch:
-        raise ProblemError(
-            "internal_error", detail=f"The stored bytes of {dataset_id} do not hash to it."
-        ) from None
 
 
 __all__ = ["definitions_router"]

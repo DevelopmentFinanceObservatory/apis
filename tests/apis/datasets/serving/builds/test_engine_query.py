@@ -95,31 +95,35 @@ def test_a_version_1_definition_is_its_own_query():
     assert legacy_build_definition(stored) is stored
 
 
-@pytest.mark.parametrize(
-    "definition",
-    [
-        {
-            "facets": {"provenance": None, "unit": "USD"},
-            "identity_version": 2,
-            "roles": {"recipient": ["country/KEN"]},
-            "shape": {"variable": "MalariaGrantDisbursements"},
-            "window": {"kind": "all"},
-        },
-        {
-            "family": "test-flow",
-            "identity_version": 2,
-            "open_roles": ["provider"],
-            "party_totals": "left_out",
-            "shape": _SCHEMA_SHAPE,
-            "window": {"kind": "all"},
-        },
-    ],
-    ids=["public-form-only", "party-totals-left-out"],
-)
-def test_a_definition_the_build_cannot_read_refuses(definition):
+def test_a_definition_the_build_cannot_read_refuses():
+    definition = {
+        "facets": {"provenance": None, "unit": "USD"},
+        "identity_version": 2,
+        "roles": {"recipient": ["country/KEN"]},
+        "shape": {"variable": "MalariaGrantDisbursements"},
+        "window": {"kind": "all"},
+    }
     with pytest.raises(DefinitionNotBuildable) as refusal:
         legacy_build_definition(_stored(definition))
     assert not_buildable_problem(refusal.value)["code"] == "requested_option_unavailable"
+
+
+def test_a_definition_leaving_party_totals_out_reads_the_query_of_its_kept_twin():
+    left_out = {
+        "family": "test-flow",
+        "identity_version": 2,
+        "open_roles": ["provider"],
+        "party_totals": "left_out",
+        "shape": _SCHEMA_SHAPE,
+        "window": {"kind": "all"},
+    }
+    stored = _stored(left_out)
+    query = legacy_build_definition(stored)
+    assert query.spec_id == stored.spec_id
+    assert (
+        query.identity
+        == legacy_build_definition(_stored(left_out | {"party_totals": "kept"})).identity
+    )
 
 
 def _requests(*datasets: str | None) -> list:

@@ -8,6 +8,7 @@ import json
 import pytest
 from fastapi import APIRouter, FastAPI, Response
 from fastapi.testclient import TestClient
+from pydantic import BaseModel
 
 from dfo_apis.v2.problems import (
     ProblemError,
@@ -50,6 +51,14 @@ def test_an_unregistered_code_is_refused() -> None:
         problem_response("no_such_code")
 
 
+class _Definition(BaseModel):
+    rows: int
+
+
+class _Body(BaseModel):
+    definition: _Definition
+
+
 def _app() -> FastAPI:
     app = FastAPI()
     install_problem_handlers(app)
@@ -61,6 +70,10 @@ def _app() -> FastAPI:
 
     @router.post("/v2/things")
     def write() -> Response:
+        return Response("{}")
+
+    @router.post("/v2/typed")
+    def typed(body: _Body, limit: int = 1) -> Response:
         return Response("{}")
 
     @router.get("/v2/raise")
@@ -108,3 +121,19 @@ def test_an_unhandled_exception_is_a_retryable_internal_error() -> None:
     assert response.json()["code"] == "internal_error"
     assert response.json()["action"] == "retry"
     assert "retry-after" in response.headers
+
+
+@pytest.mark.parametrize(
+    ("params", "body", "pointer"),
+    [
+        ({}, {"definition": {"rows": "many"}}, "/definition/rows"),
+        ({"limit": "x"}, {"definition": {"rows": 1}}, "/limit"),
+    ],
+)
+def test_a_validation_failure_points_at_the_field_the_caller_sent(
+    params: dict[str, str], body: dict, pointer: str
+) -> None:
+    response = TestClient(_app()).post("/v2/typed", params=params, json=body)
+    assert response.status_code == 400
+    assert response.json()["code"] == "request_invalid"
+    assert response.json()["pointer"] == pointer

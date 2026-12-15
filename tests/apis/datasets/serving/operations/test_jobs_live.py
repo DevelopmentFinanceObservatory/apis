@@ -442,6 +442,8 @@ def test_v1_abandonment_reads_both_row_kinds_by_their_lease(store, jobs, clock):
     )
     running = jobs.get(job.id)
     assert running is not None and running.status == "running"
+    # v1's reads see v1 rows only, so the v1 operations route answers 404 for a `job_` id.
+    assert operations.get(job.id) is None
 
     clock.at = _T0 + timedelta(seconds=_DEADLINE_SECONDS + 1)
     assert sweep() == 1
