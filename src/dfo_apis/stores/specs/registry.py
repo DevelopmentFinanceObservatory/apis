@@ -6,8 +6,10 @@ both versions in a separate quarantine transaction, logs the stable alert marker
 Quarantined ids remain ambiguous even when a later registration matches either version.
 `register_served_definition` registers a served definition when absent and binds it to the
 posted id it serves in `datasets.spec_alias`, in one transaction. `store_v2_definition`
-registers an identity version 2 definition and writes its dataset row inside a caller's
-transaction.
+registers an identity version 2 definition inside a caller's transaction. Every registration
+of an identity version 2 definition, through any of the three, also writes its `v2_dataset`
+row when absent, so a registered identity version 2 id with no dataset row is one whose
+definition the daily delete removed (`dfo_apis.v2.known.resolve_dataset`).
 SQL is schema-qualified. Async callers use a worker thread. Reading belongs to `SpecReader`.
 """
 
@@ -90,11 +92,13 @@ class SpecRegistry(Protocol):
 @dataclass(frozen=True)
 class _Registration:
     """What one registration attempt found: whether it inserted the registry row, the bytes
-    the registry has, and whether the id is quarantined."""
+    the registry has, whether the id is quarantined, and whether it inserted the identity
+    version 2 dataset row."""
 
     inserted: bool
     held_bytes: bytes
     already_quarantined: bool
+    dataset_inserted: bool = False
 
 
 def _registry_version(document: dict[str, object]) -> str:
@@ -117,7 +121,8 @@ def _register_in(
     trace_id: str | None,
 ) -> _Registration:
     """Inside `tx`, insert the registry row of `recomputed` or read the bytes stored under its id,
-    and store its definition when the bytes match and the id is not quarantined."""
+    and store its definition when the bytes match and the id is not quarantined, with the
+    dataset row of an identity version 2 definition."""
     document = json.loads(recomputed.identity_bytes)
     if document["identity_version"] == 2:
         enabled_rules()
@@ -136,6 +141,7 @@ def _register_in(
     )
     inserted = inserted_row is not None
     already_quarantined = False
+    dataset_inserted = False
     if inserted:
         held_bytes = recomputed.identity_bytes
     else:
@@ -173,8 +179,15 @@ def _register_in(
                     },
                 ),
             )
+            if document["identity_version"] == 2:
+                dataset_inserted = insert_dataset(
+                    tx, dataset_id=recomputed.spec_id, identity_version="2"
+                )
     return _Registration(
-        inserted=inserted, held_bytes=held_bytes, already_quarantined=already_quarantined
+        inserted=inserted,
+        held_bytes=held_bytes,
+        already_quarantined=already_quarantined,
+        dataset_inserted=dataset_inserted,
     )
 
 
@@ -192,9 +205,9 @@ def store_v2_definition(
     tx: Transaction, *, dataset_id: str, canonical: bytes, schema_version: int
 ) -> V2Stored:
     """Inside `tx`, register the canonical identity version 2 definition `canonical` under
-    `dataset_id` and write the dataset's `v2_dataset` row. Each write inserts when absent, so a
-    second call writes nothing and answers `EXISTING`. Answer `COLLIDED`, having written
-    nothing, when the registry has other bytes under `dataset_id`:
+    `dataset_id` with the dataset's `v2_dataset` row (`_register_in`). Each write inserts when
+    absent, so a second call writes nothing and answers `EXISTING`. Answer `COLLIDED`, having
+    written nothing, when the registry has other bytes under `dataset_id`:
     `LiveSpecRegistry.register_definition` of the same definition quarantines that collision
     and raises it.
 
@@ -210,8 +223,9 @@ def store_v2_definition(
         return V2Stored.COLLIDED
     if registration.already_quarantined:
         raise IdentityQuarantined(subject_id=dataset_id, id_kind="spec")
-    inserted = insert_dataset(tx, dataset_id=dataset_id, identity_version="2")
-    return V2Stored.NEW if registration.inserted or inserted else V2Stored.EXISTING
+    if registration.inserted or registration.dataset_inserted:
+        return V2Stored.NEW
+    return V2Stored.EXISTING
 
 
 class LiveSpecRegistry:

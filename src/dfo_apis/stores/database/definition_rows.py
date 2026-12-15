@@ -8,8 +8,11 @@ row expiring within 12 months to 12 months and a day on, so a row renewed at mos
 lapses short of 12 months after the last answer. The memo's cleanup leaves the rows alone:
 `answer_memo.delete_expired_memos` skips them, and `answer_memo.purge` cannot match them,
 because they have no question and name no dataset in `datasets`. The daily delete of unused
-definitions removes expired rows (`delete_expired_definition_rows`). Route 8 reads a row on a
-registry miss and promotes it (`dfo_apis.v2.builds`).
+definitions removes expired rows (`delete_expired_definition_rows`) and the dataset rows of
+unused definitions. An answer naming a registered identity version 2 dataset whose dataset row
+that delete removed writes the row from the registry's bytes (`confirm_definitions`), so the
+id is known again. Route 8 reads a row on a registry miss and promotes it
+(`dfo_apis.v2.builds`).
 
 `DFO_V2_DEFINITION_ROWS` turns the write on in Search (`search.engine.definition_rows`). It
 changes production behaviour, so it is off by default.
@@ -92,9 +95,10 @@ def read_definition_row(tx: Transaction, dataset_id: str) -> DefinitionRow | Non
 
 def confirm_definitions(tx: Transaction, dataset_ids: Collection[str]) -> set[str]:
     """The ids of `dataset_ids` that have a definition: registered in `spec_registry` (an
-    identity version 2 id only while its dataset row stands, since the daily delete removes the
-    row of an unused definition and leaves its registry row), or with an unexpired row, which is
-    renewed as `write_definition_rows` renews it.
+    identity version 2 id with its dataset row), or with an unexpired row, which is renewed as
+    `write_definition_rows` renews it. The daily delete removes the dataset row of an unused
+    definition and leaves its registry row. An answer naming such an id is a use, so its row is
+    written from the registry's bytes (`write_definition_rows`) and the id is confirmed.
 
     Rows are locked in id order, as `write_definition_rows` locks them.
     """
@@ -123,7 +127,22 @@ def confirm_definitions(tx: Transaction, dataset_ids: Collection[str]) -> set[st
         """,
         (ids, KIND, ids, KIND),
     )
-    return {cast(str, row["id"]) for row in rows}
+    confirmed = {cast(str, row["id"]) for row in rows}
+    if not (unconfirmed := sorted(set(ids) - confirmed)):
+        return confirmed
+    deleted = tx.fetch_all(
+        "SELECT spec_id, identity_bytes FROM datasets.spec_registry "
+        "WHERE spec_id = ANY(%s) AND identity_version = '2'",
+        (unconfirmed,),
+    )
+    revived = {
+        cast(str, row["spec_id"]): DefinitionRow(
+            identity_version=2, definition=json.loads(cast(bytes, row["identity_bytes"]))
+        )
+        for row in deleted
+    }
+    write_definition_rows(tx, revived)
+    return confirmed | revived.keys()
 
 
 def delete_expired_definition_rows(tx: Transaction, *, limit: int) -> int:

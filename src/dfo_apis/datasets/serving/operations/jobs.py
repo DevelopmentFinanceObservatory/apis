@@ -668,6 +668,21 @@ class JobStore(Protocol):
         self, id: str, *, attempt: int, inputs: Mapping[str, object]
     ) -> Job | None: ...
 
+    def create_or_join(
+        self,
+        *,
+        kind: JobKind,
+        dataset: str,
+        mode: str,
+        build_rule: str,
+        estimate: Estimate,
+        inline: bool,
+        priority: JobPriority = "foreground",
+        caller: str | None = None,
+    ) -> tuple[Job, bool]: ...
+
+    def defer(self, id: str, *, attempt: int) -> Job | None: ...
+
     def complete(self, id: str, *, attempt: int, version_id: str) -> Job | None: ...
 
     def fail(self, id: str, *, attempt: int, problem: Mapping[str, object]) -> Job | None: ...
@@ -933,6 +948,29 @@ class LiveJobStore:
                 set_sql="inputs = %s",
                 where_sql="id = %s AND state = 'running' AND attempt_count = %s",
                 params=(dict(inputs), _STATEMENT_CLOCK, id, attempt),
+                clock=clock,
+            ),
+        )
+
+    def defer(self, id: str, *, attempt: int) -> Job | None:
+        """Returns a running job of this attempt to `pending` on a new submission with no
+        recorded dispatch, its lease and inputs cleared, for an attempt that found work it
+        waits on running elsewhere. The re-dispatch of a queued job whose create was lost
+        (`dispatch.claim_and_dispatch_job`, the `recover` task) dispatches it again once
+        `ENQUEUE_RECOVERY_SECONDS` have passed. Returns `None` when the attempt is stale or
+        the job left `running`."""
+        return self._one(
+            f"deferring job {id!r}",
+            lambda tx, clock: _update(
+                tx,
+                set_sql=(
+                    "state = 'pending', claimed_at = NULL, lease_seconds = NULL, "
+                    "final_delivery = NULL, memory_fraction = NULL, inputs = NULL, "
+                    "submission_count = submission_count + 1, dispatched_at = NULL, "
+                    f"submitted_at = {_NOW}"
+                ),
+                where_sql="id = %s AND state = 'running' AND attempt_count = %s",
+                params=(_STATEMENT_CLOCK, id, attempt),
                 clock=clock,
             ),
         )

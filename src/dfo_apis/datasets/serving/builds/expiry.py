@@ -37,6 +37,8 @@ is true:
 - One of its versions is kept, cited, marked or has a live `hold` row.
 - An id map row points to it or to one of its versions.
 - A v2 job row names it.
+- A stored derived definition whose dataset row stands names it, or one of its versions, in
+  its `inputs`.
 
 A withdrawn version keeps nothing: takedown deleted its objects, and its withdrawal row, which
 outlives the version row, answers for its `cv_`. The registry row stays, as registry rows

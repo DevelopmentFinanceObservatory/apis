@@ -15,6 +15,7 @@ from fastapi.testclient import TestClient
 
 from dfo_apis.datasets.identities.import_v1 import Reference, import_base
 from dfo_apis.stores.database import v2_versions as v2
+from dfo_apis.stores.database.definition_rows import confirm_definitions
 from dfo_apis.stores.database.pool import ConnectionPool
 from dfo_apis.stores.database.store import LiveDatasetStore
 from dfo_apis.stores.specs import runtime as identity_runtime
@@ -23,6 +24,8 @@ from dfo_apis.stores.specs.errors import (
     IdentityQuarantined,
     SpecRegistryStoreError,
 )
+from dfo_apis.stores.specs.identity import recompute_identity
+from dfo_apis.stores.specs.registry import LiveSpecRegistry
 from dfo_apis.stores.specs.v2 import canonicalize
 from dfo_apis.v2 import builds
 from dfo_apis.v2.contract import code_rules, input_bounds, minute_rates
@@ -56,6 +59,7 @@ _AI_EDITS = json.loads(
     (Path(__file__).parents[2] / "fixtures" / "ai_client_edits.json").read_text()
 )
 # A family shape with an open party role, posted without `family` or `party_totals`.
+_POSITIVE = {"column": "value", "comparison": ">", "value": 0}
 _FLOW = {
     "identity_version": 2,
     "open_roles": ["provider"],
@@ -147,6 +151,49 @@ def test_a_new_definition_answers_201_then_200(client: TestClient):
     assert restored.json() == body
 
 
+def test_an_answer_naming_a_deleted_definition_makes_it_known_again(
+    client: TestClient, store: LiveDatasetStore
+):
+    dataset_id, canonical = _canonical(_V2_DEFINITION)
+    assert client.post("/v2/datasets", json={"definition": _V2_DEFINITION}).status_code == 201
+    # The daily delete removes the dataset row of an unused definition and keeps the registry
+    # row.
+    _sql("DELETE FROM datasets.v2_dataset WHERE dataset_id = %s", dataset_id)
+    _problem(client.get(f"/v2/datasets/{dataset_id}"), 404, "dataset_unknown")
+
+    with store.transaction() as tx:
+        confirmed = confirm_definitions(tx, [dataset_id])
+    response = client.get(f"/v2/datasets/{dataset_id}")
+
+    assert confirmed == {dataset_id}
+    assert response.status_code == 200, response.text
+    assert response.json()["definition"] == canonical
+
+
+@pytest.mark.parametrize("door", ["register_definition", "register_served_definition"])
+def test_an_identity_version_2_definition_a_version_1_door_registers_is_known_on_v2(
+    client: TestClient, store: LiveDatasetStore, door: str
+):
+    dataset_id, canonical = _canonical(_V2_DEFINITION)
+    registry = LiveSpecRegistry(store=store)
+    if door == "register_definition":
+        registry.register_definition(
+            identity_definition=canonical, schema_version=1, supplied_spec_id=dataset_id
+        )
+    else:
+        registry.register_served_definition(
+            served=recompute_identity(canonical), schema_version=1, posted_spec_id=None
+        )
+
+    response = client.get(f"/v2/datasets/{dataset_id}")
+
+    assert response.status_code == 200, response.text
+    assert response.json()["id"] == dataset_id
+    assert _sql(
+        "SELECT identity_version FROM datasets.v2_dataset WHERE dataset_id = %s", dataset_id
+    ) == [("2",)]
+
+
 def test_a_definition_without_party_totals_is_stored_left_out(client: TestClient):
     response = client.post("/v2/datasets", json={"definition": {**_FLOW, "family": "test-flow"}})
 
@@ -212,6 +259,23 @@ def test_an_invalid_body_answers_request_invalid_and_stores_nothing(
 
 def _rank(source: str, name: str = "top") -> dict:
     return {"as": name, "op": "rank", "input": source, "by": "value"}
+
+
+def _growth(source: str, period: dict | None = None, name: str = "grown") -> dict:
+    return {"as": name, "op": "growth", "input": source} | ({"period": period} if period else {})
+
+
+def _share(source: str, of: str, by: str | None = None, name: str = "shared") -> dict:
+    return {"as": name, "op": "share", "input": source, "of": of} | ({"by": by} if by else {})
+
+
+def _doubled(source: str, times: int) -> list[dict]:
+    """Steps that each compare the step before with itself, so the tree doubles each time."""
+    steps, previous = [], source
+    for n in range(times):
+        steps.append({"as": f"d{n}", "op": "compare", "input": previous, "of": previous})
+        previous = f"d{n}"
+    return steps
 
 
 def _derive(inputs: dict, steps: list | None = None) -> dict:
@@ -281,6 +345,28 @@ def test_a_derive_answers_201_then_200_with_the_derived_dataset(client: TestClie
         ({"inputs": {"a": "BASE"}, "steps": [_rank("b")]}, "/derive/steps/0/input"),
         ({"inputs": {"a": "BASE"}, "steps": [_rank("a", "a")]}, "/derive/steps/0/as"),
         ({"inputs": {"a": "BASE"}, "steps": [{**_rank("a"), "by": "rows"}]}, "/derive/steps/0"),
+        ({"inputs": {"a": "BASE"}, "steps": [{**_rank("a"), "limit": 1001}]}, "/derive/steps/0"),
+        ({"inputs": {"a": "BASE"}, "steps": [{**_rank("a"), "period": 99}]}, "/derive/steps/0"),
+        (
+            {"inputs": {"a": "BASE"}, "steps": [_growth("a", {"from": 2020, "to": 2019})]},
+            "/derive/steps/0/period",
+        ),
+        (
+            {
+                "inputs": {"a": "BASE"},
+                "steps": [_growth("a", {"from": "latest", "to": {"latest": -1}})],
+            },
+            "/derive/steps/0/period",
+        ),
+        (
+            {"inputs": {"a": "BASE"}, "steps": [_rank("a", "s0"), _rank("a", "s1")]},
+            "/derive/steps/0",
+        ),
+        ({"inputs": {"a": "BASE"}, "steps": _doubled("a", 6)}, "/derive/steps"),
+        (
+            {"inputs": {"a": "BASE"}, "steps": [{**_share("a", "a"), "match": "keyed"}]},
+            "/derive/steps/0/match",
+        ),
         ("not an object", "/derive"),
     ],
 )
@@ -321,6 +407,45 @@ def test_a_derive_nests_three_deep_and_no_deeper(client: TestClient):
     assert problem["pointer"] == "/derive/inputs/deep"
     fixed = {"dataset": third, "version": "cv_" + "1" * 32}
     _problem(client.post("/v2/datasets", json=_derive({"deep": fixed})), 404, "dataset_unknown")
+
+
+@pytest.mark.parametrize("restore", [True, False], ids=["restore", "derive"])
+@pytest.mark.parametrize("step", [5, "rank", None, ["rank"]])
+def test_a_step_that_is_no_object_answers_400_at_its_pointer(
+    client: TestClient, restore: bool, step: object
+):
+    base = _stored(client, _V2_DEFINITION)
+    steps = [_rank("a"), step]
+    if restore:
+        definition = {"identity_version": 2, "inputs": {"a": base}, "steps": steps}
+        body = {"id": "spec_" + "0" * 32, "definition": definition}
+    else:
+        body = {"derive": {"inputs": {"a": base}, "steps": steps}}
+
+    problem = _problem(client.post("/v2/datasets", json=body), 400, "request_invalid")
+
+    assert problem["pointer"] == ("/definition" if restore else "/derive") + "/steps/1"
+
+
+@pytest.mark.parametrize(
+    ("replaced", "code"), [(False, "version_withdrawn"), (True, "version_replaced")]
+)
+def test_a_fixed_input_naming_a_taken_down_version_answers_its_410(
+    client: TestClient, replaced: bool, code: str
+):
+    base = _stored(client, _V2_DEFINITION)
+    gone, successor = "cv_" + "a" * 32, "cv_" + "b" * 32
+    _sql(
+        "INSERT INTO datasets.withdrawal (version_id, withdrawn_by, reason, replaced_by) "
+        "VALUES (%s, 'test', 'test', %s)",
+        gone,
+        successor if replaced else None,
+    )
+    fixed = {"dataset": base, "version": gone}
+
+    problem = _problem(client.post("/v2/datasets", json=_derive({"a": fixed})), 410, code)
+
+    assert problem["pointer"] == "/derive/inputs/a/version"
 
 
 def test_a_restored_derive_is_held_to_the_same_depth(client: TestClient):
@@ -433,8 +558,9 @@ def _level_axis() -> str:
 def test_an_aggregate_by_a_level_that_cannot_roll_up_answers_rollup_not_summable(
     client: TestClient, step: dict, pointer: str
 ):
-    base = _stored(client, _V2_DEFINITION)
-    step = json.loads(json.dumps(step).replace("LEVEL", _level_axis()))
+    level = _level_axis()
+    base = _stored(client, {**_V2_DEFINITION, **_levelled(level)})
+    step = json.loads(json.dumps(step).replace("LEVEL", level))
     steps = [{"as": "rolled", "op": "aggregate", "input": "a", **step}]
 
     problem = _problem(
@@ -442,13 +568,137 @@ def test_an_aggregate_by_a_level_that_cannot_roll_up_answers_rollup_not_summable
     )
 
     assert problem["pointer"] == pointer
-    rolled = {
-        "as": "rolled",
-        "op": "aggregate",
-        "input": "a",
-        "by": {"role": _level_axis(), "level": 0},
-    }
+    rolled = {"as": "rolled", "op": "aggregate", "input": "a", "by": {"role": level, "level": 0}}
     assert client.post("/v2/datasets", json=_derive({"a": base}, [rolled])).status_code == 201
+
+
+def _levelled(level: str) -> dict:
+    """The members that make a definition over `_FLOW`'s shape keep one line per code of the
+    code system `level`, with `recipient` bound to one member."""
+    return {
+        "shape": _FLOW["shape"],
+        "family": "test-flow",
+        "open_roles": ["provider", level],
+    }
+
+
+@pytest.mark.parametrize(
+    ("steps", "code", "pointer"),
+    [
+        ([_growth("f"), _growth("grown", name="again")], "derived_input_unusable", "/1/input"),
+        (
+            [
+                {**_rank("f", "last"), "period": {"last": 3}},
+                {"as": "kept", "op": "filter", "input": "last", "where": _POSITIVE},
+                _growth("kept"),
+            ],
+            "derived_input_unusable",
+            "/2/input",
+        ),
+        ([_growth("f"), _rank("grown")], "derived_input_unusable", "/1/input"),
+        ([_growth("grown_input", name="again")], "derived_input_unusable", "/0/input"),
+        (
+            [
+                {"as": "kept", "op": "filter", "input": "l", "where": _POSITIVE},
+                {
+                    "as": "rolled",
+                    "op": "aggregate",
+                    "input": "kept",
+                    "by": [{"role": "LEVEL", "level": 0}],
+                },
+            ],
+            "rollup_not_summable",
+            "/1/by/0",
+        ),
+        ([_share("f", "k", by="recipient")], "share_of_key_unknown", "/0/by"),
+        (
+            [{"as": "t", "op": "aggregate", "input": "f", "by": "recipient"}],
+            "role_ambiguous",
+            "/0/by",
+        ),
+        (
+            [{"as": "t", "op": "aggregate", "input": "f", "by": ["provider", "sector"]}],
+            "role_ambiguous",
+            "/0/by/1",
+        ),
+        (
+            [{"as": "j", "op": "join", "input": "f", "of": "k", "by": "provider"}],
+            "role_ambiguous",
+            "/0/by",
+        ),
+        (
+            [
+                {
+                    "as": "t",
+                    "op": "filter",
+                    "input": "f",
+                    "where": {"column": "recipient", "in": ["x"]},
+                }
+            ],
+            "role_ambiguous",
+            "/0/where/column",
+        ),
+        ([{"as": "c", "op": "compare", "input": "f", "of": "k"}], "role_ambiguous", "/0/of"),
+    ],
+    ids=[
+        "growth-of-growth",
+        "growth-of-a-filtered-span",
+        "latest-over-a-span",
+        "growth-of-a-derived-span",
+        "level-over-a-step",
+        "share-by-a-missing-column",
+        "aggregate-by-a-missing-column",
+        "aggregate-by-a-missing-slot",
+        "join-by-a-column-one-side-lacks",
+        "filter-on-a-missing-column",
+        "compare-of-other-keys",
+    ],
+)
+def test_a_step_its_input_lines_rule_out_answers_422_at_its_member(
+    client: TestClient, steps: list, code: str, pointer: str
+):
+    level = _level_axis()
+    flow = _stored(client, {**_FLOW, "family": "test-flow"})
+    inputs = {
+        "f": flow,
+        "k": _stored(client, _V2_DEFINITION),
+        "l": _stored(client, {**_V2_DEFINITION, **_levelled(level)}),
+        "grown_input": _derived(client, {"f": flow}, [_growth("f")]),
+    }
+    body = json.loads(json.dumps(_derive(inputs, steps)).replace("LEVEL", level))
+    registered = _sql("SELECT count(*) FROM datasets.spec_registry")
+
+    problem = _problem(client.post("/v2/datasets", json=body), 422, code)
+
+    assert problem["pointer"] == "/derive/steps" + pointer
+    assert _sql("SELECT count(*) FROM datasets.spec_registry") == registered
+
+
+def test_a_share_by_a_column_states_whether_it_matches_keyed_or_pooled(client: TestClient):
+    flow = _stored(client, {**_FLOW, "family": "test-flow"})
+    single = _stored(client, _V2_DEFINITION)
+    steps = [
+        _share("f", "f", by="provider", name="keyed"),
+        _share("f", "k", by="provider", name="pooled"),
+        {"as": "both", "op": "join", "input": "keyed", "of": "pooled", "by": "provider"},
+    ]
+
+    stored = client.post("/v2/datasets", json=_derive({"f": flow, "k": single}, steps))
+
+    assert stored.status_code == 201, stored.text
+    definition = stored.json()["definition"]
+    assert [step.get("match") for step in definition["steps"]] == ["keyed", "pooled", None]
+    unstated = json.loads(json.dumps(definition))
+    del unstated["steps"][0]["match"]
+    restore = {"id": _canonical(unstated)[0], "definition": unstated}
+    problem = _problem(client.post("/v2/datasets", json=restore), 400, "request_invalid")
+    assert problem["pointer"] == "/definition/steps/0/match"
+    assert (
+        client.post(
+            "/v2/datasets", json={"id": stored.json()["id"], "definition": definition}
+        ).status_code
+        == 200
+    )
 
 
 def _stored(client: TestClient, definition: dict) -> str:

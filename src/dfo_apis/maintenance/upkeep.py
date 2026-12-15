@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import contextlib
 import json
+import traceback
 from collections.abc import Callable
 from datetime import timedelta
 from functools import partial
@@ -361,7 +362,8 @@ def run_v2_retention(*, store: DatasetStore) -> int:
     the unused definitions and the expired memo definition rows
     (`expiry.delete_unused_definitions`), and emit one `datasets_v2_retention` line with the
     counts. A database without the v2 tables is skipped. Return 1 when a step failed, after
-    one `datasets_maintenance_failed` line naming it, else 0."""
+    one `datasets_maintenance_failed` line at ERROR naming the step, with the exception's type,
+    message and traceback, else 0."""
     step = "mark_expired"
     try:
         with store.transaction() as tx:
@@ -377,7 +379,9 @@ def run_v2_retention(*, store: DatasetStore) -> int:
             severity="ERROR",
             task="age-operations",
             step=step,
-            error=type(exc).__name__,
+            error=str(exc),
+            error_type=type(exc).__name__,
+            stack_trace=traceback.format_exc(),
         )
         return 1
     emit(

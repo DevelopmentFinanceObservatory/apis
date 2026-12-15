@@ -11,16 +11,19 @@
    or replaced one answers its `410`.
 2. The dataset's `last_used_at` moves to now when it is a day or more old
    (`v2_versions.touch_dataset`, `expiry.LAST_USED_THROTTLE`), whether the request is served or
-   builds, so a dataset requested daily keeps its definition. Without `rebuild`, the dataset's
+   builds, in its own transaction, so a request answered with a `410` records it too and a
+   dataset requested daily keeps its definition. Without `rebuild`, the dataset's
    latest version is served at once (`Served`) while its head is fresh
-   (`staleness.stale_reason`, the rule route 6's `stale` reads) and the version has not expired.
-   The check writes nothing else. A withdrawn or replaced latest version answers its `410`
-   while the head is fresh, expired or not. Otherwise the
+   (`staleness.dataset_stale_reason`, the rule route 6's `stale` reads) and the version has not
+   expired. The check writes nothing else. A withdrawn or replaced latest version answers its
+   `410` while the head is fresh, expired or not. Otherwise the
    dataset builds: a takedown marks stale every dataset whose latest version it withdraws, and
    a build of the same bytes is refused, observes the head, clears the mark and answers that
    `410` (`builds.publication.publish_version`), so each stale mark costs one build.
-3. The estimate (`admission.sync_estimate`) of the dataset's definition, read under the
-   request scope's release and catalogue as the build reads it (`v2_jobs.resolve_build_requests`).
+3. The estimate of the dataset's definition (`v2_jobs.build_estimate`), read under the
+   request scope's release and catalogue as the build reads it (`v2_jobs.resolve_build_requests`):
+   a base dataset's `admission.sync_estimate`, a derived dataset's the sum over every base
+   dataset its followed inputs reach.
    A version 2 definition the build core cannot read answers `422 requested_option_unavailable`
    (`engine_query.DefinitionNotBuildable`). Over `CEILING_ROWS` or `CEILING_REQUESTS` answers
    `422 too_many_rows` for every caller. Then an anonymous caller over `ANONYMOUS_ROWS` or
@@ -53,25 +56,22 @@ import json
 import logging
 import threading
 from dataclasses import dataclass
-from datetime import datetime
 from typing import Literal
 
-from dfo_apis.datasets.admission.admission import sync_estimate, within_sync_budget
+from dfo_apis.datasets.admission.admission import within_sync_budget
 from dfo_apis.datasets.doors.minting.definition import classify_definition_exception
 from dfo_apis.datasets.doors.worker.v2_jobs import (
+    build_estimate,
     job_problem,
     not_buildable_problem,
-    resolve_build_requests,
     run_build_job,
 )
-from dfo_apis.datasets.identities.adapter import identity_composite
 from dfo_apis.datasets.serving.builds.build import release_read_time
 from dfo_apis.datasets.serving.builds.engine_query import (
     DefinitionNotBuildable,
-    legacy_build_definition,
 )
 from dfo_apis.datasets.serving.builds.expiry import LAST_USED_THROTTLE
-from dfo_apis.datasets.serving.builds.staleness import stale_reason
+from dfo_apis.datasets.serving.builds.staleness import ServingRelease, dataset_stale_reason
 from dfo_apis.datasets.serving.operations.dispatch import (
     claim_and_dispatch_job,
     dispatch_job_if_due,
@@ -142,17 +142,9 @@ def refusal_problem(exc: BaseException) -> ProblemError:
 
 def _estimate(runtime: DatasetsRuntime, dataset_id: str) -> Estimate:
     """The estimate of the dataset's definition, read as the build reads it
-    (`v2_jobs.resolve_build_requests`, `builds.build.build_and_publish`). Runs under the request
-    scope."""
-    deps = runtime.definition_deps()
-    stored, requests = resolve_build_requests(dataset_id=dataset_id, deps=deps)
-    query = legacy_build_definition(stored)
-    return sync_estimate(
-        requests,
-        index=deps.coverage.snapshot().index,
-        member_concurrency=deps.member_concurrency,
-        composite=identity_composite(query.identity, code_index=deps.code_index),
-    )
+    (`v2_jobs.build_estimate`): a derived dataset's sums every base dataset its followed inputs
+    reach. Runs under the request scope."""
+    return build_estimate(dataset_id, deps=runtime.definition_deps())
 
 
 def admit(estimate: Estimate, *, caller: V2Caller, priority: Priority) -> None:
@@ -391,12 +383,15 @@ def _stored_state(
     runtime: DatasetsRuntime, *, dataset_id: str, rebuild: str | None
 ) -> Served | Version | None:
     """Step 1 and 2: the served latest version, the version a rebuild names, or `None` when
-    the request builds the latest version. The serving release is read before the store
-    transaction opens, so no release binding runs while the transaction holds a connection."""
+    the request builds the latest version. The dataset's use is committed in its own
+    transaction first, so a request answered with a `410` or `404` still records it. The
+    serving release is read before the store transaction opens, so no release binding runs
+    while the transaction holds a connection."""
     stored_dataset(runtime, dataset_id)
-    serving = serving_release_read_at(runtime)
     with runtime.store.transaction() as tx:
         v2_versions.touch_dataset(tx, dataset_id, throttle=LAST_USED_THROTTLE)
+    serving = serving_release(runtime)
+    with runtime.store.transaction() as tx:
         if rebuild is not None:
             withdrawal = v2_versions.get_withdrawal(tx, rebuild)
             if withdrawal is not None:
@@ -416,12 +411,7 @@ def _stored_state(
         if latest is None:
             return None
         if (
-            stale_reason(
-                dataset,
-                v2_versions.version_sources(tx, latest.version_id),
-                serving_release_read_at=serving,
-                now=v2_versions.database_now(tx),
-            )
+            dataset_stale_reason(tx, dataset, serving=serving, now=v2_versions.database_now(tx))
             is not None
         ):
             return None
@@ -435,12 +425,14 @@ def _stored_state(
         raise problem
 
 
-def serving_release_read_at(runtime: DatasetsRuntime) -> datetime:
-    """When the request scope's bound release, the one an inline build of this request
-    reads under, read the graph. Routes read it before their store transaction opens, so no
-    release binding runs while the transaction holds a connection."""
+def serving_release(runtime: DatasetsRuntime) -> ServingRelease:
+    """The request scope's bound release, the one an inline build of this request reads under:
+    when it read the graph and the revision it gives a source (`Release.source_revision`).
+    Routes take it before their store transaction opens, so no release binding runs while the
+    transaction holds a connection: the revision reads the release object alone."""
     with runtime.request_scope():
-        return release_read_time(current_release())
+        release = current_release()
+        return ServingRelease(read_at=release_read_time(release), revision=release.source_revision)
 
 
 async def request_version(
@@ -479,7 +471,7 @@ __all__ = [
     "quarantined",
     "refusal_problem",
     "request_version",
-    "serving_release_read_at",
+    "serving_release",
     "store_definition",
     "stored_dataset",
 ]
