@@ -55,6 +55,20 @@ def input_bounds() -> Mapping[str, int]:
     return {k: v for k, v in document()["x-input-bounds"].items() if isinstance(v, int)}
 
 
+def minute_rates() -> Mapping[str, Mapping[str, int]]:
+    """Each tier's per-minute rate of each class (`x-limits`), such as
+    `minute_rates()["anonymous"]["build"]`. A class with no `minute` entry is left out."""
+    return {
+        tier: {
+            name: entry["minute"]
+            for name, entry in classes.items()
+            if isinstance(entry, dict) and isinstance(entry.get("minute"), int)
+        }
+        for tier, classes in document()["x-limits"].items()
+        if isinstance(classes, dict)
+    }
+
+
 def header_const(name: str) -> str:
     """The fixed value the contract gives the response header component `name`."""
     return document()["components"]["headers"][name]["schema"]["const"]

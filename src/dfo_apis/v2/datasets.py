@@ -11,7 +11,9 @@
   the body `{}`, and answers the stored latest version (`200`), a version built inside the wait
   (`201`) or the job (`202`), as `builds.request_version` decides. `format=` turns a `200` or
   `201` into a `303` to the data link. `Prefer: wait=N` waits up to N seconds (25 without it,
-  at most 60). A failed job answers its problem.
+  at most 60). A failed job answers its problem. Before any of that past the dataset id and
+  the caller, it takes a token of the caller's per-minute `build` rate (`rates.CallerRates`) or
+  answers `429 rate_limited` with `Retry-After`.
 - Route 9, `GET /v2/datasets/{id}/versions`, lists versions newest first in the `short` class:
   `since=` lists later ones, `version=` that one, paged by `page_size` and `page_token`. A
   token is bound to the dataset and the `since` that issued it. A withdrawn or replaced version
@@ -84,6 +86,7 @@ from dfo_apis.v2.jobs import (
 )
 from dfo_apis.v2.known import KnownDataset, check_moved, known_dataset
 from dfo_apis.v2.problems import ProblemError
+from dfo_apis.v2.rates import RateClass
 from dfo_apis.v2.runtime import DatasetsRuntime, RuntimeCell
 from dfo_apis.v2.versions import (
     available_version,
@@ -209,6 +212,7 @@ def datasets_router(
             )
         _check_dataset_id(dataset_id)
         caller = v2_caller(request, principals=runtime.principals, caller=runtime.settings.caller)
+        runtime.rates.admit(caller, RateClass.BUILD)
         # Read before the request, so a malformed wait starts no build.
         wait = prefer_wait(request, default=DEFAULT_WAIT_SECONDS)
         outcome = await request_version(

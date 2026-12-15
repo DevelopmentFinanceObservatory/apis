@@ -695,6 +695,22 @@ def test_anonymous_background_is_unauthenticated_and_signed_in_background_answer
     assert "preference-applied" not in signed_in.headers
 
 
+def test_the_eleventh_anonymous_build_in_a_minute_is_rate_limited_and_a_signed_in_one_passes(
+    store, tmp_path
+):
+    rig = _rig(store, tmp_path)
+    assert [rig.post().status_code for _ in range(10)] == [201] + [200] * 9
+
+    refused = rig.post("?rebuild=cv_" + "0" * 32)
+
+    assert refused.status_code == 429
+    problem = refused.json()
+    assert (problem["code"], problem["action"]) == ("rate_limited", "retry")
+    assert refused.headers["retry-after"] == str(problem["retry_after"]) == "6"
+    assert _sql("SELECT count(*) FROM datasets.operation WHERE kind = 'build'") == [(1,)]
+    assert rig.post(headers=_SIGNED_IN).status_code == 200
+
+
 def test_an_anonymous_build_meets_the_kept_slot_and_a_signed_in_one_takes_it(store, tmp_path):
     rig = _rig(store, tmp_path, slots=2)
     assert rig.runtime.slots.try_acquire(Tier.SIGNED_IN)
