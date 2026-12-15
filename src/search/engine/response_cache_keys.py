@@ -132,6 +132,7 @@ def scope_document(
     conversion_catalogue: str | None,
     origin_catalogue: str,
     un_system_enabled: bool,
+    definition_rows: bool,
     bundle: bool = False,
     studio_routing: Mapping[str, object] | None = None,
 ) -> dict:
@@ -147,7 +148,11 @@ def scope_document(
     and coverage
     stamps, the revision of the conversion catalogue the request
     bound (None when it bound none), and the build of the origin catalogue it bound with
-    its UN System setting, which decide what provenances an answer admits. The cap, the
+    its UN System setting, which decide what provenances an answer admits.
+    `definition_rows` is whether the request stores the definition rows of the ids its
+    answer names (`definition_rows.definitions_first`): an answer stored without them names
+    ids `/v2` may not know, so it never serves a request that must send only stored ids. The
+    cap, the
     place default, the coverage mode and its bar can change answers without changing the build
     commit. A catalogue
     reload changes the revision or build and not the graph generation. Each stamp is
@@ -177,6 +182,7 @@ def scope_document(
         "conversion_catalogue": conversion_catalogue,
         "origin_catalogue": origin_catalogue,
         "un_system_enabled": un_system_enabled,
+        "definition_rows": definition_rows,
         "bundle": bundle,
         "studio_routing": dict(studio_routing) if studio_routing is not None else None,
     }
