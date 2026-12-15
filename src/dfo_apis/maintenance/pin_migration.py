@@ -23,9 +23,10 @@ facts, its `built_at`, `read_at` and `release_read_at` the record's `prepared_at
 Parquet alone (`v2_versions.can_make`). A v2 version of the same `cv_` built already keeps its
 files through `keeping.keep`, and the map row follows the keep.
 
-After the run the two ledgers hold the same rows. A v1 release of a pin ends no `hold` row, so
-a pin released after the run stays kept in v2 until its holder releases the v2 hold. Each
-ledger keeps the other's objects:
+After the run the two ledgers hold the same rows. A Presentation component's v1 release of a
+pin ends the component's `hold` row on the kept version too, through the `pinned_cv` row
+(`dfo_apis.presentation.frames.pins.release_pin`). A datasets pin has no release, and its
+`pin` hold is permanent until takedown. Each ledger keeps the other's objects:
 
 - The expiry passes (`v2_versions.mark_expired_kept`) skip a kept version while a live v1
   `artifact_reference` row names the canonical frame of a pair the id map has as its own.

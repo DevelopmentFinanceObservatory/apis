@@ -16,15 +16,18 @@ from dfo_frame_grammar import mint_content_version
 
 from dfo_apis.datasets.render.renditions import CANONICAL_FRAME_RENDERING
 from dfo_apis.datasets.serving.builds import expiry
+from dfo_apis.datasets.serving.builds.keeping import KeepingDeps
 from dfo_apis.datasets.serving.builds.takedown import take_down
 from dfo_apis.datasets.serving.builds.version_id import base_version_id
 from dfo_apis.datasets.serving.operations.jobs import LiveJobStore
 from dfo_apis.datasets.serving.operations.task_client import FakeTaskClient
+from dfo_apis.datasets.versions.storage.reference_store import LiveArtifactReferenceWriter
 from dfo_apis.datasets.versions.storage.version_store import LiveVersionRecordWriter
 from dfo_apis.datasets.wire.records.versions import ArtifactRecord, VersionRecord
 from dfo_apis.maintenance import pin_migration, upkeep
 from dfo_apis.maintenance.pin_migration import Outcome, PinMigration, migrate_pins
 from dfo_apis.maintenance.reconciliation import sweep_tier
+from dfo_apis.presentation.frames.frame_store import LiveFrameStore
 from dfo_apis.stores.artifacts.store import Tier
 from dfo_apis.stores.database import v2_versions as v2
 from dfo_apis.stores.database.pool import ConnectionPool
@@ -34,6 +37,7 @@ from dfo_apis.stores.dataset_records.snapshot import (
     LiveSnapshotReader,
     manifest_facts_from_document,
 )
+from dfo_data_tools.assembler.core.ports import FrameRef
 from dfo_data_tools.materialise.output.formats import CANONICAL_FRAME_MEDIA_TYPE
 from tests.apis.datasets.serving.builds._support import (
     DirectoryCopies,
@@ -484,3 +488,34 @@ def test_a_pin_that_raises_is_counted_as_an_error_and_the_run_goes_on(
     ]
     with store.transaction() as tx:
         assert v2.get_version(tx, kept) is not None
+
+
+def test_an_unpin_through_the_old_id_ends_the_hold_on_the_kept_version(store, tmp_path: Path):
+    rig = _rig(store, tmp_path)
+    old, kept = _pin(store, rig, target=_other_dataset(rig))
+    _migrate(store, rig)
+    frames = LiveFrameStore(
+        snapshots=LiveSnapshotReader(store=store, facts_stamp=NO_FACTS),
+        artifacts=None,  # ty: ignore[invalid-argument-type]
+        graph=None,
+        reference_writer=LiveArtifactReferenceWriter(store=store),
+        allowances=None,
+        keeping=KeepingDeps(
+            store=store,
+            copies=DirectoryCopies(rig.files.objects, rig.files.pinned.root),
+            objects={Tier.working: rig.files.objects, Tier.pinned: rig.files.pinned},
+        ),
+    )
+
+    frames.release_pin(
+        frame_ref=FrameRef(spec_id=_OLD, content_version=old), component_id=_COMPONENT
+    )
+
+    with store.transaction() as tx:
+        holds = v2.live_holds(tx, kept)
+    assert [(h.holder_kind, h.holder_id) for h in holds] == [("pin", _PRINCIPAL)]
+    assert _sql(
+        "SELECT reference_kind FROM datasets.artifact_reference "
+        "WHERE content_version = %s AND removed_at IS NULL",
+        old,
+    ) == [("pin",)]
