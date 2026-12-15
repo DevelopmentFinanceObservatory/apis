@@ -8,7 +8,8 @@ route thresholds.
 
 A member with no value is omitted, as the contract rules. Each relation of alternatives is
 capped as the contract caps it, and `alternatives_truncated` is true on a part where a cap
-cut the list. Dataset ids come from `named_dataset`, and edits from `edits`.
+cut the list. Dataset ids come from `named_dataset`, a source row's from the id its identity
+mints (`_source_dataset`), and edits from `edits`.
 
 `project_named` returns the answer with the request's `naming.Named` map (`Projected`), into
 which the projection puts every id it mints with the identity document it minted the id from.
@@ -25,6 +26,8 @@ from datetime import date
 from typing import Any
 from urllib.parse import quote
 
+from dfo_spec_kit.identity import IdentityError
+
 import dfo_apis.search.runtime.config as config
 from dfo_apis.search.models.doors.request import ParsedEntity, ParsedInput, SourceMention
 from dfo_apis.search.models.doors.response import (
@@ -35,6 +38,7 @@ from dfo_apis.search.models.doors.response import (
 from dfo_apis.search.models.terms.grammar import SentenceToken
 from dfo_apis.search.models.terms.vocab import SCOPE_AXES
 from dfo_apis.search.render.parts.envelope import part_sentence_plan
+from dfo_apis.stores.specs.identity import recompute_identity
 from dfo_apis.v2 import contract
 from dfo_apis.v2.answer import edits, request_map
 from dfo_apis.v2.answer.candidates import (
@@ -1391,16 +1395,19 @@ def _reading_alternative(relation: str, spec: Mapping[str, Any], extra: dict) ->
 
 
 def _source_alternative(source: Mapping[str, Any], base_id: str | None, base: dict | None) -> dict:
-    """A source of the part as a `scope` alternative on the `source` axis. Its edit is the
-    difference between the part's definition and the row's identity (`PartSource.identity`),
-    which every minted row carries, with or without a request."""
+    """A source of the part as a `scope` alternative on the `source` axis. An offered row
+    that is not current carries the identity the part reads from it (`PartSource.identity`),
+    and its alternative carries one action: the edit that turns the part's definition into
+    that identity, else, where the change is no edit (another family, measure or shape), the
+    dataset the identity mints (`_source_dataset`)."""
     current = bool(source.get("current"))
-    identity = source.get("identity")
+    identity = source.get("identity") if not current else None
     edit = (
         edits.edit_between(base_id, base, edits.public_of(identity))
-        if base_id and not current and identity
+        if base_id and identity
         else None
     )
+    dataset = _source_dataset(identity) if identity and edit is None else None
     key = source.get("key")
     return _compact(
         {"relation": "scope", "axis": "source", "label": source.get("label")}
@@ -1408,8 +1415,21 @@ def _source_alternative(source: Mapping[str, Any], base_id: str | None, base: di
         | {"available": current or source.get("status") == "offered"}
         | {"reason": source.get("reason")}
         | {"about": source.get("measure_label") if source.get("measure_differs") else None}
-        | {"caveats": source.get("caveats"), "edit": edit}
+        | {"caveats": source.get("caveats"), "edit": edit, "dataset": dataset}
     )
+
+
+def _source_dataset(identity: Mapping[str, Any]) -> dict[str, str] | None:
+    """The `dataset` member naming the id `identity`, a source row's identity document,
+    mints, put into the projection's map so route 4 stores its row; `None` for a document the
+    identity rules refuse."""
+    try:
+        recomputed = recompute_identity(identity)
+    except IdentityError:
+        return None
+    if (named := _NAMED.get()) is not None:
+        named.put(recomputed.spec_id, identity)
+    return dataset_ref(recomputed.spec_id)
 
 
 # ---------------------------------------------------------------- refusals

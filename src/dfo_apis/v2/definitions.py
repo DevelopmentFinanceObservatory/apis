@@ -74,7 +74,6 @@ definition as written (`derive.check_restored`).
 from __future__ import annotations
 
 import asyncio
-import contextlib
 import functools
 import json
 import re
@@ -90,7 +89,6 @@ from dfo_apis.stores.database.v2_versions import get_held_reason, get_id_mapping
 from dfo_apis.stores.specs.registry import V2Stored
 from dfo_apis.stores.specs.runtime import enabled_rules
 from dfo_apis.stores.specs.v2 import canonicalize, prepare_definition
-from dfo_apis.v2.answer.identity_entry import NotDescribable, describe_entry
 from dfo_apis.v2.builds import serving_release, store_definition
 from dfo_apis.v2.checks import json_body
 from dfo_apis.v2.contract import document
@@ -98,12 +96,12 @@ from dfo_apis.v2.datasets import dataset_body, served_definition, stored_definit
 from dfo_apis.v2.derive import check_restored, derive_definition
 from dfo_apis.v2.edits import edited_definition
 from dfo_apis.v2.jobs import json_response
-from dfo_apis.v2.known import DatasetMoved, KnownDefinition, dataset_unknown, registered_dataset
+from dfo_apis.v2.known import DatasetMoved, KnownDefinition, registered_dataset
 from dfo_apis.v2.limits.ledger import WRITE_CLASS
 from dfo_apis.v2.problems import ProblemError
 from dfo_apis.v2.runtime import DatasetsRuntime, RuntimeCell
 from dfo_apis.v2.scope_edit import checked_options, options_definition, public_v2
-from dfo_apis.v2.whole_edit import checked_whole, whole_definition
+from dfo_apis.v2.whole_edit import checked_whole, stored_base, whole_definition
 from dfo_data_tools.indexes.series_coverage.shared import get_coverage_service
 
 _SPEC_ID = r"^spec_[0-9a-f]{32}$"
@@ -347,8 +345,8 @@ def _edit_base(runtime: DatasetsRuntime, base_id: str) -> KnownDefinition:
 def _base_definition(known: KnownDefinition) -> dict[str, Any]:
     """The identity version 2 public definition the edit base `known` gives a `set` and
     `clear`: a version 2 base's canonical definition, and a version 1 base's import under the
-    cutover taxonomy (`scope_edit.public_v2`) of its describe entry's identity, as the options
-    arm reads it.
+    cutover taxonomy (`scope_edit.public_v2`) of its identity as stored, which the options arm
+    reads too (`whole_edit.stored_base`).
 
     Raises:
         ProblemError: `400 request_invalid` at `/base` for a derived dataset or a version 2
@@ -356,9 +354,8 @@ def _base_definition(known: KnownDefinition) -> dict[str, Any]:
             code for a version 1 definition the import refuses.
     """
     definition = stored_definition(known)
-    if definition is None and known.dataset.identity_version != "2" and known.stored is not None:
-        with contextlib.suppress(NotDescribable):
-            definition = public_v2(describe_entry(known.stored).identity)
+    if definition is None and known.dataset.identity_version != "2":
+        definition = public_v2(stored_base(known))
     if definition is None or "inputs" in definition or "steps" in definition:
         raise ProblemError(
             "request_invalid",
@@ -380,20 +377,10 @@ def _options_definition(
             read, `400 request_invalid` at `/base` for a derived base, and each code
             `options_definition` refuses with.
     """
-    dataset_id = known.dataset.id
-    if known.stored is None:
-        raise dataset_unknown(dataset_id)
-    try:
-        base = describe_entry(known.stored).identity
-    except NotDescribable:
-        raise ProblemError(
-            "request_invalid",
-            detail="A derived dataset has no scope, roles, window, unit or facets to edit.",
-            pointer="/base",
-        ) from None
+    base = stored_base(known)
     with runtime.request_scope():
         coverage = get_coverage_service().snapshot()
-        return options_definition(base, options, base_id=dataset_id, coverage=coverage)
+        return options_definition(base, options, base_id=known.dataset.id, coverage=coverage)
 
 
 def _current_id(runtime: DatasetsRuntime, dataset_id: str) -> str:

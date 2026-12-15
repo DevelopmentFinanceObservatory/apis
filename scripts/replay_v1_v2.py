@@ -1535,19 +1535,6 @@ def _served_year_keys(a: Mapping[str, Any], b: Mapping[str, Any]) -> Keys:
     return [], [f"served:{span[0]}-{span[1]}"]
 
 
-def _open_range_keys(a: Mapping[str, Any], b: Mapping[str, Any]) -> Keys:
-    """The years an exact v2 coverage serves, read as the years asked, where v1's requested
-    window is a range open at one end and every served year lies inside it."""
-    span = _served_span(b)
-    window = _requested_window(a)
-    start, end = window.get("start_year"), window.get("end_year")
-    if span is None or window.get("kind") != "range" or (start is None) == (end is None):
-        return [], []
-    if (start is not None and span[0] < start) or (end is not None and span[1] > end):
-        return [], []
-    return [], [f"asked:{span[0]}-{span[1]}"]
-
-
 def _slot_node_keys(a: Mapping[str, Any], b: Mapping[str, Any]) -> Keys:
     """The node of each v2 slot name: the value a constraint slot binds, which v1 serves by
     route 6."""
@@ -1575,7 +1562,6 @@ KEY_RELATIONS: dict[str, Callable[[Mapping[str, Any], Mapping[str, Any]], Keys]]
     "readings": _readings_offered_keys,
     "component_warnings": _component_warning_keys,
     "served_years": _served_year_keys,
-    "open_range_asked": _open_range_keys,
 }
 """The relations a surface entry can name: from one v1 part and its v2 part, the concrete
 keys a consumer surface may offer only on the v1 side and only on the v2 side. A relation
