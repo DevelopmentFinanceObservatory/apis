@@ -4977,7 +4977,7 @@
        "assumed",
        "provider_reported"
       ],
-      "description": "Where the words came from. asked marks words the question's reading bound, assumed a value DFO chose, and provider_reported a source whose table is the provider's own report of its flows (the account of the source). A text token has no origin."
+      "description": "Where the words came from. asked marks words the question's reading bound, assumed a value DFO chose, and provider_reported a source whose table is the provider's own report of its flows (the account of the source). A measure token is asked only where the question's words settle the measure against every other count of the flow the part offers (each `measure` alternative of axis `what`), and assumed where DFO elected it among them. A text token has no origin."
      },
      "about": {
       "type": "string",
@@ -5032,7 +5032,7 @@
          "excluded",
          "provider_reported"
         ],
-        "description": "How the part came to name it. asked marks what the question named, served the source the part reads, assumed a value DFO chose, excluded a source the question's words excluded, and provider_reported a served source whose table is the provider's own report of its flows. A source the question asks is asked, and the source the part serves is served beside it, even where both are one node."
+        "description": "How the part came to name it. asked marks what the question named, served the source the part reads, assumed a value DFO chose, excluded a source the question's words excluded, and provider_reported a served source whose table is the provider's own report of its flows. A measure is asked only where the question's words settle it against every `measure` alternative of axis `what` the part offers, and assumed where DFO elected it among them. A source the question asks is asked, and the source the part serves is served beside it, even where both are one node."
        },
        "about": {
         "type": "string",

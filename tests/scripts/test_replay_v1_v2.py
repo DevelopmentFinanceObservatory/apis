@@ -24,6 +24,8 @@ from scripts.replay_v1_v2 import (
     load_approved,
     mapping,
     may_differ,
+    measure_named_by_query,
+    measure_named_disagreements,
     replay,
     report,
 )
@@ -1062,6 +1064,90 @@ def _result(**verdicts: str) -> dict:
 def test_only_the_named_cases_may_be_unreplayable(allowed, failed):
     result = _result(a="unreplayable", b="unreplayable", c="approved")
     assert failures(result, allow_unreplayable=allowed, required=()) == failed
+
+
+def _values(netting: str | None) -> list[dict]:
+    values = [{"axis": "measuredProperty", "value": {"ref": "amount"}}]
+    if netting is not None:
+        values.append({"axis": "nettingBasis", "value": {"ref": netting}})
+    return values
+
+
+def _spec(
+    *,
+    provenance: str | None = "text_recognized",
+    other: str | None = "Net",
+    label: str | None = "gross ODA",
+    ours: str | None = "Gross",
+    axis: str = "what",
+) -> dict:
+    filters = []
+    if provenance is not None:
+        key = {"property": {"ref": "nettingBasis"}}
+        filters = [{"key": key, "provenance": provenance}]
+    alternative = {
+        "definition": {"spec_id": "spec_net"},
+        "label": "net ODA",
+        "axis": axis,
+        "measure_axis_values": _values(other) if other is not None else [],
+    }
+    resolved = {
+        "measure_axis_values": _values(ours) if ours is not None else [],
+        "alternative_measures": [alternative],
+        "trace": {"slot_filters": filters},
+    }
+    if label is not None:
+        resolved["measure_label"] = label
+    return {"resolved": resolved}
+
+
+@pytest.mark.parametrize(
+    ("spec", "named"),
+    [
+        (_spec(), True),
+        (_spec(provenance="measure_elected"), False),
+        (_spec(provenance=None), False),
+        (_spec(other="Gross", provenance="measure_elected"), True),
+        (_spec(other=None), False),
+        (_spec(label=None), False),
+        (_spec(axis="unit"), False),
+        ({"resolved": {"measure_label": "ODA", "measure_axis_values": _values("Gross")}}, False),
+    ],
+    ids=[
+        "words-name-gross",
+        "elected",
+        "no-filter",
+        "axis-agrees",
+        "other-states-no-values",
+        "no-measure-label",
+        "price-alternative-only",
+        "no-other-count",
+    ],
+)
+def test_v1_measure_named_by_query_follows_the_planners_rule(spec, named):
+    assert measure_named_by_query(spec) is named
+
+
+@pytest.mark.parametrize(
+    ("role", "disagrees"), [("asked", False), ("assumed", True)], ids=["agree", "disagree"]
+)
+def test_a_v2_measure_role_that_differs_from_v1s_rule_fails_the_check(role, disagrees):
+    v1 = {"kind": "resolution", "parts": [{"status": "definite", "spec": _spec()}]}
+    v2 = {
+        "parts": [
+            {
+                "index": 0,
+                "status": "definite",
+                "names": [{"kind": "measure", "node": "amount", "label": "x", "role": role}],
+                "alternatives": [{"relation": "measure", "axis": "what", "label": "net ODA"}],
+            }
+        ]
+    }
+    expected = [{"part": 0, "v1": True, "v2": False}] if disagrees else []
+    assert measure_named_disagreements(v1, v2) == expected
+    result = _result(a="identical") | {"measure_named": {"a": expected} if expected else {}}
+    failed = ["measure named differently on v2: a"] if disagrees else []
+    assert failures(result, allow_unreplayable=(), required=()) == failed
 
 
 def test_the_list_opens_with_the_ambiguous_name_and_every_entry_has_a_reason():

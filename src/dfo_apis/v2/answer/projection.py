@@ -400,6 +400,8 @@ def _tokens(
         axis = tok.get("axis") or ""
         kind = _ROLE_KIND.get(tok.get("role") or "", _AXIS_KIND.get(axis, axis))
         origin = "assumed" if ref and ref in assumed else "asked"
+        if kind == "measure" and not words_named_measure(res):
+            origin = "assumed"
         if kind == "source" and reported:
             origin = "provider_reported"
         node = _entity_node(refs, totals, (res.get("entity_groups") or {}).get(tok.get("role")))
@@ -414,6 +416,50 @@ def _tokens(
             | _compact({"about": ref, "segment": segment})
         )
     return out
+
+
+def words_named_measure(res: Mapping[str, Any]) -> bool:
+    """Whether the question's words settle the measure a reading `res` elected against every
+    other count of the flow it offers, each `alternative_measures` entry of axis `what`.
+
+    They do when, for each such count, every measure axis on which its `measure_axis_values`
+    differ from the reading's own has `trace.slot_filters` entries, and all of them have the
+    provenance `text_recognized`. An axis both counts agree on does not matter, so "gross
+    ODA" settles gross over net though the engine elected the flow type. A reading with no
+    other count is settled by its words. One that states no measure label or no axis values
+    while it offers another count, an offered count stating no axis values, and a differing
+    axis with no filter or with another provenance (`measure_elected`, `declared_default`,
+    `binder`) are not."""
+    others = [
+        m
+        for m in res.get("alternative_measures") or []
+        if m.get("axis") == "what"
+        and m.get("label")
+        and ((m.get("definition") or {}).get("spec_id"))
+    ]
+    if not others:
+        return True
+    ours = _axis_values(res.get("measure_axis_values"))
+    if not res.get("measure_label") or not ours:
+        return False
+    provenances: dict[str, set[object]] = {}
+    for entry in (res.get("trace") or {}).get("slot_filters") or []:
+        if axis := (((entry.get("key") or {}).get("property") or {}).get("ref")):
+            provenances.setdefault(axis, set()).add(entry.get("provenance"))
+    named = {axis for axis, found in provenances.items() if found == {"text_recognized"}}
+    for other in others:
+        theirs = _axis_values(other.get("measure_axis_values"))
+        differing = {a for a in ours.keys() | theirs.keys() if ours.get(a) != theirs.get(a)}
+        if not theirs or not differing <= named:
+            return False
+    return True
+
+
+def _axis_values(values: Sequence[Mapping[str, Any]] | None) -> dict[str, str | None]:
+    """A `measure_axis_values` list as the value node on each axis property."""
+    return {
+        v["axis"]: (v.get("value") or {}).get("ref") or None for v in values or [] if v.get("axis")
+    }
 
 
 def _totals(res: Mapping[str, Any]) -> dict[str, str]:
@@ -509,6 +555,7 @@ def _unstated(res: Mapping[str, Any], named: set[str], reported: bool) -> list[d
     sentence token holds: a token names one node, so the members of a group and the second
     and later members of a set its words name each have one here. Its label is the node's
     label. A unit or method the question bound is asked, one DFO chose is assumed; the
+    measure is asked when the question's words settle it (`words_named_measure`); the
     source is the one the part serves."""
     out: list[dict[str, Any]] = []
     groups = {
@@ -544,7 +591,8 @@ def _unstated(res: Mapping[str, Any], named: set[str], reported: bool) -> list[d
     measure = _ref(shape.get("measured_property"))
     if measure and measure not in named:
         label = shape.get("label") or measure
-        out.append({"kind": "measure", "node": measure, "label": label, "role": "asked"})
+        role = "asked" if words_named_measure(res) else "assumed"
+        out.append({"kind": "measure", "node": measure, "label": label, "role": role})
     return out
 
 

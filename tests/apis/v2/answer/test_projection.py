@@ -603,6 +603,61 @@ def test_each_relation_is_capped_and_marks_the_cut(relation: str) -> None:
     assert recompute_identity(row.definition).spec_id == definition["spec_id"]
 
 
+def _axis_value(axis: str, ref: str) -> dict[str, Any]:
+    return {"axis": axis, "value": {"ref": ref, "label": ref}}
+
+
+def _slot_filter(axis: str, ref: str, provenance: str) -> dict[str, Any]:
+    return {
+        "binding_kind": "value",
+        "key": {"axis": "how", "label": axis, "property": {"label": axis, "ref": axis}},
+        "provenance": provenance,
+        "refs": [{"label": ref, "ref": ref}],
+    }
+
+
+@pytest.mark.parametrize(
+    ("other_netting", "provenance", "role"),
+    [
+        ("Net", "text_recognized", "asked"),
+        ("Net", "measure_elected", "assumed"),
+        ("Net", "binder", "assumed"),
+        ("Gross", "measure_elected", "asked"),
+        (None, "text_recognized", "asked"),
+    ],
+    ids=["words-name-gross", "elected", "binder", "axis-agrees", "no-alternative"],
+)
+def test_the_measure_is_asked_only_when_the_words_settle_it_against_every_other_count(
+    other_netting: str | None, provenance: str, role: str
+) -> None:
+    """ "gross ODA" settles gross over the net count the part offers; a netting basis the
+    engine elected leaves the measure a value DFO chose, on its token and its name. An axis
+    both counts agree on does not matter, and a measure with no other count is asked."""
+    _, response = _definite_wire()
+    ours = [_axis_value("measuredProperty", "amount"), _axis_value("nettingBasis", "Gross")]
+    others = []
+    if other_netting is not None:
+        others = [
+            {
+                "definition": _other_definition(response.parts[0].spec.spec_id),
+                "label": "net",
+                "axis": "what",
+                "measure_axis_values": [ours[0], _axis_value("nettingBasis", other_netting)],
+            }
+        ]
+    wire = _with_resolved(
+        response, measure_axis_values=ours, alternative_measures=others
+    ).model_dump(mode="json", exclude_none=True)
+    resolved = wire["parts"][0]["spec"]["resolved"]
+    resolved["trace"]["slot_filters"] = [_slot_filter("nettingBasis", "Gross", provenance)]
+    answer = project(Resolution.model_validate(wire), context=CONTEXT)
+    assert schema_errors(answer) == []
+    (part,) = answer["parts"]
+    (token,) = [t for t in part["tokens"] if t["kind"] == "measure"]
+    assert token["origin"] == role
+    assert {n["role"] for n in part["names"] if n["kind"] == "measure"} == {role}
+
+
 @pytest.mark.parametrize(
     ("confidence", "available", "expected"),
     [("medium", None, True), ("low", True, True), ("high", None, False), ("low", False, False)],
