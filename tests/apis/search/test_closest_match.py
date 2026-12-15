@@ -667,22 +667,6 @@ def test_rule_four_and_closest_match_read_a_reading_at_purchasing_power_parity_a
     assert (fact is not None) is departs
 
 
-@pytest.mark.parametrize(
-    ("own_id", "departs"),
-    [
-        pytest.param(True, False, id="its-own-dataset-id"),
-        pytest.param(False, True, id="another-dataset-id"),
-    ],
-)
-def test_the_reading_s_own_dataset_id_names_its_measure(own_id: bool, departs: bool) -> None:
-    """A describe posts the dataset id as the part's words, which ask for that dataset
-    whole; another dataset's id names no measure the reading shows."""
-    reading = _panel_reading("weo-020", _GNI_PPP_SHAPE)
-    words = reading.spec_id if own_id else "spec_" + "0" * 32
-    fact = spec_closest_match_fact(reading, variable_text=words, measure_noun=_GNI_PPP_SHAPE)
-    assert (fact is not None) is departs
-
-
 def _ref(ref: GraphRef | None) -> str | None:
     return ref.ref if ref is not None else None
 

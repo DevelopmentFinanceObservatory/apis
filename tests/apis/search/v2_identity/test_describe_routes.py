@@ -1,0 +1,171 @@
+"""Routes 4 and 7 describe an identity version 2 dataset, and a spec1 one in the same
+process, through the engine's describe entry (`dfo_apis.v2.answer.describe`).
+
+The datasets are route 7's CRS aid to Guatemala (`test_v2_dataset_options`). Imported
+(`import_v1`) under one family over the fixture's CRS five-tuple, the dataset with its donor
+open states `party_totals: kept`, as a bare identity version 1 reference maps."""
+
+# The tests take route 7's `rig` fixture by name, which F811 reads as a redefinition.
+# ruff: noqa: F811
+
+from __future__ import annotations
+
+import asyncio
+import dataclasses
+import json
+from collections.abc import Iterator
+from typing import Any
+from unittest.mock import patch
+
+import pytest
+from dfo_spec_kit import identity
+
+from dfo_apis.datasets.identities.edit import apply_edit
+from dfo_apis.datasets.identities.import_v1 import Reference, import_v1
+from dfo_apis.stores.specs import runtime
+from dfo_apis.stores.specs.reader import StoredDefinition
+from dfo_apis.stores.specs.v2 import Taxonomy, canonical_projection
+from dfo_apis.v2.answer.identity_entry import base_definition
+from dfo_apis.v2.mount import RouteGroup, build_v2_app
+from tests.apis.search.test_v2_dataset_options import (
+    _DEU,
+    _FRA,
+    _MODALITY,
+    _PURPOSE,
+    GERMANY_TO_GUATEMALA,
+    OPEN_DONOR_TO_GUATEMALA,
+    Rig,
+    _no_kept_parts,  # noqa: F401  (autouse fixture: clears the shared described parts)
+    _options,
+    _page,
+    rig,  # noqa: F401  (fixture)
+)
+from tests.apis.v2.answer.test_route import Definitions, Ledger, _services, call
+
+_CRS_PROPERTIES = [
+    _MODALITY,
+    _PURPOSE,
+    "crsTypeOfFinance",
+    "crsTypeOfFlow",
+    "financialFlowType",
+    "nettingBasis",
+]
+
+
+@pytest.fixture(autouse=True)
+def _crs_family() -> Iterator[None]:
+    """The packaged rules with one family over the fixture's CRS five-tuple."""
+    taxonomy = Taxonomy.model_validate(
+        {
+            "families": [
+                {
+                    "id": "crs",
+                    "five_tuple": "FinancialFlow|amount|measuredValue|Nominal|",
+                    "datasets": [],
+                    "properties": _CRS_PROPERTIES,
+                }
+            ]
+        }
+    )
+    rules = runtime.IdentityRules(baseline=taxonomy, working=taxonomy, aliases={})
+    with patch.object(runtime, "runtime_rules", return_value=rules):
+        yield
+
+
+def _imported(spec1: StoredDefinition) -> StoredDefinition:
+    """The spec1 dataset `spec1` imported to identity version 2, as the registry stores it."""
+    rules = runtime.runtime_rules()
+    document = dict(spec1.identity)
+    ref = Reference(key="aid", spec_id=spec1.spec_id, definition=document)
+    projection = canonical_projection(import_v1(ref, rules.baseline, rules), rules=rules)
+    canonical = runtime.engine_bytes(projection)
+    return StoredDefinition(
+        spec_id=identity.mint_spec_id(canonical),
+        schema_version=1,
+        identity=json.loads(canonical),
+        identity_bytes=canonical,
+        identity_digest="sha256:test",
+        identity_version="2",
+    )
+
+
+def _base_answer(rig: Rig, stored: StoredDefinition) -> tuple[dict[str, Any], Definitions]:
+    """Route 4's buffered answer to `{"base": stored.spec_id}`, and the definition rows it
+    wrote."""
+    definitions = Definitions()
+    app = build_v2_app(
+        [RouteGroup.SEARCH],
+        datasets=rig.datasets.runtime(),
+        search_deps=rig.cell,
+        search_answers=_services(definitions, Ledger()),
+    )
+    reply = asyncio.run(call(app, {"base": stored.spec_id}))
+    assert reply.status == 200, reply.body
+    return reply.json(), definitions
+
+
+@pytest.fixture
+def open_donor_v2(rig: Rig) -> StoredDefinition:
+    """The open-donor dataset imported to identity version 2 and stored in the rig."""
+    stored = _imported(OPEN_DONOR_TO_GUATEMALA)
+    assert stored.identity["family"] == "crs"
+    assert stored.identity["party_totals"] == "kept"
+    rig.datasets.stored[stored.spec_id] = stored
+    return stored
+
+
+def test_route_4_describes_an_identity_version_2_base_as_its_spec1_original(
+    rig: Rig, open_donor_v2: StoredDefinition
+):
+    answer, definitions = _base_answer(rig, open_donor_v2)
+    original, _ = _base_answer(rig, OPEN_DONOR_TO_GUATEMALA)
+
+    (part,) = answer["parts"]
+    assert part["status"] == "definite"
+    assert part["dataset"]["id"] == open_donor_v2.spec_id
+    assert answer["question"] == part["question"] == open_donor_v2.spec_id
+    assert "closest_match" not in {d["code"] for d in part.get("departures", [])}
+    # The imported definition reads the members its spec1 original reads.
+    (spec1_part,) = original["parts"]
+    assert (part["sentence"], part["members"]) == (spec1_part["sentence"], spec1_part["members"])
+    row = definitions.rows[open_donor_v2.spec_id]
+    assert (row["identity_version"], row["definition"]) == (2, open_donor_v2.identity)
+
+
+@pytest.mark.parametrize("version", [1, 2])
+def test_route_7_edits_name_the_posted_dataset_at_its_identity_version(
+    rig: Rig, open_donor_v2: StoredDefinition, version: int
+):
+    stored = OPEN_DONOR_TO_GUATEMALA if version == 1 else open_donor_v2
+    with rig.v2() as v2:
+        donors = _page(_options(v2, stored, "provider"))
+
+    assert [d["id"] for d in donors] == [_DEU, _FRA]
+    # The definition as the registry read gives it to the route (`registry_projection`).
+    read = dataclasses.replace(
+        stored,
+        identity=runtime.registry_projection(dict(stored.identity), stored.identity_version),
+    )
+    base = base_definition(read)
+    assert base["identity_version"] == version
+    if version == 2:
+        assert base == json.loads(stored.identity_bytes)
+    for donor in donors:
+        edit = donor["edit"]
+        assert edit == {
+            "base": stored.spec_id,
+            "set": {"roles": {"provider": [donor["id"]]}},
+            "clear": ["open_roles.provider"],
+        }
+        picked = apply_edit(base, set=edit["set"], clear=edit.get("clear"))
+        assert picked["identity_version"] == version
+        assert picked["roles"]["provider"] == [donor["id"]]
+        assert "provider" not in picked.get("open_roles", [])
+
+
+def test_a_spec1_base_describes_on_the_version_1_path(rig: Rig):
+    answer, _ = _base_answer(rig, GERMANY_TO_GUATEMALA)
+
+    (part,) = answer["parts"]
+    assert part["status"] == "definite"
+    assert part["dataset"]["id"] == GERMANY_TO_GUATEMALA.spec_id

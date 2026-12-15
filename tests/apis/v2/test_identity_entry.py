@@ -1,5 +1,5 @@
-"""A stored definition as a `dataset_resubmit` identity entry, over the spec definitions the
-contract's recorded client scenarios serve."""
+"""A stored definition as the engine's describe entry and as its public base definition,
+over the spec definitions the contract's recorded client scenarios serve."""
 
 import json
 from collections.abc import Iterator
@@ -8,15 +8,12 @@ from pathlib import Path
 import pytest
 from dfo_spec_kit import identity
 
-from dfo_apis.datasets.identities.edit import apply_edit
+from dfo_apis.search.models.spec.spec_id import identity_spec_id
+from dfo_apis.stores.specs.definition import engine_definition
 from dfo_apis.stores.specs.identity import recompute_identity
 from dfo_apis.stores.specs.reader import StoredDefinition
-from dfo_apis.v2.answer.identity_entry import (
-    NotDescribable,
-    base_definition,
-    identity_entry,
-    stored_identity_entry,
-)
+from dfo_apis.stores.specs.v2 import IdentityRules, Taxonomy, prepare_definition
+from dfo_apis.v2.answer.identity_entry import NotDescribable, base_definition, describe_entry
 
 SCENARIOS = Path(__file__).resolve().parents[3] / "contract" / "client" / "scenarios"
 
@@ -53,56 +50,51 @@ def _recorded() -> dict[str, StoredDefinition]:
 RECORDED = _recorded()
 AID_TO_NIGERIA = RECORDED["spec_774d6c001a6250aa67ca676ab067895e"]
 
+_NO_FAMILIES = Taxonomy(families=())
+_DERIVED_ID, _DERIVED_BYTES = prepare_definition(
+    {
+        "identity_version": 2,
+        "inputs": {"aid": AID_TO_NIGERIA.spec_id},
+        "steps": [{"input": "aid", "as": "total", "op": "aggregate", "by": "region"}],
+    },
+    rules=IdentityRules(baseline=_NO_FAMILIES, working=_NO_FAMILIES, aliases={}),
+)
+DERIVED = StoredDefinition(
+    spec_id=_DERIVED_ID,
+    schema_version=1,
+    identity=json.loads(_DERIVED_BYTES),
+    identity_bytes=_DERIVED_BYTES,
+    identity_digest="sha256:test",
+    identity_version="2",
+)
+
 
 def test_the_scenarios_hold_enough_definitions():
     assert len(RECORDED) >= 50
 
 
 @pytest.mark.parametrize("stored", RECORDED.values(), ids=RECORDED.keys())
-def test_a_stored_definition_round_trips_through_its_base_definition(stored):
-    posted = stored_identity_entry(stored)
-    rebuilt = identity_entry(base_definition(stored))
-    assert posted.variable_text == rebuilt.variable_text == stored.spec_id
-    assert rebuilt.identity == posted.identity
-    dumped = rebuilt.identity.model_dump(mode="json", exclude_none=True)
-    assert identity.canonicalize(identity.build_projection(dumped)) == stored.identity_bytes
+def test_a_stored_definition_is_described_as_stored_under_its_id(stored):
+    entry = describe_entry(stored)
+    assert entry.dataset_id == stored.spec_id
+    assert identity_spec_id(entry.identity) == stored.spec_id
+    assert entry.identity.model_dump(mode="json", exclude_none=True) == stored.identity
 
 
-def test_an_edited_base_posts_the_edited_identity():
-    base = base_definition(AID_TO_NIGERIA)
-    edited = apply_edit(base, set={"roles": {"recipient": ["country/KEN"]}})
-    entry = identity_entry(edited)
-    assert entry.identity.entities == {"origin": ["country/DEU"], "destination": ["country/KEN"]}
-    assert entry.identity.slots == stored_identity_entry(AID_TO_NIGERIA).identity.slots
-    assert entry.variable_text == identity.spec_id_from_value(
-        entry.identity.model_dump(mode="json", exclude_none=True)
-    )
-    assert entry.variable_text != AID_TO_NIGERIA.spec_id
+@pytest.mark.parametrize("stored", RECORDED.values(), ids=RECORDED.keys())
+def test_a_spec1_base_definition_round_trips_to_the_stored_bytes(stored):
+    base = base_definition(stored)
+    assert base["identity_version"] == 1
+    document = engine_definition({**base, "identity_version": identity.IDENTITY_VERSION})
+    # A spec1 document omits an empty facet map and an empty open-role list.
+    for member in ("facets", "open_roles"):
+        if not document[member]:
+            del document[member]
+    assert identity.canonicalize(identity.build_projection(document)) == stored.identity_bytes
 
 
-@pytest.mark.parametrize(
-    "change",
-    [
-        pytest.param({"party_totals": "kept"}, id="party-totals"),
-        pytest.param({"family": "crs"}, id="family"),
-        pytest.param({"identity_version": 2}, id="identity-version-2"),
-    ],
-)
-def test_a_definition_spec1_cannot_state_refuses(change):
+def test_a_derived_definition_is_not_describable():
     with pytest.raises(NotDescribable):
-        identity_entry({**base_definition(AID_TO_NIGERIA), **change})
-
-
-def test_an_identity_version_2_stored_definition_refuses():
-    stored = StoredDefinition(
-        spec_id=AID_TO_NIGERIA.spec_id,
-        schema_version=1,
-        identity={**base_definition(AID_TO_NIGERIA), "identity_version": 2},
-        identity_bytes=b"",
-        identity_digest="",
-        identity_version="2",
-    )
+        describe_entry(DERIVED)
     with pytest.raises(NotDescribable):
-        base_definition(stored)
-    with pytest.raises(NotDescribable):
-        stored_identity_entry(stored)
+        base_definition(DERIVED)

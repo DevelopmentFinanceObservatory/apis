@@ -2,7 +2,8 @@
 
 `described_part` looks the dataset up (`known.known_definition`, which reads the registry and
 then a definition row an answer stored, and writes nothing), and runs `describe_resolution`
-over its definition, a resubmit of the stored identity that calls no model. With
+over its definition, the engine's describe entry, which reads the stored identity as stored at
+either identity version and calls no model. With
 `coverage` it asks the engine for option coverage (`include_option_coverage`), the probes that
 give each constraint-slot option its rows and parent and each entity option its coverage. With
 `answer` it asks for the reads a route 4 answer shows, observations and skills.
@@ -24,7 +25,6 @@ from dataclasses import dataclass
 from typing import Any, Literal
 
 from cachetools import TLRUCache
-from dfo_spec_kit import identity
 from dfo_spec_kit.identity import IdentityError
 
 from dfo_apis.search.models.doors.response import Part, Resolution
@@ -32,7 +32,7 @@ from dfo_apis.search.runtime.errors import EngineInputError
 from dfo_apis.stores.database.store import DatasetStore
 from dfo_apis.stores.specs.reader import StoredDefinition
 from dfo_apis.v2.answer.describe import describe_resolution
-from dfo_apis.v2.answer.identity_entry import NotDescribable, base_definition
+from dfo_apis.v2.answer.identity_entry import NotDescribable, base_definition, is_derived
 from dfo_apis.v2.known import (
     DefinitionQuarantined,
     KnownDefinition,
@@ -58,7 +58,8 @@ class DescribedPart:
     answer projects, and the public `definition` it describes. `coverage` is true when the
     engine ran the option coverage probes for it, `answer` when it read the observations and
     skills a route 4 answer shows, and `cut` when a read behind it was cut or failed, so the
-    part may lack options or counts a complete read would give."""
+    part may lack options or counts a complete read would give. `definition` is at the
+    stored definition's identity version (`identity_entry.base_definition`)."""
 
     dataset_id: str
     resolution: Resolution
@@ -82,13 +83,13 @@ class DefinitionWithheld(ProblemError):
         self.dataset_id = dataset_id
 
 
-type NotDescribedKind = Literal["derived", "party_totals", "identity_version", "engine"]
+type NotDescribedKind = Literal["derived", "engine"]
 
 
 class NotDescribed(Exception):
     """A stored dataset `describe` cannot state, with the `kind` that stops it: a derived
-    definition, one stating `party_totals`, one hashed under an identity version other than
-    spec1, or one the engine refuses outright (`engine`, `cause` the `EngineInputError`)."""
+    definition, or one the engine refuses outright (`engine`, `cause` the `IdentityError`
+    or `EngineInputError`)."""
 
     def __init__(self, dataset_id: str, kind: NotDescribedKind, cause: Exception) -> None:
         super().__init__(f"{dataset_id} cannot be described ({kind})")
@@ -173,8 +174,10 @@ async def described_part(
         ProblemError: `dataset_unknown` when neither the registry nor a definition row that
             hashes to the id records the dataset, or the registry has no readable definition
             of it, and `not_found` when its definition is quarantined (`DefinitionWithheld`).
-        NotDescribed: the definition cannot be described: an identity version 2, derived or
-            `party_totals` definition, or one the engine refuses outright.
+        NotDescribed: the definition cannot be described: a derived definition, or one the
+            engine refuses outright.
+        MintedQueryMismatch: the engine read another member query than the stored
+            definition's, an internal error naming the dataset.
     """
     stored = await asyncio.to_thread(_stored_definition, store, dataset_id)
     if named is not None:
@@ -186,7 +189,7 @@ async def described_part(
     try:
         definition = base_definition(stored)
         resolution = await describe_resolution(
-            definition, context=deps, option_coverage=coverage, answer=answer, budget=budget
+            stored, context=deps, option_coverage=coverage, answer=answer, budget=budget
         )
     except (NotDescribable, IdentityError, EngineInputError) as exc:
         raise NotDescribed(dataset_id, _not_described_kind(stored), exc) from exc
@@ -214,15 +217,9 @@ def _stored_definition(store: DatasetStore, dataset_id: str) -> StoredDefinition
 
 
 def _not_described_kind(stored: StoredDefinition) -> NotDescribedKind:
-    """The kind of the stored definition `describe` refused: derived, stating `party_totals`,
-    hashed under another identity version, or a spec1 identity the engine refuses."""
-    if "inputs" in stored.identity or "steps" in stored.identity:
-        return "derived"
-    if "party_totals" in stored.identity:
-        return "party_totals"
-    if stored.identity_version != identity.IDENTITY_VERSION:
-        return "identity_version"
-    return "engine"
+    """The kind of the stored definition `describe` refused: derived, or a base definition
+    the engine refuses."""
+    return "derived" if is_derived(stored.identity) else "engine"
 
 
 def _cut(resolution: Resolution) -> bool:

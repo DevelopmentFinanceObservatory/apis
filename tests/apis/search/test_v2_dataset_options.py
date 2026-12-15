@@ -17,7 +17,6 @@ from typing import Any
 
 import jsonschema
 import pytest
-from dfo_spec_kit import identity
 from fastapi.testclient import TestClient
 
 import dfo_apis.v2.answer.described as described_module
@@ -26,9 +25,10 @@ from dfo_apis.search.models.spec.coverage import CoverageBare
 from dfo_apis.search.models.terms.grammar import TimeWindow
 from dfo_apis.stores.specs import runtime
 from dfo_apis.stores.specs.reader import StoredDefinition
+from dfo_apis.stores.specs.v2 import prepare_definition
 from dfo_apis.v2 import contract
 from dfo_apis.v2.answer.described import PARTS, described_part
-from dfo_apis.v2.answer.identity_entry import base_definition, stored_identity_entry
+from dfo_apis.v2.answer.identity_entry import base_definition
 from dfo_apis.v2.answer.route import AnswerCallers, AnswerServices
 from dfo_apis.v2.limits.ledger import CountExhausted, Window
 from dfo_apis.v2.mount import RouteGroup, build_v2_app
@@ -101,16 +101,23 @@ ANY_DONOR_TO_GUATEMALA = stored_definition(_aid_identity({"destination": [_GTM]}
 OPEN_DONOR_TO_GUATEMALA = stored_definition(
     _aid_identity({"destination": [_GTM]}) | {"open_roles": ["origin"]}
 )
-# A stored definition `describe` cannot state: an identity version 2 document, read back
-# through `registry_projection` while identity version 2 is on (`identity_version_2`).
-_VERSION_2_BYTES = identity.canonicalize(
-    {"identity_version": 2, "shape": {"measure": "amount"}, "window": {"kind": "all"}}
+_NO_FAMILIES = runtime.Taxonomy(families=())
+_NO_FAMILY_RULES = runtime.IdentityRules(baseline=_NO_FAMILIES, working=_NO_FAMILIES, aliases={})
+# A stored definition `describe` cannot state: a derived definition, read back through
+# `registry_projection` while identity version 2 is on (`identity_version_2`).
+_DERIVED_ID, _DERIVED_BYTES = prepare_definition(
+    {
+        "identity_version": 2,
+        "inputs": {"aid": GERMANY_TO_GUATEMALA.spec_id},
+        "steps": [{"input": "aid", "as": "total", "op": "aggregate", "by": "region"}],
+    },
+    rules=_NO_FAMILY_RULES,
 )
-VERSION_2 = StoredDefinition(
-    spec_id=identity.mint_spec_id(_VERSION_2_BYTES),
+DERIVED = StoredDefinition(
+    spec_id=_DERIVED_ID,
     schema_version=1,
-    identity=json.loads(_VERSION_2_BYTES),
-    identity_bytes=_VERSION_2_BYTES,
+    identity=json.loads(_DERIVED_BYTES),
+    identity_bytes=_DERIVED_BYTES,
     identity_digest="sha256:test",
     identity_version="2",
 )
@@ -127,10 +134,8 @@ _OPTION_PAGE = jsonschema.Draft202012Validator(
 @pytest.fixture
 def identity_version_2(monkeypatch: pytest.MonkeyPatch):
     """Identity version 2 on, over rules with no families."""
-    taxonomy = runtime.Taxonomy(families=())
-    rules = runtime.IdentityRules(baseline=taxonomy, working=taxonomy, aliases={})
     with monkeypatch.context() as patched:
-        patched.setattr(runtime, "runtime_rules", lambda: rules)
+        patched.setattr(runtime, "runtime_rules", lambda: _NO_FAMILY_RULES)
         patched.setenv("DFO_V2_IDENTITY", "true")
         runtime.mint_version.cache_clear()
         yield
@@ -223,17 +228,17 @@ def rig(monkeypatch: pytest.MonkeyPatch) -> Rig:
                 GERMANY_TO_GUATEMALA,
                 ANY_DONOR_TO_GUATEMALA,
                 OPEN_DONOR_TO_GUATEMALA,
-                VERSION_2,
+                DERIVED,
             )
         }
     )
     describes: list[bool] = []
     real = described_module.describe_resolution
 
-    async def counted(definition, *, context, option_coverage=False, answer=False, budget=None):
+    async def counted(stored, *, context, option_coverage=False, answer=False, budget=None):
         describes.append(option_coverage)
         return await real(
-            definition,
+            stored,
             context=context,
             option_coverage=option_coverage,
             answer=answer,
@@ -268,7 +273,11 @@ def _parse_sse(body: str) -> list[tuple[str, dict]]:
 
 
 def test_a_route_7_picker_shows_the_rows_and_parents_the_v1_stream_prefetches(rig: Rig):
-    entry = stored_identity_entry(GERMANY_TO_GUATEMALA).model_dump(mode="json")
+    entry = {
+        "entry_kind": "identity",
+        "variable_text": GERMANY_TO_GUATEMALA.spec_id,
+        "identity": dict(GERMANY_TO_GUATEMALA.identity),
+    }
     streamed = rig.v1().post(
         "/api/search/resolve",
         json={
@@ -465,7 +474,7 @@ def test_a_part_built_from_a_cut_read_answers_no_store_and_is_not_kept(rig, monk
     [
         pytest.param(UNKNOWN, "dataset_unknown", id="unregistered"),
         pytest.param("spec_not_an_id", "dataset_unknown", id="malformed"),
-        pytest.param(VERSION_2.spec_id, "not_found", id="not-describable"),
+        pytest.param(DERIVED.spec_id, "not_found", id="derived"),
     ],
 )
 def test_a_dataset_route_7_cannot_describe_answers_404(

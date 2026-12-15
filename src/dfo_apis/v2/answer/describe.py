@@ -1,43 +1,42 @@
-"""`describe`: the answer part for one definition, composed without a model call.
+"""`describe`: the answer part for one stored dataset, composed without a model call.
 
-`describe` posts the definition as one `dataset_resubmit` identity entry and runs the engine's
-resubmit path over it, the path a posted Spec identity takes today. The engine elects the
-definition's members from the identity itself, so no extraction or bind runs.
+`describe` posts the stored definition to the engine's describe entry
+(`search.engine.entry.describe.DescribeRequest`), at either identity version. The engine
+reads the definition as stored, with no words, elects its members from the identity itself
+and mints the part under the stored id, so no extraction or bind runs and the part states no
+departure from a question.
 """
 
-from collections.abc import Mapping
-from typing import Any
-
-from dfo_apis.search.models.doors.request import (
-    DatasetResubmitInput,
-    ResolveOptions,
-    ResolveRequest,
-)
+from dfo_apis.search.models.doors.request import ResolveOptions
 from dfo_apis.search.models.doors.response import Part, Resolution
-from dfo_apis.v2.answer.identity_entry import identity_entry
+from dfo_apis.stores.specs.reader import StoredDefinition
+from dfo_apis.v2.answer.identity_entry import describe_entry
 from search.engine.core import RequestBudget, resolve_async
 from search.engine.deps import SearchDeps, pipeline_deps
+from search.engine.entry.describe import DescribeInput, DescribeRequest
 
 
-async def describe(definition: Mapping[str, Any], *, context: SearchDeps) -> Part:
-    """The answer part for `definition`, a public definition with `identity_version` 1.
+async def describe(stored: StoredDefinition, *, context: SearchDeps) -> Part:
+    """The answer part for the stored base definition `stored`.
 
     `context` gives the engine its clients, caches and memos through `pipeline_deps`, the
     binding the v1 resolve route uses. The part's status is the engine's: `definite`, or a
     refused or empty part with its alternatives.
 
     Raises:
-        NotDescribable: the definition has no spec1 identity entry (`identity_entry`).
+        NotDescribable: `stored` is a derived definition (`describe_entry`).
         dfo_spec_kit.identity.IdentityError: the definition breaks the identity rules.
         dfo_apis.search.runtime.errors.EngineInputError: the engine refuses the identity
             outright, such as `requested_option_unavailable`.
+        dfo_apis.search.runtime.errors.MintedQueryMismatch: the engine read another member
+            query than the stored definition's.
     """
-    (part,) = (await describe_resolution(definition, context=context)).parts
+    (part,) = (await describe_resolution(stored, context=context)).parts
     return part
 
 
 async def describe_resolution(
-    definition: Mapping[str, Any],
+    stored: StoredDefinition,
     *,
     context: SearchDeps,
     option_coverage: bool = False,
@@ -63,11 +62,10 @@ async def describe_resolution(
         if option_coverage or answer
         else None
     )
-    request = ResolveRequest(
-        input=DatasetResubmitInput(entries=[identity_entry(definition)]),
-        response_options=options,
+    request = DescribeRequest(
+        input=DescribeInput(entry=describe_entry(stored)), response_options=options
     )
     response = await resolve_async(request, budget=budget, **pipeline_deps(context))
     if not isinstance(response, Resolution):
-        raise TypeError(f"An identity entry resolved to a {response.kind} answer")
+        raise TypeError(f"A described dataset resolved to a {response.kind} answer")
     return response

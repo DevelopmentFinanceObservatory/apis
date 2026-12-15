@@ -17,6 +17,7 @@ would remove the unit conversion has no `clear` path, so both translate to `None
 
 from __future__ import annotations
 
+import json
 from collections.abc import Iterable, Mapping
 from typing import Any
 
@@ -24,8 +25,9 @@ from dfo_spec_kit import identity
 from dfo_spec_kit.identity import IdentityError
 
 from dfo_apis.stores.specs.definition import ROLES, public_definition
+from dfo_apis.stores.specs.runtime import engine_bytes
 
-PUBLIC_IDENTITY_VERSION = 1
+SPEC1_PUBLIC_VERSION = 1
 """The public `identity_version` of a spec1 definition."""
 
 _KEPT = ("shape", "family")
@@ -37,13 +39,16 @@ _ALL_YEARS = {"kind": "all"}
 
 
 def public_of(identity_document: Mapping[str, Any]) -> dict[str, Any] | None:
-    """The public definition, `identity_version` 1, of a spec1 identity document, or `None`
-    for a document the identity rules refuse."""
+    """The public definition of an engine identity document at its identity version,
+    `identity_version` 1 for spec1 and 2 for identity version 2, or `None` for a document the
+    identity rules refuse."""
     try:
+        if identity_document.get("identity_version") == 2:
+            return json.loads(engine_bytes(identity_document))
         definition = public_definition(identity.build_projection(dict(identity_document)))
     except (IdentityError, KeyError, TypeError):
         return None
-    definition["identity_version"] = PUBLIC_IDENTITY_VERSION
+    definition["identity_version"] = SPEC1_PUBLIC_VERSION
     return definition
 
 
