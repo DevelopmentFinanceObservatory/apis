@@ -47,7 +47,8 @@
   why: Imputed disbursements to Kenya name no sector, and DAC2a's imputed multilateral line publishes disbursements.
   tier: core
   tags: {theme: aid, entity: country, direction: destination_only, door: raw_text, dataset: none}
-  known_failure: {issue: 1239, checks: [disposition, measure, provenance]}
+  # Known failure: search refuses "imputed" as a qualifier the data does not record.
+  known_failure: {issue: 707, checks: [disposition]}
   expect:
     definite:
       measure: {family: dac2a.imputed_multilateral}
@@ -95,9 +96,8 @@
   query: aide multilatérale imputée au Kenya
   why: French for "imputed multilateral aid to Kenya", which DAC2a's imputed multilateral line answers.
   tags: {theme: aid, entity: country, direction: destination_only, door: raw_text, dataset: none, language: fr}
-  # Extraction drops "imputée", and "multilateral" without "imputed" refuses qualifier_not_bound
-  # on the CRS answer instead of answering from the imputed table.
-  known_failure: {issue: 1156, checks: [measure, provenance]}
+  # Known failure: search answers ONE's DAC2a bilateral series from DAC multilaterals as origin, with no note that the imputed reading was dropped.
+  known_failure: {issue: 707, checks: [entities, measure, provenance]}
   expect:
     definite:
       measure: {family: dac2a.imputed_multilateral}
@@ -121,7 +121,8 @@
   why: '"Including imputed multilateral" adds a second variable: education aid answers from the CRS, the imputed measure from its table.'
   tier: core
   tags: {theme: education, entity: country, direction: destination_only, door: raw_text, dataset: named, breakdown: sector, conjunction: two_variables}
-  known_failure: {issue: 1194, checks: [parts]}
+  # Known failure: search answers one part from the CRS and drops the imputed multilateral part, with a note that it was not applied.
+  known_failure: {issue: 707, checks: [disposition, parts]}
   expect:
     parts:
       - definite:
@@ -216,7 +217,8 @@
   why: A donor's aid reaching a recipient through multilaterals is what the imputed table measures, so bind elects its measure.
   tier: core
   tags: {theme: aid, entity: two_roles, direction: both, door: raw_text, dataset: described}
-  known_failure: {issue: 1164, checks: [measure, provenance]}
+  # Known failure: search answers CRS bilateral flows, with no note that the imputed reading was dropped.
+  known_failure: {issue: 707, checks: [measure, provenance]}
   expect:
     definite:
       measure: {family: mls.imputed}
@@ -261,7 +263,8 @@
   query: Germany's multilateral aid to Kenya
   why: A donor's multilateral aid reaching a recipient is what the imputed table measures, so bind elects its measure.
   tags: {theme: aid, entity: two_roles, direction: both, door: raw_text, dataset: described}
-  known_failure: {issue: 1164, checks: [measure, provenance]}
+  # Known failure: search answers CRS modality B (core contributions and pooled programmes) with a note that "multilateral" was dropped.
+  known_failure: {issue: 707, checks: [measure, provenance]}
   expect:
     definite:
       measure: {family: mls.imputed}
@@ -413,7 +416,8 @@
   query: inputed aid to Kenya
   why: '"Inputed" is a misspelling of "imputed", and imputed aid to Kenya names no sector, so DAC2a''s imputed multilateral line answers it.'
   tags: {theme: aid, entity: country, direction: destination_only, door: raw_text, dataset: none, phrasing: misspelt}
-  known_failure: {issue: 1164, checks: [measure, provenance]}
+  # Known failure: search answers ONE's DAC2a bilateral series with a note that "inputed" was dropped.
+  known_failure: {issue: 707, checks: [measure, provenance]}
   expect:
     definite:
       measure: {family: dac2a.imputed_multilateral}

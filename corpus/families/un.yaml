@@ -115,7 +115,7 @@ un.sdg_u5mr:
   origin: un_system
   dataset: undata/p/SDG
   shape: {population_type: undata/sdg/SERIES-SH_DYN_MORT, measured_property: value, stat_type: measuredValue}
-  fixed: {undataAge: undata/AGE-Y0T4}
+  stat_vars: [undata/sdg/SH_DYN_MORT.AGE--Y0T4]
 un.sdg_disability_employment:
   origin: un_system
   dataset: undata/p/SDG
@@ -258,3 +258,22 @@ un.sdg_ghg_without_lulucf:
   dataset: undata/p/SDG
   shape: {population_type: undata/sdg/SERIES-EN_ATM_GHGT_WOLU, measured_property: value, stat_type: measuredValue}
   stat_vars: [undata/sdg/EN_ATM_GHGT_WOLU]
+un.unaids_hiv_prevalence_young_women:
+  origin: un_system
+  dataset: undata/p/UNAIDS
+  shape: {population_type: undata/unaids/SERIES-HIV_PREV, measured_property: value, stat_type: measuredValue}
+  fixed: {undataAge: undata/AGE-Y15T24, undataSex: undata/SEX-F}
+un.unicef_idps:
+  origin: un_system
+  dataset: undata/p/UNICEF
+  shape: {population_type: undata/unicef/SERIES-MG_INTERNAL_DISP_PERS, measured_property: value, stat_type: measuredValue}
+  stat_vars: [undata/unicef/MG_INTERNAL_DISP_PERS]
+un.sdg_inflation:
+  origin: un_system
+  dataset: undata/p/SDG
+  shape: {population_type: undata/sdg/SERIES-FP_CPI_TOTL_ZG, measured_property: value, stat_type: measuredValue}
+un.sdg_overweight_u5:
+  origin: un_system
+  dataset: undata/p/SDG
+  shape: {population_type: undata/sdg/SERIES-SN_STA_OVWGT, measured_property: value, stat_type: measuredValue}
+  stat_vars: [undata/sdg/SN_STA_OVWGT.AGE--Y0T4]

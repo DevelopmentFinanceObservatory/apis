@@ -47,7 +47,6 @@
   tier: core
   reuse: panel/weo-008
   tags: {theme: macro, entity: country, direction: subject, unit: default, time: none, operation: none, breakdown: none, door: raw_text, phrasing: casual}
-  known_failure: {issue: 1156, checks: [disposition]}
   expect:
     definite:
       measure: {family: weo.investment_share}
@@ -115,7 +114,8 @@
   tier: core
   reuse: panel/weo-022
   tags: {theme: macro, entity: region_group, direction: subject, unit: default, time: none, operation: none, breakdown: none, door: raw_text, phrasing: casual}
-  known_failure: {issue: 1156, checks: [disposition]}
+  # Known failure: search answers GDP for every place in place of the World aggregate.
+  known_failure: {issue: 708, checks: [entities]}
   expect: {definite: {measure: {family: base.gdp}, entities: [{dcid: Earth, role: observationAbout}]}}
 
 - id: dq-weo-013
@@ -157,7 +157,6 @@
   why: The currency adjective may or may not bind Kenya as the place; the Kenyan shilling request reaches the unit binder on the WEO series.
   tier: core
   tags: {theme: macro, entity: country, direction: subject, unit: currency, time: none, operation: none, breakdown: none, door: raw_text, phrasing: casual, overlap: [weo]}
-  known_failure: {issue: 1156, checks: [measure, provenance, request]}
   expect:
     entities: [{dcid: country/KEN, role: observationAbout}]
     definite: {measure: {family: weo.gdp}, unit: {currency: KES, prices: current}}
@@ -271,12 +270,11 @@
 
 - id: dq-weo-026
   query: inflation in Ghana in 2023
-  why: WEO inflation is not published; a base consumer-price inflation series answers where it exists.
+  why: WEO inflation is not published; the World Bank consumer-price inflation series, or its UN SDG copy, answers where it exists.
   tags: {theme: macro, entity: country, direction: subject, unit: default, time: year, operation: none, breakdown: none, door: raw_text, phrasing: casual, probe: [weo_unpublished]}
-  known_failure: {issue: 1156, checks: [measure, provenance]}
   expect:
     window: {kind: range, start: 2023, end: 2023}
-    definite: {measure: {family: base.inflation}, entities: [{dcid: country/GHA, role: observationAbout}]}
+    definite: {measure: {family: [base.inflation, un.sdg_inflation]}, entities: [{dcid: country/GHA, role: observationAbout}]}
     no_data: {reason: variable_not_resolved, category: unresolved}
 
 - id: dq-weo-027
@@ -295,7 +293,8 @@
   tier: core
   reuse: panel/weo-044
   tags: {theme: macro, entity: country, direction: subject, unit: default, time: range, operation: none, breakdown: none, door: raw_text, phrasing: casual, overlap: [wdi]}
-  known_failure: {issue: 1156, checks: [disposition, parts]}
+  # Known failure: search refuses "savings" as variable_not_resolved in the third part.
+  known_failure: {issue: 706, checks: [disposition, parts]}
   expect:
     parts:
       - definite:

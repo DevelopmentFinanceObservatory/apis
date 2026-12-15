@@ -12,8 +12,6 @@
   query: share of pregnant women with at least four antenatal care visits in Nigeria
   why: ANC4 coverage for Nigeria is the WHO headline or survey series in base or UNICEF's ANC4 series for women 15 to 49; any one, or candidates over them, answers.
   tags: {theme: health, entity: country, direction: subject, unit: default, time: none, operation: none, breakdown: none, door: raw_text, phrasing: casual}
-  # Known failure: search serves UNICEF ANC4 sliced by age, with family_total_absent, instead of the 15 to 49 series.
-  known_failure: {issue: 649, checks: [measure]}
   expect:
     definite: {measure: {family: [base.who_anc4, base.who_anc4_survey, un.unicef_anc4]}, entities: [{dcid: country/NGA, role: observationAbout}]}
     candidates: {}
@@ -23,7 +21,8 @@
   why: Base holds no GHE death counts; road traffic mortality from the World Bank (to 2019) and SDG 3.6.1 from the UN SDG copy answer.
   tier: core
   tags: {theme: health, entity: country, direction: subject, unit: default, time: year, operation: none, breakdown: none, door: raw_text, phrasing: casual}
-  known_failure: {issue: 1156, checks: [disposition]}
+  # Known failure: search refuses "road" as a qualifier the data does not record.
+  known_failure: {issue: 706, checks: [disposition]}
   expect:
     entities: [{dcid: country/KEN, role: observationAbout}]
     window: {kind: range, start: 2019, end: 2019}
@@ -36,7 +35,8 @@
   why: WHO base holds under-five mortality by wealth quintile for Kenya, so the WHO family answers with the quintile axis open.
   tier: core
   tags: {theme: health, entity: country, direction: subject, unit: default, time: none, operation: none, breakdown: wealth, door: raw_text, phrasing: casual, overlap: [who_un, unicef]}
-  known_failure: {issue: 1156, checks: [measure, provenance]}
+  # Known failure: search serves SDG under-five mortality with no wealth axis, though WHO holds it by wealth quintile.
+  known_failure: {issue: 757, checks: [measure, provenance]}
   expect:
     entities: [{dcid: country/KEN, role: observationAbout}]
     measure: {family: base.who_u5mr_by_wealth, open: [who_wealthquintile]}
@@ -45,12 +45,11 @@
 
 - id: dq-ext-005
   query: HIV prevalence among young women aged 15 to 24 in South Africa
-  why: The World Bank series for HIV prevalence among women 15 to 24 holds South Africa, so base answers before UNAIDS.
+  why: The World Bank and UNAIDS both publish HIV prevalence among women 15 to 24 for South Africa, so either answers.
   tags: {theme: health, entity: country, direction: subject, unit: default, time: none, operation: none, breakdown: age, door: raw_text, phrasing: casual, overlap: [unaids]}
-  known_failure: {issue: 1156, checks: [measure, provenance]}
   expect:
     definite:
-      measure: {family: base.wb_hiv_prevalence_young_women}
+      measure: {family: [base.wb_hiv_prevalence_young_women, un.unaids_hiv_prevalence_young_women]}
       entities: [{dcid: country/ZAF, role: observationAbout}]
 
 - id: dq-ext-006
@@ -89,7 +88,8 @@
   why: The UN SDG series holds lower secondary completion for rural girls in Nigeria (2003 to 2024).
   tier: core
   tags: {theme: education, entity: country, direction: subject, unit: default, time: none, operation: none, breakdown: residence, door: raw_text, phrasing: casual, overlap: [sdg_base]}
-  known_failure: {issue: 1156, checks: [measure]}
+  # Known failure: search serves UNICEF completion without "rural", though the SDG series holds rural girls in Nigeria.
+  known_failure: {issue: 757, checks: [measure, provenance]}
   expect:
     definite:
       measure:
@@ -128,11 +128,11 @@
 
 - id: dq-ext-012
   query: Gender Inequality Index for Bangladesh
-  why: Resolves to un.undp_gii for country/BGD as observationAbout.
+  why: Resolves to un.undp_gii for country/BGD; candidates over the index value and rank also answer.
   tags: {theme: gender, entity: country, direction: subject, unit: default, time: none, operation: none, breakdown: none, door: raw_text, phrasing: technical}
-  known_failure: {issue: 1156, checks: [disposition]}
   expect:
     definite: {measure: {family: un.undp_gii}, entities: [{dcid: country/BGD, role: observationAbout}]}
+    candidates: {}
 
 - id: dq-ext-013
   query: share of researchers who are women in Kenya
@@ -158,7 +158,6 @@
   query: extreme poverty rate in rural Colombia
   why: ECLAC and SDG both hold a rural extreme-poverty series on the UN deployment, on different poverty lines.
   tags: {theme: poverty, entity: country, direction: subject, unit: default, time: none, operation: none, breakdown: residence, door: raw_text, phrasing: casual, overlap: [sdg_base, eclac]}
-  known_failure: {issue: 1156, checks: [measure, provenance]}
   expect:
     entities: [{dcid: country/COL, role: observationAbout}]
     definite: {measure: {family: [un.sdg_extreme_poverty_rural, un.eclac_extreme_poverty_rural]}}
@@ -261,12 +260,11 @@
 
 - id: dq-ext-026
   query: internally displaced people in Ethiopia
-  why: The World Bank conflict-displacement series holds Ethiopia (2009 to 2023), so base answers; IOM-DTM holds no Ethiopia data.
+  why: The World Bank conflict-displacement series (2009 to 2023) and UNICEF's internally displaced persons series both hold Ethiopia, so either answers; IOM-DTM holds no Ethiopia data.
   tags: {theme: humanitarian, entity: country, direction: subject, unit: default, time: none, operation: none, breakdown: none, door: raw_text, phrasing: casual, overlap: [iom]}
-  known_failure: {issue: 1156, checks: [measure, provenance]}
   expect:
     definite:
-      measure: {family: base.wb_idps_conflict}
+      measure: {family: [base.wb_idps_conflict, un.unicef_idps]}
       entities: [{dcid: country/ETH, role: observationAbout}]
 
 - id: dq-ext-027
@@ -291,7 +289,6 @@
   query: Human Development Index of Ghana
   why: Control for ext-030; without it a WAF failure and a missing family look the same.
   tags: {theme: governance, entity: country, direction: subject, unit: default, time: none, operation: none, breakdown: none, door: raw_text, phrasing: technical}
-  known_failure: {issue: 1156, checks: [disposition]}
   expect:
     definite: {measure: {family: un.undp_hdi}, entities: [{dcid: country/GHA, role: observationAbout}]}
 
@@ -359,7 +356,7 @@
   why: UNICEF stunting carries wealth-quintile variants for Nigeria, so the lowest quintile binds.
   tags: {theme: health, entity: country, direction: subject, unit: default, time: none, operation: none, breakdown: wealth, door: raw_text, phrasing: casual}
   # Known failure: recall offers only the SDG stunting share and count, which carry no wealth axis, as candidates, so "poorest" never binds the UNICEF Q1 variant.
-  known_failure: {issue: 1156, checks: [disposition]}
+  known_failure: {issue: 757, checks: [disposition]}
   expect:
     entities: [{dcid: country/NGA, role: observationAbout}]
     definite: {measure: {family: un.unicef_stunting, bound: {undataWealthQuantile: undata/WEALTH_QUANTILE-Q1}}}
@@ -368,7 +365,8 @@
   query: primary school attendance in rural Niger
   why: Base holds no attendance series; UNICEF adjusted net attendance has a rural primary variant for Niger.
   tags: {theme: education, entity: country, direction: subject, unit: default, time: none, operation: none, breakdown: residence, door: raw_text, phrasing: casual}
-  known_failure: {issue: 1156, checks: [measure]}
+  # Known failure: search drops "rural" with a measure_not_applied note, though UNICEF holds the rural primary variant for Niger.
+  known_failure: {issue: 757, checks: [measure]}
   expect:
     entities: [{dcid: country/NER, role: observationAbout}]
     definite:
@@ -421,7 +419,8 @@
     door: raw_text
     phrasing: casual
     overlap: [sdg_un, wb_datasets]
-  known_failure: {issue: 1156, checks: [measure, provenance, parts]}
+  # Known failure: search refuses the primary completion rate part denominator_not_available.
+  known_failure: {issue: 760, checks: [disposition, parts]}
   expect:
     parts:
       - definite:
