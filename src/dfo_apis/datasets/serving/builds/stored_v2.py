@@ -6,7 +6,7 @@ A door reads the v1 records first. When they have no such version (`SnapshotNotF
 `SpecNotFound` for an id the registry does not know) and `datasets.v2_version` has a row of
 `cv` whose `dataset_id` is the path id, the door answers from that row (`v1_or_v2`). No
 setting gates it. The doors look for the row only once any v2 version exists
-(`dfo_apis.datasets.doors.deps.Deps.stored_v2_files`), so before then a v1 miss makes no v2 query
+(`dfo_apis.datasets.doors.deps.Deps.stored_v2_files`), so before then a v1 miss does not make a v2 query
 and answers its v1 refusal. The row's `manifest` gives the version's facts as
 v1's version record stores them (`snapshot.manifest_facts_from_document`), and its canonical
 Parquet and its CSV are the version's two servable locations (`V2FileLocation`), in the bucket
@@ -87,7 +87,7 @@ class V2Files:
 class V2FileLocation(StoredArtifactLocation):
     """A v2 version's file, read by `object_name` from `tier`'s bucket and checked against the
     SHA-256 its version row records, the hex of `artifact_digest`. No artefact inventory row
-    names it. `released` says the version was kept and every hold on it has ended, so its
+    names it. `released` says the version was kept and every `hold` row on it has ended, so its
     `expires_at` runs although its files are still in the pinned bucket."""
 
     released: bool = False
@@ -146,7 +146,7 @@ def servable_v2_version(
     except Exception as exc:
         failure = f"reading version {content_version!r} failed: {safe_diagnostics(exc)}"
     if failure is not None:
-        # As the spec registry reader answers its own store failure on these doors.
+        # As the spec registry reader answers its store failure on these doors.
         if unavailable:
             raise SpecRegistryUnavailable(failure)
         raise SpecRegistryStoreError(failure)
@@ -205,7 +205,7 @@ def _location(
 
 
 def _released(version: v2_versions.Version) -> bool:
-    """Whether the version is kept, has no hold, and is not cited (so it has an expiry)."""
+    """Whether the version is kept, has no `hold` row, and is not cited (so it has an expiry)."""
     return (
         version.kept_at is not None
         and version.released_at is not None
@@ -215,7 +215,7 @@ def _released(version: v2_versions.Version) -> bool:
 
 def _retention_start(version: v2_versions.Version, *, now: datetime.datetime) -> datetime.datetime:
     """The `stored_at` v1's working-tier retention judges a location by, set so that it ends
-    where the version's `expires_at` does. A kept version that still has a hold is in the pinned
+    where the version's `expires_at` does. A kept version that still has a `hold` row is in the pinned
     tier, which v1 never ages, and an unkept one with no `expires_at` does not expire, so both
     start now. A released version expires like an unkept one."""
     if (version.kept_at is None or _released(version)) and version.expires_at is not None:
