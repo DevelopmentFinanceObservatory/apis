@@ -30,21 +30,23 @@ import logging
 import sys
 import threading
 import time
-from collections.abc import AsyncGenerator, AsyncIterator, Callable, Generator, Mapping
+from collections.abc import AsyncGenerator, AsyncIterator, Callable, Coroutine, Generator, Mapping
 from concurrent.futures import Future
 from contextlib import (
     AbstractAsyncContextManager,
+    AbstractContextManager,
     AsyncExitStack,
     ExitStack,
     aclosing,
     asynccontextmanager,
     contextmanager,
 )
-from typing import Annotated, NamedTuple, NotRequired, TypedDict
+from typing import Annotated, Any, NamedTuple
 
 from fastapi import APIRouter, Body, FastAPI, Query, Request
 from fastapi.exceptions import RequestValidationError
 from fastapi.responses import JSONResponse, Response, StreamingResponse
+from fastapi.routing import APIRoute
 from pydantic import ValidationError
 
 import dfo_apis.search.runtime.clients.llm as _llm_mod
@@ -106,7 +108,8 @@ from dfo_apis.search.runtime.errors import (
     served_problem,
 )
 from dfo_apis.search.runtime.extraction_store import build_extraction_store
-from dfo_apis.search.runtime.response_cache import ResponseCache
+from dfo_apis.search.runtime.response_cache import ResponseCache, reduced_cache_layers
+from dfo_apis.v2.problems import problem_response
 from dfo_data_tools.datacommons.graph.read_policy import interactive_graph_reads
 from dfo_data_tools.datacommons.sdmx.client import SdmxClient as MaterialiseSdmxClient
 from dfo_data_tools.indexes.binding.catalogue import bound_catalogue, current_catalogue
@@ -203,8 +206,11 @@ from search.engine.definition_rows import (
 from search.engine.deps import (
     SEARCH_DEPS_SLOT,
     SearchDeps,
+    SearchDepsCell,
     SearchDepsDep,
     SearchDocuments,
+    pipeline_deps,
+    refresh_generation,
     search_deps,
 )
 from search.engine.envelope import make_diagnostics, now_ms
@@ -540,29 +546,6 @@ _RESOLVE_RESPONSES: dict[int | str, dict[str, object]] = {
 }
 
 
-class _PipelineDeps(TypedDict):
-    """The keywords `resolve` passes `resolve_events` and `resolve_async` from the
-    app's dependencies and the request. The binder is left to `Settings.binder`."""
-
-    graph: EngineGraphClient
-    resolver: EntityResolver
-    admission: Admission | None
-    llm: SupportsLLM
-    # Present only on a parser replay, so an ordinary request calls the pipeline as before.
-    extract_llm: NotRequired[SupportsLLM]
-    sdmx: EngineSdmxClient
-    materialise_graph: GraphReader | None
-    materialise_sdmx: MaterialiseSdmxClient | None
-    rate_cache: RateTableCache | None
-    population_memo: OptionsPopulationMemo | None
-    place_options_pool: PlaceOptionsPool | None
-    shared_skills_index: SharedSkillsIndex | None
-    response_cache: ResponseCache | None
-    shared_memo_loop: NotRequired[bool]
-    part_memo: PartMemo | None
-    generation: GenerationProvider
-
-
 async def resolve(
     body: Annotated[ResolveRequest, Body(openapi_examples=RESOLVE_BODY)],
     request: Request,
@@ -614,9 +597,7 @@ async def resolve(
     record = ResolveRecord(parser_replay=replay_record)
 
     async def refresh() -> None:
-        started = time.monotonic()
-        await deps.generation.refresh_if_stale()
-        record.refresh_ms = round((time.monotonic() - started) * 1000)
+        record.refresh_ms = await refresh_generation(deps)
 
     if not early:
         await refresh()
@@ -625,26 +606,9 @@ async def resolve(
     # neither reads or writes the LLM memo, the extraction store, a cached response or the
     # part memo. A replay's arm's client parses the query.
     uncached = replay_record is not None or skip_cache
-    pipeline_deps: _PipelineDeps = {
-        "graph": deps.graph,
-        "resolver": deps.resolver,
-        "admission": deps.admission,
-        "llm": _llm_mod.uncached(deps.llm) if uncached else deps.llm,
-        "sdmx": deps.sdmx,
-        "materialise_graph": deps.materialise_graph,
-        "materialise_sdmx": deps.materialise_sdmx,
-        "rate_cache": deps.rate_cache,
-        "population_memo": deps.population_memo,
-        "place_options_pool": deps.place_options_pool,
-        "shared_skills_index": deps.skills_index,
-        "response_cache": None if uncached else deps.response_cache,
-        "part_memo": None if uncached else deps.part_memo,
-        "generation": deps.generation,
-    }
-    if getattr(deps.response_cache, "durable", None) is not None:
-        pipeline_deps["shared_memo_loop"] = True
+    bound = pipeline_deps(deps, uncached=uncached)
     if replay_record is not None:
-        pipeline_deps["extract_llm"] = replay_extraction_llm(replay_record)
+        bound["extract_llm"] = replay_extraction_llm(replay_record)
 
     # The soft deadline and the hard cap share this start.
     budget = request_budget(kind=body.input.kind)
@@ -682,7 +646,7 @@ async def resolve(
         # Constructing the async generator binds this request's clients. No work
         # starts until the producer advances it after the optional first frame.
         stream = resolve_events(
-            body, stream_slot_options=True, budget=budget, record=record, **pipeline_deps
+            body, stream_slot_options=True, budget=budget, record=record, **bound
         )
         if deps.definition_rows is not None:
             stream = definitions_first(stream, deps.definition_rows)
@@ -720,7 +684,7 @@ async def resolve(
                     budget=budget,
                     record=record,
                     definition_rows=deps.definition_rows,
-                    **pipeline_deps,
+                    **bound,
                 )
             # The degraded-leg flag rides in a header so the body contract stays unchanged.
             degraded = record.done is not None and record.done.degraded_leg
@@ -818,6 +782,29 @@ async def list_options(
     return JSONResponse(result.model_dump(mode="json", by_alias=True, exclude_none=True))
 
 
+STATED_SCOPE_FIRST_PARTY_PATH = "/api/search/stated-scope-read"
+
+
+def _stated_scope_route_class(admits: Callable[[Request], bool]) -> type[APIRoute]:
+    """A route class that answers a caller `admits` refuses with the `/v2` `forbidden`
+    problem, before FastAPI reads the body."""
+
+    class _FirstPartyRoute(APIRoute):
+        def get_route_handler(self) -> Callable[[Request], Coroutine[Any, Any, Response]]:
+            handler = super().get_route_handler()
+
+            async def check_then_handle(request: Request) -> Response:
+                if not admits(request):
+                    return problem_response(
+                        "forbidden", detail="This caller may not use this operation."
+                    )
+                return await handler(request)
+
+            return check_then_handle
+
+    return _FirstPartyRoute
+
+
 def read_stated_scopes(
     body: Annotated[StatedScopeRequest, Body(openapi_examples=STATED_SCOPE_BODY)],
 ) -> StatedScopeResponse:
@@ -827,6 +814,21 @@ def read_stated_scopes(
     states, as a user message or as a requirement's measure. Each text is read normalised, as
     a part's scope is (`part_scope_intakes`), and origin offsets index the normalised text.
     A plain `def`, so the regex reads run in FastAPI's threadpool, off the event loop."""
+    return _read_stated_scopes(body)
+
+
+def read_stated_scopes_first_party(
+    body: Annotated[StatedScopeRequest, Body(openapi_examples=STATED_SCOPE_BODY)],
+) -> JSONResponse:
+    """`read_stated_scopes` for a first-party caller: the same readings, answered `no-store`.
+    The route admits only the callers `search_surface`'s `stated_scope_admits` accepts."""
+    return JSONResponse(
+        _read_stated_scopes(body).model_dump(mode="json"),
+        headers={"Cache-Control": "no-store"},
+    )
+
+
+def _read_stated_scopes(body: StatedScopeRequest) -> StatedScopeResponse:
     limit = settings().max_query_chars
     for i, text in enumerate(body.texts):
         if len(text) > limit:
@@ -937,9 +939,9 @@ def _register(
 
 
 def _build_response_cache(
-    registrations: ExitStack, generation: GenerationProvider
+    registrations: ExitStack, generation: GenerationProvider, *, reduced_layers: bool
 ) -> ResponseCache:
-    cache = ResponseCache()
+    cache = ResponseCache(reduced_layers=reduced_layers)
     logger.info(
         "ResponseCache built (enabled=%s max_bytes=%d max_entry_bytes=%d "
         "known_max_age_s=%.0f unknown_max_age_s=%.0f)",
@@ -1041,6 +1043,9 @@ async def _open_search_deps(
     reverse registration order. Exit generation registrations first so refresh callbacks cannot
     reach closed caches. Injected instances are neither registered nor released.
     """
+    # Read once, first, so the part memo and layer 2 follow one value and a bad one stops startup.
+    reduced_layers = reduced_cache_layers()
+
     # The Gemini key check runs beside the rest of startup and is awaited before the app
     # serves. A startup step that fails first cancels it. The done callback reads its outcome
     # so that a failed check left unawaited logs nothing.
@@ -1154,7 +1159,9 @@ async def _open_search_deps(
     )
 
     if response_cache is None:
-        response_cache = _build_response_cache(registrations, generation)
+        response_cache = _build_response_cache(
+            registrations, generation, reduced_layers=reduced_layers
+        )
         if memo_enabled():
             from dfo_apis.stores.database.answer_memo import AnswerMemo
             from search.engine.memo_keys import engine_digest
@@ -1163,10 +1170,12 @@ async def _open_search_deps(
             store = AnswerMemo()
             owned.push_async_callback(store.aclose)
             response_cache.durable = Memo(store)
+    else:
+        response_cache.reduced_layers = reduced_layers
 
     definition_rows = _definition_rows(owned)
 
-    if part_memo is None:
+    if part_memo is None and not reduced_layers:
         part_memo = _build_part_memo(registrations, generation)
 
     if options_response_cache is None:
@@ -1558,8 +1567,17 @@ def search_surface(
     place_options_pool: PlaceOptionsPool | None = None,
     generation: GenerationProvider | None = None,
     conversion_catalogue: ConversionCatalogueService | None = None,
+    stated_scope_admits: Callable[[Request], bool] | None = None,
+    deps_cell: SearchDepsCell | None = None,
 ) -> Surface:
     """Build Search's `Surface` and a lifespan that publishes `SearchDeps`.
+
+    `stated_scope_admits` registers the first-party stated-scope read at
+    `STATED_SCOPE_FIRST_PARTY_PATH` and says which callers may use it. Without it the path
+    does not exist.
+
+    `deps_cell` receives the `SearchDeps` the lifespan publishes, with the request scope each
+    Search request binds, for routes mounted outside the surface. The lifespan clears it on exit.
 
     Arguments inject dependencies. The lifespan builds and releases missing dependencies.
     Injected instances remain caller-owned. `materialise_graph` defaults to the live graph
@@ -1584,6 +1602,9 @@ def search_surface(
     conversions = conversion_catalogue or ConversionCatalogueService()
     # The lifespan sets the reader it builds, so each request binds it (`_request_scope`).
     variable_breadth: VariableBreadthReader | None = None
+
+    def request_scope() -> AbstractContextManager[None]:
+        return _request_scope(catalogue, release, conversions, variable_breadth)
 
     @asynccontextmanager
     async def lifespan(app: FastAPI) -> AsyncGenerator[None]:
@@ -1620,9 +1641,13 @@ def search_surface(
                     await _warm_skills(deps.skills_index, deadline=warm_deadline)
                 SEARCH_DEPS_SLOT.set(app, deps)
                 variable_breadth = deps.variable_breadth
+                if deps_cell is not None:
+                    deps_cell.set(deps, request_scope=request_scope)
                 try:
                     yield
                 finally:
+                    if deps_cell is not None:
+                        deps_cell.clear()
                     variable_breadth = None
                     SEARCH_DEPS_SLOT.clear(app)
                     await drain_resolve_traces()
@@ -1635,6 +1660,15 @@ def search_surface(
     )(resolve)
     router.post("/api/search/options", response_model=OptionsResponse)(list_options)
     router.post("/api/search/stated-scope", response_model=StatedScopeResponse)(read_stated_scopes)
+    if stated_scope_admits is not None:
+        router.add_api_route(
+            STATED_SCOPE_FIRST_PARTY_PATH,
+            read_stated_scopes_first_party,
+            methods=["POST"],
+            response_model=StatedScopeResponse,
+            include_in_schema=False,
+            route_class_override=_stated_scope_route_class(stated_scope_admits),
+        )
     router.get("/api/search/healthz", response_model=HealthResponse)(get_health)
     router.get(
         "/api/search/json-schema",
@@ -1692,7 +1726,7 @@ def search_surface(
                 "/api/search/catalogue": "search.catalogue",
             },
         ),
-        request_scope=lambda: _request_scope(catalogue, release, conversions, variable_breadth),
+        request_scope=request_scope,
     )
 
 

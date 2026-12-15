@@ -525,9 +525,12 @@ def test_cache_disabled_by_config_behaves_as_uncached(search_settings):
     assert stats.entries == 0
 
 
-def test_identical_parsed_requests_hit_layer2():
+@pytest.mark.parametrize("layers", ["all", "reduced"])
+def test_identical_parsed_requests_hit_layer2(monkeypatch, layers):
     """A parsed request keys layer 2 on its whole input: the second identical request
-    reads no model, keeps the parsed echo and equals the first."""
+    reads no model, keeps the parsed echo and equals the first. Reduced cache layers keep
+    this parsed-input lookup."""
+    monkeypatch.setenv("DFO_SEARCH_CACHE_LAYERS", layers)
     cache = ResponseCache()
     llm = CountingLLM(FakeLLM())
     request = ResolveRequest(
@@ -549,6 +552,53 @@ def test_identical_parsed_requests_hit_layer2():
     assert set(r2.diagnostics.timing_ms.by_step or {}) == {"coverage", "response_cache_layer2"}
     stats = cache.stats()
     assert (stats.hits, stats.entries) == (1, 1)
+
+
+@pytest.mark.parametrize(("layers", "layer2_keys"), [("all", 1), ("reduced", 0)])
+def test_reduced_cache_layers_skip_the_extraction_keyed_layer2(monkeypatch, layers, layer2_keys):
+    """Reduced cache layers build no extraction-keyed layer-2 key, so a raw-text request stores
+    only its layer-1 entry, and layer 1 still serves the identical repeat with no model call."""
+    monkeypatch.setenv("DFO_SEARCH_CACHE_LAYERS", layers)
+    built: list[str] = []
+    real_layer2_key = response_cache_flow.layer2_key
+
+    def _counted_layer2_key(**kwargs):
+        built.append(key := real_layer2_key(**kwargs))
+        return key
+
+    monkeypatch.setattr(response_cache_flow, "layer2_key", _counted_layer2_key)
+    llm = CountingLLM(FakeLLM())
+    cache = ResponseCache()
+    r1 = _run(make_request(QUERY_A), llm=llm, cache=cache)
+    r2 = _run(make_request(QUERY_A), llm=llm, cache=cache)
+    assert llm.calls == ["Extraction", "Extraction", "QuantityOutput", "_UniversalBindOutput"]
+    assert len(built) == layer2_keys
+    assert cache.stats().entries == 1 + layer2_keys
+    assert _served_from(r2) == "response_cache_layer1"
+    assert r2.parts == r1.parts
+
+
+def test_a_cache_keeps_the_cache_layers_it_was_built_under(monkeypatch):
+    """The setting is read once, when the cache is built: a cache built under `reduced`
+    keeps skipping the extraction-keyed layer 2 after the environment says `all`."""
+    monkeypatch.setenv("DFO_SEARCH_CACHE_LAYERS", "reduced")
+    cache = ResponseCache()
+    monkeypatch.setenv("DFO_SEARCH_CACHE_LAYERS", "all")
+    built: list[str] = []
+    real_layer2_key = response_cache_flow.layer2_key
+    monkeypatch.setattr(
+        response_cache_flow,
+        "layer2_key",
+        lambda **kwargs: built.append(key := real_layer2_key(**kwargs)) or key,
+    )
+    _run(make_request(QUERY_A), llm=CountingLLM(FakeLLM()), cache=cache)
+    assert built == []
+
+
+def test_a_cache_layers_value_outside_all_and_reduced_is_refused(monkeypatch):
+    monkeypatch.setenv("DFO_SEARCH_CACHE_LAYERS", "Reduced")
+    with pytest.raises(ValueError, match="DFO_SEARCH_CACHE_LAYERS"):
+        ResponseCache()
 
 
 def _streamed_kinds_and_response(request: ResolveRequest, *, cache: ResponseCache):
