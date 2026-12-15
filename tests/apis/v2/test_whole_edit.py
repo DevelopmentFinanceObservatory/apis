@@ -339,7 +339,8 @@ def test_a_stored_latest_composite_describes_to_itself_and_an_edit_onto_one_elec
     """An options edit switching a stored `latest` part onto the inclusive composite compiles
     to the one year its tables both cover, since the mint refuses a composite's `latest`.
     A stored `latest` composite compiled with its held entries alone, as a describe or an
-    edit naming no option compiles it, is itself and elects no year."""
+    edit naming no option compiles it, is itself and elects no year, and so is one whose
+    axes hold no option."""
     case = _crs(axis="provider", latest=True)(monkeypatch)
     part, _ = _version_1(case)
     base = part.compiled.identity
@@ -352,9 +353,13 @@ def test_a_stored_latest_composite_describes_to_itself_and_an_edit_onto_one_elec
     composite = edited.compiled.identity.model_copy(
         update={"requested_window": IdentityWindowLatest()}
     )
-    described = read_stored_scope(composite, coverage=case.coverage).compile()
-    assert isinstance(described, PartScope)
-    assert described.compiled.identity == composite
+    stored = read_stored_scope(composite, coverage=case.coverage)
+    untabled = dataclasses.replace(stored, tables=dataclasses.replace(stored.tables, tables={}))
+    assert untabled.tables.held == ()
+    for scope in (stored, untabled):
+        described = scope.compile()
+        assert isinstance(described, PartScope)
+        assert described.compiled.identity == composite
 
 
 _BASE_ID = "spec_" + "a" * 32

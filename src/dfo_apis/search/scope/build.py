@@ -88,6 +88,7 @@ def build_part_scope(
     conflicts: tuple[Conflict, ...] | None = None,
     refuse: bool = True,
     held: Sequence[HeldEntry] = (),
+    stored: bool = False,
     prepared: PartTables | None = None,
 ) -> PartScope | Refusal:
     """The scope of a part whose identity is `base`, or the refusal of its entries.
@@ -126,16 +127,19 @@ def build_part_scope(
     the options a stored `base` holds (`PartTables.held`), which compile ranks below every
     entry and above defaults (`compile.HeldEntry`): a stored dataset compiled with its held
     entries alone compiles to itself, and one that conflicts with an entry moves as a
-    default does. A stored dataset elects no year while its source stays the one it holds,
-    so a stored `latest` composite compiles to itself, and elects one only where its
-    entries switch it onto another source, such as a composite, whose mint refuses a
-    `latest` window. `prepared` are the part's tables read once over `base`, `records`, `facts`
+    default does. With `stored`, `base` is a stored dataset, which elects no year while its
+    source stays the one it holds, so a stored `latest` composite compiles to itself, and
+    elects one only where its entries switch it onto another source, such as a composite,
+    whose mint refuses a `latest` window. A posted base elects one whenever it compiles to a
+    `latest` composite, since a version 1 resubmit posts the scope's `latest` base.
+    `prepared` are the part's tables read once over `base`, `records`, `facts`
     and `rules` (`part_tables`), read here when None. The scope's id is the base identity's
     spec_id. The server does not keep any ledger, so the scope's is []."""
     rules = scope_rules.AXIS_RULES if rules is None else rules
     conflicts = scope_rules.CONFLICTS if conflicts is None else conflicts
     if prepared is None:
         prepared = part_tables(base=base, records=records, facts=facts, rules=rules)
+    posted_base = base
     base, records, tables = prepared.base, prepared.records, prepared.tables
     applied = [
         record.entry
@@ -161,7 +165,7 @@ def build_part_scope(
         popped.append((compiling.pop(compiled.entry), compiled.cause))
     served = (
         compiled.identity
-        if held and compiled.identity.facets == base.facets
+        if stored and compiled.identity.facets == posted_base.facets
         else elect_latest_window(compiled.identity, facts)
     )
     if served is not compiled.identity:

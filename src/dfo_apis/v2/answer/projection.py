@@ -1360,8 +1360,13 @@ def _alternatives(
                     | _scope_option(option, active, base_id, base, base_document)
                 )
             )
-    for source in p.get("sources") or []:
-        scope.setdefault("source", []).append(_source_alternative(source, base_id, edit_base))
+    sources = p.get("sources") or []
+    active_listed = any(source.get("current") for source in sources)
+    for source in sources:
+        alternative = _source_alternative(source, base_id, edit_base, active_listed=active_listed)
+        if alternative is not None:
+            active_listed |= alternative["active"]
+            scope.setdefault("source", []).append(alternative)
     out: list[dict] = []
     truncated = False
     for relation, items in by_relation.items():
@@ -1452,7 +1457,9 @@ def _source_alternative(
     source: Mapping[str, Any],
     base_id: str | None,
     base: Mapping[str, Any] | edits.EditRefused,
-) -> dict:
+    *,
+    active_listed: bool,
+) -> dict | None:
     """A source of the part as a `scope` alternative on the `source` axis, `base` the part's
     public definition or the refusal route 5 answers every edit of it with (`_edit_base`).
     The current row is the one active option. An offered row that is not current carries
@@ -1461,14 +1468,20 @@ def _source_alternative(
     the part's definition into that identity (`_switch`), and where it changes them
     (`_NEW_QUESTION`), the dataset the identity mints (`_source_dataset`). An offered row
     route 5 or the identity rules refuse is unavailable with the refusal's code and cause
-    (`_switch`), and so is a row whose identity is the part's own definition, which reads
-    the same dataset and has no edit."""
+    (`_switch`). A row whose identity is the part's own definition reads the same dataset as
+    the active row: it is `None` once an active row is listed (`active_listed`), and the
+    active row otherwise."""
     current = bool(source.get("current"))
     identity = source.get("identity") if not current else None
     action: dict[str, Any] = {"available": current or source.get("status") == "offered"}
     if base_id and identity:
         target = edits.public_of(identity)
-        if (
+        if target is not None and target == base:
+            if active_listed:
+                return None
+            current = True
+            action = {"available": True}
+        elif (
             not isinstance(base, edits.EditRefused)
             and target is not None
             and any(base.get(member) != target.get(member) for member in _NEW_QUESTION)

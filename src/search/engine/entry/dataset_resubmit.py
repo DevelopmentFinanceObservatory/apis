@@ -372,6 +372,7 @@ class StoredScope:
             records=self.records,
             facts=self.facts,
             held=self.tables.held,
+            stored=True,
             prepared=self.tables,
         )
 

@@ -997,7 +997,6 @@ _OTHER_FAMILY = {
 @pytest.mark.parametrize(
     ("identity", "expected"),
     [
-        (_FLOW_BASE, {"active": False, "available": False, "reason": "request_invalid"}),
         (
             _FLOW_BASE | {"facets": {"provenance": "test/CaféFixture"}},
             {"active": False, "available": True}
@@ -1009,16 +1008,14 @@ _OTHER_FAMILY = {
         ),
         (_OTHER_FAMILY, {"active": False, "available": True, "dataset": {"id": "minted"}}),
     ],
-    ids=["same-dataset-row", "same-family-edit", "refused-edit", "another-family"],
+    ids=["same-family-edit", "refused-edit", "another-family"],
 )
 def test_a_source_mints_a_dataset_only_where_it_changes_the_family_or_measure(
     monkeypatch: pytest.MonkeyPatch, identity: dict[str, Any], expected: dict[str, Any]
 ) -> None:
     """An offered source row whose identity keeps the part's family and measure is its
-    edit, or unavailable with route 5's reason where route 5 refuses the edit; a row that
-    is not current and reads the part's own definition is no second active option but
-    unavailable with no edit; only a row of another family or measure carries the dataset
-    its identity mints."""
+    edit, or unavailable with route 5's reason where route 5 refuses the edit; only a row of
+    another family or measure carries the dataset its identity mints."""
     monkeypatch.setattr(
         projection, "_source_dataset", lambda _identity: {"dataset": {"id": "minted"}}
     )
@@ -1026,7 +1023,8 @@ def test_a_source_mints_a_dataset_only_where_it_changes_the_family_or_measure(
     monkeypatch.setattr(edits, "public_of", dict)
     monkeypatch.setattr(edits, "public_base", lambda document, *, rules: dict(document))
     source = {"label": "DAC2a", "key": "OECD_DAC2A", "status": "offered", "identity": identity}
-    alternative = projection._source_alternative(source, "spec_x", _FLOW_BASE)
+    alternative = projection._source_alternative(source, "spec_x", _FLOW_BASE, active_listed=True)
+    assert alternative is not None
     assert {k: alternative.get(k) for k in expected} == expected
     if "reason" in expected:
         refused = edits.edit_to("spec_x", _FLOW_BASE, identity)
@@ -1038,6 +1036,29 @@ def test_a_source_mints_a_dataset_only_where_it_changes_the_family_or_measure(
         "dataset",
         "reason",
     } & expected.keys()
+
+
+@pytest.mark.usefixtures("fixture_rules")
+@pytest.mark.parametrize("current", [True, False], ids=["beside-the-current-row", "alone"])
+def test_a_source_row_reading_the_part_s_own_definition_is_the_one_active_row(
+    monkeypatch: pytest.MonkeyPatch, current: bool
+) -> None:
+    """Two source rows whose public definitions are equal are one dataset: a row reading the
+    part's own definition folds into the current row, or is the active row where none is
+    current, so the source axis lists one active row and no unavailable twin."""
+    monkeypatch.setattr(edits, "public_of", dict)
+    same = {"label": "DAC2a", "key": "OECD_DAC2A", "status": "offered", "identity": _FLOW_BASE}
+    sources = [same, same | {"key": "OECD_DAC2A_COPY"}]
+    if current:
+        sources.insert(0, {"label": "CRS", "key": "OECD_CRS", "status": "offered", "current": True})
+    alternatives, _ = projection._alternatives(
+        0, {"sources": sources}, {}, "spec_x", _FLOW_BASE, _FLOW_BASE
+    )
+    rows = [a for a in alternatives if a["axis"] == "source"]
+    assert [(r["node"], r["active"], r["available"]) for r in rows] == [
+        ("OECD_CRS" if current else "OECD_DAC2A", True, True)
+    ]
+    assert not {"edit", "reason", "dataset"} & rows[0].keys()
 
 
 @pytest.mark.usefixtures("fixture_rules")
