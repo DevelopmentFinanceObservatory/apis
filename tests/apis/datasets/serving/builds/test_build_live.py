@@ -253,7 +253,9 @@ def test_a_worker_build_publishes_one_version_and_writes_no_v1_row(store, jobs, 
     assert head.checked_at is not None
     assert head.stale_at is None
     with store.transaction() as tx:
-        assert v2.head_sources(tx, head) == v2.version_sources(tx, version_id)
+        recorded = v2.get_head(tx, dataset)
+        assert recorded is not None and recorded.sources is not None
+        assert list(recorded.sources) == v2.version_sources(tx, version_id)
     assert objects.names() == sorted(f.object_name for f in version.files.values())
     for table in _V1_TABLES:
         assert _sql(f"SELECT count(*) FROM datasets.{table}") == [(0,)], table
@@ -578,7 +580,9 @@ def test_a_build_that_finds_the_same_rows_records_its_revisions_with_the_head(st
     assert head.head_sources_read_at == head.head_read_at == start + timedelta(hours=1)
     with store.transaction() as tx:
         assert v2.version_sources(tx, _A) == list(first)
-        assert v2.head_sources(tx, head) == list(second)
+        recorded = v2.get_head(tx, dataset)
+    assert recorded is not None
+    assert recorded.sources == second
 
 
 def test_a_stale_attempt_publishes_nothing(store, jobs):

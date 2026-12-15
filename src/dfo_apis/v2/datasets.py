@@ -443,7 +443,8 @@ def dataset_body(
     definition = stored_definition(tx, known)
     derived = definition is not None and ("inputs" in definition or "steps" in definition)
     body["kind"] = "derived" if derived else "base"
-    dataset = v2_versions.get_dataset(tx, known.id)
+    head = v2_versions.get_head(tx, known.id)
+    dataset = None if head is None else head.dataset
     latest = None
     if dataset is not None and dataset.latest_version is not None:
         latest = v2_versions.get_version(tx, dataset.latest_version)
@@ -454,12 +455,12 @@ def dataset_body(
         body["sentence"] = sentence
     if definition is not None:
         body["definition"] = definition
-    if dataset is None or latest is None:
+    if head is None or latest is None:
         body["latest_version"] = None
     else:
         stale = dataset_stale_reason(
             tx,
-            dataset,
+            head,
             serving=serving,
             now=v2_versions.database_now(tx),
         )
