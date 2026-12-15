@@ -5,7 +5,8 @@ bucket a build writes to, the version files a route signs and reads, the task cl
 build is dispatched through, and the request scope that binds one catalogue and one graph
 release. It also counts two things per process: the inline build slots (`InlineSlots`) and the
 open waits (`OpenWaits`), per caller and in all, caps the JSON row pages it reads at once
-(`PageReads`), and keeps each caller's per-minute token buckets (`rates.CallerRates`).
+(`PageReads`), and keeps each caller's per-minute token buckets (`minute.MinuteBuckets`),
+which its admission (`admission.Admission`) takes from.
 
 In the composed app the runtime is built from the Datasets surface's `Deps`
 (`open_live_runtime`), once that surface's lifespan has set them, over a borrow of the shared
@@ -34,10 +35,15 @@ from dfo_apis.datasets.serving.reads.definition_deps import DefinitionDeps
 from dfo_apis.datasets.wire.version import DATASETS_CAPABILITY_VERSION
 from dfo_apis.stores.artifacts.named import ObjectMissing
 from dfo_apis.stores.database.store import DatasetStore
-from dfo_apis.v2.callers import Tier
-from dfo_apis.v2.rates import CallerRates
+from dfo_apis.v2.callers import Tier, V2Caller, v2_caller
+from dfo_apis.v2.limits.admission import Admission
+from dfo_apis.v2.limits.ledger import SpendLedger
+from dfo_apis.v2.limits.minute import MinuteBuckets
+from dfo_apis.v2.limits.prices import SpendSettings
 
 if TYPE_CHECKING:
+    from fastapi import Request
+
     from dfo_apis.stores.artifacts.store import Tier as StorageTier
 
 OPEN_WAITS_PER_CALLER = 3
@@ -184,7 +190,19 @@ class DatasetsRuntime:
     slots: InlineSlots = field(default_factory=InlineSlots)
     waits: OpenWaits = field(default_factory=OpenWaits)
     page_reads: PageReads = field(default_factory=PageReads)
-    rates: CallerRates = field(default_factory=CallerRates)
+    buckets: MinuteBuckets = field(default_factory=MinuteBuckets)
+
+    def caller_of(self, request: Request) -> V2Caller:
+        return v2_caller(request, principals=self.principals, caller=self.settings.caller)
+
+    def ledger(self) -> SpendLedger:
+        """The daily counts over this runtime's store."""
+        return SpendLedger(store=self.store, settings=SpendSettings())
+
+    @property
+    def admission(self) -> Admission:
+        """The admission of routes 5 and 8 over this runtime's callers, buckets and store."""
+        return Admission(caller_of=self.caller_of, buckets=self.buckets, ledger=self.ledger)
 
 
 class RuntimeNotStarted(Exception):

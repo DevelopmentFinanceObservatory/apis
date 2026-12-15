@@ -5,8 +5,9 @@ since every form stores an identity version 2 id.
 The route runs the body checks of `checks.json_body` without the `Content-Type` and `Origin`
 checks, which the contract names for routes 4 and 8 and `/v2/mcp` only: a body over 64 KiB
 answers `413 payload_too_large`, and a compressed body or JSON nested deeper than 32 levels
-`400 request_invalid`. Past the body checks it takes a token of the caller's per-minute `write`
-rate (`rates.CallerRates`) or answers `429 rate_limited` with `Retry-After`. Two forms store:
+`400 request_invalid`. Past the body checks it admits the request as `write`
+(`admission.Admission.admit`): a token of the caller's per-minute rate and one of its daily
+count, or `429` with `Retry-After`. Two forms store:
 
 - `{"definition": {...}}` canonicalises the definition (`v2.prepare_definition`) and stores it
   under the id its bytes hash to. A definition that omits `party_totals` and has an open party
@@ -33,6 +34,7 @@ The edit form (`base`, `set`, `clear`) and the `derive` form are not served yet:
 
 from __future__ import annotations
 
+import asyncio
 import re
 from collections.abc import Mapping
 from typing import Any
@@ -44,13 +46,12 @@ from dfo_apis.stores.specs.registry import V2Stored
 from dfo_apis.stores.specs.runtime import enabled_rules
 from dfo_apis.stores.specs.v2 import canonicalize, prepare_definition
 from dfo_apis.v2.builds import store_definition
-from dfo_apis.v2.callers import v2_caller
 from dfo_apis.v2.checks import json_body
 from dfo_apis.v2.datasets import dataset_body, served_definition
 from dfo_apis.v2.jobs import json_response
 from dfo_apis.v2.known import DatasetMoved, registered_dataset
+from dfo_apis.v2.limits.ledger import WRITE_CLASS
 from dfo_apis.v2.problems import ProblemError
-from dfo_apis.v2.rates import RateClass
 from dfo_apis.v2.runtime import DatasetsRuntime, RuntimeCell
 
 _SPEC_ID = r"^spec_[0-9a-f]{32}$"
@@ -65,31 +66,33 @@ def definitions_router(cell: RuntimeCell) -> APIRouter:
     checked_body = json_body(cross_site=False)
 
     @router.post("/v2/datasets")
-    def post_dataset(
+    async def post_dataset(
         request: Request,
         # A default, not `Annotated`: the module's postponed annotations cannot name this
         # function's local `checked_body`.
         body: object = Depends(checked_body),
     ) -> Response:
         runtime = cell.get()
-        runtime.rates.admit(
-            v2_caller(request, principals=runtime.principals, caller=runtime.settings.caller),
-            RateClass.WRITE,
-        )
-        definition, supplied_id = _stored_form(body)
-        if supplied_id is not None:
-            supplied_id = _current_id(runtime, supplied_id)
-        dataset_id, canonical = _canonical(definition, supplied_id=supplied_id)
-        stored = store_definition(runtime.store, dataset_id=dataset_id, canonical=canonical)
-        with runtime.store.transaction() as tx:
-            content = dataset_body(tx, served_definition(tx, dataset_id))
-        if stored is V2Stored.NEW:
-            return json_response(
-                content, status_code=201, headers={"Location": f"/v2/datasets/{dataset_id}"}
-            )
-        return json_response(content)
+        await runtime.admission.admit(request, WRITE_CLASS)
+        return await asyncio.to_thread(_post, runtime, body)
 
     return router
+
+
+def _post(runtime: DatasetsRuntime, body: object) -> Response:
+    """Store the definition `body` posts and answer route 6's body for it."""
+    definition, supplied_id = _stored_form(body)
+    if supplied_id is not None:
+        supplied_id = _current_id(runtime, supplied_id)
+    dataset_id, canonical = _canonical(definition, supplied_id=supplied_id)
+    stored = store_definition(runtime.store, dataset_id=dataset_id, canonical=canonical)
+    with runtime.store.transaction() as tx:
+        content = dataset_body(tx, served_definition(tx, dataset_id))
+    if stored is V2Stored.NEW:
+        return json_response(
+            content, status_code=201, headers={"Location": f"/v2/datasets/{dataset_id}"}
+        )
+    return json_response(content)
 
 
 def _stored_form(body: object) -> tuple[Mapping[str, Any], str | None]:

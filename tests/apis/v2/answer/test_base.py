@@ -241,10 +241,8 @@ _CV = "cv_" + "0" * 32
         ("GET", "/options?role=provider"),
         ("POST", "/versions"),
         ("GET", "/versions"),
-        ("GET", f"/versions/{_CV}"),
-        ("GET", f"/versions/{_CV}/data"),
     ],
-    ids=["route-6", "route-7", "route-8", "route-9", "route-10", "route-11"],
+    ids=["route-6", "route-7", "route-8", "route-9"],
 )
 @pytest.mark.parametrize(
     "old_id",
@@ -265,6 +263,26 @@ def test_routes_6_to_11_keep_their_308_for_an_old_id_the_map_holds(
         )
     assert moved.status_code == 308
     assert moved.headers["location"] == f"/v2/datasets/{ANY_DONOR_TO_GUATEMALA.spec_id}{path}"
+
+
+@pytest.mark.parametrize("path", [f"/versions/{_CV}", f"/versions/{_CV}/data"])
+@pytest.mark.parametrize(
+    "old_id",
+    [GERMANY_TO_GUATEMALA.spec_id, "ops_" + "0" * 32],
+    ids=["spec-v1", "ops"],
+)
+def test_routes_10_and_11_name_the_moved_to_dataset_for_a_version_of_an_old_id_with_no_row(
+    rig: Rig, old_id: str, path: str
+):
+    """A version is read by its own row (`known.resolve_version`), so a version of a mapped
+    old id with no row answers `404 not_found` with `next` naming the moved-to dataset."""
+    rig.datasets.id_map[old_id] = ANY_DONOR_TO_GUATEMALA.spec_id
+    with rig.v2(groups=(RouteGroup.SEARCH, RouteGroup.DATASETS)) as v2:
+        refused = v2.get(f"/v2/datasets/{old_id}{path}", follow_redirects=False)
+    assert (refused.status_code, refused.json()["code"]) == (404, "not_found")
+    assert refused.json()["next"] == [
+        {"method": "GET", "href": f"/v2/datasets/{ANY_DONOR_TO_GUATEMALA.spec_id}"}
+    ]
 
 
 def test_route_6_answers_not_found_for_an_unmapped_id_outside_the_grammar(rig: Rig):

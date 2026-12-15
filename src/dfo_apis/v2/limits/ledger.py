@@ -61,6 +61,8 @@ STATEMENT_TIMEOUT = "550ms"
 SPEND_CLASS = "spend"
 ANSWER_CLASS = "answer"
 READ_HEAVY_CLASS = "read-heavy"
+BUILD_CLASS = "build"
+WRITE_CLASS = "write"
 
 
 class Share(StrEnum):
@@ -469,8 +471,10 @@ def _read_row(tx: Transaction, add: _Add) -> Mapping[str, object] | None:
 
 __all__ = [
     "ANSWER_CLASS",
+    "BUILD_CLASS",
     "READ_HEAVY_CLASS",
     "SPEND_CLASS",
+    "WRITE_CLASS",
     "CountExhausted",
     "LedgerUnavailable",
     "Reservation",

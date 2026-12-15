@@ -1,10 +1,12 @@
-"""Admission to the search group's routes: one `admit` per request, by metered class.
+"""Admission to every metered `/v2` route: one `admit` per request, by metered class.
 
 `Admission.admit` takes one token from the caller's per-minute bucket of the class
 (`minute.MinuteBuckets`) and, for a class counted per request, adds one to the caller's daily
 count of it (`SpendLedger.count`). Route 4 admits a question or parts as `answer`, whose daily
 count adds the answer's parts with its first reservation (`spend.RequestSpend`), and a `base`
-as `read-heavy`. Route 7 admits every options read as `read-heavy`.
+as `read-heavy`. Route 7 admits every options read as `read-heavy`, route 5 every definition
+post as `write`, and route 8 every version request as `build`
+(`runtime.DatasetsRuntime.admission`).
 
 A daily count the store cannot write is skipped and the request is served, since a read does
 not need a row to be answered. Over a limit the request is refused: `429 rate_limited` for the minute,
@@ -35,8 +37,8 @@ class Admitted:
 
 @dataclass(frozen=True, slots=True, kw_only=True)
 class Admission:
-    """The search group's admission: the caller of a request (`caller_of`), each caller's
-    per-minute buckets in this instance, and the daily counts in the ledger `ledger` returns."""
+    """An admission: the caller of a request (`caller_of`), each caller's per-minute buckets in
+    this instance, and the daily counts in the ledger `ledger` returns."""
 
     caller_of: Callable[[Request], V2Caller]
     buckets: MinuteBuckets

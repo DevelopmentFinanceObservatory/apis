@@ -15,8 +15,8 @@
   (`201`) or the job (`202`), as `builds.request_version` decides. `format=` turns a `200` or
   `201` into a `303` to the data link. `Prefer: wait=N` waits up to N seconds (25 without it,
   at most 60). A failed job answers its problem. Before any of that past the dataset id and
-  the caller, it takes a token of the caller's per-minute `build` rate (`rates.CallerRates`) or
-  answers `429 rate_limited` with `Retry-After`.
+  the caller, it admits the request as `build` (`admission.Admission.admit`): a token of the
+  caller's per-minute rate and one of its daily count, or `429` with `Retry-After`.
 - Route 9, `GET /v2/datasets/{id}/versions`, lists versions newest first in the `short` class,
   an empty page for a dataset known only by its definition row:
   `since=` lists later ones, `version=` that one, paged by `page_size` and `page_token`. A
@@ -84,7 +84,6 @@ from dfo_apis.stores.database.store import Transaction
 from dfo_apis.stores.database.v2_versions import Version, VersionCursor
 from dfo_apis.v2.builds import Served, quarantined, request_version
 from dfo_apis.v2.caching import CacheClass, cached_response
-from dfo_apis.v2.callers import v2_caller
 from dfo_apis.v2.checks import json_body
 from dfo_apis.v2.codes import stored_problem
 from dfo_apis.v2.jobs import (
@@ -101,10 +100,11 @@ from dfo_apis.v2.known import (
     check_moved,
     known_definition,
     moved_derived_version,
+    registered_dataset,
     resolve_version,
 )
+from dfo_apis.v2.limits.ledger import BUILD_CLASS
 from dfo_apis.v2.problems import ProblemError
-from dfo_apis.v2.rates import RateClass
 from dfo_apis.v2.runtime import DatasetsRuntime, RuntimeCell
 from dfo_apis.v2.versions import (
     data_href,
@@ -253,8 +253,10 @@ def datasets_router(
                 pointer="",
             )
         _check_dataset_id(runtime, dataset_id)
-        caller = v2_caller(request, principals=runtime.principals, caller=runtime.settings.caller)
-        runtime.rates.admit(caller, RateClass.BUILD)
+        # The id map before admission, so a mapped old id answers 308 without a build token.
+        with runtime.store.transaction() as tx:
+            registered_dataset(tx, dataset_id)
+        caller = (await runtime.admission.admit(request, BUILD_CLASS)).caller
         # Read before the request, so a malformed wait starts no build.
         wait = prefer_wait(request, default=DEFAULT_WAIT_SECONDS)
         outcome = await request_version(

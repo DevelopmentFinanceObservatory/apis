@@ -63,7 +63,9 @@ class _Transaction:
             if new_id is None:
                 return None
             return {"old_id": key, "new_id": new_id, "kind": "spec_v1", "support": "single"}
-        if "FROM datasets.v2_dataset" in sql:
+        if any(
+            f"FROM datasets.{table}" in sql for table in ("v2_dataset", "v2_version", "withdrawal")
+        ):
             # No dataset has a version built.
             return None
         if "FROM datasets.memo" in sql:
