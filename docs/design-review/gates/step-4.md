@@ -56,7 +56,7 @@ The journey tree passed 467 focused tests on a fresh database. Applying it after
 
 ### Remaining route work
 
-Route 5 (definition, restore, and edit) and derivation remain open. Mount route 5 only when both the dataset group and `DFO_V2_IDENTITY` are on. Route 6 should omit `sentence` and `members` until a version exists, then use the latest version's facts. Check `links.options` where applicable. The updated design drops `based_on`, which still appears in #844's OpenAPI document.
+Route 5 (definition, restore, and edit) and derivation remain open. Mount route 5 only when both the dataset group and `DFO_V2_IDENTITY` are on. Route 6 should omit `sentence` until a version exists, then use the latest version's facts. Check `links.options` where applicable. The updated design drops `based_on`, which still appears in #844's OpenAPI document.
 
 The [review](../reviews/step-4.md#design-and-sequencing) also lists outstanding freshness, retention, component, and consumer work for the full gate.
 
