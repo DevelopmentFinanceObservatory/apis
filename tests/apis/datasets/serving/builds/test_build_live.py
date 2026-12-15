@@ -7,6 +7,7 @@ from __future__ import annotations
 import functools
 import logging
 import os
+import threading
 from collections.abc import Iterator
 from dataclasses import replace
 from datetime import UTC, datetime, timedelta
@@ -99,12 +100,14 @@ def objects(tmp_path: Path) -> DirectoryObjects:
     return DirectoryObjects(tmp_path / "bucket")
 
 
-def _claimed(jobs: LiveJobStore, dataset: str, *, mode: str = "latest") -> Job:
+def _claimed(
+    jobs: LiveJobStore, dataset: str, *, mode: str = "latest", build_rule: str = "r1"
+) -> Job:
     job, _ = jobs.create_or_join(
         kind="build",
         dataset=dataset,
         mode=mode,
-        build_rule="r1",
+        build_rule=build_rule,
         estimate=_ESTIMATE,
         inline=False,
     )
@@ -825,6 +828,67 @@ def test_a_named_rebuild_of_an_expired_version_never_reorders_the_head(store, jo
     dataset = register_definition(build_deps(store))
     start = datetime.now(UTC) - timedelta(days=1)
     publish_version(
+@pytest.mark.parametrize("first", ["earlier", "later"])
+def test_latest_builds_on_two_rule_revisions_publish_concurrently(store, jobs, monkeypatch, first):
+    """Two `latest` jobs of one dataset, on different build-rule revisions, each insert their
+    version before either observes the head. The foreign key of each insert holds `KEY SHARE`
+    on the dataset row, so the observation's row lock must leave that compatible. Whichever
+    observes first, both publish and the later read holds the head."""
+    dataset = register_definition(build_deps(store))
+    with store.transaction() as tx:
+        # The row exists before either publication, as it does once a dataset has a version.
+        identity_version = v2.registered_identity_version(tx, dataset)
+        assert identity_version is not None
+        v2.insert_dataset(tx, dataset_id=dataset, identity_version=identity_version)
+    start = datetime.now(UTC) - timedelta(days=1)
+    reads = {"earlier": (_A, start, "r1"), "later": (_B, start + timedelta(hours=1), "r2")}
+    claimed = {
+        name: _claimed(jobs, dataset, build_rule=rule) for name, (_, _, rule) in reads.items()
+    }
+    assert claimed["earlier"].id != claimed["later"].id
+    inserted = threading.Barrier(2, timeout=10)
+    observed = threading.Event()
+    observe = v2.observe_head
+
+    def observe_after_both_inserts(tx, **arguments):
+        inserted.wait()
+        if threading.current_thread().name != first:
+            # The second observer waits until the first has its row lock, or, while the first
+            # is still waiting for one, long enough for it to be waiting.
+            observed.wait(timeout=2)
+        moved = observe(tx, **arguments)
+        observed.set()
+        return moved
+
+    monkeypatch.setattr(v2, "observe_head", observe_after_both_inserts)
+    outcomes: dict[str, object] = {}
+
+    def publish(name: str) -> None:
+        version_id, read_at, _ = reads[name]
+        try:
+            outcomes[name] = publish_version(
+                store,
+                job=claimed[name],
+                built=_built(dataset, read_at=read_at, version_id=version_id),
+                serving=None,
+            )
+        except Exception as error:  # the assertion below reports it
+            outcomes[name] = error
+
+    threads = [threading.Thread(target=publish, args=(name,), name=name) for name in reads]
+    for thread in threads:
+        thread.start()
+    for thread in threads:
+        thread.join(timeout=20)
+
+    assert {name: type(outcome) for name, outcome in outcomes.items()} == {
+        "earlier": Published,
+        "later": Published,
+    }, outcomes
+    assert _dataset(store, dataset).latest_version == _B
+    assert cast(Published, outcomes["later"]).latest
+
+
         store,
         job=_claimed(jobs, dataset),
         built=_built(dataset, read_at=start, version_id=_A),
