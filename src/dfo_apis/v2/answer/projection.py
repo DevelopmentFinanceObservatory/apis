@@ -1191,7 +1191,7 @@ def _alternatives(
                 )
             )
     for source in p.get("sources") or []:
-        scope.setdefault("source", []).append(_source_alternative(index, source, base_id, base))
+        scope.setdefault("source", []).append(_source_alternative(source, base_id, base))
     out: list[dict] = []
     truncated = False
     for relation, items in by_relation.items():
@@ -1215,22 +1215,17 @@ def _reading_alternative(relation: str, spec: Mapping[str, Any], extra: dict) ->
     )
 
 
-def _source_alternative(
-    index: int, source: Mapping[str, Any], base_id: str | None, base: dict | None
-) -> dict:
+def _source_alternative(source: Mapping[str, Any], base_id: str | None, base: dict | None) -> dict:
     """A source of the part as a `scope` alternative on the `source` axis. Its edit is the
     difference between the part's definition and the row's identity (`PartSource.identity`),
-    which a row of a part with no words, such as a described dataset, carries with no
-    request. A row read back from a stored v1 response has no identity, and its request's
-    entry for this part posts it: the request has one entry per part, in part order."""
+    which every minted row carries, with or without a request."""
     current = bool(source.get("current"))
-    edit = None
     identity = source.get("identity")
-    if identity is None:
-        entries = (source.get("request") or {}).get("entries") or []
-        identity = (entries[index] if index < len(entries) else {}).get("identity")
-    if base_id and not current and identity:
-        edit = edits.edit_between(base_id, base, edits.public_of(identity))
+    edit = (
+        edits.edit_between(base_id, base, edits.public_of(identity))
+        if base_id and not current and identity
+        else None
+    )
     key = source.get("key")
     return _compact(
         {"relation": "scope", "axis": "source", "label": source.get("label")}

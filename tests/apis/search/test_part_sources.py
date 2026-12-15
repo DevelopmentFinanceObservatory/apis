@@ -48,6 +48,7 @@ from dfo_apis.search.models.doors.response import (
     Part,
     PartSource,
     Resolution,
+    ResolveResponse,
 )
 from dfo_apis.search.models.parts.asked import (
     AskedExclusion,
@@ -92,6 +93,7 @@ from search.engine.envelope import make_query_echo
 from search.engine.events import FacetOptionsEvent, ResponseEvent, serialize_sse
 from search.engine.region import option_coverage, phase_election
 from search.engine.region.result import RegionResult
+from search.engine.response_cache_keys import from_bundle, from_entry, to_bundle, to_entry
 from search.engine.sources import mint as mint_module
 from search.engine.sources import wire as wire_module
 from search.engine.sources.mint import GreyedSource, MintedSource, SourceOffer
@@ -314,6 +316,72 @@ def test_a_described_part_mints_every_row_with_no_words_and_route_4_offers_them(
         if a["relation"] == "scope" and a["axis"] == "source" and a["available"]
     }
     assert {row.key for row in offered} <= available
+
+
+def _source_alternatives(response: ResolveResponse) -> list[dict[str, Any]]:
+    """Route 4's `source` alternatives of each part of `response`."""
+    answer = project(response, context=projection_context(release="r", as_of=date(2024, 6, 1)))
+    return [
+        a
+        for part in answer["parts"]
+        for a in part["alternatives"]
+        if a["relation"] == "scope" and a["axis"] == "source"
+    ]
+
+
+@pytest.mark.parametrize("stored", ["entry", "bundle"])
+@pytest.mark.parametrize("question", ["asked", "described"])
+def test_a_cached_answer_offers_the_same_source_rows_as_the_answer_it_stored(
+    question: str, stored: str
+) -> None:
+    """The response cache stores each source row's identity beside the v1 bytes, so an
+    answer rebuilt from its entry or its SSE bundle carries every row's minted identity and
+    offers route 4 the same source alternatives as the answer it stored, a described part's
+    rows included."""
+    identity = BaseIdentity.model_validate(dac2a("DAC2aAidType216"))
+    if question == "described":
+        entry = DescribeEntry(dataset_id=identity_spec_id(identity), identity=identity)
+        request: Any = DescribeRequest(
+            input=DescribeInput(entry=entry), response_options=ResolveOptions()
+        )
+    else:
+        posted = ResubmitIdentityEntry(variable_text="aid", identity=identity)
+        request = ResolveRequest(
+            input=DatasetResubmitInput(entries=[posted]), response_options=ResolveOptions()
+        )
+    response = offline_resolve(
+        request,
+        graph=minted_graph("ODA"),
+        llm=DefaultSeatLLM("ODA", date=IN_2024, entities=(TO_KENYA,)),
+        sdmx=FakeSdmxClient(observations={}, availability={}),
+    )
+    if stored == "entry":
+        restored = from_entry(
+            to_entry(response)[0],
+            query=None,
+            extract_skipped=False,
+            start_ms=0,
+            llm_usage=None,
+        )
+    else:
+        events = offline_events(
+            request,
+            graph=minted_graph("ODA"),
+            llm=DefaultSeatLLM("ODA", date=IN_2024, entities=(TO_KENYA,)),
+            sdmx=FakeSdmxClient(observations={}, availability={}),
+        )
+        at = next(i for i, event in enumerate(events) if isinstance(event, ResponseEvent))
+        bundle = from_bundle(to_bundle(events[at:])[0])
+        assert bundle.response == events[at]
+        restored = bundle.response.response
+
+    (part,) = _definite(response.parts)
+    (again,) = _definite(restored.parts)
+    offered = [row for row in part.sources if row.status == "offered" and not row.current]
+    assert offered
+    assert all(row.identity is not None for row in offered)
+    assert [row.identity for row in again.sources] == [row.identity for row in part.sources]
+    assert _source_alternatives(restored) == _source_alternatives(response)
 
 
 def test_every_offered_row_of_a_two_part_answer_answers_its_spec_and_keeps_the_other():
