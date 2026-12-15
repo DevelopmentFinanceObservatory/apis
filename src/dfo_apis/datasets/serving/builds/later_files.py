@@ -16,10 +16,11 @@ When the record commits first, takedown finds the recorded file there and delete
 
 The xlsx has the CSV's columns: the canonical Parquet's, read typed, then the CSV's
 enrichment columns, the labels, codes and party kinds the build read and froze
-(`enriched_table`). Each text cell loses the characters a workbook cannot hold (openpyxl's
-`ILLEGAL_CHARACTERS_RE`: the control characters but tab, line feed and carriage return), as
-the file contract asks. The writer is v1's (`formats.write_excel`), which then sanitises
-formula triggers and fixes the workbook's timestamps. A version of
+(`enriched_table`). Every text the workbook receives, each header and each cell's text, loses
+the characters a workbook cannot hold (openpyxl's `ILLEGAL_CHARACTERS_RE`: the control
+characters but tab, line feed and carriage return), as the file contract asks
+(`workbook_chunks`). The writer is v1's (`formats.write_excel`), which then sanitises formula
+triggers and fixes the workbook's timestamps, and so finds no character to refuse. A version of
 more than `XLSX_MAX_ROWS` rows has no xlsx: the job fails with `422 too_many_rows` before any
 render.
 
@@ -45,7 +46,7 @@ import hashlib
 import io
 import json
 import zipfile
-from collections.abc import Callable, Mapping, Sequence
+from collections.abc import Callable, Iterator, Mapping, Sequence
 from dataclasses import dataclass
 from typing import BinaryIO
 
@@ -53,6 +54,7 @@ import pyarrow as pa
 import pyarrow.compute as pc
 import pyarrow.csv as pacsv
 import pyarrow.parquet as pq
+from dfo_frame_grammar.grammar import ComposedUnit, UnitRequest
 from openpyxl.cell.cell import ILLEGAL_CHARACTERS_RE
 
 from dfo_apis.datasets.render.reshape import ZIP_FIXED_DATE_TIME
@@ -94,10 +96,12 @@ from dfo_data_tools.materialise.output.formats import (
     ExcelLimitError,
     Rendering,
     WrittenArtifact,
+    iter_rows,
     read_canonical_frame,
     table_schema_for,
     write_excel,
 )
+from dfo_data_tools.materialise.output.unit_cells import unit_cell_text
 from dfo_data_tools.materialise.vocabulary.cell_safety import FORMULA_TRIGGERS
 
 XLSX_FILE = "data.xlsx"
@@ -120,6 +124,10 @@ REQUEST_MEMBER = "request.json"
 
 _LABEL_SUFFIX = "_label"
 _PLAIN = Rendering()
+
+# The rows one `write_excel` chunk holds, so `workbook_chunks` builds Python rows a chunk at a
+# time.
+_WORKBOOK_CHUNK_ROWS = 8_192
 
 type Lookup = Callable[[Sequence[str]], Mapping[str, Mapping[str, str]]]
 
@@ -215,25 +223,69 @@ def parquet_rows(parquet: bytes) -> int:
 
 
 def write_xlsx(parquet: bytes, csv_bytes: bytes, *, sink: BinaryIO) -> WrittenArtifact:
-    """Write the xlsx of the version whose stored files are `parquet` and `csv_bytes`, its text
-    cells stripped of the characters a workbook cannot hold (`spreadsheet_text`). The caller
+    """Write the xlsx of the version whose stored files are `parquet` and `csv_bytes`, every
+    text stripped of the characters a workbook cannot hold (`workbook_chunks`). The caller
     checks the rows first (`parquet_rows`, `XLSX_MAX_ROWS`)."""
-    rows = spreadsheet_text(enriched_table(parquet, csv_bytes))
-    return write_excel((rows,), rendering=_PLAIN, sink=sink)
+    return write_excel(
+        workbook_chunks(enriched_table(parquet, csv_bytes)), rendering=_PLAIN, sink=sink
+    )
 
 
-def spreadsheet_text(rows: ArrowRows) -> ArrowRows:
-    """`rows` with every character openpyxl's `ILLEGAL_CHARACTERS_RE` matches removed from each
-    text cell, so the writer has none to refuse."""
+@dataclass(frozen=True)
+class WorkbookRows:
+    """A `write_excel` chunk: `rows` as the workbook receives them, under the headers
+    `columns`."""
+
+    columns: tuple[str, ...]
+    rows: tuple[tuple[object, ...], ...]
+
+
+def workbook_chunks(rows: ArrowRows) -> Iterator[WorkbookRows]:
+    """`rows` as `write_excel` chunks of `_WORKBOOK_CHUNK_ROWS` rows, with every character
+    openpyxl's `ILLEGAL_CHARACTERS_RE` matches removed from every text the workbook receives,
+    so the writer has none to refuse: each header, each cell of a string column, stripped in
+    Arrow, and the text of each cell of any other column (`_workbook_cell`), such as a `unit`
+    ref. A table with no rows gives one empty chunk, which names the headers."""
+    columns = tuple(_without_illegal(column) for column in rows.columns)
     table = rows.table
-    for index, column in enumerate(table.schema):
-        if pa.types.is_string(column.type) or pa.types.is_large_string(column.type):
+    stripped: set[str] = set()
+    for index, field in enumerate(table.schema):
+        if pa.types.is_string(field.type) or pa.types.is_large_string(field.type):
             cleaned = pc.replace_substring_regex(
                 table.column(index), pattern=ILLEGAL_CHARACTERS_RE.pattern, replacement=""
             )
             assert isinstance(cleaned, pa.ChunkedArray)
-            table = table.set_column(index, column, cleaned)
-    return ArrowRows(columns=rows.columns, table=table)
+            table = table.set_column(index, field, cleaned)
+            stripped.add(field.name)
+    others = [index for index, column in enumerate(rows.columns) if column not in stripped]
+    chunk: list[tuple[object, ...]] = []
+    for row in iter_rows(ArrowRows(columns=rows.columns, table=table)):
+        if others:
+            cells = list(row)
+            for index in others:
+                cells[index] = _workbook_cell(cells[index])
+            row = tuple(cells)
+        chunk.append(row)
+        if len(chunk) == _WORKBOOK_CHUNK_ROWS:
+            yield WorkbookRows(columns=columns, rows=tuple(chunk))
+            chunk = []
+    if chunk or not table.num_rows:
+        yield WorkbookRows(columns=columns, rows=tuple(chunk))
+
+
+def _workbook_cell(cell: object) -> object:
+    """`cell` as the workbook receives it: a number, a boolean or `None` as it is, and any
+    other cell as the text `write_excel` gives it, a converted or composed unit's JCS
+    (`unit_cell_text`) or `str`, stripped (`_without_illegal`)."""
+    if cell is None or isinstance(cell, (bool, int, float)):
+        return cell
+    if isinstance(cell, (UnitRequest, ComposedUnit)):
+        return _without_illegal(unit_cell_text(cell))
+    return _without_illegal(str(cell))
+
+
+def _without_illegal(text: str) -> str:
+    return ILLEGAL_CHARACTERS_RE.sub("", text)
 
 
 def _sources(facts: Mapping[str, object]) -> tuple[SourceProvenance, ...]:
@@ -498,11 +550,13 @@ __all__ = [
     "XLSX_MAX_ROWS",
     "BundleInputs",
     "FileRefused",
+    "WorkbookRows",
     "enriched_table",
     "parquet_rows",
     "record_later_file",
     "reproducing_request",
     "too_many_rows",
+    "workbook_chunks",
     "write_bundle",
     "write_later_file",
     "write_xlsx",
