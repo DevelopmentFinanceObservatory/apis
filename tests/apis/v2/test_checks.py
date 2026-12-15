@@ -93,3 +93,27 @@ def test_a_streamed_body_is_refused_once_it_passes_the_cap(client: TestClient) -
     response = client.post("/v2/echo", headers=_json(), content=chunks())
     assert response.status_code == 413
     assert response.json()["code"] == "payload_too_large"
+
+
+@pytest.mark.parametrize(
+    ("headers", "status"),
+    [
+        pytest.param({}, 200, id="no-content-type"),
+        pytest.param({"Content-Type": "text/plain"}, 200, id="text"),
+        pytest.param(_json(Origin="https://elsewhere.example"), 200, id="origin"),
+        pytest.param(_json(**{"Content-Encoding": "gzip"}), 400, id="compressed"),
+    ],
+)
+def test_without_the_cross_site_checks_only_the_body_checks_run(
+    headers: dict[str, str], status: int
+) -> None:
+    app = FastAPI()
+    install_problem_handlers(app)
+    checked = json_body(cross_site=False)
+
+    @app.post("/v2/echo")
+    def echo(body: Annotated[object, Depends(checked)]) -> object:
+        return {"body": body}
+
+    response = TestClient(app).post("/v2/echo", headers=headers, content="{}")
+    assert response.status_code == status

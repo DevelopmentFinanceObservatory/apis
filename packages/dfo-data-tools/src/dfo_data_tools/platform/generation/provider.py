@@ -7,7 +7,14 @@ A token change clears them too and marks a heap refreeze due (`dfo_data_tools.pl
 frozen cycles are collected.
 Polling is request-triggered because `cpu_idle=true` starves idle loops. Requests can await `refresh_if_stale`. The default wait is 1 second.
 A token becomes unknown after 300 seconds without a successful read. `UNKNOWN_GENERATION` is the
-no-op default for unconfigured caches."""
+no-op default for unconfigured caches.
+
+With a release (`DFO_GRAPH_GENERATION_FOLLOWS_RELEASE`), the stamp's token is the bound release's
+`dc_serving_revision`, so it never goes stale, and `stamp()` and `refresh_if_stale` start no read.
+A new release whose revision differs from the served one clears registered caches before it
+serves, ahead of what the release's preparation seeds. Reads still run at startup and for
+`refresh_for_swap`, and `mixer_token` reports them for the mixer check of a release swap. A read
+token change then clears nothing."""
 
 from __future__ import annotations
 
@@ -22,7 +29,11 @@ from dataclasses import dataclass
 
 import httpx
 
-from dfo_data_tools.platform.generation.protocol import CatalogueBuilds, GenerationProvider
+from dfo_data_tools.platform.generation.protocol import (
+    CatalogueBuilds,
+    GenerationProvider,
+    ReleaseRevisions,
+)
 from dfo_data_tools.platform.generation.registry import CacheRegistry, RegistrationHandle
 from dfo_data_tools.platform.generation.source import GenerationReadResult, GenerationSource
 from dfo_data_tools.platform.generation.stamp import GenerationStamp
@@ -58,13 +69,15 @@ class GraphGeneration:
         *,
         source: GenerationSource | None,
         catalogue: CatalogueBuilds | None = None,
+        release: ReleaseRevisions | None = None,
         expected_graph_base: str | None = None,
         clock: Callable[[], float] = time.monotonic,
         stale_after: float = STALE_AFTER_SECONDS,
         poll_interval: float = POLL_INTERVAL_SECONDS,
     ) -> None:
         """Without a source, tokens stay unknown and refreshes stop. The catalogue's build id
-        still joins every stamp. Cache registration continues for stats."""
+        still joins every stamp. Cache registration continues for stats. A release makes the
+        stamp's token follow it; `close` ends that subscription."""
         self._source = source
         self._catalogue = catalogue
         self._expected_graph_base = expected_graph_base
@@ -86,8 +99,27 @@ class GraphGeneration:
         self._displayed_known = False
         if catalogue is not None:
             catalogue.on_swap(self._on_catalogue_swap)
+        self._release = release
+        self._unfollow_release: Callable[[], None] | None = None
+        self._served_revision: str | None = None
+        if release is not None:
+            self._served_revision = release.request_revision()
+            self._unfollow_release = release.before_serve(self._on_release_serve)
+
+    @property
+    def follows_release(self) -> bool:
+        return self._release is not None
+
+    def close(self) -> None:
+        """Stop following the release. Repeated calls have no effect."""
+        if self._unfollow_release is not None:
+            self._unfollow_release()
+            self._unfollow_release = None
 
     def stamp(self) -> GenerationStamp:
+        catalogue = None if self._catalogue is None else self._catalogue.request_build_id()
+        if self._release is not None:
+            return GenerationStamp(token=self._release.request_revision(), catalogue=catalogue)
         snapshot = self._snapshot
         now = self._clock()
         known = snapshot.read_at is not None and (now - snapshot.read_at) < self._stale_after
@@ -102,12 +134,19 @@ class GraphGeneration:
                 self._stale_after,
             )
         self._maybe_start_refresh(now=now, force=False)
-        return GenerationStamp(
-            token=snapshot.token if known else None,
-            catalogue=None if self._catalogue is None else self._catalogue.request_build_id(),
-        )
+        return GenerationStamp(token=snapshot.token if known else None, catalogue=catalogue)
+
+    def mixer_token(self) -> str | None:
+        """The last token read from the source, or `None` when unknown or stale. Starts no
+        read."""
+        snapshot = self._snapshot
+        if snapshot.read_at is None or (self._clock() - snapshot.read_at) >= self._stale_after:
+            return None
+        return snapshot.token
 
     async def refresh_if_stale(self, *, timeout_s: float = 1.0) -> None:
+        if self._release is not None:
+            return
         now = self._clock()
         snapshot = self._snapshot
         is_stale = snapshot.read_at is None or (now - snapshot.read_at) >= self._stale_after
@@ -147,6 +186,9 @@ class GraphGeneration:
         handle = self._registry.register(
             name, stats=stats, clear=clear, clear_on_catalogue_swap=clear_on_catalogue_swap
         )
+        if self._release is not None:
+            logger.info("graph generation: registered cache %r (token follows the release)", name)
+            return handle
         # Report current state without starting a refresh or staleness warning.
         snapshot = self._snapshot
         now = self._clock()
@@ -202,6 +244,20 @@ class GraphGeneration:
         logger.info("graph generation: origin catalogue build changed; clearing caches")
         self._registry.clear_all(catalogue_swap=True)
 
+    def _on_release_serve(self, revision: str) -> None:
+        """Runs in the release recheck thread, the only writer of `_served_revision`."""
+        previous = self._served_revision
+        if revision == previous:
+            return
+        self._served_revision = revision
+        logger.info(
+            "graph generation: release revision change (%r -> %r); clearing every registered cache",
+            previous,
+            revision,
+        )
+        self._registry.clear_all()
+        mark_refreeze_due()
+
     def _run_refresh_thread(self, future: concurrent.futures.Future[bool]) -> None:
         success = False
         try:
@@ -232,7 +288,7 @@ class GraphGeneration:
         self._snapshot = _Snapshot(token=result.token, read_at=now)
         self._last_known_token = result.token
         self._consecutive_failures = 0
-        if changed:
+        if changed and self._release is None:
             logger.info(
                 "graph generation: token change (%r -> %r); clearing every registered cache",
                 previous_known_token,

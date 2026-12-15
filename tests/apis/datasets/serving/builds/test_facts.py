@@ -93,9 +93,13 @@ class TestChange:
             pytest.param(0.0, 5.0, {"change_value": 5.0}, id="zero-first"),
             pytest.param(-4.0, 10.0, {"change_value": 10.0}, id="negative-first"),
             pytest.param(3.0, None, {}, id="one-observation"),
+            # The ratio's integer digits set the precision, so a large ratio is exact.
+            pytest.param(1e-30, 1.0, {"change_value": 1.0, "change": 1e30}, id="large-ratio"),
+            pytest.param(1e-300, 1e300, {"change_value": 1e300}, id="past-float-range"),
+            pytest.param(1e300, 1e-300, {"change_value": 1e-300, "change": 0.0}, id="tiny-ratio"),
         ],
     )
-    def test_change_is_change_value_over_first_left_out_from_zero_or_below(
+    def test_change_is_change_value_over_first_left_out_from_zero_or_below_or_unrepresentable(
         self, first, change_value, expected
     ):
         assert change_facts(first=first, change_value=change_value) == expected

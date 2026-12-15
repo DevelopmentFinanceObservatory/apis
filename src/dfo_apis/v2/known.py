@@ -1,21 +1,26 @@
-"""The datasets `/v2` routes serve: a dataset is known once `spec_registry` records its
-definition.
+"""What a `/v2` dataset or version id names: the lookups the datasets routes make.
 
-`known_dataset` is the one lookup the routes that take a dataset id make before reading it, and
-`dataset_unknown` the `404` they answer for an id the registry does not record.
-
-An old id the id map (`datasets.id_map`) has is moved: an identity version 1 `spec_` id answers
-`308` to the same path on its identity version 2 dataset, with the query kept, for as long as
-the map has the row. Only publishable mappings are written to the map, so a row means moved.
-The lookup raises `DatasetMoved` for one even when the registry records it, since a version 1
-id stays registered for the v1 routes. An identity version 2 id is never an old id,
-so its lookup reads no map row. `install_moved_handler` answers `DatasetMoved` on an app.
-
-`known_definition` is the read routes' lookup, which writes nothing. It reads, in order, the id
+`known_definition` is the one dataset lookup, and writes nothing. It reads, in order, the id
 map (`DatasetMoved`), the quarantine (`DefinitionQuarantined`), the registry, and last the
 definition row an answer stored (`stores.database.definition_rows`), served only when it hashes
 to the id. A route that needs a registry row promotes the definition row instead
-(`builds.stored_dataset`).
+(`builds.stored_dataset`). `dataset_unknown` is the `404` for an id neither records.
+
+An old id the id map (`datasets.id_map`) has is moved. A dataset id the map has, an identity
+version 1 `spec_` or an `ops_`, answers `308` to the same path on its identity version 2
+dataset, with the query kept, for as long as the map has the row. Only publishable mappings
+are written to the map, so a row means moved. The lookup raises `DatasetMoved` for one even
+when the registry records it, since a version 1 id stays registered for the v1 routes. An
+identity version 2 id is never an old id, so `registered_dataset` reads no map row for one.
+
+A version is addressed by its own row, since a cited version URL must keep answering
+(`resolve_version`). A row under the path's dataset id is served there, moved dataset or not.
+Without one, a `cv_` the map has as `pinned_cv` answers `308` to the kept version under that
+version's own dataset (`Relocated`), and a version of a moved dataset with no mapping of its
+own answers `404 not_found` with `next` naming the dataset it moved to. An `ocv_` under a
+mapped `ops_` answers `308` to that dataset alone, since no version succeeds it
+(`moved_derived_version`). `install_moved_handler` answers `DatasetMoved` and `Relocated` on
+an app.
 """
 
 from __future__ import annotations
@@ -31,12 +36,14 @@ from fastapi import FastAPI, Request, Response
 from dfo_apis.search.models.terms.vocab import SCHEMA_VERSION
 from dfo_apis.stores.database import definition_rows, v2_versions
 from dfo_apis.stores.database.store import Transaction
+from dfo_apis.stores.database.v2_versions import Version
 from dfo_apis.stores.specs.identity import recompute_identity
 from dfo_apis.stores.specs.reader import StoredDefinition, read_stored_definitions
 from dfo_apis.stores.specs.runtime import enabled_rules, mint_version, registry_projection
 from dfo_apis.stores.specs.v2 import prepare_definition
 from dfo_apis.v2.caching import CacheClass
 from dfo_apis.v2.problems import ProblemError
+from dfo_apis.v2.versions import available_version, version_problem
 
 logger = logging.getLogger(__name__)
 
@@ -58,6 +65,18 @@ class DatasetMoved(Exception):
         super().__init__(old_id)
         self.old_id = old_id
         self.new_id = new_id
+
+
+class Relocated(Exception):
+    """Raised inside a `/v2` request to answer `308` with the request path's `old_prefix`
+    replaced by `new_prefix`. With `keep_rest` the rest of the path and the query are kept;
+    without it the location is `new_prefix` alone."""
+
+    def __init__(self, old_prefix: str, new_prefix: str, *, keep_rest: bool) -> None:
+        super().__init__(old_prefix)
+        self.old_prefix = old_prefix
+        self.new_prefix = new_prefix
+        self.keep_rest = keep_rest
 
 
 def dataset_unknown(dataset_id: str) -> ProblemError:
@@ -93,20 +112,6 @@ def registered_dataset(tx: Transaction, dataset_id: str) -> KnownDataset | None:
     if identity_version is None:
         return None
     return KnownDataset(id=dataset_id, identity_version=identity_version)
-
-
-def known_dataset(tx: Transaction, dataset_id: str) -> KnownDataset:
-    """The registered dataset `dataset_id`.
-
-    Raises:
-        ProblemError: `dataset_unknown` when `spec_registry` does not record the dataset's
-            definition.
-        DatasetMoved: the id map has `dataset_id`.
-    """
-    found = registered_dataset(tx, dataset_id)
-    if found is None:
-        raise dataset_unknown(dataset_id)
-    return found
 
 
 @dataclass(frozen=True, slots=True)
@@ -189,31 +194,88 @@ def _row_definition(tx: Transaction, dataset_id: str) -> StoredDefinition | None
     )
 
 
-def moved_location(request: Request, exc: DatasetMoved) -> str:
-    """The request's path with the dataset id segment replaced by the moved-to id, and its
-    query kept."""
-    old = f"/v2/datasets/{exc.old_id}"
+def resolve_version(tx: Transaction, *, dataset_id: str, version_id: str) -> Version:
+    """The available version `version_id` of `dataset_id`, read by its own row first.
+
+    Raises:
+        Relocated: the version has no row under `dataset_id` and the id map has it as
+            `pinned_cv`; the path names the kept version under its own dataset.
+        ProblemError: `410` for a withdrawn, replaced or expired version, `404 not_found` with
+            `next` naming the moved-to dataset when the id map has `dataset_id` and not the
+            version, and `404 not_found` for any other id with no row of this dataset.
+    """
+    version = v2_versions.get_version(tx, version_id)
+    if version is None or version.dataset_id != dataset_id:
+        mapping = v2_versions.get_id_mapping(tx, version_id)
+        kept = None if mapping is None else v2_versions.get_version(tx, mapping.new_id)
+        if kept is not None:
+            raise Relocated(
+                f"/v2/datasets/{dataset_id}/versions/{version_id}",
+                f"/v2/datasets/{kept.dataset_id}/versions/{kept.version_id}",
+                keep_rest=True,
+            )
+        moved = v2_versions.get_id_mapping(tx, dataset_id)
+        if moved is not None and (
+            version_problem(tx, dataset_id=dataset_id, version_id=version_id, version=None) is None
+        ):
+            raise ProblemError(
+                "not_found",
+                detail=f"No version {version_id} of {dataset_id}, which moved to {moved.new_id}.",
+                next_requests=[{"method": "GET", "href": f"/v2/datasets/{moved.new_id}"}],
+            )
+    return available_version(tx, dataset_id=dataset_id, version_id=version_id)
+
+
+def moved_derived_version(tx: Transaction, dataset_id: str) -> Relocated | None:
+    """The `308` to the dataset an `ops_` id moved to, which an `ocv_` of it answers, or `None`
+    when the id map does not have `dataset_id`."""
+    mapping = v2_versions.get_id_mapping(tx, dataset_id)
+    if mapping is None:
+        return None
+    return Relocated(
+        f"/v2/datasets/{dataset_id}", f"/v2/datasets/{mapping.new_id}", keep_rest=False
+    )
+
+
+def _replaced(request: Request, old: str, new: str) -> str:
+    """The request's path with its prefix `old` replaced by `new`, and its query kept."""
     path = request.url.path
     if path == old or path.startswith(old + "/"):
-        path = f"/v2/datasets/{exc.new_id}" + path[len(old) :]
+        path = new + path[len(old) :]
     query = request.url.query
     return f"{path}?{query}" if query else path
 
 
-async def _on_moved(request: Request, exc: Exception) -> Response:
-    assert isinstance(exc, DatasetMoved)
+def moved_location(request: Request, exc: DatasetMoved) -> str:
+    """The request's path with the dataset id segment replaced by the moved-to id, and its
+    query kept."""
+    return _replaced(request, f"/v2/datasets/{exc.old_id}", f"/v2/datasets/{exc.new_id}")
+
+
+def _redirect(location: str) -> Response:
     return Response(
         status_code=308,
-        headers={
-            "Location": moved_location(request, exc),
-            "Cache-Control": CacheClass.SHORT.cache_control,
-        },
+        headers={"Location": location, "Cache-Control": CacheClass.SHORT.cache_control},
     )
 
 
+async def _on_moved(request: Request, exc: Exception) -> Response:
+    assert isinstance(exc, DatasetMoved)
+    return _redirect(moved_location(request, exc))
+
+
+async def _on_relocated(request: Request, exc: Exception) -> Response:
+    assert isinstance(exc, Relocated)
+    if not exc.keep_rest:
+        return _redirect(exc.new_prefix)
+    return _redirect(_replaced(request, exc.old_prefix, exc.new_prefix))
+
+
 def install_moved_handler(app: FastAPI) -> None:
-    """Answer a `DatasetMoved` raised inside a request `app` serves with its `308`."""
+    """Answer a `DatasetMoved` or `Relocated` raised inside a request `app` serves with its
+    `308`."""
     app.add_exception_handler(DatasetMoved, _on_moved)
+    app.add_exception_handler(Relocated, _on_relocated)
 
 
 __all__ = [
@@ -221,10 +283,12 @@ __all__ = [
     "DefinitionQuarantined",
     "KnownDataset",
     "KnownDefinition",
+    "Relocated",
     "check_moved",
     "dataset_unknown",
     "install_moved_handler",
-    "known_dataset",
     "known_definition",
+    "moved_derived_version",
     "registered_dataset",
+    "resolve_version",
 ]

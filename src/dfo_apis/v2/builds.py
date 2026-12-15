@@ -5,16 +5,18 @@
 1. An old id the id map has answers `308` to its identity version 2 dataset
    (`known.registered_dataset`). Otherwise the dataset must be registered (`spec_registry`).
    On a miss, a definition row an answer stored (`stores.database.definition_rows`) is
-   promoted (`promote_definition`, `stored_dataset`). Without one the request answers
+   promoted (`promote_definition`, `stored_dataset`), the one promotion any route makes.
+   Without one the request answers
    `404 dataset_unknown` with `next` naming `POST /v2/datasets`. For `rebuild=cv_...` the
    named version must have a row of this dataset, else `404 dataset_unknown`, and a withdrawn
    or replaced one answers its `410`.
 2. Without `rebuild`, the dataset's latest version is served at once (`Served`) while the
-   dataset is not stale and the version has not expired. A withdrawn or replaced latest version
-   answers its `410` while the dataset is not stale, expired or not. A stale dataset builds:
-   a takedown marks stale every dataset whose latest version it withdraws, and a build of the
-   same bytes is refused, clears the mark and answers that `410`
-   (`builds.publication.publish_version`), so each stale mark costs one build.
+   dataset has no stale mark, its head is fresh (`head_is_fresh`) and the version has not
+   expired. The check writes nothing. A withdrawn or replaced latest version answers its `410`
+   while the dataset has no stale mark and its head is fresh, expired or not. Otherwise the
+   dataset builds: a takedown marks stale every dataset whose latest version it withdraws, and
+   a build of the same bytes is refused, observes the head, clears the mark and answers that
+   `410` (`builds.publication.publish_version`), so each stale mark costs one build.
 3. The estimate (`admission.sync_estimate`) of the dataset's definition, read under the
    request scope's release and catalogue as the build reads it (`v2_jobs.resolve_build_requests`).
    A version 2 definition the build core cannot read answers `422 requested_option_unavailable`
@@ -32,7 +34,8 @@
    that joins a live job is never refused by that cap. A new inline job starts its build in
    a thread, under a copy of the request's context with the release and catalogue bound, as the
    worker binds them (`doors.worker.v2_jobs.run_build_job`, which writes progress under
-   `JobProgress.writing`). A new worker job is dispatched, and a joined one goes through its
+   `JobProgress.writing`). A new worker job is dispatched, and so is a queued background build
+   a foreground request raised to the default queue. Any other joined job goes through its
    recovery.
 
 The route then waits on the job (`jobs.wait_for_job`) unless the request has
@@ -47,7 +50,9 @@ import contextvars
 import json
 import logging
 import threading
+from collections.abc import Sequence
 from dataclasses import dataclass
+from datetime import datetime, timedelta
 from typing import Literal
 
 from dfo_spec_kit.identity import IDENTITY_VERSION as SPEC1
@@ -62,6 +67,7 @@ from dfo_apis.datasets.doors.worker.v2_jobs import (
     run_build_job,
 )
 from dfo_apis.datasets.identities.adapter import identity_composite
+from dfo_apis.datasets.serving.builds.build import release_read_time
 from dfo_apis.datasets.serving.builds.engine_query import (
     DefinitionNotBuildable,
     legacy_build_definition,
@@ -76,7 +82,7 @@ from dfo_apis.search.models.terms.vocab import SCHEMA_VERSION
 from dfo_apis.stores.database import definition_rows, v2_versions
 from dfo_apis.stores.database.errors import PoolTimeoutError
 from dfo_apis.stores.database.store import DatasetStore
-from dfo_apis.stores.database.v2_versions import Version
+from dfo_apis.stores.database.v2_versions import Observation, Version, VersionSource
 from dfo_apis.stores.specs.errors import (
     IdentityCollision,
     IdentityQuarantined,
@@ -84,7 +90,7 @@ from dfo_apis.stores.specs.errors import (
     SpecRegistryStoreError,
     SpecRegistryUnavailable,
 )
-from dfo_apis.stores.specs.registry import LiveSpecRegistry, store_v2_definition
+from dfo_apis.stores.specs.registry import LiveSpecRegistry, V2Stored, store_v2_definition
 from dfo_apis.stores.specs.runtime import enabled_rules, mint_version
 from dfo_apis.stores.specs.v2 import prepare_definition
 from dfo_apis.v2.callers import V2Caller
@@ -93,6 +99,7 @@ from dfo_apis.v2.known import KnownDataset, dataset_unknown, registered_dataset
 from dfo_apis.v2.problems import ProblemError
 from dfo_apis.v2.runtime import DatasetsRuntime
 from dfo_apis.v2.versions import version_problem, withdrawal_problem
+from dfo_data_tools.indexes.binding.release import current_release
 from dfo_data_tools.indexes.series_coverage.coverage_types import Estimate
 from dfo_data_tools.platform.wire.codes import bound_registry_endpoint
 
@@ -103,6 +110,12 @@ CEILING_REQUESTS = 800
 ANONYMOUS_ROWS = 100_000
 ANONYMOUS_REQUESTS = 40
 CAPACITY_RETRY_AFTER_SECONDS = 3
+# How long a head stays fresh after its build began reading, by how the version knew a
+# source's revision: a DFO source, known by the release, for edits made without an import,
+# and a base Data Commons or UN System source, known by its refresh date or its age. A DFO
+# source is also stale once the bound release read the graph after the head's release did.
+DFO_FRESHNESS = timedelta(days=7)
+BASE_FRESHNESS = timedelta(hours=24)
 
 type Priority = Literal["foreground", "background"]
 
@@ -256,7 +269,9 @@ def _job_for(
                 detail=f"A caller may have {exc.limit} queued builds.",
                 retry_after=60,
             ) from None
-        if inserted and inline:
+        # A build this call raised from `background` (`create_or_join`) is still queued, and
+        # goes to the worker on the default queue.
+        if inserted and inline and job.state == "running":
             _start_inline(runtime, job)
             slot = False
             return job
@@ -305,11 +320,10 @@ def promote_definition(store: DatasetStore, dataset_id: str) -> str | None:
     A `spec1` row registers as the v1 mint door registers a definition
     (`LiveSpecRegistry.register_definition`); its dataset row is written when a version of it
     is published (`builds.publication`). A version 2 row registers and writes its dataset row
-    in one transaction (`registry.store_v2_definition`), and only while identity version 2 is
-    on. A row of another identity version, a version 2 row while identity version 2 is off,
-    and a row that does not hash to `dataset_id` promote nothing. Each registry write and the
-    dataset row insert when absent, so two concurrent promotions both succeed and write one
-    row of each.
+    (`store_definition`), and only while identity version 2 is on. A row of another identity
+    version, a version 2 row while identity version 2 is off, and a row that does not hash to
+    `dataset_id` promote nothing. Each registry write and the dataset row insert when absent,
+    so two concurrent promotions both succeed and write one row of each.
 
     Raises:
         ProblemError: `409 identity_quarantined` for a quarantined id or one the registry holds
@@ -317,24 +331,16 @@ def promote_definition(store: DatasetStore, dataset_id: str) -> str | None:
             store does not answer.
     """
     try:
-        return _promote(store, dataset_id)
+        with store.transaction() as tx:
+            row = definition_rows.read_definition_row(tx, dataset_id)
+        if row is None:
+            return None
+        if row.identity_version == SPEC1:
+            return _promote_spec1(store, dataset_id, row.definition)
     except (IdentityQuarantined, IdentityCollision):
         raise quarantined(dataset_id) from None
     except (SpecRegistryUnavailable, SpecRegistryStoreError, PoolTimeoutError):
-        raise ProblemError(
-            "service_unavailable",
-            detail="The dataset registry did not answer.",
-            retry_after=CAPACITY_RETRY_AFTER_SECONDS,
-        ) from None
-
-
-def _promote(store: DatasetStore, dataset_id: str) -> str | None:
-    with store.transaction() as tx:
-        row = definition_rows.read_definition_row(tx, dataset_id)
-    if row is None:
-        return None
-    if row.identity_version == SPEC1:
-        return _promote_spec1(store, dataset_id, row.definition)
+        raise _registry_unavailable() from None
     if row.identity_version != 2 or mint_version() != 2:
         return None
     try:
@@ -344,17 +350,7 @@ def _promote(store: DatasetStore, dataset_id: str) -> str | None:
     except IdentityError as exc:
         logger.warning("definition row of %s does not promote: %s", dataset_id, exc.category)
         return None
-    with store.transaction() as tx:
-        stored = store_v2_definition(
-            tx, dataset_id=dataset_id, canonical=canonical, schema_version=SCHEMA_VERSION
-        )
-    if not stored:
-        # Quarantines the collision and raises it.
-        LiveSpecRegistry(store=store).register_definition(
-            identity_definition=json.loads(canonical),
-            schema_version=SCHEMA_VERSION,
-            supplied_spec_id=dataset_id,
-        )
+    store_definition(store, dataset_id=dataset_id, canonical=canonical)
     return "2"
 
 
@@ -371,6 +367,49 @@ def _promote_spec1(store: DatasetStore, dataset_id: str, definition: object) -> 
     return SPEC1
 
 
+def store_definition(store: DatasetStore, *, dataset_id: str, canonical: bytes) -> V2Stored:
+    """Register the canonical identity version 2 definition `canonical` under `dataset_id` and
+    write its dataset row, in one transaction (`registry.store_v2_definition`), the store that
+    route 8's promotion and route 5 share. A collision is quarantined
+    (`LiveSpecRegistry.register_definition`) and answered.
+
+    Raises:
+        ProblemError: `409 identity_quarantined` for a quarantined id or one the registry holds
+            other bytes at, a retryable `503 service_unavailable` when the registry or the
+            store does not answer, and `500 internal_error` when `canonical` does not hash to
+            `dataset_id`.
+    """
+    try:
+        with store.transaction() as tx:
+            stored = store_v2_definition(
+                tx, dataset_id=dataset_id, canonical=canonical, schema_version=SCHEMA_VERSION
+            )
+        if stored is V2Stored.COLLIDED:
+            # Quarantines the collision and raises it.
+            LiveSpecRegistry(store=store).register_definition(
+                identity_definition=json.loads(canonical),
+                schema_version=SCHEMA_VERSION,
+                supplied_spec_id=dataset_id,
+            )
+    except (IdentityQuarantined, IdentityCollision):
+        raise quarantined(dataset_id) from None
+    except (SpecRegistryUnavailable, SpecRegistryStoreError, PoolTimeoutError):
+        raise _registry_unavailable() from None
+    except SpecIdMismatch:
+        raise ProblemError(
+            "internal_error", detail=f"The stored bytes of {dataset_id} do not hash to it."
+        ) from None
+    return stored
+
+
+def _registry_unavailable() -> ProblemError:
+    return ProblemError(
+        "service_unavailable",
+        detail="The dataset registry did not answer.",
+        retry_after=CAPACITY_RETRY_AFTER_SECONDS,
+    )
+
+
 def quarantined(dataset_id: str) -> ProblemError:
     """The `409 identity_quarantined` problem for `dataset_id`."""
     return ProblemError(
@@ -385,11 +424,15 @@ def stored_dataset(store: DatasetStore, dataset_id: str) -> KnownDataset:
 
     Raises:
         ProblemError: `dataset_unknown` when neither the registry nor a promotable definition
-            row has the dataset.
+            row has the dataset, and a retryable `503 service_unavailable` when the store does
+            not answer.
         DatasetMoved: the id map has `dataset_id`.
     """
-    with store.transaction() as tx:
-        found = registered_dataset(tx, dataset_id)
+    try:
+        with store.transaction() as tx:
+            found = registered_dataset(tx, dataset_id)
+    except PoolTimeoutError:
+        raise _registry_unavailable() from None
     if found is not None:
         return found
     identity_version = promote_definition(store, dataset_id)
@@ -402,13 +445,15 @@ def _stored_state(
     runtime: DatasetsRuntime, *, dataset_id: str, rebuild: str | None
 ) -> Served | Version | None:
     """Step 1 and 2: the served latest version, the version a rebuild names, or `None` when
-    the request builds the latest version."""
+    the request builds the latest version. The serving release is read before the store
+    transaction opens, so no release binding runs while the transaction holds a connection."""
     stored_dataset(runtime.store, dataset_id)
+    serving_release_read_at = _serving_release_read_at(runtime)
     with runtime.store.transaction() as tx:
         if rebuild is not None:
             withdrawal = v2_versions.get_withdrawal(tx, rebuild)
             if withdrawal is not None:
-                raise withdrawal_problem(withdrawal, dataset_id=dataset_id)
+                raise withdrawal_problem(tx, withdrawal)
             named = v2_versions.get_version(tx, rebuild)
             if named is None or named.dataset_id != dataset_id:
                 raise ProblemError(
@@ -423,6 +468,20 @@ def _stored_state(
         latest = v2_versions.get_version(tx, dataset.latest_version)
         if latest is None:
             return None
+        observation = (
+            None
+            if dataset.head_release_read_at is None or dataset.head_read_at is None
+            else Observation(
+                release_read_at=dataset.head_release_read_at, read_at=dataset.head_read_at
+            )
+        )
+        if not head_is_fresh(
+            observation,
+            v2_versions.version_sources(tx, latest.version_id),
+            serving_release_read_at=serving_release_read_at,
+            now=v2_versions.database_now(tx),
+        ):
+            return None
         problem = version_problem(
             tx, dataset_id=dataset_id, version_id=latest.version_id, version=latest
         )
@@ -431,6 +490,43 @@ def _stored_state(
         if problem.code == "version_expired":
             return None
         raise problem
+
+
+def head_is_fresh(
+    observation: Observation | None,
+    sources: Sequence[VersionSource],
+    *,
+    serving_release_read_at: datetime,
+    now: datetime,
+) -> bool:
+    """Whether the dataset's head, established by `observation`, may be served without a
+    build. Every source the head version read must be fresh: one known by the release while
+    the serving release (`serving_release_read_at`, when it read the graph) read no later
+    than the release the head was observed under, and within `DFO_FRESHNESS` of the head's
+    read; one known by its refresh date or its age within `BASE_FRESHNESS`. A head with no
+    observation is never fresh, and one that recorded no source is fresh for
+    `BASE_FRESHNESS`.
+
+    The observation decides, and the version row's recorded revisions do not: a build under
+    a later release that finds the same rows keeps the row as it was and moves only the
+    observation (`v2_versions.observe_head`)."""
+    if observation is None:
+        return False
+    window = BASE_FRESHNESS if not sources else DFO_FRESHNESS
+    for source in sources:
+        if source.known_by == "release":
+            if observation.release_read_at < serving_release_read_at:
+                return False
+        else:
+            window = BASE_FRESHNESS
+    return now < observation.read_at + window
+
+
+def _serving_release_read_at(runtime: DatasetsRuntime) -> datetime:
+    """When the request scope's bound release, the one an inline build of this request
+    reads under, read the graph."""
+    with runtime.request_scope():
+        return release_read_time(current_release())
 
 
 async def request_version(
@@ -469,5 +565,6 @@ __all__ = [
     "quarantined",
     "refusal_problem",
     "request_version",
+    "store_definition",
     "stored_dataset",
 ]

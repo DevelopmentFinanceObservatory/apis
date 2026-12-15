@@ -4,8 +4,10 @@ names (`/api/datasets/{id}/{cv}/files/{digest}`).
 
 A door reads the v1 records first. When they have no such version (`SnapshotNotFound`, or
 `SpecNotFound` for an id the registry does not know) and `datasets.v2_version` has a row of
-`cv` whose `dataset_id` is the path id, the door answers from that row (`v1_or_v2`). Row
-presence decides, so no setting gates it. The row's `manifest` gives the version's facts as
+`cv` whose `dataset_id` is the path id, the door answers from that row (`v1_or_v2`). No
+setting gates it. The doors look for the row only once any v2 version exists
+(`dfo_apis.datasets.doors.deps.Deps.stored_v2_files`), so before then a v1 miss makes no v2 query
+and answers its v1 refusal. The row's `manifest` gives the version's facts as
 v1's version record stores them (`snapshot.manifest_facts_from_document`), and its canonical
 Parquet and its CSV are the version's two servable locations (`V2FileLocation`), in the bucket
 `keeping.file_location` names and listed under `sha256:<files[format].sha256>`. The Parquet is

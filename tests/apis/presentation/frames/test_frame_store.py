@@ -40,6 +40,7 @@ from dfo_apis.datasets.analysis.recipes.forms import RecipeRecord
 from dfo_apis.datasets.analysis.recipes.store import RunWarnings
 from dfo_apis.datasets.analysis.runner.requests import overlap_policy_key
 from dfo_apis.datasets.runtime.config import DEFAULT_FRAME1_DECODE_MAX_BYTES
+from dfo_apis.datasets.serving.builds.keeping import KeepingDeps
 from dfo_apis.datasets.versions.manifests.description_record import collapse_steps, served_record
 from dfo_apis.datasets.versions.manifests.manifest import version_document
 from dfo_apis.datasets.versions.storage.reference_store import ReferenceWrite
@@ -67,6 +68,9 @@ from dfo_apis.stores.artifacts.errors import (
 )
 from dfo_apis.stores.artifacts.inventory import ArtifactLocation
 from dfo_apis.stores.artifacts.store import ArtifactSink, CopyBounds, StoredArtifact, Tier
+from dfo_apis.stores.database import v2_state
+from dfo_apis.stores.database.errors import DatasetStoreConnectionError
+from dfo_apis.stores.database.v2_state import V2StateLatch
 from dfo_apis.stores.dataset_records.snapshot import (
     ArtifactNotFound,
     FrameLineage,
@@ -6474,6 +6478,46 @@ def test_release_pin_leaves_the_pinned_copy_in_place():
     store.release_pin(frame_ref=frame_ref, component_id="cmp_test")
 
     assert (Tier.pinned, digest) in artifacts.objects
+
+
+class _UnavailableV2Store:
+    """A dataset store whose every transaction fails, as the v2 store's does while it is down."""
+
+    def transaction(self):
+        raise DatasetStoreConnectionError("the v2 store is down")
+
+
+@pytest.mark.parametrize("setting", ["true", None])
+def test_a_v1_pin_load_and_release_reach_no_v2_store_while_no_v2_state_exists(monkeypatch, setting):
+    if setting is None:
+        monkeypatch.delenv("DFO_V2_KEEPING", raising=False)
+    else:
+        monkeypatch.setenv("DFO_V2_KEEPING", setting)
+    v2_store = _UnavailableV2Store()
+    v2_state.bind_latch(v2_store, V2StateLatch(lambda: False))
+    snapshots, artifacts, frame_ref, digest = happy_path_fixture()
+    reference_writer = FakeReferenceWriter()
+    store = build_store(
+        snapshots=snapshots,
+        artifacts=artifacts,
+        reference_writer=reference_writer,
+        # No call reaches the copies or buckets while no v2 version exists.
+        keeping=KeepingDeps(store=v2_store, copies=None, objects={}),
+    )
+
+    key = (
+        "presentation:cmp_test",
+        digest,
+        frame_ref.spec_id,
+        frame_ref.content_version,
+        PRESENTATION_PIN_REFERENCE_KIND,
+    )
+
+    assert store.pin(frame_ref=frame_ref, component_id="cmp_test") is True
+    assert key in reference_writer.records
+    assert store.load(frame_ref=frame_ref).frame
+    store.release_pin(frame_ref=frame_ref, component_id="cmp_test")
+    assert key not in reference_writer.records
 
 
 def posted_frame_fixture():

@@ -38,16 +38,27 @@ lock. Only an insert counts against either cap: a request that joins a live job 
 by them. A queued job makes v1's move facts sweep yield (`foreground_waiting`) only at
 `foreground` priority.
 
+A build asked at `background` priority goes to the background queue, which dispatches one task
+at a time (`dispatch.job_queue`). A `foreground` request that joins such a build while it is
+still queued raises it to `foreground` and moves it to a new submission with no recorded
+dispatch (`create_or_join`), so the caller dispatches it on the default queue and the
+background queue's task finds itself superseded.
+
 A file job prepares one file of a published version: kind `xlsx` or `bundle`, inserted
 `pending` by the publication transaction (`insert_file_jobs`) with the fingerprint
 `<cv>:<kind>` (`file_fingerprint`), so the join index admits one live row per version and
-kind and a repeat publication of the version finds it. Route 11 inserts one the same way
-(`insert_file_job`) for a file with no live job whose newest job, if any, failed with action
-`retry`. Its mode is `file:<cv>`. It has no
-caller and `background` priority, and v1's backlog count leaves it out (`store.live_at`), so
-it stays out of the caller cap, the backlog cap and `foreground_waiting`. The worker claims it,
+kind and a repeat publication of the version finds it. Only publication and the `recover`
+task create or restart file jobs: `recover` starts again the newest failed job of a file when
+its problem has action `retry` and it ran fewer than `JOB_MAX_ATTEMPTS` attempts
+(`retry_failed_file_jobs`), and inserts one for a file of a live version that has no file job
+at all, or whose newest job failed with action `retry` at `JOB_MAX_ATTEMPTS` attempts at least
+`FILE_RESTART_BACKOFF` ago (`insert_missing_file_jobs`). A file job's mode is `file:<cv>`. It has no caller and
+`background` priority, and v1's backlog count leaves it out (`store.live_at`), so it stays out
+of the caller cap, the backlog cap and `foreground_waiting`. The worker claims it,
 renews its lease and fences its writes exactly as a build's, and the recovery of a lapsed or
 lost row is the same.
+A takedown fails the live file jobs of each version it withdraws, whatever their attempt
+(`fail_live_file_jobs`), so nothing is left to retry.
 
 Every statement reads the store's clock as `operations.store` does (`_CLOCK`): the database's
 clock, or the instant a test store passes.
@@ -99,6 +110,12 @@ JOB_LEASE_SECONDS = 120
 
 # Attempts a job runs before a lapse fails it with `BUILD_INTERRUPTED`.
 JOB_MAX_ATTEMPTS = 3
+
+# How long after a file job fails with action `retry` at `JOB_MAX_ATTEMPTS` attempts the
+# `recover` task inserts a fresh job for its file. A file whose preparation fails on every
+# attempt then runs at most `JOB_MAX_ATTEMPTS` attempts a day, and one stopped by an outage
+# that outlasted its attempts is prepared within a day of the last.
+FILE_RESTART_BACKOFF = timedelta(days=1)
 
 # A lapsed attempt counts as out of memory when its last progress write recorded more than
 # this fraction of the instance memory limit, and this many counted attempts fail the job.
@@ -487,6 +504,147 @@ def file_jobs_of(tx: Transaction, *, dataset: str, version_id: str) -> dict[File
     return newest
 
 
+def fail_live_file_jobs(
+    tx: Transaction,
+    *,
+    version_id: str,
+    problem: Mapping[str, object],
+    at: datetime | None = None,
+) -> list[str]:
+    """Fails every `pending` or `running` file job of `version_id` with `problem`, whatever its
+    attempt, inside the caller's transaction, and returns their ids, sorted. A running attempt
+    then finds its job failed and records nothing (`fence_job`). `at` replaces the database
+    clock in tests."""
+    rows = tx.fetch_all(
+        "UPDATE datasets.operation SET state = 'failed', problem = %s, refusal_code = %s, "
+        f"retryable = %s, updated_at = {_NOW} FROM {_CLOCK} "
+        f"WHERE {_V2} AND fingerprint = ANY(%s) AND {_NON_TERMINAL} RETURNING id",
+        (
+            dict(problem),
+            problem["code"],
+            problem.get("action") == "retry",
+            at,
+            [file_fingerprint(version_id=version_id, kind=kind) for kind in FILE_KINDS],
+        ),
+    )
+    return sorted(cast(str, row["id"]) for row in rows)
+
+
+def recover_retries(job: Job) -> bool:
+    """Whether the `recover` task starts `job` again (`retry_failed_file_jobs`) once it is the
+    newest failed job of its file: its problem has action `retry` and it ran fewer than
+    `JOB_MAX_ATTEMPTS` attempts. A failed row with no problem counts as `INTERNAL_ERROR`, as
+    `Job.problem` reads it."""
+    return _failed_for_retry(job) and job.attempt_count < JOB_MAX_ATTEMPTS
+
+
+def file_restart_at(job: Job) -> datetime | None:
+    """When the `recover` task may next prepare the file whose newest job is the failed `job`:
+    from its last update for a job it starts again (`recover_retries`), `FILE_RESTART_BACKOFF`
+    after it for one that failed with action `retry` at `JOB_MAX_ATTEMPTS` attempts, which
+    `insert_missing_file_jobs` replaces, and `None` for one that failed for good."""
+    if not _failed_for_retry(job):
+        return None
+    if job.attempt_count < JOB_MAX_ATTEMPTS:
+        return job.updated_at
+    return job.updated_at + FILE_RESTART_BACKOFF
+
+
+def _failed_for_retry(job: Job) -> bool:
+    return job.status == "failed" and (job.problem or {}).get("action") == "retry"
+
+
+def _file_wanted(version: str, kind: str) -> str:
+    """The SQL condition that the `kind` file of the version whose id is `version` is wanted:
+    the version is stored, unexpired on `_CLOCK` and not withdrawn, and has not recorded the
+    file."""
+    return (
+        "EXISTS (SELECT 1 FROM datasets.v2_version AS v "
+        f"WHERE v.id = {version} AND NOT (v.files ? {kind}) "
+        f"AND (v.expires_at IS NULL OR v.expires_at > {_NOW})) "
+        "AND NOT EXISTS (SELECT 1 FROM datasets.withdrawal AS w "
+        f"WHERE w.version_id = {version})"
+    )
+
+
+def retry_failed_file_jobs(tx: Transaction, *, limit: int, at: datetime | None = None) -> list[Job]:
+    """Returns up to `limit` failed file jobs to `pending`, oldest update first, inside the
+    caller's transaction, and returns them: each the newest job of its file, failed as
+    `recover_retries` describes, of a file its version still wants. Each moves to a new
+    submission with no recorded dispatch, so its next task takes a new name and a delivery of
+    an earlier submission claims nothing. Its attempt count stays, so `JOB_MAX_ATTEMPTS` bounds
+    the attempts across every reset. `at` replaces the database clock in tests."""
+    wanted = _file_wanted("split_part(f.fingerprint, ':', 1)", "f.kind")
+    candidates = tx.fetch_all(
+        f"SELECT f.id FROM datasets.operation AS f, {_CLOCK} "
+        "WHERE f.kind IN ('xlsx', 'bundle') AND f.state = 'failed' "
+        "AND COALESCE(f.problem->>'action', 'retry') = 'retry' "
+        f"AND f.attempt_count < {JOB_MAX_ATTEMPTS} "
+        "AND NOT EXISTS (SELECT 1 FROM datasets.operation AS n WHERE n.dataset = f.dataset "
+        "AND n.fingerprint = f.fingerprint AND (n.created_at, n.id) > (f.created_at, f.id)) "
+        f"AND {wanted} "
+        "ORDER BY f.updated_at, f.id LIMIT %s FOR UPDATE OF f SKIP LOCKED",
+        (at, limit),
+    )
+    retried: list[Job] = []
+    for row in candidates:
+        job = _update(
+            tx,
+            set_sql=(
+                "state = 'pending', problem = NULL, refusal_code = NULL, retryable = NULL, "
+                "claimed_at = NULL, lease_seconds = NULL, final_delivery = NULL, "
+                "memory_fraction = NULL, submission_count = submission_count + 1, "
+                f"dispatched_at = NULL, submitted_at = {_NOW}"
+            ),
+            where_sql="id = %s AND state = 'failed'",
+            params=(_STATEMENT_CLOCK, row["id"]),
+            clock=at,
+        )
+        if job is not None:
+            retried.append(job)
+    return retried
+
+
+def insert_missing_file_jobs(
+    tx: Transaction, *, limit: int, at: datetime | None = None
+) -> list[Job]:
+    """Inserts a `pending` file job (`insert_file_job`) for up to `limit` files, oldest version
+    first, inside the caller's transaction, and returns the live jobs: each a file of
+    `FILE_KINDS` its version wants, as `retry_failed_file_jobs` reads it, that has no file job
+    at all, such as one of a version published before its file jobs existed, or whose newest
+    job failed with action `retry` at `JOB_MAX_ATTEMPTS` attempts at least
+    `FILE_RESTART_BACKOFF` ago (`file_restart_at`). The fresh job starts its own attempt count.
+    A file whose newest job failed for good keeps that job, so its refusal stands. `at`
+    replaces the database clock in tests."""
+    missing = tx.fetch_all(
+        "SELECT v2_version.dataset_id, v2_version.id, k.kind "
+        "FROM datasets.v2_version CROSS JOIN unnest(%s::text[]) AS k(kind) "
+        "LEFT JOIN LATERAL (SELECT o.state, o.problem, o.attempt_count, o.updated_at "
+        "FROM datasets.operation AS o WHERE o.dataset = v2_version.dataset_id "
+        "AND o.fingerprint = v2_version.id || ':' || k.kind "
+        "ORDER BY o.created_at DESC, o.id DESC LIMIT 1) AS newest ON TRUE, "
+        f"{_CLOCK} WHERE {_file_wanted('v2_version.id', 'k.kind')} "
+        "AND (newest.state IS NULL OR (newest.state = 'failed' "
+        "AND COALESCE(newest.problem->>'action', 'retry') = 'retry' "
+        f"AND newest.attempt_count >= {JOB_MAX_ATTEMPTS} "
+        f"AND newest.updated_at <= {now_minus(FILE_RESTART_BACKOFF.total_seconds())})) "
+        "ORDER BY v2_version.built_at, v2_version.id, k.kind LIMIT %s",
+        (list(FILE_KINDS), at, limit),
+    )
+    inserted: list[Job] = []
+    for row in missing:
+        job = insert_file_job(
+            tx,
+            dataset=cast(str, row["dataset_id"]),
+            version_id=cast(str, row["id"]),
+            kind=cast(FileKind, row["kind"]),
+            at=at,
+        )
+        if job is not None:
+            inserted.append(job)
+    return inserted
+
+
 class JobStore(Protocol):
     """What a job's runner and the worker route call on the store."""
 
@@ -562,8 +720,11 @@ class LiveJobStore:
         caller: str | None = None,
     ) -> tuple[Job, bool]:
         """Returns the non-terminal job of this key, or inserts a new one, with whether this
-        call inserted it. An inline job starts `running` at attempt 1 under this call's lease.
-        A worker job starts `pending` with no dispatch, and its insert raises
+        call wrote it for the caller to start or dispatch. An inline job starts `running` at
+        attempt 1 under this call's lease. A `foreground` call that finds a queued build at
+        `background` priority raises it to `foreground` on a new submission with no recorded
+        dispatch, and counts as a write. A worker job starts `pending` with no dispatch, and
+        its insert raises
         `OperationBacklogFull` when the live rows reach the backlog cap and `CallerQueueFull`
         when `caller` already has `CALLER_QUEUED_MAX` queued jobs. A key whose last job
         failed out of memory within `OOM_REPEAT_WINDOW` returns that job."""
@@ -577,6 +738,10 @@ class LiveJobStore:
                 for _ in range(3):
                     found = _joined_job(tx, clock, dataset=dataset, fingerprint=fingerprint)
                     if found is not None:
+                        if priority == "foreground" and _waits_in_background(found):
+                            raised = _raise_to_foreground(tx, clock, found)
+                            if raised is not None:
+                                return raised, True
                         return found, False
                     if not inline:
                         self._check_backlog(tx, clock)
@@ -929,6 +1094,24 @@ class LiveJobStore:
 
         return _guarded("listing the v2 jobs to recover", _run)
 
+    def retry_failed_file_jobs(self, *, limit: int) -> list[Job]:
+        """`retry_failed_file_jobs` in a new transaction."""
+
+        def _run() -> list[Job]:
+            with self._store.transaction() as tx:
+                return retry_failed_file_jobs(tx, limit=limit, at=self._clock())
+
+        return _guarded("restarting the failed v2 file jobs", _run)
+
+    def insert_missing_file_jobs(self, *, limit: int) -> list[Job]:
+        """`insert_missing_file_jobs` in a new transaction."""
+
+        def _run() -> list[Job]:
+            with self._store.transaction() as tx:
+                return insert_missing_file_jobs(tx, limit=limit, at=self._clock())
+
+        return _guarded("inserting the missing v2 file jobs", _run)
+
     def queued_jobs(self, caller: str) -> int:
         """How many queued jobs `caller` has, the count `CALLER_QUEUED_MAX` caps."""
 
@@ -966,6 +1149,26 @@ def _joined_job(
     )
 
 
+def _waits_in_background(job: Job) -> bool:
+    """Whether `job` is a queued build at `background` priority."""
+    return job.kind == "build" and job.priority == "background" and job.state == "pending"
+
+
+def _raise_to_foreground(tx: Transaction, clock: datetime | None, job: Job) -> Job | None:
+    """Raises a queued background build to `foreground` on a new submission with no recorded
+    dispatch, or returns `None` when a worker claimed it or another call raised it first."""
+    return _update(
+        tx,
+        set_sql=(
+            "priority = 'foreground', submission_count = submission_count + 1, "
+            f"submitted_at = {_NOW}, dispatched_at = NULL"
+        ),
+        where_sql="id = %s AND state = 'pending' AND priority = 'background'",
+        params=(_STATEMENT_CLOCK, job.id),
+        clock=clock,
+    )
+
+
 def _queued_jobs(tx: Transaction, caller: str) -> int:
     row = tx.fetch_one(
         "SELECT count(*) AS n FROM datasets.operation "
@@ -989,6 +1192,7 @@ __all__ = [
     "CALLER_QUEUED_MAX",
     "FILE_KINDS",
     "FILE_MODE_PREFIX",
+    "FILE_RESTART_BACKOFF",
     "INTERNAL_ERROR",
     "JOB_ID_PREFIX",
     "JOB_LEASE_SECONDS",
@@ -1006,13 +1210,18 @@ __all__ = [
     "LiveJobStore",
     "complete_job",
     "fail_job",
+    "fail_live_file_jobs",
     "fence_job",
     "file_fingerprint",
     "file_jobs_of",
+    "file_restart_at",
     "insert_file_job",
     "insert_file_jobs",
+    "insert_missing_file_jobs",
     "job_fingerprint",
     "new_job_id",
     "ready_in",
     "rebuild_mode",
+    "recover_retries",
+    "retry_failed_file_jobs",
 ]

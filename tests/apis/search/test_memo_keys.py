@@ -44,6 +44,10 @@ def test_memo_separates_identity_versions_and_rule_changes(monkeypatch) -> None:
     assert len({legacy, first, _key(_scope())}) == 3
 
 
+def test_memo_separates_answers_stored_with_and_without_definition_rows() -> None:
+    assert _key(_scope(definition_rows=True)) != _key(_scope(definition_rows=False))
+
+
 def test_undated_answer_survives_new_image_day_and_equivalent_release() -> None:
     first = _key(_scope())
     assert len(bytes.fromhex(first)) == 32

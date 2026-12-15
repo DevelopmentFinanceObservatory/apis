@@ -46,7 +46,8 @@ def mint_statvar_set(
     (stat_var,) = statvars
     with phase("resolve"):
         shape = resolve_shape(stat_var, graph=deps.graph)
-        # Legacy pins have no identity selector and must remain buildable until step 4.
+        # Legacy pins carry no identity selector, so the mint pins identity version spec1
+        # and keeps them on the legacy data path.
         recomputed = recompute_identity(
             build_identity_document(shape, scope=scope, graph=deps.graph, version=IDENTITY_VERSION)
         )

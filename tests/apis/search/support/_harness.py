@@ -96,6 +96,7 @@ from dfo_data_tools.platform.vocabulary.roles import (
 from search.engine import envelope as envelope_mod
 from search.engine import fanout as fanout_mod
 from search.engine.core import ResolveRecord, resolve_async, resolve_events
+from search.engine.definition_rows import DefinitionWriter
 from search.engine.envelope import _terminal_events, now_ms
 from search.engine.events import Event
 from search.engine.region.bound_unit_gate import UnitEvidence, plan_unit_evidence
@@ -1087,6 +1088,7 @@ def offline_resolve(
     part_memo: PartMemo | None = None,
     binder: Binder | None = None,
     record: ResolveRecord | None = None,
+    definition_rows: DefinitionWriter | None = None,
 ) -> ResolveResponse:
     """Run `resolve_async` with fake clients and a fixed extraction date.
 
@@ -1104,8 +1106,9 @@ def offline_resolve(
     without network access.
 
     Pass `rate_cache` for request-form unit conversion; that path raises before
-    fetching without it. Pass `part_memo` to serve resubmitted identities from it, and
-    `record` to read what the request's log line would report.
+    fetching without it. Pass `part_memo` to serve resubmitted identities from it,
+    `record` to read what the request's log line would report, and `definition_rows` to
+    store the definition rows of the ids the answer names.
 
     A dataset_resubmit over a fixture graph with no `materialise_graph` walks the mint's
     member enumeration over that graph's nodes (`member_walk_reader`), as a resubmit elects
@@ -1125,6 +1128,7 @@ def offline_resolve(
                 part_memo=part_memo,
                 binder=binder,
                 record=record,
+                definition_rows=definition_rows,
             )
         )
 

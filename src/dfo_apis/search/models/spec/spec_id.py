@@ -43,11 +43,18 @@ reads the release's code index for that election and is otherwise pure apart fro
 identity package call.
 
 The id hashes the whole ``BaseIdentity`` document, dumped with null members omitted.
+
+``identity_spec_id`` is the one function that hashes a definition into the id an answer
+names, and ``mint_identity`` hashes through it. Inside ``collecting_definitions`` it records
+each id with the definition it hashed, so a caller holds the definition of every id its run
+minted, in whichever thread or task of the run's context it was minted.
 """
 
 from __future__ import annotations
 
-from collections.abc import Collection, Mapping
+import contextlib
+from collections.abc import Collection, Generator, Mapping
+from contextvars import ContextVar
 
 from dfo_spec_kit import identity
 
@@ -315,12 +322,35 @@ def mint_identity(projection: Mapping[str, object]) -> tuple[str, BaseIdentity]:
     return identity_spec_id(definition), definition
 
 
+_MINTED: ContextVar[dict[str, BaseIdentity] | None] = ContextVar("minted_definitions", default=None)
+
+
+@contextlib.contextmanager
+def collecting_definitions() -> Generator[dict[str, BaseIdentity]]:
+    """Collect every id ``identity_spec_id`` mints in this context, and in the tasks and
+    threads that copy it, with the definition it hashed, until the block ends."""
+    minted: dict[str, BaseIdentity] = {}
+    token = _MINTED.set(minted)
+    try:
+        yield minted
+    finally:
+        # An async generator holding the block may be closed from another context, where
+        # the token does not apply; that context never saw the collector.
+        with contextlib.suppress(ValueError):
+            _MINTED.reset(token)
+
+
 def identity_spec_id(definition: BaseIdentity) -> str:
-    """The spec id of `definition`, hashed whole."""
+    """The spec id of `definition`, hashed whole, recorded with `definition` while a
+    ``collecting_definitions`` block is open."""
     document = definition.model_dump(exclude_none=True)
     if definition.identity_version == 2:
-        return identity.mint_spec_id(engine_bytes(document))
-    return identity.spec_id_from_value(document)
+        spec_id = identity.mint_spec_id(engine_bytes(document))
+    else:
+        spec_id = identity.spec_id_from_value(document)
+    if (minted := _MINTED.get()) is not None:
+        minted[spec_id] = definition
+    return spec_id
 
 
 def build_spec_identity(

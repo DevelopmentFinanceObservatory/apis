@@ -1,0 +1,169 @@
+"""With `DFO_GRAPH_GENERATION_FOLLOWS_RELEASE`, a release swap moves the stamp and clears
+registered caches, and no stamp or staleness check reads the Cloud Run Admin API. Without it, the
+60-second poll and the 300-second staleness rule run as before."""
+
+from __future__ import annotations
+
+import asyncio
+from pathlib import Path
+
+import httpx
+import pytest
+
+import dfo_data_tools.platform.generation.config as config_module
+import dfo_data_tools.release.serving.service as service_module
+from dfo_data_tools.indexes.binding.release import ServedRevisions, bound_release
+from dfo_data_tools.platform.generation.build import build_from_env
+from dfo_data_tools.platform.generation.provider import GraphGeneration
+from dfo_data_tools.platform.generation.source import CloudRunGenerationSource
+from dfo_data_tools.release.serving.service import ReleaseService
+from dfo_data_tools.release.serving.views import ViewBuild
+from tests.data_tools.platform.generation.conftest import FakeCatalogueBuilds, FakeCredentials
+from tests.data_tools.release.support import build_test_release, sample_tables
+
+_RECHECK = 60.0
+
+
+class _Clock:
+    def __init__(self) -> None:
+        self.now = 0.0
+
+    def __call__(self) -> float:
+        return self.now
+
+
+class _Mixer:
+    """A Cloud Run Admin API serving `revision`, counting the reads it answers."""
+
+    def __init__(self, revision: str) -> None:
+        self.revision = revision
+        self.reads = 0
+
+    def source(self) -> CloudRunGenerationSource:
+        def handler(request: httpx.Request) -> httpx.Response:
+            self.reads += 1
+            return httpx.Response(
+                200,
+                json={
+                    "trafficStatuses": [{"revision": self.revision, "percent": 100}],
+                    "urls": [],
+                },
+            )
+
+        return CloudRunGenerationSource(
+            service="projects/p/locations/r/services/s",
+            transport=httpx.MockTransport(handler),
+            credentials_factory=lambda: FakeCredentials(),
+        )
+
+
+@pytest.fixture(autouse=True)
+def _views_stubbed(monkeypatch: pytest.MonkeyPatch) -> None:
+    """The releases hold no view parts, and the provider reads only their manifests."""
+    monkeypatch.setattr(service_module, "build_release_views", lambda _loaded, **_: object())
+    monkeypatch.setattr(
+        service_module,
+        "origin_view_build",
+        lambda _loaded: ViewBuild(build=object, arguments={}, key=None),
+    )
+
+
+def _recheck(service: ReleaseService, clock: _Clock) -> None:
+    clock.now += _RECHECK
+    service.snapshot()
+    service.close()
+
+
+@pytest.mark.unbound_release
+@pytest.mark.parametrize("follows", [True, False], ids=["follows-release", "polls"])
+def test_a_release_swap_moves_the_stamp_and_clears_caches_without_an_admin_read(
+    tmp_path: Path, follows: bool
+) -> None:
+    root = (tmp_path / "releases").as_uri()
+    first = build_test_release(root, tables=sample_tables(), dc_serving_revision="rev-a")
+    release_clock = _Clock()
+    releases = ReleaseService(
+        uri=root, local_dir=tmp_path / "local", recheck_seconds=_RECHECK, clock=release_clock
+    )
+    mixer = _Mixer("rev-a")
+    clock = _Clock()
+    generation = GraphGeneration(
+        source=mixer.source(),
+        catalogue=FakeCatalogueBuilds("build-a"),
+        release=ServedRevisions(releases) if follows else None,
+        clock=clock,
+    )
+    generation.refresh_now()
+    cleared: list[str] = []
+    generation.register("cache", stats=dict, clear=lambda: cleared.append("cache"))
+    assert generation.stamp().key == "rev-a@build-a"
+    assert mixer.reads == 1
+
+    # Past the poll interval and the staleness rule, with no release swap.
+    clock.now += 600.0
+    stamp = generation.stamp()
+    asyncio.run(generation.refresh_if_stale(timeout_s=5.0))
+    if not follows:
+        assert stamp.token is None
+        assert mixer.reads >= 2
+        return
+    assert stamp.key == "rev-a@build-a"
+    assert mixer.reads == 1
+
+    # The mixer redeploys and the release job publishes a release for its revision.
+    mixer.revision = "rev-b"
+    second = build_test_release(root, tables=sample_tables(), dc_serving_revision="rev-b")
+    clock.now += 600.0
+    assert generation.stamp().key == "rev-a@build-a"
+    assert cleared == []
+    _recheck(releases, release_clock)
+
+    served = releases.snapshot()
+    assert served.release_id == second.release_id
+    assert generation.stamp().key == "rev-b@build-a"
+    assert cleared == ["cache"]
+    with bound_release(served):
+        assert generation.stamp().token == "rev-b"
+    assert mixer.reads == 1
+    assert generation.mixer_token() is None
+    assert first.release_id != second.release_id
+
+    # A swap to a release at the same revision clears nothing.
+    build_test_release(
+        root,
+        tables=sample_tables(),
+        dc_serving_revision="rev-b",
+        import_execution_id="other-import",
+    )
+    _recheck(releases, release_clock)
+    assert cleared == ["cache"]
+
+    generation.close()
+    build_test_release(root, tables=sample_tables(), dc_serving_revision="rev-c")
+    _recheck(releases, release_clock)
+    assert cleared == ["cache"]
+
+
+@pytest.mark.unbound_release
+def test_the_setting_alone_decides_whether_the_token_follows_the_release(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    monkeypatch.setattr(config_module, "DFO_GRAPH_GENERATION", "rev-fixed")
+    monkeypatch.setattr(config_module, "DFO_GRAPH_GENERATION_SERVICE", "")
+    root = (tmp_path / "releases").as_uri()
+    build_test_release(root, tables=sample_tables(), dc_serving_revision="rev-a")
+    releases = ServedRevisions(ReleaseService(uri=root, local_dir=tmp_path / "local"))
+    catalogue = FakeCatalogueBuilds("build-a")
+
+    monkeypatch.setattr(config_module, "DFO_GRAPH_GENERATION_FOLLOWS_RELEASE", False)
+    polled = build_from_env(catalogue=catalogue, release=releases)
+    polled.refresh_now()
+    assert polled.stamp().token == "rev-fixed"
+
+    monkeypatch.setattr(config_module, "DFO_GRAPH_GENERATION_FOLLOWS_RELEASE", True)
+    followed = build_from_env(catalogue=catalogue, release=releases)
+    followed.refresh_now()
+    assert followed.stamp().token == "rev-a"
+    assert followed.mixer_token() == "rev-fixed"
+    with pytest.raises(ValueError, match="DFO_GRAPH_GENERATION_FOLLOWS_RELEASE"):
+        build_from_env(catalogue=catalogue)

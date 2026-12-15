@@ -122,7 +122,11 @@ from dfo_apis.graph.schema.origin_usage import CatalogueGeneration
 from dfo_apis.graph.schema.un_terms import UnTermsReader
 from dfo_data_tools.datacommons.sdmx.client import SdmxClient
 from dfo_data_tools.indexes.binding.catalogue import bound_catalogue
-from dfo_data_tools.indexes.binding.release import bound_release, bound_served_release
+from dfo_data_tools.indexes.binding.release import (
+    ServedRevisions,
+    bound_release,
+    bound_served_release,
+)
 from dfo_data_tools.indexes.code_index.model.shared import get_index
 from dfo_data_tools.indexes.entity_resolution.resolver import (
     EntityResolver,
@@ -419,6 +423,7 @@ def graph_surface(
                     functools.partial(
                         acquire_shared_generation,
                         catalogue=catalogue,
+                        release=ServedRevisions(release),
                         expected_graph_base=graph_dcp_base_url,
                     )
                 )

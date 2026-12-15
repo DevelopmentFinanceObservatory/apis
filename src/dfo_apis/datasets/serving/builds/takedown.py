@@ -3,29 +3,48 @@ takedown`).
 
 `take_down` runs in three parts.
 
-1. The checks, which write nothing. It refuses (`TakedownRefused`) a `cv_` with no version
-   row, and a second run whose `replaced_by` differs from the one the stored withdrawal holds,
-   since withdrawal rows are kept for good and as written. It then reads the versions derived
-   from the `cv_`, recursively, and refuses a `replaced_by` with no version row, with a
-   withdrawal row, or among those versions, since each would send `next` to a `404` or a
-   `410`.
+1. The checks, which write nothing. It refuses (`TakedownRefused`) a `cv_` with neither a
+   version row nor a withdrawal row, and a second run whose `replaced_by` differs from the one
+   the stored withdrawal holds, since withdrawal rows are kept for good and as written. A
+   withdrawn `cv_` whose version row is gone has nothing left to walk, so the run goes
+   straight to the third part for it alone. Otherwise it reads the versions derived from the
+   `cv_`, recursively, and refuses a `replaced_by` with no version row, with a withdrawal row,
+   or among those versions, since each would send `next` to a `404` or a `410`.
 2. The walk, from the named `cv_` through every version whose `inputs` name a version the walk
    reached, recursively. Each version takes one transaction: it locks the version row `FOR
    UPDATE`, the lock publication takes `FOR SHARE` on the rows of a build's inputs
    (`v2_versions.lock_input_versions`), writes the version's `withdrawal` row (with
    `replaced_by` on the named version alone), marks stale every dataset whose `latest_version`
-   it is when the row is new, commits, and then reads the versions derived from it. A derived
-   publication that locked the row first commits before the read and is found, and one that
-   locks it later finds the withdrawal and is refused, so a derived version publishing at the
-   same moment ends withdrawn or unpublished. `latest_version` stays: route 8 builds a stale
+   it is when the row is new, ends the version's pending work, commits, and then reads the
+   versions derived from it. The pending work is every live `hold` row of a version with no
+   `kept_at`, so no keep of it finishes, and every live file job of the version, failed with
+   the `410` a build of it fails with (`jobs.fail_live_file_jobs`), so the `recover` task has
+   nothing to retry. A derived publication that locked the row first commits before the read
+   and is found, and one that locks it later finds the withdrawal and is refused, so a derived
+   version publishing at the same moment ends withdrawn or unpublished. `latest_version` stays: route 8 builds a stale
    dataset again, and a build of the same bytes is refused and clears the mark
    (`publication.publish_version`). Whether a version is kept or permanent plays no part. The walk visits versions
    withdrawn before too, so a run cut short is finished by the next.
-3. The objects. For every version the walk reached, each object under its `{cv}/` prefix and
-   each object its `files` names is deleted from the working and the pinned bucket. A delete
-   that fails is listed in `failed_deletes`, and a second run deletes what is left.
+3. The objects (`reconcile_withdrawn`). For every version the walk reached, each object under
+   its `{cv}/` prefix is deleted from the working and the pinned bucket. Every object a build
+   or a file job writes for a version is named under that prefix (`files.attempt_prefix`), and
+   a keep's pinned copy keeps its working name. A listing or delete that fails is listed in
+   `failed_deletes`, and a second run deletes what is left.
 
-A second takedown of the same `cv_` and `replaced_by` writes no row, marks nothing stale and deletes nothing.
+Every writer of a version's objects uploads before it records them, and records them in a
+transaction that takes the version's row lock and reads its withdrawal there
+(`v2_versions.lock_version`): publication, a keep (`keeping.keep`) and a file job
+(`later_files.record_later_file`). When the withdrawal commits first, the writer records
+nothing and its objects are under `{cv}/` for the third part to delete. When the writer commits
+first, the third part finds what it wrote. Only an upload or copy already in flight when the
+withdrawal commits can land after the third part lists the prefix, once per attempt, since each
+writer reads the withdrawal before it starts. `recover`
+runs `reconcile_withdrawn` over every withdrawn version in check mode and exits 1 naming each
+object it finds, and a rerun of `admin takedown` for that version deletes them, whether or not
+its version row is still there.
+
+A second takedown of the same `cv_` and `replaced_by` writes no row, marks nothing stale and
+deletes only what landed under the versions' prefixes since the first.
 Components and pages drawn on a withdrawn version, and cached copies at the edge, are outside
 this walk.
 """
@@ -34,11 +53,13 @@ from __future__ import annotations
 
 import logging
 import re
-from collections.abc import Mapping
+from collections.abc import Mapping, Sequence
 from dataclasses import dataclass, field
 
 from google.api_core.exceptions import GoogleAPICallError
 
+from dfo_apis.datasets.serving.builds.publication import job_withdrawal_problem
+from dfo_apis.datasets.serving.operations.jobs import fail_live_file_jobs
 from dfo_apis.stores.artifacts.named import NamedDeletes
 from dfo_apis.stores.artifacts.store import Tier
 from dfo_apis.stores.database import v2_versions
@@ -51,6 +72,17 @@ VERSION_ID = re.compile(r"cv_[0-9a-f]{32}")
 
 class TakedownRefused(ValueError):
     """The takedown checks refused the run before it wrote anything."""
+
+
+@dataclass
+class Reconciled:
+    """What `reconcile_withdrawn` found under withdrawn versions' `{cv}/` prefixes, each object
+    as `tier:name`: `found` every object listed, `deleted` those it deleted, and `failed` each
+    listing (`tier:{cv}/`) or delete that failed."""
+
+    found: list[str] = field(default_factory=list)
+    deleted: list[str] = field(default_factory=list)
+    failed: list[str] = field(default_factory=list)
 
 
 @dataclass
@@ -91,15 +123,21 @@ def take_down(
         raise ValueError("a version cannot replace itself")
     if not reason.strip() or not withdrawn_by.strip():
         raise ValueError("a takedown needs a reason and who took it down")
-    _check(store, version_id=version_id, replaced_by=replaced_by)
     outcome = Takedown(version_id=version_id)
-    files: dict[str, list[str]] = {}
+    if not _check(store, version_id=version_id, replaced_by=replaced_by):
+        reconciled = reconcile_withdrawn(store, buckets, delete=True, versions=[version_id])
+        outcome.already.append(version_id)
+        outcome.deleted = reconciled.deleted
+        outcome.failed_deletes = reconciled.failed
+        return outcome
+    reached = [version_id]
     queue = [version_id]
     seen = {version_id}
     while queue:
         current = queue.pop(0)
         with store.transaction() as tx:
-            version = v2_versions.lock_version(tx, current)
+            # The lock every writer that records the version's objects takes.
+            v2_versions.lock_version(tx, current)
             inserted = v2_versions.insert_withdrawal(
                 tx,
                 version_id=current,
@@ -112,32 +150,79 @@ def take_down(
                 outcome.stale += v2_versions.mark_stale_where_latest(tx, current)
             else:
                 outcome.already.append(current)
-        files[current] = [] if version is None else [f.object_name for f in version.files.values()]
+            v2_versions.release_unkept_holds(tx, current)
+            withdrawal = v2_versions.get_withdrawal(tx, current)
+            assert withdrawal is not None
+            fail_live_file_jobs(
+                tx,
+                version_id=current,
+                problem=job_withdrawal_problem(tx, withdrawal, subject=current),
+            )
         # Read after the commit, so a derived publication that locked the row first is found.
         with store.transaction() as tx:
             derived = v2_versions.derived_versions(tx, current)
         for child in derived:
             if child not in seen:
                 seen.add(child)
+                reached.append(child)
                 queue.append(child)
-    for withdrawn, recorded in files.items():
-        for tier, bucket in buckets.items():
-            _delete_objects(bucket, tier, version_id=withdrawn, recorded=recorded, into=outcome)
+    reconciled = reconcile_withdrawn(store, buckets, delete=True, versions=reached)
+    outcome.deleted = reconciled.deleted
+    outcome.failed_deletes = reconciled.failed
     return outcome
 
 
-def _check(store: DatasetStore, *, version_id: str, replaced_by: str | None) -> None:
+def reconcile_withdrawn(
+    store: DatasetStore,
+    buckets: Mapping[Tier, NamedDeletes],
+    *,
+    delete: bool,
+    versions: Sequence[str] | None = None,
+) -> Reconciled:
+    """List each object under the `{cv}/` prefix of every withdrawn version in each of
+    `buckets`, and delete it when `delete` is set. `versions` names the versions to look at,
+    every `cv_` with a withdrawal row when `None`. It reads no version row, so a version whose
+    row is gone is covered. A listing or delete that fails is logged and listed in `failed`.
+
+    `delete=False` is the `recover` task's check: the maintenance identity can list both buckets
+    and delete in neither, so it reports what a rerun of `admin takedown` deletes."""
+    if versions is None:
+        with store.transaction() as tx:
+            versions = v2_versions.withdrawn_version_ids(tx)
+    outcome = Reconciled()
+    for version_id in versions:
+        for tier, bucket in buckets.items():
+            prefix = f"{version_id}/"
+            try:
+                names = bucket.names(prefix)
+            except GoogleAPICallError:
+                logger.exception("listing %s objects of %s failed", tier.value, version_id)
+                outcome.failed.append(f"{tier.value}:{prefix}")
+                continue
+            for name in sorted(names):
+                outcome.found.append(f"{tier.value}:{name}")
+                if delete:
+                    _delete(bucket, tier, name, into=outcome)
+    return outcome
+
+
+def _check(store: DatasetStore, *, version_id: str, replaced_by: str | None) -> bool:
+    """Run the module docstring's first part, and return whether `version_id` has a version
+    row: `False` for a withdrawn version whose row is gone."""
     with store.transaction() as tx:
-        if v2_versions.get_version(tx, version_id) is None:
-            raise TakedownRefused(f"{version_id} has no version row")
+        row = v2_versions.get_version(tx, version_id)
         stored = v2_versions.get_withdrawal(tx, version_id)
+        if row is None and stored is None:
+            raise TakedownRefused(f"{version_id} has no version row and no withdrawal")
         if stored is not None and stored.replaced_by != replaced_by:
             raise TakedownRefused(
                 f"{version_id} was withdrawn with replaced_by={stored.replaced_by}, and a "
                 "withdrawal is kept as written"
             )
+        if row is None:
+            return False
         if replaced_by is None:
-            return
+            return True
         if v2_versions.get_version(tx, replaced_by) is None:
             raise TakedownRefused(f"replacement {replaced_by} has no version row")
         if v2_versions.get_withdrawal(tx, replaced_by) is not None:
@@ -153,24 +238,23 @@ def _check(store: DatasetStore, *, version_id: str, replaced_by: str | None) -> 
                 if child not in seen:
                     seen.add(child)
                     queue.append(child)
+    return True
 
 
-def _delete_objects(
-    bucket: NamedDeletes, tier: Tier, *, version_id: str, recorded: list[str], into: Takedown
-) -> None:
+def _delete(bucket: NamedDeletes, tier: Tier, name: str, *, into: Reconciled) -> None:
     try:
-        names = set(bucket.names(f"{version_id}/"))
+        if bucket.delete(name):
+            into.deleted.append(f"{tier.value}:{name}")
     except GoogleAPICallError:
-        logger.exception("listing %s objects of %s failed", tier.value, version_id)
-        into.failed_deletes.append(f"{tier.value}:{version_id}/")
-        names = set()
-    for name in sorted(names | set(recorded)):
-        try:
-            if bucket.delete(name):
-                into.deleted.append(f"{tier.value}:{name}")
-        except GoogleAPICallError:
-            logger.exception("deleting %s object %s failed", tier.value, name)
-            into.failed_deletes.append(f"{tier.value}:{name}")
+        logger.exception("deleting %s object %s failed", tier.value, name)
+        into.failed.append(f"{tier.value}:{name}")
 
 
-__all__ = ["VERSION_ID", "Takedown", "TakedownRefused", "take_down"]
+__all__ = [
+    "VERSION_ID",
+    "Reconciled",
+    "Takedown",
+    "TakedownRefused",
+    "reconcile_withdrawn",
+    "take_down",
+]

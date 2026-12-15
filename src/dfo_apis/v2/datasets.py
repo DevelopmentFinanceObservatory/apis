@@ -3,18 +3,22 @@
 
 - Route 6, `GET /v2/datasets/{id}`, serves the dataset in the `short` class: its `id`, `kind`,
   the canonical public definition of an identity version 2 dataset, its latest version as a
-  route 9 item, or `null` when it has none or the latest is withdrawn, `checked_at` once a
-  build confirmed it, and the link to its versions, with `Cache-Tag` naming the latest
-  version. A quarantined id answers `409 identity_quarantined`. The dataset is looked up
-  read-only (`known.known_definition`): a dataset known only through a definition row an
-  answer stored is served from that row while it hashes to the id, and the GET registers
-  nothing.
+  route 9 item, or `null` when it has none or the latest is withdrawn, the `sentence` of that
+  latest version's facts, `checked_at` once a build confirmed it, and the link to its
+  versions, with `Cache-Tag` naming the latest version. A quarantined id answers
+  `409 identity_quarantined`. The dataset is looked up read-only (`known.known_definition`):
+  a dataset known only through a definition row an answer stored is served from that row
+  while it hashes to the id, with `latest_version` `null`, and the GET registers nothing:
+  route 8 promotes it.
 - Route 8, `POST /v2/datasets/{id}/versions`, runs the request checks (`checks.json_body`), takes
   the body `{}`, and answers the stored latest version (`200`), a version built inside the wait
   (`201`) or the job (`202`), as `builds.request_version` decides. `format=` turns a `200` or
   `201` into a `303` to the data link. `Prefer: wait=N` waits up to N seconds (25 without it,
-  at most 60). A failed job answers its problem.
-- Route 9, `GET /v2/datasets/{id}/versions`, lists versions newest first in the `short` class:
+  at most 60). A failed job answers its problem. Before any of that past the dataset id and
+  the caller, it takes a token of the caller's per-minute `build` rate (`rates.CallerRates`) or
+  answers `429 rate_limited` with `Retry-After`.
+- Route 9, `GET /v2/datasets/{id}/versions`, lists versions newest first in the `short` class,
+  an empty page for a dataset known only by its definition row:
   `since=` lists later ones, `version=` that one, paged by `page_size` and `page_token`. A
   token is bound to the dataset and the `since` that issued it. A withdrawn or replaced version
   is left out, and `version=` of one answers `404 not_found`, since nothing more is published
@@ -25,32 +29,46 @@
 - Route 11, `GET /v2/datasets/{id}/versions/{cv}/data`, answers a stored file by `302` to a
   storage URL signed for 5 minutes (`no-store`), and `format=json` by a page of rows read from
   the row groups of the stored Parquet that hold them (`page_rows`), in the `short` class, with
-  a `page_token` bound to the version. A Parquet object the bucket no longer has answers
-  `410 version_expired` with the rebuild request, and a page past the instance's open page
-  reads (`runtime.PageReads`) `503 capacity_exhausted`. A file is signed under the name
-  `{cv}.{extension}`, `.zip` for the bundle. An xlsx or bundle the version has not stored
-  answers `503 service_unavailable` with cause `file_pending` and the `Retry-After` its live
-  file job gives (`jobs.ready_in`). The route makes sure that job exists: when the version has
-  none, or its newest failed with action `retry`, it inserts one through the join index and
-  dispatches it. A file whose newest job failed with any other problem answers that problem,
-  such as `422 too_many_rows` for an xlsx of too many rows. A bundle of a version with a source
-  on the licence deny-list answers `403 licence_not_redistributable` first. It takes `GET`
-  alone, so a `POST` answers `405` with `Allow: GET`.
+  a `page_token` bound to the version. A recorded object the bucket no longer has answers
+  `410 version_expired` with the rebuild request before any URL is signed, and a page past the
+  instance's open page reads (`runtime.PageReads`) `503 capacity_exhausted`. A file is signed
+  under the name `{cv}.{extension}`, `.zip` for the bundle. An xlsx or bundle the version has
+  not stored is read from its newest file job, and the route writes nothing: publication and
+  the `recover` task own every file job (`dispatch.recover_jobs`). A live job answers `503
+  service_unavailable` with cause `file_pending` and the `Retry-After` the job gives
+  (`jobs.ready_in`). No job answers the same with the `Retry-After` of the `recover` period
+  (`dispatch.RECOVER_PERIOD`), and a failed job `recover` starts again or replaces answers it
+  with the wait until `recover` may (`jobs.file_restart_at`) plus that period: a job that
+  failed with action `retry` at the attempt cap waits `jobs.FILE_RESTART_BACKOFF`. A file whose
+  newest job failed for good answers that job's problem, such as `422
+  too_many_rows` for an xlsx of too many rows. A bundle of a version with a source on the
+  licence deny-list answers `403 licence_not_redistributable` first. It takes `GET` alone, so
+  a `POST` answers `405` with `Allow: GET`.
 
-Routes 10 and 11 answer a withdrawn, replaced or expired version with its `410`
-(`versions.available_version`). A token of another query answers `400 request_invalid`. An
-old id the id map has answers `308` to the same path on its identity version 2 dataset, with
-the query kept (`known.DatasetMoved`), whatever its spelling, an `ops_` id included, since
-every route reads the map before the `spec_` spelling check. Any other dataset id outside the
-`spec_` grammar answers `404 not_found`.
+Routes 6 and 9 look the dataset id up read-only (`known.known_definition`), and route 8
+promotes a dataset known only by its definition row (`builds.stored_dataset`). Routes 10 and 11
+read the version by its own row (`known.resolve_version`) and answer a withdrawn, replaced or
+expired version with its `410`. A token of another query answers `400 request_invalid`.
+
+An old id the id map has moves. On routes 6, 8 and 9 it answers `308` to the same path on its
+identity version 2 dataset, with the query kept (`known.DatasetMoved`). On routes 10 and 11 a
+version with a row under the path's dataset is served there, moved dataset or not; a `cv_` the
+map has as `pinned_cv` answers `308` to the kept version under its own dataset; any other
+version of a moved dataset answers `404 not_found` with `next` naming the new dataset. An `ops_`
+id is an old id alone: mapped, it answers `308` on routes 6, 8 and 9 as above, a `cv_` under
+it answers as under any moved dataset, and an `ocv_` under it answers `308` to the new dataset
+alone. A dataset id outside the `spec_` grammar, or an
+`ops_` id the map does not have, answers `404 not_found` on every route.
 """
 
 from __future__ import annotations
 
 import asyncio
+import contextlib
 import json
+import math
 import re
-from datetime import datetime
+from datetime import datetime, timedelta
 from typing import Annotated, Any, BinaryIO, Literal
 
 import pyarrow.parquet as pq
@@ -58,15 +76,8 @@ from fastapi import APIRouter, Depends, Query, Request, Response
 
 from dfo_apis.datasets.doors.computed.export_files import restricted_sources
 from dfo_apis.datasets.serving.builds.keeping import file_location
-from dfo_apis.datasets.serving.operations.dispatch import (
-    claim_and_dispatch_job,
-    dispatch_job_if_due,
-)
-from dfo_apis.datasets.serving.operations.jobs import (
-    FILE_KINDS,
-    insert_file_job,
-    ready_in,
-)
+from dfo_apis.datasets.serving.operations.dispatch import RECOVER_PERIOD
+from dfo_apis.datasets.serving.operations.jobs import FILE_KINDS, file_restart_at, ready_in
 from dfo_apis.stores.artifacts.named import ObjectMissing
 from dfo_apis.stores.database import v2_versions
 from dfo_apis.stores.database.store import Transaction
@@ -88,13 +99,14 @@ from dfo_apis.v2.known import (
     DefinitionQuarantined,
     KnownDefinition,
     check_moved,
-    known_dataset,
     known_definition,
+    moved_derived_version,
+    resolve_version,
 )
 from dfo_apis.v2.problems import ProblemError
+from dfo_apis.v2.rates import RateClass
 from dfo_apis.v2.runtime import DatasetsRuntime, RuntimeCell
 from dfo_apis.v2.versions import (
-    available_version,
     data_href,
     decode_page_token,
     encode_page_token,
@@ -116,6 +128,8 @@ PAGE_SIZE_MAX = 500
 PAGE_READS_RETRY_AFTER_SECONDS = 1
 
 _SPEC_ID = r"^spec_[0-9a-f]{32}$"
+_OPS_ID = r"^ops_[0-9a-f]{32}$"
+_DERIVED_VERSION_ID = r"^ocv_[0-9a-f]{32}$"
 _VERSION_ID = r"^cv_[0-9a-f]{32}$"
 _EXTENSIONS = {"csv": "csv", "parquet": "parquet", "xlsx": "xlsx", "bundle": "zip"}
 _MEDIA_TYPES = {
@@ -133,17 +147,33 @@ def _dumps(body: object) -> bytes:
     return json.dumps(body, ensure_ascii=False, separators=(",", ":"), default=str).encode()
 
 
-def _check_dataset_id(tx: Transaction, dataset_id: str) -> None:
-    """The id map first, so a mapped old id answers `308` whatever its spelling, then the
-    `spec_` spelling.
+def _check_dataset_id(
+    runtime: DatasetsRuntime, dataset_id: str, *, version_id: str | None = None
+) -> None:
+    """Pass a `spec_` id, and a `cv_` (`version_id`) under an `ops_` id, which
+    `known.resolve_version` answers as under any dataset id: a `308` for a `pinned_cv` the id
+    map has, and `404 not_found` with `next` naming the dataset a mapped `ops_` moved to. An
+    `ops_` id the id map has moves: a dataset route answers `308` to the same path on its new
+    id, and an `ocv_` of it `308` to the new dataset alone.
 
     Raises:
-        DatasetMoved: the id map has `dataset_id`.
-        ProblemError: `not_found` for an id outside the `spec_` grammar.
+        DatasetMoved: a mapped `ops_` id on a dataset route.
+        Relocated: an `ocv_` under a mapped `ops_` id.
+        ProblemError: `404 not_found` for any other id.
     """
-    check_moved(tx, dataset_id)
-    if not re.fullmatch(_SPEC_ID, dataset_id):
+    if re.fullmatch(_SPEC_ID, dataset_id):
+        return
+    if not re.fullmatch(_OPS_ID, dataset_id):
         raise ProblemError("not_found", detail=f"No dataset {dataset_id}.")
+    if version_id is not None and re.fullmatch(_VERSION_ID, version_id):
+        return
+    if version_id is None or re.fullmatch(_DERIVED_VERSION_ID, version_id):
+        with runtime.store.transaction() as tx:
+            if version_id is None:
+                check_moved(tx, dataset_id)
+            elif (moved := moved_derived_version(tx, dataset_id)) is not None:
+                raise moved
+    raise ProblemError("not_found", detail=f"No dataset {dataset_id}.")
 
 
 def _check_version_id(dataset_id: str, version_id: str) -> None:
@@ -196,16 +226,9 @@ def datasets_router(
     @router.get("/v2/datasets/{dataset_id}")
     def get_dataset(dataset_id: str, request: Request) -> Response:
         runtime = cell.get()
+        _check_dataset_id(runtime, dataset_id)
         with runtime.store.transaction() as tx:
-            # The id map first, so a mapped old id answers 308 whatever its spelling.
-            try:
-                known = known_definition(tx, dataset_id)
-            except DefinitionQuarantined:
-                raise quarantined(dataset_id) from None
-            except ProblemError:
-                _check_dataset_id(tx, dataset_id)
-                raise
-            body = dataset_body(tx, known)
+            body = dataset_body(tx, served_definition(tx, dataset_id))
         response = cached_response(request, _dumps(body), CacheClass.SHORT)
         if body["latest_version"] is not None:
             response.headers["Cache-Tag"] = body["latest_version"]["version"]
@@ -229,9 +252,9 @@ def datasets_router(
                 detail="A version request sends the body {}. Its options are query parameters.",
                 pointer="",
             )
-        with runtime.store.transaction() as tx:
-            _check_dataset_id(tx, dataset_id)
+        _check_dataset_id(runtime, dataset_id)
         caller = v2_caller(request, principals=runtime.principals, caller=runtime.settings.caller)
+        runtime.rates.admit(caller, RateClass.BUILD)
         # Read before the request, so a malformed wait starts no build.
         wait = prefer_wait(request, default=DEFAULT_WAIT_SECONDS)
         outcome = await request_version(
@@ -286,8 +309,7 @@ def datasets_router(
         page_token: Annotated[str | None, Query()] = None,
     ) -> Response:
         runtime = cell.get()
-        with runtime.store.transaction() as tx:
-            _check_dataset_id(tx, dataset_id)
+        _check_dataset_id(runtime, dataset_id)
         after: VersionCursor | None = None
         if page_token is not None:
             decoded = decode_page_token(page_token)
@@ -302,7 +324,10 @@ def datasets_router(
             except (KeyError, TypeError, ValueError):
                 raise _token_invalid() from None
         with runtime.store.transaction() as tx:
-            known_dataset(tx, dataset_id)
+            # A dataset known only by its definition row has no version row, so its page
+            # is empty. A quarantined dataset lists the versions it has.
+            with contextlib.suppress(DefinitionQuarantined):
+                known_definition(tx, dataset_id)
             if version is not None:
                 one = v2_versions.get_version(tx, version)
                 if (
@@ -347,10 +372,10 @@ def datasets_router(
         page_token: Annotated[str | None, Query()] = None,
     ) -> Response:
         runtime = cell.get()
+        _check_dataset_id(runtime, dataset_id, version_id=version_id)
+        _check_version_id(dataset_id, version_id)
         with runtime.store.transaction() as tx:
-            _check_dataset_id(tx, dataset_id)
-            _check_version_id(dataset_id, version_id)
-            found = available_version(tx, dataset_id=dataset_id, version_id=version_id)
+            found = resolve_version(tx, dataset_id=dataset_id, version_id=version_id)
         offset = 0 if page_token is None else series_offset(page_token, found)
         body = stored_facts(found, series_from=offset)
         response = cached_response(request, _dumps(body), CacheClass.STORED)
@@ -367,10 +392,10 @@ def datasets_router(
         page_token: Annotated[str | None, Query()] = None,
     ) -> Response:
         runtime = cell.get()
+        _check_dataset_id(runtime, dataset_id, version_id=version_id)
+        _check_version_id(dataset_id, version_id)
         with runtime.store.transaction() as tx:
-            _check_dataset_id(tx, dataset_id)
-            _check_version_id(dataset_id, version_id)
-            found = available_version(tx, dataset_id=dataset_id, version_id=version_id)
+            found = resolve_version(tx, dataset_id=dataset_id, version_id=version_id)
             if format == "bundle":
                 _check_licences(tx, found)
         if format == "json":
@@ -379,13 +404,16 @@ def datasets_router(
         if recorded is None:
             raise _unwritten(runtime, found, format)
         tier, object_name = file_location(found, format)
-        url = runtime.files.signed_url(
-            tier,
-            object_name,
-            sha256=recorded.sha256,
-            content_type=_MEDIA_TYPES[format],
-            filename=f"{version_id}.{_EXTENSIONS[format]}",
-        )
+        try:
+            url = runtime.files.signed_url(
+                tier,
+                object_name,
+                sha256=recorded.sha256,
+                content_type=_MEDIA_TYPES[format],
+                filename=f"{version_id}.{_EXTENSIONS[format]}",
+            )
+        except ObjectMissing:
+            raise _expired(found, what=f"{format} file") from None
         return Response(
             status_code=302,
             headers={"Location": url, "Cache-Control": CacheClass.NO_STORE.cache_control},
@@ -394,9 +422,25 @@ def datasets_router(
     return router
 
 
+def served_definition(tx: Transaction, dataset_id: str) -> KnownDefinition:
+    """The dataset `dataset_id` as route 6 serves it (`known.known_definition`).
+
+    Raises:
+        ProblemError: `409 identity_quarantined` for a quarantined id, and `dataset_unknown`
+            for one neither the registry nor a definition row records.
+        DatasetMoved: the id map has `dataset_id`.
+    """
+    try:
+        return known_definition(tx, dataset_id)
+    except DefinitionQuarantined:
+        raise quarantined(dataset_id) from None
+
+
 def dataset_body(tx: Transaction, known: KnownDefinition) -> dict[str, Any]:
     """Route 6's body for `known`. Only an identity version 2 dataset has a `definition`: a
-    version 1 definition has no public form in the contract's schema."""
+    version 1 definition has no public form in the contract's schema. A dataset known only by
+    its definition row has no dataset row, so no latest version. `sentence` is the latest
+    version's, and is left out while the dataset has none."""
     dataset_id = known.dataset.id
     body: dict[str, Any] = {"id": dataset_id}
     definition: dict[str, Any] | None = None
@@ -406,14 +450,17 @@ def dataset_body(tx: Transaction, known: KnownDefinition) -> dict[str, Any]:
         definition = json.loads(known.stored.identity_bytes)
     derived = definition is not None and ("inputs" in definition or "steps" in definition)
     body["kind"] = "derived" if derived else "base"
-    if definition is not None:
-        body["definition"] = definition
     dataset = v2_versions.get_dataset(tx, dataset_id)
     latest = None
     if dataset is not None and dataset.latest_version is not None:
         latest = v2_versions.get_version(tx, dataset.latest_version)
         if latest is not None and v2_versions.get_withdrawal(tx, latest.version_id) is not None:
             latest = None
+    sentence = None if latest is None else latest.facts.get("sentence")
+    if isinstance(sentence, str):
+        body["sentence"] = sentence
+    if definition is not None:
+        body["definition"] = definition
     body["latest_version"] = None if latest is None else version_ref(latest)
     if dataset is not None and dataset.checked_at is not None:
         body["checked_at"] = wire_time(dataset.checked_at)
@@ -444,31 +491,26 @@ def _check_licences(tx: Transaction, version: Version) -> None:
 
 
 def _unwritten(runtime: DatasetsRuntime, version: Version, file_format: FileFormat) -> ProblemError:
-    """The problem of a file `version` has not stored. A prepared file (`FILE_KINDS`) whose
-    newest job failed with a problem the caller cannot retry answers that problem. Otherwise
-    the file has a live job, this call's when there was none or the newest failed with action
-    `retry` (`jobs.insert_file_job`, then dispatched), and the answer is `503
-    service_unavailable` with cause `file_pending` and that job's wait (`jobs.ready_in`)."""
+    """The problem of a file `version` has not stored, read from the newest file job of a
+    prepared file (`FILE_KINDS`) and writing nothing. A live job answers `503
+    service_unavailable` with cause `file_pending` and its wait (`jobs.ready_in`). No job
+    answers the same with the `recover` period. A failed job that `recover` starts again or
+    replaces answers it with the wait until `recover` may (`jobs.file_restart_at`) plus the
+    period, so the caller asks again once the file can be ready. A job that failed for good
+    answers its problem."""
     if file_format not in FILE_KINDS:
         return _file_pending(version, file_format, FILE_PENDING_RETRY_AFTER_SECONDS)
     with runtime.store.transaction() as tx:
         newest = later_files(tx, version).get(file_format)
-        if newest is not None and newest.status == "failed":
-            if (newest.problem or {}).get("action") != "retry":
-                return stored_problem(newest.problem)
-            newest = None
-        if newest is None:
-            newest = insert_file_job(
-                tx, dataset=version.dataset_id, version_id=version.version_id, kind=file_format
-            )
-    if newest is None:
-        return _file_pending(version, file_format, FILE_PENDING_RETRY_AFTER_SECONDS)
-    live = claim_and_dispatch_job(
-        dispatch_job_if_due(newest, job_store=runtime.job_store, task_client=runtime.task_client),
-        job_store=runtime.job_store,
-        task_client=runtime.task_client,
-    )
-    return _file_pending(version, file_format, ready_in(live))
+    if newest is not None and newest.status in ("queued", "running"):
+        return _file_pending(version, file_format, ready_in(newest))
+    wait = RECOVER_PERIOD
+    if newest is not None and newest.status == "failed":
+        restart_at = file_restart_at(newest)
+        if restart_at is None:
+            return stored_problem(newest.problem)
+        wait += max(restart_at - newest.read_at, timedelta(0))
+    return _file_pending(version, file_format, math.ceil(wait.total_seconds()))
 
 
 def _file_pending(version: Version, file_format: str, retry_after: int) -> ProblemError:
@@ -477,6 +519,17 @@ def _file_pending(version: Version, file_format: str, retry_after: int) -> Probl
         detail=f"The {file_format} file of {version.version_id} is not written yet.",
         cause="file_pending",
         retry_after=retry_after,
+    )
+
+
+def _expired(version: Version, *, what: str) -> ProblemError:
+    """`410 version_expired` with the rebuild request, for a recorded object of `version` the
+    bucket no longer has. `what` names the object, as "rows"."""
+    return ProblemError(
+        "version_expired",
+        detail=f"Storage no longer holds the {what} of {version.version_id}. Rebuild the "
+        "version to read it again.",
+        next_requests=[rebuild_request(version.dataset_id, version.version_id)],
     )
 
 
@@ -556,12 +609,7 @@ def _json_rows(
             with runtime.files.open(tier, object_name) as source:
                 rows, total = page_rows(source, offset=offset, page_size=page_size)
     except ObjectMissing:
-        raise ProblemError(
-            "version_expired",
-            detail=f"The rows of {version.version_id} are no longer stored. Rebuild it to "
-            "read them again.",
-            next_requests=[rebuild_request(version.dataset_id, version.version_id)],
-        ) from None
+        raise _expired(version, what="rows") from None
     page: dict[str, Any] = {"items": rows}
     if offset + page_size < total:
         page["next_page_token"] = encode_page_token(
@@ -572,4 +620,11 @@ def _json_rows(
     return response
 
 
-__all__ = ["DEFAULT_WAIT_SECONDS", "PAGE_SIZE_MAX", "dataset_body", "datasets_router", "page_rows"]
+__all__ = [
+    "DEFAULT_WAIT_SECONDS",
+    "PAGE_SIZE_MAX",
+    "dataset_body",
+    "datasets_router",
+    "page_rows",
+    "served_definition",
+]

@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import gzip
 import threading
-from contextlib import contextmanager
+from contextlib import contextmanager, nullcontext
 from unittest.mock import AsyncMock
 
 import pytest
@@ -13,7 +13,11 @@ from fastapi.testclient import TestClient
 import dfo_apis.app as api
 from dfo_apis.graph import app as surface
 from dfo_apis.graph.doors import release_documents as documents
-from dfo_data_tools.indexes.binding.release import current_release
+from dfo_data_tools.indexes.binding.release import (
+    ServedRevisions,
+    bound_release,
+    current_release,
+)
 from dfo_data_tools.indexes.origin_catalogue.serving.service import CatalogueService
 from dfo_data_tools.platform.generation.provider import GraphGeneration
 from dfo_data_tools.platform.generation.source import GenerationReadResult
@@ -69,8 +73,20 @@ def test_cold_start_only_for_absent_or_mismatched_pairs(release, monkeypatch, sc
         assert deps.un_terms.served is None
 
 
-@pytest.mark.parametrize("scenario", ["published", "missing", "catalogue-moved"])
-def test_swap_stages_before_drain_and_checks_recent_mixer(release, tmp_path, monkeypatch, scenario):
+@pytest.mark.parametrize(
+    ("scenario", "follows"),
+    [
+        ("published", False),
+        ("missing", False),
+        ("catalogue-moved", False),
+        ("published", True),
+    ],
+)
+def test_swap_stages_before_drain_and_checks_recent_mixer(
+    release, tmp_path, monkeypatch, scenario, follows
+):
+    """With the token following the release, the mixer check reads the forced poll, and the
+    swap's cache clear runs before the new release's documents are seeded."""
     root, _, reader = release
     uri = (tmp_path / "catalogue").as_uri()
     catalogue = CatalogueService(artifact_uri=uri, recheck_seconds=0)
@@ -95,12 +111,17 @@ def test_swap_stages_before_drain_and_checks_recent_mixer(release, tmp_path, mon
             assert not guarded.is_set()
             return GenerationReadResult(token=token)
 
-    generation = GraphGeneration(source=Source(), catalogue=catalogue, clock=lambda: now)
-    generation.refresh_now()
     build_view_release(root, dc_serving_revision=token)
     releases = ReleaseService(
         uri=root, local_dir=tmp_path / "local", recheck_seconds=10, clock=lambda: now
     )
+    generation = GraphGeneration(
+        source=Source(),
+        catalogue=catalogue,
+        release=ServedRevisions(releases) if follows else None,
+        clock=lambda: now,
+    )
+    generation.refresh_now()
     old = releases.snapshot()
     documents.prepare(root, old.loaded)()
     releases.register_swap_guard(guard)
@@ -142,7 +163,8 @@ def test_swap_stages_before_drain_and_checks_recent_mixer(release, tmp_path, mon
             resume.set()
             releases.close()
         assert entered.is_set()
-        assert generation.stamp().token == token
+        with bound_release(releases.snapshot()) if follows else nullcontext():
+            assert generation.stamp().token == token
         deps = getattr(app.state, surface.GRAPH_DEPS_SLOT.name)
         if scenario == "catalogue-moved":
             assert releases.snapshot() is old

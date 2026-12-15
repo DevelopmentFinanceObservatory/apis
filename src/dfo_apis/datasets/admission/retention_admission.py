@@ -4,8 +4,8 @@ Every new pinned copy a caller asks for spends here, over a claim (`allowance.Co
 module has the state table): `copy_to_pinned` for the pin door's named artefact and each frame
 and derived root a share's create, replace or snapshot conversion pins
 (`dfo_apis.presentation.frames.frame_store.LiveFrameStore.pin`), each under a separate claim, and `PreparingCopy` for
-an export's file (`exports`), under the claim keyed by its export id. A keep of a v2 version spends the same units with no claim
-(`spend_keep_units`). The serving-frame copies a
+an export's file (`exports`), under the claim keyed by its export id. A keep of a v2 version spends the same units with no claim,
+in the transaction that writes its `hold` row (`spend_keep_units`). The serving-frame copies a
 pin makes (`doors.pin`) and the canonical frames `maintenance` renders again copy without it and spend
 nothing. A copy spends one unit of the day's pin budget (`AllowanceKind.pin_budget`,
 `DATASETS_PIN_DAILY_MAX`) and, for an open caller, one unit of the open callers' budget
@@ -96,6 +96,7 @@ from dfo_apis.stores.artifacts.store import (
 )
 from dfo_apis.stores.database.bounds import TransactionBounds
 from dfo_apis.stores.database.clock import Clock
+from dfo_apis.stores.database.store import Transaction
 from dfo_data_tools.platform.wire.caller import Caller
 from dfo_data_tools.platform.wire.problem import Refusal
 
@@ -480,24 +481,28 @@ def copy_to_pinned(
 
 
 def spend_keep_units(
-    allowances: SharedAllowanceLedger | None, *, caller: Caller | None, clock: Clock
+    allowances: SharedAllowanceLedger | None,
+    tx: Transaction,
+    *,
+    caller: Caller | None,
+    clock: Clock,
 ) -> Callable[[], None]:
     """Spend the units one new pinned copy takes for `caller`, as `copy_to_pinned` spends them,
-    for a keep of a v2 version whose files it copies (`keeping.keep`), and return the function
-    that gives them back. The units are spent together with no claim: a keep that stops before
-    its copy gives them back, and one whose copy stands or is left to `recover` keeps them.
-    `allowances=None` spends nothing, for an operator's run.
+    in `tx`, the transaction of a keep of a v2 version that writes its holder's `hold` row on an
+    unkept version (`keeping.keep`), and return the function that gives them back. The units
+    are spent together with no claim and commit with the `hold` row, so one keep per holder and
+    version pays. The keep gives them back when its copy later finds the version gone or
+    withdrawn. `allowances=None` spends nothing, for an operator's run.
 
     Raises:
         PinBudgetExhausted, OpenPinBudgetExhausted, AllowanceExhausted, PinUnitHeld: As
-            `copy_to_pinned`. Nothing is spent.
-        DatasetsStoreUnavailable: The units could not be spent.
+            `copy_to_pinned`. Raised out of `tx`, they roll its spends back.
     """
     if allowances is None:
         return lambda: None
     spends = _pin_spends(caller)
     try:
-        spent_at = allowances.spend_units(spends, clock=clock)
+        spent_at = allowances.spend_units_in(tx, spends, clock=clock)
     except AllowanceExhausted as exhausted:
         raise _spend_refusal(exhausted) from None
 
