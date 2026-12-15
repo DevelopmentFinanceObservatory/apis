@@ -1405,7 +1405,16 @@
       "name": "role",
       "in": "query",
       "required": true,
-      "description": "provider, recipient and place list the part's entity options, with coverage, no parent, and the edit that picks each. source, unit and method list the facet options on provenance, unit and measurement method. Any other value is the property id of one of the dataset's constraint slots, and its options carry rows, rows_exact and parent. A value the dataset does not take answers 400 request_invalid, and the detail lists the values it does. A derived dataset lists no options and answers 404 not_found. A dataset at either identity version, with or without party_totals, lists its options, and each edit names that dataset as its base.",
+      "description": "provider, recipient and place list the part's entity options, with coverage, no parent, and the edit that picks each. source, unit and method list the facet options on provenance, unit and measurement method. currency lists the currencies the dataset's unit conversion converts to, each with the years and base years it converts and the edits that state it at current and at constant prices. base_year, with currency, lists the base years a constant-price request in that currency converts at, each with the edit that states it. Any other value is the property id of one of the dataset's constraint slots, and its options carry rows, rows_exact and parent. A value the dataset does not take answers 400 request_invalid, and the detail lists the values it does. A derived dataset lists no options and answers 404 not_found. A dataset at either identity version, with or without party_totals, lists its options, and each edit names that dataset as its base.",
+      "schema": {
+       "type": "string"
+      }
+     },
+     {
+      "name": "currency",
+      "in": "query",
+      "required": false,
+      "description": "The ISO 4217 code of a currency role=currency lists, whose base years role=base_year lists. Required with role=base_year and refused with any other role, each 400 request_invalid, as is a currency the dataset does not convert to.",
       "schema": {
        "type": "string"
       }
@@ -8475,7 +8484,78 @@
      },
      "edit": {
       "$ref": "#/components/schemas/Edit",
-      "description": "The edit that picks this option on the dataset, ready to post to route 5. Absent when the option cannot be applied as an edit."
+      "description": "The edit that picks this option on the dataset, ready to post to route 5. Absent when the option cannot be applied as an edit. A base_year item's edit states constant prices in its currency at that base year."
+     },
+     "roles": {
+      "type": "array",
+      "items": {
+       "enum": [
+        "provider",
+        "recipient",
+        "place"
+       ]
+      },
+      "description": "On a currency item, the roles whose one bound entity has this currency as its national currency. Absent when none has."
+     },
+     "current": {
+      "$ref": "#/components/schemas/ConversionPrices",
+      "description": "On a currency item, its conversion at current prices. Absent when no year converts."
+     },
+     "constant": {
+      "$ref": "#/components/schemas/ConversionPrices",
+      "description": "On a currency item, its conversion at constant prices, with base_years and base_year. Absent when no year or no base year converts."
+     }
+    }
+   },
+   "ConversionPrices": {
+    "type": "object",
+    "additionalProperties": false,
+    "required": [
+     "coverage"
+    ],
+    "description": "One price basis a currency converts the dataset at, on a currency item of route 7, whose id is the currency's ISO 4217 code and label its plural noun, such as euros.",
+    "properties": {
+     "coverage": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+       "from",
+       "to"
+      ],
+      "description": "The first and last years a request at this price basis shows, the longest run of consecutive years the dataset serves that the conversion tables convert.",
+      "properties": {
+       "from": {
+        "type": "integer"
+       },
+       "to": {
+        "type": "integer"
+       }
+      }
+     },
+     "base_years": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+       "from",
+       "to"
+      ],
+      "description": "At constant prices, the first and last base years a request converts at. role=base_year with this currency lists each.",
+      "properties": {
+       "from": {
+        "type": "integer"
+       },
+       "to": {
+        "type": "integer"
+       }
+      }
+     },
+     "base_year": {
+      "type": "integer",
+      "description": "At constant prices, the base year a request that names none completes to, within base_years, and the one edit states."
+     },
+     "edit": {
+      "$ref": "#/components/schemas/Edit",
+      "description": "The edit that states this currency at this price basis (at constant prices, at base_year) as the dataset's unit, ready to post to route 5. Absent when route 5 refuses it, the unit the dataset already states included."
      }
     }
    },

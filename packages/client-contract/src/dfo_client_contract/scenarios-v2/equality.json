@@ -1,7 +1,7 @@
 {
  "approved_list_sha256": "f56ecbeaf17a4ea0473503c6c46c17e5a4af03078cc5586fc50dd7fab84071e2",
  "consumer": "contract",
- "contract_sha256": "7f819da9e4910a84b1ecdae94106d4ce6c7c2739b898ba86e07f40bf17816542",
+ "contract_sha256": "f4dac8a561679eb168b9ce2563f59b7955986de82ca6043aed870e61f9cf8e20",
  "differences": {
   "answer-candidates-choose-fetch.exchanges_0_response_json.json": [
    {
@@ -2233,68 +2233,68 @@
   {
    "blocked": "",
    "class": "R",
-   "comparator": "",
+   "comparator": "id",
    "map": "",
    "member": "ConversionCurrency.base_year_max",
    "read_by": "ai sdk-python website",
    "v1_paths": "parts[].spec.resolved.unit_conversion.currencies[].base_year_max",
-   "v2_home": "route 7 GET /v2/datasets/{id}/options role=unit: coverage",
-   "v2_path": ""
+   "v2_home": "route 7 GET /v2/datasets/{id}/options role=currency: constant.base_years.to; role=base_year&currency=<code>: the last item",
+   "v2_path": "route 7"
   },
   {
    "blocked": "",
    "class": "R",
-   "comparator": "",
+   "comparator": "id",
    "map": "",
    "member": "ConversionCurrency.base_year_min",
    "read_by": "ai sdk-python website",
    "v1_paths": "parts[].spec.resolved.unit_conversion.currencies[].base_year_min",
-   "v2_home": "route 7 GET /v2/datasets/{id}/options role=unit: coverage",
-   "v2_path": ""
+   "v2_home": "route 7 GET /v2/datasets/{id}/options role=currency: constant.base_years.from; role=base_year&currency=<code>: the first item",
+   "v2_path": "route 7"
   },
   {
    "blocked": "",
    "class": "R",
-   "comparator": "",
+   "comparator": "id",
    "map": "",
    "member": "ConversionCurrency.code",
    "read_by": "ai sdk-python sdk-typescript website",
    "v1_paths": "parts[].spec.resolved.unit_conversion.currencies[].code",
-   "v2_home": "route 7 GET /v2/datasets/{id}/options role=unit: id",
-   "v2_path": ""
+   "v2_home": "route 7 GET /v2/datasets/{id}/options role=currency: id",
+   "v2_path": "route 7"
   },
   {
    "blocked": "",
    "class": "R",
-   "comparator": "",
+   "comparator": "id",
    "map": "",
    "member": "ConversionCurrency.constant_years",
    "read_by": "ai sdk-python website",
    "v1_paths": "parts[].spec.resolved.unit_conversion.currencies[].constant_years",
-   "v2_home": "route 7 GET /v2/datasets/{id}/options role=unit: coverage",
-   "v2_path": ""
+   "v2_home": "route 7 GET /v2/datasets/{id}/options role=currency: constant.coverage",
+   "v2_path": "route 7"
   },
   {
    "blocked": "",
    "class": "R",
-   "comparator": "",
+   "comparator": "id",
    "map": "",
    "member": "ConversionCurrency.current_years",
    "read_by": "ai sdk-python website",
    "v1_paths": "parts[].spec.resolved.unit_conversion.currencies[].current_years",
-   "v2_home": "route 7 GET /v2/datasets/{id}/options role=unit: coverage",
-   "v2_path": ""
+   "v2_home": "route 7 GET /v2/datasets/{id}/options role=currency: current.coverage",
+   "v2_path": "route 7"
   },
   {
    "blocked": "",
    "class": "R",
-   "comparator": "",
+   "comparator": "id",
    "map": "",
    "member": "ConversionCurrency.noun",
    "read_by": "ai sdk-python website",
    "v1_paths": "parts[].spec.resolved.unit_conversion.currencies[].noun",
-   "v2_home": "route 7 GET /v2/datasets/{id}/options role=unit: label",
-   "v2_path": ""
+   "v2_home": "route 7 GET /v2/datasets/{id}/options role=currency: label",
+   "v2_path": "route 7"
   },
   {
    "blocked": "",
@@ -5005,13 +5005,13 @@
   {
    "blocked": "",
    "class": "R",
-   "comparator": "",
+   "comparator": "id",
    "map": "",
    "member": "ResolvedSpec.unit_conversion",
    "read_by": "ai sdk-python website",
    "v1_paths": "parts[].spec.resolved.unit_conversion",
-   "v2_home": "route 7 GET /v2/datasets/{id}/options role=unit",
-   "v2_path": ""
+   "v2_home": "route 7 GET /v2/datasets/{id}/options role=currency and role=base_year&currency=<code>",
+   "v2_path": "route 7"
   },
   {
    "blocked": "",
@@ -6061,35 +6061,35 @@
   {
    "blocked": "",
    "class": "R",
-   "comparator": "",
+   "comparator": "id",
    "map": "",
    "member": "UnitConversion.currencies",
    "read_by": "ai sdk-python website",
    "v1_paths": "parts[].spec.resolved.unit_conversion.currencies",
-   "v2_home": "route 7 GET /v2/datasets/{id}/options role=unit",
-   "v2_path": ""
+   "v2_home": "route 7 GET /v2/datasets/{id}/options role=currency: items",
+   "v2_path": "route 7"
   },
   {
    "blocked": "",
    "class": "R",
-   "comparator": "",
+   "comparator": "id",
    "map": "",
    "member": "UnitConversion.default_base_year",
    "read_by": "ai sdk-python website",
    "v1_paths": "parts[].spec.resolved.unit_conversion.default_base_year",
-   "v2_home": "route 7 GET /v2/datasets/{id}/options role=unit",
-   "v2_path": ""
+   "v2_home": "route 7 GET /v2/datasets/{id}/options role=currency: constant.base_year (the default within the currency's base years)",
+   "v2_path": "route 7"
   },
   {
    "blocked": "",
    "class": "R",
-   "comparator": "",
+   "comparator": "id",
    "map": "",
    "member": "UnitConversion.role_currencies",
    "read_by": "ai website",
    "v1_paths": "parts[].spec.resolved.unit_conversion.role_currencies",
-   "v2_home": "route 7 GET /v2/datasets/{id}/options role=unit",
-   "v2_path": ""
+   "v2_home": "route 7 GET /v2/datasets/{id}/options role=currency: roles",
+   "v2_path": "route 7"
   },
   {
    "blocked": "",

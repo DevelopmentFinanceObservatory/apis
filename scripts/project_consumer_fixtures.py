@@ -876,7 +876,9 @@ def contract_sha256() -> str:
 def route_7_outcome(pair: Pair) -> str:
     """Whether each option menu the v1 part prefetched lists the same option ids, in order,
     as route 7's page for that role, which is `role_items` over the part the definition
-    describes (the recorded definite part). Options with no node count on the v1 side."""
+    describes (the recorded definite part), and whether its unit conversion states what the
+    `currency` and `base_year` pages list (`_conversion_equal`). Options with no node count
+    on the v1 side."""
     from dfo_apis.stores.specs.definition import ENGINE_ROLES
     from dfo_apis.v2.options import FACET_ROLES, role_items
 
@@ -907,9 +909,58 @@ def route_7_outcome(pair: Pair) -> str:
             items = role_items(part, role, base_id=base_id or "", base=None)
             page = [item["id"] for item in items]
             outcomes.add("equal" if page == v1_ids else "different")
+        if conversion := resolved.get("unit_conversion"):
+            outcomes.add("equal" if _conversion_equal(part, conversion) else "different")
     if "different" in outcomes:
         return "different"
     return "equal" if outcomes else "not_evidenced"
+
+
+def _conversion_equal(part: Any, conversion: Mapping[str, Any]) -> bool:
+    """Whether route 7's `currency` page over `part` lists each currency of the v1 part's
+    `unit_conversion` in order, with its noun as label, its current and constant years as
+    coverage, its base years, the default base year within them, and the roles whose national
+    currency it is, and whether each currency's `base_year` page lists its base years."""
+    from dfo_apis.stores.specs.definition import ROLES
+    from dfo_apis.v2.options import role_items
+
+    def span(window: Mapping[str, Any] | None) -> dict[str, int] | None:
+        if not window:
+            return None
+        bounds = {"from": window.get("start_year"), "to": window.get("end_year")}
+        return {key: year for key, year in bounds.items() if year is not None}
+
+    roles: dict[str, list[str]] = {}
+    for role, code in (conversion.get("role_currencies") or {}).items():
+        roles.setdefault(code, []).append(ROLES[role])
+    default = conversion["default_base_year"]
+    items = role_items(part, "currency", base_id="", base=None)
+    currencies = conversion.get("currencies") or []
+    if [item["id"] for item in items] != [c["code"] for c in currencies]:
+        return False
+    for item, currency in zip(items, currencies, strict=True):
+        low, high = currency.get("base_year_min"), currency.get("base_year_max")
+        constant = None
+        if span(currency.get("constant_years")) and low is not None and high is not None:
+            constant = {
+                "coverage": span(currency.get("constant_years")),
+                "base_years": {"from": low, "to": high},
+                "base_year": min(max(default, low), high),
+            }
+        current = span(currency.get("current_years"))
+        stated = {
+            "label": currency.get("noun"),
+            "roles": sorted(roles.get(currency["code"], [])) or None,
+            "current": {"coverage": current} if current else None,
+            "constant": constant,
+        }
+        if {key: item.get(key) for key in stated} != stated:
+            return False
+        years = role_items(part, "base_year", base_id="", base=None, currency=currency["code"])
+        expected = [] if low is None or high is None else list(range(low, high + 1))
+        if [int(year["id"]) for year in years] != expected:
+            return False
+    return True
 
 
 def equality_counts(register: Sequence[Mapping[str, str]], pairs: Sequence[Pair]) -> dict[str, Any]:

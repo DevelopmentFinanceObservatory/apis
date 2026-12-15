@@ -21,6 +21,7 @@ from fastapi.testclient import TestClient
 
 import dfo_apis.v2.answer.described as described_module
 from dfo_apis.search.models.spec.coverage import CoverageBare
+from dfo_apis.search.models.spec.resolved_facts import ConversionCurrency, UnitConversion
 from dfo_apis.search.models.terms.grammar import TimeWindow
 from dfo_apis.stores.specs import runtime
 from dfo_apis.stores.specs.reader import StoredDefinition
@@ -33,6 +34,7 @@ from dfo_apis.v2.answer.route import AnswerCallers, AnswerServices
 from dfo_apis.v2.edits import edited_definition
 from dfo_apis.v2.limits.ledger import CountExhausted, Window
 from dfo_apis.v2.mount import RouteGroup, build_v2_app
+from dfo_apis.v2.options import currency_items
 from dfo_apis.v2.search import bound_search_deps
 from dfo_data_tools.platform.generation.fake import FakeGeneration
 from search.engine.app import search_documents
@@ -599,3 +601,156 @@ def test_an_item_with_no_edit_form_omits_the_member(rig: Rig):
         source = _page(_options(v2, ANY_DONOR_TO_GUATEMALA, "source"))
     assert slot and source
     assert all("edit" not in item for item in slot + source)
+
+
+_CONVERSION = UnitConversion(
+    currencies=[
+        ConversionCurrency(
+            code="EUR",
+            noun="euros",
+            current_years=TimeWindow(start_year=2015, end_year=2022),
+            constant_years=TimeWindow(start_year=2016, end_year=2022),
+            base_year_min=2019,
+            base_year_max=2021,
+        ),
+        ConversionCurrency(
+            code="GTQ",
+            noun="Guatemalan quetzales",
+            current_years=TimeWindow(start_year=2015, end_year=2022),
+            constant_years=None,
+            base_year_min=None,
+            base_year_max=None,
+        ),
+    ],
+    default_base_year=2022,
+    role_currencies={"destination": "GTQ"},
+)
+
+
+@pytest.fixture
+def converting(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Describes state `_CONVERSION` as their part's unit conversion. The fixture binds no
+    conversion tables, so its describes state none."""
+    counted = described_module.describe_resolution
+
+    async def converted(definition, *, context, option_coverage=False, answer=False, budget=None):
+        resolution = await counted(
+            definition,
+            context=context,
+            option_coverage=option_coverage,
+            answer=answer,
+            budget=budget,
+        )
+        (part,) = resolution.parts
+        resolved = part.spec.resolved.model_copy(update={"unit_conversion": _CONVERSION})
+        spec = part.spec.model_copy(update={"resolved": resolved})
+        return resolution.model_copy(update={"parts": [part.model_copy(update={"spec": spec})]})
+
+    monkeypatch.setattr(described_module, "describe_resolution", converted)
+
+
+def _applied_unit(stored: StoredDefinition, edit: dict[str, Any]) -> dict[str, Any]:
+    """The unit the definition route 5 stores for `edit` of `stored` states."""
+    assert list(_EDIT.iter_errors(edit)) == []
+    base = base_definition(stored)
+    assert base is not None
+    _, canonical = edited_definition(
+        base, edit, base_id=stored.spec_id, rules=runtime.runtime_rules()
+    )
+    return json.loads(canonical)["unit"]
+
+
+@pytest.mark.usefixtures("converting")
+def test_currencies_list_the_unit_conversion_with_the_edits_that_state_each(rig: Rig):
+    with rig.v2() as v2:
+        currencies = _page(_options(v2, GERMANY_TO_GUATEMALA, "currency"))
+    edits = [
+        (c["id"], prices, c[prices].pop("edit"))
+        for c in currencies
+        for prices in ("current", "constant")
+        if prices in c
+    ]
+    # The default base year, 2022, lies past EUR's base years and completes to the last.
+    assert currencies == [
+        {
+            "id": "EUR",
+            "label": "euros",
+            "current": {"coverage": {"from": 2015, "to": 2022}},
+            "constant": {
+                "coverage": {"from": 2016, "to": 2022},
+                "base_years": {"from": 2019, "to": 2021},
+                "base_year": 2021,
+            },
+        },
+        {
+            "id": "GTQ",
+            "label": "Guatemalan quetzales",
+            "roles": ["recipient"],
+            "current": {"coverage": {"from": 2015, "to": 2022}},
+        },
+    ]
+    assert [
+        (code, prices, _applied_unit(GERMANY_TO_GUATEMALA, edit)) for code, prices, edit in edits
+    ] == [
+        ("EUR", "current", {"currency": "EUR", "prices": "current"}),
+        ("EUR", "constant", {"currency": "EUR", "prices": "constant", "base_year": 2021}),
+        ("GTQ", "current", {"currency": "GTQ", "prices": "current"}),
+    ]
+    assert rig.llm.calls == []
+
+
+@pytest.mark.usefixtures("converting")
+def test_a_currencys_base_years_each_carry_the_edit_that_states_it(rig: Rig):
+    with rig.v2() as v2:
+        years = _page(_options(v2, GERMANY_TO_GUATEMALA, "base_year", currency="EUR"))
+        none = _page(_options(v2, GERMANY_TO_GUATEMALA, "base_year", currency="GTQ"))
+        first = _options(v2, GERMANY_TO_GUATEMALA, "base_year", currency="EUR", page_size=1)
+        token = first.json()["next_page_token"]
+        followed = _options(
+            v2, GERMANY_TO_GUATEMALA, "base_year", currency="EUR", page_size=1, page_token=token
+        )
+        other = _options(v2, GERMANY_TO_GUATEMALA, "base_year", currency="GTQ", page_token=token)
+    assert [(y["id"], y["label"]) for y in years] == [(str(y), str(y)) for y in (2019, 2020, 2021)]
+    assert [_applied_unit(GERMANY_TO_GUATEMALA, y["edit"]) for y in years] == [
+        {"currency": "EUR", "prices": "constant", "base_year": year} for year in (2019, 2020, 2021)
+    ]
+    assert none == []
+    assert _page(followed) == years[1:2]
+    assert (other.status_code, other.json()["pointer"]) == (400, "/page_token")
+
+
+@pytest.mark.parametrize(
+    ("role", "params"),
+    [
+        pytest.param("base_year", {}, id="base-year-without-currency"),
+        pytest.param("base_year", {"currency": "JPY"}, id="currency-not-converted"),
+        pytest.param("currency", {"currency": "EUR"}, id="currency-beside-another-role"),
+        pytest.param(_PURPOSE, {"currency": "EUR"}, id="currency-beside-a-slot"),
+    ],
+)
+@pytest.mark.usefixtures("converting")
+def test_a_currency_the_role_cannot_take_answers_400(rig: Rig, role, params):
+    with rig.v2() as v2:
+        refused = _options(v2, GERMANY_TO_GUATEMALA, role, **params)
+    problem = refused.json()
+    assert (refused.status_code, problem["code"], problem["pointer"]) == (
+        400,
+        "request_invalid",
+        "/currency",
+    )
+
+
+def test_a_dataset_with_no_unit_conversion_lists_no_currency(rig: Rig):
+    with rig.v2() as v2:
+        assert _page(_options(v2, GERMANY_TO_GUATEMALA, "currency")) == []
+
+
+def test_the_unit_a_base_states_has_no_edit():
+    base = base_definition(GERMANY_TO_GUATEMALA)
+    assert base is not None
+    stating = base | {"unit": {"currency": "EUR", "prices": "current"}}
+    (euros, quetzales) = currency_items(
+        _CONVERSION, base_id=GERMANY_TO_GUATEMALA.spec_id, base=stating
+    )
+    assert "edit" not in euros["current"]
+    assert "edit" in euros["constant"] and "edit" in quetzales["current"]
