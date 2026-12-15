@@ -120,8 +120,8 @@ def refine() -> dict:
             "text": described(text, "The change in words."),
             "role": described(
                 parameter(options, "get", "role"),
-                "recipient, provider, place, source, unit, or a facet name. Lists the choices "
-                "with data.",
+                "provider, recipient, place, source, unit, method, or a constraint slot's property id. "
+                "Lists the choices with data.",
             ),
             # page_size is 20 by default for the tool, 50 on the route.
             "page_size": described(

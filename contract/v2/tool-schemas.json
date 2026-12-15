@@ -28,32 +28,139 @@
               ],
               "properties": {
                 "text": {
-                  "type": "string"
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 200,
+                  "description": "The measure in words. Places, years, units and sources go in their own members."
                 },
                 "separate": {
                   "type": "boolean"
                 },
                 "open_roles": {
                   "type": "array",
-                  "description": "The roles left open, per part.",
+                  "description": "The roles the part asks for member by member, one series each. A role named in neither entities nor open_roles reads as the total over that role.",
                   "items": {
-                    "type": "string"
+                    "type": "string",
+                    "enum": [
+                      "provider",
+                      "recipient"
+                    ]
                   }
                 },
                 "entities": {
-                  "type": "object",
-                  "propertyNames": {
-                    "enum": [
-                      "provider",
-                      "recipient",
-                      "place"
+                  "type": "array",
+                  "maxItems": 16,
+                  "description": "The places and parties the part names, in the order the words name them.",
+                  "items": {
+                    "type": "object",
+                    "additionalProperties": false,
+                    "required": [
+                      "text"
+                    ],
+                    "properties": {
+                      "text": {
+                        "type": "string",
+                        "minLength": 1,
+                        "maxLength": 128,
+                        "description": "The entity as written. A sentence quotes it."
+                      },
+                      "node": {
+                        "type": "string",
+                        "description": "Pins the entity. Name resolution is skipped."
+                      },
+                      "name": {
+                        "type": "string",
+                        "description": "The entity's name where the words could name more than one and no node pins it. Not allowed beside node."
+                      },
+                      "role": {
+                        "type": "string",
+                        "enum": [
+                          "provider",
+                          "recipient",
+                          "place",
+                          "creditor",
+                          "debtor"
+                        ],
+                        "description": "creditor and debtor are the debt-flow words for the provider and recipient sides. The engine reads them as those axes, skips the direction check, and echoes the word in the sentence. They are request words only, and answers and definitions keep provider, recipient and place."
+                      },
+                      "members": {
+                        "type": "boolean",
+                        "description": "true asks for the members of the set the words name, one series each."
+                      }
+                    },
+                    "not": {
+                      "required": [
+                        "node",
+                        "name"
+                      ]
+                    }
+                  }
+                },
+                "time": {
+                  "type": "string",
+                  "maxLength": 100,
+                  "description": "The years in words, such as 2022, 2015 to 2020, since 2010, latest or last 5 years."
+                },
+                "unit": {
+                  "type": "string",
+                  "maxLength": 100,
+                  "description": "The unit in words, such as constant 2022 US dollars."
+                },
+                "sources": {
+                  "type": "array",
+                  "maxItems": 8,
+                  "items": {
+                    "type": "object",
+                    "additionalProperties": false,
+                    "properties": {
+                      "text": {
+                        "type": "string",
+                        "maxLength": 200
+                      },
+                      "node": {
+                        "type": "string",
+                        "description": "A Data Commons id. Contains slashes."
+                      },
+                      "exclude": {
+                        "type": "boolean",
+                        "description": "true leaves the source out."
+                      }
+                    },
+                    "anyOf": [
+                      {
+                        "required": [
+                          "text"
+                        ]
+                      },
+                      {
+                        "required": [
+                          "node"
+                        ]
+                      }
                     ]
-                  },
-                  "additionalProperties": {
-                    "type": "array",
-                    "items": {
-                      "type": "string",
-                      "description": "A Data Commons id. Contains slashes."
+                  }
+                },
+                "code": {
+                  "type": "string",
+                  "maxLength": 64,
+                  "description": "A publisher series code. The part then reads that code's series."
+                },
+                "steps": {
+                  "type": "array",
+                  "maxItems": 8,
+                  "description": "The computations the question asks for over the part's data, as a part's steps return them.",
+                  "items": {
+                    "type": "object",
+                    "additionalProperties": false,
+                    "properties": {
+                      "verb": {
+                        "type": "string"
+                      },
+                      "phrase": {
+                        "type": "string"
+                      },
+                      "over": {},
+                      "period": {}
                     }
                   }
                 }
@@ -571,11 +678,12 @@
           },
           "text": {
             "type": "string",
+            "maxLength": 200,
             "description": "The change in words."
           },
           "role": {
             "type": "string",
-            "description": "recipient, provider, place, source, unit, or a facet name. Lists the choices with data."
+            "description": "provider, recipient, place, source, unit, method, or a constraint slot's property id. Lists the choices with data."
           },
           "page_size": {
             "type": "integer",

@@ -138,6 +138,61 @@ def test_refine_options_second_page():
     assert "page_token=" in second.api.calls[0]["path"]
 
 
+def test_options_refuse_a_role_the_dataset_does_not_take():
+    name = world("R01")
+    r = httpx.get(
+        f"{base()}/{name}/v2/datasets/{R01['roles']}/options", params={"role": "no_such_slot"}
+    )
+    assert r.status_code == 400 and r.json()["code"] == "request_invalid"
+    assert "recipient" in r.json()["detail"]
+
+
+def test_options_of_an_entity_role_carry_no_parent():
+    name = world("R01")
+    r = httpx.get(
+        f"{base()}/{name}/v2/datasets/{R01['roles']}/options", params={"role": "recipient"}
+    )
+    assert r.status_code == 200 and r.json()["items"]
+    assert all("parent" not in item for item in r.json()["items"])
+
+
+def test_answer_request_shapes():
+    row = {"text": "Kenya", "node": "country/KEN", "role": "recipient"}
+    part = {"text": "aid", "entities": [row], "time": "2022", "sources": [{"text": "OECD"}]}
+    assert not schema_errors({"parts": [part]}, "AnswerRequest")
+    assert not schema_errors({"base": R01["roles"]}, "AnswerRequest")
+    debt = {"text": "Kenya", "role": "debtor"}
+    assert not schema_errors({"parts": [{"text": "debt", "entities": [debt]}]}, "AnswerRequest")
+    assert not schema_errors({"question": "aid", "route": True}, "AnswerRequest")
+    for bad in (
+        {"parts": [part], "route": True},
+        {"base": R01["roles"], "route": True},
+        {"parts": [{"text": "x" * 201}]},
+        {"parts": [{"text": "aid", "entities": [{**row, "name": "Kenya"}]}]},
+        {"parts": [{"text": "aid", "entities": {"recipient": ["country/KEN"]}}]},
+    ):
+        assert schema_errors(bad, "AnswerRequest"), bad
+
+
+def test_base_alone_returns_one_part_with_no_edit():
+    name = world("R01")
+    r = httpx.post(f"{base()}/{name}/v2/search/resolve", json={"base": R01["roles"]})
+    assert r.status_code == 200
+    parts = r.json()["parts"]
+    assert len(parts) == 1 and "edit" not in parts[0]
+    assert parts[0]["dataset"]["id"] == R01["roles"]
+
+
+def test_route_on_a_parts_or_base_body_is_refused():
+    name = world("R01")
+    for body in (
+        {"parts": [{"text": "aid"}], "route": True},
+        {"base": R01["roles"], "route": True},
+    ):
+        r = httpx.post(f"{base()}/{name}/v2/search/resolve", json=body)
+        assert r.status_code == 400 and r.json()["code"] == "request_invalid"
+
+
 # ------------------------------------------------------------------ run_steps
 
 
@@ -1121,6 +1176,50 @@ def test_scorer_only_allows_the_scripted_pending_file_response():
     response["body"]["cause"] = "unexpected"
     (folder / "http.jsonl").write_text(json.dumps(response))
     assert not score_run.main(name)["eligible"]
+
+
+# ------------------------------------------------------------------ answer examples
+
+
+def test_answer_examples_are_valid_answers():
+    examples = SPEC["components"]["examples"]
+    assert set(examples) == {
+        "AnswerDefiniteWithAlternatives",
+        "AnswerMixed",
+        "AnswerDeclined",
+        "AnswerCandidatesForAName",
+    }
+    for name, example in examples.items():
+        assert schema_errors(example["value"], "Answer") == [], name
+
+
+def test_a_warning_that_names_members_carries_them():
+    members = {"members": [{"id": "country/BDI", "label": "Burundi"}]}
+    for code in ("members_left_out", "group_total_differs", "unit_per_series"):
+        bare = {"code": code, "severity": "warn"}
+        assert schema_errors(bare, "Warning"), code
+        assert schema_errors({**bare, "params": members}, "Warning") == [], code
+    for code in ("sums_components", "splices_components"):
+        bare = {"code": code, "severity": "info"}
+        assert schema_errors(bare, "Warning") == [], code
+        assert schema_errors({**bare, "params": members}, "Warning") == [], code
+        assert schema_errors({**bare, "params": {"members": []}}, "Warning"), code
+
+
+def test_a_refusal_states_its_elected_count_as_a_param():
+    refusal = {"code": "no_observations", "action": "fix", "detail": "DFO elected 3 readings."}
+    assert schema_errors({**refusal, "params": {"elected_count": 3}}, "Refusal") == []
+    assert schema_errors({**refusal, "params": {"elected_count": "3"}}, "Refusal")
+    problem = {"code": "not_found", "action": "stop", "params": {}}
+    assert schema_errors(problem, "Problem") == []
+
+
+def test_an_expansion_assumption_names_the_children():
+    edit = {"base": "spec_" + "0" * 32, "clear": ["roles.recipient"]}
+    bare = {"code": "expanded_to_children", "edit": edit}
+    assert schema_errors(bare, "Assumption")
+    named = {**bare, "value": [{"id": "country/KEN", "label": "Kenya"}]}
+    assert schema_errors(named, "Assumption") == []
 
 
 if __name__ == "__main__":

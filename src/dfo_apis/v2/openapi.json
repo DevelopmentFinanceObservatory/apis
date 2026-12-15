@@ -121,6 +121,72 @@
   "x-provisional": true,
   "x-note": "The contract design says the edge flood guard answers 429 with a problem body on every route but does not name its code. rate_limited is a guess."
  },
+ "x-warning-codes": {
+  "description": "Warning codes of answers, parts and candidates. Warnings are separate from problems, and no warning code is also a problem code. A code listed with params has those members in the warning's params, and Warning requires them. A code listed with optional-params has them where the answer can state them.",
+  "not_refreshed": {
+   "severity": "warn"
+  },
+  "binding_folded": {
+   "severity": "info"
+  },
+  "not_kept": {
+   "severity": "warn",
+   "params": [
+    "version",
+    "expires_at"
+   ]
+  },
+  "loose_match": {
+   "severity": "info",
+   "params": [
+    "label"
+   ]
+  },
+  "members_left_out": {
+   "severity": "warn",
+   "params": [
+    "members"
+   ],
+   "x-members": "The members of the group the answer left out."
+  },
+  "group_total_differs": {
+   "severity": "warn",
+   "params": [
+    "members"
+   ],
+   "x-members": "The members of the group whose sum differs from the group's published total. The total is the node of the group's token."
+  },
+  "unit_per_series": {
+   "severity": "info",
+   "params": [
+    "members"
+   ],
+   "x-members": "The series that are each served in their own unit",
+   "as a selection of one unit per series.": null
+  },
+  "sums_components": {
+   "severity": "info",
+   "optional-params": [
+    "members"
+   ],
+   "x-members": "The components the series the part states sums",
+   "where the answer lists them.": null
+  },
+  "splices_components": {
+   "severity": "info",
+   "optional-params": [
+    "members"
+   ],
+   "x-members": "The components the series the part states splices end to end",
+   "where the answer lists them.": null
+  }
+ },
+ "x-assumption-codes": {
+  "description": "Assumption codes of a part or candidate. An assumption has the edit that clears it when an edit can (I-25). A code listed with a value shape has its value in that shape, and Assumption requires it.",
+  "expanded_to_children": {
+   "value": "a non-empty list of {id, label}, the children added to the group the words named"
+  }
+ },
  "x-problem-registry": {
   "invalid_role_ref": {
    "status": 422,
@@ -500,6 +566,101 @@
    "status": 200,
    "action": "fix",
    "in_answer": true
+  },
+  "source_not_resolved": {
+   "status": 200,
+   "action": "fix",
+   "in_answer": true
+  },
+  "source_ambiguous": {
+   "status": 200,
+   "action": "fix",
+   "in_answer": true
+  },
+  "source_code_not_held": {
+   "status": 200,
+   "action": "fix",
+   "in_answer": true
+  },
+  "source_code_ambiguous": {
+   "status": 200,
+   "action": "fix",
+   "in_answer": true
+  },
+  "source_code_shares_variable": {
+   "status": 200,
+   "action": "fix",
+   "in_answer": true
+  },
+  "entity_not_resolved": {
+   "status": 200,
+   "action": "fix",
+   "in_answer": true
+  },
+  "entity_ambiguous": {
+   "status": 200,
+   "action": "fix",
+   "in_answer": true
+  },
+  "entity_set_too_large": {
+   "status": 200,
+   "action": "fix",
+   "in_answer": true
+  },
+  "entity_role_not_admitted": {
+   "status": 200,
+   "action": "fix",
+   "in_answer": true
+  },
+  "variable_not_resolved": {
+   "status": 200,
+   "action": "fix",
+   "in_answer": true
+  },
+  "role_not_resolved": {
+   "status": 200,
+   "action": "fix",
+   "in_answer": true
+  },
+  "unit_not_resolved": {
+   "status": 200,
+   "action": "fix",
+   "in_answer": true
+  },
+  "qualifier_not_bound": {
+   "status": 200,
+   "action": "fix",
+   "in_answer": true
+  },
+  "no_matching_slice": {
+   "status": 200,
+   "action": "fix",
+   "in_answer": true
+  },
+  "binding_mismatch": {
+   "status": 200,
+   "action": "fix",
+   "in_answer": true
+  },
+  "denominator_not_available": {
+   "status": 200,
+   "action": "fix",
+   "in_answer": true
+  },
+  "no_observations": {
+   "status": 200,
+   "action": "stop",
+   "in_answer": true
+  },
+  "timed_out": {
+   "status": 200,
+   "action": "retry",
+   "in_answer": true
+  },
+  "description_unavailable": {
+   "status": 200,
+   "action": "stop",
+   "in_answer": true
   }
  },
  "x-provisional-problem-groups": {
@@ -724,11 +885,11 @@
      "answers"
     ],
     "summary": "Route 4. Interpret a question, parts, or a text edit of a dataset",
-    "description": "The one entry point for a model call. No question text travels in a URL. The body is a question, parts, or a base and text. Accept text/event-stream asks for the stream. Route 3 is retired and its number is not reused.",
+    "description": "The one entry point for a model call. No question text travels in a URL. The body is a question, parts, or a base with or without text. Only a question body takes route. A base alone returns a one-part answer with no edit that describes the dataset. It makes no model call, reserves no spend, and is metered as read-heavy, as route 7 is, not as answer. Accept text/event-stream asks for the stream. Route 3 is retired and its number is not reused.",
     "x-route": 4,
     "x-cache-class": "no-store",
     "x-caller": "any",
-    "x-metered": "answer",
+    "x-metered": "answer for a question, parts or a base with text; read-heavy for a base with no text",
     "x-cors": "first-party allow-list",
     "x-definition-rows": "An answer writes a definition row for every dataset id it names before any event or body names that id, for candidates, streamed parts and partial answers alike. If the write fails, the answer fails with 503 upstream_unavailable.",
     "x-reads-headers": [
@@ -759,7 +920,31 @@
      "population_empty",
      "excluded_by_registry",
      "recipe_not_declared",
-     "rate_coverage_gap"
+     "rate_coverage_gap",
+     "description_unavailable",
+     "no_member_has_data_at_place",
+     "no_member_asserts_bound_properties",
+     "only_alternate_has_data",
+     "source_not_resolved",
+     "source_ambiguous",
+     "source_code_not_held",
+     "source_code_ambiguous",
+     "source_code_shares_variable",
+     "entity_not_resolved",
+     "entity_ambiguous",
+     "entity_set_too_large",
+     "entity_role_not_admitted",
+     "variable_not_resolved",
+     "role_not_resolved",
+     "unit_not_resolved",
+     "qualifier_not_bound",
+     "no_matching_slice",
+     "binding_mismatch",
+     "denominator_not_available",
+     "no_observations",
+     "timed_out",
+     "role_incompatible",
+     "role_signature_incompatible"
     ],
     "x-refusal-codes-edit": {
      "codes": [
@@ -768,10 +953,11 @@
       "conflicting_requested_options",
       "edit_changes_shape"
      ],
-     "x-ruling": "C1 ruling 4. A text edit the dataset cannot serve is a 200 answer whose part has a refusal. A set edit (route 5) is a 422 problem."
+     "x-ruling": "C1 ruling 4. A text edit the dataset cannot serve is a 200 answer whose part has a refusal. A set edit (route 5) is a 422 problem.",
+     "x-note": "A text edit's refusal may carry any refusal code the route lists. A text that states no change answers 400 request_invalid at /text. A base that cannot be described, a derived, party_totals or identity version 2 dataset, answers 200 with one unsupported part whose refusal is description_unavailable, with or without text."
     },
     "x-sse-events": {
-     "description": "After accepted has been sent, every refusal is the error event, which has the problem and its retry_after. A buffered response answers with the status and the Retry-After header.",
+     "description": "Five events, accepted, interpretation, part, result and error, and a comment every 15 s to keep the connection alive. After accepted has been sent, a failure that would have made the buffered response a non-2xx status is the error event, which has the problem and its retry_after, and the stream ends. Nothing else ends a stream with error. A refusal of the question or of a part stays inside the answer, as in the buffered body. A declined answer, or a no_data or unsupported part, ends the stream with result, and a two-part question with one definite part and one refused part streams both parts and a result whose status is mixed. The result event equals the buffered body of the same request. A buffered response answers a failure with the status and the Retry-After header.",
      "accepted": {
       "$ref": "#/components/schemas/SseAccepted"
      },
@@ -811,6 +997,7 @@
      "forbidden",
      "dataset_unknown",
      "dataset_not_carried_over",
+     "identity_quarantined",
      "rate_limited",
      "allowance_exhausted",
      "capacity_exhausted",
@@ -846,6 +1033,20 @@
        "application/json": {
         "schema": {
          "$ref": "#/components/schemas/Answer"
+        },
+        "examples": {
+         "definite_with_alternatives": {
+          "$ref": "#/components/examples/AnswerDefiniteWithAlternatives"
+         },
+         "mixed": {
+          "$ref": "#/components/examples/AnswerMixed"
+         },
+         "declined": {
+          "$ref": "#/components/examples/AnswerDeclined"
+         },
+         "candidates_for_a_name": {
+          "$ref": "#/components/examples/AnswerCandidatesForAName"
+         }
         }
        },
        "text/event-stream": {
@@ -865,6 +1066,9 @@
       "$ref": "#/components/responses/Problem"
      },
      "404": {
+      "$ref": "#/components/responses/Problem"
+     },
+     "409": {
       "$ref": "#/components/responses/Problem"
      },
      "413": {
@@ -1187,7 +1391,7 @@
       "name": "role",
       "in": "query",
       "required": true,
-      "description": "recipient, provider, place, source, unit, or a facet name.",
+      "description": "provider, recipient and place list the part's entity options, with coverage, no parent, and the edit that picks each. source, unit and method list the facet options on provenance, unit and measurement method. Any other value is the property id of one of the dataset's constraint slots, and its options carry rows, rows_exact and parent. A value the dataset does not take answers 400 request_invalid, and the detail lists the values it does. A dataset whose definition cannot be described (a derived, party_totals or identity version 2 definition) answers 404 not_found.",
       "schema": {
        "type": "string"
       }
@@ -3447,6 +3651,374 @@
     }
    }
   },
+  "examples": {
+   "AnswerDefiniteWithAlternatives": {
+    "summary": "One definite part with every relation of alternative, a source the words excluded, a publisher code and the warnings that name members.",
+    "value": {
+     "release": "9f2c5e1a7b3d48e6a0c1d2e3f4a5b6c7d8e9f0a1b2c3d4e5f6a7b8c9d0e1f2a3",
+     "question": "Aid from Germany to East Africa in 2022, not from OECD CRS.",
+     "status": "definite",
+     "sentence": "Aid from Germany to East Africa in 2022, in current US dollars, from OECD DAC2a.",
+     "as_of": "2026-12-14",
+     "parts": [
+      {
+       "index": 0,
+       "status": "definite",
+       "question": "Aid from Germany to East Africa in 2022, not from OECD CRS.",
+       "dataset": {
+        "id": "spec_8e410000000000000000000000000000",
+        "href": "/v2/datasets/spec_8e410000000000000000000000000000"
+       },
+       "sentence": "Aid from Germany to East Africa in 2022, in current US dollars, from OECD DAC2a.",
+       "tokens": [
+        {
+         "kind": "entity",
+         "text": "Germany",
+         "node": "country/DEU"
+        },
+        {
+         "kind": "entity",
+         "text": "East Africa",
+         "node": "group/EastAfrica",
+         "about": "The group's published total is the node of this token."
+        },
+        {
+         "kind": "source",
+         "text": "OECD CRS",
+         "node": "dc/s/OECD_CRS",
+         "origin": "excluded"
+        },
+        {
+         "kind": "source",
+         "text": "OECD DAC2a",
+         "node": "dc/s/OECD_DAC2a",
+         "origin": "provider_reported"
+        },
+        {
+         "kind": "code",
+         "text": "1A"
+        }
+       ],
+       "assumptions": [
+        {
+         "code": "expanded_to_children",
+         "about": "place",
+         "value": [
+          {
+           "id": "country/KEN",
+           "label": "Kenya"
+          },
+          {
+           "id": "country/TZA",
+           "label": "Tanzania"
+          }
+         ],
+         "detail": "East Africa is read as its member countries.",
+         "edit": {
+          "base": "spec_8e410000000000000000000000000000",
+          "clear": [
+           "roles.recipient"
+          ]
+         }
+        }
+       ],
+       "coverage": {
+        "places": 2,
+        "from": 2022,
+        "to": 2022,
+        "series": 2,
+        "rows": 2,
+        "rows_exact": true
+       },
+       "licence": {
+        "label": "OECD terms and conditions",
+        "url": "https://www.oecd.org/en/about/terms-conditions.html"
+       },
+       "open_axes": [
+        {
+         "axis": "flow_type",
+         "values": [
+          {
+           "value": "grants",
+           "count": 12
+          },
+          {
+           "value": "loans",
+           "count": 4
+          }
+         ],
+         "distinct": 2,
+         "unstated": 1
+        }
+       ],
+       "alternatives": [
+        {
+         "relation": "measure",
+         "label": "Commitments",
+         "axis": "measure",
+         "about": "Official development assistance committed in the year.",
+         "dataset": {
+          "id": "spec_7a100000000000000000000000000000",
+          "href": "/v2/datasets/spec_7a100000000000000000000000000000"
+         },
+         "rows": 38,
+         "rows_exact": true
+        },
+        {
+         "relation": "related",
+         "label": "Grant equivalent of ODA",
+         "reason": "ODA measures",
+         "dataset": {
+          "id": "spec_19d40000000000000000000000000000",
+          "href": "/v2/datasets/spec_19d40000000000000000000000000000"
+         }
+        },
+        {
+         "relation": "scope",
+         "axis": "unit",
+         "label": "Current US dollars",
+         "active": true,
+         "available": true
+        },
+        {
+         "relation": "scope",
+         "axis": "unit",
+         "label": "Constant 2022 US dollars",
+         "active": false,
+         "available": true,
+         "edit": {
+          "base": "spec_8e410000000000000000000000000000",
+          "set": {
+           "unit": {
+            "currency": "USD",
+            "prices": "constant",
+            "base_year": 2022
+           }
+          }
+         }
+        },
+        {
+         "relation": "scope",
+         "axis": "source",
+         "label": "OECD DAC2a",
+         "node": "dc/s/OECD_DAC2a",
+         "active": true,
+         "available": true
+        },
+        {
+         "relation": "scope",
+         "axis": "source",
+         "label": "OECD CRS",
+         "node": "dc/s/OECD_CRS",
+         "active": false,
+         "available": false,
+         "reason": "excluded_by_question"
+        }
+       ],
+       "alternatives_truncated": false,
+       "warnings": [
+        {
+         "code": "members_left_out",
+         "severity": "warn",
+         "detail": "Burundi is in the group and has no figure in this source.",
+         "params": {
+          "members": [
+           {
+            "id": "country/BDI",
+            "label": "Burundi"
+           }
+          ]
+         }
+        },
+        {
+         "code": "group_total_differs",
+         "severity": "info",
+         "detail": "The two countries sum to less than the published total of East Africa.",
+         "params": {
+          "members": [
+           {
+            "id": "country/KEN",
+            "label": "Kenya"
+           },
+           {
+            "id": "country/TZA",
+            "label": "Tanzania"
+           }
+          ]
+         }
+        },
+        {
+         "code": "unit_per_series",
+         "severity": "info",
+         "detail": "Each series is in its own unit.",
+         "params": {
+          "members": [
+           {
+            "id": "country/KEN",
+            "label": "Kenya"
+           }
+          ]
+         }
+        },
+        {
+         "code": "sums_components",
+         "severity": "info",
+         "detail": "The series sums grants and loans.",
+         "params": {
+          "members": [
+           {
+            "id": "flow/grants",
+            "label": "Grants"
+           },
+           {
+            "id": "flow/loans",
+            "label": "Loans"
+           }
+          ]
+         }
+        },
+        {
+         "code": "splices_components",
+         "severity": "info",
+         "detail": "The series joins the old and new reporting directives in 2018.",
+         "params": {
+          "members": [
+           {
+            "id": "series/DAC2a_old",
+            "label": "DAC2a to 2017"
+           },
+           {
+            "id": "series/DAC2a_new",
+            "label": "DAC2a from 2018"
+           }
+          ]
+         }
+        }
+       ]
+      }
+     ]
+    }
+   },
+   "AnswerMixed": {
+    "summary": "A two-part question with one definite part and one no_data part. The no_data refusal states the readings DFO elected.",
+    "value": {
+     "release": "9f2c5e1a7b3d48e6a0c1d2e3f4a5b6c7d8e9f0a1b2c3d4e5f6a7b8c9d0e1f2a3",
+     "question": "Aid from Germany to Kenya in 2022, and agricultural land in Kenya.",
+     "status": "mixed",
+     "parts": [
+      {
+       "index": 0,
+       "status": "definite",
+       "question": "Aid from Germany to Kenya in 2022",
+       "dataset": {
+        "id": "spec_8e410000000000000000000000000000",
+        "href": "/v2/datasets/spec_8e410000000000000000000000000000"
+       },
+       "sentence": "Aid from Germany to Kenya in 2022, in current US dollars, from OECD DAC2a."
+      },
+      {
+       "index": 1,
+       "status": "no_data",
+       "question": "Agricultural land in Kenya",
+       "sentence": "Agricultural land of Kenya, 2022, from the World Bank.",
+       "tokens": [
+        {
+         "kind": "entity",
+         "text": "Kenya",
+         "node": "country/KEN"
+        }
+       ],
+       "alternatives": [
+        {
+         "relation": "nearest",
+         "label": "Agricultural land of Tanzania",
+         "sentence": "Agricultural land of Tanzania, 2022, from the World Bank.",
+         "axis": "place",
+         "dataset": {
+          "id": "spec_5c020000000000000000000000000000",
+          "href": "/v2/datasets/spec_5c020000000000000000000000000000"
+         }
+        }
+       ],
+       "alternatives_truncated": false,
+       "refusal": {
+        "code": "no_member_has_data_at_place",
+        "action": "fix",
+        "detail": "DFO elected 3 readings and none has data at Kenya.",
+        "params": {
+         "elected_count": 3
+        },
+        "next": [
+         {
+          "tool": "get_data",
+          "method": "GET",
+          "href": "/v2/datasets/spec_5c020000000000000000000000000000"
+         }
+        ]
+       }
+      }
+     ]
+    }
+   },
+   "AnswerDeclined": {
+    "summary": "A question that is not a data lookup. The answer has a refusal and no parts.",
+    "value": {
+     "release": "9f2c5e1a7b3d48e6a0c1d2e3f4a5b6c7d8e9f0a1b2c3d4e5f6a7b8c9d0e1f2a3",
+     "question": "Is aid to Kenya working?",
+     "status": "declined",
+     "parts": [],
+     "refusal": {
+      "code": "requires_analysis",
+      "action": "fix",
+      "detail": "Whether aid works is a question of analysis, not a lookup.",
+      "next": [
+       {
+        "tool": "run_steps",
+        "method": "POST",
+        "href": "/v2/datasets",
+        "body": {
+         "base": "spec_8e410000000000000000000000000000"
+        }
+       }
+      ]
+     }
+    }
+   },
+   "AnswerCandidatesForAName": {
+    "summary": "An ambiguous name. Every candidate is one reading with its own dataset and its own sentence.",
+    "value": {
+     "release": "9f2c5e1a7b3d48e6a0c1d2e3f4a5b6c7d8e9f0a1b2c3d4e5f6a7b8c9d0e1f2a3",
+     "question": "GDP of Congo, 2022.",
+     "status": "candidates",
+     "parts": [
+      {
+       "index": 0,
+       "status": "candidates",
+       "question": "GDP of Congo, 2022.",
+       "candidates": [
+        {
+         "dataset": {
+          "id": "spec_a1b20000000000000000000000000000",
+          "href": "/v2/datasets/spec_a1b20000000000000000000000000000"
+         },
+         "sentence": "GDP of the Republic of the Congo, 2022, in current US dollars, from the World Bank.",
+         "reason": "Congo read as the Republic of the Congo."
+        },
+        {
+         "dataset": {
+          "id": "spec_c3d40000000000000000000000000000",
+          "href": "/v2/datasets/spec_c3d40000000000000000000000000000"
+         },
+         "sentence": "GDP of the Democratic Republic of the Congo, 2022, in current US dollars, from the World Bank.",
+         "reason": "Congo read as the Democratic Republic of the Congo."
+        }
+       ],
+       "candidates_total": 2
+      }
+     ]
+    }
+   }
+  },
   "schemas": {
    "SpecId": {
     "type": "string",
@@ -3533,6 +4105,10 @@
      "cause": {
       "type": "string",
       "description": "A sub-code that narrows a code, such as file_pending or build_interrupted under service_unavailable."
+     },
+     "params": {
+      "type": "object",
+      "description": "The values the problem names, read by the same parser as a refusal's params. No problem code fills it yet."
      },
      "pointer": {
       "type": "string"
@@ -3782,10 +4358,7 @@
       "$ref": "#/components/schemas/Members"
      },
      "preview": {
-      "type": "array",
-      "items": {
-       "$ref": "#/components/schemas/PartPreview"
-      }
+      "$ref": "#/components/schemas/PartPreview"
      },
      "warnings": {
       "type": "array",
@@ -3910,10 +4483,7 @@
       "minimum": 0
      },
      "preview": {
-      "type": "array",
-      "items": {
-       "$ref": "#/components/schemas/PartPreview"
-      }
+      "$ref": "#/components/schemas/PartPreview"
      },
      "warnings": {
       "type": "array",
@@ -3959,6 +4529,10 @@
      "question": {
       "type": "string"
      },
+     "dataset": {
+      "$ref": "#/components/schemas/DatasetRef",
+      "description": "The reading DFO elected, which the part's sentence and tokens state and which holds no data at the scope asked. Absent when no reading was elected."
+     },
      "sentence": {
       "type": "string"
      },
@@ -3993,13 +4567,11 @@
       "$ref": "#/components/schemas/Members"
      },
      "preview": {
-      "type": "array",
-      "items": {
-       "$ref": "#/components/schemas/PartPreview"
-      }
+      "$ref": "#/components/schemas/PartPreview"
      },
      "refusal": {
-      "$ref": "#/components/schemas/Refusal"
+      "$ref": "#/components/schemas/Refusal",
+      "description": "The refusal of a no_data part states the count of readings DFO elected in params.elected_count and in its detail, and its alternatives give the edits that change that reading."
      },
      "warnings": {
       "type": "array",
@@ -4077,13 +4649,11 @@
       "$ref": "#/components/schemas/Members"
      },
      "preview": {
-      "type": "array",
-      "items": {
-       "$ref": "#/components/schemas/PartPreview"
-      }
+      "$ref": "#/components/schemas/PartPreview"
      },
      "refusal": {
-      "$ref": "#/components/schemas/Refusal"
+      "$ref": "#/components/schemas/Refusal",
+      "description": "The refusal of a no_data part states the count of readings DFO elected in params.elected_count and in its detail, and its alternatives give the edits that change that reading."
      },
      "warnings": {
       "type": "array",
@@ -4221,19 +4791,31 @@
     "type": "object",
     "additionalProperties": false,
     "x-provisional": true,
-    "x-note": "The contract design lists the member names only. Types and the kind and origin enums are guessed.",
+    "x-note": "The contract design lists the member names only. Types and the kind and origin enums are guessed beyond the values named under x-values.",
+    "x-values": {
+     "kind": [
+      "code"
+     ],
+     "origin": [
+      "excluded",
+      "provider_reported"
+     ]
+    },
     "properties": {
      "kind": {
-      "type": "string"
+      "type": "string",
+      "description": "What the token is, such as entity. The kind code is a publisher series code, and its text is the code as the publisher prints it."
      },
      "text": {
       "type": "string"
      },
      "node": {
-      "$ref": "#/components/schemas/NodeId"
+      "$ref": "#/components/schemas/NodeId",
+      "description": "The graph node the token's words name, readable at routes 13 and 14. A provider, recipient or place token holds the entity, or the group's published total when the publisher states one. A measure token holds the measured property of the dataset's shape. Two measures can share a measured property, so the dataset id identifies the measure and this node does not. A slot token holds the value the slot binds, or the group a set of values was drawn from, and its `about` names the slot. A source, unit or method token holds the facet's value. A text, period or code token has no node, nor has a slot bound to a literal or to a set with no group, nor a measure whose shape asserts no measured property. A provider, recipient, place, source or unit token with no node is a name DFO could not resolve."
      },
      "origin": {
-      "type": "string"
+      "type": "string",
+      "description": "Where the reading came from. The origin excluded marks a source the words excluded, and provider_reported marks a source whose table is the provider's own report of its flows (the account of the source)."
      },
      "about": {
       "type": "string"
@@ -4248,8 +4830,7 @@
     "type": "object",
     "additionalProperties": false,
     "required": [
-     "code",
-     "edit"
+     "code"
     ],
     "properties": {
      "code": {
@@ -4260,22 +4841,51 @@
      },
      "value": {
       "x-provisional": true,
-      "x-note": "Type not stated. The example uses a string."
+      "x-note": "Type not stated beyond expanded_to_children, whose value is a list of nodes. Other codes use a string."
      },
      "detail": {
       "type": "string"
      },
      "edit": {
-      "$ref": "#/components/schemas/Edit"
+      "$ref": "#/components/schemas/Edit",
+      "description": "The edit that clears the assumption. Absent where no edit of the definition clears it, such as a declared default of a slot of the measure, which a new question changes, or a place scope with no place to clear."
      }
-    }
+    },
+    "allOf": [
+     {
+      "if": {
+       "properties": {
+        "code": {
+         "const": "expanded_to_children"
+        }
+       },
+       "required": [
+        "code"
+       ]
+      },
+      "then": {
+       "required": [
+        "value"
+       ],
+       "properties": {
+        "value": {
+         "type": "array",
+         "minItems": 1,
+         "description": "The children added to the group the words named.",
+         "items": {
+          "$ref": "#/components/schemas/LabelledNode"
+         }
+        }
+       }
+      }
+     }
+    ]
    },
    "Departure": {
     "type": "object",
     "additionalProperties": false,
     "required": [
-     "code",
-     "edit"
+     "code"
     ],
     "properties": {
      "code": {
@@ -4294,7 +4904,8 @@
       "type": "string"
      },
      "edit": {
-      "$ref": "#/components/schemas/Edit"
+      "$ref": "#/components/schemas/Edit",
+      "description": "The edit that clears the departure. Absent where no edit of the definition clears it, such as modelled values, an operation DFO does not run or a closest match, which a new question changes."
      }
     }
    },
@@ -4355,7 +4966,17 @@
    "Coverage": {
     "type": "object",
     "additionalProperties": false,
+    "description": "from and to are calendar years. For a series of months or quarters they are the years of its first and last period, and preview.period states the latest period.",
     "properties": {
+     "kind": {
+      "type": "string",
+      "enum": [
+       "exact",
+       "breadth",
+       "bare"
+      ],
+      "description": "How the footprint was counted. exact counts the observations in the years served, so from and to are the years the data holds; breadth counts the dimensions the data spans, so from and to bound the years without stating each; bare could not count."
+     },
      "places": {
       "type": "integer",
       "minimum": 0
@@ -4389,7 +5010,7 @@
        "type": "string"
       },
       "x-provisional": true,
-      "x-note": "Item form taken from one example, \"2024 (projected)\"."
+      "x-note": "One item per run of years: \"2024 (projected)\" for a run left out, \"2025 (partial, served)\" for a run the read drew, and \"1992 to 2023 (latest year of 675 series)\" for the series whose own latest year falls before the year a latest answer heads with."
      },
      "gaps_known": {
       "type": "boolean"
@@ -4430,6 +5051,7 @@
    "PartPreview": {
     "type": "object",
     "additionalProperties": false,
+    "description": "The latest reading of a definite part, one object. It is read from the observations after the answer.",
     "properties": {
      "label": {
       "type": "string"
@@ -4463,7 +5085,19 @@
       "$ref": "#/components/schemas/Action"
      },
      "detail": {
-      "type": "string"
+      "type": "string",
+      "description": "A no_data refusal states the count of readings DFO elected, such as \"DFO elected 3 readings and none has data at Kenya.\" It ends \"No other dataset serves this.\" when no dataset can serve the request."
+     },
+     "params": {
+      "type": "object",
+      "description": "The values the refusal names, for code. A no_data refusal carries elected_count where DFO counted the readings it elected; detail states the same count in words.",
+      "properties": {
+       "elected_count": {
+        "type": "integer",
+        "minimum": 0,
+        "description": "The readings DFO elected for a no_data part."
+       }
+      }
      },
      "pointer": {
       "type": "string"
@@ -4508,9 +5142,83 @@
      },
      "params": {
       "type": "object",
-      "description": "The values a warning names, such as the version and expires_at of not_kept, or the label of the matched measure of loose_match."
+      "description": "The values a warning names, such as the version and expires_at of not_kept, or the label of the matched measure of loose_match. Under x-warning-codes."
      }
-    }
+    },
+    "allOf": [
+     {
+      "if": {
+       "properties": {
+        "code": {
+         "enum": [
+          "members_left_out",
+          "group_total_differs",
+          "unit_per_series"
+         ]
+        }
+       },
+       "required": [
+        "code"
+       ]
+      },
+      "then": {
+       "required": [
+        "params"
+       ],
+       "properties": {
+        "params": {
+         "type": "object",
+         "additionalProperties": false,
+         "required": [
+          "members"
+         ],
+         "properties": {
+          "members": {
+           "type": "array",
+           "minItems": 1,
+           "items": {
+            "$ref": "#/components/schemas/LabelledNode"
+           }
+          }
+         }
+        }
+       }
+      }
+     },
+     {
+      "if": {
+       "properties": {
+        "code": {
+         "enum": [
+          "sums_components",
+          "splices_components"
+         ]
+        }
+       },
+       "required": [
+        "code"
+       ]
+      },
+      "then": {
+       "description": "The components are named where the answer lists them. An answer that states only that the series sums or splices components carries no params.",
+       "properties": {
+        "params": {
+         "type": "object",
+         "additionalProperties": false,
+         "properties": {
+          "members": {
+           "type": "array",
+           "minItems": 1,
+           "items": {
+            "$ref": "#/components/schemas/LabelledNode"
+           }
+          }
+         }
+        }
+       }
+      }
+     }
+    ]
    },
    "Alternative": {
     "description": "One object serves a part, a refusal and a 422 problem, split by relation. Every relation has a closed set of members (the table of the contract design section 5, Answer). Choosing an alternative with a dataset costs nothing more, as for a candidate. Every alternative that edits has its base.",
@@ -4685,6 +5393,24 @@
      "reason": {
       "type": "string"
      },
+     "years": {
+      "type": "array",
+      "description": "The years a partial option covers, as closed spans of first and last year. Absent when the option serves every year the part asks for or none.",
+      "minItems": 1,
+      "items": {
+       "type": "array",
+       "prefixItems": [
+        {
+         "type": "integer"
+        },
+        {
+         "type": "integer"
+        }
+       ],
+       "items": false,
+       "minItems": 2
+      }
+     },
      "about": {
       "type": "string",
       "description": "The measure the option would serve when it differs from the part's."
@@ -4708,7 +5434,7 @@
      "relation",
      "label"
     ],
-    "description": "A ready edit or a new question, in a refusal or a 422 problem. No separate cap.",
+    "description": "A ready edit or a new question, in a refusal or a 422 problem. No separate cap. A unit choice that names a role's currency is an ask, because a definition's unit states a fixed currency.",
     "properties": {
      "relation": {
       "const": "edit"
@@ -4846,6 +5572,7 @@
     }
    },
    "AnswerRequest": {
+    "description": "A question, parts, or a base. route is accepted on a question body only, and a parts or base body that sends it answers 400 request_invalid. A base with no text returns a one-part answer with no edit that describes that dataset, with no model call, no spend reservation, and metering as read-heavy instead of answer. A base with text is a text edit.",
     "oneOf": [
      {
       "type": "object",
@@ -4878,48 +5605,8 @@
         "minItems": 1,
         "maxItems": 6,
         "items": {
-         "type": "object",
-         "additionalProperties": false,
-         "required": [
-          "text"
-         ],
-         "properties": {
-          "text": {
-           "type": "string"
-          },
-          "separate": {
-           "type": "boolean"
-          },
-          "open_roles": {
-           "type": "array",
-           "description": "The roles left open, per part.",
-           "items": {
-            "type": "string"
-           }
-          },
-          "entities": {
-           "type": "object",
-           "x-provisional": true,
-           "x-note": "Keys taken to be the wire roles. The example shows recipient only.",
-           "propertyNames": {
-            "enum": [
-             "provider",
-             "recipient",
-             "place"
-            ]
-           },
-           "additionalProperties": {
-            "type": "array",
-            "items": {
-             "$ref": "#/components/schemas/NodeId"
-            }
-           }
-          }
-         }
+         "$ref": "#/components/schemas/AnswerPartRequest"
         }
-       },
-       "route": {
-        "$ref": "#/components/schemas/RouteRequest"
        },
        "skip_cache": {
         "$ref": "#/components/schemas/SkipCacheRequest"
@@ -4930,18 +5617,16 @@
       "type": "object",
       "additionalProperties": false,
       "required": [
-       "base",
-       "text"
+       "base"
       ],
       "properties": {
        "base": {
         "$ref": "#/components/schemas/DatasetOrOldId"
        },
        "text": {
-        "type": "string"
-       },
-       "route": {
-        "$ref": "#/components/schemas/RouteRequest"
+        "type": "string",
+        "maxLength": 200,
+        "description": "The change in words, such as \"only Kenya\" or \"since 2015\", read once by a model against the dataset's description. A text that states no change answers 400 request_invalid at /text. Without it the answer is one part with no edit that describes the dataset. It makes no model call, reserves no spend, and is metered as read-heavy, as route 7 is, not as answer."
        },
        "skip_cache": {
         "$ref": "#/components/schemas/SkipCacheRequest"
@@ -4949,6 +5634,140 @@
       }
      }
     ]
+   },
+   "AnswerPartRequest": {
+    "type": "object",
+    "additionalProperties": false,
+    "required": [
+     "text"
+    ],
+    "properties": {
+     "text": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 200,
+      "description": "The measure in words. Places, years, units and sources go in their own members."
+     },
+     "separate": {
+      "type": "boolean"
+     },
+     "open_roles": {
+      "type": "array",
+      "description": "The roles the part asks for member by member, one series each. A role named in neither entities nor open_roles reads as the total over that role.",
+      "items": {
+       "type": "string",
+       "enum": [
+        "provider",
+        "recipient"
+       ]
+      }
+     },
+     "entities": {
+      "type": "array",
+      "maxItems": 16,
+      "description": "The places and parties the part names, in the order the words name them.",
+      "items": {
+       "type": "object",
+       "additionalProperties": false,
+       "required": [
+        "text"
+       ],
+       "properties": {
+        "text": {
+         "type": "string",
+         "minLength": 1,
+         "maxLength": 128,
+         "description": "The entity as written. A sentence quotes it."
+        },
+        "node": {
+         "$ref": "#/components/schemas/NodeId",
+         "description": "Pins the entity. Name resolution is skipped."
+        },
+        "name": {
+         "type": "string",
+         "description": "The entity's name where the words could name more than one and no node pins it. Not allowed beside node."
+        },
+        "role": {
+         "type": "string",
+         "enum": [
+          "provider",
+          "recipient",
+          "place",
+          "creditor",
+          "debtor"
+         ],
+         "description": "creditor and debtor are the debt-flow words for the provider and recipient sides. The engine reads them as those axes, skips the direction check, and echoes the word in the sentence. They are request words only, and answers and definitions keep provider, recipient and place."
+        },
+        "members": {
+         "type": "boolean",
+         "description": "true asks for the members of the set the words name, one series each."
+        }
+       },
+       "not": {
+        "required": [
+         "node",
+         "name"
+        ]
+       }
+      }
+     },
+     "time": {
+      "type": "string",
+      "maxLength": 100,
+      "description": "The years in words, such as 2022, 2015 to 2020, since 2010, latest or last 5 years."
+     },
+     "unit": {
+      "type": "string",
+      "maxLength": 100,
+      "description": "The unit in words, such as constant 2022 US dollars."
+     },
+     "sources": {
+      "type": "array",
+      "maxItems": 8,
+      "items": {
+       "type": "object",
+       "additionalProperties": false,
+       "properties": {
+        "text": {
+         "type": "string",
+         "maxLength": 200
+        },
+        "node": {
+         "$ref": "#/components/schemas/NodeId"
+        },
+        "exclude": {
+         "type": "boolean",
+         "description": "true leaves the source out."
+        }
+       },
+       "anyOf": [
+        {
+         "required": [
+          "text"
+         ]
+        },
+        {
+         "required": [
+          "node"
+         ]
+        }
+       ]
+      }
+     },
+     "code": {
+      "type": "string",
+      "maxLength": 64,
+      "description": "A publisher series code. The part then reads that code's series."
+     },
+     "steps": {
+      "type": "array",
+      "maxItems": 8,
+      "description": "The computations the question asks for over the part's data, as a part's steps return them.",
+      "items": {
+       "$ref": "#/components/schemas/AnswerStep"
+      }
+     }
+    }
    },
    "RouteRequest": {
     "type": "boolean",
@@ -6261,7 +7080,11 @@
      },
      "parent": {
       "$ref": "#/components/schemas/NodeId",
-      "description": "The item's parent node in its hierarchy (F-07)."
+      "description": "The item's parent node in its hierarchy (F-07). Only the options of a constraint slot have it, and entity options carry none."
+     },
+     "edit": {
+      "$ref": "#/components/schemas/Edit",
+      "description": "The edit that picks this option on the dataset, ready to post to route 5. Absent when the option cannot be applied as an edit."
      }
     }
    },
