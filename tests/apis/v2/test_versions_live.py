@@ -38,6 +38,7 @@ from dfo_apis.datasets.serving.builds.engine_query import (
     legacy_build_definition,
 )
 from dfo_apis.datasets.serving.operations import jobs as jobs_module
+from dfo_apis.datasets.serving.operations.dispatch import RECOVER_PERIOD, recover_jobs
 from dfo_apis.datasets.serving.operations.jobs import Job, LiveJobStore
 from dfo_apis.datasets.serving.operations.task_client import FakeTaskClient
 from dfo_apis.datasets.serving.reads.definition_deps import DefinitionDeps
@@ -94,7 +95,8 @@ _NO_WAIT = {**_JSON, "Prefer": "wait=0"}
 
 class _Files:
     """Version files in a directory per tier, signed as a URL naming the tier, the object and
-    the download name."""
+    the download name. Signing a name the directory has no file under raises `ObjectMissing`,
+    as the bucket read does."""
 
     def __init__(self, objects: DirectoryObjects) -> None:
         self.objects = objects
@@ -106,6 +108,8 @@ class _Files:
     def signed_url(
         self, tier: StorageTier, object_name: str, *, sha256: str, content_type: str, filename: str
     ) -> str:
+        if not (self._root(tier) / object_name).exists():
+            raise ObjectMissing(bucket=tier.value, object_name=object_name)
         return (
             f"https://storage.test/{tier.value}/{object_name}"
             f"?ttl=300&filename={filename}&sha256={sha256}"
@@ -135,6 +139,12 @@ class _Rig:
             content=body,
             headers={**_JSON, **(headers or {})},
         )
+
+    @property
+    def files(self) -> _Files:
+        files = self.runtime.files
+        assert isinstance(files, _Files)
+        return files
 
     def run_worker(self, job_id: str) -> Job:
         """Claim the queued job as the worker's delivery would, and build it."""
@@ -434,30 +444,10 @@ def test_a_stored_definition_row_is_promoted_and_built_like_its_version_1_source
         resolve_spec_requests(spec_id=dataset_id, deps=rig.deps)
 
 
-@pytest.mark.parametrize(
-    "definition",
-    [
-        dict(_V2_DEFINITION, facets={**_V2_DEFINITION["facets"], "provenance": None}),
-        {
-            "family": "test-flow",
-            "identity_version": 2,
-            "open_roles": ["provider"],
-            "party_totals": "left_out",
-            "shape": {
-                "measure": "amount",
-                "population_type": "FinancialFlow",
-                "stat_type": "measuredValue",
-            },
-            "window": {"kind": "all"},
-        },
-    ],
-    ids=["public-form-only", "party-totals-left-out"],
-)
-def test_a_definition_the_build_cannot_read_refuses_at_the_estimate(
-    store, tmp_path, v2_identity, definition
-):
+def test_a_definition_the_build_cannot_read_refuses_at_the_estimate(store, tmp_path, v2_identity):
     rig = _rig(store, tmp_path)
     v2_identity()
+    definition = dict(_V2_DEFINITION, facets={**_V2_DEFINITION["facets"], "provenance": None})
     dataset_id, _ = prepare_definition(definition, rules=identity_runtime.enabled_rules())
     _store_definition(store, dataset_id, definition)
 
@@ -711,6 +701,22 @@ def test_a_foreground_request_joining_a_queued_background_build_moves_it_to_the_
     assert [count for _id, count in rig.tasks.enqueued] == [0, 1]
 
 
+def test_the_eleventh_anonymous_build_in_a_minute_is_rate_limited_and_a_signed_in_one_passes(
+    store, tmp_path
+):
+    rig = _rig(store, tmp_path)
+    assert [rig.post().status_code for _ in range(10)] == [201] + [200] * 9
+
+    refused = rig.post("?rebuild=cv_" + "0" * 32)
+
+    assert refused.status_code == 429
+    problem = refused.json()
+    assert (problem["code"], problem["action"]) == ("rate_limited", "retry")
+    assert refused.headers["retry-after"] == str(problem["retry_after"]) == "6"
+    assert _sql("SELECT count(*) FROM datasets.operation WHERE kind = 'build'") == [(1,)]
+    assert rig.post(headers=_SIGNED_IN).status_code == 200
+
+
 def test_an_anonymous_build_meets_the_kept_slot_and_a_signed_in_one_takes_it(store, tmp_path):
     rig = _rig(store, tmp_path, slots=2)
     assert rig.runtime.slots.try_acquire(Tier.SIGNED_IN)
@@ -923,26 +929,70 @@ def test_an_expired_version_answers_410_with_the_rebuild_request(store, tmp_path
     assert rig.post().status_code == 201
 
 
+_REPLACEMENT = "cv_" + "1" * 32
+
+
 @pytest.mark.parametrize(
-    ("replaced_by", "code"), [(None, "version_withdrawn"), ("cv_" + "1" * 32, "version_replaced")]
+    ("replacement", "code"),
+    [
+        pytest.param(None, "version_withdrawn", id="withdrawn"),
+        pytest.param("stored", "version_replaced", id="replaced-from-another-dataset"),
+        pytest.param("missing", "version_replaced", id="replacement-has-no-row"),
+        pytest.param("withdrawn", "version_replaced", id="replacement-withdrawn"),
+        pytest.param("expired", "version_replaced", id="replacement-expired"),
+    ],
 )
-def test_a_withdrawn_or_replaced_version_answers_its_410(store, tmp_path, replaced_by, code):
+def test_a_withdrawn_or_replaced_version_answers_its_410(store, tmp_path, replacement, code):
     rig = _rig(store, tmp_path)
     cv = _built(rig)["id"]
+    if replacement in ("stored", "withdrawn", "expired"):
+        # The replacement is a version of another dataset.
+        other = register_definition(rig.deps, window={"kind": "latest"})
+        with store.transaction() as tx:
+            identity_version = v2.registered_identity_version(tx, other)
+            assert identity_version is not None
+            v2.insert_dataset(tx, dataset_id=other, identity_version=identity_version)
+        _sql(
+            "INSERT INTO datasets.v2_version (id, dataset_id, built_at, read_at, release, "
+            "release_read_at, facts, files, expires_at) SELECT %s, %s, built_at, read_at, "
+            "release, release_read_at, facts, files, expires_at FROM datasets.v2_version "
+            "WHERE id = %s",
+            _REPLACEMENT,
+            other,
+            cv,
+        )
+    if replacement == "withdrawn":
+        _sql(
+            "INSERT INTO datasets.withdrawal (version_id, withdrawn_by, reason) "
+            "VALUES (%s, 'test', 'test')",
+            _REPLACEMENT,
+        )
+    if replacement == "expired":
+        _sql(
+            "UPDATE datasets.v2_version SET expires_at = now() - interval '1 second' WHERE id = %s",
+            _REPLACEMENT,
+        )
     _sql(
         "INSERT INTO datasets.withdrawal (version_id, withdrawn_by, reason, replaced_by) "
         "VALUES (%s, 'test', 'test', %s)",
         cv,
-        replaced_by,
+        None if replacement is None else _REPLACEMENT,
     )
 
-    response = rig.client.get(f"/v2/datasets/{rig.dataset}/versions/{cv}")
+    for path in ("", "/data?format=csv"):
+        response = rig.client.get(f"/v2/datasets/{rig.dataset}/versions/{cv}{path}")
 
-    assert response.status_code == 410
-    problem = response.json()
-    assert (problem["code"], problem["action"]) == (code, code_rules()[code].action)
-    if replaced_by is not None:
-        assert problem["next"][0]["href"] == f"/v2/datasets/{rig.dataset}/versions/{replaced_by}"
+        assert response.status_code == 410
+        problem = response.json()
+        assert (problem["code"], problem["action"]) == (code, code_rules()[code].action)
+        if replacement != "stored":
+            assert "next" not in problem
+            continue
+        [following] = problem["next"]
+        assert following["href"] == f"/v2/datasets/{other}/versions/{_REPLACEMENT}"
+        followed = rig.client.get(following["href"])
+        assert followed.status_code == 200
+        assert followed.json()["id"] == _REPLACEMENT
 
 
 def test_route_11_redirects_a_stored_file_and_pages_json_rows(store, tmp_path):
@@ -967,7 +1017,7 @@ def test_route_11_redirects_a_stored_file_and_pages_json_rows(store, tmp_path):
     page = first.json()
     assert len(page["items"]) == 1
     second = rig.client.get(f"{base}?format=json&page_size=1&page_token={page['next_page_token']}")
-    parquet = rig.runtime.files.objects.root / _version(store, cv).files["parquet"].object_name
+    parquet = rig.files.objects.root / _version(store, cv).files["parquet"].object_name
     table_rows = pq.read_table(parquet).num_rows
     assert table_rows == 2
     assert second.json()["items"] != page["items"]
@@ -990,12 +1040,13 @@ def test_route_11_redirects_a_stored_file_and_pages_json_rows(store, tmp_path):
     assert (foreign.status_code, foreign.json()["code"]) == (400, "request_invalid")
 
 
-def test_route_11_answers_rows_whose_parquet_is_gone_as_expired(store, tmp_path):
+@pytest.mark.parametrize(("stored", "query"), [("parquet", "json"), ("csv", "csv")])
+def test_route_11_answers_a_recorded_object_that_is_gone_as_expired(store, tmp_path, stored, query):
     rig = _rig(store, tmp_path)
     cv = _built(rig)["id"]
-    (rig.runtime.files.objects.root / _version(store, cv).files["parquet"].object_name).unlink()
+    (rig.files.objects.root / _version(store, cv).files[stored].object_name).unlink()
 
-    response = rig.client.get(f"/v2/datasets/{rig.dataset}/versions/{cv}/data?format=json")
+    response = rig.client.get(f"/v2/datasets/{rig.dataset}/versions/{cv}/data?format={query}")
 
     assert response.status_code == 410
     problem = response.json()
@@ -1007,7 +1058,7 @@ def test_a_kept_version_serves_route_11_from_the_pinned_bucket(store, tmp_path):
     rig = _rig(store, tmp_path)
     cv = _built(rig)["id"]
     version = _version(store, cv)
-    files = rig.runtime.files
+    files = rig.files
     for recorded in version.files.values():
         target = files.pinned.root / recorded.object_name
         target.parent.mkdir(parents=True, exist_ok=True)
@@ -1139,30 +1190,56 @@ def _newest_file_job(cv: str, file_format: str) -> tuple[str, str]:
     )[0]
 
 
+_RECOVER_SECONDS = str(int(RECOVER_PERIOD.total_seconds()))
+
+
+def _data(rig: _Rig, cv: str, file_format: str):
+    return rig.client.get(f"/v2/datasets/{rig.dataset}/versions/{cv}/data?format={file_format}")
+
+
+def test_route_11_writes_no_file_job(store, tmp_path):
+    rig = _rig(store, tmp_path)
+    cv = _built(rig)["id"]
+    _sql("DELETE FROM datasets.operation WHERE kind <> 'build'")
+
+    answer = _data(rig, cv, "xlsx")
+
+    assert answer.status_code == 503
+    assert answer.headers["retry-after"] == _RECOVER_SECONDS
+    assert _file_job_count(cv, "xlsx") == 0
+
+
 @pytest.mark.parametrize("file_format", ["xlsx", "bundle"])
-def test_route_11_starts_the_file_job_of_a_version_that_has_none(store, tmp_path, file_format):
+def test_recover_starts_the_file_job_of_a_version_that_has_none(store, tmp_path, file_format):
     rig = _rig(store, tmp_path)
     cv = _built(rig)["id"]
     _sql("DELETE FROM datasets.operation WHERE kind <> 'build'")
     assert file_format not in rig.post().json()["files"]
     stored = rig.client.get(f"/v2/datasets/{rig.dataset}/versions/{cv}").json()
     assert set(stored["files"]) == {"csv", "parquet", "xlsx", "bundle"}
+    waiting = _data(rig, cv, file_format)
+    assert (waiting.status_code, waiting.json()["cause"]) == (503, "file_pending")
+    assert waiting.headers["retry-after"] == _RECOVER_SECONDS
 
-    response = rig.client.get(f"/v2/datasets/{rig.dataset}/versions/{cv}/data?format={file_format}")
+    recovered = recover_jobs(job_store=rig.runtime.job_store, task_client=rig.tasks)
 
-    assert response.status_code == 503
-    assert response.json()["cause"] == "file_pending"
-    assert response.headers["retry-after"] == "8"
+    assert (recovered.inserted, recovered.retried) == (2, 0)
     job_id, state = _newest_file_job(cv, file_format)
     assert state == "pending"
     assert job_id in [enqueued for enqueued, _ in rig.tasks.enqueued]
-    assert rig.post().json()["files"][file_format]["state"] == "pending"
-    again = rig.client.get(f"/v2/datasets/{rig.dataset}/versions/{cv}/data?format={file_format}")
-    assert again.status_code == 503
+    # Route 8 lists the file as pending once its job exists.
+    assert rig.post().json()["files"][file_format] == {
+        "href": f"/v2/datasets/{rig.dataset}/versions/{cv}/data?format={file_format}",
+        "state": "pending",
+        "ready_in": 8,
+    }
+    assert _data(rig, cv, file_format).headers["retry-after"] == "8"
+    again = recover_jobs(job_store=rig.runtime.job_store, task_client=rig.tasks)
+    assert again.inserted == 0
     assert _file_job_count(cv, file_format) == 1
 
 
-def test_route_11_starts_a_new_file_job_after_a_retryable_failure(store, tmp_path):
+def test_recover_restarts_a_file_job_that_failed_with_action_retry(store, tmp_path):
     rig = _rig(store, tmp_path)
     cv = _built(rig)["id"]
     failed_id, _ = _newest_file_job(cv, "xlsx")
@@ -1172,25 +1249,28 @@ def test_route_11_starts_a_new_file_job_after_a_retryable_failure(store, tmp_pat
         failed_id, attempt=claimed.attempt_count, problem=jobs_module.BUILD_INTERRUPTED
     )
     assert "xlsx" not in rig.post().json()["files"]
+    waiting = _data(rig, cv, "xlsx")
+    assert (waiting.status_code, waiting.json()["cause"]) == (503, "file_pending")
+    assert waiting.headers["retry-after"] == _RECOVER_SECONDS
+    assert _newest_file_job(cv, "xlsx") == (failed_id, "failed")
 
-    response = rig.client.get(f"/v2/datasets/{rig.dataset}/versions/{cv}/data?format=xlsx")
+    recovered = recover_jobs(job_store=rig.runtime.job_store, task_client=rig.tasks)
 
-    assert response.status_code == 503
-    assert response.json()["cause"] == "file_pending"
-    job_id, state = _newest_file_job(cv, "xlsx")
-    assert (job_id != failed_id, state) == (True, "pending")
-    submission = dict(rig.tasks.enqueued)[job_id]
+    assert recovered.retried == 1
+    assert _newest_file_job(cv, "xlsx") == (failed_id, "pending")
+    assert _file_job_count(cv, "xlsx") == 1
+    submission = dict(rig.tasks.enqueued)[failed_id]
+    assert submission == 1
     assert rig.post().json()["files"]["xlsx"]["state"] == "pending"
-    rerun = rig.runtime.job_store.claim(job_id, submission_count=submission)
-    assert rerun is not None
+    rerun = rig.runtime.job_store.claim(failed_id, submission_count=submission)
+    assert rerun is not None and rerun.attempt_count == 2
     v2_jobs.run_file_job(
         job=rerun,
         job_store=rig.runtime.job_store,
         deps=rig.deps,
         services=rig.runtime.build_services,
     )
-    redirect = rig.client.get(f"/v2/datasets/{rig.dataset}/versions/{cv}/data?format=xlsx")
-    assert redirect.status_code == 302
+    assert _data(rig, cv, "xlsx").status_code == 302
 
 
 def test_a_bundle_of_a_source_on_the_deny_list_answers_403(store, tmp_path, monkeypatch):

@@ -4,8 +4,8 @@ The runtime has the dataset store and the job store on it, the build core's deps
 bucket a build writes to, the version files a route signs and reads, the task client a worker
 build is dispatched through, and the request scope that binds one catalogue and one graph
 release. It also counts two things per process: the inline build slots (`InlineSlots`) and the
-open waits (`OpenWaits`), per caller and in all, and caps the JSON row pages it reads at once
-(`PageReads`).
+open waits (`OpenWaits`), per caller and in all, caps the JSON row pages it reads at once
+(`PageReads`), and keeps each caller's per-minute token buckets (`rates.CallerRates`).
 
 In the composed app the runtime is built from the Datasets surface's `Deps`
 (`open_live_runtime`), once that surface's lifespan has set them, over a borrow of the shared
@@ -32,8 +32,10 @@ from dfo_apis.datasets.serving.operations.jobs import LiveJobStore
 from dfo_apis.datasets.serving.operations.task_client import TaskClient
 from dfo_apis.datasets.serving.reads.definition_deps import DefinitionDeps
 from dfo_apis.datasets.wire.version import DATASETS_CAPABILITY_VERSION
+from dfo_apis.stores.artifacts.named import ObjectMissing
 from dfo_apis.stores.database.store import DatasetStore
 from dfo_apis.v2.callers import Tier
+from dfo_apis.v2.rates import CallerRates
 
 if TYPE_CHECKING:
     from dfo_apis.stores.artifacts.store import Tier as StorageTier
@@ -56,7 +58,13 @@ class VersionFiles(Protocol):
         self, tier: StorageTier, object_name: str, *, sha256: str, content_type: str, filename: str
     ) -> str:
         """A GET URL for the object, signed for `SIGNED_URL_TTL`, that downloads as
-        `filename`."""
+        `filename`. The object's existence is read on every call, before any cached URL is
+        reused.
+
+        Raises:
+            ObjectMissing: The bucket has no object under the name
+                (`dfo_apis.stores.artifacts.named.ObjectMissing`).
+        """
         ...
 
     def open(self, tier: StorageTier, object_name: str) -> AbstractContextManager[BinaryIO]:
@@ -176,6 +184,7 @@ class DatasetsRuntime:
     slots: InlineSlots = field(default_factory=InlineSlots)
     waits: OpenWaits = field(default_factory=OpenWaits)
     page_reads: PageReads = field(default_factory=PageReads)
+    rates: CallerRates = field(default_factory=CallerRates)
 
 
 class RuntimeNotStarted(Exception):
@@ -205,10 +214,13 @@ class _GcsVersionFiles:
     def signed_url(
         self, tier: StorageTier, object_name: str, *, sha256: str, content_type: str, filename: str
     ) -> str:
+        named = self._store.named_objects(tier)
+        if not named.exists(object_name):
+            raise ObjectMissing(bucket=named.bucket, object_name=object_name)
         return self._store.signed_location_url(
             f"sha256:{sha256}",
             tier=tier,
-            bucket=self._store.named_objects(tier).bucket,
+            bucket=named.bucket,
             object_name=object_name,
             ttl=SIGNED_URL_TTL,
             response_type=content_type,

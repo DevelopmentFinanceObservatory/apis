@@ -296,6 +296,40 @@ def test_a_withdrawal_is_recorded_once_and_kept(store):
                 tx.execute(statement)
 
 
+def test_a_lock_waiting_on_a_withdrawal_returns_it(store):
+    """A writer locks a version while a takedown holds the row lock and writes the withdrawal.
+    The lock returns once the takedown commits, with the withdrawal it committed."""
+    with store.transaction() as tx:
+        _dataset(tx)
+        v2.insert_version(tx, _version(1, read_at=_T0))
+        unwithdrawn = v2.lock_version(tx, _cv(1))
+    pool = _pool(size=2)
+    racing = LiveDatasetStore(connections=pool)
+    locked: list[v2.LockedVersion] = []
+
+    def lock() -> None:
+        with racing.transaction() as tx:
+            locked.append(v2.lock_version(tx, _cv(1)))
+
+    try:
+        with racing.transaction() as tx:
+            assert v2.lock_version(tx, _cv(1)).row is not None
+            v2.insert_withdrawal(tx, version_id=_cv(1), withdrawn_by="ops", reason="takedown")
+            waiting = threading.Thread(target=lock)
+            waiting.start()
+            _wait_for_lock_wait()
+        waiting.join(timeout=10)
+    finally:
+        pool.close_all()
+
+    assert unwithdrawn.row is not None and unwithdrawn.withdrawal is None
+    [after] = locked
+    assert after.row is not None and after.row.version_id == _cv(1)
+    assert after.withdrawal is not None and after.withdrawal.reason == "takedown"
+    with store.transaction() as tx:
+        assert v2.lock_version(tx, _cv(2)) == (None, None)
+
+
 def test_version_sources_and_id_map(store):
     mapping = v2.IdMapping(
         old_id="spec_" + "1" * 32, new_id=_DATASET, kind="spec_v1", support="single"

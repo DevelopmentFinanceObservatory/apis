@@ -290,13 +290,27 @@ def _build_values(version: Version) -> tuple[object, ...]:
     )
 
 
-def lock_version(tx: Transaction, version_id: str) -> Version | None:
-    """The version row, locked until the transaction ends, or `None` when there is none."""
+class LockedVersion(NamedTuple):
+    """A version row locked until the transaction ends, `None` when there is none, with the
+    version's withdrawal, `None` when it has none. A writer records nothing for a withdrawn
+    version."""
+
+    row: Version | None
+    withdrawal: Withdrawal | None
+
+
+def lock_version(tx: Transaction, version_id: str) -> LockedVersion:
+    """The version row, locked `FOR UPDATE` until the transaction ends, and its withdrawal,
+    read after the lock. Takedown writes the withdrawal while it holds the same lock, so under
+    READ COMMITTED a caller that waited on the lock reads the withdrawal the takedown committed,
+    and a takedown that comes later waits for the caller's transaction."""
     row = tx.fetch_one(
         f"SELECT {_VERSION_COLUMNS} FROM datasets.v2_version WHERE id = %s FOR UPDATE",
         (version_id,),
     )
-    return None if row is None else _version(row)
+    return LockedVersion(
+        row=None if row is None else _version(row), withdrawal=get_withdrawal(tx, version_id)
+    )
 
 
 def refresh_expired_version(tx: Transaction, version: Version) -> bool:
@@ -367,6 +381,12 @@ def mark_stale_where_latest(tx: Transaction, version_id: str) -> list[str]:
     return sorted(cast(str, row["dataset_id"]) for row in rows)
 
 
+def withdrawn_version_ids(tx: Transaction) -> list[str]:
+    """The `cv_` of every withdrawal, sorted. A withdrawal outlives its version row."""
+    rows = tx.fetch_all("SELECT version_id FROM datasets.withdrawal ORDER BY version_id")
+    return [cast(str, row["version_id"]) for row in rows]
+
+
 def withdrawals_of(tx: Transaction, version_ids: Sequence[str]) -> list[Withdrawal]:
     """The withdrawals recorded for any of `version_ids`, by `cv_`."""
     if not version_ids:
@@ -382,6 +402,19 @@ def withdrawals_of(tx: Transaction, version_ids: Sequence[str]) -> list[Withdraw
 def get_version(tx: Transaction, version_id: str) -> Version | None:
     row = tx.fetch_one(
         f"SELECT {_VERSION_COLUMNS} FROM datasets.v2_version WHERE id = %s", (version_id,)
+    )
+    return None if row is None else _version(row)
+
+
+def readable_replacement(tx: Transaction, version_id: str) -> Version | None:
+    """The row of `version_id`, a replacing version, while a reader can follow a replaced
+    version's `next` to it: stored, with no withdrawal record and not expired on the database
+    clock. `None` otherwise, so the `410` of the replaced version leaves `next` out."""
+    row = tx.fetch_one(
+        f"SELECT {_VERSION_COLUMNS} FROM datasets.v2_version WHERE id = %s "
+        "AND (expires_at IS NULL OR expires_at > now()) "
+        "AND NOT EXISTS (SELECT 1 FROM datasets.withdrawal w WHERE w.version_id = v2_version.id)",
+        (version_id,),
     )
     return None if row is None else _version(row)
 
@@ -624,12 +657,13 @@ def release_unkept_holds(tx: Transaction, version_id: str) -> int:
 
 
 def unkept_versions(tx: Transaction, *, older_than: timedelta, limit: int) -> list[str]:
-    """Up to `limit` versions with no `kept_at` that have a live hold placed more than
-    `older_than` ago, the oldest such hold first."""
+    """Up to `limit` versions with no `kept_at` and no withdrawal that have a live hold placed
+    more than `older_than` ago, the oldest such hold first."""
     rows = tx.fetch_all(
         "SELECT h.version_id FROM datasets.hold h "
         "JOIN datasets.v2_version v ON v.id = h.version_id "
         "WHERE h.released_at IS NULL AND v.kept_at IS NULL AND h.created_at < now() - %s::interval "
+        "AND NOT EXISTS (SELECT 1 FROM datasets.withdrawal w WHERE w.version_id = v.id) "
         "GROUP BY h.version_id ORDER BY min(h.created_at), h.version_id LIMIT %s",
         (older_than, limit),
     )
