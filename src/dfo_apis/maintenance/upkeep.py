@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import contextlib
+import hashlib
 import json
 import traceback
 from collections.abc import Callable
@@ -23,6 +24,7 @@ from dfo_apis.datasets.runtime.config import (
 )
 from dfo_apis.datasets.serving.builds.expiry import (
     delete_marked,
+    delete_orphaned_registrations,
     delete_unused_definitions,
     mark_expired,
 )
@@ -32,7 +34,10 @@ from dfo_apis.datasets.serving.builds.share_holds import (
     live_slot_pass_enabled,
 )
 from dfo_apis.datasets.serving.builds.takedown import (
+    RELIST_AFTER_PURGE,
+    Completed,
     TakedownRefused,
+    complete_withdrawals,
     reconcile_withdrawn,
     take_down,
     unwithdrawn_revocations,
@@ -65,6 +70,7 @@ from dfo_apis.search.models.terms.vocab import SCHEMA_VERSION
 from dfo_apis.stores.artifacts.inventory import LiveArtifactInventory
 from dfo_apis.stores.artifacts.named import NamedCopies
 from dfo_apis.stores.artifacts.store import ArtifactStore, LiveArtifactStore, Tier
+from dfo_apis.stores.database import ops_proofs, withdrawals
 from dfo_apis.stores.database.answer_memo import delete_expired_memos, purge
 from dfo_apis.stores.database.provider import close_shared_pool, shared_pool
 from dfo_apis.stores.database.store import DatasetStore, LiveDatasetStore, Transaction
@@ -159,6 +165,11 @@ def sweep_copy_claims_command() -> int:
     return run_over_artifacts("sweep-export-claims", run_copy_claim_sweep)
 
 
+UNPURGED_ERROR_AFTER = timedelta(hours=24)
+"""How long after its `withdrawn_at` a withdrawal with no purge row stays a `WARNING` in
+`recover`, before it is an `ERROR` that fails the run. Alerting only: no purge reads it."""
+
+
 def run_recover(
     *,
     store: DatasetStore,
@@ -171,25 +182,37 @@ def run_recover(
     insert the file jobs a live version lacks, and recover the v2 jobs whose lease lapsed or
     whose dispatch was lost (`dispatch.recover_jobs`). While `DFO_V2_LIVE_SLOT_PASS` is on, it
     then repairs each live share slot a stopped switch left with more than one `hold` row
-    (`repair_slots`). It emits the counts on one line, then checks both buckets for objects
-    under a withdrawn version (`takedown.reconcile_withdrawn` in check mode), then checks for
-    v1 revocations of pairs whose kept v2 version has no withdrawal
-    (`takedown.unwithdrawn_revocations`). The first check lists only withdrawals with no purge
-    row, and writes the row for each whose listing began after its verification was due and
-    came back empty. Return how many keeps failed again, plus how many
+    (`repair_slots`). It emits the counts on one line. Then it completes any takedown walk cut
+    short, withdrawing each version derived from a withdrawn one that has no withdrawal
+    (`takedown.complete_withdrawals`), checks the objects of withdrawn versions
+    (`takedown.reconcile_withdrawn` in check mode), and checks for v1 revocations of pairs
+    whose kept v2 version has no withdrawal (`takedown.unwithdrawn_revocations`). The object
+    check covers each withdrawal with no purge row, and writes the row of each whose registered
+    and listed names are all tombstones in both buckets, and lists again each version purged in
+    the last `takedown.RELIST_AFTER_PURGE`. Return how many keeps failed again, plus how many
     jobs were left undispatched, plus one when every queue lookup of the run failed
     (`RecoveredJobs.lookups_all_failed`), plus how many slot repairs failed, plus how many
-    objects and failed listings the first check found and how many withdrawals it left
-    unpurged `takedown.OVERDUE_AFTER` past that instant, plus how many versions the second
-    found. v1 operations are left to the reads that poll them and to `age-operations`.
+    objects the check found under purged versions and how many listings or reads failed, plus
+    how many withdrawals are overdue, plus one when completing the withdrawals raised, plus
+    how many versions the revocation check found. v1 operations are left to the reads that
+    poll them and to `age-operations`.
 
-    The maintenance identity can list both buckets and delete in neither, so the first check
-    deletes nothing: it writes one `datasets_withdrawn_objects_found` `ERROR` line naming each
-    object and its version, and a rerun of `admin takedown` for each version deletes them. It
-    writes one `datasets_withdrawals_purged` line naming the versions it proved purged, and
-    one `datasets_withdrawals_unpurged` `ERROR` line naming the overdue ones. The
-    second writes one `datasets_revoked_pins_unwithdrawn` `ERROR` line naming each version and
-    its revoked pairs, and an `admin takedown` of each version withdraws it."""
+    The maintenance identity writes no object. It writes one `datasets_withdrawals_completed`
+    `WARNING` line naming each version it withdrew, its input, the datasets it marked stale and
+    the v1 pairs it revoked. When completing the withdrawals raises, it writes a
+    `datasets_maintenance_failed` line naming the step, with the withdrawals it wrote before
+    on the completed line, and runs the later checks. It writes one
+    `datasets_withdrawals_unpurged` line naming each version still without a purge row, its
+    objects that are not tombstones, and as `overdue` those withdrawn more than
+    `UNPURGED_ERROR_AFTER` ago on the database clock: `admin takedown` of each version
+    tombstones them. The line is a `WARNING` while none is overdue, and an `ERROR` that fails
+    the run once one is. An object under a purged version was written by a writer that registered nothing, an
+    instance of an image older than the write grants: it goes on one
+    `datasets_withdrawn_objects_found` `ERROR` line with the failed listings, and fails the
+    run. It writes one `datasets_withdrawals_purged` line naming the versions it proved
+    purged. The revocation check writes one `datasets_revoked_pins_unwithdrawn` `ERROR` line
+    naming each version and its revoked pairs, and an `admin takedown` of each version
+    withdraws it."""
     assert isinstance(artifact_store, LiveArtifactStore)
     recovered = recover_keeps(
         store, artifact_store.named_copies(source=Tier.working, target=Tier.pinned)
@@ -230,36 +253,74 @@ def run_recover(
                 "`recover`, or turn DATASETS_JOB_QUEUE_LOOKUP off"
             ),
         )
-    late = reconcile_withdrawn(
+    completed: list[Completed] = []
+    completion_failed = False
+    try:
+        complete_withdrawals(store, into=completed)
+    except Exception as exc:
+        completion_failed = True
+        emit(
+            "datasets_maintenance_failed",
+            severity="ERROR",
+            task="recover",
+            step="complete_withdrawals",
+            error=str(exc),
+            error_type=type(exc).__name__,
+            stack_trace=traceback.format_exc(),
+        )
+    if completed:
+        emit(
+            "datasets_withdrawals_completed",
+            severity="WARNING",
+            versions=[entry.version_id for entry in completed],
+            withdrawn_inputs=[entry.input_id for entry in completed],
+            stale_datasets=sorted({dataset for entry in completed for dataset in entry.stale}),
+            revoked_pairs=[
+                f"{pair.subject_id}@{pair.content_version}"
+                for entry in completed
+                for pair in entry.revoked
+            ],
+            action=(
+                "a takedown's walk was cut short; run `admin takedown` for each version, "
+                "which tombstones its objects"
+            ),
+        )
+    checked = reconcile_withdrawn(
         store,
         {tier: artifact_store.named_objects(tier) for tier in Tier},
-        delete=False,
+        tombstone=False,
         verified_by="recover",
     )
-    if late.found or late.failed:
+    if checked.late or checked.failed:
         emit(
             "datasets_withdrawn_objects_found",
             severity="ERROR",
-            versions=sorted({entry.split(":", 1)[1].split("/", 1)[0] for entry in late.found}),
-            objects=late.found,
-            failed_listings=late.failed,
+            versions=sorted({_version_of(entry) for entry in checked.late}),
+            objects=checked.late,
+            failed_listings=checked.failed,
             action=(
-                "rerun `admin takedown` for each version with its stored --replaced-by; a "
-                "version whose row is gone has only its objects deleted"
+                "a writer that registered nothing wrote under a purged version: find the "
+                "instance of an image older than the write grants, and rerun `admin "
+                "takedown` for each version with its stored --replaced-by, which tombstones "
+                "the objects; a version whose row is gone has only its objects tombstoned"
             ),
+            relisted_for_hours=int(RELIST_AFTER_PURGE.total_seconds() // 3600),
         )
-    if late.purged:
-        emit("datasets_withdrawals_purged", versions=late.purged)
-    if late.overdue:
+    if checked.purged:
+        emit("datasets_withdrawals_purged", versions=checked.purged)
+    overdue: list[str] = []
+    if checked.unpurged:
+        with store.transaction() as tx:
+            overdue = withdrawals.withdrawn_before(tx, checked.unpurged, UNPURGED_ERROR_AFTER)
         emit(
             "datasets_withdrawals_unpurged",
-            severity="ERROR",
-            versions=late.overdue,
-            verification_due_at=[late.pending[version].isoformat() for version in late.overdue],
+            severity="ERROR" if overdue else "WARNING",
+            versions=checked.unpurged,
+            overdue=overdue,
+            objects=checked.found,
             action=(
-                "each version's objects were not proven gone in time: read the "
-                "datasets_withdrawn_objects_found lines and rerun `admin takedown` for each "
-                "version, or grant the listing the check lacks"
+                "run `admin takedown` for each version with its stored --replaced-by, which "
+                "tombstones every registered and listed name and writes the purge row"
             ),
         )
     unpaired = unwithdrawn_revocations(store)
@@ -279,11 +340,17 @@ def run_recover(
         + jobs.undispatched
         + int(jobs.lookups_all_failed)
         + slots.failed
-        + len(late.found)
-        + len(late.failed)
-        + len(late.overdue)
+        + len(checked.late)
+        + len(checked.failed)
+        + len(overdue)
+        + int(completion_failed)
         + len({pair.version_id for pair in unpaired})
     )
+
+
+def _version_of(entry: str) -> str:
+    """The `cv_` of a `tier:{cv}/...` object entry."""
+    return entry.split(":", 1)[1].split("/", 1)[0]
 
 
 class SlotRepairs(NamedTuple):
@@ -456,10 +523,11 @@ def age_operations() -> int:
 
 
 def run_v2_retention(*, store: DatasetStore) -> int:
-    """Mark the expired kept v2 versions nothing keeps (`expiry.mark_expired`), then delete
+    """Mark the expired kept v2 versions nothing keeps (`expiry.mark_expired`), delete
     the unused definitions and the expired memo definition rows
-    (`expiry.delete_unused_definitions`), and emit one `datasets_v2_retention` line with the
-    counts. A database without the v2 tables is skipped. Return 1 when a step failed, after
+    (`expiry.delete_unused_definitions`), then the object name registrations no writer needs
+    (`expiry.delete_orphaned_registrations`), and emit one `datasets_v2_retention` line with
+    the counts. A database without the v2 tables is skipped. Return 1 when a step failed, after
     one `datasets_maintenance_failed` line at ERROR naming the step, with the exception's type,
     message and traceback, else 0."""
     step = "mark_expired"
@@ -471,6 +539,8 @@ def run_v2_retention(*, store: DatasetStore) -> int:
         marked = mark_expired(store)
         step = "delete_unused_definitions"
         deleted = delete_unused_definitions(store)
+        step = "delete_orphaned_registrations"
+        registrations = delete_orphaned_registrations(store)
     except Exception as exc:
         emit(
             "datasets_maintenance_failed",
@@ -488,6 +558,7 @@ def run_v2_retention(*, store: DatasetStore) -> int:
         deleted_definitions=deleted.definitions,
         deleted_versions=deleted.versions,
         deleted_definition_rows=deleted.definition_rows,
+        deleted_registrations=registrations,
     )
     return 0
 
@@ -527,19 +598,21 @@ def purge_memo(*, question: str | None, dataset: str | None) -> int:
         close_shared_pool()
 
 
-# `admin takedown`'s exit status when every delete succeeded and a version it reached is still
-# `withdrawing`: no purge row yet, which `recover` writes once the verification is due.
+# `admin takedown`'s exit status when every write succeeded and a version it reached is still
+# `withdrawing`: its check found an object that is not a tombstone, written after the
+# tombstone pass by a writer that registered nothing. A rerun tombstones it.
 TAKEDOWN_WITHDRAWING = 3
 
 
 def takedown_command(*, version: str, reason: str, replaced_by: str | None, by: str) -> int:
-    """Withdraw `version` and every version derived from it, and delete their objects from both
+    """Withdraw `version` and every version derived from it, and tombstone their objects in both
     buckets (`builds.takedown.take_down`). Writes one `datasets_version_taken_down` line with
     the run's state: `purged` when every version it reached has a purge row, else
-    `withdrawing` with the instant the last verification is due. Exits 1 when a delete failed,
-    which a second run retries, `TAKEDOWN_WITHDRAWING` while a version is `withdrawing`, and 0
-    once all are `purged`. A run the takedown refuses writes one `datasets_maintenance_failed`
-    line and exits 1."""
+    `withdrawing`, naming those versions, and the pinned objects a tombstone replaced, whose
+    old generation sits in soft delete until the operator removes it. Exits 1 when a listing
+    or a tombstone write failed, which a second run retries, `TAKEDOWN_WITHDRAWING` while a
+    version is `withdrawing`, and 0 once all are `purged`. A run the takedown refuses writes
+    one `datasets_maintenance_failed` line and exits 1."""
     try:
         settings = MaintenanceSettings()
     except ValidationError as exc:
@@ -575,28 +648,26 @@ def takedown_command(*, version: str, reason: str, replaced_by: str | None, by: 
         close_shared_pool()
     emit(
         "datasets_version_taken_down",
-        severity="ERROR" if outcome.failed_deletes else "INFO",
+        severity="ERROR" if outcome.failed else "INFO",
         version=outcome.version_id,
         replaced_by=replaced_by,
-        state="withdrawing" if outcome.pending else "purged",
-        withdrawing=sorted(outcome.pending),
-        verification_due_at=(
-            max(outcome.pending.values()).isoformat() if outcome.pending else None
-        ),
+        state="withdrawing" if outcome.withdrawing else "purged",
+        withdrawing=outcome.withdrawing,
         withdrawn=outcome.withdrawn,
         already_withdrawn=outcome.already,
         stale_datasets=outcome.stale,
         revoked_pairs=[f"{pair.subject_id}@{pair.content_version}" for pair in outcome.revoked],
-        deleted_objects=len(outcome.deleted),
-        failed_deletes=outcome.failed_deletes,
+        tombstoned_objects=len(outcome.tombstoned),
+        failed_writes=outcome.failed,
+        soft_deleted_pinned=outcome.soft_deleted,
         not_covered=(
             "components and pages drawn on these versions are not withdrawn, and cached "
             "copies are not purged from the edge"
         ),
     )
-    if outcome.failed_deletes:
+    if outcome.failed:
         return 1
-    return TAKEDOWN_WITHDRAWING if outcome.pending else 0
+    return TAKEDOWN_WITHDRAWING if outcome.withdrawing else 0
 
 
 class IdMapLoad(NamedTuple):
@@ -606,16 +677,17 @@ class IdMapLoad(NamedTuple):
     `targets_registered` target definitions it registered. `conflicting` mappings it refused:
     the map has another target or support, the old id's definition does not import to the
     target, or the registry has other bytes under the target or quarantined it.
-    `source_missing` `spec_` ids the registry has no version 1 definition for, and `ops_` ids
-    whose target the registry does not record at identity version 2. `skipped_held` and
-    `skipped_ambiguous` old ids the reduction dropped for a `held` reference or for naming
-    more than one target."""
+    `source_missing` `spec_` ids the registry has no version 1 definition for. `unproven`
+    `ops_` ids no stored proof ties to their target (`ops_proofs.insert_proven_mapping`).
+    `skipped_held` and `skipped_ambiguous` old ids the reduction dropped for a reference that
+    is not `publishable` or for naming more than one target."""
 
     loaded: int
     already_present: int
     targets_registered: int
     conflicting: int
     source_missing: int
+    unproven: int
     skipped_held: int
     skipped_ambiguous: int
 
@@ -631,15 +703,21 @@ class Rehearsal(NamedTuple):
 def read_rehearsal(report: Path, snapshot: Path) -> Rehearsal:
     """The reduced bare-id mappings (`id_map.reduce_outcomes`) of the rehearsal report at
     `report` over the references of the snapshot at `snapshot`, with the snapshot's taxonomy
-    and aliases.
+    and aliases. The report names the snapshot it rehearsed by the SHA-256 of its bytes
+    (`snapshot_sha256`).
 
     Raises:
-        ValueError: a file is not JSON of the rehearsal's form, the two name different
-            releases, or the report lacks a reference's outcome.
+        ValueError: a file is not JSON of the rehearsal's form, the report names another
+            snapshot digest, the two name different releases, or the report lacks a
+            reference's outcome.
     """
     try:
         outcomes = json.loads(report.read_bytes())
-        source = json.loads(snapshot.read_bytes())
+        snapshot_bytes = snapshot.read_bytes()
+        digest = hashlib.sha256(snapshot_bytes).hexdigest()
+        if not isinstance(outcomes, dict) or outcomes.get("snapshot_sha256") != digest:
+            raise ValueError(f"the report rehearses no snapshot of SHA-256 {digest}")
+        source = json.loads(snapshot_bytes)
         references = _REFERENCES.validate_python(source["references"])
         taxonomy = Taxonomy.model_validate(source["taxonomy"])
         aliases = _ALIASES.validate_python(source["aliases"])
@@ -705,22 +783,23 @@ def _load_one(
 
 
 def _load_ops(tx: Transaction, old_id: str, target: MappedId) -> tuple[str, bool]:
-    """Write the `ops` mapping of the op-spec id `old_id`, inside `tx`. An op-spec recipe has no
-    version 1 definition to import, so the target must already be registered at identity
-    version 2, and the load registers nothing.
+    """Write the `ops` mapping of the op-spec id `old_id`, inside `tx`, selected from the
+    proofs that tie its recipes to the target (`ops_proofs.insert_proven_mapping`), with
+    support `rows_equal`. The report's entry names the target and proves nothing, and the load
+    registers nothing.
 
     Raises:
-        _Refused: `source_missing` when the registry does not record the target at identity
-            version 2, and `conflicting` when a read of the target refuses it as quarantined
-            (`reader.read_stored_definitions`) or the map has `old_id` elsewhere.
+        _Refused: `conflicting` when the map has `old_id` elsewhere, and `unproven` when no
+            proof ties every recipe of `old_id` to the target or the target is quarantined.
     """
-    if registered_identity_version(tx, target.new_id) != "2":
-        raise _Refused("source_missing")
-    quarantined, _ = read_stored_definitions(tx, [target.new_id])
-    if quarantined:
-        raise _Refused("conflicting")
-    mapping = IdMapping(old_id=old_id, new_id=target.new_id, kind="ops", support=target.support)
-    return _write_mapping(tx, mapping), False
+    if ops_proofs.insert_proven_mapping(tx, old_id=old_id, new_id=target.new_id):
+        return "loaded", False
+    held = get_id_mapping(tx, old_id)
+    if held is None:
+        raise _Refused("unproven")
+    if held == IdMapping(old_id=old_id, new_id=target.new_id, kind="ops", support="rows_equal"):
+        return "already_present", False
+    raise _Refused("conflicting")
 
 
 def _write_mapping(tx: Transaction, mapping: IdMapping) -> str:
@@ -737,11 +816,13 @@ def load_id_map(store: DatasetStore, rehearsal: Rehearsal) -> IdMapLoad:
     (`import_v1.import_base` over the rehearsal's taxonomy and aliases), refuse it unless it
     hashes to the mapping's target, register the target (`registry.store_v2_definition`) and
     write the mapping with kind `spec_v1`; for an `ops_` id, write the mapping with kind `ops`
-    once the registry records its target at identity version 2. A refused mapping writes nothing, so a redirect
+    only from a stored proof (`_load_ops`). A refused mapping writes nothing, so a redirect
     always reaches a stored dataset. Every write inserts when absent, so a second load writes
     nothing. A target the registry has other bytes under is quarantined
     (`LiveSpecRegistry.register_definition`)."""
-    counts = dict.fromkeys(("loaded", "already_present", "conflicting", "source_missing"), 0)
+    counts = dict.fromkeys(
+        ("loaded", "already_present", "conflicting", "source_missing", "unproven"), 0
+    )
     registered = 0
     registry = LiveSpecRegistry(store=store)
     for old_id, target in sorted(rehearsal.reduction.mapped.items()):
@@ -766,6 +847,7 @@ def load_id_map(store: DatasetStore, rehearsal: Rehearsal) -> IdMapLoad:
         targets_registered=registered,
         conflicting=counts["conflicting"],
         source_missing=counts["source_missing"],
+        unproven=counts["unproven"],
         skipped_held=len(rehearsal.reduction.held),
         skipped_ambiguous=len(rehearsal.reduction.ambiguous),
     )
@@ -787,7 +869,7 @@ def load_id_map_command(*, report: Path, snapshot: Path) -> int:
         outcome = load_id_map(LiveDatasetStore(connections=shared_pool()), rehearsal)
     finally:
         close_shared_pool()
-    refused = outcome.conflicting + outcome.source_missing
+    refused = outcome.conflicting + outcome.source_missing + outcome.unproven
     emit(
         "datasets_id_map_loaded",
         severity="ERROR" if refused else "INFO",

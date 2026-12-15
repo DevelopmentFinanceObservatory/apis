@@ -10,6 +10,7 @@ import json
 import logging
 import os
 import threading
+import time
 from collections.abc import Callable, Iterator
 from contextlib import ExitStack, contextmanager, nullcontext
 from dataclasses import dataclass
@@ -18,6 +19,7 @@ from pathlib import Path
 from typing import BinaryIO
 from urllib.parse import parse_qs, urlsplit
 
+import httpx
 import pyarrow.parquet as pq
 import pytest
 from fastapi.testclient import TestClient
@@ -69,6 +71,7 @@ from dfo_apis.v2.mount import RouteGroup, build_v2_app
 from dfo_apis.v2.problems import DEFAULT_RETRY_AFTER_SECONDS
 from dfo_apis.v2.rates import CallerRates
 from dfo_apis.v2.runtime import DatasetsRuntime, InlineSlots
+from dfo_data_tools.datacommons.sdmx.client import SdmxClient
 from dfo_data_tools.indexes.binding.release import bound_release, current_release
 from dfo_data_tools.indexes.series_coverage.coverage_types import Estimate
 from dfo_data_tools.materialise.run import dependencies
@@ -353,6 +356,41 @@ def test_an_inline_build_answers_201_then_the_stored_version_200(store, tmp_path
     assert stored.headers["content-location"] == f"/v2/datasets/{rig.dataset}/versions/{cv}"
     assert stored.json() == facts
     assert _sql("SELECT count(*) FROM datasets.operation WHERE kind = 'build'") == [(1,)]
+
+
+def test_a_stalled_read_in_an_inline_build_ends_at_the_run_deadline_and_frees_the_slot(
+    store, tmp_path, monkeypatch
+):
+    rig = _rig(store, tmp_path)
+    release = threading.Event()
+
+    def stalled(request: httpx.Request) -> httpx.Response:
+        # A server that never answers: the read ends when its timeout does, as httpx's would.
+        timeout = request.extensions["timeout"]["read"]
+        release.wait(timeout)
+        raise httpx.ReadTimeout("no answer", request=request)
+
+    rig.deps.sdmx = SdmxClient(
+        base_url="https://datacommons.one.org/core/api", transport=httpx.MockTransport(stalled)
+    )
+    monkeypatch.setattr(builds, "RUN_DEADLINE_SECONDS", 1.0)
+    started = time.monotonic()
+    try:
+        rig.post()
+        [(job_id,)] = _sql("SELECT id FROM datasets.operation WHERE kind = 'build'")
+        job = rig.client.get(f"/v2/jobs/{job_id}").json()
+        elapsed = time.monotonic() - started
+        # The thread frees its slot just after it records the failure.
+        while rig.runtime.slots.busy and time.monotonic() - started < 15:
+            time.sleep(0.01)
+    finally:
+        release.set()
+
+    assert job["status"] == "failed"
+    # The SDMX client's own timeout is 30 s; the run deadline ends the read well before it.
+    assert elapsed < 15
+    assert rig.runtime.slots.busy == 0
+    assert _sql("SELECT count(*) FROM datasets.v2_version") == [(0,)]
 
 
 def _last_used(dataset_id: str):

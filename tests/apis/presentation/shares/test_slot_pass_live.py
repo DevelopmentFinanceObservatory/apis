@@ -822,7 +822,7 @@ def test_reconcile_settles_every_slot_and_builds_a_stale_dataset_only_shares_rea
             copies=world.copies,
             task_client=tasks,
             presentation=world.presentation,
-            pins=pins,
+            pins=lambda: pins,
             job_store=world.jobs,
         )
 
@@ -865,12 +865,73 @@ def test_reconcile_with_the_setting_off_leaves_a_slots_holds_whose_pin_fails(wor
         copies=world.copies,
         task_client=FakeTaskClient(),
         presentation=world.presentation,
-        pins=pins,
+        pins=lambda: pins,
         job_store=world.jobs,
     )
 
     assert done.failed == 1
     assert world.holds() == {holder: [_O]}
+
+
+def test_the_reconcile_command_builds_the_frame_store_only_for_a_slot_with_a_version_to_pin(
+    world, monkeypatch
+):
+    [holder] = world.live_slots(1)
+    monkeypatch.delenv("DFO_V2_LIVE_SLOT_PASS")
+    built: list[_KeepingPins] = []
+    emitted: list[tuple[str, dict]] = []
+
+    def build_live_frame_store(*, settings, allowances):
+        built.append(_KeepingPins(world))
+        return SimpleNamespace(
+            unmetered_frame_store=built[-1], graph=SimpleNamespace(close=lambda: None)
+        )
+
+    class _Artifacts:
+        def named_copies(self, *, source, target):
+            return world.copies
+
+    def run_over_artifacts(task, run):
+        return run(store=world.store, artifact_store=_Artifacts())
+
+    settings = SimpleNamespace(
+        tasks_queue="q",
+        tasks_background_queue="b",
+        worker_url="u",
+        worker_invoker_service_account="a",
+    )
+    monkeypatch.setattr(slot_holds.TaskClientSettings, "from_env", staticmethod(lambda: settings))
+    tasks = FakeTaskClient()
+    monkeypatch.setattr(tasks, "close", lambda: None, raising=False)
+    monkeypatch.setattr(slot_holds, "build_live_task_client", lambda **_: tasks)
+    monkeypatch.setattr(slot_holds, "presentation_shared_pool", lambda: None)
+    monkeypatch.setattr(slot_holds, "LiveDatasetStore", lambda connections: world.presentation)
+    monkeypatch.setattr(slot_holds, "close_presentation_pool", lambda: None)
+    monkeypatch.setattr(slot_holds, "close_dataset_pool", lambda: None)
+    monkeypatch.setattr(slot_holds, "LiveArtifactStore", _Artifacts)
+    monkeypatch.setattr(slot_holds, "run_over_artifacts", run_over_artifacts)
+    monkeypatch.setattr(slot_holds, "build_live_frame_store", build_live_frame_store)
+    monkeypatch.setattr(slot_holds.PresentationSettings, "from_env", staticmethod(object))
+    monkeypatch.setattr(slot_holds, "emit", lambda event, **fields: emitted.append((event, fields)))
+    # Presentation's database outlives the test, so other tests' slots are left out.
+    slots = slot_holds._slots
+    monkeypatch.setattr(
+        slot_holds,
+        "_slots",
+        lambda store, presentation: [
+            slot for slot in slots(store, presentation) if slot_holder(*slot).id == holder
+        ],
+    )
+
+    first = slot_holds.reconcile_slot_holds_command()
+    # The first run pinned the held frame and ended the slot's holds, so the next finds none.
+    pinned_by_first = [pin for pins in built for pin in pins.pinned]
+    second = slot_holds.reconcile_slot_holds_command()
+
+    assert (first, second) == (0, 0)
+    assert pinned_by_first == [(world.component(holder), _O)]
+    assert len(built) == 1
+    assert world.holds() == {holder: []}
 
 
 class _KeepingPins:

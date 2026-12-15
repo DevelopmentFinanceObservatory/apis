@@ -10,13 +10,15 @@ import hashlib
 import io
 import os
 from collections.abc import Collection, Iterator
+from datetime import UTC, datetime, timedelta
 from pathlib import Path
 
 import pyarrow.parquet as pq
 import pytest
 from dfo_frame_grammar import frame_sha256
 
-from dfo_apis.datasets.serving.builds import frame_record
+from dfo_apis.datasets.serving.builds import frame_record, keeping
+from dfo_apis.datasets.serving.builds.keeping import Holder
 from dfo_apis.maintenance import cited_frames
 from dfo_apis.maintenance.cited_frames import (
     CitedFrameBackfill,
@@ -24,6 +26,8 @@ from dfo_apis.maintenance.cited_frames import (
     Outcome,
     backfill_cited_frames,
 )
+from dfo_apis.maintenance.cited_gate import GateClass
+from dfo_apis.maintenance.conversation_export import ConversationExport, ExportedPair, Role
 from dfo_apis.stores.database import pinned_map
 from dfo_apis.stores.database import v2_versions as v2
 from dfo_apis.stores.database.errors import DatasetStoreConnectionError
@@ -97,6 +101,7 @@ def _backfill(
     *,
     gone: Collection[str] = (),
     inventory: Collection[tuple[str, str]] = (),
+    export: ConversationExport | None = None,
     dry_run: bool = False,
 ) -> CitedFrameBackfill:
     return backfill_cited_frames(
@@ -108,8 +113,23 @@ def _backfill(
         copies=DirectoryCopies(rig.files.objects, rig.files.pinned.root),
         missing_components=lambda ids: [i for i in ids if i in gone],
         inventory=inventory,
+        working=rig.files.objects,
+        working_writes=rig.files.objects,
+        export=export,
         dry_run=dry_run,
     )
+
+
+def _export(*pairs: tuple[str, str, frozenset[Role]]) -> ConversationExport:
+    """A verified conversation export of `pairs`, each with its roles."""
+    return ConversationExport(
+        object_name="exports/conversation-frames/v1/20261215T090000Z.jsonl",
+        generated_at=datetime.now(UTC),
+        pairs=tuple(ExportedPair(spec, version, roles) for spec, version, roles in pairs),
+    )
+
+
+_SERVED = frozenset({Role.SERVED, Role.MEMBER})
 
 
 def _counts(backfill: CitedFrameBackfill) -> dict[str, int]:
@@ -146,9 +166,10 @@ def test_a_cited_frame_apis_lost_becomes_a_kept_version_from_ais_copy(store, tmp
         assert (recorded.bytes, recorded.sha256) == (len(data), hashlib.sha256(data).hexdigest())
     data = (rig.files.pinned.root / version.files["parquet"].object_name).read_bytes()
     assert frame_sha256(read_canonical_frame(data)) == version.facts["rows_sha256"]
+    # A kept row with no release makes an xlsx and no bundle until a build completes it.
     assert _sql(
         "SELECT kind FROM datasets.operation WHERE fingerprint LIKE %s ORDER BY 1", kept + ":%"
-    ) == [("bundle",), ("xlsx",)]
+    ) == [("xlsx",)]
     assert {(h.holder_kind, h.holder_id) for h in holds} == {
         ("component", _COMPONENT),
         ("pin", _PRINCIPAL),
@@ -376,3 +397,106 @@ def test_an_inventory_pair_whose_keyed_read_fails_stops_the_run_naming_it(
         _backfill(store, rig, DirectoryObjects(tmp_path / "empty-ai"), inventory=[pair])
 
     assert (refused.value.spec_id, refused.value.content_version) == pair
+
+
+def _gate_classes(store, rig: _Rig, export: ConversationExport) -> dict[str, int]:
+    from tests.apis.maintenance.test_cited_gate_live import _gate
+
+    gate = _gate(store, rig, export=export)
+    return {gate_class.value: n for gate_class, n in gate.classes.items() if n}
+
+
+def test_a_conversation_only_pair_is_imported_then_a_component_write_keeps_it(
+    store, tmp_path: Path
+):
+    """A v1 version no pin holds, cited by a conversation alone, is stored unkept in the working
+    bucket with its map row; `/v2` redirects the old pair to it, and a component's keep copies
+    it to the pinned bucket."""
+    rig = _rig(store, tmp_path)
+    target = _other_dataset(rig)
+    old, imported = _pin(store, rig, target=target, principals=(), pinned=False)
+    ai = _ai_copy(rig, old)
+    export = _export((_OLD, old, _SERVED))
+
+    backfill = _backfill(store, rig, ai, export=export)
+
+    assert _counts(backfill) == {"imported": 1}
+    assert backfill.unresolved == 0
+    with store.transaction() as tx:
+        version = v2.get_version(tx, imported)
+        now = v2.database_now(tx)
+        assert v2.live_holds(tx, imported) == []
+        mapping = pinned_map.get_pinned_mapping(tx, _OLD, old)
+    assert version is not None and version.dataset_id == target
+    assert version.kept_at is None
+    assert version.expires_at is not None
+    assert timedelta(days=29) < version.expires_at - now <= timedelta(days=30)
+    assert mapping == pinned_map.PinnedMapping(_OLD, old, target, imported, "rows_equal")
+    for recorded in version.files.values():
+        assert recorded.object_name.startswith(f"{imported}/kept/")
+        data = (rig.files.objects.root / recorded.object_name).read_bytes()
+        assert hashlib.sha256(data).hexdigest() == recorded.sha256
+        assert not (rig.files.pinned.root / recorded.object_name).exists()
+    assert _sql(
+        "SELECT tier, object_name FROM datasets.version_write WHERE version_id = %s ORDER BY 2",
+        imported,
+    ) == sorted(("working", r.object_name) for r in version.files.values())
+    redirect = rig.client.get(f"/v2/datasets/{_OLD}/versions/{old}")
+    assert redirect.status_code == 308, redirect.text
+    rows = rig.client.get(f"{redirect.headers['location']}/data?format=json&page_size=2")
+    assert rows.status_code == 200, rows.text
+    assert _gate_classes(store, rig, export) == {"imported": 1}
+    assert _counts(_backfill(store, rig, ai, export=export)) == {"imported": 1}
+
+    kept = keeping.keep(
+        store,
+        DirectoryCopies(rig.files.objects, rig.files.pinned.root),
+        version_id=imported,
+        holder=Holder(kind="component", id=_COMPONENT),
+    )
+
+    assert kept.placed
+    with store.transaction() as tx:
+        version = v2.get_version(tx, imported)
+    assert version is not None and version.kept_at is not None and version.expires_at is None
+    for recorded in version.files.values():
+        assert (rig.files.pinned.root / recorded.object_name).is_file()
+    assert _gate_classes(store, rig, export) == {"kept": 1}
+    assert _counts(_backfill(store, rig, ai, export=export)) == {"already_kept": 1}
+
+
+@pytest.mark.parametrize(
+    ("case", "outcome"),
+    [
+        ("aged_out", Outcome.AGED_OUT),
+        ("requested_only", Outcome.REQUESTED_ONLY),
+        ("never_served", Outcome.NEVER_SERVED),
+    ],
+)
+def test_a_conversation_pair_the_api_cannot_serve_is_excluded_and_counted(
+    store, tmp_path: Path, case, outcome
+):
+    rig = _rig(store, tmp_path)
+    old, _ = _pin(store, rig, target=_other_dataset(rig), principals=(), pinned=False)
+    ai = _ai_copy(rig, old)
+    roles = _SERVED
+    pair = (_OLD, old)
+    if case == "aged_out":
+        _sql(
+            "UPDATE datasets.artifact_location SET tier = 'working', bucket = 'working', "
+            "stored_at = now() - interval '31 days'"
+        )
+    elif case == "requested_only":
+        roles = frozenset({Role.REQUESTED})
+    else:
+        pair = (_OLD, "cv_" + "6" * 32)
+    export = _export((*pair, roles))
+    before = (_state(), _files(rig.files.objects.root))
+
+    backfill = _backfill(store, rig, ai, export=export)
+
+    assert _counts(backfill) == {outcome.value: 1}
+    assert backfill.unresolved == 0
+    assert [(s.content_version, s.outcome) for s in backfill.skipped] == [(pair[1], outcome)]
+    assert (_state(), _files(rig.files.objects.root)) == before
+    assert _gate_classes(store, rig, export) == {GateClass(outcome.value).value: 1}

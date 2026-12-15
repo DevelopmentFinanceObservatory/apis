@@ -71,7 +71,7 @@ import hashlib
 import logging
 from collections.abc import Callable, Collection, Iterable, Mapping, Sequence
 from contextlib import ExitStack
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from enum import StrEnum
 from functools import partial
 from typing import cast
@@ -383,16 +383,17 @@ def recorded_kept_files(
 
 
 def place_kept_files(
-    pinned: NamedReads,
-    pinned_writes: NamedObjects,
+    reads: NamedReads,
+    writes: NamedObjects,
     files: Mapping[FileFormat, RecordedFile],
     encoded: Mapping[FileFormat, bytes],
     grant: WriteGrant,
 ) -> None:
-    """Write each of `encoded` to the pinned bucket under the name `files` records for it,
-    create-only, through `grant`, which registered the names. An object an earlier run placed under the name is kept when it has the
-    recorded SHA-256, so a run that stopped between the writes and the rows is finished by the
-    next.
+    """Write each of `encoded` to the bucket of `reads` and `writes` (the pinned bucket for a
+    kept version, the working bucket for a stored one) under the name `files` records for it,
+    create-only, through `grant`, which registered the names in that tier. An object an earlier
+    run placed under the name is kept when it has the recorded SHA-256, so a run that stopped
+    between the writes and the rows is finished by the next.
 
     Raises:
         KeptFileDiffers: An object under the name has other bytes.
@@ -400,14 +401,14 @@ def place_kept_files(
     for file_format, data in encoded.items():
         recorded = files[file_format]
         try:
-            with pinned_writes.create(
+            with writes.create(
                 recorded.object_name, grant=grant, content_type=MEDIA_TYPES[file_format]
             ) as sink:
                 sink.write(data)
         except ObjectNameTaken:
-            placed = pinned.read(recorded.object_name)
+            placed = reads.read(recorded.object_name)
             if hashlib.sha256(placed).hexdigest() != recorded.sha256:
-                raise KeptFileDiffers(pinned.bucket, recorded.object_name) from None
+                raise KeptFileDiffers(reads.bucket, recorded.object_name) from None
 
 
 class KeptFileDiffers(Exception):
@@ -429,10 +430,30 @@ def pin_basis(
         PinSkipped: `derived_frame`, `no_manifest_facts`, `derived_rendering`, `revoked`,
             `dataset_unmapped` or `holder_gone`, with the evidence.
     """
-    subject, old_id = pin.subject_id, pin.content_version
-    if not subject.startswith("spec_"):
-        raise PinSkipped(Outcome.DERIVED_FRAME, f"{subject} is not a dataset spec_ id")
-    stored = snapshots.read_version(subject, old_id)
+    basis = record_basis(
+        store, subject_id=pin.subject_id, content_version=pin.content_version, snapshots=snapshots
+    )
+    holders, holders_gone = pin_holders(pin, gone=gone)
+    if not holders:
+        raise PinSkipped(
+            Outcome.HOLDER_GONE, f"none of its {holders_gone} components has a component row"
+        )
+    return replace(basis, holders=holders, holders_gone=holders_gone)
+
+
+def record_basis(
+    store: DatasetStore, *, subject_id: str, content_version: str, snapshots: SnapshotReader
+) -> PinBasis:
+    """What a kept or stored version of the v1 pair `subject_id@content_version` rests on, read
+    from its v1 record, the id map and the registry, with no holder.
+
+    Raises:
+        PinSkipped: `derived_frame`, `no_manifest_facts`, `derived_rendering`, `revoked` or
+            `dataset_unmapped`, with the evidence.
+    """
+    if not subject_id.startswith("spec_"):
+        raise PinSkipped(Outcome.DERIVED_FRAME, f"{subject_id} is not a dataset spec_ id")
+    stored = snapshots.read_version(subject_id, content_version)
     if stored is None or not isinstance(stored.facts, ManifestFacts):
         raise PinSkipped(Outcome.NO_MANIFEST_FACTS, "the version record stores no manifest facts")
     if stored.base_content_version is not None:
@@ -440,20 +461,14 @@ def pin_basis(
             Outcome.DERIVED_RENDERING,
             f"a rendering derived from {stored.base_content_version}",
         )
-    if snapshots.read_revocation(subject, old_id) is not None:
+    if snapshots.read_revocation(subject_id, content_version) is not None:
         raise PinSkipped(Outcome.REVOKED, "the version is revoked")
-    dataset_id = _dataset_of(store, subject)
-    holders, holders_gone = _holders(pin, gone=gone)
-    if not holders:
-        raise PinSkipped(
-            Outcome.HOLDER_GONE, f"none of its {holders_gone} components has a component row"
-        )
     return PinBasis(
         stored=stored,
         facts=stored.facts,
-        dataset_id=dataset_id,
-        holders=holders,
-        holders_gone=holders_gone,
+        dataset_id=_dataset_of(store, subject_id),
+        holders=(),
+        holders_gone=0,
     )
 
 
@@ -535,7 +550,7 @@ def _dataset_of(store: DatasetStore, subject: str) -> str:
     )
 
 
-def _holders(pin: Pin, *, gone: Collection[str]) -> tuple[tuple[Holder, ...], int]:
+def pin_holders(pin: Pin, *, gone: Collection[str]) -> tuple[tuple[Holder, ...], int]:
     """The holders of `pin`'s references that still exist, and how many are gone."""
     holders: list[Holder] = []
     missing = 0
@@ -847,10 +862,12 @@ __all__ = [
     "migrate_pins",
     "migrate_pins_command",
     "pin_basis",
+    "pin_holders",
     "pinned_facts",
     "pinned_frame",
     "place_kept_files",
     "planned_keep",
     "proven_rows",
+    "record_basis",
     "recorded_kept_files",
 ]

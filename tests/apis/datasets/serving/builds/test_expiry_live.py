@@ -12,9 +12,14 @@ from pathlib import Path
 import pytest
 
 from dfo_apis.datasets.serving.builds import expiry, keeping
+from dfo_apis.datasets.serving.builds.files import attempt_names
 from dfo_apis.datasets.serving.builds.keeping import Holder, VersionExpired
+from dfo_apis.datasets.serving.builds.takedown import reconcile_withdrawn, take_down
+from dfo_apis.datasets.serving.operations.jobs import LiveJobStore
 from dfo_apis.maintenance import upkeep
+from dfo_apis.stores.artifacts.store import Tier
 from dfo_apis.stores.database import v2_versions as v2
+from dfo_apis.stores.database import write_grants
 from dfo_apis.stores.database.definition_rows import (
     DefinitionRow,
     confirm_definitions,
@@ -28,6 +33,7 @@ from dfo_apis.stores.specs.v2 import prepare_definition
 from dfo_apis.v2.known import Registered, resolve_dataset
 from dfo_apis.v2.problems import ProblemError
 from tests.apis.datasets.serving.builds._support import DirectoryCopies, DirectoryObjects
+from tests.apis.datasets.serving.builds.test_build_live import _claimed
 from tests.apis.datasets.serving.builds.test_keeping_live import (
     _DATASET,
     _HOLDER,
@@ -146,6 +152,25 @@ def test_a_mark_then_a_delete_a_day_later_removes_the_pinned_objects(store, work
     assert expiry.delete_marked(store, copies.target) == expiry.PinnedDeletes()
 
 
+def test_a_takedown_after_the_mark_voids_it_and_the_delete_leaves_the_tombstones(
+    store, working, copies
+):
+    _kept_and_released(store, working, copies)
+    assert expiry.mark_expired(store) == 1
+    pinned = _pinned(copies)
+    buckets = {Tier.working: working, Tier.pinned: copies.target}
+    take_down(store, buckets, version_id=_VERSION, reason="licence", withdrawn_by="ops")
+    _age_mark()
+
+    outcome = expiry.delete_marked(store, copies.target)
+    recheck = reconcile_withdrawn(store, buckets, tombstone=False, verified_by="recover")
+
+    assert outcome == expiry.PinnedDeletes()
+    assert _pinned(copies) == pinned
+    assert all(copies.target.is_tombstone(name) for name in pinned)
+    assert (recheck.late, recheck.found, recheck.unpurged) == ([], [], [])
+
+
 def test_a_keep_between_the_passes_clears_the_mark_and_the_delete_leaves_it(store, working, copies):
     _kept_and_released(store, working, copies)
     assert expiry.mark_expired(store) == 1
@@ -239,10 +264,67 @@ def test_the_mark_skips_an_unexpired_or_never_kept_version(store, working):
     assert (unexpired, never_kept) == (0, 0)
 
 
+def test_the_retention_sweep_deletes_the_registrations_no_writer_needs(store, working, copies):
+    _publish(store, working)
+    jobs = LiveJobStore(store=store, backlog_max=20, deadline_seconds=3_600)
+    running = _claimed(jobs, _DATASET)
+    ended = _claimed(jobs, _DATASET, build_rule="r2")
+    jobs.fail(ended.id, attempt=ended.attempt_count, problem=_FAILED)
+    orphan, writing, withdrawn, derived, young, aged = (_cv(9, n) for n in range(6))
+    registered = [
+        (orphan, ended, (f"{orphan}/kept/data.csv",), ()),
+        (writing, running, (), ()),
+        (withdrawn, ended, (), ()),
+        (derived, ended, (), (withdrawn,)),
+        (_VERSION, ended, (), ()),
+        # Finished, unpublished derived attempts of the published version.
+        (young, ended, (), (_VERSION,)),
+        (aged, ended, (), (_VERSION,)),
+    ]
+    with store.transaction() as tx:
+        for version_id, job, extra, inputs in registered:
+            names = attempt_names(version_id=version_id, job_id=job.id, attempt=job.attempt_count)
+            assert write_grants.register(tx, version_id, "working", [*names, *extra], inputs)
+    young_names = attempt_names(version_id=young, job_id=ended.id, attempt=ended.attempt_count)
+    _sql(
+        "INSERT INTO datasets.withdrawal (version_id, withdrawn_by, reason) "
+        "VALUES (%s, 'ops', 'licence')",
+        withdrawn,
+    )
+    # Every registration but the young attempt's is past the working bucket's lifecycle age.
+    past = expiry.WORKING_LIFECYCLE_AGE + timedelta(hours=1)
+    _sql(
+        "UPDATE datasets.version_write SET registered_at = now() - %s::interval "
+        "WHERE version_id <> %s",
+        past,
+        young,
+    )
+    _sql(
+        "UPDATE datasets.version_write SET registered_at = now() - %s::interval "
+        "WHERE version_id = %s",
+        expiry.WORKING_LIFECYCLE_AGE - timedelta(days=1),
+        young,
+    )
+
+    assert upkeep.run_v2_retention(store=store) == 0
+
+    assert _sql("SELECT DISTINCT version_id FROM datasets.version_write ORDER BY 1") == [
+        (version_id,) for version_id in sorted([writing, withdrawn, derived, young, _VERSION])
+    ]
+
+    buckets = {Tier.working: working, Tier.pinned: copies.target}
+    take_down(store, buckets, version_id=_VERSION, reason="licence", withdrawn_by="ops")
+
+    assert all(working.is_tombstone(name) for name in young_names)
+
+
 # Definitions
 
 
 _T_OLD = "13 months"
+
+
+_FAILED = {"code": "internal_error", "action": "retry", "detail": "The build failed."}
 
 
 def _cv(dataset: int, n: int) -> str:
