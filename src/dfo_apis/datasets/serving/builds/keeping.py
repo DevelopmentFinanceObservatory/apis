@@ -71,7 +71,9 @@ rows go, its live file jobs fail with `jobs.FILES_REPLACED` and fresh ones are w
 keeps today's pins through it (`dfo_apis.maintenance.pin_migration`).
 
 `store_in_place` stores a version whose objects are in the working bucket already, unkept,
-with `expires_at` `VERSION_LIFETIME` on, its file jobs and the pinned map row from the v1 pair,
+with `expires_at` `VERSION_LIFETIME` on, capped at `IMPORTED_OBJECT_LIFETIME` after the
+earliest registration of their names, so the row expires before the bucket's lifecycle deletes
+an object of it, its file jobs and the pinned map row from the v1 pair,
 so a v1 pair a conversation alone cites maps to a v2 version that a later `keep` keeps.
 `datasets-maintenance admin backfill-cited-frames` imports such pairs through it
 (`dfo_apis.maintenance.cited_frames`).
@@ -89,12 +91,13 @@ from __future__ import annotations
 import logging
 from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass, replace
-from datetime import timedelta
+from datetime import datetime, timedelta
 from typing import NamedTuple
 
 from pydantic import field_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
+from dfo_apis.datasets.serving.builds.expiry import WORKING_LIFECYCLE_AGE
 from dfo_apis.datasets.serving.builds.publication import VERSION_LIFETIME, fenced_withdrawal
 from dfo_apis.datasets.serving.operations.jobs import (
     FILES_REPLACED,
@@ -102,6 +105,7 @@ from dfo_apis.datasets.serving.operations.jobs import (
     fail_live_file_jobs,
     insert_file_jobs,
 )
+from dfo_apis.datasets.serving.operations.lease import RUN_DEADLINE_SECONDS
 from dfo_apis.stores.artifacts.named import (
     CopyDiffers,
     NamedCopies,
@@ -126,6 +130,11 @@ logger = logging.getLogger(__name__)
 
 # The most versions one `recover` run finishes.
 RECOVER_BATCH = 100
+
+# How long after a working-tier name's registration a version stored unkept from the object
+# under it may serve: the working bucket's lifecycle age less one run's deadline, the margin
+# `expiry.delete_orphaned_registrations` keeps past the same age.
+IMPORTED_OBJECT_LIFETIME = WORKING_LIFECYCLE_AGE - timedelta(seconds=RUN_DEADLINE_SECONDS)
 
 
 class _KeepingSettings(BaseSettings):
@@ -451,15 +460,24 @@ def store_in_place(
     dataset row is written when absent, and the version row as given with no `kept_at` and
     `expires_at` `VERSION_LIFETIME` on by the database clock, with a `pending` file job for
     each prepared file (`jobs.insert_file_jobs`), so a later `keep` copies it to the pinned
-    bucket as it copies a build. An unexpired row of the same `cv_`, kept or not, takes only
-    the map row. Every write inserts when absent, so a rerun writes nothing.
+    bucket as it copies a build. The working bucket's lifecycle deletes an object
+    `expiry.WORKING_LIFECYCLE_AGE` after its creation, so `expires_at` is at most
+    `IMPORTED_OBJECT_LIFETIME` after the earliest registration of those names in the working
+    tier (`write_grants.earliest_registration`), which no object under them predates. An
+    unkept row of the same `cv_` past its `expires_at`, with no live `hold`, takes `version`'s
+    build and a fresh `expires_at` the same way (`_replace_lost`). An unexpired row of the same
+    `cv_`, kept or not, takes only the map row. Every write inserts when absent, so a rerun
+    writes nothing.
 
     Raises:
         VersionWithdrawn: The `cv_` is withdrawn or replaced.
-        VersionExpired: The `cv_` has an unkept row past its `expires_at`.
+        VersionExpired: The `cv_` has an unkept row past its `expires_at` with a live `hold`,
+            a name of `version.files` has no working-tier registration, or the objects under
+            them are too old to give an `expires_at` after the database clock.
         DatasetUnregistered: `spec_registry` does not record `version.dataset_id`.
         MappingConflict: The pinned map has the v1 pair with another target or support.
     """
+    names = [recorded.object_name for recorded in version.files.values()]
     with store.transaction() as tx:
         row, withdrawal = v2_versions.lock_version(tx, version.version_id)
         if withdrawal is not None:
@@ -469,19 +487,21 @@ def store_in_place(
         now = v2_versions.database_now(tx)
         written = False
         file_jobs = 0
+        if row is None or _unkept_and_expired(row, now=now):
+            expires_at = _stored_expiry(tx, version, names, now=now)
+            stored = replace(
+                version,
+                kept_at=None,
+                expires_at=expires_at,
+                released_at=None,
+                delete_marked_at=None,
+            )
         if row is None:
             identity_version = v2_versions.registered_identity_version(tx, version.dataset_id)
             if identity_version is None:
                 raise DatasetUnregistered(version.dataset_id)
             v2_versions.insert_dataset(
                 tx, dataset_id=version.dataset_id, identity_version=identity_version
-            )
-            stored = replace(
-                version,
-                kept_at=None,
-                expires_at=now + VERSION_LIFETIME,
-                released_at=None,
-                delete_marked_at=None,
             )
             written = v2_versions.insert_version(tx, stored)
             if written:
@@ -490,14 +510,16 @@ def store_in_place(
                 )
             else:
                 row = v2_versions.lock_version(tx, version.version_id).row
-        if (
-            not written
-            and row is not None
-            and row.kept_at is None
-            and row.expires_at is not None
-            and row.expires_at <= now
-        ):
-            raise VersionExpired(version.version_id, detail="its unkept row is past expires_at")
+        if not written and row is not None and _unkept_and_expired(row, now=now):
+            if v2_versions.live_holds(tx, version.version_id) or not _replace_lost(
+                tx, row, stored, lost=None
+            ):
+                raise VersionExpired(version.version_id, detail="its unkept row is past expires_at")
+            v2_versions.set_unkept_expiry(tx, version.version_id, expires_at)
+            written = True
+            file_jobs = len(
+                insert_file_jobs(tx, dataset=version.dataset_id, version_id=version.version_id)
+            )
         mapped = pinned_map.insert_pinned_mapping(tx, mapping)
         if (
             not mapped
@@ -506,6 +528,35 @@ def store_in_place(
         ):
             raise MappingConflict(mapping)
     return StoredInPlace(written=written, mapped=mapped, file_jobs=file_jobs)
+
+
+def _unkept_and_expired(row: Version, *, now: datetime) -> bool:
+    return row.kept_at is None and row.expires_at is not None and row.expires_at <= now
+
+
+def _stored_expiry(
+    tx: Transaction, version: Version, names: Sequence[str], *, now: datetime
+) -> datetime:
+    """The `expires_at` of `version` stored unkept from working objects under `names`: one
+    `VERSION_LIFETIME` on from `now`, capped at `IMPORTED_OBJECT_LIFETIME` after the earliest
+    registration of the names.
+
+    Raises:
+        VersionExpired: A name has no registration, or the cap is not after `now`.
+    """
+    registered = write_grants.earliest_registration(tx, version.version_id, "working", names)
+    if registered is None:
+        raise VersionExpired(
+            version.version_id, detail="a working object of its files has no registration"
+        )
+    expires_at = min(now + VERSION_LIFETIME, registered + IMPORTED_OBJECT_LIFETIME)
+    if expires_at <= now:
+        raise VersionExpired(
+            version.version_id,
+            detail=f"its working objects, registered at {registered.isoformat()}, are due for "
+            "deletion",
+        )
+    return expires_at
 
 
 def _replace_lost(
@@ -689,6 +740,7 @@ def _withdrawn(version_id: str, withdrawal: v2_versions.Withdrawal) -> VersionWi
 
 
 __all__ = [
+    "IMPORTED_OBJECT_LIFETIME",
     "RECOVER_BATCH",
     "DatasetUnregistered",
     "Holder",

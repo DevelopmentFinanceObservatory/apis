@@ -10,10 +10,12 @@ the stores alone, so a pair the backfill never took fails like one it could not 
 
 A pair passes as:
 
-- `kept`: its pinned map row maps it to a version row with `kept_at` and no withdrawal, and
-  every object the row's `files` record is in the pinned bucket.
+- `kept`: its pinned map row maps it to a version row with `kept_at` and no withdrawal, a live
+  `hold` row or no past `expires_at`, and every object the row's `files` record is in the
+  pinned bucket.
 - `imported`: its pinned map row maps it to an unkept version row with no withdrawal and not
-  past `expires_at` (`keeping.store_in_place`).
+  past `expires_at` (`keeping.store_in_place`), and every object the row's `files` record is
+  in the working bucket.
 - `v2_version`: the pair is a `datasets.v2_version` row of its dataset with no withdrawal.
 
 A pair is excluded, by rule, as:
@@ -30,7 +32,9 @@ A pair is excluded, by rule, as:
   while the platform served another.
 - `never_served`: only the export lists it, and apis has no v1 record or v2 version of it.
 
-Every other pair fails: `objects_missing` (a kept version whose object has gone),
+Every other pair fails: `objects_missing` (a kept or imported version whose object has gone,
+a tombstone reading as gone), `kept_expired` (a kept version with no live `hold` past its
+`expires_at`, which the expiry passes mark and delete),
 `mapping_conflict` (a map row whose target has no version row), `withdrawn` (a map row whose
 target is withdrawn while the pair is not revoked), `expired` (a map row whose target is unkept
 and past its expiry), `pinned_in_apis` (no map row, while the pinned bucket has the frame for
@@ -99,6 +103,7 @@ class GateClass(StrEnum):
     REQUESTED_ONLY = "requested_only"
     NEVER_SERVED = "never_served"
     OBJECTS_MISSING = "objects_missing"
+    KEPT_EXPIRED = "kept_expired"
     MAPPING_CONFLICT = "mapping_conflict"
     WITHDRAWN = "withdrawn"
     EXPIRED = "expired"
@@ -179,12 +184,13 @@ def cited_frames_gate(
     *,
     snapshots: SnapshotReader,
     pinned: NamedReads,
+    working: NamedReads,
     missing_components: Callable[[Sequence[str]], Collection[str]],
     references: Iterable[FramePair],
     export: ConversationExport,
 ) -> CitedGate:
     """Class every pair of the inventory, as the module docstring states. `snapshots` reads
-    the v1 records, `pinned` the pinned bucket, `missing_components` names the component ids
+    the v1 records, `pinned` the pinned bucket, `working` the working bucket, `missing_components` names the component ids
     Presentation has no row of, `references` lists the pairs live references name, and `export`
     is the verified conversation export. A pair whose judgement raises is logged and classed
     `error`, and the run goes on."""
@@ -213,6 +219,7 @@ def cited_frames_gate(
                 named,
                 snapshots=snapshots,
                 pinned=pinned,
+                working=working,
             )
         except _Classed as classed:
             gate_class, detail = classed.gate_class, classed.detail
@@ -233,6 +240,7 @@ def _judge(
     *,
     snapshots: SnapshotReader,
     pinned: NamedReads,
+    working: NamedReads,
 ) -> tuple[GateClass, str]:
     """The class of one pair and its evidence.
 
@@ -248,12 +256,21 @@ def _judge(
         target_withdrawal = (
             None if mapped is None else v2_versions.get_withdrawal(tx, mapped.new_version)
         )
+        target_held = mapped is not None and bool(v2_versions.live_holds(tx, mapped.new_version))
         own = v2_versions.get_version(tx, old_id)
         own_withdrawal = None if own is None else v2_versions.get_withdrawal(tx, old_id)
     if snapshots.read_revocation(spec_id, old_id) is not None:
         return GateClass.REVOKED, "the v1 version is revoked"
     if mapped is not None:
-        return _mapped(mapped.new_version, target, target_withdrawal, pinned=pinned, now=now)
+        return _mapped(
+            mapped.new_version,
+            target,
+            target_withdrawal,
+            held=target_held,
+            pinned=pinned,
+            working=working,
+            now=now,
+        )
     if own is not None and own.dataset_id == spec_id:
         if own_withdrawal is not None:
             return GateClass.WITHDRAWN, f"{old_id} is withdrawn"
@@ -291,30 +308,44 @@ def _mapped(
     row: v2_versions.Version | None,
     withdrawal: v2_versions.Withdrawal | None,
     *,
+    held: bool,
     pinned: NamedReads,
+    working: NamedReads,
     now: datetime,
 ) -> tuple[GateClass, str]:
-    """The class of a pair whose pinned map row names `version_id`, with its row and
-    withdrawal."""
+    """The class of a pair whose pinned map row names `version_id`, with its row, withdrawal
+    and whether it has a live `hold` row."""
     if row is None:
         return GateClass.MAPPING_CONFLICT, f"the pinned map names {version_id}, which has no row"
     if withdrawal is not None:
         return GateClass.WITHDRAWN, f"{version_id} is withdrawn"
+    past_expiry = row.expires_at is not None and row.expires_at <= now
     if row.kept_at is not None:
-        missing = sorted(
-            recorded.object_name
-            for recorded in row.files.values()
-            if not pinned.exists(recorded.object_name)
-        )
-        if missing:
+        if not held and past_expiry:
             return (
-                GateClass.OBJECTS_MISSING,
-                f"gs://{pinned.bucket} has no object {', '.join(missing)}",
+                GateClass.KEPT_EXPIRED,
+                f"{version_id} is kept with no live hold and past its expiry",
             )
-        return GateClass.KEPT, f"{version_id} is kept"
-    if row.expires_at is None or row.expires_at > now:
-        return GateClass.IMPORTED, f"{version_id} is stored unkept"
-    return GateClass.EXPIRED, f"{version_id} is unkept and past its expiry"
+        return _objects_present(row, pinned) or (GateClass.KEPT, f"{version_id} is kept")
+    if past_expiry:
+        return GateClass.EXPIRED, f"{version_id} is unkept and past its expiry"
+    return _objects_present(row, working) or (
+        GateClass.IMPORTED,
+        f"{version_id} is stored unkept",
+    )
+
+
+def _objects_present(row: v2_versions.Version, bucket: NamedReads) -> tuple[GateClass, str] | None:
+    """`objects_missing` with the names when `bucket` lacks an object `row.files` records,
+    a tombstone reading as absent, else `None`."""
+    missing = sorted(
+        recorded.object_name
+        for recorded in row.files.values()
+        if not bucket.exists(recorded.object_name)
+    )
+    if not missing:
+        return None
+    return GateClass.OBJECTS_MISSING, f"gs://{bucket.bucket} has no object {', '.join(missing)}"
 
 
 def _record_class(outcome: pin_migration.Outcome) -> GateClass:
@@ -386,6 +417,7 @@ def cited_frames_gate_command(
                 store,
                 snapshots=LiveSnapshotReader(store=store, facts_stamp=NO_FACTS),
                 pinned=artifacts.named_objects(Tier.pinned),
+                working=artifacts.named_objects(Tier.working),
                 missing_components=lambda ids: presentation.list_orphaned_presentation_references(
                     referenced_component_ids=ids
                 ),

@@ -515,6 +515,17 @@ def refresh_expired_version(tx: Transaction, version: Version) -> bool:
     return row is not None
 
 
+def set_unkept_expiry(tx: Transaction, version_id: str, expires_at: datetime) -> bool:
+    """Set the `expires_at` of the unkept row of `version_id`, and return whether it did. A
+    kept row stays as it was."""
+    row = tx.fetch_one(
+        "UPDATE datasets.v2_version SET expires_at = %s "
+        "WHERE id = %s AND kept_at IS NULL RETURNING id",
+        (expires_at, version_id),
+    )
+    return row is not None
+
+
 def complete_unbuilt_version(tx: Transaction, version: Version) -> bool:
     """Write the build `version` onto the row of the same `cv_` that no release built
     (`release` `None`, a version `admin migrate-pins` kept): every column the build wrote

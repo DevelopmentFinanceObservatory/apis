@@ -29,7 +29,7 @@ from tests.apis.stores.database.live_database import (
     connect_live_as,
     live_database,  # noqa: F401 (fixture)
 )
-from tests.apis.v2.test_versions_live import _Rig, _rig
+from tests.apis.v2.test_versions_live import _Rig, _rig, _sql
 
 pytestmark = [
     pytest.mark.live,
@@ -66,6 +66,7 @@ def _gate(
         store,
         snapshots=LiveSnapshotReader(store=store, facts_stamp=NO_FACTS),
         pinned=rig.files.pinned,
+        working=rig.files.objects,
         missing_components=lambda ids: [i for i in ids if i in gone],
         references=references,
         export=export,
@@ -91,6 +92,32 @@ def test_a_kept_pin_whose_object_has_gone_fails_the_gate_naming_the_object(store
     ((failing),) = gate.failing
     assert (failing.content_version, failing.gate_class) == (old, GateClass.OBJECTS_MISSING)
     assert f"{kept}/kept/data.csv" in failing.detail
+
+
+def test_a_kept_version_with_no_live_hold_past_its_expiry_fails_the_gate(store, tmp_path: Path):
+    """Its holds ended and its expiry passed, so the expiry passes mark it and delete its
+    objects. A live hold, or an expiry still ahead, passes it."""
+    rig = _rig(store, tmp_path)
+    old, kept = _pin(store, rig, target=_other_dataset(rig))
+    _migrate(store, rig)
+    _sql(
+        "UPDATE datasets.v2_version SET expires_at = now() - interval '1 hour' WHERE id = %s",
+        kept,
+    )
+    assert _classes(_gate(store, rig)) == {"kept": 1}
+    _sql("UPDATE datasets.hold SET released_at = now() WHERE version_id = %s", kept)
+
+    gate = _gate(store, rig)
+
+    assert _classes(gate) == {"kept_expired": 1}
+    assert [(j.content_version, j.gate_class) for j in gate.failing] == [
+        (old, GateClass.KEPT_EXPIRED)
+    ]
+    _sql(
+        "UPDATE datasets.v2_version SET expires_at = now() + interval '1 day' WHERE id = %s",
+        kept,
+    )
+    assert _classes(_gate(store, rig)) == {"kept": 1}
 
 
 @pytest.mark.parametrize(

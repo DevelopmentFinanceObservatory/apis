@@ -60,9 +60,13 @@ frame with the bytes of its digest (`objects_missing` when neither is there), an
 old `cv_`. They are imported as an unkept v2 version (`keeping.store_in_place`): the canonical
 Parquet and the CSV are written create-only to the working bucket under `{cv}/kept/`, under a
 grant of those names in the working tier (`write_grants.register`), then one transaction writes
-the version row with `expires_at` `VERSION_LIFETIME` on, its file jobs and the pinned map row
-from the v1 pair. A version of the same `cv_` already servable takes only the map row. The
-outcome is `imported`. `requested_only`, `never_served` and `aged_out` are exclusions and fail
+the version row with `expires_at` `VERSION_LIFETIME` on, capped at
+`keeping.IMPORTED_OBJECT_LIFETIME` after the names' earliest registration so the row expires
+before the bucket's lifecycle deletes an object, its file jobs and the pinned map row from the
+v1 pair. A version of the same `cv_` already servable takes only the map row. An imported version
+past its expiry is imported again: the objects under names registered
+`keeping.IMPORTED_OBJECT_LIFETIME` or more ago are deleted under the version's write lock and
+written afresh, and the row takes a fresh `expires_at`. The outcome is `imported`. `requested_only`, `never_served` and `aged_out` are exclusions and fail
 nothing.
 
 An eligible pair is unresolved while it ends `objects_missing`, `rows_unproven`,
@@ -78,12 +82,13 @@ from __future__ import annotations
 
 import hashlib
 import logging
-from collections.abc import Callable, Collection, Iterable, Sequence
+from collections.abc import Callable, Collection, Iterable, Mapping, Sequence
 from contextlib import ExitStack
 from dataclasses import dataclass, field
 from datetime import UTC, datetime
 from enum import StrEnum
 from functools import partial
+from typing import Protocol
 
 from google.cloud import storage
 from pydantic import ValidationError
@@ -123,6 +128,7 @@ from dfo_apis.stores.artifacts.inventory import LiveArtifactInventory
 from dfo_apis.stores.artifacts.named import (
     GcsNamedObjects,
     NamedCopies,
+    NamedDeletes,
     NamedObjects,
     NamedReads,
     ObjectMissing,
@@ -131,6 +137,8 @@ from dfo_apis.stores.artifacts.store import LiveArtifactStore, Tier
 from dfo_apis.stores.database import pinned_map, v2_versions, write_grants
 from dfo_apis.stores.database.provider import close_shared_pool, shared_pool
 from dfo_apis.stores.database.store import DatasetStore, LiveDatasetStore
+from dfo_apis.stores.database.v2_versions import FileFormat, RecordedFile
+from dfo_apis.stores.database.write_grants import WriteGrant
 from dfo_apis.stores.dataset_records.snapshot import (
     NO_FACTS,
     LiveSnapshotReader,
@@ -261,7 +269,7 @@ def backfill_cited_frames(
     missing_components: Callable[[Sequence[str]], Collection[str]],
     inventory: Iterable[FramePair] = (),
     working: NamedReads | None = None,
-    working_writes: NamedObjects | None = None,
+    working_writes: WorkingWrites | None = None,
     export: ConversationExport | None = None,
     dry_run: bool = False,
 ) -> CitedFrameBackfill:
@@ -424,7 +432,7 @@ def _conversation_pair(
     snapshots: SnapshotReader,
     pinned: NamedReads,
     working: NamedReads,
-    working_writes: NamedObjects,
+    working_writes: WorkingWrites,
     ai_frames: NamedReads,
     dry_run: bool,
 ) -> Outcome:
@@ -487,11 +495,7 @@ def _conversation_pair(
     )
     try:
         if not servable_row:
-            names = [recorded.object_name for recorded in files.values()]
-            with store.transaction() as tx:
-                grant = write_grants.register(tx, version_id, "working", names)
-            if isinstance(grant, v2_versions.Withdrawal):
-                raise _Skip(Outcome.WITHDRAWN, f"{version_id} is withdrawn")
+            grant = _register_fresh(store, working_writes, version_id, files)
             place_kept_files(working, working_writes, files, encoded, grant)
         keeping.store_in_place(store, version=version, mapping=mapping)
     except keeping.VersionWithdrawn:
@@ -506,6 +510,38 @@ def _conversation_pair(
         logger.warning("importing %s failed", version_id, exc_info=True)
         raise _Skip(Outcome.KEEP_FAILED, f"{type(exc).__name__}: {exc}") from None
     return Outcome.IMPORTED
+
+
+class WorkingWrites(NamedObjects, NamedDeletes, Protocol):
+    """The working bucket's creates and deletes."""
+
+
+def _register_fresh(
+    store: DatasetStore,
+    working_writes: WorkingWrites,
+    version_id: str,
+    files: Mapping[FileFormat, RecordedFile],
+) -> WriteGrant:
+    """Register the working-tier names of `files` and return the grant. Under the version's
+    advisory lock, which a takedown takes before it writes a withdrawal, delete the objects
+    under each name registered `keeping.IMPORTED_OBJECT_LIFETIME` or more ago and renew its
+    registration (`write_grants.renew_stale`), so the next placement creates them afresh and
+    `keeping.store_in_place` gives them a full `expires_at`. No tombstone is under such a name,
+    since the version has no withdrawal.
+
+    Raises:
+        _Skip: `withdrawn`, when the registration meets the version's withdrawal.
+    """
+    names = [recorded.object_name for recorded in files.values()]
+    with store.transaction() as tx:
+        grant = write_grants.register(tx, version_id, "working", names)
+        if isinstance(grant, v2_versions.Withdrawal):
+            raise _Skip(Outcome.WITHDRAWN, f"{version_id} is withdrawn")
+        for name in write_grants.renew_stale(
+            tx, version_id, "working", names, older_than=keeping.IMPORTED_OBJECT_LIFETIME
+        ):
+            working_writes.delete(name)
+    return grant
 
 
 def _imported_already(store: DatasetStore, spec_id: str, old_id: str) -> bool:

@@ -19,6 +19,7 @@ from dfo_frame_grammar import frame_sha256
 
 from dfo_apis.datasets.serving.builds import frame_record, keeping
 from dfo_apis.datasets.serving.builds.keeping import Holder
+from dfo_apis.datasets.serving.builds.takedown import take_down
 from dfo_apis.maintenance import cited_frames
 from dfo_apis.maintenance.cited_frames import (
     CitedFrameBackfill,
@@ -28,6 +29,7 @@ from dfo_apis.maintenance.cited_frames import (
 )
 from dfo_apis.maintenance.cited_gate import GateClass
 from dfo_apis.maintenance.conversation_export import ConversationExport, ExportedPair, Role
+from dfo_apis.stores.artifacts.store import Tier
 from dfo_apis.stores.database import pinned_map
 from dfo_apis.stores.database import v2_versions as v2
 from dfo_apis.stores.database.errors import DatasetStoreConnectionError
@@ -500,3 +502,144 @@ def test_a_conversation_pair_the_api_cannot_serve_is_excluded_and_counted(
     assert [(s.content_version, s.outcome) for s in backfill.skipped] == [(pair[1], outcome)]
     assert (_state(), _files(rig.files.objects.root)) == before
     assert _gate_classes(store, rig, export) == {GateClass(outcome.value).value: 1}
+
+
+def _imported(store, rig: _Rig, tmp_path: Path) -> tuple[DirectoryObjects, ConversationExport, str]:
+    """A conversation-only pair the backfill imported: `ai`'s copy, the export, and the
+    imported `cv_`."""
+    target = _other_dataset(rig)
+    old, imported = _pin(store, rig, target=target, principals=(), pinned=False)
+    ai = _ai_copy(rig, old)
+    export = _export((_OLD, old, _SERVED))
+    assert _counts(_backfill(store, rig, ai, export=export)) == {"imported": 1}
+    return ai, export, imported
+
+
+def _version(store, version_id: str) -> tuple[v2.Version, datetime]:
+    with store.transaction() as tx:
+        version = v2.get_version(tx, version_id)
+        now = v2.database_now(tx)
+    assert version is not None
+    return version, now
+
+
+@pytest.mark.parametrize("objects", ["kept-by-the-bucket", "deleted-by-the-lifecycle"])
+def test_an_imported_version_past_its_expiry_is_imported_again_by_a_rerun(
+    store, tmp_path: Path, objects
+):
+    """The row expired, its names were registered 30 days ago, and the bucket still has the
+    objects or its lifecycle deleted them. The rerun writes the objects afresh, the row takes a
+    fresh `expires_at`, and the gate passes it as `imported`."""
+    rig = _rig(store, tmp_path)
+    ai, export, imported = _imported(store, rig, tmp_path)
+    version, _ = _version(store, imported)
+    _sql(
+        "UPDATE datasets.v2_version SET expires_at = now() - interval '1 hour' WHERE id = %s",
+        imported,
+    )
+    _sql(
+        "UPDATE datasets.version_write SET registered_at = now() - interval '30 days' "
+        "WHERE version_id = %s",
+        imported,
+    )
+    for recorded in version.files.values():
+        path = rig.files.objects.root / recorded.object_name
+        if objects == "deleted-by-the-lifecycle":
+            path.unlink()
+        else:
+            path.write_bytes(b"stale")
+    assert _gate_classes(store, rig, export) == {"expired": 1}
+
+    assert _counts(_backfill(store, rig, ai, export=export)) == {"imported": 1}
+
+    again, now = _version(store, imported)
+    assert again.files == version.files and again.kept_at is None
+    assert again.expires_at is not None
+    assert timedelta(days=29) < again.expires_at - now <= timedelta(days=30)
+    for recorded in again.files.values():
+        data = (rig.files.objects.root / recorded.object_name).read_bytes()
+        assert hashlib.sha256(data).hexdigest() == recorded.sha256
+    assert _gate_classes(store, rig, export) == {"imported": 1}
+
+
+def test_a_rerun_that_finds_days_old_objects_caps_the_expiry_at_their_lifecycle(
+    store, tmp_path: Path, monkeypatch
+):
+    """A run placed the objects and failed before the rows; ten days on, the rerun's create
+    meets them, keeps them, and the row expires a run's deadline before the bucket's lifecycle
+    deletes them."""
+    rig = _rig(store, tmp_path)
+    target = _other_dataset(rig)
+    old, imported = _pin(store, rig, target=target, principals=(), pinned=False)
+    ai = _ai_copy(rig, old)
+    export = _export((_OLD, old, _SERVED))
+    real = keeping.store_in_place
+
+    def unregistered(store, *, version, mapping):
+        raise keeping.DatasetUnregistered(version.dataset_id)
+
+    monkeypatch.setattr(keeping, "store_in_place", unregistered)
+    assert _counts(_backfill(store, rig, ai, export=export)) == {"keep_failed": 1}
+    monkeypatch.setattr(keeping, "store_in_place", real)
+    placed = _files(rig.files.objects.root)
+    _sql(
+        "UPDATE datasets.version_write SET registered_at = now() - interval '10 days' "
+        "WHERE version_id = %s",
+        imported,
+    )
+
+    assert _counts(_backfill(store, rig, ai, export=export)) == {"imported": 1}
+
+    version, now = _version(store, imported)
+    assert _files(rig.files.objects.root) == placed
+    (registered,) = {
+        row[0]
+        for row in _sql(
+            "SELECT registered_at FROM datasets.version_write WHERE version_id = %s", imported
+        )
+    }
+    assert version.expires_at == registered + keeping.IMPORTED_OBJECT_LIFETIME
+    assert timedelta(days=19) < version.expires_at - now < timedelta(days=20)
+
+
+@pytest.mark.parametrize("gone", ["deleted", "tombstoned"])
+def test_an_imported_version_whose_working_object_is_gone_fails_the_gate(
+    store, tmp_path: Path, gone
+):
+    rig = _rig(store, tmp_path)
+    _, export, imported = _imported(store, rig, tmp_path)
+    version, _ = _version(store, imported)
+    name = version.files["csv"].object_name
+    if gone == "deleted":
+        (rig.files.objects.root / name).unlink()
+    else:
+        assert rig.files.objects.tombstone(name)
+
+    assert _gate_classes(store, rig, export) == {"objects_missing": 1}
+
+
+def test_a_takedown_between_registration_and_import_answers_withdrawn(
+    store, tmp_path: Path, monkeypatch
+):
+    """The imported row expired, so the rerun places its files again. The takedown lands after
+    the names are registered and before they are written: the create meets a tombstone and the
+    pair is `withdrawn`."""
+    rig = _rig(store, tmp_path)
+    ai, export, imported = _imported(store, rig, tmp_path)
+    _sql(
+        "UPDATE datasets.v2_version SET expires_at = now() - interval '1 hour' WHERE id = %s",
+        imported,
+    )
+    buckets = {Tier.working: rig.files.objects, Tier.pinned: rig.files.pinned}
+    place = cited_frames.place_kept_files
+
+    def taken_down_first(*args, **kwargs):
+        take_down(store, buckets, version_id=imported, reason="licence", withdrawn_by="test")
+        return place(*args, **kwargs)
+
+    monkeypatch.setattr(cited_frames, "place_kept_files", taken_down_first)
+
+    backfill = _backfill(store, rig, ai, export=export)
+
+    assert _counts(backfill) == {"withdrawn": 1}
+    assert rig.files.objects.live_names(f"{imported}/") == []
