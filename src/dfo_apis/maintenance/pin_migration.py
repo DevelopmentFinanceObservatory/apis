@@ -32,8 +32,9 @@ ledger keeps the other's objects:
 - The reconciliation sweep reports no pinned digest as unreferenced while a v2 version row
   with no withdrawal names its object (`reconciliation.sweep_tier`).
 - `admin takedown` of a kept version writes the v1 revocation of its old pair
-  (`v2_versions.revoke_pinned_pairs`), and `recover` names each revoked pair whose kept version
-  has no withdrawal (`takedown.unwithdrawn_revocations`).
+  (`v2_versions.revoke_pinned_pairs`) and deletes the pinned object its `files` names, and
+  `recover` names each revoked pair whose kept version has no withdrawal
+  (`takedown.unwithdrawn_revocations`).
 
 A pin is counted and skipped, with nothing written, as one `Outcome`: a derived frame (an
 `ops_` subject), a derived rendering (`base_content_version` set: a groupby collapse or a

@@ -16,7 +16,7 @@ from dfo_frame_grammar import mint_content_version
 
 from dfo_apis.datasets.render.renditions import CANONICAL_FRAME_RENDERING
 from dfo_apis.datasets.serving.builds import expiry
-from dfo_apis.datasets.serving.builds.takedown import take_down
+from dfo_apis.datasets.serving.builds.takedown import Reconciled, reconcile_withdrawn, take_down
 from dfo_apis.datasets.serving.builds.version_id import base_version_id
 from dfo_apis.datasets.serving.operations.jobs import LiveJobStore
 from dfo_apis.datasets.serving.operations.task_client import FakeTaskClient
@@ -387,16 +387,45 @@ def test_a_takedown_of_a_migrated_version_revokes_its_old_pair(store, tmp_path: 
     old, kept = _pin(store, rig, target=_other_dataset(rig))
     _migrate(store, rig)
     buckets = {Tier.working: rig.files.objects, Tier.pinned: rig.files.pinned}
+    with store.transaction() as tx:
+        version = v2.get_version(tx, kept)
+    assert version is not None
+    pinned = version.files["parquet"].object_name
 
     outcome = take_down(store, buckets, version_id=kept, reason="licence", withdrawn_by="test")
 
     assert outcome.withdrawn == [kept]
     assert outcome.revoked == [v2.PinnedPair(_OLD, old, kept)]
+    assert outcome.deleted == [f"pinned:{pinned}"]
+    assert not (rig.files.pinned.root / pinned).exists()
+    assert reconcile_withdrawn(store, buckets, delete=False) == Reconciled()
     assert _sql("SELECT subject_id, content_version, reason FROM datasets.version_revocation") == [
         (_OLD, old, "licence")
     ]
     rerun = take_down(store, buckets, version_id=kept, reason="licence", withdrawn_by="test")
     assert (rerun.already, rerun.revoked) == ([kept], [])
+
+
+def test_recover_names_the_pinned_object_a_withdrawn_migrated_version_still_has(
+    store, tmp_path: Path
+):
+    rig = _rig(store, tmp_path)
+    _, kept = _pin(store, rig, target=_other_dataset(rig))
+    _migrate(store, rig)
+    buckets = {Tier.working: rig.files.objects, Tier.pinned: rig.files.pinned}
+    with store.transaction() as tx:
+        version = v2.get_version(tx, kept)
+        v2.insert_withdrawal(tx, version_id=kept, withdrawn_by="test", reason="test")
+    assert version is not None
+    pinned = version.files["parquet"].object_name
+
+    found = reconcile_withdrawn(store, buckets, delete=False)
+
+    assert (found.found, found.deleted) == ([f"pinned:{pinned}"], [])
+    assert (rig.files.pinned.root / pinned).is_file()
+    deleted = reconcile_withdrawn(store, buckets, delete=True)
+    assert deleted.deleted == [f"pinned:{pinned}"]
+    assert reconcile_withdrawn(store, buckets, delete=False) == Reconciled()
 
 
 def test_recover_names_a_revoked_pair_whose_kept_version_is_not_withdrawn(
@@ -443,5 +472,11 @@ def test_recover_names_a_revoked_pair_whose_kept_version_is_not_withdrawn(
     assert [(line["event"], line["versions"], line["pairs"]) for line in reported] == [
         ("datasets_revoked_pins_unwithdrawn", [kept], [f"{_OLD}@{old}"])
     ]
-    take_down(store, {}, version_id=kept, reason="licence", withdrawn_by="test")
+    take_down(
+        store,
+        {Tier.working: rig.files.objects, Tier.pinned: rig.files.pinned},
+        version_id=kept,
+        reason="licence",
+        withdrawn_by="test",
+    )
     assert recover() == (0, [])
