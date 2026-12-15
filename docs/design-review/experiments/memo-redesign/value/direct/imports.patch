@@ -1,0 +1,29 @@
+--- engine.py
++++ engine.py
+@@ -54,0 +55,2 @@
++    from fastapi import Request
++
+@@ -62,4 +63,0 @@
+-    from fastapi import Request
+-    from search.eval.bank import canonical, neutral
+-    from search.eval.bank_model import BankModel
+-
+@@ -68,0 +67,2 @@
++    from search.eval.bank import canonical, neutral
++    from search.eval.bank_model import BankModel
+@@ -239 +238,0 @@
+-    from dfo_apis.stores.database.answer_memo import purge
+@@ -241,0 +241,2 @@
++    from dfo_apis.stores.database.answer_memo import purge
++
+--- front.py
++++ front.py
+@@ -14,0 +15,2 @@
++from isolated import fixed_pool, frame, receive
++
+@@ -20,3 +21,0 @@
+-from isolated import fixed_pool, frame, receive
+-from search.eval.bank import canonical, neutral
+-
+@@ -24,0 +24 @@
++from search.eval.bank import canonical, neutral

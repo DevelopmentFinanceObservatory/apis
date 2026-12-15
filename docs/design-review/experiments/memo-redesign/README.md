@@ -1,5 +1,7 @@
 # Step 1 proposal · Keep the lookup simple and bound publication
 
+**15 December 2026 · [Direct reader experiment](value/direct/README.md).** Both offline readers served 48 of 48 selected busy repeats without model calls. Including new questions, lookup p95 was 64.207 ms with exact registration and 45.506 ms with shared scopes. Both exceeded 30 ms. The gate remains failed and the memo stays off.
+
 **15 December 2026 · [Offline database process experiment](value/isolated/README.md).** The isolated adapter preserved the compared answers. With little overlap it took 8.207 ms p95 against 5.181 ms for threads. At six clients it took 95.805 and 102.670 ms in opposite run orders. The gate remains failed. The implementation and cloud environment are unchanged.
 
 **15 December 2026 · [Fourth comparison and diagnosis](../../gates/step-1.md#fourth-comparison).** The pinned implementation failed at 115.096 ms lookup p95. The [local control](value/contention.py) reproduced a similar delay with a competing Python thread. The memo is off. The original proposal follows for context.

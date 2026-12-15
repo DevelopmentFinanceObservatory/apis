@@ -1,0 +1,93 @@
+mode direct fixture b4245a80977f359cd2493a484e93f9668854549fddc12f3534731381567aff77
+purge and generation checks passed
+COMPLETE
+{"i": 1, "phase": "quiet", "stream": false, "hit": true, "ms": 16.486, "front": "hit", "lookup": 7.3, "worker": null, "worker_ms": null, "write": null, "calls": 0}
+{"i": 3, "phase": "quiet", "stream": false, "hit": true, "ms": 12.18, "front": "hit", "lookup": 4.652, "worker": null, "worker_ms": null, "write": null, "calls": 0}
+{"i": 4, "phase": "quiet", "stream": false, "hit": true, "ms": 7.613, "front": "hit", "lookup": 4.894, "worker": null, "worker_ms": null, "write": null, "calls": 0}
+{"i": 7, "phase": "quiet", "stream": true, "hit": true, "ms": 7.279, "front": "hit", "lookup": 4.685, "worker": null, "worker_ms": null, "write": null, "calls": 0}
+{"i": 12, "phase": "quiet", "stream": false, "hit": true, "ms": 4.2, "front": "hit", "lookup": 3.618, "worker": null, "worker_ms": null, "write": null, "calls": 0}
+{"i": 14, "phase": "quiet", "stream": true, "hit": true, "ms": 21.102, "front": "hit", "lookup": 5.813, "worker": null, "worker_ms": null, "write": null, "calls": 0}
+{"i": 15, "phase": "quiet", "stream": false, "hit": true, "ms": 6.59, "front": "hit", "lookup": 4.0, "worker": null, "worker_ms": null, "write": null, "calls": 0}
+{"i": 17, "phase": "quiet", "stream": false, "hit": true, "ms": 15.446, "front": "hit", "lookup": 5.467, "worker": null, "worker_ms": null, "write": null, "calls": 0}
+{"i": 1, "phase": "quiet", "stream": false, "hit": true, "ms": 16.196, "front": "hit", "lookup": 4.78, "worker": null, "worker_ms": null, "write": null, "calls": 0}
+{"i": 3, "phase": "quiet", "stream": false, "hit": true, "ms": 14.292, "front": "hit", "lookup": 6.171, "worker": null, "worker_ms": null, "write": null, "calls": 0}
+{"i": 4, "phase": "quiet", "stream": false, "hit": true, "ms": 9.627, "front": "hit", "lookup": 5.769, "worker": null, "worker_ms": null, "write": null, "calls": 0}
+{"i": 7, "phase": "quiet", "stream": true, "hit": true, "ms": 8.499, "front": "hit", "lookup": 5.35, "worker": null, "worker_ms": null, "write": null, "calls": 0}
+{"i": 12, "phase": "quiet", "stream": false, "hit": true, "ms": 5.802, "front": "hit", "lookup": 5.116, "worker": null, "worker_ms": null, "write": null, "calls": 0}
+{"i": 14, "phase": "quiet", "stream": true, "hit": true, "ms": 26.365, "front": "hit", "lookup": 8.566, "worker": null, "worker_ms": null, "write": null, "calls": 0}
+{"i": 15, "phase": "quiet", "stream": false, "hit": true, "ms": 8.557, "front": "hit", "lookup": 5.113, "worker": null, "worker_ms": null, "write": null, "calls": 0}
+{"i": 17, "phase": "quiet", "stream": false, "hit": true, "ms": 16.154, "front": "hit", "lookup": 6.229, "worker": null, "worker_ms": null, "write": null, "calls": 0}
+{"i": 1, "phase": "quiet", "stream": false, "hit": true, "ms": 13.778, "front": "hit", "lookup": 4.852, "worker": null, "worker_ms": null, "write": null, "calls": 0}
+{"i": 3, "phase": "quiet", "stream": false, "hit": true, "ms": 12.582, "front": "hit", "lookup": 4.813, "worker": null, "worker_ms": null, "write": null, "calls": 0}
+{"i": 4, "phase": "quiet", "stream": false, "hit": true, "ms": 6.994, "front": "hit", "lookup": 4.469, "worker": null, "worker_ms": null, "write": null, "calls": 0}
+{"i": 7, "phase": "quiet", "stream": true, "hit": true, "ms": 6.24, "front": "hit", "lookup": 3.935, "worker": null, "worker_ms": null, "write": null, "calls": 0}
+{"i": 12, "phase": "quiet", "stream": false, "hit": true, "ms": 4.736, "front": "hit", "lookup": 3.966, "worker": null, "worker_ms": null, "write": null, "calls": 0}
+{"i": 14, "phase": "quiet", "stream": true, "hit": true, "ms": 22.181, "front": "hit", "lookup": 6.09, "worker": null, "worker_ms": null, "write": null, "calls": 0}
+{"i": 15, "phase": "quiet", "stream": false, "hit": true, "ms": 6.925, "front": "hit", "lookup": 4.374, "worker": null, "worker_ms": null, "write": null, "calls": 0}
+{"i": 17, "phase": "quiet", "stream": false, "hit": true, "ms": 17.297, "front": "hit", "lookup": 7.053, "worker": null, "worker_ms": null, "write": null, "calls": 0}
+{"i": 1, "phase": "repeat", "stream": false, "hit": true, "ms": 25.489, "front": "hit", "lookup": 6.759, "worker": null, "worker_ms": null, "write": null, "calls": 0, "scheduled_ms": 35.135, "active": 5}
+{"i": 3, "phase": "repeat", "stream": false, "hit": true, "ms": 43.227, "front": "hit", "lookup": 20.972, "worker": null, "worker_ms": null, "write": null, "calls": 0, "scheduled_ms": 44.922, "active": 5}
+{"i": 4, "phase": "repeat", "stream": false, "hit": true, "ms": 14.711, "front": "hit", "lookup": 7.862, "worker": null, "worker_ms": null, "write": null, "calls": 0, "scheduled_ms": 15.614, "active": 5}
+{"i": 7, "phase": "repeat", "stream": true, "hit": true, "ms": 19.501, "front": "hit", "lookup": 16.641, "worker": null, "worker_ms": null, "write": null, "calls": 0, "scheduled_ms": 20.422, "active": 5}
+{"i": 18, "phase": "new", "stream": true, "hit": false, "ms": 630.567, "front": null, "lookup": null, "worker": "miss", "worker_ms": 20.685, "write": "fault", "calls": 4}
+{"i": 12, "phase": "repeat", "stream": false, "hit": true, "ms": 12.493, "front": "hit", "lookup": 11.093, "worker": null, "worker_ms": null, "write": null, "calls": 0, "scheduled_ms": 13.466, "active": 5}
+{"i": 14, "phase": "repeat", "stream": true, "hit": true, "ms": 52.247, "front": "hit", "lookup": 11.149, "worker": null, "worker_ms": null, "write": null, "calls": 0, "scheduled_ms": 55.959, "active": 5}
+{"i": 15, "phase": "repeat", "stream": false, "hit": true, "ms": 11.615, "front": "hit", "lookup": 7.8, "worker": null, "worker_ms": null, "write": null, "calls": 0, "scheduled_ms": 12.27, "active": 5}
+{"i": 17, "phase": "repeat", "stream": false, "hit": true, "ms": 37.043, "front": "hit", "lookup": 11.42, "worker": null, "worker_ms": null, "write": null, "calls": 0, "scheduled_ms": 38.837, "active": 5}
+{"i": 1, "phase": "repeat", "stream": false, "hit": true, "ms": 51.001, "front": "hit", "lookup": 30.071, "worker": null, "worker_ms": null, "write": null, "calls": 0, "scheduled_ms": 52.647, "active": 5}
+{"i": 3, "phase": "repeat", "stream": false, "hit": true, "ms": 30.346, "front": "hit", "lookup": 13.599, "worker": null, "worker_ms": null, "write": null, "calls": 0, "scheduled_ms": 32.225, "active": 5}
+{"i": 4, "phase": "repeat", "stream": false, "hit": true, "ms": 16.966, "front": "hit", "lookup": 13.765, "worker": null, "worker_ms": null, "write": null, "calls": 0, "scheduled_ms": 19.625, "active": 5}
+{"i": 7, "phase": "repeat", "stream": true, "hit": true, "ms": 18.799, "front": "hit", "lookup": 15.448, "worker": null, "worker_ms": null, "write": null, "calls": 0, "scheduled_ms": 20.532, "active": 5}
+{"i": 12, "phase": "repeat", "stream": false, "hit": true, "ms": 25.578, "front": "hit", "lookup": 24.083, "worker": null, "worker_ms": null, "write": null, "calls": 0, "scheduled_ms": 26.784, "active": 5}
+{"i": 14, "phase": "repeat", "stream": true, "hit": true, "ms": 68.031, "front": "hit", "lookup": 15.896, "worker": null, "worker_ms": null, "write": null, "calls": 0, "scheduled_ms": 70.78, "active": 5}
+{"i": 15, "phase": "repeat", "stream": false, "hit": true, "ms": 18.502, "front": "hit", "lookup": 15.563, "worker": null, "worker_ms": null, "write": null, "calls": 0, "scheduled_ms": 25.284, "active": 5}
+{"i": 17, "phase": "repeat", "stream": false, "hit": true, "ms": 44.69, "front": "hit", "lookup": 15.75, "worker": null, "worker_ms": null, "write": null, "calls": 0, "scheduled_ms": 45.325, "active": 5}
+{"i": 1, "phase": "repeat", "stream": false, "hit": true, "ms": 61.36, "front": "hit", "lookup": 25.434, "worker": null, "worker_ms": null, "write": null, "calls": 0, "scheduled_ms": 64.153, "active": 5}
+{"i": 3, "phase": "repeat", "stream": false, "hit": true, "ms": 28.816, "front": "hit", "lookup": 10.776, "worker": null, "worker_ms": null, "write": null, "calls": 0, "scheduled_ms": 34.509, "active": 5}
+{"i": 4, "phase": "repeat", "stream": false, "hit": true, "ms": 17.488, "front": "hit", "lookup": 10.886, "worker": null, "worker_ms": null, "write": null, "calls": 0, "scheduled_ms": 21.366, "active": 5}
+{"i": 7, "phase": "repeat", "stream": true, "hit": true, "ms": 28.466, "front": "hit", "lookup": 24.839, "worker": null, "worker_ms": null, "write": null, "calls": 0, "scheduled_ms": 30.267, "active": 5}
+{"i": 12, "phase": "repeat", "stream": false, "hit": true, "ms": 16.491, "front": "hit", "lookup": 15.662, "worker": null, "worker_ms": null, "write": null, "calls": 0, "scheduled_ms": 18.239, "active": 5}
+{"i": 14, "phase": "repeat", "stream": true, "hit": true, "ms": 50.322, "front": "hit", "lookup": 15.359, "worker": null, "worker_ms": null, "write": null, "calls": 0, "scheduled_ms": 51.225, "active": 5}
+{"i": 15, "phase": "repeat", "stream": false, "hit": true, "ms": 14.428, "front": "hit", "lookup": 11.777, "worker": null, "worker_ms": null, "write": null, "calls": 0, "scheduled_ms": 15.187, "active": 5}
+{"i": 17, "phase": "repeat", "stream": false, "hit": true, "ms": 20.861, "front": "hit", "lookup": 6.524, "worker": null, "worker_ms": null, "write": null, "calls": 0, "scheduled_ms": 24.488, "active": 5}
+{"i": 21, "phase": "new", "stream": false, "hit": false, "ms": 3052.111, "front": null, "lookup": null, "worker": "miss", "worker_ms": 21.382, "write": "fault", "calls": 6}
+{"i": 1, "phase": "repeat", "stream": false, "hit": true, "ms": 27.422, "front": "hit", "lookup": 6.821, "worker": null, "worker_ms": null, "write": null, "calls": 0, "scheduled_ms": 28.145, "active": 5}
+{"i": 3, "phase": "repeat", "stream": false, "hit": true, "ms": 23.454, "front": "hit", "lookup": 10.45, "worker": null, "worker_ms": null, "write": null, "calls": 0, "scheduled_ms": 24.251, "active": 5}
+{"i": 4, "phase": "repeat", "stream": false, "hit": true, "ms": 9.568, "front": "hit", "lookup": 7.153, "worker": null, "worker_ms": null, "write": null, "calls": 0, "scheduled_ms": 9.759, "active": 5}
+{"i": 7, "phase": "repeat", "stream": true, "hit": true, "ms": 12.371, "front": "hit", "lookup": 9.001, "worker": null, "worker_ms": null, "write": null, "calls": 0, "scheduled_ms": 14.093, "active": 5}
+{"i": 12, "phase": "repeat", "stream": false, "hit": true, "ms": 8.491, "front": "hit", "lookup": 7.756, "worker": null, "worker_ms": null, "write": null, "calls": 0, "scheduled_ms": 15.233, "active": 5}
+{"i": 14, "phase": "repeat", "stream": true, "hit": true, "ms": 271.274, "front": "hit", "lookup": 14.811, "worker": null, "worker_ms": null, "write": null, "calls": 0, "scheduled_ms": 273.978, "active": 5}
+{"i": 15, "phase": "repeat", "stream": false, "hit": true, "ms": 17.939, "front": "hit", "lookup": 15.47, "worker": null, "worker_ms": null, "write": null, "calls": 0, "scheduled_ms": 222.225, "active": 5}
+{"i": 17, "phase": "repeat", "stream": false, "hit": true, "ms": 49.539, "front": "hit", "lookup": 15.034, "worker": null, "worker_ms": null, "write": null, "calls": 0, "scheduled_ms": 153.139, "active": 5}
+{"i": 1, "phase": "repeat", "stream": false, "hit": true, "ms": 33.033, "front": "hit", "lookup": 11.729, "worker": null, "worker_ms": null, "write": null, "calls": 0, "scheduled_ms": 79.411, "active": 5}
+{"i": 3, "phase": "repeat", "stream": false, "hit": true, "ms": 28.706, "front": "hit", "lookup": 13.82, "worker": null, "worker_ms": null, "write": null, "calls": 0, "scheduled_ms": 29.53, "active": 5}
+{"i": 4, "phase": "repeat", "stream": false, "hit": true, "ms": 18.549, "front": "hit", "lookup": 15.44, "worker": null, "worker_ms": null, "write": null, "calls": 0, "scheduled_ms": 20.385, "active": 5}
+{"i": 20, "phase": "new", "stream": false, "hit": false, "ms": 4520.525, "front": null, "lookup": null, "worker": "miss", "worker_ms": 23.453, "write": "fault", "calls": 8}
+{"i": 7, "phase": "repeat", "stream": true, "hit": true, "ms": 32.577, "front": "hit", "lookup": 29.942, "worker": null, "worker_ms": null, "write": null, "calls": 0, "scheduled_ms": 33.345, "active": 5}
+{"i": 12, "phase": "repeat", "stream": false, "hit": true, "ms": 10.271, "front": "hit", "lookup": 9.382, "worker": null, "worker_ms": null, "write": null, "calls": 0, "scheduled_ms": 10.328, "active": 5}
+{"i": 14, "phase": "repeat", "stream": true, "hit": true, "ms": 50.891, "front": "hit", "lookup": 14.023, "worker": null, "worker_ms": null, "write": null, "calls": 0, "scheduled_ms": 50.929, "active": 5}
+{"i": 15, "phase": "repeat", "stream": false, "hit": true, "ms": 10.823, "front": "hit", "lookup": 8.535, "worker": null, "worker_ms": null, "write": null, "calls": 0, "scheduled_ms": 11.595, "active": 5}
+{"i": 17, "phase": "repeat", "stream": false, "hit": true, "ms": 35.447, "front": "hit", "lookup": 9.926, "worker": null, "worker_ms": null, "write": null, "calls": 0, "scheduled_ms": 37.149, "active": 5}
+{"i": 1, "phase": "repeat", "stream": false, "hit": true, "ms": 46.657, "front": "hit", "lookup": 10.975, "worker": null, "worker_ms": null, "write": null, "calls": 0, "scheduled_ms": 46.805, "active": 5}
+{"i": 3, "phase": "repeat", "stream": false, "hit": true, "ms": 26.739, "front": "hit", "lookup": 18.014, "worker": null, "worker_ms": null, "write": null, "calls": 0, "scheduled_ms": 29.42, "active": 5}
+{"i": 19, "phase": "new", "stream": false, "hit": false, "ms": 5316.46, "front": null, "lookup": null, "worker": "miss", "worker_ms": 21.493, "write": "fault", "calls": 6}
+{"i": 4, "phase": "repeat", "stream": false, "hit": true, "ms": 24.138, "front": "hit", "lookup": 15.365, "worker": null, "worker_ms": null, "write": null, "calls": 0, "scheduled_ms": 24.108, "active": 5}
+{"i": 7, "phase": "repeat", "stream": true, "hit": true, "ms": 17.348, "front": "hit", "lookup": 14.738, "worker": null, "worker_ms": null, "write": null, "calls": 0, "scheduled_ms": 18.165, "active": 5}
+{"i": 12, "phase": "repeat", "stream": false, "hit": true, "ms": 12.505, "front": "hit", "lookup": 10.96, "worker": null, "worker_ms": null, "write": null, "calls": 0, "scheduled_ms": 12.695, "active": 5}
+{"i": 14, "phase": "repeat", "stream": true, "hit": true, "ms": 50.699, "front": "hit", "lookup": 10.868, "worker": null, "worker_ms": null, "write": null, "calls": 0, "scheduled_ms": 51.272, "active": 5}
+{"i": 15, "phase": "repeat", "stream": false, "hit": true, "ms": 12.413, "front": "hit", "lookup": 9.811, "worker": null, "worker_ms": null, "write": null, "calls": 0, "scheduled_ms": 13.489, "active": 5}
+{"i": 17, "phase": "repeat", "stream": false, "hit": true, "ms": 43.24, "front": "hit", "lookup": 11.135, "worker": null, "worker_ms": null, "write": null, "calls": 0, "scheduled_ms": 43.483, "active": 5}
+{"i": 23, "phase": "new", "stream": true, "hit": false, "ms": 5848.477, "front": null, "lookup": null, "worker": "backoff", "worker_ms": null, "write": null, "calls": 6}
+{"i": 24, "phase": "new", "stream": false, "hit": false, "ms": 4953.276, "front": null, "lookup": null, "worker": "miss", "worker_ms": 35.984, "write": "fault", "calls": 6}
+{"i": 26, "phase": "new", "stream": false, "hit": false, "ms": 4555.744, "front": null, "lookup": null, "worker": "backoff", "worker_ms": null, "write": null, "calls": 7}
+{"i": 27, "phase": "new", "stream": true, "hit": false, "ms": 3375.747, "front": null, "lookup": null, "worker": "fault", "worker_ms": 150.908, "write": null, "calls": 6}
+{"i": 30, "phase": "new", "stream": false, "hit": false, "ms": 5315.602, "front": null, "lookup": null, "worker": "fault", "worker_ms": 673.243, "write": null, "calls": 6}
+{"i": 28, "phase": "new", "stream": false, "hit": false, "ms": 7308.728, "front": null, "lookup": null, "worker": "backoff", "worker_ms": null, "write": null, "calls": 5}
+{"i": 29, "phase": "new", "stream": false, "hit": false, "ms": 8874.101, "front": null, "lookup": null, "worker": "miss", "worker_ms": 69.547, "write": null, "calls": 6}
+{"i": 32, "phase": "new", "stream": true, "hit": false, "ms": 3660.468, "front": null, "lookup": null, "worker": "miss", "worker_ms": 54.618, "write": "fault", "calls": 9}
+{"i": 33, "phase": "new", "stream": false, "hit": false, "ms": 451.829, "front": null, "lookup": null, "worker": "miss", "worker_ms": 57.551, "write": null, "calls": 4}
+{"i": 34, "phase": "new", "stream": true, "hit": false, "ms": 2815.619, "front": null, "lookup": null, "worker": "backoff", "worker_ms": null, "write": null, "calls": 6}
+{"i": 31, "phase": "new", "stream": false, "hit": false, "ms": 7135.096, "front": null, "lookup": null, "worker": "miss", "worker_ms": 64.207, "write": null, "calls": 7}
+{"i": 35, "phase": "new", "stream": false, "hit": false, "ms": 3556.348, "front": null, "lookup": null, "worker": "backoff", "worker_ms": null, "write": null, "calls": 9}
+{"i": 22, "phase": "new", "stream": false, "hit": false, "ms": 22794.352, "front": null, "lookup": null, "worker": "miss", "worker_ms": 20.148, "write": null, "calls": 6}
+{"i": 25, "phase": "new", "stream": true, "hit": false, "ms": 20383.689, "front": null, "lookup": null, "worker": "backoff", "worker_ms": null, "write": null, "calls": 6}

@@ -1,5 +1,7 @@
 # Step 1 · Durable answer memo
 
+**15 December 2026 · [Direct reader experiment](../experiments/memo-redesign/value/direct/README.md).** Both offline readers served 48 of 48 selected busy repeats without model calls. Including new questions, lookup p95 was 64.207 ms with exact registration and 45.506 ms with shared scopes. Both exceeded 30 ms. The gate remains failed and the memo stays off.
+
 **15 December 2026 · [Offline database process experiment](../experiments/memo-redesign/value/isolated/README.md).** The isolated adapter preserved the compared answers. With little overlap it took 8.207 ms p95 against 5.181 ms for threads. At six clients it took 95.805 and 102.670 ms in opposite run orders. The gate remains failed. The implementation and cloud environment are unchanged.
 
 **15 December 2026 · Gate failed.** [The pinned model implementation](https://github.com/DevelopmentFinanceObservatory/apis/pull/860) is on v2 with the memo off. [The fourth comparison](#fourth-comparison) measured **115.096 ms p95**, above both 30 and 20 ms. The [serving release check](#serving-release-check) and [rollback drill](#rollback-and-shutdown) passed. [The contention experiment](#why-the-deployed-lookup-missed-its-budget) reproduced the slowdown locally. No promotion to dev.

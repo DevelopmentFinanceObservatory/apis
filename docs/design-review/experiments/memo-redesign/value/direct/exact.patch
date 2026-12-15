@@ -1,0 +1,63 @@
+--- engine.py
++++ engine.py
+@@ -313,16 +313 @@
+-    forwarded = contextvars.ContextVar("forwarded", default=None)
+-    read = store.candidates
+-
+-    async def accept(keys):
+-        offer = forwarded.get()
+-        if offer is not None and not cv.get().get("checked"):
+-            cv.get()["checked"] = True
+-            if list(keys) == offer[0]:
+-                cv.get()["used"] = True
+-                return [], offer[1]
+-        return await read(keys)
+-
+-    store.candidates = accept
+-
+-    async def resolve(seq, i, miss):
+-        forwarded.set(miss)
++    async def resolve(seq, i):
+@@ -339 +324 @@
+-            (seq, cmd, i, miss), _ = await asyncio.wait_for(receive(reader), timeout=180)
++            (seq, cmd, i), _ = await asyncio.wait_for(receive(reader), timeout=180)
+@@ -358 +343 @@
+-                group.create_task(resolve(seq, i, miss))
++                group.create_task(resolve(seq, i))
+--- front.py
++++ front.py
+@@ -78,2 +78 @@
+-    shape = {**body, "input": {**body["input"], "query": ""}}
+-    return hashlib.sha256(canonical([shape, sse]).encode()).digest()
++    return hashlib.sha256(canonical([body, sse]).encode()).digest()
+@@ -99,2 +97,0 @@
+-    for r in seeds:
+-        assert canonical(recipes[identity(bodies[r["i"]], r["stream"])]) == canonical(r["recipe"])
+@@ -123 +120 @@
+-    async def engine(cmd, i=0, miss=None):
++    async def engine(cmd, i=0):
+@@ -126 +123 @@
+-        writer.write(frame([seq, cmd, i, miss]))
++        writer.write(frame([seq, cmd, i]))
+@@ -140 +136,0 @@
+-        miss = None
+@@ -152,10 +147,0 @@
+-                if (
+-                    raw is None
+-                    and m.get("memo_result") == "miss"
+-                    and not request.failed
+-                    and request.can_share
+-                    and request.generation is not None
+-                    and stamp() == epoch
+-                    and phase == "new"
+-                ):
+-                    miss = [[request._key(None, d) for d in (None, today)], request.generation]
+@@ -176 +162 @@
+-            work, (payload,) = await engine("request", i, miss)
++            work, (payload,) = await engine("request", i)
+@@ -188,2 +173,0 @@
+-            "sent": miss is not None,
+-            "used": work.get("used", False),
+@@ -244 +228 @@
+-    writer.write(frame([0, "end", 0, None]))
++    writer.write(frame([0, "end", 0]))
