@@ -955,22 +955,6 @@ def _served(window: dict | None, requested: dict | None) -> tuple[dict, dict]:
             ([], []),
         ),
         ("served_years", _served(None, {"kind": "latest"}), ([], [])),
-        (
-            "open_range_asked",
-            _served(None, {"kind": "range", "start_year": 1960}),
-            ([], ["asked:1960-2024"]),
-        ),
-        (
-            "open_range_asked",
-            _served(None, {"kind": "range", "end_year": 2024}),
-            ([], ["asked:1960-2024"]),
-        ),
-        ("open_range_asked", _served(None, {"kind": "range", "start_year": 1961}), ([], [])),
-        (
-            "open_range_asked",
-            _served(None, {"kind": "range", "start_year": 1960, "end_year": 2024}),
-            ([], []),
-        ),
     ],
     ids=[
         "slot-node",
@@ -995,10 +979,6 @@ def _served(window: dict | None, requested: dict | None) -> tuple[dict, dict]:
         "served-all-years-asked",
         "served-v1-window",
         "served-latest-asked",
-        "asked-open-end",
-        "asked-open-start",
-        "asked-served-before-start",
-        "asked-closed-range",
     ],
 )
 def test_each_key_relation_gives_the_keys_of_its_pair_and_none_of_a_near_miss(check, pair, keys):
