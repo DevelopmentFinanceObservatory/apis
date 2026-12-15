@@ -13,6 +13,12 @@ plus `-retry{generation}`, where the generation is the failed claim's place in t
 (`Operation.submission_attempts`). Each generation names a new task, so a retry never collides
 with the submission's task or an earlier retry, and a repeated create of the same retry is
 an `AlreadyExists` no-op.
+
+A live client holds two queues: the default queue, and the background queue
+(`DFO_TASKS_BACKGROUND_QUEUE`), which dispatches one task at a time. `enqueue` takes the
+logical queue the caller picked (`TaskQueue`, `dispatch.job_queue`), and a client with no
+background queue sends `background` tasks to the default queue. Task names are per queue, so
+one submission may hold a task on each, and the worker's claim admits one of them.
 """
 
 from __future__ import annotations
@@ -21,7 +27,7 @@ import json
 import logging
 import time
 from collections.abc import Callable
-from typing import Any, Protocol, runtime_checkable
+from typing import Any, Literal, Protocol, runtime_checkable
 
 from pydantic import Field, ValidationError
 from pydantic_settings import BaseSettings
@@ -39,6 +45,9 @@ DISPATCH_DEADLINE_SECONDS = 1_800
 # Enqueue timeouts have an unknown outcome. Enqueue recovery may create the same task name again.
 ENQUEUE_TIMEOUT_SECONDS = 10
 
+# The queue a task goes to: `default`, or `background`, which dispatches one task at a time.
+type TaskQueue = Literal["default", "background"]
+
 
 class TaskClientSettings(BaseSettings):
     """No-safe-default env the mint and definition doors' own `lifespan`
@@ -52,6 +61,10 @@ class TaskClientSettings(BaseSettings):
         min_length=1, validation_alias="DFO_WORKER_INVOKER_SERVICE_ACCOUNT"
     )
     tasks_queue: str = Field(min_length=1, validation_alias="DFO_TASKS_QUEUE")
+    # Optional: unset, background builds go to `DFO_TASKS_QUEUE` with everything else.
+    tasks_background_queue: str | None = Field(
+        default=None, min_length=1, validation_alias="DFO_TASKS_BACKGROUND_QUEUE"
+    )
 
     @classmethod
     def from_env(cls) -> TaskClientSettings:
@@ -69,9 +82,10 @@ class TaskClient(Protocol):
         operation_id: str,
         submission_count: int,
         timeout: float = ENQUEUE_TIMEOUT_SECONDS,
+        queue: TaskQueue = "default",
     ) -> None:
-        """Enqueues a task for this operation submission, waiting at most `timeout` seconds
-        for the create.
+        """Enqueues a task for this operation submission on `queue`, waiting at most
+        `timeout` seconds for the create.
 
         The worker reads request data from the store.
         """
@@ -102,18 +116,20 @@ class NullTaskClient:
         operation_id: str,
         submission_count: int,
         timeout: float = ENQUEUE_TIMEOUT_SECONDS,
+        queue: TaskQueue = "default",
     ) -> None:
         raise NotImplementedError(f"NullTaskClient cannot enqueue operation {operation_id!r}")
 
 
 class FakeTaskClient:
-    """Records enqueues, and the timeout each was given, and can synchronously forward each
-    task to a test worker."""
+    """Records enqueues, the timeout and queue each was given, and can synchronously forward
+    each task to a test worker."""
 
     def __init__(self, *, on_enqueue: Callable[[str, int], None] | None = None) -> None:
         self.enqueued: list[tuple[str, int]] = []
         self.retries: list[tuple[str, int, int, int]] = []
         self.timeouts: list[float] = []
+        self.queues: list[TaskQueue] = []
         self._on_enqueue = on_enqueue
 
     def enqueue(
@@ -122,8 +138,10 @@ class FakeTaskClient:
         operation_id: str,
         submission_count: int,
         timeout: float = ENQUEUE_TIMEOUT_SECONDS,
+        queue: TaskQueue = "default",
     ) -> None:
         self.timeouts.append(timeout)
+        self.queues.append(queue)
         self.enqueued.append((operation_id, submission_count))
         if self._on_enqueue is not None:
             self._on_enqueue(operation_id, submission_count)
@@ -143,8 +161,9 @@ class FakeTaskClient:
 
 
 class LiveTaskClient:
-    """Uses a fully qualified Cloud Tasks queue. `worker_url` is the token audience and
-    `worker_invoker_service_account` mints the token."""
+    """Uses fully qualified Cloud Tasks queues: `queue` by default, and `background_queue`
+    for `background` tasks, or `queue` again when it is `None`. `worker_url` is the token
+    audience and `worker_invoker_service_account` mints the token. Retries go to `queue`."""
 
     def __init__(
         self,
@@ -154,9 +173,13 @@ class LiveTaskClient:
         queue: str,
         worker_url: str,
         worker_invoker_service_account: str,
+        background_queue: str | None = None,
     ) -> None:
         self._client = client
-        self._queue = queue
+        self._queues: dict[TaskQueue, str] = {
+            "default": queue,
+            "background": background_queue if background_queue is not None else queue,
+        }
         self._worker_url = worker_url.rstrip("/")
         self._invoker = worker_invoker_service_account
 
@@ -166,8 +189,10 @@ class LiveTaskClient:
         operation_id: str,
         submission_count: int,
         timeout: float = ENQUEUE_TIMEOUT_SECONDS,
+        queue: TaskQueue = "default",
     ) -> None:
         self._create(
+            queue=self._queues[queue],
             task_id=f"{operation_id}-{submission_count}",
             operation_id=operation_id,
             submission_count=submission_count,
@@ -185,6 +210,7 @@ class LiveTaskClient:
         timeout: float = ENQUEUE_TIMEOUT_SECONDS,
     ) -> None:
         self._create(
+            queue=self._queues["default"],
             task_id=f"{operation_id}-{submission_count}-retry{generation}",
             operation_id=operation_id,
             submission_count=submission_count,
@@ -195,16 +221,18 @@ class LiveTaskClient:
     def _create(
         self,
         *,
+        queue: str,
         task_id: str,
         operation_id: str,
         submission_count: int,
         schedule_at: float | None,
         timeout: float,
     ) -> None:
-        """Creates one task, scheduled at the epoch second `schedule_at` or else at once."""
+        """Creates one task on `queue`, scheduled at the epoch second `schedule_at` or else
+        at once."""
         from google.api_core.exceptions import AlreadyExists
 
-        task_name = f"{self._queue}/tasks/{task_id}"
+        task_name = f"{queue}/tasks/{task_id}"
         task: dict[str, object] = {
             "name": task_name,
             "http_request": {
@@ -226,14 +254,14 @@ class LiveTaskClient:
         if schedule_at is not None:
             task["schedule_time"] = {"seconds": int(schedule_at)}
         try:
-            self._client.create_task(request={"parent": self._queue, "task": task}, timeout=timeout)
+            self._client.create_task(request={"parent": queue, "task": task}, timeout=timeout)
         except AlreadyExists:
             # An existing or recently completed task means the earlier create succeeded.
             logger.info(
                 "Datasets operations: task %r already exists on queue %r; treating this "
                 "enqueue as a no-op",
                 task_name,
-                self._queue,
+                queue,
             )
 
     def close(self) -> None:
@@ -241,7 +269,13 @@ class LiveTaskClient:
         self._client.transport.close()
 
 
-def build_live_task_client(*, queue: str, worker_url: str, worker_invoker_service_account: str):
+def build_live_task_client(
+    *,
+    queue: str,
+    worker_url: str,
+    worker_invoker_service_account: str,
+    background_queue: str | None = None,
+):
     """Builds a live client, importing Google Cloud Tasks only when needed."""
     from google.cloud import tasks_v2
 
@@ -250,6 +284,7 @@ def build_live_task_client(*, queue: str, worker_url: str, worker_invoker_servic
         queue=queue,
         worker_url=worker_url,
         worker_invoker_service_account=worker_invoker_service_account,
+        background_queue=background_queue,
     )
 
 
@@ -262,5 +297,6 @@ __all__ = [
     "RetryTaskClient",
     "TaskClient",
     "TaskClientSettings",
+    "TaskQueue",
     "build_live_task_client",
 ]

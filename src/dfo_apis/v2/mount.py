@@ -7,6 +7,12 @@ composed app's middleware, so the platform's outer layers (the build commit in `
 HSTS, CORS, compression and the request log) run on `/v2` as they do on v1, and enters the
 `/v2` app's lifespan inside the composed app's. An old dataset id the id map has answers its
 `308` (`known.install_moved_handler`).
+
+The datasets group declares route 5 (`definitions.definitions_router`) only while identity
+version 2 is on (`DFO_V2_IDENTITY`), a setting fixed per process: with it off, the group serves
+routes 6 and 8 to 11 and `POST /v2/datasets` is not a route. With it on, the app's startup
+fails when the packaged identity taxonomy (`stores.specs.runtime.runtime_rules`) does not load,
+naming the missing file, so a revision without it never serves.
 """
 
 from __future__ import annotations
@@ -19,7 +25,9 @@ from fastapi import FastAPI
 from starlette.middleware import Middleware
 from starlette.types import ASGIApp, Receive, Scope, Send
 
+from dfo_apis.stores.specs import runtime as identity_runtime
 from dfo_apis.v2.datasets import datasets_router
+from dfo_apis.v2.definitions import definitions_router
 from dfo_apis.v2.jobs import jobs_router
 from dfo_apis.v2.known import install_moved_handler
 from dfo_apis.v2.problems import include_routes, install_problem_handlers
@@ -69,6 +77,8 @@ def build_v2_app(
     @asynccontextmanager
     async def lifespan(app: FastAPI) -> AsyncGenerator[None]:
         async with AsyncExitStack() as stack:
+            if identity_runtime.mint_version() == 2:
+                _check_identity_rules()
             if served is not None:
                 await stack.enter_async_context(served.lifespan(app))
             if live:
@@ -88,10 +98,26 @@ def build_v2_app(
         include_routes(app, service_router(release_id=release_id))
     if RouteGroup.DATASETS in groups:
         include_routes(app, datasets_router(cell, allowed_origins=origins))
+        if identity_runtime.mint_version() == 2:
+            include_routes(app, definitions_router(cell))
     if RouteGroup.JOBS in groups:
         include_routes(app, jobs_router(cell))
     app.state.route_groups = frozenset(groups)
     return app
+
+
+def _check_identity_rules() -> None:
+    """Load the identity taxonomy identity version 2 reads.
+
+    Raises:
+        RuntimeError: a taxonomy file is missing, naming it.
+    """
+    try:
+        identity_runtime.runtime_rules()
+    except FileNotFoundError as exc:
+        raise RuntimeError(
+            f"DFO_V2_IDENTITY is on and the identity taxonomy file {exc.filename} is missing"
+        ) from exc
 
 
 class _Dispatch:

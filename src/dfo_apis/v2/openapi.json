@@ -5031,11 +5031,6 @@
       ],
       "x-note": "derived is guessed. the contract design shows only base."
      },
-     "based_on": {
-      "$ref": "#/components/schemas/SpecId",
-      "x-provisional": true,
-      "x-note": "Appears in the example and nowhere in the text."
-     },
      "sentence": {
       "type": "string"
      },

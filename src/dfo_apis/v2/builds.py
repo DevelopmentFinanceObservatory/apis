@@ -33,7 +33,8 @@
    that joins a live job is never refused by that cap. A new inline job starts its build in
    a thread, under a copy of the request's context with the release and catalogue bound, as the
    worker binds them (`doors.worker.v2_jobs.run_build_job`, which writes progress under
-   `JobProgress.writing`). A new worker job is dispatched, and a joined one goes through its
+   `JobProgress.writing`). A new worker job is dispatched, and so is a queued background build
+   a foreground request raised to the default queue. Any other joined job goes through its
    recovery.
 
 The route then waits on the job (`jobs.wait_for_job`) unless the request has
@@ -79,10 +80,11 @@ from dfo_apis.stores.database.v2_versions import Observation, Version, VersionSo
 from dfo_apis.stores.specs.errors import (
     IdentityCollision,
     IdentityQuarantined,
+    SpecIdMismatch,
     SpecRegistryStoreError,
     SpecRegistryUnavailable,
 )
-from dfo_apis.stores.specs.registry import LiveSpecRegistry, store_v2_definition
+from dfo_apis.stores.specs.registry import LiveSpecRegistry, V2Stored, store_v2_definition
 from dfo_apis.v2.callers import V2Caller
 from dfo_apis.v2.codes import DEFINITION_POST, stored_problem
 from dfo_apis.v2.known import Defined, Registered, resolve_dataset
@@ -258,7 +260,9 @@ def _job_for(
                 detail=f"A caller may have {exc.limit} queued builds.",
                 retry_after=60,
             ) from None
-        if inserted and inline:
+        # A build this call raised from `background` (`create_or_join`) is still queued, and
+        # goes to the worker on the default queue.
+        if inserted and inline and job.state == "running":
             _start_inline(runtime, job)
             slot = False
             return job
@@ -301,23 +305,51 @@ def _admitted_job(
 
 
 def promote_definition(runtime: DatasetsRuntime, defined: Defined) -> Registered:
-    """Register the canonical definition of `defined` and write its dataset row, in one
-    transaction (`registry.store_v2_definition`), and return the registered dataset. The
-    registry write and the dataset row each insert when absent, so two concurrent promotions
-    both succeed and write one row of each.
+    """Register the canonical definition of `defined` and write its dataset row
+    (`store_definition`), and return the registered dataset. The registry write and the
+    dataset row each insert when absent, so two concurrent promotions both succeed and write
+    one row of each.
+
+    Raises:
+        ProblemError: as `store_definition` raises it.
+    """
+    store_definition(runtime, dataset_id=defined.id, canonical=defined.canonical)
+    return Registered(id=defined.id, identity_version="2")
+
+
+def store_definition(runtime: DatasetsRuntime, *, dataset_id: str, canonical: bytes) -> V2Stored:
+    """Register the canonical identity version 2 definition `canonical` under `dataset_id` and
+    write its dataset row, in one transaction (`registry.store_v2_definition`), the store that
+    route 8's promotion and route 5 share. A collision is quarantined
+    (`LiveSpecRegistry.register_definition`) and answered.
 
     Raises:
         ProblemError: `409 identity_quarantined` for a quarantined id or one the registry holds
-            other bytes at, and a retryable `503 service_unavailable` when the registry or the
-            store does not answer.
+            other bytes at, a retryable `503 service_unavailable` when the registry or the
+            store does not answer, and `500 internal_error` when `canonical` does not hash to
+            `dataset_id`.
     """
     try:
-        _promote(runtime, defined)
+        with runtime.store.transaction() as tx:
+            stored = store_v2_definition(
+                tx, dataset_id=dataset_id, canonical=canonical, schema_version=SCHEMA_VERSION
+            )
+        if stored is V2Stored.COLLIDED:
+            # Quarantines the collision and raises it.
+            LiveSpecRegistry(store=runtime.store).register_definition(
+                identity_definition=json.loads(canonical),
+                schema_version=SCHEMA_VERSION,
+                supplied_spec_id=dataset_id,
+            )
     except (IdentityQuarantined, IdentityCollision):
-        raise quarantined(defined.id) from None
+        raise quarantined(dataset_id) from None
     except (SpecRegistryUnavailable, SpecRegistryStoreError, PoolTimeoutError):
         raise _registry_unavailable() from None
-    return Registered(id=defined.id, identity_version="2")
+    except SpecIdMismatch:
+        raise ProblemError(
+            "internal_error", detail=f"The stored bytes of {dataset_id} do not hash to it."
+        ) from None
+    return stored
 
 
 def _registry_unavailable() -> ProblemError:
@@ -326,20 +358,6 @@ def _registry_unavailable() -> ProblemError:
         detail="The dataset registry did not answer.",
         retry_after=CAPACITY_RETRY_AFTER_SECONDS,
     )
-
-
-def _promote(runtime: DatasetsRuntime, defined: Defined) -> None:
-    with runtime.store.transaction() as tx:
-        stored = store_v2_definition(
-            tx, dataset_id=defined.id, canonical=defined.canonical, schema_version=SCHEMA_VERSION
-        )
-    if not stored:
-        # Quarantines the collision and raises it.
-        LiveSpecRegistry(store=runtime.store).register_definition(
-            identity_definition=json.loads(defined.canonical),
-            schema_version=SCHEMA_VERSION,
-            supplied_spec_id=defined.id,
-        )
 
 
 def quarantined(dataset_id: str) -> ProblemError:
@@ -494,5 +512,6 @@ __all__ = [
     "quarantined",
     "refusal_problem",
     "request_version",
+    "store_definition",
     "stored_dataset",
 ]

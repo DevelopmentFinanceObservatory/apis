@@ -3,16 +3,19 @@
 
 - Route 6, `GET /v2/datasets/{id}`, serves the dataset in the `short` class: its `id`, `kind`,
   the canonical public definition of an identity version 2 dataset, its latest version as a
-  route 9 item, or `null` when it has none or the latest is withdrawn, `checked_at` once a
-  build confirmed it, and the link to its versions, with `Cache-Tag` naming the latest
-  version. A quarantined id answers `409 identity_quarantined`. A dataset known only by the
-  definition row an answer stored (`known.Defined`) is served from that row with
-  `latest_version` `null`, and the route writes nothing: route 8 promotes it.
+  route 9 item, or `null` when it has none or the latest is withdrawn, the `sentence` of that
+  latest version's facts, `checked_at` once a build confirmed it, and the link to its
+  versions, with `Cache-Tag` naming the latest version. A quarantined id answers
+  `409 identity_quarantined`. A dataset known only by the definition row an answer stored
+  (`known.Defined`) is served from that row with `latest_version` `null`, and the route
+  writes nothing: route 8 promotes it.
 - Route 8, `POST /v2/datasets/{id}/versions`, runs the request checks (`checks.json_body`), takes
   the body `{}`, and answers the stored latest version (`200`), a version built inside the wait
   (`201`) or the job (`202`), as `builds.request_version` decides. `format=` turns a `200` or
   `201` into a `303` to the data link. `Prefer: wait=N` waits up to N seconds (25 without it,
-  at most 60). A failed job answers its problem.
+  at most 60). A failed job answers its problem. Before any of that past the dataset id and
+  the caller, it takes a token of the caller's per-minute `build` rate (`rates.CallerRates`) or
+  answers `429 rate_limited` with `Retry-After`.
 - Route 9, `GET /v2/datasets/{id}/versions`, lists versions newest first in the `short` class,
   an empty page for a dataset known only by its definition row:
   `since=` lists later ones, `version=` that one, paged by `page_size` and `page_token`. A
@@ -25,17 +28,19 @@
 - Route 11, `GET /v2/datasets/{id}/versions/{cv}/data`, answers a stored file by `302` to a
   storage URL signed for 5 minutes (`no-store`), and `format=json` by a page of rows read from
   the row groups of the stored Parquet that hold them (`page_rows`), in the `short` class, with
-  a `page_token` bound to the version. A Parquet object the bucket no longer has answers
-  `410 version_expired` with the rebuild request, and a page past the instance's open page
-  reads (`runtime.PageReads`) `503 capacity_exhausted`. A file is signed under the name
-  `{cv}.{extension}`, `.zip` for the bundle. An xlsx or bundle the version has not stored
-  answers `503 service_unavailable` with cause `file_pending` and the `Retry-After` its live
-  file job gives (`jobs.ready_in`). The route makes sure that job exists: when the version has
-  none, or its newest failed with action `retry`, it inserts one through the join index and
-  dispatches it. A file whose newest job failed with any other problem answers that problem,
-  such as `422 too_many_rows` for an xlsx of too many rows. A bundle of a version with a source
-  on the licence deny-list answers `403 licence_not_redistributable` first. It takes `GET`
-  alone, so a `POST` answers `405` with `Allow: GET`.
+  a `page_token` bound to the version. A recorded object the bucket no longer has answers
+  `410 version_expired` with the rebuild request before any URL is signed, and a page past the
+  instance's open page reads (`runtime.PageReads`) `503 capacity_exhausted`. A file is signed
+  under the name `{cv}.{extension}`, `.zip` for the bundle. An xlsx or bundle the version has
+  not stored is read from its newest file job, and the route writes nothing: publication and
+  the `recover` task own every file job (`dispatch.recover_jobs`). A live job answers `503
+  service_unavailable` with cause `file_pending` and the `Retry-After` the job gives
+  (`jobs.ready_in`). No job, or a failed one `recover` starts again (`jobs.recover_retries`),
+  answers the same with the `Retry-After` of the `recover` period (`dispatch.RECOVER_PERIOD`).
+  A file whose newest job failed for good answers that job's problem, such as `422
+  too_many_rows` for an xlsx of too many rows. A bundle of a version with a source on the
+  licence deny-list answers `403 licence_not_redistributable` first. It takes `GET` alone, so
+  a `POST` answers `405` with `Allow: GET`.
 
 Routes 6, 8 and 9 resolve the dataset id (`known.resolve_dataset`). Routes 10 and 11 read the
 version by its own row (`known.resolve_version`) and answer a withdrawn, replaced or expired
@@ -64,15 +69,8 @@ from fastapi import APIRouter, Depends, Query, Request, Response
 
 from dfo_apis.datasets.doors.computed.export_files import restricted_sources
 from dfo_apis.datasets.serving.builds.keeping import file_location
-from dfo_apis.datasets.serving.operations.dispatch import (
-    claim_and_dispatch_job,
-    dispatch_job_if_due,
-)
-from dfo_apis.datasets.serving.operations.jobs import (
-    FILE_KINDS,
-    insert_file_job,
-    ready_in,
-)
+from dfo_apis.datasets.serving.operations.dispatch import RECOVER_PERIOD
+from dfo_apis.datasets.serving.operations.jobs import FILE_KINDS, ready_in, recover_retries
 from dfo_apis.stores.artifacts.named import ObjectMissing
 from dfo_apis.stores.database import v2_versions
 from dfo_apis.stores.database.store import Transaction
@@ -100,6 +98,7 @@ from dfo_apis.v2.known import (
     resolve_version,
 )
 from dfo_apis.v2.problems import ProblemError
+from dfo_apis.v2.rates import RateClass
 from dfo_apis.v2.runtime import DatasetsRuntime, RuntimeCell
 from dfo_apis.v2.versions import (
     data_href,
@@ -245,6 +244,7 @@ def datasets_router(
             )
         _check_dataset_id(runtime, dataset_id)
         caller = v2_caller(request, principals=runtime.principals, caller=runtime.settings.caller)
+        runtime.rates.admit(caller, RateClass.BUILD)
         # Read before the request, so a malformed wait starts no build.
         wait = prefer_wait(request, default=DEFAULT_WAIT_SECONDS)
         outcome = await request_version(
@@ -393,13 +393,16 @@ def datasets_router(
         if recorded is None:
             raise _unwritten(runtime, found, format)
         tier, object_name = file_location(found, format)
-        url = runtime.files.signed_url(
-            tier,
-            object_name,
-            sha256=recorded.sha256,
-            content_type=_MEDIA_TYPES[format],
-            filename=f"{version_id}.{_EXTENSIONS[format]}",
-        )
+        try:
+            url = runtime.files.signed_url(
+                tier,
+                object_name,
+                sha256=recorded.sha256,
+                content_type=_MEDIA_TYPES[format],
+                filename=f"{version_id}.{_EXTENSIONS[format]}",
+            )
+        except ObjectMissing:
+            raise _expired(found, what=f"{format} file") from None
         return Response(
             status_code=302,
             headers={"Location": url, "Cache-Control": CacheClass.NO_STORE.cache_control},
@@ -412,7 +415,7 @@ def dataset_body(tx: Transaction, known: Registered | Defined) -> dict[str, Any]
     """Route 6's body for `known`. Only an identity version 2 dataset has a `definition`: a
     version 1 definition has no public form in the contract's schema. A `Defined` dataset's
     is the canonical definition its row hashes, and it has no dataset row, so no latest
-    version.
+    version. `sentence` is the latest version's, and is left out while the dataset has none.
 
     Raises:
         ProblemError: `identity_quarantined` for a quarantined id.
@@ -430,14 +433,17 @@ def dataset_body(tx: Transaction, known: Registered | Defined) -> dict[str, Any]
         definition = json.loads(stored[known.id].identity_bytes)
     derived = definition is not None and ("inputs" in definition or "steps" in definition)
     body["kind"] = "derived" if derived else "base"
-    if definition is not None:
-        body["definition"] = definition
     dataset = v2_versions.get_dataset(tx, known.id)
     latest = None
     if dataset is not None and dataset.latest_version is not None:
         latest = v2_versions.get_version(tx, dataset.latest_version)
         if latest is not None and v2_versions.get_withdrawal(tx, latest.version_id) is not None:
             latest = None
+    sentence = None if latest is None else latest.facts.get("sentence")
+    if isinstance(sentence, str):
+        body["sentence"] = sentence
+    if definition is not None:
+        body["definition"] = definition
     body["latest_version"] = None if latest is None else version_ref(latest)
     if dataset is not None and dataset.checked_at is not None:
         body["checked_at"] = wire_time(dataset.checked_at)
@@ -468,31 +474,21 @@ def _check_licences(tx: Transaction, version: Version) -> None:
 
 
 def _unwritten(runtime: DatasetsRuntime, version: Version, file_format: FileFormat) -> ProblemError:
-    """The problem of a file `version` has not stored. A prepared file (`FILE_KINDS`) whose
-    newest job failed with a problem the caller cannot retry answers that problem. Otherwise
-    the file has a live job, this call's when there was none or the newest failed with action
-    `retry` (`jobs.insert_file_job`, then dispatched), and the answer is `503
-    service_unavailable` with cause `file_pending` and that job's wait (`jobs.ready_in`)."""
+    """The problem of a file `version` has not stored, read from the newest file job of a
+    prepared file (`FILE_KINDS`) and writing nothing. A live job answers `503
+    service_unavailable` with cause `file_pending` and its wait (`jobs.ready_in`). No job, or a
+    failed one the `recover` task starts again (`jobs.recover_retries`), answers the same with
+    the `recover` period, since `recover` inserts or restarts it. A job that failed for good
+    answers its problem."""
     if file_format not in FILE_KINDS:
         return _file_pending(version, file_format, FILE_PENDING_RETRY_AFTER_SECONDS)
     with runtime.store.transaction() as tx:
         newest = later_files(tx, version).get(file_format)
-        if newest is not None and newest.status == "failed":
-            if (newest.problem or {}).get("action") != "retry":
-                return stored_problem(newest.problem)
-            newest = None
-        if newest is None:
-            newest = insert_file_job(
-                tx, dataset=version.dataset_id, version_id=version.version_id, kind=file_format
-            )
-    if newest is None:
-        return _file_pending(version, file_format, FILE_PENDING_RETRY_AFTER_SECONDS)
-    live = claim_and_dispatch_job(
-        dispatch_job_if_due(newest, job_store=runtime.job_store, task_client=runtime.task_client),
-        job_store=runtime.job_store,
-        task_client=runtime.task_client,
-    )
-    return _file_pending(version, file_format, ready_in(live))
+    if newest is not None and newest.status in ("queued", "running"):
+        return _file_pending(version, file_format, ready_in(newest))
+    if newest is not None and newest.status == "failed" and not recover_retries(newest):
+        return stored_problem(newest.problem)
+    return _file_pending(version, file_format, int(RECOVER_PERIOD.total_seconds()))
 
 
 def _file_pending(version: Version, file_format: str, retry_after: int) -> ProblemError:
@@ -501,6 +497,17 @@ def _file_pending(version: Version, file_format: str, retry_after: int) -> Probl
         detail=f"The {file_format} file of {version.version_id} is not written yet.",
         cause="file_pending",
         retry_after=retry_after,
+    )
+
+
+def _expired(version: Version, *, what: str) -> ProblemError:
+    """`410 version_expired` with the rebuild request, for a recorded object of `version` the
+    bucket no longer has. `what` names the object, as "rows"."""
+    return ProblemError(
+        "version_expired",
+        detail=f"Storage no longer holds the {what} of {version.version_id}. Rebuild the "
+        "version to read it again.",
+        next_requests=[rebuild_request(version.dataset_id, version.version_id)],
     )
 
 
@@ -580,12 +587,7 @@ def _json_rows(
             with runtime.files.open(tier, object_name) as source:
                 rows, total = page_rows(source, offset=offset, page_size=page_size)
     except ObjectMissing:
-        raise ProblemError(
-            "version_expired",
-            detail=f"The rows of {version.version_id} are no longer stored. Rebuild it to "
-            "read them again.",
-            next_requests=[rebuild_request(version.dataset_id, version.version_id)],
-        ) from None
+        raise _expired(version, what="rows") from None
     page: dict[str, Any] = {"items": rows}
     if offset + page_size < total:
         page["next_page_token"] = encode_page_token(

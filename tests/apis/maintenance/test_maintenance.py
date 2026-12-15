@@ -1868,3 +1868,41 @@ def test_a_task_folding_under_the_one_holder_ledger_refuses_to_start_before_open
     [exc] = checked
     assert isinstance(exc, refusal)
     assert {name: getattr(exc, name) for name in carried} == carried
+
+
+@pytest.mark.parametrize(
+    "background_queue", ["projects/p/locations/l/queues/background", None], ids=["set", "unset"]
+)
+def test_recover_builds_its_task_client_on_both_queues(
+    monkeypatch: pytest.MonkeyPatch, background_queue: str | None
+) -> None:
+    """`recover` re-dispatches a background build on the background queue when one is set."""
+    built: list[dict[str, object]] = []
+
+    class _Client:
+        def close(self) -> None:
+            pass
+
+    def build(**kwargs: object) -> _Client:
+        built.append(kwargs)
+        return _Client()
+
+    monkeypatch.setenv("DFO_WORKER_URL", "https://worker.example.org")
+    monkeypatch.setenv(
+        "DFO_WORKER_INVOKER_SERVICE_ACCOUNT", "invoker@example.iam.gserviceaccount.com"
+    )
+    monkeypatch.setenv("DFO_TASKS_QUEUE", "projects/p/locations/l/queues/default")
+    if background_queue is None:
+        monkeypatch.delenv("DFO_TASKS_BACKGROUND_QUEUE", raising=False)
+    else:
+        monkeypatch.setenv("DFO_TASKS_BACKGROUND_QUEUE", background_queue)
+    monkeypatch.setattr(upkeep, "build_live_task_client", build)
+    monkeypatch.setattr(upkeep, "run_over_artifacts", lambda task, run: 0)
+
+    assert upkeep.recover_command() == 0
+
+    [kwargs] = built
+    assert (kwargs["queue"], kwargs["background_queue"]) == (
+        "projects/p/locations/l/queues/default",
+        background_queue,
+    )

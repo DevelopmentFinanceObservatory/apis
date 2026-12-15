@@ -62,7 +62,7 @@ from dfo_apis.stores.dataset_records.snapshot import WORKING_TIER_RETENTION
 from dfo_apis.stores.dataset_records.warning_formats import rewrite_old_formats
 from dfo_apis.stores.specs.errors import IdentityCollision, IdentityQuarantined
 from dfo_apis.stores.specs.reader import read_stored_definitions
-from dfo_apis.stores.specs.registry import LiveSpecRegistry, store_v2_definition
+from dfo_apis.stores.specs.registry import LiveSpecRegistry, V2Stored, store_v2_definition
 from dfo_apis.stores.specs.runtime import enabled_rules, mint_version
 from dfo_apis.stores.specs.v2 import Taxonomy, prepare_definition
 from dfo_data_tools.platform.memo import normalise_query
@@ -151,8 +151,9 @@ def run_recover(
     job_store: LiveJobStore | None = None,
 ) -> int:
     """Finish the keeps of v2 versions whose `hold` rows have waited `KEEP_RETRY_AFTER` with no
-    `kept_at` (`keeping.recover_keeps`), then recover the v2 jobs whose lease lapsed or whose
-    dispatch was lost (`dispatch.recover_jobs`), emit both counts on one line, then check both
+    `kept_at` (`keeping.recover_keeps`), then restart the failed file jobs that may run again,
+    insert the file jobs a live version lacks, and recover the v2 jobs whose lease lapsed or
+    whose dispatch was lost (`dispatch.recover_jobs`), emit both counts on one line, then check both
     buckets for objects under a withdrawn version (`takedown.reconcile_withdrawn` in check
     mode). Return how many keeps failed again, plus how many jobs were left undispatched, plus
     how many objects and failed listings the check found. v1 operations are left to the reads
@@ -177,6 +178,8 @@ def run_recover(
         dispatched_jobs=jobs.dispatched,
         failed_jobs=jobs.failed,
         undispatched_jobs=jobs.undispatched,
+        retried_file_jobs=jobs.retried,
+        inserted_file_jobs=jobs.inserted,
     )
     late = reconcile_withdrawn(
         store, {tier: artifact_store.named_objects(tier) for tier in Tier}, delete=False
@@ -201,6 +204,7 @@ def recover_command() -> int:
         return 1
     task_client = build_live_task_client(
         queue=settings.tasks_queue,
+        background_queue=settings.tasks_background_queue,
         worker_url=settings.worker_url,
         worker_invoker_service_account=settings.worker_invoker_service_account,
     )
@@ -482,8 +486,11 @@ def _load_one(
             json.loads(imported), rules=enabled_rules(), supplied_id=target.new_id
         )
         absent = registered_identity_version(tx, target.new_id) is None
-        if not store_v2_definition(
-            tx, dataset_id=target.new_id, canonical=canonical, schema_version=SCHEMA_VERSION
+        if (
+            store_v2_definition(
+                tx, dataset_id=target.new_id, canonical=canonical, schema_version=SCHEMA_VERSION
+            )
+            is V2Stored.COLLIDED
         ):
             raise _Refused("conflicting", collided=canonical)
     except (Held, identity.IdentityError, IdentityQuarantined):

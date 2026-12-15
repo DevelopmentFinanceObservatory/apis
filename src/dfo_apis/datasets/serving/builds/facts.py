@@ -22,6 +22,8 @@ read once:
   window end and its origin, the elected facet per axis and the conversions.
 - `resolved_periods` records the period a `latest` read served and the variables it left out.
 - `preview` has the first 50 rows, each role as its label (its node id where none was read).
+- `party_totals_left_out`, on a version of a definition that leaves party totals out, names each
+  party the build's cut left out of some rows, with its label, empty when it left none out.
 
 Labels and units are read once, by `read_entity_fields`, in the build, and stored with the
 facts, so the facts never change after the build. The CSV's enrichment columns read the same
@@ -43,6 +45,7 @@ import pyarrow as pa
 import pyarrow.parquet as pq
 from dfo_frame_grammar import Frame
 
+from dfo_apis.datasets.frames.party_totals import TRACE_KEY
 from dfo_apis.datasets.render.unit_labels import unit_currency, unit_label
 from dfo_apis.datasets.serving.reads.persisted_responses import (
     ServeDeps,
@@ -63,7 +66,7 @@ from dfo_apis.datasets.versions.manifests.manifest import (
     source_refs_of,
 )
 from dfo_apis.datasets.versions.manifests.version_descriptions import mint_describers
-from dfo_apis.datasets.wire.models.manifest import Manifest
+from dfo_apis.datasets.wire.models.manifest import Manifest, PartyTotalsLeftOutModel
 from dfo_apis.stores.database.v2_versions import FileFormat, RecordedFile, VersionSource
 from dfo_apis.stores.dataset_records.snapshot import ManifestFacts
 from dfo_apis.stores.specs.reader import StoredDefinition
@@ -198,11 +201,15 @@ def describe_build(
     deps: ServeDeps,
     coverage_index: CoverageIndex | None,
     year_members: Mapping[str, object],
+    party_totals_left_out: Sequence[PartyTotalsLeftOutModel] = (),
 ) -> Described:
     """Describe a v2 build's materialisation as `serve.describe_version` describes a version
     not on record: label the output profile, read the citation and the origin findings,
     judge the rows, count the year coverage, assemble the manifest and compose the title.
-    The source documentation is not read: the facts cite no documentation member."""
+    The source documentation is not read: the facts cite no documentation member.
+    `party_totals_left_out` are the trace entries of a party-totals cut of the frame, which the
+    manifest's trace lists under `party_totals.TRACE_KEY`, as a v1 cut version's does
+    (`manifest.collapsed_head_manifest`)."""
     result = materialised.result
     profile, labels_incomplete = labelled_profile(
         result.output_profile,
@@ -279,6 +286,10 @@ def describe_build(
         extra_warnings=origin.warnings,
         year_coverage=years,
     )
+    if party_totals_left_out:
+        manifest = manifest.model_copy(
+            update={"trace": {**manifest.trace, TRACE_KEY: list(party_totals_left_out)}}
+        )
     record = definition_version_record(
         manifest=manifest,
         stored=stored,
@@ -558,9 +569,12 @@ def version_facts(
     sources: Sequence[VersionSource],
     dependencies: Dependencies,
     price_basis: Callable[[object], PriceBasis | None],
+    party_totals_left_out: Sequence[str] | None = None,
 ) -> dict[str, object]:
     """The facts a v2 version stores, every member route 10 serves but `id`, `dataset` and
-    `built_at`, which the version row has. `release` is the graph release the build bound."""
+    `built_at`, which the version row has. `release` is the graph release the build bound.
+    `party_totals_left_out` are the parties a definition that leaves party totals out left out
+    of the frame, `None` for any other definition, which states no such member."""
     manifest = described.manifest
     series = series_entries(statistics, fields=fields, price_basis=price_basis)
     facts: dict[str, object] = {"release": release}
@@ -591,6 +605,10 @@ def version_facts(
     resolved = resolved_period_facts(dependencies, fields=fields)
     if resolved is not None:
         facts["resolved_periods"] = resolved
+    if party_totals_left_out is not None:
+        facts["party_totals_left_out"] = [
+            {"id": ref, "label": _label(fields, ref)} for ref in party_totals_left_out
+        ]
     return facts
 
 

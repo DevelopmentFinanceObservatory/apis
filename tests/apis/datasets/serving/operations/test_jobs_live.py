@@ -15,6 +15,7 @@ from dfo_apis.datasets.doors.worker.runner import BACKGROUND_MARKERS
 from dfo_apis.datasets.serving.operations.dispatch import (
     RecoveredJobs,
     claim_and_dispatch_job,
+    dispatch_job_if_due,
     recover_jobs,
 )
 from dfo_apis.datasets.serving.operations.jobs import (
@@ -26,6 +27,7 @@ from dfo_apis.datasets.serving.operations.jobs import (
     TOO_MANY_ROWS,
     Job,
     LiveJobStore,
+    insert_file_job,
     rebuild_mode,
 )
 from dfo_apis.datasets.serving.operations.lease import LEASE_SECONDS
@@ -34,7 +36,7 @@ from dfo_apis.datasets.serving.operations.store import (
     OperationBacklogFull,
     fail_abandoned_operations,
 )
-from dfo_apis.datasets.serving.operations.task_client import FakeTaskClient
+from dfo_apis.datasets.serving.operations.task_client import FakeTaskClient, LiveTaskClient
 from dfo_apis.stores.database import v2_versions as v2
 from dfo_apis.stores.database.pool import ConnectionPool
 from dfo_apis.stores.database.store import LiveDatasetStore
@@ -472,3 +474,98 @@ def test_only_foreground_v2_jobs_make_the_move_facts_sweep_yield(store, jobs, cl
     assert waiting() is False
     _create(jobs, inline=False, mode=rebuild_mode("cv_" + "1" * 32))
     assert waiting() is True
+
+
+_DEFAULT_QUEUE = "projects/p/locations/l/queues/default"
+_BACKGROUND_QUEUE = "projects/p/locations/l/queues/background"
+
+
+class _QueueRecordingCloudTasks:
+    """A Cloud Tasks stub that records the queue each create names."""
+
+    def __init__(self) -> None:
+        self.queues: list[str] = []
+
+    def create_task(self, *, request: dict, timeout: float) -> None:
+        self.queues.append(request["parent"])
+
+
+def _two_queue_client(cloud_tasks: _QueueRecordingCloudTasks, *, background: str | None):
+    return LiveTaskClient(
+        client=cloud_tasks,
+        queue=_DEFAULT_QUEUE,
+        background_queue=background,
+        worker_url="https://worker.example.org",
+        worker_invoker_service_account="invoker@example.iam.gserviceaccount.com",
+    )
+
+
+def _background_build(jobs: LiveJobStore) -> Job:
+    job, created = jobs.create_or_join(
+        kind="build",
+        dataset=_DATASET,
+        mode="latest",
+        build_rule="r1",
+        estimate=_ESTIMATE,
+        inline=False,
+        priority="background",
+        caller="studio",
+    )
+    assert created
+    return job
+
+
+@pytest.mark.parametrize(
+    ("background", "expected"),
+    [
+        pytest.param(_BACKGROUND_QUEUE, _BACKGROUND_QUEUE, id="background-queue-set"),
+        pytest.param(None, _DEFAULT_QUEUE, id="background-queue-unset"),
+    ],
+)
+def test_a_background_build_and_each_re_dispatch_go_to_the_background_queue(
+    jobs, clock, background, expected
+):
+    """The first dispatch, `recover`'s re-dispatch of an unclaimed task and the recovery of a
+    worker attempt that lapsed all stay on the background queue."""
+    cloud_tasks = _QueueRecordingCloudTasks()
+    tasks = _two_queue_client(cloud_tasks, background=background)
+    job = dispatch_job_if_due(_background_build(jobs), job_store=jobs, task_client=tasks)
+
+    clock.advance(QUEUED_REDISPATCH_AFTER.total_seconds() + 1)
+    assert recover_jobs(job_store=jobs, task_client=tasks).dispatched == 1
+    current = jobs.get(job.id)
+    assert current is not None
+    claimed = jobs.claim(job.id, submission_count=current.submission_count)
+    assert claimed is not None
+    _lapse(clock, claimed)
+    assert recover_jobs(job_store=jobs, task_client=tasks).dispatched == 1
+
+    assert cloud_tasks.queues == [expected] * 3
+
+
+@pytest.mark.parametrize("background", [_BACKGROUND_QUEUE, None])
+def test_a_file_job_and_a_foreground_join_go_to_the_default_queue(store, jobs, clock, background):
+    """A file job is inserted at `background` priority and still takes the default queue. A
+    foreground join of a queued background build raises it onto a new submission dispatched
+    on the default queue, so the background queue's task is superseded."""
+    cloud_tasks = _QueueRecordingCloudTasks()
+    tasks = _two_queue_client(cloud_tasks, background=background)
+    with store.transaction() as tx:
+        xlsx = insert_file_job(
+            tx, dataset=_DATASET, version_id="cv_" + "f" * 32, kind="xlsx", at=clock()
+        )
+    assert xlsx is not None and xlsx.priority == "background"
+    dispatch_job_if_due(xlsx, job_store=jobs, task_client=tasks)
+    queued = dispatch_job_if_due(_background_build(jobs), job_store=jobs, task_client=tasks)
+
+    raised, wrote = _create(jobs, inline=False)
+    assert wrote and (raised.id, raised.priority) == (queued.id, "foreground")
+    assert (raised.submission_count, raised.dispatched_at) == (queued.submission_count + 1, None)
+    dispatch_job_if_due(raised, job_store=jobs, task_client=tasks)
+
+    assert cloud_tasks.queues == [_DEFAULT_QUEUE, background or _DEFAULT_QUEUE, _DEFAULT_QUEUE]
+    assert jobs.claim(queued.id, submission_count=queued.submission_count) is None
+    assert jobs.claim(queued.id, submission_count=raised.submission_count) is not None
+    # A running build has nothing to raise, and a later join only joins it.
+    joined, wrote_again = _create(jobs, inline=True)
+    assert (joined.id, joined.priority, wrote_again) == (queued.id, "foreground", False)

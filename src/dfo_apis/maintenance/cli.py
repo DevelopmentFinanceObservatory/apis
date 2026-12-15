@@ -61,19 +61,26 @@ that.
 `recover` finishes the keeps of v2 versions (`dfo_apis.datasets.serving.builds.keeping`): each
 version with a live `hold` row older than `KEEP_RETRY_AFTER` (10 minutes) and no `kept_at` has
 its files copied to the pinned bucket and `kept_at` set, up to `keeping.RECOVER_BATCH` versions a
-run. A version whose working object has gone ends its `hold` rows. It then recovers up to
-`dispatch.RECOVER_JOBS_BATCH` v2 jobs (`dispatch.recover_jobs`): a job whose lease lapsed is settled
-and dispatched again to the worker queue, and a queued job whose task create was lost or that was
-never claimed is dispatched again. v1 operations are left alone. It reads the worker queue from
-`DFO_TASKS_QUEUE`, `DFO_WORKER_URL` and `DFO_WORKER_INVOKER_SERVICE_ACCOUNT`. It writes one
-`datasets_recovered` line with the finished, expired and failed keeps and the dispatched, failed
-and undispatched jobs. It then lists each withdrawn version's `{cv}/` prefix in both buckets
+run. A version whose working object has gone ends its `hold` rows. It then owns the file jobs
+of v2 versions, which no route writes: it restarts up to `dispatch.RECOVER_JOBS_BATCH` failed
+xlsx or bundle jobs, each the newest of its file, failed with action `retry` after fewer than
+`jobs.JOB_MAX_ATTEMPTS` attempts, and inserts a job for up to as many files of live versions
+that have no file job, and dispatches each. Then it recovers up to `dispatch.RECOVER_JOBS_BATCH`
+v2 jobs (`dispatch.recover_jobs`): a job whose lease lapsed is settled and dispatched again to
+the worker queue, and a queued job whose task create was lost or that was never claimed is
+dispatched again. Every job goes on the queue `dispatch.job_queue` names. v1 operations are
+left alone. It reads the worker queue from `DFO_TASKS_QUEUE`, `DFO_WORKER_URL` and
+`DFO_WORKER_INVOKER_SERVICE_ACCOUNT`, and the background queue from the optional
+`DFO_TASKS_BACKGROUND_QUEUE`. It writes one `datasets_recovered` line with the finished,
+expired and failed keeps, the dispatched, failed and undispatched jobs, and the restarted and
+inserted file jobs. It then lists each withdrawn version's `{cv}/` prefix in both buckets
 (`takedown.reconcile_withdrawn`) and deletes nothing, since its identity has no delete rights: an
 upload or copy that was in flight when a takedown committed lands there after the takedown
 deleted the prefix. Each object it finds goes on one `datasets_withdrawn_objects_found` `ERROR`
 line with its version, and a rerun of `admin takedown` for that version deletes it. It exits 1
 when a keep failed again, a job's task create failed, or the check found an object or failed to
-list a prefix. No Cloud Scheduler job runs it.
+list a prefix. dfo-infra's Cloud Scheduler runs it every five minutes
+(`dispatch.RECOVER_PERIOD`) once `datasets_recover_schedule_enabled` is on.
 
 `age-operations` runs daily. It first fails every abandoned row of `datasets.operation`
 (`Operation.abandoned`) as retryable `internal_error`, so a row nobody polls leaves `pending` or
@@ -852,7 +859,8 @@ def main(argv: Sequence[str] | None = None) -> int:
     ).set_defaults(run=sweep_copy_claims_command)
     tasks.add_parser(
         "recover",
-        help="finish the keeps of v2 versions whose hold rows waited ten minutes with no kept_at",
+        help="finish the keeps of v2 versions whose hold rows waited ten minutes with no kept_at, "
+        "and start and recover v2 jobs",
     ).set_defaults(run=recover_command)
     tasks.add_parser(
         "age-operations",

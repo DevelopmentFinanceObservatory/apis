@@ -12,10 +12,13 @@ the translated query under the version 2 id, since its v1 readers (`totals_axes`
 options, the xlsx split) parse that form; the public definition is read by id from the
 registry. The translated identity is never hashed.
 
+A definition stating `party_totals: left_out` reads the same query: the build cuts the group
+totals out of its frame after materialisation (`build.leave_party_totals_out`).
+
 A version 2 definition the translation cannot express refuses with `DefinitionNotBuildable`:
 one whose registry form is its public document (`registry_projection` keeps `inputs`, `steps`,
-an open role beyond provider and recipient, or a null provenance facet public), one that
-leaves party totals out, and one whose family the working taxonomy no longer states. After
+an open role beyond provider and recipient, or a null provenance facet public), and one whose
+family the working taxonomy no longer states. After
 member resolution, `check_family` refuses a build whose members the build core elected from a
 dataset outside the definition's family.
 """
@@ -54,8 +57,7 @@ def legacy_build_definition(stored: StoredDefinition) -> StoredDefinition:
 
     Raises:
         DefinitionNotBuildable: `stored` is a version 2 definition whose registry form is its
-            public document, one with `party_totals: left_out`, or one whose family the working
-            taxonomy does not state.
+            public document, or one whose family the working taxonomy does not state.
     """
     if stored.identity_version != "2":
         return stored
@@ -65,10 +67,6 @@ def legacy_build_definition(stored: StoredDefinition) -> StoredDefinition:
         raise DefinitionNotBuildable(
             f"Dataset {stored.spec_id} uses inputs and steps, an open role other than provider "
             "and recipient, or a null provenance, which versions cannot build yet."
-        )
-    if identity.get("party_totals") == "left_out":
-        raise DefinitionNotBuildable(
-            f"Dataset {stored.spec_id} leaves party totals out, which versions cannot build yet."
         )
     try:
         if identity.get("family") is not None:

@@ -18,6 +18,7 @@ import pyarrow.parquet as pq
 import pytest
 
 from dfo_apis.datasets.doors.worker.v2_jobs import run_build_job
+from dfo_apis.datasets.frames.party_totals import TRACE_KEY
 from dfo_apis.datasets.serving.builds import build as build_module
 from dfo_apis.datasets.serving.builds.build import BuildServices
 from dfo_apis.datasets.serving.builds.files import CSV_FILE, PARQUET_FILE, attempt_prefix
@@ -36,13 +37,19 @@ from dfo_apis.stores.database import v2_versions as v2
 from dfo_apis.stores.database.pool import ConnectionPool
 from dfo_apis.stores.database.store import LiveDatasetStore
 from dfo_apis.stores.database.v2_versions import RecordedFile, VersionSource
+from dfo_apis.stores.specs import runtime as identity_runtime
+from dfo_apis.stores.specs.registry import V2Stored, store_v2_definition
+from dfo_apis.stores.specs.v2 import prepare_definition
+from dfo_data_tools.datacommons.sdmx.client import SdmxClient
 from dfo_data_tools.indexes.series_coverage.coverage_types import Estimate
+from dfo_data_tools.materialise.reads.enrichment import EnrichmentLookup
 from tests.apis.datasets.serving.builds._support import (
     REFRESH_DATE,
     DirectoryObjects,
     build_deps,
     register_definition,
 )
+from tests.apis.datasets.serving.reads import test_serve_party_totals as party_fixture
 from tests.apis.stores.database.live_database import (
     SERVER_DSN,
     connect_live,
@@ -58,6 +65,7 @@ pytestmark = [
 ]
 
 _RUNTIME = os.environ.get("DATASET_STORE_RUNTIME_DB_USER")
+_CONTRACT = Path(__file__).resolve().parents[5] / "contract" / "identity-v2"
 _ESTIMATE = Estimate(rows=2, requests=1)
 
 # The v1 tables a v1 build writes. A v2 build leaves every one empty.
@@ -535,6 +543,123 @@ def test_an_older_read_publishes_without_moving_the_latest_version(store, jobs):
     assert isinstance(newer, Published) and isinstance(older, Published)
     assert (newer.latest, older.latest, older.inserted) == (True, False, True)
     assert _dataset(store, dataset).latest_version == "cv_" + "a" * 32
+
+
+def _party_deps(store) -> Any:
+    """Build deps over `test_serve_party_totals`' flow fixture: Kenya's receipts from France and
+    the DAC total, which the code index declares a total in OECD DAC2a."""
+    return replace(
+        build_deps(store),
+        graph=party_fixture._graph(),
+        sdmx=SdmxClient(
+            base_url="https://datacommons.one.org/core/api",
+            transport=party_fixture._sdmx_transport(),
+        ),
+        enrichment=EnrichmentLookup(party_fixture._graph()),
+        code_index=party_fixture._code_index(),
+        coverage=party_fixture._coverage_service(),
+    )
+
+
+def _build_with(store, jobs, objects, job: Job) -> Job:
+    """`_build` over the party fixture's deps (`_party_deps`)."""
+    run_build_job(
+        job=job,
+        job_store=jobs,
+        deps=_party_deps(store),
+        services=BuildServices(store=store, objects=objects),
+    )
+    final = jobs.get(job.id)
+    assert final is not None
+    return final
+
+
+def _store_v2(store, definition: dict) -> str:
+    """Register the version 2 `definition` as route 5 stores it and return its id."""
+    dataset_id, canonical = prepare_definition(definition, rules=identity_runtime.enabled_rules())
+    with store.transaction() as tx:
+        stored = store_v2_definition(
+            tx, dataset_id=dataset_id, canonical=canonical, schema_version=1
+        )
+    assert stored is V2Stored.NEW
+    return dataset_id
+
+
+@pytest.fixture
+def v2_identity(monkeypatch: pytest.MonkeyPatch) -> Iterator[None]:
+    """Identity version 2 on, over the contract's fixture taxonomy."""
+    taxonomy = identity_runtime.Taxonomy.model_validate_json(
+        (_CONTRACT / "taxonomy.fixture.json").read_bytes()
+    )
+    rules = identity_runtime.IdentityRules(baseline=taxonomy, working=taxonomy, aliases={})
+    monkeypatch.setattr(identity_runtime, "runtime_rules", lambda: rules)
+    monkeypatch.setenv("DFO_V2_IDENTITY", "true")
+    identity_runtime.mint_version.cache_clear()
+    yield
+    identity_runtime.mint_version.cache_clear()
+
+
+def test_a_definition_leaving_party_totals_out_publishes_the_cut_rows(
+    store, jobs, objects, v2_identity
+):
+    definition = {
+        "facets": {
+            "measurement_method": "GrantEquivalent",
+            "provenance": party_fixture._PROVENANCE,
+            "unit": "USD",
+        },
+        "identity_version": 2,
+        "open_roles": ["provider"],
+        "roles": {"recipient": [party_fixture._KENYA]},
+        "shape": {"measure": "amount", "population_type": "DevelopmentFinance"},
+        "window": {"kind": "all"},
+    }
+    versions = {}
+    for totals in ("kept", "left_out"):
+        dataset = _store_v2(store, dict(definition, party_totals=totals))
+        final = _build_with(store, jobs, objects, _claimed(jobs, dataset))
+        assert (final.status, final.problem) == ("succeeded", None)
+        assert final.result_version is not None
+        versions[totals] = _version(store, final.result_version)
+
+    kept, left_out = versions["kept"], versions["left_out"]
+    assert kept.version_id != left_out.version_id
+    assert kept.facts["rows_sha256"] != left_out.facts["rows_sha256"]
+    for version, providers in (
+        (kept, {party_fixture._DAC_TOTAL, party_fixture._FRANCE}),
+        (left_out, {party_fixture._FRANCE}),
+    ):
+        rows = pq.read_table(objects.root / version.files["parquet"].object_name).to_pylist()
+        assert {row["provider"] for row in rows} == providers
+        facts = cast("dict[str, Any]", version.facts)
+        assert facts["coverage"]["rows"] == len(rows)
+        assert (
+            facts["coverage"]["series"]
+            == facts["series_total"]
+            == len({(row["provider"], row["recipient"]) for row in rows})
+        )
+        counts = {dimension["name"]: dimension["count"] for dimension in facts["dimensions"]}
+        assert counts == {
+            "provider": len(providers),
+            "recipient": 1,
+            "years": len({row["time_period"][:4] for row in rows}),
+        }
+        assert {(row["period"], row["value"]) for row in facts["preview"]} == {
+            (row["time_period"], row["value"]) for row in rows
+        }
+        assert version.manifest is not None
+        manifest = cast("dict[str, Any]", version.manifest)
+        assert manifest["coverage"]["rows"] == len(rows)
+        assert manifest["series_count"] == facts["series_total"]
+    # The v1 manifest records the cut as a v1 cut version's trace does, and the facts name the
+    # parties left out.
+    assert TRACE_KEY not in cast("dict[str, Any]", kept.manifest)["trace"]
+    assert "party_totals_left_out" not in kept.facts
+    [entry] = cast("dict[str, Any]", left_out.manifest)["trace"][TRACE_KEY]
+    assert (entry["role"], entry["entities"]) == ("provider", [party_fixture._DAC_TOTAL])
+    assert left_out.facts["party_totals_left_out"] == [
+        {"id": party_fixture._DAC_TOTAL, "label": party_fixture._DAC_TOTAL}
+    ]
 
 
 _A = "cv_" + "a" * 32
