@@ -502,9 +502,8 @@ def family_declares_roles(
     datasets: Iterable[str],
 ) -> bool:
     """Whether some dataset of `datasets` declares `role_keys` in `family`
-    (`dataset_declares_roles`). A family no dataset publishes is read from the rows no
-    dataset publishes, whatever `datasets` has, since it has no other row. Beside a
-    publisher those rows serve no query (`elect_dataset`) and declare nothing here."""
+    (`dataset_declares_roles`). The family of undeclared rows, which no declared dataset
+    publishes, is read from its own rows, whatever `datasets` has."""
     groups = datasets if family.datasets else (None,)
     return any(dataset_declares_roles(index, family, dataset, role_keys) for dataset in groups)
 

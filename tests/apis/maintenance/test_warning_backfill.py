@@ -97,8 +97,9 @@ _FACETS = {
 
 
 def _code_index(*, absent_reads_zero: bool = False, indexed: bool = False) -> CodeIndex:
-    """The fixture table's index. `indexed` holds a row for each member, recorded under both
-    sources, so the index resolves the definition and a mint elects the fixture table."""
+    """The fixture table's index, declaring it and a second table of the same rows, one
+    family. `indexed` holds a row for each member, recorded under both sources, so the index
+    resolves the definition and a mint elects the fixture table, the first in rank."""
     rows = tuple(
         StatVarRow(
             dcid=member,
@@ -130,6 +131,15 @@ def _code_index(*, absent_reads_zero: bool = False, indexed: bool = False) -> Co
                 description="Amounts by place.",
                 opt_in=False,
                 rank=0,
+                absent_observation="zero" if absent_reads_zero else "unknown",
+                account="provider",
+            ),
+            DatasetDeclaration(
+                id="PROV2",
+                label="Second table",
+                description="Amounts by place.",
+                opt_in=False,
+                rank=1,
                 absent_observation="zero" if absent_reads_zero else "unknown",
                 account="provider",
             ),
