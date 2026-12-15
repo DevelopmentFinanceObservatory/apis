@@ -5,7 +5,11 @@ as Search minted the definition. A row is served only while its `expires_at` is 
 `now()` on the database clock; an expired row stays stored, unserved. Every answer naming the
 dataset leaves the expiry at least 12 months on: a write, or `confirm_definitions`, renews a
 row expiring within 12 months to 12 months and a day on, so a row renewed at most daily never
-lapses short of 12 months after the last answer. The memo's cleanup leaves the rows alone:
+lapses short of 12 months after the last answer. A row's payload is the canonical document
+whose hash is its key: at identity version 2 the public form `/v2` reads. A write replaces a
+stored payload that differs, so a row stored in another form is repaired the next time an answer
+names its dataset, and `repair_definition_rows` deletes the identity version 2 rows that do not
+define their key. The memo's cleanup leaves the rows alone:
 `answer_memo.delete_expired_memos` skips them, and `answer_memo.purge` cannot match them,
 because they have no question and name no dataset in `datasets`. The daily delete of unused
 definitions removes expired rows (`delete_expired_definition_rows`) and the dataset rows of
@@ -23,7 +27,7 @@ from __future__ import annotations
 import asyncio
 import json
 import threading
-from collections.abc import Collection, Mapping
+from collections.abc import Callable, Collection, Mapping
 from dataclasses import dataclass
 from typing import Any, cast
 
@@ -42,18 +46,20 @@ _EXPIRY = f"now() + interval '{_RETENTION}' + interval '{_RENEWAL}'"
 @dataclass(frozen=True)
 class DefinitionRow:
     """A dataset's definition as Search minted it: the identity version the definition states
-    (`"spec1"` or `2`) and the definition document."""
+    (`"spec1"` or `2`) and the canonical document whose hash is the dataset's id."""
 
     identity_version: str | int
     definition: Mapping[str, Any]
 
 
 def write_definition_rows(tx: Transaction, rows: Mapping[str, DefinitionRow]) -> None:
-    """Insert the rows by dataset id in one statement, or renew the expiry of rows that exist.
+    """Insert the rows by dataset id in one statement, or update the rows that exist.
 
-    Rows are inserted in id order, so two writers lock shared rows in the same order. An
-    existing row keeps its payload, since a `spec_` id hashes exactly one definition. A row
-    expiring within the retention, expired or not, is renewed.
+    Rows are inserted in id order, so two writers lock shared rows in the same order. A row
+    expiring within the retention, expired or not, is renewed, and a row whose payload differs
+    from the written one takes the written payload and is renewed. A `spec_` id hashes exactly
+    one canonical document, so replacing a payload leaves a good row as it was and repairs a row
+    stored in another form.
     """
     if not rows:
         return
@@ -69,9 +75,10 @@ def write_definition_rows(tx: Transaction, rows: Mapping[str, DefinitionRow]) ->
           FROM jsonb_each(%s::jsonb)
          ORDER BY key
         ON CONFLICT (key_hash) DO UPDATE
-           SET expires_at = excluded.expires_at
+           SET expires_at = excluded.expires_at, payload = excluded.payload
          WHERE memo.kind = %s
-           AND memo.expires_at < now() + interval '{_RETENTION}'
+           AND (memo.expires_at < now() + interval '{_RETENTION}'
+                OR memo.payload <> excluded.payload)
         """,
         (KIND, json.dumps(payloads), KIND),
     )
@@ -128,8 +135,14 @@ def confirm_definitions(tx: Transaction, dataset_ids: Collection[str]) -> set[st
         (ids, KIND, ids, KIND),
     )
     confirmed = {cast(str, row["id"]) for row in rows}
-    if not (unconfirmed := sorted(set(ids) - confirmed)):
-        return confirmed
+    if unconfirmed := sorted(set(ids) - confirmed):
+        confirmed |= _revive(tx, unconfirmed)
+    return confirmed
+
+
+def _revive(tx: Transaction, unconfirmed: list[str]) -> set[str]:
+    """Write the row of each registered identity version 2 id of `unconfirmed` from the
+    registry's bytes, and return those ids."""
     deleted = tx.fetch_all(
         "SELECT spec_id, identity_bytes FROM datasets.spec_registry "
         "WHERE spec_id = ANY(%s) AND identity_version = '2'",
@@ -142,7 +155,40 @@ def confirm_definitions(tx: Transaction, dataset_ids: Collection[str]) -> set[st
         for row in deleted
     }
     write_definition_rows(tx, revived)
-    return confirmed | revived.keys()
+    return set(revived)
+
+
+def repair_definition_rows(
+    tx: Transaction, defines: Callable[[str, Mapping[str, Any]], bool], *, after: str, limit: int
+) -> tuple[int, int, str | None]:
+    """Check up to `limit` identity version 2 rows keyed after `after`, in key order, expired or
+    not, and delete each whose definition `defines(key, definition)` rejects. Return how many
+    rows it checked and deleted, and the last key checked, `None` once no row is left.
+
+    Rows another transaction has locked are skipped, so a second run checks them."""
+    rows = tx.fetch_all(
+        """
+        SELECT key_hash, convert_from(payload, 'UTF8') AS payload FROM datasets.memo
+         WHERE kind = %s AND key_hash > %s
+           AND convert_from(payload, 'UTF8')::jsonb ->> 'identity_version' = '2'
+         ORDER BY key_hash LIMIT %s FOR UPDATE SKIP LOCKED
+        """,
+        (KIND, after, limit),
+    )
+    if not rows:
+        return 0, 0, None
+    failing = [
+        cast(str, row["key_hash"])
+        for row in rows
+        if not defines(
+            cast(str, row["key_hash"]), json.loads(cast(str, row["payload"]))["definition"]
+        )
+    ]
+    if failing:
+        tx.execute(
+            "DELETE FROM datasets.memo WHERE kind = %s AND key_hash = ANY(%s)", (KIND, failing)
+        )
+    return len(rows), len(failing), cast(str, rows[-1]["key_hash"])
 
 
 def delete_expired_definition_rows(tx: Transaction, *, limit: int) -> int:
