@@ -24,9 +24,10 @@ SHA-256 of the file the winning attempt wrote.
 (`cited_at`), which also sets `permanent`. A permanent or kept version has no `expires_at`.
 
 `version_problem` names a version's state as its `410`: a withdrawal record answers
-`version_withdrawn`, or `version_replaced` with `next` naming its successor, and a version
-past its `expires_at` on the database clock answers `version_expired` with `next` the rebuild
-request.
+`version_withdrawn`, or `version_replaced` with `next` reading its successor under the
+successor's own dataset, read from the successor's row, and a version past its `expires_at` on
+the database clock answers `version_expired` with `next` the rebuild request. A successor with
+no row, or one that is withdrawn or expired itself, leaves `next` out.
 """
 
 from __future__ import annotations
@@ -228,21 +229,25 @@ def version_ref(version: Version) -> dict[str, Any]:
     }
 
 
-def withdrawal_problem(withdrawal: v2_versions.Withdrawal, *, dataset_id: str) -> ProblemError:
-    if withdrawal.replaced_by is not None:
+def withdrawal_problem(tx: Transaction, withdrawal: v2_versions.Withdrawal) -> ProblemError:
+    """The `410` of a withdrawn version, as the module docstring describes."""
+    if withdrawal.replaced_by is None:
         return ProblemError(
-            "version_replaced",
-            detail=f"Version {withdrawal.version_id} was replaced by {withdrawal.replaced_by}.",
-            next_requests=[
-                {
-                    "tool": "get_data",
-                    "method": "GET",
-                    "href": version_href(dataset_id, withdrawal.replaced_by),
-                }
-            ],
+            "version_withdrawn", detail=f"Version {withdrawal.version_id} was withdrawn."
         )
+    replacement = v2_versions.readable_replacement(tx, withdrawal.replaced_by)
     return ProblemError(
-        "version_withdrawn", detail=f"Version {withdrawal.version_id} was withdrawn."
+        "version_replaced",
+        detail=f"Version {withdrawal.version_id} was replaced by {withdrawal.replaced_by}.",
+        next_requests=None
+        if replacement is None
+        else [
+            {
+                "tool": "get_data",
+                "method": "GET",
+                "href": version_href(replacement.dataset_id, replacement.version_id),
+            }
+        ],
     )
 
 
@@ -253,7 +258,7 @@ def version_problem(
     with no row and no withdrawal record answers `None`, for the caller to refuse."""
     withdrawal = v2_versions.get_withdrawal(tx, version_id)
     if withdrawal is not None:
-        return withdrawal_problem(withdrawal, dataset_id=dataset_id)
+        return withdrawal_problem(tx, withdrawal)
     if version is None:
         return None
     if version.expires_at is not None and version.expires_at <= v2_versions.database_now(tx):

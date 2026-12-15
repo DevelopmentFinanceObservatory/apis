@@ -4,7 +4,6 @@ renewal, and the memo cleanup that leaves them alone."""
 import asyncio
 import os
 from contextlib import aclosing
-from datetime import timedelta
 
 import pytest
 
@@ -12,6 +11,7 @@ from dfo_apis.stores.database.answer_memo import AnswerMemo, delete_expired_memo
 from dfo_apis.stores.database.definition_rows import (
     DefinitionRow,
     DefinitionRows,
+    confirm_definitions,
     read_definition_row,
     write_definition_rows,
 )
@@ -52,9 +52,29 @@ def store(monkeypatch):
 def _rows(store: LiveDatasetStore) -> list[dict]:
     with store.transaction() as tx:
         return tx.fetch_all(
-            "SELECT key_hash, kind, question_hash, datasets, expires_at - created_at AS ttl "
+            "SELECT key_hash, kind, question_hash, datasets, "
+            "expires_at = created_at + interval '12 months 1 day' AS renewed "
             "FROM datasets.memo WHERE kind = 'definition' ORDER BY key_hash"
         )
+
+
+def _age(tx, dataset_id: str, by: str) -> None:
+    """Move the row's expiry back by `by`, as if its last write were `by` ago."""
+    tx.execute(
+        "UPDATE datasets.memo SET expires_at = expires_at - %s::interval WHERE key_hash = %s",
+        (by, dataset_id),
+    )
+
+
+def _lasts_a_year(tx, dataset_id: str) -> bool:
+    """Whether the row expires no sooner than 12 months from now."""
+    row = tx.fetch_one(
+        "SELECT expires_at >= now() + interval '12 months' AS lasts FROM datasets.memo "
+        "WHERE key_hash = %s",
+        (dataset_id,),
+    )
+    assert row is not None
+    return bool(row["lasts"])
 
 
 def test_one_row_per_dataset_keeps_its_definition_and_renews_daily(store):
@@ -73,7 +93,7 @@ def test_one_row_per_dataset_keeps_its_definition_and_renews_daily(store):
     stored = _rows(store)
     assert [row["key_hash"] for row in stored] == [_FIRST, _SECOND]
     assert all(row["question_hash"] is None and row["datasets"] == [] for row in stored)
-    assert {row["ttl"] for row in stored} == {timedelta(days=365)}
+    assert all(row["renewed"] for row in stored)
     with store.transaction() as tx:
         assert read_definition_row(tx, _FIRST) == rows[_FIRST]
         assert read_definition_row(tx, "spec_" + "c" * 32) is None
@@ -86,12 +106,72 @@ def test_one_row_per_dataset_keeps_its_definition_and_renews_daily(store):
             tx, {_FIRST: DefinitionRow(identity_version=2, definition={"other": True})}
         )
         assert read_definition_row(tx, _FIRST) == rows[_FIRST]
-        renewed = tx.fetch_one(
-            "SELECT expires_at > now() + interval '364 days' AS renewed FROM datasets.memo "
+        assert _lasts_a_year(tx, _FIRST)
+
+
+def test_two_answers_hours_apart_keep_the_row_12_months_past_the_second(store):
+    """The second write, hours after the first, finds the row renewed within the day and
+    leaves it; the row still lasts 12 months from the second answer. A row written just
+    over a day ago is renewed."""
+    row = DefinitionRow(identity_version=2, definition=_DEFINITION)
+    with store.transaction() as tx:
+        write_definition_rows(tx, {_FIRST: row})
+        _age(tx, _FIRST, "23 hours 59 minutes")
+        before = tx.fetch_one("SELECT expires_at FROM datasets.memo WHERE key_hash = %s", (_FIRST,))
+        write_definition_rows(tx, {_FIRST: row})
+        after = tx.fetch_one("SELECT expires_at FROM datasets.memo WHERE key_hash = %s", (_FIRST,))
+        assert after == before
+        assert _lasts_a_year(tx, _FIRST)
+        _age(tx, _FIRST, "2 minutes")
+        assert not _lasts_a_year(tx, _FIRST)
+        write_definition_rows(tx, {_FIRST: row})
+        assert _lasts_a_year(tx, _FIRST)
+
+
+def test_a_row_is_served_until_its_expiry_and_not_after_before_cleanup(store):
+    """On the database clock a row expiring this instant is not served, one expiring a
+    microsecond later is, and an expired row left for cleanup is not served or confirmed."""
+    row = DefinitionRow(identity_version=2, definition=_DEFINITION)
+    with store.transaction() as tx:
+        write_definition_rows(tx, {_FIRST: row})
+        tx.execute(
+            "UPDATE datasets.memo SET expires_at = now() + interval '1 microsecond' "
             "WHERE key_hash = %s",
             (_FIRST,),
         )
-    assert renewed == {"renewed": True}
+        assert read_definition_row(tx, _FIRST) == row
+        tx.execute("UPDATE datasets.memo SET expires_at = now() WHERE key_hash = %s", (_FIRST,))
+        assert read_definition_row(tx, _FIRST) is None
+        assert confirm_definitions(tx, [_FIRST]) == set()
+        _age(tx, _FIRST, "1 day")
+        assert read_definition_row(tx, _FIRST) is None
+        assert tx.fetch_one(
+            "SELECT count(*) AS n FROM datasets.memo WHERE key_hash = %s", (_FIRST,)
+        ) == {"n": 1}
+        # An answer that mints the id again brings the row back for 12 months.
+        write_definition_rows(tx, {_FIRST: row})
+        assert read_definition_row(tx, _FIRST) == row
+        assert _lasts_a_year(tx, _FIRST)
+
+
+def test_confirm_names_registered_and_unexpired_ids_and_renews_rows(store):
+    """`confirm_definitions` answers the ids with an unexpired row, renewing a row due for
+    renewal, and those the registry holds; an unknown id is left out."""
+    row = DefinitionRow(identity_version=2, definition=_DEFINITION)
+    registered = "spec_" + "e" * 32
+    unknown = "spec_" + "f" * 32
+    with store.transaction() as tx:
+        write_definition_rows(tx, {_FIRST: row})
+        _age(tx, _FIRST, "2 days")
+        assert not _lasts_a_year(tx, _FIRST)
+        tx.execute(
+            "INSERT INTO datasets.spec_registry "
+            "(spec_id, identity_version, identity_bytes, identity_digest) "
+            "VALUES (%s, '2', %s, 'digest')",
+            (registered, b"{}"),
+        )
+        assert confirm_definitions(tx, [_FIRST, registered, unknown]) == {_FIRST, registered}
+        assert _lasts_a_year(tx, _FIRST)
 
 
 def test_purge_and_ageing_leave_definition_rows(store):
