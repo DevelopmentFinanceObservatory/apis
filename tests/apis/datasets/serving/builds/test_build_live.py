@@ -824,10 +824,6 @@ def test_the_head_is_the_version_the_latest_observation_found(store, jobs, order
     assert tuple(seen) == heads
 
 
-def test_a_named_rebuild_of_an_expired_version_never_reorders_the_head(store, jobs):
-    dataset = register_definition(build_deps(store))
-    start = datetime.now(UTC) - timedelta(days=1)
-    publish_version(
 @pytest.mark.parametrize("first", ["earlier", "later"])
 def test_latest_builds_on_two_rule_revisions_publish_concurrently(store, jobs, monkeypatch, first):
     """Two `latest` jobs of one dataset, on different build-rule revisions, each insert their
@@ -889,6 +885,10 @@ def test_latest_builds_on_two_rule_revisions_publish_concurrently(store, jobs, m
     assert cast(Published, outcomes["later"]).latest
 
 
+def test_a_named_rebuild_of_an_expired_version_never_reorders_the_head(store, jobs):
+    dataset = register_definition(build_deps(store))
+    start = datetime.now(UTC) - timedelta(days=1)
+    publish_version(
         store,
         job=_claimed(jobs, dataset),
         built=_built(dataset, read_at=start, version_id=_A),
