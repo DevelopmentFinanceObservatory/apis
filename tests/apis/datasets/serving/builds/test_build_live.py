@@ -223,7 +223,8 @@ def test_a_build_of_an_expired_version_records_its_new_files(store, jobs, object
     }
     assert rebuilt.built_at > expired.built_at
     assert rebuilt.expires_at == rebuilt.built_at + VERSION_LIFETIME
-    assert (rebuilt.read_at, rebuilt.facts) == (expired.read_at, expired.facts)
+    assert rebuilt.read_at == second_job.claimed_at
+    assert rebuilt.facts == expired.facts
 
 
 def test_a_rebuild_leaves_the_latest_version_and_its_check_as_they_were(store, jobs, objects):
@@ -282,6 +283,7 @@ def _built(dataset: str, *, read_at: datetime, **fields) -> BuiltVersion:
             "version_id": "cv_" + "a" * 32,
             "read_at": read_at,
             "release": "f" * 64,
+            "release_read_at": read_at,
             "files": {"csv": RecordedFile(object_name="cv/job.1/data.csv", bytes=1, sha256="0")},
             "facts": {"rows": 1, "rows_sha256": "0" * 64},
             "sources": (),
@@ -395,3 +397,120 @@ def test_an_older_read_publishes_without_moving_the_latest_version(store, jobs):
     assert isinstance(newer, Published) and isinstance(older, Published)
     assert (newer.latest, older.latest, older.inserted) == (True, False, True)
     assert _dataset(store, dataset).latest_version == "cv_" + "a" * 32
+
+
+_A = "cv_" + "a" * 32
+_B = "cv_" + "b" * 32
+
+
+@pytest.mark.parametrize(
+    ("order", "heads"),
+    [
+        # A, then B, then A again: the newest observation names A.
+        pytest.param(((_A, 0), (_B, 1), (_A, 2)), (_A, _B, _A), id="a-b-a"),
+        # A slower attempt that read before B publishes A late and leaves B.
+        pytest.param(((_A, 0), (_B, 2), (_A, 1)), (_A, _B, _B), id="late-attempt"),
+    ],
+)
+def test_the_head_is_the_version_the_latest_observation_found(store, jobs, order, heads):
+    dataset = register_definition(build_deps(store))
+    start = datetime.now(UTC) - timedelta(days=1)
+
+    seen = []
+    for version_id, hours in order:
+        job = _claimed(jobs, dataset)
+        outcome = publish_version(
+            store,
+            job=job,
+            built=_built(dataset, read_at=start + timedelta(hours=hours), version_id=version_id),
+            release_revision=None,
+        )
+        assert isinstance(outcome, Published)
+        assert outcome.job.result_version == version_id
+        seen.append(_dataset(store, dataset).latest_version)
+
+    assert tuple(seen) == heads
+
+
+def test_a_named_rebuild_of_an_expired_version_never_reorders_the_head(store, jobs):
+    dataset = register_definition(build_deps(store))
+    start = datetime.now(UTC) - timedelta(days=1)
+    publish_version(
+        store,
+        job=_claimed(jobs, dataset),
+        built=_built(dataset, read_at=start, version_id=_A),
+        release_revision=None,
+    )
+    _sql("UPDATE datasets.v2_version SET expires_at = now() - interval '1 day' WHERE id = %s", _A)
+    rebuild = publish_version(
+        store,
+        job=_claimed(jobs, dataset, mode=rebuild_mode(_A)),
+        built=_built(dataset, read_at=start + timedelta(hours=5), version_id=_A),
+        release_revision=None,
+    )
+    head = _dataset(store, dataset)
+
+    # A latest build that read after A's observation, though before the rebuild's read.
+    later = publish_version(
+        store,
+        job=_claimed(jobs, dataset),
+        built=_built(dataset, read_at=start + timedelta(hours=3), version_id=_B),
+        release_revision=None,
+    )
+
+    assert isinstance(rebuild, Published) and rebuild.refreshed
+    assert (head.latest_version, head.head_read_at) == (_A, start)
+    assert isinstance(later, Published) and later.latest
+    assert _dataset(store, dataset).latest_version == _B
+
+
+def test_an_expired_version_is_rewritten_whole_from_one_build(store, jobs):
+    dataset = register_definition(build_deps(store))
+    start = datetime.now(UTC) - timedelta(days=1)
+    publish_version(
+        store,
+        job=_claimed(jobs, dataset),
+        built=_built(
+            dataset,
+            read_at=start,
+            sources=(
+                VersionSource(source="dc/wdi", revision="2026-11-01", known_by="refresh_date"),
+            ),
+            resolved_periods={"latest_years": {"x": 2023}},
+        ),
+        release_revision=None,
+    )
+    _sql("UPDATE datasets.v2_version SET expires_at = now() - interval '1 day' WHERE id = %s", _A)
+    sources = (VersionSource(source="dfo/crs", revision="digest-2", known_by="release"),)
+    second = _built(
+        dataset,
+        read_at=start + timedelta(hours=1),
+        release="e" * 64,
+        release_read_at=start - timedelta(hours=1),
+        files={"csv": RecordedFile(object_name="cv/job.2/data.csv", bytes=2, sha256="1")},
+        facts={"rows": 1, "rows_sha256": "0" * 64, "series": [{"label": "Kenya renamed"}]},
+        sources=sources,
+        window_end={"window": {"end": "2024"}},
+    )
+
+    outcome = publish_version(
+        store, job=_claimed(jobs, dataset), built=second, release_revision=None
+    )
+
+    assert isinstance(outcome, Published) and outcome.refreshed
+    version = _version(store, _A)
+    built_fields = (
+        "read_at",
+        "release",
+        "release_read_at",
+        "files",
+        "facts",
+        "window_end",
+        "resolved_periods",
+        "inputs",
+    )
+    assert {name: getattr(version, name) for name in built_fields} == {
+        name: getattr(second, name) for name in built_fields
+    }
+    with store.transaction() as tx:
+        assert v2.version_sources(tx, _A) == list(sources)
