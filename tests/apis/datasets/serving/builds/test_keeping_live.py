@@ -9,6 +9,7 @@ import dataclasses
 import functools
 import hashlib
 import io
+import json
 import os
 import signal
 import subprocess
@@ -41,7 +42,7 @@ from dfo_apis.datasets.runtime.config import DatasetsBuildSettings
 from dfo_apis.datasets.serving.builds import keeping
 from dfo_apis.datasets.serving.builds.build import BuildServices
 from dfo_apis.datasets.serving.builds.keeping import Holder, KeepingDeps, VersionExpired
-from dfo_apis.datasets.serving.builds.stored_v2 import V2Files, servable_v2_version
+from dfo_apis.datasets.serving.builds.stored_v2 import V2Files, v1_or_v2
 from dfo_apis.datasets.serving.operations.jobs import LiveJobStore
 from dfo_apis.datasets.versions.manifests.manifest import stored_manifest
 from dfo_apis.maintenance import references
@@ -49,18 +50,22 @@ from dfo_apis.presentation.app import presentation_surface
 from dfo_apis.presentation.frames.frame_store import LiveFrameStore
 from dfo_apis.presentation.store.card_pins import pin_card_frames
 from dfo_apis.stores.artifacts.store import Tier
-from dfo_apis.stores.database import v2_state
 from dfo_apis.stores.database import v2_versions as v2
 from dfo_apis.stores.database.errors import PoolTimeoutError
 from dfo_apis.stores.database.pool import ConnectionPool
 from dfo_apis.stores.database.store import LiveDatasetStore, Transaction
 from dfo_apis.stores.dataset_records.snapshot import (
+    SnapshotNotFound,
     StoredArtifactLocation,
     StoredVersion,
     VersionState,
     manifest_facts_from_document,
 )
-from dfo_apis.stores.specs.errors import SpecRegistryStoreError, SpecRegistryUnavailable
+from dfo_apis.stores.specs.errors import (
+    IdentityQuarantined,
+    SpecRegistryStoreError,
+    SpecRegistryUnavailable,
+)
 from dfo_apis.stores.specs.reader import LiveSpecReader
 from dfo_apis.v2.versions import retention
 from dfo_data_tools.assembler.catalogue import load_release
@@ -186,12 +191,6 @@ def _pinned_bytes(copies: DirectoryCopies, version: v2.Version) -> dict[str, byt
         assert tier == Tier.pinned
         found[format_] = (roots[tier] / name).read_bytes()
     return found
-
-
-def test_v2_state_exists_once_a_version_row_does(store, working):
-    assert not v2_state.any_v2_version(store)
-    _publish(store, working)
-    assert v2_state.any_v2_version(store)
 
 
 def test_a_keep_copies_every_file_to_pinned_and_reads_resolve_there(store, working, copies):
@@ -584,11 +583,11 @@ def _keeping(store: LiveDatasetStore, copies: DirectoryCopies) -> KeepingDeps:
 
 
 def _frame_store(store: LiveDatasetStore, copies: DirectoryCopies) -> LiveFrameStore:
-    """A frame store whose v1 readers and writers fail any call, so a pin that reached the v1
-    path fails."""
+    """A frame store whose v1 records hold no version and whose v1 artefact store and reference
+    writer fail any call, so a pin that reached the v1 copy fails."""
     no_v1 = NoV1Artifacts()
     return LiveFrameStore(
-        snapshots=no_v1,  # ty: ignore[invalid-argument-type]
+        snapshots=FakeSnapshotReader(),
         artifacts=no_v1,  # ty: ignore[invalid-argument-type]
         graph=None,
         reference_writer=no_v1,  # ty: ignore[invalid-argument-type]
@@ -606,8 +605,9 @@ def test_a_v1_pin_of_a_v2_version_keeps_it_while_the_setting_is_on(
     frame_ref = FrameRef(spec_id=_DATASET, content_version=_VERSION)
 
     monkeypatch.delenv("DFO_V2_KEEPING", raising=False)
-    with pytest.raises(AssertionError, match="v1 artefact store"):
+    with pytest.raises(FrameUnavailable) as refused:
         frames.pin(frame_ref=frame_ref, component_id="cmp_a")
+    assert refused.value.reason == "unknown"
     assert _read(store)[1] == []
 
     monkeypatch.setenv("DFO_V2_KEEPING", "true")
@@ -635,7 +635,7 @@ def test_a_presentation_keep_spends_for_its_caller_once_and_refuses_past_its_lim
 
     def frame_store(ledger: LiveAllowanceLedger) -> LiveFrameStore:
         return LiveFrameStore(
-            snapshots=no_v1,  # ty: ignore[invalid-argument-type]
+            snapshots=FakeSnapshotReader(),
             artifacts=no_v1,  # ty: ignore[invalid-argument-type]
             graph=None,
             reference_writer=no_v1,  # ty: ignore[invalid-argument-type]
@@ -1011,15 +1011,20 @@ def _spent(store: LiveDatasetStore) -> dict[tuple[str, str], int]:
 
 
 def _pin_client(
-    store: LiveDatasetStore, copies: DirectoryCopies, ledger: LiveAllowanceLedger | None = None
+    store: LiveDatasetStore,
+    copies: DirectoryCopies,
+    ledger: LiveAllowanceLedger | None = None,
+    *,
+    spec_reader: FakeSpecReader | None = None,
 ) -> TestClient:
     """The pin door over the version's keeping deps and a limit ledger over `store`. Its v1
     snapshot reader holds no version, and its artefact store and reference writer fail any
-    call, so a pin that reached the v1 copy fails."""
+    call, so a pin that reached the v1 copy fails. Its registry knows `_DATASET` alone unless
+    `spec_reader` says otherwise."""
     no_v1 = NoV1Artifacts()
     door = build_pin_door(
         deps=fake_deps_cell(
-            spec_reader=FakeSpecReader(spec_ids=[_DATASET]),
+            spec_reader=spec_reader or FakeSpecReader(spec_ids=[_DATASET]),
             snapshot_reader=FakeSnapshotReader(),
             artifact_store=no_v1,
             reference_writer=no_v1,
@@ -1036,11 +1041,13 @@ _HMAC_KEY = "test-caller-key"
 _CLIENT_ADDRESS = "203.0.113.7"
 
 
-def _post_pin(client: TestClient, digest: str, *, granted: bool = True) -> Response:
-    """A pin by the pin principal, or by an open caller at `_CLIENT_ADDRESS` as the load
-    balancer forwards it."""
+def _post_pin(
+    client: TestClient, digest: str, *, granted: bool = True, id: str = _DATASET
+) -> Response:
+    """A pin of `_VERSION` under `id` by the pin principal, or by an open caller at
+    `_CLIENT_ADDRESS` as the load balancer forwards it."""
     return client.post(
-        f"/api/datasets/{_DATASET}/{_VERSION}/pin",
+        f"/api/datasets/{id}/{_VERSION}/pin",
         json={"schema_version": 1, "artifact_digest": digest},
         headers=(
             {"x-dfo-principal": _PIN_SECRET}
@@ -1093,6 +1100,113 @@ def test_a_pin_door_pin_of_a_v2_version_keeps_it_for_its_caller_and_spends_once(
     if not granted:
         expected |= {("all", "open_pin_budget"): 1, (holder_id, "pin"): 1}
     assert _spent(store) == expected
+
+
+_POSTED = "spec_" + "e" * 32
+
+
+class _Registry(FakeSpecReader):
+    """A registry that binds `_DATASET` as the served id of `_POSTED`, and quarantines the ids
+    in `quarantined`."""
+
+    def __init__(self, *, quarantined: frozenset[str] = frozenset()) -> None:
+        super().__init__(spec_ids=[_DATASET, _POSTED])
+        self._quarantined = quarantined
+
+    def read_served_spec_ids(self, spec_id: str) -> tuple[str, ...] | None:
+        if spec_id in self._quarantined:
+            raise IdentityQuarantined(subject_id=spec_id, id_kind="spec")
+        return (_DATASET,) if spec_id == _POSTED else super().read_served_spec_ids(spec_id)
+
+
+@pytest.mark.parametrize(
+    ("registry", "status", "code"),
+    [
+        (FakeSpecReader(), 404, "spec_not_found"),
+        (_Registry(quarantined=frozenset({_DATASET})), 500, "identity_quarantined"),
+    ],
+    ids=["unregistered", "quarantined"],
+)
+def test_a_pin_door_pin_of_a_v2_version_answers_the_registry_s_refusal_first(
+    store, working, copies, monkeypatch, registry, status, code
+):
+    published = _publish(store, working)
+    monkeypatch.setenv("DFO_V2_KEEPING", "true")
+    client = _pin_client(store, copies, spec_reader=registry)
+
+    response = _post_pin(client, _digest(published, "parquet"))
+
+    assert response.json()["code"] == code, response.text
+    assert response.status_code == status
+    assert (_read(store)[1], copies.copied) == ([], [])
+
+
+def test_a_pin_door_pin_under_a_posted_id_keeps_the_v2_version_of_its_served_id(
+    store, working, copies, monkeypatch
+):
+    published = _publish(store, working)
+    monkeypatch.setenv("DFO_V2_KEEPING", "true")
+    client = _pin_client(store, copies, spec_reader=_Registry())
+
+    response = _post_pin(client, _digest(published, "parquet"), id=_POSTED)
+
+    assert response.status_code == 200, response.text
+    assert [h.holder_kind for h in _read(store)[1]] == ["pin"]
+
+
+def _rewrite_csv(store: LiveDatasetStore, working: DirectoryObjects, *, csv: bytes) -> None:
+    """Rewrite `_VERSION`'s files as a same-id rebuild under a new attempt prefix does: the
+    same Parquet bytes, and `csv` as its CSV."""
+    files = {}
+    for format_, data in {"parquet": _FILES["parquet"], "csv": csv}.items():
+        name = f"{_VERSION}/job_1.2/{format_}"
+        with working.create(name, content_type="") as sink:
+            sink.write(data)
+        files[format_] = {
+            "object": name,
+            "bytes": len(data),
+            "sha256": hashlib.sha256(data).hexdigest(),
+        }
+    with store.transaction() as tx:
+        tx.execute(
+            "UPDATE datasets.v2_version SET files = %s::jsonb WHERE id = %s",
+            (json.dumps(files), _VERSION),
+        )
+
+
+@pytest.mark.parametrize(
+    ("named", "status"), [("csv", 404), ("parquet", 200)], ids=["changed", "unchanged"]
+)
+def test_a_pin_door_keep_checks_the_digest_against_a_rebuild_between_lookup_and_hold(
+    store, working, copies, monkeypatch, named, status
+):
+    published = _publish(store, working)
+    monkeypatch.setenv("DFO_V2_KEEPING", "true")
+    client = _pin_client(store, copies)
+    real_keep = keeping.keep
+    rebuilt = b"recipient,value,label\ncountry/KEN,1,Kenya\n"
+
+    calls = []
+
+    def rebuilding_keep(*args, **kwargs):
+        if not calls:
+            _rewrite_csv(store, working, csv=rebuilt)
+        calls.append(kwargs["version_id"])
+        return real_keep(*args, **kwargs)
+
+    monkeypatch.setattr(keeping, "keep", rebuilding_keep)
+
+    response = _post_pin(client, _digest(published, named))
+
+    assert response.status_code == status, response.text
+    version, holds = _read(store)
+    if status == 404:
+        assert response.json()["code"] == "artifact_not_found"
+        assert (holds, copies.copied) == ([], [])
+    else:
+        # The hold and the copies are of the rebuilt files.
+        assert [h.holder_kind for h in holds] == ["pin"]
+        assert _pinned_bytes(copies, version) == {"parquet": _FILES["parquet"], "csv": rebuilt}
 
 
 @pytest.mark.parametrize("granted", [True, False])
@@ -1491,9 +1605,8 @@ def test_a_v1_miss_stays_404_with_the_v2_store_down_and_a_stored_v2_version_stil
     for setting in ("DFO_V2_KEEPING", "DFO_V2_MOUNT_DATASETS", "DFO_V2_MOUNT_JOBS"):
         monkeypatch.delenv(setting, raising=False)
     version = _built(store, working)
-    # A process that has seen no v2 version yet, whose v2 store is down.
+    # With every v2 setting off, the keyed read after the v1 miss fails.
     down = _FailingStore(RuntimeError("connection lost"))
-    v2_state.bind_latch(down, v2_state.V2StateLatch(lambda: False))
     before = _door_clients(
         {
             "spec_reader": LiveSpecReader(store=store),
@@ -1507,6 +1620,59 @@ def test_a_v1_miss_stays_404_with_the_v2_store_down_and_a_stored_v2_version_stil
     opened = _get(_v2_doors(store, copies), door, version)
 
     assert (missed.status_code, missed.json()["code"]) == (404, "snapshot_not_found")
+    assert opened.status_code == (302 if door == "files" else 200), opened.text
+
+
+@pytest.mark.parametrize("door", ["version", "observations", "files"])
+@pytest.mark.parametrize("setting", ["DFO_V2_KEEPING", "DFO_V2_MOUNT_DATASETS"])
+def test_a_v1_miss_answers_retryable_503_with_the_v2_read_failing_while_a_setting_is_on(
+    store, working, monkeypatch, door, setting
+):
+    for name in ("DFO_V2_KEEPING", "DFO_V2_MOUNT_DATASETS"):
+        monkeypatch.delenv(name, raising=False)
+    monkeypatch.setenv(setting, "1")
+    version = _built(store, working)
+    down = _FailingStore(PoolTimeoutError("no connection free"))
+    clients = _door_clients(
+        {
+            "spec_reader": LiveSpecReader(store=store),
+            "snapshot_reader": FakeSnapshotReader(),
+            "artifact_store": _Signer(),
+            "v2_files": V2Files(store=down, objects={}),  # ty: ignore[invalid-argument-type]
+        }
+    )
+
+    response = _get(clients, door, version)
+
+    assert (response.status_code, response.json()["retryable"]) == (503, True), response.text
+
+
+@pytest.mark.parametrize("door", ["version", "observations", "files"])
+def test_a_v1_door_that_missed_finds_a_version_another_store_publishes_next_with_no_wait(
+    store, working, copies, door
+):
+    clients = _v2_doors(store, copies)
+    unknown = v2.Version(
+        version_id="cv_" + "f" * 32,
+        dataset_id=_DATASET,
+        built_at=datetime.now(UTC),
+        read_at=datetime.now(UTC),
+        release=None,
+        release_read_at=datetime.now(UTC),
+        facts={},
+        files={"csv": v2.RecordedFile(object_name="x", bytes=1, sha256="0" * 64)},
+    )
+    missed = _get(clients, door, unknown)
+    publisher = ConnectionPool(connect=connect_live, size=2)
+    try:
+        version = _built(LiveDatasetStore(connections=publisher), working)
+    finally:
+        publisher.close_all()
+
+    opened = _get(clients, door, version)
+
+    # No definition is registered before the build, so v1 answers the miss `spec_not_found`.
+    assert (missed.status_code, missed.json()["code"]) == (404, "spec_not_found")
     assert opened.status_code == (302 if door == "files" else 200), opened.text
 
 
@@ -1538,14 +1704,28 @@ class _FailingStore:
         (PoolTimeoutError("no connection free"), SpecRegistryUnavailable),
     ],
 )
-def test_a_failed_v2_lookup_raises_the_error_a_failed_spec_read_does(copies, error, raised):
+@pytest.mark.parametrize("setting", ["DFO_V2_KEEPING", "DFO_V2_MOUNT_DATASETS"])
+def test_a_failed_v2_lookup_after_a_v1_miss_raises_the_error_a_failed_spec_read_does_when_on(
+    copies, monkeypatch, error, raised, setting
+):
+    monkeypatch.setenv(setting, "1")
     files = V2Files(
         store=_FailingStore(error),  # ty: ignore[invalid-argument-type]
         objects={Tier.working: copies.source, Tier.pinned: copies.target},
     )
 
+    def missed():
+        raise SnapshotNotFound(id=_DATASET, content_version=_VERSION)
+
     with pytest.raises(raised):
-        servable_v2_version(files, id=_DATASET, content_version=_VERSION, now=datetime.now(UTC))
+        v1_or_v2(
+            missed,
+            lambda stored: stored,
+            files=files,
+            id=_DATASET,
+            content_version=_VERSION,
+            now=lambda: datetime.now(UTC),
+        )
 
 
 def test_a_kept_then_released_v2_version_is_reported_unpinned_with_its_expiry(
