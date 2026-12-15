@@ -16,6 +16,7 @@ import pyarrow.parquet as pq
 import pytest
 from dfo_frame_grammar import frame_sha256
 
+from dfo_apis.maintenance import cited_frames
 from dfo_apis.maintenance.cited_frames import (
     CitedFrameBackfill,
     Outcome,
@@ -121,11 +122,18 @@ def test_a_cited_frame_apis_lost_becomes_a_kept_version_from_ais_copy(store, tmp
         mapping = v2.get_id_mapping(tx, old)
     assert version is not None and version.dataset_id == target
     assert version.kept_at is not None and version.expires_at is None
-    assert set(version.files) == {"parquet"}
-    recorded = version.files["parquet"]
-    data = (rig.files.pinned.root / recorded.object_name).read_bytes()
-    assert (recorded.bytes, recorded.sha256) == (len(data), hashlib.sha256(data).hexdigest())
+    assert {f: r.object_name for f, r in version.files.items()} == {
+        "parquet": f"{kept}/kept/canonical.parquet",
+        "csv": f"{kept}/kept/data.csv",
+    }
+    for recorded in version.files.values():
+        data = (rig.files.pinned.root / recorded.object_name).read_bytes()
+        assert (recorded.bytes, recorded.sha256) == (len(data), hashlib.sha256(data).hexdigest())
+    data = (rig.files.pinned.root / version.files["parquet"].object_name).read_bytes()
     assert frame_sha256(read_canonical_frame(data)) == version.facts["rows_sha256"]
+    assert _sql(
+        "SELECT kind FROM datasets.operation WHERE fingerprint LIKE %s ORDER BY 1", kept + ":%"
+    ) == [("bundle",), ("xlsx",)]
     assert {(h.holder_kind, h.holder_id) for h in holds} == {
         ("component", _COMPONENT),
         ("pin", _PRINCIPAL),
@@ -222,3 +230,34 @@ def test_a_run_stopped_after_its_write_is_finished_by_the_next(store, tmp_path: 
         again = v2.get_version(tx, kept)
     assert again is not None and again.files == version.files
     assert _files(rig.files.pinned.root) == placed
+
+
+def test_a_frame_whose_backfill_raises_is_counted_as_an_error_and_the_run_goes_on(
+    store, tmp_path: Path, monkeypatch
+):
+    rig = _rig(store, tmp_path)
+    old, kept = _pin(store, rig, target=_other_dataset(rig), pinned=False)
+    ai = _ai_copy(rig, old)
+    broken = cited_frames.Pin(
+        subject_id="spec_" + "2" * 32, content_version=old, references=(("pin", _PRINCIPAL),)
+    )
+    found = cited_frames.live_pins
+    monkeypatch.setattr(cited_frames, "live_pins", lambda s: [broken, *found(s)])
+    real = cited_frames.pin_basis
+
+    def raising(store, pin, **kwargs):
+        if pin.subject_id == broken.subject_id:
+            raise RuntimeError("the record read failed")
+        return real(store, pin, **kwargs)
+
+    monkeypatch.setattr(cited_frames, "pin_basis", raising)
+
+    backfill = _backfill(store, rig, ai)
+
+    assert _counts(backfill) == {"error": 1, "backfilled": 1}
+    assert backfill.failed == 1
+    assert [(s.subject_id, s.outcome) for s in backfill.skipped] == [
+        (broken.subject_id, Outcome.ERROR)
+    ]
+    with store.transaction() as tx:
+        assert v2.get_version(tx, kept) is not None

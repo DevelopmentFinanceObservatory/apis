@@ -99,12 +99,14 @@ runtime database settings and Presentation's database settings.
 `admin backfill-cited-frames --ai-bucket BUCKET [--dry-run]` runs by hand, after `admin
 migrate-pins`, with identity version 2 on (`dfo_apis.maintenance.cited_frames`). For each live
 pin whose canonical frame is no longer in the pinned bucket, it reads the frame `ai`'s frame
-bucket `BUCKET` keeps under the same pair, checks that its rows mint the old `cv_`, writes them to
-the pinned bucket as a canonical Parquet, and keeps them as `migrate-pins` would: the version row,
-a `hold` row for each holder and a `pinned_cv` id map row, in one transaction. It writes one
-`datasets_cited_frame_skipped` `WARNING` line per frame it cannot keep, with its outcome and
-evidence, and one `datasets_cited_frames_backfilled` line with the count of each outcome, and exits
-1 when a keep failed. `--dry-run` writes nothing and counts the same outcomes, and a rerun writes
+bucket `BUCKET` keeps under the same pair, checks that its rows mint the old `cv_`, writes their
+canonical Parquet and CSV to the pinned bucket under `{cv}/kept/`, and keeps them as `migrate-pins`
+would: the version row with a file job for its xlsx and its bundle, a `hold` row for each holder
+and a `pinned_cv` id map row, in one transaction. It writes one `datasets_cited_frame_skipped`
+`WARNING` line per frame it cannot keep, with its outcome and evidence, and a frame whose backfill
+raises is logged and counted as `error` while the run goes on. It writes one
+`datasets_cited_frames_backfilled` line with the count of each outcome, and exits 1 when a keep
+failed or a frame raised. `--dry-run` writes nothing and counts the same outcomes, and a rerun writes
 nothing for a kept frame. It reads `BUCKET` and writes nothing to it, so its identity needs object
 read on that bucket.
 
