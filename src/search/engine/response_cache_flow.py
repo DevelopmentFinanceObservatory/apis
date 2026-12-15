@@ -437,6 +437,7 @@ class CacheScope:
             else:
                 # A local answer without a shared generation could survive a purge.
                 self.active = self._local = False
+        self._recovery_key: tuple[int, str] | None = None
         self._layer1_lease: Lease | None = None
         self._layer2_lease: Lease | None = None
         self._layer2_key: str | None = None
@@ -535,6 +536,12 @@ class CacheScope:
             # While PostgreSQL is unreachable, identical requests may join the
             # same flight. Its key is disjoint from every known purge generation.
             self._scope["purge_generation"] = self.durable.local_generation
+            # Freeze the last observed generation before computing an outage answer.
+            # Only a later successful database read can select this integer key.
+            previous = self.durable.memo.last_generation
+            if self.durable.unavailable and previous is not None and self._local:
+                key = layer1_key(query=query, scope={**self._scope, "purge_generation": previous})
+                self._recovery_key = (previous, key)
         if not self._local:
             return None
         assert self._scope is not None
@@ -897,8 +904,8 @@ class CacheScope:
         if self.durable is not None and self._generation.stamp().key != self._stamp.key:
             self.durable.failed = True
             await self._abandon_leases()
+        answer = None
         if layer == 1 and self.durable is not None:
-            answer = None
             if (
                 self._extraction_agreed is True
                 and final.storable
@@ -929,6 +936,13 @@ class CacheScope:
                 await self._cache.abandon(lease)
                 return
             entry, size = final.encoded
+            if self._recovery_key is not None and answer is not None:
+                assert self.durable is not None
+                generation, key = self._recovery_key
+                if self.durable.memo.last_generation == generation:
+                    await self._cache.retain_for_recovery(
+                        key, answer, size, max_age_s=self._stamp.max_age_s
+                    )
             await self._cache.publish(
                 lease,
                 entry,

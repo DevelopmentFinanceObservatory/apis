@@ -56,6 +56,7 @@ class Memo:
 
     offline: bool = False
     failures: int = 0
+    last_generation: int | None = field(default=None, init=False)
     _retry_at: float = 0.0
     _epoch: str | None = None
     outage_requests: weakref.WeakValueDictionary[int, MemoRequest] = field(
@@ -179,6 +180,11 @@ class MemoRequest:
             async with asyncio.timeout(self.memo.timeout):
                 rows, generation = await self.memo.store.candidates(keys)
             result = "miss"
+            # Reads can complete out of order. A purge only advances the sequence.
+            if self.memo.last_generation is not None and generation < self.memo.last_generation:
+                self.failed = True
+                return None
+            self.memo.last_generation = generation
             self.memo.recovered()
             if self.generation is not None and generation != self.generation:
                 self.failed = True

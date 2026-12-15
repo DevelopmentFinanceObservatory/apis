@@ -230,3 +230,159 @@ def test_probe_failure_keeps_an_active_flight_until_recovery(monkeypatch):
         assert (await sample()).local_generation != leader.local_generation
 
     asyncio.run(run())
+
+
+@pytest.mark.parametrize("purge", [False, True])
+@pytest.mark.parametrize("agreed", [False, True])
+def test_recovery_rechecks_generation_before_using_a_local_answer(monkeypatch, purge, agreed):
+    from dfo_apis.search.runtime.clients.llm_clients import FixedAgreement
+
+    answer = _base_response()
+
+    now = 10.0
+    monkeypatch.setattr(durable_memo, "monotonic", lambda: now)
+
+    async def run():
+        nonlocal now
+        rows = Rows()
+        rows.generation = 0
+        cache = ResponseCache()
+        memo = cache.durable = Memo(rows)
+        prime = _scope(cache)
+        assert await prime.lookup_raw("another question") is None
+        await prime.release()
+        memo.store = _Outage()
+        leader = _scope(cache)
+        assert await leader.lookup_raw(_QUERY) is None
+        leader.note_extraction(FixedAgreement(agreed))
+        await observe_answer(leader, answer)
+        await leader.release()
+        during = _scope(cache)
+        assert await during.lookup_raw(_QUERY) is None
+        await during.release()
+        assert not rows.writes and not memo.store.writes
+        now += 2
+        memo.store = rows
+        if purge:
+            rows.generation += 1
+        after = _scope(cache)
+        hit = await after.lookup_raw(_QUERY)
+        assert (hit is not None) == (agreed and not purge)
+        await after.release()
+
+    asyncio.run(run())
+
+
+def test_delayed_outage_answer_does_not_follow_recovery_across_a_purge(monkeypatch):
+    from dfo_apis.search.runtime.clients.llm_clients import FixedAgreement
+
+    now = 10.0
+    monkeypatch.setattr(durable_memo, "monotonic", lambda: now)
+    answer = _base_response()
+
+    async def run():
+        nonlocal now
+        rows = Rows()
+        cache = ResponseCache()
+        memo = cache.durable = Memo(rows)
+        prime = _scope(cache)
+        assert await prime.lookup_raw("first") is None
+        await prime.release()
+        memo.store = _Outage()
+        slow = _scope(cache)
+        assert await slow.lookup_raw(_QUERY) is None
+        slow.note_extraction(FixedAgreement(True))
+        now += 2
+        rows.generation += 1
+        memo.store = rows
+        other = _scope(cache)
+        assert await other.lookup_raw("second") is None
+        await other.release()
+        await observe_answer(slow, answer)
+        await slow.release()
+        assert cache.stats().entries == 0
+        assert not rows.writes
+        after = _scope(cache)
+        assert await after.lookup_raw(_QUERY) is None
+        await after.release()
+
+    asyncio.run(run())
+
+
+def test_recovery_retention_respects_active_flights_entries_and_size():
+    async def run():
+        cache = ResponseCache(max_bytes=100, max_entry_bytes=10)
+        _, lease = await cache.acquire("target")
+        assert lease is not None
+        await cache.retain_for_recovery("target", b"old", 3, max_age_s=60)
+        assert await cache.get("target") is None
+        await cache.publish(lease, b"current", 7, max_age_s=60)
+        await cache.retain_for_recovery("target", b"old", 3, max_age_s=60)
+        await cache.retain_for_recovery("large", b"x" * 11, 11, max_age_s=60)
+        assert await cache.get("target") == b"current"
+        assert await cache.get("large") is None
+        assert cache.stats().total_bytes == 7
+
+    asyncio.run(run())
+
+
+def test_recovery_replaces_expired_entry_without_evicting_live_answers():
+    async def run():
+        cache = ResponseCache(max_bytes=8, max_entry_bytes=8)
+        _, lease = await cache.acquire("target")
+        assert lease is not None
+        await cache.publish(lease, b"expired", 7, max_age_s=0)
+        await cache.retain_for_recovery("target", b"fresh", 5, max_age_s=60)
+        await cache.retain_for_recovery("other", b"other", 5, max_age_s=60)
+        assert await cache.get("target") == b"fresh"
+        assert await cache.get("other") is None
+        assert cache.stats().total_bytes == 5
+
+    asyncio.run(run())
+
+
+def test_pre_purge_snapshot_arriving_after_new_generation_cannot_select_old_key():
+    async def run():
+        started = asyncio.Event()
+        resume = asyncio.Event()
+
+        class Delayed(Rows):
+            async def candidates(self, keys):
+                result = await super().candidates(keys)
+                if self.generation == 1:
+                    started.set()
+                    await resume.wait()
+                return result
+
+        rows = Delayed()
+        memo = Memo(rows)
+        old = MemoRequest(memo, {}, _QUERY, "2026-12-15")
+        await old.publish(b"{}")
+        lookup = asyncio.create_task(old.load())
+        await started.wait()
+        rows.generation += 1
+        rows.rows.clear()
+        fresh = MemoRequest(memo, {}, _QUERY, "2026-12-15")
+        assert await fresh.load() is None
+        resume.set()
+        assert await lookup is None
+        assert not old.can_share and memo.last_generation == 2
+
+    asyncio.run(run())
+
+
+def test_unused_recovery_entry_is_evicted_before_a_healthy_answer():
+    async def run():
+        cache = ResponseCache(max_bytes=8, max_entry_bytes=8)
+        _, first = await cache.acquire("first")
+        assert first is not None
+        await cache.publish(first, b"one", 3, max_age_s=60)
+        await cache.retain_for_recovery("pending", b"two", 3, max_age_s=60)
+        _, third = await cache.acquire("third")
+        assert third is not None
+        await cache.publish(third, b"three", 5, max_age_s=60)
+        assert await cache.get("first") == b"one"
+        assert await cache.get("pending") is None
+        assert await cache.get("third") == b"three"
+
+    asyncio.run(run())
