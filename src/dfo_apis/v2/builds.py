@@ -375,8 +375,10 @@ def _stored_state(
     runtime: DatasetsRuntime, *, dataset_id: str, rebuild: str | None
 ) -> Served | Version | None:
     """Step 1 and 2: the served latest version, the version a rebuild names, or `None` when
-    the request builds the latest version."""
+    the request builds the latest version. The serving release is read before the store
+    transaction opens, so no release binding runs while the transaction holds a connection."""
     stored_dataset(runtime, dataset_id)
+    serving_release_read_at = _serving_release_read_at(runtime)
     with runtime.store.transaction() as tx:
         if rebuild is not None:
             withdrawal = v2_versions.get_withdrawal(tx, rebuild)
@@ -406,7 +408,7 @@ def _stored_state(
         if not head_is_fresh(
             observation,
             v2_versions.version_sources(tx, latest.version_id),
-            serving_release_read_at=_serving_release_read_at(runtime),
+            serving_release_read_at=serving_release_read_at,
             now=v2_versions.database_now(tx),
         ):
             return None
