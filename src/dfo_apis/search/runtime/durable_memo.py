@@ -105,13 +105,19 @@ class Memo:
             self._skills = index
         return self._digest
 
-    def start(self, material: dict | None, *, query: str, today: str) -> MemoRequest | None:
+    def start(
+        self, material: dict | None, *, query: str, today: str, mixer_verified: bool
+    ) -> MemoRequest | None:
+        """`mixer_verified` says whether the live mixer serves the revision the stamp names
+        (`GraphGeneration.mixer_serves_release`)."""
         if material is None:
             return None
-        # A stale stamp or split traffic cannot identify the mixer that served a
-        # value. Only a fixed, network-free bank can safely lack a live token.
+        # A stale stamp, split traffic or an unverified mixer cannot identify the mixer that
+        # served a value. Only a fixed, network-free bank can safely lack a live token.
         token = material["graph_generation"]
-        if not self.offline and (not token or token == UNKNOWN_KEY or "+" in token):
+        if not self.offline and (
+            not mixer_verified or not token or token == UNKNOWN_KEY or "+" in token
+        ):
             return None
         release = bound_release_or_none()
         if release is not None:
