@@ -12,8 +12,8 @@
    `410 version_replaced`, whose `next` reads the replacing version). A base version has no
    inputs. A `latest` build refused for its own `cv_` read the sources as they stand and found
    the withdrawn bytes, so it observes the head as step 6 does when the `cv_` has a row in the
-   dataset, and when the head moved it counts as the dataset's check: `checked_at` is set and
-   the stale mark cleared when it was set at or before the build's `read_at`, so a takedown's
+   dataset, and when the head moved it counts as the dataset's check: `checked_at` becomes the
+   build's `read_at` and the stale mark is cleared when it was set at or before it, so a takedown's
    stale mark costs one build and route 8 then answers the `410` without building again. A
    newer head, or a `cv_` whose row is gone, leaves the head, `checked_at` and the stale mark. A build checks
    its own `cv_` the same way before it uploads anything (`refuse_withdrawn`), so that one
@@ -240,8 +240,8 @@ def _refuse(
     own: bool,
 ) -> Refused:
     """Fail the job with `problem`. A `latest` build refused for its own `cv_` observes the
-    head, and counts as the dataset's check when the head moved, as the module docstring's
-    step 2 describes. The head can only name a version row of its dataset, so a `cv_` with no
+    head, and counts as the dataset's check when the head moved (`observe_head` sets
+    `checked_at`), as the module docstring's step 2 describes. The head can only name a version row of its dataset, so a `cv_` with no
     such row observes nothing."""
     if own and job.mode == "latest":
         version = v2_versions.get_version(tx, version_id)
@@ -252,7 +252,6 @@ def _refuse(
                 tx, dataset_id=dataset_id, version_id=version_id, observation=observation
             )
         ):
-            v2_versions.set_checked(tx, dataset_id)
             v2_versions.clear_stale(tx, dataset_id=dataset_id, read_at=observation.read_at)
     fail_job(tx, job_id=job.id, attempt=job.attempt_count, problem=problem)
     return Refused(version_id=version_id, problem=problem)
