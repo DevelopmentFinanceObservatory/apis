@@ -10,6 +10,7 @@ object has no `Node` row).
 from __future__ import annotations
 
 import dataclasses
+import hashlib
 import json
 from datetime import UTC, date, datetime
 from itertools import pairwise
@@ -28,7 +29,17 @@ from dfo_data_tools.indexes.code_index.exchange.export_codes import (
     ExportRefused,
 )
 from dfo_data_tools.platform.publication.jobs import ImportKey
-from dfo_data_tools.release.format import EDGES, FACETS, IMPORTS, NODES, SERIES
+from dfo_data_tools.release.format import (
+    EDGES,
+    FACETS,
+    IMPORTS,
+    NODES,
+    PLATFORM,
+    SERIES,
+    SOURCE_REVISIONS_PART,
+    PartRef,
+)
+from dfo_data_tools.release.jobs.gate import read_back
 from dfo_data_tools.release.parts import reads
 from dfo_data_tools.release.parts.authored import AUTHORED, AUTHORED_PROVENANCE, literal_id
 from dfo_data_tools.release.parts.dfo import ReleaseGraphReader
@@ -36,6 +47,8 @@ from dfo_data_tools.release.parts.platform import (
     PlatformParts,
     PlatformRefusal,
     build_platform_parts,
+    provenance_value_fingerprints,
+    source_revisions_document,
     stage_platform_parts,
 )
 from dfo_data_tools.release.parts.reads import RawInputs, read_inputs, snapshot_at
@@ -188,6 +201,17 @@ def test_read_inputs_runs_every_read_tagged_in_one_snapshot(raw, monkeypatch):
         assert got.schema == want.schema
         assert got.to_pylist() == want.to_pylist()
     assert read.series_summary["variable_measured"].num_chunks > 1
+
+
+def test_read_inputs_reads_each_series_value_fingerprint_when_asked(raw):
+    fingerprinted = _fingerprinted(raw)
+
+    read = read_inputs(_RecordedSpanner(fingerprinted), value_fingerprints=True)
+
+    assert read.series_summary.schema == reads.RAW_FINGERPRINTED_SERIES
+    assert read.series_summary.to_pylist() == fingerprinted.series_summary.to_pylist()
+    assert "value_fingerprint" in reads.series_sql(value_fingerprints=True)
+    assert "value_fingerprint" not in reads.SERIES_SQL
 
 
 def test_read_inputs_walks_the_specialization_chain_to_its_top_and_stops_at_a_cycle(raw):
@@ -625,3 +649,152 @@ def test_staged_files_hold_every_row_split_by_provenance(raw, tmp_path):
             "graph_release.authored" if ref.provenance == AUTHORED_PROVENANCE else "spanner.edge"
         )
         assert ref.source == expected
+
+
+# ---------------------------------------------------------------- source revisions
+
+_DAC2A = "provenance/OECDDAC2A"
+
+
+def _fingerprinted(raw: RawInputs) -> RawInputs:
+    """`raw` with a `value_fingerprint` per series, as `reads.series_sql` reads it."""
+    fingerprints = [
+        int.from_bytes(hashlib.sha256(str(row).encode()).digest()[:8], "big", signed=True)
+        for row in range(raw.series_summary.num_rows)
+    ]
+    series = raw.series_summary.append_column(
+        "value_fingerprint", pa.array(fingerprints, pa.int64())
+    )
+    return dataclasses.replace(raw, series_summary=series)
+
+
+def _series_of(raw: RawInputs, provenance: str) -> list[int]:
+    facets = build_platform_parts(raw, authored=AUTHORED).facets
+    owner = dict(
+        zip(
+            facets["facet_id"].cast(pa.string()).to_pylist(),
+            facets["provenance"].cast(pa.string()).to_pylist(),
+            strict=True,
+        )
+    )
+    facet_ids = raw.series_summary["facet_id"].cast(pa.string()).to_pylist()
+    return [row for row, facet in enumerate(facet_ids) if owner[facet] == provenance]
+
+
+def _revisions(raw: RawInputs, staging_dir: Path) -> dict[str, str]:
+    parts = build_platform_parts(raw, authored=AUTHORED)
+    staged = stage_platform_parts(
+        parts,
+        staging_dir=staging_dir,
+        execution_id="exec-1",
+        value_fingerprints=provenance_value_fingerprints(raw.series_summary, parts.facets),
+    )
+    (written,) = [part for part in staged if part.ref.name == SOURCE_REVISIONS_PART]
+    assert (written.ref.layer, written.ref.suffix) == (PLATFORM, ".json")
+    # The gate reads the platform files back beside the JSON part.
+    assert read_back(staged).series.num_rows == parts.series.num_rows
+    return json.loads(written.path.read_bytes())["revisions"]
+
+
+def _revised_value(raw: RawInputs) -> RawInputs:
+    row = _series_of(raw, _DAC2A)[0]
+    fingerprints = raw.series_summary["value_fingerprint"].to_pylist()
+    fingerprints[row] ^= 1
+    series = raw.series_summary.set_column(
+        raw.series_summary.schema.get_field_index("value_fingerprint"),
+        "value_fingerprint",
+        pa.array(fingerprints, pa.int64()),
+    )
+    return dataclasses.replace(raw, series_summary=series)
+
+
+def _dropped_series(raw: RawInputs) -> RawInputs:
+    row = _series_of(raw, _DAC2A)[0]
+    series = raw.series_summary
+    kept = pa.concat_tables([series.slice(0, row), series.slice(row + 1)])
+    return dataclasses.replace(raw, series_summary=kept)
+
+
+def _reordered(raw: RawInputs) -> RawInputs:
+    series = raw.series_summary
+    return dataclasses.replace(
+        raw, series_summary=series.take(pa.array(range(series.num_rows - 1, -1, -1)))
+    )
+
+
+@pytest.mark.parametrize(
+    ("change", "moved"),
+    [
+        pytest.param(_revised_value, {_DAC2A}, id="a-value-revised"),
+        pytest.param(_dropped_series, {_DAC2A}, id="a-series-dropped"),
+        pytest.param(_reordered, set(), id="rows-reordered"),
+    ],
+)
+def test_an_import_of_one_provenance_moves_its_revision_alone(raw, tmp_path, change, moved):
+    fingerprinted = _fingerprinted(raw)
+    facet_provenances = set(
+        build_platform_parts(raw, authored=AUTHORED)
+        .facets["provenance"]
+        .cast(pa.string())
+        .to_pylist()
+    )
+
+    before = _revisions(fingerprinted, tmp_path / "before")
+    after = _revisions(change(fingerprinted), tmp_path / "after")
+
+    assert set(before) == set(after) == facet_provenances
+    assert {provenance for provenance in before if before[provenance] != after[provenance]} == moved
+
+
+def _ref(name: str, content: str, provenance: str | None = None) -> PartRef:
+    return PartRef(
+        name=name,
+        layer=PLATFORM,
+        sha256=hashlib.sha256(content.encode()).hexdigest(),
+        bytes=1,
+        rows=1,
+        columns=(),
+        source="test",
+        produced_by_execution="exec-1",
+        provenance=provenance,
+    )
+
+
+_SHARED_FACETS = pa.table({"facet_id": ["fa", "fb", "fc"], "provenance": ["dc/a", "dc/b", "dc/c"]})
+# `dc/a` and `dc/b` both hold `V1`, so facet election ranks each against the other.
+_SHARED_VARIABLES = {"dc/a": ["V1"], "dc/b": ["V1", "V2"], "dc/c": ["V3"]}
+
+
+def _document_revisions(
+    *, fingerprints: dict[str, int] | None = None, edges: str = "edges-1"
+) -> dict[str, str]:
+    refs = [
+        *(_ref("series", f"series-{name}", f"dc/{name}") for name in "abc"),
+        _ref("edges", edges, "dc/ontology"),
+        _ref("nodes", "nodes-1"),
+    ]
+    document = source_revisions_document(
+        refs,
+        facets=_SHARED_FACETS,
+        variables=_SHARED_VARIABLES,
+        value_fingerprints=fingerprints or {"dc/a": 1, "dc/b": 2, "dc/c": 3},
+    )
+    return json.loads(document)["revisions"]
+
+
+@pytest.mark.parametrize(
+    ("changes", "moved"),
+    [
+        pytest.param({"fingerprints": {"dc/a": 1, "dc/b": 2, "dc/c": 4}}, {"dc/c"}, id="own-alone"),
+        pytest.param(
+            {"fingerprints": {"dc/a": 1, "dc/b": 5, "dc/c": 3}}, {"dc/a", "dc/b"}, id="co-holder"
+        ),
+        pytest.param({"edges": "edges-2"}, {"dc/a", "dc/b", "dc/c"}, id="arcs"),
+    ],
+)
+def test_a_revision_covers_the_provenances_sharing_a_variable_and_every_arc(changes, moved):
+    before = _document_revisions()
+
+    after = _document_revisions(**changes)
+
+    assert {provenance for provenance in before if before[provenance] != after[provenance]} == moved

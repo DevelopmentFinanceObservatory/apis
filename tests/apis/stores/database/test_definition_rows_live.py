@@ -157,8 +157,9 @@ def test_a_row_is_served_until_its_expiry_and_not_after_before_cleanup(store):
 
 def test_confirm_names_registered_and_unexpired_ids_and_renews_rows(store):
     """`confirm_definitions` answers the ids with an unexpired row, renewing a row due for
-    renewal, and those the registry holds with their dataset row; an unknown id, and a
-    registered one whose dataset row the daily delete removed, are left out."""
+    renewal, and those the registry holds with their dataset row. A registered one whose
+    dataset row the daily delete removed gets its row from the registry's bytes and is
+    answered too; an unknown id is left out."""
     row = DefinitionRow(identity_version=2, definition=_DEFINITION)
     registered = "spec_" + "e" * 32
     unknown = "spec_" + "f" * 32
@@ -172,14 +173,21 @@ def test_confirm_names_registered_and_unexpired_ids_and_renews_rows(store):
                 "INSERT INTO datasets.spec_registry "
                 "(spec_id, identity_version, identity_bytes, identity_digest) "
                 "VALUES (%s, '2', %s, 'digest')",
-                (spec_id, b"{}"),
+                (spec_id, b'{"identity_version":2}'),
             )
         insert_dataset(tx, dataset_id=registered, identity_version="2")
+        assert read_definition_row(tx, deleted) is None
         assert confirm_definitions(tx, [_FIRST, registered, unknown, deleted]) == {
             _FIRST,
             registered,
+            deleted,
         }
         assert _lasts_a_year(tx, _FIRST)
+        assert read_definition_row(tx, deleted) == DefinitionRow(
+            identity_version=2, definition={"identity_version": 2}
+        )
+        assert _lasts_a_year(tx, deleted)
+        assert read_definition_row(tx, registered) is None
 
 
 def test_purge_and_ageing_leave_definition_rows(store):

@@ -26,6 +26,22 @@ A publication that wrote the version row hands its file jobs to `BuildServices.d
 and one that moved the head of a dataset that live share slots keep a version of hands it
 its pass job too.
 
+A derived dataset's build (`analysis.builds.build.build_derived`) first takes the version of every
+input (`input_versions`). A fixed input is its version, rebuilt from its recorded window when it
+has expired; a rebuild that returns another `cv_` fails the job with `410 version_expired` for
+that input, its `next` naming the rebuilt version. An input that names a dataset is that
+dataset's latest version while its head is fresh (`staleness.dataset_stale_reason`) and the
+version has not expired, else the version a build of it returns. Each input build is the
+input's own `build` job (`LiveJobStore.create_or_join`): a new one runs here, inside the
+derived job's slot. When the input's job is live in another caller's hands, the derived job
+goes back on the queue (`LiveJobStore.defer`) and frees its slot, and the re-dispatch of a
+queued job runs it again later, when the input's latest version is read afresh. A failed input
+build fails the derived job with the input's problem. The job records the input versions (`LiveJobStore.record_inputs`)
+before it computes. A `rebuild:cv_...` job reads the inputs, the latest period and the
+`growth` starts the named version recorded. `build_estimate` is the estimate route 8 admits a
+build by: a base dataset's, or for a derived dataset the sum over every base dataset its
+inputs that name a dataset reach, through derived inputs, since each may be built first.
+
 `run_file_job` prepares the xlsx or the bundle of a published version (`later_files`), with
 the same progress writes, so the lease renews while it renders. Under one ledger reservation
 of the build charge (`pricing.build`), the one a build of the version held, it reads the
@@ -44,17 +60,25 @@ from __future__ import annotations
 
 import logging
 from collections.abc import Mapping, Sequence
-from typing import Protocol
+from typing import Any, Protocol
 
 from dfo_apis.datasets.admission import pricing
-from dfo_apis.datasets.admission.admission import bounded_materialise_slot
+from dfo_apis.datasets.admission.admission import bounded_materialise_slot, sync_estimate
+from dfo_apis.datasets.analysis.builds.build import (
+    Recorded,
+    build_derived,
+    derived_definition,
+)
+from dfo_apis.datasets.analysis.builds.tree import InputVersion
 from dfo_apis.datasets.doors.computed.export_files import restricted_sources
 from dfo_apis.datasets.doors.minting.definition import classify_definition_exception
+from dfo_apis.datasets.identities.adapter import identity_composite
 from dfo_apis.datasets.runtime.timings import phase
 from dfo_apis.datasets.serving.builds.build import (
     BuildServices,
     JobProgress,
     build_and_publish,
+    release_read_time,
     under_recorded_periods,
     under_recorded_window,
 )
@@ -72,11 +96,13 @@ from dfo_apis.datasets.serving.builds.later_files import (
     write_later_file,
 )
 from dfo_apis.datasets.serving.builds.publication import (
+    Publication,
     Published,
     Refused,
     Superseded,
     job_withdrawal_problem,
 )
+from dfo_apis.datasets.serving.builds.staleness import ServingRelease, dataset_stale_reason
 from dfo_apis.datasets.serving.heads.heads import SpecNotFound, rehydrate_stored
 from dfo_apis.datasets.serving.heads.kinds.spec_id import resolve_served_definition
 from dfo_apis.datasets.serving.operations.jobs import (
@@ -91,6 +117,8 @@ from dfo_apis.stores.database import v2_versions
 from dfo_apis.stores.database.store import DatasetStore
 from dfo_apis.stores.database.v2_versions import FileFormat
 from dfo_apis.stores.specs.reader import StoredDefinition
+from dfo_data_tools.indexes.binding.release import current_release
+from dfo_data_tools.indexes.series_coverage.coverage_types import Estimate
 from dfo_data_tools.materialise.run.request import MaterialisationRequest
 from dfo_data_tools.materialise.vocabulary.progress import MaterialisationCancelled
 from dfo_data_tools.platform.runtime.config import PublicSiteSettings
@@ -184,32 +212,33 @@ def run_build_job(
 ) -> None:
     """Builds and publishes the version a claimed `build` job asks for, as the module
     docstring describes."""
-    window_end: Mapping[str, object] | None = None
-    resolved_periods: Mapping[str, object] | None = None
+    recorded: v2_versions.Version | None = None
     if job.mode.startswith(REBUILD_MODE_PREFIX):
         with services.store.transaction() as tx:
             recorded = v2_versions.get_version(tx, job.mode.removeprefix(REBUILD_MODE_PREFIX))
         if recorded is None or recorded.dataset_id != job.dataset:
             job_store.fail(job.id, attempt=job.attempt_count, problem=VERSION_GONE)
             return
-        window_end = recorded.window_end
-        resolved_periods = recorded.resolved_periods
     progress = JobProgress(job=job, job_store=job_store)
     try:
         with progress.writing():
-            stored, requests = resolve_build_requests(dataset_id=job.dataset, deps=deps)
-            if window_end is not None:
-                requests = under_recorded_window(requests, window_end)
-            if resolved_periods is not None:
-                requests = under_recorded_periods(requests, resolved_periods)
-            outcome = build_and_publish(
-                job=job,
-                stored=stored,
-                requests=requests,
-                deps=deps,
-                services=services,
-                progress=progress,
-            )
+            derived = derived_definition(deps.spec_reader.read_definition(job.dataset))
+            if derived is not None:
+                outcome = _derived_outcome(
+                    job,
+                    derived,
+                    recorded=recorded,
+                    job_store=job_store,
+                    deps=deps,
+                    services=services,
+                    progress=progress,
+                )
+                if outcome is None:
+                    return
+            else:
+                outcome = _base_outcome(
+                    job, recorded=recorded, deps=deps, services=services, progress=progress
+                )
     except MaterialisationCancelled:
         logger.warning(
             "Datasets job %r: attempt %d lost the job to another attempt; it stops here",
@@ -243,6 +272,278 @@ def run_build_job(
             outcome.version_id,
         )
         _dispatch_left(outcome, services=services)
+
+
+def _base_outcome(
+    job: Job,
+    *,
+    recorded: v2_versions.Version | None,
+    deps: DefinitionDeps,
+    services: BuildServices,
+    progress: JobProgress,
+) -> Publication:
+    """Build and publish a base dataset's version, a rebuild under the window end and periods
+    `recorded` states."""
+    stored, requests = resolve_build_requests(dataset_id=job.dataset, deps=deps)
+    if recorded is not None and recorded.window_end is not None:
+        requests = under_recorded_window(requests, recorded.window_end)
+    if recorded is not None and recorded.resolved_periods is not None:
+        requests = under_recorded_periods(requests, recorded.resolved_periods)
+    return build_and_publish(
+        job=job, stored=stored, requests=requests, deps=deps, services=services, progress=progress
+    )
+
+
+class InputBuildFailed(Exception):
+    """An input's build ended without a version the derived build can read. `problem` is the
+    problem the derived job fails with."""
+
+    def __init__(self, problem: Mapping[str, object]) -> None:
+        super().__init__(problem.get("detail"))
+        self.problem = problem
+
+
+class InputBuilding(Exception):
+    """An input's build is live in another caller's hands. The derived job goes back on the
+    queue (`LiveJobStore.defer`) and frees its slot."""
+
+    def __init__(self, input_job: str) -> None:
+        super().__init__(input_job)
+        self.input_job = input_job
+
+
+def _derived_outcome(
+    job: Job,
+    definition: Mapping[str, Any],
+    *,
+    recorded: v2_versions.Version | None,
+    job_store: JobStore,
+    deps: DefinitionDeps,
+    services: BuildServices,
+    progress: JobProgress,
+) -> Publication | None:
+    """Take the input versions, record them on the job and build the derived version, as the
+    module docstring describes. `None` when the job failed for an input."""
+    try:
+        if recorded is not None:
+            versions = _recorded_versions(services, recorded)
+        else:
+            versions = input_versions(
+                definition, job=job, job_store=job_store, deps=deps, services=services
+            )
+    except InputBuildFailed as failed:
+        job_store.fail(job.id, attempt=job.attempt_count, problem=failed.problem)
+        return None
+    except InputBuilding as building:
+        logger.info(
+            "Datasets job %r: input job %r is building; the job goes back on the queue",
+            job.id,
+            building.input_job,
+        )
+        job_store.defer(job.id, attempt=job.attempt_count)
+        return None
+    inputs = {name: version.version_id for name, version in versions.items()}
+    if job_store.record_inputs(job.id, attempt=job.attempt_count, inputs=inputs) is None:
+        return None
+    return build_derived(
+        job=job,
+        definition=definition,
+        versions=versions,
+        recorded=Recorded.of(None if recorded is None else recorded.resolved_periods),
+        deps=deps,
+        services=services,
+        progress=progress,
+    )
+
+
+def _recorded_versions(
+    services: BuildServices, recorded: v2_versions.Version
+) -> dict[str, InputVersion]:
+    with services.store.transaction() as tx:
+        rows = {name: v2_versions.get_version(tx, cv) for name, cv in recorded.inputs.items()}
+    versions: dict[str, InputVersion] = {}
+    for name, row in rows.items():
+        if row is None:
+            raise InputBuildFailed(VERSION_GONE)
+        versions[name] = InputVersion(dataset_id=row.dataset_id, version_id=row.version_id)
+    return versions
+
+
+def input_versions(
+    definition: Mapping[str, Any],
+    *,
+    job: Job,
+    job_store: JobStore,
+    deps: DefinitionDeps,
+    services: BuildServices,
+) -> dict[str, InputVersion]:
+    """The version of every input of the canonical derived `definition` a build of `job` reads,
+    each input built first where the module docstring says.
+
+    Raises:
+        InputBuildFailed: An input's build failed, or a fixed input rebuilt to another `cv_`.
+    """
+    versions: dict[str, InputVersion] = {}
+    for name, value in sorted(definition["inputs"].items()):
+        if isinstance(value, str):
+            versions[name] = _followed_version(
+                value, job=job, job_store=job_store, deps=deps, services=services
+            )
+        else:
+            versions[name] = _fixed_version(
+                name, value, job=job, job_store=job_store, deps=deps, services=services
+            )
+    return versions
+
+
+def _followed_version(
+    dataset_id: str,
+    *,
+    job: Job,
+    job_store: JobStore,
+    deps: DefinitionDeps,
+    services: BuildServices,
+) -> InputVersion:
+    release = current_release()
+    serving = ServingRelease(read_at=release_read_time(release), revision=release.source_revision)
+    with services.store.transaction() as tx:
+        dataset = v2_versions.get_dataset(tx, dataset_id)
+        now = v2_versions.database_now(tx)
+        latest = (
+            None
+            if dataset is None or dataset.latest_version is None
+            else v2_versions.get_version(tx, dataset.latest_version)
+        )
+        fresh = (
+            dataset is not None
+            and latest is not None
+            and (latest.expires_at is None or latest.expires_at > now)
+            and v2_versions.get_withdrawal(tx, latest.version_id) is None
+            and dataset_stale_reason(tx, dataset, serving=serving, now=now) is None
+        )
+    if fresh:
+        assert latest is not None
+        return InputVersion(dataset_id=dataset_id, version_id=latest.version_id)
+    built = _input_build(
+        dataset_id, mode="latest", job=job, job_store=job_store, deps=deps, services=services
+    )
+    return InputVersion(dataset_id=dataset_id, version_id=built)
+
+
+def _fixed_version(
+    name: str,
+    value: Mapping[str, str],
+    *,
+    job: Job,
+    job_store: JobStore,
+    deps: DefinitionDeps,
+    services: BuildServices,
+) -> InputVersion:
+    dataset_id, version_id = value["dataset"], value["version"]
+    with services.store.transaction() as tx:
+        row = v2_versions.get_version(tx, version_id)
+        now = v2_versions.database_now(tx)
+    if row is None or row.dataset_id != dataset_id:
+        raise InputBuildFailed(VERSION_GONE)
+    if row.expires_at is None or row.expires_at > now:
+        return InputVersion(dataset_id=dataset_id, version_id=version_id)
+    rebuilt = _input_build(
+        dataset_id,
+        mode=f"{REBUILD_MODE_PREFIX}{version_id}",
+        job=job,
+        job_store=job_store,
+        deps=deps,
+        services=services,
+    )
+    if rebuilt != version_id:
+        raise InputBuildFailed(
+            {
+                "status": 410,
+                "code": "version_expired",
+                "action": "fix",
+                "detail": (
+                    f"Input {name}'s version {version_id} expired, and its rebuild returned "
+                    f"{rebuilt}. Fix the input to that version, or let it follow its dataset."
+                ),
+                "next": [
+                    {
+                        "tool": "get_data",
+                        "method": "GET",
+                        "href": f"/v2/datasets/{dataset_id}/versions/{rebuilt}",
+                    }
+                ],
+            }
+        )
+    return InputVersion(dataset_id=dataset_id, version_id=version_id)
+
+
+def _input_build(
+    dataset_id: str,
+    *,
+    mode: str,
+    job: Job,
+    job_store: JobStore,
+    deps: DefinitionDeps,
+    services: BuildServices,
+) -> str:
+    """The `cv_` the build of `dataset_id` in `mode` returns. A job this call inserts runs here,
+    in the derived job's slot.
+
+    Raises:
+        InputBuildFailed: The build failed.
+        InputBuilding: Another caller's build of the input is live, or the input's own build
+            waits on one.
+    """
+    input_job, inserted = job_store.create_or_join(
+        kind="build",
+        dataset=dataset_id,
+        mode=mode,
+        build_rule=job.build_rule,
+        estimate=build_estimate(dataset_id, deps=deps),
+        inline=True,
+        priority=job.priority,
+        caller=job.caller,
+    )
+    if inserted and input_job.state == "running":
+        run_build_job(job=input_job, job_store=job_store, deps=deps, services=services)
+        current = job_store.get(input_job.id)
+        assert current is not None
+    else:
+        current = input_job
+    if current.status == "succeeded" and current.result_version is not None:
+        return current.result_version
+    if current.status == "failed":
+        raise InputBuildFailed(current.problem or INTERNAL_ERROR)
+    if inserted and input_job.state == "pending" and services.dispatch is not None:
+        # A foreground join that raised a queued background build dispatches it.
+        services.dispatch(current)
+    raise InputBuilding(current.id)
+
+
+def build_estimate(dataset_id: str, *, deps: DefinitionDeps) -> Estimate:
+    """The estimate route 8 admits a build of `dataset_id` by, as the module docstring
+    describes. Runs under the request scope or the worker's bound release.
+
+    Raises:
+        As `resolve_build_requests`.
+    """
+    derived = derived_definition(deps.spec_reader.read_definition(dataset_id))
+    if derived is None:
+        stored, requests = resolve_build_requests(dataset_id=dataset_id, deps=deps)
+        query = legacy_build_definition(stored)
+        return sync_estimate(
+            requests,
+            index=deps.coverage.snapshot().index,
+            member_concurrency=deps.member_concurrency,
+            composite=identity_composite(query.identity, code_index=deps.code_index),
+        )
+    rows = requests = 0
+    for value in derived["inputs"].values():
+        if isinstance(value, str):
+            inner = build_estimate(value, deps=deps)
+            rows += inner.rows
+            requests += inner.requests
+    return Estimate(rows=rows, requests=requests)
 
 
 def _dispatch_left(published: Published, *, services: BuildServices) -> None:

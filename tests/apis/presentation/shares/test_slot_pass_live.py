@@ -164,8 +164,7 @@ class World:
                     )
                 },
             ),
-            release_revision=None,
-            serving_release_read_at=None,
+            serving=None,
         )
         assert isinstance(outcome, Published)
         return outcome

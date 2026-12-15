@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import contextlib
 import json
+import traceback
 from collections.abc import Callable
 from datetime import timedelta
 from functools import partial
@@ -34,6 +35,7 @@ from dfo_apis.datasets.serving.builds.takedown import (
     TakedownRefused,
     reconcile_withdrawn,
     take_down,
+    unwithdrawn_revocations,
 )
 from dfo_apis.datasets.serving.operations.dispatch import RECOVER_JOBS_BATCH, recover_jobs
 from dfo_apis.datasets.serving.operations.jobs import KEEP_RETRY_AFTER, LiveJobStore
@@ -170,14 +172,18 @@ def run_recover(
     whose dispatch was lost (`dispatch.recover_jobs`). While `DFO_V2_LIVE_SLOT_PASS` is on, it
     then repairs each live share slot a stopped switch left with more than one `hold` row
     (`repair_slots`). It emits the counts on one line, then checks both buckets for objects
-    under a withdrawn version (`takedown.reconcile_withdrawn` in check mode). Return how many
-    keeps failed again, plus how many jobs were left undispatched, plus how many slot repairs
-    failed, plus how many objects and failed listings the check found. v1 operations are left
-    to the reads that poll them and to `age-operations`.
+    under a withdrawn version (`takedown.reconcile_withdrawn` in check mode), then checks for
+    v1 revocations of pairs whose kept v2 version has no withdrawal
+    (`takedown.unwithdrawn_revocations`). Return how many keeps failed again, plus how many
+    jobs were left undispatched, plus how many slot repairs failed, plus how many objects and
+    failed listings the first check found, plus how many versions the second found. v1
+    operations are left to the reads that poll them and to `age-operations`.
 
-    The maintenance identity can list both buckets and delete in neither, so the check deletes
-    nothing: it writes one `datasets_withdrawn_objects_found` `ERROR` line naming each object
-    and its version, and a rerun of `admin takedown` for each version deletes them."""
+    The maintenance identity can list both buckets and delete in neither, so the first check
+    deletes nothing: it writes one `datasets_withdrawn_objects_found` `ERROR` line naming each
+    object and its version, and a rerun of `admin takedown` for each version deletes them. The
+    second writes one `datasets_revoked_pins_unwithdrawn` `ERROR` line naming each version and
+    its revoked pairs, and an `admin takedown` of each version withdraws it."""
     assert isinstance(artifact_store, LiveArtifactStore)
     recovered = recover_keeps(
         store, artifact_store.named_copies(source=Tier.working, target=Tier.pinned)
@@ -220,7 +226,26 @@ def run_recover(
                 "version whose row is gone has only its objects deleted"
             ),
         )
-    return recovered.failed + jobs.undispatched + slots.failed + len(late.found) + len(late.failed)
+    unpaired = unwithdrawn_revocations(store)
+    if unpaired:
+        emit(
+            "datasets_revoked_pins_unwithdrawn",
+            severity="ERROR",
+            versions=sorted({pair.version_id for pair in unpaired}),
+            pairs=[f"{pair.subject_id}@{pair.content_version}" for pair in unpaired],
+            action=(
+                "run `admin takedown` for each version, so v2 withdraws the version kept from "
+                "each pair v1 revoked"
+            ),
+        )
+    return (
+        recovered.failed
+        + jobs.undispatched
+        + slots.failed
+        + len(late.found)
+        + len(late.failed)
+        + len({pair.version_id for pair in unpaired})
+    )
 
 
 class SlotRepairs(NamedTuple):
@@ -397,7 +422,8 @@ def run_v2_retention(*, store: DatasetStore) -> int:
     the unused definitions and the expired memo definition rows
     (`expiry.delete_unused_definitions`), and emit one `datasets_v2_retention` line with the
     counts. A database without the v2 tables is skipped. Return 1 when a step failed, after
-    one `datasets_maintenance_failed` line naming it, else 0."""
+    one `datasets_maintenance_failed` line at ERROR naming the step, with the exception's type,
+    message and traceback, else 0."""
     step = "mark_expired"
     try:
         with store.transaction() as tx:
@@ -413,7 +439,9 @@ def run_v2_retention(*, store: DatasetStore) -> int:
             severity="ERROR",
             task="age-operations",
             step=step,
-            error=type(exc).__name__,
+            error=str(exc),
+            error_type=type(exc).__name__,
+            stack_trace=traceback.format_exc(),
         )
         return 1
     emit(
@@ -507,6 +535,7 @@ def takedown_command(*, version: str, reason: str, replaced_by: str | None, by: 
         withdrawn=outcome.withdrawn,
         already_withdrawn=outcome.already,
         stale_datasets=outcome.stale,
+        revoked_pairs=[f"{pair.subject_id}@{pair.content_version}" for pair in outcome.revoked],
         deleted_objects=len(outcome.deleted),
         failed_deletes=outcome.failed_deletes,
         not_covered=(

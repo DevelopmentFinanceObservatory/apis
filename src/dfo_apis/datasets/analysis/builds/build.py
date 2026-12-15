@@ -1,0 +1,568 @@
+"""`build_derived`: builds a version of a derived dataset from the versions of its inputs and
+publishes it.
+
+The caller resolves the version of every input (`doors.worker.v2_jobs`) and records them on the
+job. The build reads each input's lines (`input_lines`), turns the steps into one analysis
+request (`tree.derived_request`) and computes it with nothing stored
+(`computing.compute_analysis`) over `StoredVersions`, which reads each input version's
+canonical Parquet from the bucket its row names (`keeping.file_location`) and checks its
+SHA-256. A `growth` that states no `from` starts at the oldest period at least half the lines
+of its input have a value at (`half_start`), read from that input's rows before the tree is
+computed.
+
+The relative periods of the tree count from one latest period over every input, by the rule
+`half1`. The version records that period, the rule, each `growth` start it chose and the lines
+left out (`resolved_periods`), and a rebuild of a recorded version (`rebuild=cv_...`) reads its
+inputs, its period and its starts as recorded. The `cv_` hashes the dataset, the rows, every
+input's `cv_` and the period, rule and starts (`version_id.derived_version_id`).
+
+The build writes the canonical Parquet and the CSV (`files.write_version_files`), states facts
+from the frame alone (`derived_facts`), records the sources its inputs' versions recorded, and
+publishes (`publication.publish_version`), which locks the input versions and refuses a version
+one of whose inputs is withdrawn.
+
+A root read summed over statistical variables, an input whose lines keep a slot or an
+`aggregate` by a role at a level, is its version's canonical frame summed as v1 renders the
+same `groupby` (`grouped_frame`), so each kept axis is a `stat_var_<axis>` column rolled up
+to its level.
+"""
+
+from __future__ import annotations
+
+import hashlib
+import json
+from collections.abc import Callable, Iterator, Mapping, Sequence
+from dataclasses import dataclass, field
+from typing import Any, cast
+
+from dfo_frame_grammar import Frame, stream_frame_sha256
+from dfo_frame_grammar.grammar import TIME_PERIOD_COLUMN
+
+from dfo_analysis_engine.spec.frame_ref import FrameRef
+from dfo_apis.datasets.analysis.builds import lines as line_rules
+from dfo_apis.datasets.analysis.builds.lines import Lines
+from dfo_apis.datasets.analysis.builds.tree import (
+    InputVersion,
+    derived_request,
+    growth_inputs,
+    subtree_request,
+)
+from dfo_apis.datasets.analysis.roots.frame_refs import frame_ref_for
+from dfo_apis.datasets.analysis.runner.computing import compute_analysis
+from dfo_apis.datasets.analysis.runner.requests import (
+    STAT_VAR_WORD,
+    DatasetRoot,
+    LocatedRoot,
+    ResolvedRoot,
+    SpecRoot,
+)
+from dfo_apis.datasets.render.reshape import RenderReads, entity_roles, reshape_frame
+from dfo_apis.datasets.serving.builds.build import BuildServices, JobProgress, release_read_time
+from dfo_apis.datasets.serving.builds.engine_query import DefinitionNotBuildable
+from dfo_apis.datasets.serving.builds.facts import (
+    files_facts,
+    frame_refs,
+    preview_facts,
+    preview_rows,
+    read_entity_fields,
+    series_entries,
+)
+from dfo_apis.datasets.serving.builds.files import CsvEnrichment, write_version_files
+from dfo_apis.datasets.serving.builds.keeping import file_location
+from dfo_apis.datasets.serving.builds.publication import (
+    BuiltVersion,
+    Publication,
+    publish_version,
+    refuse_withdrawn,
+)
+from dfo_apis.datasets.serving.builds.staleness import ServingRelease
+from dfo_apis.datasets.serving.builds.version_id import derived_version_id
+from dfo_apis.datasets.serving.operations.jobs import Job
+from dfo_apis.datasets.serving.reads.definition_deps import DefinitionDeps
+from dfo_apis.datasets.wire.models.mint import GroupbyOptions, MintOptions
+from dfo_apis.stores.artifacts.named import NamedReads, ObjectMissing
+from dfo_apis.stores.artifacts.store import Tier
+from dfo_apis.stores.database import v2_versions
+from dfo_apis.stores.database.clock import utc_now
+from dfo_apis.stores.database.store import DatasetStore, Transaction
+from dfo_apis.stores.database.v2_versions import Version, VersionSource
+from dfo_apis.stores.specs.derived import column_name
+from dfo_apis.stores.specs.reader import StoredDefinition, read_stored_definitions
+from dfo_apis.stores.specs.runtime import enabled_rules
+from dfo_data_tools.indexes.binding.release import current_release
+from dfo_data_tools.indexes.code_index.model.query import CodeIndex
+from dfo_data_tools.materialise.frames.statistics import (
+    SeriesStatisticsSink,
+    compute_series_statistics_table,
+)
+from dfo_data_tools.materialise.output.formats import (
+    canonical_frame_rows,
+    frame_entity_columns,
+    read_canonical_frame,
+)
+from dfo_data_tools.materialise.output.reshape import Table as ReshapeTable
+
+HALF_RULE = "half1"
+
+
+class InputUnreadable(RuntimeError):
+    """An input version's row or Parquet is gone, or its bytes are not the ones its row
+    records."""
+
+
+@dataclass(frozen=True, kw_only=True)
+class Recorded:
+    """What a rebuild reads as its version recorded it: the latest period of its relative
+    periods and each `growth` start, or `None` and empty for a tree with none."""
+
+    period: str | None = None
+    growth_from: Mapping[str, str] = field(default_factory=dict)
+
+    @classmethod
+    def of(cls, resolved_periods: Mapping[str, Any] | None) -> Recorded:
+        if not resolved_periods:
+            return cls()
+        return cls(
+            period=resolved_periods.get("period"),
+            growth_from=dict(resolved_periods.get("from") or {}),
+        )
+
+
+def derived_definition(stored: StoredDefinition | None) -> dict[str, Any] | None:
+    """The canonical derived definition `stored` registers, `None` for a base definition or
+    none."""
+    if stored is None or stored.identity_version != "2":
+        return None
+    definition = json.loads(stored.identity_bytes)
+    return definition if "steps" in definition else None
+
+
+def input_lines(tx: Transaction, definition: Mapping[str, Any]) -> dict[str, Lines]:
+    """The lines of every input of the canonical derived `definition`, by input name, read from
+    the registry's definitions as route 5 read them."""
+    aliases = enabled_rules().aliases
+    cache: dict[str, Lines] = {}
+
+    def lines_of(dataset_id: str) -> Lines:
+        if dataset_id not in cache:
+            _, stored = read_stored_definitions(tx, [dataset_id])
+            document = json.loads(stored[dataset_id].identity_bytes)
+            if "steps" in document:
+                inner = {
+                    name: lines_of(_dataset_of(value)) for name, value in document["inputs"].items()
+                }
+                cache[dataset_id] = line_rules.output_lines(document, inner)
+            else:
+                cache[dataset_id] = line_rules.base_lines(
+                    document, name=lambda word: column_name(word, aliases)
+                )
+        return cache[dataset_id]
+
+    return {name: lines_of(_dataset_of(value)) for name, value in definition["inputs"].items()}
+
+
+def _dataset_of(value: Any) -> str:
+    return value if isinstance(value, str) else value["dataset"]
+
+
+@dataclass(kw_only=True)
+class StoredVersions:
+    """`analysis.RootSource` over stored v2 versions: a root is the version it names, read
+    from the canonical Parquet its row records."""
+
+    store: DatasetStore
+    reads: Mapping[Tier, NamedReads]
+    groupby_index: CodeIndex | None = None
+    versions: dict[str, Version] = field(default_factory=dict)
+
+    @property
+    def code_index(self) -> None:
+        return None
+
+    def version(self, version_id: str) -> Version:
+        if version_id not in self.versions:
+            with self.store.transaction() as tx:
+                version = v2_versions.get_version(tx, version_id)
+            if version is None:
+                raise InputUnreadable(f"version {version_id} has no row")
+            self.versions[version_id] = version
+        return self.versions[version_id]
+
+    def resolve(
+        self,
+        root: SpecRoot | DatasetRoot,
+        *,
+        latest: object = False,
+        trace_id: str | None = None,
+        path_words: frozenset[str] | None = None,
+        codes: Mapping[str, Sequence[str]] | None = None,
+    ) -> ResolvedRoot:
+        if not isinstance(root, DatasetRoot):
+            raise InputUnreadable("a derived build reads its inputs at recorded versions")
+        version = self.version(root.content_version)
+        dataset = FrameRef(spec_id=version.dataset_id, content_version=version.version_id)
+        groupby = (
+            None
+            if root.rendering.groupby is None
+            else root.rendering.groupby.model_dump(exclude_none=True)
+        )
+        options: dict[str, Any] = {} if groupby is None else {"groupby": groupby}
+        frame = (
+            dataset
+            if groupby is None
+            else frame_ref_for(
+                spec_id=dataset.spec_id,
+                content_version=dataset.content_version,
+                columns=(),
+                groupby=groupby,
+                enrichment_stamp=None,
+            )
+        )
+        record = {
+            "schema_version": 1,
+            "frame": frame.model_dump(),
+            "dataset": dataset.model_dump(),
+            "options": options,
+        }
+        return ResolvedRoot(
+            frame=frame,
+            dataset=dataset,
+            record=record,
+            rendering=options,
+            source=version.version_id,
+        )
+
+    def locate(self, root: ResolvedRoot) -> LocatedRoot:
+        return LocatedRoot.of(root)
+
+    def stored_frame(self, version: Version) -> Frame:
+        """The canonical frame `version` stored (`read_version_frame`)."""
+        return read_version_frame(version, reads=self.reads)
+
+    def read(self, root: LocatedRoot) -> Frame:
+        version = self.version(str(root.source))
+        frame = self.stored_frame(version)
+        groupby = root.rendering.get("groupby")
+        if groupby is None:
+            return frame
+        if self.groupby_index is None:
+            raise InputUnreadable("a summed root needs the code index")
+        return grouped_frame(
+            frame, groupby=groupby, code_index=self.groupby_index, subject_id=version.dataset_id
+        )
+
+    def recipe(self, **_: object) -> None:
+        return None
+
+
+def grouped_frame(
+    frame: Frame, *, groupby: Mapping[str, Any], code_index: CodeIndex, subject_id: str
+) -> Frame:
+    """`frame` summed as v1 renders `options.groupby` (`render.reshape.reshape_frame`): every
+    summable axis outside `by` summed away, each kept code axis a `stat_var_<axis>` column,
+    rolled up to its `levels`. The statistical variables and provenances its rows name stand
+    for the version's members and sources.
+
+    Raises:
+        DefinitionNotBuildable: The sum leaves the frame as it was, so nothing was summed.
+        As `reshape_frame`, `rollup_not_summable` among them.
+    """
+    table = frame.table
+    columns = tuple(table.column_names)
+    whole = ReshapeTable(columns=columns, rows=tuple(canonical_frame_rows(table)))
+    result = reshape_frame(
+        cast("Any", whole),
+        options=MintOptions(groupby=GroupbyOptions.model_validate(dict(groupby))),
+        entity_columns=entity_roles(frame_entity_columns(columns)),
+        reads=RenderReads(enrichment=None, parties={}, known={}, deadline=None),
+        pivot_max_output_cells=0,
+        code_index=code_index,
+        resolved_stat_var_refs=_distinct(table, STAT_VAR_WORD),
+        provenance_refs=_distinct(table, "provenance"),
+        subject_id=subject_id,
+    )
+    if result.collapse is None:
+        raise DefinitionNotBuildable(f"The sum {dict(groupby)} of {subject_id} sums nothing.")
+    return result.collapse.frame
+
+
+def _distinct(table: Any, column: str) -> tuple[str, ...]:
+    if column not in table.column_names:
+        return ()
+    return tuple(sorted({cell for cell in table.column(column).to_pylist() if cell}))
+
+
+def read_version_frame(version: Version, *, reads: Mapping[Tier, NamedReads]) -> Frame:
+    """The canonical frame of `version`, read from the bucket its row names and checked
+    against the SHA-256 its row records.
+
+    Raises:
+        InputUnreadable: The object is gone or has other bytes.
+    """
+    tier, name = file_location(version, "parquet")
+    reader = reads.get(tier)
+    if reader is None:
+        raise InputUnreadable(f"no reads of the {tier} bucket")
+    try:
+        data = reader.read(name)
+    except ObjectMissing:
+        raise InputUnreadable(f"the Parquet of {version.version_id} is gone") from None
+    if hashlib.sha256(data).hexdigest() != version.files["parquet"].sha256:
+        raise InputUnreadable(f"the Parquet of {version.version_id} holds other bytes")
+    return read_canonical_frame(data)
+
+
+def half_start(frame: Frame, keys: Sequence[str]) -> str | None:
+    """The oldest period at which at least half the lines of `frame` have a value, a line
+    being the rows that share every column of `keys`, or `None` for a frame with no rows."""
+    rows = frame.table.select([*keys, TIME_PERIOD_COLUMN]).to_pylist()
+    series: dict[tuple, set[str]] = {}
+    for row in rows:
+        series.setdefault(tuple(row[key] for key in keys), set()).add(row[TIME_PERIOD_COLUMN])
+    if not series:
+        return None
+    periods = sorted({period for held in series.values() for period in held})
+    need = (len(series) + 1) // 2
+    return next(
+        period for period in periods if sum(period in held for held in series.values()) >= need
+    )
+
+
+def build_derived(
+    *,
+    job: Job,
+    definition: Mapping[str, Any],
+    versions: Mapping[str, InputVersion],
+    recorded: Recorded,
+    deps: DefinitionDeps,
+    services: BuildServices,
+    progress: JobProgress | None = None,
+) -> Publication:
+    """Build the version of `job.dataset`, whose canonical derived definition is `definition`,
+    over the input `versions`, and publish it, as the module docstring describes.
+
+    Raises:
+        DefinitionNotBuildable: A summed root sums nothing.
+        InputUnreadable: An input version cannot be read.
+        As `compute_analysis` and the publication.
+    """
+    release = current_release()
+    read_at = job.claimed_at if job.claimed_at is not None else utc_now()
+    source = StoredVersions(
+        store=services.store, reads=services.reads, groupby_index=deps.code_index
+    )
+    with services.store.transaction() as tx:
+        lines = input_lines(tx, definition)
+    growth_from = dict(recorded.growth_from)
+    for step_name, input_name in growth_inputs(definition):
+        if step_name not in growth_from:
+            growth_from[step_name] = _start(
+                definition, input_name, versions=versions, lines=lines, source=source
+            )
+    request = derived_request(
+        definition,
+        versions=versions,
+        lines=lines,
+        growth_from=growth_from,
+        period=recorded.period,
+    )
+    computed = compute_analysis(request, source=source)
+    frame = computed.evaluation.frame
+    periods = computed.evaluation.resolved_periods
+    resolved: dict[str, Any] | None = None
+    if periods is not None or recorded.period is not None:
+        resolved = {
+            "period": periods.period if periods is not None else recorded.period,
+            "rule": periods.rule if periods is not None else HALF_RULE,
+            "left_out": [] if periods is None else _left_out(periods, request, versions),
+        }
+        if growth_from:
+            resolved["from"] = dict(sorted(growth_from.items()))
+    elif growth_from:
+        raise DefinitionNotBuildable("A growth with no from resolved no latest period.")
+
+    def chunks() -> Iterator[Frame]:
+        yield frame
+
+    rows_sha256 = stream_frame_sha256(chunks())
+    inputs = {name: version.version_id for name, version in sorted(versions.items())}
+    version_id = derived_version_id(
+        dataset_id=job.dataset, rows_sha256=rows_sha256, inputs=inputs, resolved_periods=resolved
+    )
+    observation = v2_versions.Observation(
+        release_read_at=release_read_time(release), read_at=read_at
+    )
+    with services.store.transaction() as tx:
+        withdrawn = v2_versions.get_withdrawal(tx, version_id) is not None
+        sources = _input_sources(tx, inputs.values())
+    if withdrawn:
+        if progress is not None:
+            progress.stop()
+        return refuse_withdrawn(
+            services.store,
+            job=job,
+            dataset_id=job.dataset,
+            version_id=version_id,
+            observation=observation,
+            sources=sources,
+        )
+    fields = read_entity_fields(deps.enrichment, frame_refs(chunks), deadline=deps.deadline)
+    files = write_version_files(
+        chunks,
+        version_id=version_id,
+        job_id=job.id,
+        attempt=job.attempt_count,
+        objects=services.objects,
+        enrichment=CsvEnrichment(fields=fields, code_index=deps.code_index),
+        progress=progress,
+    )
+    facts = derived_facts(
+        chunks,
+        rows_sha256=rows_sha256,
+        fields=fields,
+        files=files,
+        release=release.release_id,
+        resolved=resolved,
+        inputs=inputs,
+    )
+    built = BuiltVersion(
+        dataset_id=job.dataset,
+        version_id=version_id,
+        read_at=read_at,
+        release=release.release_id,
+        release_read_at=release_read_time(release),
+        files=files,
+        facts=facts,
+        sources=sources,
+        window_end=None,
+        resolved_periods=resolved,
+        inputs=inputs,
+        manifest=None,
+    )
+    served = release.service.snapshot() if release.service is not None else release
+    if progress is not None:
+        progress.stop()
+    return publish_version(
+        services.store,
+        job=job,
+        built=built,
+        serving=ServingRelease(read_at=release_read_time(served), revision=served.source_revision),
+    )
+
+
+def _start(
+    definition: Mapping[str, Any],
+    input_name: str,
+    *,
+    versions: Mapping[str, InputVersion],
+    lines: Mapping[str, Lines],
+    source: StoredVersions,
+) -> str:
+    """The period a `growth` over `input_name` with no `from` starts at (`half_start`)."""
+    tree_lines = line_rules.tree_lines(definition["steps"], lines)
+    keys = sorted(
+        line_rules.engine_column(word, slots=tree_lines[input_name].slots)
+        for word in tree_lines[input_name].names
+    )
+    request = subtree_request(definition, input_name, versions=versions, lines=lines)
+    if request is None:
+        frame = source.stored_frame(source.version(versions[input_name].version_id))
+    else:
+        frame = compute_analysis(request, source=source).evaluation.frame
+    columns = set(frame.columns)
+    start = half_start(frame, [key for key in keys if key in columns])
+    if start is None:
+        raise DefinitionNotBuildable(f"{input_name} has no rows to start a growth from.")
+    return start
+
+
+def _left_out(
+    periods: Any, request: Any, versions: Mapping[str, InputVersion]
+) -> list[dict[str, str]]:
+    """Each series the latest period left out, as `{input, label}`: the input whose anchor
+    root it was read from, and its key cells but the period, joined."""
+    by_version = {version.version_id: name for name, version in versions.items()}
+    anchors = [by_version[root.content_version] for root in request.anchor_roots or ()]
+    return [
+        {
+            "input": anchors[series.root],
+            "label": ", ".join(
+                str(value)
+                for column, value in sorted(series.coordinates.items())
+                if column != TIME_PERIOD_COLUMN
+            ),
+        }
+        for series in periods.left_out
+    ]
+
+
+def _input_sources(tx: Transaction, version_ids: Iterator[str] | Any) -> tuple[VersionSource, ...]:
+    """Every source the input versions recorded, once, sorted by source."""
+    found: dict[str, VersionSource] = {}
+    for version_id in version_ids:
+        for source in v2_versions.version_sources(tx, version_id):
+            found.setdefault(source.source, source)
+    return tuple(found[name] for name in sorted(found))
+
+
+def derived_facts(
+    chunks: Callable[[], Iterator[Frame]],
+    *,
+    rows_sha256: str,
+    fields: Mapping[str, Mapping[str, str]],
+    files: Mapping[Any, Any],
+    release: str,
+    resolved: Mapping[str, Any] | None,
+    inputs: Mapping[str, str],
+) -> dict[str, object]:
+    """The facts of a derived version, read from its frame: rows, each line's first, latest,
+    lowest and highest values, the span of its periods, the preview, the files, the inputs and the resolved periods."""
+    statistics = SeriesStatisticsSink(continuing=())
+    rows = 0
+    for chunk in chunks():
+        rows += chunk.table.num_rows
+        statistics.write(compute_series_statistics_table(chunk))
+    finished = statistics.finish()
+    series = series_entries(finished.data, fields=fields, price_basis=lambda _: None)
+    span = finished.figures.span
+    facts: dict[str, object] = {
+        "release": release,
+        "rows_sha256": rows_sha256,
+        "coverage": {
+            "from": _year(span[0]) if span else None,
+            "to": _year(span[1]) if span else None,
+            "series": finished.figures.series,
+            "rows": rows,
+        },
+        "series": series,
+        "series_total": len(series),
+        "preview": preview_facts(*preview_rows(chunks), fields=fields),
+        "files": files_facts(files),
+        "inputs": dict(inputs),
+    }
+    if resolved is not None:
+        facts["resolved_periods"] = {
+            key: resolved[key] for key in ("period", "rule", "left_out") if key in resolved
+        }
+    return facts
+
+
+def _year(period: str | None) -> int | None:
+    try:
+        return int(period[:4]) if period else None
+    except ValueError:
+        return None
+
+
+__all__ = [
+    "HALF_RULE",
+    "InputUnreadable",
+    "Recorded",
+    "StoredVersions",
+    "build_derived",
+    "derived_definition",
+    "derived_facts",
+    "half_start",
+    "input_lines",
+    "read_version_frame",
+]

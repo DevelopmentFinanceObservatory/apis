@@ -53,7 +53,7 @@ its problem has action `retry` and it ran fewer than `JOB_MAX_ATTEMPTS` attempts
 (`retry_failed_file_jobs`), and inserts one for a file of a live version that has no file job
 at all, or whose newest job failed with action `retry` at `JOB_MAX_ATTEMPTS` attempts at least
 `FILE_RESTART_BACKOFF` ago (`insert_missing_file_jobs`). Both write a file job only for a
-version that records its CSV, the file the xlsx and the bundle are written from. A file job's
+file its version can make (`v2_versions.can_make`). A file job's
 mode is `file:<cv>`. It has no caller and
 `background` priority, and v1's backlog count leaves it out (`store.live_at`), so it stays out
 of the caller cap, the backlog cap and `foreground_waiting`. The worker claims it,
@@ -104,6 +104,7 @@ from dfo_apis.datasets.serving.operations.store import (
 )
 from dfo_apis.datasets.wire.refusals.store_errors import DatasetsStoreUnavailable
 from dfo_apis.stores.database.store import DatasetStore, Transaction
+from dfo_apis.stores.database.v2_versions import can_make_sql
 from dfo_data_tools.indexes.series_coverage.coverage_types import Estimate
 
 type JobKind = Literal["build", "xlsx", "bundle", "pass"]
@@ -652,12 +653,12 @@ def _failed_for_retry(job: Job) -> bool:
 
 def _file_wanted(version: str, kind: str) -> str:
     """The SQL condition that the `kind` file of the version whose id is `version` is wanted:
-    the version is stored, unexpired on `_CLOCK` and not withdrawn, records the CSV that the
-    xlsx and the bundle are written from (`later_files.write_later_file`), and has not recorded
-    the file. A version kept from a pinned frame alone records no CSV, so it wants neither."""
+    the version is stored, unexpired on `_CLOCK` and not withdrawn, can make the file
+    (`v2_versions.can_make`) and has not recorded it."""
     return (
         "EXISTS (SELECT 1 FROM datasets.v2_version AS v "
-        f"WHERE v.id = {version} AND v.files ? 'csv' AND NOT (v.files ? {kind}) "
+        f"WHERE v.id = {version} AND {can_make_sql('v.files', kind)} "
+        f"AND NOT (v.files ? {kind}) "
         f"AND (v.expires_at IS NULL OR v.expires_at > {_NOW})) "
         "AND NOT EXISTS (SELECT 1 FROM datasets.withdrawal AS w "
         f"WHERE w.version_id = {version})"
@@ -760,6 +761,21 @@ class JobStore(Protocol):
     def record_inputs(
         self, id: str, *, attempt: int, inputs: Mapping[str, object]
     ) -> Job | None: ...
+
+    def create_or_join(
+        self,
+        *,
+        kind: JobKind,
+        dataset: str,
+        mode: str,
+        build_rule: str,
+        estimate: Estimate,
+        inline: bool,
+        priority: JobPriority = "foreground",
+        caller: str | None = None,
+    ) -> tuple[Job, bool]: ...
+
+    def defer(self, id: str, *, attempt: int) -> Job | None: ...
 
     def complete(self, id: str, *, attempt: int, version_id: str) -> Job | None: ...
 
@@ -1026,6 +1042,29 @@ class LiveJobStore:
                 set_sql="inputs = %s",
                 where_sql="id = %s AND state = 'running' AND attempt_count = %s",
                 params=(dict(inputs), _STATEMENT_CLOCK, id, attempt),
+                clock=clock,
+            ),
+        )
+
+    def defer(self, id: str, *, attempt: int) -> Job | None:
+        """Returns a running job of this attempt to `pending` on a new submission with no
+        recorded dispatch, its lease and inputs cleared, for an attempt that found work it
+        waits on running elsewhere. The re-dispatch of a queued job whose create was lost
+        (`dispatch.claim_and_dispatch_job`, the `recover` task) dispatches it again once
+        `ENQUEUE_RECOVERY_SECONDS` have passed. Returns `None` when the attempt is stale or
+        the job left `running`."""
+        return self._one(
+            f"deferring job {id!r}",
+            lambda tx, clock: _update(
+                tx,
+                set_sql=(
+                    "state = 'pending', claimed_at = NULL, lease_seconds = NULL, "
+                    "final_delivery = NULL, memory_fraction = NULL, inputs = NULL, "
+                    "submission_count = submission_count + 1, dispatched_at = NULL, "
+                    f"submitted_at = {_NOW}"
+                ),
+                where_sql="id = %s AND state = 'running' AND attempt_count = %s",
+                params=(_STATEMENT_CLOCK, id, attempt),
                 clock=clock,
             ),
         )

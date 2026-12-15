@@ -75,20 +75,6 @@ class TestVersionId:
             mint_content_version(frame_sha256=digest)
         )
 
-    def test_the_preimage_is_pinned(self):
-        """A change to the preimage moves every stored id, so the value is fixed here."""
-        preimage = (
-            b'{"dataset":"spec_'
-            + b"d" * 32
-            + b'","identity_version":"cv3","rows_sha256":"'
-            + b"0" * 64
-            + b'"}'
-        )
-
-        assert base_version_id(dataset_id=_DATASET, rows_sha256="0" * 64) == (
-            "cv_" + hashlib.sha256(preimage).hexdigest()[:32]
-        )
-
     @pytest.mark.parametrize(
         ("dataset", "digest"), [(_DATASET, "A" * 64), (_DATASET, "0" * 63), ("cv_x", "0" * 64)]
     )

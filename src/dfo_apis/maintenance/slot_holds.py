@@ -9,8 +9,8 @@ Each pass job a settle inserted is dispatched.
 
 While `DFO_V2_LIVE_SLOT_PASS` is on, it then reads each dataset a version of which has a live
 `hold` row of kind `share` (`share_holds.held_datasets`), and when its head is stale by the
-shared rule (`staleness.stale_reason`, with no serving release) it creates or joins a `latest`
-build at `background` priority and dispatches it. A slot read runs no check while the pass keeps
+shared rule (`staleness.dataset_stale_reason`, with no serving release) it creates or joins a
+`latest` build at `background` priority and dispatches it. A slot read runs no check while the pass keeps
 it, so this build is what moves a slot over data no other caller builds.
 
 With the setting off every settle ends the slot's `hold` rows, so a run after the setting goes
@@ -33,7 +33,7 @@ from dfo_apis.datasets.serving.builds.share_holds import (
     live_slot_pass_enabled,
     share_holders,
 )
-from dfo_apis.datasets.serving.builds.staleness import stale_reason
+from dfo_apis.datasets.serving.builds.staleness import dataset_stale_reason
 from dfo_apis.datasets.serving.operations.dispatch import dispatch_job_if_due
 from dfo_apis.datasets.serving.operations.jobs import Job, LiveJobStore
 from dfo_apis.datasets.serving.operations.store import OperationBacklogFull
@@ -102,8 +102,7 @@ def _stale_held(store: DatasetStore) -> list[str]:
             dataset = v2_versions.get_dataset(tx, dataset_id)
             if dataset is None or dataset.latest_version is None:
                 continue
-            sources = v2_versions.version_sources(tx, dataset.latest_version)
-            if stale_reason(dataset, sources, serving_release_read_at=None, now=now) is not None:
+            if dataset_stale_reason(tx, dataset, serving=None, now=now) is not None:
                 stale.append(dataset_id)
     return stale
 

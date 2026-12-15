@@ -1,0 +1,229 @@
+"""What identifies a line of each input and step of a derived definition, read from
+definitions alone.
+
+A line of a dataset is the rows that share every key column. `Lines` gives a frame's key
+columns and the other role columns it has, as the public words a derived definition names
+them (`provider`, `recipient`, `place`, or a slot or role property), and the kind of its
+periods:
+
+- `points`: one row per line and period.
+- `span`: each line labelled with one span of periods, as a `growth` or a `rank` over
+  `{"last": n}` with n of 2 or more gives.
+- `ratio`: a `share`, whose value is a ratio.
+
+A base definition's key columns are its open roles, each role bound to more than one member and
+each slot bound to a set of more than one node, since each member has its own line. A role bound
+to one member is a column of the frame and identifies no line. An open role that is no party
+(`provider`, `recipient` or `place`), such as `sector`, and a slot bound to a set are properties
+of the statistical variables, which the build keeps as `stat_var_<slot>` columns (`base_lines`).
+Each step derives its lines from its inputs' (`step_lines`): `rank`, `growth` and `filter` keep
+them, `aggregate` gives its `by`, `share` gives its `by` or none, `compare` keeps the keys both
+sides share, and `join` gives the union. Route 5 reads them to refuse a step the definition alone
+rules out, and the derived build reads them for each step's engine arguments, so both read the
+same lines.
+"""
+
+from __future__ import annotations
+
+from collections.abc import Callable, Mapping, Sequence
+from dataclasses import dataclass, replace
+from typing import Any, Literal
+
+from dfo_frame_grammar.grammar import TIME_PERIOD_COLUMN
+
+from dfo_apis.datasets.analysis.runner.requests import STAT_VAR_PREFIX
+
+type Kind = Literal["points", "span", "ratio"]
+
+PERIOD = "period"
+VALUE = "value"
+# The engine's column of each word a derived definition names a frame column by: a party role
+# by its flow axis (`dfo_data_tools.platform.vocabulary.roles.role_key_axis`), which the
+# analysis planner reads as the one column on that axis.
+_ENGINE_WORDS = {"provider": "origin", "recipient": "destination", PERIOD: TIME_PERIOD_COLUMN}
+_PARTY_WORDS = frozenset({"provider", "recipient", "place"})
+
+
+@dataclass(frozen=True, slots=True)
+class Lines:
+    """The key columns, other role columns and period kind of one input or step. `slots` are
+    the key columns that are open slots of a base definition, which the build keeps as
+    `stat_var_<slot>` columns. `base` is whether the frame is a base dataset's version as
+    built, which a root rendering can roll up by level."""
+
+    keys: frozenset[str]
+    columns: frozenset[str] = frozenset()
+    kind: Kind = "points"
+    slots: frozenset[str] = frozenset()
+    base: bool = False
+
+    @property
+    def names(self) -> frozenset[str]:
+        """Every role column a step may name: the keys and the other role columns."""
+        return self.keys | self.columns
+
+
+def base_lines(definition: Mapping[str, Any], *, name: Callable[[str], str] = str) -> Lines:
+    """The lines of the canonical public base definition `definition`, each column word passed
+    through `name` (`derived.column_name` with the deployment's aliases)."""
+    opened = {name(role) for role in definition.get("open_roles", ())}
+    keys: set[str] = set(opened)
+    columns: set[str] = set()
+    for role, members in definition.get("roles", {}).items():
+        (keys if isinstance(members, list) and len(members) > 1 else columns).add(name(role))
+    slots = opened - _PARTY_WORDS
+    for slot, binding in definition.get("shape", {}).get("slots", {}).items():
+        if isinstance(binding, dict) and len(binding.get("set", ())) > 1:
+            slots.add(name(slot))
+    return Lines(
+        keys=frozenset(keys | slots),
+        columns=frozenset(columns),
+        slots=frozenset(slots),
+        base=True,
+    )
+
+
+def by_items(step: Mapping[str, Any]) -> list[Any]:
+    """An `aggregate` step's `by` as a list."""
+    by = step.get("by")
+    return by if isinstance(by, list) else [by]
+
+
+def is_level(item: object) -> bool:
+    """Whether an `aggregate` `by` item is a `{role, level}`."""
+    return isinstance(item, dict) and "level" in item and isinstance(item.get("role"), str)
+
+
+def by_words(step: Mapping[str, Any]) -> list[str]:
+    """The column words an `aggregate` step groups by, a level item by its role, with
+    `period`, which every aggregate keeps, left out."""
+    words = [item["role"] if is_level(item) else item for item in by_items(step)]
+    return [word for word in words if word != PERIOD]
+
+
+def offset(bound: object) -> int | None:
+    """A relative bound's offset from the latest period, `None` for a year."""
+    if bound == "latest":
+        return 0
+    if isinstance(bound, dict) and "latest" in bound:
+        return bound["latest"]
+    return None
+
+
+def relative_periods(step: Mapping[str, Any]) -> bool:
+    """Whether the canonical step `step` states a period counted from the latest period."""
+    match step["op"]:
+        case "rank":
+            period = step["period"]
+            return period == "latest" or isinstance(period, dict)
+        case "growth":
+            period = step["period"]
+            return "from" not in period or any(
+                offset(period.get(bound)) is not None for bound in ("from", "to")
+            )
+    return False
+
+
+def step_lines(step: Mapping[str, Any], inputs: Mapping[str, Lines]) -> Lines:
+    """The lines of the canonical step `step`, over the lines of every input and earlier
+    step by name."""
+    source = inputs[step["input"]]
+    match step["op"]:
+        case "rank":
+            period = step.get("period")
+            spans = isinstance(period, dict) and period.get("last", 1) > 1
+            return replace(source, kind="span" if spans else source.kind, base=False)
+        case "growth":
+            return replace(source, kind="span", base=False)
+        case "filter":
+            return replace(source, base=False)
+        case "aggregate":
+            keys = frozenset(by_words(step))
+            return Lines(keys=keys, kind=source.kind, slots=source.slots & keys)
+        case "share":
+            by = step.get("by")
+            keys = frozenset({by}) if by else frozenset()
+            return Lines(keys=keys, kind="ratio", slots=source.slots & keys)
+        case "compare":
+            other = inputs[step["of"]]
+            keys = source.keys & other.keys
+            return Lines(
+                keys=keys,
+                columns=source.columns & other.columns,
+                kind=source.kind,
+                slots=source.slots & keys,
+            )
+        case "join":
+            other = inputs[step["of"]]
+            return Lines(
+                keys=source.keys | other.keys,
+                columns=source.columns | other.columns,
+                kind=source.kind,
+                slots=source.slots | other.slots,
+            )
+    raise ValueError(f"unknown op {step['op']!r}")
+
+
+def tree_lines(steps: Sequence[Mapping[str, Any]], inputs: Mapping[str, Lines]) -> dict[str, Lines]:
+    """The lines of every input and step of a canonical derived definition, by name."""
+    lines = dict(inputs)
+    for step in steps:
+        lines[step["as"]] = step_lines(step, lines)
+    return lines
+
+
+def output_lines(definition: Mapping[str, Any], inputs: Mapping[str, Lines]) -> Lines:
+    """The lines of the last step of the canonical derived `definition`, which are the
+    dataset's. A derived dataset read as an input is no base frame."""
+    steps = definition["steps"]
+    return replace(tree_lines(steps, inputs)[steps[-1]["as"]], base=False)
+
+
+def share_match(step: Mapping[str, Any], lines: Mapping[str, Lines]) -> str | None:
+    """How a `share` by `by` matches its `of`: `keyed` when `of` has the `by` column, else
+    `pooled`. `None` for a share with no `by`."""
+    by = step.get("by")
+    if by is None:
+        return None
+    return "keyed" if by in lines[step["of"]].names else "pooled"
+
+
+def expanded_nodes(steps: Sequence[Mapping[str, Any]]) -> int:
+    """The nodes of the analysis tree the last step expands to: a step read by two later
+    steps is computed once for each, and every input is one root node."""
+    sizes: dict[str, int] = {}
+    for step in steps:
+        size = 1 + sizes.get(step["input"], 1)
+        if "of" in step:
+            size += sizes.get(step["of"], 1)
+        sizes[step["as"]] = size
+    return sizes[steps[-1]["as"]]
+
+
+def engine_column(word: str, *, slots: frozenset[str] = frozenset()) -> str:
+    """The analysis engine's name of the column a derived definition names `word`: a party
+    role as its flow axis, `period` as `time_period`, a slot in `slots` as the `stat_var_<slot>`
+    column its root's sum keeps, any other word as itself."""
+    if word in slots:
+        return f"{STAT_VAR_PREFIX}{word}"
+    return _ENGINE_WORDS.get(word, word)
+
+
+__all__ = [
+    "PERIOD",
+    "VALUE",
+    "Kind",
+    "Lines",
+    "base_lines",
+    "by_items",
+    "by_words",
+    "engine_column",
+    "expanded_nodes",
+    "is_level",
+    "offset",
+    "output_lines",
+    "relative_periods",
+    "share_match",
+    "step_lines",
+    "tree_lines",
+]

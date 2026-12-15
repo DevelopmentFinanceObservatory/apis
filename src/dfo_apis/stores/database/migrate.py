@@ -189,6 +189,24 @@ _ROLLBACK_SAFE = {
     (_BOOKKEEPING_TABLE, "1005_v2_file_jobs.sql"): RollbackApproval(
         "67937918f7572dfd56bf6f05e08b49e8c72a1c690db3ce0e8b9321d4de2e0e30"
     ),
+    # A nullable `v2_dataset` column and a new table the prior image never names. A head it
+    # observes leaves `head_sources_read_at` behind, which the later image reads as unobserved.
+    (_BOOKKEEPING_TABLE, "1006_v2_head_source.sql"): RollbackApproval(
+        "7c0571eab677172f361a0037d1b2ccc26380ccd61d1292d47054a1336af92a8a"
+    ),
+    # A nullable `v2_version.release`. The prior image sends `release` as a string on every
+    # version, so it runs only once no version lacks one.
+    (_BOOKKEEPING_TABLE, "1007_v2_version_release_nullable.sql"): RollbackApproval(
+        "866fb4afb6e0dfd81b7d0cd1f4b8205f789bbe7c305cfbd32feafffbc1fc9481",
+        precondition="SELECT id FROM datasets.v2_version WHERE release IS NULL",
+    ),
+    # Widened `kind` check and a cursor column only a `pass` row holds. The prior image fails a
+    # pass job it claims, so it runs only once no pass job is queued or running.
+    (_BOOKKEEPING_TABLE, "1008_v2_pass_jobs.sql"): RollbackApproval(
+        "023d851b52fbe06794f4538a94cfe8945e19ab627db5b1ce93033279c04d4d95",
+        precondition="SELECT id FROM datasets.operation "
+        "WHERE kind = 'pass' AND state IN ('pending', 'running')",
+    ),
 }
 
 
