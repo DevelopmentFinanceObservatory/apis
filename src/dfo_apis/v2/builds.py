@@ -62,6 +62,7 @@ from dfo_apis.datasets.doors.worker.v2_jobs import (
     run_build_job,
 )
 from dfo_apis.datasets.identities.adapter import identity_composite
+from dfo_apis.datasets.serving.builds.build import release_read_time
 from dfo_apis.datasets.serving.builds.engine_query import (
     DefinitionNotBuildable,
     legacy_build_definition,
@@ -102,7 +103,8 @@ ANONYMOUS_REQUESTS = 40
 CAPACITY_RETRY_AFTER_SECONDS = 3
 # How long a head stays fresh after its build began reading, by how the version knew a
 # source's revision: a DFO source, known by the release, for edits made without an import,
-# and a base Data Commons or UN System source, known by its refresh date or its age.
+# and a base Data Commons or UN System source, known by its refresh date or its age. A DFO
+# source is also stale once the bound release read the graph after the head's release did.
 DFO_FRESHNESS = timedelta(days=7)
 BASE_FRESHNESS = timedelta(hours=24)
 
@@ -401,16 +403,10 @@ def _stored_state(
                 release_read_at=dataset.head_release_read_at, read_at=dataset.head_read_at
             )
         )
-        sources = v2_versions.version_sources(tx, latest.version_id)
-        serving_revision = (
-            _serving_revision(runtime)
-            if any(source.known_by == "release" for source in sources)
-            else None
-        )
         if not head_is_fresh(
             observation,
-            sources,
-            serving_revision=serving_revision,
+            v2_versions.version_sources(tx, latest.version_id),
+            serving_release_read_at=_serving_release_read_at(runtime),
             now=v2_versions.database_now(tx),
         ):
             return None
@@ -428,34 +424,37 @@ def head_is_fresh(
     observation: Observation | None,
     sources: Sequence[VersionSource],
     *,
-    serving_revision: str | None,
+    serving_release_read_at: datetime,
     now: datetime,
 ) -> bool:
     """Whether the dataset's head, established by `observation`, may be served without a
     build. Every source the head version read must be fresh: one known by the release while
-    its revision is the serving release's (`serving_revision`, `None` when that release
-    names none) and within `DFO_FRESHNESS` of the head's read, one known by its refresh date
-    or its age within `BASE_FRESHNESS`. A head with no observation is never fresh, and one
-    that recorded no source is fresh for `BASE_FRESHNESS`."""
+    the serving release (`serving_release_read_at`, when it read the graph) read no later
+    than the release the head was observed under, and within `DFO_FRESHNESS` of the head's
+    read; one known by its refresh date or its age within `BASE_FRESHNESS`. A head with no
+    observation is never fresh, and one that recorded no source is fresh for
+    `BASE_FRESHNESS`.
+
+    The observation decides, and the version row's recorded revisions do not: a build under
+    a later release that finds the same rows keeps the row as it was and moves only the
+    observation (`v2_versions.observe_head`)."""
     if observation is None:
         return False
     window = BASE_FRESHNESS if not sources else DFO_FRESHNESS
     for source in sources:
         if source.known_by == "release":
-            if serving_revision is not None and source.revision != serving_revision:
+            if observation.release_read_at < serving_release_read_at:
                 return False
         else:
             window = BASE_FRESHNESS
     return now < observation.read_at + window
 
 
-def _serving_revision(runtime: DatasetsRuntime) -> str | None:
-    """The imported-data digest of the release this instance serves, the revision a source
-    known by the release carries, as publication reads it (`builds.build.build_and_publish`)."""
+def _serving_release_read_at(runtime: DatasetsRuntime) -> datetime:
+    """When the request scope's bound release, the one an inline build of this request
+    reads under, read the graph."""
     with runtime.request_scope():
-        release = current_release()
-        served = release.service.snapshot() if release.service is not None else release
-        return served.imported_data
+        return release_read_time(current_release())
 
 
 async def request_version(
