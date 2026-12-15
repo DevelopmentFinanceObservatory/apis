@@ -272,14 +272,21 @@ def test_the_shared_provider_is_one_graph_generation_per_process(
     for var, value in _SETTINGS_ENV.items():
         monkeypatch.setenv(var, value)
     catalogue = fake_catalogue_service()
+    release = get_release_service()
 
     async def _run() -> tuple[object, object]:
         async with AsyncExitStack() as stack:
             first = await generation_module.enter_shared_generation(
-                stack, catalogue=catalogue, graph_base_url=_SETTINGS_ENV["DATASETS_GRAPH_BASE_URL"]
+                stack,
+                catalogue=catalogue,
+                release=release,
+                graph_base_url=_SETTINGS_ENV["DATASETS_GRAPH_BASE_URL"],
             )
             second = await generation_module.enter_shared_generation(
-                stack, catalogue=catalogue, graph_base_url=_SETTINGS_ENV["DATASETS_GRAPH_BASE_URL"]
+                stack,
+                catalogue=catalogue,
+                release=release,
+                graph_base_url=_SETTINGS_ENV["DATASETS_GRAPH_BASE_URL"],
             )
             return first, second
 

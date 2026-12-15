@@ -505,7 +505,10 @@ def build_worker_app(
                     pool_opened_here = True
                     store = LiveDatasetStore(connections=connections)
                     generation = await enter_shared_generation(
-                        stack, catalogue=_catalogue, graph_base_url=live_settings.graph_base_url
+                        stack,
+                        catalogue=_catalogue,
+                        release=_release,
+                        graph_base_url=live_settings.graph_base_url,
                     )
                     register_place_scope_memo(stack, generation, name=WORKER_PLACE_SCOPE_MEMO_NAME)
                     graph = build_graph_client(

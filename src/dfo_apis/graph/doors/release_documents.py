@@ -338,8 +338,16 @@ def release_pointer_moved() -> bool:
 
 
 def _check_mixer(deps: GraphDeps, manifest: Manifest) -> GenerationStamp:
-    stamp = deps.generation.stamp()
-    if stamp.token is None or stamp.token != manifest.dc_serving_revision:
+    """A provider whose stamp follows the bound release is checked on its last source read,
+    since its stamp token is the release's revision."""
+    generation = deps.generation
+    stamp = generation.stamp()
+    token = (
+        generation.mixer_token()
+        if isinstance(generation, GraphGeneration) and generation.follows_release
+        else stamp.token
+    )
+    if token is None or token != manifest.dc_serving_revision:
         raise MixerMismatch("Graph documents do not match the serving mixer")
     return stamp
 

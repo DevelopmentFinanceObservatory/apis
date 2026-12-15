@@ -323,7 +323,7 @@ def test_lifespan_passes_the_shared_generation_provider_to_the_entity_resolver_a
     acquire_calls: list[str | None] = []
     release_calls: list[object] = []
 
-    def _spy_acquire_shared_generation(*, catalogue, expected_graph_base):
+    def _spy_acquire_shared_generation(*, catalogue, release, expected_graph_base):
         acquire_calls.append(expected_graph_base)
         return sentinel_generation
 
@@ -593,7 +593,7 @@ class TestProfileWiring:
         class _SharedProfiles:
             cache = profiles
 
-        def _acquire_generation(*, catalogue, expected_graph_base):
+        def _acquire_generation(*, catalogue, release, expected_graph_base):
             events.append(f"acquire_generation {expected_graph_base}")
             return generation
 

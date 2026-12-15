@@ -13,12 +13,13 @@ catalogue reads its DFO half (`served_origin`). A cache whose values a request c
 the release's views (a member group, an options answer, a node's facts) keys on the release's
 content key (`served_content_key`), which a swap that changes no view leaves equal. A stamp
 that names the release a value was read under (the description words' build,
-`served_origin_key`) has the release id.
+`served_origin_key`) has the release id. `ServedRevisions` gives a graph generation provider
+the mixer revision of the bound release (`dfo_data_tools.platform.generation.protocol.ReleaseRevisions`).
 """
 
 from __future__ import annotations
 
-from collections.abc import Generator
+from collections.abc import Callable, Generator
 from contextlib import AbstractContextManager, contextmanager
 from contextvars import ContextVar, Token
 from typing import TYPE_CHECKING
@@ -125,9 +126,29 @@ def served_origin() -> ReleaseOrigin:
     return current_release().origin
 
 
+class ServedRevisions:
+    """`service`'s releases as a graph generation provider reads them: the bound release's
+    `dc_serving_revision`, or the served one's where none is bound."""
+
+    def __init__(self, service: ReleaseService) -> None:
+        self._service = service
+
+    def request_revision(self) -> str:
+        release = BOUND.get()
+        if release is None:
+            release = self._service.snapshot()
+        return release.manifest.dc_serving_revision
+
+    def before_serve(self, callback: Callable[[str], None]) -> Callable[[], None]:
+        return self._service.before_serve(
+            lambda release: callback(release.manifest.dc_serving_revision)
+        )
+
+
 __all__ = [
     "URI_ENV_VAR",
     "ReleaseNotBound",
+    "ServedRevisions",
     "bind_release",
     "bound_release",
     "bound_release_or_none",
