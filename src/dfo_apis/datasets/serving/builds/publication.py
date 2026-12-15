@@ -17,7 +17,10 @@
    release, reads, window, periods and inputs, `built_at` now by the database clock and
    `expires_at` `VERSION_LIFETIME` later. A `cv_` that exists and has expired is rewritten
    whole from this build (`v2_versions.refresh_expired_version`). An unexpired one stays as
-   it was. So publishing is idempotent on the `cv_`, and a row is one build's output.
+   it was. So publishing is idempotent on the `cv_`, and a row is one build's output. An
+   existing row is locked before the rewrite, and the lock returns its withdrawal
+   (`v2_versions.lock_version`), so a takedown that committed while publication waited on the
+   lock refuses the version as step 2 does.
 5. `version_source`: when the row was inserted or rewritten, the source revisions this build
    read, in place of any recorded before.
 6. The head (`v2_versions.observe_head`): the dataset's `latest_version` moves to the `cv_`
@@ -137,7 +140,12 @@ def publish_version(
             tx, dataset_id=built.dataset_id, identity_version=identity_version
         )
         now = v2_versions.database_now(tx)
-        inserted, refreshed = _write_version(tx, built=built, now=now)
+        written = _write_version(tx, built=built, now=now)
+        if isinstance(written, v2_versions.Withdrawal):
+            problem = _withdrawal_problem(written, subject=built.version_id)
+            fail_job(tx, job_id=job.id, attempt=job.attempt_count, problem=problem)
+            return Refused(version_id=built.version_id, problem=problem)
+        inserted, refreshed = written
         if inserted or refreshed:
             v2_versions.record_version_sources(tx, built.version_id, built.sources)
         observed = job.mode == "latest" and v2_versions.observe_head(
@@ -202,8 +210,11 @@ def _withdrawal_problem(
     }
 
 
-def _write_version(tx: Transaction, *, built: BuiltVersion, now: datetime) -> tuple[bool, bool]:
-    """Insert the version row, or rewrite an expired one. Returns (inserted, refreshed)."""
+def _write_version(
+    tx: Transaction, *, built: BuiltVersion, now: datetime
+) -> tuple[bool, bool] | v2_versions.Withdrawal:
+    """Insert the version row, or rewrite an expired one. Returns (inserted, refreshed), or the
+    version's withdrawal when a takedown committed while this waited on the row lock."""
     version = v2_versions.Version(
         version_id=built.version_id,
         dataset_id=built.dataset_id,
@@ -220,7 +231,8 @@ def _write_version(tx: Transaction, *, built: BuiltVersion, now: datetime) -> tu
     )
     if v2_versions.insert_version(tx, version):
         return True, False
-    v2_versions.lock_version(tx, built.version_id)
+    if (withdrawal := v2_versions.lock_version(tx, built.version_id).withdrawal) is not None:
+        return withdrawal
     return False, v2_versions.refresh_expired_version(tx, version)
 
 
