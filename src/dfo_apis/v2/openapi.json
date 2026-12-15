@@ -169,7 +169,7 @@
    "optional-params": [
     "members"
    ],
-   "x-members": "The components the served series sums",
+   "x-members": "The components the series the part states sums",
    "where the answer lists them.": null
   },
   "splices_components": {
@@ -177,7 +177,7 @@
    "optional-params": [
     "members"
    ],
-   "x-members": "The components the served series splices end to end",
+   "x-members": "The components the series the part states splices end to end",
    "where the answer lists them.": null
   }
  },
@@ -831,7 +831,10 @@
      "excluded_by_registry",
      "recipe_not_declared",
      "rate_coverage_gap",
-     "description_unavailable"
+     "description_unavailable",
+     "no_member_has_data_at_place",
+     "no_member_asserts_bound_properties",
+     "only_alternate_has_data"
     ],
     "x-refusal-codes-edit": {
      "codes": [
@@ -3815,23 +3818,31 @@
          "node": "country/KEN"
         }
        ],
+       "alternatives": [
+        {
+         "relation": "nearest",
+         "label": "Agricultural land of Tanzania",
+         "sentence": "Agricultural land of Tanzania, 2022, from the World Bank.",
+         "axis": "place",
+         "dataset": {
+          "id": "spec_5c020000000000000000000000000000",
+          "href": "/v2/datasets/spec_5c020000000000000000000000000000"
+         }
+        }
+       ],
+       "alternatives_truncated": false,
        "refusal": {
-        "code": "population_empty",
+        "code": "no_member_has_data_at_place",
         "action": "fix",
-        "detail": "DFO elected 3 readings and none has data at Kenya. No other dataset serves this.",
+        "detail": "DFO elected 3 readings and none has data at Kenya.",
         "params": {
          "elected_count": 3
         },
-        "alternatives": [
+        "next": [
          {
-          "relation": "nearest",
-          "label": "Agricultural land of Tanzania",
-          "sentence": "Agricultural land of Tanzania, 2022, from the World Bank.",
-          "axis": "place",
-          "dataset": {
-           "id": "spec_5c020000000000000000000000000000",
-           "href": "/v2/datasets/spec_5c020000000000000000000000000000"
-          }
+          "tool": "get_data",
+          "method": "GET",
+          "href": "/v2/datasets/spec_5c020000000000000000000000000000"
          }
         ]
        }
@@ -4690,7 +4701,7 @@
      },
      "node": {
       "$ref": "#/components/schemas/NodeId",
-      "description": "The graph node the token's words name, readable at routes 13 and 14. A provider, recipient or place token holds the entity, or the group's published total when the publisher states one. A measure token holds the measured property of the dataset's shape. Two measures can share a measured property, so the dataset id identifies the measure and this node does not. A slot token holds the value the slot binds, or the group a set of values was drawn from, and its `about` names the slot. A source, unit or method token holds the facet's value. A text, period or code token has no node, nor has a slot bound to a literal or to a set with no group, nor a measure whose shape asserts no measured property."
+      "description": "The graph node the token's words name, readable at routes 13 and 14. A provider, recipient or place token holds the entity, or the group's published total when the publisher states one. A measure token holds the measured property of the dataset's shape. Two measures can share a measured property, so the dataset id identifies the measure and this node does not. A slot token holds the value the slot binds, or the group a set of values was drawn from, and its `about` names the slot. A source, unit or method token holds the facet's value. A text, period or code token has no node, nor has a slot bound to a literal or to a set with no group, nor a measure whose shape asserts no measured property. A provider, recipient, place or source token with no node is a name DFO could not resolve."
      },
      "origin": {
       "type": "string",
@@ -4845,6 +4856,7 @@
    "Coverage": {
     "type": "object",
     "additionalProperties": false,
+    "description": "from and to are calendar years. For a series of months or quarters they are the years of its first and last period, and preview.period states the latest period.",
     "properties": {
      "kind": {
       "type": "string",
@@ -5312,7 +5324,7 @@
      "relation",
      "label"
     ],
-    "description": "A ready edit or a new question, in a refusal or a 422 problem. No separate cap.",
+    "description": "A ready edit or a new question, in a refusal or a 422 problem. No separate cap. A unit choice that names a role's currency is an ask, because a definition's unit states a fixed currency.",
     "properties": {
      "relation": {
       "const": "edit"

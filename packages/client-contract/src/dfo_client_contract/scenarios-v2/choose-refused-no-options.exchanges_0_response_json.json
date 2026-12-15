@@ -27,6 +27,11 @@
      "kind": "text",
      "segment": "heading",
      "text": "\" matches more than one entity: \"Congo [DRC]\" and \"Congo [Republic]\". Be more specific."
+    },
+    {
+     "kind": "provider",
+     "origin": "asked",
+     "text": "Germany"
     }
    ]
   }

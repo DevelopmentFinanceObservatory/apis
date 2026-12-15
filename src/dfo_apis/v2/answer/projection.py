@@ -29,7 +29,7 @@ from urllib.parse import quote
 from dfo_spec_kit.identity import IDENTITY_VERSION as SPEC1
 
 import dfo_apis.search.runtime.config as config
-from dfo_apis.search.models.doors.request import ParsedInput
+from dfo_apis.search.models.doors.request import ParsedEntity, ParsedInput, SourceMention
 from dfo_apis.search.models.doors.response import RESOLVE_RESPONSE_ADAPTER, ResolveResponse
 from dfo_apis.stores.database.definition_rows import DefinitionRow
 from dfo_apis.v2 import contract
@@ -328,6 +328,8 @@ def _part(
     _put(out, "sentence", own_sentence or res.get("rendered_sentence"))
     assumed = {a["binding_ref"] for a in p.get("assumptions") or []}
     tokens = _tokens(plan, assumed, p, res)
+    if status == "no_data" and not flagged:
+        tokens += _parsed_tokens(p, tokens)
     if tokens or status == "no_data":
         out["tokens"] = tokens
     _put(out, "steps", [_step(o) for o in p.get("operations") or []])
@@ -354,7 +356,6 @@ def _part(
     alternatives, truncated = _alternatives(index, p, res, base_id, base)
     if status == "no_data":
         out["refusal"] = _no_data_refusal(nd, alternatives)
-        alternatives = [a for a in alternatives if a["relation"] in ("measure", "related", "scope")]
     elif status == "unsupported":
         u = p.get("unsupported") or {}
         out["refusal"] = _compact(
@@ -368,6 +369,8 @@ def _part(
     if status == "definite":
         warnings += _member_warnings(res)
         warnings += _loose_match(res)
+    elif flagged:
+        warnings += _component_warnings(res)
     _put(out, "warnings", warnings)
     if partial:
         out["partial"] = True
@@ -474,6 +477,48 @@ def _unstated(res: Mapping[str, Any], named: set[str], reported: bool) -> list[d
         text = shape.get("label") or measure
         out.append({"kind": "measure", "text": text, "node": measure, "origin": "asked"})
     return out
+
+
+def _parsed_tokens(p: Mapping[str, Any], tokens: Sequence[Mapping[str, Any]]) -> list[dict]:
+    """A token past the sentence, with no segment, for each entity and source the question
+    named, on a part that elected no reading: the resolved names beside the ones DFO could
+    not resolve, which have no node. A name a token of `tokens` already holds, by its node
+    or by its kind and words, and a source the words excluded have their tokens already."""
+    form = (p.get("entry") or {}).get("form") or {}
+    named = {t["node"] for t in tokens if t.get("node")}
+    worded = {(t["kind"], t.get("text")) for t in tokens if t["kind"] != "text"}
+    out: list[dict[str, Any]] = []
+    for data in form.get("entities") or []:
+        row = request_map._v2_entity(ParsedEntity.model_validate(data))
+        if row.get("node") in named:
+            continue
+        try:
+            kind = request_map._v2_role(data["role_text"]) if data.get("role_text") else "place"
+        except request_map.NotAskable:
+            kind = "place"
+        if (kind, row["text"]) in worded:
+            continue
+        node = row.get("node")
+        out.append(_compact({"kind": kind, "text": row["text"], "node": node, "origin": "asked"}))
+    for data in form.get("sources") or []:
+        row = request_map._v2_source(SourceMention.model_validate(data))
+        text = row.get("text") or row.get("node")
+        if row.get("exclude") or row.get("node") in named or ("source", text) in worded:
+            continue
+        node = row.get("node")
+        out.append(_compact({"kind": "source", "text": text, "node": node, "origin": "asked"}))
+    return out
+
+
+def _component_warnings(res: Mapping[str, Any]) -> list[dict]:
+    """`sums_components` and `splices_components` for a reading whose series sums or splices
+    components. The engine states only that it does, not which components."""
+    stat_vars = res.get("stat_vars") or {}
+    return [
+        {"code": code, "severity": _severity(code)}
+        for code in ("sums_components", "splices_components")
+        if stat_vars.get(code)
+    ]
 
 
 def _ref(value: object) -> str | None:
@@ -899,7 +944,7 @@ def _residual_ids(group: str | None) -> dict[str, str]:
 
 def _member_warnings(res: Mapping[str, Any]) -> list[dict]:
     """The warnings that name members: a group's members left out or summing to other than
-    its published total, a unit per series, and series that sum or splice components."""
+    its published total, series that sum or splice components, and a unit per series."""
     labels = {
         e["ref"]: e.get("label") or e["ref"] for e in res.get("entities") or [] if e.get("ref")
     }
@@ -924,13 +969,7 @@ def _member_warnings(res: Mapping[str, Any]) -> list[dict]:
         ]
         if group.get("sum_differs") and members:
             out.append(_member_warning("group_total_differs", nodes(members)))
-    stat_vars = res.get("stat_vars") or {}
-    # The engine states only that the series sums or splices components, not which ones.
-    out += [
-        {"code": code, "severity": _severity(code)}
-        for code in ("sums_components", "splices_components")
-        if stat_vars.get(code)
-    ]
+    out += _component_warnings(res)
     facets = (res.get("facets") or {}).values()
     if any(f.get("selection") == "per_series" for f in facets):
         series = [
@@ -1084,13 +1123,16 @@ def _source_alternative(
 
 
 def _no_data_refusal(nd: Mapping[str, Any], part_alternatives: list[dict]) -> dict[str, Any]:
-    """A no_data refusal: its alternatives are the readings with data and the edits and new
-    questions that change the reading, its detail and `params.elected_count` state the
-    readings DFO elected, and its `next` names a dataset that serves when one does."""
+    """A no_data refusal: its alternatives are the edits and new questions that change the
+    reading, its detail and `params.elected_count` state the readings DFO elected, and its
+    `next` names a dataset that serves when one does. Its code is the gate the elected
+    reading failed where the engine states one, else the reason. The readings with data are
+    the part's own `nearest` and `alternate` alternatives (`part_alternatives`); a refusal
+    with readings or edits is fixed by choosing one."""
     readings = [a for a in part_alternatives if a["relation"] in ("nearest", "alternate")]
     flagged = nd.get("flagged_match") or {}
     base_id = flagged.get("spec_id")
-    alternatives = readings + [_option(o) for o in nd.get("options") or []]
+    alternatives = [_option(o) for o in nd.get("options") or []]
     for unit in nd.get("unit_alternatives") or []:
         if base_id and isinstance(unit.get("currency"), str):
             edit = {"base": base_id, "set": {"unit": {"currency": unit["currency"]}}}
@@ -1105,8 +1147,8 @@ def _no_data_refusal(nd: Mapping[str, Any], part_alternatives: list[dict]) -> di
     if not serving:
         sentences.append("No other dataset serves this.")
     refusal: dict[str, Any] = {
-        "code": nd.get("reason"),
-        "action": "fix" if alternatives else "stop",
+        "code": nd.get("gate") or nd.get("reason"),
+        "action": "fix" if readings or alternatives else "stop",
         "detail": " ".join(sentences),
     }
     if count is not None:

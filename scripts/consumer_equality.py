@@ -358,7 +358,7 @@ def _v1_part(part: Mapping[str, Any]) -> dict[str, list[Key]]:
     readings = [("nearest", _spec_id(n)) for n in nd.get("nearest_real") or []][:3]
     if alternate := nd.get("alternate_match"):
         readings.append(("alternate", _spec_id(alternate)))
-    code = nd.get("reason") or nd.get("category") or unsupported.get("code")
+    code = nd.get("gate") or nd.get("reason") or nd.get("category") or unsupported.get("code")
     callout: list[Key] = [("refusal", code), *readings] if code else readings
     plan = res.get("sentence_plan") or []
     nodes = {ref for tok in plan for ref in tok.get("entity_refs") or []}

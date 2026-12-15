@@ -245,11 +245,70 @@ def _axis_capped(row: Mapping[str, str], v1: Mapping[str, Any], v2: Mapping[str,
     return True
 
 
+def _pairs(v1: Mapping[str, Any], v2: Mapping[str, Any]) -> list[tuple[Mapping, Mapping]]:
+    return list(zip(v1.get("parts") or [], v2.get("parts") or [], strict=False))
+
+
+def _gate_code(row: Mapping[str, str], v1: Mapping[str, Any], v2: Mapping[str, Any]) -> bool:
+    """Each v1 part states a gate, and the v2 part's refusal code is that gate."""
+    pairs = _pairs(v1, v2)
+    return bool(pairs) and all(
+        (gate := (a.get("no_data") or {}).get("gate"))
+        and (b.get("refusal") or {}).get("code") == gate
+        for a, b in pairs
+    )
+
+
+def _unit_choices(row: Mapping[str, str], v1: Mapping[str, Any], v2: Mapping[str, Any]) -> bool:
+    """Each v1 unit alternative in an ISO currency on a part with an elected reading is a v2
+    edit setting that currency. Each other one, in a role's currency or on a part with no
+    reading to edit, is a v2 `ask` alternative whose label holds the v1 label."""
+    for a, b in _pairs(v1, v2):
+        nd = a.get("no_data") or {}
+        offered = (b.get("refusal") or {}).get("alternatives") or []
+        codes = {
+            (((alt.get("edit") or {}).get("set") or {}).get("unit") or {}).get("currency")
+            for alt in offered
+            if alt.get("edit")
+        }
+        asks = [alt.get("label") or "" for alt in offered if alt.get("ask")]
+        for unit in nd.get("unit_alternatives") or []:
+            currency = unit.get("currency")
+            if isinstance(currency, str) and nd.get("flagged_match"):
+                if currency not in codes:
+                    return False
+            elif not any(unit.get("label", "") in label for label in asks):
+                return False
+    return True
+
+
+def _year_of(value: object) -> int | None:
+    return int(value[:4]) if isinstance(value, str) and value[:4].isdigit() else None
+
+
+def _years(row: Mapping[str, str], v1: Mapping[str, Any], v2: Mapping[str, Any]) -> bool:
+    """The year of each v1 data date range bound, its first four characters, is the v2
+    coverage's `from` or `to`."""
+    for a, b in _pairs(v1, v2):
+        dates = (((a.get("spec") or {}).get("resolved") or {}).get("stat_vars") or {}).get(
+            "data_date_range"
+        ) or {}
+        coverage = b.get("coverage") or {}
+        if _year_of(dates.get("start")) != coverage.get("from"):
+            return False
+        if _year_of(dates.get("end")) != coverage.get("to"):
+            return False
+    return True
+
+
 CHECKS: dict[str, Callable[[Mapping[str, str], Mapping[str, Any], Mapping[str, Any]], bool]] = {
     "contained": _contained,
     "in_detail": _in_detail,
     "capped": _capped,
     "axis_capped": _axis_capped,
+    "gate_code": _gate_code,
+    "unit_choices": _unit_choices,
+    "years": _years,
 }
 """The checks an entry can name: on the one-part pair a row differs on, whether the
 difference is the one its decision approves."""

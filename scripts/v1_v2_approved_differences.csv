@@ -21,7 +21,13 @@
 #               contained (every v1 text is inside a v2 text at the row's v2 path),
 #               in_detail (every v1 text is inside the part's refusal detail), capped (v1
 #               lists more than a scope axis's cap and v2 lists the cap), axis_capped
-#               (each varying open axis lists v1's values up to the contract's cap, in order)
+#               (each varying open axis lists v1's values up to the contract's cap, in order),
+#               gate_code (v1 states a gate and the v2 refusal code is that gate),
+#               unit_choices (each v1 ISO unit alternative of a part with an elected
+#               reading is a v2 edit setting that currency; each other one is a v2 `ask`
+#               whose label holds the v1 label),
+#               years (each v1 data date range bound's first four characters are the v2
+#               coverage year)
 #   reason      what v2 does instead, in one sentence
 id,decision,kind,names,v1_part,v2_part,v1_only,v2_only,check,reason
 name_readings_as_candidates,07 40,*,*,no_data:entity_ambiguous,candidates,*,*,,"A name with several readings is no_data under v1 and offers each reading with data as a candidate under v2."
@@ -46,3 +52,6 @@ gap_departures,47 54,surface,ai_digest why_panel,*,*,,departure:measure_not_appl
 group_total_warning,4 26,surface,ai_digest,*,*,,warning:group_total_differs,,"A group whose total differs from its members' sum states group_total_differs with its members."
 open_axis_values_at_the_cap,P10,row,OpenAxisValueCount.value,definite,definite,,,axis_capped,"An open axis lists its first values up to the contract's cap and states the distinct count."
 rows_are_download_rows,67,row,Coverage.observation_count,definite,definite,,,,"coverage.rows is the download's row count where the read states one, which can differ from the observation count."
+gate_is_the_refusal_code,73,row,NoData.reason,no_data:no_observations,no_data,,,gate_code,"The refusal code is the gate the elected reading failed, which refines v1's no_observations."
+role_currency_as_ask,73,row,NoData.unit_alternatives UnitAlternative.currency UnitAlternative.label NoDataOption.mentions ParsedPart.unit_text,no_data:unit_not_resolved,no_data:unit_not_resolved,,,unit_choices,"A unit choice in a role's currency, or any unit choice on a part with no elected reading to edit, is a new question (ask), because a definition's unit states a fixed currency."
+coverage_dates_are_years,73,row,DateRange.start DateRange.end ResolvedStatVars.data_date_range,definite,definite,,,years,"Coverage from and to are calendar years: the years of a monthly or quarterly series' first and last periods."

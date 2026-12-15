@@ -193,6 +193,75 @@ def test_a_no_data_refusal_states_the_readings_dfo_elected() -> None:
     assert part["refusal"]["params"] == {"elected_count": count}
 
 
+def test_a_no_data_refusal_is_coded_by_the_gate_its_reading_failed() -> None:
+    response = _offline("agricultural-land-kenya")
+    assert isinstance(response, Resolution)
+    (part_v1,) = response.parts
+    assert (part_v1.no_data.reason, part_v1.no_data.gate) == (
+        "no_observations",
+        "no_member_has_data_at_place",
+    )
+    (part,) = project(response, context=CONTEXT)["parts"]
+    assert part["refusal"]["code"] == "no_member_has_data_at_place"
+
+
+def test_a_reading_with_data_is_the_parts_alternative_and_the_refusals_next() -> None:
+    """The alternate reading sits on the part; the refusal keeps the edits, is fixed by
+    choosing the reading, and names its dataset in `next`."""
+    response = _offline("agricultural-land-kenya")
+    assert isinstance(response, Resolution)
+    wire = response.model_dump(mode="json", exclude_none=True)
+    no_data = wire["parts"][0]["no_data"]
+    no_data |= {"gate": "only_alternate_has_data", "alternate_match": no_data.pop("flagged_match")}
+    answer = project(Resolution.model_validate(wire), context=CONTEXT)
+    assert schema_errors(answer) == []
+    (part,) = answer["parts"]
+    (alternate,) = [a for a in part["alternatives"] if a["relation"] == "alternate"]
+    refusal = part["refusal"]
+    assert "alternatives" not in refusal
+    assert (refusal["code"], refusal["action"]) == ("only_alternate_has_data", "fix")
+    assert refusal["next"] == [
+        {"tool": "get_data", "method": "GET", "href": alternate["dataset"]["href"]}
+    ]
+
+
+def test_a_flagged_no_data_part_warns_that_its_reading_sums_components() -> None:
+    response = _offline("agricultural-land-kenya")
+    assert isinstance(response, Resolution)
+    wire = response.model_dump(mode="json", exclude_none=True)
+    wire["parts"][0]["no_data"]["flagged_match"]["resolved"]["stat_vars"] |= {
+        "sums_components": True,
+        "splices_components": True,
+    }
+    (part,) = project(Resolution.model_validate(wire), context=CONTEXT)["parts"]
+    codes = [w["code"] for w in part["warnings"]]
+    assert {"sums_components", "splices_components"} <= set(codes)
+
+
+@pytest.mark.parametrize(
+    ("case_id", "named"),
+    [
+        ("dq-ids-007", [("place", "Zambia"), ("creditor", "Bondholders")]),
+        (
+            "dataset-parsed-oda-kenya-unknown-source",
+            [("recipient", "Kenya"), ("source", "XYZ statistics")],
+        ),
+    ],
+)
+def test_a_part_that_elected_no_reading_has_a_token_per_name_it_parsed(
+    case_id: str, named: list[tuple[str, str]]
+) -> None:
+    """The resolved names beside the one DFO could not resolve, past the sentence."""
+    response = _offline(case_id)
+    assert isinstance(response, Resolution)
+    answer = project(response, context=CONTEXT)
+    assert schema_errors(answer) == []
+    (part,) = answer["parts"]
+    assert part["status"] == "no_data"
+    past = [(t["kind"], t["text"]) for t in part["tokens"] if "segment" not in t]
+    assert past == named
+
+
 def test_a_flagged_no_data_part_states_its_elected_reading() -> None:
     """The part's sentence and tokens are the elected reading's; the refusal says why it
     serves nothing."""

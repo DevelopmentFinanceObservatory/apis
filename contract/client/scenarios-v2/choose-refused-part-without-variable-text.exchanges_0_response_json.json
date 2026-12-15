@@ -304,6 +304,16 @@
      "kind": "text",
      "segment": "heading",
      "text": "Could not tell who is giving and who is receiving among \"Germany\" and \"India\". Put \"from\" or \"to\" before a name."
+    },
+    {
+     "kind": "place",
+     "origin": "asked",
+     "text": "Germany"
+    },
+    {
+     "kind": "place",
+     "origin": "asked",
+     "text": "India"
     }
    ],
    "warnings": [

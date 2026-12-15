@@ -13,6 +13,7 @@ import pytest
 
 from scripts.replay_v1_v2 import (
     APPROVED,
+    CHECKS,
     CaseBank,
     Entry,
     judge,
@@ -63,6 +64,59 @@ def test_a_difference_is_approved_only_by_an_entry_naming_its_member_and_parts(
     assert (judged.verdict, judged.entries) == (verdict, entries)
     if verdict == "unapproved":
         assert [d["name"] for d in judged.unapproved] == ["NoData.message"]
+
+
+def _gate(gate: str | None, code: str) -> tuple[dict, dict]:
+    nd = {"reason": "no_observations"} | ({"gate": gate} if gate else {})
+    return {"parts": [{"no_data": nd}]}, {"parts": [{"refusal": {"code": code}}]}
+
+
+def _units(currency: object, alternative: dict, *, flagged: bool = True) -> tuple[dict, dict]:
+    nd = {"unit_alternatives": [{"currency": currency, "label": "recipient"}]}
+    if flagged:
+        nd["flagged_match"] = {"spec_id": "s"}
+    alternative = {"relation": "edit", "label": "recipient's currency"} | alternative
+    return {"parts": [{"no_data": nd}]}, {"parts": [{"refusal": {"alternatives": [alternative]}}]}
+
+
+def _years(start: str, end: str, first: int, last: int) -> tuple[dict, dict]:
+    dates = {"data_date_range": {"start": start, "end": end}}
+    v1 = {"parts": [{"spec": {"resolved": {"stat_vars": dates}}}]}
+    return v1, {"parts": [{"coverage": {"from": first, "to": last}}]}
+
+
+_ISO_EDIT = {"edit": {"base": "s", "set": {"unit": {"currency": "EUR"}}}}
+
+
+@pytest.mark.parametrize(
+    ("check", "pair", "passes"),
+    [
+        ("gate_code", _gate("no_member_has_data_at_place", "no_member_has_data_at_place"), True),
+        ("gate_code", _gate("no_member_has_data_at_place", "no_observations"), False),
+        ("gate_code", _gate(None, "no_observations"), False),
+        ("unit_choices", _units({"role": "destination"}, {"ask": {"question": "q"}}), True),
+        ("unit_choices", _units({"role": "destination"}, _ISO_EDIT), False),
+        ("unit_choices", _units("EUR", _ISO_EDIT), True),
+        ("unit_choices", _units("EUR", {"ask": {"question": "q"}}), False),
+        ("unit_choices", _units("EUR", {"ask": {"question": "q"}}, flagged=False), True),
+        ("years", _years("2012-03", "2025-03", 2012, 2025), True),
+        ("years", _years("2012-03", "2025-03", 2012, 2024), False),
+    ],
+    ids=[
+        "gate-is-code",
+        "gate-not-code",
+        "no-gate",
+        "role-ask",
+        "role-edit",
+        "iso-edit",
+        "iso-ask-with-reading",
+        "iso-ask-without-reading",
+        "same-years",
+        "wrong-year",
+    ],
+)
+def test_a_named_check_passes_only_the_difference_its_entry_states(check, pair, passes):
+    assert CHECKS[check]({}, *pair) is passes
 
 
 def test_the_list_opens_with_the_ambiguous_name_and_every_entry_names_its_decision():
