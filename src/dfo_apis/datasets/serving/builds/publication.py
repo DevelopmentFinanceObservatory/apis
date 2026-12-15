@@ -12,8 +12,8 @@
    `410 version_replaced`, whose `next` reads the replacing version). A base version has no
    inputs. A `latest` build refused for its own `cv_` read the sources as they stand and found
    the withdrawn bytes, so it observes the head as step 6 does when the `cv_` has a row in the
-   dataset, and when the head moved it counts as the dataset's check: `checked_at` is set and
-   the stale mark cleared when it was set at or before the build's `read_at`, so a takedown's
+   dataset, and when the head moved it counts as the dataset's check: `checked_at` becomes the
+   build's `read_at` and the stale mark is cleared when it was set at or before it, so a takedown's
    stale mark costs one build and route 8 then answers the `410` without building again. A
    newer head, or a `cv_` whose row is gone, leaves the head, `checked_at` and the stale mark. A build checks
    its own `cv_` the same way before it uploads anything (`refuse_withdrawn`), so that one
@@ -33,11 +33,12 @@
    read, in place of any recorded before.
 6. The head (`v2_versions.observe_head`): the dataset's `latest_version` moves to the `cv_`
    when the build's observation, its release's graph read then its own read, is later than
-   the one that established the head, or equal to it with the same `cv_`. So A, then B, then
+   the one that established the head, or equal to it with the same `cv_`, and `checked_at`
+   becomes the observation's `read_at` in the same statement. So A, then B, then
    A again returns the head to A, and a slower attempt that read earlier and publishes late
    leaves it. A `rebuild:cv_...` job observes nothing, so it leaves the head, `checked_at` and
    the stale mark as they were.
-7. When the observation moved the head: `checked_at` now, the stale mark cleared when it was
+7. When the observation moved the head: the stale mark cleared when it was
    set at or before the build's `read_at`, then a new stale mark when a source the build knew
    by the release has another revision in the release the service now serves
    (`release_revision`).
@@ -206,7 +207,6 @@ def publish_version(
             observation=observation,
         )
         if observed:
-            v2_versions.set_checked(tx, built.dataset_id)
             v2_versions.clear_stale(tx, dataset_id=built.dataset_id, read_at=built.read_at)
             if _release_moved(built.sources, release_revision):
                 v2_versions.mark_stale(tx, built.dataset_id)
@@ -269,8 +269,8 @@ def _refuse(
     own: bool,
 ) -> Refused:
     """Fail the job with `problem`. A `latest` build refused for its own `cv_` observes the
-    head, and counts as the dataset's check when the head moved, as the module docstring's
-    step 2 describes. The head can only name a version row of its dataset, so a `cv_` with no
+    head, and counts as the dataset's check when the head moved (`observe_head` sets
+    `checked_at`), as the module docstring's step 2 describes. The head can only name a version row of its dataset, so a `cv_` with no
     such row observes nothing."""
     if own and job.mode == "latest":
         version = v2_versions.get_version(tx, version_id)
@@ -281,7 +281,6 @@ def _refuse(
                 tx, dataset_id=dataset_id, version_id=version_id, observation=observation
             )
         ):
-            v2_versions.set_checked(tx, dataset_id)
             v2_versions.clear_stale(tx, dataset_id=dataset_id, read_at=observation.read_at)
     fail_job(tx, job_id=job.id, attempt=job.attempt_count, problem=problem)
     return Refused(version_id=version_id, problem=problem)
