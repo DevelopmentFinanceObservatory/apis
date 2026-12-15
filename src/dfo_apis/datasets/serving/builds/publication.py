@@ -276,8 +276,8 @@ def _withdrawal_problem(
     tx: Transaction, withdrawal: v2_versions.Withdrawal, *, subject: str
 ) -> Mapping[str, object]:
     """The stored `410` of `withdrawal`. A replaced version's `next` reads the replacing
-    version (route 10) under the replacement's own dataset, read from its row. A replacement
-    with no row, or one withdrawn or expired itself, leaves `next` out, as route 10 answers."""
+    version (route 10) under the replacement's own dataset, read from its row while it is
+    readable (`v2_versions.readable_replacement`), as route 10's `410` does."""
     if withdrawal.replaced_by is None:
         return {
             "status": 410,
@@ -291,14 +291,8 @@ def _withdrawal_problem(
         "action": "fix",
         "detail": f"Version {subject} was replaced by {withdrawal.replaced_by}.",
     }
-    replacement = v2_versions.get_version(tx, withdrawal.replaced_by)
-    if (
-        replacement is not None
-        and v2_versions.get_withdrawal(tx, replacement.version_id) is None
-        and (
-            replacement.expires_at is None or replacement.expires_at > v2_versions.database_now(tx)
-        )
-    ):
+    replacement = v2_versions.readable_replacement(tx, withdrawal.replaced_by)
+    if replacement is not None:
         problem["next"] = [
             {
                 "tool": "get_data",

@@ -392,6 +392,19 @@ def get_version(tx: Transaction, version_id: str) -> Version | None:
     return None if row is None else _version(row)
 
 
+def readable_replacement(tx: Transaction, version_id: str) -> Version | None:
+    """The row of `version_id`, a replacing version, while a reader can follow a replaced
+    version's `next` to it: stored, with no withdrawal record and not expired on the database
+    clock. `None` otherwise, so the `410` of the replaced version leaves `next` out."""
+    row = tx.fetch_one(
+        f"SELECT {_VERSION_COLUMNS} FROM datasets.v2_version WHERE id = %s "
+        "AND (expires_at IS NULL OR expires_at > now()) "
+        "AND NOT EXISTS (SELECT 1 FROM datasets.withdrawal w WHERE w.version_id = v2_version.id)",
+        (version_id,),
+    )
+    return None if row is None else _version(row)
+
+
 def list_versions(
     tx: Transaction,
     dataset_id: str,
