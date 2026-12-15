@@ -136,6 +136,30 @@ def test_a_derived_build_builds_its_input_first_and_publishes_with_its_inputs(ri
     assert again.json()["id"] == facts["id"]
 
 
+def test_a_rebuild_of_a_derived_version_rebuilds_its_expired_recorded_input(rig):
+    base = _base(rig)
+    derived = _derived(rig, {"inputs": {"aid": base}, "steps": [_rank("aid")]})
+    facts = _build(rig, derived).json()
+    input_cv = facts["inputs"]["aid"]
+    [(parquet,)] = _sql(
+        "UPDATE datasets.v2_version SET expires_at = now() - interval '1 day', "
+        "built_at = now() - interval '31 days' WHERE id = %s RETURNING files #>> '{parquet,object}'",
+        input_cv,
+    )
+    (rig.files.objects.root / parquet).unlink()
+
+    rebuilt = _build(rig, derived, f"?rebuild={facts['id']}")
+
+    assert rebuilt.status_code == 201, rebuilt.text
+    assert rebuilt.json()["id"] == facts["id"]
+    [(refreshed,)] = _sql(
+        "SELECT files #>> '{parquet,object}' FROM datasets.v2_version "
+        "WHERE id = %s AND expires_at > now()",
+        input_cv,
+    )
+    assert refreshed != parquet
+
+
 _STALE_MARK = "UPDATE datasets.v2_dataset SET stale_at = now() WHERE dataset_id = %s"
 
 
