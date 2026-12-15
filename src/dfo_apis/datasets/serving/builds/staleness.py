@@ -3,30 +3,35 @@ choice between serving the latest version and building, and publication's `Publi
 all read (`stale_reason`).
 
 The rule reads only what the stores have: the dataset row's stale mark and head observation,
-the source revisions the head version recorded, when the serving release read the graph, and
-the database clock. It reads no request, so a scheduled task can ask it too.
+the source revisions the observation that established the head read
+(`v2_versions.head_sources`), the revision the serving release gives each source, and the
+database clock. It reads no request, so a scheduled task can ask it too.
 
 A head is stale, checked in this order, when:
 
 1. The dataset has a stale mark (`stale_at`), which a takedown and a publication whose
    source the serving release moved write.
-2. It has no observation: no build has established it.
-3. A source the head version recorded as known by the release, a DFO source, was read
-   under a release that read the graph before the serving release did. A caller that knows
-   no serving release passes `None`, and the rule skips this comparison.
+2. It has no observation, or its observation recorded no source revisions: no build has
+   established it, or a writer that records none moved it (`Dataset.head_sources_read_at`).
+3. A source the head read as known by the release, a DFO source, has another revision in the
+   serving release (`dfo_data_tools.release.serving.service.Release.source_revision`), the
+   revision of the provenances that source reads. An import of a provenance that shares no
+   variable with them leaves the head fresh. A release without per-provenance revisions gives every source its whole import's
+   digest, so the comparison holds across releases of both kinds. A caller that knows no
+   serving release passes `None`, and the rule skips this comparison.
 4. The head's window has passed since its build began reading (`head_read_at`): `DFO_WINDOW`
    when every source was known by the release, else `BASE_WINDOW`, the window of a base Data
-   Commons or UN System source known by its refresh date or its age, and of a version that
-   recorded no source.
+   Commons or UN System source known by its refresh date or its age, and of a head that read
+   no source.
 
 The head observation decides, and the version row's own reads do not: a build under a later
-release that finds the same rows keeps the row as it was and moves only the observation
-(`v2_versions.observe_head`).
+release that finds the same rows keeps the row as it was and moves only the observation, with
+the revisions it read (`v2_versions.observe_head`).
 """
 
 from __future__ import annotations
 
-from collections.abc import Sequence
+from collections.abc import Callable, Sequence
 from datetime import datetime, timedelta
 from enum import StrEnum
 
@@ -48,9 +53,9 @@ class StaleReason(StrEnum):
 
 def stale_reason(
     dataset: Dataset,
-    sources: Sequence[VersionSource],
+    sources: Sequence[VersionSource] | None,
     *,
-    serving_release_read_at: datetime | None,
+    serving_revision: Callable[[str], str] | None,
     now: datetime,
 ) -> StaleReason | None:
     """Why the head of `dataset` is stale, or `None` while it is fresh, by the rules of the
@@ -58,23 +63,23 @@ def stale_reason(
 
     Args:
         dataset: The dataset row, with its stale mark and head observation.
-        sources: The source revisions the head version recorded.
-        serving_release_read_at: When the serving release read the graph, or `None` when the
-            caller knows no serving release.
+        sources: The source revisions the head's observation read
+            (`v2_versions.head_sources`), `None` when it recorded none.
+        serving_revision: The revision the serving release gives a source
+            (`dfo_data_tools.release.serving.service.Release.source_revision`), or `None`
+            when the caller knows no serving release.
         now: The database clock.
     """
     if dataset.stale_at is not None:
         return StaleReason.MARKED
-    if dataset.head_release_read_at is None or dataset.head_read_at is None:
+    if dataset.head_release_read_at is None or dataset.head_read_at is None or sources is None:
         return StaleReason.UNOBSERVED
-    by_release = bool(sources) and all(source.known_by == "release" for source in sources)
-    if (
-        serving_release_read_at is not None
-        and any(source.known_by == "release" for source in sources)
-        and dataset.head_release_read_at < serving_release_read_at
+    if serving_revision is not None and any(
+        source.known_by == "release" and source.revision != serving_revision(source.source)
+        for source in sources
     ):
         return StaleReason.RELEASE
-    if by_release:
+    if sources and all(source.known_by == "release" for source in sources):
         return None if now < dataset.head_read_at + DFO_WINDOW else StaleReason.DFO_WINDOW
     return None if now < dataset.head_read_at + BASE_WINDOW else StaleReason.BASE_WINDOW
 

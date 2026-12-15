@@ -66,6 +66,7 @@ import asyncio
 import json
 import math
 import re
+from collections.abc import Callable
 from datetime import datetime, timedelta
 from typing import Annotated, Any, BinaryIO, Literal
 
@@ -82,7 +83,7 @@ from dfo_apis.stores.database import v2_versions
 from dfo_apis.stores.database.store import Transaction
 from dfo_apis.stores.database.v2_versions import Version, VersionCursor
 from dfo_apis.stores.specs.reader import read_stored_definitions
-from dfo_apis.v2.builds import Served, quarantined, request_version, serving_release_read_at
+from dfo_apis.v2.builds import Served, quarantined, request_version, serving_revision
 from dfo_apis.v2.caching import CacheClass, cached_response
 from dfo_apis.v2.callers import v2_caller
 from dfo_apis.v2.checks import json_body
@@ -227,11 +228,9 @@ def datasets_router(
     def get_dataset(dataset_id: str, request: Request) -> Response:
         runtime = cell.get()
         _check_dataset_id(runtime, dataset_id)
-        serving = serving_release_read_at(runtime)
+        serving = serving_revision(runtime)
         with runtime.store.transaction() as tx:
-            body = dataset_body(
-                tx, resolve_dataset(tx, dataset_id), serving_release_read_at=serving
-            )
+            body = dataset_body(tx, resolve_dataset(tx, dataset_id), serving_revision=serving)
         response = cached_response(request, _dumps(body), CacheClass.SHORT)
         if body["latest_version"] is not None:
             response.headers["Cache-Tag"] = body["latest_version"]["version"]
@@ -425,14 +424,14 @@ def datasets_router(
 
 
 def dataset_body(
-    tx: Transaction, known: Registered | Defined, *, serving_release_read_at: datetime
+    tx: Transaction, known: Registered | Defined, *, serving_revision: Callable[[str], str]
 ) -> dict[str, Any]:
     """Route 6's body for `known`. Only an identity version 2 dataset has a `definition`: a
     version 1 definition has no public form in the contract's schema. A `Defined` dataset's
     is the canonical definition its row hashes, and it has no dataset row, so no latest
     version. `sentence` is the latest version's, and is left out while the dataset has none.
     `latest_version.stale` is route 8's rule (`staleness.stale_reason`) under the serving
-    release, which read the graph at `serving_release_read_at`.
+    release, which gives a source the revision `serving_revision` returns.
 
     Raises:
         ProblemError: `identity_quarantined` for a quarantined id.
@@ -457,8 +456,8 @@ def dataset_body(
     else:
         stale = stale_reason(
             dataset,
-            v2_versions.version_sources(tx, latest.version_id),
-            serving_release_read_at=serving_release_read_at,
+            v2_versions.head_sources(tx, dataset),
+            serving_revision=serving_revision,
             now=v2_versions.database_now(tx),
         )
         body["latest_version"] = version_ref(latest, stale=stale is not None)

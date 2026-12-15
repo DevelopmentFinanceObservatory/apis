@@ -248,6 +248,8 @@ def test_a_worker_build_publishes_one_version_and_writes_no_v1_row(store, jobs, 
     assert head.latest_version == version_id
     assert head.checked_at is not None
     assert head.stale_at is None
+    with store.transaction() as tx:
+        assert v2.head_sources(tx, head) == v2.version_sources(tx, version_id)
     assert objects.names() == sorted(f.object_name for f in version.files.values())
     for table in _V1_TABLES:
         assert _sql(f"SELECT count(*) FROM datasets.{table}") == [(0,)], table
@@ -449,8 +451,7 @@ def test_a_withdrawn_input_refuses_a_derived_version(store, jobs):
         store,
         job=job,
         built=_built(dataset, read_at=datetime.now(UTC), inputs={"x": input_id}),
-        release_revision=None,
-        serving_release_read_at=None,
+        serving_revision=None,
     )
 
     assert isinstance(outcome, Refused)
@@ -459,6 +460,11 @@ def test_a_withdrawn_input_refuses_a_derived_version(store, jobs):
     failed = jobs.get(job.id)
     assert failed is not None and failed.status == "failed"
     assert _sql("SELECT count(*) FROM datasets.v2_version") == [(0,)]
+
+
+def _serving(**revisions: str):
+    """The serving release's revision of each source, as `Release.source_revision` gives it."""
+    return lambda source: revisions[source.removeprefix("dfo/")]
 
 
 def test_a_source_the_release_moved_marks_the_published_dataset_stale(store, jobs):
@@ -470,8 +476,7 @@ def test_a_source_the_release_moved_marks_the_published_dataset_stale(store, job
         store,
         job=job,
         built=_built(dataset, read_at=datetime.now(UTC), sources=sources),
-        release_revision="digest-2",
-        serving_release_read_at=None,
+        serving_revision=_serving(Prov="digest-2"),
     )
 
     assert isinstance(outcome, Published)
@@ -479,22 +484,50 @@ def test_a_source_the_release_moved_marks_the_published_dataset_stale(store, job
     assert _dataset(store, dataset).stale_at is not None
 
 
-def test_a_version_read_under_an_older_release_publishes_stale_without_a_mark(store, jobs):
+def test_a_release_that_moved_another_source_leaves_the_published_head_fresh(store, jobs):
     dataset = register_definition(build_deps(store))
-    read_at = datetime.now(UTC)
     sources = (VersionSource(source="dfo/Prov", revision="digest-1", known_by="release"),)
 
     outcome = publish_version(
         store,
         job=_claimed(jobs, dataset),
-        built=_built(dataset, read_at=read_at, sources=sources),
-        release_revision="digest-1",
-        serving_release_read_at=read_at + timedelta(hours=1),
+        built=_built(dataset, read_at=datetime.now(UTC), sources=sources),
+        serving_revision=_serving(Prov="digest-1", Other="other-2"),
     )
 
     assert isinstance(outcome, Published)
-    assert (outcome.latest, outcome.stale) == (True, True)
+    assert (outcome.latest, outcome.stale) == (True, False)
     assert _dataset(store, dataset).stale_at is None
+
+
+def test_a_build_that_finds_the_same_rows_records_its_revisions_with_the_head(store, jobs):
+    """The version row keeps the revisions of the build that wrote it, and the head those of
+    the build that observed it, which the staleness rule reads."""
+    dataset = register_definition(build_deps(store))
+    start = datetime.now(UTC) - timedelta(days=1)
+    first = (VersionSource(source="dfo/Prov", revision="digest-1", known_by="release"),)
+    second = (VersionSource(source="dfo/Prov", revision="digest-2", known_by="release"),)
+    publish_version(
+        store,
+        job=_claimed(jobs, dataset),
+        built=_built(dataset, read_at=start, sources=first),
+        serving_revision=_serving(Prov="digest-1"),
+    )
+
+    again = publish_version(
+        store,
+        job=_claimed(jobs, dataset),
+        built=_built(dataset, read_at=start + timedelta(hours=1), sources=second),
+        serving_revision=_serving(Prov="digest-2"),
+    )
+
+    assert isinstance(again, Published)
+    assert (again.inserted, again.latest, again.stale) == (False, True, False)
+    head = _dataset(store, dataset)
+    assert head.head_sources_read_at == head.head_read_at == start + timedelta(hours=1)
+    with store.transaction() as tx:
+        assert v2.version_sources(tx, _A) == list(first)
+        assert v2.head_sources(tx, head) == list(second)
 
 
 def test_a_stale_attempt_publishes_nothing(store, jobs):
@@ -505,8 +538,7 @@ def test_a_stale_attempt_publishes_nothing(store, jobs):
         store,
         job=replace(job, attempt_count=job.attempt_count + 1),
         built=_built(dataset, read_at=datetime.now(UTC)),
-        release_revision=None,
-        serving_release_read_at=None,
+        serving_revision=None,
     )
 
     assert isinstance(outcome, Superseded)
@@ -525,8 +557,7 @@ def test_an_unregistered_dataset_is_an_internal_error_and_writes_nothing(store, 
             store,
             job=job,
             built=_built(dataset, read_at=datetime.now(UTC)),
-            release_revision=None,
-            serving_release_read_at=None,
+            serving_revision=None,
         )
 
     assert _sql("SELECT count(*) FROM datasets.v2_dataset") == [(0,)]
@@ -553,15 +584,13 @@ def test_an_older_read_publishes_without_moving_the_latest_version(store, jobs):
         store,
         job=_claimed(jobs, dataset),
         built=_built(dataset, read_at=now),
-        release_revision=None,
-        serving_release_read_at=None,
+        serving_revision=None,
     )
     older = publish_version(
         store,
         job=_claimed(jobs, dataset),
         built=_built(dataset, read_at=now - timedelta(hours=1), version_id="cv_" + "c" * 32),
-        release_revision=None,
-        serving_release_read_at=None,
+        serving_revision=None,
     )
 
     assert isinstance(newer, Published) and isinstance(older, Published)
@@ -710,8 +739,7 @@ def test_the_head_is_the_version_the_latest_observation_found(store, jobs, order
             store,
             job=job,
             built=_built(dataset, read_at=start + timedelta(hours=hours), version_id=version_id),
-            release_revision=None,
-            serving_release_read_at=None,
+            serving_revision=None,
         )
         assert isinstance(outcome, Published)
         assert outcome.job.result_version == version_id
@@ -727,16 +755,14 @@ def test_a_named_rebuild_of_an_expired_version_never_reorders_the_head(store, jo
         store,
         job=_claimed(jobs, dataset),
         built=_built(dataset, read_at=start, version_id=_A),
-        release_revision=None,
-        serving_release_read_at=None,
+        serving_revision=None,
     )
     _sql("UPDATE datasets.v2_version SET expires_at = now() - interval '1 day' WHERE id = %s", _A)
     rebuild = publish_version(
         store,
         job=_claimed(jobs, dataset, mode=rebuild_mode(_A)),
         built=_built(dataset, read_at=start + timedelta(hours=5), version_id=_A),
-        release_revision=None,
-        serving_release_read_at=None,
+        serving_revision=None,
     )
     head = _dataset(store, dataset)
 
@@ -745,8 +771,7 @@ def test_a_named_rebuild_of_an_expired_version_never_reorders_the_head(store, jo
         store,
         job=_claimed(jobs, dataset),
         built=_built(dataset, read_at=start + timedelta(hours=3), version_id=_B),
-        release_revision=None,
-        serving_release_read_at=None,
+        serving_revision=None,
     )
 
     assert isinstance(rebuild, Published) and rebuild.refreshed
@@ -769,8 +794,7 @@ def test_an_expired_version_is_rewritten_whole_from_one_build(store, jobs):
             ),
             resolved_periods={"latest_years": {"x": 2023}},
         ),
-        release_revision=None,
-        serving_release_read_at=None,
+        serving_revision=None,
     )
     _sql("UPDATE datasets.v2_version SET expires_at = now() - interval '1 day' WHERE id = %s", _A)
     sources = (VersionSource(source="dfo/crs", revision="digest-2", known_by="release"),)
@@ -789,8 +813,7 @@ def test_an_expired_version_is_rewritten_whole_from_one_build(store, jobs):
         store,
         job=_claimed(jobs, dataset),
         built=second,
-        release_revision=None,
-        serving_release_read_at=None,
+        serving_revision=None,
     )
 
     assert isinstance(outcome, Published) and outcome.refreshed

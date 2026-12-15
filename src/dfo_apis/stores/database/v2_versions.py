@@ -1,4 +1,5 @@
-"""Rows of the v2 dataset, version and retention tables (`1002_v2_versions.sql`).
+"""Rows of the v2 dataset, version and retention tables (`1002_v2_versions.sql`), and the
+head's source revisions (`1006_v2_head_source.sql`).
 
 Every function runs inside a caller's `Transaction`, so one publication transaction can
 insert a version, record its sources and move `latest_version` together. The functions contain
@@ -42,7 +43,10 @@ class Dataset:
     """A v2 dataset row. Its definition is the `spec_registry` row with the same id. Its head
     is `latest_version` with the observation that established it: `head_release_read_at`,
     when the release that build read under read the graph, and `head_read_at`, when the build
-    began reading its sources. The three are `None` until a build moves the head."""
+    began reading its sources. The three are `None` until a build moves the head.
+    `head_sources_read_at` is the `head_read_at` of the observation whose source revisions
+    `head_source` holds (`head_sources`). It differs from `head_read_at` when a writer moved
+    the head without recording them."""
 
     dataset_id: str
     identity_version: str
@@ -53,6 +57,7 @@ class Dataset:
     last_used_at: datetime
     stale_at: datetime | None
     created_at: datetime
+    head_sources_read_at: datetime | None = None
 
 
 @dataclass(frozen=True)
@@ -139,7 +144,7 @@ class IdMapping:
 
 _DATASET_COLUMNS = (
     "dataset_id, identity_version, latest_version, head_release_read_at, head_read_at, "
-    "checked_at, last_used_at, stale_at, created_at"
+    "checked_at, last_used_at, stale_at, created_at, head_sources_read_at"
 )
 # The columns one build writes. An insert writes them, and the refresh of an expired version
 # rewrites all of them, so a row is always one build's output.
@@ -190,12 +195,18 @@ def get_dataset(tx: Transaction, dataset_id: str) -> Dataset | None:
 
 
 def observe_head(
-    tx: Transaction, *, dataset_id: str, version_id: str, observation: Observation
+    tx: Transaction,
+    *,
+    dataset_id: str,
+    version_id: str,
+    observation: Observation,
+    sources: Sequence[VersionSource],
 ) -> bool:
-    """Record that a build read `observation` and found `version_id`. The dataset's head
-    moves to the version, with the observation, when the dataset has no head, when the
-    observation is later than the head's, or when it equals the head's and names the same
-    version. Return whether it moved. An older observation, such as a slower attempt
+    """Record that a build read `observation` and the source revisions `sources`, and found
+    `version_id`. The dataset's head moves to the version, with the observation and with
+    `sources` in place of any recorded before (`head_sources`), when the dataset has no head,
+    when the observation is later than the head's, or when it equals the head's and names the
+    same version. Return whether it moved. An older observation, such as a slower attempt
     publishing late, leaves the head as it was. The first statement locks the dataset row
     until the transaction ends, so concurrent observations of one dataset apply in turn."""
     row = tx.fetch_one(
@@ -213,10 +224,40 @@ def observe_head(
             return False
     moved = tx.fetch_one(
         "UPDATE datasets.v2_dataset SET latest_version = %s, head_release_read_at = %s, "
-        "head_read_at = %s WHERE dataset_id = %s RETURNING dataset_id",
-        (version_id, observation.release_read_at, observation.read_at, dataset_id),
+        "head_read_at = %s, head_sources_read_at = %s WHERE dataset_id = %s "
+        "RETURNING dataset_id",
+        (
+            version_id,
+            observation.release_read_at,
+            observation.read_at,
+            observation.read_at,
+            dataset_id,
+        ),
     )
-    return moved is not None
+    if moved is None:
+        return False
+    tx.execute("DELETE FROM datasets.head_source WHERE dataset_id = %s", (dataset_id,))
+    for source in sources:
+        tx.execute(
+            "INSERT INTO datasets.head_source (dataset_id, source, revision, known_by) "
+            "VALUES (%s, %s, %s, %s)",
+            (dataset_id, source.source, source.revision, source.known_by),
+        )
+    return True
+
+
+def head_sources(tx: Transaction, dataset: Dataset) -> list[VersionSource] | None:
+    """The source revisions the observation that established `dataset`'s head read, by
+    source, or `None` when no observation recorded them: the dataset has no head, or a writer
+    that records none moved it (`Dataset.head_sources_read_at`)."""
+    if dataset.head_read_at is None or dataset.head_sources_read_at != dataset.head_read_at:
+        return None
+    rows = tx.fetch_all(
+        "SELECT source, revision, known_by FROM datasets.head_source "
+        "WHERE dataset_id = %s ORDER BY source",
+        (dataset.dataset_id,),
+    )
+    return [VersionSource(**cast("dict[str, Any]", row)) for row in rows]
 
 
 def set_checked(tx: Transaction, dataset_id: str) -> bool:
