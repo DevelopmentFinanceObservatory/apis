@@ -256,6 +256,37 @@ def test_a_worker_build_publishes_one_version_and_writes_no_v1_row(store, jobs, 
         assert _sql(f"SELECT count(*) FROM datasets.{table}") == [(0,)], table
 
 
+def test_the_serving_release_is_read_after_the_last_progress_write(
+    store, jobs, objects, monkeypatch
+):
+    """A release that flips while the last heartbeat writes reaches the publication's
+    revision comparison."""
+    events: list[str] = []
+    bound = build_module.current_release()
+
+    class _Service:
+        def snapshot(self):
+            events.append("snapshot")
+            return bound
+
+    monkeypatch.setattr(
+        build_module, "current_release", lambda: replace(bound, service=cast(Any, _Service()))
+    )
+    write = jobs.progress
+
+    def _progress(*args, **kwargs):
+        events.append("progress")
+        return write(*args, **kwargs)
+
+    monkeypatch.setattr(jobs, "progress", _progress)
+    dataset = register_definition(build_deps(store))
+
+    final = _build(store, jobs, objects, _claimed(jobs, dataset))
+
+    assert final.status == "succeeded"
+    assert events[-2:] == ["progress", "snapshot"]
+
+
 def test_a_build_of_the_same_rows_keeps_the_unexpired_version(store, jobs, objects):
     dataset = register_definition(build_deps(store))
     first = _build(store, jobs, objects, _claimed(jobs, dataset))

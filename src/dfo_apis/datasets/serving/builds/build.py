@@ -387,9 +387,11 @@ def build_and_publish(
         inputs=_recorded_inputs(job),
         manifest=manifest_facts_document(described.facts),
     )
-    served = release.service.snapshot() if release.service is not None else release
     if progress is not None:
         progress.stop()
+    # Read after the last heartbeat, so a release that flips while it writes reaches the
+    # publication's revision comparison.
+    served = release.service.snapshot() if release.service is not None else release
     return publish_version(
         services.store,
         job=job,
