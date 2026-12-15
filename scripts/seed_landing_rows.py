@@ -131,8 +131,8 @@ def _seed_versions(tx: Transaction) -> None:
     )
     tx.execute(
         "INSERT INTO datasets.withdrawal_purge "
-        "(version_id, withdrawn_at, writer_deadline, listed_at, verified_by, verified_at) "
-        "SELECT version_id, withdrawn_at, interval '1 minute', withdrawn_at + interval '1 minute', "
+        "(version_id, withdrawn_at, listed_at, verified_by, verified_at) "
+        "SELECT version_id, withdrawn_at, withdrawn_at + interval '1 minute', "
         "'landing', withdrawn_at + interval '1 minute' FROM datasets.withdrawal "
         "WHERE version_id = %s",
         (_REPLACEMENT,),
