@@ -117,7 +117,7 @@
      "kind": "measure",
      "label": "Gross ODA disbursements",
      "node": "amount",
-     "role": "assumed"
+     "role": "asked"
     },
     {
      "about": "where:",
@@ -222,7 +222,7 @@
     {
      "kind": "measure",
      "node": "amount",
-     "origin": "assumed",
+     "origin": "asked",
      "segment": "heading",
      "text": "Gross ODA disbursements"
     },

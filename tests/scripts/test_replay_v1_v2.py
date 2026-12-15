@@ -25,7 +25,7 @@ from scripts.replay_v1_v2 import (
     mapping,
     may_differ,
     measure_named_by_query,
-    measure_named_disagreements,
+    measure_named_check,
     replay,
     report,
 )
@@ -1129,10 +1129,31 @@ def test_v1_measure_named_by_query_follows_the_planners_rule(spec, named):
 
 
 @pytest.mark.parametrize(
-    ("role", "disagrees"), [("asked", False), ("assumed", True)], ids=["agree", "disagree"]
+    ("provenance", "named", "role", "verdict"),
+    [
+        ("text_recognized", ["nettingBasis"], "asked", "agree"),
+        ("text_recognized", ["nettingBasis"], "assumed", "failing"),
+        ("measure_elected", ["nettingBasis"], "asked", "approved"),
+        ("measure_elected", ["measuredProperty"], "asked", "failing"),
+        ("measure_elected", [], "assumed", "agree"),
+    ],
+    ids=["agree-named", "v2-assumed", "named-value-sets-it-apart", "shared-value", "elected"],
 )
-def test_a_v2_measure_role_that_differs_from_v1s_rule_fails_the_check(role, disagrees):
-    v1 = {"kind": "resolution", "parts": [{"status": "definite", "spec": _spec()}]}
+def test_a_v2_measure_role_is_judged_against_v1s_rule_and_the_named_values(
+    provenance, named, role, verdict
+):
+    """v1's rule reads slot filters; a v2 `asked` it does not explain is approved only where
+    the request named a value that sets the measure apart from the other count (Gross, not
+    Net). Every other disagreement fails the check."""
+    measure = [
+        {"axis": "measuredProperty", "value": "amount"},
+        {"axis": "nettingBasis", "value": "Gross"},
+    ]
+    asked = {
+        "measure": [m | {"kind": "named" if m["axis"] in named else "elected"} for m in measure]
+    }
+    part = {"status": "definite", "spec": _spec(provenance=provenance), "asked": asked}
+    v1 = {"kind": "resolution", "parts": [part | {"variable_text": "gross ODA"}]}
     v2 = {
         "parts": [
             {
@@ -1143,11 +1164,17 @@ def test_a_v2_measure_role_that_differs_from_v1s_rule_fails_the_check(role, disa
             }
         ]
     }
-    expected = [{"part": 0, "v1": True, "v2": False}] if disagrees else []
-    assert measure_named_disagreements(v1, v2) == expected
-    result = _result(a="identical") | {"measure_named": {"a": expected} if expected else {}}
-    failed = ["measure named differently on v2: a"] if disagrees else []
-    assert failures(result, allow_unreplayable=(), required=()) == failed
+    (entry,) = measure_named_check(v1, v2)
+    assert entry["verdict"] == verdict
+    if verdict == "approved":
+        assert (entry["words"], entry["named"]) == ("gross ODA", ["nettingBasis=Gross"])
+    pairs = {"a": {"status": 200, "request": {}, "v1": v1, "v2": v2}}
+    with patch("scripts.replay_v1_v2.mapping", return_value={"kind": "mapped", "differences": []}):
+        result = report(pairs, load_approved())
+    assert result["measure_named"]["agree"] == (verdict == "agree")
+    assert list(result["measure_named"]["approved"]) == (["a"] if verdict == "approved" else [])
+    failed = [f for f in failures(result, allow_unreplayable=(), required=()) if "measure" in f]
+    assert failed == (["measure named differently on v2: a"] if verdict == "failing" else [])
 
 
 def test_the_list_opens_with_the_ambiguous_name_and_every_entry_has_a_reason():

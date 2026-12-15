@@ -2,7 +2,7 @@
  "as_of": "2026-12-14",
  "catalogue_build": "20261012T084113Z-21663d22",
  "consumer": "contract",
- "contract_sha256": "79d8bd790a7adbc378cfd6575163f1981bb538082963e5d12ce72702df9f8587",
+ "contract_sha256": "cb1beb8b699ca73e66cdc7b98bffb7fd8cece9bcd5f589b769e41875dce1ff08",
  "counts": {
   "not_projected": 16,
   "valid": 86

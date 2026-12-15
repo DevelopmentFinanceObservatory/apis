@@ -117,7 +117,7 @@
      "kind": "measure",
      "label": "Net disbursements (bilateral flows)",
      "node": "amount",
-     "role": "assumed"
+     "role": "asked"
     },
     {
      "about": "where:",
@@ -166,7 +166,7 @@
     {
      "kind": "measure",
      "node": "amount",
-     "origin": "assumed",
+     "origin": "asked",
      "segment": "heading",
      "text": "Net disbursements (bilateral flows)"
     },

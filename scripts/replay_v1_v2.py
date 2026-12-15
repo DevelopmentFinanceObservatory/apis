@@ -35,15 +35,18 @@ one-part definite answer, with v1's answer to its reading (`reading_failures`).
 
 A read the bank does not hold fails only its case. A case whose v1 leg misses one is
 `unreplayable`, and one whose route 4 leg alone misses one is `not_evidenced`, each with
-the reads it missed, and neither is compared.
-
-Beside the register, each judged pair checks the measure the question's words named: a v2
-part with another count of the flow among its alternatives names its measure `asked`
-exactly where ai's rule over the v1 part, `measure_named_by_query`, says the words named
-it. The report lists each part where they disagree, and any fails the check. The bank holds the reads each case made when
+the reads it missed, and neither is compared. The bank holds the reads each case made when
 it was recorded, so an observation read for a case that asked for none, or a re-ask of an
 ambiguous name, is such a miss. Cases run one at a time. A miss counts against the leg whose
 request started the work that read, also when the work outlives the leg (`CaseBank`).
+
+Beside the register, each judged pair checks whether the request named its measure, on each
+part where either side offers another count of the flow (`measure_named_check`). The
+reference is ai's rule over the v1 part, `measure_named_by_query`. A v2 part agrees when it
+names its measure `asked` exactly where that rule says the words named it. A v2 `asked`
+where the rule says they did not is approved when the v1 part's `asked.measure` names, for
+every other count, the value on an axis where that count differs (`set_apart_by_named`).
+Every other disagreement fails the check.
 """
 
 from __future__ import annotations
@@ -2171,12 +2174,38 @@ def v2_measure_named(part: Mapping[str, Any]) -> bool:
     )
 
 
-def measure_named_disagreements(
-    v1: Mapping[str, Any], v2: Mapping[str, Any]
-) -> list[dict[str, Any]]:
-    """Each part where v1's `measure_named_by_query` on the part's spec and v2's
-    `v2_measure_named` disagree, among the parts where either side offers another count of
-    the flow. A v1 part with no spec, and a part v2 does not answer, are not compared."""
+def set_apart_by_named(part: Mapping[str, Any]) -> bool:
+    """Whether a v1 part's `asked.measure` names, for each other count of the flow its spec
+    offers (each `alternative_measures` entry of axis `what`), the part's value on an axis
+    where that count's `measure_axis_values` differ: the values that set its measure apart.
+    "germany adaptation disbursements" names Disbursement, which sets it apart from
+    commitments. A part offering no other count is not."""
+    resolved = _object(_object(part.get("spec")).get("resolved"))
+    others = [m for m in _objects(resolved.get("alternative_measures")) if m.get("axis") == "what"]
+    named = {
+        (a.get("axis"), a.get("value"))
+        for a in _objects(_object(part.get("asked")).get("measure"))
+        if a.get("kind") == "named"
+    }
+    ours = _measure_values(resolved.get("measure_axis_values"))
+    return bool(others) and all(
+        any(
+            (axis, value) in named
+            for axis, value in ours.items()
+            if value is not None
+            and _measure_values(other.get("measure_axis_values")).get(axis) != value
+        )
+        for other in others
+    )
+
+
+def measure_named_check(v1: Mapping[str, Any], v2: Mapping[str, Any]) -> list[dict[str, Any]]:
+    """Each part where either side offers another count of the flow, with v1's
+    `measure_named_by_query` on the part's spec, v2's `v2_measure_named`, and the verdict:
+    `agree` where they are equal, `approved` where v2 alone says named and
+    `set_apart_by_named` holds on the v1 part, else `failing`. An approved part carries the
+    question's words for it (`variable_text`) and the values its request named. A v1 part
+    with no spec, and a part v2 does not answer, are not compared."""
     out = []
     v2_parts = v2.get("parts") or []
     for index, part in enumerate(v1.get("parts") or []):
@@ -2194,8 +2223,20 @@ def measure_named_disagreements(
         ):
             continue
         named, stated = measure_named_by_query(spec), v2_measure_named(theirs)
-        if named != stated:
-            out.append({"part": index, "v1": named, "v2": stated})
+        entry: dict[str, Any] = {"part": index, "v1": named, "v2": stated}
+        if named == stated:
+            entry["verdict"] = "agree"
+        elif stated and set_apart_by_named(part):
+            entry["verdict"] = "approved"
+            entry["words"] = part.get("variable_text")
+            entry["named"] = sorted(
+                f"{a.get('axis')}={a.get('value')}"
+                for a in _objects(_object(part.get("asked")).get("measure"))
+                if a.get("kind") == "named"
+            )
+        else:
+            entry["verdict"] = "failing"
+        out.append(entry)
     return out
 
 
@@ -2204,8 +2245,9 @@ def report(pairs: Mapping[str, Mapping[str, Any]], entries: Sequence[Entry]) -> 
     and of the register's rows (`row_counts` over the judged pairs); each unapproved,
     problem, not-evidenced or unreplayable case; each case's HTTP status on both routes
     (`http`, `None` for a route not posted); the resubmits by what route 4 does with
-    them (`resubmits`); and each judged pair's parts where v1 and v2 disagree on whether the
-    question's words named the measure (`measure_named`, `measure_named_disagreements`).
+    them (`resubmits`); and whether the request named each part's measure (`measure_named`:
+    the count of parts that agree, and the approved and failing parts by case, as
+    `measure_named_check` judges them).
 
     A pair where either side answers a problem is a `problem` only when both answer one with
     the same code, `approved` when v1 alone answers one and a row entry naming `code`
@@ -2223,7 +2265,7 @@ def report(pairs: Mapping[str, Mapping[str, Any]], entries: Sequence[Entry]) -> 
     http: dict[str, dict[str, Any]] = {}
     resubmits: dict[str, list[str]] = {"base": [], "blocked": []}
     judged_v1: list[Mapping[str, Any]] = []
-    measure_named: dict[str, list[dict[str, Any]]] = {}
+    measure_named: dict[str, Any] = {"agree": 0, "approved": {}, "failing": {}}
     for case_id, pair in pairs.items():
         if pair["status"] == "unreplayable":
             verdicts["unreplayable"] += 1
@@ -2273,8 +2315,11 @@ def report(pairs: Mapping[str, Mapping[str, Any]], entries: Sequence[Entry]) -> 
             continue
         judged = judge(pair["v1"], pair["v2"], entries, reasks=pair.get("reasks"))
         judged_v1.append(pair["v1"])
-        if disagreements := measure_named_disagreements(pair["v1"], pair["v2"]):
-            measure_named[case_id] = disagreements
+        for entry in measure_named_check(pair["v1"], pair["v2"]):
+            if entry["verdict"] == "agree":
+                measure_named["agree"] += 1
+            else:
+                measure_named[entry["verdict"]].setdefault(case_id, []).append(entry)
         by_entry.update(judged.entries)
         verdict = "unapproved" if refused else judged.verdict
         verdicts[verdict] += 1
@@ -2290,7 +2335,7 @@ def report(pairs: Mapping[str, Mapping[str, Any]], entries: Sequence[Entry]) -> 
         "resubmits": resubmits,
         "http": dict(sorted(http.items())),
         "cases": dict(sorted(cases.items())),
-        "measure_named": dict(sorted(measure_named.items())),
+        "measure_named": measure_named,
     }
 
 
@@ -2318,9 +2363,8 @@ def failures(
     result: Mapping[str, Any], *, allow_unreplayable: Collection[str], required: Sequence[str]
 ) -> list[str]:
     """Why a report fails the check: any unapproved pair, an unreplayable or not-evidenced
-    case outside `allow_unreplayable` (case ids), a pair whose v2 answer says the question's
-    words named a measure v1's rule says they did not, or the reverse, or a `required`
-    entry that approved no pair."""
+    case outside `allow_unreplayable` (case ids), a part whose measure `measure_named_check`
+    judges `failing`, or a `required` entry that approved no pair."""
     out: list[str] = []
     verdicts = result["verdicts"]
     if verdicts.get("unapproved"):
@@ -2333,8 +2377,8 @@ def failures(
         )
         if unallowed:
             out.append(f"{verdict.replace('_', '-')} and not allowed: {', '.join(unallowed)}")
-    if disagreeing := sorted(result.get("measure_named") or {}):
-        out.append(f"measure named differently on v2: {', '.join(disagreeing)}")
+    if failing := sorted((result.get("measure_named") or {}).get("failing") or {}):
+        out.append(f"measure named differently on v2: {', '.join(failing)}")
     by_entry = result["approved_by_entry"]
     for entry_id in required:
         if entry_id not in by_entry:

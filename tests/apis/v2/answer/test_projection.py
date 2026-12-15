@@ -603,53 +603,68 @@ def test_each_relation_is_capped_and_marks_the_cut(relation: str) -> None:
     assert recompute_identity(row.definition).spec_id == definition["spec_id"]
 
 
-def _axis_value(axis: str, ref: str) -> dict[str, Any]:
-    return {"axis": axis, "value": {"ref": ref, "label": ref}}
-
-
-def _slot_filter(axis: str, ref: str, provenance: str) -> dict[str, Any]:
-    return {
-        "binding_kind": "value",
-        "key": {"axis": "how", "label": axis, "property": {"label": axis, "ref": axis}},
-        "provenance": provenance,
-        "refs": [{"label": ref, "ref": ref}],
-    }
+_FLOW = {"populationType": "FinancialFlow", "measuredProperty": "amount"}
+_GROSS = _FLOW | {"financialFlowType": "Disbursement", "nettingBasis": "Gross"}
+_NET = _GROSS | {"nettingBasis": "Net"}
+_COMMITMENTS = {
+    "populationType": "FinancialObligation",
+    "measuredProperty": "amount",
+    "financialObligationType": "Commitment",
+}
 
 
 @pytest.mark.parametrize(
-    ("other_netting", "provenance", "role"),
+    ("ours", "named", "others", "role"),
     [
-        ("Net", "text_recognized", "asked"),
-        ("Net", "measure_elected", "assumed"),
-        ("Net", "binder", "assumed"),
-        ("Gross", "measure_elected", "asked"),
-        (None, "text_recognized", "asked"),
+        (_COMMITMENTS, {"populationType", "financialObligationType"}, [_GROSS], "asked"),
+        (_GROSS, {"financialFlowType", "nettingBasis"}, [_COMMITMENTS], "asked"),
+        (_GROSS, {"financialFlowType"}, [_COMMITMENTS], "asked"),
+        (_GROSS, {"financialFlowType"}, [_COMMITMENTS, _NET], "assumed"),
+        (_GROSS, set(), [_NET], "assumed"),
+        (_GROSS, {"nettingBasis"}, [_NET, _COMMITMENTS], "asked"),
+        (_GROSS, set(), [], "asked"),
     ],
-    ids=["words-name-gross", "elected", "binder", "axis-agrees", "no-alternative"],
+    ids=[
+        "climate-finance-commitments",
+        "climate-finance-gross-disbursements",
+        "adaptation-disbursements",
+        "disbursements-against-net",
+        "headline-elected",
+        "gross-against-net-and-commitments",
+        "no-other-count",
+    ],
 )
-def test_the_measure_is_asked_only_when_the_words_settle_it_against_every_other_count(
-    other_netting: str | None, provenance: str, role: str
+def test_the_measure_is_asked_only_when_named_values_set_it_apart_from_every_other_count(
+    ours: dict[str, str], named: set[str], others: list[dict[str, str]], role: str
 ) -> None:
-    """ "gross ODA" settles gross over the net count the part offers; a netting basis the
-    engine elected leaves the measure a value DFO chose, on its token and its name. An axis
-    both counts agree on does not matter, and a measure with no other count is asked."""
+    """ "climate finance commitments" names FinancialObligation and Commitment, which set it
+    apart from gross disbursements; "adaptation disbursements" names Disbursement, which
+    sets it apart from commitments but not from net disbursements. A measure whose every
+    value the engine elected is a value DFO chose, on its token and its name, and one with
+    no other count is asked."""
     _, response = _definite_wire()
-    ours = [_axis_value("measuredProperty", "amount"), _axis_value("nettingBasis", "Gross")]
-    others = []
-    if other_netting is not None:
-        others = [
-            {
-                "definition": _other_definition(response.parts[0].spec.spec_id),
-                "label": "net",
-                "axis": "what",
-                "measure_axis_values": [ours[0], _axis_value("nettingBasis", other_netting)],
-            }
-        ]
+    definition = _other_definition(response.parts[0].spec.spec_id)
+
+    def values(axes: dict[str, str]) -> list[dict[str, Any]]:
+        return [{"axis": a, "value": {"ref": v, "label": v}} for a, v in axes.items()]
+
+    alternatives = [
+        {"definition": definition, "label": f"count {i}", "axis": "what"}
+        | {"measure_axis_values": values(other)}
+        for i, other in enumerate(others)
+    ]
     wire = _with_resolved(
-        response, measure_axis_values=ours, alternative_measures=others
+        response, measure_axis_values=values(ours), alternative_measures=alternatives
     ).model_dump(mode="json", exclude_none=True)
-    resolved = wire["parts"][0]["spec"]["resolved"]
-    resolved["trace"]["slot_filters"] = [_slot_filter("nettingBasis", "Gross", provenance)]
+    measure = [
+        {"axis": a, "value": v, "kind": "named" if a in named else "elected"}
+        for a, v in ours.items()
+    ]
+    wire["parts"][0]["asked"] = {"measure": measure, "window": "all"} | {
+        "excluded_datasets": [],
+        "exclusions": [],
+        "warnings": [],
+    }
     answer = project(Resolution.model_validate(wire), context=CONTEXT)
     assert schema_errors(answer) == []
     (part,) = answer["parts"]
