@@ -29,13 +29,15 @@
   `410 version_expired` with the rebuild request before any URL is signed, and a page past the
   instance's open page reads (`runtime.PageReads`) `503 capacity_exhausted`. A file is signed
   under the name `{cv}.{extension}`, `.zip` for the bundle. An xlsx or bundle the version has
-  not stored answers `503 service_unavailable` with cause `file_pending` and the `Retry-After`
-  its live file job gives (`jobs.ready_in`). The route makes sure that job exists: when the
-  version has none, or its newest failed with action `retry`, it inserts one through the join
-  index and dispatches it. A file whose newest job failed with any other problem answers that
-  problem, such as `422 too_many_rows` for an xlsx of too many rows. A bundle of a version with
-  a source on the licence deny-list answers `403 licence_not_redistributable` first. It takes
-  `GET` alone, so a `POST` answers `405` with `Allow: GET`.
+  not stored is read from its newest file job, and the route writes nothing: publication and
+  the `recover` task own every file job (`dispatch.recover_jobs`). A live job answers `503
+  service_unavailable` with cause `file_pending` and the `Retry-After` the job gives
+  (`jobs.ready_in`). No job, or a failed one `recover` starts again (`jobs.recover_retries`),
+  answers the same with the `Retry-After` of the `recover` period (`dispatch.RECOVER_PERIOD`).
+  A file whose newest job failed for good answers that job's problem, such as `422
+  too_many_rows` for an xlsx of too many rows. A bundle of a version with a source on the
+  licence deny-list answers `403 licence_not_redistributable` first. It takes `GET` alone, so
+  a `POST` answers `405` with `Allow: GET`.
 
 Routes 6, 8 and 9 resolve the dataset id (`known.resolve_dataset`). Routes 10 and 11 read the
 version by its own row (`known.resolve_version`) and answer a withdrawn, replaced or expired
@@ -64,15 +66,8 @@ from fastapi import APIRouter, Depends, Query, Request, Response
 
 from dfo_apis.datasets.doors.computed.export_files import restricted_sources
 from dfo_apis.datasets.serving.builds.keeping import file_location
-from dfo_apis.datasets.serving.operations.dispatch import (
-    claim_and_dispatch_job,
-    dispatch_job_if_due,
-)
-from dfo_apis.datasets.serving.operations.jobs import (
-    FILE_KINDS,
-    insert_file_job,
-    ready_in,
-)
+from dfo_apis.datasets.serving.operations.dispatch import RECOVER_PERIOD
+from dfo_apis.datasets.serving.operations.jobs import FILE_KINDS, ready_in, recover_retries
 from dfo_apis.stores.artifacts.named import ObjectMissing
 from dfo_apis.stores.database import v2_versions
 from dfo_apis.stores.database.store import Transaction
@@ -471,31 +466,21 @@ def _check_licences(tx: Transaction, version: Version) -> None:
 
 
 def _unwritten(runtime: DatasetsRuntime, version: Version, file_format: FileFormat) -> ProblemError:
-    """The problem of a file `version` has not stored. A prepared file (`FILE_KINDS`) whose
-    newest job failed with a problem the caller cannot retry answers that problem. Otherwise
-    the file has a live job, this call's when there was none or the newest failed with action
-    `retry` (`jobs.insert_file_job`, then dispatched), and the answer is `503
-    service_unavailable` with cause `file_pending` and that job's wait (`jobs.ready_in`)."""
+    """The problem of a file `version` has not stored, read from the newest file job of a
+    prepared file (`FILE_KINDS`) and writing nothing. A live job answers `503
+    service_unavailable` with cause `file_pending` and its wait (`jobs.ready_in`). No job, or a
+    failed one the `recover` task starts again (`jobs.recover_retries`), answers the same with
+    the `recover` period, since `recover` inserts or restarts it. A job that failed for good
+    answers its problem."""
     if file_format not in FILE_KINDS:
         return _file_pending(version, file_format, FILE_PENDING_RETRY_AFTER_SECONDS)
     with runtime.store.transaction() as tx:
         newest = later_files(tx, version).get(file_format)
-        if newest is not None and newest.status == "failed":
-            if (newest.problem or {}).get("action") != "retry":
-                return stored_problem(newest.problem)
-            newest = None
-        if newest is None:
-            newest = insert_file_job(
-                tx, dataset=version.dataset_id, version_id=version.version_id, kind=file_format
-            )
-    if newest is None:
-        return _file_pending(version, file_format, FILE_PENDING_RETRY_AFTER_SECONDS)
-    live = claim_and_dispatch_job(
-        dispatch_job_if_due(newest, job_store=runtime.job_store, task_client=runtime.task_client),
-        job_store=runtime.job_store,
-        task_client=runtime.task_client,
-    )
-    return _file_pending(version, file_format, ready_in(live))
+    if newest is not None and newest.status in ("queued", "running"):
+        return _file_pending(version, file_format, ready_in(newest))
+    if newest is not None and newest.status == "failed" and not recover_retries(newest):
+        return stored_problem(newest.problem)
+    return _file_pending(version, file_format, int(RECOVER_PERIOD.total_seconds()))
 
 
 def _file_pending(version: Version, file_format: str, retry_after: int) -> ProblemError:

@@ -37,6 +37,9 @@ from dfo_apis.datasets.serving.builds.takedown import take_down
 from dfo_apis.datasets.serving.operations.dispatch import recover_jobs
 from dfo_apis.datasets.serving.operations.jobs import (
     FILE_KINDS,
+    INTERNAL_ERROR,
+    JOB_MAX_ATTEMPTS,
+    TOO_MANY_ROWS,
     Job,
     LiveJobStore,
     file_fingerprint,
@@ -424,22 +427,67 @@ def test_an_xlsx_keeps_a_label_with_a_line_break(store, jobs, objects, services,
     assert [row[column] for row in rows[1:]] == ["Ken\nya", "Ken\nya"]
 
 
-@pytest.mark.parametrize(
-    ("label", "code"),
-    [("Ken\x0bya", "excel_illegal_character"), ("K" * 40_000, "excel_limit")],
-)
-def test_an_xlsx_the_writer_refuses_fails_with_its_code(
-    store, jobs, objects, services, label, code
+def test_an_xlsx_drops_the_characters_a_workbook_cannot_hold(store, jobs, objects, services):
+    labels = {**LABELS, "country/KEN": "Ken\x0bya\x1f"}
+    dataset, version_id = _published(store, jobs, services, labels=labels)
+
+    final = _run_file(jobs, store, services, _file_jobs(dataset, version_id)["xlsx"][0])
+
+    assert final.status == "succeeded", final.problem
+    sheet = openpyxl.load_workbook(
+        objects.root / _version(store, version_id).files["xlsx"].object_name
+    )["data"]
+    rows = [[cell.value for cell in row] for row in sheet.iter_rows()]
+    column = rows[0].index("recipient_label")
+    assert [row[column] for row in rows[1:]] == ["Kenya", "Kenya"]
+
+
+def test_an_xlsx_with_a_cell_past_excel_s_limit_fails_with_excel_limit(
+    store, jobs, objects, services
 ):
-    dataset, version_id = _published(store, jobs, services, labels={**LABELS, "country/KEN": label})
+    labels = {**LABELS, "country/KEN": "K" * 40_000}
+    dataset, version_id = _published(store, jobs, services, labels=labels)
 
     final = _run_file(jobs, store, services, _file_jobs(dataset, version_id)["xlsx"][0])
 
     assert final.status == "failed"
     assert final.problem is not None
-    assert (final.problem["status"], final.problem["code"]) == (422, code)
+    assert (final.problem["status"], final.problem["code"]) == (422, "excel_limit")
     assert "xlsx" not in _version(store, version_id).files
     assert not [name for name in objects.names() if name.endswith(XLSX_FILE)]
+
+
+@pytest.mark.parametrize(
+    ("problem", "attempts", "restarted"),
+    [
+        pytest.param(INTERNAL_ERROR, 1, True, id="retry-under-the-cap"),
+        pytest.param(INTERNAL_ERROR, JOB_MAX_ATTEMPTS, False, id="retry-at-the-cap"),
+        pytest.param(TOO_MANY_ROWS, 1, False, id="fix"),
+    ],
+)
+def test_recover_restarts_a_failed_file_job_only_for_action_retry_under_the_cap(
+    store, jobs, services, problem, attempts, restarted
+):
+    dataset, version_id = _published(store, jobs, services)
+    job_id = _file_jobs(dataset, version_id)["xlsx"][0]
+    for attempt in range(1, attempts + 1):
+        job = jobs.get(job_id)
+        assert job is not None
+        if job.state == "failed":
+            _sql("UPDATE datasets.operation SET state = 'pending' WHERE id = %s", job_id)
+        claimed = jobs.claim(job_id, submission_count=job.submission_count)
+        assert claimed is not None and claimed.attempt_count == attempt
+        jobs.fail(job_id, attempt=attempt, problem=problem)
+    tasks = FakeTaskClient()
+
+    recovered = recover_jobs(job_store=jobs, task_client=tasks)
+
+    assert recovered.retried == int(restarted)
+    assert (job_id in dict(tasks.enqueued)) is restarted
+    after = jobs.get(job_id)
+    assert after is not None
+    assert after.status == ("queued" if restarted else "failed")
+    assert after.attempt_count == attempts
 
 
 def test_a_file_job_renders_under_the_ledger_charge(store, jobs, objects, services):

@@ -151,8 +151,9 @@ def run_recover(
     job_store: LiveJobStore | None = None,
 ) -> int:
     """Finish the keeps of v2 versions whose `hold` rows have waited `KEEP_RETRY_AFTER` with no
-    `kept_at` (`keeping.recover_keeps`), then recover the v2 jobs whose lease lapsed or whose
-    dispatch was lost (`dispatch.recover_jobs`), emit both counts on one line, then check both
+    `kept_at` (`keeping.recover_keeps`), then restart the failed file jobs that may run again,
+    insert the file jobs a live version lacks, and recover the v2 jobs whose lease lapsed or
+    whose dispatch was lost (`dispatch.recover_jobs`), emit both counts on one line, then check both
     buckets for objects under a withdrawn version (`takedown.reconcile_withdrawn` in check
     mode). Return how many keeps failed again, plus how many jobs were left undispatched, plus
     how many objects and failed listings the check found. v1 operations are left to the reads
@@ -177,6 +178,8 @@ def run_recover(
         dispatched_jobs=jobs.dispatched,
         failed_jobs=jobs.failed,
         undispatched_jobs=jobs.undispatched,
+        retried_file_jobs=jobs.retried,
+        inserted_file_jobs=jobs.inserted,
     )
     late = reconcile_withdrawn(
         store, {tier: artifact_store.named_objects(tier) for tier in Tier}, delete=False

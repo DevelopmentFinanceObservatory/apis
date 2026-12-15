@@ -33,6 +33,9 @@ goes to the worker queue. A `queued` job whose create was lost, or that has wait
 `QUEUED_REDISPATCH_AFTER` since its dispatch without a claim, is claimed for one caller
 (`LiveJobStore.claim_dispatch_retry`) and dispatched again. The `recover` maintenance task runs the
 same recovery over every v2 job due one (`recover_jobs`), so a job nobody reads is recovered too.
+It also owns the file jobs no publication left live: it restarts the newest failed job of a file
+when `jobs.recover_retries` allows, and inserts one for a file of a live version that has no
+file job, then dispatches both. No route writes a file job.
 """
 
 from __future__ import annotations
@@ -237,28 +240,46 @@ def dispatch_job_if_due(
     return marked if marked is not None else job
 
 
-# The most jobs one `recover_jobs` run recovers.
+# The most jobs one `recover_jobs` run recovers, and the most file jobs it restarts and inserts.
 RECOVER_JOBS_BATCH = 100
+
+# How often the `recover` maintenance task runs: dfo-infra's schedule for it, `*/5 * * * *`,
+# behind `datasets_recover_schedule_enabled`. Route 11 asks a caller to wait this long for a
+# file no live job prepares.
+RECOVER_PERIOD = timedelta(minutes=5)
 
 
 @dataclass(frozen=True)
 class RecoveredJobs:
-    """What a `recover_jobs` run did: jobs dispatched again, jobs the settle of a lapsed lease
-    failed (`LiveJobStore.settle_lapsed`), and jobs whose task create failed, left queued for the
-    next run."""
+    """What a `recover_jobs` run did: jobs dispatched, jobs the settle of a lapsed lease failed
+    (`LiveJobStore.settle_lapsed`), and jobs whose task create failed, left queued for the next
+    run. `retried` and `inserted` count the failed file jobs it restarted and the file jobs it
+    inserted, each also counted as dispatched or undispatched."""
 
     dispatched: int
     failed: int
     undispatched: int
+    retried: int = 0
+    inserted: int = 0
 
 
 def recover_jobs(
     *, job_store: LiveJobStore, task_client: TaskClient, limit: int = RECOVER_JOBS_BATCH
 ) -> RecoveredJobs:
-    """Recover up to `limit` v2 jobs due a recovery (`LiveJobStore.recoverable_jobs`) through
+    """Restart up to `limit` failed file jobs (`LiveJobStore.retry_failed_file_jobs`) and insert
+    up to `limit` missing ones (`LiveJobStore.insert_missing_file_jobs`), and dispatch each.
+    Then recover up to `limit` v2 jobs due a recovery (`LiveJobStore.recoverable_jobs`) through
     `claim_and_dispatch_job`, as a job read would. A job another caller recovered first counts in
     none of the totals."""
+    retried = job_store.retry_failed_file_jobs(limit=limit)
+    inserted = job_store.insert_missing_file_jobs(limit=limit)
     dispatched = failed = undispatched = 0
+    for job in (*retried, *inserted):
+        started = dispatch_job_if_due(job, job_store=job_store, task_client=task_client)
+        if started.dispatched_at is not None:
+            dispatched += 1
+        else:
+            undispatched += 1
     for job in job_store.recoverable_jobs(retry_after=_RECOVERY, limit=limit):
         recovered = claim_and_dispatch_job(job, job_store=job_store, task_client=task_client)
         if recovered is job:
@@ -269,12 +290,19 @@ def recover_jobs(
             dispatched += 1
         else:
             undispatched += 1
-    return RecoveredJobs(dispatched=dispatched, failed=failed, undispatched=undispatched)
+    return RecoveredJobs(
+        dispatched=dispatched,
+        failed=failed,
+        undispatched=undispatched,
+        retried=len(retried),
+        inserted=len(inserted),
+    )
 
 
 __all__ = [
     "ENQUEUE_RECOVERY_SECONDS",
     "RECOVER_JOBS_BATCH",
+    "RECOVER_PERIOD",
     "RecoveredJobs",
     "claim_and_dispatch",
     "claim_and_dispatch_job",
