@@ -28,14 +28,14 @@
   a `page_token` bound to the version. A recorded object the bucket no longer has answers
   `410 version_expired` with the rebuild request before any URL is signed, and a page past the
   instance's open page reads (`runtime.PageReads`) `503 capacity_exhausted`. A file is signed
-  under the name `{cv}.{extension}`, `.zip` for the bundle. An xlsx or bundle the version has not stored
-  answers `503 service_unavailable` with cause `file_pending` and the `Retry-After` its live
-  file job gives (`jobs.ready_in`). The route makes sure that job exists: when the version has
-  none, or its newest failed with action `retry`, it inserts one through the join index and
-  dispatches it. A file whose newest job failed with any other problem answers that problem,
-  such as `422 too_many_rows` for an xlsx of too many rows. A bundle of a version with a source
-  on the licence deny-list answers `403 licence_not_redistributable` first. It takes `GET`
-  alone, so a `POST` answers `405` with `Allow: GET`.
+  under the name `{cv}.{extension}`, `.zip` for the bundle. An xlsx or bundle the version has
+  not stored answers `503 service_unavailable` with cause `file_pending` and the `Retry-After`
+  its live file job gives (`jobs.ready_in`). The route makes sure that job exists: when the
+  version has none, or its newest failed with action `retry`, it inserts one through the join
+  index and dispatches it. A file whose newest job failed with any other problem answers that
+  problem, such as `422 too_many_rows` for an xlsx of too many rows. A bundle of a version with
+  a source on the licence deny-list answers `403 licence_not_redistributable` first. It takes
+  `GET` alone, so a `POST` answers `405` with `Allow: GET`.
 
 Routes 6, 8 and 9 resolve the dataset id (`known.resolve_dataset`). Routes 10 and 11 read the
 version by its own row (`known.resolve_version`) and answer a withdrawn, replaced or expired
