@@ -18,7 +18,7 @@ from dfo_apis.stores.database import v2_versions as v2
 from dfo_apis.stores.database.pool import ConnectionPool
 from dfo_apis.stores.database.store import LiveDatasetStore
 from dfo_apis.stores.specs import runtime as identity_runtime
-from dfo_apis.stores.specs.registry import store_v2_definition
+from dfo_apis.stores.specs.registry import V2Stored, store_v2_definition
 from dfo_apis.stores.specs.v2 import prepare_definition
 from tests.apis.stores.database.live_database import (
     SERVER_DSN,
@@ -260,9 +260,10 @@ def test_an_ops_id_maps_with_kind_ops_once_its_target_is_registered(
     )
     if registered:
         with store.transaction() as tx:
-            assert store_v2_definition(
+            stored = store_v2_definition(
                 tx, dataset_id=dataset_id, canonical=canonical, schema_version=SCHEMA_VERSION
             )
+        assert stored is V2Stored.NEW
     rehearsal = upkeep.read_rehearsal(*_rehearsal(tmp_path, source=_OPS, target=dataset_id))
 
     outcome = upkeep.load_id_map(store, rehearsal)

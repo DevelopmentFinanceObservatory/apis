@@ -38,7 +38,7 @@ from dfo_apis.stores.database.pool import ConnectionPool
 from dfo_apis.stores.database.store import LiveDatasetStore
 from dfo_apis.stores.database.v2_versions import RecordedFile, VersionSource
 from dfo_apis.stores.specs import runtime as identity_runtime
-from dfo_apis.stores.specs.registry import store_v2_definition
+from dfo_apis.stores.specs.registry import V2Stored, store_v2_definition
 from dfo_apis.stores.specs.v2 import prepare_definition
 from dfo_data_tools.datacommons.sdmx.client import SdmxClient
 from dfo_data_tools.indexes.series_coverage.coverage_types import Estimate
@@ -578,7 +578,10 @@ def _store_v2(store, definition: dict) -> str:
     """Register the version 2 `definition` as route 5 stores it and return its id."""
     dataset_id, canonical = prepare_definition(definition, rules=identity_runtime.enabled_rules())
     with store.transaction() as tx:
-        assert store_v2_definition(tx, dataset_id=dataset_id, canonical=canonical, schema_version=1)
+        stored = store_v2_definition(
+            tx, dataset_id=dataset_id, canonical=canonical, schema_version=1
+        )
+    assert stored is V2Stored.NEW
     return dataset_id
 
 
