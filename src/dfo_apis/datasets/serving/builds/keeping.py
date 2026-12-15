@@ -48,7 +48,9 @@ A kept version's files are read from the pinned bucket under the names `files` r
 `keep_in_place` keeps a version whose objects are in the pinned bucket already, under the
 names its `files` record, so no object is copied: in one transaction it writes the dataset row
 when absent, the version row with `kept_at` set and no `expires_at`, a `hold` row for each
-holder and, when given, the id map row from the old id. A rerun writes nothing. It refuses a
+holder, when given the id map row from the old id, and, with the version row, a `pending` file
+job for its xlsx and its bundle (`jobs.insert_file_jobs`), as a publication does, which the
+`recover` task dispatches. A rerun writes nothing. It refuses a
 withdrawn `cv_`, and a `cv_` whose row records other files or no `kept_at`, which `keep` keeps.
 `datasets-maintenance admin migrate-pins` keeps today's pins through it
 (`dfo_apis.maintenance.pin_migration`).
@@ -73,7 +75,7 @@ from pydantic import field_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 from dfo_apis.datasets.serving.builds.publication import VERSION_LIFETIME
-from dfo_apis.datasets.serving.operations.jobs import KEEP_RETRY_AFTER
+from dfo_apis.datasets.serving.operations.jobs import KEEP_RETRY_AFTER, insert_file_jobs
 from dfo_apis.stores.artifacts.named import (
     CopyDiffers,
     NamedCopies,
@@ -205,12 +207,13 @@ class Kept:
 
 @dataclass(frozen=True)
 class KeptInPlace:
-    """What one `keep_in_place` call wrote: the version row or not, how many `hold` rows, and
-    the id map row or not."""
+    """What one `keep_in_place` call wrote: the version row or not, how many `hold` rows, the
+    id map row or not, and how many file jobs."""
 
     written: bool
     placed: int
     mapped: bool
+    file_jobs: int = 0
 
 
 @dataclass(frozen=True)
@@ -290,9 +293,10 @@ def keep_in_place(
     """Keep `version`, whose objects are in the pinned bucket under the names its `files`
     record, for every one of `holders`, and write `mapping`, in one transaction. No object is
     copied or read. The dataset row is written when absent, and the version row as given with
-    `kept_at` the database clock and no `expires_at`, `released_at` or `delete_marked_at`. A
-    row of the same `cv_`, kept with the same files, takes the `hold` rows it lacks. Every
-    write inserts when absent, so a rerun writes nothing.
+    `kept_at` the database clock and no `expires_at`, `released_at` or `delete_marked_at`, with
+    a `pending` file job for each prepared file (`jobs.insert_file_jobs`). A row of the same
+    `cv_`, kept with the same files, takes the `hold` rows it lacks. Every write inserts when
+    absent, so a rerun writes nothing.
 
     Raises:
         ValueError: `holders` is empty, since a kept version with no hold would never expire.
@@ -310,6 +314,7 @@ def keep_in_place(
                 version.version_id, withdrawal.replaced_by, reason=withdrawal.reason
             )
         written = False
+        file_jobs = 0
         if row is None:
             identity_version = v2_versions.registered_identity_version(tx, version.dataset_id)
             if identity_version is None:
@@ -325,6 +330,10 @@ def keep_in_place(
                 delete_marked_at=None,
             )
             written = v2_versions.insert_version(tx, kept)
+            if written:
+                file_jobs = len(
+                    insert_file_jobs(tx, dataset=version.dataset_id, version_id=version.version_id)
+                )
             if not written:
                 row = v2_versions.lock_version(tx, version.version_id).row
         if not written and (row is None or row.kept_at is None or row.files != version.files):
@@ -342,7 +351,7 @@ def keep_in_place(
             and v2_versions.get_id_mapping(tx, mapping.old_id) != mapping
         ):
             raise MappingConflict(mapping)
-    return KeptInPlace(written=written, placed=placed, mapped=mapped)
+    return KeptInPlace(written=written, placed=placed, mapped=mapped, file_jobs=file_jobs)
 
 
 def release(store: DatasetStore, *, version_id: str, holder: Holder) -> bool:

@@ -194,6 +194,13 @@ BUILD_INTERRUPTED: Mapping[str, object] = {
     "action": "retry",
     "detail": f"The build stopped {JOB_MAX_ATTEMPTS} times before it finished.",
 }
+FILES_REPLACED: Mapping[str, object] = {
+    "status": 410,
+    "code": "version_expired",
+    "action": "stop",
+    "detail": "A build replaced the files this file was to be written from. The build's own "
+    "file job writes it.",
+}
 INTERNAL_ERROR: Mapping[str, object] = {
     "status": 500,
     "code": "internal_error",

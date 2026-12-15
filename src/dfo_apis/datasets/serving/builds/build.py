@@ -393,6 +393,7 @@ def build_and_publish(
         job=job,
         built=built,
         serving=ServingRelease(read_at=release_read_time(served), revision=served.source_revision),
+        copies=services.copies,
     )
 
 

@@ -39,8 +39,7 @@ _WRITTEN_FROM: Mapping[FileFormat, FileFormat] = {
 
 def can_make(files: Mapping[FileFormat, object], file_format: FileFormat) -> bool:
     """Whether a version that records `files` can make `file_format`: it records the file, or
-    the file it is written from. A version kept from a frame v1 pinned records the Parquet
-    alone, so it makes the Parquet alone. Route 10 lists a link for each format a version can
+    the file it is written from. Route 10 lists a link for each format a version can
     make, route 11 answers `404 not_found` for any other, and the `recover` task writes a file
     job for no other (`can_make_sql`)."""
     return file_format in files or _WRITTEN_FROM[file_format] in files
@@ -398,6 +397,23 @@ def refresh_expired_version(tx: Transaction, version: Version) -> bool:
     return row is not None
 
 
+def complete_unbuilt_version(tx: Transaction, version: Version) -> bool:
+    """Write the build `version` onto the row of the same `cv_` that no release built
+    (`release` `None`, a version `admin migrate-pins` kept): every column the build wrote
+    (`_BUILD_COLUMNS`) but `expires_at`. The row keeps its `kept_at`, `released_at`,
+    `cited_at`, `delete_marked_at`, `expires_at` and `hold` rows. Return whether it did. A row
+    with a release stays as it was. The caller replaces the version's sources with the same
+    build's (`record_version_sources`)."""
+    columns = _BUILD_COLUMNS.removesuffix(", expires_at")
+    values = _build_values(version)[:-1]
+    row = tx.fetch_one(
+        f"UPDATE datasets.v2_version SET ({columns}) = ROW({', '.join(['%s'] * len(values))}) "
+        "WHERE id = %s AND release IS NULL RETURNING id",
+        (*values, version.version_id),
+    )
+    return row is not None
+
+
 def record_file(
     tx: Transaction, *, version_id: str, file_format: FileFormat, file: RecordedFile
 ) -> bool:
@@ -654,17 +670,6 @@ def revoke_pinned_pairs(tx: Transaction, version_id: str, *, reason: str) -> lis
         PinnedPair(cast(str, row["subject_id"]), cast(str, row["content_version"]), version_id)
         for row in rows
     )
-
-
-def delete_artifact_location(tx: Transaction, *, tier: str, object_name: str) -> int:
-    """Delete the v1 `artifact_location` rows of `tier` that name `object_name`, the object a
-    takedown deleted, and return how many."""
-    rows = tx.fetch_all(
-        "DELETE FROM datasets.artifact_location WHERE tier = %s AND object_name = %s "
-        "RETURNING artifact_digest",
-        (tier, object_name),
-    )
-    return len(rows)
 
 
 def revoked_unwithdrawn(tx: Transaction) -> list[PinnedPair]:
