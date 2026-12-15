@@ -58,6 +58,16 @@ def purged_within(tx: Transaction, within: timedelta) -> list[str]:
     return [cast(str, row["version_id"]) for row in rows]
 
 
+def withdrawn_before(tx: Transaction, version_ids: Sequence[str], age: timedelta) -> list[str]:
+    """Those of `version_ids` withdrawn more than `age` ago on the database clock, by `cv_`."""
+    rows = tx.fetch_all(
+        "SELECT version_id FROM datasets.withdrawal WHERE version_id = ANY(%s::text[]) "
+        "AND withdrawn_at < clock_timestamp() - %s::interval ORDER BY version_id",
+        (list(version_ids), age),
+    )
+    return [cast(str, row["version_id"]) for row in rows]
+
+
 @dataclass(frozen=True)
 class WithdrawnInput:
     """A version with a row and no withdrawal whose `inputs` name a withdrawn version: the
@@ -115,5 +125,6 @@ __all__ = [
     "insert_purge",
     "purged_within",
     "unpurged",
+    "withdrawn_before",
     "withdrawn_inputs",
 ]

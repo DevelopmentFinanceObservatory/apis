@@ -837,6 +837,20 @@ def test_a_registered_name_with_no_tombstone_leaves_the_version_unpurged(
     assert [(line["event"], line["severity"], line["versions"]) for line in lines] == [
         ("datasets_withdrawals_unpurged", "WARNING", [_BASE])
     ]
+    assert lines[0]["overdue"] == []
+    assert _purges() == []
+
+    _sql(
+        "UPDATE datasets.withdrawal SET withdrawn_at = withdrawn_at - interval '25 hours' "
+        "WHERE version_id = %s",
+        _BASE,
+    )
+    failures, lines = recover(buckets)
+
+    assert failures == 1
+    assert [(line["event"], line["severity"], line["overdue"]) for line in lines] == [
+        ("datasets_withdrawals_unpurged", "ERROR", [_BASE])
+    ]
     assert _purges() == []
 
 
@@ -892,6 +906,7 @@ def test_a_takedown_killed_between_two_versions_is_completed_by_recover(
         [_DERIVED, _TWICE_DERIVED],
         [_BASE, _DERIVED],
     )
+    assert (lines[0]["stale_datasets"], lines[0]["revoked_pairs"]) == ([derived_dataset], [])
     assert [row[:3] for row in _withdrawals()] == [
         (_BASE, "ops", "licence withdrawn"),
         (_DERIVED, "recover", f"input {_BASE} is withdrawn"),
@@ -909,6 +924,39 @@ def test_a_takedown_killed_between_two_versions_is_completed_by_recover(
         (_TWICE_DERIVED, "recover", True),
     ]
     assert recover(buckets) == (0, [])
+
+
+def test_a_completion_that_raises_is_reported_and_the_checks_after_it_run(
+    store, jobs, buckets, recover, monkeypatch
+):
+    deps = build_deps(store)
+    base_dataset = register_definition(deps)
+    derived_dataset = register_definition(deps, window={"kind": "latest"})
+    _publish(store, jobs, buckets, base_dataset, _BASE)
+    _publish(store, jobs, buckets, derived_dataset, _DERIVED, inputs={"x": _BASE})
+    _copy_version(_TWICE_DERIVED, of=_DERIVED, inputs='{"y": "' + _DERIVED + '"}')
+    with store.transaction() as tx:
+        v2.insert_withdrawal(tx, version_id=_BASE, withdrawn_by="ops", reason="licence")
+    release = v2.release_unkept_holds
+
+    def fails_at_the_second(tx, version_id):
+        if version_id == _TWICE_DERIVED:
+            raise RuntimeError("connection lost")
+        return release(tx, version_id)
+
+    monkeypatch.setattr(v2, "release_unkept_holds", fails_at_the_second)
+
+    failures, lines = recover(buckets)
+
+    assert failures == 1
+    assert [(line["event"], line.get("severity")) for line in lines] == [
+        ("datasets_maintenance_failed", "ERROR"),
+        ("datasets_withdrawals_completed", "WARNING"),
+        ("datasets_withdrawals_unpurged", "WARNING"),
+    ]
+    assert lines[0]["step"] == "complete_withdrawals"
+    assert lines[1]["versions"] == [_DERIVED]
+    assert lines[2]["versions"] == [_BASE, _DERIVED]
 
 
 @pytest.mark.parametrize(
