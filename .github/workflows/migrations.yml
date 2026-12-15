@@ -2,8 +2,8 @@
 # container and only dataset_store/artifact_store or presentation_store
 # changes can affect their outcome. The paths filter keeps unrelated
 # packages (search, dfo_data_tools.datacommons.sdmx) from booting Postgres on every push/PR.
-# Runs on ready pull requests to dev, v2 and main and pushes to dev
-# and v2. Branch protection lets a PR merge without updating to dev's latest
+# Runs on ready pull requests to dev, v2, main and the stacked
+# feat/step-4-* branches, and on pushes to dev and v2. Branch protection lets a PR merge without updating to dev's latest
 # tip, and this workflow has no schedule, so the dev push run is its only
 # test of the merged tree. main only moves to a commit dev has already
 # tested, so a push there runs nothing.
@@ -43,6 +43,7 @@ on:
       - src/dfo_apis/presentation/store/**
       - tests/apis/presentation/store/**
       - .github/workflows/migrations.yml
+      - scripts/seed_landing_rows.py
       - pyproject.toml
       - uv.lock
       - packages/spec-kit/**
@@ -52,7 +53,7 @@ on:
       - packages/client-contract/**
       - packages/dfo-spec-kit-components/**
   pull_request:
-    branches: [dev, v2, main]
+    branches: [dev, v2, main, 'feat/step-4-*']
     # `edited` is here for one case the default types miss: when a stacked PR's
     # base is retargeted (GitHub does this automatically when the PR it was
     # stacked on merges and its branch is deleted), the only activity emitted is
@@ -89,6 +90,7 @@ on:
       - src/dfo_apis/presentation/store/**
       - tests/apis/presentation/store/**
       - .github/workflows/migrations.yml
+      - scripts/seed_landing_rows.py
       - pyproject.toml
       - uv.lock
       - packages/spec-kit/**
@@ -257,9 +259,19 @@ jobs:
                 )
                 FROM pg_tables
                 WHERE schemaname = 'datasets'
-                  AND tablename NOT IN ('dataset_store_schema_migrations', '_privilege_probe');")
+                  AND tablename NOT IN ('dataset_store_schema_migrations', '_privilege_probe', 'withdrawal');")
           echo "runtime role has SELECT/INSERT/UPDATE/DELETE on every granted table: $TABLE_DML"
           [ "$TABLE_DML" = "t" ] || [ -z "$TABLE_DML" ] || { echo "runtime role missing a DML privilege on a datasets table"; exit 1; }
+
+          # datasets.withdrawal keeps every row as written (1002): the runtime
+          # role inserts and reads it and may neither update nor delete.
+          WITHDRAWAL_PRIVS=$(psql -h localhost -U dataset_store_migrator -d datasets -t -A -v ON_ERROR_STOP=1 \
+            -c "SELECT has_table_privilege('runtime-placeholder@ci.dev', 'datasets.withdrawal', 'SELECT')
+                  AND has_table_privilege('runtime-placeholder@ci.dev', 'datasets.withdrawal', 'INSERT')
+                  AND NOT has_table_privilege('runtime-placeholder@ci.dev', 'datasets.withdrawal', 'UPDATE')
+                  AND NOT has_table_privilege('runtime-placeholder@ci.dev', 'datasets.withdrawal', 'DELETE');")
+          echo "runtime role reads and inserts withdrawals and cannot change them: $WITHDRAWAL_PRIVS"
+          [ "$WITHDRAWAL_PRIVS" = "t" ] || { echo "runtime role privileges on datasets.withdrawal differ from 1002"; exit 1; }
 
           SEQUENCE_PRIVS=$(psql -h localhost -U dataset_store_migrator -d datasets -t -A -v ON_ERROR_STOP=1 \
             -c "SELECT bool_and(
@@ -333,6 +345,282 @@ jobs:
         env:
           DFO_DATASET_STORE_LIVE_DSN: postgresql://dataset_store_migrator:ci-throwaway@localhost:5432/datasets
         run: uv run pytest -q tests/apis/stores/database/test_answer_memo_live.py tests/apis/search/test_durable_memo_live.py tests/apis/stores/database/test_live.py tests/apis/stores/database/test_warning_formats_live.py tests/apis/maintenance/test_warning_backfill_live.py tests/apis/datasets/test_normalise_recipes_live.py tests/apis/datasets/serving/operations/test_move_facts_sweep_live.py tests/apis/stores/database/test_v2_versions_live.py tests/apis/datasets/serving/operations/test_jobs_live.py tests/apis/datasets/serving/builds/test_build_live.py tests/apis/datasets/serving/builds/test_build_crash_live.py tests/apis/v2/test_versions_live.py
+
+  landing:
+    # Proves a pull request lands over its base and rolls back to it. One
+    # database takes the base tree's migrations, then the head tree's, then
+    # one row in every table the head added and, where the head has v2 jobs,
+    # a queued and a running job of every kind (scripts/seed_landing_rows.py,
+    # which fails when it misses one). The base tree's `migrate
+    # verify-rollback` must refuse exactly when a precondition requires it,
+    # accept once the jobs are drained, and its v1 operation live tests must
+    # pass against the result. Each pull request proves its own base and head
+    # pair, so a stack of them holds pair by pair.
+    if: >-
+      github.event_name == 'pull_request' &&
+      github.event.pull_request.draft != true &&
+      github.event.pull_request.state == 'open'
+    runs-on: ubuntu-latest
+    services:
+      postgres:
+        # The same pinned postgres:18 index digest as the migrations job.
+        image: postgres:18@sha256:64c8b0d31e4ab6ea665e8426ea406a94bf52de3c05b3a4a8bf713704eefa9328
+        env:
+          POSTGRES_USER: dataset_store_migrator
+          POSTGRES_PASSWORD: ci-throwaway
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd="pg_isready -U dataset_store_migrator"
+          --health-interval=5s --health-timeout=5s --health-retries=10
+    env:
+      DATASET_STORE_HOST: localhost
+      DATASET_STORE_PORT: "5432"
+      DATASET_STORE_DATABASE: datasets
+      DATASET_STORE_MIGRATOR_DB_USER: dataset_store_migrator
+      DATASET_STORE_MIGRATOR_DB_PASSWORD: ci-throwaway
+      DATASET_STORE_RUNTIME_DB_USER: runtime-placeholder@ci.dev
+      DATASET_STORE_WORKER_DB_USER: worker-placeholder@ci.dev
+      PGPASSWORD: ci-throwaway
+    steps:
+      - name: Check out the head
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          path: head
+          persist-credentials: false
+
+      - name: Check out the base
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ github.event.pull_request.base.sha }}
+          path: base
+          persist-credentials: false
+
+      - name: Install uv
+        uses: astral-sh/setup-uv@2a39bcff78b189a5800d31cfcf0205c7a3e8381e # v10.4.1
+        with:
+          version: "0.13.13"
+          enable-cache: true
+          cache-dependency-glob: |
+            head/uv.lock
+            base/uv.lock
+
+      - name: Install the base's and the head's dependencies
+        run: |
+          for tree in base head; do
+            (cd "$tree" && uv sync --frozen --no-default-groups --group test --extra datasets --extra engine --extra eval)
+          done
+
+      # The same database and placeholder roles the migrations job creates.
+      - name: Create the datasets database and placeholder roles
+        run: |
+          psql -h localhost -U dataset_store_migrator -d postgres -v ON_ERROR_STOP=1 -c \
+            "CREATE DATABASE datasets;"
+          psql -h localhost -U dataset_store_migrator -d postgres -v ON_ERROR_STOP=1 -c \
+            "CREATE ROLE \"runtime-placeholder@ci.dev\" LOGIN;"
+          psql -h localhost -U dataset_store_migrator -d postgres -v ON_ERROR_STOP=1 -c \
+            "CREATE ROLE \"worker-placeholder@ci.dev\" LOGIN;"
+          psql -h localhost -U dataset_store_migrator -d postgres -v ON_ERROR_STOP=1 -c \
+            "CREATE ROLE reference_gate_reader NOLOGIN;"
+
+      - name: Migrate with the base
+        working-directory: base
+        run: uv run python -m dfo_apis.stores.database.migrate up
+
+      - name: Record the base's tables
+        working-directory: head
+        run: uv run python scripts/seed_landing_rows.py tables > "$RUNNER_TEMP/base_tables.txt"
+
+      - name: Migrate with the head
+        working-directory: head
+        run: uv run python -m dfo_apis.stores.database.migrate up
+
+      - name: Seed the head's tables and job kinds
+        working-directory: head
+        run: uv run python scripts/seed_landing_rows.py seed --base-tables "$RUNNER_TEMP/base_tables.txt"
+
+      # An approval may carry a precondition the base checks before it runs
+      # beside a migration it lacks. A base that accepts the rollback while v2
+      # jobs are live must tolerate them, so its v1 operation live tests run
+      # against the undrained database. A base that refuses must refuse by a
+      # precondition; any other refusal fails.
+      - name: Verify rollback with the base while v2 jobs are live
+        env:
+          DFO_DATASET_STORE_LIVE_DSN: postgresql://dataset_store_migrator:ci-throwaway@localhost:5432/datasets
+        run: |
+          LIVE=$(cd head && uv run python scripts/seed_landing_rows.py live-jobs)
+          echo "live v2 jobs: $LIVE"
+          if (cd base && uv run python -m dfo_apis.stores.database.migrate verify-rollback) 2> verify_stderr.txt; then
+            cat verify_stderr.txt
+            if [ "$LIVE" -gt 0 ]; then
+              (cd base && uv run pytest -q tests/apis/datasets/serving/operations/test_move_facts_sweep_live.py \
+                && uv run pytest -q tests/apis/stores/database/test_live.py -k operation) \
+                || { echo "the base accepted a rollback beside live v2 jobs it cannot tolerate"; exit 1; }
+            fi
+          else
+            cat verify_stderr.txt
+            grep -q "refused: $LIVE row(s) match its precondition" verify_stderr.txt \
+              || { echo "the base refused for a reason other than a precondition on the live v2 jobs"; exit 1; }
+          fi
+
+      - name: Drain the seeded v2 jobs
+        working-directory: head
+        run: |
+          uv run python scripts/seed_landing_rows.py drain
+          LIVE=$(uv run python scripts/seed_landing_rows.py live-jobs)
+          [ "$LIVE" = "0" ] || { echo "$LIVE v2 jobs still live after the drain"; exit 1; }
+
+      - name: Verify rollback with the base
+        working-directory: base
+        run: uv run python -m dfo_apis.stores.database.migrate verify-rollback
+
+      # Each live test clones the seeded database, so the base's v1 statements
+      # run beside the head's rows.
+      - name: Run the base's v1 operation live tests against the seeded database
+        working-directory: base
+        env:
+          DFO_DATASET_STORE_LIVE_DSN: postgresql://dataset_store_migrator:ci-throwaway@localhost:5432/datasets
+        run: |
+          uv run pytest -q tests/apis/datasets/serving/operations/test_move_facts_sweep_live.py
+          uv run pytest -q tests/apis/stores/database/test_live.py -k operation
+
+  landing:
+    # Proves a pull request lands over its base and rolls back to it. One
+    # database takes the base tree's migrations, then the head tree's, then
+    # one row in every table the head added and, where the head has v2 jobs,
+    # a queued and a running job of every kind (scripts/seed_landing_rows.py,
+    # which fails when it misses one). The base tree's `migrate
+    # verify-rollback` must refuse exactly when a precondition requires it,
+    # accept once the jobs are drained, and its v1 operation live tests must
+    # pass against the result. Each pull request proves its own base and head
+    # pair, so a stack of them holds pair by pair.
+    if: >-
+      github.event_name == 'pull_request' &&
+      github.event.pull_request.draft != true &&
+      github.event.pull_request.state == 'open'
+    runs-on: ubuntu-latest
+    services:
+      postgres:
+        # The same pinned postgres:18 index digest as the migrations job.
+        image: postgres:18@sha256:64c8b0d31e4ab6ea665e8426ea406a94bf52de3c05b3a4a8bf713704eefa9328
+        env:
+          POSTGRES_USER: dataset_store_migrator
+          POSTGRES_PASSWORD: ci-throwaway
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd="pg_isready -U dataset_store_migrator"
+          --health-interval=5s --health-timeout=5s --health-retries=10
+    env:
+      DATASET_STORE_HOST: localhost
+      DATASET_STORE_PORT: "5432"
+      DATASET_STORE_DATABASE: datasets
+      DATASET_STORE_MIGRATOR_DB_USER: dataset_store_migrator
+      DATASET_STORE_MIGRATOR_DB_PASSWORD: ci-throwaway
+      DATASET_STORE_RUNTIME_DB_USER: runtime-placeholder@ci.dev
+      DATASET_STORE_WORKER_DB_USER: worker-placeholder@ci.dev
+      PGPASSWORD: ci-throwaway
+    steps:
+      - name: Check out the head
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          path: head
+          persist-credentials: false
+
+      - name: Check out the base
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ github.event.pull_request.base.sha }}
+          path: base
+          persist-credentials: false
+
+      - name: Install uv
+        uses: astral-sh/setup-uv@2a39bcff78b189a5800d31cfcf0205c7a3e8381e # v10.4.1
+        with:
+          version: "0.13.13"
+          enable-cache: true
+          cache-dependency-glob: |
+            head/uv.lock
+            base/uv.lock
+
+      - name: Install the base's and the head's dependencies
+        run: |
+          for tree in base head; do
+            (cd "$tree" && uv sync --frozen --no-default-groups --group test --extra datasets --extra engine --extra eval)
+          done
+
+      # The same database and placeholder roles the migrations job creates.
+      - name: Create the datasets database and placeholder roles
+        run: |
+          psql -h localhost -U dataset_store_migrator -d postgres -v ON_ERROR_STOP=1 -c \
+            "CREATE DATABASE datasets;"
+          psql -h localhost -U dataset_store_migrator -d postgres -v ON_ERROR_STOP=1 -c \
+            "CREATE ROLE \"runtime-placeholder@ci.dev\" LOGIN;"
+          psql -h localhost -U dataset_store_migrator -d postgres -v ON_ERROR_STOP=1 -c \
+            "CREATE ROLE \"worker-placeholder@ci.dev\" LOGIN;"
+          psql -h localhost -U dataset_store_migrator -d postgres -v ON_ERROR_STOP=1 -c \
+            "CREATE ROLE reference_gate_reader NOLOGIN;"
+
+      - name: Migrate with the base
+        working-directory: base
+        run: uv run python -m dfo_apis.stores.database.migrate up
+
+      - name: Record the base's tables
+        working-directory: head
+        run: uv run python scripts/seed_landing_rows.py tables > "$RUNNER_TEMP/base_tables.txt"
+
+      - name: Migrate with the head
+        working-directory: head
+        run: uv run python -m dfo_apis.stores.database.migrate up
+
+      - name: Seed the head's tables and job kinds
+        working-directory: head
+        run: uv run python scripts/seed_landing_rows.py seed --base-tables "$RUNNER_TEMP/base_tables.txt"
+
+      # An approval may carry a precondition the base checks before it runs
+      # beside a migration it lacks. A base that accepts the rollback while v2
+      # jobs are live must tolerate them, so its v1 operation live tests run
+      # against the undrained database. A base that refuses must refuse by a
+      # precondition; any other refusal fails.
+      - name: Verify rollback with the base while v2 jobs are live
+        env:
+          DFO_DATASET_STORE_LIVE_DSN: postgresql://dataset_store_migrator:ci-throwaway@localhost:5432/datasets
+        run: |
+          LIVE=$(cd head && uv run python scripts/seed_landing_rows.py live-jobs)
+          echo "live v2 jobs: $LIVE"
+          if (cd base && uv run python -m dfo_apis.stores.database.migrate verify-rollback) 2> verify_stderr.txt; then
+            cat verify_stderr.txt
+            if [ "$LIVE" -gt 0 ]; then
+              (cd base && uv run pytest -q tests/apis/datasets/serving/operations/test_move_facts_sweep_live.py \
+                && uv run pytest -q tests/apis/stores/database/test_live.py -k operation) \
+                || { echo "the base accepted a rollback beside live v2 jobs it cannot tolerate"; exit 1; }
+            fi
+          else
+            cat verify_stderr.txt
+            grep -q "refused: $LIVE row(s) match its precondition" verify_stderr.txt \
+              || { echo "the base refused for a reason other than a precondition on the live v2 jobs"; exit 1; }
+          fi
+
+      - name: Drain the seeded v2 jobs
+        working-directory: head
+        run: |
+          uv run python scripts/seed_landing_rows.py drain
+          LIVE=$(uv run python scripts/seed_landing_rows.py live-jobs)
+          [ "$LIVE" = "0" ] || { echo "$LIVE v2 jobs still live after the drain"; exit 1; }
+
+      - name: Verify rollback with the base
+        working-directory: base
+        run: uv run python -m dfo_apis.stores.database.migrate verify-rollback
+
+      # Each live test clones the seeded database, so the base's v1 statements
+      # run beside the head's rows.
+      - name: Run the base's v1 operation live tests against the seeded database
+        working-directory: base
+        env:
+          DFO_DATASET_STORE_LIVE_DSN: postgresql://dataset_store_migrator:ci-throwaway@localhost:5432/datasets
+        run: |
+          uv run pytest -q tests/apis/datasets/serving/operations/test_move_facts_sweep_live.py
+          uv run pytest -q tests/apis/stores/database/test_live.py -k operation
 
   presentation-migrations:
     # Proves presentation_store's own migrations apply forward against an
