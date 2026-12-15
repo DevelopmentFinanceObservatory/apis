@@ -123,6 +123,26 @@ def _seed_versions(tx: Transaction) -> None:
         tx,
         v2.IdMapping(old_id="spec_" + "1" * 32, new_id=_DATASET, kind="spec_v1", support="single"),
     )
+    tx.execute(
+        "INSERT INTO datasets.pinned_version_map "
+        "(old_dataset, old_version, dataset_id, new_version, support) "
+        "VALUES (%s, 'cv_seed', %s, %s, 'rows_equal')",
+        ("spec_" + "1" * 32, _DATASET, _VERSION),
+    )
+    tx.execute(
+        "INSERT INTO datasets.withdrawal_purge "
+        "(version_id, withdrawn_at, writer_deadline, listed_at, verified_by, verified_at) "
+        "SELECT version_id, withdrawn_at, interval '1 minute', withdrawn_at + interval '1 minute', "
+        "'landing', withdrawn_at + interval '1 minute' FROM datasets.withdrawal "
+        "WHERE version_id = %s",
+        (_REPLACEMENT,),
+    )
+    tx.execute(
+        "INSERT INTO datasets.ops_proof "
+        "(normal_form_hash, dataset_id, release, out_digest, input_versions) "
+        "VALUES (%s, %s, 'rel-landing', %s, %s)",
+        ("rnf_" + "5eed" * 8, _DATASET, "out_" + "5eed" * 8, f'{{"a": "{_VERSION}"}}'),
+    )
 
 
 def _seed_jobs(store: LiveDatasetStore, jobs: ModuleType) -> None:
