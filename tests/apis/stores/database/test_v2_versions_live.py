@@ -5,6 +5,7 @@ import os
 import threading
 import time
 from collections.abc import Iterator
+from dataclasses import replace
 from datetime import UTC, datetime, timedelta
 
 import pg8000.exceptions
@@ -15,6 +16,7 @@ from dfo_apis.datasets.serving.builds.staleness import (
     StaleReason,
     dataset_stale_reason,
 )
+from dfo_apis.stores.database import pinned_map
 from dfo_apis.stores.database import v2_versions as v2
 from dfo_apis.stores.database.pool import ConnectionPool
 from dfo_apis.stores.database.store import LiveDatasetStore, Transaction
@@ -406,11 +408,37 @@ def test_version_sources_and_id_map(store):
     assert (inserted, repeated, found) == (True, False, mapping)
 
 
-def test_id_map_refuses_a_kind_its_ids_do_not_fit(store):
+def test_id_map_refuses_a_version_id(store):
     with pytest.raises(pg8000.exceptions.DatabaseError), store.transaction() as tx:
         v2.insert_id_mapping(
-            tx, v2.IdMapping(old_id=_cv(1), new_id=_DATASET, kind="pinned_cv", support="single")
+            tx, v2.IdMapping(old_id=_cv(1), new_id=_cv(2), kind="spec_v1", support="single")
         )
+
+
+def test_the_pinned_map_resolves_an_old_cv_only_with_its_dataset(store):
+    """Two v1 datasets share an old `cv_` and map to two v2 datasets: each pair keeps its own
+    row, a path under either old dataset or its v2 dataset finds its own, and another dataset
+    finds none."""
+    old_a, old_b, old_cv = "spec_" + "a" * 32, "spec_" + "b" * 32, "cv_old"
+    to_a = pinned_map.PinnedMapping(old_a, old_cv, _DATASET, _cv(1), "rows_equal")
+    to_b = pinned_map.PinnedMapping(old_b, old_cv, _OTHER, _cv(2), "rows_equal")
+    with store.transaction() as tx:
+        written = [pinned_map.insert_pinned_mapping(tx, m) for m in (to_a, to_b)]
+        again = pinned_map.insert_pinned_mapping(tx, replace(to_a, new_version=_cv(3)))
+        found = {
+            path: pinned_map.pinned_version_under(tx, path, old_cv)
+            for path in (old_a, old_b, _DATASET, _OTHER, "spec_" + "9" * 32)
+        }
+        pair = pinned_map.get_pinned_mapping(tx, old_b, old_cv)
+
+    assert (written, again, pair) == ([True, True], False, to_b)
+    assert found == {
+        old_a: to_a,
+        old_b: to_b,
+        _DATASET: to_a,
+        _OTHER: to_b,
+        "spec_" + "9" * 32: None,
+    }
 
 
 @pytest.mark.parametrize(

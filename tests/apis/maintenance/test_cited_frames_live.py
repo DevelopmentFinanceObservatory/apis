@@ -16,13 +16,17 @@ import pyarrow.parquet as pq
 import pytest
 from dfo_frame_grammar import frame_sha256
 
+from dfo_apis.datasets.serving.builds import frame_record
 from dfo_apis.maintenance import cited_frames
 from dfo_apis.maintenance.cited_frames import (
     CitedFrameBackfill,
+    InventoryUnreadable,
     Outcome,
     backfill_cited_frames,
 )
+from dfo_apis.stores.database import pinned_map
 from dfo_apis.stores.database import v2_versions as v2
+from dfo_apis.stores.database.errors import DatasetStoreConnectionError
 from dfo_apis.stores.database.pool import ConnectionPool
 from dfo_apis.stores.database.store import LiveDatasetStore
 from dfo_apis.stores.dataset_records.snapshot import NO_FACTS, LiveSnapshotReader
@@ -31,6 +35,7 @@ from tests.apis.datasets.serving.builds._support import DirectoryCopies, Directo
 from tests.apis.maintenance.test_pin_migration_live import (
     _COMPONENT,
     _OLD,
+    _OLD_B,
     _PRINCIPAL,
     _migrate,
     _other_dataset,
@@ -83,6 +88,7 @@ def _backfill(
     ai: DirectoryObjects,
     *,
     gone: Collection[str] = (),
+    inventory: Collection[tuple[str, str]] = (),
     dry_run: bool = False,
 ) -> CitedFrameBackfill:
     return backfill_cited_frames(
@@ -93,6 +99,7 @@ def _backfill(
         ai_frames=ai,
         copies=DirectoryCopies(rig.files.objects, rig.files.pinned.root),
         missing_components=lambda ids: [i for i in ids if i in gone],
+        inventory=inventory,
         dry_run=dry_run,
     )
 
@@ -119,7 +126,7 @@ def test_a_cited_frame_apis_lost_becomes_a_kept_version_from_ais_copy(store, tmp
     with store.transaction() as tx:
         version = v2.get_version(tx, kept)
         holds = v2.live_holds(tx, kept)
-        mapping = v2.get_id_mapping(tx, old)
+        mapping = pinned_map.get_pinned_mapping(tx, _OLD, old)
     assert version is not None and version.dataset_id == target
     assert version.kept_at is not None and version.expires_at is None
     assert {f: r.object_name for f, r in version.files.items()} == {
@@ -138,7 +145,7 @@ def test_a_cited_frame_apis_lost_becomes_a_kept_version_from_ais_copy(store, tmp
         ("component", _COMPONENT),
         ("pin", _PRINCIPAL),
     }
-    assert mapping == v2.IdMapping(old_id=old, new_id=kept, kind="pinned_cv", support="rows_equal")
+    assert mapping == pinned_map.PinnedMapping(_OLD, old, target, kept, "rows_equal")
     assert _files(ai.root) == ai_before
 
     redirect = rig.client.get(f"/v2/datasets/{_OLD}/versions/{old}")
@@ -220,7 +227,7 @@ def test_a_run_stopped_after_its_write_is_finished_by_the_next(store, tmp_path: 
     placed = _files(rig.files.pinned.root)
     # The rows go, the object stays: the state a run killed between its write and its keep
     # leaves.
-    _sql("DELETE FROM datasets.id_map WHERE old_id = %s", old)
+    _sql("DELETE FROM datasets.pinned_version_map WHERE old_version = %s", old)
     _sql("DELETE FROM datasets.hold WHERE version_id = %s", kept)
     _sql("DELETE FROM datasets.v2_version WHERE id = %s", kept)
 
@@ -261,3 +268,73 @@ def test_a_frame_whose_backfill_raises_is_counted_as_an_error_and_the_run_goes_o
     ]
     with store.transaction() as tx:
         assert v2.get_version(tx, kept) is not None
+
+
+def test_a_second_dataset_with_the_same_rows_is_unresolved_until_its_own_version_is_kept(
+    store, tmp_path: Path
+):
+    """`_OLD`'s pin is kept, and `_OLD_B` pins the same rows under another dataset with the same
+    holders: its pair is not kept by `_OLD`'s version, so it stays unresolved."""
+    rig = _rig(store, tmp_path)
+    old, _ = _pin(store, rig, target=_other_dataset(rig))
+    _migrate(store, rig)
+    _pin(store, rig, target=rig.dataset, subject=_OLD_B)
+
+    backfill = _backfill(store, rig, DirectoryObjects(tmp_path / "empty-ai"))
+
+    assert _counts(backfill) == {"already_kept": 1, "pinned_in_apis": 1}
+    assert backfill.unresolved == 1
+    assert [(s.subject_id, s.content_version, s.outcome) for s in backfill.skipped] == [
+        (_OLD_B, old, Outcome.PINNED_IN_APIS)
+    ]
+
+    _migrate(store, rig)
+    assert _counts(_backfill(store, rig, DirectoryObjects(tmp_path / "empty-ai"))) == {
+        "already_kept": 2
+    }
+
+
+def test_the_inventory_fails_on_a_referenced_pair_no_pin_reaches(store, tmp_path: Path):
+    rig = _rig(store, tmp_path)
+    old, _ = _pin(store, rig, target=_other_dataset(rig))
+    _migrate(store, rig)
+    ((built,),) = _sql("SELECT id FROM datasets.v2_version WHERE dataset_id = %s", rig.dataset)
+    unpinned = ("spec_" + "4" * 32, "cv_" + "4" * 32)
+    inventory = [
+        (_OLD, old),
+        (rig.dataset, built),
+        ("ops_" + "5" * 32, "ocv_" + "5" * 32),
+        unpinned,
+    ]
+
+    backfill = _backfill(store, rig, DirectoryObjects(tmp_path / "empty-ai"), inventory=inventory)
+
+    assert _counts(backfill) == {
+        "already_kept": 1,
+        "v2_version": 1,
+        "derived_frame": 1,
+        "unreached": 1,
+    }
+    assert backfill.unresolved == 1
+    assert [(s.subject_id, s.content_version, s.outcome) for s in backfill.skipped] == [
+        (*unpinned, Outcome.UNREACHED)
+    ]
+
+
+def test_an_inventory_pair_whose_keyed_read_fails_stops_the_run_naming_it(
+    store, tmp_path: Path, monkeypatch
+):
+    for setting in ("DFO_V2_KEEPING", "DFO_V2_MOUNT_DATASETS"):
+        monkeypatch.delenv(setting, raising=False)
+    rig = _rig(store, tmp_path)
+    pair = ("spec_" + "4" * 32, "cv_" + "4" * 32)
+
+    def failing(*_args, **_kwargs):
+        raise DatasetStoreConnectionError("connection lost")
+
+    monkeypatch.setattr(frame_record, "read_v2_frame", failing)
+
+    with pytest.raises(InventoryUnreadable) as refused:
+        _backfill(store, rig, DirectoryObjects(tmp_path / "empty-ai"), inventory=[pair])
+
+    assert (refused.value.spec_id, refused.value.content_version) == pair

@@ -19,8 +19,10 @@ identity version 2 id is never an old id, so its lookup reads no map row.
 
 A version is addressed by its row, since a cited version URL must keep answering
 (`resolve_version`). A row under the path's dataset id is served there, moved dataset or not.
-Without one, a `cv_` the map has as `pinned_cv` answers `308` to the kept version under that
-version's dataset (`Relocated`), and a version of a moved dataset with no mapping
+Without one, an old `cv_` the pinned map (`datasets.pinned_version_map`) maps under the path's
+dataset, as the v1 pair's dataset or as the dataset it moved to, answers `308` to the kept
+version under that version's dataset (`Relocated`). Two v1 datasets with the same rows share
+an old `cv_`, and each path follows its own pair. A version of a moved dataset with no mapping
 answers `404 not_found` with `next` naming the dataset it moved to. An `ocv_` under a
 mapped `ops_` answers `308` to that dataset alone, since no version succeeds it
 (`moved_derived_version`). `install_moved_handler` answers `DatasetMoved` and `Relocated` on
@@ -35,7 +37,7 @@ from dataclasses import dataclass
 from dfo_spec_kit.identity import IdentityError
 from fastapi import FastAPI, Request, Response
 
-from dfo_apis.stores.database import definition_rows, v2_versions
+from dfo_apis.stores.database import definition_rows, pinned_map, v2_versions
 from dfo_apis.stores.database.definition_rows import DefinitionRow
 from dfo_apis.stores.database.store import Transaction
 from dfo_apis.stores.database.v2_versions import Version
@@ -169,16 +171,17 @@ def resolve_version(tx: Transaction, *, dataset_id: str, version_id: str) -> Ver
     """The available version `version_id` of `dataset_id`, read by its row first.
 
     Raises:
-        Relocated: the version has no row under `dataset_id` and the id map has it as
-            `pinned_cv`. The path names the kept version under its dataset.
+        Relocated: the version has no row under `dataset_id` and the pinned map maps it
+            under `dataset_id` (`pinned_map.pinned_version_under`). The path names the kept
+            version under its dataset.
         ProblemError: `410` for a withdrawn, replaced or expired version, `404 not_found` with
             `next` naming the moved-to dataset when the id map has `dataset_id` and not the
             version, and `404 not_found` for any other id with no row of this dataset.
     """
     version = v2_versions.get_version(tx, version_id)
     if version is None or version.dataset_id != dataset_id:
-        mapping = v2_versions.get_id_mapping(tx, version_id)
-        kept = None if mapping is None else v2_versions.get_version(tx, mapping.new_id)
+        mapping = pinned_map.pinned_version_under(tx, dataset_id, version_id)
+        kept = None if mapping is None else v2_versions.get_version(tx, mapping.new_version)
         if kept is not None:
             raise Relocated(
                 f"/v2/datasets/{dataset_id}/versions/{version_id}",

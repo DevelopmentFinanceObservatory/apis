@@ -11,8 +11,8 @@ in this order:
    (`known.resolve_dataset`): an old id the id map has is replaced by its identity version 2
    id, an `ops_` id the map does not have answers `404 not_found`, an unknown id `404
    dataset_unknown` and a quarantined one `409 identity_quarantined`. The version of a fixed
-   input must have a row of that dataset. A `cv_` the id map has as `pinned_cv` is replaced by
-   the kept version and its dataset. Any other answers `404 dataset_unknown` at the
+   input must have a row of that dataset. An old `cv_` the pinned map maps under the input's
+   dataset (`pinned_map.pinned_version_under`) is replaced by the kept version and its dataset. Any other answers `404 dataset_unknown` at the
    input's `version`. A dataset known only by the definition row an answer stored
    (`known.Defined`) is promoted into the registry (`builds.promote_definition`) once every
    check has passed, since the stored derive names it for good.
@@ -63,7 +63,7 @@ from pydantic import ValidationError
 from dfo_apis.datasets.analysis.builds import lines as line_rules
 from dfo_apis.datasets.analysis.builds.lines import PERIOD, VALUE, Lines
 from dfo_apis.datasets.analysis.runner.requests import DEFAULT_MAX_NODES
-from dfo_apis.stores.database import v2_versions
+from dfo_apis.stores.database import pinned_map, v2_versions
 from dfo_apis.stores.database.store import Transaction
 from dfo_apis.stores.specs.derived import DERIVED, column_name
 from dfo_apis.stores.specs.runtime import enabled_rules
@@ -271,7 +271,8 @@ def _fixed_version(
     tx: Transaction, *, dataset_id: str, version_id: str, pointer: str
 ) -> tuple[str, str]:
     """The dataset and version a fixed input names: `version_id` when it has a row of
-    `dataset_id`, else the version the id map keeps for it, with that version's dataset.
+    `dataset_id`, else the version the pinned map keeps for it under `dataset_id`, with that
+    version's dataset.
 
     Raises:
         ProblemError: at `pointer`, the `410` of a withdrawn or replaced version
@@ -284,8 +285,8 @@ def _fixed_version(
     version = v2_versions.get_version(tx, version_id)
     if version is not None and version.dataset_id == dataset_id:
         return dataset_id, version_id
-    mapping = v2_versions.get_id_mapping(tx, version_id)
-    kept = None if mapping is None else v2_versions.get_version(tx, mapping.new_id)
+    mapping = pinned_map.pinned_version_under(tx, dataset_id, version_id)
+    kept = None if mapping is None else v2_versions.get_version(tx, mapping.new_version)
     if kept is not None:
         return kept.dataset_id, kept.version_id
     raise ProblemError(
