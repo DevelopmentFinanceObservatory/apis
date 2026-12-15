@@ -415,7 +415,7 @@ containers = dfo_apis.maintenance
 exhaustive = True
 layers =
     cli
-    render_ahead | references | recipes | frame_facts_backfills | cited_frames | slot_holds | definition_repair | prove_ops
+    render_ahead | references | recipes | frame_facts_backfills | cited_frames | cited_gate | slot_holds | definition_repair | prove_ops
     pin_migration
     descriptions
     frame1_backfill

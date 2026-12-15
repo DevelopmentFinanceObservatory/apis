@@ -125,8 +125,11 @@ old pair's canonical frame, `age-operations` does not mark the kept version for 
 reads the two bucket settings, the
 runtime database settings and Presentation's database settings.
 
-`admin backfill-cited-frames --ai-bucket BUCKET [--dry-run]` runs by hand, after `admin
-migrate-pins`, with identity version 2 on (`dfo_apis.maintenance.cited_frames`). For each live
+`admin backfill-cited-frames --ai-bucket BUCKET --conversation-export NAME --sha256 HEX
+[--dry-run]` runs by hand, after `admin migrate-pins`, with identity version 2 on
+(`dfo_apis.maintenance.cited_frames`). It first reads `ai`'s conversation export `NAME` from
+`BUCKET` and refuses it, with exit 1, when its bytes do not hash to `HEX`, its header's pair
+count differs from its lines, or it was generated more than 24 hours ago. For each live
 pin whose canonical frame is missing from the pinned bucket, it reads the frame `ai`'s frame
 bucket `BUCKET` keeps under the same pair, checks that its rows mint the old `cv_`, writes their
 canonical Parquet and CSV to the pinned bucket under `{cv}/kept/`, and keeps them as `migrate-pins`
@@ -135,12 +138,28 @@ and a `pinned_version_map` row, in one transaction. It writes one `datasets_cite
 `WARNING` line per frame it cannot keep, with its outcome and evidence, and a frame whose backfill
 raises is logged and counted as `error` while the run goes on. It writes one
 `datasets_cited_frames_backfilled` line with the count of each outcome, then judges each pair a
-card head or live share slot names that no pin does, and exits 1 while any pair is unresolved:
+card head or live share slot names that no pin does. Each export pair no kept pin covers that
+the API can serve today is imported: its canonical Parquet and CSV go to the working bucket
+under `{cv}/kept/`, and one transaction writes an unkept version row expiring in 30 days, its
+file jobs and a `pinned_version_map` row, so a later chart write keeps it. A pair only a card's
+write requested, one apis never served and one that aged out are counted and excluded. It
+exits 1 while any pair is unresolved:
 missing objects, unproven rows, a map conflict, a pin `migrate-pins` has not kept, a failed keep,
 an error, or a referenced pair with no pin, map row or v2 version. A pair whose keyed v2 read
 fails stops the run with exit 1, naming the pair. `--dry-run` writes nothing and counts the same outcomes, and a rerun writes
 nothing for a kept frame. It reads `BUCKET` and writes nothing to it, so its identity needs object
 read on that bucket.
+
+`admin cited-frames-gate --ai-bucket BUCKET --conversation-export NAME --sha256 HEX` runs by
+hand after `admin backfill-cited-frames`, before the cutover (`dfo_apis.maintenance.cited_gate`).
+It writes nothing. It refuses the export as the backfill does, then classes every pair of live
+pins, live references and the export: `kept`, `imported` or `v2_version` pass; `derived_frame`,
+`revoked`, `dataset_unmapped`, `aged_out`, `holder_gone`, `requested_only` and `never_served` are
+excluded by rule; any other class fails. It writes one `datasets_cited_frame_failing` `WARNING`
+line per failing pair, then one `datasets_cited_frames_gate` line with the count of each class
+and the passed, excluded and failed totals. It exits 1 when an input cannot be read, or when any
+pair fails or could not be judged, and 0 only with every pair passing or excluded. It reads the
+settings `backfill-cited-frames` reads.
 
 `admin repair-definition-rows` runs by hand, once per environment, with identity version 2 on
 (`dfo_apis.maintenance.definition_repair`). It deletes each identity version 2 definition row
@@ -912,6 +931,7 @@ from pathlib import Path
 
 from dfo_apis.datasets.serving.builds.takedown import VERSION_ID
 from dfo_apis.maintenance.cited_frames import backfill_cited_frames_command
+from dfo_apis.maintenance.cited_gate import cited_frames_gate_command
 from dfo_apis.maintenance.definition_repair import repair_definition_rows_command
 from dfo_apis.maintenance.descriptions import (
     backfill_descriptions,
@@ -1043,9 +1063,22 @@ def main(argv: Sequence[str] | None = None) -> int:
         "pinned map row; exit 1 while a cited pair is unresolved",
     )
     cited_frames.add_argument("--ai-bucket", required=True, metavar="BUCKET")
+    cited_frames.add_argument("--conversation-export", required=True, metavar="NAME")
+    cited_frames.add_argument("--sha256", required=True, metavar="HEX")
     cited_frames.add_argument("--dry-run", action="store_true")
     cited_frames.set_defaults(
         run=functools.partial(backfill_cited_frames_command, inventory=reference_pairs)
+    )
+    cited_gate = admin_tasks.add_parser(
+        "cited-frames-gate",
+        help="check that every pair a pin, a live reference or a conversation cites is kept, "
+        "imported, a v2 version or excluded by rule; exit 1 otherwise; writes nothing",
+    )
+    cited_gate.add_argument("--ai-bucket", required=True, metavar="BUCKET")
+    cited_gate.add_argument("--conversation-export", required=True, metavar="NAME")
+    cited_gate.add_argument("--sha256", required=True, metavar="HEX")
+    cited_gate.set_defaults(
+        run=functools.partial(cited_frames_gate_command, references=reference_pairs)
     )
     admin_tasks.add_parser(
         "repair-definition-rows",
