@@ -5,7 +5,7 @@ takedown`).
 
 1. The checks, which write nothing. It refuses (`TakedownRefused`) a `cv_` with neither a
    version row nor a withdrawal row, and a second run whose `replaced_by` differs from the one
-   the stored withdrawal holds, since withdrawal rows are kept for good and as written. A
+   the stored withdrawal has, since withdrawal rows are kept for good and as written. A
    withdrawn `cv_` whose version row is gone has nothing left to walk, so the run goes
    straight to the third part for it alone. Otherwise it reads the versions derived from the
    `cv_`, recursively, and refuses a `replaced_by` with no version row, with a withdrawal row,
