@@ -170,6 +170,24 @@ x-problem-registry:
   no_member_has_data_at_place: { status: 200, action: fix, in_answer: true }
   no_member_asserts_bound_properties: { status: 200, action: fix, in_answer: true }
   only_alternate_has_data: { status: 200, action: fix, in_answer: true }
+  source_not_resolved: { status: 200, action: fix, in_answer: true }
+  source_ambiguous: { status: 200, action: fix, in_answer: true }
+  source_code_not_held: { status: 200, action: fix, in_answer: true }
+  source_code_ambiguous: { status: 200, action: fix, in_answer: true }
+  source_code_shares_variable: { status: 200, action: fix, in_answer: true }
+  entity_not_resolved: { status: 200, action: fix, in_answer: true }
+  entity_ambiguous: { status: 200, action: fix, in_answer: true }
+  entity_set_too_large: { status: 200, action: fix, in_answer: true }
+  entity_role_not_admitted: { status: 200, action: fix, in_answer: true }
+  variable_not_resolved: { status: 200, action: fix, in_answer: true }
+  role_not_resolved: { status: 200, action: fix, in_answer: true }
+  unit_not_resolved: { status: 200, action: fix, in_answer: true }
+  qualifier_not_bound: { status: 200, action: fix, in_answer: true }
+  no_matching_slice: { status: 200, action: fix, in_answer: true }
+  binding_mismatch: { status: 200, action: fix, in_answer: true }
+  denominator_not_available: { status: 200, action: fix, in_answer: true }
+  no_observations: { status: 200, action: stop, in_answer: true }
+  timed_out: { status: 200, action: retry, in_answer: true }
   description_unavailable: { status: 200, action: stop, in_answer: true }
 x-provisional-problem-groups:
   description: Provisional assignments for edit, component and derive rules.
@@ -350,6 +368,26 @@ paths:
           no_member_has_data_at_place,
           no_member_asserts_bound_properties,
           only_alternate_has_data,
+          source_not_resolved,
+          source_ambiguous,
+          source_code_not_held,
+          source_code_ambiguous,
+          source_code_shares_variable,
+          entity_not_resolved,
+          entity_ambiguous,
+          entity_set_too_large,
+          entity_role_not_admitted,
+          variable_not_resolved,
+          role_not_resolved,
+          unit_not_resolved,
+          qualifier_not_bound,
+          no_matching_slice,
+          binding_mismatch,
+          denominator_not_available,
+          no_observations,
+          timed_out,
+          role_incompatible,
+          role_signature_incompatible,
         ]
       x-refusal-codes-edit:
         codes:
@@ -2387,8 +2425,8 @@ components:
         separate: { type: boolean }
         open_roles:
           type: array
-          description: The roles left open, per part.
-          items: { type: string }
+          description: The roles the part asks for member by member, one series each. A role named in neither entities nor open_roles reads as the total over that role.
+          items: { type: string, enum: [provider, recipient] }
         entities:
           type: array
           maxItems: 16

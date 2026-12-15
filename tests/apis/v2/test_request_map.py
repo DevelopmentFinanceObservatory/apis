@@ -56,10 +56,13 @@ RECORDED_REASKS = list(_recorded_reasks().values())
 
 
 def _reading(part: ParsedPart) -> dict[str, Any]:
-    """What the parsed door reads from `part`: its dump with each role word as its axis and
-    debt party, the only party the engine reads (`role_text.contradicts`).
-    `source_text` and `provenance` are already folded into `sources`."""
+    """What the parsed door reads from `part`: its dump with each entity role word as its
+    axis and debt party, the only party the engine reads (`role_text.contradicts`), and each
+    open role word as its axis (`parsed._open_axes_for_part`). `source_text` and
+    `provenance` are already folded into `sources`."""
     dump = part.model_dump(exclude={"source_text", "provenance"})
+    if dump["open_roles"] is not None:
+        dump["open_roles"] = [role_axis_for_text(word) for word in dump["open_roles"]]
     for entity in dump.get("entities") or ():
         role_text = entity["role_text"]
         entity["role_text"] = (
@@ -120,6 +123,33 @@ def test_a_congo_reask_becomes_a_one_part_ask() -> None:
     }
 
 
+@pytest.mark.parametrize(
+    ("words", "v2"),
+    [
+        (["origin"], ["provider"]),
+        (["destination"], ["recipient"]),
+        (["creditor", "debtor"], ["provider", "recipient"]),
+        (["donor"], ["provider"]),
+    ],
+)
+def test_a_reask_states_its_open_roles_in_v2_words(words: list[str], v2: list[str]) -> None:
+    reask = ParsedInput(parts=[ParsedPart(variable_text="aid", open_roles=words)])
+    assert ask_body(reask)["parts"][0]["open_roles"] == v2
+
+
+@pytest.mark.parametrize(
+    ("v2", "axes"),
+    [(["provider"], ["origin"]), (["recipient", "provider"], ["destination", "origin"])],
+)
+def test_a_parts_body_asks_its_open_roles_as_the_engines_axes(
+    v2: list[str], axes: list[str]
+) -> None:
+    request = to_resolve_request({"parts": [{"text": "aid", "open_roles": v2}]})
+    assert not isinstance(request, BaseRequest)
+    assert isinstance(request.input, ParsedInput)
+    assert request.input.parts[0].open_roles == axes
+
+
 def test_a_raw_text_reask_becomes_a_question() -> None:
     assert ask_body(RawTextInput(query="aid to Kenya")) == {"question": "aid to Kenya"}
 
@@ -136,8 +166,9 @@ def test_a_raw_text_reask_becomes_a_question() -> None:
                 )
             ]
         ),
+        ParsedInput(parts=[ParsedPart(variable_text="aid", open_roles=["partner"])]),
     ],
-    ids=["user_message", "unrecognised_role"],
+    ids=["user_message", "unrecognised_role", "unrecognised_open_role"],
 )
 def test_a_reask_v2_cannot_state_is_not_askable(parsed: ParsedInput) -> None:
     with pytest.raises(NotAskable):
@@ -196,7 +227,7 @@ def test_every_v2_part_member_reaches_the_parsed_part() -> None:
                 {
                     "text": "aid",
                     "separate": True,
-                    "open_roles": ["donor"],
+                    "open_roles": ["provider"],
                     "entities": [
                         {"text": "the EU", "name": "European Union", "members": True},
                         {"text": "Congo", "node": "country/COD", "role": "recipient"},
@@ -215,7 +246,7 @@ def test_every_v2_part_member_reaches_the_parsed_part() -> None:
     assert isinstance(request.input, ParsedInput)
     part = request.input.parts[0]
     assert part.separate is True
-    assert part.open_roles == ["donor"]
+    assert part.open_roles == ["origin"]
     assert part.entities is not None
     assert part.entities[0].name == "European Union"
     assert part.entities[0].members is True

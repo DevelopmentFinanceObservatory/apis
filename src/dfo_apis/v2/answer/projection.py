@@ -1125,8 +1125,9 @@ def _source_alternative(
 def _no_data_refusal(nd: Mapping[str, Any], part_alternatives: list[dict]) -> dict[str, Any]:
     """A no_data refusal: its alternatives are the edits and new questions that change the
     reading, its detail and `params.elected_count` state the readings DFO elected, and its
-    `next` names a dataset that serves when one does. Its code is the gate the elected
-    reading failed where the engine states one, else the reason. The readings with data are
+    `next` names a dataset that serves when one does. Its code is the reason, except that a
+    gate refines `no_observations`: there the code is the gate the elected reading failed
+    (`refusal_code`). The readings with data are
     the part's own `nearest` and `alternate` alternatives (`part_alternatives`); a refusal
     with readings or edits is fixed by choosing one."""
     readings = [a for a in part_alternatives if a["relation"] in ("nearest", "alternate")]
@@ -1147,7 +1148,7 @@ def _no_data_refusal(nd: Mapping[str, Any], part_alternatives: list[dict]) -> di
     if not serving:
         sentences.append("No other dataset serves this.")
     refusal: dict[str, Any] = {
-        "code": nd.get("gate") or nd.get("reason"),
+        "code": refusal_code(nd),
         "action": "fix" if readings or alternatives else "stop",
         "detail": " ".join(sentences),
     }
@@ -1158,6 +1159,16 @@ def _no_data_refusal(nd: Mapping[str, Any], part_alternatives: list[dict]) -> di
         href = f"/v2/datasets/{serving[0]}"
         refusal["next"] = [{"tool": "get_data", "method": "GET", "href": href}]
     return refusal
+
+
+def refusal_code(nd: Mapping[str, Any]) -> str:
+    """The refusal code of a v1 `no_data` member: its gate where the gate refines
+    `no_observations`, else its reason. A gate beside another reason, such as
+    `no_matching_slice`, leaves that reason the code."""
+    reason = nd["reason"]
+    if reason == "no_observations" and (gate := nd.get("gate")):
+        return gate
+    return reason
 
 
 def _option(option: Mapping[str, Any]) -> dict[str, Any]:

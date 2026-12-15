@@ -538,10 +538,14 @@ def test_a_memo_hit_is_answered_while_the_anonymous_share_is_spent():
         return _cell(llm=SpendingLLM(llm), durable=durable)
 
     async def run() -> tuple[Reply, Reply, Reply]:
-        stored = await call(_app(_services(Namer(), Ledger()), cell(rows)), {"question": QUERY_A})
+        stored = await call(
+            _app(_services(Definitions(), Ledger()), cell(rows)), {"question": QUERY_A}
+        )
         await _drained()
-        hit = await call(_app(_services(Namer(), spent), cell(rows)), {"question": QUERY_A})
-        miss = await call(_app(_services(Namer(), spent), cell(Rows())), {"question": QUERY_A})
+        hit = await call(_app(_services(Definitions(), spent), cell(rows)), {"question": QUERY_A})
+        miss = await call(
+            _app(_services(Definitions(), spent), cell(Rows())), {"question": QUERY_A}
+        )
         await _drained()
         return stored, hit, miss
 

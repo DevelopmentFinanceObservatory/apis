@@ -49,7 +49,7 @@ PART_FIELDS: Mapping[str, str] = {
     "provenance": "sources: folded by ParsedPart into one included mention with node",
     "source_code": "code",
     "operations": "steps: verb, phrase, over as given, target_year to period",
-    "open_roles": "open_roles, word for word",
+    "open_roles": "open_roles: provider to origin, recipient to destination (_AXIS_OF_ROLE)",
     "separate": "separate",
 }
 """Every `ParsedPart` field and the v2 part member that carries it. Each maps both ways."""
@@ -82,6 +82,7 @@ _ROLE_TEXT: Mapping[str, str | None] = {
     "place": None,
 }
 _ROLE_OF_AXIS: Mapping[RoleAxis, str] = {"origin": "provider", "destination": "recipient"}
+_AXIS_OF_ROLE: Mapping[str, RoleAxis] = {role: axis for axis, role in _ROLE_OF_AXIS.items()}
 
 
 @dataclass(frozen=True, slots=True)
@@ -179,7 +180,7 @@ def _parsed_part(part: Mapping[str, Any], *, pointer: str) -> ParsedPart:
     if part.get("separate"):
         data["separate"] = True
     if (open_roles := part.get("open_roles")) is not None:
-        data["open_roles"] = list(open_roles)
+        data["open_roles"] = [_AXIS_OF_ROLE[role] for role in open_roles]
     if (entities := part.get("entities")) is not None:
         data["entities"] = [_parsed_entity(row) for row in entities]
     if (time := part.get("time")) is not None:
@@ -232,7 +233,7 @@ def _v2_part(part: ParsedPart) -> dict[str, Any]:
     if part.separate:
         body["separate"] = True
     if part.open_roles:
-        body["open_roles"] = list(part.open_roles)
+        body["open_roles"] = [_v2_open_role(word) for word in part.open_roles]
     if part.entities:
         body["entities"] = [_v2_entity(entity) for entity in part.entities]
     if part.time_text is not None:
@@ -269,6 +270,18 @@ def _v2_role(role_text: str) -> str:
         raise NotAskable(f"the role word {role_text!r} names no flow axis")
     if (party := party_for_text(role_text)) in ("creditor", "debtor"):
         return party
+    return _ROLE_OF_AXIS[axis]
+
+
+def _v2_open_role(word: str) -> str:
+    """The v2 open role a v1 open-role word states: the role of its flow axis, so `creditor`
+    and `donor` are `provider`.
+
+    Raises:
+        NotAskable: `word` names no flow axis.
+    """
+    if (axis := role_axis_for_text(word)) is None:
+        raise NotAskable(f"the open role {word!r} names no flow axis")
     return _ROLE_OF_AXIS[axis]
 
 

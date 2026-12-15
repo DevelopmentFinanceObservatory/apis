@@ -10,7 +10,7 @@ import gzip
 import json
 from functools import cache
 from pathlib import Path
-from typing import Any
+from typing import Any, get_args
 
 import pytest
 from dfo_spec_kit import identity
@@ -23,6 +23,7 @@ from dfo_apis.search.models.doors.response import (
     Resolution,
     ResolveResponse,
 )
+from dfo_apis.search.models.terms.vocab import DeclinedReason, NoDataGate, NoDataReason
 from dfo_apis.search.runtime.errors import EngineInputError
 from dfo_apis.stores.specs.identity import recompute_identity
 from dfo_apis.v2.answer import edits
@@ -33,6 +34,7 @@ from dfo_apis.v2.answer.projection import (
     QUALIFIER_DEPARTURES,
     project,
     project_named,
+    refusal_code,
 )
 from dfo_data_tools.indexes.code_index.model.shared import get_index
 from dfo_data_tools.materialise.rates.rate_tables import RateTableCache
@@ -43,6 +45,7 @@ from search.eval.runner import build_request
 from tests.apis.search.support._fake_sdmx import FakeSdmxClient
 from tests.apis.search.support._harness import build_materialise_double, offline_events
 from tests.apis.v2.answer.conftest import CONTEXT, schema_errors
+from tests.apis.v2.support import contract
 
 PANEL_DIR = Path(__file__).parents[3] / "fixtures" / "sentence_panel"
 SCENARIO_DIR = Path(__file__).parents[4] / "contract" / "client" / "scenarios"
@@ -84,6 +87,27 @@ def test_a_panel_answer_projects_onto_the_contract(case: str, response: Resoluti
     answer = project(response, context=CONTEXT)
     assert schema_errors(answer) == []
     assert [p["index"] for p in answer["parts"]] == list(range(len(response.parts)))
+    refusals = [answer.get("refusal"), *(p.get("refusal") for p in answer["parts"])]
+    assert {r["code"] for r in refusals if r} <= _ROUTE_REFUSAL_CODES
+
+
+def _route_refusal_codes() -> frozenset[str]:
+    return frozenset(contract()["paths"]["/v2/search/resolve"]["post"]["x-refusal-codes"])
+
+
+_ROUTE_REFUSAL_CODES = _route_refusal_codes()
+
+
+def test_every_code_the_engine_can_refuse_with_is_a_route_refusal_code() -> None:
+    """Each declined reason, each no-data reason and each gate the projection can make a
+    refusal code is listed on the answer route and registered."""
+    codes = {
+        *get_args(DeclinedReason),
+        *(refusal_code({"reason": reason}) for reason in get_args(NoDataReason)),
+        *(refusal_code({"reason": "no_observations", "gate": g}) for g in get_args(NoDataGate)),
+    }
+    assert codes - _ROUTE_REFUSAL_CODES == set()
+    assert codes - contract()["x-problem-registry"].keys() == set()
 
 
 def test_every_definition_row_of_the_panel_hashes_to_its_id() -> None:
@@ -203,6 +227,19 @@ def test_a_no_data_refusal_is_coded_by_the_gate_its_reading_failed() -> None:
     )
     (part,) = project(response, context=CONTEXT)["parts"]
     assert part["refusal"]["code"] == "no_member_has_data_at_place"
+
+
+def test_a_gate_beside_another_reason_leaves_the_reason_the_code() -> None:
+    """A gate is the code only where it refines `no_observations`."""
+    response = _offline("agricultural-land-kenya")
+    assert isinstance(response, Resolution)
+    wire = response.model_dump(mode="json")
+    wire["parts"][0]["no_data"] |= {
+        "reason": "no_matching_slice",
+        "gate": "no_member_asserts_bound_properties",
+    }
+    (part,) = project(Resolution.model_validate(wire), context=CONTEXT)["parts"]
+    assert part["refusal"]["code"] == "no_matching_slice"
 
 
 def test_a_reading_with_data_is_the_parts_alternative_and_the_refusals_next() -> None:
