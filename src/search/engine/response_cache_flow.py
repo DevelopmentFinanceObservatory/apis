@@ -82,8 +82,7 @@ from search.engine.enrichment import stream_place_options
 from search.engine.envelope import _terminal_events, now_ms
 from search.engine.events import DoneEvent, Event, PlaceOptionsEvent, ResponseEvent, RouteEvent
 from search.engine.memo_keys import memo_scope
-from search.engine.region.promote_relaunch import without_relaunches
-from search.engine.region.result import RegionResult
+from search.engine.region.result import RegionResult, without_relaunches
 from search.engine.region.state import EngineOptions
 from search.engine.response_cache_keys import (
     KeyedExclusion,
@@ -596,7 +595,8 @@ class CacheScope:
         source the text names that nothing read (`source_scan.SourceScan.unread`). This
         lookup
         never waits on a layer-1 lease. The first miss owns the layer-2 lease (`_acquire`).
-        A binder that reads the query's text looks up nothing here (`CacheScope`).
+        A binder that reads the query's text looks up nothing here (`CacheScope`), nor does
+        any request under reduced cache layers (`ResponseCache.reduced_layers`).
 
         Hits record the leader's health verdict. `observe` can then cache the
         request's literal query at layer 1 using that verdict. Layer-2 hits
@@ -604,7 +604,9 @@ class CacheScope:
         """
         if not self._local or self._reads_query_text:
             return None
-        assert self._scope is not None
+        assert self._cache is not None and self._scope is not None
+        if self._cache.reduced_layers:
+            return None
         if self.durable is not None:
             # Extraction may have detected a revision change. Never join
             # a layer-2 flight that began under the previous model.

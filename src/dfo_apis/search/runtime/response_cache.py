@@ -13,7 +13,10 @@ from asyncio import Event, Lock
 from collections import OrderedDict
 from collections.abc import Callable, Sequence
 from dataclasses import dataclass, field
-from typing import NamedTuple
+from typing import Literal, NamedTuple
+
+from pydantic import ValidationError
+from pydantic_settings import BaseSettings, SettingsConfigDict
 
 import dfo_apis.search.runtime.config as config  # module-attribute access for runtime-resolved values
 import dfo_data_tools.platform.generation.config as generation_config  # the constructor's unknown-generation TTL default
@@ -32,6 +35,12 @@ class Lease:
     is_leader: bool
     _waiter: _Waiter | None = field(default=None, repr=False, compare=False)
     _left: bool = field(default=False, repr=False, compare=False)
+
+    @property
+    def rejoin(self) -> bool:
+        """Whether the leader abandoned the flight asking its followers to acquire the key
+        again (`ResponseCache.abandon`), as when its failure was its own and not the key's."""
+        return self._waiter is not None and self._waiter.rejoin
 
 
 @dataclass
@@ -66,9 +75,10 @@ class LeaderAnswer(NamedTuple):
 class _Waiter:
     """Shared signal and result for one in-flight key.
 
-    `event` wakes all followers. `value=None` means abandonment; otherwise
-    `timed_out`, `degraded_leg` and `storable` include the leader's verdict. `interest` counts
-    leases not yet released. `on_orphaned` runs when that count reaches zero.
+    `event` wakes all followers. `value=None` means abandonment, and `rejoin` that the
+    followers acquire the key again; otherwise `timed_out`, `degraded_leg` and `storable`
+    include the leader's verdict. `interest` counts leases not yet released. `on_orphaned`
+    runs when that count reaches zero.
     """
 
     event: Event = field(default_factory=Event)
@@ -76,6 +86,7 @@ class _Waiter:
     timed_out: bool = False
     degraded_leg: bool = False
     storable: bool = True
+    rejoin: bool = False
     interest: int = 1
     on_orphaned: Callable[[], object] | None = None
 
@@ -95,8 +106,11 @@ class ResponseCache:
         max_bytes: int | None = None,
         max_entry_bytes: int | None = None,
         ttl_s: float | None = None,
+        reduced_layers: bool | None = None,
     ) -> None:
         self.durable: Memo | None = None
+        # Whether this cache runs reduced cache layers (`reduced_cache_layers`), read once.
+        self.reduced_layers = reduced_cache_layers() if reduced_layers is None else reduced_layers
         self._max_bytes = (
             config.settings().response_cache_max_bytes if max_bytes is None else max_bytes
         )
@@ -265,8 +279,9 @@ class ResponseCache:
                 waiter.storable = storable
                 waiter.event.set()
 
-    async def abandon(self, lease: Lease) -> None:
-        """Wake followers with `None` and end this flight without storing.
+    async def abandon(self, lease: Lease, *, rejoin: bool = False) -> None:
+        """Wake followers with `None` and end this flight without storing. With `rejoin`
+        the followers' leases report `Lease.rejoin`, so they acquire the key again.
 
         A detached lease leaves any newer leader's entry untouched.
         """
@@ -280,6 +295,7 @@ class ResponseCache:
             if waiter is not None and self._inflight.get(lease.key) is waiter:
                 del self._inflight[lease.key]
                 waiter.value = None
+                waiter.rejoin = rejoin
                 waiter.event.set()
 
     def stats(self) -> ResponseCacheStats:
@@ -336,3 +352,30 @@ class ResponseCache:
             _evicted_key, evicted = self._store.popitem(last=False)
             self._release_bytes_locked(evicted)
             self._evictions += 1
+
+
+class _CacheLayerSettings(BaseSettings):
+    model_config = SettingsConfigDict(env_prefix="DFO_SEARCH_")
+
+    cache_layers: Literal["all", "reduced"] = "all"
+
+
+def reduced_cache_layers() -> bool:
+    """Whether `DFO_SEARCH_CACHE_LAYERS` is `reduced`.
+
+    `all`, the default, runs every layer. `reduced` builds no part memo and skips the
+    extraction-keyed layer 2 (`CacheScope.lookup_parsed`). Layer 1 and the parsed-input
+    layer 2 (`CacheScope.lookup_parsed_input`) keep serving, since the parsed-input layer
+    is the only cache a parsed request has. Search's startup reads it once, into
+    `ResponseCache.reduced_layers`, which both the part memo and layer 2 follow.
+
+    Raises:
+        ValueError: the setting is neither `all` nor `reduced`.
+    """
+    try:
+        layers = _CacheLayerSettings().cache_layers
+    except ValidationError as exc:
+        raise ValueError(
+            f"DFO_SEARCH_CACHE_LAYERS must be 'all' or 'reduced': {exc.errors()[0]['input']!r}"
+        ) from exc
+    return layers == "reduced"
