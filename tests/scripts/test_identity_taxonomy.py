@@ -152,6 +152,14 @@ def test_families_sharing_a_five_tuple_record_their_variables_and_code_readings(
     (crs,) = (
         f for f in recorded.values() if "provenance/OECDCreditorReportingSystem" in f.datasets
     )
+    # IATI is opt-in, so a query reads its family only when it names it or alone.
+    (iati,) = (
+        f
+        for f in recorded.values()
+        if "dataset/InternationalAidTransparencyInitiative" in f.datasets
+    )
+    assert iati.opt_in
+    assert not crs.opt_in
     purposes = {
         values["crsPurpose"]
         for family in taxonomy.families

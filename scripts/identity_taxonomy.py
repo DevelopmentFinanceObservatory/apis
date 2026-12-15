@@ -188,6 +188,11 @@ def export_taxonomy(
                     "invariants": {} if distinct else common,
                     "dataset_invariants": rules if distinct else {},
                     "key_sets": sorted(sorted(keys) for keys in family.key_sets),
+                    "opt_in": bool(datasets)
+                    and all(
+                        (decl := index.datasets.get(name)) is not None and decl.opt_in
+                        for name in datasets
+                    ),
                 }
             )
             if len(group) > 1:

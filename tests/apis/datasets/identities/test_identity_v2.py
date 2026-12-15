@@ -507,7 +507,7 @@ def test_partial_index_does_not_infer_invariants_for_undeclared_provenance(monke
         statvars=rows,
         listed_statvars=(),
         codes=(),
-        datasets={"known": SimpleNamespace(invariants={"sector": "Health"}, rank=0)},
+        datasets={"known": SimpleNamespace(invariants={"sector": "Health"}, rank=0, opt_in=False)},
     )
     monkeypatch.setattr(identity_taxonomy, "parse_index", lambda payload: index)
     result = identity_taxonomy.export_taxonomy({"stamp": {"content_hash": "fixture"}}, "fixture")
@@ -769,6 +769,60 @@ def test_import_holds_a_definition_whose_variables_span_families_or_none(legacy)
     ref = Reference(key="k", definition=legacy, spec_id=identity.spec_id_from_value(legacy))
     with pytest.raises(Held, match="placement_error"):
         import_v1(ref, taxonomy, rules_for(taxonomy, baseline=taxonomy))
+
+
+def _opt_in_families() -> Taxonomy:
+    """CRS and opt-in IATI families on one five-tuple: both publish commitments, and only
+    IATI variables carry a transaction type."""
+    five_tuple = "FinancialFlow|amount|measuredValue||"
+    commitment = {"flowType": "Commitment"}
+    return Taxonomy(
+        families=(
+            Family(
+                id="crs",
+                five_tuple=five_tuple,
+                properties=frozenset({"flowType"}),
+                datasets=frozenset({"provenance/CRS"}),
+                key_sets=(frozenset({"flowType"}),),
+                variables=(commitment,),
+            ),
+            Family(
+                id="iati",
+                five_tuple=five_tuple,
+                properties=frozenset({"flowType", "iatiTransactionType"}),
+                datasets=frozenset({"dataset/IATI"}),
+                key_sets=(frozenset({"flowType"}), frozenset({"flowType", "iatiTransactionType"})),
+                opt_in=True,
+                variables=(commitment, {**commitment, "iatiTransactionType": "Outgoing"}),
+            ),
+        )
+    )
+
+
+_COMMITMENT = ("flowType", {"state": "value", "ref": "Commitment"})
+
+
+@pytest.mark.parametrize(
+    ("legacy", "family"),
+    [
+        # Both families hold the variable; a query naming no dataset reads the CRS.
+        (_legacy(_COMMITMENT), "crs"),
+        (_legacy(_COMMITMENT, ("iatiTransactionType", {"state": "unbound"})), "crs"),
+        # Only IATI carries a transaction type, so no other family serves the query.
+        (
+            _legacy(_COMMITMENT, ("iatiTransactionType", {"state": "value", "ref": "Outgoing"})),
+            "iati",
+        ),
+        # A definition naming the opt-in dataset reads it.
+        (_legacy(_COMMITMENT, provenance="dataset/IATI"), "iati"),
+    ],
+)
+def test_import_reads_an_opt_in_family_only_where_named_or_alone(legacy, family):
+    from dfo_apis.datasets.identities.import_v1 import import_v1
+
+    taxonomy = _opt_in_families()
+    ref = Reference(key="k", definition=legacy, spec_id=identity.spec_id_from_value(legacy))
+    assert import_v1(ref, taxonomy, rules_for(taxonomy, baseline=taxonomy))["family"] == family
 
 
 def test_sources_an_engine_read_elect_among_admitted_families():

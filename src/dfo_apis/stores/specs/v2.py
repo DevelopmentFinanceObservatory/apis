@@ -65,6 +65,9 @@ class Family(BaseModel, frozen=True):
         default_factory=dict, validate_default=True
     )
     key_sets: tuple[frozenset[str], ...] = ()
+    opt_in: bool = False
+    """Whether every dataset of the family is opt-in (`DatasetDeclaration.opt_in`): read
+    only for a query naming it, or on a five-tuple no other family serves."""
     # The packaged taxonomy records tens of thousands of variables. Their maps are built
     # once (`Taxonomy.share_records`) and skip per-item validation.
     variables: Annotated[tuple[Mapping[str, str], ...], SkipValidation] = ()
@@ -401,9 +404,10 @@ def select_family(
     A provenance the query binds keeps the families publishing it, and one no family
     publishes, such as a composite outside `allow_composite`, places nothing. Otherwise
     `sources`, the datasets an engine read the query's variables from, keep the families
-    publishing one of them, when some do. Among several, the family holding every variable the
-    query admits (`admitting_families`) is elected. Raises `IdentityError` when the
-    admitted variables fall in several families or in none."""
+    publishing one of them, when some do. Among several, the family holding every variable
+    the query admits (`admitting_families`) is elected, leaving out an opt-in family
+    (`Family.opt_in`) a query naming no provenance admits beside another. Raises
+    `IdentityError` when the admitted variables fall in several families or in none."""
     if refs := provenance_refs(doc):
         # A composite chooses its anchor family without inheriting the table's invariants.
         # The legacy importer cannot publish an unverified composite.
@@ -425,6 +429,9 @@ def select_family(
         return families[0]
     if any(family.variables for family in families):
         admitted = admitting_families(doc, families)
+        if not refs:
+            # Version 1 reads an opt-in dataset only when named, or where no other serves.
+            admitted = tuple(family for family in admitted if not family.opt_in) or admitted
         if len(admitted) != 1:
             raise _invalid("Ambiguous family")
         return admitted[0]

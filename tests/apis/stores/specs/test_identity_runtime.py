@@ -454,13 +454,57 @@ def _check_composite_queries():
             assert runtime.engine_bytes(parent) == before
 
 
-def _check_fresh_mint_keeps_open_slots_of_the_elected_family():
-    """A fresh query whose variables span several families states the family of the
-    dataset the engine read, keeps the slots it left open unbound, and writes no slot
-    it left open as absent."""
-    from unittest.mock import patch
+_COMMITMENTS = "FinancialObligation|amount|measuredValue|Nominal|"
+_GDP = "EconomicActivity|amount|measuredValue|Nominal|"
+_CRS = "provenance/OECDCreditorReportingSystem"
+_DAC1 = "provenance/OECDDAC1"
 
-    from dfo_apis.search.models.spec.spec_id import build_spec_identity
+
+def _mint_taxonomy():
+    """A taxonomy as the builder writes one: the CRS and DAC1 families of a declared
+    shape, both publishing total commitments beside their own breakdowns, and the one
+    family of a base shape whose provenances carry different breakdowns."""
+    from dfo_apis.stores.specs.v2 import Family
+
+    total = {"financialObligationType": "Commitment"}
+
+    def declared(dataset: str, breakdown: str) -> Family:
+        properties = frozenset({"financialObligationType", breakdown})
+        return Family(
+            id=f"{dataset}@{_COMMITMENTS}",
+            five_tuple=_COMMITMENTS,
+            properties=properties,
+            datasets=frozenset({dataset}),
+            key_sets=(frozenset({"financialObligationType"}), properties),
+            variables=(total, {**total, breakdown: "X"}),
+        )
+
+    base = Family(
+        id=f"@{_GDP}",
+        five_tuple=_GDP,
+        properties=frozenset({"activitySource", "economicSector", "naics", "schoolGradeLevel"}),
+        datasets=frozenset({"dc/base/BEA", "dc/base/Kenya_Census", "dc/base/WDI"}),
+        key_sets=(
+            frozenset({"activitySource"}),
+            frozenset({"activitySource", "naics"}),
+            frozenset({"activitySource", "economicSector", "schoolGradeLevel"}),
+        ),
+    )
+    families = (declared(_CRS, "crsPurpose"), declared(_DAC1, "dac1AidType"), base)
+    return runtime.Taxonomy(families=families)
+
+
+def _shape(population_type: str) -> dict:
+    return {
+        "kind": "statvar_schema",
+        "population_type": population_type,
+        "measured_property": "amount",
+        "stat_type": "measuredValue",
+        "measurement_qualifier": "Nominal",
+    }
+
+
+def _slots(bound: tuple[str, str], *unbound: str) -> list:
     from dfo_apis.search.models.terms.grammar import (
         BindingUnbound,
         BindingValue,
@@ -469,76 +513,74 @@ def _check_fresh_mint_keeps_open_slots_of_the_elected_family():
         SlotKey,
         SlotValue,
     )
-    from dfo_apis.stores.specs.v2 import Family
 
     def key(prop: str) -> SlotKey:
         return SlotKey(axis="what", property=GraphRef(ref=prop, label=prop), label=prop)
 
-    five_tuple = "EconomicActivity|amount|measuredValue|Nominal|"
-    gdp = {"activitySource": "GrossDomesticProduction"}
-
-    def family(dataset: str, *extra: str) -> Family:
-        return Family(
-            id=dataset,
-            five_tuple=five_tuple,
-            properties=frozenset({"activitySource", *extra}),
-            datasets=frozenset({dataset}),
-            key_sets=(frozenset({"activitySource", *extra}),),
-            variables=(gdp, {**gdp, **dict.fromkeys(extra, "X")}),
-        )
-
-    taxonomy = runtime.Taxonomy(
-        families=(
-            family("dc/base/BEA", "naics"),
-            family("dc/base/WDI"),
-            family("dc/base/Kenya_Census", "economicSector", "schoolGradeLevel"),
-        )
-    )
-    rules = runtime.IdentityRules(baseline=taxonomy, working=taxonomy, aliases={})
-    shape = {
-        "kind": "statvar_schema",
-        "population_type": "EconomicActivity",
-        "measured_property": "amount",
-        "stat_type": "measuredValue",
-        "measurement_qualifier": "Nominal",
-    }
-    slots = [
-        Slot(
-            key=key("activitySource"),
-            binding=BindingValue(
-                value=SlotValue(
-                    ref=GraphRef(ref="GrossDomesticProduction", label="GDP"),
-                    value_kind="enum_value",
-                )
-            ),
-        ),
-        *(
-            Slot(key=key(prop), binding=BindingUnbound())
-            for prop in ("economicSector", "naics", "schoolGradeLevel")
-        ),
+    prop, ref = bound
+    value = SlotValue(ref=GraphRef(ref=ref, label=ref), value_kind="enum_value")
+    return [
+        Slot(key=key(prop), binding=BindingValue(value=value)),
+        *(Slot(key=key(other), binding=BindingUnbound()) for other in unbound),
     ]
+
+
+def _check_fresh_mint_keeps_open_slots_of_the_elected_family():
+    """A fresh query whose variables span several families of a declared shape states the
+    family of the dataset the engine read; on a base shape it states the shape's one family
+    with no sources. Either way it keeps the slots it left open unbound and writes no slot
+    it left open as absent."""
+    from unittest.mock import patch
+
+    from dfo_apis.search.models.spec.spec_id import build_spec_identity
+
+    rules = runtime.IdentityRules(baseline=_mint_taxonomy(), working=_mint_taxonomy(), aliases={})
+    commitments = _shape("FinancialObligation")
+    commitment_slots = _slots(
+        ("financialObligationType", "Commitment"), "crsPurpose", "dac1AidType", "dac2aAidType"
+    )
+    gdp = _shape("EconomicActivity")
+    gdp_slots = _slots(
+        ("activitySource", "GrossDomesticProduction"), "economicSector", "naics", "schoolGradeLevel"
+    )
     with patch.object(runtime, "runtime_rules", return_value=rules):
         with pytest.raises(IdentityError, match="Ambiguous family"):
-            build_spec_identity(shape, slots, open_roles=())
-        _, minted = build_spec_identity(
-            shape, slots, open_roles=(), sources=["dc/base/Kenya_Census"]
-        )
-        document = minted.model_dump(exclude_none=True)
-        assert document["family"] == "dc/base/Kenya_Census"
-        assert [slot["property"] for slot in document["slots"]] == ["activitySource"]
-        read = runtime.legacy_member_document(document)["slots"]
-        assert {slot["property"]: slot["binding"]["state"] for slot in read} == {
-            "activitySource": "value",
-            "economicSector": "unbound",
-            "schoolGradeLevel": "unbound",
-        }
-        _check_derived_mints_read_the_base_family(shape, slots[:1])
+            build_spec_identity(commitments, commitment_slots, open_roles=())
+        for shape, slots, sources, family, read_back in (
+            (
+                commitments,
+                commitment_slots,
+                [_DAC1],
+                f"{_DAC1}@{_COMMITMENTS}",
+                {"financialObligationType": "value", "dac1AidType": "unbound"},
+            ),
+            (
+                gdp,
+                gdp_slots,
+                [],
+                f"@{_GDP}",
+                {
+                    "activitySource": "value",
+                    "economicSector": "unbound",
+                    "naics": "unbound",
+                    "schoolGradeLevel": "unbound",
+                },
+            ),
+        ):
+            _, minted = build_spec_identity(shape, slots, open_roles=(), sources=sources)
+            document = minted.model_dump(exclude_none=True)
+            assert document["family"] == family
+            assert [slot["property"] for slot in document["slots"]] == [slots[0].key.property.ref]
+            read = runtime.legacy_member_document(document)["slots"]
+            assert {slot["property"]: slot["binding"]["state"] for slot in read} == read_back
+            _check_derived_mints_read_the_base_family(shape, slots[:1], sources, family)
 
 
-def _check_derived_mints_read_the_base_family(shape, slots):
-    """An edit, a related measure and a sibling measure of a definition read the datasets
-    of its family, so each states the family the base states where the variable they read
-    sits in several families."""
+def _check_derived_mints_read_the_base_family(shape, slots, sources, family):
+    """An edit, a related measure and a sibling measure of a definition state `family`,
+    the family the base states: on a declared shape they read the datasets of that family
+    where the variable they read sits in several families, and on a base shape they take
+    the shape's one family."""
     from unittest.mock import patch
 
     from dfo_apis.search.families.series.facts import FiveTuple
@@ -555,32 +597,29 @@ def _check_derived_mints_read_the_base_family(shape, slots):
     from dfo_apis.search.scope.edits import _edit_shape
     from dfo_data_tools.indexes.code_index.model.types import MeasureAxis
 
-    _, base = build_spec_identity(shape, slots, open_roles=(), sources=["dc/base/WDI"])
-    assert base.family == "dc/base/WDI"
+    _, base = build_spec_identity(shape, slots, open_roles=(), sources=sources)
+    assert base.family == family
     binding = ShapeBinding(measured_property="amount", netting_basis=None, provenance=None)
-    assert _edit_shape(base, binding, []).family == "dc/base/WDI"
+    assert _edit_shape(base, binding, []).family == family
+    (slot,) = slots
+    prop, ref = slot.key.property.ref, slot.binding.value.ref.ref
     member = RelatedMember(
-        dcids=("Amount_EconomicActivity_GDP",),
-        stat_var=GraphRef(ref="Amount_EconomicActivity_GDP", label="GDP"),
-        five_tuple=FiveTuple("EconomicActivity", "amount", "measuredValue", "Nominal", None),
-        constraints={"activitySource": "GrossDomesticProduction"},
+        dcids=("Member",),
+        stat_var=GraphRef(ref="Member", label="Member"),
+        five_tuple=FiveTuple(shape["population_type"], "amount", "measuredValue", "Nominal", None),
+        constraints={prop: ref},
     )
     related = Related(group=GraphRef(ref="group", label="group"), members=(member,))
     (measure,) = related_measures(related, base)
-    assert measure.definition.identity.family == "dc/base/WDI"
-    axis = MeasureAxis(axis="activitySource", kind="constraint", role="basis", prefer=())
+    assert measure.definition.identity.family == family
+    axis = MeasureAxis(axis=prop, kind="constraint", role="basis", prefer=())
     with patch(
-        "dfo_apis.search.families.values.measure_election.label_for_partition", return_value="GDP"
+        "dfo_apis.search.families.values.measure_election.label_for_partition", return_value=ref
     ):
         sibling = mint_sibling_identity(
-            base,
-            MeasurePartition(
-                values=(("activitySource", "GrossDomesticProduction"),), members=("sample",)
-            ),
-            [axis],
-            [],
+            base, MeasurePartition(values=((prop, ref),), members=("sample",)), [axis], []
         )
-    assert sibling.identity.family == "dc/base/WDI"
+    assert sibling.identity.family == family
 
 
 def _check_related_base_measure_takes_its_one_family():
