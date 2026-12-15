@@ -77,7 +77,7 @@ class GraphGeneration:
     ) -> None:
         """Without a source, tokens stay unknown and refreshes stop. The catalogue's build id
         still joins every stamp. Cache registration continues for stats. A release makes the
-        stamp's token follow it; `close` ends that subscription."""
+        stamp's token follow it. `close` ends that subscription."""
         self._source = source
         self._catalogue = catalogue
         self._expected_graph_base = expected_graph_base
