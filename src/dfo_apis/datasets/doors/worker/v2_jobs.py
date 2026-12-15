@@ -31,8 +31,10 @@ that input, its `next` naming the rebuilt version. An input that names a dataset
 dataset's latest version while its head is fresh (`staleness.dataset_stale_reason`) and the
 version has not expired, else the version a build of it returns. Each input build is the
 input's own `build` job (`LiveJobStore.create_or_join`): a new one runs here, inside the
-derived job's slot, and a live one is waited on. A failed input build fails the derived job
-with the input's problem. The job records the input versions (`LiveJobStore.record_inputs`)
+derived job's slot. When the input's job is live in another caller's hands, the derived job
+goes back on the queue (`LiveJobStore.defer`) and frees its slot, and the re-dispatch of a
+queued job runs it again later, when the input's latest version is read afresh. A failed input
+build fails the derived job with the input's problem. The job records the input versions (`LiveJobStore.record_inputs`)
 before it computes. A `rebuild:cv_...` job reads the inputs, the latest period and the
 `growth` starts the named version recorded. `build_estimate` is the estimate route 8 admits a
 build by: a base dataset's, or for a derived dataset the sum over every base dataset its
@@ -55,7 +57,6 @@ leaves the lease to lapse, and the recovery runs the file again.
 from __future__ import annotations
 
 import logging
-import time
 from collections.abc import Mapping, Sequence
 from typing import Any, Protocol
 
@@ -300,9 +301,13 @@ class InputBuildFailed(Exception):
         self.problem = problem
 
 
-# How long a derived build waits on an input's build another caller started.
-INPUT_WAIT_SECONDS = 600.0
-_INPUT_POLL_SECONDS = 0.5
+class InputBuilding(Exception):
+    """An input's build is live in another caller's hands. The derived job goes back on the
+    queue (`LiveJobStore.defer`) and frees its slot."""
+
+    def __init__(self, input_job: str) -> None:
+        super().__init__(input_job)
+        self.input_job = input_job
 
 
 def _derived_outcome(
@@ -326,6 +331,14 @@ def _derived_outcome(
             )
     except InputBuildFailed as failed:
         job_store.fail(job.id, attempt=job.attempt_count, problem=failed.problem)
+        return None
+    except InputBuilding as building:
+        logger.info(
+            "Datasets job %r: input job %r is building; the job goes back on the queue",
+            job.id,
+            building.input_job,
+        )
+        job_store.defer(job.id, attempt=job.attempt_count)
         return None
     inputs = {name: version.version_id for name, version in versions.items()}
     if job_store.record_inputs(job.id, attempt=job.attempt_count, inputs=inputs) is None:
@@ -470,11 +483,13 @@ def _input_build(
     deps: DefinitionDeps,
     services: BuildServices,
 ) -> str:
-    """The `cv_` the build of `dataset_id` in `mode` returns: a new job runs here, a live one
-    is waited on.
+    """The `cv_` the build of `dataset_id` in `mode` returns. A job this call inserts runs here,
+    in the derived job's slot.
 
     Raises:
-        InputBuildFailed: The build failed, or did not end within `INPUT_WAIT_SECONDS`.
+        InputBuildFailed: The build failed.
+        InputBuilding: Another caller's build of the input is live, or the input's own build
+            waits on one.
     """
     input_job, inserted = job_store.create_or_join(
         kind="build",
@@ -488,21 +503,18 @@ def _input_build(
     )
     if inserted and input_job.state == "running":
         run_build_job(job=input_job, job_store=job_store, deps=deps, services=services)
-    deadline = time.monotonic() + INPUT_WAIT_SECONDS
-    while True:
         current = job_store.get(input_job.id)
         assert current is not None
-        if current.status == "succeeded" and current.result_version is not None:
-            return current.result_version
-        if current.status == "failed" or time.monotonic() > deadline:
-            problem = current.problem or {
-                "status": 503,
-                "code": "service_unavailable",
-                "action": "retry",
-                "detail": f"The build of input {dataset_id} did not finish.",
-            }
-            raise InputBuildFailed(problem)
-        time.sleep(_INPUT_POLL_SECONDS)
+    else:
+        current = input_job
+    if current.status == "succeeded" and current.result_version is not None:
+        return current.result_version
+    if current.status == "failed":
+        raise InputBuildFailed(current.problem or INTERNAL_ERROR)
+    if inserted and input_job.state == "pending" and services.dispatch is not None:
+        # A foreground join that raised a queued background build dispatches it.
+        services.dispatch(current)
+    raise InputBuilding(current.id)
 
 
 def build_estimate(dataset_id: str, *, deps: DefinitionDeps) -> Estimate:

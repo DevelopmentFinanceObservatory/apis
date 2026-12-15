@@ -4,6 +4,7 @@ job, the request the steps make, the derived version id and its publication."""
 from __future__ import annotations
 
 import os
+import time
 from collections.abc import Iterator
 
 import pytest
@@ -13,6 +14,7 @@ from dfo_apis.datasets.serving.builds.version_id import derived_version_id
 from dfo_apis.stores.database.pool import ConnectionPool
 from dfo_apis.stores.database.store import LiveDatasetStore
 from dfo_apis.v2.mount import RouteGroup, build_v2_app
+from dfo_data_tools.indexes.series_coverage.coverage_types import Estimate
 from tests.apis.stores.database.live_database import (
     SERVER_DSN,
     connect_live,
@@ -232,3 +234,43 @@ def test_a_derived_build_over_the_ceiling_in_sum_is_refused(rig, monkeypatch: py
     assert refused.json()["code"] == "too_many_rows", refused.text
     assert build_estimate(derived, deps=rig.deps).rows == 2 * one.rows
     assert _build(rig, base).status_code == 201
+
+
+def test_a_derived_job_frees_its_slot_while_another_callers_input_build_runs(rig):
+    base = _base(rig)
+    following = _derived(rig, {"inputs": {"aid": base}, "steps": [_rank("aid")]})
+    # Another caller's worker build of the input is queued.
+    input_job, inserted = rig.runtime.job_store.create_or_join(
+        kind="build",
+        dataset=base,
+        mode="latest",
+        build_rule=rig.runtime.build_rule,
+        estimate=Estimate(rows=1, requests=1),
+        inline=False,
+        caller="user:" + "b" * 32,
+    )
+    assert inserted and input_job.state == "pending"
+
+    accepted = rig.client.post(
+        f"/v2/datasets/{following}/versions",
+        content="{}",
+        headers={**_JSON, "Prefer": "wait=1"},
+    )
+
+    assert accepted.status_code == 202, accepted.text
+    job = accepted.json()
+    assert job["status"] == "queued"
+    _wait_until(lambda: rig.runtime.slots.busy == 0)
+    [(state, submissions, claimed)] = _sql(
+        "SELECT state, submission_count, claimed_at FROM datasets.operation WHERE id = %s",
+        job["id"],
+    )
+    assert (state, submissions, claimed) == ("pending", 1, None)
+    assert rig.runtime.job_store.get(input_job.id).state == "pending"
+
+
+def _wait_until(check, seconds: float = 10.0) -> None:
+    deadline = time.monotonic() + seconds
+    while not check():
+        assert time.monotonic() < deadline, "the condition did not hold in time"
+        time.sleep(0.05)
