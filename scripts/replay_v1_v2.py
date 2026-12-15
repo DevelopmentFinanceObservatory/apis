@@ -556,22 +556,6 @@ def _role_count_places(
     return bool(pairs)
 
 
-def _series_count(row: Mapping[str, str], v1: Mapping[str, Any], v2: Mapping[str, Any]) -> bool:
-    """Each v2 part's coverage `series` is its v1 part's download series count, else its
-    served count, else its headline series count."""
-    pairs = _pairs(v1, v2)
-    for a, b in pairs:
-        res = _resolved_of(a)
-        stated = (
-            (res.get("download") or {}).get("series")
-            or (res.get("stat_vars") or {}).get("served_count")
-            or (res.get("headline") or {}).get("series")
-        )
-        if (b.get("coverage") or {}).get("series") != stated:
-            return False
-    return bool(pairs)
-
-
 def _active_scope(row: Mapping[str, str], v1: Mapping[str, Any], v2: Mapping[str, Any]) -> bool:
     """For each v1 scope choice, the label of its active option is the label of an active
     v2 `scope` alternative on that axis, and v2 marks no other option of the axis active."""
@@ -797,16 +781,30 @@ def recorded_stamps(value: object) -> set[str]:
     return found
 
 
+_OPTION_ROWS = frozenset({"OptionAvailability.years", "ScopeOption.availability"})
+"""The rows `option_refused_on_release` approves: what a scope option serves."""
+
+
+def _option_agrees(option: Mapping[str, Any], alt: Mapping[str, Any]) -> bool:
+    """Whether v1 scope option `option` and its v2 rule option `alt` state the same thing:
+    both unavailable, or both available over the same years."""
+    availability = option.get("availability") or {}
+    if availability.get("status") == "unavailable":
+        return alt.get("available") is False
+    return alt.get("available") is True and availability.get("years") == alt.get("years")
+
+
 def _option_refused_on_release(
     row: Mapping[str, str], v1: Mapping[str, Any], v2: Mapping[str, Any]
 ) -> bool:
     """The run states it projects over another release than the recordings'
-    (`projecting_over`), and each v1 scope option that differs on the row is a v2 rule
-    option on its id that is unavailable, with no edit, no years and a coverage reason
-    (`OPTION_COVERAGE_REASONS`). A v1 part that carries a `coverage_stamp` agrees with the
-    statement: its stamp is not the run's."""
+    (`projecting_over`), `row` is one of `_OPTION_ROWS`, and each v1 scope option is a v2
+    rule option on its id that either agrees with it (`_option_agrees`) or is unavailable,
+    with no edit, no years and a coverage reason (`OPTION_COVERAGE_REASONS`), where v1
+    offers it. At least one option is refused so. A v1 part that carries a
+    `coverage_stamp` agrees with the statement: its stamp is not the run's."""
     run = _RUN_RELEASE.get()
-    if run is None or not run.another:
+    if run is None or not run.another or row["member"] not in _OPTION_ROWS:
         return False
     pairs = _pairs(v1, v2)
     refused = 0
@@ -820,14 +818,14 @@ def _option_refused_on_release(
         }
         for choice in (resolved.get("scope_choices") or {}).get("choices") or []:
             for option in choice.get("options") or []:
-                availability = option.get("availability") or {}
-                alt = options.get(option.get("option_id")) or {}
-                if availability.get("status") == "unavailable" or (
-                    alt.get("years") == availability.get("years") and alt.get("available")
-                ):
+                alt = options.get(option.get("option_id"))
+                if alt is None:
+                    return False
+                if _option_agrees(option, alt):
                     continue
                 if (
                     resolved.get("coverage_stamp") == run.stamp
+                    or (option.get("availability") or {}).get("status") == "unavailable"
                     or alt.get("available") is not False
                     or {"edit", "years"} & alt.keys()
                     or alt.get("reason") not in OPTION_COVERAGE_REASONS
@@ -1179,10 +1177,10 @@ def _outside_measure(identity: Mapping[str, Any], axes: Collection[str]) -> dict
     return {**identity, "shape": shape, "slots": slots}
 
 
-def _holds_basis(identity: Mapping[str, Any]) -> bool:
-    """Whether a v1 identity counts on a declared measure basis (`BASIS_MEASURES`), as
+def _held_basis(identity: Mapping[str, Any]) -> str | None:
+    """The declared measure basis (`BASIS_MEASURES`) a v1 identity counts on, as
     `scope.axes.basis.held_measure` reads one: its shape's population type and measured
-    property, with the netting basis its slots bind."""
+    property, with the netting basis its slots bind. None when it counts on none."""
     from dfo_data_tools.indexes.code_index.model.scope_conventions import (
         BASIS_MEASURES,
         NETTING_BASIS_SLOT,
@@ -1199,16 +1197,21 @@ def _holds_basis(identity: Mapping[str, Any]) -> bool:
         None,
     )
     held = (shape.get("population_type"), shape.get("measured_property"), netting)
-    return any(
-        (m.population_type, m.measured_property, m.netting_basis) == held for m in BASIS_MEASURES
+    return next(
+        (
+            m.basis
+            for m in BASIS_MEASURES
+            if (m.population_type, m.measured_property, m.netting_basis) == held
+        ),
+        None,
     )
 
 
-def _on_basis_alone(alternative: Mapping[str, Any], served: Mapping[str, Any]) -> bool:
-    """Whether v1 `alternative`, an alternative measure of the v1 Spec `served`, counts on a
-    declared measure basis (`_holds_basis`) and differs from the served measure's identity
-    on its measure axes alone: entities, facets, window, measurement qualifier and every
-    other slot equal."""
+def _on_basis_alone(alternative: Mapping[str, Any], served: Mapping[str, Any]) -> str | None:
+    """The measure-basis option id of v1 `alternative`, an alternative measure of the v1 Spec
+    `served`, when it counts on a declared measure basis (`_held_basis`) and differs from the
+    served measure's identity on its measure axes alone: entities, facets, window,
+    measurement qualifier and every other slot equal. None otherwise."""
     identity = (alternative.get("definition") or {}).get("identity") or {}
     own = ((served.get("definition") or {}).get("identity")) or {}
     axes = {
@@ -1219,12 +1222,15 @@ def _on_basis_alone(alternative: Mapping[str, Any], served: Mapping[str, Any]) -
         )
         for value in values or []
     }
-    if not _holds_basis(identity):
-        return False
-    return _outside_measure(identity, axes) == _outside_measure(own, axes)
+    basis = _held_basis(identity)
+    if basis is None or _outside_measure(identity, axes) != _outside_measure(own, axes):
+        return None
+    from dfo_apis.search.scope.vocabulary import measure_basis_option_id
+
+    return measure_basis_option_id(basis)
 
 
-def _basis_option(label: str, option: Mapping[str, Any]) -> bool:
+def _names_measure(label: str, option: Mapping[str, Any]) -> bool:
     """Whether v2 scope alternative `option` names the measure a v1 alternative labelled
     `label` names: its label is that label, alone or followed by the unit after a comma."""
     stated = option.get("label") or ""
@@ -1232,41 +1238,43 @@ def _basis_option(label: str, option: Mapping[str, Any]) -> bool:
 
 
 def _measure_as_basis(row: Mapping[str, str], v1: Mapping[str, Any], v2: Mapping[str, Any]) -> bool:
-    """Each v1 alternative measure on a basis alone (`_on_basis_alone`) is one inactive v2
-    `measure_basis` scope alternative of its own, naming the same measure (`_basis_option`),
-    available exactly when the v1 measure serves rows; and with those left out, the v1
-    part's other alternative measures hold the row equal to v2's measure alternatives. A
-    described part lists its measure-basis choice, which a fresh answer lists too, and the
-    choice is its one route to such a measure."""
+    """Each v1 alternative measure on a basis alone (`_on_basis_alone`) is the inactive v2
+    `measure_basis` scope alternative whose id is its basis option and whose label names it
+    (`_names_measure`), available exactly when the v1 measure serves rows (a measure whose
+    rows v1 did not count fails); and with those left out, the v1 part's other alternative
+    measures hold the row equal to v2's measure alternatives. A described part lists its
+    measure-basis choice, which a fresh answer lists too, and the choice is its one route to
+    such a measure."""
     pairs = _pairs(v1, v2)
     if len(pairs) != 1:
         return False
     a, b = pairs[0]
     spec = a.get("spec") or {}
     alternatives = (spec.get("resolved") or {}).get("alternative_measures") or []
-    basis = [alt for alt in alternatives if _on_basis_alone(alt, spec)]
-    if not basis:
+    basis = {
+        index: option_id
+        for index, alt in enumerate(alternatives)
+        if (option_id := _on_basis_alone(alt, spec)) is not None
+    }
+    if not basis or len(set(basis.values())) != len(basis):
         return False
-    options = [
-        alt
+    options = {
+        alt.get("id"): alt
         for alt in b.get("alternatives") or []
         if alt.get("relation") == "scope" and alt.get("axis") == "measure_basis"
-    ]
-    taken: set[int] = set()
-    for alt in basis:
-        rows = alt.get("served_rows")
-        match = [
-            index
-            for index, option in enumerate(options)
-            if index not in taken
-            and not option.get("active")
-            and _basis_option(alt.get("label") or "", option)
-            and bool(option.get("available")) == (rows is None or rows > 0)
-        ]
-        if len(match) != 1:
+    }
+    for index, option_id in basis.items():
+        rows = alternatives[index].get("served_rows")
+        option = options.get(option_id)
+        if (
+            rows is None
+            or option is None
+            or not _names_measure(alternatives[index].get("label") or "", option)
+            or option.get("active")
+            or bool(option.get("available")) != (rows > 0)
+        ):
             return False
-        taken.add(match[0])
-    rest = [alt for alt in alternatives if alt not in basis]
+    rest = [alt for index, alt in enumerate(alternatives) if index not in basis]
     resolved = {**(spec.get("resolved") or {}), "alternative_measures": rest or None}
     kept = {**a, "spec": {**spec, "resolved": resolved}}
     return eq.outcome(row, {"parts": [kept]}, {"parts": [b]})[0] != "different"
@@ -1288,7 +1296,6 @@ CHECKS: dict[str, Callable[[Mapping[str, str], Mapping[str, Any], Mapping[str, A
     "years": _years,
     "no_home": _no_home,
     "role_count_places": _role_count_places,
-    "series_count": _series_count,
     "active_scope": _active_scope,
     "in_v1_order": _in_v1_order,
     "stated_where_v1_states": _stated_where_v1_states,
@@ -2479,7 +2486,8 @@ def set_apart_by_named(part: Mapping[str, Any]) -> bool:
     offers (each `alternative_measures` entry of axis `what`), the part's value on an axis
     where that count's `measure_axis_values` differ: the values that set its measure apart.
     "germany adaptation disbursements" names Disbursement, which sets it apart from
-    commitments. A part offering no other count is not."""
+    commitments. A part offering no other count is not, and nor is one offering a count
+    with no `measure_axis_values`."""
     resolved = _object(_object(part.get("spec")).get("resolved"))
     others = [m for m in _objects(resolved.get("alternative_measures")) if m.get("axis") == "what"]
     named = {
@@ -2489,11 +2497,11 @@ def set_apart_by_named(part: Mapping[str, Any]) -> bool:
     }
     ours = _measure_values(resolved.get("measure_axis_values"))
     return bool(others) and all(
-        any(
+        (theirs := _measure_values(other.get("measure_axis_values")))
+        and any(
             (axis, value) in named
             for axis, value in ours.items()
-            if value is not None
-            and _measure_values(other.get("measure_axis_values")).get(axis) != value
+            if value is not None and theirs.get(axis) != value
         )
         for other in others
     )

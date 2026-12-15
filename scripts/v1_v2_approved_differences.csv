@@ -57,8 +57,7 @@
 #               served_provenance (v2 source nodes at the row's v2 path, excluded sources
 #               left out, name v1's served facet's provenance), no_home (v2 holds nothing at the row's v2 paths),
 #               role_count_places (v2 coverage places is the largest v1 headline role count),
-#               series_count (v2 coverage series is v1's download series, else its served
-#               count, else its headline series), active_scope (each v1 active scope option's
+#               active_scope (each v1 active scope option's
 #               label is the one active v2 scope alternative on its axis), in_v1_order (v2
 #               candidates are v1's candidate Specs in v1's order, up to the cap),
 #               stated_where_v1_states (each v1 text is in a v2 text at the row's v2 path
@@ -133,7 +132,6 @@ gap_departures,surface,digest why_panel,part,*,*,,departure:carried_choice_not_a
 group_total_warning,surface,digest,part,*,*,,warning:group_total_differs,group_total_differs,A group whose total differs from its members' sum states group_total_differs with its members.
 open_axis_values_at_the_cap,row,OpenAxisValueCount.value,part,definite,definite,,,axis_capped,An open axis lists its first values up to the contract's cap and states the distinct count.
 rows_are_download_rows,row,Coverage.observation_count ResolvedSpec.coverage,part,definite,definite,,,download_rows,"coverage.rows is the download's row count where the read states one, which can differ from the observation count."
-series_are_the_download_series,row,ResolvedStatVars.served_count,part,definite,definite,,,series_count,"coverage.series is the download's series count where the read states one, else the served count."
 gate_is_the_refusal_code,row,NoData.reason,part,no_data:no_observations,no_data,,,gate_code,"The refusal code is the gate the elected reading failed, which refines v1's no_observations."
 role_currency_as_ask,row,NoData.unit_alternatives UnitAlternative.currency UnitAlternative.label,part,no_data:unit_not_resolved,no_data:unit_not_resolved,,,unit_choices,"A unit choice in a role's currency, or any unit choice on a part with no elected reading to edit, is a new question (ask), because a definition's unit states a fixed currency."
 coverage_dates_are_years,row,DateRange.start DateRange.end ResolvedStatVars.data_date_range,part,definite,definite,,,years,Coverage from and to are calendar years: the years of a monthly or quarterly series' first and last periods.

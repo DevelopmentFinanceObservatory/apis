@@ -50,7 +50,8 @@
    "members": {
     "count": 2,
     "digest": "c090b56d31a596a8be16dafb518382db666c6b100a80534c3cb81dbfe3111c5d",
-    "exact": true
+    "exact": true,
+    "served": 1
    },
    "names": [
     {
@@ -232,7 +233,8 @@
    "members": {
     "count": 41,
     "digest": "73519eeb75639bdae33042fc844830cd46becc08e4f9122dfcd0886e9875f657",
-    "exact": true
+    "exact": true,
+    "served": 1
    },
    "names": [
     {

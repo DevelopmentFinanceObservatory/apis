@@ -941,8 +941,9 @@ def test_keys_fitting_a_published_family_and_unrecorded_rows_leave_membership_to
     """A row with no recorded provenance joins the family of undeclared rows, which no
     dataset of the index serves. Keys that fit it and a declared family alike select
     neither, so the index does not decide the identity's members and the graph walk,
-    which knows every publisher, resolves them. Without the unrecorded row the index
-    resolves the declared family's rows itself."""
+    which knows every publisher, resolves them: the unrecorded row is a member, and an
+    identity naming only it resolves to it. Without the unrecorded row the index resolves
+    the declared family's rows itself."""
     covered = _person_row("Covered_Male", {"gender": "Male"}, _PLAIN)
     uncovered = _person_row("Uncovered_Female", {"gender": "Female"})
 
@@ -956,6 +957,40 @@ def test_keys_fitting_a_published_family_and_unrecorded_rows_leave_membership_to
     both = index_of(covered, uncovered)
     for identity in (unbound, female):
         assert index_family(both, identity_family_query(both, identity)) is None
+
+    def arcs(gender: str) -> dict[str, tuple[str, ...]]:
+        return {
+            "typeOf": ("StatisticalVariable",),
+            "populationType": ("Person",),
+            "measuredProperty": ("count",),
+            "statType": ("measuredValue",),
+            "constraintProperties": ("gender",),
+            "observationProperties": ("recipient",),
+            "gender": (gender,),
+        }
+
+    graph = FakeMintGraphReader(
+        arcs={"Covered_Male": arcs("Male"), "Uncovered_Female": arcs("Female")}
+    )
+    walked = {
+        name: resolve_definition_members(
+            identity,
+            spec_id=_SPEC_ID,
+            graph=graph,
+            enumerator=MemberEnumerator(),
+            code_index=both,
+            bounds=mint_bounds(),
+        )
+        for name, identity in (("unbound", unbound), ("female", female))
+    }
+    assert sum(graph.calls.values()) > 0
+    assert walked["unbound"].family == {"Covered_Male", "Uncovered_Female"}
+    assert sorted(shape.stat_var for shape in walked["unbound"].shapes) == [
+        "dcid:Covered_Male",
+        "dcid:Uncovered_Female",
+    ]
+    assert walked["female"].family == {"Uncovered_Female"}
+    assert [shape.stat_var for shape in walked["female"].shapes] == ["dcid:Uncovered_Female"]
 
     alone = index_of(covered)
     resolved = resolve_definition_members(

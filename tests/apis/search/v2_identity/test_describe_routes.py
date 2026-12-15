@@ -136,6 +136,34 @@ def test_route_4_describes_an_identity_version_2_base_as_its_spec1_original(
     assert (row["identity_version"], row["definition"]) == (2, open_donor_v2.identity)
 
 
+def test_route_4_answers_a_mapped_spec1_base_as_the_identity_version_2_dataset_it_maps_to(
+    rig: Rig, open_donor_v2: StoredDefinition
+):
+    """A spec1 id the id map holds is replaced by its identity version 2 id before anything
+    is read or stored (`DatasetOrOldId`), so route 4 describes the version 2 dataset and
+    the answer names only its id: the part's dataset, the question and every edit's base."""
+    direct, _ = _base_answer(rig, open_donor_v2)
+    rig.datasets.id_map[OPEN_DONOR_TO_GUATEMALA.spec_id] = open_donor_v2.spec_id
+
+    answer, definitions = _base_answer(rig, OPEN_DONOR_TO_GUATEMALA)
+
+    (part,) = answer["parts"]
+    assert part["status"] == "definite"
+    assert part["dataset"]["id"] == open_donor_v2.spec_id
+    assert answer["question"] == part["question"] == open_donor_v2.spec_id
+    assert OPEN_DONOR_TO_GUATEMALA.spec_id not in json.dumps(answer)
+    bases = {
+        item["edit"]["base"]
+        for member in ("alternatives", "departures", "assumptions")
+        for item in part.get(member) or []
+        if "edit" in item
+    }
+    assert bases == {open_donor_v2.spec_id}
+    (described,) = direct["parts"]
+    assert (part["sentence"], part["members"]) == (described["sentence"], described["members"])
+    assert set(definitions.rows) == {open_donor_v2.spec_id}
+
+
 @pytest.mark.parametrize("version", [1, 2])
 def test_route_7_edits_name_the_posted_dataset_at_its_identity_version(
     rig: Rig, open_donor_v2: StoredDefinition, version: int

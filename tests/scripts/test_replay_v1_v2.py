@@ -551,24 +551,6 @@ def _concept(stated: str) -> tuple[dict, dict]:
             _resolved({"headline": {"role_counts": {"a": 3, "b": 9}}}, {"coverage": {"places": 3}}),
             False,
         ),
-        (
-            "series_count",
-            "ResolvedStatVars.served_count",
-            _resolved(
-                {"download": {"series": 4}, "stat_vars": {"served_count": 1}},
-                {"coverage": {"series": 4}},
-            ),
-            True,
-        ),
-        (
-            "series_count",
-            "ResolvedStatVars.served_count",
-            _resolved(
-                {"download": {"series": 4}, "stat_vars": {"served_count": 1}},
-                {"coverage": {"series": 1}},
-            ),
-            False,
-        ),
     ],
     ids=[
         "no-home-empty",
@@ -588,8 +570,6 @@ def _concept(stated: str) -> tuple[dict, dict]:
         "concept-dropped",
         "places-largest-role-count",
         "places-another-count",
-        "series-from-download",
-        "series-from-served-count",
     ],
 )
 def test_each_relation_holds_on_its_values_and_refuses_a_changed_one(check, member, pair, passes):
@@ -1109,18 +1089,26 @@ def test_v1_measure_named_by_query_follows_the_planners_rule(spec, named):
 
 
 @pytest.mark.parametrize(
-    ("provenance", "named", "role", "verdict"),
+    ("provenance", "named", "role", "verdict", "other"),
     [
-        ("text_recognized", ["nettingBasis"], "asked", "agree"),
-        ("text_recognized", ["nettingBasis"], "assumed", "failing"),
-        ("measure_elected", ["nettingBasis"], "asked", "approved"),
-        ("measure_elected", ["measuredProperty"], "asked", "failing"),
-        ("measure_elected", [], "assumed", "agree"),
+        ("text_recognized", ["nettingBasis"], "asked", "agree", "Net"),
+        ("text_recognized", ["nettingBasis"], "assumed", "failing", "Net"),
+        ("measure_elected", ["nettingBasis"], "asked", "approved", "Net"),
+        ("measure_elected", ["measuredProperty"], "asked", "failing", "Net"),
+        ("measure_elected", [], "assumed", "agree", "Net"),
+        ("measure_elected", ["nettingBasis"], "asked", "failing", None),
     ],
-    ids=["agree-named", "v2-assumed", "named-value-sets-it-apart", "shared-value", "elected"],
+    ids=[
+        "agree-named",
+        "v2-assumed",
+        "named-value-sets-it-apart",
+        "shared-value",
+        "elected",
+        "other-count-without-values",
+    ],
 )
 def test_a_v2_measure_role_is_judged_against_v1s_rule_and_the_named_values(
-    provenance, named, role, verdict
+    provenance, named, role, verdict, other
 ):
     """v1's rule reads slot filters; a v2 `asked` it does not explain is approved only where
     the request named a value that sets the measure apart from the other count (Gross, not
@@ -1132,7 +1120,8 @@ def test_a_v2_measure_role_is_judged_against_v1s_rule_and_the_named_values(
     asked = {
         "measure": [m | {"kind": "named" if m["axis"] in named else "elected"} for m in measure]
     }
-    part = {"status": "definite", "spec": _spec(provenance=provenance), "asked": asked}
+    spec = _spec(provenance=provenance, other=other)
+    part = {"status": "definite", "spec": spec, "asked": asked}
     v1 = {"kind": "resolution", "parts": [part | {"variable_text": "gross ODA"}]}
     v2 = {
         "parts": [
@@ -1402,7 +1391,7 @@ _COMMITMENTS = (("financialObligationType", "Commitment"),)
 
 
 def _basis_pair(
-    *, net: dict | None = None, options: list[dict] | None = None, rows: int = 428
+    *, net: dict | None = None, options: list[dict] | None = None, rows: int | None = 428
 ) -> tuple[dict, dict]:
     """v1 lists net disbursements and commitments as alternative measures of gross
     disbursements; v2 offers them as inactive measure_basis scope alternatives."""
@@ -1441,12 +1430,12 @@ def _basis_pair(
     v1 = {"kind": "resolution", "parts": [{"status": "definite", "spec": spec}]}
     basis = [
         {"relation": "scope", "axis": "measure_basis", "label": label, "active": active}
-        | {"available": True}
-        for label, active in [
-            ("gross disbursements, current EUR", True),
-            ("net disbursements, current EUR", False),
-            ("grant equivalents, current EUR", False),
-            ("commitments, current EUR", False),
+        | {"id": f"measure_basis:{value}", "available": True}
+        for value, label, active in [
+            ("gross", "gross disbursements, current EUR", True),
+            ("net", "net disbursements, current EUR", False),
+            ("grant_equivalent", "grant equivalents, current EUR", False),
+            ("commitments", "commitments, current EUR", False),
         ]
     ]
     part = {"index": 0, "status": "definite", "alternatives": basis if options is None else options}
@@ -1455,6 +1444,16 @@ def _basis_pair(
 
 def _without(label: str) -> list[dict]:
     return [o for o in _basis_pair()[1]["parts"][0]["alternatives"] if o["label"] != label]
+
+
+def _ids_swapped(first: str, second: str) -> list[dict]:
+    """The basis options with the ids of options `first` and `second` swapped, their labels
+    kept."""
+    swap = {first: second, second: first}
+    return [
+        o | {"id": f"measure_basis:{swap.get(o['id'].split(':')[1], o['id'].split(':')[1])}"}
+        for o in _basis_pair()[1]["parts"][0]["alternatives"]
+    ]
 
 
 def _unavailable(label: str) -> list[dict]:
@@ -1470,6 +1469,8 @@ def _unavailable(label: str) -> list[dict]:
         (_basis_pair(options=_without("net disbursements, current EUR")), False),
         (_basis_pair(options=_unavailable("commitments, current EUR")), False),
         (_basis_pair(rows=0), False),
+        (_basis_pair(rows=None), False),
+        (_basis_pair(options=_ids_swapped("net", "grant_equivalent")), False),
         (
             _basis_pair(
                 net=_measure("FinancialFlow", "amount", *_NET, ("crsTypeOfFlow", "CRSTypeOfFlow10"))
@@ -1482,6 +1483,8 @@ def _unavailable(label: str) -> list[dict]:
         "a-measure-with-no-option",
         "availability-differs",
         "no-rows-yet-available",
+        "rows-uncounted",
+        "right-label-wrong-option",
         "differs-off-the-basis",
     ],
 )
@@ -1541,6 +1544,42 @@ def _scenario_pairs() -> list[tuple[str, dict, dict]]:
     return pairs
 
 
+def _held_equal(name: str, v1: dict, v2: dict) -> list[tuple[str, dict, dict]]:
+    """Pairs built from recorded pair `name` that hold equal the rows no recorded pair does:
+    each scope option that serves years offered on v2 over those years, as it is over the
+    release it was recorded on (`OptionAvailability.years`), and each part graded medium
+    with its loose-match warning (`ResolvedSpec.confidence`)."""
+    import copy
+
+    out = []
+    graded = copy.deepcopy(v2)
+    for a, b in zip(v1.get("parts") or [], graded.get("parts") or [], strict=False):
+        options = {
+            alt.get("id"): alt
+            for alt in b.get("alternatives") or []
+            if alt.get("relation") == "scope"
+        }
+        resolved = (a.get("spec") or {}).get("resolved") or {}
+        for choice in (resolved.get("scope_choices") or {}).get("choices") or []:
+            for option in choice.get("options") or []:
+                years = (option.get("availability") or {}).get("years")
+                if years and (alt := options.get(option["option_id"])) is not None:
+                    alt.pop("reason", None)
+                    alt |= {"available": True, "years": [list(span) for span in years]}
+    if graded != v2:
+        out.append((f"{name} served over its years", v1, graded))
+    loose = copy.deepcopy(v1), copy.deepcopy(v2)
+    for a, b in zip(loose[0].get("parts") or [], loose[1].get("parts") or [], strict=False):
+        resolved = (a.get("spec") or {}).get("resolved")
+        if resolved and resolved.get("confidence") == "high":
+            resolved["confidence"] = "medium"
+            warning = {"code": "loose_match", "severity": "info", "params": {"label": "x"}}
+            b["warnings"] = [*(b.get("warnings") or []), warning]
+            out.append((f"{name} graded medium", *loose))
+            break
+    return out
+
+
 def _perturbed(value: object) -> object:
     """`value` with every leaf changed: a text reversed behind a marker, a flag flipped, a
     number moved by one."""
@@ -1561,8 +1600,8 @@ def test_every_compared_row_fails_the_pair_when_its_v2_value_changes():
     """For each compared register row, the first recorded scenario pair on which the row is
     equal with a value at its v2 path, with every v2 leaf at the row's path changed (a row
     whose v1 member is a whole object, which compares only that its home is filled, has its
-    home dropped), is unapproved. The rows no scenario holds equal are listed in
-    `UNPOPULATED`."""
+    home dropped), is unapproved. Pairs built from recorded ones (`_held_equal`) follow the
+    recorded pairs. The rows no pair holds equal are listed in `UNPOPULATED`."""
     import copy
 
     from scripts import consumer_equality as eq
@@ -1570,6 +1609,7 @@ def test_every_compared_row_fails_the_pair_when_its_v2_value_changes():
 
     entries = load_approved()
     pairs = _scenario_pairs()
+    pairs += [held for recorded in pairs for held in _held_equal(*recorded)]
     unpopulated: list[str] = []
     passed: list[str] = []
     for row in compared_rows():
@@ -1653,15 +1693,43 @@ def _refused_option_pair(reason: str, stamp: str | None) -> tuple[dict, dict]:
     return v1, {"status": "definite", "parts": [part]}
 
 
+def _with_contributions(
+    pair: tuple[dict, dict], v1_status: str, v2_available: bool
+) -> tuple[dict, dict]:
+    """`pair` with a second provider option, `provider:contributions`, of status `v1_status`
+    on v1 and available on v2 when `v2_available` (with its edit, else with a reason)."""
+    v1, v2 = pair
+    (choice,) = v1["parts"][0]["spec"]["resolved"]["scope_choices"]["choices"]
+    availability = {"status": v1_status}
+    if v1_status == "unavailable":
+        availability["code"] = "provider_not_offered"
+    choice["options"].append(
+        {"option_id": "provider:contributions", "label": "contributions"}
+        | {"binding": {"kind": "provider", "option": "contributions"}}
+        | {"availability": availability}
+    )
+    alternative: dict = {"relation": "scope", "axis": "provider", "label": "contributions"}
+    alternative |= {"id": "provider:contributions", "active": False, "available": v2_available}
+    if v2_available:
+        spec_id = v1["parts"][0]["spec"]["spec_id"]
+        alternative["edit"] = {"base": spec_id, "options": ["provider:contributions"]}
+    else:
+        alternative["reason"] = "provider_not_offered"
+    v2["parts"][0]["alternatives"].append(alternative)
+    return v1, v2
+
+
 @pytest.mark.parametrize(
-    ("another", "stamp", "reason", "approved"),
+    ("another", "stamp", "reason", "contributions", "approved"),
     [
-        (True, _RECORDED_STAMP, "provider_not_offered", True),
-        (True, None, "option_not_covered", True),
-        (False, _IN_HAND, "provider_not_offered", False),
-        (True, _IN_HAND, "provider_not_offered", False),
-        (None, _RECORDED_STAMP, "provider_not_offered", False),
-        (True, _RECORDED_STAMP, "basis_not_published", False),
+        (True, _RECORDED_STAMP, "provider_not_offered", None, True),
+        (True, None, "option_not_covered", None, True),
+        (False, _IN_HAND, "provider_not_offered", None, False),
+        (True, _IN_HAND, "provider_not_offered", None, False),
+        (None, _RECORDED_STAMP, "provider_not_offered", None, False),
+        (True, _RECORDED_STAMP, "basis_not_published", None, False),
+        (True, _RECORDED_STAMP, "option_not_covered", ("unavailable", False), True),
+        (True, _RECORDED_STAMP, "option_not_covered", ("unavailable", True), False),
     ],
     ids=[
         "another-release-stamped-part",
@@ -1670,21 +1738,32 @@ def _refused_option_pair(reason: str, stamp: str | None) -> tuple[dict, dict]:
         "stamped-part-contradicts-the-run",
         "run-states-nothing",
         "not-a-coverage-reason",
+        "another-option-unavailable-on-both",
+        "another-option-unavailable-on-v1-only",
     ],
 )
 def test_an_option_refused_for_coverage_is_approved_only_over_another_release(
-    another: bool | None, stamp: str | None, reason: str, approved: bool
+    another: bool | None,
+    stamp: str | None,
+    reason: str,
+    contributions: tuple[str, bool] | None,
+    approved: bool,
 ):
+    """The entry approves the coverage refusal it names and no other availability difference
+    beside it: a second option v1 calls unavailable passes only where v2 does too."""
     from scripts.replay_v1_v2 import RunRelease, projecting_over
 
     pair = _refused_option_pair(reason, stamp)
+    if contributions is not None:
+        pair = _with_contributions(pair, *contributions)
     if another is None:
         judged = judge(*pair, load_approved())
     else:
         with projecting_over(RunRelease(stamp=_IN_HAND, another=another)):
             judged = judge(*pair, load_approved())
-    assert ("option_refused_on_another_release" in judged.entries) is approved
     assert (judged.verdict == "approved") is approved, judged.unapproved
+    if contributions is None:
+        assert ("option_refused_on_another_release" in judged.entries) is approved
 
 
 def _bank_metadata(*stamps: str | None) -> dict:

@@ -31,7 +31,7 @@ from dfo_apis.search.models.terms.vocab import DeclinedReason, NoDataGate, NoDat
 from dfo_apis.search.runtime.errors import EngineInputError
 from dfo_apis.stores.specs import runtime
 from dfo_apis.stores.specs.identity import recompute_identity
-from dfo_apis.v2.answer import edits
+from dfo_apis.v2.answer import edits, projection
 from dfo_apis.v2.answer.candidates import Mark, Reading, distinct_sentences
 from dfo_apis.v2.answer.named import named_dataset
 from dfo_apis.v2.answer.projection import (
@@ -648,6 +648,7 @@ _COMMITMENTS = {
         (_GROSS, set(), [_NET], "assumed"),
         (_GROSS, {"nettingBasis"}, [_NET, _COMMITMENTS], "asked"),
         (_GROSS, set(), [], "asked"),
+        (_GROSS, {"financialFlowType", "nettingBasis"}, [{}], "assumed"),
     ],
     ids=[
         "climate-finance-commitments",
@@ -657,6 +658,7 @@ _COMMITMENTS = {
         "headline-elected",
         "gross-against-net-and-commitments",
         "no-other-count",
+        "other-count-without-values",
     ],
 )
 def test_the_measure_is_asked_only_when_named_values_set_it_apart_from_every_other_count(
@@ -666,7 +668,7 @@ def test_the_measure_is_asked_only_when_named_values_set_it_apart_from_every_oth
     apart from gross disbursements; "adaptation disbursements" names Disbursement, which
     sets it apart from commitments but not from net disbursements. A measure whose every
     value the engine elected is a value DFO chose, on its token and its name, and one with
-    no other count is asked."""
+    no other count is asked. A count with no axis values is set apart by no word."""
     _, response = _definite_wire()
     definition = _other_definition(response.parts[0].spec.spec_id)
 
@@ -980,6 +982,54 @@ def test_an_open_role_assumption_clears_the_open_role_it_lists(
     }
 
 
+_OTHER_FAMILY = {
+    "identity_version": 2,
+    "family": "test-flow",
+    "shape": {"population_type": "FinancialFlow", "measured_property": "amount"},
+    "window": {"kind": "all"},
+}
+
+
+@pytest.mark.usefixtures("fixture_rules")
+@pytest.mark.parametrize(
+    ("identity", "expected"),
+    [
+        (_FLOW_BASE, {"active": True, "available": True}),
+        (
+            _FLOW_BASE | {"facets": {"provenance": "test/CaféFixture"}},
+            {"active": False, "available": True}
+            | {"edit": {"base": "spec_x", "set": {"facets": {"provenance": "test/CaféFixture"}}}},
+        ),
+        (
+            _FLOW_BASE | {"window": {"kind": "range", "from": 2020, "to": 2010}},
+            {"active": False, "available": False, "reason": "request_invalid"},
+        ),
+        (_OTHER_FAMILY, {"active": False, "available": True, "dataset": {"id": "minted"}}),
+    ],
+    ids=["identical-row-is-active", "same-family-edit", "refused-edit", "another-family"],
+)
+def test_a_source_mints_a_dataset_only_where_it_changes_the_family_or_measure(
+    monkeypatch: pytest.MonkeyPatch, identity: dict[str, Any], expected: dict[str, Any]
+) -> None:
+    """An offered source row whose identity keeps the part's family and measure is its
+    edit, or unavailable with route 5's reason where route 5 refuses the edit; a row that
+    reads the part's own definition is the active one; only a row of another family or
+    measure carries the dataset its identity mints."""
+    monkeypatch.setattr(
+        projection, "_source_dataset", lambda _identity: {"dataset": {"id": "minted"}}
+    )
+    # The rows' identities are public definitions already.
+    monkeypatch.setattr(edits, "public_of", dict)
+    source = {"label": "DAC2a", "key": "OECD_DAC2A", "status": "offered", "identity": identity}
+    alternative = projection._source_alternative(source, "spec_x", _FLOW_BASE, _FLOW_BASE)
+    assert {k: alternative.get(k) for k in expected} == expected
+    assert {"edit", "dataset", "reason"} & alternative.keys() == {
+        "edit",
+        "dataset",
+        "reason",
+    } & expected.keys()
+
+
 @pytest.mark.usefixtures("fixture_rules")
 def test_a_source_option_becomes_the_difference_of_the_two_definitions() -> None:
     base = _FLOW_BASE
@@ -1001,6 +1051,46 @@ def test_a_source_option_becomes_the_difference_of_the_two_definitions() -> None
     # An edit route 5 would refuse, here a window that ends before it starts, is not offered.
     backwards = base | {"window": {"kind": "range", "from": 2020, "to": 2010}}
     assert edits.edit_between("spec_x", base, backwards) is None
+
+
+def test_a_definite_part_states_its_served_variables_summable_axes_and_open_roles() -> None:
+    """`members.served` is the stat_vars served count; each open axis is summable as the
+    slot on its property is; each role named by no entity states its member count, a flow
+    side's from its role axis fact and the place's from the defaulted scope, and a bound
+    role is left out."""
+    (response,) = _scenario("answer-definite-fetch")
+    wire = response.model_dump(mode="json", exclude_none=True)
+    resolved = wire["parts"][0]["spec"]["resolved"]
+    resolved["stat_vars"]["served_count"] = 17
+    (open_axis,) = [f for f in resolved["open_axis_facts"] if f.get("varies")]
+    (slot,) = [
+        s
+        for s in resolved["slots"]
+        if (s["key"].get("property") or {}).get("ref") == open_axis["property"]
+    ]
+    slot["summable"] = False
+    resolved["role_axis_facts"] = [
+        {"role": "origin", "member_count": 32, "members_available": True},
+        {"role": "destination", "member_count": None, "members_available": False},
+    ]
+    world = {"ref": "Earth", "role": "observationAbout"}
+    resolved["scope"] = {"axis": "observationAbout", "members": [world]}
+    answer = project(Resolution.model_validate(wire), context=CONTEXT)
+    assert schema_errors(answer) == []
+    (part,) = answer["parts"]
+    assert part["members"]["served"] == 17
+    (axis,) = [a for a in part["open_axes"] if a["axis"] == open_axis["property"]]
+    assert axis["summable"] is False
+    bound = {e["role"] for e in resolved.get("entities") or []}
+    expected = {"provider": 32, "recipient": None, "place": 1}
+    assert part["entity_axes"] == [
+        {"role": role, "members": count}
+        for role, count in sorted(expected.items())
+        if {"provider": "origin", "recipient": "destination"}.get(role, role) not in bound
+    ]
+    slot["summable"] = True
+    (again,) = project(Resolution.model_validate(wire), context=CONTEXT)["parts"]
+    assert [a["summable"] for a in again["open_axes"] if a["axis"] == axis["axis"]] == [True]
 
 
 def test_a_partial_scope_option_states_the_years_it_covers() -> None:
@@ -1259,6 +1349,78 @@ def _recorded_responses() -> list[tuple[str, ResolveResponse]]:
                 continue
             out.append((f"{path.stem}/{number}", response))
     return [*out, *PANEL]
+
+
+def _unit_alternatives(spec: dict[str, Any]) -> list[dict[str, Any]]:
+    """Two unit alternative measures of the dumped Spec `spec`: its definition counted in
+    euros, and its gross disbursements counted as grant equivalents, a definition the
+    importer cannot place."""
+    out = []
+    for label, change in [
+        (
+            "Euros",
+            {
+                "facets": {
+                    "unit": {"state": "value", "request": {"currency": "EUR", "prices": "current"}}
+                }
+            },
+        ),
+        ("Grant equivalents", {"shape": {"measured_property": "grantEquivalent"}}),
+    ]:
+        document = json.loads(json.dumps(spec["definition"]["identity"]))
+        for member, value in change.items():
+            document[member] = {**(document.get(member) or {}), **value}
+        spec_id = identity.spec_id_from_value(identity.build_projection(document))
+        definition = {"schema_version": 1, "spec_id": spec_id, "identity": document}
+        out.append(
+            {"definition": definition, "label": label, "axis": "unit"} | {"measure_axis_values": []}
+        )
+    return out
+
+
+def test_every_available_unit_alternative_of_a_recorded_part_carries_an_edit_route_5_stores() -> (
+    None
+):
+    """Each recorded definite part offered a unit alternative in euros and one of another
+    measure: the euro alternative is available with its edit, which route 5 stores over the
+    part's public definition (`v2.edits.edited_definition`), and the other measure is
+    unavailable with the importer's reason and no edit."""
+    from dfo_apis.v2.edits import edited_definition
+
+    offered = 0
+    for name in ("answer-definite-fetch", "search-sources-offered", "fetch-null-member"):
+        for response in _scenario(name):
+            if not isinstance(response, Resolution):
+                continue
+            wire = response.model_dump(mode="json", exclude_none=True)
+            for part in wire["parts"]:
+                if part["status"] == "definite":
+                    resolved = part["spec"]["resolved"]
+                    resolved["alternative_measures"] = [
+                        *(resolved.get("alternative_measures") or []),
+                        *_unit_alternatives(part["spec"]),
+                    ]
+            answer = project(Resolution.model_validate(wire), context=CONTEXT)
+            assert schema_errors(answer) == []
+            for part_v1, part in zip(wire["parts"], answer["parts"], strict=True):
+                units = {
+                    a["label"]: a
+                    for a in part.get("alternatives") or []
+                    if a["relation"] == "scope" and a["axis"] == "unit" and not a["active"]
+                }
+                if part_v1["status"] != "definite":
+                    continue
+                euros, other = units["Euros"], units["Grant equivalents"]
+                assert (other["available"], other["reason"]) == (False, "placement_error")
+                assert "edit" not in other
+                assert euros["available"] is True
+                base = edits.public_of(part_v1["spec"]["definition"]["identity"])
+                assert base is not None
+                edit = euros["edit"]
+                assert edit["set"]["unit"]["currency"] == "EUR"
+                edited_definition(base, edit, base_id=edit["base"], rules=runtime.runtime_rules())
+                offered += 1
+    assert offered >= 3
 
 
 def _clause_texts(part: dict[str, Any], segment: str) -> str:

@@ -36,7 +36,6 @@ NoDataDenominator.found
 ObservationPoint.date
 ObservationPoint.value
 Operation.target_year
-OptionAvailability.years
 ParsedEntity.dcid
 ParsedPart.operations
 ParsedPart.source_code
@@ -67,7 +66,6 @@ Resolution.skills
 ResolvedFacet.selection
 ResolvedQualifier.disposition
 ResolvedQualifier.text
-ResolvedSpec.confidence
 ResolvedSpec.skills
 ResolvedSpec.unresolved_slots
 ResolvedStatVars.splices_components
@@ -81,6 +79,7 @@ Skill.id
 Slot.binding
 Slot.expansion
 Slot.key
+Slot.summable
 SlotExpansion.added
 SlotKey.axis
 SlotKey.label

@@ -178,6 +178,7 @@ ai,ResolvedStatVars.sums_components,parts[].spec.resolved.stat_vars.sums_compone
 ai,ResubmitIdentityEntry.entity_groups,parts[].entry.entity_groups
 ai,ResubmitIdentityEntry.identity,parts[].entry.identity
 ai,ResubmitIdentityEntry.variable_text,parts[].entry.variable_text
+ai,RoleAxisFact.member_count,parts[].spec.resolved.role_axis_facts[].member_count
 ai,ScopeChoice.active,parts[].spec.resolved.scope_choices.choices[].active
 ai,ScopeChoice.alternatives,
 ai,ScopeChoice.axis,parts[].spec.resolved.scope_choices.choices[].axis
