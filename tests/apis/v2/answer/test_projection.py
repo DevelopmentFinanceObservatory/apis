@@ -1408,10 +1408,13 @@ def test_what_the_sentence_leaves_out_is_a_name() -> None:
     assert "sums_components" in {w["code"] for w in part["warnings"]}
 
 
-@pytest.mark.parametrize(("case", "group"), [("mls-011", "GroupOfSeven"), ("crs-005", None)])
-def test_words_naming_a_groups_members_name_the_group(case: str, group: str | None) -> None:
-    """Words naming "the 7 Group of Seven members" are a token for the group, or a token with no
-    node when the graph has none for the group, and each member is a name of its own."""
+@pytest.mark.parametrize(
+    ("case", "group"), [("mls-011", "GroupOfSeven"), ("crs-005", "groups/OECD.DAC")]
+)
+def test_words_naming_a_groups_members_name_the_group(case: str, group: str) -> None:
+    """Words naming "the 7 Group of Seven members" are a token for the group, its graph node
+    or, where the graph has none, its registry id ("the 32 DAC members"), and each member is a
+    name of its own."""
     response = dict(PANEL)[case]
     (token,) = [t for t in response.sentence_plan or [] if len(t.entity_refs) > 1]
     (part,) = project(response, context=CONTEXT)["parts"]
@@ -1848,35 +1851,73 @@ def test_each_held_back_run_is_stated_by_its_years_kind_and_source() -> None:
     ]
 
 
-def test_a_member_of_an_expanded_group_names_the_group_and_a_named_set_does_not() -> None:
+def _registry_group(group: dict[str, Any], registry: bool) -> str:
+    """The node that names `group`: its graph node, or with `registry` the membership
+    registry id it holds in place of one."""
+    if registry:
+        del group["ref"]
+        group["group_id"] = "groups/OECD.DAC"
+    return group.get("ref") or group["group_id"]
+
+
+@pytest.mark.parametrize("registry", [False, True], ids=["graph-node", "registry-id"])
+def test_a_member_of_an_expanded_group_names_the_group_and_a_named_set_does_not(
+    registry: bool,
+) -> None:
+    """A group the graph has no node for is named by its registry id, on its own name and
+    on each member's `member_of`."""
     wire, resolved = _recorded_wire("choose-candidate-two-parts")
     ((role, group),) = resolved["entity_groups"].items()
+    node = _registry_group(group, registry)
     members = {e["ref"] for e in resolved["entities"] if e["role"] == role}
     assert len(members) > 1
-    names = {n["node"]: n for n in _first_definite(wire)["names"] if n.get("node") in members}
+    part_names = _first_definite(wire)["names"]
+    assert node in {n.get("node") for n in part_names}
+    names = {n["node"]: n for n in part_names if n.get("node") in members}
     assert names.keys() == members
-    assert {n.get("member_of") for n in names.values()} == {group["ref"]}
+    assert {n.get("member_of") for n in names.values()} == {node}
     del resolved["entity_groups"]
     as_set = [n for n in _first_definite(wire)["names"] if n.get("node") in members]
     assert as_set
     assert all("member_of" not in n for n in as_set)
 
 
-@pytest.mark.parametrize("own_node", [False, True], ids=["total-node", "group-node"])
-def test_the_total_a_role_binds_names_its_group_as_total_of(own_node: bool) -> None:
+@pytest.mark.parametrize(
+    ("own_node", "registry"),
+    [(False, False), (True, False), (False, True)],
+    ids=["total-node", "group-node", "registry-id"],
+)
+def test_the_total_a_role_binds_names_its_group_as_total_of(own_node: bool, registry: bool) -> None:
     """A role that binds the total its dataset publishes for a group names the total with
     the group as `total_of`, so a reader counting the parties the part serves can leave the
     total out. A total published under the group's own node (the Group of Seven) is one
-    name with that node as `total_of`."""
+    name with that node as `total_of`. A group the graph has no node for is named by its
+    registry id."""
     wire, resolved = _recorded_wire("choose-candidate-two-parts")
     ((role, group),) = resolved["entity_groups"].items()
-    total = group["ref"] if own_node else f"{group['ref']}Total"
+    node = _registry_group(group, registry)
+    total = node if own_node else "DACTotal"
     group["total"] = total
     first = next(e for e in resolved["entities"] if e["role"] == role)
     others = [e for e in resolved["entities"] if e["role"] != role]
     resolved["entities"] = [first | {"ref": total, "label": "Sub-Saharan Africa, total"}, *others]
     names = {n.get("node"): n for n in _first_definite(wire)["names"]}
-    assert names[total].get("total_of") == group["ref"]
+    assert names[total].get("total_of") == node
     assert "member_of" not in names[total]
     assert [n for n in names.values() if n.get("total_of")] == [names[total]]
-    assert group["ref"] in names
+    assert node in names
+
+
+def test_a_whole_populations_total_names_its_own_node_as_total_of() -> None:
+    """A resolved entity that is a total no group names ("Official Donors, Total") is named
+    with its own node as `total_of`, so a reader counting the parties leaves it out."""
+    wire, resolved = _recorded_wire("choose-candidate-two-parts")
+    ((role, _),) = resolved["entity_groups"].items()
+    del resolved["entity_groups"]
+    first = next(e for e in resolved["entities"] if e["role"] == role)
+    others = [e for e in resolved["entities"] if e["role"] != role]
+    whole = {"ref": "DACOfficialDonors", "label": "Official Donors, Total", "party_kind": "total"}
+    resolved["entities"] = [first | whole, *others]
+    names = {n.get("node"): n for n in _first_definite(wire)["names"]}
+    assert names["DACOfficialDonors"].get("total_of") == "DACOfficialDonors"
+    assert [n for n in names.values() if n.get("total_of")] == [names["DACOfficialDonors"]]

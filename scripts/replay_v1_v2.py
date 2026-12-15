@@ -673,8 +673,12 @@ def _stated_where_v1_states(
 def _dropped_group(row: Mapping[str, str], v1: Mapping[str, Any], v2: Mapping[str, Any]) -> bool:
     """Each group the v1 part's parse names (`entry.entity_groups`) that its resolved Spec
     keeps (by ref or group id) is named in v2 as its words name it: by the group's
-    published total, else the group's node, else by each of the group's resolved members.
-    A group the resolution dropped is no v2 name's node."""
+    published total, else the group's node (`group_node`: its graph node, else its registry
+    id), else by each of the group's resolved members. Each name that states a `member_of`
+    states the node of the group its entity's role resolved. A group the resolution dropped
+    is no v2 name's node."""
+    from dfo_apis.v2.answer.projection import group_node
+
     pairs = _pairs(v1, v2)
     for a, b in pairs:
         res = _resolved_of(a)
@@ -684,6 +688,14 @@ def _dropped_group(row: Mapping[str, str], v1: Mapping[str, Any], v2: Mapping[st
             if isinstance(g, Mapping)
         }
         nodes = {n.get("node") for n in b.get("names") or [] if n.get("node")}
+        member_of = {
+            e.get("ref"): group_node(resolved[e["role"]])
+            for e in res.get("entities") or []
+            if e.get("role") in resolved
+        }
+        for name in b.get("names") or []:
+            if "member_of" in name and name["member_of"] != member_of.get(name.get("node")):
+                return False
         for group in ((a.get("entry") or {}).get("entity_groups") or {}).values():
             if not isinstance(group, Mapping):
                 continue
@@ -701,7 +713,7 @@ def _dropped_group(row: Mapping[str, str], v1: Mapping[str, Any], v2: Mapping[st
                     return False
                 continue
             role, g = kept
-            if named := g.get("total") or g.get("ref"):
+            if named := g.get("total") or group_node(g):
                 if named not in nodes:
                     return False
                 continue
@@ -711,21 +723,21 @@ def _dropped_group(row: Mapping[str, str], v1: Mapping[str, Any], v2: Mapping[st
     return bool(pairs)
 
 
-def _total_without_group_node(
-    row: Mapping[str, str], v1: Mapping[str, Any], v2: Mapping[str, Any]
-) -> bool:
-    """Each v2 name states as `total_of` the group its node is the published total of, by
-    the groups of the v1 part's resolved Spec (`group_totals`, the projection's own rule), and
-    every other name states none. A group without a graph node (a whole population such as
-    "official donors (DAC)", or a registry group), and a group the parse named that
-    resolution did not keep, give no `total_of`: `total_of` holds a node, and route 14 states
-    that the party is a total."""
-    from dfo_apis.v2.answer.projection import group_totals
+def _total_of_group(row: Mapping[str, str], v1: Mapping[str, Any], v2: Mapping[str, Any]) -> bool:
+    """Each total the v1 part's resolved Spec names is a v2 name, and each v2 name states as
+    `total_of` the group its node is the total of (`name_totals`, the projection's own
+    rule: a group's published total names the group's graph node, else its registry id; a
+    whole population's total names its own node), and every other name states none. A
+    group the parse named that resolution did not keep gives no `total_of`."""
+    from dfo_apis.v2.answer.projection import name_totals
 
     pairs = _pairs(v1, v2)
     for a, b in pairs:
-        totals = group_totals(_resolved_of(a))
-        for name in b.get("names") or []:
+        totals = name_totals(_resolved_of(a))
+        names = b.get("names") or []
+        if not totals.keys() <= {n.get("node") for n in names}:
+            return False
+        for name in names:
             if name.get("total_of") != totals.get(name.get("node") or ""):
                 return False
     return bool(pairs)
@@ -1237,7 +1249,7 @@ CHECKS: dict[str, Callable[[Mapping[str, str], Mapping[str, Any], Mapping[str, A
     "in_v1_order": _in_v1_order,
     "stated_where_v1_states": _stated_where_v1_states,
     "dropped_group": _dropped_group,
-    "total_without_group_node": _total_without_group_node,
+    "total_of_group": _total_of_group,
     "source_edit": _source_edit,
     "facet_basis": _facet_basis,
     "readings": _readings_judged,

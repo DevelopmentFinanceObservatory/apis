@@ -123,7 +123,7 @@ concept_label_stated_where_v1_states,row,ResolvedSpec.concept_label,part,definit
 scope_active_on_digest,row,ScopeChoice.active,part,definite,definite,,,active_scope,"The active scope choice is the active scope alternative on its axis, by label."
 source_alternative_without_edit,row,PartSource.request,part,definite,definite,,,source_edit,A source alternative carries an edit exactly when its request changes the part's provenance alone; any other request is a new question that route 7's options post.
 parse_group_named_where_kept,row,EntityGroup.label EntityGroup.group_id EntityGroup.ref,part,definite,definite,,,dropped_group,"A parse-side group the resolution keeps is named by its total, its node or its members; one it dropped is named by nothing."
-total_named_without_group_node,row,EntityGroup.total,part,definite,definite,,,total_without_group_node,"A group's published total is named; its name states the group as total_of only where the part resolved the group and the group has a graph node."
+total_named_with_its_group,row,EntityGroup.total,part,definite,definite,,,total_of_group,"A group's published total is named with the group as total_of, by its graph node or else its registry id; a whole population's total is named with its own node as total_of."
 time_text_stated_where_v1_states,row,ParsedPart.time_text,part,*,*,,,stated_where_v1_states,The parsed time text is in the part's tokens where v1's sentence states it.
 sources_at_the_cap,row,Part.sources PartSource.label,part,definite,definite,,,capped,"Source options stop at the contract's six per axis: v1's first six, in v1's order."
 sources_at_the_cap_panel,surface,why_panel,part,definite,definite,source:,,over_cap,The Why panel's source options stop at six where v1 lists more than six.

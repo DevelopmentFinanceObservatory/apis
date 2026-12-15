@@ -534,12 +534,32 @@ def _group(names: list[str]) -> tuple[dict, dict]:
     return _resolved(resolved, v2, entry={"entity_groups": parse})
 
 
-def _total(group: str | None, total_of: str | None) -> tuple[dict, dict]:
-    """A resolved group, with the node `group` or none, whose total DACTotal its v2 name links
-    to `total_of`."""
-    kept = {"origin": {"label": "DAC", "total": "DACTotal"} | ({"ref": group} if group else {})}
+def _members(member_of: str) -> tuple[dict, dict]:
+    """A registry group read as its members, each member's v2 name stating `member_of`."""
+    parse = {"origin": {"group_id": "groups/DAC"}}
+    kept = {"origin": {"group_id": "groups/DAC"}}
+    entities = [{"role": "origin", "ref": ref} for ref in ("country/FRA", "country/DEU")]
+    names = [{"kind": "provider", "node": "groups/DAC"}] + [
+        {"kind": "provider", "node": e["ref"], "member_of": member_of} for e in entities
+    ]
+    resolved = {"entity_groups": kept, "entities": entities}
+    return _resolved(resolved, {"names": names}, entry={"entity_groups": parse})
+
+
+def _total(node: dict[str, str], total_of: str | None, *, named: bool = True) -> tuple[dict, dict]:
+    """A resolved group, with the graph node or registry id `node` or neither, whose total
+    DACTotal its v2 name links to `total_of`, or no v2 name when not `named`."""
+    kept = {"origin": {"label": "DAC", "total": "DACTotal"} | node}
     name = {"kind": "provider", "node": "DACTotal"} | ({"total_of": total_of} if total_of else {})
-    return _resolved({"entity_groups": kept}, {"names": [name]})
+    return _resolved({"entity_groups": kept}, {"names": [name] if named else []})
+
+
+def _whole(total_of: str | None) -> tuple[dict, dict]:
+    """A whole population's total no group names, its v2 name linking to `total_of`."""
+    entities = [{"role": "origin", "ref": "DACOfficialDonors", "party_kind": "total"}]
+    node = "DACOfficialDonors"
+    name = {"kind": "provider", "node": node} | ({"total_of": total_of} if total_of else {})
+    return _resolved({"entities": entities}, {"names": [name]})
 
 
 def _parsed_total(total_of: str | None) -> tuple[dict, dict]:
@@ -590,12 +610,24 @@ def _concept(stated: str) -> tuple[dict, dict]:
         ),
         ("dropped_group", "EntityGroup.group_id", _group(["DACTotal"]), True),
         ("dropped_group", "EntityGroup.group_id", _group(["country/FRA"]), False),
-        ("total_without_group_node", "EntityGroup.total", _total(None, None), True),
-        ("total_without_group_node", "EntityGroup.total", _total("G", "G"), True),
-        ("total_without_group_node", "EntityGroup.total", _total("G", None), False),
-        ("total_without_group_node", "EntityGroup.total", _total(None, "G"), False),
-        ("total_without_group_node", "EntityGroup.total", _parsed_total(None), True),
-        ("total_without_group_node", "EntityGroup.total", _parsed_total("africa"), False),
+        ("dropped_group", "EntityGroup.group_id", _members("groups/DAC"), True),
+        ("dropped_group", "EntityGroup.group_id", _members("groups/G7"), False),
+        ("total_of_group", "EntityGroup.total", _total({}, None), True),
+        ("total_of_group", "EntityGroup.total", _total({"ref": "G"}, "G"), True),
+        ("total_of_group", "EntityGroup.total", _total({"ref": "G"}, None), False),
+        ("total_of_group", "EntityGroup.total", _total({}, "G"), False),
+        ("total_of_group", "EntityGroup.total", _total({"ref": "G"}, "G", named=False), False),
+        (
+            "total_of_group",
+            "EntityGroup.total",
+            _total({"group_id": "groups/DAC"}, "groups/DAC"),
+            True,
+        ),
+        ("total_of_group", "EntityGroup.total", _total({"group_id": "groups/DAC"}, None), False),
+        ("total_of_group", "EntityGroup.total", _whole("DACOfficialDonors"), True),
+        ("total_of_group", "EntityGroup.total", _whole(None), False),
+        ("total_of_group", "EntityGroup.total", _parsed_total(None), True),
+        ("total_of_group", "EntityGroup.total", _parsed_total("africa"), False),
         ("facet_basis", "ResolvedFacet.basis", _basis("p/A"), True),
         ("facet_basis", "ResolvedFacet.basis", _basis("p/B"), False),
         ("stated_where_v1_states", "ResolvedSpec.concept_label", _concept("health"), True),
@@ -625,10 +657,17 @@ def _concept(stated: str) -> tuple[dict, dict]:
         "source-edit-other-provenance",
         "kept-group-by-its-total",
         "kept-group-unnamed",
+        "members-of-registry-group",
+        "members-of-another-group",
         "nodeless-group-total-unlinked",
         "group-total-linked",
         "group-total-unlinked",
         "nodeless-group-total-linked",
+        "group-total-unnamed",
+        "registry-group-total-linked",
+        "registry-group-total-unlinked",
+        "whole-population-total-own-node",
+        "whole-population-total-unlinked",
         "unresolved-group-total-unlinked",
         "unresolved-group-total-linked",
         "bound-source-asked-and-served",

@@ -494,9 +494,18 @@ def _axis_values(values: Sequence[Mapping[str, Any]] | None) -> dict[str, str | 
     }
 
 
+def group_node(group: Mapping[str, Any]) -> str | None:
+    """The node that names a resolved entity group: its graph node (`ref`), else its
+    membership registry id (`group_id`), which DFO's graph surface opens as a node of its
+    own. `EntityGroup` holds at most one of the two. A whole population with neither has
+    no node."""
+    return group.get("ref") or group.get("group_id")
+
+
 def _totals(res: Mapping[str, Any]) -> dict[str, str]:
-    """The published total of each group the part resolved that has one, by the group."""
-    return {g["ref"]: g["total"] for g in _groups(res) if g.get("ref") and g.get("total")}
+    """The published total of each group the part resolved that has one, by the group's
+    node (`group_node`)."""
+    return {node: g["total"] for g in _groups(res) if (node := group_node(g)) and g.get("total")}
 
 
 def _reported(res: Mapping[str, Any]) -> bool:
@@ -545,16 +554,14 @@ def _sentence_names(
 
 
 def _total_of(names: list[dict[str, Any]], res: Mapping[str, Any]) -> list[dict[str, Any]]:
-    """`names`, each entity name whose node is the total a dataset publishes for a group the
-    part resolved ("DAC countries, total" for DAC countries) with that group's node as
-    `total_of`, the group's own node where the dataset publishes the total under it (the
-    Group of Seven). The code index lists a total apart from its group's members
+    """`names`, each entity name whose node is a total (`name_totals`) with the group it
+    stands for as `total_of`. The code index lists a total apart from its group's members
     (`PartyRow.totals`), so a total is not a member and does not have `member_of`."""
-    groups = group_totals(res)
+    totals = name_totals(res)
     entity_kinds = {*_ROLE_KIND.values(), "place"}
     return [
-        n | {"total_of": groups[n["node"]]}
-        if n["kind"] in entity_kinds and n.get("node") in groups
+        n | {"total_of": totals[n["node"]]}
+        if n["kind"] in entity_kinds and n.get("node") in totals
         else n
         for n in names
     ]
@@ -562,10 +569,24 @@ def _total_of(names: list[dict[str, Any]], res: Mapping[str, Any]) -> list[dict[
 
 def group_totals(res: Mapping[str, Any]) -> dict[str, str]:
     """The group each published total stands for, by the total's node: each group the
-    resolved Spec `res` holds (`entity_groups`) with a total and a graph node (`ref`). A group
-    the parse named and resolution did not keep has no entry, nor has a group without a node
-    (a whole population such as "official donors (DAC)", or a registry group)."""
-    return {g["total"]: g["ref"] for g in _groups(res) if g.get("ref") and g.get("total")}
+    resolved Spec `res` holds (`entity_groups`) with a total and a node (`group_node`). A
+    group the parse named and resolution did not keep has no entry, nor has a whole
+    population with no group ("official donors (DAC)")."""
+    return {g["total"]: node for g in _groups(res) if (node := group_node(g)) and g.get("total")}
+
+
+def name_totals(res: Mapping[str, Any]) -> dict[str, str]:
+    """The group each total the resolved Spec `res` names stands for, by the total's node:
+    the group's node for a group's published total ("DAC countries, total" for DAC
+    countries, `group_totals`), the group's own node where the dataset publishes the total
+    under it (the Group of Seven), and the total's own node for a resolved entity that is a
+    total no group names, the whole population of its side ("Official Donors, Total")."""
+    own = {
+        e["ref"]: e["ref"]
+        for e in res.get("entities") or []
+        if e.get("ref") and e.get("party_kind") == "total"
+    }
+    return own | group_totals(res)
 
 
 def _source_names(p: Mapping[str, Any]) -> list[dict[str, Any]]:
@@ -598,14 +619,14 @@ def _entity_node(
     """The node of a token whose words name the entities `refs`: the entity's node, or the
     published total of the group it is. Words that name a group's members ("the 7 Group of
     Seven members") name the group, so their token has the group's total, else the group's
-    node, else none when the graph has no node for the group. Each member then has a name
+    node (`group_node`), else none for a group with no node. Each member then has a name
     (`_unstated`). `group` is the group of the token's role."""
     if not refs:
         return None
     if refs[0] in totals:
         return totals[refs[0]]
     if len(refs) > 1 and isinstance(group, Mapping):
-        return group.get("total") or group.get("ref")
+        return group.get("total") or group_node(group)
     return refs[0]
 
 
@@ -622,7 +643,9 @@ def _unstated(
     groups = {
         role: g for role, g in (res.get("entity_groups") or {}).items() if isinstance(g, dict)
     }
-    entities = [g | {"role": role} for role, g in groups.items() if g.get("ref")]
+    entities = [
+        g | {"role": role, "ref": node} for role, g in groups.items() if (node := group_node(g))
+    ]
     entities += [
         e | {"member_of": _expanded(groups.get(e.get("role")), e)}
         for e in res.get("entities") or []
@@ -662,9 +685,10 @@ def _expanded(group: Mapping[str, Any] | None, entity: Mapping[str, Any]) -> str
     members of a named group the answer expanded ("the 7 Group of Seven members"), else
     None. A role that binds the total a dataset publishes for the group reads the total,
     and its one entity is no member."""
-    if not group or not group.get("ref") or entity.get("ref") in (group["ref"], group.get("total")):
+    node = group_node(group) if group else None
+    if not group or not node or entity.get("ref") in (node, group.get("total")):
         return None
-    return group["ref"]
+    return node
 
 
 def _parsed_names(p: Mapping[str, Any], names: Sequence[Mapping[str, Any]]) -> list[dict]:
@@ -1274,7 +1298,7 @@ def _member_warnings(res: Mapping[str, Any]) -> list[dict]:
             continue
         if left := group.get("left_out"):
             # `left_out` holds the residuals' labels; their ids come from the code index.
-            ids = _residual_ids(group.get("ref") or group.get("group_id"))
+            ids = _residual_ids(group_node(group))
             residuals = [{"id": ids.get(label, label), "label": label} for label in left]
             out.append(_member_warning("members_left_out", residuals))
         # A group read as its members binds them on its role, beside any residuals.

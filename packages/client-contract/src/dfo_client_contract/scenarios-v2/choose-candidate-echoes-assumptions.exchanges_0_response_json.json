@@ -311,7 +311,8 @@
      "kind": "provider",
      "label": "official donors (DAC)",
      "node": "DACOfficialDonors",
-     "role": "asked"
+     "role": "asked",
+     "total_of": "DACOfficialDonors"
     },
     {
      "about": "how:dac2aAidType",

@@ -1,7 +1,7 @@
 {
- "approved_list_sha256": "548280f2599fefa6e05d8fba7d71b54a727d9f0a7f8022cfa9eadd0a7a3b155b",
+ "approved_list_sha256": "a245a902c3fe21888fed19d6ddeeaeb0eed7e611cb3e4f1c558fd603760d124e",
  "consumer": "contract",
- "contract_sha256": "49723e479b35c635630bf18378cafebfde7f8dbf296e8bef940d935300b07fe6",
+ "contract_sha256": "d0ed0f89f51adac897b198fe8320e87e8f6788eaf26c901a6c223a7a502e9f26",
  "differences": {
   "answer-candidates-choose-fetch.exchanges_0_response_json.json": [
    {
@@ -204,11 +204,6 @@
     "part": 1
    },
    {
-    "entry": "total_named_without_group_node",
-    "name": "EntityGroup.total",
-    "part": 1
-   },
-   {
     "entry": "source_alternative_without_edit",
     "name": "PartSource.request",
     "part": 1
@@ -355,11 +350,6 @@
     "part": 1
    },
    {
-    "entry": "total_named_without_group_node",
-    "name": "EntityGroup.total",
-    "part": 1
-   },
-   {
     "entry": "source_alternative_without_edit",
     "name": "PartSource.request",
     "part": 1
@@ -414,11 +404,6 @@
    {
     "entry": "parse_group_named_where_kept",
     "name": "EntityGroup.label",
-    "part": 1
-   },
-   {
-    "entry": "total_named_without_group_node",
-    "name": "EntityGroup.total",
     "part": 1
    },
    {
@@ -554,11 +539,6 @@
    },
    {
     "entry": "parse_group_named_where_kept",
-    "name": "EntityGroup.group_id",
-    "part": 0
-   },
-   {
-    "entry": "parse_group_named_where_kept",
     "name": "EntityGroup.label",
     "part": 0
    },
@@ -597,11 +577,6 @@
    {
     "entry": "places_is_the_largest_role_count",
     "name": "Coverage.dimensions",
-    "part": 0
-   },
-   {
-    "entry": "parse_group_named_where_kept",
-    "name": "EntityGroup.group_id",
     "part": 0
    },
    {
@@ -819,11 +794,6 @@
   "fetch-spec-group-narrowed.exchanges_1_response_json.json": [
    {
     "entry": "parse_group_named_where_kept",
-    "name": "EntityGroup.group_id",
-    "part": 0
-   },
-   {
-    "entry": "parse_group_named_where_kept",
     "name": "EntityGroup.label",
     "part": 0
    },
@@ -854,11 +824,6 @@
    }
   ],
   "fetch-spec-group-origin-rebound.exchanges_1_response_json.json": [
-   {
-    "entry": "parse_group_named_where_kept",
-    "name": "EntityGroup.group_id",
-    "part": 0
-   },
    {
     "entry": "parse_group_named_where_kept",
     "name": "EntityGroup.label",
@@ -1112,11 +1077,6 @@
     "part": 0
    },
    {
-    "entry": "total_named_without_group_node",
-    "name": "EntityGroup.total",
-    "part": 0
-   },
-   {
     "entry": "source_alternative_without_edit",
     "name": "PartSource.request",
     "part": 0
@@ -1201,11 +1161,6 @@
     "part": 1
    },
    {
-    "entry": "total_named_without_group_node",
-    "name": "EntityGroup.total",
-    "part": 1
-   },
-   {
     "entry": "open_axis_values_at_the_cap",
     "name": "OpenAxisValueCount.value",
     "part": 0
@@ -1270,11 +1225,6 @@
    {
     "entry": "parse_group_named_where_kept",
     "name": "EntityGroup.label",
-    "part": 1
-   },
-   {
-    "entry": "total_named_without_group_node",
-    "name": "EntityGroup.total",
     "part": 1
    },
    {
@@ -1403,8 +1353,7 @@
   "source_token_is_served_provenance": "Where the question names no source, the part's source tokens name the served facet's provenance alone; the upstream source is route 14's read.",
   "source_token_is_served_provenance_panel": "The Why panel's source node is the served facet's provenance.",
   "time_text_stated_where_v1_states": "The parsed time text is in the part's tokens where v1's sentence states it.",
-  "tokens_per_part": "Tokens are per part, each part's heading and byline a stretch of the v1 sentence plan, a definite part closing with its own departures and assumptions, which a folded v1 plan states once, and a no_data part names its elected reading; the folded sentence is answer.sentence.",
-  "total_named_without_group_node": "A group's published total is named; its name states the group as total_of only where the part resolved the group and the group has a graph node."
+  "tokens_per_part": "Tokens are per part, each part's heading and byline a stretch of the v1 sentence plan, a definite part closing with its own departures and assumptions, which a folded v1 plan states once, and a no_data part names its elected reading; the folded sentence is answer.sentence."
  },
  "format": 3,
  "may_differ": {

@@ -221,6 +221,7 @@
      "about": "where:",
      "kind": "recipient",
      "label": "the 44 Least Developed Countries",
+     "node": "groups/UN.LDC",
      "role": "asked"
     },
     {
@@ -252,264 +253,308 @@
     {
      "kind": "recipient",
      "label": "Afghanistan",
+     "member_of": "groups/UN.LDC",
      "node": "country/AFG",
      "role": "asked"
     },
     {
      "kind": "recipient",
      "label": "Angola",
+     "member_of": "groups/UN.LDC",
      "node": "country/AGO",
      "role": "asked"
     },
     {
      "kind": "recipient",
      "label": "Burundi",
+     "member_of": "groups/UN.LDC",
      "node": "country/BDI",
      "role": "asked"
     },
     {
      "kind": "recipient",
      "label": "Benin",
+     "member_of": "groups/UN.LDC",
      "node": "country/BEN",
      "role": "asked"
     },
     {
      "kind": "recipient",
      "label": "Burkina Faso",
+     "member_of": "groups/UN.LDC",
      "node": "country/BFA",
      "role": "asked"
     },
     {
      "kind": "recipient",
      "label": "Bangladesh",
+     "member_of": "groups/UN.LDC",
      "node": "country/BGD",
      "role": "asked"
     },
     {
      "kind": "recipient",
      "label": "Central African Republic",
+     "member_of": "groups/UN.LDC",
      "node": "country/CAF",
      "role": "asked"
     },
     {
      "kind": "recipient",
      "label": "Democratic Republic of the Congo",
+     "member_of": "groups/UN.LDC",
      "node": "country/COD",
      "role": "asked"
     },
     {
      "kind": "recipient",
      "label": "Comoros",
+     "member_of": "groups/UN.LDC",
      "node": "country/COM",
      "role": "asked"
     },
     {
      "kind": "recipient",
      "label": "Djibouti",
+     "member_of": "groups/UN.LDC",
      "node": "country/DJI",
      "role": "asked"
     },
     {
      "kind": "recipient",
      "label": "Eritrea",
+     "member_of": "groups/UN.LDC",
      "node": "country/ERI",
      "role": "asked"
     },
     {
      "kind": "recipient",
      "label": "Ethiopia",
+     "member_of": "groups/UN.LDC",
      "node": "country/ETH",
      "role": "asked"
     },
     {
      "kind": "recipient",
      "label": "Guinea",
+     "member_of": "groups/UN.LDC",
      "node": "country/GIN",
      "role": "asked"
     },
     {
      "kind": "recipient",
      "label": "The Gambia",
+     "member_of": "groups/UN.LDC",
      "node": "country/GMB",
      "role": "asked"
     },
     {
      "kind": "recipient",
      "label": "Guinea-Bissau",
+     "member_of": "groups/UN.LDC",
      "node": "country/GNB",
      "role": "asked"
     },
     {
      "kind": "recipient",
      "label": "Haiti",
+     "member_of": "groups/UN.LDC",
      "node": "country/HTI",
      "role": "asked"
     },
     {
      "kind": "recipient",
      "label": "Cambodia",
+     "member_of": "groups/UN.LDC",
      "node": "country/KHM",
      "role": "asked"
     },
     {
      "kind": "recipient",
      "label": "Kiribati",
+     "member_of": "groups/UN.LDC",
      "node": "country/KIR",
      "role": "asked"
     },
     {
      "kind": "recipient",
      "label": "Laos",
+     "member_of": "groups/UN.LDC",
      "node": "country/LAO",
      "role": "asked"
     },
     {
      "kind": "recipient",
      "label": "Liberia",
+     "member_of": "groups/UN.LDC",
      "node": "country/LBR",
      "role": "asked"
     },
     {
      "kind": "recipient",
      "label": "Lesotho",
+     "member_of": "groups/UN.LDC",
      "node": "country/LSO",
      "role": "asked"
     },
     {
      "kind": "recipient",
      "label": "Madagascar",
+     "member_of": "groups/UN.LDC",
      "node": "country/MDG",
      "role": "asked"
     },
     {
      "kind": "recipient",
      "label": "Mali",
+     "member_of": "groups/UN.LDC",
      "node": "country/MLI",
      "role": "asked"
     },
     {
      "kind": "recipient",
      "label": "Myanmar [Burma]",
+     "member_of": "groups/UN.LDC",
      "node": "country/MMR",
      "role": "asked"
     },
     {
      "kind": "recipient",
      "label": "Mozambique",
+     "member_of": "groups/UN.LDC",
      "node": "country/MOZ",
      "role": "asked"
     },
     {
      "kind": "recipient",
      "label": "Mauritania",
+     "member_of": "groups/UN.LDC",
      "node": "country/MRT",
      "role": "asked"
     },
     {
      "kind": "recipient",
      "label": "Malawi",
+     "member_of": "groups/UN.LDC",
      "node": "country/MWI",
      "role": "asked"
     },
     {
      "kind": "recipient",
      "label": "Niger",
+     "member_of": "groups/UN.LDC",
      "node": "country/NER",
      "role": "asked"
     },
     {
      "kind": "recipient",
      "label": "Nepal",
+     "member_of": "groups/UN.LDC",
      "node": "country/NPL",
      "role": "asked"
     },
     {
      "kind": "recipient",
      "label": "Rwanda",
+     "member_of": "groups/UN.LDC",
      "node": "country/RWA",
      "role": "asked"
     },
     {
      "kind": "recipient",
      "label": "Sudan",
+     "member_of": "groups/UN.LDC",
      "node": "country/SDN",
      "role": "asked"
     },
     {
      "kind": "recipient",
      "label": "Senegal",
+     "member_of": "groups/UN.LDC",
      "node": "country/SEN",
      "role": "asked"
     },
     {
      "kind": "recipient",
      "label": "Solomon Islands",
+     "member_of": "groups/UN.LDC",
      "node": "country/SLB",
      "role": "asked"
     },
     {
      "kind": "recipient",
      "label": "Sierra Leone",
+     "member_of": "groups/UN.LDC",
      "node": "country/SLE",
      "role": "asked"
     },
     {
      "kind": "recipient",
      "label": "Somalia",
+     "member_of": "groups/UN.LDC",
      "node": "country/SOM",
      "role": "asked"
     },
     {
      "kind": "recipient",
      "label": "South Sudan",
+     "member_of": "groups/UN.LDC",
      "node": "country/SSD",
      "role": "asked"
     },
     {
      "kind": "recipient",
      "label": "Chad",
+     "member_of": "groups/UN.LDC",
      "node": "country/TCD",
      "role": "asked"
     },
     {
      "kind": "recipient",
      "label": "Togo",
+     "member_of": "groups/UN.LDC",
      "node": "country/TGO",
      "role": "asked"
     },
     {
      "kind": "recipient",
      "label": "Timor-Leste",
+     "member_of": "groups/UN.LDC",
      "node": "country/TLS",
      "role": "asked"
     },
     {
      "kind": "recipient",
      "label": "Tuvalu",
+     "member_of": "groups/UN.LDC",
      "node": "country/TUV",
      "role": "asked"
     },
     {
      "kind": "recipient",
      "label": "Tanzania",
+     "member_of": "groups/UN.LDC",
      "node": "country/TZA",
      "role": "asked"
     },
     {
      "kind": "recipient",
      "label": "Uganda",
+     "member_of": "groups/UN.LDC",
      "node": "country/UGA",
      "role": "asked"
     },
     {
      "kind": "recipient",
      "label": "Yemen",
+     "member_of": "groups/UN.LDC",
      "node": "country/YEM",
      "role": "asked"
     },
     {
      "kind": "recipient",
      "label": "Zambia",
+     "member_of": "groups/UN.LDC",
      "node": "country/ZMB",
      "role": "asked"
     }
@@ -546,6 +591,7 @@
     {
      "about": "where:",
      "kind": "recipient",
+     "node": "groups/UN.LDC",
      "origin": "asked",
      "segment": "heading",
      "text": "the 44 Least Developed Countries"
