@@ -6,6 +6,7 @@ from __future__ import annotations
 
 import asyncio
 import threading
+import time
 from pathlib import Path
 
 import httpx
@@ -271,7 +272,8 @@ def test_a_read_older_than_one_poll_interval_is_judged_after_an_awaited_poll(
 @pytest.mark.unbound_release
 def test_a_failed_poll_refuses_and_leaves_the_read_aging(tmp_path: Path) -> None:
     """A mixer that splits while its polls fail keeps its last read naming rev-a; the check
-    judges that read for one poll interval, then refuses once the poll it awaits fails."""
+    judges that read for one poll interval, then refuses once the poll it awaits fails. Until
+    the next poll is due, checks refuse at once with no read; then one starts the next poll."""
     mixer = _Mixer("rev-a")
     clock = _Clock()
     generation = _following(tmp_path, mixer, clock)
@@ -286,7 +288,18 @@ def test_a_failed_poll_refuses_and_leaves_the_read_aging(tmp_path: Path) -> None
     assert mixer.reads == 2
     # The failed poll kept the rev-a token without refreshing its age.
     assert generation.mixer_token() == "rev-a"
+    # A read started now would hold the check for its whole 5 s wait.
+    mixer.held = threading.Event()
+    started = time.monotonic()
     assert not _verify(generation)
+    clock.now += 59.0
+    assert not _verify(generation)
+    assert mixer.reads == 2
+    assert time.monotonic() - started < 4.0
+    mixer.held = None
+    clock.now += 1.0
+    assert not _verify(generation)
+    assert mixer.reads == 3
     generation.close()
 
 
@@ -300,6 +313,11 @@ def test_a_poll_that_outlasts_the_wait_refuses(tmp_path: Path) -> None:
 
     clock.now += 61.0
     assert not _verify(generation, timeout_s=0.05)
+    # The poll still runs; a later check refuses at once and waits on it no more.
+    started = time.monotonic()
+    assert not _verify(generation, timeout_s=5.0)
+    assert time.monotonic() - started < 4.0
+    assert mixer.reads == 2
     mixer.held.set()
     generation.close()
 

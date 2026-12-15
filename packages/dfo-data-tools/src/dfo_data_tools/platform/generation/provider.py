@@ -100,6 +100,8 @@ class GraphGeneration:
         self._refresh_lock = threading.Lock()
         self._in_flight: concurrent.futures.Future[bool] | None = None
         self._last_attempt_at: float | None = None
+        # The poll a mixer check last waited out; later checks answer while it runs.
+        self._outwaited_poll: concurrent.futures.Future[bool] | None = None
         # `stamp()` reads or replaces this snapshot in one assignment under the GIL.
         self._snapshot: _Snapshot = _Snapshot(token=None, read_at=None)
         # Preserve the last successful token to distinguish change from same-token recovery.
@@ -164,9 +166,13 @@ class GraphGeneration:
         mixer read produced under a stamp that follows the release. With a release, a read
         less than `mixer_fresh_for` (one poll interval) old must equal the bound release's
         `dc_serving_revision`, so a split (`rev-a+rev-b`) or different read answers False. When
-        the last read is older, or there is none, this forces or joins the single poll and
-        waits up to `timeout_s` for it off the event loop, then judges the read it produced; a
-        failed or timed-out poll answers False. A fresh read also starts the next poll once the
+        the last read is older, or there is none, this joins the poll in flight, or starts one
+        when the poll interval has passed since the last attempt, as `refresh_if_stale` does,
+        and waits up to `timeout_s` for it off the event loop, then judges the read it produced;
+        a failed or timed-out poll answers False. Inside the poll interval after a failed
+        attempt, or while the poll a check already waited out is still running, this answers
+        False at once, starting and waiting on nothing, so a failing or hanging Admin API costs
+        one read and one wait per interval. A fresh read also starts the next poll once the
         poll interval has passed, without waiting for it. Without a release, the stamp's token
         is the read itself, and this answers True."""
         release = self._release
@@ -177,14 +183,15 @@ class GraphGeneration:
         if self._fresh_for_mixer(snapshot, now):
             self._maybe_start_refresh(now=now, force=False)
         else:
-            future = self._maybe_start_refresh(now=now, force=True)
-            if future is None:
+            future = self._maybe_start_refresh(now=now, force=False)
+            if future is None or future is self._outwaited_poll:
                 return False
             # Bound this caller's wait without cancelling the poll, which keeps running.
             try:
                 if not await asyncio.to_thread(future.result, timeout_s):
                     return False
             except TimeoutError:
+                self._outwaited_poll = future
                 return False
             snapshot = self._snapshot
             if not self._fresh_for_mixer(snapshot, self._clock()):
