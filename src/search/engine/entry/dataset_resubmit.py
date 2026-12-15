@@ -362,13 +362,17 @@ class StoredScope:
         or conflicts with that option, so the definition compiles to itself with no entry, a
         dataset minted under an option other than its axis's first preference describes
         with that option active, and a switch of one axis keeps every other option it does
-        not conflict with (`scope.compile.HeldEntry`)."""
+        not conflict with (`scope.compile.HeldEntry`). A definition asking for the latest
+        year keeps its `latest` window while its source stays the one it holds, and reads
+        the one year its tables both cover where `entries` switch it onto a composite,
+        whose mint refuses `latest` (`scope.build.build_part_scope`)."""
         return build_part_scope(
             base=self.identity,
             entries=entries,
             records=self.records,
             facts=self.facts,
             held=self.tables.held,
+            stored=True,
             prepared=self.tables,
         )
 

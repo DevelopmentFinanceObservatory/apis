@@ -27,6 +27,7 @@ from dfo_apis.search.models.doors.response import (
     StudioRoute,
 )
 from dfo_apis.search.models.spec.scope import Entry
+from dfo_apis.search.models.terms.identity import BaseIdentity
 from dfo_apis.search.models.terms.vocab import DeclinedReason, NoDataGate, NoDataReason
 from dfo_apis.search.runtime.errors import EngineInputError
 from dfo_apis.stores.specs import runtime
@@ -41,6 +42,8 @@ from dfo_apis.v2.answer.projection import (
     project_named,
     refusal_code,
 )
+from dfo_apis.v2.problems import ProblemError
+from dfo_apis.v2.scope_edit import public_v2
 from dfo_data_tools.indexes.code_index.model.shared import get_index
 from dfo_data_tools.materialise.rates.rate_tables import RateTableCache
 from scripts.consumer_equality import load_register, outcome
@@ -994,7 +997,6 @@ _OTHER_FAMILY = {
 @pytest.mark.parametrize(
     ("identity", "expected"),
     [
-        (_FLOW_BASE, {"active": True, "available": True}),
         (
             _FLOW_BASE | {"facets": {"provenance": "test/CaféFixture"}},
             {"active": False, "available": True}
@@ -1006,15 +1008,14 @@ _OTHER_FAMILY = {
         ),
         (_OTHER_FAMILY, {"active": False, "available": True, "dataset": {"id": "minted"}}),
     ],
-    ids=["identical-row-is-active", "same-family-edit", "refused-edit", "another-family"],
+    ids=["same-family-edit", "refused-edit", "another-family"],
 )
 def test_a_source_mints_a_dataset_only_where_it_changes_the_family_or_measure(
     monkeypatch: pytest.MonkeyPatch, identity: dict[str, Any], expected: dict[str, Any]
 ) -> None:
     """An offered source row whose identity keeps the part's family and measure is its
-    edit, or unavailable with route 5's reason where route 5 refuses the edit; a row that
-    reads the part's own definition is the active one; only a row of another family or
-    measure carries the dataset its identity mints."""
+    edit, or unavailable with route 5's reason where route 5 refuses the edit; only a row of
+    another family or measure carries the dataset its identity mints."""
     monkeypatch.setattr(
         projection, "_source_dataset", lambda _identity: {"dataset": {"id": "minted"}}
     )
@@ -1022,7 +1023,8 @@ def test_a_source_mints_a_dataset_only_where_it_changes_the_family_or_measure(
     monkeypatch.setattr(edits, "public_of", dict)
     monkeypatch.setattr(edits, "public_base", lambda document, *, rules: dict(document))
     source = {"label": "DAC2a", "key": "OECD_DAC2A", "status": "offered", "identity": identity}
-    alternative = projection._source_alternative(source, "spec_x", _FLOW_BASE)
+    alternative = projection._source_alternative(source, "spec_x", _FLOW_BASE, active_listed=True)
+    assert alternative is not None
     assert {k: alternative.get(k) for k in expected} == expected
     if "reason" in expected:
         refused = edits.edit_to("spec_x", _FLOW_BASE, identity)
@@ -1037,28 +1039,61 @@ def test_a_source_mints_a_dataset_only_where_it_changes_the_family_or_measure(
 
 
 @pytest.mark.usefixtures("fixture_rules")
-@pytest.mark.parametrize(
-    ("base", "cause"),
-    [
-        (_FLOW_BASE | {"unit": {"currency": "EUR", "prices": "current"}}, "unit_not_clearable"),
-        (None, "base_unreadable"),
-    ],
-    ids=["drops-the-unit", "unreadable-base"],
-)
+@pytest.mark.parametrize("current", [True, False], ids=["beside-the-current-row", "alone"])
+def test_a_source_row_reading_the_part_s_own_definition_is_the_one_active_row(
+    monkeypatch: pytest.MonkeyPatch, current: bool
+) -> None:
+    """Two source rows whose public definitions are equal are one dataset: a row reading the
+    part's own definition folds into the current row, or is the active row where none is
+    current, so the source axis lists one active row and no unavailable twin."""
+    monkeypatch.setattr(edits, "public_of", dict)
+    same = {"label": "DAC2a", "key": "OECD_DAC2A", "status": "offered", "identity": _FLOW_BASE}
+    sources = [same, same | {"key": "OECD_DAC2A_COPY"}]
+    if current:
+        sources.insert(0, {"label": "CRS", "key": "OECD_CRS", "status": "offered", "current": True})
+    alternatives, _ = projection._alternatives(
+        0, {"sources": sources}, {}, "spec_x", _FLOW_BASE, _FLOW_BASE
+    )
+    rows = [a for a in alternatives if a["axis"] == "source"]
+    assert [(r["node"], r["active"], r["available"]) for r in rows] == [
+        ("OECD_CRS" if current else "OECD_DAC2A", True, True)
+    ]
+    assert not {"edit", "reason", "dataset"} & rows[0].keys()
+
+
+@pytest.mark.usefixtures("fixture_rules")
 def test_a_refused_switch_states_the_code_and_cause_route_5_refuses_it_with(
-    monkeypatch: pytest.MonkeyPatch, base: dict[str, Any] | None, cause: str
+    monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     """An option route 5 refuses is unavailable with `edits.edit_to`'s code and cause: an
-    edit that drops the unit, which no `clear` removes, and one of a base route 5 cannot
-    read both answer `request_invalid`."""
+    edit that drops the unit, which no `clear` removes, answers `request_invalid`."""
     monkeypatch.setattr(edits, "public_base", lambda document, *, rules: dict(document))
+    base = _FLOW_BASE | {"unit": {"currency": "EUR", "prices": "current"}}
     refused = edits.edit_to("spec_x", base, _FLOW_BASE)
-    assert refused == edits.EditRefused("request_invalid", cause)
+    assert refused == edits.EditRefused("request_invalid", "unit_not_clearable")
     assert projection._switch("spec_x", base, _FLOW_BASE) == {
         "available": False,
         "reason": refused.code,
         "params": {"cause": refused.cause},
     }
+
+
+def test_a_switch_of_a_base_route_5_cannot_import_states_route_5_s_refusal_of_that_base() -> None:
+    """A part whose own definition the importer holds offers no edit: each switch is
+    unavailable with the refusal route 5 answers any edit of that base with
+    (`scope_edit.public_v2`), whatever the switch's target."""
+    (response,) = _scenario("answer-definite-fetch")
+    spec = response.model_dump(mode="json", exclude_none=True)["parts"][0]["spec"]
+    euros, held = (a["definition"]["identity"] for a in _unit_alternatives(spec))
+    with pytest.raises(ProblemError) as route_5:
+        public_v2(BaseIdentity.model_validate(held))
+    expected: dict[str, Any] = {"available": False, "reason": route_5.value.code}
+    if route_5.value.cause is not None:
+        expected["params"] = {"cause": route_5.value.cause}
+
+    base = projection._edit_base(edits.public_of(held), held)
+
+    assert projection._switch("spec_x", base, euros) == expected
 
 
 @pytest.mark.usefixtures("fixture_rules")
@@ -1082,6 +1117,26 @@ def test_a_source_option_becomes_the_difference_of_the_two_definitions() -> None
     # An edit route 5 would refuse, here a window that ends before it starts, is not offered.
     backwards = base | {"window": {"kind": "range", "from": 2020, "to": 2010}}
     assert edits.edit_between("spec_x", base, backwards) is None
+
+
+@pytest.mark.parametrize(
+    ("scope", "members"),
+    [
+        pytest.param({"axis": "observationAbout"}, None, id="members-not-listed"),
+        pytest.param({"axis": "observationAbout", "members": []}, 0, id="members-listed-empty"),
+        pytest.param(
+            {"axis": "observationAbout", "members": [{"ref": "Earth"}, {"ref": "africa"}]},
+            2,
+            id="members-listed",
+        ),
+    ],
+)
+def test_an_entity_axis_counts_only_the_members_its_scope_lists(
+    scope: dict[str, Any], members: int | None
+) -> None:
+    """A role whose defaulted scope lists no members has an unknown count, null; a listed
+    empty member list counts 0."""
+    assert projection._entity_axes({"scope": scope}) == [{"role": "place", "members": members}]
 
 
 def test_a_definite_part_states_its_served_variables_summable_axes_and_open_roles() -> None:

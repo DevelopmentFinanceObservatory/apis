@@ -95,12 +95,7 @@ def options_definition(
     try:
         scope = stored.compile(entries)
     except ScopeTableError as exc:
-        raise ProblemError(
-            "requested_option_unavailable",
-            detail=f"The options cannot apply to {base_id}: {exc}.",
-            pointer="/options",
-            cause="option_not_applicable",
-        ) from None
+        raise not_applicable(base_id, exc) from None
     if not isinstance(scope, PartScope):
         raise ProblemError(
             scope.code,
@@ -109,6 +104,18 @@ def options_definition(
             cause=scope.cause,
         )
     return public_v2(scope.compiled.identity, rules=rules)
+
+
+def not_applicable(base_id: str, exc: ScopeTableError) -> ProblemError:
+    """`422 requested_option_unavailable` at `/options`, cause `option_not_applicable`, for
+    options whose bindings the identity of the base `base_id` cannot take, as reading its
+    stored scope or compiling options over it raises (`scope.edits.ScopeTableError`)."""
+    return ProblemError(
+        "requested_option_unavailable",
+        detail=f"The options cannot apply to {base_id}: {exc}.",
+        pointer="/options",
+        cause="option_not_applicable",
+    )
 
 
 def public_v2(compiled: BaseIdentity, *, rules: IdentityRules | None = None) -> dict[str, Any]:

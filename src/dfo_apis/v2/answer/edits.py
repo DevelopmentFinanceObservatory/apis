@@ -37,12 +37,13 @@ from typing import Any
 from dfo_spec_kit.identity import IdentityError
 
 from dfo_apis.search.models.terms.identity import BaseIdentity
+from dfo_apis.search.scope.edits import ScopeTableError
 from dfo_apis.stores.specs import runtime
 from dfo_apis.stores.specs.definition import ROLES
 from dfo_apis.stores.specs.v2 import prepare_definition
 from dfo_apis.v2.edits import edited_definition, public_base
 from dfo_apis.v2.problems import ProblemError
-from dfo_apis.v2.scope_edit import options_definition
+from dfo_apis.v2.scope_edit import not_applicable, options_definition
 from dfo_data_tools.indexes.binding.release import bound_release_or_none
 from dfo_data_tools.indexes.series_coverage.shared import get_coverage_service
 from search.engine.entry.dataset_resubmit import StoredScope, read_stored_scope
@@ -62,14 +63,10 @@ _STORED_SCOPES: ContextVar[dict[str, StoredScope] | None] = ContextVar(
 
 def public_of(identity_document: Mapping[str, Any]) -> dict[str, Any] | None:
     """The identity version 2 public definition an edit of the identity document applies to
-    (`v2.edits.public_base`), a spec1 document's import under the packaged cutover taxonomy,
-    or `None` for a document the identity rules refuse or the importer holds. A version 2
-    document is engine-shaped or, as a wire identity dumps it, already public
-    (`runtime.registry_bytes` reads both)."""
-    try:
-        return public_base(identity_document, rules=runtime.runtime_rules())
-    except (IdentityError, ProblemError):
-        return None
+    (`public_or_refusal`), or `None` for a document the identity rules refuse or the
+    importer holds."""
+    public = public_or_refusal(identity_document)
+    return None if isinstance(public, EditRefused) else public
 
 
 @dataclass(frozen=True)
@@ -81,14 +78,31 @@ class EditRefused:
     cause: str | None = None
 
 
+def public_or_refusal(identity_document: Mapping[str, Any]) -> dict[str, Any] | EditRefused:
+    """The identity version 2 public definition an edit of the identity document applies to
+    (`v2.edits.public_base`), a spec1 document's import under the packaged cutover taxonomy,
+    or the refusal route 5 answers every edit of that base with (`scope_edit.public_v2`):
+    the importer's reason, such as `no_family`, for a document the importer holds, and
+    `placement_error` for one the identity rules do not read. A version 2 document is
+    engine-shaped or, as a wire identity dumps it, already public (`runtime.registry_bytes`
+    reads both)."""
+    try:
+        return public_base(identity_document, rules=runtime.runtime_rules())
+    except ProblemError as refused:
+        return EditRefused(refused.code, refused.cause)
+    except IdentityError:
+        return EditRefused("placement_error")
+
+
 def edit_to(
-    base_id: str, base: Mapping[str, Any] | None, identity_document: Mapping[str, Any]
+    base_id: str, base: Mapping[str, Any] | EditRefused, identity_document: Mapping[str, Any]
 ) -> dict[str, Any] | EditRefused:
     """The edit of `base_id` that turns its public definition `base` into the public
     definition of the engine identity `identity_document` (`public_of`), or why route 5
     refuses it:
 
-    - `request_invalid`, cause `base_unreadable`, when `base` is missing;
+    - `base` itself where it is the refusal of the base (`public_or_refusal`), which route 5
+      answers every edit of that base with;
     - the importer's reason, such as `no_family`, when the importer holds the target, and
       `placement_error`, with the identity error's category, when the identity rules do not
       read it;
@@ -99,8 +113,8 @@ def edit_to(
       `clear` path removes;
     - the code and cause route 5 answers the edit with (`v2.edits.edited_definition`).
     """
-    if base is None:
-        return EditRefused("request_invalid", "base_unreadable")
+    if isinstance(base, EditRefused):
+        return base
     try:
         target = public_base(identity_document, rules=runtime.runtime_rules())
     except ProblemError as refused:
@@ -251,12 +265,20 @@ def options_edit(
 
 
 def _stored_scope(base_id: str, identity_document: Mapping[str, Any]) -> StoredScope:
-    """The stored scope of `base_id`, read once inside `option_checks`."""
+    """The stored scope of `base_id`, read once inside `option_checks`.
+
+    Raises:
+        ProblemError: `scope_edit.not_applicable` where the base's identity cannot take an
+            option a record of it holds.
+    """
     scopes = _STORED_SCOPES.get()
     if scopes is not None and (stored := scopes.get(base_id)) is not None:
         return stored
     base = BaseIdentity.model_validate(dict(identity_document))
-    stored = read_stored_scope(base, coverage=get_coverage_service().snapshot())
+    try:
+        stored = read_stored_scope(base, coverage=get_coverage_service().snapshot())
+    except ScopeTableError as exc:
+        raise not_applicable(base_id, exc) from None
     if scopes is not None:
         scopes[base_id] = stored
     return stored

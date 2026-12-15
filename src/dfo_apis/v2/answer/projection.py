@@ -937,13 +937,15 @@ def _entity_axes(res: Mapping[str, Any]) -> list[dict[str, Any]]:
     """Each role the part names no entity on, with how many entities the dataset holds on
     it (`members`, null where Search could not count them), sorted by role. A flow side's
     count is its `role_axis_facts` entry, which leaves out the group totals; the place
-    axis, and a flow side with no count, count the members of the defaulted `scope`."""
+    axis, and a flow side with no count, count the members the defaulted `scope` lists,
+    null where it lists none and 0 where its list is empty."""
     counts: dict[str, int | None] = {
         fact["role"]: fact.get("member_count") for fact in res.get("role_axis_facts") or []
     }
     scope = res.get("scope") or {}
     if (axis := scope.get("axis")) and (axis not in _FLOW_ROLES or counts.get(axis) is None):
-        counts[axis] = len(scope.get("members") or [])
+        members = scope.get("members")
+        counts[axis] = None if members is None else len(members)
     bound = {entity.get("role") for entity in res.get("entities") or []}
     axes = [
         {"role": ROLES.get(axis, axis), "members": count}
@@ -1293,7 +1295,8 @@ def _alternatives(
 ) -> tuple[list[dict], bool]:
     """Every alternative of a part, each relation capped and the active option of every
     scope axis listed first. `base_document` is the engine identity of the dataset `base_id`,
-    whose public definition is `base`."""
+    whose public definition is `base`, `None` where route 5 refuses every edit of it."""
+    edit_base = _edit_base(base, base_document)
     by_relation: dict[str, list[dict]] = {k: [] for k in ALTERNATIVE_CAPS if k != "scope"}
     scope: dict[str, list[dict]] = {}
     for m in res.get("alternative_measures") or []:
@@ -1303,7 +1306,7 @@ def _alternatives(
                 _compact(
                     {"relation": "scope", "axis": "unit", "label": m.get("label")}
                     | {"active": False}
-                    | _switch(base_id, base, document)
+                    | _switch(base_id, edit_base, document)
                 )
             )
             continue
@@ -1357,8 +1360,13 @@ def _alternatives(
                     | _scope_option(option, active, base_id, base, base_document)
                 )
             )
-    for source in p.get("sources") or []:
-        scope.setdefault("source", []).append(_source_alternative(source, base_id, base))
+    sources = p.get("sources") or []
+    active_listed = any(source.get("current") for source in sources)
+    for source in sources:
+        alternative = _source_alternative(source, base_id, edit_base, active_listed=active_listed)
+        if alternative is not None:
+            active_listed |= alternative["active"]
+            scope.setdefault("source", []).append(alternative)
     out: list[dict] = []
     truncated = False
     for relation, items in by_relation.items():
@@ -1370,6 +1378,19 @@ def _alternatives(
         items.sort(key=lambda a: not a.get("active"))
         out += items[:cap]
     return out, truncated
+
+
+def _edit_base(
+    base: Mapping[str, Any] | None, document: Mapping[str, Any] | None
+) -> Mapping[str, Any] | edits.EditRefused:
+    """What an edit of the part's dataset applies to: its public definition `base`, else the
+    refusal route 5 answers every edit of the engine identity `document` with
+    (`edits.public_or_refusal`), `dataset_unknown` where the part names no identity."""
+    if base is not None:
+        return base
+    if document is None:
+        return edits.EditRefused("dataset_unknown")
+    return edits.public_or_refusal(document)
 
 
 def _settled(choice: Mapping[str, Any], entries: Sequence[Mapping[str, Any]]) -> dict[str, Any]:
@@ -1435,25 +1456,33 @@ def _reading_alternative(relation: str, spec: Mapping[str, Any], extra: dict) ->
 def _source_alternative(
     source: Mapping[str, Any],
     base_id: str | None,
-    base: dict | None,
-) -> dict:
-    """A source of the part as a `scope` alternative on the `source` axis. An offered row
-    that is not current carries the identity the part reads from it (`PartSource.identity`),
-    and its alternative carries one action: where reading from it keeps the family and the
-    measure, the edit that turns the part's definition into that identity (`_switch`), and
-    where it changes them (`_NEW_QUESTION`), the dataset the identity mints
-    (`_source_dataset`). A row whose identity is the part's own definition is the active
-    one, and an offered row route 5 or the identity rules refuse is unavailable with the
-    refusal's code and cause (`_switch`)."""
+    base: Mapping[str, Any] | edits.EditRefused,
+    *,
+    active_listed: bool,
+) -> dict | None:
+    """A source of the part as a `scope` alternative on the `source` axis, `base` the part's
+    public definition or the refusal route 5 answers every edit of it with (`_edit_base`).
+    The current row is the one active option. An offered row that is not current carries
+    the identity the part reads from it (`PartSource.identity`), and its alternative carries
+    one action: where reading from it keeps the family and the measure, the edit that turns
+    the part's definition into that identity (`_switch`), and where it changes them
+    (`_NEW_QUESTION`), the dataset the identity mints (`_source_dataset`). An offered row
+    route 5 or the identity rules refuse is unavailable with the refusal's code and cause
+    (`_switch`). A row whose identity is the part's own definition reads the same dataset as
+    the active row: it is `None` once an active row is listed (`active_listed`), and the
+    active row otherwise."""
     current = bool(source.get("current"))
     identity = source.get("identity") if not current else None
     action: dict[str, Any] = {"available": current or source.get("status") == "offered"}
     if base_id and identity:
         target = edits.public_of(identity)
-        if base is not None and target is not None and base == target:
+        if target is not None and target == base:
+            if active_listed:
+                return None
             current = True
+            action = {"available": True}
         elif (
-            base is not None
+            not isinstance(base, edits.EditRefused)
             and target is not None
             and any(base.get(member) != target.get(member) for member in _NEW_QUESTION)
         ):
@@ -1479,13 +1508,14 @@ another family, or another measure or shape."""
 
 def _switch(
     base_id: str | None,
-    base: Mapping[str, Any] | None,
+    base: Mapping[str, Any] | edits.EditRefused,
     document: Mapping[str, Any] | None,
 ) -> dict[str, Any]:
-    """An option that turns dataset `base_id`, whose public definition is `base`, into the
-    engine identity `document`: available with the edit route 5 stores, else unavailable
-    with the code route 5 refuses it with and, where the refusal names one, its cause in
-    `params` (`edits.edit_to`)."""
+    """An option that turns dataset `base_id`, whose public definition is `base` (or the
+    refusal route 5 answers every edit of it with, `_edit_base`), into the engine identity
+    `document`: available with the edit route 5 stores, else unavailable with the code
+    route 5 refuses it with and, where the refusal names one, its cause in `params`
+    (`edits.edit_to`)."""
     if not base_id or document is None:
         return {"available": False, "reason": "dataset_unknown"}
     edit = edits.edit_to(base_id, base, document)

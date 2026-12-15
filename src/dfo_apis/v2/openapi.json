@@ -5783,11 +5783,12 @@
       "type": "boolean"
      },
      "reason": {
-      "type": "string"
+      "type": "string",
+      "description": "Why the option cannot serve. On a rule axis, the answer's scope reason (provider_not_offered, imputed_coverage, basis_not_published, residuals_need_summed_region, conflicts_with, option_not_covered, contributions_counted, multilateral_destination, part_outside_whole, coverage_unknown or source_excluded), or, for an option route 5's options form refuses, the cause of that refusal, such as option_not_applicable, else its code, such as no_family, pinned_variable or placement_error. On a greyed source, why it offers no request (source_excluded, role_not_published, no_counterpart, not_declared, measure_not_published, facet_not_available, no_data or mint_failed). On a unit or source switch route 5 refuses, the code it answers: dataset_unknown, request_invalid, edit_changes_shape, placement_error, no_family or pinned_variable. Only route 4 sends the identity rules' category (such as schema_violation or reversed_range) as the reason, for a source or option whose definition the identity rules refuse."
      },
      "params": {
       "type": "object",
-      "description": "The reason's parameters, such as why for provider_not_offered (constant_prices), entry and cause for conflicts_with, or cause for an edit route 5 refuses, such as base_unreadable, unit_not_clearable or, for placement_error, the identity rules' category.",
+      "description": "The reason's parameters. On a rule axis: why for provider_not_offered (such as constant_prices), with slot where why is slot_not_served and pointer where why is composite_not_servable; source for source_excluded; dataset for basis_not_published and contributions_counted; destination for multilateral_destination; total, the group total, for option_not_covered and coverage_unknown on a donor or recipient option, with outside, the members it leaves out, for part_outside_whole; and entry and cause for conflicts_with. On a unit or source switch route 5 refuses, cause, which only route 4 sends: shape or family for edit_changes_shape, the identity rules' category for placement_error, and no_change, unit_not_clearable or party_totals_not_clearable for request_invalid.",
       "additionalProperties": {
        "type": "string"
       }
@@ -5940,7 +5941,7 @@
     "required": [
      "base"
     ],
-    "description": "An edit of a stored dataset, the body of POST /v2/datasets with base. options switches scope options on, compiling the base's scope with every axis it does not name kept on the option the base has, with no model call. set and clear then apply to the result. set merges roles and facets by key and replaces window, unit and open_roles whole. clear returns the roles, open roles or facet axes it names to unstated. Any member may be absent, and an edit with none answers 400 request_invalid. An option the base's axes do not offer, or one that cannot serve, answers 422 requested_option_unavailable, and two that conflict 422 conflicting_requested_options. whole asks for the base's whole on one axis, with no model call, and goes with base alone. An edit with whole and options, set or clear answers 400 request_invalid. An unknown base, an unmapped ops_ id among them, answers 404 dataset_unknown. A derived base, or one whose definition the service does not read, answers 400 request_invalid at /base in every edit form, whole included.",
+    "description": "An edit of a stored dataset, the body of POST /v2/datasets with base. options switches scope options on, compiling the base's scope with every axis it does not name kept on the option the base has, unless that option conflicts with a switched one, when the axis is re-elected as a default is, with no model call. set and clear then apply to the result. set merges roles and facets by key and replaces window, unit and open_roles whole. clear returns the roles, open roles or facet axes it names to unstated. Any member may be absent, and an edit with none answers 400 request_invalid. An option the base's axes do not offer, or one that cannot serve, answers 422 requested_option_unavailable, with the cause option_not_applicable for options the base's definition cannot take together, and two that conflict 422 conflicting_requested_options. whole asks for the base's whole on one axis, with no model call, and goes with base alone. An edit with whole and options, set or clear answers 400 request_invalid. An unknown base, an unmapped ops_ id among them, answers 404 dataset_unknown. A derived base, or one whose definition the service does not read, answers 400 request_invalid at /base in every edit form, whole included.",
     "properties": {
      "base": {
       "$ref": "#/components/schemas/DatasetOrOldId"
@@ -6021,7 +6022,7 @@
     "required": [
      "axis"
     ],
-    "description": "The base's whole on one axis, the same figure with every other choice of the base kept. The provider axis widens to the option that counts every stream the base counts, and a flow side (donor, recipient) to its published total or its members summed. option names an option the axis offers as its whole or in its place, and its absence the whole the axis declares. A whole the base does not have answers 422 requested_option_unavailable or conflicting_requested_options with a cause, such as part_is_whole, whole_ambiguous, not_a_whole, part_outside_whole, option_not_covered, coverage_unknown, axis_absent or whole_moves_<axis>, and as alternatives an edit for each whole the base has in its place.",
+    "description": "The base's whole on one axis, the same figure with every other choice of the base kept. The provider axis widens to the option that counts every stream the base counts, and a flow side (donor, recipient) to its published total or its members summed. option names an option the axis offers as its whole or in its place, and its absence the whole the axis declares. A whole the base does not have answers 422 requested_option_unavailable or conflicting_requested_options with a cause, such as part_is_whole, whole_ambiguous, not_a_whole, part_outside_whole, option_not_covered, option_not_applicable, coverage_unknown, axis_absent or whole_moves_<axis>, and as alternatives an edit for each whole the base has in its place.",
     "properties": {
      "axis": {
       "type": "string",

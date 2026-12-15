@@ -1750,7 +1750,8 @@ def test_an_option_refused_for_coverage_is_approved_only_over_another_release(
     approved: bool,
 ):
     """The entry approves the coverage refusal it names and no other availability difference
-    beside it: a second option v1 calls unavailable passes only where v2 does too."""
+    beside it: a second option v1 calls unavailable passes only where v2 does too. Every
+    approved row is approved by this entry, and no refused row lists it."""
     from scripts.replay_v1_v2 import RunRelease, projecting_over
 
     pair = _refused_option_pair(reason, stamp)
@@ -1762,8 +1763,7 @@ def test_an_option_refused_for_coverage_is_approved_only_over_another_release(
         with projecting_over(RunRelease(stamp=_IN_HAND, another=another)):
             judged = judge(*pair, load_approved())
     assert (judged.verdict == "approved") is approved, judged.unapproved
-    if contributions is None:
-        assert ("option_refused_on_another_release" in judged.entries) is approved
+    assert ("option_refused_on_another_release" in judged.entries) is approved, judged.entries
 
 
 def _bank_metadata(*stamps: str | None) -> dict:

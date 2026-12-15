@@ -11,6 +11,7 @@ import pytest
 
 from dfo_apis.search.models.doors.request import DatasetResubmitInput, ResolveRequest
 from dfo_apis.search.scope import rules as scope_rules
+from dfo_apis.search.scope.edits import ScopeTableError
 from dfo_apis.v2.answer import edits
 from dfo_apis.v2.problems import ProblemError
 from search.engine.entry import dataset_resubmit
@@ -85,6 +86,20 @@ def test_a_refusal_is_a_reason_and_a_fault_raises_and_is_logged(
     )
 
 
+def test_a_stored_scope_the_base_identity_cannot_take_makes_its_options_unavailable(
+    monkeypatch: pytest.MonkeyPatch, dac1: dict
+):
+    """A `ScopeTableError` raised while reading the base's stored scope makes each option
+    unavailable with `option_not_applicable`, the cause route 5 answers the same base with."""
+
+    def unread(*_args, **_kwargs):
+        raise ScopeTableError("the identity's source binds a set")
+
+    monkeypatch.setattr(edits, "read_stored_scope", unread)
+
+    assert edits.options_edit(_BASE_ID, dac1, "provider:bilateral") == "option_not_applicable"
+
+
 _PUBLIC = {
     "identity_version": 2,
     "shape": {"measure": "oda"},
@@ -98,7 +113,7 @@ _PUBLIC = {
     ("base", "target", "refusal"),
     [
         pytest.param(
-            None, _PUBLIC, edits.EditRefused("request_invalid", "base_unreadable"), id="no-base"
+            edits.EditRefused("no_family"), _PUBLIC, edits.EditRefused("no_family"), id="held-base"
         ),
         pytest.param(
             _PUBLIC, _PUBLIC, edits.EditRefused("request_invalid", "no_change"), id="equal"
