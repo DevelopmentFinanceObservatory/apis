@@ -22,6 +22,8 @@ import jsonschema
 import pyarrow.parquet as pq
 import pytest
 
+from dfo_apis.datasets.admission import pricing
+from dfo_apis.datasets.admission.ledger import ByteLedger
 from dfo_apis.datasets.doors.worker.v2_jobs import run_build_job
 from dfo_apis.datasets.frames.party_totals import TRACE_KEY
 from dfo_apis.datasets.serving.builds import build as build_module
@@ -894,6 +896,45 @@ def test_the_facts_and_csv_bytes_of_a_party_totals_build_are_pinned(
 
     digests = _facts_and_csv_sha256(store, objects, final)
     assert digests == _FACTS_AND_CSV_SHA256[totals]
+
+
+@pytest.mark.parametrize(("totals", "status"), [("kept", "succeeded"), ("left_out", "failed")])
+def test_a_party_totals_cut_past_the_ledger_is_refused_before_it_reserves(
+    store, jobs, objects, v2_identity, monkeypatch, totals, status
+):
+    """A cut prices its rows, here at more than the worker's ledger holds, so the build is
+    refused `over_ceiling` (`too_many_rows` on /v2) before it reads or writes anything. The
+    same definition keeping its totals reserves the flat build charge and builds."""
+    monkeypatch.setattr(pricing, "PARTY_TOTALS_CUT_BYTES_PER_ROW", 2**40)
+    definition = {
+        "facets": {
+            "measurement_method": "GrantEquivalent",
+            "provenance": party_fixture._PROVENANCE,
+            "unit": "USD",
+        },
+        "identity_version": 2,
+        "open_roles": ["provider"],
+        "party_totals": totals,
+        "roles": {"recipient": [party_fixture._KENYA]},
+        "shape": {"measure": "amount", "population_type": "DevelopmentFinance"},
+        "window": {"kind": "all"},
+    }
+    deps = replace(_party_deps(store), materialise_ledger=ByteLedger.single(480 * 2**20))
+    job = _claimed(jobs, _store_v2(store, definition))
+
+    run_build_job(
+        job=job,
+        job_store=jobs,
+        deps=deps,
+        services=BuildServices(store=store, objects=objects),
+    )
+
+    final = jobs.get(job.id)
+    assert final is not None and final.status == status
+    if status == "failed":
+        assert final.problem is not None and final.problem["code"] == "over_ceiling"
+        assert not objects.root.exists() or not any(objects.root.rglob("*.*"))
+    assert sum(deps.materialise_ledger.held_by_class().values()) == 0
 
 
 def test_checked_at_is_the_head_observations_read_time(store, jobs):

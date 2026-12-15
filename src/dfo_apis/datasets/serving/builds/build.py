@@ -4,7 +4,8 @@ The build starts below `heads.current.materialise_and_record`, at
 `serve.materialise_definition`, so it writes no v1 version record, materialisation row, head
 or artefact inventory row. It reads one graph release from start to end, the one bound to the
 calling context, and takes the job's `claimed_at`, the database clock at the attempt's claim,
-as `read_at`. Under one ledger reservation of the build charge, every step that reads the
+as `read_at`. Under one ledger reservation of the build's charge (`build_charge`: the flat
+build charge, or a party-totals cut's price by its estimated rows), every step that reads the
 frame runs in `_build_version`: it materialises the definition, cuts the group totals out of a
 definition that leaves party totals out (`without_party_totals`), mints the `cv_` from the
 dataset id and the canonical rows (`version_id.base_version_id`), stops at a withdrawn `cv_`
@@ -281,7 +282,7 @@ def build_and_publish(
     with (
         bounded_materialise_slot(
             deps.materialise_ledger,
-            charge=pricing.build(deps.settings.materialise_build_charge_bytes),
+            charge=build_charge(stored, rows=estimate.rows, deps=deps),
             wait_seconds=deps.settings.materialise_wait_seconds,
             deadline=deps.deadline,
         ),
@@ -324,6 +325,24 @@ def build_and_publish(
         copies=services.copies,
         lost=lost,
     )
+
+
+def build_charge(stored: StoredDefinition, *, rows: int, deps: DefinitionDeps) -> pricing.Price:
+    """The bytes a build of `stored`, estimated at `rows`, reserves: the build charge, or for a
+    definition that leaves party totals out, the cut's price by its rows
+    (`pricing.party_totals_cut_build`).
+
+    Raises:
+        CapacityOverCeiling: a cut past the ledger's class cap, refused before the build
+            reserves or reads anything.
+    """
+    if stored.identity.get("party_totals") == "left_out":
+        return pricing.party_totals_cut_build(
+            deps.settings.materialise_build_charge_bytes,
+            rows=rows,
+            ledger=deps.materialise_ledger,
+        )
+    return pricing.build(deps.settings.materialise_build_charge_bytes)
 
 
 @dataclass(frozen=True)
@@ -628,6 +647,7 @@ __all__ = [
     "BuildServices",
     "JobProgress",
     "build_and_publish",
+    "build_charge",
     "dfo_source",
     "leave_party_totals_out",
     "memory_fraction",
