@@ -29,7 +29,12 @@ from dfo_apis.datasets.doors.worker.v2_jobs import run_build_job
 from dfo_apis.datasets.frames.party_totals import TRACE_KEY
 from dfo_apis.datasets.serving.builds import build as build_module
 from dfo_apis.datasets.serving.builds.build import BuildServices
-from dfo_apis.datasets.serving.builds.files import CSV_FILE, PARQUET_FILE, attempt_prefix
+from dfo_apis.datasets.serving.builds.files import (
+    CODES_FILE,
+    CSV_FILE,
+    PARQUET_FILE,
+    attempt_prefix,
+)
 from dfo_apis.datasets.serving.builds.publication import (
     VERSION_LIFETIME,
     BuiltVersion,
@@ -187,6 +192,7 @@ def _assert_facts(version: v2.Version, objects: DirectoryObjects) -> None:
     assert files == {
         file_format: {"bytes": file.bytes, "sha256": file.sha256}
         for file_format, file in version.files.items()
+        if file_format not in v2.INTERNAL_FORMATS
     }
     body = facts | {
         "id": version.version_id,
@@ -239,6 +245,7 @@ def test_a_worker_build_publishes_one_version_and_writes_no_v1_row(store, jobs, 
     assert {fmt: file.object_name for fmt, file in version.files.items()} == {
         "parquet": prefix + PARQUET_FILE,
         "csv": prefix + CSV_FILE,
+        "codes": prefix + CODES_FILE,
     }
     for file in version.files.values():
         assert file.sha256 == objects.sha256(file.object_name)
@@ -364,7 +371,7 @@ def test_a_build_of_the_same_rows_keeps_the_unexpired_version(store, jobs, objec
     assert after.checked_at == after.head_read_at
     assert _sql("SELECT count(*) FROM datasets.v2_version") == [(1,)]
     # The second attempt's files are orphans the bucket rule removes.
-    assert len(objects.names()) == 4
+    assert len(objects.names()) == 6
 
 
 def test_a_build_of_an_expired_version_records_its_new_files(store, jobs, objects):
@@ -387,6 +394,7 @@ def test_a_build_of_an_expired_version_records_its_new_files(store, jobs, object
     assert {f.object_name for f in rebuilt.files.values()} == {
         prefix + PARQUET_FILE,
         prefix + CSV_FILE,
+        prefix + CODES_FILE,
     }
     assert rebuilt.built_at > expired.built_at
     assert rebuilt.expires_at == rebuilt.built_at + VERSION_LIFETIME

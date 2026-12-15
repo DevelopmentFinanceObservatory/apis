@@ -13,11 +13,15 @@ computed.
 The relative periods of the tree count from one latest period over every input, by the rule
 `half1`. The version records that period, the rule, each `growth` start it chose and the lines
 left out (`resolved_periods`), and a rebuild of a recorded version (`rebuild=cv_...`) reads its
-inputs, its period and its starts as recorded. The `cv_` hashes the dataset, the rows, every
+inputs, its period and its starts as recorded. A tree with a `growth` start the build chose and
+no relative period, such as a `growth` to a year, records the starts alone (`{"from": ...}`),
+and its facts state no `resolved_periods`. The `cv_` hashes the dataset, the rows, every
 input's `cv_` and the period, rule and starts (`version_id.derived_version_id`).
 
 The build writes the canonical Parquet and the CSV (`files.write_version_files`), states facts
-from the frame alone (`derived_facts`), records the sources its inputs' versions recorded, and
+from the frame (`derived_facts`), each estimate continuation folded into the series it continues
+by the continuations the base versions under its inputs recorded (`input_continuations`), as a
+base build's facts fold them, records the sources its inputs' versions recorded, and
 publishes (`publication.publish_version`), which locks the input versions and refuses a version
 one of whose inputs is withdrawn.
 
@@ -31,7 +35,7 @@ from __future__ import annotations
 
 import hashlib
 import json
-from collections.abc import Callable, Iterator, Mapping, Sequence
+from collections.abc import Callable, Iterable, Iterator, Mapping, Sequence
 from dataclasses import dataclass, field
 from typing import Any, cast
 
@@ -101,6 +105,10 @@ from dfo_data_tools.materialise.output.formats import (
     read_canonical_frame,
 )
 from dfo_data_tools.materialise.output.reshape import Table as ReshapeTable
+from dfo_data_tools.materialise.vocabulary.continued_series import (
+    ContinuedSeries,
+    continued_series_of_trace,
+)
 
 HALF_RULE = "half1"
 
@@ -381,7 +389,7 @@ def build_derived(
         if growth_from:
             resolved["from"] = dict(sorted(growth_from.items()))
     elif growth_from:
-        raise DefinitionNotBuildable("A growth with no from resolved no latest period.")
+        resolved = {"from": dict(sorted(growth_from.items()))}
 
     def chunks() -> Iterator[Frame]:
         yield frame
@@ -397,6 +405,9 @@ def build_derived(
     with services.store.transaction() as tx:
         withdrawn = v2_versions.get_withdrawal(tx, version_id) is not None
         sources = _input_sources(tx, inputs.values())
+        continuing = input_continuations(
+            inputs.values(), read=lambda version: v2_versions.get_version(tx, version)
+        )
     if withdrawn:
         if progress is not None:
             progress.stop()
@@ -426,6 +437,7 @@ def build_derived(
         release=release.release_id,
         resolved=resolved,
         inputs=inputs,
+        continuing=continuing,
     )
     built = BuiltVersion(
         dataset_id=job.dataset,
@@ -509,6 +521,31 @@ def _input_sources(tx: Transaction, version_ids: Iterator[str] | Any) -> tuple[V
     return tuple(found[name] for name in sorted(found))
 
 
+def input_continuations(
+    version_ids: Iterable[str], *, read: Callable[[str], Version | None]
+) -> tuple[ContinuedSeries, ...]:
+    """The continuations the base versions under `version_ids` recorded, each once, in input
+    order: a version with a manifest by its trace (`continued_series_of_trace`), a derived one by
+    the versions it read, each read with `read`. A version with no row adds none."""
+    found: dict[ContinuedSeries, None] = {}
+    pending, seen = list(version_ids), set[str]()
+    while pending:
+        version_id = pending.pop(0)
+        if version_id in seen:
+            continue
+        seen.add(version_id)
+        version = read(version_id)
+        if version is None:
+            continue
+        if version.manifest is not None:
+            trace = version.manifest.get("trace")
+            if isinstance(trace, Mapping):
+                found.update(dict.fromkeys(continued_series_of_trace(trace)))
+        else:
+            pending.extend(version.inputs[name] for name in sorted(version.inputs))
+    return tuple(found)
+
+
 def derived_facts(
     chunks: Callable[[], Iterator[Frame]],
     *,
@@ -518,16 +555,21 @@ def derived_facts(
     release: str,
     resolved: Mapping[str, Any] | None,
     inputs: Mapping[str, str],
+    continuing: Sequence[ContinuedSeries] = (),
 ) -> dict[str, object]:
     """The facts of a derived version, read from its frame: rows, each line's first, latest,
-    lowest and highest values, the span of its periods, the preview, the files, the inputs and the resolved periods."""
-    statistics = SeriesStatisticsSink(continuing=())
+    lowest and highest values, the span of its periods, the preview, the files, the inputs and
+    the resolved periods. A row `continuing` admits folds into the series it continues, in the
+    series and in their count (`facts.folded_series`)."""
+    statistics = SeriesStatisticsSink(continuing=continuing)
     rows = 0
     for chunk in chunks():
         rows += chunk.table.num_rows
         statistics.write(compute_series_statistics_table(chunk))
     finished = statistics.finish()
-    series = series_entries(finished.data, fields=fields, price_basis=lambda _: None)
+    series = series_entries(
+        finished.data, fields=fields, price_basis=lambda _: None, continuing=continuing
+    )
     span = finished.figures.span
     facts: dict[str, object] = {
         "release": release,
@@ -544,7 +586,7 @@ def derived_facts(
         "files": files_facts(files),
         "inputs": dict(inputs),
     }
-    if resolved is not None:
+    if resolved is not None and "period" in resolved:
         facts["resolved_periods"] = {
             key: resolved[key] for key in ("period", "rule", "left_out") if key in resolved
         }
@@ -567,6 +609,7 @@ __all__ = [
     "derived_definition",
     "derived_facts",
     "half_start",
+    "input_continuations",
     "input_lines",
     "read_version_frame",
 ]
