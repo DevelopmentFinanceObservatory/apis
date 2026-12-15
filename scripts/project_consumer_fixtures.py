@@ -62,7 +62,11 @@ The question an answer states is the envelope's `query_echo.raw_query`, or its p
 joined for the parsed door. The route thresholds are the defaults of `SearchSettings`, so
 the environment cannot change the output. The projection reads licence terms pages from the
 bound origin catalogue, which is the committed dev build in `tests/fixtures/origin_catalogue_eval`
-unless `--catalogue` names another build directory.
+unless `--catalogue` names another build directory. Every scope option compiles over the
+recorded coverage in `tests/fixtures/projection_coverage` unless `--coverage` names another
+snapshot: the series coverage of the release the recordings were made on, for the variables and
+entities their projection reads (`scripts/record_projection_coverage.py`), so an option is
+available where that release serves it.
 
 Output manifest
 ===============
@@ -183,10 +187,10 @@ import sys
 import tarfile
 import tempfile
 from collections import Counter
-from collections.abc import Callable, Collection, Generator, Iterator, Mapping, Sequence
+from collections.abc import Callable, Generator, Iterator, Mapping, Sequence
 from contextlib import contextmanager
 from dataclasses import dataclass
-from datetime import date
+from datetime import UTC, date, datetime
 from functools import cache
 from pathlib import Path, PurePosixPath
 from typing import Any
@@ -581,13 +585,16 @@ def project_envelope(envelope: Mapping[str, Any], *, release: str, as_of: date) 
 
 
 @contextmanager
-def bound_build(build_dir: Path) -> Generator[str]:
-    """Bind the graph release the offline test suite serves and the origin catalogue build in
-    `build_dir` (a format root's contents), and yield the catalogue's build id.
+def bound_build(build_dir: Path, *, coverage: Any) -> Generator[str]:
+    """Bind the graph release the offline test suite serves, the origin catalogue build in
+    `build_dir` (a format root's contents) and `coverage`, a `CoverageSnapshot` served in
+    place of the release's coverage view, and yield the catalogue's build id.
 
-    The projection reads licence terms pages through both. The release's code index names a
-    dataset's member provenances and the catalogue their licences. The release is published
-    into a temporary directory by `tests.data_tools.release.support.build_session_release`.
+    The projection reads licence terms pages through the release and the catalogue. The
+    release's code index names a dataset's member provenances and the catalogue their
+    licences. The release is published into a temporary directory by
+    `tests.data_tools.release.support.build_session_release`. Every scope option compiles over
+    `coverage` (`projection_coverage`).
     """
     _engine()
     if str(REPO_ROOT) not in sys.path:
@@ -596,6 +603,7 @@ def bound_build(build_dir: Path) -> Generator[str]:
     from dfo_data_tools.indexes.binding.release import URI_ENV_VAR, bound_served_release
     from dfo_data_tools.indexes.origin_catalogue.serving.artifact import load_catalogue
     from dfo_data_tools.indexes.origin_catalogue.tables.schema import FORMAT_ROOT
+    from dfo_data_tools.indexes.series_coverage.shared import bound_coverage
     from dfo_data_tools.release.serving.service import get_release_service, reset_release_service
     from tests.data_tools.release.support import build_session_release
 
@@ -608,7 +616,11 @@ def bound_build(build_dir: Path) -> Generator[str]:
         build_session_release(os.environ[URI_ENV_VAR])
         reset_release_service()
         try:
-            with bound_served_release(get_release_service()), bound_catalogue(snapshot):
+            with (
+                bound_served_release(get_release_service()),
+                bound_catalogue(snapshot),
+                bound_coverage(coverage),
+            ):
                 yield snapshot.build_id
         finally:
             reset_release_service()
@@ -616,6 +628,57 @@ def bound_build(build_dir: Path) -> Generator[str]:
                 del os.environ[URI_ENV_VAR]
             else:
                 os.environ[URI_ENV_VAR] = previous
+
+
+PROJECTION_COVERAGE = REPO_ROOT / "tests" / "fixtures" / "projection_coverage"
+"""The recorded coverage every scope option compiles over (`projection_coverage`), written by
+`scripts/record_projection_coverage.py`."""
+
+COVERAGE_TABLES = ("series", "edges", "facets")
+"""The release parts a coverage snapshot holds rows of, one Parquet file each."""
+
+
+def projection_coverage(snapshot_dir: Path = PROJECTION_COVERAGE) -> Any:
+    """The `CoverageSnapshot` of the recorded coverage in `snapshot_dir`: the `series`,
+    `edges` and `facets` rows of one published release for the variables the consumers'
+    recordings read, indexed as that release's coverage view indexes them (its role axes, the
+    year it was read in and the providers its code index leaves out, from `snapshot.json`).
+    The snapshot's stamp is that release's id, the `coverage_stamp` a part recorded on it
+    carries."""
+    import pyarrow.parquet as pq
+
+    from dfo_data_tools.release.serving.views import coverage_index
+
+    meta = json.loads((snapshot_dir / "snapshot.json").read_text(encoding="utf-8"))
+    tables = {name: pq.read_table(snapshot_dir / f"{name}.parquet") for name in COVERAGE_TABLES}
+    index = coverage_index(
+        **tables,
+        role_axes=meta["role_axes"],
+        build_year=datetime.fromisoformat(meta["read_timestamp"]).astimezone(UTC).year,
+        exclusions=meta["exclusions"],
+    )
+    return coverage_snapshot(index, meta)
+
+
+def coverage_snapshot(index: Any, meta: Mapping[str, Any]) -> Any:
+    """`index` as the `CoverageSnapshot` of the release `meta` describes (`snapshot.json`),
+    stamped with that release's id."""
+    from dfo_data_tools.indexes.series_coverage.schema import CoverageManifest
+    from dfo_data_tools.indexes.series_coverage.shared import CoverageSnapshot
+    from dfo_data_tools.platform.publication.jobs import Ingestion
+
+    release_id = meta["release_id"]
+    manifest = CoverageManifest(
+        stamp=release_id,
+        build_id=release_id,
+        built_at=meta["read_timestamp"],
+        horizon=index.horizon,
+        ingestion=Ingestion(
+            workflow_execution_id=meta["import_execution_id"],
+            creation_timestamp=meta["import_completed_at"],
+        ),
+    )
+    return CoverageSnapshot(index=index, manifest=manifest, stamp=release_id)
 
 
 # ---------------------------------------------------------------- rendering
@@ -664,10 +727,6 @@ def consumer_outputs(
     for source in consumer["sources"]:
         paths = reader.paths(source["glob"])
         read.append((source, paths, reader.documents(paths, source)))
-    # Every scope option compiles over the release in hand, which no recording was made on.
-    run_release = fixture_release(
-        {stamp for _, _, documents in read for stamp in _replay().recorded_stamps(documents)}
-    )
     for source, paths, documents in read:
         prefix = _static_prefix(source["glob"])
         for path in paths:
@@ -720,8 +779,7 @@ def consumer_outputs(
     rows.sort(key=lambda r: (r["source"], r["pointer"]))
     pairs.sort(key=lambda p: p.id)
     register = register_rows(consumer.get("readers") or ())
-    with _replay().projecting_over(run_release):
-        judged = judge_pairs(register, pairs, consumer.get("surfaces") or ())
+    judged = judge_pairs(register, pairs, consumer.get("surfaces") or ())
     if judged.unapproved:
         raise UnapprovedDifferences(name, judged.unapproved)
     auto, offer = route_thresholds()
@@ -802,18 +860,6 @@ class JudgedPairs:
     may_differ: dict[str, list[dict[str, Any]]]
     entries: dict[str, str]
     unapproved: list[str]
-
-
-def fixture_release(recorded: Collection[str]) -> Any:
-    """The release this run projects over, which `bound_build` binds. It is the offline test
-    suite's release, which differs from the release of every recording, so its coverage
-    stamp is none of `recorded`, the stamps the consumer's documents carry
-    (`replay_v1_v2.stated_release`).
-
-    Raises:
-        replay_v1_v2.ReleaseStatementError: a recording carries the stamp in hand.
-    """
-    return _replay().stated_release(another=True, recorded=recorded)
 
 
 def judge_pairs(
@@ -1067,6 +1113,9 @@ def main(argv: Sequence[str] | None = None, *, echo: Callable[[str], None] = pri
     parser.add_argument(
         "--catalogue", type=Path, default=DEFAULT_CATALOGUE, help="origin catalogue build dir"
     )
+    parser.add_argument(
+        "--coverage", type=Path, default=PROJECTION_COVERAGE, help="recorded coverage snapshot dir"
+    )
     parser.add_argument("--check", action="store_true", help="exit 1 when any output changes")
     args = parser.parse_args(argv)
 
@@ -1082,7 +1131,8 @@ def main(argv: Sequence[str] | None = None, *, echo: Callable[[str], None] = pri
 
     outputs: list[tuple[Path, dict[str, bytes]]] = []
     unapproved: list[str] = []
-    with bound_build(args.catalogue) as catalogue_build:
+    coverage = projection_coverage(args.coverage)
+    with bound_build(args.catalogue, coverage=coverage) as catalogue_build:
         for name in names:
             try:
                 files = _outputs(name, spec, repos=repos, refs=refs, build=catalogue_build)

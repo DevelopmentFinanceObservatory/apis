@@ -209,12 +209,24 @@
     },
     {
      "active": false,
-     "available": false,
+     "available": true,
      "axis": "provider",
+     "edit": {
+      "base": "spec_7a02b6facd2dc17b5d0d7c35c11bf5d2",
+      "options": [
+       "provider:inclusive"
+      ]
+     },
      "id": "provider:inclusive",
      "label": "bilateral plus imputed multilateral, 2011 to 2024",
-     "reason": "provider_not_offered",
-     "relation": "scope"
+     "reason": "imputed_coverage",
+     "relation": "scope",
+     "years": [
+      [
+       2011,
+       2024
+      ]
+     ]
     },
     {
      "active": true,
@@ -825,12 +837,24 @@
     },
     {
      "active": false,
-     "available": false,
+     "available": true,
      "axis": "provider",
+     "edit": {
+      "base": "spec_7a02b6facd2dc17b5d0d7c35c11bf5d2",
+      "options": [
+       "provider:inclusive"
+      ]
+     },
      "id": "provider:inclusive",
      "label": "bilateral plus imputed multilateral, 2011 to 2024",
-     "reason": "provider_not_offered",
-     "relation": "scope"
+     "reason": "imputed_coverage",
+     "relation": "scope",
+     "years": [
+      [
+       2011,
+       2024
+      ]
+     ]
     },
     {
      "active": true,

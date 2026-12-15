@@ -1,5 +1,5 @@
 {
- "approved_list_sha256": "f56ecbeaf17a4ea0473503c6c46c17e5a4af03078cc5586fc50dd7fab84071e2",
+ "approved_list_sha256": "09f0175842fff64c54e4128d49bad6d0e4a97ad666843673d732eba06e685214",
  "consumer": "contract",
  "contract_sha256": "f4dac8a561679eb168b9ce2563f59b7955986de82ca6043aed870e61f9cf8e20",
  "differences": {
@@ -53,11 +53,6 @@
    {
     "entry": "places_is_the_largest_role_count",
     "name": "BreadthDim.label",
-    "part": 0
-   },
-   {
-    "entry": "option_refused_on_another_release",
-    "name": "OptionAvailability.years",
     "part": 0
    },
    {
@@ -165,16 +160,6 @@
     "entry": "places_is_the_largest_role_count",
     "name": "Coverage.dimensions",
     "part": 2
-   },
-   {
-    "entry": "option_refused_on_another_release",
-    "name": "OptionAvailability.years",
-    "part": 0
-   },
-   {
-    "entry": "option_refused_on_another_release",
-    "name": "OptionAvailability.years",
-    "part": 1
    },
    {
     "entry": "rows_are_download_rows",
@@ -760,11 +745,6 @@
     "entry": "elected_count_in_detail",
     "name": "NoData.message",
     "part": 0
-   },
-   {
-    "entry": "option_refused_on_another_release",
-    "name": "OptionAvailability.years",
-    "part": 1
    },
    {
     "entry": "source_alternative_without_edit",
@@ -1411,7 +1391,6 @@
   "flags_only_v2_states": "loose_match and expanded_to_children appear only in v2; v1 held the first in spec confidence and dropped the second from its part.",
   "gap_departures": "An unbound qualifier, an unrecognised measure term and a dropped stated or carried choice are departures in v2.",
   "open_axis_values_at_the_cap": "An open axis lists its first values up to the contract's cap and states the distinct count.",
-  "option_refused_on_another_release": "A scope option the v1 answer offers is unavailable on v2 where route 5 cannot compile it over the coverage of the release in hand, in a run over another release than the one the v1 answer was recorded on.",
   "ordering_is_rank_order": "Candidates come in rank order with no ordering member.",
   "parse_group_named_where_kept": "A parse-side group the resolution keeps is named by its total, its node or its members; one it dropped is named by nothing.",
   "part_sentence_closes_with_its_clauses": "A definite part's sentence is its Spec's sentence, its heading, byline and coverage tokens, followed by the part's own departures and assumptions.",

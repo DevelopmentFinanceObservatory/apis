@@ -817,13 +817,8 @@
    "not_evidenced": 42
   },
   "OptionAvailability.years": {
-   "different": 3,
-   "different_pairs": [
-    "answer-definite-fetch.exchanges_0_response_json.json",
-    "answer-several-readings-folded.exchanges_0_response_json.json",
-    "choose-place-two-parts.exchanges_1_response_json.json"
-   ],
-   "equal": 0,
+   "different": 0,
+   "equal": 3,
    "not_evidenced": 40
   },
   "ParsedEntity.dcid": {
