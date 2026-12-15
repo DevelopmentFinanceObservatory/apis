@@ -4,7 +4,7 @@
 
 The strongest use case is a repeated API question that reaches an instance whose local caches are empty. The deployment decision also depends on the price every other request pays. Measure the two separately before renting v2.
 
-[Recovery follow-up](recovery.md) · The controlled outage trial reduced model calls on recovery from 37 to 19. One process pause still disrupted five reads in a six-question burst.
+[Garbage collection and statement timeouts](pauses.md) · [Recovery follow-up](recovery.md) · The controlled outage trial reduced model calls on recovery from 37 to 19. One process pause still disrupted five reads in a six-question burst.
 
 ## Start with the week we actually have
 

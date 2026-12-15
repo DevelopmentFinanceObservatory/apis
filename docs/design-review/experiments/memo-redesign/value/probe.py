@@ -145,6 +145,8 @@ async def run(bank, client, requests, **kwargs):
         return canonical(a)
 
     expected = {k: clean(exp[k]["answer"]) for k in cases}
+    # A second decoded manifest keeps ~309,000 objects alive through every full GC.
+    exp.clear()
 
     # HTTPX buffers streams. Time response delivery at ASGI send, before completion.
     async def timed(scope, receive, send):
@@ -225,7 +227,8 @@ async def run(bank, client, requests, **kwargs):
 
     print(dm.__file__, flush=True)
     burst = sys.argv[6:] == ["burst"]
-    if sys.argv[6:] == ["recovery"]:
+    locked = sys.argv[6:] == ["locked"]
+    if locked or sys.argv[6:] == ["recovery"]:
         from dfo_apis.stores.database.answer_memo import purge
 
         # Use a dedicated fresh cluster. Refuse a socket outside the scratch directory.
@@ -264,11 +267,26 @@ async def run(bank, client, requests, **kwargs):
                     result = await one(8)
                     assert result.get("memo_result") == "miss"
                 phase = "fault"
-                store.candidates = fail
-                try:
-                    failed = [await one(i) for i in ids]
-                finally:
-                    store.candidates = read
+                if locked:
+                    # Contend with the two real workers from a separate session.
+                    blocker = connections.pop()
+                    try:
+                        blocker.cursor().execute(
+                            "LOCK TABLE datasets.memo IN ACCESS EXCLUSIVE MODE"
+                        )
+                        failed = await asyncio.gather(*(one(i) for i in ids))
+                    finally:
+                        blocker.rollback()
+                        blocker.close()
+                    assert any(
+                        x["memo_result"] == "fault" and x["memo_lookup_ms"] >= 50 for x in failed
+                    )
+                else:
+                    store.candidates = fail
+                    try:
+                        failed = [await one(i) for i in ids]
+                    finally:
+                        store.candidates = read
                 assert all(x["memo_result"] in ("fault", "backoff") for x in failed)
                 if scenario == "purged":
                     await asyncio.to_thread(
@@ -338,12 +356,12 @@ async def run(bank, client, requests, **kwargs):
         store._transaction = worker
         orig_candidates = store.candidates
 
-        async def candidates(keys):
+        async def candidates(keys, **kwargs):
             row = {"start": now()}
             cv.get().setdefault("reads", []).append(row)
             tok = marker.set(row)
             try:
-                return await orig_candidates(keys)
+                return await orig_candidates(keys, **kwargs)
             finally:
                 row["resume"] = now()
                 marker.reset(tok)
