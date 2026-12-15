@@ -249,11 +249,14 @@ def observe_head(
     same version. Return whether it moved. An older observation, such as a slower attempt
     publishing late, leaves the head as it was. A move sets the dataset's `checked_at` to the
     observation's `read_at`, in the same statement, so it is always the head's read time. The
-    first statement locks the dataset row until the transaction ends, so concurrent
-    observations of one dataset apply in turn."""
+    first statement locks the dataset row `FOR NO KEY UPDATE` until the transaction ends, so
+    concurrent observations of one dataset apply in turn. The update changes no key column, and
+    the mode leaves the `KEY SHARE` lock a version insert's foreign key takes on the row
+    compatible, so two publications that each inserted a version before observing queue on each
+    other and do not deadlock."""
     row = tx.fetch_one(
         "SELECT latest_version, head_release_read_at, head_read_at FROM datasets.v2_dataset "
-        "WHERE dataset_id = %s FOR UPDATE",
+        "WHERE dataset_id = %s FOR NO KEY UPDATE",
         (dataset_id,),
     )
     if row is None:
@@ -374,12 +377,15 @@ class LockedVersion(NamedTuple):
 
 
 def lock_version(tx: Transaction, version_id: str) -> LockedVersion:
-    """The version row, locked `FOR UPDATE` until the transaction ends, and its withdrawal,
-    read after the lock. Takedown writes the withdrawal while it has the same lock, so under
-    READ COMMITTED a caller that waited on the lock reads the withdrawal the takedown committed,
-    and a takedown that comes later waits for the caller's transaction."""
+    """The version row, locked `FOR NO KEY UPDATE` until the transaction ends, and its
+    withdrawal, read after the lock. Takedown writes the withdrawal while it has the same lock,
+    so under READ COMMITTED a caller that waited on the lock reads the withdrawal the takedown
+    committed, and a takedown that comes later waits for the caller's transaction. The mode
+    conflicts with `lock_input_versions`' `FOR SHARE` and with itself, and leaves compatible the
+    `KEY SHARE` lock a `hold` or `version_source` insert's foreign key takes on the row, since
+    no caller changes the row's key or deletes it under this lock."""
     row = tx.fetch_one(
-        f"SELECT {_VERSION_COLUMNS} FROM datasets.v2_version WHERE id = %s FOR UPDATE",
+        f"SELECT {_VERSION_COLUMNS} FROM datasets.v2_version WHERE id = %s FOR NO KEY UPDATE",
         (version_id,),
     )
     return LockedVersion(

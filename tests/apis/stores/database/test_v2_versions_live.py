@@ -431,3 +431,36 @@ def test_can_make_sql_answers_as_can_make(store, recorded: tuple[v2.FileFormat, 
     assert [kind for kind in formats if v2.can_make(files, kind)] == (
         ["parquet"] if recorded == ("parquet",) else list(formats)
     )
+
+
+@pytest.fixture
+def other_store() -> Iterator[LiveDatasetStore]:
+    """A second store on its own connection, for a transaction that runs while one on `store`
+    is open in the same thread."""
+    pool = _pool()
+    try:
+        yield LiveDatasetStore(connections=pool)
+    finally:
+        pool.close_all()
+
+
+def test_a_locked_version_takes_new_holds_and_fences_input_readers(store, other_store):
+    """`lock_version` leaves a `hold` insert, whose foreign key takes `KEY SHARE` on the
+    version row, free to proceed, and still holds off a derived publication's `FOR SHARE` read
+    of the version as an input."""
+    with store.transaction() as tx:
+        _dataset(tx)
+        v2.insert_version(tx, _version(1, read_at=_T0))
+    with store.transaction() as tx:
+        assert v2.lock_version(tx, _cv(1)).row is not None
+        with other_store.transaction() as other:
+            other.execute("SET LOCAL lock_timeout = '2s'")
+            assert v2.insert_hold(other, version_id=_cv(1), holder_kind="share", holder_id="sh_1")
+        with (
+            pytest.raises(pg8000.exceptions.DatabaseError) as fenced,
+            other_store.transaction() as reader,
+        ):
+            reader.execute("SET LOCAL lock_timeout = '200ms'")
+            v2.lock_input_versions(reader, [_cv(1)])
+
+    assert fenced.value.args[0]["C"] == "55P03"
