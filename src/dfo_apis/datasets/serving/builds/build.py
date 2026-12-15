@@ -17,7 +17,7 @@ computes the version's facts (`facts.version_facts`) and publishes
 v1's version record stores them (`snapshot.manifest_facts_document`), which Presentation's v1
 doors load the version from. The label read is the one graph read beside
 materialisation's that runs under the build charge, since the CSV needs the labels while the
-frame is held.
+frame is in memory.
 
 A version 2 definition stating `party_totals: left_out` is cut as v1 cuts a `without_party_totals`
 rendering (`dfo_apis.datasets.frames.party_totals`): for each open party role of the query
@@ -135,7 +135,7 @@ class BuildServices:
     tier `keeping.file_location` gives, copies a kept version's file to the pinned bucket
     through `copies`, and links its bundle under `site_url`, else under
     `DFO_PUBLIC_SITE_URL`. `dispatch` creates the task of a file job the publication left
-    `pending` (`dispatch.dispatch_job_if_due`); without it the `recover` task dispatches them."""
+    `pending` (`dispatch.dispatch_job_if_due`). Without it the `recover` task dispatches them."""
 
     store: DatasetStore
     objects: NamedObjects

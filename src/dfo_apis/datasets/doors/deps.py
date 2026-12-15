@@ -181,7 +181,7 @@ class Deps:
 
     def stored_v2_files(self) -> V2Files | None:
         """`v2_files` once any v2 version exists (`v2_state.v2_state_exists`), else `None`, so a
-        v1 miss makes no v2 query, and answers its v1 refusal, before any v2 version exists.
+        v1 miss does not make a v2 query, and answers its v1 refusal, before any v2 version exists.
 
         Raises:
             SpecRegistryUnavailable: The store had no connection free in time (retryable 503).

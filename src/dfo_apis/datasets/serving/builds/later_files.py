@@ -7,9 +7,9 @@ so no attempt overwrites another's bytes. `record_later_file` then adds it to th
 `files` and marks the job done in one transaction, fenced on the job's attempt, so a lapsed
 attempt that finishes late records nothing and its object is an orphan.
 
-A withdrawn version gets no file. `write_later_file` reads the withdrawal before it creates the
+A withdrawn version does not get a file. `write_later_file` reads the withdrawal before it creates the
 object, and `record_later_file` reads it under the version's row lock
-(`v2_versions.lock_version`), the lock takedown holds while it writes the withdrawal and fails
+(`v2_versions.lock_version`), the lock takedown keeps while it writes the withdrawal and fails
 the version's live file jobs. When the withdrawal commits first, the record finds the job failed
 or the withdrawal, and records nothing; takedown deletes the object it finds under `{cv}/`.
 When the record commits first, takedown finds the recorded file there and deletes it.
@@ -17,10 +17,10 @@ When the record commits first, takedown finds the recorded file there and delete
 The xlsx has the CSV's columns: the canonical Parquet's, read typed, then the CSV's
 enrichment columns, the labels, codes and party kinds the build read and froze
 (`enriched_table`). Every text the workbook receives, each header and each cell's text, loses
-the characters a workbook cannot hold (openpyxl's `ILLEGAL_CHARACTERS_RE`: the control
+the characters a workbook cannot contain (openpyxl's `ILLEGAL_CHARACTERS_RE`: the control
 characters but tab, line feed and carriage return), as the file contract asks
 (`workbook_chunks`). The writer is v1's (`formats.write_excel`), which then sanitises formula
-triggers and fixes the workbook's timestamps, and so finds no character to refuse. A version of
+triggers and fixes the workbook's timestamps, and so does not find a character to refuse. A version of
 more than `XLSX_MAX_ROWS` rows has no xlsx: the job fails with `422 too_many_rows` before any
 render.
 
@@ -125,7 +125,7 @@ REQUEST_MEMBER = "request.json"
 _LABEL_SUFFIX = "_label"
 _PLAIN = Rendering()
 
-# The rows one `write_excel` chunk holds, so `workbook_chunks` builds Python rows a chunk at a
+# The rows one `write_excel` chunk contains, so `workbook_chunks` builds Python rows a chunk at a
 # time.
 _WORKBOOK_CHUNK_ROWS = 8_192
 
@@ -224,7 +224,7 @@ def parquet_rows(parquet: bytes) -> int:
 
 def write_xlsx(parquet: bytes, csv_bytes: bytes, *, sink: BinaryIO) -> WrittenArtifact:
     """Write the xlsx of the version whose stored files are `parquet` and `csv_bytes`, every
-    text stripped of the characters a workbook cannot hold (`workbook_chunks`). The caller
+    text stripped of the characters a workbook cannot contain (`workbook_chunks`). The caller
     checks the rows first (`parquet_rows`, `XLSX_MAX_ROWS`)."""
     return write_excel(
         workbook_chunks(enriched_table(parquet, csv_bytes)), rendering=_PLAIN, sink=sink

@@ -245,7 +245,7 @@ def family_latest_year(
     staleness recheck (`dfo_data_tools.materialise.run.dependencies.refreshed_dependencies`) through both.
 
     A `latest` member whose window pins a year (`RequestedWindow.pinned_year`) elects nothing:
-    the read serves the newest pinned year of its members, whatever the index holds."""
+    the read serves the newest pinned year of its members, whatever the index contains."""
     members = list(members)
     pinned = [
         request.window.pinned_year
