@@ -58,7 +58,9 @@ dataset, and a second run writes nothing. It writes one `datasets_id_map_loaded`
 different releases, identity version 2 off, or any refused mapping. An `ops_` id has no
 version 1 definition to import, so its mapping is written with kind `ops` only once the
 registry records the target at identity version 2, and is refused as `source_missing` before
-that.
+that. Each old id with a `held` reference is written to `datasets.held_id` with the importer's
+reason, which route 5's import form answers, and an old id the map has is refused there as
+conflicting.
 
 `recover` finishes the keeps of v2 versions (`dfo_apis.datasets.serving.builds.keeping`): each
 version with a live `hold` row older than `KEEP_RETRY_AFTER` (10 minutes) and no `kept_at` has

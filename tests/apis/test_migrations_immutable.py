@@ -171,6 +171,7 @@ _DATASET_STORE = {
     "1004_memo_definition.sql": "408c80c7d0ff46f6a0787cb996a26a9302ed93e82ece2bc9506640dae62ebf25",
     "1005_v2_file_jobs.sql": "67937918f7572dfd56bf6f05e08b49e8c72a1c690db3ce0e8b9321d4de2e0e30",
     "1006_daily_count.sql": "970649cfef990c268f47c53d08fb17be587bb789b97f1e2702e0d1608a72ca76",
+    "1007_held_id.sql": "03b46f40d16dd589b33b449318d435b39ec2d681e1a2a590eefb4193c1ad799a",
 }
 
 _PRESENTATION_STORE = {

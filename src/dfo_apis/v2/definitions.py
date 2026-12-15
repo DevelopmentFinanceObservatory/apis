@@ -23,9 +23,11 @@ count, or `429` with `Retry-After`. Three forms store:
   `DefinitionV1` schema admits (else `400 request_invalid` at the member it refuses), through
   the importer over the cutover taxonomy snapshot (`import_v1.import_publishable`, the import
   the cutover rehearsal runs), so the definition gets the id it got, or would have got, at
-  cutover. The imported definition is stored as a restore under that id. A definition the
-  importer holds answers `422` with its reason as the code: `no_family`, `pinned_variable` or
-  `placement_error`.
+  cutover. The imported definition is stored as a restore under that id. The version 1 id is
+  looked up first: one the id map has answers `200` with the dataset it maps to, and one the
+  id-map load recorded as held (`datasets.held_id`) answers `422` with the recorded reason as
+  the code, `merge_unverified` among them. A definition the importer holds answers `422` with
+  its reason as the code: `no_family`, `pinned_variable` or `placement_error`.
 
 Each form stores through `builds.store_definition`, the store and registry problems route 8's
 promotion shares, over `registry.store_v2_definition`, the path the id-map loader also takes. A
@@ -53,6 +55,7 @@ from dfo_spec_kit.identity import IdentityError, mint_spec_id, spec_id_from_valu
 from fastapi import APIRouter, Depends, Request, Response
 
 from dfo_apis.datasets.identities.import_v1 import Held, Reference, import_publishable
+from dfo_apis.stores.database.v2_versions import get_held_reason, get_id_mapping
 from dfo_apis.stores.specs.registry import V2Stored
 from dfo_apis.stores.specs.runtime import enabled_rules
 from dfo_apis.stores.specs.v2 import canonicalize, prepare_definition
@@ -95,13 +98,18 @@ def definitions_router(cell: RuntimeCell) -> APIRouter:
 def _post(runtime: DatasetsRuntime, body: object) -> Response:
     """Store the definition `body` posts and answer route 6's body for it."""
     if isinstance(body, dict) and frozenset(body) == _IMPORT:
-        definition, supplied_id = _imported(body["import"])
+        definition, supplied_id = _imported(runtime, body["import"])
     else:
         definition, supplied_id = _stored_form(body)
         if supplied_id is not None:
             supplied_id = _current_id(runtime, supplied_id)
-    dataset_id, canonical = _canonical(definition, supplied_id=supplied_id)
-    stored = store_definition(runtime.store, dataset_id=dataset_id, canonical=canonical)
+    if definition is None:
+        # A version 1 id the id map has: the load stored its dataset with the mapping.
+        assert supplied_id is not None
+        dataset_id, stored = supplied_id, V2Stored.EXISTING
+    else:
+        dataset_id, canonical = _canonical(definition, supplied_id=supplied_id)
+        stored = store_definition(runtime.store, dataset_id=dataset_id, canonical=canonical)
     with runtime.store.transaction() as tx:
         content = dataset_body(tx, served_definition(tx, dataset_id))
     if stored is V2Stored.NEW:
@@ -154,14 +162,16 @@ def _stored_form(body: object) -> tuple[Mapping[str, Any], str | None]:
     return definition, supplied_id
 
 
-def _imported(definition: object) -> tuple[Mapping[str, Any], str]:
+def _imported(runtime: DatasetsRuntime, definition: object) -> tuple[Mapping[str, Any] | None, str]:
     """The identity version 2 definition the version 1 `definition` imports to under the
-    cutover taxonomy, and its id.
+    cutover taxonomy, and its id. A version 1 id the id map has gives no definition and the id
+    it maps to, before any import.
 
     Raises:
         ProblemError: `400 request_invalid` for a definition the `DefinitionV1` schema or the
             version 1 identity core refuses, with the pointer of the member it refuses, and
-            `422` with the importer's reason as the code for a definition the importer holds.
+            `422` with the reason as the code for a version 1 id the id-map load recorded as
+            held or a definition the importer holds.
     """
     error = jsonschema.exceptions.best_match(_v1_validator().iter_errors(definition))
     if error is not None:
@@ -172,6 +182,13 @@ def _imported(definition: object) -> tuple[Mapping[str, Any], str]:
         old_id = spec_id_from_value(definition)
     except IdentityError as exc:
         raise ProblemError("request_invalid", detail=str(exc), pointer="/import") from None
+    with runtime.store.transaction() as tx:
+        mapping = get_id_mapping(tx, old_id)
+        recorded = None if mapping is not None else get_held_reason(tx, old_id)
+    if mapping is not None:
+        return None, mapping.new_id
+    if recorded is not None:
+        raise ProblemError(recorded, detail=f"The importer held {old_id}: {recorded}.")
     rules = enabled_rules()
     reference = Reference(key=old_id, spec_id=old_id, definition=definition)
     try:
