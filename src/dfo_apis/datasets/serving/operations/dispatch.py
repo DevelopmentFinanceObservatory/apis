@@ -35,7 +35,8 @@ goes to the worker queue. A `queued` job whose create was lost, or that has wait
 same recovery over every v2 job due one (`recover_jobs`), so a job nobody reads is recovered too.
 It also owns the file jobs no publication left live: it restarts the newest failed job of a file
 when `jobs.recover_retries` allows, and inserts one for a file of a live version that has no
-file job, then dispatches both. No route writes a file job.
+file job or whose newest job failed with action `retry` at the attempt cap at least
+`jobs.FILE_RESTART_BACKOFF` ago, then dispatches both. No route writes a file job.
 
 Every v2 job's task goes to the queue `job_queue` names: a build at `background` priority to
 the background queue, which dispatches one task at a time, and every other job, file jobs
@@ -290,7 +291,8 @@ def recover_jobs(
     *, job_store: LiveJobStore, task_client: TaskClient, limit: int = RECOVER_JOBS_BATCH
 ) -> RecoveredJobs:
     """Restart up to `limit` failed file jobs (`LiveJobStore.retry_failed_file_jobs`) and insert
-    up to `limit` missing ones (`LiveJobStore.insert_missing_file_jobs`), and dispatch each.
+    up to `limit` missing or replaced ones (`LiveJobStore.insert_missing_file_jobs`), and
+    dispatch each.
     Then recover up to `limit` v2 jobs due a recovery (`LiveJobStore.recoverable_jobs`) through
     `claim_and_dispatch_job`, as a job read would. A job another caller recovered first counts in
     none of the totals."""

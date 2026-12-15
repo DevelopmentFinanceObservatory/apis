@@ -482,6 +482,21 @@ async def _test_layer2_follower_of_a_healthy_leader_gets_its_own_layer1_entry(
     assert await _new_scope_hits_layer1(cache, query_2)
 
 
+async def _test_an_answer_stored_without_definition_rows_is_not_served_with_them(
+    base: ResolveResponse, monkeypatch: pytest.MonkeyPatch
+):
+    cache = _new_cache()
+    query = "total population india"
+    monkeypatch.delenv("DFO_V2_DEFINITION_ROWS", raising=False)
+    stored = make_scope(cache)
+    assert await stored.lookup_raw(query) is None
+    await observe_answer(stored, base)
+    assert await _new_scope_hits_layer1(cache, query)
+
+    monkeypatch.setenv("DFO_V2_DEFINITION_ROWS", "true")
+    assert not await _new_scope_hits_layer1(cache, query)
+
+
 async def _test_layer2_follower_deadline_shorter_than_leaders_run_proceeds_unleased_on_time(
     base: ResolveResponse,
 ):
@@ -845,6 +860,14 @@ def test_layer2_follower_of_a_degraded_leader_gets_no_layer1_entry():
 def test_layer2_follower_of_a_healthy_leader_gets_its_own_layer1_entry():
     asyncio.run(
         _test_layer2_follower_of_a_healthy_leader_gets_its_own_layer1_entry(_base_response())
+    )
+
+
+def test_an_answer_stored_without_definition_rows_is_not_served_with_them(monkeypatch):
+    asyncio.run(
+        _test_an_answer_stored_without_definition_rows_is_not_served_with_them(
+            _base_response(), monkeypatch
+        )
     )
 
 
@@ -1782,13 +1805,15 @@ def test_a_failed_second_sample_leaves_the_reading_unjudged():
     assert asyncio.run(run()) == ("failed", None, False)
 
 
-def test_an_unstreamed_response_publishes_layer2_at_response_and_layer1_at_done():
-    """A request without trailing events publishes layer 2, keyed on the reading, when its
-    `response` passes, so a reworded request is served before this one's second sample has
-    answered. Layer 1 publishes at `done`, once the samples agreed."""
+def test_an_unstreamed_response_publishes_layer2_at_done_and_layer1_once_its_samples_agreed():
+    """A request without trailing events publishes layer 2, keyed on the reading, at `done`,
+    before its second sample has answered, so a reworded request waits only for `done`.
+    `resolve_events` observes `done` once its consumer took the `response` and stored the
+    definition rows it names, so a follower never replays an answer whose rows are not yet
+    stored. Layer 1 publishes once the samples agreed."""
     base = _base_response()
 
-    async def run() -> tuple[bool, bool, bool, bool]:
+    async def run() -> tuple[bool, bool, bool, bool, bool]:
         cache = _new_cache()
         extraction = _population_india_extraction()
         query = "total population india"
@@ -1805,19 +1830,24 @@ def test_an_unstreamed_response_publishes_layer2_at_response_and_layer1_at_done(
         response, done = _terminal_events(base, start_ms=now_ms(), degraded_leg=False)
         await scope.observe(response)
         other = make_scope(cache)
-        layer2 = await other.lookup_parsed(query="another wording", **extraction) is not None
+        follower = asyncio.ensure_future(other.lookup_parsed(query="another wording", **extraction))
+        await asyncio.sleep(0.05)
+        served_before_done = follower.done()
+        finishing = asyncio.ensure_future(scope.observe(done))
+        layer2 = await asyncio.wait_for(follower, timeout=5) is not None
         await other.release()
         layer1_held = scope._layer1_lease is not None
         gate.set()
-        await scope.observe(done)
+        await finishing
         return (
+            served_before_done,
             layer2,
             layer1_held,
             scope._layer1_lease is None,
             await _new_scope_hits_layer1(cache, query),
         )
 
-    assert asyncio.run(run()) == (True, True, True, True)
+    assert asyncio.run(run()) == (False, True, True, True, True)
 
 
 @pytest.mark.parametrize("cached", [False, True], ids=["no-cache", "no-layer-1-lease"])

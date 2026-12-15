@@ -684,3 +684,33 @@ def test_a_copy_in_flight_at_the_takedown_lands_late_and_recover_names_it(
 
     assert (rerun.withdrawn, rerun.already, rerun.deleted) == ([], [_BASE], [f"pinned:{name}"])
     assert recover(buckets) == (0, [])
+
+
+def test_a_rerun_deletes_the_late_objects_of_a_withdrawn_version_whose_row_is_gone(
+    store, jobs, buckets, recover
+):
+    dataset = register_definition(build_deps(store))
+    _publish(store, jobs, buckets, dataset, _BASE)
+    _take_down(store, buckets)
+    late = f"{_BASE}/job.2/data.csv"
+    with buckets[Tier.pinned].create(late, content_type="text/csv") as sink:
+        sink.write(b"late")
+    # The row is gone, as retention deletes it; the withdrawal stays for good.
+    _sql("UPDATE datasets.v2_dataset SET latest_version = NULL WHERE dataset_id = %s", dataset)
+    _sql("UPDATE datasets.operation SET result_version = NULL WHERE result_version = %s", _BASE)
+    _sql("DELETE FROM datasets.version_source WHERE version_id = %s", _BASE)
+    _sql("DELETE FROM datasets.hold WHERE version_id = %s", _BASE)
+    _sql("DELETE FROM datasets.v2_version WHERE id = %s", _BASE)
+    withdrawals = _withdrawals()
+
+    failures, found = recover(buckets)
+
+    assert failures == 1
+    assert "row is gone" in str(found[0]["action"])
+
+    rerun = _take_down(store, buckets)
+
+    assert (rerun.withdrawn, rerun.already, rerun.stale) == ([], [_BASE], [])
+    assert (rerun.deleted, rerun.failed_deletes) == ([f"pinned:{late}"], [])
+    assert _withdrawals() == withdrawals
+    assert recover(buckets) == (0, [])
