@@ -23,6 +23,7 @@ from dfo_apis.datasets.runtime.config import (
 )
 from dfo_apis.datasets.serving.builds.expiry import (
     delete_marked,
+    delete_orphaned_registrations,
     delete_unused_definitions,
     mark_expired,
 )
@@ -483,10 +484,11 @@ def age_operations() -> int:
 
 
 def run_v2_retention(*, store: DatasetStore) -> int:
-    """Mark the expired kept v2 versions nothing keeps (`expiry.mark_expired`), then delete
+    """Mark the expired kept v2 versions nothing keeps (`expiry.mark_expired`), delete
     the unused definitions and the expired memo definition rows
-    (`expiry.delete_unused_definitions`), and emit one `datasets_v2_retention` line with the
-    counts. A database without the v2 tables is skipped. Return 1 when a step failed, after
+    (`expiry.delete_unused_definitions`), then the object name registrations no writer needs
+    (`expiry.delete_orphaned_registrations`), and emit one `datasets_v2_retention` line with
+    the counts. A database without the v2 tables is skipped. Return 1 when a step failed, after
     one `datasets_maintenance_failed` line at ERROR naming the step, with the exception's type,
     message and traceback, else 0."""
     step = "mark_expired"
@@ -498,6 +500,8 @@ def run_v2_retention(*, store: DatasetStore) -> int:
         marked = mark_expired(store)
         step = "delete_unused_definitions"
         deleted = delete_unused_definitions(store)
+        step = "delete_orphaned_registrations"
+        registrations = delete_orphaned_registrations(store)
     except Exception as exc:
         emit(
             "datasets_maintenance_failed",
@@ -515,6 +519,7 @@ def run_v2_retention(*, store: DatasetStore) -> int:
         deleted_definitions=deleted.definitions,
         deleted_versions=deleted.versions,
         deleted_definition_rows=deleted.definition_rows,
+        deleted_registrations=registrations,
     )
     return 0
 

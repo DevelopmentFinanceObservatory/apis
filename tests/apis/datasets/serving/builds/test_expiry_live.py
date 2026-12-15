@@ -13,10 +13,13 @@ import pytest
 
 from dfo_apis.datasets.serving.builds import expiry, keeping
 from dfo_apis.datasets.serving.builds.keeping import Holder, VersionExpired
+from dfo_apis.datasets.serving.builds.files import attempt_names
 from dfo_apis.datasets.serving.builds.takedown import reconcile_withdrawn, take_down
+from dfo_apis.datasets.serving.operations.jobs import LiveJobStore
 from dfo_apis.maintenance import upkeep
 from dfo_apis.stores.artifacts.store import Tier
 from dfo_apis.stores.database import v2_versions as v2
+from dfo_apis.stores.database import write_grants
 from dfo_apis.stores.database.definition_rows import (
     DefinitionRow,
     confirm_definitions,
@@ -30,6 +33,7 @@ from dfo_apis.stores.specs.v2 import prepare_definition
 from dfo_apis.v2.known import Registered, resolve_dataset
 from dfo_apis.v2.problems import ProblemError
 from tests.apis.datasets.serving.builds._support import DirectoryCopies, DirectoryObjects
+from tests.apis.datasets.serving.builds.test_build_live import _claimed
 from tests.apis.datasets.serving.builds.test_keeping_live import (
     _DATASET,
     _HOLDER,
@@ -260,10 +264,44 @@ def test_the_mark_skips_an_unexpired_or_never_kept_version(store, working):
     assert (unexpired, never_kept) == (0, 0)
 
 
+def test_the_retention_sweep_deletes_the_registrations_no_writer_needs(store, working):
+    _publish(store, working)
+    jobs = LiveJobStore(store=store, backlog_max=20, deadline_seconds=3_600)
+    running = _claimed(jobs, _DATASET)
+    ended = _claimed(jobs, _DATASET, build_rule="r2")
+    jobs.fail(ended.id, attempt=ended.attempt_count, problem=_FAILED)
+    orphan, writing, withdrawn, derived = (_cv(9, n) for n in range(4))
+    registered = [
+        (orphan, ended, (f"{orphan}/kept/data.csv",), ()),
+        (writing, running, (), ()),
+        (withdrawn, ended, (), ()),
+        (derived, ended, (), (withdrawn,)),
+        (_VERSION, ended, (), ()),
+    ]
+    with store.transaction() as tx:
+        for version_id, job, extra, inputs in registered:
+            names = attempt_names(version_id=version_id, job_id=job.id, attempt=job.attempt_count)
+            assert write_grants.register(tx, version_id, "working", [*names, *extra], inputs)
+    _sql(
+        "INSERT INTO datasets.withdrawal (version_id, withdrawn_by, reason) "
+        "VALUES (%s, 'ops', 'licence')",
+        withdrawn,
+    )
+
+    assert upkeep.run_v2_retention(store=store) == 0
+
+    assert _sql("SELECT DISTINCT version_id FROM datasets.version_write ORDER BY 1") == [
+        (version_id,) for version_id in sorted([writing, withdrawn, derived, _VERSION])
+    ]
+
+
 # Definitions
 
 
 _T_OLD = "13 months"
+
+
+_FAILED = {"code": "internal_error", "action": "retry", "detail": "The build failed."}
 
 
 def _cv(dataset: int, n: int) -> str:

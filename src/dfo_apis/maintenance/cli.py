@@ -183,12 +183,15 @@ older than `move_facts_sweep.FILE_READ_RETENTION`, the move facts sweep's window
 the four counts. When deleting the refusals or the reads fails it writes the line with that
 count null, writes a `datasets_maintenance_failed` line naming the step and exits 1. It then
 deletes expired memo rows, and runs the v2 retention (`expiry.mark_expired`,
-`expiry.delete_unused_definitions`): it marks each v2 version kept once whose `expires_at` has
-passed and that has no live `hold` row and no withdrawal, for `admin delete-expired-pinned`,
-and deletes the dataset row and version rows of every v2 definition unused for 12 months and a
-day that nothing keeps, with the expired definition rows of the memo. It writes one
-`datasets_v2_retention` line with the marked versions, deleted definitions, deleted versions
-and deleted definition rows. A failed step writes a `datasets_maintenance_failed` line naming
+`expiry.delete_unused_definitions`, `expiry.delete_orphaned_registrations`): it marks each v2
+version kept once whose `expires_at` has passed and that has no live `hold` row and no
+withdrawal, for `admin delete-expired-pinned`, deletes the dataset row and version rows of every
+v2 definition unused for 12 months and a day that nothing keeps, with the expired definition
+rows of the memo, and deletes the object name registrations (`datasets.version_write`) of every
+`cv_` with no version row and no withdrawal of it or an input, once the attempt that registered
+each name no longer holds its job's claim. It writes one `datasets_v2_retention` line with the
+marked versions, deleted definitions, deleted versions, deleted definition rows and deleted
+registrations. A failed step writes a `datasets_maintenance_failed` line naming
 it and leaves the exit status as the operation steps set it. It reads
 the runtime database settings and `DATASETS_OPERATION_DEADLINE_SECONDS`, whose default is the
 API's settings.

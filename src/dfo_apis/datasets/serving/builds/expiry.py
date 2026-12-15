@@ -1,5 +1,5 @@
-"""The daily delete of v2 retention: expired pinned objects in two passes, and unused dataset
-definitions.
+"""The daily delete of v2 retention: expired pinned objects in two passes, object name
+registrations no writer needs, and unused dataset definitions.
 
 Pinned objects go in two passes, a day apart at least.
 
@@ -23,6 +23,11 @@ pass leaves the version alone. A keep after the second pass finds the version ex
 version that was kept rewrites its row with new working files and marks it
 (`v2_versions.refresh_expired_version`). The old build's pinned copies, which no row names, then
 go in the second pass unless a keep comes first.
+
+`delete_orphaned_registrations` deletes the object name registrations (`datasets.version_write`)
+of every `cv_` with no version row and no withdrawal of it or of an input, once the attempt that
+registered each name no longer holds its job's claim (`write_grants.delete_orphaned`). A build
+attempt that never published, and the versions `delete_unused_definitions` deleted, leave them.
 
 `delete_unused_definitions` deletes the dataset row of every definition whose `last_used_at` is
 more than `DEFINITION_LIFETIME` and `LAST_USED_THROTTLE` old. Its version rows go with it, with
@@ -56,7 +61,7 @@ from datetime import timedelta
 from google.api_core.exceptions import GoogleAPICallError
 
 from dfo_apis.stores.artifacts.named import NamedDeletes
-from dfo_apis.stores.database import definition_rows, v2_versions
+from dfo_apis.stores.database import definition_rows, v2_versions, write_grants
 from dfo_apis.stores.database.definition_rows import LAST_USED_THROTTLE
 from dfo_apis.stores.database.store import DatasetStore
 
@@ -168,6 +173,23 @@ def _delete_pinned(
     into.versions.append(version_id)
 
 
+def delete_orphaned_registrations(store: DatasetStore) -> int:
+    """Delete the object name registrations no writer needs (`write_grants.delete_orphaned`),
+    each version's in a separate transaction, and return how many it deleted."""
+    deleted = 0
+    seen: set[str] = set()
+    while True:
+        with store.transaction() as tx:
+            listed = write_grants.orphaned_versions(tx, limit=_BATCH + len(seen))
+        batch = [version_id for version_id in listed if version_id not in seen]
+        if not batch:
+            return deleted
+        for version_id in batch:
+            seen.add(version_id)
+            with store.transaction() as tx:
+                deleted += write_grants.delete_orphaned(tx, version_id)
+
+
 def delete_unused_definitions(store: DatasetStore) -> DefinitionsDeleted:
     """Delete every unused definition and every expired memo definition row, as the module
     docstring describes, each definition in a separate transaction."""
@@ -207,6 +229,7 @@ __all__ = [
     "DefinitionsDeleted",
     "PinnedDeletes",
     "delete_marked",
+    "delete_orphaned_registrations",
     "delete_unused_definitions",
     "mark_expired",
     "unused_for",

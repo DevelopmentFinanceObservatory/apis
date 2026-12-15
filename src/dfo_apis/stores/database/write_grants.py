@@ -12,6 +12,11 @@ lock in its transaction, so the order is always advisory lock, then row lock.
 version, the bucket tier and the exact names registered. Only `register` constructs one in the
 service. The store refuses a name or tier the grant does not list (`WriteGrant.require`).
 
+A registration outlives its writer while the version or an input of it is withdrawn, or the
+version has a row. `orphaned_versions` and `delete_orphaned` remove the rest: the names of a
+`cv_` with no version row and no withdrawal of it or of an input, once the attempt that
+registered each name no longer holds its job's claim.
+
 Every function runs inside a caller's `Transaction`.
 """
 
@@ -131,12 +136,58 @@ def registered_writes(tx: Transaction, version_id: str) -> list[RegisteredWrite]
     ]
 
 
+# A registration, as `w`, no writer needs: its version has no row, neither it nor an input of it
+# is withdrawn, and the attempt that registered it does not hold its job's claim. A build
+# attempt's names sit under `{cv}/{job_id}.{attempt}/` (`files.attempt_prefix`), and the attempt
+# holds the claim while the job row is `running` at that attempt, lapsed lease or not, until the
+# job store settles it. Any other name, such as a kept file under `{cv}/kept/`, has no attempt
+# and needs a version row to be written.
+_ORPHANED = (
+    "NOT EXISTS (SELECT 1 FROM datasets.v2_version v WHERE v.id = w.version_id) "
+    "AND NOT EXISTS (SELECT 1 FROM datasets.withdrawal x "
+    "WHERE x.version_id = w.version_id OR x.version_id = ANY (w.inputs)) "
+    "AND NOT EXISTS (SELECT 1 FROM datasets.operation o WHERE o.state = 'running' "
+    "AND o.id = split_part(split_part(w.object_name, '/', 2), '.', 1) "
+    "AND o.attempt_count::text = split_part(split_part(w.object_name, '/', 2), '.', 2))"
+)
+
+
+def orphaned_versions(tx: Transaction, *, limit: int) -> list[str]:
+    """Up to `limit` versions, by id, with a registration no writer needs (`_ORPHANED`)."""
+    rows = tx.fetch_all(
+        "SELECT DISTINCT w.version_id FROM datasets.version_write w "
+        f"WHERE {_ORPHANED} ORDER BY w.version_id LIMIT %s",
+        (limit,),
+    )
+    return [cast(str, row["version_id"]) for row in rows]
+
+
+def delete_orphaned(tx: Transaction, version_id: str) -> int:
+    """Delete the registrations of `version_id` no writer needs (`_ORPHANED`), under the
+    advisory lock of the version and of every input its rows name, which a registration and a
+    takedown take, so a withdrawal committed first keeps them. Return how many it deleted."""
+    inputs = tx.fetch_all(
+        "SELECT DISTINCT unnest(inputs) AS input FROM datasets.version_write "
+        "WHERE version_id = %s",
+        (version_id,),
+    )
+    lock_version_writes(tx, [version_id, *(cast(str, row["input"]) for row in inputs)])
+    deleted = tx.fetch_all(
+        f"DELETE FROM datasets.version_write w WHERE w.version_id = %s AND {_ORPHANED} "
+        "RETURNING 1",
+        (version_id,),
+    )
+    return len(deleted)
+
+
 __all__ = [
     "RegisteredWrite",
     "WriteGrant",
     "WriteNotGranted",
     "WriteTier",
+    "delete_orphaned",
     "lock_version_writes",
+    "orphaned_versions",
     "register",
     "registered_writes",
 ]
