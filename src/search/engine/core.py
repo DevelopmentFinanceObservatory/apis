@@ -864,6 +864,7 @@ async def _resolve_pipeline_events(
 
     # The request's binder: the caller's when it injects one, else the one the request
     # routes to. The cache key reads it and every part binds with it (`EntryParams.binder`).
+    injected_binder = binder is not None
     binder = binder if binder is not None else configured_binder(_routing_text(inp))
 
     # A raw_text request that asked for Studio routing, while the router is on. Its routing
@@ -877,8 +878,17 @@ async def _resolve_pipeline_events(
     # The cache key includes the resolved candidate cap and PAC setting. A transport that
     # streams trailing events stores the events from `response` to `done`, since the
     # response event lacks the trailing ones.
+    if (
+        extract_llm is not None
+        and response_cache is not None
+        and response_cache.durable is not None
+    ):
+        # A parser override is outside the serving client's pinned scope.
+        response_cache = None
     scope = CacheScope(
         response_cache,
+        injected_binder=injected_binder,
+        llm=llm,
         request=request,
         start_ms=start_ms,
         deadline=deadline,
