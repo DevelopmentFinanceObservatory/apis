@@ -56,7 +56,7 @@ The journey tree passed 467 focused tests on a fresh database. Applying it after
 
 ### Remaining route work
 
-Route 5 (definition, restore, and edit) and derivation remain open. Mount route 5 only when both the dataset group and `DFO_V2_IDENTITY` are on. Route 6 should omit `sentence` until a version exists, then use the latest version's facts. Check `links.options` where applicable. The updated design drops `based_on`, which still appears in #844's OpenAPI document.
+Route 5 (definition, restore, and edit) ships in [apis#875](https://github.com/DevelopmentFinanceObservatory/apis/pull/875) and derivation in [apis#876](https://github.com/DevelopmentFinanceObservatory/apis/pull/876). Route 5 mounts only when both the dataset group and `DFO_V2_IDENTITY` are on. Route 6 should omit `sentence` until a version exists, then use the latest version's facts. Check `links.options` where applicable. The updated design drops `based_on`, which still appears in #844's OpenAPI document.
 
 The [review](../reviews/step-4.md#design-and-sequencing) also lists outstanding freshness, retention, component, and consumer work for the full gate.
 
@@ -67,6 +67,7 @@ The implementation team reported passing API checks on the original heads, 2,434
 ### Remaining checks
 
 - The public agent still uses v1 because it requests place types. The owner put a place type column on the [later list](../07-migration.md#9-later-on-a-trigger). The registered tool still needs the two-call check.
+- `DFO_V2_IDENTITY` refuses to start until `stores/specs/taxonomy/cutover.json`, `working.json` and `aliases.json` ship in the wheel. `scripts/identity_taxonomy.py` generates them against a release, and the owner reviews them before the setting goes on. Route 5 and derived datasets need the setting, so the end-to-end check (`scripts/local-stack/stack.sh smoke-v2`) covers routes 6 and 8 to 11, keeping and takedown, and leaves them out.
 - Confirm the provisional cap of 50 open waits per instance at the concurrency sweep.
 - Verify definition writes, dual readers, identity, and keeping before enabling website snapshots. With definition rows missing, route 8 can return `404 dataset_unknown` and the share fails with 502. Without keeping, the pin falls back to the legacy store.
 - Reconcile the XLSX writer's rejection of illegal characters with the contract's removal rule. Check file job pricing per row and coverage of the derived part's definition.
