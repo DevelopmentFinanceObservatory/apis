@@ -1,0 +1,224 @@
+"""`datasets-maintenance admin backfill-cited-frames` (`dfo_apis.maintenance.cited_frames`): a
+cited frame whose pinned copy apis lost becomes a kept v2 version from `ai`'s copy, over a
+migrated Postgres clone. The pin is made as `test_pin_migration_live` makes it; `ai`'s copy is
+the same rows in `ai`'s Parquet layout, with a trace envelope in its key-value metadata.
+Buckets are directories."""
+
+from __future__ import annotations
+
+import hashlib
+import io
+import os
+from collections.abc import Collection, Iterator
+from pathlib import Path
+
+import pyarrow.parquet as pq
+import pytest
+from dfo_frame_grammar import frame_sha256
+
+from dfo_apis.maintenance.cited_frames import (
+    CitedFrameBackfill,
+    Outcome,
+    backfill_cited_frames,
+)
+from dfo_apis.stores.database import v2_versions as v2
+from dfo_apis.stores.database.pool import ConnectionPool
+from dfo_apis.stores.database.store import LiveDatasetStore
+from dfo_apis.stores.dataset_records.snapshot import NO_FACTS, LiveSnapshotReader
+from dfo_data_tools.materialise.output.formats import read_canonical_frame
+from tests.apis.datasets.serving.builds._support import DirectoryCopies, DirectoryObjects
+from tests.apis.maintenance.test_pin_migration_live import (
+    _COMPONENT,
+    _OLD,
+    _PRINCIPAL,
+    _migrate,
+    _other_dataset,
+    _pin,
+    _state,
+)
+from tests.apis.stores.database.live_database import (
+    SERVER_DSN,
+    connect_live,
+    connect_live_as,
+    live_database,  # noqa: F401 (fixture)
+)
+from tests.apis.v2.test_versions_live import _Rig, _rig, _sql
+
+pytestmark = [
+    pytest.mark.live,
+    pytest.mark.usefixtures("live_database"),
+    pytest.mark.skipif(not SERVER_DSN, reason="set DFO_DATASET_STORE_LIVE_DSN to run live tests"),
+]
+
+_RUNTIME = os.environ.get("DATASET_STORE_RUNTIME_DB_USER")
+
+
+@pytest.fixture
+def store() -> Iterator[LiveDatasetStore]:
+    pool = ConnectionPool(connect=connect_live_as(_RUNTIME) if _RUNTIME else connect_live, size=6)
+    try:
+        yield LiveDatasetStore(connections=pool)
+    finally:
+        pool.close_all()
+
+
+def _ai_copy(rig: _Rig, old: str, *, drop_rows: int = 0) -> DirectoryObjects:
+    """`ai`'s frame bucket holding the pinned rows under `frames/v5/{_OLD}/{old}.parquet` as
+    `ai` writes a frame, less the last `drop_rows` rows."""
+    (built,) = rig.files.objects.root.rglob("*.parquet")
+    table = read_canonical_frame(built.read_bytes()).table
+    table = table.slice(0, table.num_rows - drop_rows)
+    sink = io.BytesIO()
+    pq.write_table(table.replace_schema_metadata({"envelope": b'{"trace": {}}'}), sink)
+    bucket = DirectoryObjects(rig.files.objects.root.parent / "ai")
+    with bucket.create(f"frames/v5/{_OLD}/{old}.parquet", content_type="") as object_sink:
+        object_sink.write(sink.getvalue())
+    return bucket
+
+
+def _backfill(
+    store,
+    rig: _Rig,
+    ai: DirectoryObjects,
+    *,
+    gone: Collection[str] = (),
+    dry_run: bool = False,
+) -> CitedFrameBackfill:
+    return backfill_cited_frames(
+        store,
+        snapshots=LiveSnapshotReader(store=store, facts_stamp=NO_FACTS),
+        pinned=rig.files.pinned,
+        pinned_writes=rig.files.pinned,
+        ai_frames=ai,
+        copies=DirectoryCopies(rig.files.objects, rig.files.pinned.root),
+        missing_components=lambda ids: [i for i in ids if i in gone],
+        dry_run=dry_run,
+    )
+
+
+def _counts(backfill: CitedFrameBackfill) -> dict[str, int]:
+    return {outcome.value: n for outcome, n in backfill.outcomes.items() if n}
+
+
+def _files(root: Path) -> dict[str, bytes]:
+    return {str(p.relative_to(root)): p.read_bytes() for p in root.rglob("*") if p.is_file()}
+
+
+def test_a_cited_frame_apis_lost_becomes_a_kept_version_from_ais_copy(store, tmp_path: Path):
+    rig = _rig(store, tmp_path)
+    target = _other_dataset(rig)
+    old, kept = _pin(store, rig, target=target, pinned=False)
+    ai = _ai_copy(rig, old)
+    ai_before = _files(ai.root)
+
+    backfill = _backfill(store, rig, ai)
+
+    assert _counts(backfill) == {"backfilled": 1}
+    assert backfill.holds_placed == 2
+    with store.transaction() as tx:
+        version = v2.get_version(tx, kept)
+        holds = v2.live_holds(tx, kept)
+        mapping = v2.get_id_mapping(tx, old)
+    assert version is not None and version.dataset_id == target
+    assert version.kept_at is not None and version.expires_at is None
+    assert set(version.files) == {"parquet"}
+    recorded = version.files["parquet"]
+    data = (rig.files.pinned.root / recorded.object_name).read_bytes()
+    assert (recorded.bytes, recorded.sha256) == (len(data), hashlib.sha256(data).hexdigest())
+    assert frame_sha256(read_canonical_frame(data)) == version.facts["rows_sha256"]
+    assert {(h.holder_kind, h.holder_id) for h in holds} == {
+        ("component", _COMPONENT),
+        ("pin", _PRINCIPAL),
+    }
+    assert mapping == v2.IdMapping(old_id=old, new_id=kept, kind="pinned_cv", support="rows_equal")
+    assert _files(ai.root) == ai_before
+
+    redirect = rig.client.get(f"/v2/datasets/{_OLD}/versions/{old}")
+    assert redirect.status_code == 308, redirect.text
+    location = f"/v2/datasets/{target}/versions/{kept}"
+    assert redirect.headers["location"] == location
+    rows = rig.client.get(f"{location}/data?format=json&page_size=2")
+    assert rows.status_code == 200, rows.text
+
+
+def test_a_rerun_and_a_dry_run_write_nothing(store, tmp_path: Path):
+    rig = _rig(store, tmp_path)
+    old, _ = _pin(store, rig, target=_other_dataset(rig), pinned=False)
+    ai = _ai_copy(rig, old)
+    before = (_state(), _files(rig.files.pinned.root))
+
+    assert _counts(_backfill(store, rig, ai, dry_run=True)) == {"backfilled": 1}
+    assert (_state(), _files(rig.files.pinned.root)) == before
+
+    _backfill(store, rig, ai)
+    kept = (_state(), _files(rig.files.pinned.root))
+    assert kept != before
+
+    rerun = _backfill(store, rig, ai)
+    assert _counts(rerun) == {"already_kept": 1}
+    assert rerun.holds_placed == 0
+    assert _counts(_backfill(store, rig, ai, dry_run=True)) == {"already_kept": 1}
+    assert (_state(), _files(rig.files.pinned.root)) == kept
+
+
+def test_a_pin_migrate_pins_kept_is_already_kept_with_no_ai_object_read(store, tmp_path: Path):
+    rig = _rig(store, tmp_path)
+    _pin(store, rig, target=_other_dataset(rig))
+    _migrate(store, rig)
+    migrated = _state()
+
+    backfill = _backfill(store, rig, DirectoryObjects(tmp_path / "empty-ai"))
+
+    assert _counts(backfill) == {"already_kept": 1}
+    assert _state() == migrated
+
+
+@pytest.mark.parametrize(
+    ("pinned", "ai_rows", "outcome"),
+    [
+        (False, None, Outcome.OBJECTS_MISSING),
+        (False, 1, Outcome.ROWS_UNPROVEN),
+        (True, 0, Outcome.PINNED_IN_APIS),
+    ],
+    ids=["ai-object-missing", "rows-unproven", "pinned-in-apis"],
+)
+def test_a_frame_it_cannot_or_need_not_keep_is_counted_and_skipped_with_nothing_written(
+    store, tmp_path: Path, pinned, ai_rows, outcome
+):
+    rig = _rig(store, tmp_path)
+    old, _ = _pin(store, rig, target=_other_dataset(rig), pinned=pinned)
+    ai = (
+        DirectoryObjects(tmp_path / "empty-ai")
+        if ai_rows is None
+        else _ai_copy(rig, old, drop_rows=ai_rows)
+    )
+    before = (_state(), _files(rig.files.pinned.root))
+
+    backfill = _backfill(store, rig, ai)
+
+    assert _counts(backfill) == {outcome.value: 1}
+    assert [(s.content_version, s.outcome) for s in backfill.skipped] == [(old, outcome)]
+    assert (_state(), _files(rig.files.pinned.root)) == before
+
+
+def test_a_run_stopped_after_its_write_is_finished_by_the_next(store, tmp_path: Path):
+    rig = _rig(store, tmp_path)
+    old, kept = _pin(store, rig, target=_other_dataset(rig), pinned=False)
+    ai = _ai_copy(rig, old)
+    _backfill(store, rig, ai)
+    with store.transaction() as tx:
+        version = v2.get_version(tx, kept)
+    assert version is not None
+    placed = _files(rig.files.pinned.root)
+    # The rows go, the object stays: the state a run killed between its write and its keep
+    # leaves.
+    _sql("DELETE FROM datasets.id_map WHERE old_id = %s", old)
+    _sql("DELETE FROM datasets.hold WHERE version_id = %s", kept)
+    _sql("DELETE FROM datasets.v2_version WHERE id = %s", kept)
+
+    assert _counts(_backfill(store, rig, ai)) == {"backfilled": 1}
+
+    with store.transaction() as tx:
+        again = v2.get_version(tx, kept)
+    assert again is not None and again.files == version.files
+    assert _files(rig.files.pinned.root) == placed
