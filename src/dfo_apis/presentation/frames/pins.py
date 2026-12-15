@@ -352,6 +352,15 @@ def _keep(kept: KeepingDeps, frame_ref: FrameRef, *, component_id: str) -> bool:
             version_id=frame_ref.content_version,
             holder=Holder(kind="component", id=component_id),
         )
+    except keeping.VersionWithdrawn as exc:
+        detail = (
+            f"{frame_ref.spec_id!r} at content_version {frame_ref.content_version!r} was taken down"
+        )
+        if exc.reason is not None:
+            detail += f": {exc.reason}"
+        if exc.replaced_by is not None:
+            detail += f"; replaced by {exc.replaced_by}"
+        raise FrameUnavailable(reason="revoked", detail=detail) from exc
     except (keeping.VersionExpired, keeping.VersionUnknown) as exc:
         raise FrameUnavailable(reason="expired", detail=str(exc)) from exc
     except Exception as exc:
