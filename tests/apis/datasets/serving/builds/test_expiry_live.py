@@ -264,35 +264,58 @@ def test_the_mark_skips_an_unexpired_or_never_kept_version(store, working):
     assert (unexpired, never_kept) == (0, 0)
 
 
-def test_the_retention_sweep_deletes_the_registrations_no_writer_needs(store, working):
+def test_the_retention_sweep_deletes_the_registrations_no_writer_needs(store, working, copies):
     _publish(store, working)
     jobs = LiveJobStore(store=store, backlog_max=20, deadline_seconds=3_600)
     running = _claimed(jobs, _DATASET)
     ended = _claimed(jobs, _DATASET, build_rule="r2")
     jobs.fail(ended.id, attempt=ended.attempt_count, problem=_FAILED)
-    orphan, writing, withdrawn, derived = (_cv(9, n) for n in range(4))
+    orphan, writing, withdrawn, derived, young, aged = (_cv(9, n) for n in range(6))
     registered = [
         (orphan, ended, (f"{orphan}/kept/data.csv",), ()),
         (writing, running, (), ()),
         (withdrawn, ended, (), ()),
         (derived, ended, (), (withdrawn,)),
         (_VERSION, ended, (), ()),
+        # Finished, unpublished derived attempts of the published version.
+        (young, ended, (), (_VERSION,)),
+        (aged, ended, (), (_VERSION,)),
     ]
     with store.transaction() as tx:
         for version_id, job, extra, inputs in registered:
             names = attempt_names(version_id=version_id, job_id=job.id, attempt=job.attempt_count)
             assert write_grants.register(tx, version_id, "working", [*names, *extra], inputs)
+    young_names = attempt_names(version_id=young, job_id=ended.id, attempt=ended.attempt_count)
     _sql(
         "INSERT INTO datasets.withdrawal (version_id, withdrawn_by, reason) "
         "VALUES (%s, 'ops', 'licence')",
         withdrawn,
     )
+    # Every registration but the young attempt's is past the working bucket's lifecycle age.
+    past = expiry.WORKING_LIFECYCLE_AGE + timedelta(hours=1)
+    _sql(
+        "UPDATE datasets.version_write SET registered_at = now() - %s::interval "
+        "WHERE version_id <> %s",
+        past,
+        young,
+    )
+    _sql(
+        "UPDATE datasets.version_write SET registered_at = now() - %s::interval "
+        "WHERE version_id = %s",
+        expiry.WORKING_LIFECYCLE_AGE - timedelta(days=1),
+        young,
+    )
 
     assert upkeep.run_v2_retention(store=store) == 0
 
     assert _sql("SELECT DISTINCT version_id FROM datasets.version_write ORDER BY 1") == [
-        (version_id,) for version_id in sorted([writing, withdrawn, derived, _VERSION])
+        (version_id,) for version_id in sorted([writing, withdrawn, derived, young, _VERSION])
     ]
+
+    buckets = {Tier.working: working, Tier.pinned: copies.target}
+    take_down(store, buckets, version_id=_VERSION, reason="licence", withdrawn_by="ops")
+
+    assert all(working.is_tombstone(name) for name in young_names)
 
 
 # Definitions

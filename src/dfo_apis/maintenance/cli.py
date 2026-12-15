@@ -193,8 +193,9 @@ version kept once whose `expires_at` has passed and that has no live `hold` row 
 withdrawal, for `admin delete-expired-pinned`, deletes the dataset row and version rows of every
 v2 definition unused for 12 months and a day that nothing keeps, with the expired definition
 rows of the memo, and deletes the object name registrations (`datasets.version_write`) of every
-`cv_` with no version row and no withdrawal of it or an input, once the attempt that registered
-each name no longer holds its job's claim. It writes one `datasets_v2_retention` line with the
+`cv_` with no version row and no withdrawal of it or an input, registered more than the working
+bucket's 30-day lifecycle age (`expiry.WORKING_LIFECYCLE_AGE`) and a run's deadline ago, once the
+attempt that registered each name no longer holds its job's claim. It writes one `datasets_v2_retention` line with the
 marked versions, deleted definitions, deleted versions, deleted definition rows and deleted
 registrations. A failed step writes a `datasets_maintenance_failed` line naming
 it and leaves the exit status as the operation steps set it. It reads

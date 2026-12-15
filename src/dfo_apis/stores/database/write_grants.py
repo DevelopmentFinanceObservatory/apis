@@ -14,8 +14,11 @@ service. The store refuses a name or tier the grant does not list (`WriteGrant.r
 
 A registration outlives its writer while the version or an input of it is withdrawn, or the
 version has a row. `orphaned_versions` and `delete_orphaned` remove the rest: the names of a
-`cv_` with no version row and no withdrawal of it or of an input, once the attempt that
-registered each name no longer holds its job's claim.
+`cv_` with no version row and no withdrawal of it or of an input, registered more than the
+caller's age ago, once the attempt that registered each name no longer holds its job's claim.
+The caller passes an age past which the bucket has deleted the objects under those names, so
+a takedown of an input still finds the names of a finished derived attempt while its objects
+can still hold the input's data.
 
 Every function runs inside a caller's `Transaction`.
 """
@@ -24,6 +27,7 @@ from __future__ import annotations
 
 from collections.abc import Collection
 from dataclasses import dataclass
+from datetime import timedelta
 from typing import Literal, cast
 
 from dfo_apis.stores.database import v2_versions
@@ -137,13 +141,15 @@ def registered_writes(tx: Transaction, version_id: str) -> list[RegisteredWrite]
 
 
 # A registration, as `w`, no writer needs: its version has no row, neither it nor an input of it
-# is withdrawn, and the attempt that registered it does not hold its job's claim. A build
-# attempt's names sit under `{cv}/{job_id}.{attempt}/` (`files.attempt_prefix`), and the attempt
-# holds the claim while the job row is `running` at that attempt, lapsed lease or not, until the
-# job store settles it. Any other name, such as a kept file under `{cv}/kept/`, has no attempt
-# and needs a version row to be written.
+# is withdrawn, it was registered more than the statement's interval ago, and the attempt that
+# registered it does not hold its job's claim. A build attempt's names sit under
+# `{cv}/{job_id}.{attempt}/` (`files.attempt_prefix`), and the attempt holds the claim while the
+# job row is `running` at that attempt, lapsed lease or not, until the job store settles it. Any
+# other name, such as a kept file under `{cv}/kept/`, has no attempt and needs a version row to
+# be written.
 _ORPHANED = (
-    "NOT EXISTS (SELECT 1 FROM datasets.v2_version v WHERE v.id = w.version_id) "
+    "w.registered_at < now() - %s::interval "
+    "AND NOT EXISTS (SELECT 1 FROM datasets.v2_version v WHERE v.id = w.version_id) "
     "AND NOT EXISTS (SELECT 1 FROM datasets.withdrawal x "
     "WHERE x.version_id = w.version_id OR x.version_id = ANY (w.inputs)) "
     "AND NOT EXISTS (SELECT 1 FROM datasets.operation o WHERE o.state = 'running' "
@@ -152,18 +158,20 @@ _ORPHANED = (
 )
 
 
-def orphaned_versions(tx: Transaction, *, limit: int) -> list[str]:
-    """Up to `limit` versions, by id, with a registration no writer needs (`_ORPHANED`)."""
+def orphaned_versions(tx: Transaction, *, older_than: timedelta, limit: int) -> list[str]:
+    """Up to `limit` versions, by id, with a registration no writer needs (`_ORPHANED`),
+    registered more than `older_than` ago."""
     rows = tx.fetch_all(
         "SELECT DISTINCT w.version_id FROM datasets.version_write w "
         f"WHERE {_ORPHANED} ORDER BY w.version_id LIMIT %s",
-        (limit,),
+        (older_than, limit),
     )
     return [cast(str, row["version_id"]) for row in rows]
 
 
-def delete_orphaned(tx: Transaction, version_id: str) -> int:
-    """Delete the registrations of `version_id` no writer needs (`_ORPHANED`), under the
+def delete_orphaned(tx: Transaction, version_id: str, *, older_than: timedelta) -> int:
+    """Delete the registrations of `version_id` no writer needs (`_ORPHANED`), registered more
+    than `older_than` ago, under the
     advisory lock of the version and of every input its rows name, which a registration and a
     takedown take, so a withdrawal committed first keeps them. Return how many it deleted."""
     inputs = tx.fetch_all(
@@ -173,7 +181,7 @@ def delete_orphaned(tx: Transaction, version_id: str) -> int:
     lock_version_writes(tx, [version_id, *(cast(str, row["input"]) for row in inputs)])
     deleted = tx.fetch_all(
         f"DELETE FROM datasets.version_write w WHERE w.version_id = %s AND {_ORPHANED} RETURNING 1",
-        (version_id,),
+        (version_id, older_than),
     )
     return len(deleted)
 

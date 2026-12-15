@@ -28,9 +28,12 @@ version that was kept rewrites its row with new working files and marks it
 go in the second pass unless a keep comes first.
 
 `delete_orphaned_registrations` deletes the object name registrations (`datasets.version_write`)
-of every `cv_` with no version row and no withdrawal of it or of an input, once the attempt that
-registered each name no longer holds its job's claim (`write_grants.delete_orphaned`). A build
-attempt that never published, and the versions `delete_unused_definitions` deleted, leave them.
+of every `cv_` with no version row and no withdrawal of it or of an input, registered more than
+`WORKING_LIFECYCLE_AGE` and a run's deadline ago, once the attempt that registered each name no
+longer holds its job's claim (`write_grants.delete_orphaned`). A build attempt that never
+published, and the versions `delete_unused_definitions` deleted, leave them. Until the bucket
+has deleted a finished derived attempt's objects, a takedown of its input still finds its names
+and tombstones them.
 
 `delete_unused_definitions` deletes the dataset row of every definition whose `last_used_at` is
 more than `DEFINITION_LIFETIME` and `LAST_USED_THROTTLE` old. Its version rows go with it, with
@@ -63,6 +66,7 @@ from datetime import timedelta
 
 from google.api_core.exceptions import GoogleAPICallError
 
+from dfo_apis.datasets.serving.operations.lease import RUN_DEADLINE_SECONDS
 from dfo_apis.stores.artifacts.named import NamedDeletes
 from dfo_apis.stores.database import definition_rows, v2_versions, write_grants
 from dfo_apis.stores.database.definition_rows import LAST_USED_THROTTLE
@@ -72,6 +76,12 @@ logger = logging.getLogger(__name__)
 
 DELETE_AFTER_MARK = timedelta(hours=24)
 """How long a version stays marked before the second pass may delete its pinned objects."""
+
+WORKING_LIFECYCLE_AGE = timedelta(days=30)
+"""The age at which the working bucket's lifecycle rule deletes an object. The rule in dfo-infra
+must match it: `delete_orphaned_registrations` keeps a registration this long, plus
+`RUN_DEADLINE_SECONDS` for an attempt that writes after it registers, so a takedown of an input
+still finds the names of a finished derived attempt while the bucket can hold its objects."""
 
 DEFINITION_LIFETIME = "12 months"
 """How long a definition outlives its `last_used_at`, as a Postgres interval."""
@@ -177,20 +187,24 @@ def _delete_pinned(
 
 
 def delete_orphaned_registrations(store: DatasetStore) -> int:
-    """Delete the object name registrations no writer needs (`write_grants.delete_orphaned`),
-    each version's in a separate transaction, and return how many it deleted."""
+    """Delete the object name registrations no writer needs (`write_grants.delete_orphaned`)
+    registered more than `WORKING_LIFECYCLE_AGE` and `RUN_DEADLINE_SECONDS` ago, each version's
+    in a separate transaction, and return how many it deleted."""
+    older_than = WORKING_LIFECYCLE_AGE + timedelta(seconds=RUN_DEADLINE_SECONDS)
     deleted = 0
     seen: set[str] = set()
     while True:
         with store.transaction() as tx:
-            listed = write_grants.orphaned_versions(tx, limit=_BATCH + len(seen))
+            listed = write_grants.orphaned_versions(
+                tx, older_than=older_than, limit=_BATCH + len(seen)
+            )
         batch = [version_id for version_id in listed if version_id not in seen]
         if not batch:
             return deleted
         for version_id in batch:
             seen.add(version_id)
             with store.transaction() as tx:
-                deleted += write_grants.delete_orphaned(tx, version_id)
+                deleted += write_grants.delete_orphaned(tx, version_id, older_than=older_than)
 
 
 def delete_unused_definitions(store: DatasetStore) -> DefinitionsDeleted:
@@ -229,6 +243,7 @@ __all__ = [
     "DEFINITION_LIFETIME",
     "DELETE_AFTER_MARK",
     "LAST_USED_THROTTLE",
+    "WORKING_LIFECYCLE_AGE",
     "DefinitionsDeleted",
     "PinnedDeletes",
     "delete_marked",
