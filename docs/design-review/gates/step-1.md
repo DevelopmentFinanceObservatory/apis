@@ -1,6 +1,6 @@
 # Step 1 · Durable answer memo
 
-**15 December 2026 · Offline redesign.** [APIs #860](https://github.com/DevelopmentFinanceObservatory/apis/pull/860) implements the [owner decision on model pins](../07-migration.md#14-decisions-for-the-owner) in a draft for `v2`. The [local comparison](#pinned-models-offline-only) is diagnostic. The [live result](#third-comparison-and-shutdown) still stands. The memo remains off.
+**15 December 2026 · Gate failed.** [The pinned model implementation](https://github.com/DevelopmentFinanceObservatory/apis/pull/860) is on v2 with the memo off. [The fourth comparison](#fourth-comparison) measured **115.096 ms p95**, above both 30 and 20 ms. The [serving release check](#serving-release-check) and [rollback drill](#rollback-and-shutdown) passed. [The contention experiment](#why-the-deployed-lookup-missed-its-budget) reproduced the slowdown locally. No promotion to dev.
 
 **14 December 2026 · Merged into v2. Offline replay passed after repair. [Three live comparisons failed](#third-comparison-and-shutdown). Step 1 is stopped with the memo off.** [APIs #806](https://github.com/DevelopmentFinanceObservatory/apis/pull/806) merged at [`ed8ef2682`](https://github.com/DevelopmentFinanceObservatory/apis/commit/ed8ef268232d84dcdf598de039c1d4a58045265d). This commit includes the [rollback fix](https://github.com/DevelopmentFinanceObservatory/apis/pull/807) and [fixture rehearsal](https://github.com/DevelopmentFinanceObservatory/apis/pull/808). The memo remains off by default. There is no gate merge into dev or production activation.
 
@@ -292,3 +292,73 @@ A local diagnostic compared `4c5f5f9ab` with `2698c7249` before the final guard 
 The pinned pass missed the original 20 ms target and came under 30 ms by one observation. Elapsed time increased. These were single local runs with other tests running. The recorded provider supplied no live revisions in either arm. Cold misses cannot measure the benefit of shared hits. This is insufficient evidence of an improvement in user latency or cost. No paid comparison, release transition, rollback deployment or promotion followed.
 
 At [the draft head](https://github.com/DevelopmentFinanceObservatory/apis/commit/e97a2252291cfb9cd1b9980a5ce56042ea37aad6), `python -m search.eval.bank_cli replay` matched all 645 recorded cases with the memo off and on, with zero degraded answers. The enabled run verified 348 warm hits. The focused cache, client, parser and PostgreSQL suite passed 992 tests with 19 skips for refusals that cannot be stored. Ruff, ty and all 72 import contracts passed. The disposable local database was removed.
+
+## Fourth comparison preparation
+
+15 December 2026. Jorge approved one full isolated v2 gate under the existing USD 300 total and the 18 December 17:00 UTC shutdown. No promotion to dev. Keep the 7–13 December UTC public substitution pattern for comparison. Its 1,153 text requests, 589 distinct public cases and 422 streams reproduced the prior checksum. Of 2,133 requests, 727 parsed requests and 253 dataset resubmissions were excluded. A substitute replay cannot determine the original hit rate. Use six clients, retain timed faults and report untimed backoffs. Report both the 30 ms and 20 ms thresholds.
+
+[APIs #860](https://github.com/DevelopmentFinanceObservatory/apis/pull/860) at [5d4a8ebdd](https://github.com/DevelopmentFinanceObservatory/apis/commit/5d4a8ebdd3743b834802bf8334506f96730ae2a3) matched all 645 recorded cases with the memo off and on. Both runs had zero degraded answers. The enabled run verified 348 warm hits. The final focused run passed 219 tests. Two tests exceeded their database deadline on the ephemeral migration runner. The [unchanged job](https://github.com/DevelopmentFinanceObservatory/apis/actions/runs/49511285473/attempts/2) passed on rerun. Three local runs passed all 13 PostgreSQL memo checks each.
+
+The [collection and timeout investigation](../experiments/memo-redesign/value/pauses.md) removed a redundant decoded manifest from the diagnostic harness. The collector, timeouts and catalogue caches are unchanged in the service. An observed purge invalidates parked callers. When a probe confirms the same purge counter, a waiting caller can still share the leader's answer. Injected binders keep their declared model.
+
+The SQL restart began at 09:48:28 UTC. The builder sources match the third comparison and the mixer, origin and graph remained on the previously checked inputs. The temporary v2 hold used the original graph snapshot. A fresh publication from this builder remains unverified.
+
+## Fourth comparison
+
+**Failed on lookup latency.** [The protected build](https://github.com/DevelopmentFinanceObservatory/apis/actions/runs/49513368130) deployed `b674634f0`. Revisions `00019-q22` and `00020-bfj` used the same image digest, one CPU, 4 GiB, concurrency limit 160, mixer revision, graph and origin. Each arm ran six clients against five serving instances. The baseline ran from 10:18:59 to 10:32:09 UTC and the enabled arm from 10:35:47 to 10:47:28 UTC. Removing one duplicated baseline log insert left 1,153 distinct traces per arm. The same 33 buffered positions in each arm returned a kind other than resolution. All 422 streams per arm completed. The server flagged one timeout with the memo enabled, despite an HTTP 200 response.
+
+| Measure | Off | On |
+| --- | ---: | ---: |
+| Server p95, all requests | 10,509 ms | 9,308 ms |
+| Server p95, successful requests | 10,509 ms | 9,111 ms |
+| Client p95, all requests | 11,224 ms | 9,895 ms |
+| Errors including timeouts | 0 | 1 |
+| Gemini input / output tokens | 6,878,187 / 226,816 | 6,790,421 / 227,623 |
+| Jev input / output tokens | 9,560,455 / 1,974,805 | 9,400,236 / 1,945,344 |
+| Calls without usage counts | 76 | 87 |
+
+All five instances recorded hits. There were 129 hits, 821 misses, 89 timed faults and 114 untimed backoffs. There were 76 write faults. One content key served the sample with no release flips. The exact nearest-rank p95 of 1,039 timed attempts was **115.096 ms**. Of these attempts, 231 took at least 20 ms and 190 took at least 30 ms, including 101 completed lookups. Even the hit-only p95 was 52.694 ms. A single sequential comparison with incomplete usage counts cannot establish a cost or latency improvement.
+
+We estimated overlap by subtracting logged wall time from completion time and counting earlier resolves still open on that instance. With zero, one and two earlier requests, the approximate p95 was 16.394, 93.852 and 137.371 ms respectively (422, 330 and 155 timed attempts). This associates slow reads with overlap. It cannot separate event loop stalls, pool waits, garbage collection and database time. A 100 ms timeout sometimes returned much later, up to 833.128 ms.
+
+### Serving release check
+
+After the sample, a public control hit on the original release `8a4055063641`. Reformatting declarations changed the release to `30e73fa36bd4` and kept content `5cc6a4374aa1`. The control hit after the swap. Changing an entity alias moved the serving process to `f80592988b3e` with content `19acf6928501`. The first observed lookup there missed and the repeat hit. Restoring the original release restored the original hit. We judged each request by its bound release because the process continued serving its old snapshot during reload. The mixer stayed fixed throughout. A separate local fixture also missed on a mixer-only change.
+
+### Why the deployed lookup missed its budget
+
+Query Insights reports cumulative server-side histograms. Between 10:36:44 and 10:47:44 UTC, 2,542 memo reads including extraction reads averaged 0.101 ms. Of those, 2,421 took under 0.256 ms and all fell below 4.096 ms. The shared lock statement averaged 0.027 ms over 3,890 executions. Database CPU averaged about 6% and peaked below 8% in the one-minute samples around the run. These figures exclude network travel, transaction setup and commit, Python scheduling and waits for a connection. They do not support blaming SQL execution for the long tail.
+
+To check whether several instances slowed down together, we excluded requests on instances under two minutes old. In start order, we selected timed lookups that started while another resolve was active on the same instance. Each was paired with the closest unused timed lookup on a different instance with no earlier resolve active. The maximum separation was 500 ms. Among 156 matched pairs, the busy side had 37 lookups at or above 30 ms versus one on the idle side. Their p95s were 119.569 and 12.473 ms. At a two-second tolerance, 261 pairs yielded 125.299 and 14.112 ms. Across all warm timed lookups, 123 of 480 overlapped reads exceeded or equalled 30 ms versus 6 of 394 without overlap. Overlap is estimated at request start. The requests can differ in work and the comparison is observational.
+
+The six-client replay compresses an entire week into minutes. Only 55 of 1,152 timed production text requests overlapped another text request across the whole service in the [original week](../experiments/memo-redesign/value/README.md). In this stress run 722 of 1,153 started with another resolve already active on the same instance. Neither the isolated p95 nor the stress p95 is a production estimate. The gate still fails.
+
+The application starts timing before key generation and awaits the transaction on a two-thread executor. A 100 ms asyncio timeout requires the event loop to run to deliver cancellation. The timer also includes key generation and fault handling. Elapsed times above 100 ms do not imply that PostgreSQL spent that long executing a statement.
+
+Two offline replays of 576 requests each preserved every compared answer. We instrumented the [paired harness](../experiments/memo-redesign/value/probe.py) with the burst worker timestamps, a 5 ms event loop heartbeat and full collection callbacks. Immediately before each read transaction the worker called `time.sleep` with either zero or six milliseconds. This models time away from the interpreter, without modelling a particular network. At one client p95 rose from 2.43 to 9.66 ms. At six it rose from 20.78 to 55.43 ms. In the delayed arm nine of ten reads taking at least 30 ms overlapped a heartbeat gap exceeding 15 ms. Only one overlapped a full collection. None waited ten milliseconds after worker completion to resume. The worker can itself stall during the transaction.
+
+The [thread control](../experiments/memo-redesign/value/contention.py) held the memo implementation, warm local PostgreSQL connection and two absent keys constant. Run it on the [disposable cluster](../experiments/memo-redesign/value/README.md#reproduce) with `PYTHONPATH="$PWD/src" .venv/bin/python "$EXP/contention.py" "$work/.s.PGSQL.56493"`. Each block issued 80 serial lookups. We reversed the order for the second half.
+
+| Competing Python arithmetic | First p95 | Second p95 | Attempts ≥30 ms | Faults |
+| --- | ---: | ---: | ---: | ---: |
+| None | 0.559 ms | 0.639 ms | 0/160 | 0 |
+| Separate process | 0.625 ms | 0.593 ms | 0/160 | 0 |
+| Another thread in the same process | 100.887 ms | 103.747 ms | 160/160 | 5 |
+
+A rerun after switching the control process to asynchronous startup and shutdown produced 106.301 and 105.233 ms p95 on competing threads, with 15 faults in 160 attempts. The other four blocks stayed below 1.05 ms p95 with no faults. The exact fault count varies.
+
+In the table above the worker consumed under 0.84 ms of thread CPU at p95 in both competing-thread blocks, while its transaction took 79–85 ms at p95. Python code must reacquire the interpreter lock after blocking socket calls. A competing Python thread can repeatedly delay that handoff. This mechanism reproduced the scale of the failure without model calls, index data, pool competition or a remote database. It does not identify which production functions held the interpreter lock or prove that every deployed fault shared this cause. The process control ran on a multicore laptop. It cannot predict the cost of splitting a one-CPU container.
+
+Before another live run, compare the pinned candidate with a reader isolated from engine CPU work under the same total CPU and memory. Include queueing and handoff in elapsed time, check live scope and purge validity on every hit, and compare both representative arrivals and the six-client stress case. Keep the existing timeout and collector settings. No additional deployment is approved by this result.
+
+### Rollback and shutdown
+
+Terraform removed the setting. Revision `00021-4wj` took 100% of traffic. Four probes and two public resolves passed without memo activity. All 350 answers and 915 readings had seven-day lifetimes. No model rows existed. After expiring only the replay interval, the maintenance job removed all 1,265 rows. One completed operation remained with no active operations or claims.
+
+[Rollback #864](https://github.com/DevelopmentFinanceObservatory/apis/pull/864) at `6b08c8a93` matched the pre-#860 tree `4c5f5f9ab` exactly, retaining #825, the intervening v2 work and the migration ledger. [Deployment](https://github.com/DevelopmentFinanceObservatory/apis/actions/runs/49523798419) served API `00022-5df` and worker `00014-brp` with the memo off. All four probes passed. #827 remained unmerged.
+
+[Restore #866](https://github.com/DevelopmentFinanceObservatory/apis/pull/866) at `5820a8ea0` matched the tested #860 tree exactly. Both legs rebuilt images from source.
+
+[The restored deployment](https://github.com/DevelopmentFinanceObservatory/apis/actions/runs/49528198624) served API `00023-tv2` and worker `00015-zl4`. Both legs passed protected CI, migrations, fixture rehearsal and deployment. The restored images took 100% of traffic and the four probes passed. A final count showed no memo rows, active operations or export claims. The temporary count job was removed. The two test manifests and two parts were removed by generation after checking the original was the only other manifest and referenced neither test part. The bucket retains soft-deleted objects for seven days.
+
+The original release pointer had no hold after cleanup. All five temporary dev mixer grants were removed, all six schedules paused and the queue was empty. Both service minimums were zero. Both v2 provider versions were disabled. At 11:45 UTC SQL reported STOPPED with activation policy NEVER and deletion protection enabled. From 09:48:28 UTC this window used about USD 4.87 of standing allowance at USD 2.50 per hour. This excludes ancillary usage. Actual shared billing was unavailable. Jorge retains responsibility for disposal, backups and log expiry under the [approved limits](#run-limits-and-inputs).
