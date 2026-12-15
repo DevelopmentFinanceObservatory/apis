@@ -430,11 +430,11 @@ class Release:
         that a mint read: with the `source_revisions` part, the digest of the recorded
         revisions of the members of its dataset in this release's code index and of the view
         inputs (`dfo_data_tools.release.serving.views.source_revision`), so an import of a
-        provenance that shares no variable with them leaves it. A release without the part
+        provenance with no variable in common with them leaves it. A release without the part
         gives every source its `imported_data`, which every import moves. The two kinds of
         digest never compare equal, so a source recorded under one release compares correctly
         with another of either kind. A source with a member the part records no revision for
-        (a provenance without series, or a spelling the part does not list) also gets its
+        (a provenance without `series` files, or a spelling the part does not list) also gets its
         `imported_data`, since a missing member would otherwise leave the digest moving only with
         the view inputs and never with an import."""
         revisions = self.source_revisions

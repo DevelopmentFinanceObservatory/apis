@@ -45,7 +45,7 @@ class Dataset:
     when the release that build read under read the graph, and `head_read_at`, when the build
     began reading its sources. `checked_at` is `head_read_at`. The four are `None` until a
     build moves the head. `head_sources_read_at` is the `head_read_at` of the observation whose
-    source revisions `head_source` holds (`head_sources`). It differs from `head_read_at` when a
+    source revisions `head_source` stores (`head_sources`). It differs from `head_read_at` when a
     writer moved the head without recording them."""
 
     dataset_id: str

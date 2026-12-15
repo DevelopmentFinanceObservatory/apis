@@ -17,9 +17,9 @@ A head is stale, checked in this order, when:
    (`Dataset.head_release_read_at`), and a source the head read as known by the release, a DFO
    source, has another revision in it (`dfo_data_tools.release.serving.service.Release.source_revision`),
    the revision of the provenances that source reads. An instance serving an older release
-   judges nothing by revision, since its builds cannot move the head. An import of a provenance that shares no
-   variable with them leaves the head fresh. A release without per-provenance revisions gives every source its whole import's
-   digest, so the comparison holds across releases of both kinds. A caller that knows no
+   judges nothing by revision, since its builds cannot move the head. An import of a provenance
+   with no variable in common with them leaves the head fresh. A release without per-provenance revisions gives every source its whole import's
+   digest, so the comparison is valid across releases of both kinds. A caller that knows no
    serving release passes `None`, and the rule skips this comparison.
 4. The head's window has passed since its build began reading (`head_read_at`): `DFO_WINDOW`
    when every source was known by the release, else `BASE_WINDOW`, the window of a base Data

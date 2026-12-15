@@ -33,7 +33,7 @@
    read, in place of any recorded before.
 6. The head (`v2_versions.observe_head`): the dataset's `latest_version` moves to the `cv_`,
    with the source revisions this build read, when the build's observation, its release's
-   graph read then its own read, is later than the one that established the head, or equal
+   graph read then the build's read, is later than the one that established the head, or equal
    to it with the same `cv_`, and `checked_at` becomes the observation's `read_at` in the same
    statement. So A, then B, then A again returns the head to A, and a slower attempt that read
    earlier and publishes late leaves it. A `rebuild:cv_...` job observes nothing, so it leaves
@@ -41,7 +41,7 @@
 7. When the observation moved the head: the stale mark cleared when it was set at or before
    the build's `read_at`, then a new stale mark when a source the build knew by the release has another revision in the release the service now serves, when that
    release read the graph after the build's (`serving`). A derived version, one with inputs,
-   takes no such mark: its head is judged by its recorded inputs
+   does not take such a mark: its head is judged by its recorded inputs
    (`staleness.dataset_stale_reason`), so `Published.stale` says whether an input moved or went
    stale while it built.
 8. The file jobs, when this publication wrote the version row or refreshed it: one `pending`
