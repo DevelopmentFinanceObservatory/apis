@@ -15,10 +15,11 @@ from types import SimpleNamespace
 import pytest
 from google.api_core.exceptions import Forbidden
 
-from dfo_apis.datasets.serving.builds import publication
+from dfo_apis.datasets.serving.builds import keeping, publication
 from dfo_apis.datasets.serving.builds.publication import Published, Refused, publish_version
-from dfo_apis.datasets.serving.builds.takedown import take_down
+from dfo_apis.datasets.serving.builds.takedown import Takedown, take_down
 from dfo_apis.datasets.serving.operations.jobs import LiveJobStore
+from dfo_apis.datasets.serving.operations.task_client import FakeTaskClient
 from dfo_apis.maintenance import upkeep
 from dfo_apis.stores.artifacts.store import Tier
 from dfo_apis.stores.database import v2_versions as v2
@@ -26,6 +27,7 @@ from dfo_apis.stores.database.pool import ConnectionPool
 from dfo_apis.stores.database.store import LiveDatasetStore
 from dfo_apis.stores.database.v2_versions import RecordedFile
 from tests.apis.datasets.serving.builds._support import (
+    DirectoryCopies,
     DirectoryObjects,
     build_deps,
     register_definition,
@@ -142,6 +144,9 @@ def test_a_takedown_withdraws_the_derived_chain_deletes_its_objects_and_marks_st
     unrelated = "cv_" + "e" * 32
     with buckets[Tier.working].create(f"{unrelated}/job.1/data.csv", content_type="") as sink:
         sink.write(b"z")
+    with store.transaction() as tx:
+        # A keep whose copy has not finished: the takedown ends its hold.
+        v2.insert_hold(tx, version_id=_DERIVED, holder_kind="component", holder_id="cmp_a")
 
     outcome = _take_down(store, buckets, replaced_by=_REPLACEMENT)
 
@@ -155,6 +160,8 @@ def test_a_takedown_withdraws_the_derived_chain_deletes_its_objects_and_marks_st
     ]
     assert buckets[Tier.working].names() == [f"{unrelated}/job.1/data.csv"]
     assert buckets[Tier.pinned].names() == []
+    with store.transaction() as tx:
+        assert v2.live_holds(tx, _DERIVED) == []
     for dataset, latest in ((base_dataset, _BASE), (derived_dataset, _DERIVED)):
         head = _dataset(store, dataset)
         assert head.stale_at is not None
@@ -321,6 +328,9 @@ def test_a_derived_publication_holding_the_input_lock_first_ends_withdrawn(
         return moved(sources, release_revision)
 
     monkeypatch.setattr(publication, "_release_moved", paused)
+    derived_file = f"{_DERIVED}/job.1/data.csv"
+    with buckets[Tier.working].create(derived_file, content_type="text/csv") as sink:
+        sink.write(b"x")
     published: list[object] = []
     publishing = threading.Thread(
         target=lambda: published.append(
@@ -332,6 +342,7 @@ def test_a_derived_publication_holding_the_input_lock_first_ends_withdrawn(
                     version_id=_DERIVED,
                     read_at=datetime.now(UTC),
                     inputs={"x": _BASE},
+                    files={"csv": RecordedFile(object_name=derived_file, bytes=1, sha256="0")},
                 ),
                 release_revision=None,
             )
@@ -349,6 +360,12 @@ def test_a_derived_publication_holding_the_input_lock_first_ends_withdrawn(
 
     assert isinstance(published[0], Published)
     assert [row[0] for row in _withdrawals()] == [_BASE, _DERIVED]
+    [taken] = outcomes
+    assert isinstance(taken, Takedown) and taken.failed_deletes == []
+    assert {tier: bucket.names() for tier, bucket in buckets.items()} == {
+        Tier.working: [],
+        Tier.pinned: [],
+    }
 
 
 def test_a_derived_publication_after_the_takedown_locked_its_input_is_refused(
@@ -453,6 +470,9 @@ def test_a_refresh_waiting_on_a_takedown_that_commits_is_refused(store, jobs, bu
     _sql("UPDATE datasets.v2_version SET expires_at = now() - interval '1 day'")
     files = _sql("SELECT files FROM datasets.v2_version WHERE id = %s", _BASE)
     job = _claimed(jobs, dataset)
+    # The refresh uploaded its file before it publishes.
+    with buckets[Tier.working].create(f"{_BASE}/job.2/data.csv", content_type="") as sink:
+        sink.write(b"x")
     locked, release = threading.Event(), threading.Event()
     mark = v2.mark_stale_where_latest
 
@@ -498,6 +518,10 @@ def test_a_refresh_waiting_on_a_takedown_that_commits_is_refused(store, jobs, bu
     assert _sql("SELECT files FROM datasets.v2_version WHERE id = %s", _BASE) == files
     failed = jobs.get(job.id)
     assert failed is not None and failed.status == "failed"
+    assert {tier: bucket.names() for tier, bucket in buckets.items()} == {
+        Tier.working: [],
+        Tier.pinned: [],
+    }
 
 
 def test_a_rebuild_of_an_expired_version_records_the_new_release_and_reads(store, jobs, buckets):
@@ -534,3 +558,126 @@ def test_a_rebuild_of_an_expired_version_records_the_new_release_and_reads(store
         second_read - timedelta(minutes=5),
         second_read,
     )
+
+
+def test_a_replacement_that_cannot_be_read_leaves_next_out(store, jobs, buckets):
+    dataset = register_definition(build_deps(store))
+    _publish(store, jobs, buckets, dataset, _BASE)
+    _copy_version(_REPLACEMENT)
+    _take_down(store, buckets, replaced_by=_REPLACEMENT)
+    _sql(
+        "UPDATE datasets.v2_version SET expires_at = now() - interval '1 second' WHERE id = %s",
+        _REPLACEMENT,
+    )
+
+    outcome = publish_version(
+        store,
+        job=_claimed(jobs, dataset),
+        built=_built(dataset, version_id=_BASE, read_at=datetime.now(UTC)),
+        release_revision=None,
+    )
+
+    assert isinstance(outcome, Refused)
+    assert outcome.problem["code"] == "version_replaced"
+    assert "next" not in outcome.problem
+
+
+def _copies(buckets: Mapping[Tier, DirectoryObjects]) -> DirectoryCopies:
+    """Copies from the working bucket into the pinned bucket's directory."""
+    return DirectoryCopies(buckets[Tier.working], buckets[Tier.pinned].root)
+
+
+def test_a_keep_finished_before_the_takedown_has_its_copies_deleted(store, jobs, buckets):
+    dataset = register_definition(build_deps(store))
+    _publish(store, jobs, buckets, dataset, _BASE)
+    # The version's own file is in the working bucket alone until the keep copies it.
+    buckets[Tier.pinned].delete(f"{_BASE}/job.1/data.csv")
+    keeping.keep(
+        store, _copies(buckets), version_id=_BASE, holder=keeping.Holder("component", "cmp_a")
+    )
+    assert buckets[Tier.pinned].names() == [f"{_BASE}/job.1/data.csv"]
+
+    outcome = _take_down(store, buckets)
+
+    assert outcome.failed_deletes == []
+    assert {tier: bucket.names() for tier, bucket in buckets.items()} == {
+        Tier.working: [],
+        Tier.pinned: [],
+    }
+
+
+@pytest.fixture
+def recover(monkeypatch, store, jobs) -> Callable[..., tuple[int, list[dict[str, object]]]]:
+    """`run_recover` over `store`, `jobs` and the buckets each call names, returning its
+    failure count and the lines it emitted."""
+    lines: list[dict[str, object]] = []
+
+    class _Artifacts:
+        def __init__(self, buckets: Mapping[Tier, DirectoryObjects]) -> None:
+            self._buckets = buckets
+
+        def named_objects(self, tier: Tier) -> DirectoryObjects:
+            return self._buckets[tier]
+
+        def named_copies(self, *, source: Tier, target: Tier) -> DirectoryCopies:
+            return DirectoryCopies(self._buckets[source], self._buckets[target].root)
+
+    monkeypatch.setattr(upkeep, "LiveArtifactStore", _Artifacts)
+    monkeypatch.setattr(
+        upkeep, "emit", lambda event, **fields: lines.append(fields | {"event": event})
+    )
+
+    def run(buckets: Mapping[Tier, DirectoryObjects]) -> tuple[int, list[dict[str, object]]]:
+        lines.clear()
+        failures = upkeep.run_recover(
+            store=store,
+            artifact_store=_Artifacts(buckets),  # ty: ignore[invalid-argument-type]
+            task_client=FakeTaskClient(),
+            job_store=jobs,
+        )
+        return failures, [line for line in lines if line["event"] != "datasets_recovered"]
+
+    return run
+
+
+def test_a_copy_in_flight_at_the_takedown_lands_late_and_recover_names_it(
+    store, jobs, buckets, recover
+):
+    dataset = register_definition(build_deps(store))
+    _publish(store, jobs, buckets, dataset, _BASE)
+    name = f"{_BASE}/job.1/data.csv"
+    buckets[Tier.pinned].delete(name)
+    copies = _copies(buckets)
+    copy = copies.copy
+
+    def taken_down_first(object_name: str, *, size: int, sha256: str) -> bool:
+        # The copy started before the takedown and lands after it listed the prefix.
+        outcome = _take_down(store, buckets)
+        assert outcome.withdrawn == [_BASE]
+        return copy(object_name, size=size, sha256=sha256)
+
+    copies.copy = taken_down_first
+
+    with pytest.raises(keeping.VersionWithdrawn):
+        keeping.keep(store, copies, version_id=_BASE, holder=keeping.Holder("component", "cmp_a"))
+
+    with store.transaction() as tx:
+        version = v2.get_version(tx, _BASE)
+        assert v2.live_holds(tx, _BASE) == []
+    assert version is not None and version.kept_at is None
+    assert buckets[Tier.pinned].names() == [name]
+
+    failures, lines = recover(buckets)
+
+    assert failures == 1
+    assert [(line["event"], line["severity"]) for line in lines] == [
+        ("datasets_withdrawn_objects_found", "ERROR")
+    ]
+    assert (lines[0]["versions"], lines[0]["objects"]) == ([_BASE], [f"pinned:{name}"])
+    # Check mode deletes nothing; the operator's rerun of the takedown does.
+    assert buckets[Tier.pinned].names() == [name]
+
+    rerun = _take_down(store, buckets)
+
+    assert (rerun.withdrawn, rerun.already, rerun.deleted) == ([], [_BASE], [f"pinned:{name}"])
+    assert recover(buckets) == (0, [])

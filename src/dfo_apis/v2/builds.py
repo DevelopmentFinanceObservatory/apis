@@ -379,7 +379,7 @@ def _stored_state(
         if rebuild is not None:
             withdrawal = v2_versions.get_withdrawal(tx, rebuild)
             if withdrawal is not None:
-                raise withdrawal_problem(withdrawal, dataset_id=dataset_id)
+                raise withdrawal_problem(tx, withdrawal)
             named = v2_versions.get_version(tx, rebuild)
             if named is None or named.dataset_id != dataset_id:
                 raise ProblemError(

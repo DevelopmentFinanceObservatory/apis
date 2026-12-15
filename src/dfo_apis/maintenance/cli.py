@@ -30,11 +30,12 @@ Search memo rows across versions. Only the count is logged. The daily
 `admin takedown cv_... --reason TEXT [--replaced-by cv_...] [--by NAME]` runs by hand. It
 withdraws the v2 version and every version derived from it, recursively, with `replaced_by` on
 the named version alone, marks stale each dataset whose latest version it withdrew, and deletes
-the versions' objects from both buckets (`dfo_apis.datasets.serving.builds.takedown`). It
+the versions' objects from both buckets (`dfo_apis.datasets.serving.builds.takedown`), every
+object under each version's `{cv}/` prefix. It ends the versions' unkept `hold` rows. It
 writes one `datasets_version_taken_down` line listing the versions it withdrew, those withdrawn
 before and the datasets it marked stale, with the count of objects deleted, and exits 1 when a
 delete failed, which a second run retries. A second run of the same `cv_` and `--replaced-by`
-changes nothing more. It refuses before writing anything, with one `datasets_maintenance_failed`
+writes no row and deletes only objects that landed under the prefixes since the first. It refuses before writing anything, with one `datasets_maintenance_failed`
 line and exit 1, a `cv_` with no version row, a rerun whose `--replaced-by` differs from the
 stored one, which the line names, and a `--replaced-by` with no version row, already withdrawn,
 or derived from the `cv_`. The identity that runs it needs `storage.objects.delete` on both buckets. Components and
@@ -66,8 +67,13 @@ and dispatched again to the worker queue, and a queued job whose task create was
 never claimed is dispatched again. v1 operations are left alone. It reads the worker queue from
 `DFO_TASKS_QUEUE`, `DFO_WORKER_URL` and `DFO_WORKER_INVOKER_SERVICE_ACCOUNT`. It writes one
 `datasets_recovered` line with the finished, expired and failed keeps and the dispatched, failed
-and undispatched jobs, and exits 1 when a keep failed again or a job's task create failed. No
-Cloud Scheduler job runs it.
+and undispatched jobs. It then lists each withdrawn version's `{cv}/` prefix in both buckets
+(`takedown.reconcile_withdrawn`) and deletes nothing, since its identity has no delete rights: an
+upload or copy that was in flight when a takedown committed lands there after the takedown
+deleted the prefix. Each object it finds goes on one `datasets_withdrawn_objects_found` `ERROR`
+line with its version, and a rerun of `admin takedown` for that version deletes it. It exits 1
+when a keep failed again, a job's task create failed, or the check found an object or failed to
+list a prefix. No Cloud Scheduler job runs it.
 
 `age-operations` runs daily. It first fails every abandoned row of `datasets.operation`
 (`Operation.abandoned`) as retryable `internal_error`, so a row nobody polls leaves `pending` or
