@@ -26,9 +26,9 @@
    database clock and `expires_at` `VERSION_LIFETIME` later. A `cv_` that exists and has
    expired is rewritten whole from this build (`v2_versions.refresh_expired_version`). An
    unexpired one stays as it was. So publishing is idempotent on the `cv_`, and a row is one
-   build's output. An existing row is locked before the rewrite and its withdrawal read again,
-   so a takedown that committed while publication waited on the lock refuses the version as
-   step 2 does.
+   build's output. An existing row is locked before the rewrite, and the lock returns its
+   withdrawal (`v2_versions.lock_version`), so a takedown that committed while publication
+   waited on the lock refuses the version as step 2 does.
 5. `version_source`: when the row was inserted or rewritten, the source revisions this build
    read, in place of any recorded before.
 6. The head (`v2_versions.observe_head`): the dataset's `latest_version` moves to the `cv_`
@@ -336,9 +336,7 @@ def _write_version(
     )
     if v2_versions.insert_version(tx, version):
         return True, False
-    v2_versions.lock_version(tx, built.version_id)
-    # Under READ COMMITTED this statement sees a takedown that held the row lock and committed.
-    if (withdrawal := v2_versions.get_withdrawal(tx, built.version_id)) is not None:
+    if (withdrawal := v2_versions.lock_version(tx, built.version_id).withdrawal) is not None:
         return withdrawal
     return False, v2_versions.refresh_expired_version(tx, version)
 

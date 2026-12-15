@@ -99,7 +99,7 @@ def take_down(
     while queue:
         current = queue.pop(0)
         with store.transaction() as tx:
-            version = v2_versions.lock_version(tx, current)
+            version = v2_versions.lock_version(tx, current).row
             inserted = v2_versions.insert_withdrawal(
                 tx,
                 version_id=current,
