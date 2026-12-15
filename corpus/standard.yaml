@@ -260,8 +260,6 @@
   why: Infant mortality for Kenya is one rate, so the base infant StatVar, the SDG under-1 series or the WHO under-12-months series answers it definite.
   tier: core
   tags: {theme: health, entity: country, direction: subject, door: raw_text, conjunction: none}
-  # Known failure: search offers candidates over the equivalent infant-mortality series on some runs.
-  known_failure: {issue: 787, checks: [disposition]}
   expect:
     definite:
       measure: {family: [base.infant_mortality, un.sdg_infant_mortality, un.who_infant_mortality]}

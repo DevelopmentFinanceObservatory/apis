@@ -232,7 +232,7 @@ def _checks(cases: Mapping[str, Any]) -> Iterator[tuple[str, str, Mapping[str, A
 
 def _result_line(code: int, blocking: Sequence, infra: Sequence, inconclusive: Sequence) -> str:
     """The summary's first line: findings to review (exit 1), not judged (exit 3) or clean
-    (exit 0). Exit 0 and 1 block no merge; exit 3 fails the `Eval gate` check."""
+    (exit 0). Exit 0 and 1 block no merge. Exit 3 fails the `Eval gate` check."""
     if code == 1:
         return f"**To review:** {_count(len(blocking), 'finding')} (exit 1)."
     if code == 3:
