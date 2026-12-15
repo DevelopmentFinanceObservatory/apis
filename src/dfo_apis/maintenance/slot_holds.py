@@ -5,13 +5,18 @@ It settles each slot (`slot_pass.settle_slot`) that a live share's latest revisi
 frame (`presentation.store.shares.live_share_frames`), and each slot that has a live `hold`
 row of kind `share` (`share_holds.share_holders`), so a slot whose share a door left unsettled,
 was taken down, became a snapshot or dropped the card gets the `hold` rows its share asks for.
-Each pass job a settle inserted is dispatched.
+Each pass job a settle inserts is dispatched as it is inserted.
 
 While `DFO_V2_LIVE_SLOT_PASS` is on, it then reads each dataset a version of which has a live
-`hold` row of kind `share` (`share_holds.held_datasets`), and when its head is stale by the
-shared rule (`staleness.dataset_stale_reason`, with no serving release) it creates or joins a
-`latest` build at `background` priority and dispatches it. A slot read runs no check while the pass keeps
-it, so this build is what moves a slot over data no other caller builds.
+`hold` row of kind `share` (`share_holds.held_datasets`) whose head is stale by the shared rule
+(`staleness.dataset_stale_reason`, with no serving release). It visits them oldest head
+observation first (`head_read_at`, a dataset with none first, then by id), and for each creates
+or joins a `latest` build at `background` priority and dispatches it at once, so a worker can
+run it while the rest are inserted. A slot read runs no check while the pass keeps it, so this
+build is what moves a slot over data no other caller builds. The first build the backlog cap
+refuses ends the run's builds, since every later insert meets the same cap; a build moves its
+dataset's head observation to the back, so the next run starts with the datasets this one
+left.
 
 With the setting off every settle ends the slot's `hold` rows, so a run after the setting goes
 off leaves none.
@@ -94,8 +99,9 @@ def _slots(store: DatasetStore, presentation: DatasetStore) -> list[tuple[str, i
 
 
 def _stale_held(store: DatasetStore) -> list[str]:
-    """The datasets live shares keep a version of whose head is stale."""
-    stale: list[str] = []
+    """The datasets live shares keep a version of whose head is stale, oldest head
+    observation first, a dataset with none first, then by id."""
+    stale: list[v2_versions.Dataset] = []
     with store.transaction() as tx:
         now = v2_versions.database_now(tx)
         for dataset_id in held_datasets(tx):
@@ -103,8 +109,9 @@ def _stale_held(store: DatasetStore) -> list[str]:
             if dataset is None or dataset.latest_version is None:
                 continue
             if dataset_stale_reason(tx, dataset, serving=None, now=now) is not None:
-                stale.append(dataset_id)
-    return stale
+                stale.append(dataset)
+    stale.sort(key=lambda d: (d.head_read_at is not None, d.head_read_at, d.dataset_id))
+    return [dataset.dataset_id for dataset in stale]
 
 
 def run_reconcile_slot_holds(
@@ -124,7 +131,18 @@ def run_reconcile_slot_holds(
         LiveShareStore(store=presentation),
     )
     settled = failed = 0
-    left: list[Job] = []
+    dispatched: set[str] = set()
+
+    def dispatch(job: Job) -> None:
+        nonlocal failed
+        if job.id in dispatched:
+            return
+        dispatched.add(job.id)
+        started = dispatch_job_if_due(job, job_store=jobs, task_client=task_client)
+        if started.state == "pending" and started.dispatched_at is None:
+            failed += 1
+
+    passes: set[str] = set()
     for share_id, slot in _slots(store, presentation):
         try:
             inserted = settle_slot(share_id, slot, deps)
@@ -140,11 +158,12 @@ def run_reconcile_slot_holds(
             continue
         settled += 1
         if inserted is not None:
-            left.append(inserted)
-    passes = len({job.id for job in left})
+            passes.add(inserted.id)
+            dispatch(inserted)
     builds = 0
     if live_slot_pass_enabled():
-        for dataset_id in _stale_held(store):
+        stale = _stale_held(store)
+        for index, dataset_id in enumerate(stale):
             try:
                 job, _ = jobs.create_or_join(
                     kind="build",
@@ -161,16 +180,13 @@ def run_reconcile_slot_holds(
                     "datasets_slot_build_refused",
                     severity="WARNING",
                     dataset=dataset_id,
+                    left=len(stale) - index,
                     error=str(exc),
                 )
-                continue
+                break
             builds += 1
-            left.append(job)
-    for job in {job.id: job for job in left}.values():
-        started = dispatch_job_if_due(job, job_store=jobs, task_client=task_client)
-        if started.state == "pending" and started.dispatched_at is None:
-            failed += 1
-    return Reconciled(settled=settled, passes=passes, builds=builds, failed=failed)
+            dispatch(job)
+    return Reconciled(settled=settled, passes=len(passes), builds=builds, failed=failed)
 
 
 def reconcile_slot_holds_command() -> int:
