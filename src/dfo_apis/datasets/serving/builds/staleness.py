@@ -26,7 +26,7 @@ A head is stale, checked in this order, when:
    Commons or UN System source known by its refresh date or its age, and of a head that read
    no source.
 
-The head observation decides, and the version row's own reads do not: a build under a later
+The head observation decides, and the version row's reads do not. A build under a later
 release that finds the same rows keeps the row as it was and moves only the observation, with
 the revisions it read (`v2_versions.observe_head`).
 
@@ -35,7 +35,7 @@ place of rules 3 and 4, since its rows depend on those versions alone (`dataset_
 It is stale when it is marked or unobserved, or when an input its definition names by dataset
 id, which follows that dataset's latest version, has moved on or is stale itself: the input
 dataset's latest version is not the `cv_` the head recorded for it, or its head is stale by
-these rules, its own inputs included. An input fixed to a version never makes the head stale.
+these rules, its inputs included. An input fixed to a version never makes the head stale.
 """
 
 from __future__ import annotations
