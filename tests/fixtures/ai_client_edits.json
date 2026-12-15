@@ -1,0 +1,293 @@
+{
+ "recorded": "Window and unit edits the dfo-ai data-mcp client makes locally on identity version 1 identities (data_mcp.definitions.writes.windowed_identity and unit_identity), from dfo-ai services/data-mcp/tests/fixtures/definitions: scoped_mint_2024.json and unit_conversion_aid.json, recorded from the dev API, and the open-ended ranges of resolve_health_spending_broad.json and resolve_gdp_per_capita_guatemala.json with the ids that data-mcp's test_writes.py pins. seed is the served identity and seed_id its id. window replaces requested_window whole, unit replaces facets.unit whole with a value request, and minted is the id the edited identity hashes to.",
+ "cases": [
+  {
+   "name": "window-education-aid-to-kenya",
+   "seed": {
+    "identity_version": "spec1",
+    "shape": {
+     "kind": "statvar_schema",
+     "population_type": "FinancialFlow",
+     "measured_property": "amount",
+     "stat_type": "measuredValue",
+     "measurement_qualifier": "Nominal"
+    },
+    "slots": [
+     {
+      "property": "crsCooperationModality",
+      "binding": {
+       "state": "unbound"
+      }
+     },
+     {
+      "property": "crsPurpose",
+      "binding": {
+       "state": "value",
+       "ref": "CRSPurposeCode110"
+      }
+     },
+     {
+      "property": "crsTypeOfFinance",
+      "binding": {
+       "state": "unbound"
+      }
+     },
+     {
+      "property": "crsTypeOfFlow",
+      "binding": {
+       "state": "value",
+       "ref": "CRSTypeOfFlow10"
+      }
+     },
+     {
+      "property": "financialFlowType",
+      "binding": {
+       "state": "value",
+       "ref": "Disbursement"
+      }
+     },
+     {
+      "property": "nettingBasis",
+      "binding": {
+       "state": "value",
+       "ref": "Gross"
+      }
+     }
+    ],
+    "entities": {
+     "destination": [
+      "country/KEN"
+     ]
+    },
+    "requested_window": {
+     "kind": "all"
+    }
+   },
+   "seed_id": "spec_5a427ccbf716df03efcd8896d335dee4",
+   "window": {
+    "kind": "range",
+    "start_year": 2024,
+    "end_year": 2024
+   },
+   "minted": "spec_cda07653c670ca8cc439ba39d6823742"
+  },
+  {
+   "name": "window-education-aid-every-donor",
+   "seed": {
+    "identity_version": "spec1",
+    "shape": {
+     "kind": "statvar_schema",
+     "population_type": "FinancialFlow",
+     "measured_property": "amount",
+     "stat_type": "measuredValue",
+     "measurement_qualifier": "Nominal"
+    },
+    "slots": [
+     {
+      "property": "crsCooperationModality",
+      "binding": {
+       "state": "unbound"
+      }
+     },
+     {
+      "property": "crsPurpose",
+      "binding": {
+       "state": "value",
+       "ref": "CRSPurposeCode110"
+      }
+     },
+     {
+      "property": "crsTypeOfFinance",
+      "binding": {
+       "state": "unbound"
+      }
+     },
+     {
+      "property": "crsTypeOfFlow",
+      "binding": {
+       "state": "value",
+       "ref": "CRSTypeOfFlow10"
+      }
+     },
+     {
+      "property": "financialFlowType",
+      "binding": {
+       "state": "value",
+       "ref": "Disbursement"
+      }
+     },
+     {
+      "property": "nettingBasis",
+      "binding": {
+       "state": "value",
+       "ref": "Gross"
+      }
+     }
+    ],
+    "entities": {},
+    "requested_window": {
+     "kind": "all"
+    }
+   },
+   "seed_id": "spec_ea1628059ea99e1dda8c3cac9f2434fa",
+   "window": {
+    "kind": "range",
+    "start_year": 2024,
+    "end_year": 2024
+   },
+   "minted": "spec_fb56e081d5f4a1fdc15bb7eef2a4c547"
+  },
+  {
+   "name": "window-open-range-health-spending-broad",
+   "seed": {
+    "identity_version": "spec1",
+    "shape": {
+     "kind": "statvar_schema",
+     "population_type": "EconomicActivity",
+     "measured_property": "amount",
+     "stat_type": "measuredValue",
+     "measurement_denominator": {
+      "ref": "Count_Person"
+     }
+    },
+    "slots": [
+     {
+      "property": "activitySource",
+      "binding": {
+       "state": "value",
+       "ref": "ExpenditureActivity"
+      }
+     },
+     {
+      "property": "expenditureType",
+      "binding": {
+       "state": "value",
+       "ref": "HealthcareExpenditure"
+      }
+     }
+    ],
+    "entities": {},
+    "requested_window": {
+     "kind": "all"
+    }
+   },
+   "seed_id": "spec_b606479ee85689bf3aa04db903b4d94e",
+   "window": {
+    "kind": "range",
+    "start_year": 2000
+   },
+   "minted": "spec_45564d96005936f5ee6d649e84d6df64"
+  },
+  {
+   "name": "window-open-range-gdp-per-capita-guatemala",
+   "seed": {
+    "identity_version": "spec1",
+    "shape": {
+     "kind": "statvar_schema",
+     "population_type": "EconomicActivity",
+     "measured_property": "amount",
+     "stat_type": "measuredValue",
+     "measurement_qualifier": "Nominal",
+     "measurement_denominator": {
+      "unresolved": true
+     }
+    },
+    "slots": [
+     {
+      "property": "activitySource",
+      "binding": {
+       "state": "value",
+       "ref": "GrossDomesticProduction"
+      }
+     }
+    ],
+    "entities": {
+     "observationAbout": [
+      "country/GTM"
+     ]
+    },
+    "requested_window": {
+     "kind": "all"
+    }
+   },
+   "seed_id": "spec_6f1fb5c052357f7b02483e059cb05bd9",
+   "window": {
+    "kind": "range",
+    "start_year": 1990
+   },
+   "minted": "spec_184dd9f8d800d0a2059882c1c381b50f"
+  },
+  {
+   "name": "unit-aid-eur-constant-2024",
+   "seed": {
+    "identity_version": "spec1",
+    "shape": {
+     "kind": "statvar_schema",
+     "population_type": "FinancialFlow",
+     "measured_property": "amount",
+     "stat_type": "measuredValue",
+     "measurement_qualifier": "Nominal"
+    },
+    "slots": [
+     {
+      "property": "crsCooperationModality",
+      "binding": {
+       "state": "unbound"
+      }
+     },
+     {
+      "property": "crsPurpose",
+      "binding": {
+       "state": "unbound"
+      }
+     },
+     {
+      "property": "crsTypeOfFinance",
+      "binding": {
+       "state": "unbound"
+      }
+     },
+     {
+      "property": "crsTypeOfFlow",
+      "binding": {
+       "state": "value",
+       "ref": "CRSTypeOfFlow10"
+      }
+     },
+     {
+      "property": "financialFlowType",
+      "binding": {
+       "state": "value",
+       "ref": "Disbursement"
+      }
+     },
+     {
+      "property": "nettingBasis",
+      "binding": {
+       "state": "value",
+       "ref": "Gross"
+      }
+     }
+    ],
+    "entities": {
+     "destination": [
+      "country/GTM"
+     ],
+     "origin": [
+      "country/DEU"
+     ]
+    },
+    "requested_window": {
+     "kind": "all"
+    }
+   },
+   "seed_id": "spec_263883d07f171c3723f665335d888229",
+   "unit": {
+    "currency": "EUR",
+    "prices": "constant",
+    "base_year": 2024
+   },
+   "minted": "spec_f642ff57e45a2da29e244edf5a53b8e7"
+  }
+ ]
+}

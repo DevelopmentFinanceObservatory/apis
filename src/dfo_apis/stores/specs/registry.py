@@ -179,8 +179,9 @@ def _register_in(
 
 
 class V2Stored(StrEnum):
-    """What `store_v2_definition` found: `NEW` when this call inserted the registry row,
-    `EXISTING` when the registry had the same bytes, `COLLIDED` when it had other bytes."""
+    """What `store_v2_definition` found: `NEW` when this call inserted the registry row or
+    the dataset row, as when a definition the daily delete removed is stored again, `EXISTING`
+    when both were there with the same bytes, `COLLIDED` when the registry had other bytes."""
 
     NEW = "new"
     EXISTING = "existing"
@@ -209,8 +210,8 @@ def store_v2_definition(
         return V2Stored.COLLIDED
     if registration.already_quarantined:
         raise IdentityQuarantined(subject_id=dataset_id, id_kind="spec")
-    insert_dataset(tx, dataset_id=dataset_id, identity_version="2")
-    return V2Stored.NEW if registration.inserted else V2Stored.EXISTING
+    inserted = insert_dataset(tx, dataset_id=dataset_id, identity_version="2")
+    return V2Stored.NEW if registration.inserted or inserted else V2Stored.EXISTING
 
 
 class LiveSpecRegistry:

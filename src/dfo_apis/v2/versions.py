@@ -222,13 +222,16 @@ def live_facts(version: Version, *, later: Mapping[FileKind, Job]) -> dict[str, 
     return body
 
 
-def version_ref(version: Version) -> dict[str, Any]:
-    """One item of route 9. A version with no expiry leaves `expires_at` out, as route 8
-    does."""
+def version_ref(version: Version, *, stale: bool | None) -> dict[str, Any]:
+    """One item of route 9, and route 6's `latest_version`. `stale` is whether the version is
+    the dataset's head and that head is stale (`staleness.stale_reason`), and is left out when
+    `None`: route 6 sets it, route 9 does not. A version with no expiry leaves `expires_at`
+    out, as route 8 does."""
     return {
         "version": version.version_id,
         "built_at": wire_time(version.built_at),
         **({"release": version.release} if version.release else {}),
+        **({} if stale is None else {"stale": stale}),
         **{key: value for key, value in retention(version).items() if value is not None},
         "href": version_href(version.dataset_id, version.version_id),
     }

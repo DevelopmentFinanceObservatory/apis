@@ -3,7 +3,10 @@
 `resolve_dataset` answers a dataset id with `Registered`, a dataset `spec_registry` records,
 or `Defined`, a dataset an answer named whose unexpired identity version 2 definition row
 (`stores.database.definition_rows`) hashes to the id, and refuses any other id with
-`404 dataset_unknown`. Route 6 serves both, route 9 lists a `Defined` dataset's versions as
+`404 dataset_unknown`. A registered identity version 2 dataset is stored while its dataset row
+stands: the daily delete removes the row of a definition unused for 12 months and keeps the
+registry row, and the id then answers `404 dataset_unknown` until its definition is posted
+again or an answer names it. Route 6 serves both, route 9 lists a `Defined` dataset's versions as
 an empty page, and route 8 alone promotes a `Defined` dataset into the registry
 (`builds.promote_definition`). A deployment with identity version 2 off reads no row.
 
@@ -147,11 +150,14 @@ def resolve_dataset(tx: Transaction, dataset_id: str) -> Registered | Defined:
 
     Raises:
         ProblemError: `dataset_unknown` when neither the registry nor a definition row has the
-            dataset.
+            dataset, or the registry has it at identity version 2 with no dataset row and no
+            definition row has it.
         DatasetMoved: the id map has `dataset_id`.
     """
     found = registered_dataset(tx, dataset_id)
-    if found is not None:
+    if found is not None and (
+        found.identity_version != "2" or v2_versions.get_dataset(tx, dataset_id) is not None
+    ):
         return found
     defined = _defined(tx, dataset_id)
     if defined is None:

@@ -55,6 +55,7 @@ from collections.abc import Mapping, Sequence
 from dataclasses import dataclass, field
 from datetime import datetime, timedelta
 
+from dfo_apis.datasets.serving.builds.staleness import stale_reason
 from dfo_apis.datasets.serving.operations.jobs import (
     Job,
     complete_job,
@@ -96,7 +97,8 @@ class BuiltVersion:
 class Published:
     """The version a job published. `inserted` says whether this publication wrote its row,
     `refreshed` whether it rewrote an expired row, `latest` whether the version is the
-    dataset's latest afterwards, and `stale` whether the dataset is marked stale afterwards.
+    dataset's latest afterwards, and `stale` whether the dataset's head is stale afterwards
+    (`staleness.stale_reason`), under the release the publishing process serves.
     `file_jobs` are the version's live file jobs when this publication wrote or refreshed the
     row, for the caller to dispatch, and empty otherwise."""
 
@@ -146,10 +148,13 @@ def publish_version(
     job: Job,
     built: BuiltVersion,
     release_revision: str | None,
+    serving_release_read_at: datetime | None,
 ) -> Publication:
     """Publish `built` for the attempt of `job` that built it, as the module docstring
     describes. `release_revision` is the revision the release the service now serves gives a
-    source known by the release, `None` when the build knew none so."""
+    source known by the release, `None` when the build knew none so, and
+    `serving_release_read_at` when that release read the graph, `None` when the caller knows
+    no serving release."""
     with store.transaction() as tx:
         fenced = fence_job(tx, job_id=job.id, attempt=job.attempt_count)
         if fenced is None:
@@ -206,6 +211,8 @@ def publish_version(
             if _release_moved(built.sources, release_revision):
                 v2_versions.mark_stale(tx, built.dataset_id)
         dataset = v2_versions.get_dataset(tx, built.dataset_id)
+        # The dataset row was inserted above when there was none.
+        assert dataset is not None
         completed = complete_job(
             tx, job_id=job.id, attempt=job.attempt_count, version_id=built.version_id
         )
@@ -215,8 +222,10 @@ def publish_version(
             version_id=built.version_id,
             inserted=inserted,
             refreshed=refreshed,
-            latest=dataset is not None and dataset.latest_version == built.version_id,
-            stale=dataset is not None and dataset.stale_at is not None,
+            latest=dataset.latest_version == built.version_id,
+            stale=_head_stale(
+                tx, dataset, serving_release_read_at=serving_release_read_at, now=now
+            ),
             job=completed,
             file_jobs=tuple(file_jobs),
         )
@@ -352,6 +361,26 @@ def _write_version(
     if (withdrawal := v2_versions.lock_version(tx, built.version_id).withdrawal) is not None:
         return withdrawal
     return False, v2_versions.refresh_expired_version(tx, version)
+
+
+def _head_stale(
+    tx: Transaction,
+    dataset: v2_versions.Dataset,
+    *,
+    serving_release_read_at: datetime | None,
+    now: datetime,
+) -> bool:
+    """Whether the dataset's head is stale (`staleness.stale_reason`). A dataset with no head
+    has no sources to read, and the rule finds its head unobserved."""
+    sources = (
+        []
+        if dataset.latest_version is None
+        else v2_versions.version_sources(tx, dataset.latest_version)
+    )
+    reason = stale_reason(
+        dataset, sources, serving_release_read_at=serving_release_read_at, now=now
+    )
+    return reason is not None
 
 
 def _release_moved(sources: Sequence[VersionSource], release_revision: str | None) -> bool:

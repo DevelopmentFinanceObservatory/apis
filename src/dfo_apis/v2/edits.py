@@ -1,0 +1,150 @@
+"""The edit form of route 5: a stored base definition with `set` and `clear` applied.
+
+`apply_edit` is pure. `set` merges `roles` and `facets` by key, so a named role or facet axis
+is replaced whole and every other one stays, and replaces `shape`, `window`, `unit`,
+`open_roles` and `party_totals` whole. `null` inside `facets` is a binding and is kept.
+`clear` lists paths, `roles.<role>`, `open_roles.<role>` or `facets.<axis>`, and returns each
+role or axis it names to unstated. One already unstated stays so. `unit` and `facets.unit`
+state the one unit facet (`definition.engine_definition` reads both into it), so setting
+either replaces the other and clearing `facets.unit` clears both. A path both set and cleared
+is refused.
+
+`changes_shape` compares the measure of a set shape with the base's, the shape without its
+`slots`, in canonical form, so a node alias or a spelling the canonicaliser normalises is no
+change. An edit changes slots and keeps the measure.
+
+The window and unit checks are the canonicaliser's (`v2.canonicalize`), which every edited
+definition passes before it is stored: an upper-case ISO 4217 currency, prices `current` or
+`constant`, an integer `base_year` exactly when prices are `constant`, and a range window with
+a `from` or a `to` no later than it.
+"""
+
+from __future__ import annotations
+
+import json
+import re
+from collections.abc import Mapping
+from typing import Any
+
+from dfo_spec_kit.identity import IdentityError
+
+from dfo_apis.stores.specs.v2 import IdentityRules, canonicalize
+from dfo_apis.v2.problems import ProblemError
+
+SET_MEMBERS = frozenset(
+    {"shape", "roles", "open_roles", "window", "unit", "facets", "party_totals"}
+)
+_MERGED = ("roles", "facets")
+_CLEAR_PATH = r"^(roles|open_roles|facets)\.[A-Za-z0-9_]+$"
+
+
+def apply_edit(base: Mapping[str, Any], edit: Mapping[str, Any]) -> dict[str, Any]:
+    """`base`, a canonical public base definition, with the edit's `set` and `clear` applied.
+
+    Raises:
+        ProblemError: `400 request_invalid` at the member at fault for a `set` or `clear` of
+            the wrong form, a path both set and cleared, or an edit with neither member.
+    """
+    changes = edit.get("set", {})
+    paths = edit.get("clear", [])
+    if "set" not in edit and "clear" not in edit:
+        raise _invalid("An edit has set, clear or both.", pointer="")
+    _check_set(changes)
+    if "clear" in edit:
+        _check_clear(paths, changes)
+    edited = dict(base)
+    for member, value in changes.items():
+        if member in _MERGED:
+            edited[member] = {**base.get(member, {}), **value}
+        else:
+            edited[member] = value
+    if "unit" in changes and "unit" not in changes.get("facets", {}):
+        _drop(edited, "facets", "unit")
+    if "unit" in changes.get("facets", {}) and "unit" not in changes:
+        edited.pop("unit", None)
+    for path in paths:
+        member, name = path.split(".", 1)
+        if member == "open_roles":
+            opened = [role for role in edited.get("open_roles", []) if role != name]
+            edited["open_roles"] = opened
+            if not opened:
+                del edited["open_roles"]
+            continue
+        _drop(edited, member, name)
+        if path == "facets.unit":
+            edited.pop("unit", None)
+    return edited
+
+
+def changes_shape(base: Mapping[str, Any], shape: object, *, rules: IdentityRules) -> bool:
+    """Whether the measure of `shape`, an edit's set shape, differs from `base`'s, each in
+    canonical form.
+
+    Raises:
+        ProblemError: `400 request_invalid` at `/set/shape` for a shape the canonicaliser
+            refuses.
+    """
+    try:
+        measure = _measure(shape, rules=rules)
+    except IdentityError as exc:
+        raise _invalid(str(exc), pointer="/set/shape") from None
+    return measure != _measure(base["shape"], rules=rules)
+
+
+def _measure(shape: object, *, rules: IdentityRules) -> object:
+    """The canonical shape of `shape` without its slots."""
+    if not isinstance(shape, dict):
+        raise IdentityError("schema_violation", "The shape is a JSON object.")
+    bare = {key: value for key, value in shape.items() if key != "slots"}
+    canonical = canonicalize({"identity_version": 2, "shape": bare}, rules=rules)
+    return json.loads(canonical)["shape"]
+
+
+def _check_set(changes: object) -> None:
+    if not isinstance(changes, dict):
+        raise _invalid("The set is a JSON object.", pointer="/set")
+    for member, value in changes.items():
+        if member not in SET_MEMBERS:
+            raise _invalid(
+                f"An edit sets {', '.join(sorted(SET_MEMBERS))}.", pointer=f"/set/{member}"
+            )
+        if member in _MERGED and not isinstance(value, dict):
+            raise _invalid(f"The set's {member} is a JSON object.", pointer=f"/set/{member}")
+
+
+def _check_clear(paths: object, changes: Mapping[str, Any]) -> None:
+    if not isinstance(paths, list) or not paths:
+        raise _invalid("The clear is a list of at least one path.", pointer="/clear")
+    for index, path in enumerate(paths):
+        pointer = f"/clear/{index}"
+        if not isinstance(path, str) or not re.fullmatch(_CLEAR_PATH, path):
+            raise _invalid(
+                "A clear path is roles.<role>, open_roles.<role> or facets.<axis>.",
+                pointer=pointer,
+            )
+        member, name = path.split(".", 1)
+        set_too = (
+            "open_roles" in changes
+            if member == "open_roles"
+            else name in changes.get(member, {}) or (path == "facets.unit" and "unit" in changes)
+        )
+        if set_too:
+            raise _invalid(f"The edit both sets and clears {path}.", pointer=pointer)
+
+
+def _drop(definition: dict[str, Any], member: str, key: str) -> None:
+    """Remove `key` from the object `member` of `definition`, and the member once empty."""
+    if key not in definition.get(member, {}):
+        return
+    remaining = {name: value for name, value in definition[member].items() if name != key}
+    if remaining:
+        definition[member] = remaining
+    else:
+        del definition[member]
+
+
+def _invalid(detail: str, *, pointer: str) -> ProblemError:
+    return ProblemError("request_invalid", detail=detail, pointer=pointer)
+
+
+__all__ = ["SET_MEMBERS", "apply_edit", "changes_shape"]
