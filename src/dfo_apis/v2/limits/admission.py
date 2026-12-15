@@ -42,8 +42,12 @@ class Admission:
     buckets: MinuteBuckets
     ledger: Callable[[], SpendLedger]
 
-    async def admit(self, request: Request, metered_class: str) -> Admitted:
-        """Admit `request` as `metered_class` (module docstring).
+    async def admit(
+        self, request: Request, metered_class: str, *, count_daily: bool = True
+    ) -> Admitted:
+        """Admit `request` as `metered_class` (module docstring). With `count_daily` false it
+        takes the per-minute token only, and the caller adds the daily count with
+        `count_daily_request` once the body is valid.
 
         Raises:
             RateLimited: the caller's bucket of `metered_class` is empty.
@@ -51,9 +55,19 @@ class Admission:
         """
         caller = self.caller_of(request)
         window = self.buckets.take(caller, metered_class)
+        if count_daily:
+            await self.count_daily_request(caller, metered_class)
+        return Admitted(caller=caller, window=window)
+
+    async def count_daily_request(self, caller: V2Caller, metered_class: str) -> None:
+        """Add one to `caller`'s daily count of `metered_class`, a class counted per request;
+        `answer` is counted by the answer's reservation.
+
+        Raises:
+            CountExhausted: the daily count is at its limit.
+        """
         if metered_class != ANSWER_CLASS:
             await asyncio.to_thread(self.ledger().count, caller, 1, metered_class=metered_class)
-        return Admitted(caller=caller, window=window)
 
 
 __all__ = ["Admission", "Admitted"]

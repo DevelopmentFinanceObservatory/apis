@@ -703,6 +703,7 @@ def test_a_body_outside_the_schema_answers_request_invalid_before_any_count(body
     assert reply.status == 400
     assert (reply.json()["code"], reply.json()["pointer"]) == ("request_invalid", pointer)
     assert ledger.counted == []
+    assert ledger.daily == {}
 
 
 def test_a_parts_body_with_no_model_call_counts_its_parts_when_emitted():

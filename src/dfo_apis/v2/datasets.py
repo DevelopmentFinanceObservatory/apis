@@ -40,9 +40,9 @@
 Routes 10 and 11 answer a withdrawn, replaced or expired version with its `410`
 (`versions.available_version`). A token of another query answers `400 request_invalid`. An
 old id the id map has answers `308` to the same path on its identity version 2 dataset, with
-the query kept (`known.DatasetMoved`): on route 6 whatever its spelling, an `ops_` id
-included, since route 6 reads the map first, and on routes 8 to 11 for a `spec_` id. Any
-other dataset id outside the `spec_` grammar answers `404 not_found`.
+the query kept (`known.DatasetMoved`), whatever its spelling, an `ops_` id included, since
+every route reads the map before the `spec_` spelling check. Any other dataset id outside the
+`spec_` grammar answers `404 not_found`.
 """
 
 from __future__ import annotations
@@ -133,7 +133,15 @@ def _dumps(body: object) -> bytes:
     return json.dumps(body, ensure_ascii=False, separators=(",", ":"), default=str).encode()
 
 
-def _check_dataset_id(dataset_id: str) -> None:
+def _check_dataset_id(tx: Transaction, dataset_id: str) -> None:
+    """The id map first, so a mapped old id answers `308` whatever its spelling, then the
+    `spec_` spelling.
+
+    Raises:
+        DatasetMoved: the id map has `dataset_id`.
+        ProblemError: `not_found` for an id outside the `spec_` grammar.
+    """
+    check_moved(tx, dataset_id)
     if not re.fullmatch(_SPEC_ID, dataset_id):
         raise ProblemError("not_found", detail=f"No dataset {dataset_id}.")
 
@@ -195,7 +203,7 @@ def datasets_router(
             except DefinitionQuarantined:
                 raise quarantined(dataset_id) from None
             except ProblemError:
-                _check_dataset_id(dataset_id)
+                _check_dataset_id(tx, dataset_id)
                 raise
             body = dataset_body(tx, known)
         response = cached_response(request, _dumps(body), CacheClass.SHORT)
@@ -221,7 +229,8 @@ def datasets_router(
                 detail="A version request sends the body {}. Its options are query parameters.",
                 pointer="",
             )
-        _check_dataset_id(dataset_id)
+        with runtime.store.transaction() as tx:
+            _check_dataset_id(tx, dataset_id)
         caller = v2_caller(request, principals=runtime.principals, caller=runtime.settings.caller)
         # Read before the request, so a malformed wait starts no build.
         wait = prefer_wait(request, default=DEFAULT_WAIT_SECONDS)
@@ -277,7 +286,8 @@ def datasets_router(
         page_token: Annotated[str | None, Query()] = None,
     ) -> Response:
         runtime = cell.get()
-        _check_dataset_id(dataset_id)
+        with runtime.store.transaction() as tx:
+            _check_dataset_id(tx, dataset_id)
         after: VersionCursor | None = None
         if page_token is not None:
             decoded = decode_page_token(page_token)
@@ -337,10 +347,9 @@ def datasets_router(
         page_token: Annotated[str | None, Query()] = None,
     ) -> Response:
         runtime = cell.get()
-        _check_dataset_id(dataset_id)
-        _check_version_id(dataset_id, version_id)
         with runtime.store.transaction() as tx:
-            check_moved(tx, dataset_id)
+            _check_dataset_id(tx, dataset_id)
+            _check_version_id(dataset_id, version_id)
             found = available_version(tx, dataset_id=dataset_id, version_id=version_id)
         offset = 0 if page_token is None else series_offset(page_token, found)
         body = stored_facts(found, series_from=offset)
@@ -358,10 +367,9 @@ def datasets_router(
         page_token: Annotated[str | None, Query()] = None,
     ) -> Response:
         runtime = cell.get()
-        _check_dataset_id(dataset_id)
-        _check_version_id(dataset_id, version_id)
         with runtime.store.transaction() as tx:
-            check_moved(tx, dataset_id)
+            _check_dataset_id(tx, dataset_id)
+            _check_version_id(dataset_id, version_id)
             found = available_version(tx, dataset_id=dataset_id, version_id=version_id)
             if format == "bundle":
                 _check_licences(tx, found)

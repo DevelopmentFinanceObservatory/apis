@@ -34,9 +34,11 @@ after a client disconnects. Each instance counts its open streams (`OpenStreams`
 v1's streams and from the version request's open waits.
 
 Before any work the route admits the request (`admission.Admission.admit`) as its metered
-class: `answer` for a question or parts, `read-heavy` for a base, which also adds one to the
-caller's daily `read-heavy` count. It then refuses `skip_cache` from a caller without the
-Datasets publish principal with `403 forbidden`, and maps the body to the engine's request
+class: `answer` for a question or parts, `read-heavy` for a base. Admission takes the
+per-minute token before the body is parsed; a base adds one to the caller's daily `read-heavy`
+count once its body passes the schema, so a malformed body takes no daily count. It then
+refuses `skip_cache` from a caller without the Datasets publish principal with `403
+forbidden`, and maps the body to the engine's request
 (`mapped_request`, `400 request_invalid` with a pointer for a body the engine's request models
 refuse). The parts an answer asks are counted in the caller's daily `answer` count by the
 answer's first reservation, in the same statement (`RequestSpend`). Parts no reservation
@@ -708,13 +710,14 @@ def answer_router(
     ) -> Response:
         metered = READ_HEAVY_CLASS if isinstance(body, Mapping) and "base" in body else ANSWER_CLASS
         try:
-            admitted = await services.admission.admit(request, metered)
+            admitted = await services.admission.admit(request, metered, count_daily=False)
         except ProblemError as refused:
             return _problem(refused, _headers({}))
         caller = admitted.caller
         headers = _headers(admitted.window.headers())
         try:
             checked = _check_schema(body)
+            await services.admission.count_daily_request(caller, metered)
             if checked.get("skip_cache") and not services.callers.first_party(request):
                 raise ProblemError(
                     "forbidden",

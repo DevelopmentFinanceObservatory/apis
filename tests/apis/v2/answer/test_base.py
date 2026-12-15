@@ -236,18 +236,38 @@ def test_a_base_with_an_old_id_the_map_holds_answers_the_new_ids_part_without_a_
     assert part["dataset"]["id"] == ANY_DONOR_TO_GUATEMALA.spec_id
 
 
-@pytest.mark.parametrize("path", ["", "/options?role=provider"], ids=["route-6", "route-7"])
+_CV = "cv_" + "0" * 32
+
+
+@pytest.mark.parametrize(
+    ("method", "path"),
+    [
+        ("GET", ""),
+        ("GET", "/options?role=provider"),
+        ("POST", "/versions"),
+        ("GET", "/versions"),
+        ("GET", f"/versions/{_CV}"),
+        ("GET", f"/versions/{_CV}/data"),
+    ],
+    ids=["route-6", "route-7", "route-8", "route-9", "route-10", "route-11"],
+)
 @pytest.mark.parametrize(
     "old_id",
     [GERMANY_TO_GUATEMALA.spec_id, "ops_" + "0" * 32],
     ids=["spec-v1", "ops"],
 )
-def test_routes_6_and_7_keep_their_308_for_an_old_id_the_map_holds(
-    rig: Rig, old_id: str, path: str
+def test_routes_6_to_11_keep_their_308_for_an_old_id_the_map_holds(
+    rig: Rig, old_id: str, method: str, path: str
 ):
     rig.datasets.id_map[old_id] = ANY_DONOR_TO_GUATEMALA.spec_id
     with rig.v2(groups=(RouteGroup.SEARCH, RouteGroup.DATASETS)) as v2:
-        moved = v2.get(f"/v2/datasets/{old_id}{path}", follow_redirects=False)
+        moved = v2.request(
+            method,
+            f"/v2/datasets/{old_id}{path}",
+            content="{}",
+            follow_redirects=False,
+            headers={"Content-Type": "application/json"},
+        )
     assert moved.status_code == 308
     assert moved.headers["location"] == f"/v2/datasets/{ANY_DONOR_TO_GUATEMALA.spec_id}{path}"
 
