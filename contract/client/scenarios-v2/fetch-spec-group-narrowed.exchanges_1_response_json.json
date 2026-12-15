@@ -65,6 +65,7 @@
    "alternatives_truncated": false,
    "coverage": {
     "from": 2020,
+    "kind": "exact",
     "places": 43,
     "rows": 170,
     "rows_exact": false,

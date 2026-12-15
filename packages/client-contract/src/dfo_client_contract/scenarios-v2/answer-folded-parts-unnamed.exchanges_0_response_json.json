@@ -234,6 +234,7 @@
    ],
    "coverage": {
     "from": 1997,
+    "kind": "breadth",
     "series": 634,
     "to": 2024
    },
@@ -637,6 +638,7 @@
    ],
    "coverage": {
     "from": 1997,
+    "kind": "breadth",
     "series": 634,
     "to": 2024
    },
@@ -846,6 +848,7 @@
    "alternatives_truncated": false,
    "coverage": {
     "from": 1960,
+    "kind": "exact",
     "rows": 66,
     "rows_exact": true,
     "series": 1,

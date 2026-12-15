@@ -24,6 +24,7 @@
    "alternatives_truncated": false,
    "coverage": {
     "from": 2013,
+    "kind": "exact",
     "rows": 10,
     "rows_exact": true,
     "series": 1,
@@ -221,6 +222,7 @@
     "held_back": [
      "2025 (partial)"
     ],
+    "kind": "exact",
     "places": 74,
     "rows": 15015,
     "rows_exact": true,

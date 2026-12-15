@@ -32,6 +32,7 @@
    ],
    "coverage": {
     "from": 2013,
+    "kind": "exact",
     "rows": 10,
     "rows_exact": true,
     "series": 1,

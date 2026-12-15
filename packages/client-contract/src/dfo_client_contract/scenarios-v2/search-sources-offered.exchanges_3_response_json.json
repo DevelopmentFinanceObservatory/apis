@@ -74,6 +74,7 @@
     "held_back": [
      "2025 (partial)"
     ],
+    "kind": "exact",
     "places": 106,
     "rows": 3399,
     "rows_exact": false,
@@ -280,6 +281,7 @@
    "alternatives_truncated": false,
    "coverage": {
     "from": 1960,
+    "kind": "exact",
     "places": 1,
     "rows": 65,
     "rows_exact": false,

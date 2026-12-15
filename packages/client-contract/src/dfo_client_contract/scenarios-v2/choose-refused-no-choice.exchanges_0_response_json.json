@@ -114,6 +114,7 @@
    "alternatives_truncated": false,
    "coverage": {
     "from": 1995,
+    "kind": "exact",
     "places": 1,
     "rows": 30,
     "rows_exact": true,

@@ -105,6 +105,7 @@
    "alternatives_truncated": false,
    "coverage": {
     "from": 2018,
+    "kind": "exact",
     "places": 1,
     "rows": 1,
     "rows_exact": false,

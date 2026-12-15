@@ -660,6 +660,7 @@ def _coverage(res: Mapping[str, Any]) -> dict | None:
     gaps = (res.get("years_with_data") or {}).get("gaps_known")
     return _compact(
         {
+            "kind": cov.get("kind"),
             "places": max(roles.values()) if roles else None,
             "from": _year(window.get("start_year") or dates.get("start")),
             "to": _year(window.get("end_year") or dates.get("end")),

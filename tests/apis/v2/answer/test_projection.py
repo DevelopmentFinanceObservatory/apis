@@ -451,6 +451,21 @@ def test_a_window_departure_is_added_where_the_engine_states_none() -> None:
     assert schema_errors(answer) == []
 
 
+@pytest.mark.parametrize("kind", ["exact", "breadth", "bare"])
+def test_coverage_states_how_its_footprint_was_counted(kind: str) -> None:
+    _, response = _definite_wire()
+    wire = response.model_dump(mode="json", exclude_none=True)
+    resolved = wire["parts"][0]["spec"]["resolved"]
+    if kind != "exact":
+        kept = {k: v for k, v in resolved["coverage"].items() if k in {"has_data", "window"}}
+        resolved["coverage"] = kept | {"kind": kind}
+    if kind == "breadth":
+        resolved["coverage"]["dimensions"] = [{"label": "places", "count": 3}]
+    answer = project(Resolution.model_validate(wire), context=CONTEXT)
+    assert answer["parts"][0]["coverage"]["kind"] == kind
+    assert schema_errors(answer) == []
+
+
 def test_held_back_runs_and_missing_latest_years_are_listed_in_coverage() -> None:
     _, response = _definite_wire()
     wire = response.model_dump(mode="json", exclude_none=True)

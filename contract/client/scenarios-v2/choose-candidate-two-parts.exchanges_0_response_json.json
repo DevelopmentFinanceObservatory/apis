@@ -70,6 +70,7 @@
    "alternatives_truncated": false,
    "coverage": {
     "from": 2013,
+    "kind": "exact",
     "rows": 463,
     "rows_exact": true,
     "series": 47,

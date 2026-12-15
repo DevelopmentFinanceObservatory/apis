@@ -412,13 +412,13 @@
   {
    "blocked": "",
    "class": "A",
-   "comparator": "map",
-   "map": "exact=true breadth=true/false/- bare=true/false/-",
+   "comparator": "value",
+   "map": "",
    "member": "Coverage.kind",
    "read_by": "ai sdk-python sdk-typescript website",
    "v1_paths": "parts[].spec.resolved.coverage.kind",
-   "v2_home": "coverage.rows_exact (an exact count serves rows_exact true)",
-   "v2_path": "parts[].coverage.rows_exact"
+   "v2_home": "coverage.kind",
+   "v2_path": "parts[].coverage.kind"
   },
   {
    "blocked": "",

@@ -146,6 +146,7 @@
    ],
    "coverage": {
     "from": 2013,
+    "kind": "exact",
     "places": 1,
     "rows": 10,
     "rows_exact": false,

@@ -2074,6 +2074,10 @@ components:
       type: object
       additionalProperties: false
       properties:
+        kind:
+          type: string
+          enum: [exact, breadth, bare]
+          description: How the footprint was counted. exact counts the observations in the years served, so from and to are the years the data holds; breadth counts the dimensions the data spans, so from and to bound the years without stating each; bare could not count.
         places: { type: integer, minimum: 0 }
         from: { type: [integer, "null"] }
         to: { type: [integer, "null"] }

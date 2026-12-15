@@ -83,6 +83,7 @@
    "alternatives_truncated": false,
    "coverage": {
     "from": 2022,
+    "kind": "exact",
     "places": 1,
     "rows": 1,
     "rows_exact": false,

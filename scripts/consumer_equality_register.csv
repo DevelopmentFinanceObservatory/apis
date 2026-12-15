@@ -87,7 +87,7 @@ ConversionCurrency.current_years,R,route 7 GET /v2/datasets/{id}/options role=un
 ConversionCurrency.noun,R,route 7 GET /v2/datasets/{id}/options role=unit: label,,,,sdk-python website,parts[].spec.resolved.unit_conversion.currencies[].noun,
 Coverage.dimensions,A,"coverage.places, coverage.series; per role: route 7 GET /v2/datasets/{id}/options",parts[].coverage.places,value,,website,parts[].spec.resolved.coverage.dimensions,
 Coverage.has_data,A,parts[].status (no_data),parts[].status,map,,ai website,parts[].spec.resolved.coverage.has_data,false=no_data true=definite/candidates
-Coverage.kind,A,coverage.rows_exact (an exact count serves rows_exact true),parts[].coverage.rows_exact,map,,ai sdk-python sdk-typescript website,parts[].spec.resolved.coverage.kind,exact=true breadth=true/false/- bare=true/false/-
+Coverage.kind,A,coverage.kind,parts[].coverage.kind,value,,ai sdk-python sdk-typescript website,parts[].spec.resolved.coverage.kind,
 Coverage.observation_count,A,coverage.rows,parts[].coverage.rows,value,,website,parts[].spec.resolved.coverage.observation_count,
 Coverage.window,A,"coverage.from, coverage.to",parts[].coverage.from | parts[].coverage.to,value,,ai sdk-python sdk-typescript website,parts[].spec.resolved.coverage.window,
 DataCommonsRef.id,R,route 14 GET /v2/graph/node/detail,,,,ai website,parts[].spec.resolved.shape.data_commons[].id,
