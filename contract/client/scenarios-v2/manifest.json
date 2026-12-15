@@ -1520,6 +1520,11 @@
    "equal": 0,
    "not_evidenced": 43
   },
+  "SentenceToken.axis": {
+   "different": 0,
+   "equal": 40,
+   "not_evidenced": 3
+  },
   "SentenceToken.binding_ref": {
    "different": 0,
    "equal": 32,
@@ -1532,6 +1537,11 @@
    "different": 0,
    "equal": 26,
    "not_evidenced": 17
+  },
+  "SentenceToken.kind": {
+   "different": 0,
+   "equal": 41,
+   "not_evidenced": 2
   },
   "SentenceToken.part_index": {
    "different": 0,

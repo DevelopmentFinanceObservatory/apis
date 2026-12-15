@@ -4923,6 +4923,17 @@
   {
    "blocked": "",
    "class": "A",
+   "comparator": "map",
+   "map": "what=measure how=slot when=period source=source unit=unit method=method where=place/provider/recipient",
+   "member": "SentenceToken.axis",
+   "read_by": "ai sdk-python sdk-typescript website",
+   "v1_paths": "sentence_plan[text!=].axis",
+   "v2_home": "tokens[].kind; an asked measure the part's sentence does not state (a candidates part's heading or the measure a no-data part's reading stands in for): names[].kind",
+   "v2_path": "parts[].tokens[].kind | parts[].names[].kind"
+  },
+  {
+   "blocked": "",
+   "class": "A",
    "comparator": "value",
    "map": "",
    "member": "SentenceToken.binding_ref",
@@ -4952,6 +4963,17 @@
    "v1_paths": "sentence_plan[].entity_refs",
    "v2_home": "names[].node",
    "v2_path": "parts[].names[].node"
+  },
+  {
+   "blocked": "",
+   "class": "A",
+   "comparator": "map",
+   "map": "text=text slot=measure/slot/period/source/unit/method/place/provider/recipient",
+   "member": "SentenceToken.kind",
+   "read_by": "ai sdk-python sdk-typescript website",
+   "v1_paths": "sentence_plan[text!=].kind",
+   "v2_home": "tokens[].kind; an asked measure the part's sentence does not state (a candidates part's heading or the measure a no-data part's reading stands in for): names[].kind",
+   "v2_path": "parts[].tokens[].kind | parts[].names[].kind"
   },
   {
    "blocked": "",
