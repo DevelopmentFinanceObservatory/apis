@@ -39,10 +39,13 @@ class _Mixer:
     def __init__(self, revision: str) -> None:
         self.revision = revision
         self.reads = 0
+        self.failing = False
 
     def source(self) -> CloudRunGenerationSource:
         def handler(request: httpx.Request) -> httpx.Response:
             self.reads += 1
+            if self.failing:
+                return httpx.Response(503)
             return httpx.Response(
                 200,
                 json={
@@ -226,8 +229,20 @@ def test_the_mixer_serves_the_release_only_when_a_fresh_read_names_its_revision_
     generation.close()
 
 
+def _wait_for_reads(mixer: _Mixer, reads: int) -> None:
+    for _ in range(200):
+        if mixer.reads >= reads:
+            break
+        time.sleep(0.01)
+    assert mixer.reads == reads
+    # The read thread updates the snapshot after the handler answers.
+    time.sleep(0.05)
+
+
 @pytest.mark.unbound_release
-def test_a_read_older_than_the_staleness_rule_cannot_verify_the_mixer(tmp_path: Path) -> None:
+def test_a_read_older_than_one_poll_interval_cannot_verify_the_mixer(tmp_path: Path) -> None:
+    """The bound is one poll interval (60 s), well inside the 300 s staleness rule the stamp
+    keeps: the token is still known while the check refuses."""
     root = (tmp_path / "releases").as_uri()
     build_test_release(root, tables=sample_tables(), dc_serving_revision="rev-a")
     releases = ServedRevisions(ReleaseService(uri=root, local_dir=tmp_path / "local"))
@@ -238,15 +253,36 @@ def test_a_read_older_than_the_staleness_rule_cannot_verify_the_mixer(tmp_path: 
     assert generation.mixer_serves_release()
     assert mixer.reads == 1
 
-    # The read ages past the staleness rule: the check refuses and starts the next poll.
-    clock.now += 600.0
+    # The read is 61 s old: the check refuses and starts the next poll.
+    clock.now += 61.0
+    assert generation.mixer_token() == "rev-a"
     assert not generation.mixer_serves_release()
-    for _ in range(200):
-        if generation.mixer_token() is not None:
-            break
-        time.sleep(0.01)
-    assert mixer.reads == 2
+    _wait_for_reads(mixer, 2)
     assert generation.mixer_serves_release()
+    generation.close()
+
+
+@pytest.mark.unbound_release
+def test_a_failed_poll_leaves_the_read_aging_and_the_check_refuses(tmp_path: Path) -> None:
+    """A mixer that splits while its polls fail keeps its last read naming rev-a; the check
+    refuses once that read is one poll interval old."""
+    root = (tmp_path / "releases").as_uri()
+    build_test_release(root, tables=sample_tables(), dc_serving_revision="rev-a")
+    releases = ServedRevisions(ReleaseService(uri=root, local_dir=tmp_path / "local"))
+    mixer = _Mixer("rev-a")
+    clock = _Clock()
+    generation = GraphGeneration(source=mixer.source(), release=releases, clock=clock)
+    generation.refresh_now()
+    mixer.revision, mixer.failing = "rev-a+rev-b", True
+
+    clock.now += 59.0
+    assert generation.mixer_serves_release()
+    clock.now += 1.0
+    assert not generation.mixer_serves_release()
+    _wait_for_reads(mixer, 2)
+    # The failed poll kept the rev-a token without refreshing its age.
+    assert generation.mixer_token() == "rev-a"
+    assert not generation.mixer_serves_release()
     generation.close()
 
 
