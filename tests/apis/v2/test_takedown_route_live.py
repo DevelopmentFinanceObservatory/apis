@@ -73,7 +73,7 @@ def test_a_withdrawn_latest_builds_once_then_answers_its_410(
         replaced_by=replaced_by,
     )
     assert outcome.stale == [rig.dataset]
-    assert buckets[Tier.working].names() == []
+    assert buckets[Tier.working].live_names() == []
 
     rebuilt = rig.post()
     again = rig.post()
@@ -95,7 +95,7 @@ def test_a_withdrawn_latest_builds_once_then_answers_its_410(
         assert response.json().get("next") == expected_next
     # The first request built the same bytes, refused them before uploading, and ended the
     # stale mark.
-    assert buckets[Tier.working].names() == []
+    assert buckets[Tier.working].live_names() == []
     assert _sql("SELECT count(*) FROM datasets.operation WHERE kind = 'build'") == [(2,)]
     assert _sql(
         "SELECT stale_at IS NULL, checked_at IS NOT NULL, latest_version "
