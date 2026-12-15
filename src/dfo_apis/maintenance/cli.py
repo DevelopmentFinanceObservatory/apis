@@ -51,7 +51,8 @@ run. A version whose working object has gone ends its `hold` rows. It then owns 
 of v2 versions, which no route writes: it restarts up to `dispatch.RECOVER_JOBS_BATCH` failed
 xlsx or bundle jobs, each the newest of its file, failed with action `retry` after fewer than
 `jobs.JOB_MAX_ATTEMPTS` attempts, and inserts a job for up to as many files of live versions
-that have no file job, and dispatches each. Then it recovers up to `dispatch.RECOVER_JOBS_BATCH`
+that have no file job, or whose newest job failed with action `retry` at that cap at least
+`jobs.FILE_RESTART_BACKOFF` (a day) ago, and dispatches each. Then it recovers up to `dispatch.RECOVER_JOBS_BATCH`
 v2 jobs (`dispatch.recover_jobs`): a job whose lease lapsed is settled and dispatched again to
 the worker queue, and a queued job whose task create was lost or that was never claimed is
 dispatched again. v1 operations are left alone. It reads the worker queue from

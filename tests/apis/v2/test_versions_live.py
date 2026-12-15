@@ -1336,6 +1336,48 @@ def test_recover_restarts_a_file_job_that_failed_with_action_retry(store, tmp_pa
     assert _data(rig, cv, "xlsx").status_code == 302
 
 
+def test_a_file_job_failed_at_the_cap_is_replaced_once_the_backoff_passes(store, tmp_path):
+    rig = _rig(store, tmp_path)
+    cv = _built(rig)["id"]
+    failed_id, _ = _newest_file_job(cv, "xlsx")
+    for attempt in range(1, jobs_module.JOB_MAX_ATTEMPTS + 1):
+        _sql("UPDATE datasets.operation SET state = 'pending' WHERE id = %s", failed_id)
+        claimed = rig.runtime.job_store.claim(failed_id, submission_count=0)
+        assert claimed is not None and claimed.attempt_count == attempt
+        rig.runtime.job_store.fail(
+            failed_id, attempt=attempt, problem=jobs_module.BUILD_INTERRUPTED
+        )
+    # The last attempt failed 23 hours ago, an hour before the backoff ends.
+    _sql(
+        "UPDATE datasets.operation SET updated_at = now() - interval '23 hours' WHERE id = %s",
+        failed_id,
+    )
+
+    waiting = _data(rig, cv, "xlsx")
+    before = recover_jobs(job_store=rig.runtime.job_store, task_client=rig.tasks)
+
+    assert (waiting.status_code, waiting.json()["cause"]) == (503, "file_pending")
+    hour_and_period = 3_600 + RECOVER_PERIOD.total_seconds()
+    assert hour_and_period - 60 < int(waiting.headers["retry-after"]) <= hour_and_period
+    assert before.inserted == 0
+    assert _newest_file_job(cv, "xlsx") == (failed_id, "failed")
+
+    _sql(
+        "UPDATE datasets.operation SET updated_at = now() - interval '25 hours' WHERE id = %s",
+        failed_id,
+    )
+    due = _data(rig, cv, "xlsx")
+    after = recover_jobs(job_store=rig.runtime.job_store, task_client=rig.tasks)
+
+    assert due.headers["retry-after"] == _RECOVER_SECONDS
+    assert after.inserted == 1
+    fresh_id, state = _newest_file_job(cv, "xlsx")
+    assert (fresh_id != failed_id, state) == (True, "pending")
+    assert fresh_id in dict(rig.tasks.enqueued)
+    fresh = rig.runtime.job_store.claim(fresh_id, submission_count=0)
+    assert fresh is not None and fresh.attempt_count == 1
+
+
 def test_a_bundle_of_a_source_on_the_deny_list_answers_403(store, tmp_path, monkeypatch):
     rig = _rig(store, tmp_path)
     cv = _built(rig)["id"]

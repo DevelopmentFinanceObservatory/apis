@@ -23,9 +23,11 @@
   not stored is read from its newest file job, and the route writes nothing: publication and
   the `recover` task own every file job (`dispatch.recover_jobs`). A live job answers `503
   service_unavailable` with cause `file_pending` and the `Retry-After` the job gives
-  (`jobs.ready_in`). No job, or a failed one `recover` starts again (`jobs.recover_retries`),
-  answers the same with the `Retry-After` of the `recover` period (`dispatch.RECOVER_PERIOD`).
-  A file whose newest job failed for good answers that job's problem, such as `422
+  (`jobs.ready_in`). No job answers the same with the `Retry-After` of the `recover` period
+  (`dispatch.RECOVER_PERIOD`), and a failed job `recover` starts again or replaces answers it
+  with the wait until `recover` may (`jobs.file_restart_at`) plus that period: a job that
+  failed with action `retry` at the attempt cap waits `jobs.FILE_RESTART_BACKOFF`. A file whose
+  newest job failed for good answers that job's problem, such as `422
   too_many_rows` for an xlsx of too many rows. A bundle of a version with a source on the
   licence deny-list answers `403 licence_not_redistributable` first. It takes `GET` alone, so
   a `POST` answers `405` with `Allow: GET`.
@@ -39,8 +41,9 @@ from __future__ import annotations
 
 import asyncio
 import json
+import math
 import re
-from datetime import datetime
+from datetime import datetime, timedelta
 from typing import Annotated, Any, BinaryIO, Literal
 
 import pyarrow.parquet as pq
@@ -49,7 +52,7 @@ from fastapi import APIRouter, Depends, Query, Request, Response
 from dfo_apis.datasets.doors.computed.export_files import restricted_sources
 from dfo_apis.datasets.serving.builds.keeping import file_location
 from dfo_apis.datasets.serving.operations.dispatch import RECOVER_PERIOD
-from dfo_apis.datasets.serving.operations.jobs import FILE_KINDS, ready_in, recover_retries
+from dfo_apis.datasets.serving.operations.jobs import FILE_KINDS, file_restart_at, ready_in
 from dfo_apis.stores.artifacts.named import ObjectMissing
 from dfo_apis.stores.database import v2_versions
 from dfo_apis.stores.database.store import Transaction
@@ -370,9 +373,10 @@ def _check_licences(tx: Transaction, version: Version) -> None:
 def _unwritten(runtime: DatasetsRuntime, version: Version, file_format: FileFormat) -> ProblemError:
     """The problem of a file `version` has not stored, read from the newest file job of a
     prepared file (`FILE_KINDS`) and writing nothing. A live job answers `503
-    service_unavailable` with cause `file_pending` and its wait (`jobs.ready_in`). No job, or a
-    failed one the `recover` task starts again (`jobs.recover_retries`), answers the same with
-    the `recover` period, since `recover` inserts or restarts it. A job that failed for good
+    service_unavailable` with cause `file_pending` and its wait (`jobs.ready_in`). No job
+    answers the same with the `recover` period. A failed job that `recover` starts again or
+    replaces answers it with the wait until `recover` may (`jobs.file_restart_at`) plus the
+    period, so the caller asks again once the file can be ready. A job that failed for good
     answers its problem."""
     if file_format not in FILE_KINDS:
         return _file_pending(version, file_format, FILE_PENDING_RETRY_AFTER_SECONDS)
@@ -380,9 +384,13 @@ def _unwritten(runtime: DatasetsRuntime, version: Version, file_format: FileForm
         newest = later_files(tx, version).get(file_format)
     if newest is not None and newest.status in ("queued", "running"):
         return _file_pending(version, file_format, ready_in(newest))
-    if newest is not None and newest.status == "failed" and not recover_retries(newest):
-        return stored_problem(newest.problem)
-    return _file_pending(version, file_format, int(RECOVER_PERIOD.total_seconds()))
+    wait = RECOVER_PERIOD
+    if newest is not None and newest.status == "failed":
+        restart_at = file_restart_at(newest)
+        if restart_at is None:
+            return stored_problem(newest.problem)
+        wait += max(restart_at - newest.read_at, timedelta(0))
+    return _file_pending(version, file_format, math.ceil(wait.total_seconds()))
 
 
 def _file_pending(version: Version, file_format: str, retry_after: int) -> ProblemError:
