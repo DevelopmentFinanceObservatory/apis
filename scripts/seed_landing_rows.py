@@ -1,0 +1,232 @@
+"""Seed and drain the rows a landing check needs between the head's `migrate up` and the base's
+checks.
+
+The landing job in `.github/workflows/migrations.yml` migrates one database with the base
+tree, records its tables (`tables`), migrates it with the head tree, and runs `seed` from the
+head tree. `seed` writes one row to every v2 table through the head's own store functions and,
+when the head has v2 jobs (`dfo_apis.datasets.serving.operations.jobs`), one queued and one
+running job of every job kind. It then fails unless every table the head added holds a row and
+every job kind has its live rows, so a head that adds a table or a kind without a seed here
+fails the landing job. `live-jobs` prints how many v2 jobs are queued or running, and `drain`
+fails each of them, the state an operator leaves before rolling back across `1003_v2_jobs.sql`.
+
+Connects as `DATASET_STORE_MIGRATOR_DB_USER`, as `python -m dfo_apis.stores.database.migrate`
+does.
+"""
+
+from __future__ import annotations
+
+import argparse
+import importlib
+import importlib.util
+import sys
+from datetime import UTC, datetime
+from pathlib import Path
+from types import ModuleType
+from typing import cast, get_args
+
+from dfo_apis.stores.database import connection
+from dfo_apis.stores.database import v2_versions as v2
+from dfo_apis.stores.database.pool import ConnectionPool
+from dfo_apis.stores.database.store import LiveDatasetStore, Transaction
+from dfo_data_tools.indexes.series_coverage.coverage_types import Estimate
+
+_JOBS_MODULE = "dfo_apis.datasets.serving.operations.jobs"
+_DATASET = "spec_" + "5eed" * 8
+_VERSION = "cv_" + "5eed" * 8
+_REPLACEMENT = "cv_" + "0" * 32
+_T0 = datetime(2026, 12, 1, tzinfo=UTC)
+_ESTIMATE = Estimate(rows=1_000, requests=1)
+_LIVE_JOBS = (
+    "SELECT id, state, attempt_count, submission_count FROM datasets.operation "
+    "WHERE kind IS NOT NULL AND state IN ('pending', 'running') ORDER BY id"
+)
+
+
+def _store() -> LiveDatasetStore:
+    settings = connection.ConnectionSettings.from_env(
+        user_var="DATASET_STORE_MIGRATOR_DB_USER",
+        password_var="DATASET_STORE_MIGRATOR_DB_PASSWORD",
+        enable_iam_auth=False,
+    )
+    return LiveDatasetStore(
+        connections=ConnectionPool(connect=settings.connect_callable(connector=None), size=1)
+    )
+
+
+def _jobs_module() -> ModuleType | None:
+    """The head's v2 jobs module, or `None` when the head has none."""
+    if importlib.util.find_spec(_JOBS_MODULE) is None:
+        return None
+    return importlib.import_module(_JOBS_MODULE)
+
+
+def _job_kinds(jobs: ModuleType) -> tuple[str, ...]:
+    return get_args(jobs.JobKind.__value__)
+
+
+def _tables(tx: Transaction) -> list[str]:
+    rows = tx.fetch_all(
+        "SELECT tablename FROM pg_tables WHERE schemaname = 'datasets' ORDER BY tablename", ()
+    )
+    return [cast(str, row["tablename"]) for row in rows]
+
+
+def _has_job_columns(tx: Transaction) -> bool:
+    row = tx.fetch_one(
+        "SELECT EXISTS (SELECT 1 FROM information_schema.columns WHERE table_schema = 'datasets' "
+        "AND table_name = 'operation' AND column_name = 'kind') AS present",
+        (),
+    )
+    return row is not None and bool(row["present"])
+
+
+def _live_jobs(tx: Transaction) -> list[dict[str, object]]:
+    if not _has_job_columns(tx):
+        return []
+    return [dict(row) for row in tx.fetch_all(_LIVE_JOBS, ())]
+
+
+def _seed_versions(tx: Transaction) -> None:
+    tx.execute(
+        "INSERT INTO datasets.spec_registry "
+        "(spec_id, identity_version, identity_bytes, identity_digest) "
+        "VALUES (%s, 'spec2', %s, '')",
+        (_DATASET, b"{}"),
+    )
+    assert v2.insert_dataset(tx, dataset_id=_DATASET, identity_version="spec2")
+    assert v2.insert_version(
+        tx,
+        v2.Version(
+            version_id=_VERSION,
+            dataset_id=_DATASET,
+            built_at=_T0,
+            read_at=_T0,
+            release="rel-landing",
+            release_read_at=_T0,
+            facts={"rows_sha256": "5eed"},
+            files={"csv": v2.RecordedFile(object_name="working/seed.csv", bytes=1, sha256="ab")},
+        ),
+    )
+    assert v2.advance_latest_version(tx, dataset_id=_DATASET, version_id=_VERSION)
+    assert v2.insert_hold(tx, version_id=_VERSION, holder_kind="component", holder_id="seed")
+    assert v2.insert_withdrawal(tx, version_id=_REPLACEMENT, withdrawn_by="landing", reason="seed")
+    v2.record_version_sources(
+        tx, _VERSION, [v2.VersionSource(source="dfo/seed", revision="r1", known_by="release")]
+    )
+    assert v2.insert_id_mapping(
+        tx,
+        v2.IdMapping(old_id="spec_" + "1" * 32, new_id=_DATASET, kind="spec_v1", support="single"),
+    )
+
+
+def _seed_jobs(store: LiveDatasetStore, jobs: ModuleType) -> None:
+    """One queued and one running job of each kind, each on the worker's path. The queued job
+    is `background`, the priority v1's move facts sweep does not yield to."""
+    job_store = jobs.LiveJobStore(store=store, backlog_max=1_000, deadline_seconds=3_600)
+    for kind in _job_kinds(jobs):
+        queued, running = (
+            job_store.create_or_join(
+                kind=kind,
+                dataset=_DATASET,
+                mode=mode,
+                build_rule="landing",
+                estimate=_ESTIMATE,
+                inline=False,
+                priority=priority,
+            )[0]
+            for mode, priority in (
+                ("latest", "background"),
+                (jobs.rebuild_mode(_VERSION), "foreground"),
+            )
+        )
+        assert queued.state == "pending", kind
+        claimed = job_store.claim(running.id, submission_count=running.submission_count)
+        assert claimed is not None and claimed.state == "running", kind
+
+
+def _check(tx: Transaction, base_tables: set[str], jobs: ModuleType | None) -> list[str]:
+    """What the seed missed: a table the head added with no row, or a job kind without a
+    queued and a running row."""
+    missing = []
+    for table in _tables(tx):
+        if table in base_tables:
+            continue
+        row = tx.fetch_one(f'SELECT EXISTS (SELECT 1 FROM datasets."{table}") AS seeded', ())
+        if row is None or not row["seeded"]:
+            missing.append(f"table datasets.{table} has no row")
+    for kind in _job_kinds(jobs) if jobs is not None else ():
+        row = tx.fetch_one(
+            "SELECT count(*) AS n FROM datasets.operation "
+            "WHERE kind = %s AND state IN ('pending', 'running')",
+            (kind,),
+        )
+        if row is None or cast(int, row["n"]) < 2:
+            missing.append(f"job kind {kind} has no queued and running row")
+    return missing
+
+
+def _drain(store: LiveDatasetStore, jobs: ModuleType) -> int:
+    """Fail every queued or running v2 job through the head's job store, claiming a queued one
+    first, and return how many."""
+    job_store = jobs.LiveJobStore(store=store, backlog_max=1_000, deadline_seconds=3_600)
+    with store.transaction() as tx:
+        live = _live_jobs(tx)
+    for row in live:
+        job_id = cast(str, row["id"])
+        attempt = cast(int, row["attempt_count"])
+        if row["state"] == "pending":
+            claimed = job_store.claim(job_id, submission_count=row["submission_count"])
+            assert claimed is not None, job_id
+            attempt = claimed.attempt_count
+        failed = job_store.fail(job_id, attempt=attempt, problem=jobs.INTERNAL_ERROR)
+        assert failed is not None and failed.status == "failed", job_id
+    return len(live)
+
+
+def main(argv: list[str] | None = None) -> int:
+    parser = argparse.ArgumentParser(prog="python scripts/seed_landing_rows.py")
+    commands = parser.add_subparsers(dest="command", required=True)
+    commands.add_parser("tables", help="print the datasets schema's tables, one per line")
+    seed = commands.add_parser("seed", help="seed the head's tables and job kinds")
+    seed.add_argument("--base-tables", type=Path, required=True)
+    commands.add_parser("live-jobs", help="print how many v2 jobs are queued or running")
+    commands.add_parser("drain", help="fail every queued or running v2 job")
+    args = parser.parse_args(argv)
+
+    store = _store()
+    jobs = _jobs_module()
+    if args.command == "tables":
+        with store.transaction() as tx:
+            print("\n".join(_tables(tx)))
+        return 0
+    if args.command == "live-jobs":
+        with store.transaction() as tx:
+            print(len(_live_jobs(tx)))
+        return 0
+    if args.command == "drain":
+        drained = _drain(store, jobs) if jobs is not None else 0
+        print(f"failed {drained} live v2 job(s)")
+        return 0
+
+    base_tables = set(args.base_tables.read_text().split())
+    if not base_tables:
+        print(f"ERROR: {args.base_tables} lists no table", file=sys.stderr)
+        return 1
+    with store.transaction() as tx:
+        _seed_versions(tx)
+    if jobs is not None:
+        _seed_jobs(store, jobs)
+    with store.transaction() as tx:
+        missing = _check(tx, base_tables, jobs)
+    for line in missing:
+        print(f"ERROR: {line}", file=sys.stderr)
+    if missing:
+        return 1
+    seeded = "every table the head added" + (" and every job kind" if jobs else "")
+    print(f"seeded {seeded}")
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())
