@@ -11,7 +11,8 @@
    or replaced one answers its `410`.
 2. The dataset's `last_used_at` moves to now when it is a day or more old
    (`v2_versions.touch_dataset`, `expiry.LAST_USED_THROTTLE`), whether the request is served or
-   builds, so a dataset requested daily keeps its definition. Without `rebuild`, the dataset's
+   builds, in its own transaction, so a request answered with a `410` records it too and a
+   dataset requested daily keeps its definition. Without `rebuild`, the dataset's
    latest version is served at once (`Served`) while its head is fresh
    (`staleness.stale_reason`, the rule route 6's `stale` reads) and the version has not expired.
    The check writes nothing else. A withdrawn or replaced latest version answers its `410`
@@ -391,12 +392,15 @@ def _stored_state(
     runtime: DatasetsRuntime, *, dataset_id: str, rebuild: str | None
 ) -> Served | Version | None:
     """Step 1 and 2: the served latest version, the version a rebuild names, or `None` when
-    the request builds the latest version. The serving release is read before the store
-    transaction opens, so no release binding runs while the transaction holds a connection."""
+    the request builds the latest version. The dataset's use is committed in its own
+    transaction first, so a request answered with a `410` or `404` still records it. The
+    serving release is read before the store transaction opens, so no release binding runs
+    while the transaction holds a connection."""
     stored_dataset(runtime, dataset_id)
-    serving = serving_release_read_at(runtime)
     with runtime.store.transaction() as tx:
         v2_versions.touch_dataset(tx, dataset_id, throttle=LAST_USED_THROTTLE)
+    serving = serving_release_read_at(runtime)
+    with runtime.store.transaction() as tx:
         if rebuild is not None:
             withdrawal = v2_versions.get_withdrawal(tx, rebuild)
             if withdrawal is not None:

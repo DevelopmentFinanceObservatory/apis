@@ -382,6 +382,18 @@ def test_a_version_request_writes_last_used_at_at_most_once_a_day(store, tmp_pat
     assert now - after_serve < timedelta(minutes=1)
     assert _last_used(rig.dataset) == after_serve
 
+    # A request answered with the latest version's 410 is a use too.
+    _sql(
+        "INSERT INTO datasets.withdrawal (version_id, withdrawn_by, reason) "
+        "SELECT latest_version, 'test', 'test' FROM datasets.v2_dataset WHERE dataset_id = %s",
+        rig.dataset,
+    )
+    _unused_for_two_days(rig.dataset)
+    withdrawn = rig.post()
+
+    assert withdrawn.status_code == 410, withdrawn.text
+    assert _sql("SELECT now()")[0][0] - _last_used(rig.dataset) < timedelta(minutes=1)
+
 
 def test_format_answers_303_to_the_data_link(store, tmp_path):
     rig = _rig(store, tmp_path)
