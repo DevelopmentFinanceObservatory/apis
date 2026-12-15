@@ -107,6 +107,7 @@ from search.engine.assemble import (
 )
 from search.engine.definition_rows import DefinitionWriter, definitions_first
 from search.engine.entry import dataset_resubmit, parsed, raw_text
+from search.engine.entry.describe import DescribeInput, DescribeRequest
 from search.engine.entry.params import EntryParams
 from search.engine.envelope import (
     _terminal_events,
@@ -527,7 +528,7 @@ def _build_live_graph_client() -> LiveGraphClient:
 
 
 async def resolve_events(
-    request: ResolveRequest,
+    request: ResolveRequest | DescribeRequest,
     *,
     graph: EngineGraphClient | None = None,
     resolver: EntityResolver | None = None,
@@ -721,12 +722,14 @@ def _with_request_step(event: Event, *, step: str, ms: int) -> Event:
     )
 
 
-def _routing_text(inp: ResolveInput) -> str:
+def _routing_text(inp: ResolveInput | DescribeInput) -> str:
     """The text a request is routed to its binder on, which is what resolution reads: a
-    raw-text request's query, else the canonical JSON of a parsed or resubmitted request's
-    input less `raw_query`, which is for echo only."""
+    raw-text request's query, a described dataset's id, else the canonical JSON of a parsed
+    or resubmitted request's input less `raw_query`, which is for echo only."""
     if isinstance(inp, RawTextInput):
         return inp.query
+    if isinstance(inp, DescribeInput):
+        return inp.entry.dataset_id
     return json.dumps(
         inp.model_dump(mode="json", exclude={"raw_query"}),
         sort_keys=True,
@@ -781,7 +784,7 @@ def _with_stale_catalogue_warning(event: Event) -> Event:
 
 
 async def _resolve_pipeline_events(
-    request: ResolveRequest,
+    request: ResolveRequest | DescribeRequest,
     *,
     graph: EngineGraphClient,
     resolver: EntityResolver,
@@ -813,12 +816,13 @@ async def _resolve_pipeline_events(
 
     SDMX, materialise clients, and the rate cache reach entry handlers and
     variable fan-out. Resolvers and admissions handle named entities.
-    Resubmitted identities use posted dcids and bypass recall.
+    Resubmitted identities use posted dcids and bypass recall. A ``DescribeRequest``'s
+    stored dataset runs through the resubmit door (``entry.describe``).
 
     The response ``CacheScope`` is built after ``max_candidates`` and PAC are
-    resolved. The raw-text and parsed branches use it, and the resubmit branch reads
-    the part memo through a ``PartMemoScope``. Their outcomes are request-local,
-    while ``stats()`` reports cumulative cache counters. Each scope reads one
+    resolved. The raw-text and parsed branches use it, and the resubmit branch, a describe
+    request's included, reads the part memo through a ``PartMemoScope``. Their outcomes are
+    request-local, while ``stats()`` reports cumulative cache counters. Each scope reads one
     generation stamp at construction. Both key on the UTC day.
 
     Read ``shared_skills_index`` once. Every stage uses that request snapshot.
@@ -875,36 +879,11 @@ async def _resolve_pipeline_events(
 
     # A raw_text request that asked for Studio routing, while the router is on. Its routing
     # joins the cache key, so routed and unrouted answers never serve each other.
-    studio_routing = routing_for(inp)
+    studio_routing = None if isinstance(inp, DescribeInput) else routing_for(inp)
     if studio_routing is not None:
         record.studio_route = RouteRecord()
-    elif asks_for_routing(inp):
+    elif not isinstance(inp, DescribeInput) and asks_for_routing(inp):
         record.studio_route = RouteRecord.router_off()
-
-    # The cache key includes the resolved candidate cap and PAC setting. A transport that
-    # streams trailing events stores the events from `response` to `done`, since the
-    # response event lacks the trailing ones.
-    scope = CacheScope(
-        response_cache,
-        request=request,
-        start_ms=start_ms,
-        deadline=deadline,
-        build_commit=build_commit(),
-        binder=binder,
-        fallbacks=fallbacks,
-        request_reads=request_reads,
-        seed=config.settings().llm_seed,
-        today=today,
-        max_candidates=_max_cand,
-        seam_default=pac,
-        generation=generation,
-        coverage=coverage_snapshot,
-        trailing=_trailing or _obs_trailing,
-        skills_index_incomplete=(
-            include_skills and skills_index is not None and skills_index.may_omit_published_skills
-        ),
-        studio_routing=studio_routing.key_document() if studio_routing is not None else None,
-    )
 
     params = EntryParams(
         deadline=deadline,
@@ -922,8 +901,7 @@ async def _resolve_pipeline_events(
         studio_routing=studio_routing,
     )
 
-    if inp.kind == "dataset_resubmit":
-        assert isinstance(inp, DatasetResubmitInput)
+    if isinstance(inp, DatasetResubmitInput | DescribeInput):
         memo = PartMemoScope(
             part_memo,
             request_reads=request_reads,
@@ -956,6 +934,33 @@ async def _resolve_pipeline_events(
             if memo.active:
                 record.memo_hits, record.memo_misses = memo.hits, memo.misses
         return
+
+    # A describe request answers through the resubmit door above, so this is a resolve one.
+    assert isinstance(request, ResolveRequest)
+    # The cache key includes the resolved candidate cap and PAC setting. A transport that
+    # streams trailing events stores the events from `response` to `done`, since the
+    # response event lacks the trailing ones.
+    scope = CacheScope(
+        response_cache,
+        request=request,
+        start_ms=start_ms,
+        deadline=deadline,
+        build_commit=build_commit(),
+        binder=binder,
+        fallbacks=fallbacks,
+        request_reads=request_reads,
+        seed=config.settings().llm_seed,
+        today=today,
+        max_candidates=_max_cand,
+        seam_default=pac,
+        generation=generation,
+        coverage=coverage_snapshot,
+        trailing=_trailing or _obs_trailing,
+        skills_index_incomplete=(
+            include_skills and skills_index is not None and skills_index.may_omit_published_skills
+        ),
+        studio_routing=studio_routing.key_document() if studio_routing is not None else None,
+    )
 
     if inp.kind not in ("raw_text", "parsed"):
         # Defensive fallback for an unknown input kind.
@@ -1090,7 +1095,7 @@ async def _settle_replay_agreement(
 
 
 async def resolve_async(
-    request: ResolveRequest,
+    request: ResolveRequest | DescribeRequest,
     *,
     graph: EngineGraphClient | None = None,
     resolver: EntityResolver | None = None,

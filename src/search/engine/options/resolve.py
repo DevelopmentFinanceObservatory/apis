@@ -12,7 +12,9 @@ validate_edited_identity`), the same gate that `region.resubmit_promote`
 of the core's shape but not every cross-member invariant (two slots naming
 the same property collapse silently in a naive dict build rather than
 refuse, for one), so this door needs the same core pass every other door
-already gets. It also runs `_check_entity_role_admission`, mirroring
+already gets. Every read after it takes the identity's member query
+(`legacy_read_identity`), so an identity version 2 definition reads a family
+property it omits as unbound and leaves out each `absent` slot. It also runs `_check_entity_role_admission`, mirroring
 `region.resubmit_promote._phase_ground_build`'s admission rule (an
 observationAbout entity refused for a role-bearing population, a
 destination/origin entity refused for a subject-only one, and an entity on
@@ -98,7 +100,6 @@ from dfo_apis.search.families.identity_edit import (
     open_requested_role,
     open_within,
     refuse_over_place_bound,
-    require_legacy_member_query,
     validate_edited_identity,
 )
 from dfo_apis.search.families.values.measure_election import (
@@ -120,6 +121,7 @@ from dfo_apis.search.models.terms.identity import (
     BaseIdentity,
     IdentityFacetBinding,
     IdentityShapeSchema,
+    legacy_read_identity,
 )
 from dfo_apis.search.models.terms.role_kinds import graph_types
 from dfo_apis.search.models.terms.vocab import (
@@ -346,8 +348,10 @@ def resolve_options_target(
     # validate_edited_identity's pointer, /identity, not
     # /input/identity -- the same door field path reasoning.
     check_described_arm(identity.shape, pointer="/identity/shape")
-    require_legacy_member_query(identity, pointer="/identity")
     validate_edited_identity(identity, pointer="/identity")
+    # Every read takes the member query of an identity version 2 definition: a family
+    # property it omits is unbound and an `absent` slot is left out.
+    identity = legacy_read_identity(identity)
     # A composite's options are those of the identity its option was set on, whose one
     # table every read names.
     # A role the composite binds to a population is the open role the caller posted, read

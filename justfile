@@ -246,6 +246,12 @@ test *ARGS:
     fi
     exit "$status"
 
+# Run the engine tests that need identity version 2 for the whole process
+# (tests/apis/search/v2_identity). Any other process collects none of them, so
+# pytest exits 5 on a run that collects none, and their conftest fails a skip.
+test-v2-identity *ARGS:
+    DFO_V2_IDENTITY=true uv run {{SYNC_ARGS}} pytest -q tests/apis/search/v2_identity {{ARGS}}
+
 # Regenerate tests/fixtures/chart_count_vectors.json, the counts dfo-apis' resolver and
 # limit checks give a set of small frames and chart requests.
 count-vectors:
@@ -345,6 +351,7 @@ check:
     # output and break pdb.
     just contract-test
     uv run {{SYNC_ARGS}} pytest -q -n auto
+    just test-v2-identity
     just smoke
 
 # ── Migrations ────────────────────────────────────────

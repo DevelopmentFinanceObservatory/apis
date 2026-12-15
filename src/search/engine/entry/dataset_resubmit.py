@@ -73,6 +73,11 @@ dropped as a included entry. A
 posted one asking for the latest year reads the year its tables elect, as a compiled one does
 (`scope.provider.elect_latest_window`).
 
+A described dataset (`entry.describe.DescribeEntry`) takes the identity entry's promote with
+none of a fresh search's choices: its stored definition is read as stored
+(`_described_entry`), with no words, scope or origin, and its Spec is minted as that
+definition (`ResubmitIdentityPayload.minted_as`).
+
 A part whose answer stands on less than a later request may read
 (`RegionResult.degraded`) marks the `DoneEvent` `degraded_leg`, as the parsed door does.
 
@@ -184,6 +189,7 @@ from search.engine.entry.dataset_entries import (
     resolve_parsed_entries,
     spec_resubmit_input_for_identity,
 )
+from search.engine.entry.describe import DescribeEntry, DescribeInput
 from search.engine.entry.multi import _stream_combined_regions
 from search.engine.entry.params import EntryParams
 from search.engine.entry.placeholder_replay import (
@@ -240,9 +246,10 @@ class _Served:
     """An identity entry as a fresh search would serve it (`_served_entry`): the entry, the
     scope its scope entries compile to, the scope judging its record's stated entries where
     it posts none, the identity it answers, the origin it keeps and what it includes of its
-    echoed `asked` where it is its origin (`_part_origin`)."""
+    echoed `asked` where it is its origin (`_part_origin`). A described dataset
+    (`_described_entry`) has no entry, scope or origin."""
 
-    entry: ResubmitIdentityEntry
+    entry: ResubmitIdentityEntry | None
     scope: PartScope | None
     stated: PartScope | None
     identity: BaseIdentity
@@ -310,6 +317,19 @@ def _served_entry(
         origin=origin,
         carried=carried,
     )
+
+
+def _described_entry(entry: DescribeEntry) -> _Served:
+    """A described dataset as stored: its definition answered with no fresh search's choice
+    of containing total, bilateral line or latest window, no scope and no origin."""
+    return _Served(
+        entry=None, scope=None, stated=None, identity=entry.identity, origin=None, carried=None
+    )
+
+
+def _excluded_sources(entry: ResubmitIdentityEntry | None) -> frozenset[str]:
+    """The sources `entry` excludes, none for a described dataset."""
+    return frozenset() if entry is None else frozenset(entry.excluded_sources)
 
 
 def _stated_scope(
@@ -469,7 +489,7 @@ def _as_composite(
 
 def _with_withheld_reading(
     region: RegionResult,
-    entry: ResubmitIdentityEntry,
+    entry: ResubmitIdentityEntry | None,
     scope: PartScope | None,
     *,
     coverage: CoverageSnapshot,
@@ -479,18 +499,17 @@ def _with_withheld_reading(
     the bilateral default reaches it and cannot apply on a part with no provider axis
     (`scope_decision.bilateral_withheld_warning`), read over the facts its Spec states and
     the entries its scope applied (the posted ones, or its whole's), so a provider entry
-    asking for total ODA raises none."""
+    asking for total ODA raises none. A described dataset (`entry` None) applies no entry."""
     spec = region.spec
+    posted = () if entry is None else (entry.scope_entries or ())
     warning = bilateral_withheld_warning(
         spec.spec_id,
         spec.definition.identity,
-        selection=ScopeState(
-            entries=tuple((entry.scope_entries or ()) if scope is None else scope.entries)
-        ),
+        selection=ScopeState(entries=tuple(posted if scope is None else scope.entries)),
         facts=scope_facts(
             spec,
-            operations=entry.operations,
-            excluded=frozenset(entry.excluded_sources),
+            operations=() if entry is None else entry.operations,
+            excluded=_excluded_sources(entry),
             coverage=coverage,
         ),
     )
@@ -779,7 +798,7 @@ def _placeholder_region(entry: ResubmitPlaceholderEntry, index: int) -> RegionRe
 
 
 async def handle(
-    inp: DatasetResubmitInput,
+    inp: DatasetResubmitInput | DescribeInput,
     *,
     graph: EngineGraphClient,
     resolver: EntityResolver,
@@ -800,7 +819,12 @@ async def handle(
     # placeholder restates its refusal from its posted facts with no read, or its stub where
     # current facts do not support it (`placeholder_replay.choice_region`).
     choices: dict[int, RegionResult | None] = {}
-    for i, entry in enumerate(inp.entries):
+    entries: list[ResubmitEntry | DescribeEntry] = (
+        [inp.entry] if isinstance(inp, DescribeInput) else list(inp.entries)
+    )
+    for i, entry in enumerate(entries):
+        if isinstance(entry, DescribeEntry):
+            continue
         _check_variable_text(entry, index=i)
         if (
             isinstance(entry, ResubmitPlaceholderEntry)
@@ -817,20 +841,21 @@ async def handle(
             check_candidates_ceiling(entry, index=i)
     # Question records refuse before any task starts, and their sets are confirmed once.
     degraded_sets: set[int] = set()
-    if posted_sets := _posted_sets(inp):
+    if isinstance(inp, DatasetResubmitInput) and (posted_sets := _posted_sets(inp)):
         inp, degraded_sets = await asyncio.to_thread(
             _with_confirmed_sets, inp, posted_sets, graph=graph, deadline=params.deadline
         )
+        entries = list(inp.entries)
     # A choice region includes its entry's origin as the confirmed sets left it.
     for i, region in choices.items():
-        entry = inp.entries[i]
+        entry = entries[i]
         if region is not None and isinstance(entry, ResubmitPlaceholderEntry):
             choices[i] = dataclasses.replace(region, origin=entry.origin)
     # Parsed entries share one resolver call (`dataset_entries.resolve_parsed_entries`). A
     # placeholder's replayed form counts towards its budget instead, which restates a
     # form past it as a stub rather than refusing (`placeholder_replay.within_budget`).
     check_entity_count(
-        [entry.part for entry in inp.entries if isinstance(entry, ResubmitParsedEntry)],
+        [entry.part for entry in entries if isinstance(entry, ResubmitParsedEntry)],
         pointer="/input/entries",
     )
 
@@ -863,15 +888,19 @@ async def handle(
         memo=memo,
     )
 
-    def _promote(index: int, entry: ResubmitIdentityEntry) -> _Promoted:
-        """`entry` promoted in one worker thread: its posted identity read as a fresh search
+    def _promote(index: int, entry: ResubmitIdentityEntry | DescribeEntry) -> _Promoted:
+        """`entry` promoted in one worker thread: a posted identity read as a fresh search
         would serve it and its scope compiled (`_served_entry`), both of which read coverage
-        and scan families, then the part memo's region for its payload or a fresh
-        `resolve_spec_resubmit`."""
+        and scan families, a described dataset as stored (`_described_entry`), then the part
+        memo's region for its payload or a fresh `resolve_spec_resubmit`."""
         started = now_ms()
-        served = _served_entry(entry, index=index, coverage=params.coverage)
+        served = (
+            _described_entry(entry)
+            if isinstance(entry, DescribeEntry)
+            else _served_entry(entry, index=index, coverage=params.coverage)
+        )
         served_entry_ms = now_ms() - started
-        entry, scope, identity = served.entry, served.scope, served.identity
+        posted, scope, identity = served.entry, served.scope, served.identity
         table = composite_table_identity(
             identity, pointer=f"/input/entries/{index}/identity", coverage=params.coverage
         )
@@ -885,19 +914,23 @@ async def handle(
         )
         # A compiled scope may switch the region's reading, so its groups are restated.
         groups = (
-            entry.entity_groups
-            if scope is None or entry.entity_groups is None
-            else region_groups(entry.entity_groups, read, index=get_index())
+            None
+            if posted is None
+            else posted.entity_groups
+            if scope is None or posted.entity_groups is None
+            else region_groups(posted.entity_groups, read, index=get_index())
         )
-        # A composite is minted as itself, so the part memo keys it apart from its table.
+        # A composite is minted as itself, so the part memo keys it apart from its table. A
+        # described dataset is minted as its stored definition.
         payload = (
-            spec_resubmit_input_for_identity(entry)
-            if scope is None and read is identity
+            spec_resubmit_input_for_identity(posted)
+            if posted is not None and scope is None and read is identity
             else ResubmitIdentityPayload(
                 identity=read,
                 entity_groups=groups,
                 populations=dict(table.populations),
                 composite=None if read is identity else identity,
+                minted_as=identity if posted is None and read is identity else None,
             )
         )
         # The memo keys the payload alone, so the origin is decided outside it.
@@ -932,7 +965,9 @@ async def handle(
             served_entry_ms=served_entry_ms,
         )
 
-    async def _resolve_one(index: int, entry: ResubmitIdentityEntry) -> RegionResult:
+    async def _resolve_one(
+        index: int, entry: ResubmitIdentityEntry | DescribeEntry
+    ) -> RegionResult:
         # A composite its components cannot serve refuses before its scope compiles.
         composite_table_identity(
             entry.identity, pointer=f"/input/entries/{index}/identity", coverage=params.coverage
@@ -948,12 +983,14 @@ async def handle(
                 memo.store(promoted.key, region)
         served = promoted.served
         scope, origin, carried = served.scope, served.origin, served.carried
+        # The entry as posted, none for a described dataset.
+        posted = entry if isinstance(entry, ResubmitIdentityEntry) else None
         steps = {"served_entry": promoted.served_entry_ms}
         if promoted.read is served.identity and region.status == "definite":
             # It reads coverage and scans families, so it runs off the event loop. The memo
             # stores the region without it, since the posted scope entries decide it.
             region = await asyncio.to_thread(
-                _with_withheld_reading, region, entry, scope, coverage=params.coverage
+                _with_withheld_reading, region, posted, scope, coverage=params.coverage
             )
         composite = promoted.read is not served.identity and region.status == "definite"
         if composite:
@@ -970,15 +1007,17 @@ async def handle(
         answered = dataclasses.replace(
             region,
             timing_by_step={**region.timing_by_step, **steps},
-            assumption_echo=None if entry.assumptions is None else tuple(entry.assumptions),
+            assumption_echo=(
+                None if posted is None or posted.assumptions is None else tuple(posted.assumptions)
+            ),
             origin=origin,
             carried_asked=carried,
-            posted_entry=entry,
-            variable_text=entry.variable_text,
+            posted_entry=posted,
+            variable_text=None if posted is None else posted.variable_text,
             earliest_index=index,
-            separate=entry.separate,
+            separate=posted is not None and posted.separate,
             scope_choices=_served_scope(scope, region, stated=served.stated),
-            excluded_sources=frozenset(entry.excluded_sources),
+            excluded_sources=_excluded_sources(posted),
             posted_identity=True,
         )
         # After the memo lookup, since the memo keys the payload, which has no exclusion.
@@ -986,8 +1025,9 @@ async def handle(
         if answered.scope_choices is not None and _stated_rows(answered.scope_choices):
             # After the memo lookup, since the memo keys the payload, which has no stated
             # entry. It reads coverage, so it runs off the event loop.
+            assert posted is not None, "a described dataset states no scope entry"
             answered = await asyncio.to_thread(
-                _with_stated_warnings, answered, entry, coverage=params.coverage
+                _with_stated_warnings, answered, posted, coverage=params.coverage
             )
         # The official providers its dataset reads, then the question's words for the part's
         # departures, read against the rebuilt answer.
@@ -1037,8 +1077,8 @@ async def handle(
     # Start identity and candidate promotes before parsed fan-out. Placeholders
     # build regions inline and do not create promote tasks.
     promote_tasks: dict[int, asyncio.Task[RegionResult]] = {}
-    for i, entry in enumerate(inp.entries):
-        if isinstance(entry, ResubmitIdentityEntry):
+    for i, entry in enumerate(entries):
+        if isinstance(entry, ResubmitIdentityEntry | DescribeEntry):
             promote_tasks[i] = asyncio.create_task(_resolve_one(i, entry))
         elif isinstance(entry, ResubmitCandidatesEntry):
             promote_tasks[i] = asyncio.create_task(
@@ -1060,7 +1100,7 @@ async def handle(
             )
 
     parsed_entries = [
-        (i, entry) for i, entry in enumerate(inp.entries) if isinstance(entry, ResubmitParsedEntry)
+        (i, entry) for i, entry in enumerate(entries) if isinstance(entry, ResubmitParsedEntry)
     ]
 
     async def _gather_all() -> list[RegionResult]:
@@ -1073,7 +1113,7 @@ async def handle(
     replays = within_budget(
         [
             (i, entry)
-            for i, entry in enumerate(inp.entries)
+            for i, entry in enumerate(entries)
             if isinstance(entry, ResubmitPlaceholderEntry) and replays_form(entry)
         ]
     )
@@ -1152,7 +1192,7 @@ async def handle(
     resolved_by_index = dict(zip(promote_tasks.keys(), resolved, strict=True))
 
     regions: list[RegionResult] = []
-    for i, entry in enumerate(inp.entries):
+    for i, entry in enumerate(entries):
         if isinstance(entry, ResubmitPlaceholderEntry):
             region = replayed.regions.get(i) or choices.get(i) or _placeholder_region(entry, i)
             if i in replayed.lost:
@@ -1165,7 +1205,11 @@ async def handle(
         # Every entry kind echoes onto the part it rebuilds the posted operations its data
         # can run.
         operations = (
-            entry.part.operations if isinstance(entry, ResubmitParsedEntry) else entry.operations
+            ()
+            if isinstance(entry, DescribeEntry)
+            else entry.part.operations
+            if isinstance(entry, ResubmitParsedEntry)
+            else entry.operations
         )
         if i in degraded_sets:
             region = dataclasses.replace(region, degraded=True)

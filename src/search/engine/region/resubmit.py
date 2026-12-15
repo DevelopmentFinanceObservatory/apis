@@ -15,11 +15,11 @@ from dfo_apis.search.families.identity_edit import (
     check_described_arm,
     check_not_composite,
     open_within,
-    require_legacy_member_query,
+    validate_edited_identity,
 )
 from dfo_apis.search.models.doors.request import ResubmitIdentityPayload
 from dfo_apis.search.models.spec.spec_id import identity_spec_id
-from dfo_apis.search.models.terms.identity import BaseIdentity
+from dfo_apis.search.models.terms.identity import BaseIdentity, legacy_read_identity
 from dfo_apis.search.retrieval.clients.graph import EngineGraphClient
 from dfo_apis.search.retrieval.clients.sdmx import EngineSdmxClient
 from dfo_apis.search.runtime.degraded_reads import recording_degraded_reads
@@ -93,6 +93,22 @@ def composite_mint(
     )
 
 
+def _member_query_payload(inp: ResubmitIdentityPayload) -> ResubmitIdentityPayload:
+    """`inp` reading the member query of its posted identity (`legacy_read_identity`), with
+    an identity version 2 definition kept to mint (`ResubmitIdentityPayload.minted_as`).
+    A version 2 definition is validated first, so a malformed one refuses before it is
+    read; a spec1 identity is its own member query, validated by the promote."""
+    if inp.identity.identity_version != 2:
+        return inp
+    validate_edited_identity(inp.identity, pointer="/input/identity")
+    read = legacy_read_identity(inp.identity)
+    # A composite is minted as itself (`composite_mint`).
+    minted_as = (
+        inp.minted_as if inp.minted_as is not None or inp.composite is not None else inp.identity
+    )
+    return inp.model_copy(update={"identity": read, "minted_as": minted_as})
+
+
 def resolve_spec_resubmit(
     *,
     inp: ResubmitIdentityPayload,
@@ -119,6 +135,11 @@ def resolve_spec_resubmit(
     it, and its role-scope discovery reads only those members
     (`role_scope.discover_role_scope`).
 
+    The promote reads the member query of the posted identity (`legacy_read_identity`): an
+    identity version 2 definition binds each family property it omits unbound and leaves out
+    each `absent` slot, and its Spec is minted as the posted definition
+    (`ResubmitIdentityPayload.minted_as`).
+
     Pinned `StatVar` identities and composite identities (`identity_edit.check_not_composite`)
     raise `request_invalid` (400). Missing graph
     nodes produce `no_data`, except absent observationAbout role refs, which
@@ -135,9 +156,7 @@ def resolve_spec_resubmit(
     keyed to it and its defaulted scope counted over its components
     (`CompositeMint.role_scope_warnings`).
     """
-    require_legacy_member_query(inp.identity, pointer="/input/identity")
-    if inp.composite is not None:
-        require_legacy_member_query(inp.composite, pointer="/input/identity")
+    inp = _member_query_payload(inp)
     check_described_arm(inp.identity.shape, pointer="/input/identity/shape")
     check_not_composite(inp.identity, pointer="/input/identity/facets/provenance")
     _options = options if options is not None else EngineOptions()
