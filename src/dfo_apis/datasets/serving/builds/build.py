@@ -105,7 +105,7 @@ from dfo_apis.stores.artifacts.store import Tier
 from dfo_apis.stores.database import v2_versions
 from dfo_apis.stores.database.clock import utc_now
 from dfo_apis.stores.database.store import DatasetStore
-from dfo_apis.stores.database.v2_versions import VersionSource
+from dfo_apis.stores.database.v2_versions import FileFormat, RecordedFile, VersionSource
 from dfo_apis.stores.dataset_records.snapshot import manifest_facts_document
 from dfo_apis.stores.specs.reader import StoredDefinition
 from dfo_data_tools.indexes.binding.release import current_release
@@ -243,9 +243,11 @@ def build_and_publish(
     deps: DefinitionDeps,
     services: BuildServices,
     progress: JobProgress | None = None,
+    lost: Mapping[FileFormat, RecordedFile] | None = None,
 ) -> Publication:
     """Build the version of `job.dataset` that `stored` and its resolved `requests` define,
-    under `job`'s claimed attempt, and publish it. `stored` is the job's dataset's definition,
+    under `job`'s claimed attempt, and publish it, repairing the row whose files are `lost`
+    (`publication.publish_version`). `stored` is the job's dataset's definition,
     served at version 1 and registered at version 2, whose id the `cv_` hashes. The build core
     reads its query (`engine_query.legacy_build_definition`), and the v1 manifest facts record
     that query under `stored`'s id, the form v1 readers parse. A definition stating
@@ -394,6 +396,7 @@ def build_and_publish(
         built=built,
         serving=ServingRelease(read_at=release_read_time(served), revision=served.source_revision),
         copies=services.copies,
+        lost=lost,
     )
 
 

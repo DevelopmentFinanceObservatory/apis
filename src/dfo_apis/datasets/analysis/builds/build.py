@@ -85,7 +85,7 @@ from dfo_apis.stores.artifacts.store import Tier
 from dfo_apis.stores.database import v2_versions
 from dfo_apis.stores.database.clock import utc_now
 from dfo_apis.stores.database.store import DatasetStore, Transaction
-from dfo_apis.stores.database.v2_versions import Version, VersionSource
+from dfo_apis.stores.database.v2_versions import FileFormat, RecordedFile, Version, VersionSource
 from dfo_apis.stores.specs.derived import column_name
 from dfo_apis.stores.specs.reader import StoredDefinition, read_stored_definitions
 from dfo_apis.stores.specs.runtime import enabled_rules
@@ -337,9 +337,11 @@ def build_derived(
     deps: DefinitionDeps,
     services: BuildServices,
     progress: JobProgress | None = None,
+    lost: Mapping[FileFormat, RecordedFile] | None = None,
 ) -> Publication:
     """Build the version of `job.dataset`, whose canonical derived definition is `definition`,
-    over the input `versions`, and publish it, as the module docstring describes.
+    over the input `versions`, and publish it, as the module docstring describes, repairing
+    the row whose files are `lost` (`publication.publish_version`).
 
     Raises:
         DefinitionNotBuildable: A summed root sums nothing.
@@ -447,6 +449,8 @@ def build_derived(
         job=job,
         built=built,
         serving=ServingRelease(read_at=release_read_time(served), revision=served.source_revision),
+        copies=services.copies,
+        lost=lost,
     )
 
 
