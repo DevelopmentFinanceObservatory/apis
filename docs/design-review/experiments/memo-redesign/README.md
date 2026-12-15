@@ -4,7 +4,7 @@
 
 **Local follow-up.** The [offline timing experiments](local-results.md) found that grouping writes helped some requests but left p95 above 30 ms. The memo remains off.
 
-**15 December 2026.** The [integrated offline experiment](integrated-reader.md) ruled out the independent reader. It accepted an old answer after the worker had observed a new provider version. Sending candidates back to the worker added up to 123 ms in a small comparison. Keep the decision to serve an answer with the engine that owns the request. The [earlier process comparison](process-isolation.md) explains why we tested this design.
+**15 December 2026.** The owner [chose pinned models](../../07-migration.md#14-decisions-for-the-owner). [APIs #860](https://github.com/DevelopmentFinanceObservatory/apis/pull/860) removes provider revision tracking from the existing engine path. This supersedes the revision checks in the proposal below. The [independent reader](integrated-reader.md) remains an experiment. Its synthetic provider race no longer disqualifies it. It still needs a way to validate live data, clock and routing inputs on every hit, and evidence that it pays for the extra process.
 
 **Original hypothesis.** Keep Postgres authoritative. Give each resolve one foreground answer lookup. Test whether grouping the optional writes from that resolve into one short transaction frees enough capacity for the next lookup. Keep extraction reads lazy. First separate time spent waiting for database workers from time spent waiting for the API to resume. If the API accounts for the delay, leave the store alone and fix the measured source of contention there.
 

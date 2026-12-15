@@ -1,6 +1,8 @@
 # Step 1 · Integrated offline reader
 
-**15 December 2026. Reject the independent reader.** The worker can learn that a provider changed before PostgreSQL records the change. A second process can still accept the old answer in that interval. Keep the decision to serve an answer in the engine that owns the request, its release, and its pending observations. The [live gate](../../gates/step-1.md#third-comparison-and-shutdown) remains failed. Leave the memo off.
+**Updated decision, 15 December 2026.** The [owner chose pinned models](../../07-migration.md#14-decisions-for-the-owner). The synthetic provider transition below falls outside that contract. It does not establish a production failure. The 123 ms figure measures the extra wait for worker confirmation. The evidence below remains useful for comparing costs and identifying the untested live scope and stream behaviour.
+
+**Original assessment under the previous requirement.** The worker can learn that a provider changed before PostgreSQL records the change. A second process can still accept the old answer in that interval. Keep the decision to serve an answer in the engine that owns the request, its release, and its pending observations. The [live gate](../../gates/step-1.md#third-comparison-and-shutdown) remains failed. Leave the memo off.
 
 ## What ran
 
@@ -66,6 +68,6 @@ The initial invalidation harness had an assertion error, and a later setup write
 
 Times are milliseconds. `arrival` ends at the memo decision, and `wall` ends at full body collection. `bytes` counts directly restored payload bytes. `verified` means the worker consumed the forwarded miss snapshot. In the confirmation arm, `candidate` marks a reader hit sent to the worker, `engine` is the worker lookup outcome, and `decision` ends at the worker's report. A blank write field means no fault was reported. It cannot establish that the worker wrote an answer.
 
-## Decision
+## Original decision under the previous requirement
 
 Keep the scope, provider state, cache admission, and final response together. Do not deploy the independent reader, add a second database read to every hit, or tune a deadline to make the experiment pass. If performance work resumes, test isolating CPU-heavy computation behind the existing engine boundary. The primary check is whether that lets the original event loop resume promptly under mixed load while preserving the original decisions on every hit and miss. Include write faults and the local-only control. The original 20 ms and revised 30 ms thresholds remain unproven on a safe candidate.

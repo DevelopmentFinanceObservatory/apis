@@ -1,5 +1,7 @@
 # Step 1 · Durable answer memo
 
+**15 December 2026 · Offline redesign.** [APIs #860](https://github.com/DevelopmentFinanceObservatory/apis/pull/860) implements the [owner decision on model pins](../07-migration.md#14-decisions-for-the-owner) in a draft for `v2`. The [local comparison](#pinned-models-offline-only) is diagnostic. The [live result](#third-comparison-and-shutdown) still stands. The memo remains off.
+
 **14 December 2026 · Merged into v2. Offline replay passed after repair. [Three live comparisons failed](#third-comparison-and-shutdown). Step 1 is stopped with the memo off.** [APIs #806](https://github.com/DevelopmentFinanceObservatory/apis/pull/806) merged at [`ed8ef2682`](https://github.com/DevelopmentFinanceObservatory/apis/commit/ed8ef268232d84dcdf598de039c1d4a58045265d). This commit includes the [rollback fix](https://github.com/DevelopmentFinanceObservatory/apis/pull/807) and [fixture rehearsal](https://github.com/DevelopmentFinanceObservatory/apis/pull/808). The memo remains off by default. There is no gate merge into dev or production activation.
 
 The PR opened at 07:41 UTC and merged at 09:17 UTC. That interval measures PR turnaround only. [Section 15](../07-migration.md#15-the-plan-at-the-teams-measured-pace) estimated 0.2 to 0.7 full-time weeks for the implementation at team pace. Record the deployment and observation intervals separately when the gate closes.
@@ -273,3 +275,20 @@ All five temporary mixer permissions were removed. Six schedules were paused, bo
 The controlled serving swap and the code rollback through the deploy workflow remain open. [Rollback PR #827](https://github.com/DevelopmentFinanceObservatory/apis/pull/827) restores exactly the pre-#825 source tree and must be reassessed if v2 moves. It has not been merged.
 
 At 20:34 UTC on 14 December, Cloud Monitoring showed zero active and idle instances for both the API and worker. Jorge stopped the work after cleanup, leaving #825 merged and #827 unmerged pending [redesign](../experiments/memo-redesign/README.md). The proposal does not reopen the gate.
+
+## Pinned models, offline only
+
+On 15 December 2026 the owner confirmed that DFO pins the models. The engine can use those pins for reuse without discovering revisions from replies. [APIs #860](https://github.com/DevelopmentFinanceObservatory/apis/pull/860) removes that shared state and the PostgreSQL model-row locks. An injected client needs to declare its model. A separate parser override, missing client pin or explicit floating alias bypasses answer reuse with the memo enabled. Mixed deployments have separate keys. Existing rows expire under the original cleanup job. No schema change or separate reader is needed.
+
+The [earlier synthetic revision race](../experiments/memo-redesign/integrated-reader.md) is outside the revised contract. It no longer rules out a separate reader. We kept the engine path to avoid duplicating release validation and response handling while the additional process has no demonstrated net benefit.
+
+A local diagnostic compared `4c5f5f9ab` with `2698c7249` before the final guard for clients without a declared pin. Each pass used a fresh process, the first 120 raw-text cases of the recorded bank, six concurrent clients, 50 ms delay per recorded sample and an empty memo on local PostgreSQL 16. The replay used the bank's fixed inputs and two warm connections over a Unix socket. The production 100 ms memo budget and backoff applied. Both passes returned 120 HTTP 200 responses with matching bank answers, made 741 recorded sample calls and had 117 misses, three lookup faults and no skips. P95 includes the faults.
+
+| Tree | Lookup p95 | At least 20 ms | At least 30 ms | Write faults | Elapsed |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| Before | 40.762 ms | 15 | 11 | 6 | 39.932 s |
+| Pinned models | 29.322 ms | 12 | 6 | 3 | 42.027 s |
+
+The pinned pass missed the original 20 ms target and came under 30 ms by one observation. Elapsed time increased. These were single local runs with other tests running. The recorded provider supplied no live revisions in either arm. Cold misses cannot measure the benefit of shared hits. This is insufficient evidence of an improvement in user latency or cost. No paid comparison, release transition, rollback deployment or promotion followed.
+
+At [the draft head](https://github.com/DevelopmentFinanceObservatory/apis/commit/e97a2252291cfb9cd1b9980a5ce56042ea37aad6), `python -m search.eval.bank_cli replay` matched all 645 recorded cases with the memo off and on, with zero degraded answers. The enabled run verified 348 warm hits. The focused cache, client, parser and PostgreSQL suite passed 992 tests with 19 skips for refusals that cannot be stored. Ruff, ty and all 72 import contracts passed. The disposable local database was removed.
