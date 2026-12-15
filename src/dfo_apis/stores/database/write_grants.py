@@ -167,14 +167,12 @@ def delete_orphaned(tx: Transaction, version_id: str) -> int:
     advisory lock of the version and of every input its rows name, which a registration and a
     takedown take, so a withdrawal committed first keeps them. Return how many it deleted."""
     inputs = tx.fetch_all(
-        "SELECT DISTINCT unnest(inputs) AS input FROM datasets.version_write "
-        "WHERE version_id = %s",
+        "SELECT DISTINCT unnest(inputs) AS input FROM datasets.version_write WHERE version_id = %s",
         (version_id,),
     )
     lock_version_writes(tx, [version_id, *(cast(str, row["input"]) for row in inputs)])
     deleted = tx.fetch_all(
-        f"DELETE FROM datasets.version_write w WHERE w.version_id = %s AND {_ORPHANED} "
-        "RETURNING 1",
+        f"DELETE FROM datasets.version_write w WHERE w.version_id = %s AND {_ORPHANED} RETURNING 1",
         (version_id,),
     )
     return len(deleted)

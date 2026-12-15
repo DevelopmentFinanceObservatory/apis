@@ -12,8 +12,8 @@ from pathlib import Path
 import pytest
 
 from dfo_apis.datasets.serving.builds import expiry, keeping
-from dfo_apis.datasets.serving.builds.keeping import Holder, VersionExpired
 from dfo_apis.datasets.serving.builds.files import attempt_names
+from dfo_apis.datasets.serving.builds.keeping import Holder, VersionExpired
 from dfo_apis.datasets.serving.builds.takedown import reconcile_withdrawn, take_down
 from dfo_apis.datasets.serving.operations.jobs import LiveJobStore
 from dfo_apis.maintenance import upkeep
