@@ -611,6 +611,17 @@ def revoke_pinned_pairs(tx: Transaction, version_id: str, *, reason: str) -> lis
     )
 
 
+def delete_artifact_location(tx: Transaction, *, tier: str, object_name: str) -> int:
+    """Delete the v1 `artifact_location` rows of `tier` that name `object_name`, the object a
+    takedown deleted, and return how many."""
+    rows = tx.fetch_all(
+        "DELETE FROM datasets.artifact_location WHERE tier = %s AND object_name = %s "
+        "RETURNING artifact_digest",
+        (tier, object_name),
+    )
+    return len(rows)
+
+
 def revoked_unwithdrawn(tx: Transaction) -> list[PinnedPair]:
     """Every revoked v1 pair whose `content_version` an id map row of kind `pinned_cv` maps to
     a v2 version with no withdrawal, by version: v1 no longer serves the pair, and v2 still

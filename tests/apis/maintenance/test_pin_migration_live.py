@@ -399,6 +399,13 @@ def test_a_takedown_of_a_migrated_version_revokes_its_old_pair(store, tmp_path: 
     assert outcome.deleted == [f"pinned:{pinned}"]
     assert not (rig.files.pinned.root / pinned).exists()
     assert reconcile_withdrawn(store, buckets, delete=False) == Reconciled()
+    swept = sweep_tier(
+        store=store,
+        artifact_store=_Listing(rig.files.pinned.names()),  # ty: ignore[invalid-argument-type]
+        tier=Tier.pinned,
+        now=datetime.now(UTC),
+    )
+    assert pinned not in swept.missing_objects
     assert _sql("SELECT subject_id, content_version, reason FROM datasets.version_revocation") == [
         (_OLD, old, "licence")
     ]
@@ -425,6 +432,9 @@ def test_recover_names_the_pinned_object_a_withdrawn_migrated_version_still_has(
     assert (rig.files.pinned.root / pinned).is_file()
     deleted = reconcile_withdrawn(store, buckets, delete=True)
     assert deleted.deleted == [f"pinned:{pinned}"]
+    assert _sql(
+        "SELECT count(*) FROM datasets.artifact_location WHERE object_name = %s", pinned
+    ) == [(0,)]
     assert reconcile_withdrawn(store, buckets, delete=False) == Reconciled()
 
 

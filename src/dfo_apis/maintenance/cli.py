@@ -34,7 +34,7 @@ the versions' objects from both buckets (`dfo_apis.datasets.serving.builds.taked
 object under each version's `{cv}/` prefix and every object its row's `files` names. It ends the versions' unkept `hold` rows. For a
 version `admin migrate-pins` kept from a frame v1 pinned, it also writes the v1 revocation of
 the old pair, in the transaction that writes the withdrawal, and deletes the pinned frame the
-version's `files` names. It
+version's `files` names with its `artifact_location` row. It
 writes one `datasets_version_taken_down` line listing the versions it withdrew, those withdrawn
 before, the datasets it marked stale and the v1 pairs it revoked, with the count of objects
 deleted, and exits 1 when a

@@ -33,9 +33,10 @@ takedown`).
    and the pinned bucket. Every object a build or a file job writes for a version is named
    under that prefix (`files.attempt_prefix`), and a keep's pinned copy keeps its working name.
    A version kept from a frame v1 pinned (`dfo_apis.maintenance.pin_migration`) names that
-   frame's pinned object, outside the prefix, so the withdrawn rows go from both ledgers. A
-   listing or delete that fails is listed in `failed_deletes`, and a second run deletes what is
-   left.
+   frame's pinned object, outside the prefix, so the withdrawn rows go from both ledgers. Once
+   such an object is deleted, its v1 `artifact_location` row goes too, so the reconciliation
+   sweep does not report it missing. A listing or delete that fails is listed in
+   `failed_deletes`, keeps its location row, and a second run deletes what is left.
 
 Every writer of a version's objects uploads before it records them, and records them in a
 transaction that takes the version's row lock and reads its withdrawal there
@@ -190,7 +191,8 @@ def reconcile_withdrawn(
 ) -> Reconciled:
     """List each object under the `{cv}/` prefix of every withdrawn version in each of
     `buckets`, and each object its version row's `files` names there, and delete it when
-    `delete` is set. `versions` names the versions to look at, every `cv_` with a withdrawal row
+    `delete` is set, with the `artifact_location` row of a named object once its delete
+    succeeds. `versions` names the versions to look at, every `cv_` with a withdrawal row
     when `None`. A version whose row is gone has its prefix covered. A listing or delete that
     fails is logged and listed in `failed`.
 
@@ -214,8 +216,10 @@ def reconcile_withdrawn(
                 continue
             for name in sorted(names):
                 outcome.found.append(f"{tier.value}:{name}")
-                if delete:
-                    _delete(bucket, tier, name, into=outcome)
+                deleted = delete and _delete(bucket, tier, name, into=outcome)
+                if deleted and name in named[version_id]:
+                    with store.transaction() as tx:
+                        v2_versions.delete_artifact_location(tx, tier=tier.value, object_name=name)
     return outcome
 
 
@@ -277,13 +281,17 @@ def _check(store: DatasetStore, *, version_id: str, replaced_by: str | None) -> 
     return True
 
 
-def _delete(bucket: NamedDeletes, tier: Tier, name: str, *, into: Reconciled) -> None:
+def _delete(bucket: NamedDeletes, tier: Tier, name: str, *, into: Reconciled) -> bool:
+    """Delete the object `name` from `bucket`, and return whether the bucket no longer has
+    it: `False` only when the delete failed."""
     try:
         if bucket.delete(name):
             into.deleted.append(f"{tier.value}:{name}")
     except GoogleAPICallError:
         logger.exception("deleting %s object %s failed", tier.value, name)
         into.failed.append(f"{tier.value}:{name}")
+        return False
+    return True
 
 
 __all__ = [
