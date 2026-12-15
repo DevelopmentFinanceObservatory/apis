@@ -3,9 +3,11 @@ choice between serving the latest version and building, and publication's `Publi
 all read (`stale_reason`).
 
 The rule reads only what the stores have: the dataset row's stale mark and head observation,
-the source revisions the observation that established the head read
-(`v2_versions.head_sources`), the revision the serving release gives each source, and the
-database clock. It reads no request, so a scheduled task can ask it too.
+the source revisions the observation that established the head read, both from one statement
+(`v2_versions.get_head`), the revision the serving release gives each source, and the database
+clock. It reads no request, so a scheduled task can ask it too. A caller judges the `Head` it
+read and serves the version that head names, so freshness is always judged on the sources read
+in the same snapshot as the head they belong to.
 
 A head is stale, checked in this order, when:
 
@@ -48,7 +50,7 @@ from enum import StrEnum
 
 from dfo_apis.stores.database import v2_versions
 from dfo_apis.stores.database.store import Transaction
-from dfo_apis.stores.database.v2_versions import Dataset, VersionSource
+from dfo_apis.stores.database.v2_versions import Dataset, Head, VersionSource
 from dfo_apis.stores.specs.reader import read_stored_definitions
 
 DFO_WINDOW = timedelta(days=7)
@@ -106,8 +108,8 @@ def stale_reason(
 
     Args:
         dataset: The dataset row, with its stale mark and head observation.
-        sources: The source revisions the head's observation read
-            (`v2_versions.head_sources`), `None` when it recorded none.
+        sources: The source revisions the head's observation read (`Head.sources`), `None`
+            when it recorded none.
         serving: The serving release, or `None` when the caller knows none.
         now: The database clock.
     """
@@ -124,32 +126,31 @@ def stale_reason(
 
 def dataset_stale_reason(
     tx: Transaction,
-    dataset: Dataset,
+    head: Head,
     *,
     serving: ServingRelease | None,
     now: datetime,
 ) -> StaleReason | None:
-    """Why the head of `dataset` is stale, or `None` while it is fresh: `stale_reason` over the
-    source revisions its observation read (`v2_versions.head_sources`), or for a derived head
-    its mark, its observation, then `INPUT` when an input its definition names by dataset id
-    has another latest version than the head recorded, or a stale head, as the module
-    docstring describes. Reads inside `tx`."""
-    head = (
+    """Why `head` is stale, or `None` while it is fresh: `stale_reason` over the source
+    revisions its observation read (`Head.sources`), or for a derived head its mark, its
+    observation, then `INPUT` when an input its definition names by dataset id has another
+    latest version than the head recorded, or a stale head, as the module docstring describes.
+    Reads the head's version and its inputs' heads inside `tx`."""
+    dataset = head.dataset
+    version = (
         None
         if dataset.latest_version is None
         else v2_versions.get_version(tx, dataset.latest_version)
     )
-    if head is None or not head.inputs:
-        return stale_reason(
-            dataset, v2_versions.head_sources(tx, dataset), serving=serving, now=now
-        )
+    if version is None or not version.inputs:
+        return stale_reason(dataset, head.sources, serving=serving, now=now)
     if dataset.stale_at is not None:
         return StaleReason.MARKED
     if dataset.head_release_read_at is None or dataset.head_read_at is None:
         return StaleReason.UNOBSERVED
     for name, dataset_id in _followed_inputs(tx, dataset.dataset_id).items():
-        current = v2_versions.get_dataset(tx, dataset_id)
-        if current is None or current.latest_version != head.inputs.get(name):
+        current = v2_versions.get_head(tx, dataset_id)
+        if current is None or current.dataset.latest_version != version.inputs.get(name):
             return StaleReason.INPUT
         if dataset_stale_reason(tx, current, serving=serving, now=now) is not None:
             return StaleReason.INPUT

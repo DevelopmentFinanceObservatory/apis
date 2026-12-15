@@ -20,10 +20,11 @@ from __future__ import annotations
 
 import hashlib
 import io
-from collections.abc import Callable, Iterator, Mapping
+import itertools
+from collections.abc import Callable, Iterator, Mapping, Sequence
 from dataclasses import dataclass
 
-from dfo_frame_grammar import Frame
+from dfo_frame_grammar import VALUE_COLUMN, Frame
 
 from dfo_apis.stores.artifacts.named import NamedObjects
 from dfo_apis.stores.database.v2_versions import FileFormat, RecordedFile
@@ -45,6 +46,8 @@ PARQUET_FILE = "canonical.parquet"
 PARQUET_ROW_GROUP_ROWS = 10_000
 """Rows in each row group of a v2 build's canonical Parquet but the last."""
 CSV_FILE = "data.csv"
+ENRICHMENT_SLICE_ROWS = 8_000
+"""Rows of a chunk the CSV's enrichment builds as Python objects at once."""
 KEPT_DIRECTORY = "kept"
 """The directory under a version's `cv_` that holds the files `admin migrate-pins` writes."""
 
@@ -78,20 +81,36 @@ def standard_code(ref: str, enrichment: CsvEnrichment) -> str | None:
     return enrichment.fields.get(ref, {}).get("iso3")
 
 
+def _enrichment_requests(columns: Sequence[str]) -> list[tuple[str, str]]:
+    """The enrichment columns of a frame with `columns`, as `(role, field)` in column order:
+    each role's label and code and, for a role on a flow axis, its party kind."""
+    requests: list[tuple[str, str]] = []
+    for role in (column for column in columns if column not in FIXED_COLUMNS):
+        requests += [(role, LABEL_FIELD), (role, CODE_FIELD)]
+        if is_party_role(role):
+            requests.append((role, PARTY_KIND_FIELD))
+    return requests
+
+
+def csv_column_types(columns: Sequence[str]) -> dict[str, str]:
+    """The CSV type of each column of a frame with `columns` and of its enrichment columns,
+    from the canonical frame schema: `value` a number, every other column text. A slice
+    whose cells are all empty types its columns as every other slice does."""
+    names = [*columns, *(f"{role}_{field}" for role, field in _enrichment_requests(columns))]
+    return {name: "number" if name == VALUE_COLUMN else "string" for name in names}
+
+
 def enriched_chunks(chunks: Iterator[Frame], enrichment: CsvEnrichment) -> Iterator[Table]:
-    """Each chunk with the enrichment columns of every role appended in column order: its
-    label, its standard code (`standard_code`) and, for a role on a flow axis, its party
-    kind (`party`, `total` or `residual`) for the row's dataset and year (`fill_lookup_columns`).
-    A cell the reads do not give is empty."""
+    """Each chunk in slices of at most `ENRICHMENT_SLICE_ROWS` rows, with the enrichment
+    columns of every role appended in column order: its label, its standard code
+    (`standard_code`) and, for a role on a flow axis, its party kind (`party`, `total` or
+    `residual`) for the row's dataset and year (`fill_lookup_columns`). A cell the reads do not
+    give is empty. Only one slice's rows are Python objects at a time."""
     lookup: dict[str, dict[str, str]] = {}
+    parties = {} if enrichment.code_index is None else enrichment.code_index.parties
     for chunk in chunks:
-        roles = [column for column in chunk.columns if column not in FIXED_COLUMNS]
-        requests: list[tuple[str, str]] = []
-        for role in roles:
-            requests += [(role, LABEL_FIELD), (role, CODE_FIELD)]
-            if is_party_role(role):
-                requests.append((role, PARTY_KIND_FIELD))
-        for role in roles:
+        requests = _enrichment_requests(chunk.columns)
+        for role in dict.fromkeys(role for role, _field in requests):
             for ref in chunk.table.column(role).unique().to_pylist():
                 if isinstance(ref, str) and ref not in lookup:
                     cells = {}
@@ -100,13 +119,12 @@ def enriched_chunks(chunks: Iterator[Frame], enrichment: CsvEnrichment) -> Itera
                     if code := standard_code(ref, enrichment):
                         cells[CODE_FIELD] = code
                     lookup[ref] = cells
-        table, _ = fill_lookup_columns(
-            chunk,
-            requests=requests,
-            lookup=lookup,
-            parties={} if enrichment.code_index is None else enrichment.code_index.parties,
-        )
-        yield table
+        for start in range(0, chunk.table.num_rows or 1, ENRICHMENT_SLICE_ROWS):
+            piece = Frame(
+                columns=chunk.columns, table=chunk.table.slice(start, ENRICHMENT_SLICE_ROWS)
+            )
+            table, _ = fill_lookup_columns(piece, requests=requests, lookup=lookup, parties=parties)
+            yield table
 
 
 def attempt_prefix(*, version_id: str, job_id: str, attempt: int) -> str:
@@ -126,7 +144,14 @@ def _write_parquet(frame_chunks: Iterator[Frame], sink: Sink) -> WrittenArtifact
 def _write_csv(
     frame_chunks: Iterator[Frame], enrichment: CsvEnrichment, sink: Sink
 ) -> WrittenArtifact:
-    return write_csv(enriched_chunks(frame_chunks, enrichment), rendering=Rendering(), sink=sink)
+    first = next(frame_chunks, None)
+    if first is None:
+        return write_csv((), rendering=Rendering(), sink=sink)
+    return write_csv(
+        enriched_chunks(itertools.chain([first], frame_chunks), enrichment),
+        rendering=Rendering(column_types=csv_column_types(first.columns)),
+        sink=sink,
+    )
 
 
 def encode_version_files(
@@ -196,6 +221,7 @@ def _recorded(object_name: str, written: WrittenArtifact) -> RecordedFile:
 
 __all__ = [
     "CSV_FILE",
+    "ENRICHMENT_SLICE_ROWS",
     "FILE_NAMES",
     "KEPT_DIRECTORY",
     "MEDIA_TYPES",
@@ -203,6 +229,7 @@ __all__ = [
     "PARQUET_FILE",
     "CsvEnrichment",
     "attempt_prefix",
+    "csv_column_types",
     "encode_version_files",
     "enriched_chunks",
     "kept_prefix",

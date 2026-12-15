@@ -242,6 +242,16 @@ def test_recorded_groups_multiply_the_roles_and_stat_vars_but_not_the_years() ->
     [
         pytest.param(lambda: pricing.build(480 * _MIB), (480 * _MIB, PriceKind.build), id="build"),
         pytest.param(
+            lambda: pricing.party_totals_cut_build(480 * _MIB, rows=1_000, ledger=None),
+            (480 * _MIB, PriceKind.build),
+            id="party-totals-cut-under-the-build-charge",
+        ),
+        pytest.param(
+            lambda: pricing.party_totals_cut_build(480 * _MIB, rows=2_000_000, ledger=None),
+            (1_100 * 2_000_000, PriceKind.build),
+            id="party-totals-cut-by-its-rows",
+        ),
+        pytest.param(
             lambda: pricing.export_shape(100 * _MIB, format="xlsx", bundle=True, ledger=None),
             (16 * _MIB + math.ceil(2.47 * 100 * _MIB), PriceKind.export_shape),
             id="export-shape",
@@ -389,6 +399,12 @@ def test_the_root_rows_a_class_fits(
                 format="csv", bundle=False, max_rows=10_000_000, ledger=ledger
             ),
             id="derived-render",
+        ),
+        pytest.param(
+            lambda ledger: pricing.party_totals_cut_build(
+                480 * _MIB, rows=2_000_000, ledger=ledger
+            ),
+            id="party-totals-cut-build",
         ),
         pytest.param(
             lambda ledger: pricing.observations(

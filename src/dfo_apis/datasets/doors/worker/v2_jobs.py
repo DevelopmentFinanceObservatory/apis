@@ -487,19 +487,19 @@ def _followed_version(
     release = current_release()
     serving = ServingRelease(read_at=release_read_time(release), revision=release.source_revision)
     with services.store.transaction() as tx:
-        dataset = v2_versions.get_dataset(tx, dataset_id)
+        head = v2_versions.get_head(tx, dataset_id)
         now = v2_versions.database_now(tx)
         latest = (
             None
-            if dataset is None or dataset.latest_version is None
-            else v2_versions.get_version(tx, dataset.latest_version)
+            if head is None or head.dataset.latest_version is None
+            else v2_versions.get_version(tx, head.dataset.latest_version)
         )
         fresh = (
-            dataset is not None
+            head is not None
             and latest is not None
             and (latest.expires_at is None or latest.expires_at > now)
             and v2_versions.get_withdrawal(tx, latest.version_id) is None
-            and dataset_stale_reason(tx, dataset, serving=serving, now=now) is None
+            and dataset_stale_reason(tx, head, serving=serving, now=now) is None
         )
     if fresh:
         assert latest is not None

@@ -10,8 +10,8 @@ Each new pinned copy, the frame's or a root's, is admitted by
 `dfo_apis.datasets.admission.retention_admission.copy_to_pinned` against the store's limit ledger, and a
 copy skipped because its frame is pinned already spends nothing.
 
-With `DFO_V2_KEEPING` on (`keeping.keeping_enabled`), a frame ref whose version is a row of
-`datasets.v2_version` for its `spec_id` is kept instead (`keeping.keep`), with the component as
+With `DFO_V2_KEEPING` on (`keeping.keeping_enabled`), a frame ref v1 does not record whose
+version is a row of `datasets.v2_version` for its `spec_id` is kept instead (`keeping.keep`), with the component as
 its holder. A keep that copies the version's files, a new component's keep of a version with no
 `kept_at`, spends what a new pinned copy spends (`retention_admission.spend_keep_units`) and
 refuses as `copy_to_pinned` does, and a repeat by the same component, or a keep of a version kept
@@ -20,10 +20,11 @@ past its expiry, or whose objects have gone, refuses `expired`, and a keep that 
 refuses `io`, which a retry or the `recover` task finishes. With the setting off, or for any
 other version, every pin takes the v1 path above.
 
+Whether a ref is a v1 or a v2 version is decided by `frame_record.resolve_frame` through
+`locate.resolve`: the v1 records first, then the `datasets.v2_version` row by key.
 `release_pin` of a frame ref whose version is a `datasets.v2_version` row ends the component's
 `hold` row (`keeping.release`) whatever the setting says, so `hold` rows placed while it was on are
-released after it is turned off. It asks the v2 store only once any v2 version exists
-(`dfo_apis.stores.database.v2_state.v2_state_exists`). Any other release takes the v1 path,
+released after it is turned off. Any other release takes the v1 path,
 and when the id map has the ref's `content_version` as `pinned_cv`, the pin migration's map
 from an old `cv_` to the version it kept, it also ends the component's `hold` row on that
 version.
@@ -45,14 +46,14 @@ from dfo_apis.datasets.admission.retention_admission import (
     copy_to_pinned,
     spend_keep_units,
 )
-from dfo_apis.datasets.serving.builds import keeping
+from dfo_apis.datasets.serving.builds import frame_record, keeping
 from dfo_apis.datasets.serving.builds.keeping import Holder, KeepingDeps
 from dfo_apis.presentation.frames import locate
 from dfo_apis.presentation.frames.admission import io_failure
 from dfo_apis.presentation.frames.refs import DERIVED_SPEC_PREFIX
 from dfo_apis.stores.artifacts.errors import ArtifactNotFoundError
 from dfo_apis.stores.artifacts.store import Tier
-from dfo_apis.stores.database import v2_state, v2_versions
+from dfo_apis.stores.database import v2_versions
 from dfo_apis.stores.dataset_records.snapshot import ArtifactNotFound, SnapshotRevoked
 from dfo_data_tools.assembler.core.ports import TRANSIENT_FRAME_REASONS, FrameRef, FrameUnavailable
 from dfo_data_tools.platform.wire.caller import Caller
@@ -231,11 +232,17 @@ def recipe_roots(deps, frame_ref: FrameRef) -> list[FrameRef]:
 
 
 def pin_frame(deps, frame_ref: FrameRef, *, component_id: str, caller: Caller | None) -> bool:
-    if (kept := _v2_keeping(deps, frame_ref)) is not None:
-        return _keep(kept, frame_ref, component_id=component_id, deps=deps, caller=caller)
     # The read and the write-time recheck honour revocations under the same ids.
     revoked_under = locate.revoked_ids(deps, frame_ref.spec_id)
-    _, canonical = locate.v1_location(deps, frame_ref, revoked_under=revoked_under)
+    if keeping.keeping_enabled():
+        now = deps.now()
+        found = locate.resolve(deps, frame_ref, revoked_under=revoked_under, now=now)
+        if isinstance(found, frame_record.V2Frame):
+            kept: KeepingDeps = deps.keeping
+            return _keep(kept, frame_ref, component_id=component_id, deps=deps, caller=caller)
+        canonical = locate.drawable_frame(found, now=now)
+    else:
+        _, canonical = locate.v1_location(deps, frame_ref, revoked_under=revoked_under)
     if canonical.tier != Tier.pinned.value:
         try:
             copy_to_pinned(
@@ -304,7 +311,12 @@ def release_pin(deps, *, frame_ref: FrameRef, component_id: str) -> None:
     old `cv_` the id map has as `pinned_cv` ends the component's `hold` row on the version
     it maps to as well as the v1 reference (`_release_migrated`).
     """
-    if (kept := _v2_version_deps(deps, frame_ref)) is not None:
+    now = deps.now()
+    found = locate.resolve(
+        deps, frame_ref, revoked_under=locate.revoked_ids(deps, frame_ref.spec_id), now=now
+    )
+    if isinstance(found, frame_record.V2Frame):
+        kept: KeepingDeps = deps.keeping
         try:
             keeping.release(
                 kept.store,
@@ -315,7 +327,7 @@ def release_pin(deps, *, frame_ref: FrameRef, component_id: str) -> None:
             raise _keeping_failure(frame_ref, exc) from None
         return
     _release_migrated(deps, frame_ref, component_id=component_id)
-    _, canonical = locate.v1_location(deps, frame_ref)
+    canonical = locate.drawable_frame(found, now=now)
     principal = f"{PRESENTATION_PRINCIPAL_PREFIX}{component_id}"
     deps.reference_writer.remove_reference(
         principal=principal,
@@ -330,49 +342,34 @@ def release_pin(deps, *, frame_ref: FrameRef, component_id: str) -> None:
 def _release_migrated(deps, frame_ref: FrameRef, *, component_id: str) -> None:
     """End the component's `hold` row on the version the id map has the ref's
     `content_version` mapped to as `pinned_cv`, the version `admin migrate-pins` kept for the
-    v1 pin. A ref with no such row, a store with no keeping deps, and a store with no v2
-    version change nothing. A store that cannot answer refuses `io`."""
+    v1 pin. A ref with no such row, and a store with no keeping deps, change nothing. A store
+    that cannot answer refuses `io` while a v2 setting is on
+    (`frame_record.v2_serving_enabled`), and with both off the release goes on as a v1 release,
+    with a warning, as it did before any pin was migrated."""
     kept: KeepingDeps | None = deps.keeping
     if kept is None:
         return
     try:
-        if not v2_state.v2_state_exists(kept.store):
-            return
         with kept.store.transaction() as tx:
             mapping = v2_versions.get_id_mapping(tx, frame_ref.content_version)
-        if mapping is None or mapping.kind != "pinned_cv":
-            return
+    except Exception as exc:
+        if frame_record.v2_serving_enabled():
+            raise _keeping_failure(frame_ref, exc) from None
+        logger.warning(
+            "reading the id map for %s at %s failed; releasing it as a v1 pin",
+            frame_ref.spec_id,
+            frame_ref.content_version,
+            exc_info=True,
+        )
+        return
+    if mapping is None or mapping.kind != "pinned_cv":
+        return
+    try:
         keeping.release(
             kept.store, version_id=mapping.new_id, holder=Holder(kind="component", id=component_id)
         )
     except Exception as exc:
         raise _keeping_failure(frame_ref, exc) from None
-
-
-def _v2_keeping(deps, frame_ref: FrameRef) -> KeepingDeps | None:
-    """The keeping deps when `DFO_V2_KEEPING` is on, the store has them, and
-    `datasets.v2_version` has the frame's version under its `spec_id`, else `None`. A store
-    that cannot answer refuses `io`."""
-    if not keeping.keeping_enabled():
-        return None
-    return _v2_version_deps(deps, frame_ref)
-
-
-def _v2_version_deps(deps, frame_ref: FrameRef) -> KeepingDeps | None:
-    """The keeping deps when the store has them, any v2 version exists
-    (`v2_state.v2_state_exists`), and `datasets.v2_version` has the frame's version under its
-    `spec_id`, whatever `DFO_V2_KEEPING` says, else `None`. A store that cannot answer refuses
-    `io`."""
-    kept: KeepingDeps | None = deps.keeping
-    if kept is None:
-        return None
-    try:
-        found = v2_state.v2_state_exists(kept.store) and keeping.is_v2_version(
-            kept.store, dataset_id=frame_ref.spec_id, version_id=frame_ref.content_version
-        )
-    except Exception as exc:
-        raise _keeping_failure(frame_ref, exc) from None
-    return kept if found else None
 
 
 def _keep(

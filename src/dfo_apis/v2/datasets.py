@@ -15,8 +15,9 @@
   (`201`) or the job (`202`), as `builds.request_version` decides. `format=` turns a `200` or
   `201` into a `303` to the data link. `Prefer: wait=N` waits up to N seconds (25 without it,
   at most 60). A failed job answers its problem. Before any of that past the dataset id and
-  the caller, it takes a token of the caller's per-minute `build` rate (`rates.CallerRates`) or
-  answers `429 rate_limited` with `Retry-After`.
+  the caller, it takes a token of the caller's per-minute `build` rate (`rates.CallerRates.meter`)
+  or answers `429 rate_limited` with `Retry-After`, and every response from there on has the
+  count's `X-RateLimit-*` headers.
 - Route 9, `GET /v2/datasets/{id}/versions`, lists versions newest first in the `short` class,
   an empty page for a dataset known only by its definition row:
   `since=` lists later ones, `version=` that one, paged by `page_size` and `page_token`. A
@@ -256,7 +257,7 @@ def datasets_router(
             )
         _check_dataset_id(runtime, dataset_id)
         caller = v2_caller(request, principals=runtime.principals, caller=runtime.settings.caller)
-        runtime.rates.admit(caller, RateClass.BUILD)
+        count = runtime.rates.meter(request, caller, RateClass.BUILD)
         # Read before the request, so a malformed wait starts no build.
         wait = prefer_wait(request, default=DEFAULT_WAIT_SECONDS)
         outcome = await request_version(
@@ -274,10 +275,10 @@ def datasets_router(
                 status_code=200,
                 file_format=format,
                 requested=None,
-                headers={},
+                headers=count.headers,
             )
         job = outcome.job
-        headers: dict[str, str] = {}
+        headers = count.headers
         if priority is None:
             with runtime.waits.holding(caller.key) as admitted:
                 if admitted:
@@ -442,7 +443,8 @@ def dataset_body(
     definition = stored_definition(tx, known)
     derived = definition is not None and ("inputs" in definition or "steps" in definition)
     body["kind"] = "derived" if derived else "base"
-    dataset = v2_versions.get_dataset(tx, known.id)
+    head = v2_versions.get_head(tx, known.id)
+    dataset = None if head is None else head.dataset
     latest = None
     if dataset is not None and dataset.latest_version is not None:
         latest = v2_versions.get_version(tx, dataset.latest_version)
@@ -453,12 +455,12 @@ def dataset_body(
         body["sentence"] = sentence
     if definition is not None:
         body["definition"] = definition
-    if dataset is None or latest is None:
+    if head is None or latest is None:
         body["latest_version"] = None
     else:
         stale = dataset_stale_reason(
             tx,
-            dataset,
+            head,
             serving=serving,
             now=v2_versions.database_now(tx),
         )

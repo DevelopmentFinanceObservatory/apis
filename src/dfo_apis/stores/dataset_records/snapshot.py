@@ -647,6 +647,11 @@ class LiveSnapshotReader:
         """The move facts rows a location includes."""
         return self._facts_stamp
 
+    @property
+    def store(self) -> DatasetStore:
+        """The dataset store this reader reads, which also holds `datasets.v2_version`."""
+        return self._store
+
     def with_facts_stamp(self, facts_stamp: str) -> LiveSnapshotReader:
         """This reader over the same store, reading the move facts rows of `facts_stamp`. A
         reader of `NO_FACTS` stays one."""

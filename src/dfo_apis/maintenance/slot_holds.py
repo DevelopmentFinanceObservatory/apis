@@ -105,11 +105,11 @@ def _stale_held(store: DatasetStore) -> list[str]:
     with store.transaction() as tx:
         now = v2_versions.database_now(tx)
         for dataset_id in held_datasets(tx):
-            dataset = v2_versions.get_dataset(tx, dataset_id)
-            if dataset is None or dataset.latest_version is None:
+            head = v2_versions.get_head(tx, dataset_id)
+            if head is None or head.dataset.latest_version is None:
                 continue
-            if dataset_stale_reason(tx, dataset, serving=None, now=now) is not None:
-                stale.append(dataset)
+            if dataset_stale_reason(tx, head, serving=None, now=now) is not None:
+                stale.append(head.dataset)
     stale.sort(key=lambda d: (d.head_read_at is not None, d.head_read_at, d.dataset_id))
     return [dataset.dataset_id for dataset in stale]
 

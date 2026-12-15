@@ -58,8 +58,8 @@ withdrawn `cv_`, and a `cv_` whose row records other files or no `kept_at`, whic
 (`dfo_apis.maintenance.pin_migration`).
 
 `DFO_V2_KEEPING` (`keeping_enabled`, default off) sends Presentation's v1 pin and share doors
-through `keep` for a v2 version (`dfo_apis.presentation.frames.pins`), read on each pin. Once any
-v2 version exists (`dfo_apis.stores.database.v2_state.v2_state_exists`), Presentation's frame
+through `keep` for a v2 version (`dfo_apis.presentation.frames.pins`), read on each pin. On a
+v1 miss (`dfo_apis.datasets.serving.builds.frame_record.resolve_frame`), Presentation's frame
 loads read a v2 version from its row and files (`dfo_apis.presentation.frames.locate`) and its
 releases of a v2 version go through `release`, with the setting on or off, so a v2 frame stays
 readable and its `hold` rows end after the setting is turned off.
@@ -159,6 +159,16 @@ class DatasetUnregistered(LookupError):
         self.dataset_id = dataset_id
 
 
+class VersionRebuilt(Exception):
+    """A build rewrote the version's build columns after the caller read the row it passed to
+    `keep` as `built`: its `build_token` is another. No `hold` row is placed and nothing is
+    copied, so the caller can check the rewritten row and keep again."""
+
+    def __init__(self, version_id: str) -> None:
+        super().__init__(f"version {version_id!r} was rebuilt since it was read")
+        self.version_id = version_id
+
+
 class VersionStoredOtherwise(Exception):
     """The `cv_` has a row recording other files, or no `kept_at`. `keep` keeps that row from
     its objects."""
@@ -242,9 +252,14 @@ def keep(
     version_id: str,
     holder: Holder,
     spend: Callable[[Transaction], Callable[[], None]] | None = None,
+    built: Version | None = None,
 ) -> Kept:
     """Keep `version_id` for `holder`, by the steps the module docstring states, and return
     once the keep is acknowledged.
+
+    `built` is the row the caller read and checked, when it checked one: the first
+    transaction locks the row through `v2_versions.lock_built` with its `build_token`, so a keep
+    whose row a build rewrote since places no `hold` row and copies nothing.
 
     `spend` pays for the keep in the first transaction, when that transaction inserts the
     holder's `hold` row on a version with no `kept_at`, and returns the function that gives the
@@ -255,13 +270,21 @@ def keep(
 
     Raises:
         VersionUnknown: No v2 version row has the id.
+        VersionRebuilt: `built` is given and a build rewrote the row since.
         VersionWithdrawn: The version is withdrawn or replaced, before or during the copy.
         VersionExpired: The version is past `expires_at`, or an object it names has gone.
         KeepUnfinished: A copy failed otherwise. The `hold` row stays for the `recover` task.
         Exception: Whatever `spend` raises, nothing kept, or a store failure of the keep.
     """
     with store.transaction() as tx:
-        version, withdrawal = v2_versions.lock_version(tx, version_id)
+        locked = (
+            v2_versions.lock_version(tx, version_id)
+            if built is None
+            else v2_versions.lock_built(tx, version_id, built.build_token)
+        )
+        if isinstance(locked, v2_versions.Moved):
+            raise VersionRebuilt(version_id)
+        version, withdrawal = locked
         if version is None:
             raise VersionUnknown(version_id)
         if withdrawal is not None:
@@ -479,6 +502,7 @@ __all__ = [
     "MappingConflict",
     "RecoveredKeeps",
     "VersionExpired",
+    "VersionRebuilt",
     "VersionStoredOtherwise",
     "VersionUnknown",
     "VersionWithdrawn",

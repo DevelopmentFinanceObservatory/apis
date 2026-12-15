@@ -68,9 +68,7 @@ from dfo_apis.stores.artifacts.errors import (
 )
 from dfo_apis.stores.artifacts.inventory import ArtifactLocation
 from dfo_apis.stores.artifacts.store import ArtifactSink, CopyBounds, StoredArtifact, Tier
-from dfo_apis.stores.database import v2_state
 from dfo_apis.stores.database.errors import DatasetStoreConnectionError
-from dfo_apis.stores.database.v2_state import V2StateLatch
 from dfo_apis.stores.dataset_records.snapshot import (
     ArtifactNotFound,
     FrameLineage,
@@ -6488,21 +6486,22 @@ class _UnavailableV2Store:
 
 
 @pytest.mark.parametrize("setting", ["true", None])
-def test_a_v1_pin_load_and_release_reach_no_v2_store_while_no_v2_state_exists(monkeypatch, setting):
+def test_a_v1_pin_and_load_reach_no_v2_store_and_a_release_refuses_on_its_failure_only_when_on(
+    monkeypatch, setting
+):
     if setting is None:
         monkeypatch.delenv("DFO_V2_KEEPING", raising=False)
     else:
         monkeypatch.setenv("DFO_V2_KEEPING", setting)
-    v2_store = _UnavailableV2Store()
-    v2_state.bind_latch(v2_store, V2StateLatch(lambda: False))
+    monkeypatch.delenv("DFO_V2_MOUNT_DATASETS", raising=False)
     snapshots, artifacts, frame_ref, digest = happy_path_fixture()
     reference_writer = FakeReferenceWriter()
     store = build_store(
         snapshots=snapshots,
         artifacts=artifacts,
         reference_writer=reference_writer,
-        # No call reaches the copies or buckets while no v2 version exists.
-        keeping=KeepingDeps(store=v2_store, copies=None, objects={}),
+        # A v1 hit reaches no copy or bucket, and the store fails every transaction.
+        keeping=KeepingDeps(store=_UnavailableV2Store(), copies=None, objects={}),
     )
 
     key = (
@@ -6516,8 +6515,14 @@ def test_a_v1_pin_load_and_release_reach_no_v2_store_while_no_v2_state_exists(mo
     assert store.pin(frame_ref=frame_ref, component_id="cmp_test") is True
     assert key in reference_writer.records
     assert store.load(frame_ref=frame_ref).frame
-    store.release_pin(frame_ref=frame_ref, component_id="cmp_test")
-    assert key not in reference_writer.records
+    if setting is None:
+        # With both settings off a v1 release reads the id map and goes on as v1 did.
+        store.release_pin(frame_ref=frame_ref, component_id="cmp_test")
+        assert key not in reference_writer.records
+    else:
+        with pytest.raises(FrameUnavailable) as raised:
+            store.release_pin(frame_ref=frame_ref, component_id="cmp_test")
+        assert raised.value.reason == "io"
 
 
 def posted_frame_fixture():
