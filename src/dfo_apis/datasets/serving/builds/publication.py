@@ -40,7 +40,9 @@
 7. When the observation moved the head: `checked_at` now, the stale mark cleared when it was
    set at or before the build's `read_at`, then a new stale mark when a source the build knew
    by the release has another revision in the release the service now serves
-   (`release_revision`).
+   (`release_revision`). A derived version, one with inputs, takes no such mark: its head is
+   judged by its recorded inputs (`staleness.dataset_stale_reason`), so `Published.stale`
+   says whether an input moved or went stale while it built.
 8. The file jobs, when this publication wrote the version row or refreshed it: one `pending`
    row per prepared file, xlsx and bundle (`jobs.insert_file_jobs`), which the caller
    dispatches after the commit (`Published.file_jobs`). Route 8 lists those files as
@@ -208,7 +210,9 @@ def publish_version(
         if observed:
             v2_versions.set_checked(tx, built.dataset_id)
             v2_versions.clear_stale(tx, dataset_id=built.dataset_id, read_at=built.read_at)
-            if _release_moved(built.sources, release_revision):
+            # A derived head is judged by its recorded inputs (`staleness`), which `stale`
+            # below compares.
+            if not built.inputs and _release_moved(built.sources, release_revision):
                 v2_versions.mark_stale(tx, built.dataset_id)
         dataset = v2_versions.get_dataset(tx, built.dataset_id)
         # The dataset row was inserted above when there was none.

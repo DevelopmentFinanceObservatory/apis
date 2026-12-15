@@ -23,11 +23,12 @@ The head observation decides, and the version row's own reads do not: a build un
 release that finds the same rows keeps the row as it was and moves only the observation
 (`v2_versions.observe_head`).
 
-A derived dataset's head is also stale when an input its definition names by dataset id, which
-follows that dataset's latest version, has moved on or is stale itself: the input dataset's
-latest version is not the `cv_` the head recorded for it, or its head is stale by these rules,
-its own inputs included (`dataset_stale_reason`). An input fixed to a version never makes the
-head stale.
+A derived dataset's head, one that recorded input versions, is judged by its recorded inputs in
+place of rules 3 and 4, since its rows depend on those versions alone (`dataset_stale_reason`).
+It is stale when it is marked or unobserved, or when an input its definition names by dataset
+id, which follows that dataset's latest version, has moved on or is stale itself: the input
+dataset's latest version is not the `cv_` the head recorded for it, or its head is stale by
+these rules, its own inputs included. An input fixed to a version never makes the head stale.
 """
 
 from __future__ import annotations
@@ -98,20 +99,24 @@ def dataset_stale_reason(
     now: datetime,
 ) -> StaleReason | None:
     """Why the head of `dataset` is stale, or `None` while it is fresh: `stale_reason` over the
-    sources its head version recorded, then, for a derived head, `INPUT` when an input its
-    definition names by dataset id has another latest version than the head recorded, or a
-    stale head, as the module docstring describes. Reads inside `tx`."""
+    sources its head version recorded, or for a derived head its mark, its observation, then
+    `INPUT` when an input its definition names by dataset id has another latest version than
+    the head recorded, or a stale head, as the module docstring describes. Reads inside
+    `tx`."""
     head = (
         None
         if dataset.latest_version is None
         else v2_versions.get_version(tx, dataset.latest_version)
     )
-    sources = [] if head is None else v2_versions.version_sources(tx, head.version_id)
-    reason = stale_reason(
-        dataset, sources, serving_release_read_at=serving_release_read_at, now=now
-    )
-    if reason is not None or head is None or not head.inputs:
-        return reason
+    if head is None or not head.inputs:
+        sources = [] if head is None else v2_versions.version_sources(tx, head.version_id)
+        return stale_reason(
+            dataset, sources, serving_release_read_at=serving_release_read_at, now=now
+        )
+    if dataset.stale_at is not None:
+        return StaleReason.MARKED
+    if dataset.head_release_read_at is None or dataset.head_read_at is None:
+        return StaleReason.UNOBSERVED
     for name, dataset_id in _followed_inputs(tx, dataset.dataset_id).items():
         current = v2_versions.get_dataset(tx, dataset_id)
         if current is None or current.latest_version != head.inputs.get(name):

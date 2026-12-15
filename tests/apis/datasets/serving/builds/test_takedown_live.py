@@ -320,15 +320,15 @@ def test_a_derived_publication_holding_the_input_lock_first_ends_withdrawn(
     derived_dataset = register_definition(deps, window={"kind": "latest"})
     _publish(store, jobs, buckets, base_dataset, _BASE)
     locked, release = threading.Event(), threading.Event()
-    moved = publication._release_moved
+    insert = publication.insert_file_jobs
 
-    def paused(sources, release_revision):
+    def paused(tx, **kwargs):
         # Inside the publication transaction, after the input lock and the version row.
         locked.set()
         assert release.wait(10)
-        return moved(sources, release_revision)
+        return insert(tx, **kwargs)
 
-    monkeypatch.setattr(publication, "_release_moved", paused)
+    monkeypatch.setattr(publication, "insert_file_jobs", paused)
     derived_file = f"{_DERIVED}/job.1/data.csv"
     with buckets[Tier.working].create(derived_file, content_type="text/csv") as sink:
         sink.write(b"x")

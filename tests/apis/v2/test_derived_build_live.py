@@ -3,18 +3,24 @@ job, the request the steps make, the derived version id and its publication."""
 
 from __future__ import annotations
 
+import dataclasses
 import os
 import time
 from collections.abc import Iterator
+from datetime import timedelta
 
 import pytest
 from fastapi.testclient import TestClient
 
+from dfo_apis.datasets.serving.builds.build import release_read_time
 from dfo_apis.datasets.serving.builds.version_id import derived_version_id
 from dfo_apis.stores.database.pool import ConnectionPool
 from dfo_apis.stores.database.store import LiveDatasetStore
 from dfo_apis.v2.mount import RouteGroup, build_v2_app
+from dfo_data_tools.indexes.binding.release import bound_release, current_release
 from dfo_data_tools.indexes.series_coverage.coverage_types import Estimate
+from dfo_data_tools.materialise.run import dependencies
+from tests.apis.datasets.serving.builds._support import build_deps
 from tests.apis.stores.database.live_database import (
     SERVER_DSN,
     connect_live,
@@ -30,6 +36,7 @@ from tests.apis.v2.test_versions_live import (
     _sql,
     _store_definition,
 )
+from tests.data_tools.release.support import release_with
 
 pytestmark = [
     pytest.mark.live,
@@ -139,8 +146,34 @@ def _stale(rig, dataset_id: str) -> bool:
     return response.json()["latest_version"]["stale"]
 
 
+def _known_by_release(monkeypatch: pytest.MonkeyPatch) -> None:
+    """The build knows its one source by the bound release's import, as for a DFO source."""
+    monkeypatch.setattr(
+        dependencies,
+        "run_imported_data",
+        lambda *, stat_vars, provenances: current_release().imported_data,
+    )
+
+
+def _later_release():
+    later = release_read_time(current_release()) + timedelta(days=1)
+    return release_with(read_timestamp=later.isoformat())
+
+
+def _with_years(rig, years: tuple[int, ...]) -> None:
+    """Serve the rig's source with `years` of rows from now on."""
+    deps = build_deps(rig.store, years=years)
+    rig.runtime = dataclasses.replace(rig.runtime, definition_deps=lambda: deps)
+    rig.deps = deps
+    app = build_v2_app([RouteGroup.DATASETS, RouteGroup.JOBS], datasets=rig.runtime)
+    rig.client = TestClient(app, follow_redirects=False)
+
+
 @pytest.mark.parametrize("levels", [1, 2], ids=["derived", "derived-of-derived"])
-def test_a_head_following_a_moved_input_is_stale_and_one_fixed_to_it_is_fresh(rig, levels):
+def test_an_input_refreshed_under_a_new_release_stales_its_follower_and_not_a_fixed_derive(
+    rig, monkeypatch: pytest.MonkeyPatch, levels
+):
+    _known_by_release(monkeypatch)
     base = _base(rig)
     assert _build(rig, base).status_code == 201
     first = _latest(rig, base)
@@ -154,16 +187,22 @@ def test_a_head_following_a_moved_input_is_stale_and_one_fixed_to_it_is_fresh(ri
     for dataset_id in (following, fixed):
         assert _build(rig, dataset_id).status_code == 201
     assert (_stale(rig, following), _stale(rig, fixed)) == (False, False)
-    # The input moves to another latest version.
-    _sql("UPDATE datasets.v2_dataset SET latest_version = NULL WHERE dataset_id = %s", base)
+    # A new release serves the source with another year of rows, and the input rebuilds.
+    _with_years(rig, (2015, 2016, 2017))
+    with bound_release(_later_release()):
+        assert _stale(rig, base) is True
+        assert _build(rig, base).status_code == 201
+        second = _latest(rig, base)
 
-    stale = (_stale(rig, following), _stale(rig, fixed))
-    builds = (_build(rig, following).status_code, _build(rig, fixed).status_code)
+        stale = (_stale(rig, following), _stale(rig, fixed))
+        builds = (_build(rig, following), _build(rig, fixed))
 
-    assert stale == (True, False)
-    assert builds[0] != 200 and builds[1] == 200
-    assert _latest(rig, base) == first
-    assert _stale(rig, following) is False
+        assert second != first
+        assert stale == (True, False)
+        assert builds[0].status_code == 201, builds[0].text
+        assert builds[1].status_code == 200, builds[1].text
+        assert _stale(rig, following) is False
+        assert _stale(rig, fixed) is False
 
 
 def test_a_stale_input_makes_its_follower_stale_until_route_8_builds_it(rig):
