@@ -170,7 +170,10 @@ def run_recover(
             versions=sorted({entry.split(":", 1)[1].split("/", 1)[0] for entry in late.found}),
             objects=late.found,
             failed_listings=late.failed,
-            action="rerun `admin takedown` for each version with its stored --replaced-by",
+            action=(
+                "rerun `admin takedown` for each version with its stored --replaced-by; a "
+                "version whose row is gone has only its objects deleted"
+            ),
         )
     return recovered.failed + jobs.undispatched + len(late.found) + len(late.failed)
 
