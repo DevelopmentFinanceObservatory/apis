@@ -252,6 +252,7 @@ def test_a_build_of_the_same_rows_keeps_the_unexpired_version(store, jobs, objec
     after = _dataset(store, dataset)
     assert after.latest_version == first.result_version
     assert checked is not None and after.checked_at is not None and after.checked_at > checked
+    assert after.checked_at == after.head_read_at
     assert _sql("SELECT count(*) FROM datasets.v2_version") == [(1,)]
     # The second attempt's files are orphans the bucket rule removes.
     assert len(objects.names()) == 4
@@ -513,6 +514,31 @@ def test_an_older_read_publishes_without_moving_the_latest_version(store, jobs):
     assert isinstance(newer, Published) and isinstance(older, Published)
     assert (newer.latest, older.latest, older.inserted) == (True, False, True)
     assert _dataset(store, dataset).latest_version == "cv_" + "a" * 32
+
+
+def test_checked_at_is_the_head_observations_read_time(store, jobs):
+    dataset = register_definition(build_deps(store))
+    first_read = datetime.now(UTC) - timedelta(hours=2)
+    later_read = first_read + timedelta(hours=1)
+
+    publish_version(
+        store,
+        job=_claimed(jobs, dataset),
+        built=_built(dataset, read_at=first_read),
+        release_revision=None,
+    )
+    after_first = _dataset(store, dataset)
+    # The same cv_, built later under a new release.
+    publish_version(
+        store,
+        job=_claimed(jobs, dataset),
+        built=_built(dataset, read_at=later_read, release_read_at=later_read, release="e" * 64),
+        release_revision=None,
+    )
+    after_second = _dataset(store, dataset)
+
+    assert after_first.checked_at == after_first.head_read_at == first_read
+    assert after_second.checked_at == after_second.head_read_at == later_read
 
 
 _A = "cv_" + "a" * 32
