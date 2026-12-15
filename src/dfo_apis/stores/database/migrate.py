@@ -207,6 +207,11 @@ _ROLLBACK_SAFE = {
         precondition="SELECT id FROM datasets.operation "
         "WHERE kind = 'pass' AND state IN ('pending', 'running')",
     ),
+    # Two `operation` columns the prior image never names. Its cap counts a deferred claim as an
+    # attempt, as it did before the columns existed.
+    (_BOOKKEEPING_TABLE, "1009_v2_job_waits.sql"): RollbackApproval(
+        "a78b6c5e84744ea1b8008d460c8ff43aba4b364d6e90d140972bf01035019fc9"
+    ),
 }
 
 
