@@ -10,11 +10,12 @@
    named version must have a row of this dataset, else `404 dataset_unknown`, and a withdrawn
    or replaced one answers its `410`.
 2. Without `rebuild`, the dataset's latest version is served at once (`Served`) while the
-   dataset is not stale and the version has not expired. A withdrawn or replaced latest version
-   answers its `410` while the dataset is not stale, expired or not. A stale dataset builds:
-   a takedown marks stale every dataset whose latest version it withdraws, and a build of the
-   same bytes is refused, clears the mark and answers that `410`
-   (`builds.publication.publish_version`), so each stale mark costs one build.
+   dataset has no stale mark, its head is fresh (`head_is_fresh`) and the version has not
+   expired. The check writes nothing. A withdrawn or replaced latest version answers its `410`
+   while the dataset has no stale mark and its head is fresh, expired or not. Otherwise the
+   dataset builds: a takedown marks stale every dataset whose latest version it withdraws, and
+   a build of the same bytes is refused, observes the head, clears the mark and answers that
+   `410` (`builds.publication.publish_version`), so each stale mark costs one build.
 3. The estimate (`admission.sync_estimate`) of the dataset's definition, read under the
    request scope's release and catalogue as the build reads it (`v2_jobs.resolve_build_requests`).
    A version 2 definition the build core cannot read answers `422 requested_option_unavailable`
@@ -47,7 +48,9 @@ import contextvars
 import json
 import logging
 import threading
+from collections.abc import Sequence
 from dataclasses import dataclass
+from datetime import datetime, timedelta
 from typing import Literal
 
 from dfo_spec_kit.identity import IdentityError
@@ -74,7 +77,7 @@ from dfo_apis.datasets.serving.operations.store import OperationBacklogFull
 from dfo_apis.search.models.terms.vocab import SCHEMA_VERSION
 from dfo_apis.stores.database import definition_rows, v2_versions
 from dfo_apis.stores.database.errors import PoolTimeoutError
-from dfo_apis.stores.database.v2_versions import Version
+from dfo_apis.stores.database.v2_versions import Observation, Version, VersionSource
 from dfo_apis.stores.specs.errors import (
     IdentityCollision,
     IdentityQuarantined,
@@ -90,6 +93,7 @@ from dfo_apis.v2.known import KnownDataset, dataset_unknown, registered_dataset
 from dfo_apis.v2.problems import ProblemError
 from dfo_apis.v2.runtime import DatasetsRuntime
 from dfo_apis.v2.versions import version_problem, withdrawal_problem
+from dfo_data_tools.indexes.binding.release import current_release
 from dfo_data_tools.indexes.series_coverage.coverage_types import Estimate
 from dfo_data_tools.platform.wire.codes import bound_registry_endpoint
 
@@ -100,6 +104,11 @@ CEILING_REQUESTS = 800
 ANONYMOUS_ROWS = 100_000
 ANONYMOUS_REQUESTS = 40
 CAPACITY_RETRY_AFTER_SECONDS = 3
+# How long a head stays fresh after its build began reading, by how the version knew a
+# source's revision: a DFO source, known by the release, for edits made without an import,
+# and a base Data Commons or UN System source, known by its refresh date or its age.
+DFO_FRESHNESS = timedelta(days=7)
+BASE_FRESHNESS = timedelta(hours=24)
 
 type Priority = Literal["foreground", "background"]
 
@@ -401,6 +410,26 @@ def _stored_state(
         latest = v2_versions.get_version(tx, dataset.latest_version)
         if latest is None:
             return None
+        observation = (
+            None
+            if dataset.head_release_read_at is None or dataset.head_read_at is None
+            else Observation(
+                release_read_at=dataset.head_release_read_at, read_at=dataset.head_read_at
+            )
+        )
+        sources = v2_versions.version_sources(tx, latest.version_id)
+        serving_revision = (
+            _serving_revision(runtime)
+            if any(source.known_by == "release" for source in sources)
+            else None
+        )
+        if not head_is_fresh(
+            observation,
+            sources,
+            serving_revision=serving_revision,
+            now=v2_versions.database_now(tx),
+        ):
+            return None
         problem = version_problem(
             tx, dataset_id=dataset_id, version_id=latest.version_id, version=latest
         )
@@ -409,6 +438,40 @@ def _stored_state(
         if problem.code == "version_expired":
             return None
         raise problem
+
+
+def head_is_fresh(
+    observation: Observation | None,
+    sources: Sequence[VersionSource],
+    *,
+    serving_revision: str | None,
+    now: datetime,
+) -> bool:
+    """Whether the dataset's head, established by `observation`, may be served without a
+    build. Every source the head version read must be fresh: one known by the release while
+    its revision is the serving release's (`serving_revision`, `None` when that release
+    names none) and within `DFO_FRESHNESS` of the head's read, one known by its refresh date
+    or its age within `BASE_FRESHNESS`. A head with no observation is never fresh, and one
+    that recorded no source is fresh for `BASE_FRESHNESS`."""
+    if observation is None:
+        return False
+    window = BASE_FRESHNESS if not sources else DFO_FRESHNESS
+    for source in sources:
+        if source.known_by == "release":
+            if serving_revision is not None and source.revision != serving_revision:
+                return False
+        else:
+            window = BASE_FRESHNESS
+    return now < observation.read_at + window
+
+
+def _serving_revision(runtime: DatasetsRuntime) -> str | None:
+    """The imported-data digest of the release this instance serves, the revision a source
+    known by the release carries, as publication reads it (`builds.build.build_and_publish`)."""
+    with runtime.request_scope():
+        release = current_release()
+        served = release.service.snapshot() if release.service is not None else release
+        return served.imported_data
 
 
 async def request_version(

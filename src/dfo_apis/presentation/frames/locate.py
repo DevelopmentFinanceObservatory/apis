@@ -3,14 +3,15 @@
 A v1 ref resolves through the version record and the artefact locations linked to it
 (`read_servable_version`), and its bytes are read by digest.
 
-With `DFO_V2_KEEPING` on (`keeping.keeping_enabled`) and the store's keeping deps set, a ref
-whose version is a row of `datasets.v2_version` for its `spec_id` resolves from that row: its
-`manifest` gives the version's facts as v1's version record stores them
+With the store's keeping deps set and v2 state in the dataset store
+(`dfo_apis.stores.database.v2_state.v2_state_exists`), a ref whose version is a row of
+`datasets.v2_version` for its `spec_id` resolves from that row, whatever `DFO_V2_KEEPING` says:
+its `manifest` gives the version's facts as v1's version record stores them
 (`snapshot.manifest_facts_from_document`), and its canonical Parquet, read by object name from
 the bucket `keeping.file_location` gives, is its stored frame (`NamedFileLocation`). A
 `withdrawal` row refuses `revoked`, and a version past its `expires_at`, or whose Parquet has
-gone, refuses `expired`. With the setting off, or for any other version, every ref takes the v1
-path.
+gone, refuses `expired`. Before any v2 version exists, or for any other version, every ref takes
+the v1 path (`v1_location`), and before any v2 version exists no other v2 query is made.
 """
 
 from __future__ import annotations
@@ -30,7 +31,7 @@ from dfo_apis.presentation.frames.admission import io_failure
 from dfo_apis.stores.artifacts.errors import ArtifactIntegrityError, ArtifactNotFoundError
 from dfo_apis.stores.artifacts.named import ObjectMissing
 from dfo_apis.stores.artifacts.store import Tier
-from dfo_apis.stores.database import v2_versions
+from dfo_apis.stores.database import v2_state, v2_versions
 from dfo_apis.stores.database.store import DatasetStore
 from dfo_apis.stores.dataset_records.snapshot import (
     ServableVersion,
@@ -51,6 +52,7 @@ __all__ = [
     "drawable_frame",
     "fetch_bytes",
     "revoked_ids",
+    "v1_location",
 ]
 
 # The definition schema version a v2 version's `StoredVersion` states. No frame read reads it.
@@ -129,11 +131,18 @@ def revoked_ids(deps, spec_id: str) -> tuple[str, ...]:
 
 
 def _v2_keeping(deps) -> KeepingDeps | None:
-    """The store's keeping deps while `DFO_V2_KEEPING` is on, else `None`."""
+    """The store's keeping deps once any v2 version exists (`v2_state.v2_state_exists`), else
+    `None`. A store that cannot answer refuses `io`."""
     kept: KeepingDeps | None = deps.keeping
-    if kept is None or not keeping.keeping_enabled():
+    if kept is None:
         return None
-    return kept
+    try:
+        exists = v2_state.v2_state_exists(kept.store)
+    except Exception as exc:
+        raise FrameUnavailable(
+            reason="io", detail=f"reading whether v2 state exists raised {type(exc).__name__}"
+        ) from None
+    return kept if exists else None
 
 
 def canonical_location(
@@ -145,7 +154,7 @@ def canonical_location(
     Revocation of the requested or base version yields `revoked`, under the ref's id and,
     for a ref naming a posted id, its served id too (`revoked_ids`, read here unless the
     caller passes `revoked_under`). The stored frame is the version's `drawable_frame`.
-    A v2 version under `DFO_V2_KEEPING` resolves from its row instead (`v2_location`).
+    A v2 version resolves from its row instead (`v2_location`), once any v2 version exists.
     """
     if (kept := _v2_keeping(deps)) is not None and (
         found := v2_version(kept.store, frame_ref)
@@ -157,6 +166,15 @@ def canonical_location(
             withdrawal=found[1],
             now=deps.now(),
         )
+    return v1_location(deps, frame_ref, revoked_under=revoked_under)
+
+
+def v1_location(
+    deps, frame_ref: FrameRef, *, revoked_under: Sequence[str] | None = None
+) -> tuple[ServableVersion, StoredArtifactLocation]:
+    """`canonical_location` on the v1 records alone, with no v2 query: the path of a pin
+    that keeps no v2 version, as every pin while `DFO_V2_KEEPING` is off, and of a release of
+    a ref no v2 version row names."""
     now = deps.now()
     try:
         stored = read_servable_version(
