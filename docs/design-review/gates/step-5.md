@@ -42,6 +42,7 @@ Step 5 is built in `apis`, the SDK, `ai` and the website. The `apis` pull reques
 - Every Gemini call on a v2 request sends its output limit and reserves it in full, so no call costs more than its reservation. The engine model's limit is 16,384 tokens, eight times the largest finished output in the recorded bank. A decision call reserves its price, and a Jev chunk settles every attempt it sent.
 - Route 4 with no Datasets runtime answers `503 service_unavailable` before any work. A failed definition-row write answers `503 upstream_unavailable`.
 - Adding a member to a role the base leaves unbound or open changes nothing.
+- Words that name a group's members, such as "the 7 Group of Seven members", make a token holding the group's published total, else the group, else no node, and each member gets a token of its own.
 - Consumers hold no exceptions of their own. Each consumer's `equality.json` records every difference with the approved-list entry behind it, and the generator writes nothing when a difference has no entry.
 
 ### Check results
@@ -70,6 +71,6 @@ These run with the gate on the v2 environment:
 - Register homes that state the value loosely: the resubmit entries' members, `Resolution.diagnostics`, `ResolvedSpec.trace`, `Spec.resolved`, `NoData.unbound_qualifiers`, `ScopeChoices.dropped_entries` and `EntityGroup.total`.
 - The approved entry `parse_entity_group_has_no_home` has no check that bounds it.
 - `ai`'s digest held to its `equality.json` exactly fails on rows the register cannot yet judge for it: the digest model keys assumptions and departures the digest does not print, `ParsedSource.polarity` and `ScopeChoices.dropped_entries` have no v1 path, `MissingYear` reads the stream event, `ResolvedEntity` reads only a definite part, and `Coverage.window` reads as not evidenced where v1 states no window.
-- Two likely projection defects show there: a source the question asks for without excluding it has no token on 26 recorded `ai` answers, and on one Group of Seven answer the group's heading token carries Canada's node.
+- A source the question asks for without excluding it has no token on 26 recorded `ai` answers, since a source token names the served facet's provenance. Whether an asked source needs a token of its own is a contract question.
 - The website renders an excluded source's and an unresolved unit's token text in the part sentence without a label.
 - The website has no share or download panel and no permalink on v2, and holds no Studio turn. `ai`'s scoped `get_data` answers `definition_not_held`, and its v2 search drops the conversation context.
