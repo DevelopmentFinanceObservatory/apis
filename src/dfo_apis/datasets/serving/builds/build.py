@@ -33,8 +33,8 @@ The version records the release id and the instant the release read the graph
 (`release_read_time`), which with `read_at` is the build's observation for the dataset's head,
 each source it read with its revision and how the revision was known (`VersionSource`), the
 window its definition resolved from the clock and the periods a `latest` read elected. A
-source is known by the release when every source the build read is DFO's, which the dependency
-fingerprint states with the release's imported-data digest (`Dependencies.imported_data`). Its
+source is known by the release when the origin catalogue lists every member provenance of its
+dataset as DFO's (`dfo_source`), whatever else the build read. Its
 revision is the one the release gives it (`Release.source_revision`): the revision of the
 provenances it reads where the release records one per provenance, the imported-data digest
 where it does not. Otherwise a source with a refresh date is known by it, and one without by
@@ -108,8 +108,10 @@ from dfo_apis.stores.database.store import DatasetStore
 from dfo_apis.stores.database.v2_versions import FileFormat, RecordedFile, VersionSource
 from dfo_apis.stores.dataset_records.snapshot import manifest_facts_document
 from dfo_apis.stores.specs.reader import StoredDefinition
+from dfo_data_tools.indexes.binding.catalogue import CatalogueNotBound, current_catalogue
 from dfo_data_tools.indexes.binding.release import current_release
 from dfo_data_tools.indexes.code_index.model.types import PartyRow
+from dfo_data_tools.indexes.origin_catalogue.tables.origins import DFO
 from dfo_data_tools.materialise.facets.candidates import bound_variable_breadth
 from dfo_data_tools.materialise.frames.content_version import mint_version_from_digest
 from dfo_data_tools.materialise.frames.statistics import (
@@ -537,18 +539,35 @@ def release_read_time(release: Release) -> datetime:
 def version_sources(dependencies: Dependencies, *, release: Release) -> tuple[VersionSource, ...]:
     """Each source and rate-table source the build read, with its revision and how the
     revision was known, sorted by source. A source is known by `release`, the release the
-    build read under, when the fingerprint is keyed on its import
+    build read under, when it is DFO's (`dfo_source`) or the whole run is keyed on the import
     (`Dependencies.imported_data`), and its revision is the one `release` gives it
-    (`Release.source_revision`)."""
+    (`Release.source_revision`). A DFO source keeps that classification when the run also read
+    a base or UN source, or ranked one as an alternative, which leaves the run unkeyed."""
     tokens = dict(dependencies.sources) | dict(dependencies.conversion_sources)
     keyed = dependencies.imported_data is not None
     return tuple(
         VersionSource(source=source, revision=release.source_revision(source), known_by="release")
-        if keyed
+        if keyed or dfo_source(source, release=release)
         else VersionSource(source=source, revision=token, known_by="refresh_date")
         if token is not None
         else VersionSource(source=source, revision="", known_by="age")
         for source, token in sorted(tokens.items())
+    )
+
+
+def dfo_source(source: str, *, release: Release) -> bool:
+    """Whether the bound origin catalogue lists every member provenance of `source`'s dataset
+    in `release`'s code index as DFO's, so an import into the graph moves its rows. `False`
+    with no catalogue bound, and for a source with a member the catalogue does not list."""
+    try:
+        catalogue = current_catalogue()
+    except CatalogueNotBound:
+        return False
+    index = release.views.code_index
+    members = index.provenances_of(index.dataset_of(source))
+    return bool(members) and all(
+        (row := catalogue.provenance(member)) is not None and row.data_commons == DFO
+        for member in members
     )
 
 
@@ -565,6 +584,7 @@ __all__ = [
     "BuildServices",
     "JobProgress",
     "build_and_publish",
+    "dfo_source",
     "leave_party_totals_out",
     "memory_fraction",
     "under_recorded_periods",
