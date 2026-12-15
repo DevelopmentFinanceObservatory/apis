@@ -13,10 +13,12 @@ import pytest
 
 from dfo_apis.maintenance import upkeep
 from dfo_apis.maintenance.cli import main
+from dfo_apis.search.models.terms.vocab import SCHEMA_VERSION
 from dfo_apis.stores.database import v2_versions as v2
 from dfo_apis.stores.database.pool import ConnectionPool
 from dfo_apis.stores.database.store import LiveDatasetStore
 from dfo_apis.stores.specs import runtime as identity_runtime
+from dfo_apis.stores.specs.registry import V2Stored, store_v2_definition
 from dfo_apis.stores.specs.v2 import prepare_definition
 from tests.apis.stores.database.live_database import (
     SERVER_DSN,
@@ -26,6 +28,7 @@ from tests.apis.stores.database.live_database import (
 )
 from tests.apis.v2.test_versions_live import (
     _CONTRACT,
+    _V2_DEFINITION,
     _enable_v2_identity,
     _imported,
     _rig,
@@ -38,6 +41,7 @@ _AMBIGUOUS = "spec_" + "c" * 32
 _NEW = "spec_" + "d" * 32
 _OTHER_NEW = "spec_" + "e" * 32
 _RELEASE = "f" * 64
+_OPS = "ops_" + "1" * 32
 
 
 def _live[F: Callable[..., object]](test: F) -> F:
@@ -238,3 +242,39 @@ def test_a_source_the_registry_lacks_is_refused(
 
     assert (outcome.source_missing, outcome.loaded) == (1, 0)
     assert _mappings() == []
+
+
+@_live
+@pytest.mark.parametrize("registered", [True, False], ids=["target-registered", "target-missing"])
+def test_an_ops_id_maps_with_kind_ops_once_its_target_is_registered(
+    store,
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    request: pytest.FixtureRequest,
+    registered: bool,
+):
+    rig = _rig(store, tmp_path)
+    _enable_v2_identity(monkeypatch, request)
+    dataset_id, canonical = prepare_definition(
+        _V2_DEFINITION, rules=identity_runtime.enabled_rules()
+    )
+    if registered:
+        with store.transaction() as tx:
+            stored = store_v2_definition(
+                tx, dataset_id=dataset_id, canonical=canonical, schema_version=SCHEMA_VERSION
+            )
+        assert stored is V2Stored.NEW
+    rehearsal = upkeep.read_rehearsal(*_rehearsal(tmp_path, source=_OPS, target=dataset_id))
+
+    outcome = upkeep.load_id_map(store, rehearsal)
+
+    if not registered:
+        assert (outcome.source_missing, outcome.loaded) == (1, 0)
+        assert _mappings() == []
+        return
+    assert (outcome.loaded, outcome.targets_registered, outcome.source_missing) == (1, 0, 0)
+    assert _mappings() == [(_OPS, dataset_id, "ops", "bytes_equal")]
+    moved = rig.client.get(f"/v2/datasets/{_OPS}")
+    assert moved.status_code == 308, moved.text
+    assert moved.headers["location"] == f"/v2/datasets/{dataset_id}"
+    assert rig.client.get(moved.headers["location"]).status_code == 200

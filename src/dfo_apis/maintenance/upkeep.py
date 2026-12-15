@@ -21,7 +21,11 @@ from dfo_apis.datasets.runtime.config import (
     DatasetsConfigError,
 )
 from dfo_apis.datasets.serving.builds.keeping import recover_keeps
-from dfo_apis.datasets.serving.builds.takedown import TakedownRefused, take_down
+from dfo_apis.datasets.serving.builds.takedown import (
+    TakedownRefused,
+    reconcile_withdrawn,
+    take_down,
+)
 from dfo_apis.datasets.serving.operations.dispatch import recover_jobs
 from dfo_apis.datasets.serving.operations.jobs import LiveJobStore
 from dfo_apis.datasets.serving.operations.move_facts_sweep import FILE_READ_RETENTION
@@ -58,7 +62,7 @@ from dfo_apis.stores.dataset_records.snapshot import WORKING_TIER_RETENTION
 from dfo_apis.stores.dataset_records.warning_formats import rewrite_old_formats
 from dfo_apis.stores.specs.errors import IdentityCollision, IdentityQuarantined
 from dfo_apis.stores.specs.reader import read_stored_definitions
-from dfo_apis.stores.specs.registry import LiveSpecRegistry, store_v2_definition
+from dfo_apis.stores.specs.registry import LiveSpecRegistry, V2Stored, store_v2_definition
 from dfo_apis.stores.specs.runtime import enabled_rules, mint_version
 from dfo_apis.stores.specs.v2 import Taxonomy, prepare_definition
 from dfo_data_tools.platform.memo import normalise_query
@@ -147,10 +151,17 @@ def run_recover(
     job_store: LiveJobStore | None = None,
 ) -> int:
     """Finish the keeps of v2 versions whose `hold` rows have waited `KEEP_RETRY_AFTER` with no
-    `kept_at` (`keeping.recover_keeps`), then recover the v2 jobs whose lease lapsed or whose
-    dispatch was lost (`dispatch.recover_jobs`), emit both counts on one line and return how
-    many keeps failed again plus how many jobs were left undispatched. v1 operations are left
-    to the reads that poll them and to `age-operations`."""
+    `kept_at` (`keeping.recover_keeps`), then restart the failed file jobs that may run again,
+    insert the file jobs a live version lacks, and recover the v2 jobs whose lease lapsed or
+    whose dispatch was lost (`dispatch.recover_jobs`), emit both counts on one line, then check both
+    buckets for objects under a withdrawn version (`takedown.reconcile_withdrawn` in check
+    mode). Return how many keeps failed again, plus how many jobs were left undispatched, plus
+    how many objects and failed listings the check found. v1 operations are left to the reads
+    that poll them and to `age-operations`.
+
+    The maintenance identity can list both buckets and delete in neither, so the check deletes
+    nothing: it writes one `datasets_withdrawn_objects_found` `ERROR` line naming each object
+    and its version, and a rerun of `admin takedown` for each version deletes them."""
     assert isinstance(artifact_store, LiveArtifactStore)
     recovered = recover_keeps(
         store, artifact_store.named_copies(source=Tier.working, target=Tier.pinned)
@@ -167,8 +178,22 @@ def run_recover(
         dispatched_jobs=jobs.dispatched,
         failed_jobs=jobs.failed,
         undispatched_jobs=jobs.undispatched,
+        retried_file_jobs=jobs.retried,
+        inserted_file_jobs=jobs.inserted,
     )
-    return recovered.failed + jobs.undispatched
+    late = reconcile_withdrawn(
+        store, {tier: artifact_store.named_objects(tier) for tier in Tier}, delete=False
+    )
+    if late.found or late.failed:
+        emit(
+            "datasets_withdrawn_objects_found",
+            severity="ERROR",
+            versions=sorted({entry.split(":", 1)[1].split("/", 1)[0] for entry in late.found}),
+            objects=late.found,
+            failed_listings=late.failed,
+            action="rerun `admin takedown` for each version with its stored --replaced-by",
+        )
+    return recovered.failed + jobs.undispatched + len(late.found) + len(late.failed)
 
 
 def recover_command() -> int:
@@ -374,7 +399,8 @@ class IdMapLoad(NamedTuple):
     `targets_registered` target definitions it registered. `conflicting` mappings it refused:
     the map has another target or support, the old id's definition does not import to the
     target, or the registry has other bytes under the target or quarantined it.
-    `source_missing` old ids the registry has no version 1 definition for. `skipped_held` and
+    `source_missing` `spec_` ids the registry has no version 1 definition for, and `ops_` ids
+    whose target the registry does not record at identity version 2. `skipped_held` and
     `skipped_ambiguous` old ids the reduction dropped for a `held` reference or for naming
     more than one target."""
 
@@ -441,6 +467,8 @@ def _load_one(
     Raises:
         _Refused: the mapping is refused, as `IdMapLoad` describes.
     """
+    if old_id.startswith("ops_"):
+        return _load_ops(tx, old_id, target)
     mapping = IdMapping(old_id=old_id, new_id=target.new_id, kind="spec_v1", support=target.support)
     _, sources = read_stored_definitions(tx, [old_id])
     source = sources.get(old_id)
@@ -457,25 +485,48 @@ def _load_one(
             json.loads(imported), rules=enabled_rules(), supplied_id=target.new_id
         )
         absent = registered_identity_version(tx, target.new_id) is None
-        if not store_v2_definition(
-            tx, dataset_id=target.new_id, canonical=canonical, schema_version=SCHEMA_VERSION
+        if (
+            store_v2_definition(
+                tx, dataset_id=target.new_id, canonical=canonical, schema_version=SCHEMA_VERSION
+            )
+            is V2Stored.COLLIDED
         ):
             raise _Refused("conflicting", collided=canonical)
     except (Held, identity.IdentityError, IdentityQuarantined):
         raise _Refused("conflicting") from None
+    return _write_mapping(tx, mapping), absent
+
+
+def _load_ops(tx: Transaction, old_id: str, target: MappedId) -> tuple[str, bool]:
+    """Write the `ops` mapping of the op-spec id `old_id`, inside `tx`. An op-spec recipe has no
+    version 1 definition to import, so the target must already be registered at identity
+    version 2, and the load registers nothing.
+
+    Raises:
+        _Refused: `source_missing` when the registry does not record the target at identity
+            version 2, and `conflicting` when the map has `old_id` elsewhere.
+    """
+    if registered_identity_version(tx, target.new_id) != "2":
+        raise _Refused("source_missing")
+    mapping = IdMapping(old_id=old_id, new_id=target.new_id, kind="ops", support=target.support)
+    return _write_mapping(tx, mapping), False
+
+
+def _write_mapping(tx: Transaction, mapping: IdMapping) -> str:
     if insert_id_mapping(tx, mapping):
-        return "loaded", absent
-    if get_id_mapping(tx, old_id) == mapping:
-        return "already_present", absent
+        return "loaded"
+    if get_id_mapping(tx, mapping.old_id) == mapping:
+        return "already_present"
     raise _Refused("conflicting")
 
 
 def load_id_map(store: DatasetStore, rehearsal: Rehearsal) -> IdMapLoad:
-    """For each mapping of `rehearsal`, in one transaction per mapping: read the old id's
-    version 1 definition from the registry, import it as the rehearsal did
+    """For each mapping of `rehearsal`, in one transaction per mapping: for a `spec_` id, read
+    its version 1 definition from the registry, import it as the rehearsal did
     (`import_v1.import_base` over the rehearsal's taxonomy and aliases), refuse it unless it
     hashes to the mapping's target, register the target (`registry.store_v2_definition`) and
-    write the mapping with kind `spec_v1`. A refused mapping writes nothing, so a redirect
+    write the mapping with kind `spec_v1`; for an `ops_` id, write the mapping with kind `ops`
+    once the registry records its target at identity version 2. A refused mapping writes nothing, so a redirect
     always reaches a stored dataset. Every write inserts when absent, so a second load writes
     nothing. A target the registry has other bytes under is quarantined
     (`LiveSpecRegistry.register_definition`)."""

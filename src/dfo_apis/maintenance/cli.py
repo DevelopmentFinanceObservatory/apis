@@ -30,11 +30,12 @@ Search memo rows across versions. Only the count is logged. The daily
 `admin takedown cv_... --reason TEXT [--replaced-by cv_...] [--by NAME]` runs by hand. It
 withdraws the v2 version and every version derived from it, recursively, with `replaced_by` on
 the named version alone, marks stale each dataset whose latest version it withdrew, and deletes
-the versions' objects from both buckets (`dfo_apis.datasets.serving.builds.takedown`). It
+the versions' objects from both buckets (`dfo_apis.datasets.serving.builds.takedown`), every
+object under each version's `{cv}/` prefix. It ends the versions' unkept `hold` rows. It
 writes one `datasets_version_taken_down` line listing the versions it withdrew, those withdrawn
 before and the datasets it marked stale, with the count of objects deleted, and exits 1 when a
 delete failed, which a second run retries. A second run of the same `cv_` and `--replaced-by`
-changes nothing more. It refuses before writing anything, with one `datasets_maintenance_failed`
+writes no row and deletes only objects that landed under the prefixes since the first. It refuses before writing anything, with one `datasets_maintenance_failed`
 line and exit 1, a `cv_` with no version row, a rerun whose `--replaced-by` differs from the
 stored one, which the line names, and a `--replaced-by` with no version row, already withdrawn,
 or derived from the `cv_`. The identity that runs it needs `storage.objects.delete` on both buckets. Components and
@@ -43,28 +44,41 @@ says. `--by` names who took it down, `datasets-maintenance` when not given.
 
 `admin load-id-map REPORT SNAPSHOT` runs by hand. It reduces an identity rehearsal
 (`scripts/identity_pilot.py`'s report over the snapshot it rehearsed) to the bare v1 `spec_`
-ids with one publishable target and no `held` reference, skipping references made with a
-rendering option (`datasets.identities.id_map.reduce_outcomes`). For each, in one
-transaction, it reads the old id's version 1 definition from `spec_registry`, imports it with
+and `ops_` ids with one publishable target and no `held` reference, skipping references made
+with a rendering option (`datasets.identities.id_map.reduce_outcomes`). For each `spec_` id, in
+one transaction, it reads the old id's version 1 definition from `spec_registry`, imports it with
 `import_v1.import_base` under the snapshot's taxonomy and aliases, refuses it unless the
 import hashes to the target, registers the target and writes its dataset row
 (`registry.store_v2_definition`), then writes the mapping to `datasets.id_map` with kind
 `spec_v1` and its support. A refused mapping writes nothing, so every redirect reaches a stored
 dataset, and a second run writes nothing. It writes one `datasets_id_map_loaded` line with the
 `IdMapLoad` counts, and exits 1 for a report or snapshot it cannot read, two that name
-different releases, identity version 2 off, or any refused mapping. `ops_` ids are not loaded.
+different releases, identity version 2 off, or any refused mapping. An `ops_` id has no
+version 1 definition to import, so its mapping is written with kind `ops` only once the
+registry records the target at identity version 2, and is refused as `source_missing` before
+that.
 
 `recover` finishes the keeps of v2 versions (`dfo_apis.datasets.serving.builds.keeping`): each
 version with a live `hold` row older than `KEEP_RETRY_AFTER` (10 minutes) and no `kept_at` has
 its files copied to the pinned bucket and `kept_at` set, up to `keeping.RECOVER_BATCH` versions a
-run. A version whose working object has gone ends its `hold` rows. It then recovers up to
-`dispatch.RECOVER_JOBS_BATCH` v2 jobs (`dispatch.recover_jobs`): a job whose lease lapsed is settled
-and dispatched again to the worker queue, and a queued job whose task create was lost or that was
-never claimed is dispatched again. v1 operations are left alone. It reads the worker queue from
+run. A version whose working object has gone ends its `hold` rows. It then owns the file jobs
+of v2 versions, which no route writes: it restarts up to `dispatch.RECOVER_JOBS_BATCH` failed
+xlsx or bundle jobs, each the newest of its file, failed with action `retry` after fewer than
+`jobs.JOB_MAX_ATTEMPTS` attempts, and inserts a job for up to as many files of live versions
+that have no file job, and dispatches each. Then it recovers up to `dispatch.RECOVER_JOBS_BATCH`
+v2 jobs (`dispatch.recover_jobs`): a job whose lease lapsed is settled and dispatched again to
+the worker queue, and a queued job whose task create was lost or that was never claimed is
+dispatched again. v1 operations are left alone. It reads the worker queue from
 `DFO_TASKS_QUEUE`, `DFO_WORKER_URL` and `DFO_WORKER_INVOKER_SERVICE_ACCOUNT`. It writes one
-`datasets_recovered` line with the finished, expired and failed keeps and the dispatched, failed
-and undispatched jobs, and exits 1 when a keep failed again or a job's task create failed. No
-Cloud Scheduler job runs it.
+`datasets_recovered` line with the finished, expired and failed keeps, the dispatched, failed
+and undispatched jobs, and the restarted and inserted file jobs. It then lists each withdrawn
+version's `{cv}/` prefix in both buckets (`takedown.reconcile_withdrawn`) and deletes nothing, since its identity has no delete rights: an
+upload or copy that was in flight when a takedown committed lands there after the takedown
+deleted the prefix. Each object it finds goes on one `datasets_withdrawn_objects_found` `ERROR`
+line with its version, and a rerun of `admin takedown` for that version deletes it. It exits 1
+when a keep failed again, a job's task create failed, or the check found an object or failed to
+list a prefix. dfo-infra's Cloud Scheduler runs it every five minutes
+(`dispatch.RECOVER_PERIOD`) once `datasets_recover_schedule_enabled` is on.
 
 `age-operations` runs daily. It first fails every abandoned row of `datasets.operation`
 (`Operation.abandoned`) as retryable `internal_error`, so a row nobody polls leaves `pending` or
@@ -843,7 +857,8 @@ def main(argv: Sequence[str] | None = None) -> int:
     ).set_defaults(run=sweep_copy_claims_command)
     tasks.add_parser(
         "recover",
-        help="finish the keeps of v2 versions whose hold rows waited ten minutes with no kept_at",
+        help="finish the keeps of v2 versions whose hold rows waited ten minutes with no kept_at, "
+        "and start and recover v2 jobs",
     ).set_defaults(run=recover_command)
     tasks.add_parser(
         "age-operations",

@@ -1758,7 +1758,7 @@
       "$ref": "#/components/responses/Problem"
      },
      "308": {
-      "description": "An old version id found in the id map, a pinned version's, to its kept cv_, and an identity version 1 spec_ id or an ops_ id with a publishable mapping, to the same path on its identity version 2 dataset. Old version ids have the cv_ grammar. Any other id that fails the grammar answers 404.",
+      "description": "A version is read by its own row first, so a version stored under the path's dataset id is served there even when the id map has that dataset. Without one, a cv_ the id map has as a pinned version's answers 308 to its kept cv_ under that version's own dataset, with the rest of the path and the query kept, and an ocv_ under an ops_ id with a publishable mapping answers 308 to its identity version 2 dataset alone. Any other version of a dataset the id map has answers 404 not_found with next naming the identity version 2 dataset.",
       "headers": {
        "Location": {
         "$ref": "#/components/headers/Location"
@@ -1896,7 +1896,7 @@
       "$ref": "#/components/responses/Problem"
      },
      "308": {
-      "description": "An identity version 1 spec_ id or an ops_ id with a publishable mapping, to the same path on its identity version 2 dataset, for good. 308 keeps the method and the body.",
+      "description": "A version is read by its own row first, so a version stored under the path's dataset id is served there even when the id map has that dataset. Without one, a cv_ the id map has as a pinned version's answers 308 to its kept cv_ under that version's own dataset, with the rest of the path and the query kept, and an ocv_ under an ops_ id with a publishable mapping answers 308 to its identity version 2 dataset alone. Any other version of a dataset the id map has answers 404 not_found with next naming the identity version 2 dataset.",
       "headers": {
        "Location": {
         "$ref": "#/components/headers/Location"
@@ -3223,7 +3223,7 @@
     "name": "id",
     "in": "path",
     "required": true,
-    "description": "An identity version 2 spec_ id, or an old id that the id map has, which answers 308 to the same path on its identity version 2 dataset. Old ids have the same grammars.",
+    "description": "An identity version 2 spec_ id, or an old id that the id map has, which answers 308 to the same path on its identity version 2 dataset on routes 6, 8 and 9. Routes 10 and 11 read the version first. Old ids have the same grammars.",
     "schema": {
      "$ref": "#/components/schemas/DatasetOrOldId"
     }
@@ -3232,8 +3232,18 @@
     "name": "cv",
     "in": "path",
     "required": true,
+    "description": "A cv_ id, or an ocv_ id under an ops_ dataset id, which answers 308 to the dataset the ops_ id maps to.",
     "schema": {
-     "$ref": "#/components/schemas/VersionId"
+     "oneOf": [
+      {
+       "$ref": "#/components/schemas/VersionId"
+      },
+      {
+       "type": "string",
+       "pattern": "^ocv_[0-9a-f]{32}$",
+       "x-provisional": true
+      }
+     ]
     }
    },
    "ComponentIdPath": {
@@ -3457,7 +3467,7 @@
     "pattern": "^cv_[0-9a-f]{32}$"
    },
    "DatasetOrOldId": {
-    "x-ruling": "R3-24 C1. A dataset id where an old id is accepted. On routes 6 to 11 an old id with a publishable mapping answers 308 to the same path on its identity version 2 dataset. In a request body a mapped old id is replaced by its identity version 2 id before anything is stored, so a response names identity version 2 ids. Once /api/v1 is removed, an old id with a held record answers 410 dataset_not_carried_over.",
+    "x-ruling": "R3-24 C1. A dataset id where an old id is accepted. On routes 6, 8 and 9 an old id with a publishable mapping answers 308 to the same path on its identity version 2 dataset. Routes 10 and 11 serve a version stored under the old id in place, and redirect only a mapped version. In a request body a mapped old id is replaced by its identity version 2 id before anything is stored, so a response names identity version 2 ids. Once /api/v1 is removed, an old id with a held record answers 410 dataset_not_carried_over.",
     "oneOf": [
      {
       "$ref": "#/components/schemas/SpecId"
@@ -5020,11 +5030,6 @@
        "derived"
       ],
       "x-note": "derived is guessed. the contract design shows only base."
-     },
-     "based_on": {
-      "$ref": "#/components/schemas/SpecId",
-      "x-provisional": true,
-      "x-note": "Appears in the example and nowhere in the text."
      },
      "sentence": {
       "type": "string"
