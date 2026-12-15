@@ -173,8 +173,23 @@ async def _on_http(request: Request, exc: Exception) -> Response:
     return problem_response("internal_error")
 
 
-async def _on_validation(_request: Request, _exc: Exception) -> Response:
-    return problem_response("request_invalid")
+def _pointer(loc: Sequence[int | str]) -> str | None:
+    """The JSON Pointer to the field a FastAPI error location names.
+
+    The leading part (`body`, `query`, ...) says where the field sits and is dropped, so
+    `("body", "definition", "rows")` is `/definition/rows` and `("query", "limit")` is `/limit`.
+    A location with no field, such as a body that is not JSON, has no pointer.
+    """
+    path = [str(part).replace("~", "~0").replace("/", "~1") for part in loc[1:]]
+    return "".join(f"/{part}" for part in path) or None
+
+
+async def _on_validation(_request: Request, exc: Exception) -> Response:
+    assert isinstance(exc, RequestValidationError)
+    errors = exc.errors()
+    return problem_response(
+        "request_invalid", pointer=_pointer(errors[0]["loc"]) if errors else None
+    )
 
 
 async def _on_unhandled(_request: Request, _exc: Exception) -> Response:

@@ -11,10 +11,15 @@ SET LOCAL lock_timeout = '5s';
 -- `latest_version` is the version a plain read serves, and it moves forward only.
 -- `checked_at` is the last build of the latest version, `stale_at` the moment a source of
 -- the latest version moved, and `last_used_at` starts the definition's 12 months.
+-- `head_release_read_at` and `head_read_at` are the observation that established
+-- `latest_version`: when the release it was read under read the graph, and when the read
+-- began. They are NULL until a build records one.
 CREATE TABLE IF NOT EXISTS datasets.v2_dataset (
     dataset_id text PRIMARY KEY REFERENCES datasets.spec_registry (spec_id),
     identity_version text NOT NULL CHECK (identity_version <> ''),
     latest_version text,
+    head_read_at timestamptz,
+    head_release_read_at timestamptz,
     checked_at timestamptz,
     last_used_at timestamptz NOT NULL DEFAULT now(),
     stale_at timestamptz,
@@ -25,8 +30,10 @@ CREATE TABLE IF NOT EXISTS datasets.v2_dataset (
 -- One row per `cv_`, written once by the publication transaction. `facts` are frozen at
 -- build. `files` maps a format to the object name, bytes and SHA-256 the winning attempt
 -- wrote, and every read resolves files through it. `read_at` is when the build began
--- reading its sources under its one release, which orders two builds' reads for
--- `latest_version`. `window_end` and `resolved_periods` are what `rebuild=cv_` reads under.
+-- reading its sources under its one release, and `release_read_at` when that release read the
+-- graph (its manifest's `read_timestamp`). A build that moves `latest_version` copies the pair
+-- into the dataset's head observation, and the version row orders nothing. `window_end` and
+-- `resolved_periods` are what `rebuild=cv_` reads under.
 -- `inputs` maps a derived version's input names to the `cv_` each read, and is `{}` for a
 -- base version. `manifest` holds the v1 manifest facts the build described, keyed by the fact
 -- columns of `version_record`, from which Presentation's v1 doors load the version; it sits
@@ -38,6 +45,7 @@ CREATE TABLE IF NOT EXISTS datasets.v2_version (
     built_at timestamptz NOT NULL,
     read_at timestamptz NOT NULL,
     release text NOT NULL,
+    release_read_at timestamptz NOT NULL,
     facts jsonb NOT NULL CHECK (jsonb_typeof(facts) = 'object'),
     files jsonb NOT NULL CHECK (jsonb_typeof(files) = 'object'),
     window_end jsonb,
@@ -71,7 +79,9 @@ CREATE INDEX IF NOT EXISTS v2_version_expiry
 CREATE TABLE IF NOT EXISTS datasets.hold (
     id bigint GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
     version_id text NOT NULL REFERENCES datasets.v2_version (id),
-    holder_kind text NOT NULL CHECK (holder_kind IN ('component', 'page', 'share', 'version')),
+    -- `pin` is the v1 pin route's caller (its principal label or caller key) and goes with that route.
+    holder_kind text NOT NULL
+        CHECK (holder_kind IN ('component', 'page', 'share', 'version', 'pin')),
     holder_id text NOT NULL CHECK (holder_id <> ''),
     created_at timestamptz NOT NULL DEFAULT now(),
     released_at timestamptz,
@@ -87,7 +97,7 @@ CREATE INDEX IF NOT EXISTS hold_live_holder
 
 -- A withdrawn or replaced `cv_`. The row has no foreign key, so it outlives the version row
 -- and its definition, and a rebuild of identical bytes still finds it. Rows are kept for
--- good: the runtime role cannot delete them.
+-- good and as written: the runtime role cannot delete or update them.
 CREATE TABLE IF NOT EXISTS datasets.withdrawal (
     version_id text PRIMARY KEY CHECK (version_id ~ '^cv_[0-9a-f]{32}$'),
     withdrawn_by text NOT NULL CHECK (withdrawn_by <> ''),
@@ -96,7 +106,7 @@ CREATE TABLE IF NOT EXISTS datasets.withdrawal (
     replaced_by text CHECK (replaced_by ~ '^cv_[0-9a-f]{32}$' AND replaced_by <> version_id)
 );
 
-REVOKE DELETE, TRUNCATE ON datasets.withdrawal FROM "{{RUNTIME_DB_USER}}";
+REVOKE UPDATE, DELETE, TRUNCATE ON datasets.withdrawal FROM "{{RUNTIME_DB_USER}}";
 
 -- Each source revision a version read, and how the revision was known. Stale marking joins
 -- a release's moved sources on `source`.
