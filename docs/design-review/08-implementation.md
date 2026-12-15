@@ -141,7 +141,7 @@ Four checks are never dropped to save time. They are the test that fails without
 ## 8. Gates and order
 
 - **Journey first.** The steps keep the order of `07-migration.md`. The data path starts with the one journey that opens step 4, end to end on the v2 environment with the website's and `ai`'s `v2` branches. The rest of the data path is built on it after its gate, and the plan is re-forecast from it.
-- **Parallel work, ordered gates.** Independent pieces may proceed on separate branches while earlier steps are in review. Agree on shared interfaces and sequence dependent edits. Merge a later step into `v2` only after the preceding gate passes.
+- **Parallel work, ordered gates.** Independent pieces may proceed on separate branches while earlier steps are in review. Agree on shared interfaces and sequence dependent edits. Merge a later step into `v2` only after the preceding active gate passes. The owner deferred Step 1 on 15 December 2026 ([decision register](07-migration.md#14-decisions-for-the-owner)). Step 2 follows Step 0. No other gate is skipped.
 - **A brief opens every step.** It is one page taken from 07: what ships, the check that can fail, the back-out, and the v2 settings the step adds. It is the description of the step's first pull request into `v2`.
 - **A gate merges.** A step is finished when its check that can fail has passed on the v2 environment. `v2` then merges into `dev` in every repository the step touched, with the proof of section 3. The description of the `apis` pull request that merges it is the gate's record: the `apis` commit, the consumer commits, the numbers, what was read and who read it. The consumers' merge pull requests link to it.
 - **A tag at every passed gate.** `apis` `v2` is tagged at the gate's commit, as `v2-gate-step-4` and so on. The record lists the consumers' commits.
@@ -166,10 +166,10 @@ Four checks are never dropped to save time. They are the test that fails without
 
 ## 10. Turning on
 
-Every gate has merged `v2` into `dev`, and the code is in production with every v2 setting at its default. Every item below is a separate release on `dev`, in this order, with the check named in section 3 or in its step in 07.
+Every active gate has merged `v2` into `dev`, and the code is in production with every v2 setting at its default. Every item below is a separate release on `dev`, in this order, with the check named in section 3 or in its step in 07.
 
 1. `/v2` on: the mounting settings of steps 4 to 6 turned on, with every production-changing setting at its default.
-2. Step 1: the memo setting on.
+2. Step 1 is deferred. Skip this release and leave the memo off.
 3. Step 2: the first mirror release writes the contract files to `spec-kit` under the `apis` tag, and `ai`, the SDK and the website move to that tag.
 4. Step 4: the definition-row write on, then D6's invalidation and container concurrency 250, one at a time.
 5. Step 3: the importer fills the id map from stored references, and the registry rehearsal is read again on production.

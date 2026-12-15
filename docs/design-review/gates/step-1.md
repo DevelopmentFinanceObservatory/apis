@@ -1,5 +1,7 @@
 # Step 1 · Durable answer memo
 
+**15 December 2026 · Closed as deferred by the owner.** The performance gate failed. Keep `DFO_V2_ANSWER_MEMO=false`. Retain the implementation and measurements for a possible future review. Later steps may proceed without a memo pass. This decision authorizes no promotion, activation or further paid comparison. See the [decision register](../07-migration.md#14-decisions-for-the-owner).
+
 **15 December 2026 · [Fifth comparison](#fifth-comparison) failed.** [APIs #880](https://github.com/DevelopmentFinanceObservatory/apis/pull/880) is deployed to v2 and the memo is off. The average improved by 120 ms but successful-answer p95 rose by 574 ms. The isolated run is closed. No gate tag, promotion to dev or activation.
 
 **15 December 2026 · [One-CPU value comparison](../experiments/memo-redesign/value/direct/gain/README.md).** The ordinary memo saved 74% of recorded model calls on serial repeats after local cache reset. It added 89 calls on warm bursts. The separate reader added 26 there. Keep the current CPU limit and leave the memo off pending reliability work. The gate remains failed.

@@ -26,7 +26,7 @@ the pins before the first mirror release if the step is backed out.
 
 ## Implementation results, 14 December 2026
 
-**Step 2 released the shared v2 deployment window on 14 December at 20:52 UTC. No Step 2 hold on Step 3 remains. All five implementation PRs merged into v2. The formal gate remains open.** Jorge approved merging Step 2 into v2 while the [Step 1 performance gate](step-1.md) remains open. This exception to section 8 covers v2 integration only. Keep the memo off. No promotion into dev, production release or mirror activation. [Sync #826](https://github.com/DevelopmentFinanceObservatory/apis/pull/826) brings the v1 prerequisite from dev into v2. The fold retains workspace sources in the three manifests and lockfile.
+**Step 2 released the shared v2 deployment window on 14 December at 20:52 UTC. No Step 2 hold on Step 3 remains. All five implementation PRs merged into v2. The formal gate remains open.** Jorge approved merging Step 2 into v2 while the [Step 1 performance gate](step-1.md) was open. That exception to section 8 covered v2 integration only. Keep the memo off. No promotion into dev, production release or mirror activation. [Sync #826](https://github.com/DevelopmentFinanceObservatory/apis/pull/826) brings the v1 prerequisite from dev into v2. The fold retains workspace sources in the three manifests and lockfile.
 
 | Order | Change | Tested revision and dependency |
 | --- | --- | --- |
@@ -134,6 +134,28 @@ The Step 2 window is released. The memo team and Step 2 agreed to keep #825 merg
 **Contract preview.** On each API tree `contract/v2/replay_journeys.py` passed the quickstart and all nine journeys, including refusal cases, with zero validation errors in 74 responses. The scripted mock trial ran 16 tasks, 47 tool calls and 75 HTTP requests without failure. The original Step 2 tree also passed all 55 trial conformance checks, packaged-data verification and served OpenAPI comparison. The preview uses the mock. The local four-repository checks used existing Datasets and Presentation routes. They do not establish that the future routes are live.
 
 **Local fold rollback.** On one disposable PostgreSQL 18 and storage emulator stack, start the Step 2 API at `21946a756` and seed five readings once. Stop only the API and switch to the pre-fold tree `0b3ecbcf4`. Run `verify-rollback` and `up` for both Datasets and Presentation. Both verified the ledgers and found no pending migrations. Switch back to Step 2 and repeat `up`. The same 33 smoke checks passed on all three starts without reseeding or replacing either store or the fixture publications. The stack was removed afterward. All 207 deployment and rollback tests passed in the matching Git checkout. An initial archive-only run lacked the Git index required by the Docker context test.
+
+## Closeout review, 15 December 2026
+
+The owner [deferred Step 1](step-1.md) after the fifth comparison. Keep the memo off. Step 2 can proceed independently of memo performance. The five original PRs are on v2. This review covers local compatibility only. The promotion gate remains open.
+
+### API preview and replay
+
+A local merge of API dev `8695fefe9` and v2 `a8972a3cf` produced tree `fac05b8a7985abeea2c873be74e35fbe7ee2d009` without conflicts. The contract matched v2. All eleven validators and 61 preview tests passed. The quickstart and nine mock journeys produced 74 responses with no contract errors. All 16 scripted tasks passed with 47 tool calls and 75 HTTP requests.
+
+The standard replay stopped before comparing answers on both dev and the preview. The current corpus has 701 eligible requests. The available recording covers 645. All recorded requests remain unchanged, with 56 additional requests since the recording. The same 701 requests occur on both trees.
+
+For diagnosis only, a temporary local selector restricted both runs to the 645 recorded IDs. Their request digest matched the recording. With the memo off, both runs matched every recorded answer with zero degraded results. The bank and repository checks are unchanged. This leaves 56 cases unverified. Refresh the recording at the authorized gate and compare the entire eligible corpus on dev and the actual merge candidate.
+
+### Consumer checks
+
+The preview ran locally with AI `be2532203`, SDK `a9acc13fa` and website `db7864354`. The SDK pin check, 1,017 Python contract tests, 693 TypeScript contract tests, 15 AI fixtures and website client rebuild passed. The direct journeys passed 14 Python tests and eight TypeScript tests. The one deferred Python crossing passed after TypeScript wrote its reference. All three proxy tests passed. The AI client read a manifest and decoded its version description through the website, both HTTP 200. The test stack was removed.
+
+AI and website merged cleanly with their default branches in local previews. SDK main `8f03a439b` conflicted with v2 in both changelogs, the release preflight and its tests. [SDK #99](https://github.com/DevelopmentFinanceObservatory/sdk/pull/99) resolves these conflicts for v2. It preserves the 0.11.0 notes, accounts for all 19 removed exports and keeps both release checks. On `0964b94d0`, 1,031 Python tests and 693 TypeScript tests passed, along with type checking in TypeScript and Ruff lint and formatting in Python. The PR requires review. Recheck the integrated revisions before promotion.
+
+### Deployment evidence
+
+The [Step 1 rollback and restoration](step-1.md#rollback-and-shutdown) through #864 and #866 rebuilt the trees before and after #860. Both retained the Step 2 fold. That drill proves the deployment path on those trees only. Switching off the memo after #880 did not exercise a code rollback. This review used no paid restart, live model calls or release credentials.
 
 ### Still required at the promotion gate
 
