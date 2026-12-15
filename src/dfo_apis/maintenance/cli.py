@@ -31,9 +31,12 @@ Search memo rows across versions. Only the count is logged. The daily
 withdraws the v2 version and every version derived from it, recursively, with `replaced_by` on
 the named version alone, marks stale each dataset whose latest version it withdrew, and deletes
 the versions' objects from both buckets (`dfo_apis.datasets.serving.builds.takedown`), every
-object under each version's `{cv}/` prefix. It ends the versions' unkept `hold` rows. It
+object under each version's `{cv}/` prefix. It ends the versions' unkept `hold` rows. For a
+version `admin migrate-pins` kept from a frame v1 pinned, it also writes the v1 revocation of
+the old pair, in the transaction that writes the withdrawal. It
 writes one `datasets_version_taken_down` line listing the versions it withdrew, those withdrawn
-before and the datasets it marked stale, with the count of objects deleted, and exits 1 when a
+before, the datasets it marked stale and the v1 pairs it revoked, with the count of objects
+deleted, and exits 1 when a
 delete failed, which a second run retries. A second run of the same `cv_` and `--replaced-by`
 writes no row and deletes only objects that landed under the prefixes since the first. A run
 for a withdrawn `cv_` whose version row is gone deletes the objects under its prefix and
@@ -71,8 +74,8 @@ version 1 definition to import, so its mapping is written with kind `ops` only o
 registry records the target at identity version 2, and is refused as `source_missing` before
 that.
 
-`admin migrate-pins [--dry-run]` runs by hand, after `admin load-id-map`, with identity version 2
-on. It keeps each version record with live `pin` or `presentation_draft` references as a v2
+`admin migrate-pins [--dry-run]` runs by hand, once, when Presentation switches to v2 ids,
+after `admin load-id-map` and with identity version 2 on. It keeps each version record with live `pin` or `presentation_draft` references as a v2
 version, with no byte moved (`dfo_apis.maintenance.pin_migration`): in one transaction per pin
 it writes the version row over the pinned canonical frame, kept in place, a `hold` row for the
 principal or component that made each pin, and an id map row of kind `pinned_cv` from the old
@@ -81,8 +84,12 @@ the same rows mints, and the pinned rows must hash to the old `cv_`. A pin it ca
 way writes nothing and goes on one `datasets_pin_unmigrated` `WARNING` line with its outcome and
 evidence. It writes one `datasets_pins_migrated` line with the count of each outcome, and exits
 1 when a keep failed. `--dry-run` writes nothing and counts the same outcomes. A rerun writes
-nothing for a pin already migrated. It reads the two bucket settings, the runtime database
-settings and Presentation's database settings.
+nothing for a pin already migrated. A v1 release of a pin after the run ends no `hold` row,
+which is why it runs at the switch, when Presentation stops writing v1 pins. While a live v1
+reference names the old pair's canonical frame, `age-operations` does not mark the kept
+version for deletion, and while a version row with no withdrawal names the pinned object,
+`sweep` does not report its digest as unreferenced. It reads the two bucket settings, the
+runtime database settings and Presentation's database settings.
 
 `recover` finishes the keeps of v2 versions (`dfo_apis.datasets.serving.builds.keeping`): each
 version with a live `hold` row older than `KEEP_RETRY_AFTER` (10 minutes) and no `kept_at` has
@@ -105,9 +112,12 @@ inserted file jobs. It then lists each withdrawn version's `{cv}/` prefix in bot
 upload or copy that was in flight when a takedown committed lands there after the takedown
 deleted the prefix. Each object it finds goes on one `datasets_withdrawn_objects_found` `ERROR`
 line with its version, and a rerun of `admin takedown` for that version deletes it, with or
-without its version row. It exits 1
-when a keep failed again, a job's task create failed, or the check found an object or failed to
-list a prefix. dfo-infra's Cloud Scheduler runs it every five minutes
+without its version row. Last, it reads each v1 revocation of a pair `admin migrate-pins` kept
+as a v2 version that has no withdrawal, and names each such version and its pairs on one
+`datasets_revoked_pins_unwithdrawn` `ERROR` line: an `admin takedown` of the version withdraws
+it. It exits 1
+when a keep failed again, a job's task create failed, the check found an object or failed to
+list a prefix, or a revoked pair's version has no withdrawal. dfo-infra's Cloud Scheduler runs it every five minutes
 (`dispatch.RECOVER_PERIOD`) once `datasets_recover_schedule_enabled` is on.
 
 `age-operations` runs daily. It first fails every abandoned row of `datasets.operation`
@@ -936,7 +946,8 @@ def main(argv: Sequence[str] | None = None) -> int:
     load_id_map.set_defaults(run=load_id_map_command)
     migrate_pins = admin_tasks.add_parser(
         "migrate-pins",
-        help="keep every live pin as a v2 version in place, with a hold and an id map row",
+        help="keep every live pin as a v2 version in place, with a hold and an id map row; "
+        "run once, when Presentation switches to v2 ids",
     )
     migrate_pins.add_argument("--dry-run", action="store_true")
     migrate_pins.set_defaults(run=migrate_pins_command)

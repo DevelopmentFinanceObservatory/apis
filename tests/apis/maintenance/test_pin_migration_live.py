@@ -8,17 +8,24 @@ from __future__ import annotations
 import hashlib
 import os
 from collections.abc import Collection, Iterator, Sequence
+from datetime import UTC, datetime
 from pathlib import Path
 
 import pytest
 from dfo_frame_grammar import mint_content_version
 
 from dfo_apis.datasets.render.renditions import CANONICAL_FRAME_RENDERING
+from dfo_apis.datasets.serving.builds import expiry
+from dfo_apis.datasets.serving.builds.takedown import take_down
 from dfo_apis.datasets.serving.builds.version_id import base_version_id
 from dfo_apis.datasets.serving.operations.jobs import LiveJobStore
+from dfo_apis.datasets.serving.operations.task_client import FakeTaskClient
 from dfo_apis.datasets.versions.storage.version_store import LiveVersionRecordWriter
 from dfo_apis.datasets.wire.records.versions import ArtifactRecord, VersionRecord
+from dfo_apis.maintenance import upkeep
 from dfo_apis.maintenance.pin_migration import Outcome, PinMigration, migrate_pins
+from dfo_apis.maintenance.reconciliation import sweep_tier
+from dfo_apis.stores.artifacts.store import Tier
 from dfo_apis.stores.database import v2_versions as v2
 from dfo_apis.stores.database.pool import ConnectionPool
 from dfo_apis.stores.database.store import LiveDatasetStore
@@ -28,7 +35,11 @@ from dfo_apis.stores.dataset_records.snapshot import (
     manifest_facts_from_document,
 )
 from dfo_data_tools.materialise.output.formats import CANONICAL_FRAME_MEDIA_TYPE
-from tests.apis.datasets.serving.builds._support import DirectoryCopies, register_definition
+from tests.apis.datasets.serving.builds._support import (
+    DirectoryCopies,
+    DirectoryObjects,
+    register_definition,
+)
 from tests.apis.stores.database.live_database import (
     SERVER_DSN,
     connect_live,
@@ -181,6 +192,7 @@ def test_a_pin_becomes_a_kept_version_with_its_holds_and_a_map_row(store, tmp_pa
     assert version is not None
     assert version.dataset_id == target
     assert version.kept_at is not None and version.expires_at is None
+    assert version.release is None
     digest = _sql(
         "SELECT artifact_digest FROM datasets.artifact_reference WHERE content_version = %s",
         old,
@@ -289,3 +301,147 @@ def test_recover_inserts_no_file_job_for_a_migrated_version(store, tmp_path: Pat
     assert _sql(
         "SELECT count(*) FROM datasets.operation WHERE fingerprint LIKE %s", kept + ":%"
     ) == [(0,)]
+
+
+@pytest.mark.parametrize("query", ["", "?format=csv", "?format=xlsx", "?format=bundle"])
+def test_route_11_refuses_a_format_a_migrated_version_cannot_make(
+    store, tmp_path: Path, query: str
+):
+    rig = _rig(store, tmp_path)
+    target = _other_dataset(rig)
+    _, kept = _pin(store, rig, target=target)
+    _migrate(store, rig)
+    path = f"/v2/datasets/{target}/versions/{kept}/data"
+
+    refused = rig.client.get(path + query)
+
+    assert refused.status_code == 404, refused.text
+    assert refused.json()["code"] == "not_found"
+    assert refused.json()["detail"].endswith("Its files: parquet.")
+    assert rig.client.get(path + "?format=parquet").status_code == 302
+
+
+def test_the_expiry_passes_leave_a_migrated_version_while_v1_references_its_frame(
+    store, tmp_path: Path
+):
+    rig = _rig(store, tmp_path)
+    _, kept = _pin(store, rig, target=_other_dataset(rig))
+    _migrate(store, rig)
+    _sql("UPDATE datasets.hold SET released_at = now() WHERE version_id = %s", kept)
+    _sql("UPDATE datasets.v2_version SET expires_at = now() - interval '1 day' WHERE id = %s", kept)
+
+    assert expiry.mark_expired(store) == 0
+    _sql("UPDATE datasets.artifact_reference SET removed_at = now()")
+    assert expiry.mark_expired(store) == 1
+
+    # A v1 reference placed between the passes keeps the version too.
+    _sql("UPDATE datasets.artifact_reference SET removed_at = NULL")
+    _sql(
+        "UPDATE datasets.v2_version SET delete_marked_at = now() - interval '2 days' WHERE id = %s",
+        kept,
+    )
+    deleted = expiry.delete_marked(store, rig.files.pinned)
+    assert (deleted.versions, deleted.objects) == ([], [])
+    with store.transaction() as tx:
+        version = v2.get_version(tx, kept)
+    assert version is not None and version.kept_at is not None
+
+
+class _Listing:
+    """An artefact store whose bucket listing holds `names`, for the reconciliation sweep."""
+
+    def __init__(self, names: Collection[str]) -> None:
+        self._names = frozenset(names)
+
+    def list(self, *, tier: Tier) -> frozenset[str]:
+        return self._names
+
+
+def test_the_reconciliation_sweep_counts_a_v2_version_as_a_reference(store, tmp_path: Path):
+    rig = _rig(store, tmp_path)
+    old, kept = _pin(store, rig, target=_other_dataset(rig))
+    _migrate(store, rig)
+    digest = _sql(
+        "SELECT DISTINCT artifact_digest FROM datasets.artifact_reference "
+        "WHERE content_version = %s",
+        old,
+    )[0][0]
+    _sql("DELETE FROM datasets.artifact_reference")
+
+    def unreferenced() -> frozenset[str]:
+        return sweep_tier(
+            store=store,
+            artifact_store=_Listing({digest}),  # ty: ignore[invalid-argument-type]
+            tier=Tier.pinned,
+            now=datetime.now(UTC),
+        ).unreferenced_pinned_digests
+
+    assert unreferenced() == frozenset()
+    with store.transaction() as tx:
+        v2.insert_withdrawal(tx, version_id=kept, withdrawn_by="test", reason="test")
+    assert unreferenced() == {digest}
+
+
+def test_a_takedown_of_a_migrated_version_revokes_its_old_pair(store, tmp_path: Path):
+    rig = _rig(store, tmp_path)
+    old, kept = _pin(store, rig, target=_other_dataset(rig))
+    _migrate(store, rig)
+    buckets = {Tier.working: rig.files.objects, Tier.pinned: rig.files.pinned}
+
+    outcome = take_down(store, buckets, version_id=kept, reason="licence", withdrawn_by="test")
+
+    assert outcome.withdrawn == [kept]
+    assert outcome.revoked == [v2.PinnedPair(_OLD, old, kept)]
+    assert _sql("SELECT subject_id, content_version, reason FROM datasets.version_revocation") == [
+        (_OLD, old, "licence")
+    ]
+    rerun = take_down(store, buckets, version_id=kept, reason="licence", withdrawn_by="test")
+    assert (rerun.already, rerun.revoked) == ([kept], [])
+
+
+def test_recover_names_a_revoked_pair_whose_kept_version_is_not_withdrawn(
+    store, tmp_path: Path, monkeypatch
+):
+    rig = _rig(store, tmp_path)
+    old, kept = _pin(store, rig, target=_other_dataset(rig))
+    _migrate(store, rig)
+    lines: list[dict[str, object]] = []
+    monkeypatch.setattr(
+        upkeep, "emit", lambda event, **fields: lines.append(fields | {"event": event})
+    )
+
+    class _Artifacts:
+        def named_objects(self, tier: Tier) -> DirectoryObjects:
+            return rig.files.pinned if tier is Tier.pinned else rig.files.objects
+
+        def named_copies(self, *, source: Tier, target: Tier) -> DirectoryCopies:
+            return DirectoryCopies(rig.files.objects, rig.files.pinned.root)
+
+    monkeypatch.setattr(upkeep, "LiveArtifactStore", _Artifacts)
+
+    def recover() -> tuple[int, list[dict[str, object]]]:
+        lines.clear()
+        failures = upkeep.run_recover(
+            store=store,
+            artifact_store=_Artifacts(),  # ty: ignore[invalid-argument-type]
+            task_client=FakeTaskClient(),
+            job_store=LiveJobStore(store=store),
+        )
+        return failures, [line for line in lines if line["event"] != "datasets_recovered"]
+
+    assert recover() == (0, [])
+    _sql(
+        "INSERT INTO datasets.version_revocation (subject_id, content_version, reason, "
+        "revoked_at) VALUES (%s, %s, 'licence', now())",
+        _OLD,
+        old,
+    )
+
+    failures, reported = recover()
+
+    assert failures == 1
+    assert [(line["event"], line["versions"], line["pairs"]) for line in reported] == [
+        ("datasets_revoked_pins_unwithdrawn", [kept], [f"{_OLD}@{old}"])
+    ]
+    take_down(store, {}, version_id=kept, reason="licence", withdrawn_by="test")
+    assert recover() == (0, [])

@@ -1,5 +1,5 @@
 """`datasets-maintenance admin migrate-pins`: today's pins become kept v2 versions, with no byte
-moved.
+moved. It runs once, when Presentation switches to v2 ids and stops writing v1 pins.
 
 A pin is a version record's set of live `artifact_reference` rows of kind `pin` (the datasets
 pin door's) or `presentation_draft` (a Presentation component's, whose principal is
@@ -19,8 +19,21 @@ with that object's size and SHA-256. Its facts are those the pinned rows and the
 give without a graph read: `rows_sha256`, `coverage`, `series` (each labelled by its node ids),
 `series_total`, `citation`, `dimensions` and `warnings`. Its `manifest` is the v1 record's
 facts, its `built_at`, `read_at` and `release_read_at` the record's `prepared_at`, and its
-`release` empty, since a v1 record names no release. A v2 version of the same `cv_` built
-already keeps its files through `keeping.keep`, and the map row follows the keep.
+`release` `None`, since no graph release built it. It records no CSV, so it can make its
+Parquet alone (`v2_versions.can_make`). A v2 version of the same `cv_` built already keeps its
+files through `keeping.keep`, and the map row follows the keep.
+
+After the run the two ledgers hold the same rows. A v1 release of a pin ends no `hold` row, so
+a pin released after the run stays kept in v2 until its holder releases the v2 hold. Each
+ledger keeps the other's objects:
+
+- The expiry passes (`v2_versions.mark_expired_kept`) skip a kept version while a live v1
+  `artifact_reference` row names the canonical frame of a pair the id map has as its own.
+- The reconciliation sweep reports no pinned digest as unreferenced while a v2 version row
+  with no withdrawal names its object (`reconciliation.sweep_tier`).
+- `admin takedown` of a kept version writes the v1 revocation of its old pair
+  (`v2_versions.revoke_pinned_pairs`), and `recover` names each revoked pair whose kept version
+  has no withdrawal (`takedown.unwithdrawn_revocations`).
 
 A pin is counted and skipped, with nothing written, as one `Outcome`: a derived frame (an
 `ops_` subject), a derived rendering (`base_content_version` set: a groupby collapse or a
@@ -310,7 +323,7 @@ def _plan(
         dataset_id=dataset_id,
         built_at=facts.prepared_at,
         read_at=facts.prepared_at,
-        release="",
+        release=None,
         release_read_at=facts.prepared_at,
         facts=pinned_facts(stored, frame, rows_sha256=rows_sha256, files=files),
         files=files,
@@ -497,7 +510,7 @@ def _keep(
 
 def migrate_pins_command(*, dry_run: bool) -> int:
     """Run `migrate_pins` over the runtime store, the pinned bucket and Presentation's
-    components. Writes one `datasets_pin_unmigrated` `WARNING` line per skipped pin with its
+    components, once, when Presentation switches to v2 ids. Writes one `datasets_pin_unmigrated` `WARNING` line per skipped pin with its
     outcome and evidence, then one `datasets_pins_migrated` line with the counts and
     `dry_run`. Exits 1 for unreadable settings, identity version 2 off, or a keep that
     failed."""

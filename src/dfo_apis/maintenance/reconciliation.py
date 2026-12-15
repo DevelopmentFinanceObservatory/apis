@@ -1,6 +1,8 @@
 """Compares a tier's bucket listing with `artifact_location` in both directions. Every pinned
-digest needs an `artifact_reference` row, and any row, even soft-deleted, satisfies that. The
-working tier has no such leg.
+digest needs an `artifact_reference` row, and any row, even soft-deleted, satisfies that. A
+v2 version kept from a frame v1 pinned (`dfo_apis.maintenance.pin_migration`) names that
+frame's pinned object in its `files`, so while a version row with no withdrawal names the
+object, its digest needs no reference row either. The working tier has no such leg.
 
 Object names come from `artifact_location.object_name`, which is the digest or, after a working
 tier renewal, `<digest>#r<renewal>`. A renewal leaves the previous object in the bucket until the
@@ -42,10 +44,10 @@ class ReconciliationReport:
     unreferenced_pinned_digests: frozenset[str]
     """Pinned tier only (always empty for working): an `artifact_location`
     row for this digest exists, but no `artifact_reference` row at all
-    does -- see this module's own docstring for why "at all", not
-    "no live one". Digests, not bucket object names: the operator act this
-    leg feeds (a reference backfill, or a copy removal) keys on the
-    digest."""
+    does, and no v2 version row with no withdrawal names its object -- see
+    this module's own docstring for why "at all", not "no live one".
+    Digests, not bucket object names: the operator act this leg feeds (a
+    reference backfill, or a copy removal) keys on the digest."""
 
 
 def sweep_tier(
@@ -63,7 +65,10 @@ def sweep_tier(
                 "WHERE al.tier = %s AND NOT EXISTS ("
                 "SELECT 1 FROM datasets.artifact_reference ar "
                 "WHERE ar.artifact_digest = al.artifact_digest"
-                ")",
+                ") AND NOT EXISTS ("
+                "SELECT 1 FROM datasets.v2_version v, jsonb_each(v.files) f "
+                "WHERE f.value ->> 'object' = al.object_name AND NOT EXISTS ("
+                "SELECT 1 FROM datasets.withdrawal w WHERE w.version_id = v.id))",
                 (tier.value,),
             )
             if tier == Tier.pinned

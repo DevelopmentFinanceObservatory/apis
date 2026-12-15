@@ -32,7 +32,10 @@
   a `page_token` bound to the version. A recorded object the bucket no longer has answers
   `410 version_expired` with the rebuild request before any URL is signed, and a page past the
   instance's open page reads (`runtime.PageReads`) `503 capacity_exhausted`. A file is signed
-  under the name `{cv}.{extension}`, `.zip` for the bundle. An xlsx or bundle the version has
+  under the name `{cv}.{extension}`, `.zip` for the bundle. A format the version cannot make
+  (`v2_versions.can_make`) answers `404 not_found` naming the formats it can: a version kept
+  from a frame v1 pinned makes its Parquet alone, so a request with no `format`, which asks
+  for the CSV, answers `404` too. An xlsx or bundle the version can make but has
   not stored is read from its newest file job, and the route writes nothing: publication and
   the `recover` task own every file job (`dispatch.recover_jobs`). A live job answers `503
   service_unavailable` with cause `file_pending` and the `Retry-After` the job gives
@@ -402,6 +405,8 @@ def datasets_router(
                 _check_licences(tx, found)
         if format == "json":
             return _json_rows(runtime, request, found, page_size=page_size, page_token=page_token)
+        if not v2_versions.can_make(found.files, format):
+            raise _cannot_make(found, format)
         recorded = found.files.get(format)
         if recorded is None:
             raise _unwritten(runtime, found, format)
@@ -506,6 +511,18 @@ def _check_licences(tx: Transaction, version: Version) -> None:
             detail=f"The licence of {', '.join(listed)} does not allow redistribution, so "
             f"{version.version_id} has no bundle.",
         )
+
+
+def _cannot_make(version: Version, file_format: FileFormat) -> ProblemError:
+    """`404 not_found` for a format `version` cannot make (`v2_versions.can_make`), naming
+    the formats it can."""
+    formats: tuple[FileFormat, ...] = ("parquet", "csv", "xlsx", "bundle")
+    made = [made for made in formats if v2_versions.can_make(version.files, made)]
+    return ProblemError(
+        "not_found",
+        detail=f"{version.version_id} has no {file_format} file and cannot make one. Its "
+        f"files: {', '.join(made)}.",
+    )
 
 
 def _unwritten(runtime: DatasetsRuntime, version: Version, file_format: FileFormat) -> ProblemError:
