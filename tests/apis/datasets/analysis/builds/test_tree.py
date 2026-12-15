@@ -5,11 +5,13 @@ from __future__ import annotations
 
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass, field
+from types import SimpleNamespace
 
 import pytest
 from dfo_frame_grammar import Frame
 
 from dfo_analysis_engine.spec.frame_ref import FrameRef
+from dfo_apis.datasets.analysis.builds.build import StoredVersions, grouped_frame
 from dfo_apis.datasets.analysis.builds.lines import Lines
 from dfo_apis.datasets.analysis.builds.tree import InputVersion, derived_request
 from dfo_apis.datasets.analysis.runner.computing import compute_analysis
@@ -217,3 +219,52 @@ def test_aggregate_sums_over_the_columns_its_by_leaves_out():
     rows = _computed([step], _KEN_UGA)
 
     assert _cells(rows, "time_period", "value") == [("2019", 4.0), ("2020", 40.0)]
+
+
+class _Stored(StoredVersions):
+    """`StoredVersions` over frames by version id, with no store."""
+
+    def __init__(self, frames: Mapping[str, Frame], index) -> None:
+        super().__init__(store=None, reads={}, groupby_index=index)  # ty: ignore[invalid-argument-type]
+        self.frames = frames
+
+    def version(self, version_id: str):
+        return SimpleNamespace(dataset_id=_A.dataset_id, version_id=version_id)
+
+    def stored_frame(self, version) -> Frame:
+        return self.frames[version.version_id]
+
+
+@pytest.mark.parametrize("level", [0, 1, None], ids=["level-0", "level-1", "slot"])
+def test_an_aggregate_by_level_gives_the_rows_of_v1s_groupby_with_that_level(level):
+    from tests.apis.datasets.frames import test_groupby_codes_refusal_order as fixture
+
+    index = fixture._index(extra=(), bare=False, absent_zero=False)
+    # One provider and one recipient, which the derived aggregate sums away and v1 keeps.
+    rows = [
+        row
+        for row in fixture._base().rows.values()
+        if (row["financingProvider"], row["financingRecipient"]) == ("country/FRA", "country/KEN")
+    ]
+    frame = Frame.build(role_keys=fixture._ROLES, rows=rows)
+    groupby = {"by": ["crsPurpose", "time_period"], "op": "sum"}
+    if level is not None:
+        groupby["levels"] = {"crsPurpose": level}
+    v1 = grouped_frame(frame, groupby=groupby, code_index=index, subject_id=_A.dataset_id)
+    step = {
+        "as": "t",
+        "op": "aggregate",
+        "input": "a",
+        "by": ["crsPurpose"] if level is None else [{"role": "crsPurpose", "level": level}],
+        "operation": "sum",
+    }
+    definition = {"identity_version": 2, "inputs": {"a": _A.dataset_id}, "steps": [step]}
+    lines = {"a": Lines(keys=frozenset({"crsPurpose"}), slots=frozenset({"crsPurpose"}), base=True)}
+
+    request = derived_request(definition, versions={"a": _A}, lines=lines)
+    derived = compute_analysis(request, source=_Stored({_A.version_id: frame}, index))
+
+    wanted = ("stat_var_crsPurpose", "time_period", "value")
+    v1_rows = _cells(v1.table.to_pylist(), *wanted)
+    assert len(v1_rows) > 1
+    assert _cells(derived.evaluation.frame.table.to_pylist(), *wanted) == v1_rows

@@ -19,9 +19,12 @@ input's `cv_` and the period, rule and starts (`version_id.derived_version_id`).
 The build writes the canonical Parquet and the CSV (`files.write_version_files`), states facts
 from the frame alone (`derived_facts`), records the sources its inputs' versions recorded, and
 publishes (`publication.publish_version`), which locks the input versions and refuses a version
-one of whose inputs is withdrawn. A root that would need a sum over statistical variables, an
-input whose lines keep a slot or an `aggregate` by a role at a level, refuses
-`requested_option_unavailable`: the build reads every root's rows as its version stored them.
+one of whose inputs is withdrawn.
+
+A root read summed over statistical variables, an input whose lines keep a slot or an
+`aggregate` by a role at a level, is its version's canonical frame summed as v1 renders the
+same `groupby` (`grouped_frame`), so each kept axis is a `stat_var_<axis>` column rolled up
+to its level.
 """
 
 from __future__ import annotations
@@ -30,7 +33,7 @@ import hashlib
 import json
 from collections.abc import Callable, Iterator, Mapping, Sequence
 from dataclasses import dataclass, field
-from typing import Any
+from typing import Any, cast
 
 from dfo_frame_grammar import Frame, stream_frame_sha256
 from dfo_frame_grammar.grammar import TIME_PERIOD_COLUMN
@@ -44,13 +47,16 @@ from dfo_apis.datasets.analysis.builds.tree import (
     growth_inputs,
     subtree_request,
 )
+from dfo_apis.datasets.analysis.roots.frame_refs import frame_ref_for
 from dfo_apis.datasets.analysis.runner.computing import compute_analysis
 from dfo_apis.datasets.analysis.runner.requests import (
+    STAT_VAR_WORD,
     DatasetRoot,
     LocatedRoot,
     ResolvedRoot,
     SpecRoot,
 )
+from dfo_apis.datasets.render.reshape import RenderReads, entity_roles, reshape_frame
 from dfo_apis.datasets.serving.builds.build import BuildServices, JobProgress, release_read_time
 from dfo_apis.datasets.serving.builds.engine_query import DefinitionNotBuildable
 from dfo_apis.datasets.serving.builds.facts import (
@@ -72,6 +78,7 @@ from dfo_apis.datasets.serving.builds.publication import (
 from dfo_apis.datasets.serving.builds.version_id import derived_version_id
 from dfo_apis.datasets.serving.operations.jobs import Job
 from dfo_apis.datasets.serving.reads.definition_deps import DefinitionDeps
+from dfo_apis.datasets.wire.models.mint import GroupbyOptions, MintOptions
 from dfo_apis.stores.artifacts.named import NamedReads, ObjectMissing
 from dfo_apis.stores.artifacts.store import Tier
 from dfo_apis.stores.database import v2_versions
@@ -82,11 +89,17 @@ from dfo_apis.stores.specs.derived import column_name
 from dfo_apis.stores.specs.reader import StoredDefinition, read_stored_definitions
 from dfo_apis.stores.specs.runtime import enabled_rules
 from dfo_data_tools.indexes.binding.release import current_release
+from dfo_data_tools.indexes.code_index.model.query import CodeIndex
 from dfo_data_tools.materialise.frames.statistics import (
     SeriesStatisticsSink,
     compute_series_statistics_table,
 )
-from dfo_data_tools.materialise.output.formats import read_canonical_frame
+from dfo_data_tools.materialise.output.formats import (
+    canonical_frame_rows,
+    frame_entity_columns,
+    read_canonical_frame,
+)
+from dfo_data_tools.materialise.output.reshape import Table as ReshapeTable
 
 HALF_RULE = "half1"
 
@@ -158,6 +171,7 @@ class StoredVersions:
 
     store: DatasetStore
     reads: Mapping[Tier, NamedReads]
+    groupby_index: CodeIndex | None = None
     versions: dict[str, Version] = field(default_factory=dict)
 
     @property
@@ -184,32 +198,97 @@ class StoredVersions:
     ) -> ResolvedRoot:
         if not isinstance(root, DatasetRoot):
             raise InputUnreadable("a derived build reads its inputs at recorded versions")
-        if root.rendering.groupby is not None:
-            raise DefinitionNotBuildable(
-                "This derived definition reads an input summed over statistical variables, "
-                "which the derived build does not do."
-            )
         version = self.version(root.content_version)
-        pair = FrameRef(spec_id=version.dataset_id, content_version=version.version_id)
+        dataset = FrameRef(spec_id=version.dataset_id, content_version=version.version_id)
+        groupby = (
+            None
+            if root.rendering.groupby is None
+            else root.rendering.groupby.model_dump(exclude_none=True)
+        )
+        options: dict[str, Any] = {} if groupby is None else {"groupby": groupby}
+        frame = (
+            dataset
+            if groupby is None
+            else frame_ref_for(
+                spec_id=dataset.spec_id,
+                content_version=dataset.content_version,
+                columns=(),
+                groupby=groupby,
+                enrichment_stamp=None,
+            )
+        )
         record = {
             "schema_version": 1,
-            "frame": pair.model_dump(),
-            "dataset": pair.model_dump(),
-            "options": {},
+            "frame": frame.model_dump(),
+            "dataset": dataset.model_dump(),
+            "options": options,
         }
         return ResolvedRoot(
-            frame=pair, dataset=pair, record=record, rendering={}, source=version.version_id
+            frame=frame,
+            dataset=dataset,
+            record=record,
+            rendering=options,
+            source=version.version_id,
         )
 
     def locate(self, root: ResolvedRoot) -> LocatedRoot:
         return LocatedRoot.of(root)
 
+    def stored_frame(self, version: Version) -> Frame:
+        """The canonical frame `version` stored (`read_version_frame`)."""
+        return read_version_frame(version, reads=self.reads)
+
     def read(self, root: LocatedRoot) -> Frame:
         version = self.version(str(root.source))
-        return read_version_frame(version, reads=self.reads)
+        frame = self.stored_frame(version)
+        groupby = root.rendering.get("groupby")
+        if groupby is None:
+            return frame
+        if self.groupby_index is None:
+            raise InputUnreadable("a summed root needs the code index")
+        return grouped_frame(
+            frame, groupby=groupby, code_index=self.groupby_index, subject_id=version.dataset_id
+        )
 
     def recipe(self, **_: object) -> None:
         return None
+
+
+def grouped_frame(
+    frame: Frame, *, groupby: Mapping[str, Any], code_index: CodeIndex, subject_id: str
+) -> Frame:
+    """`frame` summed as v1 renders `options.groupby` (`render.reshape.reshape_frame`): every
+    summable axis outside `by` summed away, each kept code axis a `stat_var_<axis>` column,
+    rolled up to its `levels`. The statistical variables and provenances its rows name stand
+    for the version's members and sources.
+
+    Raises:
+        DefinitionNotBuildable: The sum leaves the frame as it was, so nothing was summed.
+        As `reshape_frame`, `rollup_not_summable` among them.
+    """
+    table = frame.table
+    columns = tuple(table.column_names)
+    whole = ReshapeTable(columns=columns, rows=tuple(canonical_frame_rows(table)))
+    result = reshape_frame(
+        cast("Any", whole),
+        options=MintOptions(groupby=GroupbyOptions.model_validate(dict(groupby))),
+        entity_columns=entity_roles(frame_entity_columns(columns)),
+        reads=RenderReads(enrichment=None, parties={}, known={}, deadline=None),
+        pivot_max_output_cells=0,
+        code_index=code_index,
+        resolved_stat_var_refs=_distinct(table, STAT_VAR_WORD),
+        provenance_refs=_distinct(table, "provenance"),
+        subject_id=subject_id,
+    )
+    if result.collapse is None:
+        raise DefinitionNotBuildable(f"The sum {dict(groupby)} of {subject_id} sums nothing.")
+    return result.collapse.frame
+
+
+def _distinct(table: Any, column: str) -> tuple[str, ...]:
+    if column not in table.column_names:
+        return ()
+    return tuple(sorted({cell for cell in table.column(column).to_pylist() if cell}))
 
 
 def read_version_frame(version: Version, *, reads: Mapping[Tier, NamedReads]) -> Frame:
@@ -262,13 +341,15 @@ def build_derived(
     over the input `versions`, and publish it, as the module docstring describes.
 
     Raises:
-        DefinitionNotBuildable: A root needs a sum over statistical variables.
+        DefinitionNotBuildable: A summed root sums nothing.
         InputUnreadable: An input version cannot be read.
         As `compute_analysis` and the publication.
     """
     release = current_release()
     read_at = job.claimed_at if job.claimed_at is not None else utc_now()
-    source = StoredVersions(store=services.store, reads=services.reads)
+    source = StoredVersions(
+        store=services.store, reads=services.reads, groupby_index=deps.code_index
+    )
     with services.store.transaction() as tx:
         lines = input_lines(tx, definition)
     growth_from = dict(recorded.growth_from)
@@ -384,9 +465,7 @@ def _start(
     )
     request = subtree_request(definition, input_name, versions=versions, lines=lines)
     if request is None:
-        frame = read_version_frame(
-            source.version(versions[input_name].version_id), reads=source.reads
-        )
+        frame = source.stored_frame(source.version(versions[input_name].version_id))
     else:
         frame = compute_analysis(request, source=source).evaluation.frame
     columns = set(frame.columns)
