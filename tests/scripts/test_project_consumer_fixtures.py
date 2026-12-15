@@ -1,0 +1,238 @@
+"""`scripts/project_consumer_fixtures.py` over three recorded contract scenarios: a definite
+answer, an ambiguous name (Congo) and a declined question."""
+
+from __future__ import annotations
+
+import json
+import shutil
+from pathlib import Path
+
+import pytest
+
+from scripts import replay_v1_v2
+from scripts.consumer_equality import load_register
+from scripts.project_consumer_fixtures import (
+    EQUALITY_NAME,
+    MANIFEST_NAME,
+    approved_list_sha256,
+    contract_sha256,
+    main,
+    v1_sha256,
+)
+from tests.apis.v2.answer.conftest import schema_errors
+
+SCENARIOS = Path(__file__).parents[2] / "contract" / "client" / "scenarios"
+CASES = ("answer-definite-fetch", "search-place-ambiguous", "answer-declined")
+OUT = "v2"
+MANIFEST = {
+    "release": "ab" * 32,
+    "as_of": "2026-12-14",
+    "consumers": {
+        "contract": {
+            "repo": "contract",
+            "out": OUT,
+            "readers": ["sdk-python"],
+            "indent": 1,
+            "sources": [
+                {
+                    "glob": "*.json",
+                    "envelopes": ["/exchanges/*/response/json"],
+                    "recorded": {"pointer": "/origin/kind", "equals": "recorded"},
+                }
+            ],
+        }
+    },
+}
+
+
+@pytest.fixture
+def repo(tmp_path: Path) -> Path:
+    root = tmp_path / "repo"
+    root.mkdir()
+    for case in CASES:
+        shutil.copy(SCENARIOS / f"{case}.json", root)
+    return root
+
+
+def _run(repo: Path, out: Path, *extra: str, spec: dict | None = None) -> int:
+    manifest = repo.parent / "manifest.json"
+    manifest.write_text(json.dumps(spec or MANIFEST), encoding="utf-8")
+    argv = ["--manifest", str(manifest), "--out", str(out), "--repo", f"contract={repo}"]
+    return main([*argv, *extra], echo=lambda _: None)
+
+
+def test_three_envelopes_project_onto_the_contract(repo: Path, tmp_path: Path) -> None:
+    out = tmp_path / "out"
+    assert _run(repo, out) == 0
+
+    manifest = json.loads((out / OUT / MANIFEST_NAME).read_text(encoding="utf-8"))
+    rows = {row["source"]: row for row in manifest["rows"]}
+    assert sorted(rows) == sorted(f"{case}.json" for case in CASES)
+    for case in ("answer-definite-fetch", "answer-declined"):
+        assert rows[f"{case}.json"]["status"] == "valid"
+    # The Congo refusal's re-asks are `parts` bodies in the entity-row shape, which the
+    # packaged contract has yet to adopt.
+    assert rows["search-place-ambiguous.json"]["status"] in {"valid", "pending_contract_amendment"}
+
+    answers = {}
+    for source, row in rows.items():
+        envelope = json.loads((repo / source).read_text(encoding="utf-8"))["exchanges"][0]
+        assert row["pointer"] == "/exchanges/0/response/json"
+        assert row["v1_sha256"] == v1_sha256(envelope["response"]["json"])
+        answer = json.loads((out / OUT / row["v2"]).read_text(encoding="utf-8"))
+        assert answer["release"] == MANIFEST["release"]
+        assert answer["as_of"] == MANIFEST["as_of"]
+        assert bool(schema_errors(answer)) == (row["status"] != "valid")
+        answers[source] = answer
+
+    assert answers["answer-definite-fetch.json"]["parts"][0]["status"] == "definite"
+    assert answers["answer-declined.json"]["status"] == "declined"
+    congo = answers["search-place-ambiguous.json"]["parts"][0]
+    assert (congo["status"], congo["refusal"]["code"]) == ("no_data", "entity_ambiguous")
+
+
+def test_a_rerun_is_byte_identical_and_check_sees_a_change(repo: Path, tmp_path: Path) -> None:
+    first, second = tmp_path / "first", tmp_path / "second"
+    assert _run(repo, first) == 0
+    assert _run(repo, second) == 0
+    written = sorted(p.relative_to(first) for p in first.rglob("*.json"))
+    assert written == sorted(p.relative_to(second) for p in second.rglob("*.json"))
+    assert all((first / p).read_bytes() == (second / p).read_bytes() for p in written)
+
+    assert _run(repo, first, "--check") == 0
+    scenario = repo / "answer-declined.json"
+    document = json.loads(scenario.read_text(encoding="utf-8"))
+    document["exchanges"][0]["response"]["json"]["query_echo"]["raw_query"] = "a new question"
+    scenario.write_text(json.dumps(document), encoding="utf-8")
+    assert _run(repo, first, "--check") == 1
+
+
+def test_an_envelope_that_cannot_be_parsed_is_a_row_with_its_reason(
+    repo: Path, tmp_path: Path
+) -> None:
+    scenario = repo / "answer-declined.json"
+    document = json.loads(scenario.read_text(encoding="utf-8"))
+    del document["exchanges"][0]["response"]["json"]["diagnostics"]
+    scenario.write_text(json.dumps(document), encoding="utf-8")
+    out = tmp_path / "out"
+    assert _run(repo, out) == 0
+
+    manifest = json.loads((out / OUT / MANIFEST_NAME).read_text(encoding="utf-8"))
+    row = next(r for r in manifest["rows"] if r["source"] == "answer-declined.json")
+    assert (row["status"], row["reason"]) == ("not_projected", "v1_invalid")
+    assert "v2" not in row
+
+
+def test_the_committed_v2_scenarios_match_their_projection() -> None:
+    """`contract/client/scenarios-v2/` is what the projection makes of the v1 scenarios today,
+    `equality.json` included: every difference on a recorded scenario with the entry that
+    approves it. A change to either fails here until the generator is rerun, and so does any
+    difference the approved list does not cover."""
+    root = Path(__file__).resolve().parents[2]
+    assert (
+        main(
+            ["--out", str(root), "--consumer", "contract", "--repo", f"apis={root}", "--check"],
+            echo=lambda _: None,
+        )
+        == 0
+    )
+
+
+def test_the_manifest_counts_every_register_row_the_consumer_reads(
+    repo: Path, tmp_path: Path
+) -> None:
+    out = tmp_path / "out"
+    assert _run(repo, out) == 0
+    manifest = json.loads((out / OUT / MANIFEST_NAME).read_text(encoding="utf-8"))
+    equality = json.loads((out / OUT / EQUALITY_NAME).read_text(encoding="utf-8"))
+
+    read = [r for r in load_register() if "sdk-python" in r["read_by"].split()]
+    assert [r["member"] for r in equality["rows"]] == [r["member"] for r in read]
+    assert manifest["contract_sha256"] == contract_sha256()
+    valid = sorted(r["v2"] for r in manifest["rows"] if r["status"] == "valid")
+    for row in read:
+        counts = manifest["equality"][row["member"]]
+        if row["blocked"] or not row["v2_path"]:
+            assert set(counts) == {"v1_present"}
+            continue
+        assert counts["equal"] + counts["different"] + counts["not_evidenced"] == len(valid)
+        assert set(counts.get("different_pairs", [])) <= set(valid)
+        assert len(counts.get("different_pairs", [])) == counts["different"]
+    # The definite answer's unit token carries the facet node v1 states beside its label.
+    assert manifest["equality"]["ResolvedFacet.ref"]["different"] == 0
+    for surface in ("measure_menu", "also_available", "no_data_callout", "why_panel", "ai_digest"):
+        assert set(manifest["surfaces"][surface]) >= {"equal", "different", "not_evidenced"}
+
+
+def test_equality_names_the_entry_approving_each_difference_of_a_recorded_pair(
+    repo: Path, tmp_path: Path
+) -> None:
+    scenario = repo / "answer-declined.json"
+    document = json.loads(scenario.read_text(encoding="utf-8"))
+    document["origin"] = {"kind": "synthetic", "derived_from": "answer-declined", "edit": "-"}
+    scenario.write_text(json.dumps(document), encoding="utf-8")
+    out = tmp_path / "out"
+    assert _run(repo, out) == 0
+    manifest = json.loads((out / OUT / MANIFEST_NAME).read_text(encoding="utf-8"))
+    equality = json.loads((out / OUT / EQUALITY_NAME).read_text(encoding="utf-8"))
+
+    rows = {row["source"]: row for row in manifest["rows"]}
+    assert rows["answer-declined.json"]["recorded"] is False
+    assert "recorded" not in rows["answer-definite-fetch.json"]
+    assert manifest["unrecorded"] == 1
+    assert rows["answer-declined.json"]["v2"] not in equality["differences"]
+    assert all(
+        rows["answer-declined.json"]["v2"] not in c.get("different_pairs", [])
+        for c in manifest["equality"].values()
+    )
+
+    assert equality["approved_list_sha256"] == approved_list_sha256()
+    assert equality["contract_sha256"] == contract_sha256()
+    reasons = {entry.id: entry.reason for entry in replay_v1_v2.load_approved()}
+    named = set()
+    for differences in equality["differences"].values():
+        for difference in differences:
+            if difference["kind"] == "row":
+                named.add(difference["entry"])
+            else:
+                named |= {*difference["v1_only"].values(), *difference["v2_only"].values()}
+    assert rows["answer-definite-fetch.json"]["v2"] in equality["differences"]
+    assert equality["entries"] == {entry: reasons[entry] for entry in sorted(named)}
+
+
+def test_a_difference_no_entry_approves_fails_the_run_and_writes_nothing(
+    repo: Path, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(replay_v1_v2, "load_approved", list)
+    out = tmp_path / "out"
+    lines: list[str] = []
+    manifest = repo.parent / "manifest.json"
+    manifest.write_text(json.dumps(MANIFEST), encoding="utf-8")
+    argv = ["--manifest", str(manifest), "--out", str(out), "--repo", f"contract={repo}"]
+    assert main(argv, echo=lines.append) == 1
+    assert not out.exists()
+    assert any("answer-definite-fetch" in line for line in lines)
+
+
+def test_an_unrecorded_pointer_marks_only_the_envelopes_it_reaches(
+    repo: Path, tmp_path: Path
+) -> None:
+    """A registry that re-exports a hand-written fixture beside recorded ones: an `unrecorded`
+    entry with a pointer marks that copy hand-written, and the registry's other envelopes stay
+    recorded."""
+    declined = json.loads((repo / "answer-declined.json").read_text(encoding="utf-8"))
+    registry = json.loads((repo / "answer-definite-fetch.json").read_text(encoding="utf-8"))
+    copy = f"/exchanges/{len(registry['exchanges'])}/response/json"
+    registry["exchanges"].append(declined["exchanges"][0])
+    (repo / "registry.json").write_text(json.dumps(registry), encoding="utf-8")
+    spec = json.loads(json.dumps(MANIFEST))
+    spec["consumers"]["contract"]["unrecorded"] = ["answer-declined.json", f"registry.json#{copy}"]
+    out = tmp_path / "out"
+    assert _run(repo, out, spec=spec) == 0
+
+    manifest = json.loads((out / OUT / MANIFEST_NAME).read_text(encoding="utf-8"))
+    rows = {(row["source"], row["pointer"]): row for row in manifest["rows"]}
+    assert rows[("registry.json", copy)]["recorded"] is False
+    assert "recorded" not in rows[("registry.json", "/exchanges/0/response/json")]
+    assert rows[("answer-declined.json", "/exchanges/0/response/json")]["recorded"] is False
+    assert manifest["unrecorded"] == 2

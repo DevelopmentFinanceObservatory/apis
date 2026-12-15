@@ -1,0 +1,2931 @@
+{
+ "as_of": "2026-12-14",
+ "catalogue_build": "20261012T084113Z-21663d22",
+ "consumer": "contract",
+ "contract_sha256": "664a8339f1073a33a4edae80dd0151bb81a1d0a44ded4920b8b07b70a388e2ef",
+ "counts": {
+  "not_projected": 16,
+  "valid": 86
+ },
+ "equality": {
+  "Alternative.label": {
+   "different": 0,
+   "equal": 0,
+   "not_evidenced": 43
+  },
+  "Alternative.ref": {
+   "different": 0,
+   "equal": 0,
+   "not_evidenced": 43
+  },
+  "AmbiguousEntityGroup.candidates": {
+   "different": 0,
+   "equal": 7,
+   "not_evidenced": 36
+  },
+  "AmbiguousEntityGroup.text": {
+   "different": 0,
+   "equal": 7,
+   "not_evidenced": 36
+  },
+  "Assumption.binding_ref": {
+   "different": 0,
+   "equal": 14,
+   "not_evidenced": 29
+  },
+  "Assumption.kind": {
+   "different": 0,
+   "equal": 14,
+   "not_evidenced": 29
+  },
+  "Assumption.refs": {
+   "different": 0,
+   "equal": 4,
+   "not_evidenced": 39
+  },
+  "Assumption.text": {
+   "different": 0,
+   "equal": 14,
+   "not_evidenced": 29
+  },
+  "BaseIdentity.entities": {
+   "v1_present": 32
+  },
+  "BaseIdentity.facets": {
+   "v1_present": 19
+  },
+  "BaseIdentity.open_roles": {
+   "v1_present": 1
+  },
+  "BaseIdentity.requested_window": {
+   "v1_present": 32
+  },
+  "BaseIdentity.shape": {
+   "v1_present": 32
+  },
+  "BaseIdentity.slots": {
+   "v1_present": 32
+  },
+  "BindingSet.kind": {
+   "v1_present": 0
+  },
+  "BindingSet.refs": {
+   "v1_present": 0
+  },
+  "BindingSet.values": {
+   "v1_present": 0
+  },
+  "BindingValue.kind": {
+   "v1_present": 0
+  },
+  "BindingValue.ref": {
+   "v1_present": 19
+  },
+  "BindingValue.state": {
+   "v1_present": 19
+  },
+  "BindingValue.value": {
+   "different": 0,
+   "equal": 0,
+   "not_evidenced": 43
+  },
+  "BreadthDim.count": {
+   "different": 19,
+   "different_pairs": [
+    "answer-candidates-choose-fetch.exchanges_1_response_json.json",
+    "answer-definite-fetch.exchanges_0_response_json.json",
+    "answer-mixed-fetch-partial.exchanges_0_response_json.json",
+    "answer-mixed-fetch-raises.exchanges_0_response_json.json",
+    "answer-several-readings-folded.exchanges_0_response_json.json",
+    "choose-beside-followed-source.exchanges_1_response_json.json",
+    "choose-beside-followed-source.exchanges_2_response_json.json",
+    "choose-candidate-echoes-assumptions.exchanges_1_response_json.json",
+    "choose-candidate-two-parts.exchanges_0_response_json.json",
+    "choose-candidate-two-parts.exchanges_1_response_json.json",
+    "choose-option-beside-definite.exchanges_0_response_json.json",
+    "choose-option-beside-definite.exchanges_1_response_json.json",
+    "fetch-spec-entity-dropped.exchanges_1_response_json.json",
+    "fetch-spec-entity-rebound.exchanges_1_response_json.json",
+    "fetch-spec-narrowed.exchanges_1_response_json.json",
+    "resubmit-candidates-sibling.exchanges_1_response_json.json",
+    "resubmit-placeholder-without-restatement.exchanges_1_response_json.json",
+    "search-sources-offered.exchanges_1_response_json.json",
+    "search-sources-offered.exchanges_2_response_json.json"
+   ],
+   "equal": 0,
+   "not_evidenced": 24
+  },
+  "BreadthDim.label": {
+   "different": 19,
+   "different_pairs": [
+    "answer-candidates-choose-fetch.exchanges_1_response_json.json",
+    "answer-definite-fetch.exchanges_0_response_json.json",
+    "answer-mixed-fetch-partial.exchanges_0_response_json.json",
+    "answer-mixed-fetch-raises.exchanges_0_response_json.json",
+    "answer-several-readings-folded.exchanges_0_response_json.json",
+    "choose-beside-followed-source.exchanges_1_response_json.json",
+    "choose-beside-followed-source.exchanges_2_response_json.json",
+    "choose-candidate-echoes-assumptions.exchanges_1_response_json.json",
+    "choose-candidate-two-parts.exchanges_0_response_json.json",
+    "choose-candidate-two-parts.exchanges_1_response_json.json",
+    "choose-option-beside-definite.exchanges_0_response_json.json",
+    "choose-option-beside-definite.exchanges_1_response_json.json",
+    "fetch-spec-entity-dropped.exchanges_1_response_json.json",
+    "fetch-spec-entity-rebound.exchanges_1_response_json.json",
+    "fetch-spec-narrowed.exchanges_1_response_json.json",
+    "resubmit-candidates-sibling.exchanges_1_response_json.json",
+    "resubmit-placeholder-without-restatement.exchanges_1_response_json.json",
+    "search-sources-offered.exchanges_1_response_json.json",
+    "search-sources-offered.exchanges_2_response_json.json"
+   ],
+   "equal": 0,
+   "not_evidenced": 24
+  },
+  "CandidateSet.display": {
+   "different": 0,
+   "equal": 8,
+   "not_evidenced": 35
+  },
+  "CandidateSet.ordering": {
+   "different": 8,
+   "different_pairs": [
+    "answer-candidates-choose-fetch.exchanges_0_response_json.json",
+    "choose-beside-followed-source.exchanges_0_response_json.json",
+    "choose-beside-followed-source.exchanges_1_response_json.json",
+    "choose-candidate-echoes-assumptions.exchanges_0_response_json.json",
+    "choose-candidate-two-parts.exchanges_0_response_json.json",
+    "resubmit-candidates-sibling.exchanges_0_response_json.json",
+    "resubmit-candidates-sibling.exchanges_1_response_json.json",
+    "resubmit-placeholder-without-restatement.exchanges_0_response_json.json"
+   ],
+   "equal": 0,
+   "not_evidenced": 35
+  },
+  "CandidateSet.specs": {
+   "different": 0,
+   "equal": 8,
+   "not_evidenced": 35
+  },
+  "CandidateSet.truncated": {
+   "v1_present": 8
+  },
+  "CatalogueAnswer.kind": {
+   "different": 0,
+   "equal": 0,
+   "not_evidenced": 43
+  },
+  "CatalogueAnswer.scope": {
+   "v1_present": 1
+  },
+  "ConversionCurrency.base_year_max": {
+   "v1_present": 26
+  },
+  "ConversionCurrency.base_year_min": {
+   "v1_present": 26
+  },
+  "ConversionCurrency.code": {
+   "v1_present": 26
+  },
+  "ConversionCurrency.constant_years": {
+   "v1_present": 26
+  },
+  "ConversionCurrency.current_years": {
+   "v1_present": 26
+  },
+  "ConversionCurrency.noun": {
+   "v1_present": 26
+  },
+  "Coverage.dimensions": {
+   "different": 10,
+   "different_pairs": [
+    "answer-candidates-choose-fetch.exchanges_1_response_json.json",
+    "answer-several-readings-folded.exchanges_0_response_json.json",
+    "choose-beside-followed-source.exchanges_2_response_json.json",
+    "choose-candidate-echoes-assumptions.exchanges_1_response_json.json",
+    "choose-candidate-two-parts.exchanges_0_response_json.json",
+    "choose-candidate-two-parts.exchanges_1_response_json.json",
+    "choose-option-beside-definite.exchanges_0_response_json.json",
+    "choose-option-beside-definite.exchanges_1_response_json.json",
+    "resubmit-candidates-sibling.exchanges_1_response_json.json",
+    "resubmit-placeholder-without-restatement.exchanges_1_response_json.json"
+   ],
+   "equal": 9,
+   "not_evidenced": 24
+  },
+  "Coverage.has_data": {
+   "different": 0,
+   "equal": 32,
+   "not_evidenced": 11
+  },
+  "Coverage.kind": {
+   "different": 0,
+   "equal": 32,
+   "not_evidenced": 11
+  },
+  "Coverage.observation_count": {
+   "different": 1,
+   "different_pairs": [
+    "search-sources-offered.exchanges_2_response_json.json"
+   ],
+   "equal": 31,
+   "not_evidenced": 11
+  },
+  "Coverage.window": {
+   "different": 0,
+   "equal": 26,
+   "not_evidenced": 17
+  },
+  "DataCommonsRef.id": {
+   "v1_present": 32
+  },
+  "DataCommonsRef.label": {
+   "v1_present": 32
+  },
+  "DatasetResubmitInput.raw_query": {
+   "different": 0,
+   "equal": 8,
+   "not_evidenced": 35
+  },
+  "DateRange.end": {
+   "different": 0,
+   "equal": 32,
+   "not_evidenced": 11
+  },
+  "DateRange.start": {
+   "different": 0,
+   "equal": 32,
+   "not_evidenced": 11
+  },
+  "DeclinedAnswer.reason": {
+   "different": 0,
+   "equal": 1,
+   "not_evidenced": 42
+  },
+  "Departure.asked": {
+   "different": 0,
+   "equal": 15,
+   "not_evidenced": 28
+  },
+  "Departure.binding_ref": {
+   "different": 0,
+   "equal": 16,
+   "not_evidenced": 27
+  },
+  "Departure.code": {
+   "different": 0,
+   "equal": 26,
+   "not_evidenced": 17
+  },
+  "Departure.shown": {
+   "different": 0,
+   "equal": 14,
+   "not_evidenced": 29
+  },
+  "Departure.text": {
+   "different": 0,
+   "equal": 26,
+   "not_evidenced": 17
+  },
+  "Diagnostics.timed_out": {
+   "different": 0,
+   "equal": 0,
+   "not_evidenced": 43
+  },
+  "Diagnostics.timing_ms": {
+   "v1_present": 43
+  },
+  "Diagnostics.trace_id": {
+   "v1_present": 43
+  },
+  "Diagnostics.warnings": {
+   "different": 0,
+   "equal": 0,
+   "not_evidenced": 43
+  },
+  "DownloadFacts.licence": {
+   "different": 0,
+   "equal": 32,
+   "not_evidenced": 11
+  },
+  "DownloadFacts.rows": {
+   "different": 0,
+   "equal": 32,
+   "not_evidenced": 11
+  },
+  "DownloadFacts.rows_exact": {
+   "different": 0,
+   "equal": 32,
+   "not_evidenced": 11
+  },
+  "DownloadFacts.series": {
+   "different": 0,
+   "equal": 32,
+   "not_evidenced": 11
+  },
+  "DownloadFacts.window": {
+   "different": 0,
+   "equal": 32,
+   "not_evidenced": 11
+  },
+  "DownloadLicence.label": {
+   "different": 0,
+   "equal": 32,
+   "not_evidenced": 11
+  },
+  "EntityGroup.entity_type": {
+   "v1_present": 2
+  },
+  "EntityGroup.group_id": {
+   "different": 4,
+   "different_pairs": [
+    "choose-option-beside-definite.exchanges_0_response_json.json",
+    "choose-option-beside-definite.exchanges_1_response_json.json",
+    "fetch-spec-group-narrowed.exchanges_1_response_json.json",
+    "fetch-spec-group-origin-rebound.exchanges_1_response_json.json"
+   ],
+   "equal": 0,
+   "not_evidenced": 39
+  },
+  "EntityGroup.holds_multilaterals": {
+   "v1_present": 6
+  },
+  "EntityGroup.label": {
+   "different": 10,
+   "different_pairs": [
+    "choose-beside-followed-source.exchanges_0_response_json.json",
+    "choose-candidate-echoes-assumptions.exchanges_0_response_json.json",
+    "choose-candidate-echoes-assumptions.exchanges_1_response_json.json",
+    "choose-option-beside-definite.exchanges_0_response_json.json",
+    "choose-option-beside-definite.exchanges_1_response_json.json",
+    "fetch-spec-group-narrowed.exchanges_1_response_json.json",
+    "fetch-spec-group-origin-rebound.exchanges_1_response_json.json",
+    "search-sources-offered.exchanges_0_response_json.json",
+    "search-sources-offered.exchanges_2_response_json.json",
+    "search-sources-offered.exchanges_3_response_json.json"
+   ],
+   "equal": 2,
+   "not_evidenced": 31
+  },
+  "EntityGroup.left_out": {
+   "different": 0,
+   "equal": 0,
+   "not_evidenced": 43
+  },
+  "EntityGroup.ref": {
+   "different": 0,
+   "equal": 2,
+   "not_evidenced": 41
+  },
+  "EntityGroup.side_classes": {
+   "v1_present": 6
+  },
+  "EntityGroup.sum_differs": {
+   "different": 0,
+   "equal": 0,
+   "not_evidenced": 43
+  },
+  "EntityGroup.total": {
+   "different": 0,
+   "equal": 6,
+   "not_evidenced": 37
+  },
+  "EntityGroup.whole_of": {
+   "v1_present": 6
+  },
+  "EntityOptions.entity_ref": {
+   "different": 0,
+   "equal": 0,
+   "not_evidenced": 43
+  },
+  "EntityOptions.options": {
+   "different": 0,
+   "equal": 0,
+   "not_evidenced": 43
+  },
+  "EntityOptions.role": {
+   "different": 0,
+   "equal": 9,
+   "not_evidenced": 34
+  },
+  "EntityOptions.truncated": {
+   "different": 0,
+   "equal": 9,
+   "not_evidenced": 34
+  },
+  "ErrorEvent.code": {
+   "v1_present": 0
+  },
+  "ErrorEvent.detail": {
+   "v1_present": 0
+  },
+  "FacetOptions.axis": {
+   "different": 0,
+   "equal": 32,
+   "not_evidenced": 11
+  },
+  "FacetOptions.options": {
+   "different": 0,
+   "equal": 32,
+   "not_evidenced": 11
+  },
+  "FacetOptions.truncated": {
+   "different": 0,
+   "equal": 32,
+   "not_evidenced": 11
+  },
+  "GraphRef.label": {
+   "different": 1,
+   "different_pairs": [
+    "answer-declined.exchanges_0_response_json.json"
+   ],
+   "equal": 0,
+   "not_evidenced": 42
+  },
+  "GraphRef.ref": {
+   "different": 1,
+   "different_pairs": [
+    "answer-declined.exchanges_0_response_json.json"
+   ],
+   "equal": 0,
+   "not_evidenced": 42
+  },
+  "Headline.missing_year": {
+   "different": 0,
+   "equal": 0,
+   "not_evidenced": 43
+  },
+  "Headline.named_window": {
+   "different": 0,
+   "equal": 0,
+   "not_evidenced": 43
+  },
+  "Headline.observations": {
+   "different": 0,
+   "equal": 0,
+   "not_evidenced": 43
+  },
+  "Headline.role_counts": {
+   "different": 0,
+   "equal": 0,
+   "not_evidenced": 43
+  },
+  "Headline.series": {
+   "different": 0,
+   "equal": 0,
+   "not_evidenced": 43
+  },
+  "Headline.year": {
+   "different": 0,
+   "equal": 0,
+   "not_evidenced": 43
+  },
+  "Headline.year_named": {
+   "different": 0,
+   "equal": 0,
+   "not_evidenced": 43
+  },
+  "IdentityCurrencyRole.role": {
+   "v1_present": 0
+  },
+  "IdentityFacetValueRequest.request": {
+   "v1_present": 0
+  },
+  "IdentityShapeDenominatorRef.ref": {
+   "v1_present": 6
+  },
+  "IdentityShapePin.id": {
+   "v1_present": 0
+  },
+  "IdentityShapeSchema.kind": {
+   "v1_present": 32
+  },
+  "IdentityShapeSchema.measured_property": {
+   "v1_present": 32
+  },
+  "IdentityShapeSchema.measurement_denominator": {
+   "v1_present": 6
+  },
+  "IdentityShapeSchema.measurement_qualifier": {
+   "v1_present": 29
+  },
+  "IdentityShapeSchema.population_type": {
+   "v1_present": 32
+  },
+  "IdentityShapeSchema.stat_type": {
+   "v1_present": 32
+  },
+  "IdentitySlot.binding": {
+   "v1_present": 32
+  },
+  "IdentitySlot.property": {
+   "v1_present": 32
+  },
+  "IdentityUnitRequest.base_year": {
+   "v1_present": 0
+  },
+  "IdentityUnitRequest.currency": {
+   "v1_present": 0
+  },
+  "IdentityUnitRequest.prices": {
+   "v1_present": 0
+  },
+  "IdentityWindowAll.include": {
+   "v1_present": 0
+  },
+  "IdentityWindowAll.kind": {
+   "v1_present": 32
+  },
+  "IdentityWindowRange.end_year": {
+   "v1_present": 22
+  },
+  "IdentityWindowRange.start_year": {
+   "v1_present": 22
+  },
+  "LateDepartures.departures": {
+   "v1_present": 0
+  },
+  "LateDepartures.part_index": {
+   "v1_present": 0
+  },
+  "LateDepartures.spec_id": {
+   "v1_present": 0
+  },
+  "MeasureAxisValue.axis": {
+   "v1_present": 24
+  },
+  "MeasureAxisValue.value": {
+   "v1_present": 24
+  },
+  "MissingYear.end_year": {
+   "different": 0,
+   "equal": 0,
+   "not_evidenced": 43
+  },
+  "MissingYear.series": {
+   "different": 0,
+   "equal": 0,
+   "not_evidenced": 43
+  },
+  "MissingYear.start_year": {
+   "different": 0,
+   "equal": 0,
+   "not_evidenced": 43
+  },
+  "NoData.alternate_match": {
+   "different": 0,
+   "equal": 0,
+   "not_evidenced": 43
+  },
+  "NoData.ambiguous_entities": {
+   "different": 0,
+   "equal": 7,
+   "not_evidenced": 36
+  },
+  "NoData.ambiguous_sources": {
+   "different": 0,
+   "equal": 0,
+   "not_evidenced": 43
+  },
+  "NoData.category": {
+   "different": 0,
+   "equal": 12,
+   "not_evidenced": 31
+  },
+  "NoData.denominator": {
+   "different": 0,
+   "equal": 0,
+   "not_evidenced": 43
+  },
+  "NoData.elected_count": {
+   "different": 0,
+   "equal": 0,
+   "not_evidenced": 43
+  },
+  "NoData.entity_terms": {
+   "different": 0,
+   "equal": 8,
+   "not_evidenced": 35
+  },
+  "NoData.flagged_match": {
+   "different": 0,
+   "equal": 0,
+   "not_evidenced": 43
+  },
+  "NoData.gate": {
+   "different": 0,
+   "equal": 0,
+   "not_evidenced": 43
+  },
+  "NoData.message": {
+   "different": 12,
+   "different_pairs": [
+    "answer-mixed-fetch-partial.exchanges_0_response_json.json",
+    "answer-mixed-fetch-raises.exchanges_0_response_json.json",
+    "choose-option-beside-definite.exchanges_0_response_json.json",
+    "choose-part-by-mention.exchanges_0_response_json.json",
+    "choose-place-one-part.exchanges_0_response_json.json",
+    "choose-place-two-parts.exchanges_0_response_json.json",
+    "choose-place-two-parts.exchanges_1_response_json.json",
+    "resubmit-placeholder-without-restatement.exchanges_0_response_json.json",
+    "resubmit-placeholder-without-restatement.exchanges_1_response_json.json",
+    "search-place-ambiguous-twice.exchanges_0_response_json.json",
+    "search-place-ambiguous.exchanges_0_response_json.json",
+    "search-two-parts-place-ambiguous.exchanges_0_response_json.json"
+   ],
+   "equal": 0,
+   "not_evidenced": 31
+  },
+  "NoData.nearest_real": {
+   "different": 0,
+   "equal": 0,
+   "not_evidenced": 43
+  },
+  "NoData.options": {
+   "different": 0,
+   "equal": 8,
+   "not_evidenced": 35
+  },
+  "NoData.reason": {
+   "different": 0,
+   "equal": 12,
+   "not_evidenced": 31
+  },
+  "NoData.unbound_qualifiers": {
+   "different": 0,
+   "equal": 0,
+   "not_evidenced": 43
+  },
+  "NoData.unit_alternatives": {
+   "different": 0,
+   "equal": 0,
+   "not_evidenced": 43
+  },
+  "NoDataDenominator.asked": {
+   "different": 0,
+   "equal": 0,
+   "not_evidenced": 43
+  },
+  "NoDataDenominator.found": {
+   "different": 0,
+   "equal": 0,
+   "not_evidenced": 43
+  },
+  "NoDataOption.data_query": {
+   "different": 0,
+   "equal": 8,
+   "not_evidenced": 35
+  },
+  "NoDataOption.entity_choice": {
+   "v1_present": 7
+  },
+  "NoDataOption.label": {
+   "different": 0,
+   "equal": 8,
+   "not_evidenced": 35
+  },
+  "NoDataOption.mentions": {
+   "different": 0,
+   "equal": 8,
+   "not_evidenced": 35
+  },
+  "ObservationPoint.date": {
+   "different": 0,
+   "equal": 0,
+   "not_evidenced": 43
+  },
+  "ObservationPoint.value": {
+   "different": 0,
+   "equal": 0,
+   "not_evidenced": 43
+  },
+  "ObservationSeries.axes": {
+   "v1_present": 0
+  },
+  "ObservationSeries.conversion": {
+   "v1_present": 0
+  },
+  "ObservationSeries.entities": {
+   "v1_present": 0
+  },
+  "ObservationSeries.facet": {
+   "v1_present": 0
+  },
+  "ObservationSeries.points": {
+   "v1_present": 0
+  },
+  "ObservationSeries.source_refs": {
+   "v1_present": 0
+  },
+  "ObservationSeries.stat_var": {
+   "v1_present": 0
+  },
+  "ObservationSeries.total_obs": {
+   "v1_present": 0
+  },
+  "ObservationSeriesConversion.deflator_table_version": {
+   "v1_present": 0
+  },
+  "ObservationSeriesConversion.exchange_rate_table_version": {
+   "v1_present": 0
+  },
+  "ObservationSeriesConversion.table_provenance": {
+   "v1_present": 0
+  },
+  "ObservationsOmission.cap": {
+   "v1_present": 0
+  },
+  "ObservationsOmission.pairs": {
+   "v1_present": 0
+  },
+  "ObservationsOmission.reason": {
+   "v1_present": 0
+  },
+  "OpenAxisValueCount.value": {
+   "different": 4,
+   "different_pairs": [
+    "choose-beside-followed-source.exchanges_1_response_json.json",
+    "choose-beside-followed-source.exchanges_2_response_json.json",
+    "search-sources-offered.exchanges_1_response_json.json",
+    "search-sources-offered.exchanges_2_response_json.json"
+   ],
+   "equal": 4,
+   "not_evidenced": 35
+  },
+  "OpenConstraintAxisFact.distinct_count": {
+   "different": 0,
+   "equal": 8,
+   "not_evidenced": 35
+  },
+  "OpenConstraintAxisFact.property": {
+   "different": 0,
+   "equal": 8,
+   "not_evidenced": 35
+  },
+  "OpenConstraintAxisFact.undeclared_count": {
+   "different": 0,
+   "equal": 8,
+   "not_evidenced": 35
+  },
+  "OpenConstraintAxisFact.values": {
+   "different": 0,
+   "equal": 8,
+   "not_evidenced": 35
+  },
+  "OpenConstraintAxisFact.varies": {
+   "different": 0,
+   "equal": 8,
+   "not_evidenced": 35
+  },
+  "Operation.over": {
+   "different": 0,
+   "equal": 1,
+   "not_evidenced": 42
+  },
+  "Operation.phrase": {
+   "different": 0,
+   "equal": 1,
+   "not_evidenced": 42
+  },
+  "Operation.target_year": {
+   "different": 0,
+   "equal": 0,
+   "not_evidenced": 43
+  },
+  "Operation.verb": {
+   "different": 0,
+   "equal": 1,
+   "not_evidenced": 42
+  },
+  "OptionAvailability.years": {
+   "different": 0,
+   "equal": 3,
+   "not_evidenced": 40
+  },
+  "ParsedEntity.dcid": {
+   "different": 0,
+   "equal": 0,
+   "not_evidenced": 43
+  },
+  "ParsedEntity.role_text": {
+   "v1_present": 6
+  },
+  "ParsedEntity.text": {
+   "different": 0,
+   "equal": 8,
+   "not_evidenced": 35
+  },
+  "ParsedInput.parts": {
+   "v1_present": 8
+  },
+  "ParsedPart.entities": {
+   "different": 0,
+   "equal": 8,
+   "not_evidenced": 35
+  },
+  "ParsedPart.open_roles": {
+   "v1_present": 0
+  },
+  "ParsedPart.operations": {
+   "different": 0,
+   "equal": 0,
+   "not_evidenced": 43
+  },
+  "ParsedPart.source_code": {
+   "different": 0,
+   "equal": 0,
+   "not_evidenced": 43
+  },
+  "ParsedPart.sources": {
+   "different": 0,
+   "equal": 0,
+   "not_evidenced": 43
+  },
+  "ParsedPart.time_text": {
+   "different": 4,
+   "different_pairs": [
+    "choose-option-beside-definite.exchanges_0_response_json.json",
+    "choose-part-by-mention.exchanges_0_response_json.json",
+    "choose-place-one-part.exchanges_0_response_json.json",
+    "search-place-ambiguous.exchanges_0_response_json.json"
+   ],
+   "equal": 0,
+   "not_evidenced": 39
+  },
+  "ParsedPart.unit_text": {
+   "different": 0,
+   "equal": 0,
+   "not_evidenced": 43
+  },
+  "ParsedPart.variable_text": {
+   "different": 0,
+   "equal": 8,
+   "not_evidenced": 35
+  },
+  "ParsedSource.polarity": {
+   "different": 0,
+   "equal": 0,
+   "not_evidenced": 43
+  },
+  "Part.asked": {
+   "different": 0,
+   "equal": 0,
+   "not_evidenced": 43
+  },
+  "Part.assumptions": {
+   "different": 0,
+   "equal": 14,
+   "not_evidenced": 29
+  },
+  "Part.candidates": {
+   "different": 0,
+   "equal": 0,
+   "not_evidenced": 43
+  },
+  "Part.dataset_options": {
+   "different": 0,
+   "equal": 0,
+   "not_evidenced": 43
+  },
+  "Part.departures": {
+   "different": 0,
+   "equal": 0,
+   "not_evidenced": 43
+  },
+  "Part.entity_refs": {
+   "different": 0,
+   "equal": 0,
+   "not_evidenced": 43
+  },
+  "Part.entry": {
+   "different": 0,
+   "equal": 41,
+   "not_evidenced": 2
+  },
+  "Part.no_data": {
+   "different": 0,
+   "equal": 0,
+   "not_evidenced": 43
+  },
+  "Part.operations": {
+   "different": 0,
+   "equal": 0,
+   "not_evidenced": 43
+  },
+  "Part.origin": {
+   "v1_present": 0
+  },
+  "Part.reading_assumptions": {
+   "different": 0,
+   "equal": 0,
+   "not_evidenced": 43
+  },
+  "Part.reading_entries": {
+   "different": 0,
+   "equal": 0,
+   "not_evidenced": 43
+  },
+  "Part.rendered_sentence": {
+   "different": 0,
+   "equal": 0,
+   "not_evidenced": 43
+  },
+  "Part.restatement": {
+   "different": 0,
+   "equal": 0,
+   "not_evidenced": 43
+  },
+  "Part.sentence_plan": {
+   "different": 0,
+   "equal": 0,
+   "not_evidenced": 43
+  },
+  "Part.separate": {
+   "v1_present": 0
+  },
+  "Part.sources": {
+   "different": 0,
+   "equal": 32,
+   "not_evidenced": 11
+  },
+  "Part.spec": {
+   "different": 0,
+   "equal": 0,
+   "not_evidenced": 43
+  },
+  "Part.status": {
+   "different": 0,
+   "equal": 41,
+   "not_evidenced": 2
+  },
+  "Part.unsupported": {
+   "different": 0,
+   "equal": 0,
+   "not_evidenced": 43
+  },
+  "Part.variable_text": {
+   "different": 0,
+   "equal": 0,
+   "not_evidenced": 43
+  },
+  "Part.warnings": {
+   "different": 0,
+   "equal": 0,
+   "not_evidenced": 43
+  },
+  "PartAsked.measure": {
+   "different": 0,
+   "equal": 32,
+   "not_evidenced": 11
+  },
+  "PartSource.caveats": {
+   "v1_present": 24
+  },
+  "PartSource.current": {
+   "v1_present": 32
+  },
+  "PartSource.key": {
+   "v1_present": 32
+  },
+  "PartSource.kind": {
+   "different": 0,
+   "equal": 32,
+   "not_evidenced": 11
+  },
+  "PartSource.label": {
+   "different": 0,
+   "equal": 32,
+   "not_evidenced": 11
+  },
+  "PartSource.measure_differs": {
+   "v1_present": 32
+  },
+  "PartSource.measure_label": {
+   "v1_present": 24
+  },
+  "PartSource.reason": {
+   "v1_present": 24
+  },
+  "PartSource.request": {
+   "different": 20,
+   "different_pairs": [
+    "choose-beside-followed-source.exchanges_0_response_json.json",
+    "choose-beside-followed-source.exchanges_1_response_json.json",
+    "choose-beside-followed-source.exchanges_2_response_json.json",
+    "choose-candidate-echoes-assumptions.exchanges_0_response_json.json",
+    "choose-candidate-echoes-assumptions.exchanges_1_response_json.json",
+    "choose-option-beside-definite.exchanges_1_response_json.json",
+    "choose-part-by-mention.exchanges_1_response_json.json",
+    "choose-place-one-part.exchanges_1_response_json.json",
+    "choose-place-two-parts.exchanges_1_response_json.json",
+    "fetch-spec-entity-dropped.exchanges_1_response_json.json",
+    "fetch-spec-group-narrowed.exchanges_1_response_json.json",
+    "fetch-spec-group-origin-rebound.exchanges_1_response_json.json",
+    "fetch-spec-party-totals-kept.exchanges_1_response_json.json",
+    "fetch-spec-party-totals-left-out.exchanges_1_response_json.json",
+    "operation-resume.exchanges_6_response_json.json",
+    "search-sources-offered.exchanges_0_response_json.json",
+    "search-sources-offered.exchanges_1_response_json.json",
+    "search-sources-offered.exchanges_2_response_json.json",
+    "search-sources-offered.exchanges_3_response_json.json",
+    "search-warning-top5.exchanges_0_response_json.json"
+   ],
+   "equal": 0,
+   "not_evidenced": 23
+  },
+  "PartSource.series": {
+   "v1_present": 24
+  },
+  "PartSource.status": {
+   "v1_present": 32
+  },
+  "PartSource.years": {
+   "v1_present": 24
+  },
+  "ProvenanceRef.documentation": {
+   "v1_present": 32
+  },
+  "ProvenanceRef.label": {
+   "different": 16,
+   "different_pairs": [
+    "choose-beside-followed-source.exchanges_0_response_json.json",
+    "choose-candidate-echoes-assumptions.exchanges_0_response_json.json",
+    "choose-candidate-echoes-assumptions.exchanges_1_response_json.json",
+    "choose-option-beside-definite.exchanges_1_response_json.json",
+    "choose-part-by-mention.exchanges_1_response_json.json",
+    "choose-place-one-part.exchanges_1_response_json.json",
+    "choose-place-two-parts.exchanges_1_response_json.json",
+    "fetch-spec-group-narrowed.exchanges_1_response_json.json",
+    "fetch-spec-group-origin-rebound.exchanges_1_response_json.json",
+    "fetch-spec-party-totals-kept.exchanges_1_response_json.json",
+    "fetch-spec-party-totals-left-out.exchanges_1_response_json.json",
+    "operation-resume.exchanges_6_response_json.json",
+    "search-sources-offered.exchanges_0_response_json.json",
+    "search-sources-offered.exchanges_2_response_json.json",
+    "search-sources-offered.exchanges_3_response_json.json",
+    "search-warning-top5.exchanges_0_response_json.json"
+   ],
+   "equal": 16,
+   "not_evidenced": 11
+  },
+  "ProvenanceRef.ref": {
+   "different": 16,
+   "different_pairs": [
+    "choose-beside-followed-source.exchanges_0_response_json.json",
+    "choose-candidate-echoes-assumptions.exchanges_0_response_json.json",
+    "choose-candidate-echoes-assumptions.exchanges_1_response_json.json",
+    "choose-option-beside-definite.exchanges_1_response_json.json",
+    "choose-part-by-mention.exchanges_1_response_json.json",
+    "choose-place-one-part.exchanges_1_response_json.json",
+    "choose-place-two-parts.exchanges_1_response_json.json",
+    "fetch-spec-group-narrowed.exchanges_1_response_json.json",
+    "fetch-spec-group-origin-rebound.exchanges_1_response_json.json",
+    "fetch-spec-party-totals-kept.exchanges_1_response_json.json",
+    "fetch-spec-party-totals-left-out.exchanges_1_response_json.json",
+    "operation-resume.exchanges_6_response_json.json",
+    "search-sources-offered.exchanges_0_response_json.json",
+    "search-sources-offered.exchanges_2_response_json.json",
+    "search-sources-offered.exchanges_3_response_json.json",
+    "search-warning-top5.exchanges_0_response_json.json"
+   ],
+   "equal": 16,
+   "not_evidenced": 11
+  },
+  "ProvenanceRef.source": {
+   "v1_present": 32
+  },
+  "RelatedMeasure.definition": {
+   "different": 0,
+   "equal": 9,
+   "not_evidenced": 34
+  },
+  "RelatedMeasure.stat_var": {
+   "different": 0,
+   "equal": 9,
+   "not_evidenced": 34
+  },
+  "Relaxation.axis": {
+   "different": 0,
+   "equal": 0,
+   "not_evidenced": 43
+  },
+  "Resolution.diagnostics": {
+   "v1_present": 43
+  },
+  "Resolution.kind": {
+   "different": 0,
+   "equal": 43,
+   "not_evidenced": 0
+  },
+  "Resolution.parts": {
+   "different": 0,
+   "equal": 41,
+   "not_evidenced": 2
+  },
+  "Resolution.rendered_sentence": {
+   "different": 0,
+   "equal": 41,
+   "not_evidenced": 2
+  },
+  "Resolution.route": {
+   "different": 0,
+   "equal": 0,
+   "not_evidenced": 43
+  },
+  "Resolution.sentence_plan": {
+   "different": 0,
+   "equal": 41,
+   "not_evidenced": 2
+  },
+  "Resolution.skills": {
+   "different": 0,
+   "equal": 0,
+   "not_evidenced": 43
+  },
+  "Resolution.status": {
+   "different": 0,
+   "equal": 41,
+   "not_evidenced": 2
+  },
+  "ResolutionTrace.requested_window": {
+   "v1_present": 22
+  },
+  "ResolutionTrace.resolved_entities": {
+   "different": 0,
+   "equal": 32,
+   "not_evidenced": 11
+  },
+  "ResolutionTrace.resolved_sources": {
+   "different": 16,
+   "different_pairs": [
+    "choose-beside-followed-source.exchanges_0_response_json.json",
+    "choose-candidate-echoes-assumptions.exchanges_0_response_json.json",
+    "choose-candidate-echoes-assumptions.exchanges_1_response_json.json",
+    "choose-option-beside-definite.exchanges_1_response_json.json",
+    "choose-part-by-mention.exchanges_1_response_json.json",
+    "choose-place-one-part.exchanges_1_response_json.json",
+    "choose-place-two-parts.exchanges_1_response_json.json",
+    "fetch-spec-group-narrowed.exchanges_1_response_json.json",
+    "fetch-spec-group-origin-rebound.exchanges_1_response_json.json",
+    "fetch-spec-party-totals-kept.exchanges_1_response_json.json",
+    "fetch-spec-party-totals-left-out.exchanges_1_response_json.json",
+    "operation-resume.exchanges_6_response_json.json",
+    "search-sources-offered.exchanges_0_response_json.json",
+    "search-sources-offered.exchanges_2_response_json.json",
+    "search-sources-offered.exchanges_3_response_json.json",
+    "search-warning-top5.exchanges_0_response_json.json"
+   ],
+   "equal": 16,
+   "not_evidenced": 11
+  },
+  "ResolutionTrace.slot_filters": {
+   "v1_present": 32
+  },
+  "ResolvedEntity.entity_type": {
+   "v1_present": 32
+  },
+  "ResolvedEntity.label": {
+   "different": 0,
+   "equal": 32,
+   "not_evidenced": 11,
+   "text_differs": 3
+  },
+  "ResolvedEntity.ref": {
+   "different": 0,
+   "equal": 32,
+   "not_evidenced": 11
+  },
+  "ResolvedEntity.role": {
+   "different": 0,
+   "equal": 32,
+   "not_evidenced": 11
+  },
+  "ResolvedFacet.account": {
+   "different": 0,
+   "equal": 24,
+   "not_evidenced": 19
+  },
+  "ResolvedFacet.basis": {
+   "different": 0,
+   "equal": 32,
+   "not_evidenced": 11
+  },
+  "ResolvedFacet.currency": {
+   "v1_present": 29
+  },
+  "ResolvedFacet.data_commons": {
+   "v1_present": 32
+  },
+  "ResolvedFacet.label": {
+   "different": 0,
+   "equal": 32,
+   "not_evidenced": 11,
+   "text_differs": 32
+  },
+  "ResolvedFacet.ref": {
+   "different": 0,
+   "equal": 32,
+   "not_evidenced": 11
+  },
+  "ResolvedFacet.selection": {
+   "different": 0,
+   "equal": 0,
+   "not_evidenced": 43
+  },
+  "ResolvedFacet.source": {
+   "v1_present": 32
+  },
+  "ResolvedQualifier.disposition": {
+   "different": 0,
+   "equal": 0,
+   "not_evidenced": 43
+  },
+  "ResolvedQualifier.text": {
+   "different": 0,
+   "equal": 0,
+   "not_evidenced": 43
+  },
+  "ResolvedSpec.alternative_measures": {
+   "different": 0,
+   "equal": 13,
+   "not_evidenced": 30
+  },
+  "ResolvedSpec.concept_label": {
+   "different": 4,
+   "different_pairs": [
+    "choose-beside-followed-source.exchanges_1_response_json.json",
+    "choose-beside-followed-source.exchanges_2_response_json.json",
+    "search-sources-offered.exchanges_1_response_json.json",
+    "search-sources-offered.exchanges_2_response_json.json"
+   ],
+   "equal": 20,
+   "not_evidenced": 19
+  },
+  "ResolvedSpec.confidence": {
+   "v1_present": 32
+  },
+  "ResolvedSpec.coverage": {
+   "different": 1,
+   "different_pairs": [
+    "answer-several-readings-folded.exchanges_0_response_json.json"
+   ],
+   "equal": 31,
+   "not_evidenced": 11
+  },
+  "ResolvedSpec.download": {
+   "different": 0,
+   "equal": 32,
+   "not_evidenced": 11
+  },
+  "ResolvedSpec.entities": {
+   "different": 0,
+   "equal": 32,
+   "not_evidenced": 11
+  },
+  "ResolvedSpec.entity_groups": {
+   "different": 0,
+   "equal": 8,
+   "not_evidenced": 35
+  },
+  "ResolvedSpec.entity_options": {
+   "different": 0,
+   "equal": 9,
+   "not_evidenced": 34
+  },
+  "ResolvedSpec.facet_options": {
+   "different": 0,
+   "equal": 32,
+   "not_evidenced": 11
+  },
+  "ResolvedSpec.facets": {
+   "different": 0,
+   "equal": 32,
+   "not_evidenced": 11
+  },
+  "ResolvedSpec.headline": {
+   "different": 0,
+   "equal": 25,
+   "not_evidenced": 18
+  },
+  "ResolvedSpec.inapplicable_slots": {
+   "v1_present": 27
+  },
+  "ResolvedSpec.measure_axis_values": {
+   "v1_present": 24
+  },
+  "ResolvedSpec.measure_label": {
+   "v1_present": 24
+  },
+  "ResolvedSpec.observations": {
+   "v1_present": 0
+  },
+  "ResolvedSpec.open_axis_facts": {
+   "different": 0,
+   "equal": 8,
+   "not_evidenced": 35
+  },
+  "ResolvedSpec.published_tables": {
+   "v1_present": 32
+  },
+  "ResolvedSpec.related_group": {
+   "different": 0,
+   "equal": 9,
+   "not_evidenced": 34
+  },
+  "ResolvedSpec.related_measures": {
+   "different": 0,
+   "equal": 9,
+   "not_evidenced": 34
+  },
+  "ResolvedSpec.rendered_sentence": {
+   "different": 0,
+   "equal": 32,
+   "not_evidenced": 11
+  },
+  "ResolvedSpec.scope_choices": {
+   "different": 0,
+   "equal": 11,
+   "not_evidenced": 32
+  },
+  "ResolvedSpec.sentence_plan": {
+   "different": 0,
+   "equal": 32,
+   "not_evidenced": 11
+  },
+  "ResolvedSpec.shape": {
+   "different": 0,
+   "equal": 32,
+   "not_evidenced": 11
+  },
+  "ResolvedSpec.skills": {
+   "different": 0,
+   "equal": 0,
+   "not_evidenced": 43
+  },
+  "ResolvedSpec.slots": {
+   "v1_present": 32
+  },
+  "ResolvedSpec.stat_vars": {
+   "different": 0,
+   "equal": 32,
+   "not_evidenced": 11
+  },
+  "ResolvedSpec.trace": {
+   "v1_present": 32
+  },
+  "ResolvedSpec.unit_conversion": {
+   "v1_present": 26
+  },
+  "ResolvedSpec.unresolved_slots": {
+   "different": 0,
+   "equal": 0,
+   "not_evidenced": 43
+  },
+  "ResolvedStatVars.data_date_range": {
+   "different": 0,
+   "equal": 32,
+   "not_evidenced": 11
+  },
+  "ResolvedStatVars.member_count": {
+   "different": 0,
+   "equal": 32,
+   "not_evidenced": 11
+  },
+  "ResolvedStatVars.member_count_exact": {
+   "different": 0,
+   "equal": 32,
+   "not_evidenced": 11
+  },
+  "ResolvedStatVars.served_count": {
+   "different": 19,
+   "different_pairs": [
+    "answer-definite-fetch.exchanges_0_response_json.json",
+    "choose-beside-followed-source.exchanges_1_response_json.json",
+    "choose-beside-followed-source.exchanges_2_response_json.json",
+    "choose-candidate-two-parts.exchanges_0_response_json.json",
+    "choose-candidate-two-parts.exchanges_1_response_json.json",
+    "choose-option-beside-definite.exchanges_0_response_json.json",
+    "choose-option-beside-definite.exchanges_1_response_json.json",
+    "fetch-spec-entity-dropped.exchanges_1_response_json.json",
+    "fetch-spec-entity-rebound.exchanges_1_response_json.json",
+    "fetch-spec-group-narrowed.exchanges_1_response_json.json",
+    "fetch-spec-group-origin-rebound.exchanges_1_response_json.json",
+    "fetch-spec-narrowed.exchanges_1_response_json.json",
+    "fetch-spec-party-totals-kept.exchanges_1_response_json.json",
+    "fetch-spec-party-totals-left-out.exchanges_1_response_json.json",
+    "operation-resume.exchanges_6_response_json.json",
+    "search-sources-offered.exchanges_1_response_json.json",
+    "search-sources-offered.exchanges_2_response_json.json",
+    "search-sources-offered.exchanges_3_response_json.json",
+    "search-warning-top5.exchanges_0_response_json.json"
+   ],
+   "equal": 13,
+   "not_evidenced": 11
+  },
+  "ResolvedStatVars.source_codes": {
+   "different": 0,
+   "equal": 2,
+   "not_evidenced": 41
+  },
+  "ResolvedStatVars.splices_components": {
+   "different": 0,
+   "equal": 0,
+   "not_evidenced": 43
+  },
+  "ResolvedStatVars.sums_components": {
+   "different": 0,
+   "equal": 16,
+   "not_evidenced": 27
+  },
+  "ResubmitIdentityEntry.assumptions": {
+   "v1_present": 14
+  },
+  "ResubmitIdentityEntry.entity_groups": {
+   "v1_present": 12
+  },
+  "ResubmitIdentityEntry.identity": {
+   "v1_present": 32
+  },
+  "ResubmitIdentityEntry.operations": {
+   "v1_present": 1
+  },
+  "ResubmitIdentityEntry.variable_text": {
+   "v1_present": 41
+  },
+  "ResubmitParsedEntry.entry_kind": {
+   "v1_present": 0
+  },
+  "Scope.place": {
+   "v1_present": 1
+  },
+  "ScopeChoice.active": {
+   "different": 11,
+   "different_pairs": [
+    "answer-definite-fetch.exchanges_0_response_json.json",
+    "answer-several-readings-folded.exchanges_0_response_json.json",
+    "choose-beside-followed-source.exchanges_0_response_json.json",
+    "choose-candidate-echoes-assumptions.exchanges_0_response_json.json",
+    "choose-option-beside-definite.exchanges_1_response_json.json",
+    "choose-part-by-mention.exchanges_1_response_json.json",
+    "choose-place-one-part.exchanges_1_response_json.json",
+    "choose-place-two-parts.exchanges_1_response_json.json",
+    "search-sources-offered.exchanges_0_response_json.json",
+    "search-sources-offered.exchanges_2_response_json.json",
+    "search-warning-top5.exchanges_0_response_json.json"
+   ],
+   "equal": 0,
+   "not_evidenced": 32
+  },
+  "ScopeChoice.alternatives": {
+   "different": 0,
+   "equal": 0,
+   "not_evidenced": 43
+  },
+  "ScopeChoice.axis": {
+   "different": 0,
+   "equal": 11,
+   "not_evidenced": 32
+  },
+  "ScopeChoice.options": {
+   "different": 0,
+   "equal": 11,
+   "not_evidenced": 32
+  },
+  "ScopeChoices.choices": {
+   "different": 0,
+   "equal": 0,
+   "not_evidenced": 43
+  },
+  "ScopeChoices.dropped_entries": {
+   "different": 0,
+   "equal": 0,
+   "not_evidenced": 43
+  },
+  "ScopeOption.availability": {
+   "different": 0,
+   "equal": 0,
+   "not_evidenced": 43
+  },
+  "ScopeOption.option_id": {
+   "different": 0,
+   "equal": 0,
+   "not_evidenced": 43
+  },
+  "SentenceToken.axis": {
+   "different": 0,
+   "equal": 40,
+   "not_evidenced": 3
+  },
+  "SentenceToken.binding_ref": {
+   "different": 0,
+   "equal": 32,
+   "not_evidenced": 11
+  },
+  "SentenceToken.entity_choice": {
+   "v1_present": 7
+  },
+  "SentenceToken.entity_refs": {
+   "different": 0,
+   "equal": 26,
+   "not_evidenced": 17
+  },
+  "SentenceToken.kind": {
+   "different": 0,
+   "equal": 41,
+   "not_evidenced": 2
+  },
+  "SentenceToken.part_index": {
+   "different": 0,
+   "equal": 41,
+   "not_evidenced": 2
+  },
+  "SentenceToken.role": {
+   "different": 0,
+   "equal": 32,
+   "not_evidenced": 11
+  },
+  "SentenceToken.segment": {
+   "different": 0,
+   "equal": 41,
+   "not_evidenced": 2
+  },
+  "SentenceToken.states": {
+   "v1_present": 32
+  },
+  "SentenceToken.text": {
+   "different": 21,
+   "different_pairs": [
+    "answer-mixed-fetch-partial.exchanges_0_response_json.json",
+    "answer-mixed-fetch-raises.exchanges_0_response_json.json",
+    "answer-several-readings-folded.exchanges_0_response_json.json",
+    "choose-beside-followed-source.exchanges_0_response_json.json",
+    "choose-beside-followed-source.exchanges_1_response_json.json",
+    "choose-beside-followed-source.exchanges_2_response_json.json",
+    "choose-candidate-echoes-assumptions.exchanges_0_response_json.json",
+    "choose-candidate-echoes-assumptions.exchanges_1_response_json.json",
+    "choose-candidate-two-parts.exchanges_0_response_json.json",
+    "choose-candidate-two-parts.exchanges_1_response_json.json",
+    "choose-option-beside-definite.exchanges_0_response_json.json",
+    "choose-option-beside-definite.exchanges_1_response_json.json",
+    "choose-place-two-parts.exchanges_0_response_json.json",
+    "choose-place-two-parts.exchanges_1_response_json.json",
+    "resubmit-candidates-sibling.exchanges_0_response_json.json",
+    "resubmit-candidates-sibling.exchanges_1_response_json.json",
+    "resubmit-placeholder-without-restatement.exchanges_0_response_json.json",
+    "resubmit-placeholder-without-restatement.exchanges_1_response_json.json",
+    "search-sources-offered.exchanges_2_response_json.json",
+    "search-sources-offered.exchanges_3_response_json.json",
+    "search-two-parts-place-ambiguous.exchanges_0_response_json.json"
+   ],
+   "equal": 20,
+   "not_evidenced": 2
+  },
+  "SeriesAxisRef.label": {
+   "v1_present": 0
+  },
+  "SeriesAxisRef.property": {
+   "v1_present": 0
+  },
+  "SeriesAxisRef.ref": {
+   "v1_present": 0
+  },
+  "SeriesEntityRef.label": {
+   "v1_present": 0
+  },
+  "SeriesEntityRef.party_kind": {
+   "v1_present": 0
+  },
+  "SeriesEntityRef.ref": {
+   "v1_present": 0
+  },
+  "SeriesEntityRef.role": {
+   "v1_present": 0
+  },
+  "SeriesFacetRef.label": {
+   "v1_present": 0
+  },
+  "SeriesFacetRef.ref": {
+   "v1_present": 0
+  },
+  "SeriesStatVarRef.label": {
+   "v1_present": 0
+  },
+  "SeriesStatVarRef.ref": {
+   "v1_present": 0
+  },
+  "Shape.data_commons": {
+   "v1_present": 32
+  },
+  "Shape.label": {
+   "different": 0,
+   "equal": 32,
+   "not_evidenced": 11,
+   "text_differs": 32
+  },
+  "Shape.member_digest": {
+   "different": 0,
+   "equal": 32,
+   "not_evidenced": 11
+  },
+  "Shape.upstream": {
+   "v1_present": 0
+  },
+  "Skill.description": {
+   "v1_present": 0
+  },
+  "Skill.id": {
+   "different": 0,
+   "equal": 0,
+   "not_evidenced": 43
+  },
+  "Slot.binding": {
+   "different": 0,
+   "equal": 0,
+   "not_evidenced": 43
+  },
+  "Slot.expansion": {
+   "different": 0,
+   "equal": 0,
+   "not_evidenced": 43
+  },
+  "Slot.key": {
+   "different": 0,
+   "equal": 0,
+   "not_evidenced": 43
+  },
+  "Slot.summable": {
+   "v1_present": 0
+  },
+  "SlotExpansion.added": {
+   "different": 0,
+   "equal": 0,
+   "not_evidenced": 43
+  },
+  "SlotKey.axis": {
+   "different": 0,
+   "equal": 0,
+   "not_evidenced": 43
+  },
+  "SlotKey.label": {
+   "different": 0,
+   "equal": 0,
+   "not_evidenced": 43
+  },
+  "SlotKey.property": {
+   "different": 0,
+   "equal": 0,
+   "not_evidenced": 43
+  },
+  "SlotOption.coverage": {
+   "different": 0,
+   "equal": 0,
+   "not_evidenced": 43
+  },
+  "SlotOption.parent": {
+   "different": 0,
+   "equal": 0,
+   "not_evidenced": 43
+  },
+  "SlotOption.relation": {
+   "different": 0,
+   "equal": 0,
+   "not_evidenced": 43
+  },
+  "SlotOption.served_rows": {
+   "different": 0,
+   "equal": 0,
+   "not_evidenced": 43
+  },
+  "SlotOption.served_rows_exact": {
+   "different": 0,
+   "equal": 0,
+   "not_evidenced": 43
+  },
+  "SlotOption.value": {
+   "different": 0,
+   "equal": 0,
+   "not_evidenced": 43
+  },
+  "SlotValue.ref": {
+   "different": 0,
+   "equal": 0,
+   "not_evidenced": 43
+  },
+  "SlotValue.value_kind": {
+   "v1_present": 0
+  },
+  "SourceCode.code": {
+   "different": 0,
+   "equal": 2,
+   "not_evidenced": 41
+  },
+  "SourceCode.exact": {
+   "different": 2,
+   "different_pairs": [
+    "answer-mixed-fetch-partial.exchanges_0_response_json.json",
+    "answer-mixed-fetch-raises.exchanges_0_response_json.json"
+   ],
+   "equal": 0,
+   "not_evidenced": 41
+  },
+  "SourceRef.label": {
+   "v1_present": 32
+  },
+  "Spec.definition": {
+   "v1_present": 32
+  },
+  "Spec.relaxation": {
+   "different": 0,
+   "equal": 0,
+   "not_evidenced": 43
+  },
+  "Spec.resolved": {
+   "v1_present": 32
+  },
+  "Spec.spec_id": {
+   "different": 0,
+   "equal": 32,
+   "not_evidenced": 11
+  },
+  "SpecAlternativeMeasure.axis": {
+   "different": 0,
+   "equal": 13,
+   "not_evidenced": 30
+  },
+  "SpecAlternativeMeasure.definition": {
+   "different": 0,
+   "equal": 13,
+   "not_evidenced": 30
+  },
+  "SpecAlternativeMeasure.label": {
+   "different": 0,
+   "equal": 13,
+   "not_evidenced": 30
+  },
+  "SpecAlternativeMeasure.measure_axis_values": {
+   "different": 0,
+   "equal": 13,
+   "not_evidenced": 30
+  },
+  "SpecAlternativeMeasure.served_rows": {
+   "different": 0,
+   "equal": 13,
+   "not_evidenced": 30
+  },
+  "SpecAlternativeMeasure.served_rows_exact": {
+   "different": 0,
+   "equal": 13,
+   "not_evidenced": 30
+  },
+  "SpecDefinition.identity": {
+   "v1_present": 32
+  },
+  "SpecDefinition.spec_id": {
+   "different": 0,
+   "equal": 32,
+   "not_evidenced": 11
+  },
+  "SpecObservations.order": {
+   "v1_present": 0
+  },
+  "SpecObservations.series": {
+   "v1_present": 0
+  },
+  "SpecObservations.total_obs": {
+   "different": 0,
+   "equal": 0,
+   "not_evidenced": 43
+  },
+  "StudioRoute.mode": {
+   "different": 0,
+   "equal": 0,
+   "not_evidenced": 43
+  },
+  "StudioRoute.probability": {
+   "different": 0,
+   "equal": 0,
+   "not_evidenced": 43
+  },
+  "TimeWindow.end_year": {
+   "different": 0,
+   "equal": 0,
+   "not_evidenced": 43
+  },
+  "TimeWindow.start_year": {
+   "different": 0,
+   "equal": 0,
+   "not_evidenced": 43
+  },
+  "Timing.by_step": {
+   "v1_present": 41
+  },
+  "UnitAlternative.currency": {
+   "different": 0,
+   "equal": 0,
+   "not_evidenced": 43
+  },
+  "UnitAlternative.label": {
+   "different": 0,
+   "equal": 0,
+   "not_evidenced": 43
+  },
+  "UnitConversion.currencies": {
+   "v1_present": 26
+  },
+  "UnitConversion.default_base_year": {
+   "v1_present": 26
+  },
+  "UnitConversion.role_currencies": {
+   "v1_present": 25
+  },
+  "Unresolved.ask": {
+   "different": 0,
+   "equal": 12,
+   "not_evidenced": 31
+  },
+  "Unsupported.cause": {
+   "different": 0,
+   "equal": 0,
+   "not_evidenced": 43
+  },
+  "Unsupported.code": {
+   "different": 0,
+   "equal": 0,
+   "not_evidenced": 43
+  },
+  "Unsupported.detail": {
+   "different": 0,
+   "equal": 0,
+   "not_evidenced": 43
+  },
+  "Unsupported.pointer": {
+   "different": 0,
+   "equal": 0,
+   "not_evidenced": 43
+  },
+  "Warning.code": {
+   "different": 0,
+   "equal": 18,
+   "not_evidenced": 25
+  },
+  "Warning.message": {
+   "different": 0,
+   "equal": 18,
+   "not_evidenced": 25
+  },
+  "Warning.params": {
+   "different": 0,
+   "equal": 9,
+   "not_evidenced": 34
+  },
+  "Warning.severity": {
+   "different": 0,
+   "equal": 18,
+   "not_evidenced": 25
+  },
+  "Warning.spec_id": {
+   "different": 0,
+   "equal": 4,
+   "not_evidenced": 39
+  },
+  "stream.anchor_ref": {
+   "different": 0,
+   "equal": 0,
+   "not_evidenced": 43
+  },
+  "stream.code": {
+   "v1_present": 0
+  },
+  "stream.detail": {
+   "v1_present": 0
+  },
+  "stream.entity_ref": {
+   "different": 0,
+   "equal": 0,
+   "not_evidenced": 43
+  },
+  "stream.headline": {
+   "v1_present": 0
+  },
+  "stream.key": {
+   "different": 0,
+   "equal": 0,
+   "not_evidenced": 43
+  },
+  "stream.kind": {
+   "v1_present": 0
+  },
+  "stream.late_departures": {
+   "v1_present": 0
+  },
+  "stream.observations": {
+   "v1_present": 0
+  },
+  "stream.options": {
+   "v1_present": 0
+  },
+  "stream.pointer": {
+   "v1_present": 0
+  },
+  "stream.ran": {
+   "v1_present": 0
+  },
+  "stream.response": {
+   "v1_present": 0
+  },
+  "stream.role": {
+   "different": 0,
+   "equal": 0,
+   "not_evidenced": 43
+  },
+  "stream.route": {
+   "v1_present": 0
+  },
+  "stream.scope": {
+   "different": 0,
+   "equal": 0,
+   "not_evidenced": 43
+  },
+  "stream.sentence_plan": {
+   "v1_present": 0
+  },
+  "stream.sources": {
+   "different": 0,
+   "equal": 0,
+   "not_evidenced": 43
+  },
+  "stream.spec_id": {
+   "v1_present": 0
+  },
+  "stream.status": {
+   "v1_present": 0
+  },
+  "stream.step": {
+   "v1_present": 0
+  },
+  "stream.traceId": {
+   "v1_present": 0
+  },
+  "stream.trace_id": {
+   "v1_present": 0
+  },
+  "stream.truncated": {
+   "v1_present": 0
+  },
+  "stream.variable_index": {
+   "v1_present": 0
+  },
+  "stream.variables": {
+   "v1_present": 0
+  },
+  "stream.warnings": {
+   "v1_present": 0
+  }
+ },
+ "format": 2,
+ "release": "5d3c1f0e9a8b7c6d5e4f3a2b1c0d9e8f7a6b5c4d3e2f1a0b9c8d7e6f5a4b3c2d",
+ "route_auto": 0.6,
+ "route_offer": 0.3,
+ "rows": [
+  {
+   "detail": "1 errors; resolution/parts/0/candidates/candidates/specs: Input should be a valid list",
+   "pointer": "/exchanges/0/response/json",
+   "reason": "v1_invalid",
+   "recorded": false,
+   "source": "contract/client/scenarios/answer-candidate-specs-not-a-list.json",
+   "source_sha256": "eeb0019e98371ae95ecbcc2eb1737cf22a8247ae81c4242bb8934602a65d8fee",
+   "status": "not_projected",
+   "v1_sha256": "879e2ee6de9a2a715651b99530fbfe6798aca71ec994d61299da5b314d249349"
+  },
+  {
+   "pointer": "/exchanges/0/response/json",
+   "source": "contract/client/scenarios/answer-candidates-choose-fetch.json",
+   "source_sha256": "b657bd59d0212097a582452acc0787760ae546df328b0fd27d78053abdd9229b",
+   "status": "valid",
+   "v1_sha256": "9920616bf9bc52894b795de4af0b3bd91b89031d0d1633f86e20821a5901e506",
+   "v2": "answer-candidates-choose-fetch.exchanges_0_response_json.json"
+  },
+  {
+   "pointer": "/exchanges/1/response/json",
+   "source": "contract/client/scenarios/answer-candidates-choose-fetch.json",
+   "source_sha256": "b657bd59d0212097a582452acc0787760ae546df328b0fd27d78053abdd9229b",
+   "status": "valid",
+   "v1_sha256": "d31b14324db0510f76551310fd8db1cbe68f6eb4053af769d0b6e3a9990a3742",
+   "v2": "answer-candidates-choose-fetch.exchanges_1_response_json.json"
+  },
+  {
+   "pointer": "/exchanges/0/response/json",
+   "source": "contract/client/scenarios/answer-catalogue.json",
+   "source_sha256": "5f9b3e2353be0c0c93152f9300d29b6addc097c37acd39837a5c7136b63276e1",
+   "status": "valid",
+   "v1_sha256": "14c653d7e13da692da660b74a498bab473a07d55389e7d700761d273b22abc0c",
+   "v2": "answer-catalogue.exchanges_0_response_json.json"
+  },
+  {
+   "pointer": "/exchanges/0/response/json",
+   "source": "contract/client/scenarios/answer-declined.json",
+   "source_sha256": "c8102fcd70bcec15b140d4d256e2d56fc4106909ee606d6e4d35c3251f1ad889",
+   "status": "valid",
+   "v1_sha256": "1da1605fe5d016289a641e1e424ad3dcb735d5910451f89316efd1dd8a9c44ee",
+   "v2": "answer-declined.exchanges_0_response_json.json"
+  },
+  {
+   "pointer": "/exchanges/0/response/json",
+   "source": "contract/client/scenarios/answer-definite-fetch.json",
+   "source_sha256": "567246a5da7129428a0cf1c208d71db5c6345dbf930329e21c22deac6619f0f6",
+   "status": "valid",
+   "v1_sha256": "27904f1ab1c6fe5fa72c1184f5b921bcb90460643aa59b5c31ced308c5ac02d6",
+   "v2": "answer-definite-fetch.exchanges_0_response_json.json"
+  },
+  {
+   "pointer": "/exchanges/0/response/json",
+   "recorded": false,
+   "source": "contract/client/scenarios/answer-definition-spec-id-mismatch.json",
+   "source_sha256": "b509a4339993530eb7e2d1332fd6a54507cb30b77a3a971609fc626c00bff1e7",
+   "status": "valid",
+   "v1_sha256": "718946548ed7c2faf065af6006a2566ba033b08b78fe393f4cc04eff47788f2a",
+   "v2": "answer-definition-spec-id-mismatch.exchanges_0_response_json.json"
+  },
+  {
+   "detail": "1 errors; resolution/parts: List should have at least 1 item after validation, not 0",
+   "pointer": "/exchanges/0/response/json",
+   "reason": "v1_invalid",
+   "recorded": false,
+   "source": "contract/client/scenarios/answer-empty-parts.json",
+   "source_sha256": "718fb52fbb073b574e5892fec78a9217aaefa36e88b56586d055674730402a05",
+   "status": "not_projected",
+   "v1_sha256": "a405597d57fcf6b767753a30d6975821202ce0cbf6d0a14285b84d2bad5d4cea"
+  },
+  {
+   "pointer": "/exchanges/0/response/json",
+   "recorded": false,
+   "source": "contract/client/scenarios/answer-folded-parts-unnamed.json",
+   "source_sha256": "4e5579494c4200284b10a16aa558fcd1f45f163914917aaa76d832e935da8883",
+   "status": "valid",
+   "v1_sha256": "3566bbc2ef26cb4839b72e634b17d337f0d9cb4bfc769025002377e32a22521a",
+   "v2": "answer-folded-parts-unnamed.exchanges_0_response_json.json"
+  },
+  {
+   "pointer": "/exchanges/0/response/json",
+   "source": "contract/client/scenarios/answer-mixed-fetch-partial.json",
+   "source_sha256": "6ae5edd31808ae39f72e6d8a4a67efb8bdbd479736624767a2777171a411bb09",
+   "status": "valid",
+   "v1_sha256": "fb1f4efbf5598dbdaae29c0cf8611fbfeece241a0a51fd5ae9cde321f9076b22",
+   "v2": "answer-mixed-fetch-partial.exchanges_0_response_json.json"
+  },
+  {
+   "pointer": "/exchanges/0/response/json",
+   "source": "contract/client/scenarios/answer-mixed-fetch-raises.json",
+   "source_sha256": "a2c79f8db454e3dc24d2be8334731fb6c8252bcb1022ecfb4ae512ec3f5557b1",
+   "status": "valid",
+   "v1_sha256": "8a41e2b180877192797bcf9a91e7373051e4576c5d98f2acc95ca73485e8a9de",
+   "v2": "answer-mixed-fetch-raises.exchanges_0_response_json.json"
+  },
+  {
+   "detail": "4 errors; resolution/parts/0/no_data/no_data/flagged_match/definition/identity: Field required",
+   "pointer": "/exchanges/0/response/json",
+   "reason": "v1_invalid",
+   "recorded": false,
+   "source": "contract/client/scenarios/answer-nested-specs-unchecked.json",
+   "source_sha256": "50ec860e9ad627dfd7ca6e6fb013614d9afc1700b47e18e25741124f38ab1541",
+   "status": "not_projected",
+   "v1_sha256": "30a6a1b9eeba4d59b3c01cccee862503f1bcc8e64839bb61c1a1a25412604da6"
+  },
+  {
+   "detail": "2 errors; resolution/parts/0/definite/spec/resolved/equivalent_readings/0/definition/identity: Field required",
+   "pointer": "/exchanges/1/response/json",
+   "reason": "v1_invalid",
+   "recorded": false,
+   "source": "contract/client/scenarios/answer-nested-specs-unchecked.json",
+   "source_sha256": "50ec860e9ad627dfd7ca6e6fb013614d9afc1700b47e18e25741124f38ab1541",
+   "status": "not_projected",
+   "v1_sha256": "466d7cd10d9ce53f7fbb25c3840ea69f1a2d2733dc44411eba38c6521e9445af"
+  },
+  {
+   "detail": "1 errors; resolution/parts/0/definite/operations: Input should be a valid list",
+   "pointer": "/exchanges/0/response/json",
+   "reason": "v1_invalid",
+   "recorded": false,
+   "source": "contract/client/scenarios/answer-operations-not-a-list.json",
+   "source_sha256": "17cf901d7192180aee5cf23cfcf66b77944c4bf2bd949671666bccab42614111",
+   "status": "not_projected",
+   "v1_sha256": "0d877d6f8c34c2a7c6ba36d6e8896e5b83236810b648d563ba9178bce447f295"
+  },
+  {
+   "detail": "1 errors; resolution/parts/1: Input tag '7' found using 'status' does not match any of the expected tags: 'definite', 'candidates', 'no_data', 'unsupported'",
+   "pointer": "/exchanges/0/response/json",
+   "reason": "v1_invalid",
+   "recorded": false,
+   "source": "contract/client/scenarios/answer-part-status-not-a-string.json",
+   "source_sha256": "241728ff8f0cc7870a8f72934fc7c88a5e5a2ea36d3ee2688d25a70c4157ca82",
+   "status": "not_projected",
+   "v1_sha256": "ddfadbee24f6202d5d10d2260943ae6b1c4b4bfe12f30108309ed5e375bacf48"
+  },
+  {
+   "pointer": "/exchanges/0/response/json",
+   "source": "contract/client/scenarios/answer-several-readings-folded.json",
+   "source_sha256": "ae59b8b3a34d6a69a194ef4a775fb1cac9d47ae5d9050daa02d3928a8d07f211",
+   "status": "valid",
+   "v1_sha256": "07587731442098c6911d16f1b419a51c1cc031c9a020a7cc676ec68ea9d9e1b1",
+   "v2": "answer-several-readings-folded.exchanges_0_response_json.json"
+  },
+  {
+   "detail": "1 errors; resolution/parts/0/definite/spec/definition/identity: Field required",
+   "pointer": "/exchanges/0/response/json",
+   "reason": "v1_invalid",
+   "recorded": false,
+   "source": "contract/client/scenarios/answer-spec-without-identity.json",
+   "source_sha256": "ffaafa375d76b191d117fd82d3eda09b117d05c20bc5d51bb8d204bbab800e5d",
+   "status": "not_projected",
+   "v1_sha256": "48bd06f9020c9231bbbbf0cf7418c9d42a032f1fd5205fcb8144603f3b8c9556"
+  },
+  {
+   "detail": "1 errors; resolution/parts/0/definite/spec/resolved: Field required",
+   "pointer": "/exchanges/0/response/json",
+   "reason": "v1_invalid",
+   "recorded": false,
+   "source": "contract/client/scenarios/answer-spec-without-resolved.json",
+   "source_sha256": "a7901021c8db760b6cd268e367fa08fe73c4bd5a075fc06a714254b153269e0b",
+   "status": "not_projected",
+   "v1_sha256": "cab4444bd83513fe83488168c6cef82ef5883942473418e8dbf67c37792eaf9a"
+  },
+  {
+   "pointer": "/exchanges/0/response/json",
+   "recorded": false,
+   "source": "contract/client/scenarios/answer-timed-out-keeps-reasons.json",
+   "source_sha256": "622c28c6d45d23d95845ec9d2884ac07bcf239c4d26c68ae6a7eb1f7b9977457",
+   "status": "valid",
+   "v1_sha256": "28da9e763fd8d3c7cd6c206af956e61ebb7210f8ad2c6be6f758bf60ae6571d3",
+   "v2": "answer-timed-out-keeps-reasons.exchanges_0_response_json.json"
+  },
+  {
+   "pointer": "/exchanges/0/response/json",
+   "recorded": false,
+   "source": "contract/client/scenarios/answer-timed-out.json",
+   "source_sha256": "3bf6dee17ce6f53d620884549e99b6396b64283d0b753510ea0811bd5ac379f8",
+   "status": "valid",
+   "v1_sha256": "d73303ab1fd58be69572d81659f61e26ffcc46a589713e48ead30fef3c139bc8",
+   "v2": "answer-timed-out.exchanges_0_response_json.json"
+  },
+  {
+   "detail": "1 errors; resolution/parts/0/no_data/no_data/category: Input should be 'unresolved' or 'absent'",
+   "pointer": "/exchanges/0/response/json",
+   "reason": "v1_invalid",
+   "recorded": false,
+   "source": "contract/client/scenarios/answer-unknown-enum-value.json",
+   "source_sha256": "d5e2305c5f9af51c24155ab4122726616a949517f48cf75ed963bd9f2419a572",
+   "status": "not_projected",
+   "v1_sha256": "0e4b5f91e4e5534bbee8e0665741a5ac0fa054bbd7b159d4cc743bb43eb02226"
+  },
+  {
+   "detail": "1 errors; resolution/parts/1: Input tag 'deferred' found using 'status' does not match any of the expected tags: 'definite', 'candidates', 'no_data', 'unsupported'",
+   "pointer": "/exchanges/0/response/json",
+   "reason": "v1_invalid",
+   "recorded": false,
+   "source": "contract/client/scenarios/answer-unknown-part-status.json",
+   "source_sha256": "245fbc875b367a968ca8d68858bb7fddacd5757a2146aeeaee8faf9b2d3b83fc",
+   "status": "not_projected",
+   "v1_sha256": "555abdbdbd485ea1084b5183dd22492ded6ed9aa1f4c43f032d02d3004e88be2"
+  },
+  {
+   "detail": "1 errors; resolution/parts/1/unsupported/unsupported/definition: Field required",
+   "pointer": "/exchanges/0/response/json",
+   "reason": "v1_invalid",
+   "recorded": false,
+   "source": "contract/client/scenarios/answer-unsupported-part.json",
+   "source_sha256": "60c9c7a99c37de237f6304680f74bb4fe65f3b84824e31f3dab81dc5a595857f",
+   "status": "not_projected",
+   "v1_sha256": "6dab0674903166aaa09ffe1d9ecc2e89b8f3614800e4a4131f86e14111477a0d"
+  },
+  {
+   "pointer": "/exchanges/0/response/json",
+   "source": "contract/client/scenarios/choose-beside-followed-source.json",
+   "source_sha256": "dd8c10bab550dbfb6c2a994892e527cf403f1552bb9191a2ac2dea688fceb759",
+   "status": "valid",
+   "v1_sha256": "391321b055274e14533d3086a2b9d1d37ca0a74d77ceb249a471c7aeb2f3b105",
+   "v2": "choose-beside-followed-source.exchanges_0_response_json.json"
+  },
+  {
+   "pointer": "/exchanges/1/response/json",
+   "source": "contract/client/scenarios/choose-beside-followed-source.json",
+   "source_sha256": "dd8c10bab550dbfb6c2a994892e527cf403f1552bb9191a2ac2dea688fceb759",
+   "status": "valid",
+   "v1_sha256": "2bae462169843284610d93608e854e8e46084c861795f637b1b4fe0bc03cbef8",
+   "v2": "choose-beside-followed-source.exchanges_1_response_json.json"
+  },
+  {
+   "pointer": "/exchanges/2/response/json",
+   "source": "contract/client/scenarios/choose-beside-followed-source.json",
+   "source_sha256": "dd8c10bab550dbfb6c2a994892e527cf403f1552bb9191a2ac2dea688fceb759",
+   "status": "valid",
+   "v1_sha256": "cff733df5f3919f01fb438a270990acd64fcc935e12efa303936682ac2322353",
+   "v2": "choose-beside-followed-source.exchanges_2_response_json.json"
+  },
+  {
+   "pointer": "/exchanges/0/response/json",
+   "recorded": false,
+   "source": "contract/client/scenarios/choose-candidate-assumed-reading.json",
+   "source_sha256": "894218fe8ca8d1b9c2baf648bdba0db3ad7a22a539a51d7e1acaae7596d072b9",
+   "status": "valid",
+   "v1_sha256": "5b76b9767bf15bd81d559846ce4ac66fc7d7a0b4d6ded014b3d7cddb887b9b06",
+   "v2": "choose-candidate-assumed-reading.exchanges_0_response_json.json"
+  },
+  {
+   "pointer": "/exchanges/1/response/json",
+   "recorded": false,
+   "source": "contract/client/scenarios/choose-candidate-assumed-reading.json",
+   "source_sha256": "894218fe8ca8d1b9c2baf648bdba0db3ad7a22a539a51d7e1acaae7596d072b9",
+   "status": "valid",
+   "v1_sha256": "896404782d4c4cf6af6afddb316e113a7f89c54e0b59e22403db7c1199bb51d0",
+   "v2": "choose-candidate-assumed-reading.exchanges_1_response_json.json"
+  },
+  {
+   "pointer": "/exchanges/0/response/json",
+   "recorded": false,
+   "source": "contract/client/scenarios/choose-candidate-by-label.json",
+   "source_sha256": "c64abb9627b235146d3fd6d8b1efc43ee5e22d30221a4957b00e6cdd3e356c8b",
+   "status": "valid",
+   "v1_sha256": "9920616bf9bc52894b795de4af0b3bd91b89031d0d1633f86e20821a5901e506",
+   "v2": "choose-candidate-by-label.exchanges_0_response_json.json"
+  },
+  {
+   "pointer": "/exchanges/1/response/json",
+   "recorded": false,
+   "source": "contract/client/scenarios/choose-candidate-by-label.json",
+   "source_sha256": "c64abb9627b235146d3fd6d8b1efc43ee5e22d30221a4957b00e6cdd3e356c8b",
+   "status": "valid",
+   "v1_sha256": "d31b14324db0510f76551310fd8db1cbe68f6eb4053af769d0b6e3a9990a3742",
+   "v2": "choose-candidate-by-label.exchanges_1_response_json.json"
+  },
+  {
+   "pointer": "/exchanges/0/response/json",
+   "source": "contract/client/scenarios/choose-candidate-echoes-assumptions.json",
+   "source_sha256": "2f9ed8d3b7569dea542104fb24591aeb39482f21de1e6e40e76d4d744b30bb0e",
+   "status": "valid",
+   "v1_sha256": "69df7b07ddb3e33cde0bb91e01706bf4c3d23f4d325529de57f4f845ab09ff4f",
+   "v2": "choose-candidate-echoes-assumptions.exchanges_0_response_json.json"
+  },
+  {
+   "pointer": "/exchanges/1/response/json",
+   "source": "contract/client/scenarios/choose-candidate-echoes-assumptions.json",
+   "source_sha256": "2f9ed8d3b7569dea542104fb24591aeb39482f21de1e6e40e76d4d744b30bb0e",
+   "status": "valid",
+   "v1_sha256": "3d01ed110c3667a60642223d7d205bf57e471f8cd6fa48563b888a01803907ac",
+   "v2": "choose-candidate-echoes-assumptions.exchanges_1_response_json.json"
+  },
+  {
+   "pointer": "/exchanges/0/response/json",
+   "source": "contract/client/scenarios/choose-candidate-two-parts.json",
+   "source_sha256": "6c52fbff516596d73372fc921eb409b770419d5a0b257961dbe42e3b375e9a9f",
+   "status": "valid",
+   "v1_sha256": "c617e5fe9606360bfc26193ba96129c72f3609b7e8c62ed1355cb5e7abfba332",
+   "v2": "choose-candidate-two-parts.exchanges_0_response_json.json"
+  },
+  {
+   "pointer": "/exchanges/1/response/json",
+   "source": "contract/client/scenarios/choose-candidate-two-parts.json",
+   "source_sha256": "6c52fbff516596d73372fc921eb409b770419d5a0b257961dbe42e3b375e9a9f",
+   "status": "valid",
+   "v1_sha256": "fd44e573cf22c4c4d108ec0d5e0a31957091690e1d1e09af9fef5fa415710994",
+   "v2": "choose-candidate-two-parts.exchanges_1_response_json.json"
+  },
+  {
+   "detail": "10 errors; resolution/parts/0/candidates/reading_assumptions/spec_10bf62f9687154286b463d206f03a086/0: Input should be a valid dictionary or instance of Assumption",
+   "pointer": "/exchanges/0/response/json",
+   "reason": "v1_invalid",
+   "recorded": false,
+   "source": "contract/client/scenarios/choose-echo-drops-malformed-items.json",
+   "source_sha256": "c60836fb018eb9aceb964668d87d13157766d9f7f57f65c6d1316222a0704176",
+   "status": "not_projected",
+   "v1_sha256": "882051b97508f960c08357896d23af473038fea89592901f6c4756efce9dc2b1"
+  },
+  {
+   "pointer": "/exchanges/1/response/json",
+   "recorded": false,
+   "source": "contract/client/scenarios/choose-echo-drops-malformed-items.json",
+   "source_sha256": "c60836fb018eb9aceb964668d87d13157766d9f7f57f65c6d1316222a0704176",
+   "status": "valid",
+   "v1_sha256": "3d01ed110c3667a60642223d7d205bf57e471f8cd6fa48563b888a01803907ac",
+   "v2": "choose-echo-drops-malformed-items.exchanges_1_response_json.json"
+  },
+  {
+   "pointer": "/exchanges/0/response/json",
+   "recorded": false,
+   "source": "contract/client/scenarios/choose-echoes-separate-and-operations.json",
+   "source_sha256": "2d20666bfe76fc45e023dae0e5be06b7f037164ad2145d7e250767e4a7ad70ab",
+   "status": "valid",
+   "v1_sha256": "3b7b60df9ff3632cb128cb43f405857322103b017bb440b739f009f94d8a959d",
+   "v2": "choose-echoes-separate-and-operations.exchanges_0_response_json.json"
+  },
+  {
+   "pointer": "/exchanges/1/response/json",
+   "recorded": false,
+   "source": "contract/client/scenarios/choose-echoes-separate-and-operations.json",
+   "source_sha256": "2d20666bfe76fc45e023dae0e5be06b7f037164ad2145d7e250767e4a7ad70ab",
+   "status": "valid",
+   "v1_sha256": "66f6d91ca077dbd2ba461009cb21dcf3651c3714574d3dda3acfe2b48a3fe065",
+   "v2": "choose-echoes-separate-and-operations.exchanges_1_response_json.json"
+  },
+  {
+   "pointer": "/exchanges/0/response/json",
+   "source": "contract/client/scenarios/choose-option-beside-definite.json",
+   "source_sha256": "b47d1fea8fdcbcf1366d27d1f16087bde770274c2e09c3048c367f5eb701fec2",
+   "status": "valid",
+   "v1_sha256": "f2d698644c1c6dc53b209570e10d6c6e45da7a259fd61e689729c3143c8a90a0",
+   "v2": "choose-option-beside-definite.exchanges_0_response_json.json"
+  },
+  {
+   "pointer": "/exchanges/1/response/json",
+   "source": "contract/client/scenarios/choose-option-beside-definite.json",
+   "source_sha256": "b47d1fea8fdcbcf1366d27d1f16087bde770274c2e09c3048c367f5eb701fec2",
+   "status": "valid",
+   "v1_sha256": "66f6d91ca077dbd2ba461009cb21dcf3651c3714574d3dda3acfe2b48a3fe065",
+   "v2": "choose-option-beside-definite.exchanges_1_response_json.json"
+  },
+  {
+   "pointer": "/exchanges/0/response/json",
+   "recorded": false,
+   "source": "contract/client/scenarios/choose-option-two-part-query.json",
+   "source_sha256": "14623a058c80dc6872e9ea3b0eee33d020e73d80f9ece467aa97c55f7092a998",
+   "status": "valid",
+   "v1_sha256": "4e3e98dc94b8cb8fc8b108c84a32c080e82c87ff11ee29112be6f00e5d2c94e2",
+   "v2": "choose-option-two-part-query.exchanges_0_response_json.json"
+  },
+  {
+   "detail": "1 errors; resolution/parts/0/no_data/no_data/options/0/data_query: Field required",
+   "pointer": "/exchanges/0/response/json",
+   "reason": "v1_invalid",
+   "recorded": false,
+   "source": "contract/client/scenarios/choose-option-without-data-query.json",
+   "source_sha256": "c0a35d1e061dd9d5cff03c52b507adef3a7d2a853bb65ae966b1ffa9d1508767",
+   "status": "not_projected",
+   "v1_sha256": "6902e4aacf3f7f1e73946365dead0452d83c6bd26030556b248b1e7e01893bc6"
+  },
+  {
+   "pointer": "/exchanges/0/response/json",
+   "source": "contract/client/scenarios/choose-part-by-mention.json",
+   "source_sha256": "17bf3da098b7081937a73506195ab20844a6707394b5f352d053a85f78417f03",
+   "status": "valid",
+   "v1_sha256": "3ff7f7ca10b5491c8053123695ec5b2b0f79429315c28553d06c164114e33fcc",
+   "v2": "choose-part-by-mention.exchanges_0_response_json.json"
+  },
+  {
+   "pointer": "/exchanges/1/response/json",
+   "source": "contract/client/scenarios/choose-part-by-mention.json",
+   "source_sha256": "17bf3da098b7081937a73506195ab20844a6707394b5f352d053a85f78417f03",
+   "status": "valid",
+   "v1_sha256": "b943c12b55258143de0122a1cc7443c79a3361e8d4478a0fd10b5eda8e2b6b58",
+   "v2": "choose-part-by-mention.exchanges_1_response_json.json"
+  },
+  {
+   "pointer": "/exchanges/0/response/json",
+   "recorded": false,
+   "source": "contract/client/scenarios/choose-place-after-sibling-choice.json",
+   "source_sha256": "27652253bc05c00de6b1ab5849c140a1762a1d7cbcf131b4045389c1f25208cb",
+   "status": "valid",
+   "v1_sha256": "384701e78fca84941e282b26204c6a5d242a826eeefb2dc1f933c734191afa44",
+   "v2": "choose-place-after-sibling-choice.exchanges_0_response_json.json"
+  },
+  {
+   "pointer": "/exchanges/1/response/json",
+   "recorded": false,
+   "source": "contract/client/scenarios/choose-place-after-sibling-choice.json",
+   "source_sha256": "27652253bc05c00de6b1ab5849c140a1762a1d7cbcf131b4045389c1f25208cb",
+   "status": "valid",
+   "v1_sha256": "d5e8067907abf7471e191880252ad889b1b46e1fddd48acdf80d6e97bcc57e68",
+   "v2": "choose-place-after-sibling-choice.exchanges_1_response_json.json"
+  },
+  {
+   "pointer": "/exchanges/0/response/json",
+   "source": "contract/client/scenarios/choose-place-one-part.json",
+   "source_sha256": "fcfdc0ad7a621dfa36d2911956c625c0839f63d482484a8fceb33dccc54ab8a7",
+   "status": "valid",
+   "v1_sha256": "fe4a849a3dd0b02d451946f2a3fc724961c14870a09adfa3fa027b046c8e3ed6",
+   "v2": "choose-place-one-part.exchanges_0_response_json.json"
+  },
+  {
+   "pointer": "/exchanges/1/response/json",
+   "source": "contract/client/scenarios/choose-place-one-part.json",
+   "source_sha256": "fcfdc0ad7a621dfa36d2911956c625c0839f63d482484a8fceb33dccc54ab8a7",
+   "status": "valid",
+   "v1_sha256": "dc240e2152c14d7afafbcf1425a17196422225c87dd54b93df510befa271595c",
+   "v2": "choose-place-one-part.exchanges_1_response_json.json"
+  },
+  {
+   "pointer": "/exchanges/0/response/json",
+   "source": "contract/client/scenarios/choose-place-two-parts.json",
+   "source_sha256": "3f374e36d806a4336e0a0ff55aca9dd098584a010337b4337f5bed5d019584e5",
+   "status": "valid",
+   "v1_sha256": "384701e78fca84941e282b26204c6a5d242a826eeefb2dc1f933c734191afa44",
+   "v2": "choose-place-two-parts.exchanges_0_response_json.json"
+  },
+  {
+   "pointer": "/exchanges/1/response/json",
+   "source": "contract/client/scenarios/choose-place-two-parts.json",
+   "source_sha256": "3f374e36d806a4336e0a0ff55aca9dd098584a010337b4337f5bed5d019584e5",
+   "status": "valid",
+   "v1_sha256": "982dec5369b918e527612f4db9b921482844d50899699d63924b74d57b0f534a",
+   "v2": "choose-place-two-parts.exchanges_1_response_json.json"
+  },
+  {
+   "detail": "3 errors; resolution/parts/0/unsupported/unsupported/definition: Field required",
+   "pointer": "/exchanges/0/response/json",
+   "reason": "v1_invalid",
+   "recorded": false,
+   "source": "contract/client/scenarios/choose-posts-unsupported-placeholder.json",
+   "source_sha256": "15be3d9ce2ba78afc644e3ed6d20435c8b1d73782745effa88a1e40e752464a3",
+   "status": "not_projected",
+   "v1_sha256": "591e74783b7ca4e5476c317a3fc9b848618c77e6844016ded6ff4e143b6cf05c"
+  },
+  {
+   "detail": "3 errors; resolution/parts/0/unsupported/unsupported/definition: Field required",
+   "pointer": "/exchanges/1/response/json",
+   "reason": "v1_invalid",
+   "recorded": false,
+   "source": "contract/client/scenarios/choose-posts-unsupported-placeholder.json",
+   "source_sha256": "15be3d9ce2ba78afc644e3ed6d20435c8b1d73782745effa88a1e40e752464a3",
+   "status": "not_projected",
+   "v1_sha256": "c192d632bed396a2f0d1c7570036dde91285a2db3fa7ac410cce0e92aae496fb"
+  },
+  {
+   "pointer": "/exchanges/0/response/json",
+   "recorded": false,
+   "source": "contract/client/scenarios/choose-refused-answered-part.json",
+   "source_sha256": "8bae22b822b836c5d8f63788715e34f026334dc6ab0d086cb93204133850fc93",
+   "status": "valid",
+   "v1_sha256": "8a41e2b180877192797bcf9a91e7373051e4576c5d98f2acc95ca73485e8a9de",
+   "v2": "choose-refused-answered-part.exchanges_0_response_json.json"
+  },
+  {
+   "pointer": "/exchanges/0/response/json",
+   "recorded": false,
+   "source": "contract/client/scenarios/choose-refused-label-in-two-groups.json",
+   "source_sha256": "4c655d3b514f5df86ca5aa0d8fe4f87a9bcdee667eb5f0d49efcb2fc81200db1",
+   "status": "valid",
+   "v1_sha256": "d996afe1784dc9e7db2e0a3c34ccb42b8e3c25f491ceddb4458eeda06f69a86f",
+   "v2": "choose-refused-label-in-two-groups.exchanges_0_response_json.json"
+  },
+  {
+   "pointer": "/exchanges/0/response/json",
+   "recorded": false,
+   "source": "contract/client/scenarios/choose-refused-mention-names-two-parts.json",
+   "source_sha256": "0d92a7b3d30175ab2157f3cb7d29b5766c63839613e74a289ccb2ed8711df41c",
+   "status": "valid",
+   "v1_sha256": "617263399827ea744ab87b0530381ad5424eb69f62894e4e72e99517d00eab61",
+   "v2": "choose-refused-mention-names-two-parts.exchanges_0_response_json.json"
+  },
+  {
+   "pointer": "/exchanges/0/response/json",
+   "recorded": false,
+   "source": "contract/client/scenarios/choose-refused-no-choice.json",
+   "source_sha256": "0564ef332a3d28351199cd741f4baed67c17250f34ac5bbd5fa384b4d77f27b6",
+   "status": "valid",
+   "v1_sha256": "27904f1ab1c6fe5fa72c1184f5b921bcb90460643aa59b5c31ced308c5ac02d6",
+   "v2": "choose-refused-no-choice.exchanges_0_response_json.json"
+  },
+  {
+   "pointer": "/exchanges/0/response/json",
+   "recorded": false,
+   "source": "contract/client/scenarios/choose-refused-no-options.json",
+   "source_sha256": "e0a69f51b79ca2cb23b172dcb0c0bf3a2dda5fed6018a0fb477a236d15d11f0d",
+   "status": "valid",
+   "v1_sha256": "1cdbcd33f2e1a609f18f1ddfc05c1ee0205779f96c0aa72a82d81377457fd37a",
+   "v2": "choose-refused-no-options.exchanges_0_response_json.json"
+  },
+  {
+   "pointer": "/exchanges/0/response/json",
+   "recorded": false,
+   "source": "contract/client/scenarios/choose-refused-option-out-of-range.json",
+   "source_sha256": "59299c863b838dd070289c038eb278e63a1c4b030c449344b52476765941767e",
+   "status": "valid",
+   "v1_sha256": "9920616bf9bc52894b795de4af0b3bd91b89031d0d1633f86e20821a5901e506",
+   "v2": "choose-refused-option-out-of-range.exchanges_0_response_json.json"
+  },
+  {
+   "pointer": "/exchanges/0/response/json",
+   "recorded": false,
+   "source": "contract/client/scenarios/choose-refused-part-without-variable-text.json",
+   "source_sha256": "f625d2d7818064f0a5c520436a32e2ac0b25c8c5355f597ea909c208a604f452",
+   "status": "valid",
+   "v1_sha256": "aec589b949fba97314dc9e9f41920adf1a7782bd39433f2ad6e63decb58e8cae",
+   "v2": "choose-refused-part-without-variable-text.exchanges_0_response_json.json"
+  },
+  {
+   "pointer": "/exchanges/0/response/json",
+   "recorded": false,
+   "source": "contract/client/scenarios/choose-refused-shared-candidate-label.json",
+   "source_sha256": "0ddc799ee79953fe780532d616d0195ec2860b0c46b25aa6fd99855ee6bd381d",
+   "status": "valid",
+   "v1_sha256": "12a8e47a617915d944e0242f129b7db7f46d90328e4fc42a4eaac3c0c81e5568",
+   "v2": "choose-refused-shared-candidate-label.exchanges_0_response_json.json"
+  },
+  {
+   "pointer": "/exchanges/0/response/json",
+   "recorded": false,
+   "source": "contract/client/scenarios/choose-refused-shared-label.json",
+   "source_sha256": "afdbb90b81e2803bac2e8f4f05a4f2b46bdf6b2bcaad315babc61a71a18cb84f",
+   "status": "valid",
+   "v1_sha256": "12a53d292074018c1566960d5d501e4da3ae2dc7ec3da3da054486e844041158",
+   "v2": "choose-refused-shared-label.exchanges_0_response_json.json"
+  },
+  {
+   "pointer": "/exchanges/0/response/json",
+   "recorded": false,
+   "source": "contract/client/scenarios/choose-refused-two-choices.json",
+   "source_sha256": "96bae6b95ec60a0e78fcd1af1d022cb5105c42d1f93d830fe2ea86fa675c30f2",
+   "status": "valid",
+   "v1_sha256": "617263399827ea744ab87b0530381ad5424eb69f62894e4e72e99517d00eab61",
+   "v2": "choose-refused-two-choices.exchanges_0_response_json.json"
+  },
+  {
+   "pointer": "/exchanges/0/response/json",
+   "recorded": false,
+   "source": "contract/client/scenarios/choose-refused-unknown-candidate-label.json",
+   "source_sha256": "2cd897f05ceb3aa115c50e7203368dbefe4fe1864e2d1f3369ba7600407f8f0b",
+   "status": "valid",
+   "v1_sha256": "9920616bf9bc52894b795de4af0b3bd91b89031d0d1633f86e20821a5901e506",
+   "v2": "choose-refused-unknown-candidate-label.exchanges_0_response_json.json"
+  },
+  {
+   "pointer": "/exchanges/0/response/json",
+   "recorded": false,
+   "source": "contract/client/scenarios/choose-refused-unknown-label.json",
+   "source_sha256": "637ebc9a2927a9b38962bf12f60224ccfa133219b7ee7b120514ff382f76ab56",
+   "status": "valid",
+   "v1_sha256": "5fdbee6083572f0c3955637bc0ff6f9b493234cae25a653b411234c973f289a1",
+   "v2": "choose-refused-unknown-label.exchanges_0_response_json.json"
+  },
+  {
+   "pointer": "/exchanges/0/response/json",
+   "recorded": false,
+   "source": "contract/client/scenarios/choose-refused-unknown-part.json",
+   "source_sha256": "eef72290b819fb3d3aec980cad68f5c78680a952e62c0e18f6c1284ca1f6a8da",
+   "status": "valid",
+   "v1_sha256": "8a41e2b180877192797bcf9a91e7373051e4576c5d98f2acc95ca73485e8a9de",
+   "v2": "choose-refused-unknown-part.exchanges_0_response_json.json"
+  },
+  {
+   "detail": "1 errors; resolution/parts/0: Input tag 'deferred' found using 'status' does not match any of the expected tags: 'definite', 'candidates', 'no_data', 'unsupported'",
+   "pointer": "/exchanges/0/response/json",
+   "reason": "v1_invalid",
+   "recorded": false,
+   "source": "contract/client/scenarios/choose-refused-unknown-status.json",
+   "source_sha256": "c2552193296d6b6a7ce4a699c997e028a6154223b4f20a78a4f78899f4f9637f",
+   "status": "not_projected",
+   "v1_sha256": "8453ddc6a3aac481c980b43b7a86d3f5869a9ee9584a647705827a112e7bbc91"
+  },
+  {
+   "pointer": "/exchanges/0/response/json",
+   "recorded": false,
+   "source": "contract/client/scenarios/fetch-frame-several-readings.json",
+   "source_sha256": "0e89a313f7fb78de754860a19be10d16305bd0c669e537d6b2a554fa0a3c2844",
+   "status": "valid",
+   "v1_sha256": "07587731442098c6911d16f1b419a51c1cc031c9a020a7cc676ec68ea9d9e1b1",
+   "v2": "fetch-frame-several-readings.exchanges_0_response_json.json"
+  },
+  {
+   "pointer": "/exchanges/0/response/json",
+   "recorded": false,
+   "source": "contract/client/scenarios/fetch-null-member.json",
+   "source_sha256": "f5dd1414ca4e31856777e7ce7114e6dcf4884a23abe527e3f9c06871a1d8cdef",
+   "status": "valid",
+   "v1_sha256": "27904f1ab1c6fe5fa72c1184f5b921bcb90460643aa59b5c31ced308c5ac02d6",
+   "v2": "fetch-null-member.exchanges_0_response_json.json"
+  },
+  {
+   "pointer": "/exchanges/0/response/json",
+   "recorded": false,
+   "source": "contract/client/scenarios/fetch-partial-nothing-answered.json",
+   "source_sha256": "9ab32cddaf71cfda69baaaa7e4b6125e7905477d70b1c987107852dcf4c917f2",
+   "status": "valid",
+   "v1_sha256": "5fdbee6083572f0c3955637bc0ff6f9b493234cae25a653b411234c973f289a1",
+   "v2": "fetch-partial-nothing-answered.exchanges_0_response_json.json"
+  },
+  {
+   "pointer": "/exchanges/0/response/json",
+   "recorded": false,
+   "source": "contract/client/scenarios/fetch-renamed-strict-field.json",
+   "source_sha256": "2ed97668ed0597393b3e6e7932517c35b7b04398ef9ae1e332f578af08ec6775",
+   "status": "valid",
+   "v1_sha256": "27904f1ab1c6fe5fa72c1184f5b921bcb90460643aa59b5c31ced308c5ac02d6",
+   "v2": "fetch-renamed-strict-field.exchanges_0_response_json.json"
+  },
+  {
+   "pointer": "/exchanges/0/response/json",
+   "recorded": false,
+   "source": "contract/client/scenarios/fetch-retry-after-504.json",
+   "source_sha256": "2da97ed904ec35dcd08c62af38b6c2879cfc7405cfd5ef3d97fb2a8b7c36b6d7",
+   "status": "valid",
+   "v1_sha256": "27904f1ab1c6fe5fa72c1184f5b921bcb90460643aa59b5c31ced308c5ac02d6",
+   "v2": "fetch-retry-after-504.exchanges_0_response_json.json"
+  },
+  {
+   "pointer": "/exchanges/1/response/json",
+   "source": "contract/client/scenarios/fetch-spec-entity-dropped.json",
+   "source_sha256": "f97f21e911a62f20a59cca016b15ef2569325c74070323b0b34ae443b73e80ee",
+   "status": "valid",
+   "v1_sha256": "7ec0b4edfec95ad1f810dfc330eb87986390cad04e9919dab38608287e116a25",
+   "v2": "fetch-spec-entity-dropped.exchanges_1_response_json.json"
+  },
+  {
+   "pointer": "/exchanges/1/response/json",
+   "source": "contract/client/scenarios/fetch-spec-entity-rebound.json",
+   "source_sha256": "19ed4e964fafa92b933493f7b1b329b0622650140307e15ce613e77cec17db45",
+   "status": "valid",
+   "v1_sha256": "6ad930953053dda51a61adb1e4f65478ce4c454866c5c1c074040f753348c1ca",
+   "v2": "fetch-spec-entity-rebound.exchanges_1_response_json.json"
+  },
+  {
+   "pointer": "/exchanges/1/response/json",
+   "source": "contract/client/scenarios/fetch-spec-group-narrowed.json",
+   "source_sha256": "e5006b1ca25b6adadc2edcb58f6dfc95fe4bfd22a5c043a8db43d782be4398fa",
+   "status": "valid",
+   "v1_sha256": "684dc8f8fbeb72e390deaed0b1d14a1cb8531c8680282c4d3d400cba0833d47d",
+   "v2": "fetch-spec-group-narrowed.exchanges_1_response_json.json"
+  },
+  {
+   "pointer": "/exchanges/1/response/json",
+   "source": "contract/client/scenarios/fetch-spec-group-origin-rebound.json",
+   "source_sha256": "b35fb7a135326eee2b62913bc063c8d69fa3b777e70a23dc49f1f5f345ea4170",
+   "status": "valid",
+   "v1_sha256": "39397850eda4f49268ef7a9afcc8d5957b57adc755ccde0d927f9cb54b7a7d4f",
+   "v2": "fetch-spec-group-origin-rebound.exchanges_1_response_json.json"
+  },
+  {
+   "pointer": "/exchanges/1/response/json",
+   "source": "contract/client/scenarios/fetch-spec-narrowed.json",
+   "source_sha256": "4965e33a13ae9dd1a616231d8fdbf652cafd6d507af248b3cd5ca1a6b77a0cfc",
+   "status": "valid",
+   "v1_sha256": "f9e41511e6d4ec093d583254fe1b7be20c12997fda1624ff4c2c7fbd2be78eac",
+   "v2": "fetch-spec-narrowed.exchanges_1_response_json.json"
+  },
+  {
+   "pointer": "/exchanges/1/response/json",
+   "source": "contract/client/scenarios/fetch-spec-party-totals-kept.json",
+   "source_sha256": "575bd16efe1f6b08f799d812506222bda25373fcf79cd49a088101ca996143d7",
+   "status": "valid",
+   "v1_sha256": "adb33f645a2552baccdd9ccbeaf934dfcd16c2c4778a7ff26bc3affbe5c3d3c1",
+   "v2": "fetch-spec-party-totals-kept.exchanges_1_response_json.json"
+  },
+  {
+   "pointer": "/exchanges/1/response/json",
+   "source": "contract/client/scenarios/fetch-spec-party-totals-left-out.json",
+   "source_sha256": "724bdc1b1a982a298f8ea53ccf0746c7650fc6c18f104d8831ef6b07c616730c",
+   "status": "valid",
+   "v1_sha256": "e93ee99679f392e87f565a4463b41ee219263778f10ef26106100208e6b81ebb",
+   "v2": "fetch-spec-party-totals-left-out.exchanges_1_response_json.json"
+  },
+  {
+   "pointer": "/exchanges/1/response/json",
+   "recorded": false,
+   "source": "contract/client/scenarios/fetch-spec-resubmit-other-spec.json",
+   "source_sha256": "2080818add7683d79e1bdae18e9480ac83b389a6a1eae83637c26d80f7e2bffa",
+   "status": "valid",
+   "v1_sha256": "5e7484445e2be06e113ce7b3c4451473b44eca4677338754a8285b8a61ec09e2",
+   "v2": "fetch-spec-resubmit-other-spec.exchanges_1_response_json.json"
+  },
+  {
+   "pointer": "/exchanges/0/response/json",
+   "recorded": false,
+   "source": "contract/client/scenarios/fetch-strict-info-notice.json",
+   "source_sha256": "053cfae2c92d7f7e84d59d726a3be77181d2660acd2fc2dc492b9a5ec2d9faa4",
+   "status": "valid",
+   "v1_sha256": "8abb40e6926c555a74ad9c9790e79141208ad5e42fe1436460653ddc6889b30d",
+   "v2": "fetch-strict-info-notice.exchanges_0_response_json.json"
+  },
+  {
+   "pointer": "/exchanges/0/response/json",
+   "recorded": false,
+   "source": "contract/client/scenarios/follow-source-beside-sibling-choice.json",
+   "source_sha256": "d2f9fe2e261eebb4cd3513bb042cd67942805ac755569fa8e16bf5bcdb0c9dd7",
+   "status": "valid",
+   "v1_sha256": "384701e78fca84941e282b26204c6a5d242a826eeefb2dc1f933c734191afa44",
+   "v2": "follow-source-beside-sibling-choice.exchanges_0_response_json.json"
+  },
+  {
+   "pointer": "/exchanges/1/response/json",
+   "recorded": false,
+   "source": "contract/client/scenarios/follow-source-beside-sibling-choice.json",
+   "source_sha256": "d2f9fe2e261eebb4cd3513bb042cd67942805ac755569fa8e16bf5bcdb0c9dd7",
+   "status": "valid",
+   "v1_sha256": "2b328048d2081bd6c42e364b5bdadcc6b94eec888629158d54a66d905d1c086f",
+   "v2": "follow-source-beside-sibling-choice.exchanges_1_response_json.json"
+  },
+  {
+   "pointer": "/exchanges/6/response/json",
+   "source": "contract/client/scenarios/operation-resume.json",
+   "source_sha256": "1e91415738e48302faac37c30b2c6206d9fc8ce64aa920b9e6d4fcedfc83e8e4",
+   "status": "valid",
+   "v1_sha256": "42678e43452d805c13682fa749210970b7fecefa0057b98260aa577fbb6f310a",
+   "v2": "operation-resume.exchanges_6_response_json.json"
+  },
+  {
+   "pointer": "/exchanges/0/response/json",
+   "source": "contract/client/scenarios/resubmit-candidates-sibling.json",
+   "source_sha256": "823a706044848b86c919746c5b0981b8adb392dbd68600c15dc8a1328941bf2a",
+   "status": "valid",
+   "v1_sha256": "06a083674e9bf321fa30908ce9e068cf3a6b9d4645b6f3777e3441ec9f6dd841",
+   "v2": "resubmit-candidates-sibling.exchanges_0_response_json.json"
+  },
+  {
+   "pointer": "/exchanges/1/response/json",
+   "source": "contract/client/scenarios/resubmit-candidates-sibling.json",
+   "source_sha256": "823a706044848b86c919746c5b0981b8adb392dbd68600c15dc8a1328941bf2a",
+   "status": "valid",
+   "v1_sha256": "ed91d42617a59ee58107f237fefb519093dd743769e8ce38b8d8dcf80e200685",
+   "v2": "resubmit-candidates-sibling.exchanges_1_response_json.json"
+  },
+  {
+   "pointer": "/exchanges/0/response/json",
+   "source": "contract/client/scenarios/resubmit-placeholder-without-restatement.json",
+   "source_sha256": "ec60bd7a5621253a986b94ae0e5a67bf1d6a9f74f7a7db305690aa3d871629fd",
+   "status": "valid",
+   "v1_sha256": "5736c8380027e8a42399dfd56c347140ce5b65259cd7ff7a0424309fefb8b505",
+   "v2": "resubmit-placeholder-without-restatement.exchanges_0_response_json.json"
+  },
+  {
+   "pointer": "/exchanges/1/response/json",
+   "source": "contract/client/scenarios/resubmit-placeholder-without-restatement.json",
+   "source_sha256": "ec60bd7a5621253a986b94ae0e5a67bf1d6a9f74f7a7db305690aa3d871629fd",
+   "status": "valid",
+   "v1_sha256": "65d2f07a6bf27188f517d20b4a430e58b655791d99517da70529b8d9a3cc00d2",
+   "v2": "resubmit-placeholder-without-restatement.exchanges_1_response_json.json"
+  },
+  {
+   "pointer": "/exchanges/0/response/json",
+   "source": "contract/client/scenarios/search-place-ambiguous-twice.json",
+   "source_sha256": "c07666dc97bb5b329c19586c1171be0e5d6e6fcb06385bce7df496b1698101f5",
+   "status": "valid",
+   "v1_sha256": "d996afe1784dc9e7db2e0a3c34ccb42b8e3c25f491ceddb4458eeda06f69a86f",
+   "v2": "search-place-ambiguous-twice.exchanges_0_response_json.json"
+  },
+  {
+   "pointer": "/exchanges/0/response/json",
+   "source": "contract/client/scenarios/search-place-ambiguous.json",
+   "source_sha256": "44ac764f4e74cd690f21c59e8eabb8838611ac83880eef581ddab807d85a7fda",
+   "status": "valid",
+   "v1_sha256": "5fdbee6083572f0c3955637bc0ff6f9b493234cae25a653b411234c973f289a1",
+   "v2": "search-place-ambiguous.exchanges_0_response_json.json"
+  },
+  {
+   "pointer": "/exchanges/1/response/json",
+   "recorded": false,
+   "source": "contract/client/scenarios/search-proxy-rate-limited.json",
+   "source_sha256": "ba446f0b5ad832c4bcd349c216df174fb1e70dc192327e6637fdf284005a9a34",
+   "status": "valid",
+   "v1_sha256": "5fdbee6083572f0c3955637bc0ff6f9b493234cae25a653b411234c973f289a1",
+   "v2": "search-proxy-rate-limited.exchanges_1_response_json.json"
+  },
+  {
+   "pointer": "/exchanges/1/response/json",
+   "recorded": false,
+   "source": "contract/client/scenarios/search-retry-after-503.json",
+   "source_sha256": "958946032e3061b52c9993a9bff2a6712cc7943c28df74f25ad50c4400e17aa4",
+   "status": "valid",
+   "v1_sha256": "5fdbee6083572f0c3955637bc0ff6f9b493234cae25a653b411234c973f289a1",
+   "v2": "search-retry-after-503.exchanges_1_response_json.json"
+  },
+  {
+   "pointer": "/exchanges/0/response/json",
+   "recorded": false,
+   "source": "contract/client/scenarios/search-server-warning.json",
+   "source_sha256": "ce854974f2f6aca512a40e04a962660a74e0a4d8a38feea875bbf6b49138a1ca",
+   "status": "valid",
+   "v1_sha256": "5fdbee6083572f0c3955637bc0ff6f9b493234cae25a653b411234c973f289a1",
+   "v2": "search-server-warning.exchanges_0_response_json.json"
+  },
+  {
+   "pointer": "/exchanges/1/response/json",
+   "recorded": false,
+   "source": "contract/client/scenarios/search-server-warning.json",
+   "source_sha256": "ce854974f2f6aca512a40e04a962660a74e0a4d8a38feea875bbf6b49138a1ca",
+   "status": "valid",
+   "v1_sha256": "5fdbee6083572f0c3955637bc0ff6f9b493234cae25a653b411234c973f289a1",
+   "v2": "search-server-warning.exchanges_1_response_json.json"
+  },
+  {
+   "pointer": "/exchanges/2/response/json",
+   "recorded": false,
+   "source": "contract/client/scenarios/search-server-warning.json",
+   "source_sha256": "ce854974f2f6aca512a40e04a962660a74e0a4d8a38feea875bbf6b49138a1ca",
+   "status": "valid",
+   "v1_sha256": "5fdbee6083572f0c3955637bc0ff6f9b493234cae25a653b411234c973f289a1",
+   "v2": "search-server-warning.exchanges_2_response_json.json"
+  },
+  {
+   "pointer": "/exchanges/0/response/json",
+   "source": "contract/client/scenarios/search-sources-offered.json",
+   "source_sha256": "0afe553cbf65041ceaa5dcc7d892072cef20055ee9140e69d7e79aa9adc6c7fd",
+   "status": "valid",
+   "v1_sha256": "1c0ecf4097ea5eeff53ea714762fab721e7774054085d55f1e02b6f0cf20ee88",
+   "v2": "search-sources-offered.exchanges_0_response_json.json"
+  },
+  {
+   "pointer": "/exchanges/1/response/json",
+   "source": "contract/client/scenarios/search-sources-offered.json",
+   "source_sha256": "0afe553cbf65041ceaa5dcc7d892072cef20055ee9140e69d7e79aa9adc6c7fd",
+   "status": "valid",
+   "v1_sha256": "96a2e15ee9dcc7aa8d1604b18715ab2e2ab1a7b3d3201dc1613a203843ad5ac0",
+   "v2": "search-sources-offered.exchanges_1_response_json.json"
+  },
+  {
+   "pointer": "/exchanges/2/response/json",
+   "source": "contract/client/scenarios/search-sources-offered.json",
+   "source_sha256": "0afe553cbf65041ceaa5dcc7d892072cef20055ee9140e69d7e79aa9adc6c7fd",
+   "status": "valid",
+   "v1_sha256": "9d92daad7aa38b634d0ed5ccda661976fb8e9c73d0c04c6706c939ee57b53d5f",
+   "v2": "search-sources-offered.exchanges_2_response_json.json"
+  },
+  {
+   "pointer": "/exchanges/3/response/json",
+   "source": "contract/client/scenarios/search-sources-offered.json",
+   "source_sha256": "0afe553cbf65041ceaa5dcc7d892072cef20055ee9140e69d7e79aa9adc6c7fd",
+   "status": "valid",
+   "v1_sha256": "272b2df533b3a6e3016c33a97e81e5bd4c0a2821d526ed3fc14bb4efe574e86a",
+   "v2": "search-sources-offered.exchanges_3_response_json.json"
+  },
+  {
+   "pointer": "/exchanges/0/response/json",
+   "recorded": false,
+   "source": "contract/client/scenarios/search-sunset-warning.json",
+   "source_sha256": "67d712941a66a6f4871a6362e315b6c18b64f4e825323bdb7715be48edc1030b",
+   "status": "valid",
+   "v1_sha256": "5fdbee6083572f0c3955637bc0ff6f9b493234cae25a653b411234c973f289a1",
+   "v2": "search-sunset-warning.exchanges_0_response_json.json"
+  },
+  {
+   "pointer": "/exchanges/1/response/json",
+   "recorded": false,
+   "source": "contract/client/scenarios/search-sunset-warning.json",
+   "source_sha256": "67d712941a66a6f4871a6362e315b6c18b64f4e825323bdb7715be48edc1030b",
+   "status": "valid",
+   "v1_sha256": "5fdbee6083572f0c3955637bc0ff6f9b493234cae25a653b411234c973f289a1",
+   "v2": "search-sunset-warning.exchanges_1_response_json.json"
+  },
+  {
+   "pointer": "/exchanges/0/response/json",
+   "source": "contract/client/scenarios/search-two-parts-place-ambiguous.json",
+   "source_sha256": "75cda0fc05adb55a048b5988e49dfbe9037d327c7982f4cbd7ae18da347f6e96",
+   "status": "valid",
+   "v1_sha256": "617263399827ea744ab87b0530381ad5424eb69f62894e4e72e99517d00eab61",
+   "v2": "search-two-parts-place-ambiguous.exchanges_0_response_json.json"
+  },
+  {
+   "pointer": "/exchanges/0/response/json",
+   "source": "contract/client/scenarios/search-warning-top5.json",
+   "source_sha256": "d5d12a06fa7ff82419cf6f16c0181df03c27ad584475abe8d13811da3c32c582",
+   "status": "valid",
+   "v1_sha256": "3211de65c8eed570b1b409b3d1747036b51aa12bb35dd672236f497b107ef843",
+   "v2": "search-warning-top5.exchanges_0_response_json.json"
+  }
+ ],
+ "surfaces": {
+  "ai_digest": {
+   "different": 19,
+   "different_pairs": [
+    "answer-several-readings-folded.exchanges_0_response_json.json",
+    "choose-beside-followed-source.exchanges_0_response_json.json",
+    "choose-candidate-echoes-assumptions.exchanges_0_response_json.json",
+    "choose-candidate-echoes-assumptions.exchanges_1_response_json.json",
+    "choose-option-beside-definite.exchanges_1_response_json.json",
+    "choose-part-by-mention.exchanges_1_response_json.json",
+    "choose-place-one-part.exchanges_1_response_json.json",
+    "choose-place-two-parts.exchanges_1_response_json.json",
+    "fetch-spec-group-narrowed.exchanges_1_response_json.json",
+    "fetch-spec-group-origin-rebound.exchanges_1_response_json.json",
+    "fetch-spec-party-totals-kept.exchanges_1_response_json.json",
+    "fetch-spec-party-totals-left-out.exchanges_1_response_json.json",
+    "operation-resume.exchanges_6_response_json.json",
+    "search-sources-offered.exchanges_0_response_json.json",
+    "search-sources-offered.exchanges_2_response_json.json",
+    "search-sources-offered.exchanges_3_response_json.json",
+    "search-warning-top5.exchanges_0_response_json.json"
+   ],
+   "equal": 31,
+   "not_evidenced": 13
+  },
+  "also_available": {
+   "different": 0,
+   "equal": 9,
+   "not_evidenced": 54
+  },
+  "measure_menu": {
+   "different": 0,
+   "equal": 14,
+   "not_evidenced": 49
+  },
+  "no_data_callout": {
+   "different": 0,
+   "equal": 14,
+   "not_evidenced": 49
+  },
+  "why_panel": {
+   "different": 2,
+   "different_pairs": [
+    "answer-several-readings-folded.exchanges_0_response_json.json"
+   ],
+   "equal": 38,
+   "not_evidenced": 23
+  }
+ },
+ "unrecorded": 43
+}

@@ -1,0 +1,1215 @@
+{
+ "as_of": "2026-12-14",
+ "parts": [
+  {
+   "alternatives": [
+    {
+     "about": "financial flow, amount, nominal, disbursement, net",
+     "axis": "what",
+     "dataset": {
+      "href": "/v2/datasets/spec_4f92c76329fdd985aea75671bc182091",
+      "id": "spec_4f92c76329fdd985aea75671bc182091"
+     },
+     "label": "net disbursements",
+     "relation": "measure",
+     "rows": 106365,
+     "rows_exact": true
+    },
+    {
+     "active": true,
+     "available": true,
+     "axis": "source",
+     "label": "OECD DAC2a",
+     "node": "provenance/OECDDAC2A",
+     "relation": "scope"
+    },
+    {
+     "active": false,
+     "available": true,
+     "axis": "source",
+     "label": "OECD Creditor Reporting System (CRS)",
+     "node": "provenance/OECDCreditorReportingSystem",
+     "relation": "scope"
+    },
+    {
+     "active": false,
+     "available": false,
+     "axis": "source",
+     "label": "OECD DAC1",
+     "node": "provenance/OECDDAC1",
+     "reason": "role_not_published",
+     "relation": "scope"
+    },
+    {
+     "active": false,
+     "available": false,
+     "axis": "source",
+     "label": "OECD DAC2b",
+     "node": "provenance/OECDDAC2B",
+     "reason": "no_counterpart",
+     "relation": "scope"
+    },
+    {
+     "active": false,
+     "available": true,
+     "axis": "source",
+     "caveats": [
+      "overlapping_reporters"
+     ],
+     "label": "IATI",
+     "node": "dataset/InternationalAidTransparencyInitiative",
+     "relation": "scope"
+    }
+   ],
+   "alternatives_truncated": false,
+   "coverage": {
+    "from": 1974,
+    "held_back": [
+     "2025 (partial)"
+    ],
+    "kind": "exact",
+    "places": 117,
+    "rows": 105799,
+    "rows_exact": false,
+    "series": 3905,
+    "to": 2024
+   },
+   "dataset": {
+    "href": "/v2/datasets/spec_7015a9a9e619bf28891417992a815946",
+    "id": "spec_7015a9a9e619bf28891417992a815946"
+   },
+   "departures": [
+    {
+     "code": "closest_match",
+     "detail": "This shows gross disbursements (bilateral flows), the closest measure the data holds.",
+     "served": "gross disbursements (bilateral flows)"
+    },
+    {
+     "about": "origin:",
+     "code": "entity_unavailable",
+     "detail": "You asked for Chile, Colombia, Costa Rica, and Mexico. The data holds no values for them.",
+     "edit": {
+      "base": "spec_7015a9a9e619bf28891417992a815946",
+      "clear": [
+       "roles.provider"
+      ]
+     }
+    }
+   ],
+   "index": 0,
+   "licence": {
+    "label": "OECD Terms and Conditions",
+    "url": "https://www.oecd.org/en/about/terms-conditions.html"
+   },
+   "members": {
+    "count": 1,
+    "digest": "1a36e1a7292b1bfff95a5415de0be74cac7bb033217ed50e79faa8ce51a224c0",
+    "exact": true
+   },
+   "question": "dataset",
+   "sentence": "Gross disbursements (bilateral flows) to 133 recipients from 38 providers for official development assistance, 1974 to 2024. Current US dollars · OECD DAC2a.",
+   "status": "definite",
+   "tokens": [
+    {
+     "kind": "measure",
+     "node": "amount",
+     "origin": "asked",
+     "segment": "heading",
+     "text": "Gross disbursements (bilateral flows)"
+    },
+    {
+     "kind": "text",
+     "segment": "heading",
+     "text": " to "
+    },
+    {
+     "about": "where:",
+     "kind": "recipient",
+     "node": "country/AFG",
+     "origin": "asked",
+     "segment": "heading",
+     "text": "133 recipients"
+    },
+    {
+     "kind": "text",
+     "segment": "heading",
+     "text": " from "
+    },
+    {
+     "about": "origin:",
+     "kind": "provider",
+     "node": "country/AUS",
+     "origin": "asked",
+     "segment": "heading",
+     "text": "38 providers"
+    },
+    {
+     "kind": "text",
+     "segment": "heading",
+     "text": " for "
+    },
+    {
+     "about": "how:dac2aAidType",
+     "kind": "slot",
+     "node": "DAC2aAidType206",
+     "origin": "asked",
+     "segment": "heading",
+     "text": "official development assistance"
+    },
+    {
+     "kind": "text",
+     "segment": "heading",
+     "text": ", "
+    },
+    {
+     "about": "when:",
+     "kind": "period",
+     "origin": "asked",
+     "segment": "heading",
+     "text": "1974 to 2024"
+    },
+    {
+     "kind": "text",
+     "segment": "heading",
+     "text": "."
+    },
+    {
+     "kind": "text",
+     "segment": "byline",
+     "text": " "
+    },
+    {
+     "about": "unit:",
+     "kind": "unit",
+     "node": "CurrencyUSD",
+     "origin": "asked",
+     "segment": "byline",
+     "text": "Current US dollars"
+    },
+    {
+     "kind": "text",
+     "segment": "byline",
+     "text": " · "
+    },
+    {
+     "kind": "source",
+     "node": "provenance/ONEDAC2aBilateral",
+     "origin": "provider_reported",
+     "segment": "byline",
+     "text": "OECD DAC2a"
+    },
+    {
+     "kind": "text",
+     "segment": "byline",
+     "text": "."
+    },
+    {
+     "kind": "recipient",
+     "node": "country/AGO",
+     "origin": "asked",
+     "text": "Angola"
+    },
+    {
+     "kind": "recipient",
+     "node": "country/ARE",
+     "origin": "asked",
+     "text": "United Arab Emirates"
+    },
+    {
+     "kind": "recipient",
+     "node": "country/ARG",
+     "origin": "asked",
+     "text": "Argentina"
+    },
+    {
+     "kind": "recipient",
+     "node": "country/ATG",
+     "origin": "asked",
+     "text": "Antigua and Barbuda"
+    },
+    {
+     "kind": "recipient",
+     "node": "country/AZE",
+     "origin": "asked",
+     "text": "Azerbaijan"
+    },
+    {
+     "kind": "recipient",
+     "node": "country/BDI",
+     "origin": "asked",
+     "text": "Burundi"
+    },
+    {
+     "kind": "recipient",
+     "node": "country/BEN",
+     "origin": "asked",
+     "text": "Benin"
+    },
+    {
+     "kind": "recipient",
+     "node": "country/BFA",
+     "origin": "asked",
+     "text": "Burkina Faso"
+    },
+    {
+     "kind": "recipient",
+     "node": "country/BGD",
+     "origin": "asked",
+     "text": "Bangladesh"
+    },
+    {
+     "kind": "recipient",
+     "node": "country/BHR",
+     "origin": "asked",
+     "text": "Bahrain"
+    },
+    {
+     "kind": "recipient",
+     "node": "country/BHS",
+     "origin": "asked",
+     "text": "The Bahamas"
+    },
+    {
+     "kind": "recipient",
+     "node": "country/BLZ",
+     "origin": "asked",
+     "text": "Belize"
+    },
+    {
+     "kind": "recipient",
+     "node": "country/BOL",
+     "origin": "asked",
+     "text": "Bolivia"
+    },
+    {
+     "kind": "recipient",
+     "node": "country/BRA",
+     "origin": "asked",
+     "text": "Brazil"
+    },
+    {
+     "kind": "recipient",
+     "node": "country/BRB",
+     "origin": "asked",
+     "text": "Barbados"
+    },
+    {
+     "kind": "recipient",
+     "node": "country/BRN",
+     "origin": "asked",
+     "text": "Brunei"
+    },
+    {
+     "kind": "recipient",
+     "node": "country/BTN",
+     "origin": "asked",
+     "text": "Bhutan"
+    },
+    {
+     "kind": "recipient",
+     "node": "country/BWA",
+     "origin": "asked",
+     "text": "Botswana"
+    },
+    {
+     "kind": "recipient",
+     "node": "country/CAF",
+     "origin": "asked",
+     "text": "Central African Republic"
+    },
+    {
+     "kind": "recipient",
+     "node": "country/CHL",
+     "origin": "asked",
+     "text": "Chile"
+    },
+    {
+     "kind": "recipient",
+     "node": "country/CHN",
+     "origin": "asked",
+     "text": "People's Republic of China"
+    },
+    {
+     "kind": "recipient",
+     "node": "country/CIV",
+     "origin": "asked",
+     "text": "Ivory Coast"
+    },
+    {
+     "kind": "recipient",
+     "node": "country/CMR",
+     "origin": "asked",
+     "text": "Cameroon"
+    },
+    {
+     "kind": "recipient",
+     "node": "country/COD",
+     "origin": "asked",
+     "text": "Democratic Republic of the Congo"
+    },
+    {
+     "kind": "recipient",
+     "node": "country/COG",
+     "origin": "asked",
+     "text": "Republic of the Congo"
+    },
+    {
+     "kind": "recipient",
+     "node": "country/COL",
+     "origin": "asked",
+     "text": "Colombia"
+    },
+    {
+     "kind": "recipient",
+     "node": "country/COM",
+     "origin": "asked",
+     "text": "Comoros"
+    },
+    {
+     "kind": "recipient",
+     "node": "country/CPV",
+     "origin": "asked",
+     "text": "Cape Verde"
+    },
+    {
+     "kind": "recipient",
+     "node": "country/CRI",
+     "origin": "asked",
+     "text": "Costa Rica"
+    },
+    {
+     "kind": "recipient",
+     "node": "country/CUB",
+     "origin": "asked",
+     "text": "Cuba"
+    },
+    {
+     "kind": "recipient",
+     "node": "country/DJI",
+     "origin": "asked",
+     "text": "Djibouti"
+    },
+    {
+     "kind": "recipient",
+     "node": "country/DMA",
+     "origin": "asked",
+     "text": "Dominica"
+    },
+    {
+     "kind": "recipient",
+     "node": "country/DOM",
+     "origin": "asked",
+     "text": "Dominican Republic"
+    },
+    {
+     "kind": "recipient",
+     "node": "country/DZA",
+     "origin": "asked",
+     "text": "Algeria"
+    },
+    {
+     "kind": "recipient",
+     "node": "country/ECU",
+     "origin": "asked",
+     "text": "Ecuador"
+    },
+    {
+     "kind": "recipient",
+     "node": "country/EGY",
+     "origin": "asked",
+     "text": "Egypt"
+    },
+    {
+     "kind": "recipient",
+     "node": "country/ERI",
+     "origin": "asked",
+     "text": "Eritrea"
+    },
+    {
+     "kind": "recipient",
+     "node": "country/ETH",
+     "origin": "asked",
+     "text": "Ethiopia"
+    },
+    {
+     "kind": "recipient",
+     "node": "country/FJI",
+     "origin": "asked",
+     "text": "Fiji"
+    },
+    {
+     "kind": "recipient",
+     "node": "country/FSM",
+     "origin": "asked",
+     "text": "Micronesia"
+    },
+    {
+     "kind": "recipient",
+     "node": "country/GAB",
+     "origin": "asked",
+     "text": "Gabon"
+    },
+    {
+     "kind": "recipient",
+     "node": "country/GHA",
+     "origin": "asked",
+     "text": "Ghana"
+    },
+    {
+     "kind": "recipient",
+     "node": "country/GIN",
+     "origin": "asked",
+     "text": "Guinea"
+    },
+    {
+     "kind": "recipient",
+     "node": "country/GMB",
+     "origin": "asked",
+     "text": "The Gambia"
+    },
+    {
+     "kind": "recipient",
+     "node": "country/GNB",
+     "origin": "asked",
+     "text": "Guinea-Bissau"
+    },
+    {
+     "kind": "recipient",
+     "node": "country/GNQ",
+     "origin": "asked",
+     "text": "Equatorial Guinea"
+    },
+    {
+     "kind": "recipient",
+     "node": "country/GRD",
+     "origin": "asked",
+     "text": "Grenada"
+    },
+    {
+     "kind": "recipient",
+     "node": "country/GTM",
+     "origin": "asked",
+     "text": "Guatemala"
+    },
+    {
+     "kind": "recipient",
+     "node": "country/GUY",
+     "origin": "asked",
+     "text": "Guyana"
+    },
+    {
+     "kind": "recipient",
+     "node": "country/HND",
+     "origin": "asked",
+     "text": "Honduras"
+    },
+    {
+     "kind": "recipient",
+     "node": "country/HTI",
+     "origin": "asked",
+     "text": "Haiti"
+    },
+    {
+     "kind": "recipient",
+     "node": "country/IDN",
+     "origin": "asked",
+     "text": "Indonesia"
+    },
+    {
+     "kind": "recipient",
+     "node": "country/IND",
+     "origin": "asked",
+     "text": "India"
+    },
+    {
+     "kind": "recipient",
+     "node": "country/IRN",
+     "origin": "asked",
+     "text": "Iran"
+    },
+    {
+     "kind": "recipient",
+     "node": "country/IRQ",
+     "origin": "asked",
+     "text": "Iraq"
+    },
+    {
+     "kind": "recipient",
+     "node": "country/JAM",
+     "origin": "asked",
+     "text": "Jamaica"
+    },
+    {
+     "kind": "recipient",
+     "node": "country/JOR",
+     "origin": "asked",
+     "text": "Jordan"
+    },
+    {
+     "kind": "recipient",
+     "node": "country/KEN",
+     "origin": "asked",
+     "text": "Kenya"
+    },
+    {
+     "kind": "recipient",
+     "node": "country/KHM",
+     "origin": "asked",
+     "text": "Cambodia"
+    },
+    {
+     "kind": "recipient",
+     "node": "country/KIR",
+     "origin": "asked",
+     "text": "Kiribati"
+    },
+    {
+     "kind": "recipient",
+     "node": "country/KNA",
+     "origin": "asked",
+     "text": "Saint Kitts and Nevis"
+    },
+    {
+     "kind": "recipient",
+     "node": "country/KWT",
+     "origin": "asked",
+     "text": "Kuwait"
+    },
+    {
+     "kind": "recipient",
+     "node": "country/LAO",
+     "origin": "asked",
+     "text": "Laos"
+    },
+    {
+     "kind": "recipient",
+     "node": "country/LBN",
+     "origin": "asked",
+     "text": "Lebanon"
+    },
+    {
+     "kind": "recipient",
+     "node": "country/LBR",
+     "origin": "asked",
+     "text": "Liberia"
+    },
+    {
+     "kind": "recipient",
+     "node": "country/LBY",
+     "origin": "asked",
+     "text": "Libya"
+    },
+    {
+     "kind": "recipient",
+     "node": "country/LCA",
+     "origin": "asked",
+     "text": "Saint Lucia"
+    },
+    {
+     "kind": "recipient",
+     "node": "country/LKA",
+     "origin": "asked",
+     "text": "Sri Lanka"
+    },
+    {
+     "kind": "recipient",
+     "node": "country/LSO",
+     "origin": "asked",
+     "text": "Lesotho"
+    },
+    {
+     "kind": "recipient",
+     "node": "country/MAR",
+     "origin": "asked",
+     "text": "Morocco"
+    },
+    {
+     "kind": "recipient",
+     "node": "country/MDG",
+     "origin": "asked",
+     "text": "Madagascar"
+    },
+    {
+     "kind": "recipient",
+     "node": "country/MDV",
+     "origin": "asked",
+     "text": "Maldives"
+    },
+    {
+     "kind": "recipient",
+     "node": "country/MHL",
+     "origin": "asked",
+     "text": "Marshall Islands"
+    },
+    {
+     "kind": "recipient",
+     "node": "country/MLI",
+     "origin": "asked",
+     "text": "Mali"
+    },
+    {
+     "kind": "recipient",
+     "node": "country/MMR",
+     "origin": "asked",
+     "text": "Myanmar [Burma]"
+    },
+    {
+     "kind": "recipient",
+     "node": "country/MNG",
+     "origin": "asked",
+     "text": "Mongolia"
+    },
+    {
+     "kind": "recipient",
+     "node": "country/MOZ",
+     "origin": "asked",
+     "text": "Mozambique"
+    },
+    {
+     "kind": "recipient",
+     "node": "country/MRT",
+     "origin": "asked",
+     "text": "Mauritania"
+    },
+    {
+     "kind": "recipient",
+     "node": "country/MUS",
+     "origin": "asked",
+     "text": "Mauritius"
+    },
+    {
+     "kind": "recipient",
+     "node": "country/MWI",
+     "origin": "asked",
+     "text": "Malawi"
+    },
+    {
+     "kind": "recipient",
+     "node": "country/MYS",
+     "origin": "asked",
+     "text": "Malaysia"
+    },
+    {
+     "kind": "recipient",
+     "node": "country/NAM",
+     "origin": "asked",
+     "text": "Namibia"
+    },
+    {
+     "kind": "recipient",
+     "node": "country/NER",
+     "origin": "asked",
+     "text": "Niger"
+    },
+    {
+     "kind": "recipient",
+     "node": "country/NGA",
+     "origin": "asked",
+     "text": "Nigeria"
+    },
+    {
+     "kind": "recipient",
+     "node": "country/NIC",
+     "origin": "asked",
+     "text": "Nicaragua"
+    },
+    {
+     "kind": "recipient",
+     "node": "country/NPL",
+     "origin": "asked",
+     "text": "Nepal"
+    },
+    {
+     "kind": "recipient",
+     "node": "country/NRU",
+     "origin": "asked",
+     "text": "Nauru"
+    },
+    {
+     "kind": "recipient",
+     "node": "country/OMN",
+     "origin": "asked",
+     "text": "Oman"
+    },
+    {
+     "kind": "recipient",
+     "node": "country/PAK",
+     "origin": "asked",
+     "text": "Pakistan"
+    },
+    {
+     "kind": "recipient",
+     "node": "country/PAN",
+     "origin": "asked",
+     "text": "Panama"
+    },
+    {
+     "kind": "recipient",
+     "node": "country/PER",
+     "origin": "asked",
+     "text": "Peru"
+    },
+    {
+     "kind": "recipient",
+     "node": "country/PHL",
+     "origin": "asked",
+     "text": "Philippines"
+    },
+    {
+     "kind": "recipient",
+     "node": "country/PNG",
+     "origin": "asked",
+     "text": "Papua New Guinea"
+    },
+    {
+     "kind": "recipient",
+     "node": "country/PRK",
+     "origin": "asked",
+     "text": "North Korea"
+    },
+    {
+     "kind": "recipient",
+     "node": "country/PRY",
+     "origin": "asked",
+     "text": "Paraguay"
+    },
+    {
+     "kind": "recipient",
+     "node": "country/QAT",
+     "origin": "asked",
+     "text": "Qatar"
+    },
+    {
+     "kind": "recipient",
+     "node": "country/RWA",
+     "origin": "asked",
+     "text": "Rwanda"
+    },
+    {
+     "kind": "recipient",
+     "node": "country/SAU",
+     "origin": "asked",
+     "text": "Saudi Arabia"
+    },
+    {
+     "kind": "recipient",
+     "node": "country/SDN",
+     "origin": "asked",
+     "text": "Sudan"
+    },
+    {
+     "kind": "recipient",
+     "node": "country/SEN",
+     "origin": "asked",
+     "text": "Senegal"
+    },
+    {
+     "kind": "recipient",
+     "node": "country/SGP",
+     "origin": "asked",
+     "text": "Singapore"
+    },
+    {
+     "kind": "recipient",
+     "node": "country/SLB",
+     "origin": "asked",
+     "text": "Solomon Islands"
+    },
+    {
+     "kind": "recipient",
+     "node": "country/SLE",
+     "origin": "asked",
+     "text": "Sierra Leone"
+    },
+    {
+     "kind": "recipient",
+     "node": "country/SLV",
+     "origin": "asked",
+     "text": "El Salvador"
+    },
+    {
+     "kind": "recipient",
+     "node": "country/SOM",
+     "origin": "asked",
+     "text": "Somalia"
+    },
+    {
+     "kind": "recipient",
+     "node": "country/SSD",
+     "origin": "asked",
+     "text": "South Sudan"
+    },
+    {
+     "kind": "recipient",
+     "node": "country/STP",
+     "origin": "asked",
+     "text": "São Tomé and Príncipe"
+    },
+    {
+     "kind": "recipient",
+     "node": "country/SUR",
+     "origin": "asked",
+     "text": "Suriname"
+    },
+    {
+     "kind": "recipient",
+     "node": "country/SWZ",
+     "origin": "asked",
+     "text": "Swaziland"
+    },
+    {
+     "kind": "recipient",
+     "node": "country/SYC",
+     "origin": "asked",
+     "text": "Seychelles"
+    },
+    {
+     "kind": "recipient",
+     "node": "country/SYR",
+     "origin": "asked",
+     "text": "Syria"
+    },
+    {
+     "kind": "recipient",
+     "node": "country/TCD",
+     "origin": "asked",
+     "text": "Chad"
+    },
+    {
+     "kind": "recipient",
+     "node": "country/TGO",
+     "origin": "asked",
+     "text": "Togo"
+    },
+    {
+     "kind": "recipient",
+     "node": "country/THA",
+     "origin": "asked",
+     "text": "Thailand"
+    },
+    {
+     "kind": "recipient",
+     "node": "country/TJK",
+     "origin": "asked",
+     "text": "Tajikistan"
+    },
+    {
+     "kind": "recipient",
+     "node": "country/TKM",
+     "origin": "asked",
+     "text": "Turkmenistan"
+    },
+    {
+     "kind": "recipient",
+     "node": "country/TLS",
+     "origin": "asked",
+     "text": "Timor-Leste"
+    },
+    {
+     "kind": "recipient",
+     "node": "country/TON",
+     "origin": "asked",
+     "text": "Tonga"
+    },
+    {
+     "kind": "recipient",
+     "node": "country/TTO",
+     "origin": "asked",
+     "text": "Trinidad and Tobago"
+    },
+    {
+     "kind": "recipient",
+     "node": "country/TUN",
+     "origin": "asked",
+     "text": "Tunisia"
+    },
+    {
+     "kind": "recipient",
+     "node": "country/TZA",
+     "origin": "asked",
+     "text": "Tanzania"
+    },
+    {
+     "kind": "recipient",
+     "node": "country/UGA",
+     "origin": "asked",
+     "text": "Uganda"
+    },
+    {
+     "kind": "recipient",
+     "node": "country/URY",
+     "origin": "asked",
+     "text": "Uruguay"
+    },
+    {
+     "kind": "recipient",
+     "node": "country/VCT",
+     "origin": "asked",
+     "text": "Saint Vincent and the Grenadines"
+    },
+    {
+     "kind": "recipient",
+     "node": "country/VEN",
+     "origin": "asked",
+     "text": "Venezuela"
+    },
+    {
+     "kind": "recipient",
+     "node": "country/VNM",
+     "origin": "asked",
+     "text": "Vietnam"
+    },
+    {
+     "kind": "recipient",
+     "node": "country/VUT",
+     "origin": "asked",
+     "text": "Vanuatu"
+    },
+    {
+     "kind": "recipient",
+     "node": "country/WSM",
+     "origin": "asked",
+     "text": "Samoa"
+    },
+    {
+     "kind": "recipient",
+     "node": "country/YEM",
+     "origin": "asked",
+     "text": "Yemen"
+    },
+    {
+     "kind": "recipient",
+     "node": "country/ZAF",
+     "origin": "asked",
+     "text": "South Africa"
+    },
+    {
+     "kind": "recipient",
+     "node": "country/ZMB",
+     "origin": "asked",
+     "text": "Zambia"
+    },
+    {
+     "kind": "recipient",
+     "node": "country/ZWE",
+     "origin": "asked",
+     "text": "Zimbabwe"
+    },
+    {
+     "kind": "provider",
+     "node": "country/AUT",
+     "origin": "asked",
+     "text": "Austria"
+    },
+    {
+     "kind": "provider",
+     "node": "country/BEL",
+     "origin": "asked",
+     "text": "Belgium"
+    },
+    {
+     "kind": "provider",
+     "node": "country/CAN",
+     "origin": "asked",
+     "text": "Canada"
+    },
+    {
+     "kind": "provider",
+     "node": "country/CHE",
+     "origin": "asked",
+     "text": "Switzerland"
+    },
+    {
+     "kind": "provider",
+     "node": "country/CZE",
+     "origin": "asked",
+     "text": "Czech Republic"
+    },
+    {
+     "kind": "provider",
+     "node": "country/DEU",
+     "origin": "asked",
+     "text": "Germany"
+    },
+    {
+     "kind": "provider",
+     "node": "country/DNK",
+     "origin": "asked",
+     "text": "Denmark"
+    },
+    {
+     "kind": "provider",
+     "node": "country/ESP",
+     "origin": "asked",
+     "text": "Spain"
+    },
+    {
+     "kind": "provider",
+     "node": "country/EST",
+     "origin": "asked",
+     "text": "Estonia"
+    },
+    {
+     "kind": "provider",
+     "node": "country/FIN",
+     "origin": "asked",
+     "text": "Finland"
+    },
+    {
+     "kind": "provider",
+     "node": "country/FRA",
+     "origin": "asked",
+     "text": "France"
+    },
+    {
+     "kind": "provider",
+     "node": "country/GBR",
+     "origin": "asked",
+     "text": "United Kingdom"
+    },
+    {
+     "kind": "provider",
+     "node": "country/GRC",
+     "origin": "asked",
+     "text": "Greece"
+    },
+    {
+     "kind": "provider",
+     "node": "country/HUN",
+     "origin": "asked",
+     "text": "Hungary"
+    },
+    {
+     "kind": "provider",
+     "node": "country/IRL",
+     "origin": "asked",
+     "text": "Ireland"
+    },
+    {
+     "kind": "provider",
+     "node": "country/ISL",
+     "origin": "asked",
+     "text": "Iceland"
+    },
+    {
+     "kind": "provider",
+     "node": "country/ISR",
+     "origin": "asked",
+     "text": "Israel"
+    },
+    {
+     "kind": "provider",
+     "node": "country/ITA",
+     "origin": "asked",
+     "text": "Italy"
+    },
+    {
+     "kind": "provider",
+     "node": "country/JPN",
+     "origin": "asked",
+     "text": "Japan"
+    },
+    {
+     "kind": "provider",
+     "node": "country/KOR",
+     "origin": "asked",
+     "text": "South Korea"
+    },
+    {
+     "kind": "provider",
+     "node": "country/LTU",
+     "origin": "asked",
+     "text": "Lithuania"
+    },
+    {
+     "kind": "provider",
+     "node": "country/LUX",
+     "origin": "asked",
+     "text": "Luxembourg"
+    },
+    {
+     "kind": "provider",
+     "node": "country/LVA",
+     "origin": "asked",
+     "text": "Latvia"
+    },
+    {
+     "kind": "provider",
+     "node": "country/MEX",
+     "origin": "asked",
+     "text": "Mexico"
+    },
+    {
+     "kind": "provider",
+     "node": "country/NLD",
+     "origin": "asked",
+     "text": "Netherlands"
+    },
+    {
+     "kind": "provider",
+     "node": "country/NOR",
+     "origin": "asked",
+     "text": "Norway"
+    },
+    {
+     "kind": "provider",
+     "node": "country/NZL",
+     "origin": "asked",
+     "text": "New Zealand"
+    },
+    {
+     "kind": "provider",
+     "node": "country/POL",
+     "origin": "asked",
+     "text": "Poland"
+    },
+    {
+     "kind": "provider",
+     "node": "country/PRT",
+     "origin": "asked",
+     "text": "Portugal"
+    },
+    {
+     "kind": "provider",
+     "node": "country/SVK",
+     "origin": "asked",
+     "text": "Slovakia"
+    },
+    {
+     "kind": "provider",
+     "node": "country/SVN",
+     "origin": "asked",
+     "text": "Slovenia"
+    },
+    {
+     "kind": "provider",
+     "node": "country/SWE",
+     "origin": "asked",
+     "text": "Sweden"
+    },
+    {
+     "kind": "provider",
+     "node": "country/TUR",
+     "origin": "asked",
+     "text": "Turkey"
+    },
+    {
+     "kind": "provider",
+     "node": "country/USA",
+     "origin": "asked",
+     "text": "United States of America"
+    }
+   ],
+   "warnings": [
+    {
+     "code": "sums_components",
+     "severity": "info"
+    }
+   ]
+  }
+ ],
+ "question": "dataset",
+ "release": "5d3c1f0e9a8b7c6d5e4f3a2b1c0d9e8f7a6b5c4d3e2f1a0b9c8d7e6f5a4b3c2d",
+ "sentence": "Gross disbursements (bilateral flows) to 133 recipients from 38 providers for official development assistance, 1974 to 2024. Current US dollars · OECD DAC2a. This shows gross disbursements (bilateral flows), the closest measure the data holds. You asked for Chile, Colombia, Costa Rica, and Mexico. The data holds no values for them.",
+ "status": "definite"
+}

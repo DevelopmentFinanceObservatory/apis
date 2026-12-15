@@ -1,0 +1,486 @@
+{
+ "as_of": "2026-12-14",
+ "parts": [
+  {
+   "alternatives": [
+    {
+     "about": "financial flow, amount, nominal, disbursement, gross",
+     "axis": "what",
+     "dataset": {
+      "href": "/v2/datasets/spec_f04936b8378cde70bc6289ac1e45ee9b",
+      "id": "spec_f04936b8378cde70bc6289ac1e45ee9b"
+     },
+     "label": "gross disbursements",
+     "relation": "measure",
+     "rows": 170,
+     "rows_exact": true
+    },
+    {
+     "active": true,
+     "available": true,
+     "axis": "source",
+     "label": "OECD DAC2a",
+     "node": "provenance/OECDDAC2A",
+     "relation": "scope"
+    },
+    {
+     "active": false,
+     "available": true,
+     "axis": "source",
+     "label": "OECD Creditor Reporting System (CRS)",
+     "node": "provenance/OECDCreditorReportingSystem",
+     "relation": "scope"
+    },
+    {
+     "active": false,
+     "available": false,
+     "axis": "source",
+     "label": "OECD DAC1",
+     "node": "provenance/OECDDAC1",
+     "reason": "role_not_published",
+     "relation": "scope"
+    },
+    {
+     "active": false,
+     "available": false,
+     "axis": "source",
+     "label": "OECD DAC2b",
+     "node": "provenance/OECDDAC2B",
+     "reason": "no_counterpart",
+     "relation": "scope"
+    },
+    {
+     "active": false,
+     "available": false,
+     "axis": "source",
+     "caveats": [
+      "overlapping_reporters"
+     ],
+     "label": "IATI",
+     "node": "dataset/InternationalAidTransparencyInitiative",
+     "reason": "measure_not_published",
+     "relation": "scope"
+    }
+   ],
+   "alternatives_truncated": false,
+   "coverage": {
+    "from": 2020,
+    "kind": "exact",
+    "places": 43,
+    "rows": 170,
+    "rows_exact": false,
+    "series": 43,
+    "to": 2023
+   },
+   "dataset": {
+    "href": "/v2/datasets/spec_0cbc2682d8858844f8b1b14a96415b09",
+    "id": "spec_0cbc2682d8858844f8b1b14a96415b09"
+   },
+   "departures": [
+    {
+     "code": "closest_match",
+     "detail": "This shows net disbursements (bilateral flows), the closest measure the data holds.",
+     "served": "net disbursements (bilateral flows)"
+    },
+    {
+     "about": "where:",
+     "code": "entity_unavailable",
+     "detail": "The data holds no values for 1 of the 44 Least Developed Countries.",
+     "edit": {
+      "base": "spec_0cbc2682d8858844f8b1b14a96415b09",
+      "clear": [
+       "roles.recipient"
+      ]
+     }
+    },
+    {
+     "about": "where:",
+     "code": "group_read_as_members",
+     "detail": "This shows the 44 Least Developed Countries, each on its own.",
+     "edit": {
+      "base": "spec_0cbc2682d8858844f8b1b14a96415b09",
+      "clear": [
+       "roles.recipient"
+      ]
+     }
+    }
+   ],
+   "index": 0,
+   "licence": {
+    "label": "OECD Terms and Conditions",
+    "url": "https://www.oecd.org/en/about/terms-conditions.html"
+   },
+   "members": {
+    "count": 1,
+    "digest": "c2d373442ac21a31377df76cd343f156c72a530649757c399c6661cbf56c9a71",
+    "exact": true
+   },
+   "question": "dataset",
+   "sentence": "Germany's net disbursements (bilateral flows) to the 44 Least Developed Countries for official development assistance, 2020 to 2023. Current US dollars · OECD DAC2a.",
+   "status": "definite",
+   "tokens": [
+    {
+     "about": "origin:",
+     "kind": "provider",
+     "node": "country/DEU",
+     "origin": "asked",
+     "segment": "heading",
+     "text": "Germany"
+    },
+    {
+     "kind": "text",
+     "segment": "heading",
+     "text": "'s "
+    },
+    {
+     "kind": "measure",
+     "node": "amount",
+     "origin": "asked",
+     "segment": "heading",
+     "text": "net disbursements (bilateral flows)"
+    },
+    {
+     "kind": "text",
+     "segment": "heading",
+     "text": " to "
+    },
+    {
+     "about": "where:",
+     "kind": "recipient",
+     "node": "country/AFG",
+     "origin": "asked",
+     "segment": "heading",
+     "text": "the 44 Least Developed Countries"
+    },
+    {
+     "kind": "text",
+     "segment": "heading",
+     "text": " for "
+    },
+    {
+     "about": "how:dac2aAidType",
+     "kind": "slot",
+     "node": "DAC2aAidType206",
+     "origin": "asked",
+     "segment": "heading",
+     "text": "official development assistance"
+    },
+    {
+     "kind": "text",
+     "segment": "heading",
+     "text": ", "
+    },
+    {
+     "about": "when:",
+     "kind": "period",
+     "origin": "asked",
+     "segment": "heading",
+     "text": "2020 to 2023"
+    },
+    {
+     "kind": "text",
+     "segment": "heading",
+     "text": "."
+    },
+    {
+     "kind": "text",
+     "segment": "byline",
+     "text": " "
+    },
+    {
+     "about": "unit:",
+     "kind": "unit",
+     "node": "CurrencyUSD",
+     "origin": "asked",
+     "segment": "byline",
+     "text": "Current US dollars"
+    },
+    {
+     "kind": "text",
+     "segment": "byline",
+     "text": " · "
+    },
+    {
+     "kind": "source",
+     "node": "provenance/ONEDAC2aBilateral",
+     "origin": "provider_reported",
+     "segment": "byline",
+     "text": "OECD DAC2a"
+    },
+    {
+     "kind": "text",
+     "segment": "byline",
+     "text": "."
+    },
+    {
+     "kind": "recipient",
+     "node": "country/AGO",
+     "origin": "asked",
+     "text": "Angola"
+    },
+    {
+     "kind": "recipient",
+     "node": "country/BDI",
+     "origin": "asked",
+     "text": "Burundi"
+    },
+    {
+     "kind": "recipient",
+     "node": "country/BEN",
+     "origin": "asked",
+     "text": "Benin"
+    },
+    {
+     "kind": "recipient",
+     "node": "country/BFA",
+     "origin": "asked",
+     "text": "Burkina Faso"
+    },
+    {
+     "kind": "recipient",
+     "node": "country/BGD",
+     "origin": "asked",
+     "text": "Bangladesh"
+    },
+    {
+     "kind": "recipient",
+     "node": "country/CAF",
+     "origin": "asked",
+     "text": "Central African Republic"
+    },
+    {
+     "kind": "recipient",
+     "node": "country/COD",
+     "origin": "asked",
+     "text": "Democratic Republic of the Congo"
+    },
+    {
+     "kind": "recipient",
+     "node": "country/COM",
+     "origin": "asked",
+     "text": "Comoros"
+    },
+    {
+     "kind": "recipient",
+     "node": "country/DJI",
+     "origin": "asked",
+     "text": "Djibouti"
+    },
+    {
+     "kind": "recipient",
+     "node": "country/ERI",
+     "origin": "asked",
+     "text": "Eritrea"
+    },
+    {
+     "kind": "recipient",
+     "node": "country/ETH",
+     "origin": "asked",
+     "text": "Ethiopia"
+    },
+    {
+     "kind": "recipient",
+     "node": "country/GIN",
+     "origin": "asked",
+     "text": "Guinea"
+    },
+    {
+     "kind": "recipient",
+     "node": "country/GMB",
+     "origin": "asked",
+     "text": "The Gambia"
+    },
+    {
+     "kind": "recipient",
+     "node": "country/GNB",
+     "origin": "asked",
+     "text": "Guinea-Bissau"
+    },
+    {
+     "kind": "recipient",
+     "node": "country/HTI",
+     "origin": "asked",
+     "text": "Haiti"
+    },
+    {
+     "kind": "recipient",
+     "node": "country/KHM",
+     "origin": "asked",
+     "text": "Cambodia"
+    },
+    {
+     "kind": "recipient",
+     "node": "country/KIR",
+     "origin": "asked",
+     "text": "Kiribati"
+    },
+    {
+     "kind": "recipient",
+     "node": "country/LAO",
+     "origin": "asked",
+     "text": "Laos"
+    },
+    {
+     "kind": "recipient",
+     "node": "country/LBR",
+     "origin": "asked",
+     "text": "Liberia"
+    },
+    {
+     "kind": "recipient",
+     "node": "country/LSO",
+     "origin": "asked",
+     "text": "Lesotho"
+    },
+    {
+     "kind": "recipient",
+     "node": "country/MDG",
+     "origin": "asked",
+     "text": "Madagascar"
+    },
+    {
+     "kind": "recipient",
+     "node": "country/MLI",
+     "origin": "asked",
+     "text": "Mali"
+    },
+    {
+     "kind": "recipient",
+     "node": "country/MMR",
+     "origin": "asked",
+     "text": "Myanmar [Burma]"
+    },
+    {
+     "kind": "recipient",
+     "node": "country/MOZ",
+     "origin": "asked",
+     "text": "Mozambique"
+    },
+    {
+     "kind": "recipient",
+     "node": "country/MRT",
+     "origin": "asked",
+     "text": "Mauritania"
+    },
+    {
+     "kind": "recipient",
+     "node": "country/MWI",
+     "origin": "asked",
+     "text": "Malawi"
+    },
+    {
+     "kind": "recipient",
+     "node": "country/NER",
+     "origin": "asked",
+     "text": "Niger"
+    },
+    {
+     "kind": "recipient",
+     "node": "country/NPL",
+     "origin": "asked",
+     "text": "Nepal"
+    },
+    {
+     "kind": "recipient",
+     "node": "country/RWA",
+     "origin": "asked",
+     "text": "Rwanda"
+    },
+    {
+     "kind": "recipient",
+     "node": "country/SDN",
+     "origin": "asked",
+     "text": "Sudan"
+    },
+    {
+     "kind": "recipient",
+     "node": "country/SEN",
+     "origin": "asked",
+     "text": "Senegal"
+    },
+    {
+     "kind": "recipient",
+     "node": "country/SLB",
+     "origin": "asked",
+     "text": "Solomon Islands"
+    },
+    {
+     "kind": "recipient",
+     "node": "country/SLE",
+     "origin": "asked",
+     "text": "Sierra Leone"
+    },
+    {
+     "kind": "recipient",
+     "node": "country/SOM",
+     "origin": "asked",
+     "text": "Somalia"
+    },
+    {
+     "kind": "recipient",
+     "node": "country/SSD",
+     "origin": "asked",
+     "text": "South Sudan"
+    },
+    {
+     "kind": "recipient",
+     "node": "country/TCD",
+     "origin": "asked",
+     "text": "Chad"
+    },
+    {
+     "kind": "recipient",
+     "node": "country/TGO",
+     "origin": "asked",
+     "text": "Togo"
+    },
+    {
+     "kind": "recipient",
+     "node": "country/TLS",
+     "origin": "asked",
+     "text": "Timor-Leste"
+    },
+    {
+     "kind": "recipient",
+     "node": "country/TUV",
+     "origin": "asked",
+     "text": "Tuvalu"
+    },
+    {
+     "kind": "recipient",
+     "node": "country/TZA",
+     "origin": "asked",
+     "text": "Tanzania"
+    },
+    {
+     "kind": "recipient",
+     "node": "country/UGA",
+     "origin": "asked",
+     "text": "Uganda"
+    },
+    {
+     "kind": "recipient",
+     "node": "country/YEM",
+     "origin": "asked",
+     "text": "Yemen"
+    },
+    {
+     "kind": "recipient",
+     "node": "country/ZMB",
+     "origin": "asked",
+     "text": "Zambia"
+    }
+   ],
+   "warnings": [
+    {
+     "code": "sums_components",
+     "severity": "info"
+    }
+   ]
+  }
+ ],
+ "question": "dataset",
+ "release": "5d3c1f0e9a8b7c6d5e4f3a2b1c0d9e8f7a6b5c4d3e2f1a0b9c8d7e6f5a4b3c2d",
+ "sentence": "Germany's net disbursements (bilateral flows) to the 44 Least Developed Countries for official development assistance, 2020 to 2023. Current US dollars · OECD DAC2a. This shows net disbursements (bilateral flows), the closest measure the data holds. The data holds no values for 1 of the 44 Least Developed Countries. This shows the 44 Least Developed Countries, each on its own.",
+ "status": "definite"
+}

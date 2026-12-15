@@ -1,0 +1,156 @@
+{
+ "as_of": "2026-12-14",
+ "parts": [
+  {
+   "index": 0,
+   "question": "GDP",
+   "refusal": {
+    "action": "fix",
+    "alternatives": [
+     {
+      "ask": {
+       "parts": [
+        {
+         "entities": [
+          {
+           "node": "country/COD",
+           "text": "Congo's"
+          }
+         ],
+         "text": "GDP"
+        }
+       ]
+      },
+      "label": "Congo [DRC]",
+      "relation": "edit"
+     },
+     {
+      "ask": {
+       "parts": [
+        {
+         "entities": [
+          {
+           "node": "country/COG",
+           "text": "Congo's"
+          }
+         ],
+         "text": "GDP"
+        }
+       ]
+      },
+      "label": "Congo [Republic]",
+      "relation": "edit"
+     }
+    ],
+    "code": "entity_ambiguous",
+    "detail": "\"Congo's\" matches more than one entity: \"Congo [DRC]\" and \"Congo [Republic]\". Be more specific. No other dataset serves this."
+   },
+   "sentence": "\"Congo's\" matches more than one entity: \"Congo [DRC]\" and \"Congo [Republic]\". Be more specific.",
+   "status": "no_data",
+   "tokens": [
+    {
+     "kind": "text",
+     "segment": "heading",
+     "text": "\""
+    },
+    {
+     "kind": "place",
+     "origin": "asked",
+     "segment": "heading",
+     "text": "Congo's"
+    },
+    {
+     "kind": "text",
+     "segment": "heading",
+     "text": "\" matches more than one entity: \"Congo [DRC]\" and \"Congo [Republic]\". Be more specific."
+    }
+   ]
+  },
+  {
+   "index": 1,
+   "question": "ODA disbursements",
+   "refusal": {
+    "action": "fix",
+    "alternatives": [
+     {
+      "ask": {
+       "parts": [
+        {
+         "entities": [
+          {
+           "node": "country/DEU",
+           "role": "provider",
+           "text": "Germany"
+          },
+          {
+           "node": "country/COD",
+           "role": "recipient",
+           "text": "Congo's"
+          }
+         ],
+         "text": "ODA disbursements"
+        }
+       ]
+      },
+      "label": "Congo [DRC]",
+      "relation": "edit"
+     },
+     {
+      "ask": {
+       "parts": [
+        {
+         "entities": [
+          {
+           "node": "country/DEU",
+           "role": "provider",
+           "text": "Germany"
+          },
+          {
+           "node": "country/COG",
+           "role": "recipient",
+           "text": "Congo's"
+          }
+         ],
+         "text": "ODA disbursements"
+        }
+       ]
+      },
+      "label": "Congo [Republic]",
+      "relation": "edit"
+     }
+    ],
+    "code": "entity_ambiguous",
+    "detail": "\"Congo's\" matches more than one entity: \"Congo [DRC]\" and \"Congo [Republic]\". Be more specific. No other dataset serves this."
+   },
+   "sentence": "\"Congo's\" matches more than one entity: \"Congo [DRC]\" and \"Congo [Republic]\". Be more specific.",
+   "status": "no_data",
+   "tokens": [
+    {
+     "kind": "text",
+     "segment": "heading",
+     "text": "\""
+    },
+    {
+     "kind": "recipient",
+     "origin": "asked",
+     "segment": "heading",
+     "text": "Congo's"
+    },
+    {
+     "kind": "text",
+     "segment": "heading",
+     "text": "\" matches more than one entity: \"Congo [DRC]\" and \"Congo [Republic]\". Be more specific."
+    },
+    {
+     "kind": "provider",
+     "origin": "asked",
+     "text": "Germany"
+    }
+   ]
+  }
+ ],
+ "question": "Congo's GDP, and ODA disbursements from Germany to Congo",
+ "release": "5d3c1f0e9a8b7c6d5e4f3a2b1c0d9e8f7a6b5c4d3e2f1a0b9c8d7e6f5a4b3c2d",
+ "sentence": "\"Congo's\" matches more than one entity: \"Congo [DRC]\" and \"Congo [Republic]\". Be more specific. \"Congo's\" matches more than one entity: \"Congo [DRC]\" and \"Congo [Republic]\". Be more specific.",
+ "status": "no_data"
+}

@@ -1,0 +1,88 @@
+{
+ "as_of": "2026-12-14",
+ "parts": [
+  {
+   "candidates": [
+    {
+     "dataset": {
+      "href": "/v2/datasets/spec_10bf62f9687154286b463d206f03a086",
+      "id": "spec_10bf62f9687154286b463d206f03a086"
+     },
+     "sentence": "Kenya's deaths rate per 1,000 people, 2013 to 2022. World Development Indicators."
+    },
+    {
+     "dataset": {
+      "href": "/v2/datasets/spec_7923e67e0706d6d9738c78cb374ee8fb",
+      "id": "spec_7923e67e0706d6d9738c78cb374ee8fb"
+     },
+     "reason": "structural",
+     "sentence": "Kenya's number of deaths, 2018 to 2022. Kenya Census.",
+     "warnings": [
+      {
+       "code": "loose_match",
+       "params": {
+        "label": "Number of Deaths"
+       },
+       "severity": "info"
+      }
+     ]
+    }
+   ],
+   "candidates_total": 2,
+   "index": 0,
+   "question": "mortality",
+   "sentence": "2 readings. Kenya's deaths rate per 1,000 people. World Development Indicators · 2013 to 2022. Kenya's number of deaths. Kenya Census · 2018 to 2022.",
+   "status": "candidates",
+   "tokens": [
+    {
+     "kind": "measure",
+     "origin": "asked",
+     "segment": "heading",
+     "text": "Mortality"
+    },
+    {
+     "kind": "text",
+     "segment": "heading",
+     "text": "2 readings. Kenya's deaths rate per 1,000 people."
+    },
+    {
+     "kind": "text",
+     "segment": "byline",
+     "text": " World Development Indicators · 2013 to 2022."
+    },
+    {
+     "kind": "text",
+     "segment": "heading",
+     "text": " Kenya's number of deaths."
+    },
+    {
+     "kind": "text",
+     "segment": "byline",
+     "text": " Kenya Census · 2018 to 2022."
+    }
+   ]
+  },
+  {
+   "index": 1,
+   "question": "savings",
+   "refusal": {
+    "action": "stop",
+    "code": "variable_not_resolved",
+    "detail": "Could not match \"savings\" to a supported indicator. Try a different wording or a related indicator. No other dataset serves this."
+   },
+   "sentence": "Could not match \"savings\" to a supported indicator. Try a different wording or a related indicator.",
+   "status": "no_data",
+   "tokens": [
+    {
+     "kind": "text",
+     "segment": "heading",
+     "text": "Could not match \"savings\" to a supported indicator. Try a different wording or a related indicator."
+    }
+   ]
+  }
+ ],
+ "question": "mortality in Kenya and savings of Kenya from 2013 to 2022",
+ "release": "5d3c1f0e9a8b7c6d5e4f3a2b1c0d9e8f7a6b5c4d3e2f1a0b9c8d7e6f5a4b3c2d",
+ "sentence": "Mortality has 2 readings. Kenya's deaths rate per 1,000 people. World Development Indicators · 2013 to 2022. Kenya's number of deaths. Kenya Census · 2018 to 2022. No match for savings. Try a different wording or a related indicator.",
+ "status": "mixed"
+}

@@ -1,0 +1,445 @@
+{
+ "as_of": "2026-12-14",
+ "parts": [
+  {
+   "alternatives": [
+    {
+     "about": "financial flow, amount, nominal, disbursement, net",
+     "axis": "what",
+     "dataset": {
+      "href": "/v2/datasets/spec_aed668311d3909527d9f3d1153d75ad5",
+      "id": "spec_aed668311d3909527d9f3d1153d75ad5"
+     },
+     "label": "net disbursements",
+     "relation": "measure",
+     "rows": 3479,
+     "rows_exact": true
+    },
+    {
+     "active": true,
+     "available": true,
+     "axis": "source",
+     "label": "OECD DAC2a",
+     "node": "provenance/OECDDAC2A",
+     "relation": "scope"
+    },
+    {
+     "active": false,
+     "available": true,
+     "axis": "source",
+     "label": "OECD Creditor Reporting System (CRS)",
+     "node": "provenance/OECDCreditorReportingSystem",
+     "relation": "scope"
+    },
+    {
+     "active": false,
+     "available": false,
+     "axis": "source",
+     "label": "OECD DAC1",
+     "node": "provenance/OECDDAC1",
+     "reason": "role_not_published",
+     "relation": "scope"
+    },
+    {
+     "active": false,
+     "available": false,
+     "axis": "source",
+     "label": "OECD DAC2b",
+     "node": "provenance/OECDDAC2B",
+     "reason": "no_counterpart",
+     "relation": "scope"
+    },
+    {
+     "active": false,
+     "available": true,
+     "axis": "source",
+     "caveats": [
+      "overlapping_reporters"
+     ],
+     "label": "IATI",
+     "node": "dataset/InternationalAidTransparencyInitiative",
+     "relation": "scope"
+    }
+   ],
+   "alternatives_truncated": false,
+   "assumptions": [
+    {
+     "about": "origin:",
+     "code": "open_role",
+     "detail": "every provider"
+    }
+   ],
+   "coverage": {
+    "from": 1960,
+    "held_back": [
+     "2025 (partial)"
+    ],
+    "kind": "exact",
+    "places": 106,
+    "rows": 3399,
+    "rows_exact": false,
+    "series": 143,
+    "to": 2024
+   },
+   "dataset": {
+    "href": "/v2/datasets/spec_f3ae9d07218de8b5abaa2bf884c4c995",
+    "id": "spec_f3ae9d07218de8b5abaa2bf884c4c995"
+   },
+   "index": 0,
+   "licence": {
+    "label": "OECD Terms and Conditions",
+    "url": "https://www.oecd.org/en/about/terms-conditions.html"
+   },
+   "members": {
+    "count": 1,
+    "digest": "1a36e1a7292b1bfff95a5415de0be74cac7bb033217ed50e79faa8ce51a224c0",
+    "exact": true
+   },
+   "question": "gross ODA",
+   "sentence": "Gross disbursements (bilateral flows) to Kenya from 126 providers and 1 unspecified provider for official development assistance, 1960 to 2024. Current US dollars · OECD DAC2a.",
+   "status": "definite",
+   "tokens": [
+    {
+     "kind": "measure",
+     "node": "amount",
+     "origin": "asked",
+     "segment": "heading",
+     "text": "Gross disbursements (bilateral flows)"
+    },
+    {
+     "kind": "text",
+     "segment": "heading",
+     "text": " to "
+    },
+    {
+     "about": "where:",
+     "kind": "recipient",
+     "node": "country/KEN",
+     "origin": "asked",
+     "segment": "heading",
+     "text": "Kenya"
+    },
+    {
+     "kind": "text",
+     "segment": "heading",
+     "text": " from "
+    },
+    {
+     "about": "origin:",
+     "kind": "provider",
+     "origin": "assumed",
+     "segment": "heading",
+     "text": "126 providers and 1 unspecified provider"
+    },
+    {
+     "kind": "text",
+     "segment": "heading",
+     "text": " for "
+    },
+    {
+     "about": "how:dac2aAidType",
+     "kind": "slot",
+     "node": "DAC2aAidType206",
+     "origin": "asked",
+     "segment": "heading",
+     "text": "official development assistance"
+    },
+    {
+     "kind": "text",
+     "segment": "heading",
+     "text": ", "
+    },
+    {
+     "about": "when:",
+     "kind": "period",
+     "origin": "asked",
+     "segment": "heading",
+     "text": "1960 to 2024"
+    },
+    {
+     "kind": "text",
+     "segment": "heading",
+     "text": "."
+    },
+    {
+     "kind": "text",
+     "segment": "byline",
+     "text": " "
+    },
+    {
+     "about": "unit:",
+     "kind": "unit",
+     "node": "CurrencyUSD",
+     "origin": "asked",
+     "segment": "byline",
+     "text": "Current US dollars"
+    },
+    {
+     "kind": "text",
+     "segment": "byline",
+     "text": " · "
+    },
+    {
+     "kind": "source",
+     "node": "provenance/ONEDAC2aBilateral",
+     "origin": "provider_reported",
+     "segment": "byline",
+     "text": "OECD DAC2a"
+    },
+    {
+     "kind": "text",
+     "segment": "byline",
+     "text": "."
+    }
+   ],
+   "warnings": [
+    {
+     "code": "role_scope_defaulted",
+     "detail": "No provider was named, so the answer covers all 126 providers and 1 unspecified provider with data to Kenya.",
+     "params": {
+      "axis": "origin"
+     },
+     "severity": "warn"
+    },
+    {
+     "code": "whole_total_available",
+     "detail": "The source publishes the total of every official donor as official donors (DAC); a sum of the listed donors includes private donors and differs from it.",
+     "params": {
+      "total": "DACOfficialDonors",
+      "total_label": "official donors (DAC)",
+      "whole_of": "official"
+     },
+     "severity": "info"
+    },
+    {
+     "code": "sums_components",
+     "severity": "info"
+    }
+   ]
+  },
+  {
+   "alternatives": [
+    {
+     "about": "financial flow, amount, nominal, disbursement, gross",
+     "axis": "what",
+     "dataset": {
+      "href": "/v2/datasets/spec_abb43b75f91975a0c6c5773118dabd22",
+      "id": "spec_abb43b75f91975a0c6c5773118dabd22"
+     },
+     "label": "gross disbursements",
+     "relation": "measure",
+     "rows": 65,
+     "rows_exact": true
+    },
+    {
+     "active": true,
+     "available": true,
+     "axis": "source",
+     "label": "OECD DAC2a",
+     "node": "provenance/OECDDAC2A",
+     "relation": "scope"
+    },
+    {
+     "active": false,
+     "available": true,
+     "axis": "source",
+     "label": "OECD Creditor Reporting System (CRS)",
+     "node": "provenance/OECDCreditorReportingSystem",
+     "relation": "scope"
+    },
+    {
+     "active": false,
+     "available": false,
+     "axis": "source",
+     "label": "OECD DAC1",
+     "node": "provenance/OECDDAC1",
+     "reason": "role_not_published",
+     "relation": "scope"
+    },
+    {
+     "active": false,
+     "available": false,
+     "axis": "source",
+     "label": "OECD DAC2b",
+     "node": "provenance/OECDDAC2B",
+     "reason": "no_counterpart",
+     "relation": "scope"
+    },
+    {
+     "active": false,
+     "available": false,
+     "axis": "source",
+     "caveats": [
+      "overlapping_reporters"
+     ],
+     "label": "IATI",
+     "node": "dataset/InternationalAidTransparencyInitiative",
+     "reason": "measure_not_published",
+     "relation": "scope"
+    }
+   ],
+   "alternatives_truncated": false,
+   "coverage": {
+    "from": 1960,
+    "kind": "exact",
+    "places": 1,
+    "rows": 65,
+    "rows_exact": false,
+    "series": 1,
+    "to": 2024
+   },
+   "dataset": {
+    "href": "/v2/datasets/spec_e0b88efd4d93e87aa32a40f3fd385a54",
+    "id": "spec_e0b88efd4d93e87aa32a40f3fd385a54"
+   },
+   "departures": [
+    {
+     "about": "origin:",
+     "code": "whole_total_read",
+     "detail": "No donor was named, so this shows official donors (DAC), the source's total for every official donor. Private donors are outside it. To list each donor, add \"for each donor\" to the question.",
+     "edit": {
+      "base": "spec_e0b88efd4d93e87aa32a40f3fd385a54",
+      "clear": [
+       "roles.provider"
+      ]
+     }
+    },
+    {
+     "about": "where:",
+     "asked": "Ghana",
+     "code": "direction_inferred",
+     "detail": "You named Ghana without a direction. Only the data with Ghana as the recipient holds values, so this reads it as the recipient.",
+     "edit": {
+      "base": "spec_e0b88efd4d93e87aa32a40f3fd385a54",
+      "clear": [
+       "roles.recipient"
+      ]
+     }
+    }
+   ],
+   "index": 1,
+   "licence": {
+    "label": "OECD Terms and Conditions",
+    "url": "https://www.oecd.org/en/about/terms-conditions.html"
+   },
+   "members": {
+    "count": 1,
+    "digest": "c2d373442ac21a31377df76cd343f156c72a530649757c399c6661cbf56c9a71",
+    "exact": true
+   },
+   "question": "net ODA",
+   "sentence": "Net disbursements (bilateral flows) to Ghana from official donors (DAC) for official development assistance, 1960 to 2024. Current US dollars · OECD DAC2a.",
+   "status": "definite",
+   "tokens": [
+    {
+     "kind": "measure",
+     "node": "amount",
+     "origin": "asked",
+     "segment": "heading",
+     "text": "Net disbursements (bilateral flows)"
+    },
+    {
+     "kind": "text",
+     "segment": "heading",
+     "text": " to "
+    },
+    {
+     "about": "where:",
+     "kind": "recipient",
+     "node": "country/GHA",
+     "origin": "asked",
+     "segment": "heading",
+     "text": "Ghana"
+    },
+    {
+     "kind": "text",
+     "segment": "heading",
+     "text": " from "
+    },
+    {
+     "about": "origin:",
+     "kind": "provider",
+     "node": "DACOfficialDonors",
+     "origin": "asked",
+     "segment": "heading",
+     "text": "official donors (DAC)"
+    },
+    {
+     "kind": "text",
+     "segment": "heading",
+     "text": " for "
+    },
+    {
+     "about": "how:dac2aAidType",
+     "kind": "slot",
+     "node": "DAC2aAidType206",
+     "origin": "asked",
+     "segment": "heading",
+     "text": "official development assistance"
+    },
+    {
+     "kind": "text",
+     "segment": "heading",
+     "text": ", "
+    },
+    {
+     "about": "when:",
+     "kind": "period",
+     "origin": "asked",
+     "segment": "heading",
+     "text": "1960 to 2024"
+    },
+    {
+     "kind": "text",
+     "segment": "heading",
+     "text": "."
+    },
+    {
+     "kind": "text",
+     "segment": "byline",
+     "text": " "
+    },
+    {
+     "about": "unit:",
+     "kind": "unit",
+     "node": "CurrencyUSD",
+     "origin": "asked",
+     "segment": "byline",
+     "text": "Current US dollars"
+    },
+    {
+     "kind": "text",
+     "segment": "byline",
+     "text": " · "
+    },
+    {
+     "kind": "source",
+     "node": "provenance/ONEDAC2aBilateral",
+     "origin": "provider_reported",
+     "segment": "byline",
+     "text": "OECD DAC2a"
+    },
+    {
+     "kind": "text",
+     "segment": "byline",
+     "text": "."
+    }
+   ],
+   "warnings": [
+    {
+     "code": "retrieval_score_weak",
+     "detail": "the chosen reading's match to the query is weak; treat it with less confidence than a strong match.",
+     "severity": "info"
+    },
+    {
+     "code": "sums_components",
+     "severity": "info"
+    }
+   ]
+  }
+ ],
+ "question": "gross ODA to Kenya from the CRS and net ODA to Ghana",
+ "release": "5d3c1f0e9a8b7c6d5e4f3a2b1c0d9e8f7a6b5c4d3e2f1a0b9c8d7e6f5a4b3c2d",
+ "sentence": "Gross disbursements (bilateral flows) to Kenya from 126 providers and 1 unspecified provider for official development assistance and net disbursements (bilateral flows) to Ghana from official donors (DAC) for official development assistance, 1960 to 2024. Current US dollars · OECD DAC2a. No donor was named, so this shows official donors (DAC), the source's total for every official donor. Private donors are outside it. To list each donor, add \"for each donor\" to the question. You named Ghana without a direction. Only the data with Ghana as the recipient holds values, so this reads it as the recipient. Assumed: every provider.",
+ "status": "definite"
+}
