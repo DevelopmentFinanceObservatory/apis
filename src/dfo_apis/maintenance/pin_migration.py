@@ -396,7 +396,8 @@ def place_kept_files(
     between the writes and the rows is finished by the next.
 
     Raises:
-        KeptFileDiffers: An object under the name has other bytes.
+        KeptFileDiffers: An object under the name has other bytes, or is a takedown's
+            tombstone, so the caller reads the withdrawal and answers withdrawn.
     """
     for file_format, data in encoded.items():
         recorded = files[file_format]
@@ -406,7 +407,10 @@ def place_kept_files(
             ) as sink:
                 sink.write(data)
         except ObjectNameTaken:
-            placed = reads.read(recorded.object_name)
+            try:
+                placed = reads.read(recorded.object_name)
+            except ObjectMissing:
+                raise KeptFileDiffers(reads.bucket, recorded.object_name) from None
             if hashlib.sha256(placed).hexdigest() != recorded.sha256:
                 raise KeptFileDiffers(reads.bucket, recorded.object_name) from None
 
