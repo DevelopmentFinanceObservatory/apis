@@ -597,3 +597,43 @@ def test_a_pass_job_takes_the_default_queue_and_no_place_in_the_backlog(store, c
 
     assert dispatched.dispatched_at is not None
     assert cloud_tasks.queues == [_DEFAULT_QUEUE]
+
+
+def test_a_store_leaves_every_job_of_a_kind_it_does_not_name(store, jobs, clock):
+    """An image that predates a kind, here one that runs builds alone, neither claims, settles,
+    nor re-dispatches a pending or a running job of that kind: a delivery, a `recover` run and
+    a read leave both rows as they were, and an image that names the kind recovers both."""
+    builds_only = LiveJobStore(
+        store=store,
+        now=clock,
+        backlog_max=20,
+        deadline_seconds=_DEADLINE_SECONDS,
+        kinds=("build",),
+    )
+    with store.transaction() as tx:
+        pending = insert_file_job(
+            tx, dataset=_DATASET, version_id="cv_" + "f" * 32, kind="xlsx", at=clock()
+        )
+        passing = insert_pass_job(tx, dataset=_DATASET, version_id="cv_" + "e" * 32, at=clock())
+    assert pending is not None
+    running = jobs.claim(passing.id, submission_count=0)
+    assert running is not None
+    _lapse(clock, running)
+    before = [jobs.get(pending.id), jobs.get(running.id)]
+    tasks = FakeTaskClient()
+
+    delivered = [
+        builds_only.claim(pending.id, submission_count=0),
+        builds_only.claim(running.id, submission_count=0),
+    ]
+    recovered = recover_jobs(job_store=builds_only, task_client=tasks)
+    read = [_recover(job, jobs=builds_only, tasks=tasks) for job in (pending, running)]
+
+    assert delivered == [None, None]
+    assert recovered == RecoveredJobs(0, 0, 0)
+    assert [job.submission_count for job in read] == [0, 0]
+    assert tasks.enqueued == []
+    assert [jobs.get(pending.id), jobs.get(running.id)] == before
+    # The control: a store that names both kinds recovers both.
+    assert recover_jobs(job_store=jobs, task_client=tasks).dispatched == 2
+    assert sorted(tasks.enqueued) == sorted([(pending.id, 0), (running.id, 1)])
