@@ -307,14 +307,15 @@ def _part(
         # The answer's guides that apply to this part's dataset, most specific first.
         _put(out, "guides", res.get("skills"))
     assumed = {a["binding_ref"] for a in p.get("assumptions") or []}
-    tokens = _tokens(plan, assumed, res)
+    measure_asked = words_named_measure(res, (p.get("asked") or {}).get("measure"))
+    tokens = _tokens(plan, assumed, res, measure_asked=measure_asked)
     # The tokens are the sentence. A part with no sentence plan has no tokens, and its
     # sentence is the engine's rendered words.
     joined = "".join(t["text"] for t in tokens)
     _put(out, "sentence", joined or own_sentence or res.get("rendered_sentence"))
-    names = _sentence_names(plan, tokens, res)
+    names = _sentence_names(plan, tokens, res, measure_asked=measure_asked)
     if status == "candidates":
-        names += _asked_measure(index, top_plan, assumed, res, names)
+        names += _asked_measure(index, top_plan, assumed, res, names, measure_asked=measure_asked)
     if flagged:
         names += _replaced_measure(index, top_plan, names)
     if status == "no_data" and not flagged:
@@ -394,11 +395,16 @@ def _spec_plan(
 
 
 def _tokens(
-    plan: Sequence[Mapping[str, Any]] | None, assumed: set[str], res: Mapping[str, Any]
+    plan: Sequence[Mapping[str, Any]] | None,
+    assumed: set[str],
+    res: Mapping[str, Any],
+    *,
+    measure_asked: bool,
 ) -> list[dict[str, Any]]:
     """The sentence's tokens, in order, each in its segment; their texts concatenate to the
-    part's sentence. A group's token reads the group's published total, and the source
-    token of a report by the provider has the origin `provider_reported`."""
+    part's sentence. A group's token reads the group's published total, the source token
+    of a report by the provider has the origin `provider_reported`, and the measure token
+    is `assumed` unless `measure_asked` (`words_named_measure`)."""
     totals = _totals(res)
     by_axis = res.get("facets") or {}
     reported = _reported(res)
@@ -419,6 +425,8 @@ def _tokens(
         axis = tok.get("axis") or ""
         kind = _ROLE_KIND.get(tok.get("role") or "", _AXIS_KIND.get(axis, axis))
         origin = "assumed" if ref and ref in assumed else "asked"
+        if kind == "measure" and not measure_asked:
+            origin = "assumed"
         if kind == "source" and reported:
             origin = "provider_reported"
         node = _entity_node(refs, totals, (res.get("entity_groups") or {}).get(tok.get("role")))
@@ -433,6 +441,49 @@ def _tokens(
             | _compact({"about": ref, "segment": segment})
         )
     return out
+
+
+def words_named_measure(res: Mapping[str, Any], asked: Sequence[Mapping[str, Any]] | None) -> bool:
+    """Whether the request named what sets the measure a reading `res` elected apart from
+    every other count of the flow it offers, each `alternative_measures` entry of axis
+    `what`. `asked` is the part's `asked.measure`: each measure-axis value the reading has,
+    `named` where the question's words name it ("commitments" names FinancialObligation and
+    Commitment, "gross" names Gross), a measure-basis entry binds it or a posted identity
+    binds it, else `elected`.
+
+    It did when, for each such count, the reading's value on some axis where the count's
+    `measure_axis_values` differ is named. "germany adaptation disbursements" names
+    Disbursement, which sets it apart from commitments, though the engine elected the
+    population type; a reading whose every value the engine elected (gross disbursements
+    for "DAC2b other official flows", with net offered) is not. A reading with no other
+    count is named by its words."""
+    others = [
+        m
+        for m in res.get("alternative_measures") or []
+        if m.get("axis") == "what"
+        and m.get("label")
+        and ((m.get("definition") or {}).get("spec_id"))
+    ]
+    if not others:
+        return True
+    named = {(a.get("axis"), a.get("value")) for a in asked or [] if a.get("kind") == "named"}
+    ours = _axis_values(res.get("measure_axis_values"))
+    for other in others:
+        theirs = _axis_values(other.get("measure_axis_values"))
+        if not any(
+            (axis, value) in named
+            for axis, value in ours.items()
+            if value is not None and theirs.get(axis) != value
+        ):
+            return False
+    return True
+
+
+def _axis_values(values: Sequence[Mapping[str, Any]] | None) -> dict[str, str | None]:
+    """A `measure_axis_values` list as the value node on each axis property."""
+    return {
+        v["axis"]: (v.get("value") or {}).get("ref") or None for v in values or [] if v.get("axis")
+    }
 
 
 def _totals(res: Mapping[str, Any]) -> dict[str, str]:
@@ -455,6 +506,8 @@ def _sentence_names(
     plan: Sequence[Mapping[str, Any]] | None,
     tokens: Sequence[Mapping[str, Any]],
     res: Mapping[str, Any],
+    *,
+    measure_asked: bool,
 ) -> list[dict[str, Any]]:
     """A name for each token of the sentence other than its text, its label the token's words
     and its role the token's origin, except that the served source has the role `served`
@@ -479,7 +532,7 @@ def _sentence_names(
         if (refs := tok.get("entity_refs") or []) and refs[0] in totals
         for ref in refs
     }
-    return out + _unstated(res, named, reported)
+    return out + _unstated(res, named, reported, measure_asked=measure_asked)
 
 
 def _source_names(p: Mapping[str, Any]) -> list[dict[str, Any]]:
@@ -523,11 +576,14 @@ def _entity_node(
     return refs[0]
 
 
-def _unstated(res: Mapping[str, Any], named: set[str], reported: bool) -> list[dict[str, Any]]:
+def _unstated(
+    res: Mapping[str, Any], named: set[str], reported: bool, *, measure_asked: bool
+) -> list[dict[str, Any]]:
     """A name for each entity, group, facet and the measure the part resolved whose node no
     sentence token holds: a token names one node, so the members of a group and the second
     and later members of a set its words name each have one here. Its label is the node's
     label. A unit or method the question bound is asked, one DFO chose is assumed; the
+    measure is asked when the question's words settle it (`words_named_measure`); the
     source is the one the part serves."""
     out: list[dict[str, Any]] = []
     groups = {
@@ -563,7 +619,8 @@ def _unstated(res: Mapping[str, Any], named: set[str], reported: bool) -> list[d
     measure = _ref(shape.get("measured_property"))
     if measure and measure not in named:
         label = shape.get("label") or measure
-        out.append({"kind": "measure", "node": measure, "label": label, "role": "asked"})
+        role = "asked" if measure_asked else "assumed"
+        out.append({"kind": "measure", "node": measure, "label": label, "role": role})
     return out
 
 
@@ -608,6 +665,8 @@ def _asked_measure(
     assumed: set[str],
     res: Mapping[str, Any],
     names: Sequence[Mapping[str, Any]],
+    *,
+    measure_asked: bool,
 ) -> list[dict]:
     """The measure the answer's sentence heads a candidates part with ("Mortality has 2
     readings."), where the part's own sentence starts at its readings: the answer's heading
@@ -626,7 +685,7 @@ def _asked_measure(
     return [
         _compact({"kind": t["kind"], "node": t.get("node"), "label": t["text"]})
         | {"role": t["origin"]}
-        for t in _tokens(heading[:1], assumed, res)
+        for t in _tokens(heading[:1], assumed, res, measure_asked=measure_asked)
     ]
 
 

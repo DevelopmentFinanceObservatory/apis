@@ -122,7 +122,7 @@
      "kind": "measure",
      "label": "Net ODA disbursements",
      "node": "amount",
-     "role": "asked"
+     "role": "assumed"
     },
     {
      "about": "where:",
@@ -291,7 +291,7 @@
     {
      "kind": "measure",
      "node": "amount",
-     "origin": "asked",
+     "origin": "assumed",
      "segment": "heading",
      "text": "Net ODA disbursements"
     },

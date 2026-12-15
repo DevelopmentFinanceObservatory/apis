@@ -4978,7 +4978,7 @@
        "assumed",
        "provider_reported"
       ],
-      "description": "Where the words came from. asked marks words the question's reading bound, assumed a value DFO chose, and provider_reported a source whose table is the provider's own report of its flows (the account of the source). A text token has no origin."
+      "description": "Where the words came from. asked marks words the question's reading bound, assumed a value DFO chose, and provider_reported a source whose table is the provider's own report of its flows (the account of the source). A measure token is asked where the part offers no other count of the flow, or where the request named, for each count it offers (each `measure` alternative of axis `what`), a value that sets the measure apart from that count (\"commitments\" names a commitment, which gross disbursements are not); it is assumed where DFO elected it among them. A text token has no origin."
      },
      "about": {
       "type": "string",
@@ -5033,7 +5033,7 @@
          "excluded",
          "provider_reported"
         ],
-        "description": "How the part came to name it. asked marks what the question named, served the source the part reads, assumed a value DFO chose, excluded a source the question's words excluded, and provider_reported a served source whose table is the provider's own report of its flows. A source the question asks is asked, and the source the part serves is served beside it, even where both are one node."
+        "description": "How the part came to name it. asked marks what the question named, served the source the part reads, assumed a value DFO chose, excluded a source the question's words excluded, and provider_reported a served source whose table is the provider's own report of its flows. A measure is asked where the part offers no other count of the flow, or where the request named, for each `measure` alternative of axis `what` the part offers, a value that sets the measure apart from it; it is assumed where DFO elected it among them. A source the question asks is asked, and the source the part serves is served beside it, even where both are one node."
        },
        "about": {
         "type": "string",

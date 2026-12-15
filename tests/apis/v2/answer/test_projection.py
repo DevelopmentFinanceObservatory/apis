@@ -605,6 +605,76 @@ def test_each_relation_is_capped_and_marks_the_cut(relation: str) -> None:
     assert recompute_identity(row.definition).spec_id == definition["spec_id"]
 
 
+_FLOW = {"populationType": "FinancialFlow", "measuredProperty": "amount"}
+_GROSS = _FLOW | {"financialFlowType": "Disbursement", "nettingBasis": "Gross"}
+_NET = _GROSS | {"nettingBasis": "Net"}
+_COMMITMENTS = {
+    "populationType": "FinancialObligation",
+    "measuredProperty": "amount",
+    "financialObligationType": "Commitment",
+}
+
+
+@pytest.mark.parametrize(
+    ("ours", "named", "others", "role"),
+    [
+        (_COMMITMENTS, {"populationType", "financialObligationType"}, [_GROSS], "asked"),
+        (_GROSS, {"financialFlowType", "nettingBasis"}, [_COMMITMENTS], "asked"),
+        (_GROSS, {"financialFlowType"}, [_COMMITMENTS], "asked"),
+        (_GROSS, {"financialFlowType"}, [_COMMITMENTS, _NET], "assumed"),
+        (_GROSS, set(), [_NET], "assumed"),
+        (_GROSS, {"nettingBasis"}, [_NET, _COMMITMENTS], "asked"),
+        (_GROSS, set(), [], "asked"),
+    ],
+    ids=[
+        "climate-finance-commitments",
+        "climate-finance-gross-disbursements",
+        "adaptation-disbursements",
+        "disbursements-against-net",
+        "headline-elected",
+        "gross-against-net-and-commitments",
+        "no-other-count",
+    ],
+)
+def test_the_measure_is_asked_only_when_named_values_set_it_apart_from_every_other_count(
+    ours: dict[str, str], named: set[str], others: list[dict[str, str]], role: str
+) -> None:
+    """ "climate finance commitments" names FinancialObligation and Commitment, which set it
+    apart from gross disbursements; "adaptation disbursements" names Disbursement, which
+    sets it apart from commitments but not from net disbursements. A measure whose every
+    value the engine elected is a value DFO chose, on its token and its name, and one with
+    no other count is asked."""
+    _, response = _definite_wire()
+    definition = _other_definition(response.parts[0].spec.spec_id)
+
+    def values(axes: dict[str, str]) -> list[dict[str, Any]]:
+        return [{"axis": a, "value": {"ref": v, "label": v}} for a, v in axes.items()]
+
+    alternatives = [
+        {"definition": definition, "label": f"count {i}", "axis": "what"}
+        | {"measure_axis_values": values(other)}
+        for i, other in enumerate(others)
+    ]
+    wire = _with_resolved(
+        response, measure_axis_values=values(ours), alternative_measures=alternatives
+    ).model_dump(mode="json", exclude_none=True)
+    measure = [
+        {"axis": a, "value": v, "kind": "named" if a in named else "elected"}
+        for a, v in ours.items()
+    ]
+    wire["parts"][0]["asked"] = {"measure": measure, "window": "all"} | {
+        "excluded_datasets": [],
+        "exclusions": [],
+        "warnings": [],
+    }
+    answer = project(Resolution.model_validate(wire), context=CONTEXT)
+    assert schema_errors(answer) == []
+    (part,) = answer["parts"]
+    (token,) = [t for t in part["tokens"] if t["kind"] == "measure"]
+    assert token["origin"] == role
+    assert {n["role"] for n in part["names"] if n["kind"] == "measure"} == {role}
+
+
 @pytest.mark.parametrize(
     ("confidence", "available", "expected"),
     [("medium", None, True), ("low", True, True), ("high", None, False), ("low", False, False)],
