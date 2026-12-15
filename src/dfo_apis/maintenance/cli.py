@@ -152,12 +152,16 @@ expired and failed keeps, the dispatched, failed and undispatched jobs, and the 
 inserted file jobs. It then completes any takedown cut short: each version with a row derived from a withdrawn
 version that has no withdrawal is withdrawn as `admin takedown` would, with `withdrawn_by`
 `recover` and a reason naming the input, and named on one `datasets_withdrawals_completed`
-`WARNING` line (`takedown.complete_withdrawals`). It then checks each withdrawal with no purge
+`WARNING` line with its input, the datasets it marked stale and the v1 pairs it revoked
+(`takedown.complete_withdrawals`). A failure there goes on a `datasets_maintenance_failed` line
+and the checks after it still run. It then checks each withdrawal with no purge
 row (`takedown.reconcile_withdrawn`) and writes no object, since its identity has no write
 rights on either bucket: a version whose registered and listed names are all tombstones in
 both buckets gets its purge row, named on one `datasets_withdrawals_purged` line, and the
-others go on one `datasets_withdrawals_unpurged` `WARNING` line with their objects that are
-not tombstones, for an `admin takedown` of each to tombstone. It lists again each version
+others go on one `datasets_withdrawals_unpurged` line with their objects that are not
+tombstones, for an `admin takedown` of each to tombstone. The line is a `WARNING` until a
+version on it was withdrawn more than `upkeep.UNPURGED_ERROR_AFTER` (24 hours) ago, and then an
+`ERROR` naming those versions as `overdue`. It lists again each version
 purged in the last `takedown.RELIST_AFTER_PURGE` (24 hours): an object there that is not a
 tombstone was written by a writer that registered nothing, an instance of an image older than
 the write grants, and goes on one `datasets_withdrawn_objects_found` `ERROR` line with its
@@ -166,8 +170,9 @@ it, with or without its version row. Last, it reads each v1 revocation of a pair
 migrate-pins` kept as a v2 version that has no withdrawal, and names each such version and its
 pairs on one `datasets_revoked_pins_unwithdrawn` `ERROR` line: an `admin takedown` of the
 version withdraws it. It exits 1 when a keep failed again, a job's task create failed, the
-check found an object under a purged version or failed to list or read, or a revoked pair's
-version has no withdrawal. A version left `withdrawing` fails no run.
+check found an object under a purged version or failed to list or read, a withdrawal has been
+`withdrawing` for more than 24 hours, completing the withdrawals failed, or a revoked pair's
+version has no withdrawal.
 dfo-infra's Cloud Scheduler runs it every five minutes
 (`dispatch.RECOVER_PERIOD`) once `datasets_recover_schedule_enabled` is on.
 
