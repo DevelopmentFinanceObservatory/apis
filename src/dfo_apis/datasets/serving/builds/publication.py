@@ -26,9 +26,9 @@
    database clock and `expires_at` `VERSION_LIFETIME` later. A `cv_` that exists and has
    expired is rewritten whole from this build (`v2_versions.refresh_expired_version`). An
    unexpired one stays as it was. So publishing is idempotent on the `cv_`, and a row is one
-   build's output. An existing row is locked before the rewrite and its withdrawal read again,
-   so a takedown that committed while publication waited on the lock refuses the version as
-   step 2 does.
+   build's output. An existing row is locked before the rewrite, and the lock returns its
+   withdrawal (`v2_versions.lock_version`), so a takedown that committed while publication
+   waited on the lock refuses the version as step 2 does.
 5. `version_source`: when the row was inserted or rewritten, the source revisions this build
    read, in place of any recorded before.
 6. The head (`v2_versions.observe_head`): the dataset's `latest_version` moves to the `cv_`
@@ -183,9 +183,7 @@ def publish_version(
                 dataset_id=built.dataset_id,
                 version_id=built.version_id,
                 observation=observation,
-                problem=_withdrawal_problem(
-                    tx, written, subject=built.version_id, dataset_id=built.dataset_id
-                ),
+                problem=_withdrawal_problem(tx, written, subject=built.version_id),
                 own=True,
             )
         inserted, refreshed = written
@@ -246,7 +244,7 @@ def refuse_withdrawn(
             dataset_id=dataset_id,
             version_id=version_id,
             observation=observation,
-            problem=_withdrawal_problem(tx, withdrawal, subject=version_id, dataset_id=dataset_id),
+            problem=_withdrawal_problem(tx, withdrawal, subject=version_id),
             own=True,
         )
 
@@ -288,50 +286,47 @@ def _withdrawn(tx: Transaction, *, built: BuiltVersion) -> tuple[Mapping[str, ob
     v2_versions.lock_input_versions(tx, input_ids)
     own = v2_versions.get_withdrawal(tx, built.version_id)
     if own is not None:
-        return _withdrawal_problem(
-            tx, own, subject=built.version_id, dataset_id=built.dataset_id
-        ), True
+        return _withdrawal_problem(tx, own, subject=built.version_id), True
     for withdrawal in v2_versions.withdrawals_of(tx, input_ids):
-        return _withdrawal_problem(
-            tx, withdrawal, subject=f"input {withdrawal.version_id}", dataset_id=None
-        ), False
+        return _withdrawal_problem(tx, withdrawal, subject=f"input {withdrawal.version_id}"), False
     return None, False
 
 
 def _withdrawal_problem(
-    tx: Transaction,
-    withdrawal: v2_versions.Withdrawal,
-    *,
-    subject: str,
-    dataset_id: str | None,
+    tx: Transaction, withdrawal: v2_versions.Withdrawal, *, subject: str
 ) -> Mapping[str, object]:
     """The stored `410` of `withdrawal`. A replaced version's `next` reads the replacing
-    version (route 10) of the dataset that holds it, else of `dataset_id`; with neither known
-    the problem has no `next`."""
-    if withdrawal.replaced_by is not None:
-        replacement = v2_versions.get_version(tx, withdrawal.replaced_by)
-        holder = replacement.dataset_id if replacement is not None else dataset_id
-        problem: dict[str, object] = {
+    version (route 10) under the replacement's own dataset, read from its row. A replacement
+    with no row, or one withdrawn or expired itself, leaves `next` out, as route 10 answers."""
+    if withdrawal.replaced_by is None:
+        return {
             "status": 410,
-            "code": "version_replaced",
-            "action": "fix",
-            "detail": f"Version {subject} was replaced by {withdrawal.replaced_by}.",
+            "code": "version_withdrawn",
+            "action": "stop",
+            "detail": f"Version {subject} was withdrawn.",
         }
-        if holder is not None:
-            problem["next"] = [
-                {
-                    "tool": "get_data",
-                    "method": "GET",
-                    "href": f"/v2/datasets/{holder}/versions/{withdrawal.replaced_by}",
-                }
-            ]
-        return problem
-    return {
+    problem: dict[str, object] = {
         "status": 410,
-        "code": "version_withdrawn",
-        "action": "stop",
-        "detail": f"Version {subject} was withdrawn.",
+        "code": "version_replaced",
+        "action": "fix",
+        "detail": f"Version {subject} was replaced by {withdrawal.replaced_by}.",
     }
+    replacement = v2_versions.get_version(tx, withdrawal.replaced_by)
+    if (
+        replacement is not None
+        and v2_versions.get_withdrawal(tx, replacement.version_id) is None
+        and (
+            replacement.expires_at is None or replacement.expires_at > v2_versions.database_now(tx)
+        )
+    ):
+        problem["next"] = [
+            {
+                "tool": "get_data",
+                "method": "GET",
+                "href": f"/v2/datasets/{replacement.dataset_id}/versions/{replacement.version_id}",
+            }
+        ]
+    return problem
 
 
 def _write_version(
@@ -356,9 +351,7 @@ def _write_version(
     )
     if v2_versions.insert_version(tx, version):
         return True, False
-    v2_versions.lock_version(tx, built.version_id)
-    # Under READ COMMITTED this statement sees a takedown that held the row lock and committed.
-    if (withdrawal := v2_versions.get_withdrawal(tx, built.version_id)) is not None:
+    if (withdrawal := v2_versions.lock_version(tx, built.version_id).withdrawal) is not None:
         return withdrawal
     return False, v2_versions.refresh_expired_version(tx, version)
 
