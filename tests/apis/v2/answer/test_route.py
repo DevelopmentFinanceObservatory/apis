@@ -715,13 +715,14 @@ def test_a_definite_offline_answer_names_no_id_without_a_row():
 
 def test_an_answer_naming_an_id_it_did_not_mint_fails_the_projection(monkeypatch):
     from dfo_apis.v2.answer import projection
+    from dfo_apis.v2.answer.named import dataset_ref
 
     response = _PANEL["crs-001"]
     real = projection.project
 
     def leaky(response: ResolveResponse, *, context):
         answer = real(response, context=context)
-        answer["parts"][0]["sentence"] = "spec_" + "f" * 32
+        answer["parts"][0]["dataset"] = dataset_ref("spec_" + "f" * 32)
         return answer
 
     monkeypatch.setattr(projection, "project", leaky)
@@ -729,3 +730,16 @@ def test_an_answer_naming_an_id_it_did_not_mint_fails_the_projection(monkeypatch
 
     with pytest.raises(projection.UnmintedDataset):
         projection.project_named(response, context=CONTEXT)
+
+
+def test_an_id_in_the_words_of_a_question_names_no_dataset():
+    from dfo_apis.v2.answer import projection
+    from tests.apis.v2.answer.conftest import CONTEXT
+
+    words = "spec_" + "f" * 32
+    response = _PANEL["crs-001"].model_copy(
+        update={"query_echo": _PANEL["crs-001"].query_echo.model_copy(update={"raw_query": words})}
+    )
+    projected = projection.project_named(response, context=CONTEXT)
+    assert projected.answer["question"] == words
+    assert words not in {dataset_id for rows in projected.parts for dataset_id in rows}

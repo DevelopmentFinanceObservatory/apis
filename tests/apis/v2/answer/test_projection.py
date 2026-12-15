@@ -47,6 +47,7 @@ from tests.apis.search.support._harness import build_materialise_double, offline
 from tests.apis.v2.answer.conftest import CONTEXT, schema_errors
 from tests.apis.v2.support import contract
 
+CONGO_CASE = "ent-congo-ambiguous"
 PANEL_DIR = Path(__file__).parents[3] / "fixtures" / "sentence_panel"
 SCENARIO_DIR = Path(__file__).parents[4] / "contract" / "client" / "scenarios"
 _ENVELOPE = {"engine_build": "panel", "trace_id": "panel", "warnings": []}
@@ -118,6 +119,7 @@ def test_every_definition_row_of_the_panel_hashes_to_its_id() -> None:
         projected = project_named(response, context=CONTEXT)
         for rows in (*projected.parts, projected.outside):
             for dataset_id, row in rows.items():
+                assert row.definition, dataset_id
                 assert recompute_identity(row.definition).spec_id == dataset_id
                 assert row.identity_version == row.definition.get(
                     "identity_version", identity.IDENTITY_VERSION
@@ -299,6 +301,57 @@ def test_a_part_that_elected_no_reading_has_a_token_per_name_it_parsed(
     assert past == named
 
 
+def test_a_parsed_name_with_an_unknown_role_word_is_a_place_token() -> None:
+    response = _offline("dq-ids-007")
+    assert isinstance(response, Resolution)
+    wire = response.model_dump(mode="json", exclude_none=True)
+    entities = wire["parts"][0]["entry"]["form"]["entities"]
+    assert entities[0]["text"] == "Zambia"
+    entities[0]["role_text"] = "alongside"
+    answer = project(Resolution.model_validate(wire), context=CONTEXT)
+    assert schema_errors(answer) == []
+    (part,) = answer["parts"]
+    past = [(t["kind"], t["text"]) for t in part["tokens"] if "segment" not in t]
+    assert past == [("place", "Zambia"), ("creditor", "Bondholders")]
+
+
+def test_a_re_ask_no_route_4_body_states_is_left_out() -> None:
+    response = _offline(CONGO_CASE)
+    assert isinstance(response, Resolution)
+    wire = response.model_dump(mode="json", exclude_none=True)
+    options = wire["parts"][0]["no_data"]["options"]
+    assert len(options) > 1
+    options[0]["data_query"]["user_message"] = "and only the latest year"
+    answer = project(Resolution.model_validate(wire), context=CONTEXT)
+    assert schema_errors(answer) == []
+    (part,) = answer["parts"]
+    asks = [a["label"] for a in part["refusal"]["alternatives"] if "ask" in a]
+    assert asks == [o["label"] for o in options[1:]]
+
+
+def test_a_unit_alternative_replaces_only_the_currency_of_the_elected_unit() -> None:
+    response = _offline("nd-06")
+    assert isinstance(response, Resolution)
+    wire = response.model_dump(mode="json", exclude_none=True)
+    (elected,) = [r for case, r in PANEL if case == "crs-038"]
+    spec = elected.parts[0].spec
+    wire["parts"][0]["no_data"] |= {
+        "reason": "unit_not_resolved",
+        "gate": "no_member_has_data_at_place",
+        "flagged_match": spec.model_dump(mode="json", exclude_none=True),
+        "unbound_qualifiers": [],
+        "unit_alternatives": [{"currency": "EUR", "label": "Euro"}],
+    }
+    answer = project(Resolution.model_validate(wire), context=CONTEXT)
+    assert schema_errors(answer) == []
+    (part,) = answer["parts"]
+    (unit,) = [a for a in part["refusal"]["alternatives"] if a["label"] == "Euro"]
+    assert unit["edit"] == {
+        "base": spec.spec_id,
+        "set": {"unit": {"currency": "EUR", "prices": "constant", "base_year": 2022}},
+    }
+
+
 def test_a_flagged_no_data_part_states_its_elected_reading() -> None:
     """The part's sentence and tokens are the elected reading's; the refusal says why it
     serves nothing."""
@@ -391,6 +444,21 @@ def test_an_equal_name_is_qualified_by_its_kind() -> None:
     ]
 
 
+def test_a_name_inside_a_longer_word_is_qualified_where_it_stands_alone() -> None:
+    readings = [
+        _reading("spec_a", "Aid to Nigeria and Niger.", Mark("Niger", "country/NER", "country")),
+        _reading("spec_b", "Aid to Nigeria and Niger.", Mark("Niger", "geoId/NE", "river")),
+        _reading("spec_c", "Aid to Nigeria.", Mark("Niger", "country/NER", "country")),
+        _reading("spec_d", "Aid to Nigeria.", Mark("Niger", "geoId/NE", "river")),
+    ]
+    assert [c["sentence"] for c in distinct_sentences(readings)] == [
+        "Aid to Nigeria and Niger (country).",
+        "Aid to Nigeria and Niger (river).",
+        "Aid to Nigeria (country).",
+        "Aid to Nigeria (river).",
+    ]
+
+
 def test_an_equal_qualifier_falls_back_to_the_node_then_the_dataset() -> None:
     readings = [
         _reading("spec_a", "GDP.", Mark("GDP", "Nominal", "Price basis")),
@@ -422,11 +490,21 @@ def _with_resolved(response: Resolution, **resolved: Any) -> Resolution:
     return Resolution.model_validate(wire)
 
 
+def _other_definition(spec_id: str) -> dict[str, Any]:
+    """The definition of a one-part definite panel answer other than `spec_id`'s."""
+    for _, response in PANEL:
+        (part, *more) = response.parts
+        if not more and part.status == "definite" and part.spec.spec_id != spec_id:
+            return part.spec.definition.model_dump(mode="json", exclude_none=True)
+    raise AssertionError("the panel has one definite dataset")
+
+
 @pytest.mark.parametrize("relation", ["measure", "related"])
 def test_each_relation_is_capped_and_marks_the_cut(relation: str) -> None:
+    """Each alternative names its own dataset, whose row holds the identity it hashes from."""
     _, response = _definite_wire()
     spec = response.parts[0].spec
-    definition = spec.definition.model_dump(mode="json", exclude_none=True)
+    definition = _other_definition(spec.spec_id)
     count = ALTERNATIVE_CAPS[relation] + 2
     if relation == "measure":
         resolved = {
@@ -452,7 +530,12 @@ def test_each_relation_is_capped_and_marks_the_cut(relation: str) -> None:
     listed = [a for a in part["alternatives"] if a["relation"] == relation]
     assert len(listed) == ALTERNATIVE_CAPS[relation]
     assert part["alternatives_truncated"] is True
-    assert schema_errors(project(_with_resolved(response, **resolved), context=CONTEXT)) == []
+    assert {a["dataset"]["id"] for a in listed} == {definition["spec_id"]}
+    projected = project_named(_with_resolved(response, **resolved), context=CONTEXT)
+    assert schema_errors(projected.answer) == []
+    (rows,) = projected.parts
+    row = rows[definition["spec_id"]]
+    assert recompute_identity(row.definition).spec_id == definition["spec_id"]
 
 
 @pytest.mark.parametrize(
@@ -729,6 +812,11 @@ def test_a_source_option_becomes_the_difference_of_the_two_definitions() -> None
         "clear": ["roles.provider"],
     }
     assert edits.edit_between("spec_x", base, base | {"shape": {"measure": "other"}}) is None
+    unset = base | {"facets": {"provenance": "dc/s/OECD_CRS", "measurement_method": None}}
+    assert edits.edit_between("spec_x", base, unset) == {
+        "base": "spec_x",
+        "set": {"facets": {"measurement_method": None}},
+    }
 
 
 def test_a_partial_scope_option_states_the_years_it_covers() -> None:

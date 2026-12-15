@@ -60,7 +60,9 @@ def edit_between(
     clear: list[str] = []
     for member in _MERGED:
         before, after = base.get(member) or {}, target.get(member) or {}
-        changed = {key: value for key, value in after.items() if before.get(key) != value}
+        changed = {
+            key: value for key, value in after.items() if key not in before or before[key] != value
+        }
         if changed:
             edit_set[member] = changed
         clear += [f"{member}.{key}" for key in sorted(before.keys() - after.keys())]

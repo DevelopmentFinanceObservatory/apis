@@ -10,6 +10,7 @@ and last the dataset id, which is unique once equal ids are collapsed. It never 
 
 from __future__ import annotations
 
+import re
 from collections import defaultdict
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass, field
@@ -106,16 +107,23 @@ def _equal(sentences: Sequence[str | None]) -> list[list[int]]:
 
 
 def _qualified(sentence: str | None, differing: Sequence[Mark]) -> str | None:
-    """`sentence` with the first differing mark that has a qualifier named in it."""
+    """`sentence` with the first differing mark that has a qualifier named in it: after the
+    mark's words where the sentence states them as whole words, else before its full stop."""
     if sentence is None:
         return None
     for mark in differing:
         if not mark.qualifier:
             continue
-        if mark.text and mark.text in sentence:
-            return sentence.replace(mark.text, f"{mark.text} ({mark.qualifier})", 1)
+        if mark.text and (word := _whole_word(mark.text).search(sentence)):
+            end = word.end()
+            return f"{sentence[:end]} ({mark.qualifier}){sentence[end:]}"
         return _appended(sentence, mark.qualifier)
     return sentence
+
+
+def _whole_word(text: str) -> re.Pattern[str]:
+    """`text` where no letter or digit adjoins it on either side."""
+    return re.compile(rf"(?<!\w){re.escape(text)}(?!\w)")
 
 
 def _appended(sentence: str | None, words: str) -> str | None:

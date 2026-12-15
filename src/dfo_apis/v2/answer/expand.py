@@ -56,35 +56,34 @@ class _Sink:
 async def expand_candidates(response: ResolveResponse, *, run: Run, deadline: float) -> Expanded:
     """`response` with the readings of each `entity_ambiguous` part, read by `run` before
     `deadline` (a `time.monotonic()` value). Runs still going at the deadline are cancelled,
-    and their parts are marked partial."""
+    and each part with a run cut there is marked partial."""
     if not isinstance(response, Resolution):
         return Expanded(response=response)
     cap = MAX_CANDIDATES_ALONE if len(response.parts) == 1 else MAX_CANDIDATES
     sinks: dict[int, _Sink] = {}
     totals: dict[int, int] = {}
-    tasks: list[asyncio.Task[None]] = []
+    tasks: dict[int, asyncio.Task[None]] = {}
     for index, part in enumerate(response.parts):
         groups = _ambiguous_groups(part)
         if not groups:
             continue
         sinks[index] = _Sink()
         totals[index] = math.prod(len(g) for g in groups)
-        tasks.append(asyncio.create_task(_read(groups, (), cap, run, sinks[index])))
+        tasks[index] = asyncio.create_task(_read(groups, (), cap, run, sinks[index]))
     if not tasks:
         return Expanded(response=response)
-    pending: set[asyncio.Task[None]] = set(tasks)
+    pending: set[asyncio.Task[None]] = set(tasks.values())
     try:
-        _, pending = await asyncio.wait(tasks, timeout=max(deadline - time.monotonic(), 0))
+        _, pending = await asyncio.wait(tasks.values(), timeout=max(deadline - time.monotonic(), 0))
     finally:
-        for task in tasks:
+        for task in tasks.values():
             task.cancel()
-        await asyncio.gather(*tasks, return_exceptions=True)
-    cut = bool(pending)
+        await asyncio.gather(*tasks.values(), return_exceptions=True)
     readings = {
         index: PartReadings(
             definite=tuple(sink.definite[k] for k in sorted(sink.definite)),
             total=totals[index],
-            partial=cut or sink.failed,
+            partial=tasks[index] in pending or sink.failed,
         )
         for index, sink in sinks.items()
     }

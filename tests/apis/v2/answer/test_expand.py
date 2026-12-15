@@ -254,6 +254,23 @@ def test_a_deadline_with_nothing_finished_leaves_a_partial_refusal() -> None:
     assert part["refusal"]["alternatives"]
 
 
+def test_the_deadline_marks_partial_only_the_part_it_cut() -> None:
+    definites = _definites()
+    (fast,) = _ambiguous([["a", "b"]]).parts
+    (slow,) = _ambiguous([["slow", "c"]]).parts
+    response = _congo().model_copy(update={"parts": [fast, slow]})
+
+    async def run(query: ParsedInput) -> ResolveResponse:
+        if _key(query) == "slow":
+            await asyncio.sleep(30)
+        return definites[0]
+
+    first, second = _expand(response, run, seconds=0.3)["parts"]
+    assert first["status"] == "candidates"
+    assert "partial" not in first
+    assert second["partial"] is True
+
+
 # ---------------------------------------------------------------- two names
 
 

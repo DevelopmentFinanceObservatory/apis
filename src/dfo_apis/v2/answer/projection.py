@@ -11,7 +11,7 @@ capped as the contract caps it, and `alternatives_truncated` is true on a part w
 cut the list. Dataset ids come from `named_dataset`, and edits from `edits`.
 
 `project_named` returns the answer with the definition rows it needs (`Projected`): for each
-part, every dataset id that appears anywhere in the part's wire form, with the identity
+part, every dataset id a reference member of the part names (`named_ids`), with the identity
 document the projection minted it from. An id the projection did not mint fails the
 projection, so the rows a route writes are exactly the ids the answer names.
 """
@@ -129,8 +129,7 @@ def project(response: ResolveResponse | Expanded, *, context: ProjectionContext)
 
 
 DATASET_ID = re.compile(r"spec_[0-9a-f]{32}(?![0-9a-f])")
-"""A dataset id wherever it appears in a wire string: a reference, an edit's base, an href or
-a sentence."""
+"""A dataset id in a reference member: an edit's base or an href."""
 
 _MINTED: ContextVar[dict[str, dict[str, Any]] | None] = ContextVar("v2_minted", default=None)
 
@@ -176,14 +175,23 @@ def project_named(response: ResolveResponse | Expanded, *, context: ProjectionCo
 
 
 def named_ids(node: object) -> set[str]:
-    """Every dataset id in any string of `node`, a wire value."""
-    if isinstance(node, str):
-        return set(DATASET_ID.findall(node))
+    """Every dataset id a reference member of `node`, a wire value, names: a `dataset` member's
+    `id`, an edit's `base` and the target of an `href`. Text the question or the engine
+    states (a question, a sentence, a token's words, an `ask` body) names none."""
+    found: set[str] = set()
     if isinstance(node, Mapping):
-        return set().union(*(named_ids(k) | named_ids(v) for k, v in node.items()))
-    if isinstance(node, list | tuple):
-        return set().union(*(named_ids(item) for item in node))
-    return set()
+        for key, value in node.items():
+            if key == "dataset" and isinstance(value, Mapping) and isinstance(value.get("id"), str):
+                found.add(value["id"])
+            elif key == "base" and isinstance(value, str) and DATASET_ID.fullmatch(value):
+                found.add(value)
+            elif key == "href" and isinstance(value, str):
+                found.update(DATASET_ID.findall(value))
+            found |= named_ids(value)
+    elif isinstance(node, list | tuple):
+        for item in node:
+            found |= named_ids(item)
+    return found
 
 
 def _rows(node: object, minted: Mapping[str, dict[str, Any]]) -> dict[str, DefinitionRow]:
@@ -205,6 +213,12 @@ def _named(spec: Mapping[str, Any]) -> tuple[str, dict[str, Any]]:
     if (minted := _MINTED.get()) is not None:
         minted.setdefault(dataset_id, document)
     return dataset_id, document
+
+
+def _named_definition(definition: Mapping[str, Any]) -> tuple[str, dict[str, Any]]:
+    """`_named` for a dumped `SpecDefinition`, `{spec_id, identity}`, such as an alternative
+    measure's or a related measure's."""
+    return _named({"spec_id": definition["spec_id"], "definition": definition})
 
 
 # ---------------------------------------------------------------- answer level
@@ -355,7 +369,7 @@ def _part(
         _put(out, "preview", _preview(res))
     alternatives, truncated = _alternatives(index, p, res, base_id, base)
     if status == "no_data":
-        out["refusal"] = _no_data_refusal(nd, alternatives)
+        out["refusal"] = _no_data_refusal(nd, alternatives, base)
     elif status == "unsupported":
         u = p.get("unsupported") or {}
         out["refusal"] = _compact(
@@ -489,11 +503,12 @@ def _parsed_tokens(p: Mapping[str, Any], tokens: Sequence[Mapping[str, Any]]) ->
     worded = {(t["kind"], t.get("text")) for t in tokens if t["kind"] != "text"}
     out: list[dict[str, Any]] = []
     for data in form.get("entities") or []:
-        row = request_map._v2_entity(ParsedEntity.model_validate(data))
+        entity = ParsedEntity.model_validate(data)
+        row = request_map._v2_entity(entity.model_copy(update={"role_text": None}))
         if row.get("node") in named:
             continue
         try:
-            kind = request_map._v2_role(data["role_text"]) if data.get("role_text") else "place"
+            kind = request_map._v2_role(entity.role_text) if entity.role_text else "place"
         except request_map.NotAskable:
             kind = "place"
         if (kind, row["text"]) in worded:
@@ -1006,7 +1021,7 @@ def _alternatives(
     by_relation: dict[str, list[dict]] = {k: [] for k in ALTERNATIVE_CAPS if k != "scope"}
     scope: dict[str, list[dict]] = {}
     for m in res.get("alternative_measures") or []:
-        dataset_id, document = _named(m["definition"])
+        dataset_id, document = _named_definition(m["definition"])
         if m.get("axis") == "unit":
             edit = edits.edit_between(base_id, base, edits.public_of(document)) if base_id else None
             scope.setdefault("unit", []).append(
@@ -1040,7 +1055,7 @@ def _alternatives(
         by_relation["related"].append(
             _compact(
                 {"relation": "related", "label": stat_var.get("label") or stat_var.get("ref")}
-                | {"reason": group, "dataset": dataset_ref(_named(m["definition"])[0])}
+                | {"reason": group, "dataset": dataset_ref(_named_definition(m["definition"])[0])}
             )
         )
     nd = p.get("no_data") or {}
@@ -1122,21 +1137,25 @@ def _source_alternative(
 # ---------------------------------------------------------------- refusals
 
 
-def _no_data_refusal(nd: Mapping[str, Any], part_alternatives: list[dict]) -> dict[str, Any]:
+def _no_data_refusal(
+    nd: Mapping[str, Any], part_alternatives: list[dict], base: Mapping[str, Any] | None
+) -> dict[str, Any]:
     """A no_data refusal: its alternatives are the edits and new questions that change the
     reading, its detail and `params.elected_count` state the readings DFO elected, and its
     `next` names a dataset that serves when one does. Its code is the reason, except that a
     gate refines `no_observations`: there the code is the gate the elected reading failed
     (`refusal_code`). The readings with data are
     the part's own `nearest` and `alternate` alternatives (`part_alternatives`); a refusal
-    with readings or edits is fixed by choosing one."""
+    with readings or edits is fixed by choosing one. A unit alternative's edit replaces the
+    currency of `base`'s unit, the elected reading's public definition, and keeps the rest."""
     readings = [a for a in part_alternatives if a["relation"] in ("nearest", "alternate")]
     flagged = nd.get("flagged_match") or {}
     base_id = flagged.get("spec_id")
-    alternatives = [_option(o) for o in nd.get("options") or []]
+    alternatives = [a for o in nd.get("options") or [] if (a := _option(o)) is not None]
     for unit in nd.get("unit_alternatives") or []:
         if base_id and isinstance(unit.get("currency"), str):
-            edit = {"base": base_id, "set": {"unit": {"currency": unit["currency"]}}}
+            stated = dict((base or {}).get("unit") or {})
+            edit = {"base": base_id, "set": {"unit": stated | {"currency": unit["currency"]}}}
             alternatives.append({"relation": "edit", "label": unit["label"], "edit": edit})
     serving = [a["dataset"]["id"] for a in readings if a.get("dataset")]
     sentences = []
@@ -1171,10 +1190,15 @@ def refusal_code(nd: Mapping[str, Any]) -> str:
     return reason
 
 
-def _option(option: Mapping[str, Any]) -> dict[str, Any]:
-    """A re-ask of a no_data part as an `edit` alternative whose `ask` is the v2 request."""
+def _option(option: Mapping[str, Any]) -> dict[str, Any] | None:
+    """A re-ask of a no_data part as an `edit` alternative whose `ask` is the v2 request, or
+    `None` for a re-ask no route 4 body states."""
     data_query = ParsedInput.model_validate(option["data_query"])
-    return {"relation": "edit", "label": option["label"], "ask": request_map.ask_body(data_query)}
+    try:
+        ask = request_map.ask_body(data_query)
+    except request_map.NotAskable:
+        return None
+    return {"relation": "edit", "label": option["label"], "ask": ask}
 
 
 # ---------------------------------------------------------------- helpers
