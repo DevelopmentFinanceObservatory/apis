@@ -85,8 +85,10 @@ mode, title, revision, slots, the website's payload and created_at, and omits th
 While `DFO_V2_LIVE_SLOT_PASS` is on, a create, replace, snapshot or delete then brings each of
 the share's slots' `hold` rows in line with the share (`slot_pass.settle_slot`): a live slot
 over a v2 frame keeps the version it serves, and every other slot keeps none. A settle that
-fails is logged, and `datasets-maintenance reconcile-slot-holds` settles the slot later. A pass
-job a settle inserts waits for the `recover` task to dispatch it.
+fails is logged, and `datasets-maintenance reconcile-slot-holds` settles the slot later. The
+door dispatches the pass job a settle inserts (`SharesDeps.dispatch_pass`). A dispatch that
+fails is logged, and the `recover` task dispatches the job, as it does every such job of a door
+given no dispatch.
 
 `GET /api/presentation/shares/{share_id}/slots/{slot}/data?format=json|csv|xlsx|parquet&bundle=`
 is public and allows any origin. It serves the rows behind the slot's card, JSON by default, on
@@ -228,6 +230,7 @@ from dfo_apis.datasets.admission.retention_admission import (
 from dfo_apis.datasets.runtime.config import DatasetsBuildSettings
 from dfo_apis.datasets.runtime.shutdown import ShutdownBudget
 from dfo_apis.datasets.serving.builds.share_holds import live_slot_pass_enabled
+from dfo_apis.datasets.serving.operations.jobs import Job
 from dfo_apis.datasets.serving.operations.task_create_pool import joining_creates
 from dfo_apis.datasets.wire.refusals.store_errors import DatasetsStoreUnavailable
 from dfo_apis.presentation.config import (
@@ -485,6 +488,8 @@ class SharesDeps:
     # What the slot pass keeps a live slot's versions through. `None` keeps none, and every
     # live slot runs its check at read time.
     slot_pass: SlotDeps | None = None
+    # Dispatches the pass job a settle inserts. `None` leaves it to the `recover` task.
+    dispatch_pass: Callable[[Job], object] | None = None
 
 
 logger = logging.getLogger(__name__)
@@ -706,17 +711,32 @@ async def replace_share(
 
 def _settle_slots(share_id: str, slots: int, *, deps: SharesDeps) -> None:
     """Settle slots 1 to `slots` of share `share_id` (`slot_pass.settle_slot`) while the slot
-    pass runs. A failure is logged and leaves the slot to `reconcile-slot-holds`."""
+    pass runs, and dispatch each pass job a settle inserts through `deps.dispatch_pass`. A failed
+    settle is logged and leaves the slot to `reconcile-slot-holds`, and a failed dispatch is
+    logged and leaves the job to the `recover` task."""
     if deps.slot_pass is None or not live_slot_pass_enabled():
         return
     for slot in range(1, slots + 1):
         try:
-            settle_slot(share_id, slot, deps.slot_pass)
+            job = settle_slot(share_id, slot, deps.slot_pass)
         except Exception:
             logger.warning(
                 "Share %s slot %s: settling its holds failed; reconcile-slot-holds settles it",
                 share_id,
                 slot,
+                exc_info=True,
+            )
+            continue
+        if job is None or deps.dispatch_pass is None:
+            continue
+        try:
+            deps.dispatch_pass(job)
+        except Exception:
+            logger.warning(
+                "Share %s slot %s: dispatching pass job %r failed; the recover task dispatches it",
+                share_id,
+                slot,
+                job.id,
                 exc_info=True,
             )
 
@@ -1199,6 +1219,7 @@ def build_shares_door(
     frame_store: FrameStore | None = None,
     snapshot_reader: SnapshotReader | None = None,
     newest: NewestFrames | None = None,
+    dispatch_pass: Callable[[Job], object] | None = None,
     vocabulary_source: VocabularySource | None = None,
     allowances: SharedAllowanceLedger | None = None,
     caller: CallerSettings | None = None,
@@ -1214,7 +1235,8 @@ def build_shares_door(
     A frame store built here brings its snapshot reader; with one given, `snapshot_reader` is
     the history's, and left out the history states no retention. `newest` answers live slots'
     newer-data checks; left out, every live slot serves its card's frame as stale.
-    `vocabulary_source` gives the words a slot's card drawn on a newer frame is described in,
+    `dispatch_pass` dispatches the pass job a share write's settle inserts. Left out, the job
+    waits for the `recover` task. `vocabulary_source` gives the words a slot's card drawn on a newer frame is described in,
     and defaults to a `LiveVocabularySource` over the code index.
     `release_registry`, which a live slot draws its card on a newer frame under, defaults to the
     baked release. `caller` defaults to those settings' `caller`, and the public site to
@@ -1310,6 +1332,7 @@ def build_shares_door(
                     vocabulary_source if vocabulary_source is not None else LiveVocabularySource()
                 ),
                 slot_pass=effective_slot_pass,
+                dispatch_pass=dispatch_pass,
             )
             if now is not None:
                 deps.now = now

@@ -47,6 +47,7 @@ if TYPE_CHECKING:
     from dfo_apis.datasets.doors.computed.analysis import RunningAnalyses
     from dfo_apis.datasets.doors.deps import DepsCell
     from dfo_apis.datasets.runtime.config import DatasetsBuildSettings
+    from dfo_apis.datasets.serving.operations.jobs import Job
 
 logger = logging.getLogger(__name__)
 
@@ -103,6 +104,28 @@ class DatasetsLink:
     cell: DepsCell
     running_analyses: RunningAnalyses
 
+    def dispatch_pass(self, job: Job) -> object:
+        """Create the task of the pass job `job` a share write's settle inserted, on the
+        Datasets surface's task client, and record it through its store
+        (`dispatch.dispatch_job_if_due`). Returns the job as it now stands.
+
+        Raises:
+            DepsNotStarted: The Datasets surface's lifespan has not started.
+            RuntimeError: The Datasets surface does not keep v2 versions (`DFO_V2_KEEPING`
+                was off at its start).
+        """
+        from dfo_apis.datasets.serving.operations.dispatch import dispatch_job_if_due
+        from dfo_apis.datasets.serving.operations.jobs import LiveJobStore
+
+        deps = self.cell.bundle()
+        if deps.keeping is None:
+            raise RuntimeError("the Datasets surface keeps no v2 version")
+        return dispatch_job_if_due(
+            job,
+            job_store=LiveJobStore(store=deps.keeping.store, settings=deps.settings),
+            task_client=deps.task_client,
+        )
+
 
 def datasets_link() -> DatasetsLink:
     """A new `DatasetsLink`, for one app's Datasets surface and the Presentation surface beside
@@ -158,7 +181,9 @@ def build_presentation_surface(
     with its render routes admitting the Datasets live-refresh principal and its share import
     route the share import principal, both from the environment.
     `datasets` is the mounted Datasets surface's link, which live share slots check for newer
-    data through. Without one they serve their cards' frames as stale.
+    data through, and which dispatches the pass job a share write's settle inserts
+    (`DatasetsLink.dispatch_pass`). Without one they serve their cards' frames as stale, and
+    such a pass job waits for the `recover` task.
     Presentation reads no rate tables, so `rate_cache` is taken only to fit the gated-surface
     factory signature."""
     from dfo_apis.datasets.admission.live_refresh import LiveRefreshPrincipal
@@ -184,6 +209,7 @@ def build_presentation_surface(
             if datasets is not None
             else None
         ),
+        dispatch_pass=datasets.dispatch_pass if datasets is not None else None,
     )
 
 

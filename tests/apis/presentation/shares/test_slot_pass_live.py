@@ -11,12 +11,16 @@ from collections.abc import Iterator
 from dataclasses import dataclass, field
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
+from types import SimpleNamespace
 from typing import cast
 from urllib.parse import urlsplit
 
 import pytest
 
 import dfo_apis.presentation.shares.slot_pass as slot_pass
+from dfo_apis.app import DatasetsLink
+from dfo_apis.datasets.doors.computed.analysis import RunningAnalyses
+from dfo_apis.datasets.doors.deps import Deps, DepsCell
 from dfo_apis.datasets.serving.builds.keeping import KeepingDeps
 from dfo_apis.datasets.serving.builds.publication import Published, publish_version
 from dfo_apis.datasets.serving.builds.share_holds import slot_holder
@@ -725,3 +729,51 @@ def test_a_share_write_settles_its_slots_holds_while_the_setting_is_on(reads, mo
     assert check is not None and (check.frame, check.freshness) == (STORED, "current")
     assert deleted.status_code == 204
     assert holds() == []
+
+
+@pytest.mark.parametrize("dispatch_fails", [False, True], ids=["dispatched", "dispatch-fails"])
+def test_a_share_on_a_card_older_than_the_head_has_its_pass_job_dispatched_by_the_door(
+    reads, monkeypatch, dispatch_fails
+):
+    deps = getattr(reads.client.app.state, SHARES_DEPS_SLOT.name)
+    store = deps.slot_pass.keeping.store
+    for version_id in (_O, _A):
+        _insert_version(store, dataset_id=_DATASET, version_id=version_id)
+    with store.transaction() as tx:
+        tx.execute(
+            "UPDATE datasets.v2_dataset SET latest_version = %s WHERE dataset_id = %s",
+            (_A, _DATASET),
+        )
+    tasks = FakeTaskClient()
+    datasets = SimpleNamespace(
+        keeping=deps.slot_pass.keeping,
+        settings=SimpleNamespace(operation_backlog_max=10, operation_deadline_seconds=600),
+        task_client=tasks,
+    )
+    link = DatasetsLink(cell=DepsCell(cast("Deps", datasets)), running_analyses=RunningAnalyses())
+
+    def refused(job: Job) -> object:
+        raise RuntimeError("no task client")
+
+    deps.dispatch_pass = refused if dispatch_fails else link.dispatch_pass
+    monkeypatch.setenv("DFO_V2_KEEPING", "1")
+    monkeypatch.setenv("DFO_V2_LIVE_SLOT_PASS", "1")
+
+    share = reads.share(reads.card(), latest=True)
+    with store.transaction() as tx:
+        rows = tx.fetch_all(
+            "SELECT id, state, submission_count, dispatched_at FROM datasets.operation "
+            "WHERE kind = 'pass' AND dataset = %s",
+            (_DATASET,),
+        )
+
+    (row,) = rows
+    assert share["id"]
+    assert row["state"] == "pending"
+    if dispatch_fails:
+        assert tasks.enqueued == []
+        assert row["dispatched_at"] is None
+    else:
+        assert tasks.enqueued == [(row["id"], row["submission_count"])]
+        assert tasks.queues == ["default"]
+        assert row["dispatched_at"] is not None
