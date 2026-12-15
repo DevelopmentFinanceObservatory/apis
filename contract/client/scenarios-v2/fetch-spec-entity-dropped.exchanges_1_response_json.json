@@ -216,7 +216,7 @@
     }
    ],
    "question": "dataset",
-   "sentence": "Gross ODA disbursements to Nigeria from 25 providers for basic health care, 1995 to 2024. Current US dollars · OECD Creditor Reporting System (CRS).",
+   "sentence": "Gross ODA disbursements to Nigeria from 25 providers for basic health care, 1995 to 2024. Current US dollars · OECD Creditor Reporting System (CRS). This shows gross ODA disbursements, the closest measure the data holds. Assumed: every provider.",
    "status": "definite",
    "tokens": [
     {
@@ -310,6 +310,16 @@
      "kind": "text",
      "segment": "byline",
      "text": "."
+    },
+    {
+     "kind": "text",
+     "segment": "departure",
+     "text": " This shows gross ODA disbursements, the closest measure the data holds."
+    },
+    {
+     "kind": "text",
+     "segment": "assumption",
+     "text": " Assumed: every provider."
     }
    ],
    "warnings": [

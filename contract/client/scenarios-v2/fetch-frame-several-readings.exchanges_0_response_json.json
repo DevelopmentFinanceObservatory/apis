@@ -1018,7 +1018,7 @@
     }
    ],
    "question": "GDP",
-   "sentence": "Kenya's GDP, 1960 to 2025. Current US dollars · World Development Indicators.",
+   "sentence": "Kenya's GDP, 1960 to 2025. Current US dollars · World Development Indicators. You named Kenya as a recipient. This measure has no recipients, so this shows the place itself.",
    "status": "definite",
    "tokens": [
     {
@@ -1086,6 +1086,11 @@
      "kind": "text",
      "segment": "byline",
      "text": "."
+    },
+    {
+     "kind": "text",
+     "segment": "departure",
+     "text": " You named Kenya as a recipient. This measure has no recipients, so this shows the place itself."
     }
    ],
    "warnings": [

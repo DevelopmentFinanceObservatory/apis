@@ -93,6 +93,19 @@ def compose_envelope_sentence(parts: Sequence[Part]) -> tuple[str, list[Sentence
     return sentence_from_plan(plan), plan
 
 
+def part_sentence_plan(
+    heading: Sequence[SentenceToken], departures: Sequence[str], assumptions: Sequence[str]
+) -> list[SentenceToken]:
+    """A definite part's own sentence: its heading and byline tokens ``heading``, then each
+    departure text once, then the clause naming its assumption texts once each. A lone
+    definite part's envelope sentence is this plan, written by the same pieces
+    (`_departure_sentence`, `_clause`, `_stated_once`, `_joined_sentences`)."""
+    chunks = _stated_once([_departure_sentence(text, 0) for text in departures])
+    clause = _clause([(0, text) for text in dict.fromkeys(assumptions)])
+    composed = _joined_sentences([*chunks, *([clause] if clause else [])], before=owned(0, heading))
+    return _tokens(composed)
+
+
 def _opener(parts: Sequence[Part]) -> list[Owned]:
     """ "Answered N of M parts." and a space, unowned `coverage` tokens, when the parts'
     statuses differ and N, the definite parts with folded ones, is at least one. M is every

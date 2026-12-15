@@ -1151,7 +1151,7 @@
     }
    ],
    "question": "dataset",
-   "sentence": "Gross disbursements (bilateral flows) to 133 recipients from 38 providers for official development assistance, 1974 to 2024. Current US dollars · OECD DAC2a.",
+   "sentence": "Gross disbursements (bilateral flows) to 133 recipients from 38 providers for official development assistance, 1974 to 2024. Current US dollars · OECD DAC2a. This shows gross disbursements (bilateral flows), the closest measure the data holds. You asked for Chile, Colombia, Costa Rica, and Mexico. The data holds no values for them.",
    "status": "definite",
    "tokens": [
     {
@@ -1246,6 +1246,11 @@
      "kind": "text",
      "segment": "byline",
      "text": "."
+    },
+    {
+     "kind": "text",
+     "segment": "departure",
+     "text": " This shows gross disbursements (bilateral flows), the closest measure the data holds. You asked for Chile, Colombia, Costa Rica, and Mexico. The data holds no values for them."
     }
    ],
    "warnings": [

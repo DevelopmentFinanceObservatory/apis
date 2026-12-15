@@ -29,7 +29,9 @@
 #   check       row: a named check (`CHECKS` in the script) the one-part pair (the whole pair
 #               at answer scope) must pass:
 #               contained (every v1 text is inside a v2 text at the row's v2 path),
-#               in_detail (every v1 text is inside the part's refusal detail), capped (v1
+#               in_detail (every v1 text is inside the part's refusal detail), spec_sentence
+#               (the v2 part's sentence is the join of its tokens, and every v1 text equals
+#               the join of its heading, byline and coverage tokens), capped (v1
 #               lists more than a scope axis's cap and v2 lists v1's first values up to the
 #               cap, in order), axis_capped
 #               (each varying open axis lists v1's values up to the contract's cap, in order),
@@ -114,3 +116,4 @@ gate_is_the_refusal_code,row,NoData.reason,part,no_data:no_observations,no_data,
 role_currency_as_ask,row,NoData.unit_alternatives UnitAlternative.currency UnitAlternative.label,part,no_data:unit_not_resolved,no_data:unit_not_resolved,,,unit_choices,"A unit choice in a role's currency, or any unit choice on a part with no elected reading to edit, is a new question (ask), because a definition's unit states a fixed currency."
 coverage_dates_are_years,row,DateRange.start DateRange.end ResolvedStatVars.data_date_range,part,definite,definite,,,years,Coverage from and to are calendar years: the years of a monthly or quarterly series' first and last periods.
 slot_node_in_panel,surface,why_panel,part,definite,definite,,node:,slot_nodes,"A slot token holds the bound value as its node; v1 serves bound slots by route 6, so its answer holds none."
+part_sentence_closes_with_its_clauses,row,ResolvedSpec.rendered_sentence,part,definite,definite,,,spec_sentence,"A definite part's sentence is its Spec's sentence, its heading, byline and coverage tokens, followed by the part's departures and assumptions."

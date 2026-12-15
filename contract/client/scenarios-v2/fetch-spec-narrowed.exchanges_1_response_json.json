@@ -155,7 +155,7 @@
     }
    ],
    "question": "dataset",
-   "sentence": "Germany's gross ODA disbursements to Nigeria for basic health care, 2020 to 2023. Current US dollars · OECD Creditor Reporting System (CRS).",
+   "sentence": "Germany's gross ODA disbursements to Nigeria for basic health care, 2020 to 2023. Current US dollars · OECD Creditor Reporting System (CRS). This shows gross ODA disbursements, the closest measure the data holds.",
    "status": "definite",
    "tokens": [
     {
@@ -250,6 +250,11 @@
      "kind": "text",
      "segment": "byline",
      "text": "."
+    },
+    {
+     "kind": "text",
+     "segment": "departure",
+     "text": " This shows gross ODA disbursements, the closest measure the data holds."
     }
    ]
   }

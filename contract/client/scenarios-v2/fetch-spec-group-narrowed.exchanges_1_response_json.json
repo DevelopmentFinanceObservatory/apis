@@ -427,7 +427,7 @@
     }
    ],
    "question": "dataset",
-   "sentence": "Germany's net disbursements (bilateral flows) to the 44 Least Developed Countries for official development assistance, 2020 to 2023. Current US dollars · OECD DAC2a.",
+   "sentence": "Germany's net disbursements (bilateral flows) to the 44 Least Developed Countries for official development assistance, 2020 to 2023. Current US dollars · OECD DAC2a. This shows net disbursements (bilateral flows), the closest measure the data holds. The data holds no values for 1 of the 44 Least Developed Countries. This shows the 44 Least Developed Countries, each on its own.",
    "status": "definite",
    "tokens": [
     {
@@ -521,6 +521,11 @@
      "kind": "text",
      "segment": "byline",
      "text": "."
+    },
+    {
+     "kind": "text",
+     "segment": "departure",
+     "text": " This shows net disbursements (bilateral flows), the closest measure the data holds. The data holds no values for 1 of the 44 Least Developed Countries. This shows the 44 Least Developed Countries, each on its own."
     }
    ],
    "warnings": [

@@ -177,7 +177,7 @@
     }
    ],
    "question": "aid",
-   "sentence": "Net disbursements (bilateral flows) to Ethiopia from 96 providers for official development assistance in 2022. Current US dollars · OECD DAC2a.",
+   "sentence": "Net disbursements (bilateral flows) to Ethiopia from 96 providers for official development assistance in 2022. Current US dollars · OECD DAC2a. You asked for a ranking. This shows the amounts behind it, because Search does not compute rankings. Assumed: official development assistance.",
    "status": "definite",
    "steps": [
     {
@@ -278,6 +278,16 @@
      "kind": "text",
      "segment": "byline",
      "text": "."
+    },
+    {
+     "kind": "text",
+     "segment": "departure",
+     "text": " You asked for a ranking. This shows the amounts behind it, because Search does not compute rankings."
+    },
+    {
+     "kind": "text",
+     "segment": "assumption",
+     "text": " Assumed: official development assistance."
     }
    ],
    "warnings": [

@@ -151,7 +151,7 @@
     }
    ],
    "question": "dataset",
-   "sentence": "Net disbursements (bilateral flows) to Kenya from 96 providers for official development assistance in 2022. Current US dollars · OECD DAC2a.",
+   "sentence": "Net disbursements (bilateral flows) to Kenya from 96 providers for official development assistance in 2022. Current US dollars · OECD DAC2a. This shows net disbursements (bilateral flows), the closest measure the data holds. Assumed: every provider.",
    "status": "definite",
    "tokens": [
     {
@@ -245,6 +245,16 @@
      "kind": "text",
      "segment": "byline",
      "text": "."
+    },
+    {
+     "kind": "text",
+     "segment": "departure",
+     "text": " This shows net disbursements (bilateral flows), the closest measure the data holds."
+    },
+    {
+     "kind": "text",
+     "segment": "assumption",
+     "text": " Assumed: every provider."
     }
    ],
    "warnings": [

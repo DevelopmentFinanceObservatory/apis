@@ -276,7 +276,7 @@
     }
    ],
    "question": "ODA",
-   "sentence": "Net ODA disbursements to Kenya from 74 providers in 2022. Current US dollars · OECD Creditor Reporting System (CRS).",
+   "sentence": "Net ODA disbursements to Kenya from 74 providers in 2022. Current US dollars · OECD Creditor Reporting System (CRS). Assumed: every provider.",
    "status": "definite",
    "tokens": [
     {
@@ -357,6 +357,11 @@
      "kind": "text",
      "segment": "byline",
      "text": "."
+    },
+    {
+     "kind": "text",
+     "segment": "assumption",
+     "text": " Assumed: every provider."
     }
    ],
    "warnings": [
