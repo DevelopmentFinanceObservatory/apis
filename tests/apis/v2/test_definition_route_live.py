@@ -22,7 +22,7 @@ from dfo_apis.stores.specs.errors import (
     SpecRegistryStoreError,
 )
 from dfo_apis.stores.specs.v2 import canonicalize
-from dfo_apis.v2 import definitions
+from dfo_apis.v2 import builds
 from dfo_apis.v2.contract import code_rules, input_bounds
 from dfo_apis.v2.mount import RouteGroup, build_v2_app
 from tests.apis.stores.database.live_database import (
@@ -228,7 +228,7 @@ def test_a_registry_refusal_answers_its_problem(
     def refuse(*_args, **_kwargs):
         raise exc
 
-    monkeypatch.setattr(definitions, "store_v2_definition", refuse)
+    monkeypatch.setattr(builds, "store_v2_definition", refuse)
 
     response = client.post("/v2/datasets", json={"definition": _V2_DEFINITION})
 
