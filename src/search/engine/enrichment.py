@@ -16,11 +16,20 @@ from collections.abc import AsyncGenerator, Sequence
 from dataclasses import dataclass
 from typing import cast
 
+from dfo_apis.search.models.doors.response import DefinitePart, Resolution
+from dfo_apis.search.models.parts.envelope import Warning
+from dfo_apis.search.models.parts.warning_codes import (
+    OBSERVATIONS_TIMED_OUT,
+    OPTION_COVERAGE_TIMED_OUT,
+)
+from dfo_apis.search.models.spec.observations import omitted_observations
+from dfo_apis.search.models.spec.options import FacetOptions
+from dfo_apis.search.retrieval.units.departures import NO_ENTITY_WORDS, surviving_facts
+from dfo_apis.search.runtime.budgets.deadline import await_bounded
+from dfo_apis.search.runtime.errors import GraphInfraError
+from dfo_data_tools.indexes.series_coverage.shared import CoverageSnapshot
 from search.engine.assemble import definite_departures
 from search.engine.conjoin import BINDING_FOLDED
-from search.engine.deadline import _await_bounded
-from search.engine.departures import NO_ENTITY_WORDS, surviving_facts
-from search.engine.errors import GraphInfraError
 from search.engine.events import (
     Event,
     FacetOptionsEvent,
@@ -29,17 +38,15 @@ from search.engine.events import (
     PartSources,
     PlaceOptionsEvent,
 )
-from search.engine.region import (
-    OBSERVATIONS_TIMED_OUT,
-    OPTION_COVERAGE_TIMED_OUT,
-    RegionResult,
+from search.engine.region.probe_results import (
     _ObsProbeResult,
     _OptionProbeResult,
 )
+from search.engine.region.result import (
+    RegionResult,
+)
 from search.engine.region.un_system import refused_places, refused_places_fact
 from search.engine.sources.wire import SOURCES_STEP, part_readings, sources_of
-from search.models import DefinitePart, FacetOptions, Resolution, Warning, omitted_observations
-from series_coverage.shared import CoverageSnapshot
 
 logger = logging.getLogger(__name__)
 
@@ -320,7 +327,7 @@ async def _bounded_part_sources(
     if time.monotonic() >= deadline:
         return event
     try:
-        return await _await_bounded(
+        return await await_bounded(
             asyncio.to_thread(
                 _with_part_sources,
                 event,

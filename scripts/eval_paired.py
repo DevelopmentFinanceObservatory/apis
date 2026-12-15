@@ -93,10 +93,10 @@ head and base apps, and combines their exit codes: 1 if any shard exits 1, else 
 exits 3, else 0. A shard that holds no case exits 0 and its summary says so.
 
 ``--tier core`` runs the cases whose ``tier`` is ``core``, the set the eval gate runs on
-every pull request, plus every case the change adds or changes (``_changed_ids``) whatever
-its tier, so a new case's failure still shows on the pull request; the nightly runs every
-eligible case. When the base corpus does not load every case counts as new, so the run
-keeps to the core cases. The case-set diff ignores the tier: it lists every selected case
+every pull request, plus every case the change adds, changes or makes eligible
+(``_changed_ids``) whatever its tier, so a new case's failure still shows on the pull
+request; the nightly runs every eligible case. When the base corpus does not load every
+case counts as new, so the run keeps to the core cases. The case-set diff ignores the tier: it lists every selected case
 deleted, made ineligible or given a new known failure, compares each head case with the
 base case of the same id, and under a tier also lists the cases moved out of the core
 tier (``left_core``).
@@ -131,10 +131,11 @@ import httpx
 from dfo_evals.records import write_run
 from pydantic_evals.reporting import EvaluationReport
 
-from graph_release.context import bound_served_release
-from graph_release.service import ReleaseService, get_release_service
-from origin_catalogue import Catalogue, bound_catalogue
-from origin_catalogue.service import get_catalogue_service
+from dfo_data_tools.indexes.binding.catalogue import bound_catalogue
+from dfo_data_tools.indexes.binding.release import bound_served_release
+from dfo_data_tools.indexes.origin_catalogue.serving.catalogue import Catalogue
+from dfo_data_tools.indexes.origin_catalogue.serving.service import get_catalogue_service
+from dfo_data_tools.release.serving.service import ReleaseService, get_release_service
 from search.eval.apis_auth import apis_auth
 from search.eval.cases import (
     CHECK_NAMES,
@@ -186,9 +187,9 @@ from search.eval.runner import (
 from search.eval.summary import paired_markdown, single_markdown, single_text
 
 if TYPE_CHECKING:
-    from search.engine.clients.sdmx import EngineSdmxClient
+    from dfo_apis.search.retrieval.clients.sdmx import EngineSdmxClient
+    from dfo_data_tools.indexes.series_coverage.shared import ServedCoverage
     from search.eval.graph import GraphClient
-    from series_coverage.shared import ServedCoverage
 
 type Side = Literal["head", "base"]
 type Round = Literal["head", "base_probe", "base", "confirm_head", "confirm_base"]
@@ -560,15 +561,10 @@ async def run_paired(
     base sample still fails it plainly, takes the confirm round beside the candidate
     regressions.
     """
-    base_hashes = None if base_cases is None else _expectation_hashes(base_cases)
+    new_ids = _new_ids(head_cases, base_cases)
     dropped = _dropped_known(head_cases, base_cases)
     states = [
-        CaseState(
-            case,
-            stem,
-            is_new_case(case.id, expectation_hash(case), base_hashes),
-            dropped.get(case.id, frozenset()),
-        )
+        CaseState(case, stem, case.id in new_ids, dropped.get(case.id, frozenset()))
         for stem, cases in head_cases.items()
         for case in cases
         if not ineligibility(case, implemented_checks=CHECKS)
@@ -1061,18 +1057,37 @@ def _dropped_known(
     }
 
 
-def _changed_ids(
-    head_cases: Mapping[str, list[Case]], base_cases: Mapping[str, list[Case]]
+def _new_ids(
+    head_cases: Mapping[str, list[Case]], base_cases: Mapping[str, list[Case]] | None
 ) -> set[str]:
-    """The ids of the head cases new or changed against ``base_cases``: a new expectation
-    hash (``is_new_case``) or a check dropped from ``known_failure`` (``_dropped_known``)."""
-    base_hashes = _expectation_hashes(base_cases)
+    """The ids of the head cases judged as new against ``base_cases``: a new expectation
+    hash (``is_new_case``), or an eligible case whose base case is ineligible.
+
+    The expectation hash leaves out ``activation`` and ``slice``, so a case going live
+    keeps its hash, yet base never gated it and holds no baseline for it. When the base
+    corpus does not load every case is new.
+    """
+    base_hashes = None if base_cases is None else _expectation_hashes(base_cases)
+    base = _by_id(base_cases or {})
     return {
         case.id
         for cases in head_cases.values()
         for case in cases
         if is_new_case(case.id, expectation_hash(case), base_hashes)
-    } | _dropped_known(head_cases, base_cases).keys()
+        or (
+            case.id in base
+            and ineligibility(base[case.id], implemented_checks=CHECKS)
+            and not ineligibility(case, implemented_checks=CHECKS)
+        )
+    }
+
+
+def _changed_ids(
+    head_cases: Mapping[str, list[Case]], base_cases: Mapping[str, list[Case]]
+) -> set[str]:
+    """The ids of the head cases new or changed against ``base_cases``: judged as new
+    (``_new_ids``) or a check dropped from ``known_failure`` (``_dropped_known``)."""
+    return _new_ids(head_cases, base_cases) | _dropped_known(head_cases, base_cases).keys()
 
 
 def with_changed_cases(

@@ -18,28 +18,58 @@ from contextlib import aclosing
 
 from pydantic import ValidationError
 
-from code_index.shared import get_index
-from dc_sdmx import SdmxClient as MaterialiseSdmxClient
-from dfo_platform.build import build_commit
-from dfo_platform.trace import get_trace_id
-from entity_resolution import Admission, Entity, EntityResolver, Resolution
-from entity_resolution.types import entity_kind
-from materialise import GraphReader
-from materialise.rate_tables import RateTableCache
-from origin_catalogue import current_catalogue
-from search.engine.clients.graph import EngineGraphClient
-from search.engine.clients.llm import SupportsLLM
-from search.engine.clients.sdmx import EngineSdmxClient
-from search.engine.config import settings
+from dfo_apis.search.binding.source_code import PartCode, compile_part_code, without_code_words
+from dfo_apis.search.models.doors.request import Operation, ParsedInput, ParsedPart
+from dfo_apis.search.models.parts.envelope import QueryEcho, Warning
+from dfo_apis.search.reading.matches.entity_checks import (
+    check_entity_count,
+    part_entities,
+    resolver_names,
+)
+from dfo_apis.search.reading.matches.stated_scope import part_scope_intakes
+from dfo_apis.search.reading.model_reads.extract import ExtractedDate
+from dfo_apis.search.reading.model_reads.extracted import DateRequest, dates_to_request
+from dfo_apis.search.reading.words.entity_text import (
+    ENTITY_LIKE_PHRASING,
+    detect_entity_like_phrasing,
+)
+from dfo_apis.search.reading.words.role_text import (
+    ROLE_TEXT_NOT_RECOGNISED,
+    DoorRole,
+    parsed_role_query,
+    party_for_text,
+)
+from dfo_apis.search.reading.words.time_bind import parse_time_text, time_window_defaulted_warning
+from dfo_apis.search.retrieval.clients.graph import EngineGraphClient
+from dfo_apis.search.retrieval.clients.sdmx import EngineSdmxClient
+from dfo_apis.search.retrieval.graph_reads.interpret import PinnedResolved
+from dfo_apis.search.retrieval.plans.read_plan import current_year
+from dfo_apis.search.runtime.budgets.deadline import gather_cancelling_siblings
+from dfo_apis.search.runtime.clients.llm_clients import SupportsLLM
+from dfo_apis.search.runtime.config import settings
+from dfo_apis.search.runtime.errors import EngineInputError
+from dfo_apis.search.scope.sources import (
+    SourceRefusal,
+    SourceScope,
+    compile_part_sources,
+    without_source_words,
+)
+from dfo_data_tools.datacommons.sdmx.client import SdmxClient as MaterialiseSdmxClient
+from dfo_data_tools.indexes.binding.catalogue import current_catalogue
+from dfo_data_tools.indexes.code_index.model.shared import get_index
+from dfo_data_tools.indexes.entity_resolution.admission import Admission
+from dfo_data_tools.indexes.entity_resolution.resolver import EntityResolver
+from dfo_data_tools.indexes.entity_resolution.types import Entity, Resolution, entity_kind
+from dfo_data_tools.materialise.rates.rate_tables import RateTableCache
+from dfo_data_tools.materialise.reads.graph import GraphReader
+from dfo_data_tools.platform.runtime.build import build_commit
+from dfo_data_tools.platform.telemetry.trace import get_trace_id
+from dfo_data_tools.platform.vocabulary.roles import RoleAxis, role_axis_for_text
 from search.engine.conjoin import assemble_region
-from search.engine.deadline import _gather_cancelling_siblings
 from search.engine.enrichment import _stream_slot_options
-from search.engine.entity_checks import check_entity_count, part_entities, resolver_names
-from search.engine.entity_text import ENTITY_LIKE_PHRASING, detect_entity_like_phrasing
 from search.engine.entry.multi import _stream_combined_regions
 from search.engine.entry.params import EntryParams
 from search.engine.envelope import now_ms
-from search.engine.errors import EngineInputError
 from search.engine.events import (
     DoneEvent,
     DoneTelemetry,
@@ -47,7 +77,6 @@ from search.engine.events import (
     InterpretationEvent,
     LateDepartures,
 )
-from search.engine.extract import DateRequest, ExtractedDate, dates_to_request
 from search.engine.fanout import (
     _FanOutResult,
     _resolve_entities_bounded,
@@ -55,7 +84,6 @@ from search.engine.fanout import (
     answered_provenance,
     restated_sources,
 )
-from search.engine.interpret import PinnedResolved
 from search.engine.options.population_memo import OptionsPopulationMemo
 from search.engine.region.composite_answer import ComponentReads
 from search.engine.region.place_options import PlaceOptionsPool, replayed_place_options
@@ -63,25 +91,7 @@ from search.engine.region.refs import confirm_dcids_present
 from search.engine.region.result import RegionResult, any_degraded, with_entity_words
 from search.engine.region.sentence_events import answer_events
 from search.engine.response_cache_flow import CacheScope
-from search.engine.retrieval.read_plan import current_year
-from search.engine.role_text import (
-    ROLE_TEXT_NOT_RECOGNISED,
-    DoorRole,
-    parsed_role_query,
-    party_for_text,
-    role_axis_for_text,
-)
-from search.engine.source_code import PartCode, compile_part_code, without_code_words
-from search.engine.source_scope import (
-    SourceRefusal,
-    SourceScope,
-    compile_part_sources,
-    without_source_words,
-)
 from search.engine.sources.wire import listed_sources
-from search.engine.stated_scope import part_scope_intakes
-from search.engine.time_bind import parse_time_text, time_window_defaulted_warning
-from search.models import Operation, ParsedInput, ParsedPart, QueryEcho, RoleAxis, Warning
 
 logger = logging.getLogger(__name__)
 
@@ -601,7 +611,7 @@ async def per_part_pre_resolved(
                 },
             )
 
-    resolved = await _gather_cancelling_siblings(_resolve_batch(batch) for batch in batches)
+    resolved = await gather_cancelling_siblings(_resolve_batch(batch) for batch in batches)
     by_pair = {
         (identity, batch[identity]): resolution
         for batch, resolutions in zip(batches, resolved, strict=True)

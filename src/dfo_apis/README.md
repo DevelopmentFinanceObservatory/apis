@@ -1,6 +1,6 @@
 # Composition (`dfo_apis`)
 
-`dfo_apis` provides the root application factory and composition entrypoint for the service. It mounts Search, Datasets, Graph, Presentation, and Skills surfaces onto the shared `dfo_platform` FastAPI application.
+`dfo_apis` provides the root application factory and composition entrypoint for the service. It mounts Search, Datasets, Graph, Presentation, and Skills surfaces onto the shared `dfo_data_tools.platform` FastAPI application.
 
 ---
 
@@ -36,7 +36,7 @@ Gated surface packages are imported lazily inside activation branches. Importing
 
 | Surface | Mount Path | Gate Variable | Dependencies and Prerequisites |
 | :--- | :--- | :--- | :--- |
-| **Search** | `/api/search` | _Always active_ | Gemini API key (`GEMINI_API_KEY`), Data Commons graph client, SDMX client, `materialise` pipeline |
+| **Search** | `/api/search` | _Always active_ | Gemini API key (`GEMINI_API_KEY`), Data Commons graph client, SDMX client, `dfo_data_tools.materialise` pipeline |
 | **Datasets** | `/api/datasets` | `DFO_DATASETS_SURFACE` | PostgreSQL (`dataset_store`), `DATASET_STORE_RUNTIME_DB_USER`, GCS storage (`ARTIFACT_STORE_BUCKET`) |
 | **Graph** | `/api/graph` | `DFO_GRAPH_SURFACE` | `resolvekit`, Data Commons Platform endpoint (`GRAPH_DCP_BASE_URL`) |
 | **Presentation** | `/api/presentation` | `DFO_PRESENTATION_SURFACE` | PostgreSQL (`presentation_store`, `dataset_store`), `PRESENTATION_STORE_RUNTIME_DB_USER`, `DATASET_STORE_RUNTIME_DB_USER`, catalogue release |

@@ -272,7 +272,7 @@ def _card(client: httpx.Client, kind: str, derived: Mapping[str, str]) -> Mappin
 def create_card(client: httpx.Client, member: Mapping[str, Any], credited: Sequence[str]) -> str:
     """A table card on the derived frame, whose description names the sources its roots
     credit, `credited`, then the frame's roots, in the ref's order
-    (`description.blocks.computed_sources`)."""
+    (`dfo_data_tools.description.text.blocks.computed_sources`)."""
     card = _card(client, "table", _derived_pair(member))
     named = [source["ref"] for source in card["resolved_payload"]["description"]["sources"]]
     roots = [root["spec_id"] for root in member["roots"]]

@@ -17,7 +17,7 @@ For request-form units, `elected_units` admits only each `StatVar`'s elected
 unit refs. Without that map, `unit_refs.satisfies` tests the request directly, within
 the caller's absolute monotonic `deadline`. An expired deadline raises.
 A national-currency unit admits a facet whose unit represents nominal amounts in a currency
-(`materialise.facets.nominal_currency`). The answer's per-place narrowing decides which
+(`dfo_data_tools.materialise.facets.candidates.nominal_currency`). The answer's per-place narrowing decides which
 currency is each place's, and a place without a facet in its currency is a
 coverage gap there.
 """
@@ -27,20 +27,7 @@ from __future__ import annotations
 from collections.abc import Mapping
 from typing import NamedTuple, get_args
 
-from dfo_platform import Alternative
-from dfo_platform.named import named_capped
-from materialise.facets import nominal_currency, read_as_datasets
-from search.engine.clients.graph import EngineGraphClient, Facet
-from search.engine.clients.sdmx import RoleFacetIndex
-from search.engine.config import settings
-from search.engine.errors import EngineInputError
-from search.engine.region.facet_probe import NO_PINS, FacetPins, facet_pins
-from search.engine.region.facets import _facet_source_dcid, binding_admits_value
-from search.engine.region.refs import provenance_labels
-from search.engine.retrieval.elected_dataset import NO_DATASETS, ElectedDatasets, published
-from search.engine.unit import refs as unit_refs
-from search.models import (
-    FacetAxis,
+from dfo_apis.search.models.terms.identity import (
     IdentityBindingSet,
     IdentityBindingValue,
     IdentityFacetBinding,
@@ -49,7 +36,23 @@ from search.models import (
     IdentityFacetValueRequest,
     IdentityUnitRequest,
 )
-from search.observations import facet_value_label
+from dfo_apis.search.models.terms.vocab import (
+    FacetAxis,
+)
+from dfo_apis.search.render.observations import facet_value_label
+from dfo_apis.search.retrieval.clients.graph import EngineGraphClient
+from dfo_apis.search.retrieval.clients.sdmx import RoleFacetIndex
+from dfo_apis.search.retrieval.plans.elected_dataset import NO_DATASETS, ElectedDatasets, published
+from dfo_apis.search.retrieval.units import unit_refs as unit_refs
+from dfo_apis.search.runtime.config import settings
+from dfo_apis.search.runtime.errors import EngineInputError
+from dfo_data_tools.datacommons.graph.wire.facets import Facet
+from dfo_data_tools.materialise.facets.candidates import nominal_currency, read_as_datasets
+from dfo_data_tools.platform.wire.named import named_capped
+from dfo_data_tools.platform.wire.problem import Alternative
+from search.engine.region.facet_probe import NO_PINS, FacetPins, facet_pins
+from search.engine.region.facets import _facet_source_dcid, binding_admits_value
+from search.engine.region.refs import provenance_labels
 
 RELEVANT_FACET_AXES = ("provenance", "measurementMethod", "unit")
 """facet_refusal judges every FacetAxis member in ResubmitIdentityPayload.identity.facets.
@@ -110,7 +113,7 @@ def _unit_request_admits(
 
 def _national_currency_admits(facet: Facet) -> bool:
     """Whether `facet` can serve a national-currency unit binding: its unit represents nominal
-    amounts in a currency (`materialise.facets.nominal_currency`), the only units the
+    amounts in a currency (`dfo_data_tools.materialise.facets.candidates.nominal_currency`), the only units the
     answer's per-place rule serves (`facets.currency_native_matches`), so a constant-price
     unit is excluded. A caller that knows each facet's place narrows it to that place's
     currency first (`option_coverage._observed_facets`, `options.surface._in_national_currency`),
@@ -339,7 +342,7 @@ def _request_satisfied(
     facet honouring `request` (`_unit_request_admits`). With `elected_units` the judged svs
     are those the unit decision serves (`convertibility.decide_spec_unit`), and the request
     is unsatisfied when it serves none: a request-form unit elects one group and leaves
-    other members unserved, as the mint does (`group_facets._group_pool` narrows
+    other members unserved, as the mint does (`group_facets.group_pool` narrows
     to the requested currency after the most-holders filter). Without `elected_units` every
     sv is judged. A bound ref or set refuses on any populated sv lacking it
     (`_member_present`), the mint's `group_facets._check_bound_axes`."""

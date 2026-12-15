@@ -5,14 +5,66 @@ from __future__ import annotations
 import functools
 from typing import cast
 
-from code_index.shared import get_index, get_measure_index
-from materialise.errors import (
-    DefaultFacetUndefinedError,
-    FacetBindingUnsupportedError,
-    FacetNotAvailableError,
+from dfo_apis.search.families.series.member_facts import ArcsMemberFacts
+from dfo_apis.search.families.shape import is_role_bearing
+from dfo_apis.search.families.values.measure_election import (
+    entity_role_keys,
+    served_open_axes,
+    shape_query,
+    slot_expansions,
 )
-from materialise.facets import role_bearing_facet_candidates_of
-from materialise.recipes import (
+from dfo_apis.search.families.values.measure_families import (
+    observed_measure_family,
+)
+from dfo_apis.search.families.values.walked_members import (
+    apply_declaration_version,
+    apply_slot_expansions,
+)
+from dfo_apis.search.models.parts.envelope import (
+    Warning,
+)
+from dfo_apis.search.models.parts.warning_codes import (
+    NO_MEMBER_ASSERTS_BOUND_PROPERTIES,
+    NO_MEMBER_HAS_DATA_AT_PLACE,
+)
+from dfo_apis.search.models.spec.spec import (
+    Spec,
+)
+from dfo_apis.search.models.spec.spec_id import bound_facet_axes
+from dfo_apis.search.models.spec.trace import (
+    ResolvedQualifier,
+)
+from dfo_apis.search.models.terms.grammar import (
+    TimeWindow,
+)
+from dfo_apis.search.models.terms.identity import (
+    IdentityFacetValueNationalCurrency,
+    IdentityFacetValueRequest,
+    IdentityUnitRequest,
+)
+from dfo_apis.search.models.terms.vocab import (
+    EntityRoleKey,
+    NoDataGate,
+    NoDataReason,
+)
+from dfo_apis.search.retrieval.materialise.results import Materialised
+from dfo_apis.search.retrieval.plans.elected_dataset import elected_datasets, published
+from dfo_apis.search.retrieval.plans.read_plan import plan_probes, serves_nothing
+from dfo_apis.search.retrieval.units.conversion import (
+    ConversionPeriod,
+    counted_conversion,
+    pins_facets,
+    with_unit_conversion,
+)
+from dfo_apis.search.retrieval.units.conversion_catalogue import current_conversion_catalogue
+from dfo_apis.search.retrieval.units.departures import window_gap_fact
+from dfo_apis.search.retrieval.units.unit_refs import unit_currency, unit_prices
+from dfo_apis.search.runtime.errors import EngineInfraError, EngineInputError
+from dfo_data_tools.datacommons.graph.wire.facets import Facet
+from dfo_data_tools.indexes.binding.catalogue import unit_lifted_reads
+from dfo_data_tools.indexes.code_index.model.shared import get_index, get_measure_index
+from dfo_data_tools.materialise.facets.candidates import role_bearing_facet_candidates_of
+from dfo_data_tools.materialise.rates.recipes import (
     NonCurrencyUnitError,
     RateCoverageGapError,
     RecipeNotDeclaredError,
@@ -20,16 +72,13 @@ from materialise.recipes import (
     RoleAxisNotDeclaredError,
     cause_from_recipe_error,
 )
-from origin_catalogue import unit_lifted_reads
-from search.engine.clients.graph import Facet
-from search.engine.departures import window_gap_fact
-from search.engine.envelope import now_ms
-from search.engine.errors import EngineInfraError, EngineInputError
-from search.engine.region.arcs import inapplicable_slots_from_arcs, unresolved_slots_from_arcs
-from search.engine.region.codes import (
-    NO_MEMBER_ASSERTS_BOUND_PROPERTIES,
-    NO_MEMBER_HAS_DATA_AT_PLACE,
+from dfo_data_tools.materialise.vocabulary.errors import (
+    DefaultFacetUndefinedError,
+    FacetBindingUnsupportedError,
+    FacetNotAvailableError,
 )
+from search.engine.envelope import now_ms
+from search.engine.region.arcs import inapplicable_slots_from_arcs, unresolved_slots_from_arcs
 from search.engine.region.convertibility import (
     BoundFacetCombinationsCeilingExceededError,
     UnitCoverageRefusal,
@@ -96,46 +145,11 @@ from search.engine.region.scope import (
 )
 from search.engine.region.state import _elected_stat_vars
 from search.engine.region.whole_totals import whole_total_warnings
-from search.engine.retrieval.bound_values import (
-    apply_declaration_version,
-    apply_slot_expansions,
-    entity_role_keys,
-    observed_measure_family,
-    served_open_axes,
-    shape_query,
-    slot_expansions,
-)
-from search.engine.retrieval.elected_dataset import elected_datasets, published
-from search.engine.retrieval.member_facts import ArcsMemberFacts
-from search.engine.retrieval.read_plan import plan_probes, serves_nothing
-from search.engine.retrieval.retrieve import Materialised
-from search.engine.shape import is_role_bearing
 from search.engine.spec_build import (
     bind_when_slot,
     build_shape_model,
     build_spec,
     build_stat_vars,
-)
-from search.engine.spec_id import bound_facet_axes
-from search.engine.unit.conversion import (
-    ConversionPeriod,
-    counted_conversion,
-    pins_facets,
-    with_unit_conversion,
-)
-from search.engine.unit.conversion_catalogue import current_conversion_catalogue
-from search.engine.unit.refs import unit_currency, unit_prices
-from search.models import (
-    EntityRoleKey,
-    IdentityFacetValueNationalCurrency,
-    IdentityFacetValueRequest,
-    IdentityUnitRequest,
-    NoDataGate,
-    NoDataReason,
-    ResolvedQualifier,
-    Spec,
-    TimeWindow,
-    Warning,
 )
 
 
@@ -789,7 +803,7 @@ def _raise_facet_refusal(state: _PromoteState, mat_result: Materialised) -> None
     no-data gate. Role-bearing method and unit pins use globally admitted candidates in the
     requested window. Provenance uses their lifetime candidates. The subject path reads
     entity-keyed facets unwindowed, with the unit filter lifted
-    (`origin_catalogue.unit_lifted_reads`), so a refusal identifies the units present there.
+    (`dfo_data_tools.indexes.binding.catalogue.unit_lifted_reads`), so a refusal identifies the units present there.
     """
     with unit_lifted_reads():
         _raise_unheld_facet_refusal(state, mat_result)

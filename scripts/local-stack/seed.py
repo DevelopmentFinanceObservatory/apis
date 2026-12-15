@@ -22,7 +22,7 @@ from pathlib import Path
 import httpx
 from upstream import Reading, load_fixture
 
-from spec_registry.identity import recompute_identity
+from dfo_apis.stores.specs.identity import recompute_identity
 
 MINT_TIMEOUT_SECONDS = 120
 

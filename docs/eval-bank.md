@@ -1,0 +1,119 @@
+# Replay the Search eval offline
+
+The recorder runs the eligible corpus against the in-process Search app. It
+requires the engine and eval extras. Use a fresh process for each command.
+Keep staged files, model replies and answers in private storage outside the
+checkout. Use the dev graph and corpus. Never put a production clone in a bank.
+
+## Record
+
+Use the eval reader's credentials and the same environment as
+`.github/workflows/eval-gate.yml`. Set `GRAPH_RELEASE_URI`,
+`ORIGIN_CATALOGUE_URI`, `GEMINI_API_KEY`, `SEARCH_GRAPH_BASE` and
+`SEARCH_GRAPH_TOKEN`. Recording spends model credits and reads the graph.
+
+```sh
+export DATASETS_GRAPH_BASE_URL="${SEARCH_GRAPH_BASE}/core/api"
+export DATASETS_SDMX_BASE_URL="$DATASETS_GRAPH_BASE_URL"
+export DATASETS_GRAPH_TOKEN="$SEARCH_GRAPH_TOKEN"
+bank="$(mktemp -d)"
+.venv/bin/python scripts/stage_eval_data.py --head . --base . --dest "$bank"
+.venv/bin/python -m search.eval.bank_cli record "$bank"
+```
+
+Staging rebuilds the DFO layer. Keep `graph-release-head/`,
+`origin-catalogue/`, `manifest.json` and `reads.json.gz` together. The manifest
+pins each staged file, the compressed reads, the UTC day, model stages and
+expected answers. Recording builds the skills index and stores it with the Graph replies.
+Replay loads the index directly because the builder can batch different
+subjects together across hash seeds. Both modes rebuild rate tables from
+the same SDMX replies and compare their admitted versions. It also reads materialisation inputs through
+those transports. The recorder keeps the first result for each distinct
+request, including separate model seeds. Concurrent copies of one read share
+one fetch. The recorder allows three requests in flight by default. Use
+`--concurrency` with a value from 1 to 8 to set a different maximum. Each
+completed request reports its identifier, HTTP status and progress on stderr.
+Recording and replay disable the response cache, extraction store and model
+memo. Both modes also bypass caches for individual Graph results, settled
+variable scopes, entity lookups and SDMX facets. Otherwise, an earlier
+case can remove items from a later request and change its batch boundaries.
+
+If recording stops before it writes the bank, repeat the same command in
+the same directory. The private `.recording` checkpoints reuse successful
+inputs under the same date, stages, graph root, staged files and case bodies.
+The app recomputes every answer. A different input needs a fresh directory.
+
+## Pilot
+
+To check a smaller set first, stage a separate directory and replace the
+record command with the following pair. Repeat `--case-id` for more cases.
+An unknown, duplicate or ineligible identifier fails the pilot.
+
+```sh
+.venv/bin/python -m search.eval.bank_cli record "$bank" --case-id std-02 --concurrency 1
+.venv/bin/python -m search.eval.bank_cli replay "$bank" --pilot
+```
+
+Pilot replay reads the selected identifiers from the manifest. The full gate
+refuses pilot banks and checks every eligible identifier and request against
+the recording.
+
+## Replay
+
+In a credential-free checkout with the same dependencies, set `bank` to the
+directory containing those four entries. Run the command twice with different
+hash seeds to check for ordering differences. Replay gets the graph address
+and concurrency from the manifest. It does not need cloud credentials or graph
+environment variables. Override `--concurrency` to test a different limit.
+
+```sh
+PYTHONHASHSEED=0 .venv/bin/python -m search.eval.bank_cli replay "$bank"
+PYTHONHASHSEED=987654 .venv/bin/python -m search.eval.bank_cli replay "$bank"
+```
+
+Recording and replay wait for each second model sample once its first
+sample has supplied the judge. They also wait for a speculative extraction
+before discarding it when the exclusion read rewrites the question. This
+keeps both seeds and the discarded call's usage in the bank. Normal live
+requests retain their cancellation behaviour.
+
+The runner uses a ten-minute watchdog per request. Auxiliary waits exceed the
+watchdog so a slow machine fails the run instead of changing an answer.
+This includes waiting for the selected availability lists and checking their
+places in Graph. The interactive time limits can otherwise drop a late list
+and change the boundaries of the recorded Graph batches. The probe count
+and individual transport limits still apply.
+Each batch counts probes independently, even if another case is reading the same
+variable. The runner skips background warming beyond the cap. A timeout on
+a selected listing or an incomplete node check fails the bank. A list over
+the value or byte cap still takes the usual countries fallback.
+Replay compares the HTTP status, degraded flag and buffered answer, excluding
+`trace_id` and `timing_ms`. A missing input fails even when Search recovers.
+A changed case set or stage also requires a fresh recording.
+
+The usual CI suite checks `baselines/eval-stages.json` against the system
+prompts and response schemas. Review a changed model contract and record a new
+bank before copying its `stages` object into that file. Keep the previous bank
+for rollback.
+
+## Pull requests
+
+CI runs the full comparison in the first test shard once the repository
+has both `SEARCH_BANK_URL` and `SEARCH_BANK_SHA256` configured. The first
+must be an HTTPS URL readable without credentials by all PR authors. The
+second must be the SHA-256 digest of a reviewed tar.gz archive containing
+only the four entries listed above at its root. Keep the resolver cache,
+checkpoints and logs out. Never put a signed URL in these settings.
+
+The digest enables the check. While configured, CI ignores earlier
+passing trees because the bank can change independently of Git.
+Once set, a failed download, checksum
+mismatch, pilot manifest, missing read or changed answer fails the shard.
+Keep the digest unset until distribution is approved. The prompt and
+schema checks run even without a distributed bank.
+
+A read that times out or returns a server error gets two further attempts
+after one and three seconds. Only the successful response enters the bank.
+Authentication failures and rate limits stop recording immediately. To
+allow a slow Gemini response, set `SEARCH_LLM_TIMEOUT_S=240` for the
+recording process. Replay reads the recorded responses locally.

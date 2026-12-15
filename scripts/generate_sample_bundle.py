@@ -19,7 +19,7 @@ import sys
 from datetime import UTC, datetime
 from pathlib import Path
 
-from materialise.bundle import (
+from dfo_data_tools.materialise.download.bundle import (
     ArtifactEntry,
     BundleContext,
     BundleLinks,
@@ -32,7 +32,7 @@ from materialise.bundle import (
     SourceProvenance,
     assemble_bundle,
 )
-from materialise.bundle_naming import heading, sources_slug
+from dfo_data_tools.materialise.download.bundle_naming import heading, sources_slug
 
 _SPEC_ID = "spec_00000000000000000000000000000001"
 _CONTENT_VERSION = "cv_1a2b3c4d5e6f708192a3b4c5d6e7f809"

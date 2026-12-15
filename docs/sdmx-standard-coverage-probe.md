@@ -8,7 +8,7 @@ instead of one batched call across every entity.
 Run against the dev Cloud Run deployment
 (`https://dfo-dev-dc-datacommons-service-zms5lj4zhq-nn.a.run.app/core/api`,
 build `gitHash=79627f8`, `EnableSDMXDataApi=true` per `GET /version`), via
-`dc_sdmx.SdmxClient.data()`/`stream_data()` directly against the live mixer
+`dfo_data_tools.datacommons.sdmx.client.SdmxClient.data()`/`stream_data()` directly against the live mixer
 (sequential requests, no mocked transport). Build vintages on this endpoint
 move. A coverage/latency check like this one should be re-run before being
 trusted against a different build.
@@ -29,7 +29,7 @@ no facet restriction:
 | `Count_Person_NotEnrolledInSchool`         | `country/USA` | 200  | 17   | yes                   |
 
 Every pair returns real, non-empty data with a well-formed `facet_id` on every
-row (not a sample), confirming `materialise`'s facet-dispatch logic has
+row (not a sample), confirming `dfo_data_tools.materialise`'s facet-dispatch logic has
 what it needs from a raw SDMX-CSV response. The row counts match, exactly or
 closely, the per-entity observation counts read from the graph
 (`Count_Person`/`country/IND`: 181 observations in

@@ -114,6 +114,7 @@
       operations: []
 
 # The refusal carries no flagged match, so the case cannot assert the elected imputed table.
+
 - id: dataset-germany-oda-kenya
   query: Germany's ODA to Kenya
   why: ODA from a donor to a recipient reads DAC2a in net disbursements, the OECD's convention for a recipient's total over every sector.
@@ -204,6 +205,7 @@
       operations: []
 
 # include_families asserts inclusion only; the exact count of two candidates is unasserted.
+
 - id: dataset-imputed-student-costs-kenya
   query: imputed student costs from Germany to Kenya
   why: '"Imputed student costs" is a CRS cooperation modality, and a modality part counts gross CRS disbursements by the OECD''s convention, so no table is named.'
@@ -262,6 +264,7 @@
       operations: []
 
 # raw_text cannot require query_qualifier_dropped, so a definite answer that drops the phrase passes.
+
 - id: dataset-education-aid-kenya-excluding-multilateral-donors
   query: education aid to Kenya excluding multilateral donors
   why: The phrase excludes providers, not a table, so the CRS serves education aid to Kenya and notes the exclusion it did not apply.
@@ -318,6 +321,9 @@
   door: parsed
   parsed: [{variable_text: debt service, entities: [{text: Ghana}], sources: [{text: IDS}]}]
   why: IDS is the named source, so the debt service series comes from IDS and the answer pins the IDS provenance.
+  tier: core
+  # Known failure: search answers IDS flows to Ghana with the flow type unbound, not debt service.
+  known_failure: {issue: 862, checks: [measure]}
   tags: {theme: debt, entity: country, direction: destination_only, door: parsed, dataset: named}
   expect:
     definite:

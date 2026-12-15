@@ -14,10 +14,10 @@ from collections.abc import Mapping
 from dataclasses import dataclass, field
 from typing import TYPE_CHECKING, Literal, Self
 
-from dfo_platform import RoleAxis
+from dfo_data_tools.platform.vocabulary.roles import RoleAxis
 
 if TYPE_CHECKING:
-    from entity_resolution.types import Entity, Kind
+    from dfo_data_tools.indexes.entity_resolution.types import Entity, Kind
 
 # What the request's text named: one place, a continent or UN subregion, or a resolver group.
 PlaceSetKind = Literal["place", "region", "group"]
@@ -80,7 +80,7 @@ class PlaceSet:
     # the code index declares it (`CodeIndex.totals_by_group`). `None` when the set has
     # no published total. A flow role can bind it in place of the members (`place_roles.set_choices`).
     total: str | None = None
-    # A group's id in the membership registry (`entity_resolution.Group.dcid`), such as
+    # A group's id in the membership registry (`dfo_data_tools.indexes.entity_resolution.types.Group.dcid`), such as
     # `groups/OECD.DAC.Region.Asia`. `None` for a place and a region.
     group_id: str | None = None
     # The OECD's reading of a graph region a DAC dataset counts with other members
@@ -98,7 +98,7 @@ class PlaceSet:
     # its reading. `None` for a set read alike wherever it is placed.
     end: RoleAxis | None = None
     # Whether the set is a party read with its `parentEntity` descendants on the origin axis
-    # (`code_index.query.CodeIndex.party_closure`): `members` are the parties the shape's
+    # (`dfo_data_tools.indexes.code_index.model.query.CodeIndex.party_closure`): `members` are the parties the shape's
     # datasets publish there, the node among them where they publish it, and the set binds
     # them all as one reading (`place_roles.set_choices`), never its node alone.
     party_closure: bool = False

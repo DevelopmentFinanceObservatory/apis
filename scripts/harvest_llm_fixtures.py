@@ -76,7 +76,7 @@ _ENGINE_ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(_ENGINE_ROOT / "src"))
 sys.path.insert(0, str(_ENGINE_ROOT))
 if __name__ == "__main__":
-    # `tests.fixtures` loads `search.engine.config`, which requires SEARCH_GRAPH_BASE at import. The
+    # `tests.fixtures` loads `dfo_apis.search.runtime.config`, which requires SEARCH_GRAPH_BASE at import. The
     # harvest reads no live graph, so an unroutable placeholder keeps a bare environment importable.
     # Only the CLI sets it: a pytest process importing this module would otherwise leave it set and
     # enable the live tests that gate on SEARCH_GRAPH_BASE at their own import.
@@ -93,7 +93,7 @@ from tests.fixtures import HARVEST_MISS_PATH_ENV, MissingFixtureError  # noqa: E
 from tests.fixtures.keys import schema_fingerprint  # noqa: E402
 
 if TYPE_CHECKING:
-    from search.engine.clients.llm import SupportsLLM
+    from dfo_apis.search.runtime.clients.llm_clients import SupportsLLM
 
 _FIXTURES_DIR = _ENGINE_ROOT / "tests" / "fixtures"
 _BANK_PATH = _FIXTURES_DIR / "llm_responses.json"
@@ -225,23 +225,23 @@ def _schema_and_stage(
     Unknown names raise `HarvestError`.
     """
     if schema_name == "Extraction":
-        from search.engine.extract import Extraction
+        from dfo_apis.search.reading.model_reads.extract import Extraction
 
         return Extraction, "extract"
     if schema_name == "_UniversalBindOutput":
-        from search.engine.bind import _UniversalBindOutput
+        from dfo_apis.search.binding.bind import _UniversalBindOutput
 
         return _UniversalBindOutput, "bind"
     if schema_name == "QuantityOutput":
-        from search.engine.quantity_read import QuantityOutput
+        from dfo_apis.search.reading.model_reads.quantity_read import QuantityOutput
 
         return QuantityOutput, "quantity"
     if schema_name == "StatedWordsOutput":
-        from search.engine.stated_words_read import StatedWordsOutput
+        from dfo_apis.search.binding.stated_words_read import StatedWordsOutput
 
         return StatedWordsOutput, "stated_words"
     if schema_name == "ExclusionRead":
-        from search.engine.exclusion_read import ExclusionRead
+        from dfo_apis.search.reading.model_reads.exclusion_read import ExclusionRead
 
         return ExclusionRead, "exclusion_read"
     raise HarvestError(
@@ -291,7 +291,7 @@ async def harvest(
     calls succeed, leaving the prior bank intact on failure. New keys on `max_passes` raise
     `HarvestError` before those keys are sent to the LLM.
     """
-    from search.engine.clients.llm import for_stage
+    from dfo_apis.search.runtime.clients.llm import for_stage
 
     bank = dict(existing)
     added_per_pass: list[int] = []
@@ -359,17 +359,17 @@ def _direction_corpus_collect(*, harvest_path: Path) -> None:
     """Run extraction over direction queries and append every requested key to the shared file.
 
     Extraction reads no live graph, so this collector runs in-process, under the release the
-    suite serves (`tests.graph_release.support.build_session_release`), published to a
+    suite serves (`tests.data_tools.release.support.build_session_release`), published to a
     temporary directory and bound as a request binds its own. A fresh `FakeLLM` per query
     reloads fixtures written earlier in the same pass. The key hashes the query and the
     system prompt template, with its year left as `[[YEAR]]`, so the collector needs no
     pinned date.
     """
-    from graph_release.context import bound_served_release
-    from graph_release.service import ReleaseService
-    from search.engine.extract import extract as _extract
+    from dfo_apis.search.reading.model_reads.extract import extract as _extract
+    from dfo_data_tools.indexes.binding.release import bound_served_release
+    from dfo_data_tools.release.serving.service import ReleaseService
+    from tests.data_tools.release.support import build_session_release
     from tests.fixtures import FakeLLM
-    from tests.graph_release.support import build_session_release
 
     old_env = os.environ.get(HARVEST_MISS_PATH_ENV)
     os.environ[HARVEST_MISS_PATH_ENV] = str(harvest_path)
@@ -512,7 +512,7 @@ _SERIAL_RECORDING_ENV_VARS = (
     "SEARCH_RECORD_SCENARIOS",
     "SEARCH_RECORD_BASELINE_DEPTH",
 )
-"""Recording modes in `tests/engine` that fail a test run under xdist; set to 1, the collector
+"""Recording modes in `tests/apis/search` that fail a test run under xdist; set to 1, the collector
 runs serially."""
 
 
@@ -790,7 +790,7 @@ def _report(
 def main() -> None:
     import argparse
 
-    from search.engine.clients.llm import LLM
+    from dfo_apis.search.runtime.clients.llm import LLM
 
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument(

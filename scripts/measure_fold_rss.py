@@ -21,7 +21,7 @@ the decoded codes tell every StatVar apart (`groupby.refuse_stat_var_collision`)
 most 4,000 when groups hold fewer than 4,000 rows, else one group's rows.
 
 Each frame's fold sums its groups plainly unless `--variant` names a frame whose fold takes
-another of its rules (`materialise.groupby_codes.collapse_codes`, the fold a render runs):
+another of its rules (`dfo_data_tools.materialise.output.groupby_codes.collapse_codes`, the fold a render runs):
 
 - `facet`: the frame's first row has a twin in its group whose `measurementMethod` is
   `Estimated`, so the group's facet differs and the fold sums it to an estimated total. The
@@ -94,12 +94,11 @@ import pyarrow.parquet as pq
 from dfo_frame_grammar import Frame
 from dfo_frame_grammar.arrow import build_frame_from_arrow
 
-from artifact_store import ArtifactStore, StoredArtifact, Tier
-from code_index import CodeIndex, CodeRow, CodeSystemDeclaration, IndexStamp
-from code_index.types import StatVarRow
-from dataset_store.snapshot import StoredArtifactLocation
-from datasets_api import pricing, render
-from datasets_api.config import (
+from dfo_apis.datasets.admission import pricing
+from dfo_apis.datasets.admission.ledger import ByteLedger, CallerClass, rss_bytes
+from dfo_apis.datasets.frames.move_facts import facts_stamp
+from dfo_apis.datasets.render import render_and_store
+from dfo_apis.datasets.runtime.config import (
     ARROW_FOLD_BYTES_PER_GROUP,
     ARROW_FOLD_BYTES_PER_ROW,
     DEFAULT_BUDGET_BYTES,
@@ -108,17 +107,28 @@ from datasets_api.config import (
     STORED_RENDER_BASE_BYTES,
     STORED_RENDER_BYTES_PER_ROW,
 )
-from datasets_api.ledger import ByteLedger, CallerClass, rss_bytes
-from datasets_api.mint_models import GroupbyOptions, MintOptions
-from datasets_api.move_facts import facts_stamp
-from datasets_api.store_errors import read_stored_frame
-from dfo_platform.config import PublicSiteSettings
-from graph_generation import GenerationStamp
-from graph_release.context import bind_release
-from graph_release.service import Release
-from materialise.enrichment import EnrichmentLookup, GraphReader
-from materialise.formats import CANONICAL_FRAME_MEDIA_TYPE, write_canonical_frame
-from materialise.reshape import RollupNotSummableError
+from dfo_apis.datasets.wire.models.mint import GroupbyOptions, MintOptions
+from dfo_apis.datasets.wire.refusals.store_errors import read_stored_frame
+from dfo_apis.stores.artifacts.store import ArtifactStore, StoredArtifact, Tier
+from dfo_apis.stores.dataset_records.snapshot import StoredArtifactLocation
+from dfo_data_tools.indexes.binding.release import bind_release
+from dfo_data_tools.indexes.code_index.model.query import CodeIndex
+from dfo_data_tools.indexes.code_index.model.types import (
+    CodeRow,
+    CodeSystemDeclaration,
+    IndexStamp,
+    StatVarRow,
+)
+from dfo_data_tools.materialise.output.formats import (
+    CANONICAL_FRAME_MEDIA_TYPE,
+    write_canonical_frame,
+)
+from dfo_data_tools.materialise.output.reshape import RollupNotSummableError
+from dfo_data_tools.materialise.reads.enrichment import EnrichmentLookup
+from dfo_data_tools.materialise.reads.graph import GraphReader
+from dfo_data_tools.platform.generation.stamp import GenerationStamp
+from dfo_data_tools.platform.runtime.config import PublicSiteSettings
+from dfo_data_tools.release.serving.service import Release
 
 _STAT_VARS = 200
 # The most StatVars a frame of `--groups` holds while its groups hold fewer rows.
@@ -465,7 +475,7 @@ _RELEASE_ID = "measure-fold-rss"
 def _render(
     frame: Frame, *, shape: FrameShape, code_index: CodeIndex, store: _DroppingStore
 ) -> None:
-    render.render_and_store(
+    render_and_store.render_and_store(
         frame_chunks=lambda: iter((frame,)),
         frame_rows=frame.table.num_rows,
         options=MintOptions(

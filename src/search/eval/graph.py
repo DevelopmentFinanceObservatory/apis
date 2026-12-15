@@ -6,7 +6,7 @@ calling checks record those failures as ``infra_error`` results.
 
 from typing import Protocol
 
-from dc_graph import Facet
+from dfo_data_tools.datacommons.graph.wire.facets import Facet
 
 
 class GraphClient(Protocol):

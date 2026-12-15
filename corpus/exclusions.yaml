@@ -1,7 +1,7 @@
 # Exclusions: a stretch of the query that asks to leave something out is read beside extraction
 # and blanked from every reader of the query's words. Search does not compute it: the answer is
 # the wider question, disclosed. Each case asserts disposition, measure and entities. The
-# departure a case carries is model-dependent, so tests/engine/test_exclusion_read.py pins it.
+# departure a case carries is model-dependent, so tests/apis/search/reading/model_reads/test_exclusion_read.py pins it.
 
 - id: exclusion-oda-kenya-humanitarian
   query: "ODA to Kenya excluding humanitarian aid in 2022"

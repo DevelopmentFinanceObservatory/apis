@@ -42,22 +42,28 @@ from pydantic import (
 )
 from yaml.constructor import ConstructorError
 
-from search.models import (
+from dfo_apis.search.models.doors.request import (
+    ParsedPart,
+)
+from dfo_apis.search.models.terms.grammar import (
+    Slot,
+)
+from dfo_apis.search.models.terms.identity import (
+    IdentityCurrency,
+    IdentityFacetBinding,
+    IdentityShapeSchema,
+)
+from dfo_apis.search.models.terms.vocab import (
     AssumptionKind,
     DataCommonsId,
     DeclinedReason,
     EntityRoleKey,
     EntryPath,
-    IdentityCurrency,
-    IdentityFacetBinding,
-    IdentityShapeSchema,
     NoDataCategory,
     NoDataGate,
     NoDataReason,
     OperationAxis,
     OperationVerb,
-    ParsedPart,
-    Slot,
 )
 
 DEFAULT_CORPUS_DIR = Path(__file__).resolve().parents[3] / "corpus"

@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Trim a sentence panel run into the golden `tests/render/test_sentence_golden.py` reads.
+"""Trim a sentence panel run into the golden `tests/apis/search/render/test_sentence_golden.py` reads.
 
 The sentence panel run in process (`scripts/sentence_panel/run.py --in-process`) writes one
 `raw-<slice>.jsonl` per slice, each line a query, the full `/api/search/resolve` response and
@@ -19,7 +19,7 @@ options, open-axis and role-axis facts, measure label, the trace's sources and s
 with its recorded sentence. The slot filters carry each slot's key, binding kind, values and
 provenance, so a replay reads every declared default the answer stated. Beside `resolved`
 each Spec stores `sentence_facts`, what the renderer reads that the wire does not carry: the
-facts of its served members (`search.models.SentenceFacts`),
+facts of its served members (`dfo_apis.search.models.terms.statvar.SentenceFacts`),
 which the in-process panel run records from each answer, and, for a Spec whose measure label
 names code pairs, those pairs (`measure_label_named_values`), which the script derives from
 the Spec's `measure_axis_values` and the measure index of the release `GRAPH_RELEASE_URI` names,
@@ -78,23 +78,31 @@ from typing import Any
 
 from pydantic import TypeAdapter
 
-from code_index.shared import get_measure_index
-from code_index.types import label_for_pairs
-from graph_release.context import bound_served_release
-from search.models import (
-    Assumption,
+from dfo_apis.search.models.doors.response import (
     CandidatesPart,
     DefinitePart,
-    SentenceFacts,
-    SentenceToken,
+    Part,
+)
+from dfo_apis.search.models.parts.assumption import (
+    Assumption,
+)
+from dfo_apis.search.models.spec.spec import (
     Spec,
 )
-from search.models.response import Part
-from search.render.assumptions import assumptions_for, common_assumptions
-from search.render.candidates import candidate_differences, candidates_sentence_plan
-from search.render.envelope import compose_envelope_sentence
-from search.render.heading import declared_axis_names, sibling_how_properties
-from search.render.plan import render_sentence_plan, sentence_from_plan
+from dfo_apis.search.models.terms.grammar import (
+    SentenceToken,
+)
+from dfo_apis.search.models.terms.statvar import (
+    SentenceFacts,
+)
+from dfo_apis.search.render.heading import declared_axis_names, sibling_how_properties
+from dfo_apis.search.render.parts.assumptions import assumptions_for, common_assumptions
+from dfo_apis.search.render.parts.candidates import candidate_differences, candidates_sentence_plan
+from dfo_apis.search.render.parts.envelope import compose_envelope_sentence
+from dfo_apis.search.render.plan import render_sentence_plan, sentence_from_plan
+from dfo_data_tools.indexes.binding.release import bound_served_release
+from dfo_data_tools.indexes.code_index.model.shared import get_measure_index
+from dfo_data_tools.indexes.code_index.model.types import label_for_pairs
 
 REPO = Path(__file__).resolve().parent.parent
 DEFAULT_OUT = REPO / "tests" / "fixtures" / "sentence_panel"
@@ -390,13 +398,13 @@ def rerender_line(line: dict[str, Any]) -> dict[str, Any]:
 
 @contextmanager
 def _bound_golden_release() -> Iterator[None]:
-    """Bind the release the golden test reads (`tests.graph_release.support.build_session_release`),
+    """Bind the release the golden test reads (`tests.data_tools.release.support.build_session_release`),
     whose code index is the recorded index document, published to a temporary directory. The renderer
     reads the code index."""
     # The test support and the release reader are heavy, and only a re-render needs them.
     sys.path.insert(0, str(REPO))
-    from graph_release.service import ReleaseService
-    from tests.graph_release.support import build_session_release
+    from dfo_data_tools.release.serving.service import ReleaseService
+    from tests.data_tools.release.support import build_session_release
 
     with tempfile.TemporaryDirectory(prefix="sentence-golden-") as tmp:
         root = (Path(tmp) / "releases").as_uri()
@@ -447,7 +455,7 @@ def main(argv: list[str] | None = None) -> int:
     if not raws:
         print(f"no raw-*.jsonl files in {args.run}", file=sys.stderr)
         return 1
-    from graph_release.service import get_release_service
+    from dfo_data_tools.release.serving.service import get_release_service
 
     args.out.mkdir(parents=True, exist_ok=True)
     total = 0

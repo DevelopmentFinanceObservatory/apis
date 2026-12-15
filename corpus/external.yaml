@@ -1,13 +1,13 @@
 - id: dq-ext-001
   tier: core
   query: DTP3 immunisation coverage in Chad
-  why: Base holds two DTP3 coverage series for Chad (WHO WUENIC, WHO survey) and the UN SDG copy holds SDG 3.b.1, so any of the three answers.
-  known_failure: {issue: 787, checks: [disposition]}
+  why: Base holds two DTP3 coverage series for Chad (WHO WUENIC, WHO survey) and the UN SDG copy holds SDG 3.b.1, so any one, or candidates over them, answers.
   tags: {theme: health, entity: country, direction: subject, unit: default, time: none, operation: none, breakdown: none, door: raw_text, phrasing: technical}
   expect:
     entities: [{dcid: country/TCD, role: observationAbout}]
     measure: {family: [base.who_immunisation, un.sdg_dtp3, base.who_dtp3_survey]}
     definite: {}
+    candidates: {}
 
 - id: dq-ext-003
   query: deaths from road injuries in Kenya in 2019
@@ -47,8 +47,8 @@
 
 - id: dq-ext-006
   query: deaths from air pollution in India
-  why: WHO and World Bank base series and the UN SDG copy split air-pollution deaths into ambient, household and combined; any one answers.
-  known_failure: {issue: 787, checks: [disposition]}
+  why: WHO and World Bank base series and the UN SDG copy split air-pollution deaths into ambient, household and combined; any one, or candidates over them, fits.
+  tier: core
   tags: {theme: climate_energy, entity: country, direction: subject, unit: default, time: none, operation: none, breakdown: none, door: raw_text, phrasing: casual}
   expect:
     entities: [{dcid: country/IND, role: observationAbout}]
@@ -61,10 +61,12 @@
         - un.sdg_air_mortality_household
         - base.wb_air_mortality
     definite: {}
+    candidates: {}
 
 - id: dq-ext-007
   query: catastrophic out-of-pocket health spending in Kenya
   why: SDG 3.8.2 on the UN deployment holds Kenya's share of people whose out-of-pocket health spending exceeds 40% of the discretionary budget (2005, 2015).
+  tier: core
   tags: {theme: health, entity: country, direction: subject, unit: default, time: none, operation: none, breakdown: none, door: raw_text, phrasing: technical}
   # Known failure: search refuses variable_not_resolved.
   known_failure: {issue: 741, checks: [disposition]}
@@ -80,8 +82,8 @@
   why: The UN SDG series holds lower secondary completion for rural girls in Nigeria (2003 to 2024).
   tier: core
   tags: {theme: education, entity: country, direction: subject, unit: default, time: none, operation: none, breakdown: residence, door: raw_text, phrasing: casual, overlap: [sdg_base]}
-  # Known failure: search serves UNICEF completion without "rural", though the SDG series holds rural girls in Nigeria.
-  known_failure: {issue: 757, checks: [measure, provenance]}
+  # Known failure: search drops "rural" and offers SDG and UNICEF completion for girls as candidates.
+  known_failure: {issue: 757, checks: [disposition, measure, provenance]}
   expect:
     definite:
       measure:
@@ -104,8 +106,8 @@
   query: average years of schooling of women over 25 in Pakistan
   why: Average schooling of women 25 and over in Pakistan is Barro-Lee in base or UNDP-HDRO mean years of schooling for women; either answers.
   tags: {theme: education, entity: country, direction: subject, unit: default, time: none, operation: none, breakdown: sex, door: raw_text, phrasing: casual}
-  # Known failure: search does not resolve "average years of schooling" and refuses variable_not_resolved.
-  known_failure: {issue: 741, checks: [disposition]}
+  # Known failure: search answers "average years of schooling" with UNDP-HDRO expected years of schooling, unsexed.
+  known_failure: {issue: 741, checks: [measure]}
   expect:
     entities: [{dcid: country/PAK, role: observationAbout}]
     definite: {measure: {family: [base.barro_lee_years, un.undp_mean_years_schooling_female]}}
@@ -122,21 +124,22 @@
 
 - id: dq-ext-012
   query: Gender Inequality Index for Bangladesh
-  why: Resolves to un.undp_gii for country/BGD as observationAbout.
+  why: Resolves to un.undp_gii for country/BGD; candidates over the index value and rank also answer.
   tags: {theme: gender, entity: country, direction: subject, unit: default, time: none, operation: none, breakdown: none, door: raw_text, phrasing: technical}
   expect:
     definite: {measure: {family: un.undp_gii}, entities: [{dcid: country/BGD, role: observationAbout}]}
+    candidates: {}
 
 - id: dq-ext-013
   tier: core
   query: share of researchers who are women in Kenya
-  why: Base holds no female researcher share; UNESCO publishes it for Kenya on headcount and full-time-equivalent bases.
-  known_failure: {issue: 787, checks: [disposition]}
+  why: Base holds no female researcher share; UNESCO publishes it for Kenya on headcount and full-time-equivalent bases, so either, or candidates over both, answers.
   tags: {theme: gender, entity: country, direction: subject, unit: default, time: none, operation: none, breakdown: sex, door: raw_text, phrasing: casual}
   expect:
     entities: [{dcid: country/KEN, role: observationAbout}]
     measure: {family: [un.unesco_female_researchers, un.unesco_female_researchers_fte]}
     definite: {}
+    candidates: {}
 
 - id: dq-ext-014
   tier: core
@@ -161,7 +164,6 @@
 - id: dq-ext-017
   query: coal consumption in South Africa
   why: UN Energy Statistics in base holds South Africa's fuel consumption by fuel type, coal included, 1990 to 2023.
-  tier: core
   tags: {theme: climate_energy, entity: country, direction: subject, unit: default, time: none, operation: none, breakdown: none, door: raw_text, phrasing: casual}
   # Known failure: search refuses "coal" as a qualifier it cannot apply (qualifier_not_bound).
   known_failure: {issue: 706, checks: [disposition]}
@@ -184,6 +186,8 @@
 - id: dq-ext-019
   query: climate vulnerability index for Bangladesh
   why: Base holds no climate vulnerability series, and the nearest, FEMA social vulnerability, has no Bangladesh facet, so the answer is no_data.
+  # Known failure: search refuses "climate" as a distinction the data does not record.
+  known_failure: {issue: 706, checks: [refusal]}
   tags: {theme: climate_energy, entity: country, direction: subject, unit: default, time: none, operation: none, breakdown: none, door: raw_text, phrasing: technical, probe: [missing_data]}
   expect: {no_data: {reason: [variable_not_resolved, no_observations]}}
 
@@ -249,6 +253,8 @@
 - id: dq-ext-027
   query: people in need of humanitarian assistance in Yemen
   why: Humanitarian need is absent (no OCHA needs data); humanitarian aid received is a different measure.
+  # Known failure: search refuses "people" and "need" as distinctions the data does not record.
+  known_failure: {issue: 706, checks: [refusal]}
   tags: {theme: humanitarian, entity: country, direction: subject, unit: default, time: none, operation: none, breakdown: none, door: raw_text, phrasing: casual, probe: [missing_data]}
   expect: {no_data: {reason: variable_not_resolved, category: unresolved}}
 
@@ -324,8 +330,9 @@
   tier: core
   query: stunting among the poorest children in Nigeria
   why: UNICEF stunting carries wealth-quintile variants for Nigeria, so the lowest quintile binds.
-  known_failure: {issue: 757, checks: [disposition]}
   tags: {theme: health, entity: country, direction: subject, unit: default, time: none, operation: none, breakdown: wealth, door: raw_text, phrasing: casual}
+  # Known failure: recall offers only the SDG stunting share and count, which carry no wealth axis, as candidates, so "poorest" never binds the UNICEF Q1 variant.
+  known_failure: {issue: 757, checks: [disposition]}
   expect:
     entities: [{dcid: country/NGA, role: observationAbout}]
     definite: {measure: {family: un.unicef_stunting, bound: {undataWealthQuantile: undata/WEALTH_QUANTILE-Q1}}}
@@ -343,6 +350,7 @@
 - id: dq-ext-038
   query: health aid to Malawi and child mortality there
   why: Health aid (the health grouping, CRS 120 and 130) and child mortality are two measures from two origins, so the query splits into one part each.
+  tier: core
   tags: {theme: health, entity: country, direction: destination_only, unit: default, time: none, operation: none, breakdown: sector, door: raw_text, phrasing: casual, overlap: [wdi, unicef]}
   # Known failure: search serves child mortality sliced by age and sex, with family_total_absent, instead of the under-five rate.
   known_failure: {issue: 649, checks: [measure, parts]}

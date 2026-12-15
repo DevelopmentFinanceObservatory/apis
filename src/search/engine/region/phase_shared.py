@@ -7,21 +7,65 @@ import dataclasses
 from collections.abc import Collection, Sequence
 from typing import TYPE_CHECKING
 
-from code_index.labels import PRICE_BASIS_AXIS
-from code_index.shared import get_index, get_measure_index
-from dfo_platform import Cause
-from materialise.errors import FacetBindingUnsupportedError, FacetNotAvailableError
-from materialise.recipes import (
+from dfo_apis.search.families.shape import identity_shape_for
+from dfo_apis.search.families.values.bound_values import (
+    on_ratio_class,
+    read_held_families,
+    shape_population_arcs,
+)
+from dfo_apis.search.families.values.measure_election import (
+    slot_expansions,
+)
+from dfo_apis.search.families.values.slot_drafts import SlotBindingDraft
+from dfo_apis.search.families.values.walked_members import (
+    apply_declaration_version,
+    apply_slot_expansions,
+    shape_ratio_twins,
+    spans_ratio_twins,
+)
+from dfo_apis.search.models.doors.response import (
+    Unsupported,
+)
+from dfo_apis.search.models.parts.envelope import (
+    Warning,
+)
+from dfo_apis.search.models.parts.warning_codes import QUERY_QUALIFIER_DROPPED, ROLE_SCOPE_DEFAULTED
+from dfo_apis.search.models.spec.coverage import (
+    CoverageBare,
+)
+from dfo_apis.search.models.spec.spec import (
+    Spec,
+)
+from dfo_apis.search.models.terms.grammar import (
+    GraphRef,
+)
+from dfo_apis.search.models.terms.identity import (
+    IdentityFacetBinding,
+    IdentityFacetValueNationalCurrency,
+    IdentityFacetValueRequest,
+    IdentityUnitRequest,
+)
+from dfo_apis.search.models.terms.vocab import (
+    elect_no_data_reason,
+)
+from dfo_apis.search.reading.matches.qualifier_match import match_qualifiers
+from dfo_apis.search.retrieval.materialise.results import Materialised
+from dfo_apis.search.retrieval.units.departures import measure_not_applied, price_basis_not_applied
+from dfo_apis.search.runtime.degraded_reads import carry, recording_degraded_reads
+from dfo_data_tools.indexes.code_index.model.shared import get_index, get_measure_index
+from dfo_data_tools.indexes.code_index.views.labels import PRICE_BASIS_AXIS
+from dfo_data_tools.indexes.unit_words.unit_class import classify_unit
+from dfo_data_tools.materialise.rates.recipes import (
     NonCurrencyUnitError,
     RateCoverageGapError,
     RecipeNotDeclaredError,
     cause_from_recipe_error,
 )
-from search.engine.bind import SlotBindingDraft
-from search.engine.degraded_reads import carry, recording_degraded_reads
-from search.engine.departures import measure_not_applied, price_basis_not_applied
-from search.engine.qualifier_match import match_qualifiers
-from search.engine.region.codes import QUERY_QUALIFIER_DROPPED, ROLE_SCOPE_DEFAULTED
+from dfo_data_tools.materialise.vocabulary.errors import (
+    FacetBindingUnsupportedError,
+    FacetNotAvailableError,
+)
+from dfo_data_tools.platform.wire.problem import Cause
 from search.engine.region.convertibility import served_units
 from search.engine.region.facets import national_currency_unservable
 from search.engine.region.grounding import (
@@ -50,18 +94,6 @@ from search.engine.region.reading import (
 from search.engine.region.requirements import refusal_terms, settle_answer, settle_flagged
 from search.engine.region.result import RegionResult
 from search.engine.region.state import MintedComposite, ResolveState
-from search.engine.retrieval.bound_values import (
-    apply_declaration_version,
-    apply_slot_expansions,
-    on_ratio_class,
-    read_held_families,
-    shape_population_arcs,
-    shape_ratio_twins,
-    slot_expansions,
-    spans_ratio_twins,
-)
-from search.engine.retrieval.retrieve import Materialised
-from search.engine.shape import identity_shape_for
 from search.engine.spec_build import (
     AnswerIdentity,
     answer_identity,
@@ -72,24 +104,11 @@ from search.engine.spec_build import (
     build_unsupported_definition,
     pair_slot_drafts,
 )
-from search.models import (
-    CoverageBare,
-    GraphRef,
-    IdentityFacetBinding,
-    IdentityFacetValueNationalCurrency,
-    IdentityFacetValueRequest,
-    IdentityUnitRequest,
-    Spec,
-    Unsupported,
-    Warning,
-    elect_no_data_reason,
-)
-from unit_words.unit_class import classify_unit
 
 if TYPE_CHECKING:
-    from materialise.roles import RoleAxis
+    from dfo_apis.search.retrieval.plans.plan_kinds import ReadPlan
+    from dfo_data_tools.platform.vocabulary.roles import RoleAxis
     from search.engine.region.candidates import _Candidate
-    from search.engine.retrieval.read_plan import ReadPlan
 
 
 def _grounded_values(binding: SlotBindingDraft | None) -> list[GraphRef]:
@@ -401,7 +420,7 @@ async def _elected_flagged_match(
     minted as none and the caller's refusal stands (`_flagged_scope`).
 
     A refusal before the role-class election, which resolves a shape spanning the classes of
-    a ratio family (`bound_values.spans_ratio_twins`), flags the shape on the family's base
+    a ratio family (`walked_members.spans_ratio_twins`), flags the shape on the family's base
     class (`bound_values.on_ratio_class`), the aggregate, so its identity names one
     denominator."""
     if spans_ratio_twins(state.shape_draft):

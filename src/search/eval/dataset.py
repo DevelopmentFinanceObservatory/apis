@@ -9,25 +9,29 @@ from __future__ import annotations
 from collections.abc import Iterable, Mapping
 from typing import Literal
 
-from search.engine.spec_id import build_spec_identity
-from search.eval.cases import Case, Resubmit
-from search.models import (
-    BaseIdentity,
-    BindingSet,
-    BindingUnbound,
-    BindingValue,
+from dfo_apis.search.models.spec.spec_id import build_spec_identity
+from dfo_apis.search.models.terms.entity import (
     Entity,
     EntityRoleDirectional,
     EntityRoleSubject,
+)
+from dfo_apis.search.models.terms.grammar import (
+    BindingSet,
+    BindingUnbound,
+    BindingValue,
     GraphRef,
-    IdentityBindingSet,
-    IdentityBindingValue,
-    IdentityFacetBinding,
     Slot,
     SlotKey,
     SlotValue,
     TimeWindow,
 )
+from dfo_apis.search.models.terms.identity import (
+    BaseIdentity,
+    IdentityBindingSet,
+    IdentityBindingValue,
+    IdentityFacetBinding,
+)
+from search.eval.cases import Case, Resubmit
 
 
 def _requested_window(slots: Iterable[Slot]) -> TimeWindow | None:

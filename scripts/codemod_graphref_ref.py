@@ -4,7 +4,7 @@ A graph reference on the Search wire is `{ref, label}`, the shape the Graph API 
 script rewrites the repository in place and is idempotent: a second run changes nothing.
 
 Models. The `dcid` field becomes `ref` on the models whose instances are a graph reference
-with a display name, in `src/search/models`:
+with a display name, in `src/dfo_apis/search/models`:
 
 - `GraphRef` (grammar.py) and, by inheritance, `ProvenanceRef`;
 - `AmbiguousEntityCandidate` (outcomes.py), one candidate of `NoData.ambiguous_entities`;
@@ -31,8 +31,8 @@ payload or a posted body) has its `dcid` key renamed too.
 JSON. Each fixture below is walked beside the model type it records, and a `dcid` key
 becomes `ref` only in an object the walk places at one of the models above:
 
-- `tests/render/heading_words_specs.json` (spec key to recorded Spec) and
-  `tests/render/mls_001_spec.json` (one recorded Spec), each Spec carrying its
+- `tests/apis/search/render/heading_words_specs.json` (spec key to recorded Spec) and
+  `tests/apis/search/render/mls_001_spec.json` (one recorded Spec), each Spec carrying its
   `SentenceFacts` under `sentence_facts`;
 - `tests/fixtures/first_answer_place_scenarios.json`, whose `answer.specs`,
   `answer.flagged_match` and `answer.alternate_match` hold `ResolvedSpec` dumps;
@@ -90,9 +90,9 @@ _REPO = Path(__file__).resolve().parent.parent
 _OLD, _NEW = "dcid", "ref"
 
 _MODEL_FILES: dict[str, tuple[str, ...]] = {
-    "src/search/models/grammar.py": ("GraphRef", "ProvenanceRef"),
-    "src/search/models/outcomes.py": ("AmbiguousEntityCandidate",),
-    "src/search/models/entity.py": ("EntityGroup",),
+    "src/dfo_apis/search/models/terms/grammar.py": ("GraphRef", "ProvenanceRef"),
+    "src/dfo_apis/search/models/doors/outcomes.py": ("AmbiguousEntityCandidate",),
+    "src/dfo_apis/search/models/terms/entity.py": ("EntityGroup",),
 }
 # The names ty prints for the renamed models' instances.
 _TYPE_NAMES = frozenset({"GraphRef", "ProvenanceRef", "AmbiguousEntityCandidate", "EntityGroup"})
@@ -334,11 +334,11 @@ def _search_fields() -> list[tuple[str, Any]]:
     """Each field of the Search wire models and of the engine's results
     (`search.engine.region.result`, which `RegionResult.elected_stat_vars` and the Specs it
     carries pass through), with its annotation."""
-    # `search.engine.config` builds its settings at import and requires a graph base; the
+    # `dfo_apis.search.runtime.config` builds its settings at import and requires a graph base; the
     # script reads only class annotations and makes no request.
     os.environ.setdefault("SEARCH_GRAPH_BASE", "https://graph.invalid")
+    import dfo_apis.search.models as models
     import search.engine.region.result as results
-    import search.models as models
 
     fields = []
     for module in (models, results):
@@ -437,7 +437,9 @@ def _refuse_chain_misreads(chained: dict[Path, list[_Edit]]) -> None:
 
 
 def _renamed_models() -> tuple[type[BaseModel], ...]:
-    from search.models import AmbiguousEntityCandidate, EntityGroup, GraphRef
+    from dfo_apis.search.models.doors.outcomes import AmbiguousEntityCandidate
+    from dfo_apis.search.models.terms.entity import EntityGroup
+    from dfo_apis.search.models.terms.grammar import GraphRef
 
     return (GraphRef, AmbiguousEntityCandidate, EntityGroup)
 
@@ -529,7 +531,10 @@ class _Record:
 
 
 def _fixture_types() -> dict[str, Any]:
-    from search.models import Part, SentenceFacts, SentenceToken, Spec
+    from dfo_apis.search.models.doors.response import Part
+    from dfo_apis.search.models.spec.spec import Spec
+    from dfo_apis.search.models.terms.grammar import SentenceToken
+    from dfo_apis.search.models.terms.statvar import SentenceFacts
 
     resolved = Spec.model_fields["resolved"].annotation
 
@@ -553,8 +558,8 @@ def _fixture_types() -> dict[str, Any]:
 
 
 _JSON_FIXTURES: tuple[tuple[str, str], ...] = (
-    ("tests/render/heading_words_specs.json", "specs"),
-    ("tests/render/mls_001_spec.json", "spec"),
+    ("tests/apis/search/render/heading_words_specs.json", "specs"),
+    ("tests/apis/search/render/mls_001_spec.json", "spec"),
     ("tests/fixtures/first_answer_place_scenarios.json", "scenarios"),
 )
 _GOLDEN_GLOB = "tests/fixtures/sentence_panel/*.jsonl.gz"

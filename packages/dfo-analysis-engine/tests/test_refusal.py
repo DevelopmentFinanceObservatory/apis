@@ -6,19 +6,24 @@ from __future__ import annotations
 import pytest
 from dfo_frame_grammar.grammar import ComposedUnit, StatVarPart, UnitRequest
 
-from dfo_analysis_engine.engine.aggregate import ComposedUnitSumError
-from dfo_analysis_engine.engine.common import StatVarUnresolvedError
-from dfo_analysis_engine.engine.compare import CompareAmbiguousSliceError, CompareUnitMismatchError
-from dfo_analysis_engine.engine.paired import PairedNoKeyMatchedError, PairedUnknownColumnError
-from dfo_analysis_engine.engine.two_sided import NonFiniteCellError
+from dfo_analysis_engine.kernel.common import StatVarUnresolvedError
+from dfo_analysis_engine.paired_verbs.paired import (
+    PairedNoKeyMatchedError,
+    PairedUnknownColumnError,
+)
+from dfo_analysis_engine.paired_verbs.two_sided import NonFiniteCellError
 from dfo_analysis_engine.refusal import (
-    CompositeComponent,
     Refusal,
     RefusalCode,
-    _deflated_apart,
+    deflated_apart,
+)
+from dfo_analysis_engine.run.engine_refusals import (
+    CompositeComponent,
     composite_refusal,
     refusal_for_engine_error,
 )
+from dfo_analysis_engine.verbs.aggregate import ComposedUnitSumError
+from dfo_analysis_engine.verbs.compare import CompareAmbiguousSliceError, CompareUnitMismatchError
 
 _PER_HEAD = ComposedUnit(numerator="dcid:USDollar", denominator=StatVarPart("dcid:Count_Person"))
 _NGN_DONOR = UnitRequest("NGN", "constant", 2024, deflation_basis="donor")
@@ -148,7 +153,7 @@ def test_two_units_are_deflated_apart_when_only_their_stated_bases_differ(
 ) -> None:
     """The recipe a cell names plays no part, as in dfo-ai's analysis-mcp, so a DAC2a
     provider-priced side and an IDS recipient-priced side get the current-prices retry."""
-    assert _deflated_apart(left, right) is apart
+    assert deflated_apart(left, right) is apart
 
 
 def _retry(left: object, right: object) -> str:

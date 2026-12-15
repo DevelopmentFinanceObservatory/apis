@@ -26,7 +26,7 @@ def test_raw_model_output_scores_exactly_as_recorded_in_the_readme():
 
 
 def test_guarded_extraction_scores_exactly_as_recorded_in_the_readme():
-    """`guarded_extraction` applies `_ground_roles` to the same recorded entities
+    """`guarded_extraction` applies `ground_roles` to the same recorded entities
     `raw_extraction` scores unmodified, dropping each role whose cue the query does not
     hold (see corpus/direction/README.md)."""
     result = score(load_cases(), guarded_extraction)

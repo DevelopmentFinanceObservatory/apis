@@ -13,10 +13,15 @@ from typing import TYPE_CHECKING
 
 from dfo_spec_kit.identity import IdentityError
 
-from origin_catalogue import UnitEmptied
-from search.engine.clients.graph import EngineGraphClient
-from search.engine.clients.sdmx import EngineSdmxClient
-from search.engine.config import settings
+from dfo_apis.search.families.values.bound_values import RoleClassWalks
+from dfo_apis.search.families.values.walked_members import ResubmitWalk
+from dfo_apis.search.models.doors.request import ResubmitIdentityPayload
+from dfo_apis.search.models.spec.spec_id import identity_spec_id
+from dfo_apis.search.retrieval.clients.graph import EngineGraphClient
+from dfo_apis.search.retrieval.clients.sdmx import EngineSdmxClient
+from dfo_apis.search.runtime.config import settings
+from dfo_data_tools.indexes.binding.catalogue import UnitEmptied
+from dfo_data_tools.indexes.series_coverage.shared import CoverageSnapshot
 from search.engine.envelope import now_ms
 from search.engine.region.phase_timing import book_unbooked_time, booked_ms
 from search.engine.region.place_roles import place_order
@@ -35,20 +40,16 @@ from search.engine.region.related_read import settle_pending_related
 from search.engine.region.requirements import with_requirement_departures
 from search.engine.region.resubmit_request import emptied_unit_refusal, identity_unit_held_reads
 from search.engine.region.result import RegionResult, with_departure_facts
-from search.engine.retrieval.bound_values import ResubmitWalk, RoleClassWalks
-from search.engine.spec_id import identity_spec_id
-from search.models import ResubmitIdentityPayload
-from series_coverage.shared import CoverageSnapshot
 
 if TYPE_CHECKING:
     # These imports stay type-only to avoid the options/population/validation cycle.
-    from dc_sdmx import SdmxClient as MaterialiseSdmxClient
-    from materialise import GraphReader
-    from materialise.rate_tables import RateTableCache
+    from dfo_apis.search.models.terms.identity import BaseIdentity
+    from dfo_apis.search.scope.composite import CompositeMint
+    from dfo_data_tools.datacommons.sdmx.client import SdmxClient as MaterialiseSdmxClient
+    from dfo_data_tools.materialise.rates.rate_tables import RateTableCache
+    from dfo_data_tools.materialise.reads.graph import GraphReader
     from search.engine.options.population_memo import OptionsPopulationMemo
     from search.engine.region.place_options import PlaceOptionsPool
-    from search.models import BaseIdentity
-    from search.scope.composite import CompositeMint
 
 
 def _resolve_standard_promote(
