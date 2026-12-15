@@ -18,9 +18,9 @@
   the row groups of the stored Parquet that hold them (`page_rows`), in the `short` class, with
   a `page_token` bound to the version. A recorded object the bucket no longer has answers
   `410 version_expired` with the rebuild request before any URL is signed, and a page past the
-  instance's open page reads (`runtime.PageReads`) `503 capacity_exhausted`. A format the version has not stored answers
-  `503 service_unavailable` with cause `file_pending`. It takes `GET` alone, so a `POST` answers
-  `405` with `Allow: GET`.
+  instance's open page reads (`runtime.PageReads`) `503 capacity_exhausted`. A format the
+  version has not stored answers `503 service_unavailable` with cause `file_pending`. It takes
+  `GET` alone, so a `POST` answers `405` with `Allow: GET`.
 
 Routes 10 and 11 answer a withdrawn, replaced or expired version with its `410`
 (`versions.available_version`). A dataset id outside the `spec_` grammar answers
