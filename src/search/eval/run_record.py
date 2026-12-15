@@ -134,7 +134,7 @@ def case_tags(corpus_case: CorpusCase) -> tuple[str, ...]:
     """A case's run record tags: its case file, then ``axis:value`` for each of its tags,
     its ``intent`` and the ``answerability`` its accepted answers imply.
 
-    The case file (``corpus/dac.yaml``) stays the first tag, as earlier records carry it.
+    The case file (``corpus/dac.yaml``) stays the first tag, where earlier records have it.
     """
     case = corpus_case.case
     tags = [corpus_case.source]
