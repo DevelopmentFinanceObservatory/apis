@@ -262,12 +262,12 @@ def _unquoted(text: str) -> str:
 
 
 def _tokens(row: Mapping[str, str], v1: Mapping[str, Any], v2: Mapping[str, Any]) -> bool:
-    """Spacing and quotes aside, token by token over each v2 part's tokens with a segment: a
-    `text` token's text is a stretch of one v1 sentence plan (the projection merges adjacent
-    text), any other token's text is a v1 plan token's text. A no_data part that names its
-    elected reading (`dataset`), which v1 never names, is exempt. Each v1 heading slot's
-    text is a token text of the v2 part it belongs to; a part with no dataset may state it
-    inside a text token, and a no_data part with a dataset may state it in its refusal
+    """Spacing and quotes aside, token by token over each v2 part's tokens: a `text` token's
+    text is a stretch of one v1 sentence plan (the projection merges adjacent text), any
+    other token's text is a v1 plan token's text. A no_data part that names its elected
+    reading (`dataset`), which v1 never names, is exempt. Each v1 heading slot's text is a
+    token text or a name label of the v2 part it belongs to; a part with no dataset may state
+    it inside a text token, and a no_data part with a dataset may state it in its refusal
     detail. A part's leading token compares its first character
     case-insensitively, since v2 starts each part's sentence with a capital that v1 lowers
     mid-sentence."""
@@ -281,7 +281,7 @@ def _tokens(row: Mapping[str, str], v1: Mapping[str, Any], v2: Mapping[str, Any]
         leading = True
         for token in part.get("tokens") or []:
             text = _squeezed(token.get("text") or "")
-            if not token.get("segment") or not text:
+            if not text:
                 continue
             forms = _initial_cases(text) if leading else {text}
             leading = False
@@ -308,18 +308,18 @@ def _initial_cases(text: str) -> set[str]:
 
 
 def _states(part: Mapping[str, Any], slot: str) -> bool:
-    """Whether a v2 part states a v1 heading slot: as a token's text, the part's leading
-    token's text with its first character in either case, inside a text token when the
-    part names no dataset, or inside the refusal detail of a no_data part that names one."""
+    """Whether a v2 part states a v1 heading slot: as a token's text or a name's label, the
+    part's leading token's text with its first character in either case, inside a text
+    token when the part names no dataset, or inside the refusal detail of a no_data part
+    that names one."""
     tokens = part.get("tokens") or []
-    leading = next(
-        (text for t in tokens if t.get("segment") and (text := _squeezed(t.get("text") or ""))),
-        "",
-    )
+    leading = next((text for t in tokens if (text := _squeezed(t.get("text") or ""))), "")
     if leading and slot in _initial_cases(leading):
         return True
     detail = _unquoted((part.get("refusal") or {}).get("detail") or "")
     if part.get("status") == "no_data" and part.get("dataset") and slot in detail:
+        return True
+    if any(_squeezed(n.get("label") or "") == slot for n in part.get("names") or []):
         return True
     for token in tokens:
         text = _squeezed(token.get("text") or "")
@@ -461,11 +461,11 @@ def _years(row: Mapping[str, str], v1: Mapping[str, Any], v2: Mapping[str, Any])
 
 def _slot_nodes(row: Mapping[str, str], v1: Mapping[str, Any], v2: Mapping[str, Any]) -> bool:
     """Each node the v2 part's Why panel offers and v1's does not is the node of a slot
-    token of that part: the value a constraint slot binds, which v1 serves by route 6."""
+    name of that part: the value a constraint slot binds, which v1 serves by route 6."""
     for (left, right), part in zip(
         eq.offered_sets(v1, v2)["why_panel"], v2.get("parts") or [], strict=False
     ):
-        slots = {t.get("node") for t in part.get("tokens") or [] if t.get("kind") == "slot"}
+        slots = {n.get("node") for n in part.get("names") or [] if n.get("kind") == "slot"}
         if any(kind == "node" and node not in slots for kind, node in set(right) - set(left)):
             return False
     return True

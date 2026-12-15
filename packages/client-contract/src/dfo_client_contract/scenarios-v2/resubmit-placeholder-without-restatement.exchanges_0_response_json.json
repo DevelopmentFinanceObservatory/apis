@@ -30,16 +30,17 @@
    ],
    "candidates_total": 2,
    "index": 0,
+   "names": [
+    {
+     "kind": "measure",
+     "label": "Mortality",
+     "role": "asked"
+    }
+   ],
    "question": "mortality",
    "sentence": "2 readings. Kenya's deaths rate per 1,000 people. World Development Indicators · 2013 to 2022. Kenya's number of deaths. Kenya Census · 2018 to 2022.",
    "status": "candidates",
    "tokens": [
-    {
-     "kind": "measure",
-     "origin": "asked",
-     "segment": "heading",
-     "text": "Mortality"
-    },
     {
      "kind": "text",
      "segment": "heading",
@@ -64,6 +65,7 @@
   },
   {
    "index": 1,
+   "names": [],
    "question": "savings",
    "refusal": {
     "action": "stop",

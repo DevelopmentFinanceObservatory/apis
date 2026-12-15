@@ -115,6 +115,317 @@
     "digest": "c2d373442ac21a31377df76cd343f156c72a530649757c399c6661cbf56c9a71",
     "exact": true
    },
+   "names": [
+    {
+     "about": "origin:",
+     "kind": "provider",
+     "label": "Germany",
+     "node": "country/DEU",
+     "role": "asked"
+    },
+    {
+     "kind": "measure",
+     "label": "net disbursements (bilateral flows)",
+     "node": "amount",
+     "role": "asked"
+    },
+    {
+     "about": "where:",
+     "kind": "recipient",
+     "label": "the 44 Least Developed Countries",
+     "role": "asked"
+    },
+    {
+     "about": "how:dac2aAidType",
+     "kind": "slot",
+     "label": "official development assistance",
+     "node": "DAC2aAidType206",
+     "role": "asked"
+    },
+    {
+     "about": "when:",
+     "kind": "period",
+     "label": "2020 to 2023",
+     "role": "asked"
+    },
+    {
+     "about": "unit:",
+     "kind": "unit",
+     "label": "Current US dollars",
+     "node": "CurrencyUSD",
+     "role": "asked"
+    },
+    {
+     "kind": "source",
+     "label": "OECD DAC2a",
+     "node": "provenance/ONEDAC2aBilateral",
+     "role": "provider_reported"
+    },
+    {
+     "kind": "recipient",
+     "label": "Afghanistan",
+     "node": "country/AFG",
+     "role": "asked"
+    },
+    {
+     "kind": "recipient",
+     "label": "Angola",
+     "node": "country/AGO",
+     "role": "asked"
+    },
+    {
+     "kind": "recipient",
+     "label": "Burundi",
+     "node": "country/BDI",
+     "role": "asked"
+    },
+    {
+     "kind": "recipient",
+     "label": "Benin",
+     "node": "country/BEN",
+     "role": "asked"
+    },
+    {
+     "kind": "recipient",
+     "label": "Burkina Faso",
+     "node": "country/BFA",
+     "role": "asked"
+    },
+    {
+     "kind": "recipient",
+     "label": "Bangladesh",
+     "node": "country/BGD",
+     "role": "asked"
+    },
+    {
+     "kind": "recipient",
+     "label": "Central African Republic",
+     "node": "country/CAF",
+     "role": "asked"
+    },
+    {
+     "kind": "recipient",
+     "label": "Democratic Republic of the Congo",
+     "node": "country/COD",
+     "role": "asked"
+    },
+    {
+     "kind": "recipient",
+     "label": "Comoros",
+     "node": "country/COM",
+     "role": "asked"
+    },
+    {
+     "kind": "recipient",
+     "label": "Djibouti",
+     "node": "country/DJI",
+     "role": "asked"
+    },
+    {
+     "kind": "recipient",
+     "label": "Eritrea",
+     "node": "country/ERI",
+     "role": "asked"
+    },
+    {
+     "kind": "recipient",
+     "label": "Ethiopia",
+     "node": "country/ETH",
+     "role": "asked"
+    },
+    {
+     "kind": "recipient",
+     "label": "Guinea",
+     "node": "country/GIN",
+     "role": "asked"
+    },
+    {
+     "kind": "recipient",
+     "label": "The Gambia",
+     "node": "country/GMB",
+     "role": "asked"
+    },
+    {
+     "kind": "recipient",
+     "label": "Guinea-Bissau",
+     "node": "country/GNB",
+     "role": "asked"
+    },
+    {
+     "kind": "recipient",
+     "label": "Haiti",
+     "node": "country/HTI",
+     "role": "asked"
+    },
+    {
+     "kind": "recipient",
+     "label": "Cambodia",
+     "node": "country/KHM",
+     "role": "asked"
+    },
+    {
+     "kind": "recipient",
+     "label": "Kiribati",
+     "node": "country/KIR",
+     "role": "asked"
+    },
+    {
+     "kind": "recipient",
+     "label": "Laos",
+     "node": "country/LAO",
+     "role": "asked"
+    },
+    {
+     "kind": "recipient",
+     "label": "Liberia",
+     "node": "country/LBR",
+     "role": "asked"
+    },
+    {
+     "kind": "recipient",
+     "label": "Lesotho",
+     "node": "country/LSO",
+     "role": "asked"
+    },
+    {
+     "kind": "recipient",
+     "label": "Madagascar",
+     "node": "country/MDG",
+     "role": "asked"
+    },
+    {
+     "kind": "recipient",
+     "label": "Mali",
+     "node": "country/MLI",
+     "role": "asked"
+    },
+    {
+     "kind": "recipient",
+     "label": "Myanmar [Burma]",
+     "node": "country/MMR",
+     "role": "asked"
+    },
+    {
+     "kind": "recipient",
+     "label": "Mozambique",
+     "node": "country/MOZ",
+     "role": "asked"
+    },
+    {
+     "kind": "recipient",
+     "label": "Mauritania",
+     "node": "country/MRT",
+     "role": "asked"
+    },
+    {
+     "kind": "recipient",
+     "label": "Malawi",
+     "node": "country/MWI",
+     "role": "asked"
+    },
+    {
+     "kind": "recipient",
+     "label": "Niger",
+     "node": "country/NER",
+     "role": "asked"
+    },
+    {
+     "kind": "recipient",
+     "label": "Nepal",
+     "node": "country/NPL",
+     "role": "asked"
+    },
+    {
+     "kind": "recipient",
+     "label": "Rwanda",
+     "node": "country/RWA",
+     "role": "asked"
+    },
+    {
+     "kind": "recipient",
+     "label": "Sudan",
+     "node": "country/SDN",
+     "role": "asked"
+    },
+    {
+     "kind": "recipient",
+     "label": "Senegal",
+     "node": "country/SEN",
+     "role": "asked"
+    },
+    {
+     "kind": "recipient",
+     "label": "Solomon Islands",
+     "node": "country/SLB",
+     "role": "asked"
+    },
+    {
+     "kind": "recipient",
+     "label": "Sierra Leone",
+     "node": "country/SLE",
+     "role": "asked"
+    },
+    {
+     "kind": "recipient",
+     "label": "Somalia",
+     "node": "country/SOM",
+     "role": "asked"
+    },
+    {
+     "kind": "recipient",
+     "label": "South Sudan",
+     "node": "country/SSD",
+     "role": "asked"
+    },
+    {
+     "kind": "recipient",
+     "label": "Chad",
+     "node": "country/TCD",
+     "role": "asked"
+    },
+    {
+     "kind": "recipient",
+     "label": "Togo",
+     "node": "country/TGO",
+     "role": "asked"
+    },
+    {
+     "kind": "recipient",
+     "label": "Timor-Leste",
+     "node": "country/TLS",
+     "role": "asked"
+    },
+    {
+     "kind": "recipient",
+     "label": "Tuvalu",
+     "node": "country/TUV",
+     "role": "asked"
+    },
+    {
+     "kind": "recipient",
+     "label": "Tanzania",
+     "node": "country/TZA",
+     "role": "asked"
+    },
+    {
+     "kind": "recipient",
+     "label": "Uganda",
+     "node": "country/UGA",
+     "role": "asked"
+    },
+    {
+     "kind": "recipient",
+     "label": "Yemen",
+     "node": "country/YEM",
+     "role": "asked"
+    },
+    {
+     "kind": "recipient",
+     "label": "Zambia",
+     "node": "country/ZMB",
+     "role": "asked"
+    }
+   ],
    "question": "dataset",
    "sentence": "Germany's net disbursements (bilateral flows) to the 44 Least Developed Countries for official development assistance, 2020 to 2023. Current US dollars · OECD DAC2a.",
    "status": "definite",
@@ -210,270 +521,6 @@
      "kind": "text",
      "segment": "byline",
      "text": "."
-    },
-    {
-     "kind": "recipient",
-     "node": "country/AFG",
-     "origin": "asked",
-     "text": "Afghanistan"
-    },
-    {
-     "kind": "recipient",
-     "node": "country/AGO",
-     "origin": "asked",
-     "text": "Angola"
-    },
-    {
-     "kind": "recipient",
-     "node": "country/BDI",
-     "origin": "asked",
-     "text": "Burundi"
-    },
-    {
-     "kind": "recipient",
-     "node": "country/BEN",
-     "origin": "asked",
-     "text": "Benin"
-    },
-    {
-     "kind": "recipient",
-     "node": "country/BFA",
-     "origin": "asked",
-     "text": "Burkina Faso"
-    },
-    {
-     "kind": "recipient",
-     "node": "country/BGD",
-     "origin": "asked",
-     "text": "Bangladesh"
-    },
-    {
-     "kind": "recipient",
-     "node": "country/CAF",
-     "origin": "asked",
-     "text": "Central African Republic"
-    },
-    {
-     "kind": "recipient",
-     "node": "country/COD",
-     "origin": "asked",
-     "text": "Democratic Republic of the Congo"
-    },
-    {
-     "kind": "recipient",
-     "node": "country/COM",
-     "origin": "asked",
-     "text": "Comoros"
-    },
-    {
-     "kind": "recipient",
-     "node": "country/DJI",
-     "origin": "asked",
-     "text": "Djibouti"
-    },
-    {
-     "kind": "recipient",
-     "node": "country/ERI",
-     "origin": "asked",
-     "text": "Eritrea"
-    },
-    {
-     "kind": "recipient",
-     "node": "country/ETH",
-     "origin": "asked",
-     "text": "Ethiopia"
-    },
-    {
-     "kind": "recipient",
-     "node": "country/GIN",
-     "origin": "asked",
-     "text": "Guinea"
-    },
-    {
-     "kind": "recipient",
-     "node": "country/GMB",
-     "origin": "asked",
-     "text": "The Gambia"
-    },
-    {
-     "kind": "recipient",
-     "node": "country/GNB",
-     "origin": "asked",
-     "text": "Guinea-Bissau"
-    },
-    {
-     "kind": "recipient",
-     "node": "country/HTI",
-     "origin": "asked",
-     "text": "Haiti"
-    },
-    {
-     "kind": "recipient",
-     "node": "country/KHM",
-     "origin": "asked",
-     "text": "Cambodia"
-    },
-    {
-     "kind": "recipient",
-     "node": "country/KIR",
-     "origin": "asked",
-     "text": "Kiribati"
-    },
-    {
-     "kind": "recipient",
-     "node": "country/LAO",
-     "origin": "asked",
-     "text": "Laos"
-    },
-    {
-     "kind": "recipient",
-     "node": "country/LBR",
-     "origin": "asked",
-     "text": "Liberia"
-    },
-    {
-     "kind": "recipient",
-     "node": "country/LSO",
-     "origin": "asked",
-     "text": "Lesotho"
-    },
-    {
-     "kind": "recipient",
-     "node": "country/MDG",
-     "origin": "asked",
-     "text": "Madagascar"
-    },
-    {
-     "kind": "recipient",
-     "node": "country/MLI",
-     "origin": "asked",
-     "text": "Mali"
-    },
-    {
-     "kind": "recipient",
-     "node": "country/MMR",
-     "origin": "asked",
-     "text": "Myanmar [Burma]"
-    },
-    {
-     "kind": "recipient",
-     "node": "country/MOZ",
-     "origin": "asked",
-     "text": "Mozambique"
-    },
-    {
-     "kind": "recipient",
-     "node": "country/MRT",
-     "origin": "asked",
-     "text": "Mauritania"
-    },
-    {
-     "kind": "recipient",
-     "node": "country/MWI",
-     "origin": "asked",
-     "text": "Malawi"
-    },
-    {
-     "kind": "recipient",
-     "node": "country/NER",
-     "origin": "asked",
-     "text": "Niger"
-    },
-    {
-     "kind": "recipient",
-     "node": "country/NPL",
-     "origin": "asked",
-     "text": "Nepal"
-    },
-    {
-     "kind": "recipient",
-     "node": "country/RWA",
-     "origin": "asked",
-     "text": "Rwanda"
-    },
-    {
-     "kind": "recipient",
-     "node": "country/SDN",
-     "origin": "asked",
-     "text": "Sudan"
-    },
-    {
-     "kind": "recipient",
-     "node": "country/SEN",
-     "origin": "asked",
-     "text": "Senegal"
-    },
-    {
-     "kind": "recipient",
-     "node": "country/SLB",
-     "origin": "asked",
-     "text": "Solomon Islands"
-    },
-    {
-     "kind": "recipient",
-     "node": "country/SLE",
-     "origin": "asked",
-     "text": "Sierra Leone"
-    },
-    {
-     "kind": "recipient",
-     "node": "country/SOM",
-     "origin": "asked",
-     "text": "Somalia"
-    },
-    {
-     "kind": "recipient",
-     "node": "country/SSD",
-     "origin": "asked",
-     "text": "South Sudan"
-    },
-    {
-     "kind": "recipient",
-     "node": "country/TCD",
-     "origin": "asked",
-     "text": "Chad"
-    },
-    {
-     "kind": "recipient",
-     "node": "country/TGO",
-     "origin": "asked",
-     "text": "Togo"
-    },
-    {
-     "kind": "recipient",
-     "node": "country/TLS",
-     "origin": "asked",
-     "text": "Timor-Leste"
-    },
-    {
-     "kind": "recipient",
-     "node": "country/TUV",
-     "origin": "asked",
-     "text": "Tuvalu"
-    },
-    {
-     "kind": "recipient",
-     "node": "country/TZA",
-     "origin": "asked",
-     "text": "Tanzania"
-    },
-    {
-     "kind": "recipient",
-     "node": "country/UGA",
-     "origin": "asked",
-     "text": "Uganda"
-    },
-    {
-     "kind": "recipient",
-     "node": "country/YEM",
-     "origin": "asked",
-     "text": "Yemen"
-    },
-    {
-     "kind": "recipient",
-     "node": "country/ZMB",
-     "origin": "asked",
-     "text": "Zambia"
     }
    ],
    "warnings": [

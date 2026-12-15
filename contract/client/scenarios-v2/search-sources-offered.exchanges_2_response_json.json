@@ -126,6 +126,53 @@
     "digest": "3674ffc136f2f5c2da202ee6a02bcea05f924da2046346ae4a4c5a7961e2d898",
     "exact": true
    },
+   "names": [
+    {
+     "kind": "measure",
+     "label": "Gross ODA disbursements",
+     "node": "amount",
+     "role": "asked"
+    },
+    {
+     "about": "where:",
+     "kind": "recipient",
+     "label": "Kenya",
+     "node": "country/KEN",
+     "role": "asked"
+    },
+    {
+     "about": "origin:",
+     "kind": "provider",
+     "label": "86 providers",
+     "role": "assumed"
+    },
+    {
+     "about": "when:",
+     "kind": "period",
+     "label": "1973 to 2024",
+     "role": "asked"
+    },
+    {
+     "about": "unit:",
+     "kind": "unit",
+     "label": "Current US dollars",
+     "node": "CurrencyUSD",
+     "role": "asked"
+    },
+    {
+     "about": "source:",
+     "kind": "source",
+     "label": "OECD Creditor Reporting System (CRS)",
+     "node": "provenance/OECDCreditorReportingSystem",
+     "role": "provider_reported"
+    },
+    {
+     "kind": "source",
+     "label": "CRS",
+     "node": "provenance/OECDCreditorReportingSystem",
+     "role": "asked"
+    }
+   ],
    "open_axes": [
     {
      "axis": "crsPurpose",
@@ -352,12 +399,6 @@
      "kind": "text",
      "segment": "byline",
      "text": "."
-    },
-    {
-     "kind": "source",
-     "node": "provenance/OECDCreditorReportingSystem",
-     "origin": "asked",
-     "text": "CRS"
     }
    ],
    "warnings": [
@@ -499,6 +540,54 @@
     "digest": "c2d373442ac21a31377df76cd343f156c72a530649757c399c6661cbf56c9a71",
     "exact": true
    },
+   "names": [
+    {
+     "kind": "measure",
+     "label": "Net disbursements (bilateral flows)",
+     "node": "amount",
+     "role": "asked"
+    },
+    {
+     "about": "where:",
+     "kind": "recipient",
+     "label": "Ghana",
+     "node": "country/GHA",
+     "role": "asked"
+    },
+    {
+     "about": "origin:",
+     "kind": "provider",
+     "label": "official donors (DAC)",
+     "node": "DACOfficialDonors",
+     "role": "asked"
+    },
+    {
+     "about": "how:dac2aAidType",
+     "kind": "slot",
+     "label": "official development assistance",
+     "node": "DAC2aAidType206",
+     "role": "asked"
+    },
+    {
+     "about": "when:",
+     "kind": "period",
+     "label": "1960 to 2024",
+     "role": "asked"
+    },
+    {
+     "about": "unit:",
+     "kind": "unit",
+     "label": "Current US dollars",
+     "node": "CurrencyUSD",
+     "role": "asked"
+    },
+    {
+     "kind": "source",
+     "label": "OECD DAC2a",
+     "node": "provenance/ONEDAC2aBilateral",
+     "role": "provider_reported"
+    }
+   ],
    "question": "net ODA",
    "sentence": "Net disbursements (bilateral flows) to Ghana from official donors (DAC) for official development assistance, 1960 to 2024. Current US dollars · OECD DAC2a.",
    "status": "definite",

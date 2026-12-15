@@ -174,49 +174,6 @@
    }
   }
  ],
- "text_edits": [
-  {
-   "base": "spec_5b0eb34175d95a52039ced27f24de73c",
-   "match": [
-    [
-     "gni",
-     "share",
-     "percent",
-     "national income"
-    ]
-   ],
-   "answer": {
-    "status": "unsupported",
-    "parts": [
-     {
-      "index": 0,
-      "status": "unsupported",
-      "refusal": {
-       "code": "unit_request_unsupported",
-       "action": "fix",
-       "detail": "A share of GNI is not a unit this dataset has. Get Germany's GNI as a dataset and divide with run_steps (share, operation quotient).",
-       "alternatives": [
-        {
-         "relation": "edit",
-         "label": "Gross national income of Germany, 2022",
-         "ask": {
-          "question": "Gross national income of Germany in 2022"
-         }
-        }
-       ],
-       "next": [
-        {
-         "tool": "run_steps",
-         "method": "POST",
-         "href": "/v2/datasets"
-        }
-       ]
-      }
-     }
-    ]
-   }
-  }
- ],
  "set_edits": [
   {
    "base": "spec_5b0eb34175d95a52039ced27f24de73c",

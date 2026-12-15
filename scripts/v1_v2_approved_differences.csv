@@ -31,11 +31,11 @@
 #               reading is a v2 edit setting that currency; each other one is a v2 `ask`
 #               whose label holds the v1 label),
 #               years (each v1 data date range bound's first four characters are the v2
-#               coverage year), tokens (token by token over each v2 part's tokens with a
-#               segment, a text token is a stretch of one v1 sentence plan and any other
-#               token is a v1 plan token; a no_data part naming its elected reading is
-#               exempt; each v1 heading slot is a token of its v2 part, or inside a text
-#               token of a part naming no dataset),
+#               coverage year), tokens (token by token over each v2 part's tokens, a text
+#               token is a stretch of one v1 sentence plan and any other token is a v1
+#               plan token; a no_data part naming its elected reading is exempt; each v1
+#               heading slot is a token or a name of its v2 part, or inside a text token of
+#               a part naming no dataset),
 #               catalogue_place (v1 is a catalogue answer, v2 declines it as
 #               catalogue_question and names each v1 place's read in next), declined_place
 #               (v1 declines as requires_analysis or out_of_scope and v2 refuses with that
@@ -43,7 +43,7 @@
 #               (v2 coverage rows are v1's download rows, else its observation count),
 #               served_provenance (v2 source nodes at the row's v2 path, excluded sources
 #               left out, name v1's served facet's provenance), slot_nodes (each node only
-#               the v2 Why panel offers is the node of a slot token of its part),
+#               the v2 Why panel offers is the node of a slot name of its part),
 #               components_flagged (each component warning a v2 part states is a flag of
 #               its v1 part's stat_vars: sums_components a sum, splices_components a splice)
 #   reason      what v2 does instead, in one sentence
@@ -62,7 +62,6 @@ concept_label_has_no_member,row,ResolvedSpec.concept_label,part,definite,definit
 scope_active_on_digest,row,ScopeChoice.active,part,definite,definite,,,,The active scope choice is compared on the ai_digest surface by axis and label.
 source_alternative_without_edit,row,PartSource.request,part,definite,definite,,,,A shape-changing source alternative carries no edit.
 parse_entity_group_has_no_home,row,EntityGroup.label EntityGroup.group_id EntityGroup.ref,part,definite,definite,,,,The parse-side entity group has no v2 home.
-code_token_without_exact,row,SourceCode.exact,part,definite,definite,,,,A v2 code token carries no exact flag.
 time_text_not_echoed,row,ParsedPart.time_text,part,*,*,,,,The parsed time text is not echoed.
 sources_at_the_cap,row,Part.sources PartSource.label,part,definite,definite,,,capped,"Source options stop at the contract's six per axis: v1's first six, in v1's order."
 sources_at_the_cap_panel,surface,why_panel,part,definite,definite,source:,,over_cap,The Why panel's source options stop at six where v1 lists more than six.

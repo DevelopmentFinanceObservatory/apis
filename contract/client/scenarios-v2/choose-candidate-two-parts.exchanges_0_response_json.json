@@ -30,16 +30,17 @@
    ],
    "candidates_total": 2,
    "index": 0,
+   "names": [
+    {
+     "kind": "measure",
+     "label": "Mortality",
+     "role": "asked"
+    }
+   ],
    "question": "mortality",
    "sentence": "2 readings. Kenya's deaths rate per 1,000 people. World Development Indicators · 2013 to 2022. Kenya's number of deaths. Kenya Census · 2018 to 2022.",
    "status": "candidates",
    "tokens": [
-    {
-     "kind": "measure",
-     "origin": "asked",
-     "segment": "heading",
-     "text": "Mortality"
-    },
     {
      "kind": "text",
      "segment": "heading",
@@ -122,6 +123,333 @@
     "digest": "73519eeb75639bdae33042fc844830cd46becc08e4f9122dfcd0886e9875f657",
     "exact": false
    },
+   "names": [
+    {
+     "kind": "measure",
+     "label": "GDP",
+     "node": "amount",
+     "role": "asked"
+    },
+    {
+     "about": "where:",
+     "kind": "place",
+     "label": "the 48 countries in Sub-Saharan Africa",
+     "role": "asked"
+    },
+    {
+     "about": "when:",
+     "kind": "period",
+     "label": "2013 to 2022",
+     "role": "asked"
+    },
+    {
+     "about": "unit:",
+     "kind": "unit",
+     "label": "Current US dollars",
+     "node": "USDollar",
+     "role": "asked"
+    },
+    {
+     "kind": "source",
+     "label": "World Development Indicators",
+     "node": "dc/base/WorldDevelopmentIndicators",
+     "role": "served"
+    },
+    {
+     "kind": "place",
+     "label": "Sub-Saharan Africa",
+     "node": "SubSaharanAfrica",
+     "role": "asked"
+    },
+    {
+     "kind": "place",
+     "label": "Angola",
+     "node": "country/AGO",
+     "role": "asked"
+    },
+    {
+     "kind": "place",
+     "label": "Burundi",
+     "node": "country/BDI",
+     "role": "asked"
+    },
+    {
+     "kind": "place",
+     "label": "Benin",
+     "node": "country/BEN",
+     "role": "asked"
+    },
+    {
+     "kind": "place",
+     "label": "Burkina Faso",
+     "node": "country/BFA",
+     "role": "asked"
+    },
+    {
+     "kind": "place",
+     "label": "Botswana",
+     "node": "country/BWA",
+     "role": "asked"
+    },
+    {
+     "kind": "place",
+     "label": "Central African Republic",
+     "node": "country/CAF",
+     "role": "asked"
+    },
+    {
+     "kind": "place",
+     "label": "Ivory Coast",
+     "node": "country/CIV",
+     "role": "asked"
+    },
+    {
+     "kind": "place",
+     "label": "Cameroon",
+     "node": "country/CMR",
+     "role": "asked"
+    },
+    {
+     "kind": "place",
+     "label": "Democratic Republic of the Congo",
+     "node": "country/COD",
+     "role": "asked"
+    },
+    {
+     "kind": "place",
+     "label": "Republic of the Congo",
+     "node": "country/COG",
+     "role": "asked"
+    },
+    {
+     "kind": "place",
+     "label": "Comoros",
+     "node": "country/COM",
+     "role": "asked"
+    },
+    {
+     "kind": "place",
+     "label": "Cape Verde",
+     "node": "country/CPV",
+     "role": "asked"
+    },
+    {
+     "kind": "place",
+     "label": "Djibouti",
+     "node": "country/DJI",
+     "role": "asked"
+    },
+    {
+     "kind": "place",
+     "label": "Eritrea",
+     "node": "country/ERI",
+     "role": "asked"
+    },
+    {
+     "kind": "place",
+     "label": "Ethiopia",
+     "node": "country/ETH",
+     "role": "asked"
+    },
+    {
+     "kind": "place",
+     "label": "Gabon",
+     "node": "country/GAB",
+     "role": "asked"
+    },
+    {
+     "kind": "place",
+     "label": "Ghana",
+     "node": "country/GHA",
+     "role": "asked"
+    },
+    {
+     "kind": "place",
+     "label": "Guinea",
+     "node": "country/GIN",
+     "role": "asked"
+    },
+    {
+     "kind": "place",
+     "label": "The Gambia",
+     "node": "country/GMB",
+     "role": "asked"
+    },
+    {
+     "kind": "place",
+     "label": "Guinea-Bissau",
+     "node": "country/GNB",
+     "role": "asked"
+    },
+    {
+     "kind": "place",
+     "label": "Equatorial Guinea",
+     "node": "country/GNQ",
+     "role": "asked"
+    },
+    {
+     "kind": "place",
+     "label": "Kenya",
+     "node": "country/KEN",
+     "role": "asked"
+    },
+    {
+     "kind": "place",
+     "label": "Liberia",
+     "node": "country/LBR",
+     "role": "asked"
+    },
+    {
+     "kind": "place",
+     "label": "Lesotho",
+     "node": "country/LSO",
+     "role": "asked"
+    },
+    {
+     "kind": "place",
+     "label": "Madagascar",
+     "node": "country/MDG",
+     "role": "asked"
+    },
+    {
+     "kind": "place",
+     "label": "Mali",
+     "node": "country/MLI",
+     "role": "asked"
+    },
+    {
+     "kind": "place",
+     "label": "Mozambique",
+     "node": "country/MOZ",
+     "role": "asked"
+    },
+    {
+     "kind": "place",
+     "label": "Mauritania",
+     "node": "country/MRT",
+     "role": "asked"
+    },
+    {
+     "kind": "place",
+     "label": "Mauritius",
+     "node": "country/MUS",
+     "role": "asked"
+    },
+    {
+     "kind": "place",
+     "label": "Malawi",
+     "node": "country/MWI",
+     "role": "asked"
+    },
+    {
+     "kind": "place",
+     "label": "Namibia",
+     "node": "country/NAM",
+     "role": "asked"
+    },
+    {
+     "kind": "place",
+     "label": "Niger",
+     "node": "country/NER",
+     "role": "asked"
+    },
+    {
+     "kind": "place",
+     "label": "Nigeria",
+     "node": "country/NGA",
+     "role": "asked"
+    },
+    {
+     "kind": "place",
+     "label": "Rwanda",
+     "node": "country/RWA",
+     "role": "asked"
+    },
+    {
+     "kind": "place",
+     "label": "Senegal",
+     "node": "country/SEN",
+     "role": "asked"
+    },
+    {
+     "kind": "place",
+     "label": "Sierra Leone",
+     "node": "country/SLE",
+     "role": "asked"
+    },
+    {
+     "kind": "place",
+     "label": "Somalia",
+     "node": "country/SOM",
+     "role": "asked"
+    },
+    {
+     "kind": "place",
+     "label": "South Sudan",
+     "node": "country/SSD",
+     "role": "asked"
+    },
+    {
+     "kind": "place",
+     "label": "São Tomé and Príncipe",
+     "node": "country/STP",
+     "role": "asked"
+    },
+    {
+     "kind": "place",
+     "label": "Swaziland",
+     "node": "country/SWZ",
+     "role": "asked"
+    },
+    {
+     "kind": "place",
+     "label": "Seychelles",
+     "node": "country/SYC",
+     "role": "asked"
+    },
+    {
+     "kind": "place",
+     "label": "Chad",
+     "node": "country/TCD",
+     "role": "asked"
+    },
+    {
+     "kind": "place",
+     "label": "Togo",
+     "node": "country/TGO",
+     "role": "asked"
+    },
+    {
+     "kind": "place",
+     "label": "Tanzania",
+     "node": "country/TZA",
+     "role": "asked"
+    },
+    {
+     "kind": "place",
+     "label": "Uganda",
+     "node": "country/UGA",
+     "role": "asked"
+    },
+    {
+     "kind": "place",
+     "label": "South Africa",
+     "node": "country/ZAF",
+     "role": "asked"
+    },
+    {
+     "kind": "place",
+     "label": "Zambia",
+     "node": "country/ZMB",
+     "role": "asked"
+    },
+    {
+     "kind": "place",
+     "label": "Zimbabwe",
+     "node": "country/ZWE",
+     "role": "asked"
+    }
+   ],
    "question": "GDP",
    "sentence": "GDP in the 48 countries in Sub-Saharan Africa, 2013 to 2022. Current US dollars · World Development Indicators.",
    "status": "definite",
@@ -191,300 +519,6 @@
      "kind": "text",
      "segment": "byline",
      "text": "."
-    },
-    {
-     "kind": "place",
-     "node": "SubSaharanAfrica",
-     "origin": "asked",
-     "text": "Sub-Saharan Africa"
-    },
-    {
-     "kind": "place",
-     "node": "country/AGO",
-     "origin": "asked",
-     "text": "Angola"
-    },
-    {
-     "kind": "place",
-     "node": "country/BDI",
-     "origin": "asked",
-     "text": "Burundi"
-    },
-    {
-     "kind": "place",
-     "node": "country/BEN",
-     "origin": "asked",
-     "text": "Benin"
-    },
-    {
-     "kind": "place",
-     "node": "country/BFA",
-     "origin": "asked",
-     "text": "Burkina Faso"
-    },
-    {
-     "kind": "place",
-     "node": "country/BWA",
-     "origin": "asked",
-     "text": "Botswana"
-    },
-    {
-     "kind": "place",
-     "node": "country/CAF",
-     "origin": "asked",
-     "text": "Central African Republic"
-    },
-    {
-     "kind": "place",
-     "node": "country/CIV",
-     "origin": "asked",
-     "text": "Ivory Coast"
-    },
-    {
-     "kind": "place",
-     "node": "country/CMR",
-     "origin": "asked",
-     "text": "Cameroon"
-    },
-    {
-     "kind": "place",
-     "node": "country/COD",
-     "origin": "asked",
-     "text": "Democratic Republic of the Congo"
-    },
-    {
-     "kind": "place",
-     "node": "country/COG",
-     "origin": "asked",
-     "text": "Republic of the Congo"
-    },
-    {
-     "kind": "place",
-     "node": "country/COM",
-     "origin": "asked",
-     "text": "Comoros"
-    },
-    {
-     "kind": "place",
-     "node": "country/CPV",
-     "origin": "asked",
-     "text": "Cape Verde"
-    },
-    {
-     "kind": "place",
-     "node": "country/DJI",
-     "origin": "asked",
-     "text": "Djibouti"
-    },
-    {
-     "kind": "place",
-     "node": "country/ERI",
-     "origin": "asked",
-     "text": "Eritrea"
-    },
-    {
-     "kind": "place",
-     "node": "country/ETH",
-     "origin": "asked",
-     "text": "Ethiopia"
-    },
-    {
-     "kind": "place",
-     "node": "country/GAB",
-     "origin": "asked",
-     "text": "Gabon"
-    },
-    {
-     "kind": "place",
-     "node": "country/GHA",
-     "origin": "asked",
-     "text": "Ghana"
-    },
-    {
-     "kind": "place",
-     "node": "country/GIN",
-     "origin": "asked",
-     "text": "Guinea"
-    },
-    {
-     "kind": "place",
-     "node": "country/GMB",
-     "origin": "asked",
-     "text": "The Gambia"
-    },
-    {
-     "kind": "place",
-     "node": "country/GNB",
-     "origin": "asked",
-     "text": "Guinea-Bissau"
-    },
-    {
-     "kind": "place",
-     "node": "country/GNQ",
-     "origin": "asked",
-     "text": "Equatorial Guinea"
-    },
-    {
-     "kind": "place",
-     "node": "country/KEN",
-     "origin": "asked",
-     "text": "Kenya"
-    },
-    {
-     "kind": "place",
-     "node": "country/LBR",
-     "origin": "asked",
-     "text": "Liberia"
-    },
-    {
-     "kind": "place",
-     "node": "country/LSO",
-     "origin": "asked",
-     "text": "Lesotho"
-    },
-    {
-     "kind": "place",
-     "node": "country/MDG",
-     "origin": "asked",
-     "text": "Madagascar"
-    },
-    {
-     "kind": "place",
-     "node": "country/MLI",
-     "origin": "asked",
-     "text": "Mali"
-    },
-    {
-     "kind": "place",
-     "node": "country/MOZ",
-     "origin": "asked",
-     "text": "Mozambique"
-    },
-    {
-     "kind": "place",
-     "node": "country/MRT",
-     "origin": "asked",
-     "text": "Mauritania"
-    },
-    {
-     "kind": "place",
-     "node": "country/MUS",
-     "origin": "asked",
-     "text": "Mauritius"
-    },
-    {
-     "kind": "place",
-     "node": "country/MWI",
-     "origin": "asked",
-     "text": "Malawi"
-    },
-    {
-     "kind": "place",
-     "node": "country/NAM",
-     "origin": "asked",
-     "text": "Namibia"
-    },
-    {
-     "kind": "place",
-     "node": "country/NER",
-     "origin": "asked",
-     "text": "Niger"
-    },
-    {
-     "kind": "place",
-     "node": "country/NGA",
-     "origin": "asked",
-     "text": "Nigeria"
-    },
-    {
-     "kind": "place",
-     "node": "country/RWA",
-     "origin": "asked",
-     "text": "Rwanda"
-    },
-    {
-     "kind": "place",
-     "node": "country/SEN",
-     "origin": "asked",
-     "text": "Senegal"
-    },
-    {
-     "kind": "place",
-     "node": "country/SLE",
-     "origin": "asked",
-     "text": "Sierra Leone"
-    },
-    {
-     "kind": "place",
-     "node": "country/SOM",
-     "origin": "asked",
-     "text": "Somalia"
-    },
-    {
-     "kind": "place",
-     "node": "country/SSD",
-     "origin": "asked",
-     "text": "South Sudan"
-    },
-    {
-     "kind": "place",
-     "node": "country/STP",
-     "origin": "asked",
-     "text": "São Tomé and Príncipe"
-    },
-    {
-     "kind": "place",
-     "node": "country/SWZ",
-     "origin": "asked",
-     "text": "Swaziland"
-    },
-    {
-     "kind": "place",
-     "node": "country/SYC",
-     "origin": "asked",
-     "text": "Seychelles"
-    },
-    {
-     "kind": "place",
-     "node": "country/TCD",
-     "origin": "asked",
-     "text": "Chad"
-    },
-    {
-     "kind": "place",
-     "node": "country/TGO",
-     "origin": "asked",
-     "text": "Togo"
-    },
-    {
-     "kind": "place",
-     "node": "country/TZA",
-     "origin": "asked",
-     "text": "Tanzania"
-    },
-    {
-     "kind": "place",
-     "node": "country/UGA",
-     "origin": "asked",
-     "text": "Uganda"
-    },
-    {
-     "kind": "place",
-     "node": "country/ZAF",
-     "origin": "asked",
-     "text": "South Africa"
-    },
-    {
-     "kind": "place",
-     "node": "country/ZMB",
-     "origin": "asked",
-     "text": "Zambia"
-    },
-    {
-     "kind": "place",
-     "node": "country/ZWE",
-     "origin": "asked",
-     "text": "Zimbabwe"
     }
    ]
   }

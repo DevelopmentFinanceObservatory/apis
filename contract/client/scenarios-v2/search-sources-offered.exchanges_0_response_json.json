@@ -117,6 +117,54 @@
     "digest": "c2d373442ac21a31377df76cd343f156c72a530649757c399c6661cbf56c9a71",
     "exact": true
    },
+   "names": [
+    {
+     "kind": "measure",
+     "label": "Net disbursements (bilateral flows)",
+     "node": "amount",
+     "role": "asked"
+    },
+    {
+     "about": "where:",
+     "kind": "recipient",
+     "label": "Kenya",
+     "node": "country/KEN",
+     "role": "asked"
+    },
+    {
+     "about": "origin:",
+     "kind": "provider",
+     "label": "official donors (DAC)",
+     "node": "DACOfficialDonors",
+     "role": "asked"
+    },
+    {
+     "about": "how:dac2aAidType",
+     "kind": "slot",
+     "label": "official development assistance",
+     "node": "DAC2aAidType206",
+     "role": "asked"
+    },
+    {
+     "about": "when:",
+     "kind": "period",
+     "label": "in 2022",
+     "role": "asked"
+    },
+    {
+     "about": "unit:",
+     "kind": "unit",
+     "label": "Current US dollars",
+     "node": "CurrencyUSD",
+     "role": "asked"
+    },
+    {
+     "kind": "source",
+     "label": "OECD DAC2a",
+     "node": "provenance/ONEDAC2aBilateral",
+     "role": "provider_reported"
+    }
+   ],
    "question": "ODA",
    "sentence": "Net disbursements (bilateral flows) to Kenya from official donors (DAC) for official development assistance in 2022. Current US dollars · OECD DAC2a.",
    "status": "definite",

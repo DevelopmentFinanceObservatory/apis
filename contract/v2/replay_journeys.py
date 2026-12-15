@@ -187,11 +187,6 @@ def journey_b(r: Replay) -> str | None:
         e.status_code == 201 and e.json()["id"] == IDS["ke_ug"] and "Location" in e.headers,
         "set edit -> 201 Created, Location spec_c13e...",
     )
-    t = r.call("POST", "/v2/search/resolve", json={"base": sid, "text": "only Kenya"})
-    r.check(
-        t.status_code == 200 and "edit" in t.json()["parts"][0],
-        "text edit -> 200, one part whose edit holds the set",
-    )
     bad = r.call(
         "POST", "/v2/datasets", json={"base": sid, "set": {"open_roles": ["gender_marker"]}}
     )

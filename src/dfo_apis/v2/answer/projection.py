@@ -18,6 +18,7 @@ projection, so the rows a route writes are exactly the ids the answer names.
 
 from __future__ import annotations
 
+import json
 import re
 from collections.abc import Iterable, Mapping, Sequence
 from contextvars import ContextVar
@@ -345,20 +346,23 @@ def _part(
         out["dataset"] = dataset_ref(base_id)
     _put(out, "sentence", own_sentence or res.get("rendered_sentence"))
     assumed = {a["binding_ref"] for a in p.get("assumptions") or []}
-    tokens = _tokens(plan, assumed, p, res)
+    tokens = _tokens(plan, assumed, res)
+    names = _sentence_names(plan, tokens, res)
     if status == "candidates":
-        tokens = _asked_measure(index, top_plan, assumed, p, res, tokens) + tokens
+        names += _asked_measure(index, top_plan, assumed, res, names)
     if status == "no_data" and not flagged:
-        tokens += _parsed_tokens(p, tokens)
+        names += _parsed_names(p, names)
     if status == "no_data":
-        tokens += _asked_unit(p, nd, tokens)
-    tokens += _source_tokens(p, plan)
-    tokens += [
-        {"kind": "code", "text": code["code"]}
+        names += _asked_unit(p, nd, names)
+    names += _source_names(p)
+    names += [
+        {"kind": "code", "text": code["code"], "exact": bool(code.get("exact"))}
         for code in (res.get("stat_vars") or {}).get("source_codes") or []
     ]
     if tokens or status == "no_data":
         out["tokens"] = tokens
+    if names or status == "no_data":
+        out["names"] = _distinct(names)
     _put(out, "steps", [_step(o) for o in p.get("operations") or []])
     assumptions = [_assumption(a, base_id, base) for a in p.get("assumptions") or []]
     assumptions += _expansions(res, base_id, base)
@@ -405,17 +409,14 @@ def _part(
 
 
 def _tokens(
-    plan: Sequence[Mapping[str, Any]] | None,
-    assumed: set[str],
-    p: Mapping[str, Any],
-    res: Mapping[str, Any],
+    plan: Sequence[Mapping[str, Any]] | None, assumed: set[str], res: Mapping[str, Any]
 ) -> list[dict[str, Any]]:
-    """The sentence's tokens, then the entities, facets and measure the part resolved that
-    the sentence leaves out. A group's token reads the group's published total, and the
-    source token of a report by the provider has the origin `provider_reported`."""
-    totals = {g["ref"]: g["total"] for g in _groups(res) if g.get("ref") and g.get("total")}
+    """The sentence's tokens, in order, each in its segment; their texts concatenate to the
+    part's sentence. A group's token reads the group's published total, and the source
+    token of a report by the provider has the origin `provider_reported`."""
+    totals = _totals(res)
     by_axis = res.get("facets") or {}
-    reported = any(f.get("account") == "provider" for f in by_axis.values())
+    reported = _reported(res)
     out: list[dict[str, Any]] = []
     for tok in plan or []:
         segment = tok.get("segment") or "heading"
@@ -446,44 +447,74 @@ def _tokens(
             _compact({"kind": kind, "text": text, "node": node, "origin": origin})
             | _compact({"about": ref, "segment": segment})
         )
+    return out
+
+
+def _totals(res: Mapping[str, Any]) -> dict[str, str]:
+    """The published total of each group the part resolved that has one, by the group."""
+    return {g["ref"]: g["total"] for g in _groups(res) if g.get("ref") and g.get("total")}
+
+
+def _reported(res: Mapping[str, Any]) -> bool:
+    """Whether the part reads a table that is the provider's own report of its flows."""
+    return any(f.get("account") == "provider" for f in (res.get("facets") or {}).values())
+
+
+def _served_role(reported: bool) -> str:
+    """The role of the source the part serves: `provider_reported` for a table that is the
+    provider's own report of its flows, else `served`."""
+    return "provider_reported" if reported else "served"
+
+
+def _sentence_names(
+    plan: Sequence[Mapping[str, Any]] | None,
+    tokens: Sequence[Mapping[str, Any]],
+    res: Mapping[str, Any],
+) -> list[dict[str, Any]]:
+    """A name for each token of the sentence other than its text, its label the token's words
+    and its role the token's origin, except that the served source has the role `served`
+    (`provider_reported` for a provider's own report); then the names `_unstated` gives."""
+    reported = _reported(res)
+    out = []
+    for token in tokens:
+        if token["kind"] == "text":
+            continue
+        role = token["origin"]
+        if token["kind"] == "source" and token.get("node"):
+            role = _served_role(reported)
+        out.append(
+            _compact({"kind": token["kind"], "node": token.get("node"), "label": token["text"]})
+            | _compact({"role": role, "about": token.get("about")})
+        )
     # A group's published total stands for every member its token names.
-    named = {t["node"] for t in out if t.get("node")} | {
+    totals = _totals(res)
+    named = {t["node"] for t in tokens if t.get("node")} | {
         ref
         for tok in plan or []
         if (refs := tok.get("entity_refs") or []) and refs[0] in totals
         for ref in refs
     }
-    out += _unstated(res, named, reported)
-    return out
+    return out + _unstated(res, named, reported)
 
 
-def _source_tokens(
-    p: Mapping[str, Any], plan: Sequence[Mapping[str, Any]] | None
-) -> list[dict[str, Any]]:
-    """A token for each source the part's parse names: origin `asked` for a source it
-    includes, `excluded` for one it excludes, its node the reference the words name and its
-    text the words, else the reference. Where a token of the sentence holds the words, the
-    token sits in that token's segment, else past the sentence with no segment. Each
-    provenance a declared composite reads as a component table that the exclusions remove,
-    and that no excluded source token names, gets an `excluded` token of its own. The token
-    of the served facet's provenance comes from `_tokens`, beside these."""
+def _source_names(p: Mapping[str, Any]) -> list[dict[str, Any]]:
+    """A name for each source the part's parse names: role `asked` for a source it includes,
+    `excluded` for one it excludes, its node the reference the words name and its label the
+    words, else the reference. Each provenance a declared composite reads as a component
+    table that the exclusions remove, and that no excluded source name holds, is an
+    `excluded` name of its own. The served source's name comes from `_sentence_names`,
+    beside these, so a source the question asks and the source the part serves are two
+    names even where they are one node."""
     parse = p.get("restatement") or (p.get("entry") or {}).get("form") or {}
-    said: dict[str, str] = {}
-    for tok in plan or []:
-        said.setdefault((tok.get("text") or "").strip().casefold(), tok.get("segment") or "heading")
     out: list[dict[str, Any]] = []
     for data in parse.get("sources") or []:
         mention = SourceMention.model_validate(data)
-        text = mention.text or mention.ref
-        origin = "excluded" if mention.polarity == "exclude" else "asked"
-        token = _compact({"kind": "source", "text": text, "node": mention.ref, "origin": origin})
-        if any(t | token == t for t in out):
-            continue
-        segment = said.get(mention.text.strip().casefold()) if mention.text else None
-        out.append(token | _compact({"segment": segment}))
-    excluded = {t.get("node") for t in out if t["origin"] == "excluded"}
+        role = "excluded" if mention.polarity == "exclude" else "asked"
+        label = mention.text or mention.ref
+        out.append(_compact({"kind": "source", "node": mention.ref, "label": label, "role": role}))
+    excluded = {n.get("node") for n in out if n["role"] == "excluded"}
     out += [
-        {"kind": "source", "text": ref, "node": ref, "origin": "excluded"}
+        {"kind": "source", "node": ref, "label": ref, "role": "excluded"}
         for ref in p.get("excluded_sources") or []
         if ref not in excluded
     ]
@@ -496,8 +527,8 @@ def _entity_node(
     """The node of a token whose words name the entities `refs`: the entity's node, or the
     published total of the group it is. Words that name a group's members ("the 7 Group of
     Seven members") name the group, so their token has the group's total, else the group's
-    node, else none when the graph has no node for the group; each member then gets a token
-    past the sentence. `group` is the group of the token's role."""
+    node, else none when the graph has no node for the group; each member then has a name of
+    its own (`_unstated`). `group` is the group of the token's role."""
     if not refs:
         return None
     if refs[0] in totals:
@@ -508,12 +539,11 @@ def _entity_node(
 
 
 def _unstated(res: Mapping[str, Any], named: set[str], reported: bool) -> list[dict[str, Any]]:
-    """A token past the sentence, with no segment, for each entity, group, facet and the
-    measure the part resolved whose node no sentence token holds: a token names one node, so
-    the members of a group and the second and later members of a set its words name each get
-    one here. Its text is the
-    node's label. A facet's origin follows its basis: a facet the question bound is asked,
-    one DFO chose is assumed."""
+    """A name for each entity, group, facet and the measure the part resolved whose node no
+    sentence token holds: a token names one node, so the members of a group and the second
+    and later members of a set its words name each have one here. Its label is the node's
+    label. A unit or method the question bound is asked, one DFO chose is assumed; the
+    source is the one the part serves."""
     out: list[dict[str, Any]] = []
     groups = res.get("entity_groups") or {}
     entities = [
@@ -524,8 +554,8 @@ def _unstated(res: Mapping[str, Any], named: set[str], reported: bool) -> list[d
         if not ref or ref in named:
             continue
         kind = _ROLE_KIND.get(entity.get("role") or "", "place")
-        text = entity.get("label") or ref
-        out.append({"kind": kind, "text": text, "node": ref, "origin": "asked"})
+        label = entity.get("label") or ref
+        out.append({"kind": kind, "node": ref, "label": label, "role": "asked"})
         named.add(ref)
     by_axis = res.get("facets") or {}
     for kind, axis in _FACET_AXES.items():
@@ -533,26 +563,26 @@ def _unstated(res: Mapping[str, Any], named: set[str], reported: bool) -> list[d
         ref = facet.get("ref")
         if not ref or ref in named:
             continue
-        origin = "asked" if facet.get("basis") == "bound" else "assumed"
-        if kind == "source" and reported:
-            origin = "provider_reported"
-        out.append({"kind": kind, "text": facet.get("label") or ref, "node": ref, "origin": origin})
+        role = "asked" if facet.get("basis") == "bound" else "assumed"
+        if kind == "source":
+            role = _served_role(reported)
+        out.append({"kind": kind, "node": ref, "label": facet.get("label") or ref, "role": role})
     shape = res.get("shape") or {}
     measure = _ref(shape.get("measured_property"))
     if measure and measure not in named:
-        text = shape.get("label") or measure
-        out.append({"kind": "measure", "text": text, "node": measure, "origin": "asked"})
+        label = shape.get("label") or measure
+        out.append({"kind": "measure", "node": measure, "label": label, "role": "asked"})
     return out
 
 
-def _parsed_tokens(p: Mapping[str, Any], tokens: Sequence[Mapping[str, Any]]) -> list[dict]:
-    """A token past the sentence, with no segment, for each entity the question named, on a
-    part that elected no reading: the resolved names beside the ones DFO could not resolve,
-    which have no node. A name a token of `tokens` already holds, by its node or by its kind
-    and words, has its token already; `_source_tokens` gives each source its token."""
+def _parsed_names(p: Mapping[str, Any], names: Sequence[Mapping[str, Any]]) -> list[dict]:
+    """A name for each entity the question named, on a part that elected no reading: the
+    resolved names beside the ones DFO could not resolve, which have no node. An entity a
+    name of `names` already holds, by its node or by its kind and words, has its name
+    already; `_source_names` gives each source its name."""
     form = (p.get("entry") or {}).get("form") or {}
-    named = {t["node"] for t in tokens if t.get("node")}
-    worded = {(t["kind"], t.get("text")) for t in tokens if t["kind"] != "text"}
+    named = {n["node"] for n in names if n.get("node")}
+    worded = {(n["kind"], n.get("label")) for n in names}
     out: list[dict[str, Any]] = []
     for data in form.get("entities") or []:
         entity = ParsedEntity.model_validate(data)
@@ -566,7 +596,7 @@ def _parsed_tokens(p: Mapping[str, Any], tokens: Sequence[Mapping[str, Any]]) ->
         if (kind, row["text"]) in worded:
             continue
         node = row.get("node")
-        out.append(_compact({"kind": kind, "text": row["text"], "node": node, "origin": "asked"}))
+        out.append(_compact({"kind": kind, "node": node, "label": row["text"], "role": "asked"}))
     return out
 
 
@@ -574,15 +604,14 @@ def _asked_measure(
     index: int,
     top_plan: Sequence[Mapping[str, Any]] | None,
     assumed: set[str],
-    p: Mapping[str, Any],
     res: Mapping[str, Any],
-    tokens: Sequence[Mapping[str, Any]],
+    names: Sequence[Mapping[str, Any]],
 ) -> list[dict]:
-    """The measure token the answer's sentence heads a candidates part with ("Mortality
-    has 2 readings."), when the part's sentence starts at its readings: the answer's
-    heading measure token for the part, read as `_tokens` reads every plan token. A part
-    whose tokens include a measure has its token already."""
-    if any(t["kind"] == "measure" for t in tokens):
+    """The measure the answer's sentence heads a candidates part with ("Mortality has 2
+    readings."), where the part's own sentence starts at its readings: the answer's heading
+    measure token for the part, named as `_sentence_names` names a sentence token. A part
+    whose names include a measure has its name already."""
+    if any(n["kind"] == "measure" for n in names):
         return []
     heading = [
         t
@@ -592,22 +621,37 @@ def _asked_measure(
         and t.get("axis") == "what"
         and t.get("text")
     ]
-    return _tokens(heading[:1], assumed, p, res)
+    return [
+        _compact({"kind": t["kind"], "node": t.get("node"), "label": t["text"]})
+        | {"role": t["origin"]}
+        for t in _tokens(heading[:1], assumed, res)
+    ]
 
 
 def _asked_unit(
-    p: Mapping[str, Any], nd: Mapping[str, Any], tokens: Sequence[Mapping[str, Any]]
+    p: Mapping[str, Any], nd: Mapping[str, Any], names: Sequence[Mapping[str, Any]]
 ) -> list[dict]:
-    """A unit token past the sentence, with no node, holding the unit words the question
-    asked, on a part refused because DFO could not resolve them. An elected reading's unit
-    token states the reading's unit, which is a different fact. Words a unit token of
-    `tokens` already holds have their token."""
+    """A unit name with no node, holding the unit words the question asked, on a part refused
+    because DFO could not resolve them. An elected reading's unit names the reading's unit,
+    which is a different fact. Words a unit name of `names` already holds have their name."""
     text = ((p.get("entry") or {}).get("form") or {}).get("unit_text")
     if nd.get("reason") != "unit_not_resolved" or not text:
         return []
-    if any(t["kind"] == "unit" and t.get("text") == text for t in tokens):
+    if any(n["kind"] == "unit" and n.get("label") == text for n in names):
         return []
-    return [{"kind": "unit", "text": text, "origin": "asked"}]
+    return [{"kind": "unit", "label": text, "role": "asked"}]
+
+
+def _distinct(names: Iterable[dict[str, Any]]) -> list[dict[str, Any]]:
+    """`names` without repeats, in first-seen order."""
+    seen: set[str] = set()
+    out = []
+    for name in names:
+        key = json.dumps(name, sort_keys=True)
+        if key not in seen:
+            seen.add(key)
+            out.append(name)
+    return out
 
 
 def _component_warnings(res: Mapping[str, Any]) -> list[dict]:

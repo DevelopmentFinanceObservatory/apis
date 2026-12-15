@@ -60,6 +60,51 @@
     "digest": "c090b56d31a596a8be16dafb518382db666c6b100a80534c3cb81dbfe3111c5d",
     "exact": true
    },
+   "names": [
+    {
+     "about": "where:",
+     "kind": "place",
+     "label": "Kenya",
+     "role": "asked"
+    },
+    {
+     "kind": "measure",
+     "label": "deaths rate",
+     "node": "count",
+     "role": "asked"
+    },
+    {
+     "about": "unit:",
+     "kind": "unit",
+     "label": "per 1,000 people",
+     "node": "Per1000Persons",
+     "role": "asked"
+    },
+    {
+     "about": "when:",
+     "kind": "period",
+     "label": "2013 to 2022",
+     "role": "asked"
+    },
+    {
+     "kind": "source",
+     "label": "World Development Indicators",
+     "node": "dc/base/WorldDevelopmentIndicators",
+     "role": "served"
+    },
+    {
+     "kind": "place",
+     "label": "Kenya",
+     "node": "country/KEN",
+     "role": "asked"
+    },
+    {
+     "kind": "method",
+     "label": "World Bank Weighted Average",
+     "node": "WorldBankWeightedAverage",
+     "role": "assumed"
+    }
+   ],
    "question": "mortality",
    "sentence": "Kenya's deaths rate per 1,000 people, 2013 to 2022. World Development Indicators.",
    "status": "definite",
@@ -129,18 +174,6 @@
      "kind": "text",
      "segment": "byline",
      "text": "."
-    },
-    {
-     "kind": "place",
-     "node": "country/KEN",
-     "origin": "asked",
-     "text": "Kenya"
-    },
-    {
-     "kind": "method",
-     "node": "WorldBankWeightedAverage",
-     "origin": "assumed",
-     "text": "World Bank Weighted Average"
     }
    ]
   }

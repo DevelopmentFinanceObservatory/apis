@@ -159,8 +159,8 @@ def _rows(download: int | None, observations: int, rows: int) -> tuple[dict, dic
 
 def _served(*sources: tuple[str, str]) -> tuple[dict, dict]:
     facets = {"provenance": {"ref": "provenance/DAC2a"}}
-    tokens = [{"kind": "source", "node": node, "origin": origin} for node, origin in sources]
-    return {"parts": [{"spec": {"resolved": {"facets": facets}}}]}, {"parts": [{"tokens": tokens}]}
+    names = [{"kind": "source", "node": node, "role": role} for node, role in sources]
+    return {"parts": [{"spec": {"resolved": {"facets": facets}}}]}, {"parts": [{"names": names}]}
 
 
 def _declined(reason: str, code: str) -> tuple[dict, dict]:
@@ -207,11 +207,11 @@ def _two_parts(refused: list[dict], *, period: str = "2015 to 2020") -> tuple[di
         {"kind": "text", "segment": "heading", "text": ", "},
         {"kind": "period", "segment": "heading", "text": period},
         {"kind": "text", "segment": "heading", "text": "."},
-        {"kind": "place", "text": "Kenya"},
     ]
+    names = [{"kind": "place", "label": "Kenya", "role": "asked"}]
     v2 = {
         "parts": [
-            {"status": "definite", "dataset": {"id": "d"}, "tokens": definite},
+            {"status": "definite", "dataset": {"id": "d"}, "tokens": definite, "names": names},
             {"status": "no_data", "tokens": refused},
         ]
     }
@@ -228,10 +228,10 @@ def _leading(*tokens: tuple[str, str]) -> tuple[dict, dict]:
 
 
 def _panel_node(kind: str) -> tuple[dict, dict]:
-    """A v2 part whose `kind` token holds a node the v1 part names nowhere."""
+    """A v2 part whose `kind` name holds a node the v1 part names nowhere."""
     v1 = {"parts": [{"status": "definite", "spec": {"resolved": {}}}]}
-    token = {"kind": kind, "text": "basic education", "node": "CRSPurposeCode112"}
-    return v1, {"parts": [{"status": "definite", "tokens": [token]}]}
+    name = {"kind": kind, "label": "basic education", "node": "CRSPurposeCode112", "role": "asked"}
+    return v1, {"parts": [{"status": "definite", "names": [name]}]}
 
 
 _REFUSED_IN_ITS_OWN_WORDS = [
@@ -645,7 +645,7 @@ def test_a_parse_side_group_ref_the_resolved_spec_dropped_is_approved_by_its_ent
     }
     v2 = {
         "status": "answered",
-        "parts": [{"index": 0, "status": "definite", "tokens": [{"node": "DACAfrica"}]}],
+        "parts": [{"index": 0, "status": "definite", "names": [{"node": "DACAfrica"}]}],
     }
     names = {d.name for d in differences(v1, v2)}
     assert "EntityGroup.ref" in names

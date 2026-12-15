@@ -136,9 +136,29 @@
       "sentence": "Unemployment rate of women aged 15 to 24 in Tuvalu, 2023, from ILO.",
       "tokens": [
        {
-        "kind": "entity",
+        "kind": "text",
+        "text": "Unemployment rate of women aged 15 to 24 in ",
+        "segment": "heading"
+       },
+       {
+        "kind": "place",
         "text": "Tuvalu",
-        "node": "country/TUV"
+        "node": "country/TUV",
+        "origin": "asked",
+        "segment": "heading"
+       },
+       {
+        "kind": "text",
+        "text": ", 2023, from ILO.",
+        "segment": "heading"
+       }
+      ],
+      "names": [
+       {
+        "kind": "place",
+        "node": "country/TUV",
+        "label": "Tuvalu",
+        "role": "asked"
        }
       ],
       "refusal": {
@@ -352,52 +372,6 @@
       "tool": "get_data",
       "method": "POST",
       "href": "/v2/datasets/spec_5b0eb34175d95a52039ced27f24de73c/versions"
-     }
-    ],
-    "as_of": "2026-12-12"
-   }
-  }
- ],
- "text_edits": [
-  {
-   "base": "spec_8e41cf77043d2b254953b901440be1dc",
-   "match": [
-    [
-     "only kenya"
-    ]
-   ],
-   "answer": {
-    "status": "definite",
-    "parts": [
-     {
-      "index": 0,
-      "status": "definite",
-      "dataset": {
-       "id": "spec_8e42f0fbf986df41a1fc1ac419d7c735",
-       "href": "/v2/datasets/spec_8e42f0fbf986df41a1fc1ac419d7c735"
-      },
-      "sentence": "Aid from Germany to Kenya by sector, 2022, in current US dollars, from OECD CRS.",
-      "edit": {
-       "base": "spec_8e41cf77043d2b254953b901440be1dc",
-       "set": {
-        "roles": {
-         "recipient": [
-          "country/KEN"
-         ]
-        }
-       }
-      }
-     }
-    ],
-    "guides": [
-     "dfo"
-    ],
-    "sentence": "Aid from Germany to Kenya by sector, 2022, in current US dollars, from OECD CRS.",
-    "next": [
-     {
-      "tool": "get_data",
-      "method": "POST",
-      "href": "/v2/datasets/spec_8e42f0fbf986df41a1fc1ac419d7c735/versions"
      }
     ],
     "as_of": "2026-12-12"

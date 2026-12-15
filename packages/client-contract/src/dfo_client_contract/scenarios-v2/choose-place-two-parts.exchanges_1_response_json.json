@@ -3,6 +3,13 @@
  "parts": [
   {
    "index": 0,
+   "names": [
+    {
+     "kind": "place",
+     "label": "Congo's",
+     "role": "asked"
+    }
+   ],
    "question": "GDP",
    "refusal": {
     "action": "fix",
@@ -202,6 +209,54 @@
     "digest": "c2d373442ac21a31377df76cd343f156c72a530649757c399c6661cbf56c9a71",
     "exact": true
    },
+   "names": [
+    {
+     "about": "origin:",
+     "kind": "provider",
+     "label": "Germany",
+     "node": "country/DEU",
+     "role": "asked"
+    },
+    {
+     "kind": "measure",
+     "label": "net disbursements (bilateral flows)",
+     "node": "amount",
+     "role": "asked"
+    },
+    {
+     "about": "where:",
+     "kind": "recipient",
+     "label": "Democratic Republic of the Congo",
+     "node": "country/COD",
+     "role": "asked"
+    },
+    {
+     "about": "how:dac2aAidType",
+     "kind": "slot",
+     "label": "official development assistance",
+     "node": "DAC2aAidType206",
+     "role": "asked"
+    },
+    {
+     "about": "when:",
+     "kind": "period",
+     "label": "1960 to 2024",
+     "role": "asked"
+    },
+    {
+     "about": "unit:",
+     "kind": "unit",
+     "label": "Current US dollars",
+     "node": "CurrencyUSD",
+     "role": "asked"
+    },
+    {
+     "kind": "source",
+     "label": "OECD DAC2a",
+     "node": "provenance/ONEDAC2aBilateral",
+     "role": "provider_reported"
+    }
+   ],
    "question": "ODA disbursements",
    "sentence": "Germany's net disbursements (bilateral flows) to Democratic Republic of the Congo for official development assistance, 1960 to 2024. Current US dollars · OECD DAC2a.",
    "status": "definite",

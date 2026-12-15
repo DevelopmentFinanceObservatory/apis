@@ -425,7 +425,7 @@ def _v2_part(part: Mapping[str, Any]) -> dict[str, list[Key]]:
     readings = ids("nearest") + ids("alternate")
     code = refusal.get("code")
     callout: list[Key] = [("refusal", code), *readings] if code else readings
-    nodes = {t["node"] for t in part.get("tokens") or [] if t.get("node")}
+    nodes = {n["node"] for n in part.get("names") or [] if n.get("node")}
     assumptions = [("assumption", a.get("code")) for a in part.get("assumptions") or []]
     departures = [("departure", d.get("code")) for d in part.get("departures") or []]
     sources = [

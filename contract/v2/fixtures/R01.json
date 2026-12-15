@@ -346,9 +346,29 @@
       "sentence": "Unemployment of women aged 15 to 24 in country 3, 2023, from ILO.",
       "tokens": [
        {
-        "kind": "entity",
-        "text": "Country 3",
-        "node": "country/C3"
+        "kind": "text",
+        "text": "Unemployment of women aged 15 to 24 in ",
+        "segment": "heading"
+       },
+       {
+        "kind": "place",
+        "text": "country 3",
+        "node": "country/C3",
+        "origin": "asked",
+        "segment": "heading"
+       },
+       {
+        "kind": "text",
+        "text": ", 2023, from ILO.",
+        "segment": "heading"
+       }
+      ],
+      "names": [
+       {
+        "kind": "place",
+        "node": "country/C3",
+        "label": "Country 3",
+        "role": "asked"
        }
       ],
       "refusal": {
@@ -1095,9 +1115,29 @@
       "sentence": "Unemployment of women aged 15 to 24 in country 3, 2023, from ILO.",
       "tokens": [
        {
-        "kind": "entity",
-        "text": "Country 3",
-        "node": "country/C3"
+        "kind": "text",
+        "text": "Unemployment of women aged 15 to 24 in ",
+        "segment": "heading"
+       },
+       {
+        "kind": "place",
+        "text": "country 3",
+        "node": "country/C3",
+        "origin": "asked",
+        "segment": "heading"
+       },
+       {
+        "kind": "text",
+        "text": ", 2023, from ILO.",
+        "segment": "heading"
+       }
+      ],
+      "names": [
+       {
+        "kind": "place",
+        "node": "country/C3",
+        "label": "Country 3",
+        "role": "asked"
        }
       ],
       "refusal": {
@@ -1204,9 +1244,29 @@
       "sentence": "Unemployment of women aged 15 to 24 in country 4, 2023, from ILO.",
       "tokens": [
        {
-        "kind": "entity",
-        "text": "Country 4",
-        "node": "country/C4"
+        "kind": "text",
+        "text": "Unemployment of women aged 15 to 24 in ",
+        "segment": "heading"
+       },
+       {
+        "kind": "place",
+        "text": "country 4",
+        "node": "country/C4",
+        "origin": "asked",
+        "segment": "heading"
+       },
+       {
+        "kind": "text",
+        "text": ", 2023, from ILO.",
+        "segment": "heading"
+       }
+      ],
+      "names": [
+       {
+        "kind": "place",
+        "node": "country/C4",
+        "label": "Country 4",
+        "role": "asked"
        }
       ],
       "refusal": {
@@ -1313,9 +1373,29 @@
       "sentence": "Unemployment of women aged 15 to 24 in country 5, 2023, from ILO.",
       "tokens": [
        {
-        "kind": "entity",
-        "text": "Country 5",
-        "node": "country/C5"
+        "kind": "text",
+        "text": "Unemployment of women aged 15 to 24 in ",
+        "segment": "heading"
+       },
+       {
+        "kind": "place",
+        "text": "country 5",
+        "node": "country/C5",
+        "origin": "asked",
+        "segment": "heading"
+       },
+       {
+        "kind": "text",
+        "text": ", 2023, from ILO.",
+        "segment": "heading"
+       }
+      ],
+      "names": [
+       {
+        "kind": "place",
+        "node": "country/C5",
+        "label": "Country 5",
+        "role": "asked"
        }
       ],
       "refusal": {

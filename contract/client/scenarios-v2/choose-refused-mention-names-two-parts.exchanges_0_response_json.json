@@ -3,6 +3,13 @@
  "parts": [
   {
    "index": 0,
+   "names": [
+    {
+     "kind": "place",
+     "label": "Congo's",
+     "role": "asked"
+    }
+   ],
    "question": "GDP",
    "refusal": {
     "action": "fix",
@@ -68,6 +75,18 @@
   },
   {
    "index": 1,
+   "names": [
+    {
+     "kind": "recipient",
+     "label": "Congo's",
+     "role": "asked"
+    },
+    {
+     "kind": "provider",
+     "label": "Germany",
+     "role": "asked"
+    }
+   ],
    "question": "ODA disbursements",
    "refusal": {
     "action": "fix",
@@ -140,11 +159,6 @@
      "kind": "text",
      "segment": "heading",
      "text": "\" matches more than one entity: \"Congo [DRC]\" and \"Congo [Republic]\". Be more specific."
-    },
-    {
-     "kind": "provider",
-     "origin": "asked",
-     "text": "Germany"
     }
    ]
   }

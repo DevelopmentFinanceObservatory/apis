@@ -58,6 +58,153 @@
     "digest": "73519eeb75639bdae33042fc844830cd46becc08e4f9122dfcd0886e9875f657",
     "exact": true
    },
+   "names": [
+    {
+     "kind": "measure",
+     "label": "GDP",
+     "node": "amount",
+     "role": "asked"
+    },
+    {
+     "about": "where:",
+     "kind": "place",
+     "label": "the 19 Group of Twenty members",
+     "role": "asked"
+    },
+    {
+     "about": "when:",
+     "kind": "period",
+     "label": "in 2015",
+     "role": "asked"
+    },
+    {
+     "about": "unit:",
+     "kind": "unit",
+     "label": "Current US dollars",
+     "node": "USDollar",
+     "role": "asked"
+    },
+    {
+     "kind": "source",
+     "label": "World Development Indicators",
+     "node": "dc/base/WorldDevelopmentIndicators",
+     "role": "served"
+    },
+    {
+     "kind": "place",
+     "label": "Argentina",
+     "node": "country/ARG",
+     "role": "asked"
+    },
+    {
+     "kind": "place",
+     "label": "Australia",
+     "node": "country/AUS",
+     "role": "asked"
+    },
+    {
+     "kind": "place",
+     "label": "Brazil",
+     "node": "country/BRA",
+     "role": "asked"
+    },
+    {
+     "kind": "place",
+     "label": "Canada",
+     "node": "country/CAN",
+     "role": "asked"
+    },
+    {
+     "kind": "place",
+     "label": "People's Republic of China",
+     "node": "country/CHN",
+     "role": "asked"
+    },
+    {
+     "kind": "place",
+     "label": "Germany",
+     "node": "country/DEU",
+     "role": "asked"
+    },
+    {
+     "kind": "place",
+     "label": "France",
+     "node": "country/FRA",
+     "role": "asked"
+    },
+    {
+     "kind": "place",
+     "label": "United Kingdom",
+     "node": "country/GBR",
+     "role": "asked"
+    },
+    {
+     "kind": "place",
+     "label": "Indonesia",
+     "node": "country/IDN",
+     "role": "asked"
+    },
+    {
+     "kind": "place",
+     "label": "India",
+     "node": "country/IND",
+     "role": "asked"
+    },
+    {
+     "kind": "place",
+     "label": "Italy",
+     "node": "country/ITA",
+     "role": "asked"
+    },
+    {
+     "kind": "place",
+     "label": "Japan",
+     "node": "country/JPN",
+     "role": "asked"
+    },
+    {
+     "kind": "place",
+     "label": "South Korea",
+     "node": "country/KOR",
+     "role": "asked"
+    },
+    {
+     "kind": "place",
+     "label": "Mexico",
+     "node": "country/MEX",
+     "role": "asked"
+    },
+    {
+     "kind": "place",
+     "label": "Russia",
+     "node": "country/RUS",
+     "role": "asked"
+    },
+    {
+     "kind": "place",
+     "label": "Saudi Arabia",
+     "node": "country/SAU",
+     "role": "asked"
+    },
+    {
+     "kind": "place",
+     "label": "Turkey",
+     "node": "country/TUR",
+     "role": "asked"
+    },
+    {
+     "kind": "place",
+     "label": "United States of America",
+     "node": "country/USA",
+     "role": "asked"
+    },
+    {
+     "kind": "place",
+     "label": "South Africa",
+     "node": "country/ZAF",
+     "role": "asked"
+    }
+   ],
    "question": "GDP",
    "sentence": "GDP in the 19 Group of Twenty members in 2015. Current US dollars · World Development Indicators.",
    "status": "definite",
@@ -127,120 +274,6 @@
      "kind": "text",
      "segment": "byline",
      "text": "."
-    },
-    {
-     "kind": "place",
-     "node": "country/ARG",
-     "origin": "asked",
-     "text": "Argentina"
-    },
-    {
-     "kind": "place",
-     "node": "country/AUS",
-     "origin": "asked",
-     "text": "Australia"
-    },
-    {
-     "kind": "place",
-     "node": "country/BRA",
-     "origin": "asked",
-     "text": "Brazil"
-    },
-    {
-     "kind": "place",
-     "node": "country/CAN",
-     "origin": "asked",
-     "text": "Canada"
-    },
-    {
-     "kind": "place",
-     "node": "country/CHN",
-     "origin": "asked",
-     "text": "People's Republic of China"
-    },
-    {
-     "kind": "place",
-     "node": "country/DEU",
-     "origin": "asked",
-     "text": "Germany"
-    },
-    {
-     "kind": "place",
-     "node": "country/FRA",
-     "origin": "asked",
-     "text": "France"
-    },
-    {
-     "kind": "place",
-     "node": "country/GBR",
-     "origin": "asked",
-     "text": "United Kingdom"
-    },
-    {
-     "kind": "place",
-     "node": "country/IDN",
-     "origin": "asked",
-     "text": "Indonesia"
-    },
-    {
-     "kind": "place",
-     "node": "country/IND",
-     "origin": "asked",
-     "text": "India"
-    },
-    {
-     "kind": "place",
-     "node": "country/ITA",
-     "origin": "asked",
-     "text": "Italy"
-    },
-    {
-     "kind": "place",
-     "node": "country/JPN",
-     "origin": "asked",
-     "text": "Japan"
-    },
-    {
-     "kind": "place",
-     "node": "country/KOR",
-     "origin": "asked",
-     "text": "South Korea"
-    },
-    {
-     "kind": "place",
-     "node": "country/MEX",
-     "origin": "asked",
-     "text": "Mexico"
-    },
-    {
-     "kind": "place",
-     "node": "country/RUS",
-     "origin": "asked",
-     "text": "Russia"
-    },
-    {
-     "kind": "place",
-     "node": "country/SAU",
-     "origin": "asked",
-     "text": "Saudi Arabia"
-    },
-    {
-     "kind": "place",
-     "node": "country/TUR",
-     "origin": "asked",
-     "text": "Turkey"
-    },
-    {
-     "kind": "place",
-     "node": "country/USA",
-     "origin": "asked",
-     "text": "United States of America"
-    },
-    {
-     "kind": "place",
-     "node": "country/ZAF",
-     "origin": "asked",
-     "text": "South Africa"
     }
    ]
   },
@@ -369,6 +402,54 @@
     "digest": "c2d373442ac21a31377df76cd343f156c72a530649757c399c6661cbf56c9a71",
     "exact": true
    },
+   "names": [
+    {
+     "about": "origin:",
+     "kind": "provider",
+     "label": "Germany",
+     "node": "country/DEU",
+     "role": "asked"
+    },
+    {
+     "kind": "measure",
+     "label": "net disbursements (bilateral flows)",
+     "node": "amount",
+     "role": "asked"
+    },
+    {
+     "about": "where:",
+     "kind": "recipient",
+     "label": "India",
+     "node": "country/IND",
+     "role": "asked"
+    },
+    {
+     "about": "how:dac2aAidType",
+     "kind": "slot",
+     "label": "official development assistance",
+     "node": "DAC2aAidType206",
+     "role": "asked"
+    },
+    {
+     "about": "when:",
+     "kind": "period",
+     "label": "in 2015",
+     "role": "asked"
+    },
+    {
+     "about": "unit:",
+     "kind": "unit",
+     "label": "Current US dollars",
+     "node": "CurrencyUSD",
+     "role": "asked"
+    },
+    {
+     "kind": "source",
+     "label": "OECD DAC2a",
+     "node": "provenance/ONEDAC2aBilateral",
+     "role": "provider_reported"
+    }
+   ],
    "question": "official development assistance",
    "sentence": "Germany's net disbursements (bilateral flows) to India for official development assistance in 2015. Current US dollars · OECD DAC2a.",
    "status": "definite",

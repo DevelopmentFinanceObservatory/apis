@@ -295,21 +295,20 @@ def test_a_flagged_no_data_part_warns_that_its_reading_sums_components() -> None
         ),
     ],
 )
-def test_a_part_that_elected_no_reading_has_a_token_per_name_it_parsed(
+def test_a_part_that_elected_no_reading_names_each_name_it_parsed(
     case_id: str, named: list[tuple[str, str]]
 ) -> None:
-    """The resolved names beside the one DFO could not resolve, past the sentence."""
+    """The resolved names beside the one DFO could not resolve."""
     response = _offline(case_id)
     assert isinstance(response, Resolution)
     answer = project(response, context=CONTEXT)
     assert schema_errors(answer) == []
     (part,) = answer["parts"]
     assert part["status"] == "no_data"
-    past = [(t["kind"], t["text"]) for t in part["tokens"] if "segment" not in t]
-    assert past == named
+    assert [(n["kind"], n["label"]) for n in part["names"]] == named
 
 
-def test_a_parsed_name_with_an_unknown_role_word_is_a_place_token() -> None:
+def test_a_parsed_name_with_an_unknown_role_word_is_a_place_name() -> None:
     response = _offline("dq-ids-007")
     assert isinstance(response, Resolution)
     wire = response.model_dump(mode="json", exclude_none=True)
@@ -319,8 +318,8 @@ def test_a_parsed_name_with_an_unknown_role_word_is_a_place_token() -> None:
     answer = project(Resolution.model_validate(wire), context=CONTEXT)
     assert schema_errors(answer) == []
     (part,) = answer["parts"]
-    past = [(t["kind"], t["text"]) for t in part["tokens"] if "segment" not in t]
-    assert past == [("place", "Zambia"), ("creditor", "Bondholders")]
+    named = [(n["kind"], n["label"]) for n in part["names"]]
+    assert named == [("place", "Zambia"), ("creditor", "Bondholders")]
 
 
 def test_a_re_ask_no_route_4_body_states_is_left_out() -> None:
@@ -337,7 +336,7 @@ def test_a_re_ask_no_route_4_body_states_is_left_out() -> None:
     assert asks == [o["label"] for o in options[1:]]
 
 
-def test_unit_words_dfo_could_not_resolve_are_a_unit_token_with_no_node() -> None:
+def test_unit_words_dfo_could_not_resolve_are_a_unit_name_with_no_node() -> None:
     """dq-crs-040 asks for aid "in local currency": the refusal is about those words, so the
     part states them, and the register's rows for the asked unit read them."""
     wire = json.loads((RECORDED_DIR / "dq-crs-040.json").read_text())
@@ -346,29 +345,25 @@ def test_unit_words_dfo_could_not_resolve_are_a_unit_token_with_no_node() -> Non
     assert schema_errors(answer) == []
     (part,) = answer["parts"]
     assert part["refusal"]["code"] == "unit_not_resolved"
-    units = [t for t in part["tokens"] if t["kind"] == "unit"]
-    assert units == [{"kind": "unit", "text": "local currency", "origin": "asked"}]
+    units = [n for n in part["names"] if n["kind"] == "unit"]
+    assert units == [{"kind": "unit", "label": "local currency", "role": "asked"}]
     rows = {r["member"]: r for r in load_register()}
     for member in ("NoDataOption.mentions", "ParsedPart.unit_text"):
         assert outcome(rows[member], wire, answer)[0] == "equal", member
 
 
-def test_a_candidates_part_beside_another_part_leads_with_its_asked_measure() -> None:
+def test_a_candidates_part_beside_another_part_names_its_asked_measure() -> None:
     """The answer's sentence heads the candidates part with its measure ("Mortality has 2
-    readings."), and the part's own sentence starts at its readings."""
+    readings."), and the part's own sentence starts at its readings, so the measure is a
+    name of the part and its tokens start at the readings."""
     response = _scenario("choose-candidate-two-parts")[0]
     answer = project(response, context=CONTEXT)
     assert schema_errors(answer) == []
     candidates, definite = answer["parts"]
     assert candidates["status"] == "candidates"
-    assert candidates["tokens"][0] == {
-        "kind": "measure",
-        "text": "Mortality",
-        "origin": "asked",
-        "segment": "heading",
-    }
-    assert candidates["tokens"][1]["text"].startswith("2 readings.")
-    assert [t["kind"] for t in definite["tokens"]].count("measure") == 1
+    assert {"kind": "measure", "label": "Mortality", "role": "asked"} in candidates["names"]
+    assert candidates["tokens"][0]["text"].startswith("2 readings.")
+    assert [n["kind"] for n in definite["names"]].count("measure") == 1
 
 
 def test_a_unit_alternative_replaces_only_the_currency_of_the_elected_unit() -> None:
@@ -908,9 +903,9 @@ def test_a_source_row_edits_its_own_part_and_names_a_differing_measure() -> None
     assert sources["dataset/InternationalAidTransparencyInitiative"]["about"] == "disbursements"
 
 
-def test_what_the_sentence_leaves_out_gets_a_token_past_the_sentence() -> None:
-    """With no words naming them, the part's entities, facets and measure each get a token
-    with no segment, so every node the part resolved has a home."""
+def test_what_the_sentence_leaves_out_is_a_name() -> None:
+    """With no words naming them, the part's entities, facets and measure are each a name,
+    so every node the part resolved has a home."""
     (response,) = _scenario("answer-definite-fetch")
     wire = response.model_dump(mode="json", exclude_none=True)
     text = {"kind": "text", "text": "A sentence.", "segment": "heading"}
@@ -918,7 +913,8 @@ def test_what_the_sentence_leaves_out_gets_a_token_past_the_sentence() -> None:
     wire["parts"][0]["spec"]["resolved"]["sentence_plan"] = [text]
     wire["parts"][0]["spec"]["resolved"]["stat_vars"]["sums_components"] = True
     (part,) = project(Resolution.model_validate(wire), context=CONTEXT)["parts"]
-    unstated = {(t["kind"], t["node"]) for t in part["tokens"] if "segment" not in t}
+    assert part["tokens"] == [text]
+    unstated = {(n["kind"], n["node"]) for n in part["names"]}
     assert unstated >= {
         ("recipient", "country/NGA"),
         ("provider", "country/DEU"),
@@ -932,55 +928,112 @@ def test_what_the_sentence_leaves_out_gets_a_token_past_the_sentence() -> None:
 @pytest.mark.parametrize(("case", "group"), [("mls-011", "GroupOfSeven"), ("crs-005", None)])
 def test_words_naming_a_groups_members_name_the_group(case: str, group: str | None) -> None:
     """Words naming "the 7 Group of Seven members" are a token for the group, or a token with no
-    node when the graph has none for the group, and each member has its own token past the
-    sentence."""
+    node when the graph has none for the group, and each member is a name of its own."""
     response = dict(PANEL)[case]
     (token,) = [t for t in response.sentence_plan or [] if len(t.entity_refs) > 1]
     (part,) = project(response, context=CONTEXT)["parts"]
     (heading,) = [t for t in part["tokens"] if t["text"] == token.text]
     assert heading.get("node") == group
-    members = [t["node"] for t in part["tokens"] if "segment" not in t and t["kind"] == "provider"]
-    assert members == token.entity_refs
+    members = [n["node"] for n in part["names"] if n["kind"] == "provider" and "node" in n]
+    assert [m for m in members if m in token.entity_refs] == token.entity_refs
 
 
 _CRS = "provenance/OECDCreditorReportingSystem"
 
 
 @pytest.mark.parametrize(
-    ("exchange", "mention", "token"),
+    ("exchange", "mention", "name"),
     [
         (
             0,
             {"text": "OECD DAC2a", "ref": "provenance/OECDDAC2A", "polarity": "include"},
             {
                 "kind": "source",
-                "text": "OECD DAC2a",
                 "node": "provenance/OECDDAC2A",
-                "origin": "asked",
-                "segment": "byline",
+                "label": "OECD DAC2a",
+                "role": "asked",
             },
         ),
-        (2, None, {"kind": "source", "text": "CRS", "node": _CRS, "origin": "asked"}),
+        (2, None, {"kind": "source", "node": _CRS, "label": "CRS", "role": "asked"}),
         (
             2,
             {"text": "CRS", "ref": _CRS, "polarity": "exclude"},
-            {"kind": "source", "text": "CRS", "node": _CRS, "origin": "excluded"},
+            {"kind": "source", "node": _CRS, "label": "CRS", "role": "excluded"},
         ),
     ],
     ids=["asked-differs-from-served", "asked-is-served", "excluded"],
 )
-def test_each_source_the_question_names_has_a_token_beside_the_served_one(
-    exchange: int, mention: dict[str, str] | None, token: dict[str, str]
+def test_each_source_the_question_names_is_a_name_beside_the_served_one(
+    exchange: int, mention: dict[str, str] | None, name: dict[str, str]
 ) -> None:
-    """Each source the parse names is a token holding the node its words name, `asked` or
-    `excluded` by its polarity, in the segment of the sentence token that holds the words,
-    else past the sentence; the served provenance's token stands beside it."""
+    """Each source the parse names is a name holding the node its words name, `asked` or
+    `excluded` by its polarity; the served provenance is a name of its own beside it, even
+    where both are one node, and no token of the sentence carries either role."""
     wire = _scenario("search-sources-offered")[exchange].model_dump(mode="json", exclude_none=True)
     first = wire["parts"][0]
     if mention is not None:
         first["restatement"]["sources"] = [mention]
     served = first["spec"]["resolved"]["facets"]["provenance"]["ref"]
-    part = project(Resolution.model_validate(wire), context=CONTEXT)["parts"][0]
-    sources = [t for t in part["tokens"] if t["kind"] == "source"]
-    assert token in sources
-    assert any(t["node"] == served and t["origin"] != "excluded" for t in sources)
+    answer = project(Resolution.model_validate(wire), context=CONTEXT)
+    assert schema_errors(answer) == []
+    part = answer["parts"][0]
+    sources = [n for n in part["names"] if n["kind"] == "source"]
+    assert name in sources
+    assert any(
+        n["node"] == served and n["role"] in ("served", "provider_reported") for n in sources
+    )
+    assert {t.get("origin") for t in part["tokens"]} <= {
+        None,
+        "asked",
+        "assumed",
+        "provider_reported",
+    }
+
+
+SCENARIO_V2_DIR = SCENARIO_DIR.parent / "scenarios-v2"
+
+
+def _recorded_projections() -> list[tuple[str, dict[str, Any]]]:
+    """Every recorded answer projected: the contract's client scenarios as
+    `project_consumer_fixtures.py` writes them, and the sentence panel."""
+    out = [
+        (path.stem, json.loads(path.read_text()))
+        for path in sorted(SCENARIO_V2_DIR.glob("*.exchanges_*.json"))
+    ]
+    out += [(case, project(response, context=CONTEXT)) for case, response in PANEL]
+    return out
+
+
+def test_every_recorded_parts_tokens_are_its_sentence_and_its_names_hold_their_nodes() -> None:
+    """A part's token texts concatenate to its sentence, and every node a token holds is a
+    node of its names."""
+    projections = _recorded_projections()
+    tokened = 0
+    broken = []
+    for case, answer in projections:
+        for part in answer.get("parts") or []:
+            tokens = part.get("tokens") or []
+            if not tokens:
+                continue
+            tokened += 1
+            named = {n.get("node") for n in part.get("names") or []}
+            if (
+                "".join(t["text"] for t in tokens) != part.get("sentence")
+                or not {t["node"] for t in tokens if "node" in t} <= named
+            ):
+                broken.append((case, part["index"]))
+    assert len(projections) > 250
+    assert tokened > 250
+    assert broken == []
+
+
+@pytest.mark.parametrize("exact", [True, False])
+def test_a_code_name_carries_whether_the_code_is_exact(exact: bool) -> None:
+    (response,) = _scenario("answer-timed-out")
+    wire = response.model_dump(mode="json", exclude_none=True)
+    (code,) = wire["parts"][0]["spec"]["resolved"]["stat_vars"]["source_codes"]
+    code["exact"] = exact
+    answer = project(Resolution.model_validate(wire), context=CONTEXT)
+    assert schema_errors(answer) == []
+    codes = [n for n in answer["parts"][0]["names"] if n["kind"] == "code"]
+    assert codes == [{"kind": "code", "text": code["code"], "exact": exact}]

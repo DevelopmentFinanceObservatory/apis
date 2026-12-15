@@ -677,43 +677,30 @@ def post_answers(ctx: Ctx) -> Response:
             return dataset_unknown(ctx, data["base"])
         if limited := rate_limit(ctx):
             return limited
-        if "text" not in data:
-            ds = ctx.world.dataset(data["base"])
-            return answer_response(
-                ctx,
-                {
-                    "release": RELEASE,
-                    "question": ds["sentence"],
-                    "status": "definite",
-                    "parts": [
-                        {
-                            "index": 0,
-                            "status": "definite",
-                            "question": ds["sentence"],
-                            "dataset": {
-                                "id": data["base"],
-                                "href": f"/v2/datasets/{data['base']}",
-                            },
-                            "sentence": ds["sentence"],
-                        }
-                    ],
-                    "guides": ["dfo"],
-                    "as_of": "2026-12-12",
-                },
-                route=False,
-            )
-        for entry in ctx.world.fixture.get("text_edits", []):
-            if entry["base"] == data["base"] and matches(entry, data["text"]):
-                return answer_response(
-                    ctx,
+        ds = ctx.world.dataset(data["base"])
+        return answer_response(
+            ctx,
+            {
+                "release": RELEASE,
+                "question": ds["sentence"],
+                "status": "definite",
+                "parts": [
                     {
-                        "release": RELEASE,
-                        "question": data["text"],
-                        **copy.deepcopy(entry["answer"]),
-                    },
-                    route=False,
-                )
-        return ctx.miss(f"no text edit of {data['base']} matches {data['text']!r}")
+                        "index": 0,
+                        "status": "definite",
+                        "question": ds["sentence"],
+                        "dataset": {
+                            "id": data["base"],
+                            "href": f"/v2/datasets/{data['base']}",
+                        },
+                        "sentence": ds["sentence"],
+                    }
+                ],
+                "guides": ["dfo"],
+                "as_of": "2026-12-12",
+            },
+            route=False,
+        )
     if limited := rate_limit(ctx):
         return limited
     if "question" in data:

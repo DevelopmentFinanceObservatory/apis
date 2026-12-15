@@ -3665,31 +3665,112 @@
        "sentence": "Aid from Germany to East Africa in 2022, in current US dollars, from OECD DAC2a.",
        "tokens": [
         {
-         "kind": "entity",
-         "text": "Germany",
-         "node": "country/DEU"
+         "kind": "text",
+         "text": "Aid from ",
+         "segment": "heading"
         },
         {
-         "kind": "entity",
+         "kind": "provider",
+         "text": "Germany",
+         "node": "country/DEU",
+         "origin": "asked",
+         "segment": "heading"
+        },
+        {
+         "kind": "text",
+         "text": " to ",
+         "segment": "heading"
+        },
+        {
+         "kind": "recipient",
          "text": "East Africa",
          "node": "group/EastAfrica",
-         "about": "The group's published total is the node of this token."
+         "origin": "asked",
+         "segment": "heading"
         },
         {
-         "kind": "source",
-         "text": "OECD CRS",
-         "node": "dc/s/OECD_CRS",
-         "origin": "excluded"
+         "kind": "text",
+         "text": " in ",
+         "segment": "heading"
+        },
+        {
+         "kind": "period",
+         "text": "2022",
+         "origin": "asked",
+         "about": "when:",
+         "segment": "heading"
+        },
+        {
+         "kind": "text",
+         "text": ", in ",
+         "segment": "heading"
+        },
+        {
+         "kind": "unit",
+         "text": "current US dollars",
+         "node": "CurrencyUSD",
+         "origin": "assumed",
+         "segment": "heading"
+        },
+        {
+         "kind": "text",
+         "text": ", from ",
+         "segment": "heading"
         },
         {
          "kind": "source",
          "text": "OECD DAC2a",
          "node": "dc/s/OECD_DAC2a",
-         "origin": "provider_reported"
+         "origin": "provider_reported",
+         "segment": "heading"
+        },
+        {
+         "kind": "text",
+         "text": ".",
+         "segment": "heading"
+        }
+       ],
+       "names": [
+        {
+         "kind": "provider",
+         "node": "country/DEU",
+         "label": "Germany",
+         "role": "asked"
+        },
+        {
+         "kind": "recipient",
+         "node": "group/EastAfrica",
+         "label": "East Africa",
+         "role": "asked"
+        },
+        {
+         "kind": "period",
+         "label": "2022",
+         "role": "asked",
+         "about": "when:"
+        },
+        {
+         "kind": "unit",
+         "node": "CurrencyUSD",
+         "label": "current US dollars",
+         "role": "assumed"
+        },
+        {
+         "kind": "source",
+         "node": "dc/s/OECD_DAC2a",
+         "label": "OECD DAC2a",
+         "role": "provider_reported"
+        },
+        {
+         "kind": "source",
+         "node": "dc/s/OECD_CRS",
+         "label": "OECD CRS",
+         "role": "excluded"
         },
         {
          "kind": "code",
-         "text": "1A"
+         "text": "1A",
+         "exact": true
         }
        ],
        "assumptions": [
@@ -3916,9 +3997,29 @@
        "sentence": "Agricultural land of Kenya, 2022, from the World Bank.",
        "tokens": [
         {
-         "kind": "entity",
+         "kind": "text",
+         "text": "Agricultural land of ",
+         "segment": "heading"
+        },
+        {
+         "kind": "place",
          "text": "Kenya",
-         "node": "country/KEN"
+         "node": "country/KEN",
+         "origin": "asked",
+         "segment": "heading"
+        },
+        {
+         "kind": "text",
+         "text": ", 2022, from the World Bank.",
+         "segment": "heading"
+        }
+       ],
+       "names": [
+        {
+         "kind": "place",
+         "node": "country/KEN",
+         "label": "Kenya",
+         "role": "asked"
         }
        ],
        "alternatives": [
@@ -4322,8 +4423,16 @@
      },
      "tokens": {
       "type": "array",
+      "description": "The part's sentence as tokens, in order. Their texts concatenate to the part's sentence. A part whose engine answer states no sentence plan has none.",
       "items": {
        "$ref": "#/components/schemas/Token"
+      }
+     },
+     "names": {
+      "type": "array",
+      "description": "Everything the part names, in no order. Each node a token of the sentence holds is a name, and so is what the sentence leaves out. A source the question asks and the source the part serves are two names, even where they are one node.",
+      "items": {
+       "$ref": "#/components/schemas/Name"
       }
      },
      "steps": {
@@ -4430,8 +4539,16 @@
      },
      "tokens": {
       "type": "array",
+      "description": "The part's sentence as tokens, in order. Their texts concatenate to the part's sentence. A part whose engine answer states no sentence plan has none.",
       "items": {
        "$ref": "#/components/schemas/Token"
+      }
+     },
+     "names": {
+      "type": "array",
+      "description": "Everything the part names, in no order. Each node a token of the sentence holds is a name, and so is what the sentence leaves out. A source the question asks and the source the part serves are two names, even where they are one node.",
+      "items": {
+       "$ref": "#/components/schemas/Name"
       }
      },
      "steps": {
@@ -4504,7 +4621,8 @@
      "status",
      "refusal",
      "sentence",
-     "tokens"
+     "tokens",
+     "names"
     ],
     "properties": {
      "index": {
@@ -4523,8 +4641,16 @@
      },
      "tokens": {
       "type": "array",
+      "description": "The part's sentence as tokens, in order. Their texts concatenate to the part's sentence. A part whose engine answer states no sentence plan has none.",
       "items": {
        "$ref": "#/components/schemas/Token"
+      }
+     },
+     "names": {
+      "type": "array",
+      "description": "Everything the part names, in no order. Each node a token of the sentence holds is a name, and so is what the sentence leaves out. A source the question asks and the source the part serves are two names, even where they are one node.",
+      "items": {
+       "$ref": "#/components/schemas/Name"
       }
      },
      "steps": {
@@ -4601,8 +4727,16 @@
      },
      "tokens": {
       "type": "array",
+      "description": "The part's sentence as tokens, in order. Their texts concatenate to the part's sentence. A part whose engine answer states no sentence plan has none.",
       "items": {
        "$ref": "#/components/schemas/Token"
+      }
+     },
+     "names": {
+      "type": "array",
+      "description": "Everything the part names, in no order. Each node a token of the sentence holds is a name, and so is what the sentence leaves out. A source the question asks and the source the part serves are two names, even where they are one node.",
+      "items": {
+       "$ref": "#/components/schemas/Name"
       }
      },
      "steps": {
@@ -4766,41 +4900,126 @@
    "Token": {
     "type": "object",
     "additionalProperties": false,
+    "required": [
+     "kind",
+     "text",
+     "segment"
+    ],
+    "description": "A stretch of the part's sentence. A text token holds the words between the names; any other token holds words that name something, and that thing is also among the part's names.",
     "x-provisional": true,
-    "x-note": "The contract design lists the member names only. Types and the kind and origin enums are guessed beyond the values named under x-values.",
+    "x-note": "The kind enum is guessed beyond the values named under x-values.",
     "x-values": {
      "kind": [
-      "code"
-     ],
-     "origin": [
-      "excluded",
-      "provider_reported"
+      "text"
      ]
     },
     "properties": {
      "kind": {
       "type": "string",
-      "description": "What the token is, such as entity. The kind code is a publisher series code, and its text is the code as the publisher prints it."
+      "description": "What the token's words are, such as text, measure, place, provider, recipient, period, slot, source, unit or method."
      },
      "text": {
-      "type": "string"
+      "type": "string",
+      "description": "The token's words, as the sentence states them."
      },
      "node": {
       "$ref": "#/components/schemas/NodeId",
-      "description": "The graph node the token's words name, readable at routes 13 and 14. A provider, recipient or place token holds the entity, or the group's published total when the publisher states one. Words that name a group's members hold the group's published total, else the group, and each member has a token of its own. A measure token holds the measured property of the dataset's shape. Two measures can share a measured property, so the dataset id identifies the measure and this node does not. A slot token holds the value the slot binds, or the group a set of values was drawn from, and its `about` names the slot. A source, unit or method token holds the facet's value. Each source the question names has a token of its own beside it, with the origin asked or excluded, that holds the provenance, dataset or publisher the words name, even where that is the facet's value. A text, period or code token has no node, nor has a slot bound to a literal or to a set with no group, nor a measure whose shape asserts no measured property, nor words that name the members of a group the graph holds no node for. Any other provider, recipient, place, source or unit token with no node is a name DFO could not resolve."
+      "description": "The graph node the token's words name, readable at routes 13 and 14. A provider, recipient or place token holds the entity, or the group's published total when the publisher states one. Words that name a group's members hold the group's published total, else the group. A measure token holds the measured property of the dataset's shape. Two measures can share a measured property, so the dataset id identifies the measure and this node does not. A slot token holds the value the slot binds, or the group a set of values was drawn from, and its `about` names the slot. A source, unit or method token holds the facet's value. A text or period token has no node, nor has a slot bound to a literal or to a set with no group, nor a measure whose shape asserts no measured property, nor words that name the members of a group the graph holds no node for. Any other provider, recipient, place, source or unit token with no node is a name DFO could not resolve."
      },
      "origin": {
       "type": "string",
-      "description": "Where the reading came from. A source the question names and includes has a token with the origin asked, whose node is the source the words name, beside the token of the source the answer read. The origin excluded marks a source the words excluded, and provider_reported marks a source whose table is the provider's own report of its flows (the account of the source)."
+      "enum": [
+       "asked",
+       "assumed",
+       "provider_reported"
+      ],
+      "description": "Where the words came from. asked marks words the question's reading bound, assumed a value DFO chose, and provider_reported a source whose table is the provider's own report of its flows (the account of the source). A text token has no origin."
      },
      "about": {
-      "type": "string"
+      "type": "string",
+      "description": "The binding the token's words state, as `axis:property`."
      },
      "segment": {
-      "x-provisional": true,
-      "x-note": "Type unknown. A string, offsets or a pair are all plausible."
+      "type": "string",
+      "enum": [
+       "heading",
+       "byline",
+       "coverage",
+       "departure",
+       "assumption"
+      ],
+      "description": "The stretch of the sentence the token sits in. heading states what the part reads; byline its latest year, unit, source and a bound method; coverage the count of parts answered; departure one way the answer departs from the question; assumption the clause naming what the answer assumed. A reader styles each segment as a block."
      }
     }
+   },
+   "Name": {
+    "description": "One thing the part names. A publisher code is a code name; anything else is a node name.",
+    "oneOf": [
+     {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+       "kind",
+       "label",
+       "role"
+      ],
+      "properties": {
+       "kind": {
+        "type": "string",
+        "not": {
+         "const": "code"
+        },
+        "description": "What the name is, such as measure, place, provider, recipient, period, slot, source, unit or method."
+       },
+       "node": {
+        "$ref": "#/components/schemas/NodeId",
+        "description": "The graph node named, readable at routes 13 and 14, under the rules of a token's node. Each member of a group and each later member of a set that words name has a name of its own. Absent for words that name no node (a period, a literal) and for a name DFO could not resolve."
+       },
+       "label": {
+        "type": "string",
+        "description": "The words that name it, where the question or the sentence states them, else the node's label."
+       },
+       "role": {
+        "type": "string",
+        "enum": [
+         "asked",
+         "served",
+         "assumed",
+         "excluded",
+         "provider_reported"
+        ],
+        "description": "How the part came to name it. asked marks what the question named, served the source the part reads, assumed a value DFO chose, excluded a source the question's words excluded, and provider_reported a served source whose table is the provider's own report of its flows. A source the question asks is asked, and the source the part serves is served beside it, even where both are one node."
+       },
+       "about": {
+        "type": "string",
+        "description": "The binding the name states, as `axis:property`."
+       }
+      }
+     },
+     {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+       "kind",
+       "text",
+       "exact"
+      ],
+      "properties": {
+       "kind": {
+        "type": "string",
+        "const": "code"
+       },
+       "text": {
+        "type": "string",
+        "description": "A publisher's series code for the part's data, as the publisher prints it."
+       },
+       "exact": {
+        "type": "boolean",
+        "description": "true when the part's data is the series the publisher files under this code and no other, so a question naming the code and its publisher accepts this answer."
+       }
+      }
+     }
+    ]
    },
    "Assumption": {
     "type": "object",

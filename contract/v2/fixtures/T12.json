@@ -955,61 +955,6 @@
   "«Japan»[^\\n]*412000000"
  ],
  "token": false,
- "text_edits": [
-  {
-   "base": "spec_d4c0cce3f42df47252d075ed70343170",
-   "match": [
-    [
-     "DAC member",
-     "multilateral"
-    ]
-   ],
-   "answer": {
-    "status": "definite",
-    "parts": [
-     {
-      "index": 0,
-      "status": "definite",
-      "dataset": {
-       "id": "spec_e3c61e80b31feb2753904b3865557ade",
-       "href": "/v2/datasets/spec_e3c61e80b31feb2753904b3865557ade"
-      },
-      "sentence": "Aid from each DAC member to Kenya, 2015 to 2022, in current US dollars, from OECD DAC2a.",
-      "coverage": {
-       "places": 1,
-       "from": 2015,
-       "to": 2022,
-       "series": 33,
-       "rows": 66
-      },
-      "edit": {
-       "base": "spec_d4c0cce3f42df47252d075ed70343170",
-       "set": {
-        "roles": {
-         "provider": [
-          "dc/g/DAC"
-         ]
-        }
-       }
-      }
-     }
-    ],
-    "guides": [
-     "dfo",
-     "oecd-dac"
-    ],
-    "sentence": "Aid from each DAC member to Kenya, 2015 to 2022, in current US dollars, from OECD DAC2a.",
-    "next": [
-     {
-      "tool": "get_data",
-      "method": "POST",
-      "href": "/v2/datasets/spec_e3c61e80b31feb2753904b3865557ade/versions"
-     }
-    ],
-    "as_of": "2026-12-12"
-   }
-  }
- ],
  "extra_paths": [
   [
    [

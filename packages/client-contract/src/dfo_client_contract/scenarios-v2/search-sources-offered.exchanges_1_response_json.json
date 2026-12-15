@@ -108,6 +108,46 @@
     "digest": "067b8a53f9206cf5ddcb59bffaf0e6c2999e27ea5fe4f4dd21f2f457b8b8970f",
     "exact": true
    },
+   "names": [
+    {
+     "kind": "measure",
+     "label": "Net ODA disbursements",
+     "node": "amount",
+     "role": "asked"
+    },
+    {
+     "about": "where:",
+     "kind": "recipient",
+     "label": "Kenya",
+     "node": "country/KEN",
+     "role": "asked"
+    },
+    {
+     "about": "origin:",
+     "kind": "provider",
+     "label": "74 providers",
+     "role": "assumed"
+    },
+    {
+     "about": "when:",
+     "kind": "period",
+     "label": "in 2022",
+     "role": "asked"
+    },
+    {
+     "about": "unit:",
+     "kind": "unit",
+     "label": "Current US dollars",
+     "node": "CurrencyUSD",
+     "role": "asked"
+    },
+    {
+     "kind": "source",
+     "label": "OECD Creditor Reporting System (CRS)",
+     "node": "provenance/OECDCreditorReportingSystem",
+     "role": "provider_reported"
+    }
+   ],
    "open_axes": [
     {
      "axis": "crsPurpose",
