@@ -10,6 +10,7 @@ import json
 import time
 from pathlib import Path
 from types import SimpleNamespace
+from unittest.mock import Mock
 
 import pytest
 from google.genai.types import GenerateContentConfig, ThinkingConfig, ThinkingLevel
@@ -31,6 +32,7 @@ from dfo_apis.search.runtime.clients.llm_clients import (
     memo_key,
     recording_llm_usage,
 )
+from dfo_apis.search.runtime.durable_memo import Memo, MemoRequest, active_request
 from dfo_apis.search.runtime.errors import LLMInfraError, LLMOutputRefused
 from tests.fixtures import FakeLLM
 from tests.fixtures.keys import fixture_key
@@ -147,6 +149,33 @@ def test_first_call_misses_and_second_identical_call_hits(monkeypatch):
     assert first == second
     assert first_usage == _LIVE_USAGE
     assert second_usage == _HIT_USAGE
+
+
+def test_durable_sample_keys_follow_model_pin_and_purge_generation(monkeypatch):
+    samples = _memo()
+    llm, client = _llm(monkeypatch, _response(), model="gemini-3.5-flash-lite", memo=samples)
+    other = LLM(model="gemini-3.6-flash", memo=samples)
+    memo = Memo(Mock())
+
+    async def usage(model, generation):
+        request = MemoRequest(memo, {}, "p", "2026-12-15", generation=generation)
+        token = active_request.set(request)
+        try:
+            answer, tokens = await _call(model)
+            assert answer == _DummySchema(value=1)
+            return tokens
+        finally:
+            active_request.reset(token)
+
+    async def run():
+        assert await usage(llm, 1) == _LIVE_USAGE
+        # The returned model_version on _FakeResponse differs from the configured pin.
+        assert await usage(llm, 1) == _HIT_USAGE
+        assert await usage(other, 1) == _LIVE_USAGE
+        assert await usage(llm, 2) == _LIVE_USAGE
+
+    asyncio.run(run())
+    assert len(client.models.calls) == 3
 
 
 def test_memo_none_calls_every_time(monkeypatch):

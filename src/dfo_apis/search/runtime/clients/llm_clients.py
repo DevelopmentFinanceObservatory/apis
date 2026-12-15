@@ -18,7 +18,6 @@ import httpx
 from pydantic import BaseModel, ValidationError
 
 import dfo_apis.search.runtime.config as config
-from dfo_apis.search.runtime import durable_memo
 from dfo_apis.search.runtime.clients.loop_local import LoopLocal
 from dfo_apis.search.runtime.errors import LLMInfraError, LLMOutputRefused
 from dfo_apis.search.runtime.response_cache import ResponseCache
@@ -85,7 +84,6 @@ class CallTiming:
 
     def __init__(self) -> None:
         self.sent_at: float | None = None
-        self.model_version: str = ""
 
     async def trace(self, _event: str, _info: dict[str, Any]) -> None:
         if self.sent_at is None:
@@ -638,10 +636,6 @@ def served[SchemaT: BaseModel](
     `LLMOutputRefused` with zero usage."""
     (live_s,) = _LIVE_S.unpack_from(value)
     text = value[_LIVE_S.size :]
-    if (request := durable_memo.current()) is not None:
-        version, _, text = text.partition(b"\0")
-        if version:
-            request.note_model(model, version.decode(), cached=True)
     answer = parse(text, schema, model=model, usage=dict(MEMO_HIT_USAGE))
     return Sampled(answer, dict(MEMO_HIT_USAGE), live_s)
 

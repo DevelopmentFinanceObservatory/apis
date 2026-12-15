@@ -2,8 +2,6 @@
 
 import asyncio
 import os
-import time
-from concurrent.futures import ThreadPoolExecutor
 from contextlib import aclosing
 from datetime import timedelta
 
@@ -13,8 +11,6 @@ import pytest
 from dfo_apis.maintenance.cli import main
 from dfo_apis.stores.database.answer_memo import (
     AnswerMemo,
-    _observe,
-    _StaleObservation,
     delete_expired_memos,
     purge,
 )
@@ -78,10 +74,6 @@ def test_priority_retention_replacement_and_purge(store):
             assert await reader.get((UNDATED,)) == b"new"
             await reader.put(UNDATED, b"race", question="two", datasets=())
             assert await reader.get((UNDATED,)) == b"new"
-            await reader.put(
-                UNDATED, b"upgrade", question="two", datasets=("spec_c",), versions_hash="v2"
-            )
-            assert await reader.get((UNDATED,)) == b"upgrade"
             assert purge(store, question=None, dataset="spec_c") == 1
             assert purge(store, question="one", dataset=None) == 2
             assert await reader.get((UNDATED, DATED, EXTRACTION)) is None
@@ -91,19 +83,16 @@ def test_priority_retention_replacement_and_purge(store):
 
 def test_candidate_order_and_metadata_survive_binary_and_empty_payloads(store):
     async def run():
-        versions = {"engine": "v1"}
         binary = bytes(range(256)) * 512
         async with aclosing(AnswerMemo()) as memo:
-            assert await memo.observe(versions, expected={})
             await memo.put(UNDATED, binary, question="one", datasets=())
             await memo.put(DATED, b"", question="one", datasets=())
-            assert await memo.candidates((DATED, EXTRACTION, UNDATED), models=("engine",)) == (
+            assert await memo.candidates((DATED, EXTRACTION, UNDATED)) == (
                 [b"", binary],
                 0,
-                versions,
             )
             assert purge(store, question="one", dataset=None) == 2
-            assert await memo.candidates((UNDATED, DATED), models=("engine",)) == ([], 1, versions)
+            assert await memo.candidates((UNDATED, DATED)) == ([], 1)
 
     asyncio.run(run())
 
@@ -157,22 +146,22 @@ def test_admin_purges_normalised_text_and_ageing_survives_backout(store, capsys)
 def test_purge_fences_in_flight_writes_even_when_only_local_entries_exist(store):
     async def run():
         async with aclosing(AnswerMemo()) as memo:
-            value, initial, _ = await memo.lookup((UNDATED,))
-            assert value is None
+            value, initial = await memo.candidates((UNDATED,))
+            assert value == []
             assert purge(store, question="one", dataset=None) == 0
             await memo.put(UNDATED, b"stale", question="one", datasets=(), generation=initial)
-            value, current, _ = await memo.lookup((UNDATED,))
-            assert value is None and current > initial
+            value, current = await memo.candidates((UNDATED,))
+            assert value == [] and current > initial
             await memo.put(
                 UNDATED, b"fresh", question="one", datasets=("spec_a",), generation=current
             )
-            assert await memo.lookup((UNDATED,)) == (b"fresh", current, {})
+            assert await memo.candidates((UNDATED,)) == ([b"fresh"], current)
             assert purge(store, question=None, dataset="spec_a") == 1
             await memo.put(
                 UNDATED, b"stale", question="one", datasets=("spec_a",), generation=current
             )
-            value, newer, _ = await memo.lookup((UNDATED,))
-            assert value is None and newer > current
+            value, newer = await memo.candidates((UNDATED,))
+            assert value == [] and newer > current
 
     asyncio.run(run())
 
@@ -181,7 +170,7 @@ def test_lookup_during_purge_cannot_read_the_old_answer_with_a_new_generation(st
     async def run():
         async with aclosing(AnswerMemo()) as memo:
             await memo.put(UNDATED, b"old", question="one", datasets=())
-            _, initial, _ = await memo.lookup((UNDATED,))
+            _, initial = await memo.candidates((UNDATED,))
             with store.transaction() as tx:
                 # The sequence change is already visible to other connections.
                 # The delete stays invisible to those connections until commit.
@@ -189,139 +178,79 @@ def test_lookup_during_purge_cannot_read_the_old_answer_with_a_new_generation(st
                 tx.execute("DELETE FROM datasets.memo")
                 tx.execute("SELECT nextval('datasets.memo_purges')")
                 with pytest.raises(TimeoutError):
-                    await memo.lookup((UNDATED,))
-            value, current, _ = await memo.lookup((UNDATED,))
-            assert value is None and current > initial
+                    await memo.candidates((UNDATED,))
+            value, current = await memo.candidates((UNDATED,))
+            assert value == [] and current > initial
 
     asyncio.run(run())
 
 
-def test_versions_shared_across_apps_fence_stale_writes_and_outlive_answers(store):
+def test_different_pins_publish_independently_and_purge_together(store):
+    from dfo_apis.search.runtime.durable_memo import memo_key
+
     async def run():
-        versions = {"engine": "v1", "router": "v1"}
+        old_key = memo_key(scope={"engine_model": "v1"}, query="q", as_of=None)
+        new_key = memo_key(scope={"engine_model": "v2"}, query="q", as_of=None)
         async with aclosing(AnswerMemo()) as app, aclosing(AnswerMemo()) as peer:
-            assert await app.observe(versions, expected={})
-            assert await peer.lookup((UNDATED,), models=("engine", "unseen")) == (
-                None,
-                0,
-                {"engine": "v1"},
-            )
-            with store.transaction() as tx:
-                tx.execute("UPDATE datasets.memo SET expires_at = now() + interval '10 minutes'")
-            await peer.put(UNDATED, b"v1", question="q", datasets=(), versions=versions)
+            await peer.put(new_key, b"new", question="q", datasets=())
+            await app.put(old_key, b"late", question="q", datasets=())
+            assert await app.get((new_key,)) == b"new"
+            assert await peer.get((old_key,)) == b"late"
             with store.transaction() as tx:
                 assert (
-                    tx.fetch_one("""
-                    SELECT 1 FROM datasets.memo WHERE kind = 'model' AND
-                        (question_hash IS NOT NULL OR expires_at < (
-                            SELECT expires_at FROM datasets.memo WHERE kind = 'answer'
-                        )) LIMIT 1
-                """)
-                    is None
-                )
-            assert await peer.observe({"engine": "v2"}, expected=versions)
-            assert not await app.observe(
-                {"engine": "v3", "router": "v3", "binder": "v1"}, expected=versions
-            )
-            assert await app.lookup((UNDATED,), models=("engine", "router", "binder")) == (
-                b"v1",
-                0,
-                {"engine": "v2", "router": "v1"},
-            )
-            await app.put(DATED, b"late", question="q", datasets=(), versions=versions)
-            assert await peer.get((DATED,)) is None
-            assert purge(store, question="q", dataset=None) == 1
-            assert await peer.lookup((UNDATED,), models=("engine",)) == (None, 1, {"engine": "v2"})
-
-    asyncio.run(run())
-
-
-def test_overlapping_observers_cannot_both_replace_the_same_revision(store):
-    async def run():
-        async with aclosing(AnswerMemo()) as memo:
-            initial = {"engine": "v1"}
-            assert await memo.observe(initial, expected={})
-            revisions = [{"engine": "v2"}, {"engine": "v3"}]
-            results = await asyncio.gather(
-                *(memo.observe(revision, expected=initial) for revision in revisions)
-            )
-            assert sorted(results) == [False, True]
-            winner = revisions[results.index(True)]
-            assert await memo.observe(winner, expected=initial)
-            assert await memo.lookup((), models=("engine",)) == (None, 0, winner)
-
-    asyncio.run(run())
-
-
-def test_same_revision_publications_share_model_locks(store):
-    async def run():
-        versions = {"engine": "v1", "router": "v2"}
-        async with aclosing(AnswerMemo()) as memo:
-            assert await memo.observe(versions, expected={})
-            with store.transaction() as tx:
-                # A different publisher has validated these revisions and
-                # is still holding its shared locks until its answer commits.
-                rows = tx.fetch_all(
-                    "SELECT key_hash, expires_at FROM datasets.memo "
-                    "WHERE kind = 'model' ORDER BY key_hash FOR SHARE"
-                )
-                assert len(rows) == 2
-                assert await memo.observe(versions, expected={})
-                await memo.put(UNDATED, b"answer", question="q", datasets=(), versions=versions)
-                await memo.put(
-                    EXTRACTION,
-                    b"reading",
-                    question="q",
-                    datasets=(),
-                    versions=versions,
-                    kind="extraction",
-                )
-                assert await memo.get((UNDATED,)) == b"answer"
-                assert await memo.get((EXTRACTION,)) == b"reading"
-            with store.transaction() as tx:
-                assert (
-                    tx.fetch_all(
-                        "SELECT key_hash, expires_at FROM datasets.memo "
-                        "WHERE kind = 'model' ORDER BY key_hash"
+                    tx.fetch_one(
+                        "SELECT 1 FROM datasets.memo WHERE kind = 'model' OR versions_hash <> key_hash"
                     )
-                    == rows
-                )
-                assert (
-                    tx.fetch_one("""
-                    SELECT 1 FROM datasets.memo WHERE kind <> 'model' AND
-                        expires_at - created_at <> interval '168 hours' LIMIT 1
-                """)
                     is None
                 )
+            assert purge(store, question="q", dataset=None) == 2
+            assert await app.candidates((old_key, new_key)) == ([], 1)
 
     asyncio.run(run())
 
 
-def test_revision_changes_while_publisher_waits_for_shared_lock(store):
-    def validate():
-        with store.transaction() as tx:
-            _observe(tx, {"engine": "v1"}, {})
+def test_overlapping_publications_keep_the_first_complete_answer(store):
+    async def run():
+        async with aclosing(AnswerMemo()) as memo:
+            await asyncio.gather(
+                *(memo.put(UNDATED, payload, question="q", datasets=()) for payload in (b"a", b"b"))
+            )
+            winner = await memo.get((UNDATED,))
+            assert winner in (b"a", b"b")
+            await memo.put(UNDATED, b"late", question="q", datasets=())
+            assert await memo.get((UNDATED,)) == winner
 
-    validate()
-    holder = connect_live()
-    try:
-        with ThreadPoolExecutor(max_workers=1) as worker:
-            try:
-                holder.run("UPDATE datasets.memo SET payload = 'v2' WHERE kind = 'model'")
-                pending = worker.submit(validate)
-                deadline = time.monotonic() + 5
-                while not holder.run("""
-                    SELECT 1 FROM pg_locks
-                     WHERE NOT granted AND pg_backend_pid() = ANY(pg_blocking_pids(pid))
-                """):
-                    assert time.monotonic() < deadline, "publisher never waited for the revision"
-                    time.sleep(0.01)
-            finally:
-                holder.commit()
-            with pytest.raises(_StaleObservation):
-                pending.result()
-    finally:
-        holder.close()
+    asyncio.run(run())
+
+
+def test_legacy_model_rows_never_block_or_supply_pinned_results(store):
+    legacy = "model:" + "d" * 64
+    with store.transaction() as tx:
+        tx.execute(
+            "INSERT INTO datasets.memo (key_hash, kind, payload, datasets, versions_hash) "
+            "VALUES (%s, 'model', 'v1', '{}', '')",
+            (legacy,),
+        )
+
+    async def run():
+        async with aclosing(AnswerMemo()) as memo:
+            with store.transaction() as tx:
+                tx.execute("UPDATE datasets.memo SET payload = 'v2' WHERE kind = 'model'")
+                await memo.put(UNDATED, b"answer", question="q", datasets=())
+                await memo.put(EXTRACTION, b"reading", question="q", datasets=(), kind="extraction")
+                assert await memo.candidates((legacy, UNDATED, EXTRACTION)) == (
+                    [b"answer", b"reading"],
+                    0,
+                )
+            with store.transaction() as tx:
+                assert tx.fetch_one("SELECT payload FROM datasets.memo WHERE kind='model'") == {
+                    "payload": b"v2"
+                }
+                tx.execute("UPDATE datasets.memo SET expires_at = now() WHERE kind='model'")
+            assert delete_expired_memos(store) == 1
+            assert await memo.candidates((UNDATED, EXTRACTION)) == ([b"answer", b"reading"], 0)
+
+    asyncio.run(run())
 
 
 def test_dataset_purge_removes_earlier_untagged_readings(store):

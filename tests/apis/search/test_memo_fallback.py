@@ -30,7 +30,7 @@ class _Outage(Rows):
         super().__init__()
         self.calls = 0
 
-    async def candidates(self, keys, *, models=()):
+    async def candidates(self, keys):
         self.calls += 1
         raise OSError
 
@@ -180,20 +180,21 @@ def test_offline_bank_does_not_read_or_write_the_process_cache():
     asyncio.run(run())
 
 
-def test_revision_change_abandons_both_leases_before_publishing():
+def test_purge_during_extraction_abandons_both_leases_before_publishing():
     answer = _base_response()
 
     async def run():
         cache = ResponseCache()
         rows = Rows()
-        rows.versions["test-model"] = "v1"
         cache.durable = Memo(rows)
         scope = _scope(cache)
         assert await scope.lookup_raw(_QUERY) is None
         assert await scope.lookup_parsed(query=_QUERY, **_population_india_extraction()) is None
         assert cache.stats().misses == 2
         assert scope.durable is not None
-        scope.durable.note_model("test-model", "v2")
+        rows.generation += 1
+        assert await scope.durable.reading("next") is None
+        assert scope.durable.failed
         await observe_answer(scope, answer)
         await scope.release()
         assert cache.stats().entries == 0

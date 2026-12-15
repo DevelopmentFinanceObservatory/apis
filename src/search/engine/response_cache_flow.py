@@ -505,7 +505,6 @@ class CacheScope:
                 self.durable.failed = True
                 return None
             assert self._scope is not None
-            self._scope["versions"] = self.durable.versions.copy()
             if value is not None:
                 try:
                     hit = self._hit(value, query=query)
@@ -605,12 +604,8 @@ class CacheScope:
         if not self._local or self._reads_query_text:
             return None
         assert self._scope is not None
-        if self.durable is not None:
-            # Extraction may have detected a revision change. Never join
-            # a layer-2 flight that began under the previous model.
-            if not self._can_share():
-                return None
-            self._scope["versions"] = self.durable.versions.copy()
+        if not self._can_share():
+            return None
         signals = compute_layer2_signals(
             query=query if text is None else text,
             entity_roles=entity_roles,
@@ -869,14 +864,12 @@ class CacheScope:
         )
 
     def _can_share(self) -> bool:
-        """A flight cannot cross a provider change or a change in database availability."""
+        """A flight cannot cross a purge or a change in database availability."""
         if self.durable is None:
             return True
         assert self._scope is not None
-        return (
-            self.durable.can_share
-            and self.durable.local_generation == self._scope.get("purge_generation")
-            and self.durable.versions == self.durable.known_versions()
+        return self.durable.can_share and self.durable.local_generation == self._scope.get(
+            "purge_generation"
         )
 
     async def _publish(self, *, layer: Literal[1, 2], final: _Final) -> None:
