@@ -84,10 +84,22 @@ def test_a_stored_definition_is_described_as_stored_under_its_id(stored):
 def test_a_spec1_base_definition_is_its_import_under_the_cutover_taxonomy():
     """The definition an edit of a spec1 dataset applies to is the identity version 2
     definition the importer gives it, the one route 5's import form stores, and none for a
-    definition the importer holds."""
+    definition the importer holds: here one pinned to a provenance no family publishes or
+    anchors. The importer places every recorded definition."""
     rules = runtime_rules()
     imported = held = 0
-    for stored in RECORDED.values():
+    unpublished = recompute_identity(
+        AID_TO_NIGERIA.identity
+        | {"facets": {"provenance": {"state": "value", "ref": "provenance/Unpublished"}}}
+    )
+    pinned = StoredDefinition(
+        spec_id=unpublished.spec_id,
+        schema_version=1,
+        identity=unpublished.identity,
+        identity_bytes=unpublished.identity_bytes,
+        identity_digest=unpublished.identity_digest,
+    )
+    for stored in [*RECORDED.values(), pinned]:
         reference = Reference(key="base", spec_id=stored.spec_id, definition=stored.identity)
         try:
             expected = json.loads(
@@ -102,8 +114,7 @@ def test_a_spec1_base_definition_is_its_import_under_the_cutover_taxonomy():
         else:
             imported += 1
             assert base["identity_version"] == 2
-    assert imported >= 40
-    assert held
+    assert (imported, held) == (len(RECORDED), 1)
 
 
 def test_a_derived_definition_is_not_describable():

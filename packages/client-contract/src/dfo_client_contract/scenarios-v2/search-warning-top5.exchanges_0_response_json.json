@@ -23,12 +23,6 @@
      "active": false,
      "available": true,
      "axis": "measure_basis",
-     "edit": {
-      "base": "spec_7073b80d69e5be87d1266cc2884d2620",
-      "options": [
-       "measure_basis:gross"
-      ]
-     },
      "id": "measure_basis:gross",
      "label": "gross disbursements, current USD",
      "relation": "scope"

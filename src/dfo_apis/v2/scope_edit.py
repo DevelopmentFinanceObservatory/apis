@@ -25,6 +25,7 @@ from dfo_apis.search.models.terms.identity import BaseIdentity
 from dfo_apis.search.models.terms.vocab import SCOPE_OPTION_ID_PATTERN
 from dfo_apis.search.scope.vocabulary import option_axis
 from dfo_apis.stores.specs.runtime import enabled_rules
+from dfo_apis.stores.specs.v2 import IdentityRules
 from dfo_apis.v2.edits import public_base
 from dfo_apis.v2.problems import ProblemError
 from dfo_data_tools.indexes.series_coverage.shared import CoverageSnapshot
@@ -59,16 +60,25 @@ def checked_options(options: object) -> list[str]:
 
 
 def options_definition(
-    base: BaseIdentity, options: Sequence[str], *, base_id: str, coverage: CoverageSnapshot
+    base: BaseIdentity,
+    options: Sequence[str],
+    *,
+    base_id: str,
+    coverage: CoverageSnapshot,
+    rules: IdentityRules | None = None,
 ) -> dict[str, Any]:
     """The identity version 2 public definition of `base`, the stored dataset `base_id`, with
-    the scope `options` applied, over the release's `coverage`. An empty `options` gives the
-    base itself in that form. Call it with the release bound.
+    the scope `options` applied, over the release's `coverage`, imported under `rules`, the
+    enabled identity rules when `None` (`public_v2`). An empty `options` gives the base
+    itself in that form. Call it with the release bound.
 
     Raises:
         ProblemError: `422 requested_option_unavailable` at `/options/<i>` for an option on
             an axis the base has no choice on, one the axis does not offer, or one that
-            cannot serve. `422 conflicting_requested_options` for two options that conflict.
+            cannot serve, its `cause` the option's reason on the release, such as
+            `provider_not_offered` or `option_not_covered`. `422
+            conflicting_requested_options` for two options that conflict, its `cause` the
+            conflict.
             `422` with the importer's reason as the code for a spec1 result the cutover
             import refuses.
     """
@@ -87,17 +97,19 @@ def options_definition(
             scope.code,
             detail=f"{options[scope.entry]} cannot apply to {base_id}: {scope.cause}.",
             pointer=f"/options/{scope.entry}",
+            cause=scope.cause,
         )
-    return public_v2(scope.compiled.identity)
+    return public_v2(scope.compiled.identity, rules=rules)
 
 
-def public_v2(compiled: BaseIdentity) -> dict[str, Any]:
+def public_v2(compiled: BaseIdentity, *, rules: IdentityRules | None = None) -> dict[str, Any]:
     """The identity version 2 public definition of the engine identity `compiled`, imported
-    under the cutover taxonomy when it is spec1 (`edits.public_base`).
+    under the cutover taxonomy of `rules`, the enabled identity rules when `None`, when it is
+    spec1 (`edits.public_base`).
 
     Raises:
         ProblemError: `422` with the importer's reason as the code for a spec1 identity the
             import refuses.
     """
     document = compiled.model_dump(mode="json", exclude_none=True)
-    return public_base(document, rules=enabled_rules())
+    return public_base(document, rules=enabled_rules() if rules is None else rules)

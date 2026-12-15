@@ -16,12 +16,6 @@
      "active": false,
      "available": true,
      "axis": "measure_basis",
-     "edit": {
-      "base": "spec_1f49edc1cb34ebb3ea772ca68f04a34e",
-      "options": [
-       "measure_basis:gross"
-      ]
-     },
      "id": "measure_basis:gross",
      "label": "gross disbursements, current USD",
      "relation": "scope"
@@ -63,12 +57,6 @@
      "active": false,
      "available": true,
      "axis": "provider",
-     "edit": {
-      "base": "spec_1f49edc1cb34ebb3ea772ca68f04a34e",
-      "options": [
-       "provider:inclusive"
-      ]
-     },
      "id": "provider:inclusive",
      "label": "net bilateral plus imputed multilateral as published, by convention",
      "relation": "scope"

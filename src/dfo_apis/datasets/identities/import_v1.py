@@ -67,7 +67,9 @@ def import_v1(ref: Reference, frozen: Taxonomy, rules: IdentityRules) -> dict:
     families = frozen.families_for(doc["shape"])
     if families:
         try:
-            family = select_family(doc, families)
+            # A composite with a recorded anchor places as a fresh read of it places
+            # (`runtime.import_search_query`).
+            family = select_family(doc, families, allow_composite=True)
         except identity.IdentityError as error:
             raise Held("placement_error") from error
         import_v1_slots(doc, family)

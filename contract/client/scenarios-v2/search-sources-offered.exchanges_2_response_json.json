@@ -470,12 +470,6 @@
      "active": false,
      "available": true,
      "axis": "measure_basis",
-     "edit": {
-      "base": "spec_e0b88efd4d93e87aa32a40f3fd385a54",
-      "options": [
-       "measure_basis:gross"
-      ]
-     },
      "id": "measure_basis:gross",
      "label": "gross disbursements, current USD",
      "relation": "scope"
@@ -569,13 +563,25 @@
     {
      "about": "origin:",
      "code": "whole_total_read",
-     "detail": "No donor was named, so this shows official donors (DAC), the source's total for every official donor. Private donors are outside it. To list each donor, add \"for each donor\" to the question."
+     "detail": "No donor was named, so this shows official donors (DAC), the source's total for every official donor. Private donors are outside it. To list each donor, add \"for each donor\" to the question.",
+     "edit": {
+      "base": "spec_e0b88efd4d93e87aa32a40f3fd385a54",
+      "clear": [
+       "roles.provider"
+      ]
+     }
     },
     {
      "about": "where:",
      "asked": "Ghana",
      "code": "direction_inferred",
-     "detail": "You named Ghana without a direction. Only the data with Ghana as the recipient holds values, so this reads it as the recipient."
+     "detail": "You named Ghana without a direction. Only the data with Ghana as the recipient holds values, so this reads it as the recipient.",
+     "edit": {
+      "base": "spec_e0b88efd4d93e87aa32a40f3fd385a54",
+      "clear": [
+       "roles.recipient"
+      ]
+     }
     }
    ],
    "index": 1,

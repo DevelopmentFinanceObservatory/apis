@@ -307,8 +307,11 @@ def test_null_provenance_is_a_binding():
     ],
 )
 def test_fresh_composite_uses_its_anchor_without_rewriting_provenance(recipe, table):
+    """A fresh definition naming a composite, and its version 1 original as the cutover
+    import reads it, place in the family of the composite's anchor table."""
     import gzip
 
+    from dfo_apis.datasets.identities.import_v1 import import_v1
     from dfo_apis.stores.specs.v2 import select_family
     from scripts.identity_taxonomy import export_taxonomy
 
@@ -337,6 +340,10 @@ def test_fresh_composite_uses_its_anchor_without_rewriting_provenance(recipe, ta
     assert canonical_projection(result, rules=rules) == result
     with pytest.raises(IdentityError, match="Ambiguous family"):
         select_family(doc, taxonomy.families_for(doc["shape"]))
+    legacy = dict(doc, identity_version="spec1")
+    ref = Reference(key="k", definition=legacy, spec_id=identity.spec_id_from_value(legacy))
+    imported = import_v1(ref, taxonomy, rules)
+    assert (imported["family"], imported["facets"]) == (result["family"], doc["facets"])
 
 
 def test_release_taxonomy_export():

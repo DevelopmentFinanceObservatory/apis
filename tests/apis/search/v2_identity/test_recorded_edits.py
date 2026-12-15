@@ -1,9 +1,10 @@
-"""Every `set` and `clear` edit a recorded answer offers is one route 5 stores.
+"""Every edit a recorded answer offers is one route 5 stores.
 
 Each answer of the contract's recorded client scenarios is projected as route 4 projects it,
-and each edit its parts offer that sets or clears posts to route 5 over a store holding the
-recorded bases, all spec1, under the packaged taxonomy. A scope option edit (`options`)
-compiles against the release's coverage, which these recordings do not hold.
+and each edit its parts offer posts to route 5 over a store holding the recorded bases, all
+spec1, under the packaged taxonomy. A `set` and `clear` edit applies to the base's import,
+and a scope option edit (`options`) compiles over the coverage of the release the tests
+bind, the release route 4 checked it against.
 """
 
 from __future__ import annotations
@@ -28,7 +29,7 @@ from tests.apis.v2.options_support import StoredDatasets
 
 def _recorded() -> tuple[dict[str, StoredDefinition], list[dict[str, Any]]]:
     """The spec1 bases of the recorded scenario answers, as the registry stores them, and the
-    `set` and `clear` edits their projected answers offer."""
+    edits their projected answers offer."""
     stored: dict[str, StoredDefinition] = {}
     offered: list[dict[str, Any]] = []
     for case, response in _recorded_responses():
@@ -51,11 +52,11 @@ def _recorded() -> tuple[dict[str, StoredDefinition], list[dict[str, Any]]]:
                 identity_version="spec1",
             )
         for part in project(response, context=CONTEXT).get("parts") or []:
-            offered += [edit for _, edit in _offered(part) if "set" in edit or "clear" in edit]
+            offered += [edit for _, edit in _offered(part)]
     return stored, offered
 
 
-def test_every_set_and_clear_a_recorded_answer_offers_stores_on_route_5():
+def test_every_edit_a_recorded_answer_offers_stores_on_route_5():
     stored, offered = _recorded()
     runtime = SimpleNamespace(
         store=StoredDatasets(stored), admission=_Admitted(), request_scope=nullcontext
@@ -69,5 +70,6 @@ def test_every_set_and_clear_a_recorded_answer_offers_stores_on_route_5():
             refused.append((edit, reply.json()))
         else:
             assert reply.json()["definition"]["identity_version"] == 2
-    assert len(offered) >= 15
+    assert sum("options" in edit for edit in offered) >= 15
+    assert sum("set" in edit or "clear" in edit for edit in offered) >= 15
     assert refused == []
