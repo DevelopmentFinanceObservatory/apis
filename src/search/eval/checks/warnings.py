@@ -9,6 +9,7 @@ from collections.abc import Mapping
 from typing import Any
 
 from search.eval.cases import StatusExpect
+from search.eval.checks import answer_view
 from search.eval.checks.base import (
     NA,
     PASS,
@@ -16,7 +17,6 @@ from search.eval.checks.base import (
     Result,
     ScoreContext,
     fail,
-    read_path,
     register_part,
     unconfirmed,
     unverifiable,
@@ -24,7 +24,7 @@ from search.eval.checks.base import (
 
 
 def _codes(warnings: list[Mapping[str, Any]] | None, at: str, ctx: ScoreContext) -> set[str]:
-    return {read_path(w, "code", ctx, at=at) for w in warnings or []}
+    return {answer_view.code(w, ctx, at=at) for w in warnings or []}
 
 
 @register_part("warnings")
@@ -38,7 +38,7 @@ def warnings(
     if unconfirmed(required):
         return unverifiable("warnings are unconfirmed")
     part_at = f"{PartView.path}.warnings[]"
-    codes = _codes(read_path(part.body, "warnings", ctx, at=PartView.path), part_at, ctx)
-    codes |= _codes(read_path(response, "diagnostics.warnings", ctx), "diagnostics.warnings[]", ctx)
+    codes = _codes(answer_view.warnings(part.body, ctx, at=PartView.path), part_at, ctx)
+    codes |= _codes(answer_view.diagnostics_warnings(response, ctx), "diagnostics.warnings[]", ctx)
     missing = sorted(set(map(str, required)) - codes)
     return PASS if not missing else fail(f"warnings missing {missing}, got {sorted(codes)}")
