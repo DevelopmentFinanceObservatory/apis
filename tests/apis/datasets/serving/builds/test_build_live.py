@@ -587,6 +587,9 @@ def test_an_upload_a_takedown_tombstones_fails_and_the_build_answers_withdrawn(
     assert _sql("SELECT count(*) FROM datasets.v2_version") == [(0,)]
 
 
+_ACTIVATION = 10
+
+
 def _built(dataset: str, *, read_at: datetime, **fields) -> BuiltVersion:
     return BuiltVersion(
         **{
@@ -595,6 +598,7 @@ def _built(dataset: str, *, read_at: datetime, **fields) -> BuiltVersion:
             "read_at": read_at,
             "release": "f" * 64,
             "release_read_at": read_at,
+            "activation": _ACTIVATION,
             "files": {"csv": RecordedFile(object_name="cv/job.1/data.csv", bytes=1, sha256="0")},
             "facts": {"rows": 1, "rows_sha256": "0" * 64},
             "sources": (),
@@ -626,10 +630,10 @@ def test_a_withdrawn_input_refuses_a_derived_version(store, jobs):
 
 
 def _serving(**revisions: str) -> ServingRelease:
-    """A serving release that read the graph after every build here, and gives each source the
-    revision it names, as `Release.source_revision` does."""
+    """A serving release whose pointer was activated after every build's here, and gives each
+    source the revision it names, as `Release.source_revision` does."""
     return ServingRelease(
-        read_at=datetime.now(UTC) + timedelta(days=1),
+        activation=_ACTIVATION + 1,
         revision=lambda source: revisions[source.removeprefix("dfo/")],
     )
 
@@ -655,7 +659,7 @@ def test_an_older_serving_release_leaves_the_published_head_fresh(store, jobs):
     dataset = register_definition(build_deps(store))
     sources = (VersionSource(source="dfo/Prov", revision="digest-1", known_by="release"),)
     read_at = datetime.now(UTC)
-    older = ServingRelease(read_at=read_at - timedelta(hours=1), revision=lambda _: "digest-0")
+    older = ServingRelease(activation=_ACTIVATION - 1, revision=lambda _: "digest-0")
 
     outcome = publish_version(
         store,

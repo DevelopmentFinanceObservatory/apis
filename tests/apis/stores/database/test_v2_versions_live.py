@@ -129,17 +129,24 @@ def test_a_version_row_refuses_what_the_schema_rules_out(store, bad):
         v2.insert_version(tx, v2.Version(**{**version.__dict__, **bad}))
 
 
-def _observed(hours: float, *, release_read_at: datetime = _T0) -> v2.Observation:
-    return v2.Observation(release_read_at=release_read_at, read_at=_T0 + timedelta(hours=hours))
+_ACTIVATION = 100
+
+
+def _observed(
+    hours: float, *, activation: int | None = _ACTIVATION, release_read_at: datetime = _T0
+) -> v2.Observation:
+    return v2.Observation(
+        activation=activation, read_at=_T0 + timedelta(hours=hours), release_read_at=release_read_at
+    )
 
 
 def test_the_head_follows_the_latest_observation(store):
     newer_release = _T0 + timedelta(days=1)
     newest_release = _T0 + timedelta(days=2)
     # (version, observation, moves): A then B then A returns the head to A; an older read, an
-    # equal read of another version and a later read under an older release leave it; an equal
-    # read of the head's own version keeps it; the same version found under a later release
-    # moves the observation; a version of another dataset never takes it.
+    # equal read of another version and a later read under an earlier pointer activation leave
+    # it; an equal read of the head's own version keeps it; the same version found under a
+    # later activation moves the observation; a version of another dataset never takes it.
     steps = [
         (1, _observed(1), True),
         (2, _observed(2), True),
@@ -147,9 +154,10 @@ def test_the_head_follows_the_latest_observation(store):
         (2, _observed(2.5), False),
         (2, _observed(3), False),
         (1, _observed(3), True),
-        (2, _observed(9, release_read_at=_T0 - timedelta(days=1)), False),
-        (3, _observed(0, release_read_at=newer_release), True),
-        (3, _observed(-1, release_read_at=newest_release), True),
+        (2, _observed(9, activation=_ACTIVATION - 1), False),
+        (2, _observed(9, activation=None), False),
+        (3, _observed(0, activation=_ACTIVATION + 1, release_read_at=newer_release), True),
+        (3, _observed(-1, activation=_ACTIVATION + 2, release_read_at=newest_release), True),
         (2, _observed(5), False),
     ]
     with store.transaction() as tx:
@@ -181,7 +189,8 @@ def test_the_head_follows_the_latest_observation(store):
     )
     # The sources of the last observation that moved the head, which a later older one leaves.
     assert head.head_sources_read_at == head.head_read_at
-    assert recorded.sources == _sources(8)
+    assert (head.head_activation, head.observed_activation) == (_ACTIVATION + 2,) * 2
+    assert recorded.sources == _sources(9)
     assert unknown is False
 
 
@@ -500,7 +509,7 @@ def test_a_head_is_judged_on_the_sources_read_with_it(store, other_store):
         assert v2.observe_head(
             tx, dataset_id=_DATASET, version_id=_cv(1), observation=_observed(1), sources=dfo
         )
-    serving = ServingRelease(read_at=later_release + timedelta(hours=1), revision=lambda _: "r2")
+    serving = ServingRelease(activation=_ACTIVATION + 2, revision=lambda _: "r2")
     with store.transaction() as tx:
         head = v2.get_head(tx, _DATASET)
         with other_store.transaction() as publisher:
@@ -508,7 +517,7 @@ def test_a_head_is_judged_on_the_sources_read_with_it(store, other_store):
                 publisher,
                 dataset_id=_DATASET,
                 version_id=_cv(2),
-                observation=_observed(2, release_read_at=later_release),
+                observation=_observed(2, activation=_ACTIVATION + 1, release_read_at=later_release),
                 sources=moved,
             )
         assert head is not None
@@ -517,6 +526,93 @@ def test_a_head_is_judged_on_the_sources_read_with_it(store, other_store):
     assert head.dataset.latest_version == _cv(1)
     assert head.sources == dfo
     assert reason == StaleReason.RELEASE
+
+
+def test_a_hold_to_an_older_release_moves_the_head_by_pointer_activation(store):
+    """Releases A then B, then `hold set A`. The pointer named A at activation 1, B at 2 and A
+    again at 3, while A read the graph before B. The head built on B turns stale on the first
+    read after the hold and a rebuild under A moves it; an in-flight build on B and a replica
+    that still served A from before the hold cannot retake it, before the hold or after."""
+    a_read, b_read = _T0, _T0 + timedelta(days=1)
+    on_a = (v2.VersionSource(source="dfo/crs", revision="a", known_by="release"),)
+    on_b = (v2.VersionSource(source="dfo/crs", revision="b", known_by="release"),)
+    revision_of = {1: "a", 2: "b", 3: "a"}
+
+    def observed(hours: float, activation: int) -> v2.Observation:
+        release_read_at = b_read if activation == 2 else a_read
+        return _observed(hours, activation=activation, release_read_at=release_read_at)
+
+    def reason(tx, activation: int) -> StaleReason | None:
+        head = v2.get_head(tx, _DATASET)
+        assert head is not None
+        serving = ServingRelease(activation=activation, revision=lambda _: revision_of[activation])
+        return dataset_stale_reason(tx, head, serving=serving, now=_T0 + timedelta(hours=30))
+
+    def observe(tx, n: int, observation: v2.Observation, sources) -> bool:
+        return v2.observe_head(
+            tx, dataset_id=_DATASET, version_id=_cv(n), observation=observation, sources=sources
+        )
+
+    with store.transaction() as tx:
+        _dataset(tx)
+        for n in (1, 2, 3):
+            v2.insert_version(tx, _version(n, read_at=_T0))
+        assert observe(tx, 2, observed(26, 2), on_b)
+        lagging_before_hold = observe(tx, 1, observed(27, 1), on_a)
+        fresh_on_b = reason(tx, 2)
+        after_hold = reason(tx, 3)
+        rebuilt_under_a = observe(tx, 3, observed(28, 3), on_a)
+        in_flight_on_b = observe(tx, 2, observed(29, 2), on_b)
+        lagging_after_hold = observe(tx, 1, observed(29, 1), on_a)
+        head = v2.get_head(tx, _DATASET)
+
+    assert (lagging_before_hold, fresh_on_b, after_hold) == (False, None, StaleReason.RELEASE)
+    assert (rebuilt_under_a, in_flight_on_b, lagging_after_hold) == (True, False, False)
+    assert head is not None
+    assert (head.dataset.latest_version, head.dataset.head_activation) == (_cv(3), 3)
+
+
+def test_a_head_moved_without_its_activation_is_unobserved_and_rebuilt_once(store):
+    """A writer without the activation columns moves the head and leaves `head_activation`
+    behind: the head reads as unobserved, and the next observation moves it whatever its
+    activation, after which the ordering holds again."""
+    sources = (v2.VersionSource(source="dfo/crs", revision="r1", known_by="release"),)
+    with store.transaction() as tx:
+        _dataset(tx)
+        for n in (1, 2, 3):
+            v2.insert_version(tx, _version(n, read_at=_T0))
+        assert v2.observe_head(
+            tx, dataset_id=_DATASET, version_id=_cv(1), observation=_observed(1), sources=sources
+        )
+        tx.execute(
+            "UPDATE datasets.v2_dataset SET latest_version = %s, head_read_at = %s, "
+            "head_sources_read_at = %s WHERE dataset_id = %s",
+            (_cv(2), _T0 + timedelta(hours=2), _T0 + timedelta(hours=2), _DATASET),
+        )
+        unpaired = v2.get_head(tx, _DATASET)
+        assert unpaired is not None
+        unobserved = dataset_stale_reason(tx, unpaired, serving=None, now=_T0 + timedelta(hours=3))
+        rebuilt = v2.observe_head(
+            tx,
+            dataset_id=_DATASET,
+            version_id=_cv(3),
+            observation=_observed(3, activation=_ACTIVATION - 1),
+            sources=sources,
+        )
+        older = v2.observe_head(
+            tx,
+            dataset_id=_DATASET,
+            version_id=_cv(1),
+            observation=_observed(4, activation=_ACTIVATION - 2),
+            sources=sources,
+        )
+        head = v2.get_head(tx, _DATASET)
+
+    assert unpaired.dataset.observed_activation is None
+    assert unobserved == StaleReason.UNOBSERVED
+    assert (rebuilt, older) == (True, False)
+    assert head is not None
+    assert head.dataset.observed_activation == _ACTIVATION - 1
 
 
 def test_a_locked_version_takes_new_holds_and_fences_input_readers(store, other_store):

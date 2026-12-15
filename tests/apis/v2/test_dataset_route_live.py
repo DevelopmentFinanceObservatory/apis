@@ -304,7 +304,9 @@ _STALE_MARK = "UPDATE datasets.v2_dataset SET stale_at = now() WHERE dataset_id 
 # The head's observation and the sources it recorded age together.
 _READ_DAYS_AGO = (
     "UPDATE datasets.v2_dataset SET head_read_at = now() - make_interval(days => %s), "
-    "head_sources_read_at = now() - make_interval(days => %s) WHERE dataset_id = %s"
+    "head_sources_read_at = now() - make_interval(days => %s), "
+    "head_activation_read_at = now() - make_interval(days => %s) "
+    "WHERE dataset_id = %s"
 )
 
 
@@ -368,17 +370,20 @@ def test_route_6_reports_stale_exactly_when_route_8_builds(
     assert _sql(
         "SELECT source, known_by FROM datasets.version_source WHERE version_id = %s", cv
     ) == [(_SOURCE, known_by)]
-    _sql(_READ_DAYS_AGO, days_ago, days_ago, rig.dataset)
+    _sql(_READ_DAYS_AGO, days_ago, days_ago, days_ago, rig.dataset)
     if marked:
         _sql(_STALE_MARK, rig.dataset)
-    # Every served release but the bound one read the graph a day after the build's.
+    # Every served release but the bound one read the graph a day after the build's, and a
+    # later pointer named it.
     later = (release_read_time(first) + timedelta(days=1)).isoformat()
+    assert first.activation is not None
+    activation = first.activation + 1
     if serving == "later":
-        served = _release(built, read_timestamp=later)
+        served = _release(built, read_timestamp=later, activation=activation)
     elif serving == "bound":
         served = _release(serving)
     else:
-        served = _release(serving, read_timestamp=later)
+        served = _release(serving, read_timestamp=later, activation=activation)
 
     with bound_release(served):
         dataset = rig.client.get(f"/v2/datasets/{rig.dataset}")

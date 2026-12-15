@@ -34,7 +34,8 @@ version records, and the facts name each party left out (`party_totals_left_out`
 leaves nothing out keeps the frame, so its `cv_` is the one a `kept` definition's frame gives.
 
 The version records the release id and the instant the release read the graph
-(`release_read_time`), which with `read_at` is the build's observation for the dataset's head,
+(`release_read_time`). The activation of the pointer that named the release, with `read_at`,
+is the build's observation for the dataset's head (`release_observation`),
 each source it read with its revision and how the revision was known (`VersionSource`), the
 window its definition resolved from the clock and the periods a `latest` read elected. A
 source is known by the release when the origin catalogue lists every member provenance of its
@@ -319,9 +320,7 @@ def build_and_publish(
             job=job,
             dataset_id=job.dataset,
             version_id=built.version_id,
-            observation=v2_versions.Observation(
-                release_read_at=release_read_time(release), read_at=read_at
-            ),
+            observation=release_observation(release, read_at=read_at),
             sources=built.sources,
             inputs=list(_recorded_inputs(job).values()),
         )
@@ -332,7 +331,7 @@ def build_and_publish(
         services.store,
         job=job,
         built=built,
-        serving=ServingRelease(read_at=release_read_time(served), revision=served.source_revision),
+        serving=ServingRelease.of(served),
         copies=services.copies,
         lost=lost,
     )
@@ -481,6 +480,7 @@ def _build_version(
         read_at=read_at,
         release=release.release_id,
         release_read_at=release_read_time(release),
+        activation=release.activation,
         files=files,
         facts=facts,
         sources=sources,
@@ -623,6 +623,17 @@ def release_read_time(release: Release) -> datetime:
     """When `release` read the graph, its manifest's `read_timestamp` in UTC. Releases are
     built in the order they read, so a later instant names a newer release."""
     return datetime.fromisoformat(release.manifest.read_timestamp).astimezone(UTC)
+
+
+def release_observation(release: Release, *, read_at: datetime) -> v2_versions.Observation:
+    """A build's observation for the dataset's head: the activation of the pointer that named
+    `release` (`Release.activation`), then `read_at`, when the build began reading its
+    sources."""
+    return v2_versions.Observation(
+        activation=release.activation,
+        read_at=read_at,
+        release_read_at=release_read_time(release),
+    )
 
 
 def version_sources(dependencies: Dependencies, *, release: Release) -> tuple[VersionSource, ...]:

@@ -64,7 +64,12 @@ from dfo_apis.datasets.analysis.runner.requests import (
     SpecRoot,
 )
 from dfo_apis.datasets.render.reshape import RenderReads, entity_roles, reshape_frame
-from dfo_apis.datasets.serving.builds.build import BuildServices, JobProgress, release_read_time
+from dfo_apis.datasets.serving.builds.build import (
+    BuildServices,
+    JobProgress,
+    release_observation,
+    release_read_time,
+)
 from dfo_apis.datasets.serving.builds.engine_query import DefinitionNotBuildable
 from dfo_apis.datasets.serving.builds.facts import (
     files_facts,
@@ -407,9 +412,7 @@ def build_derived(
     version_id = derived_version_id(
         dataset_id=job.dataset, rows_sha256=rows_sha256, inputs=inputs, resolved_periods=resolved
     )
-    observation = v2_versions.Observation(
-        release_read_at=release_read_time(release), read_at=read_at
-    )
+    observation = release_observation(release, read_at=read_at)
     input_ids = sorted(set(inputs.values()))
     with services.store.transaction() as tx:
         grant = write_grants.register(
@@ -473,6 +476,7 @@ def build_derived(
         read_at=read_at,
         release=release.release_id,
         release_read_at=release_read_time(release),
+        activation=release.activation,
         files=files,
         facts=facts,
         sources=sources,
@@ -488,7 +492,7 @@ def build_derived(
         services.store,
         job=job,
         built=built,
-        serving=ServingRelease(read_at=release_read_time(served), revision=served.source_revision),
+        serving=ServingRelease.of(served),
         copies=services.copies,
         lost=lost,
     )

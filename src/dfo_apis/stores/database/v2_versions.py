@@ -7,7 +7,9 @@ only the rules the SQL states. A version row is written once, and only an expire
 rewritten, whole, from a later build, as an unkept version, or an unexpired one whose recorded
 object went missing, whole but for its retention columns, from a build of the same `cv_`
 (`replace_build`). The dataset's head moves only to an
-observation read no earlier than the one that established it (`observe_head`). A holder has one
+observation no earlier than the one that established it (`observe_head`), ordered by the
+activation of the release pointer the build read under and then by the build's read
+(`1015_v2_head_activation.sql`). A holder has one
 live `hold` row on a version. A kept version has no `expires_at` while a `hold` row on it is
 live and gets one when the last ends, and a withdrawal is kept for good. Timestamps the
 functions write come from the database clock, read by `database_now` where a caller passes
@@ -81,7 +83,9 @@ class Dataset:
     began reading its sources. `checked_at` is `head_read_at`. The four are `None` until a
     build moves the head. `head_sources_read_at` is the `head_read_at` of the observation whose
     source revisions `head_source` stores (`get_head`). It differs from `head_read_at` when a
-    writer moved the head without recording them."""
+    writer moved the head without recording them. `head_activation` is the activation of the
+    release pointer that observation's build read under, and `head_activation_read_at` the
+    `head_read_at` of the observation that recorded it (`observed_activation`)."""
 
     dataset_id: str
     identity_version: str
@@ -93,6 +97,18 @@ class Dataset:
     stale_at: datetime | None
     created_at: datetime
     head_sources_read_at: datetime | None = None
+    head_activation: int | None = None
+    head_activation_read_at: datetime | None = None
+
+    @property
+    def observed_activation(self) -> int | None:
+        """The head's activation, or `None` when no observation of this head recorded one: the
+        dataset has no head, the build's release had no activation, or a writer that records
+        none moved the head, which leaves `head_activation_read_at` behind `head_read_at`. A
+        head with none reads as unobserved and is rebuilt once."""
+        if self.head_read_at is None or self.head_activation_read_at != self.head_read_at:
+            return None
+        return self.head_activation
 
 
 @dataclass(frozen=True)
@@ -136,12 +152,19 @@ class Version:
 
 
 class Observation(NamedTuple):
-    """One build's read, which orders it against another build's for the dataset's head: when
-    the release it read under read the graph, then when it began reading its sources. Tuple
-    order is that order."""
+    """One build's read, which orders it against another build's for the dataset's head
+    (`order`): the activation of the release pointer the build read under
+    (`dfo_data_tools.release.serving.service.Release.activation`), then when it began reading
+    its sources. `release_read_at`, when that release read the graph, is recorded and orders
+    nothing. An observation with no activation orders before every one with one."""
 
-    release_read_at: datetime
+    activation: int | None
     read_at: datetime
+    release_read_at: datetime
+
+    @property
+    def order(self) -> tuple[int, datetime]:
+        return (0 if self.activation is None else self.activation, self.read_at)
 
 
 class VersionCursor(NamedTuple):
@@ -205,7 +228,8 @@ class IdMapping:
 
 _DATASET_COLUMNS = (
     "dataset_id, identity_version, latest_version, head_release_read_at, head_read_at, "
-    "checked_at, last_used_at, stale_at, created_at, head_sources_read_at"
+    "checked_at, last_used_at, stale_at, created_at, head_sources_read_at, head_activation, "
+    "head_activation_read_at"
 )
 # The columns one build writes. An insert writes them, and the refresh of an expired version
 # rewrites all of them, so a row is always one build's output.
@@ -269,8 +293,10 @@ def observe_head(
     `version_id`. The dataset's head moves to the version, with the observation and with
     `sources` in place of any recorded before (`get_head`), when the dataset has no head,
     when the observation is later than the head's, or when it equals the head's and names the
-    same version. Return whether it moved. An older observation, such as a slower attempt
-    publishing late, leaves the head as it was. A move sets the dataset's `checked_at` to the
+    same version. A head no observation recorded an activation for (`Dataset.observed_activation`)
+    counts as no head. Return whether it moved. An older observation, such as a slower attempt
+    publishing late or a build under a release pointer that has since moved on, leaves the head
+    as it was. A move sets the dataset's `checked_at` to the
     observation's `read_at`, in the same statement, so it is always the head's read time. The
     first statement locks the dataset row `FOR NO KEY UPDATE` until the transaction ends, so
     concurrent observations of one dataset apply in turn. The update changes no key column, and
@@ -278,28 +304,37 @@ def observe_head(
     compatible, so two publications that each inserted a version before observing queue on each
     other and do not deadlock."""
     row = tx.fetch_one(
-        "SELECT latest_version, head_release_read_at, head_read_at FROM datasets.v2_dataset "
-        "WHERE dataset_id = %s FOR NO KEY UPDATE",
+        "SELECT latest_version, head_read_at, head_activation, head_activation_read_at "
+        "FROM datasets.v2_dataset WHERE dataset_id = %s FOR NO KEY UPDATE",
         (dataset_id,),
     )
     if row is None:
         return False
-    head_release_read_at = cast("datetime | None", row["head_release_read_at"])
     head_read_at = cast("datetime | None", row["head_read_at"])
-    if head_release_read_at is not None and head_read_at is not None:
-        head = Observation(release_read_at=head_release_read_at, read_at=head_read_at)
-        if observation < head or (observation == head and row["latest_version"] != version_id):
+    head_activation = cast("int | None", row["head_activation"])
+    if (
+        head_read_at is not None
+        and head_activation is not None
+        and row["head_activation_read_at"] == head_read_at
+    ):
+        head = (head_activation, head_read_at)
+        if observation.order < head or (
+            observation.order == head and row["latest_version"] != version_id
+        ):
             return False
+    recorded_at = None if observation.activation is None else observation.read_at
     moved = tx.fetch_one(
         "UPDATE datasets.v2_dataset SET latest_version = %s, head_release_read_at = %s, "
-        "head_read_at = %s, head_sources_read_at = %s, checked_at = %s WHERE dataset_id = %s "
-        "RETURNING dataset_id",
+        "head_read_at = %s, head_sources_read_at = %s, checked_at = %s, head_activation = %s, "
+        "head_activation_read_at = %s WHERE dataset_id = %s RETURNING dataset_id",
         (
             version_id,
             observation.release_read_at,
             observation.read_at,
             observation.read_at,
             observation.read_at,
+            observation.activation,
+            recorded_at,
             dataset_id,
         ),
     )

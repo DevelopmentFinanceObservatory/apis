@@ -238,11 +238,17 @@ def _known_by_release(monkeypatch: pytest.MonkeyPatch) -> None:
 
 
 def _later_release():
-    """A release that read the graph a day after the bound one and gives the rig's source
-    another revision."""
-    later = release_read_time(current_release()) + timedelta(days=1)
+    """A release that read the graph a day after the bound one, named by a later pointer, and
+    gives the rig's source another revision."""
+    bound = current_release()
+    assert bound.activation is not None
+    later = release_read_time(bound) + timedelta(days=1)
     document = json.dumps({"revisions": {"OECD_DAC2A": "sha256:dac2a-later"}}).encode()
-    return release_with(read_timestamp=later.isoformat(), blobs={SOURCE_REVISIONS_PART: document})
+    return release_with(
+        read_timestamp=later.isoformat(),
+        blobs={SOURCE_REVISIONS_PART: document},
+        activation=bound.activation + 1,
+    )
 
 
 def _with_years(rig, years: tuple[int, ...]) -> None:
@@ -536,7 +542,7 @@ def test_a_release_flip_during_a_derived_build_publishes_it_stale_and_the_next_r
     def flipped(store, **kwargs):
         # The release flips after the build read its input and before it publishes: the
         # publishing process now serves the later release.
-        serving = ServingRelease(read_at=release_read_time(later), revision=later.source_revision)
+        serving = ServingRelease.of(later)
         return publish(store, **{**kwargs, "serving": serving})
 
     monkeypatch.setattr(derived_build, "publish_version", flipped)

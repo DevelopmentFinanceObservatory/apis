@@ -52,8 +52,8 @@
    that committed while publication waited on the lock refuses the version as step 2 does.
 5. `version_source`: when the row was inserted, rewritten or completed, the source revisions
    this build read, in place of any recorded before.
-6. The head (`v2_versions.observe_head`): a build's observation is its release's graph read,
-   then the build's read. The dataset's `latest_version` moves to the `cv_`, with the source
+6. The head (`v2_versions.observe_head`): a build's observation is the activation of the
+   pointer that named its release, then the build's read. The dataset's `latest_version` moves to the `cv_`, with the source
    revisions this build read, when the build's observation is later than the one that
    established the head, or equal to it with the same `cv_`. In the same statement,
    `checked_at` becomes the observation's `read_at`. So A, then B, then A again returns the
@@ -115,8 +115,9 @@ VERSION_LIFETIME = timedelta(days=30)
 @dataclass(frozen=True)
 class BuiltVersion:
     """What a v2 build hands to publication. `read_at` is when the build began reading its
-    sources under `release`, the bound graph release's id, and `release_read_at` when that
-    release read the graph (its manifest's `read_timestamp`). `window_end` and
+    sources under `release`, the bound graph release's id, `release_read_at` when that
+    release read the graph (its manifest's `read_timestamp`), and `activation` the activation
+    of the pointer that named it (`Release.activation`). `window_end` and
     `resolved_periods` are what a later `rebuild=cv_` reads under. `manifest` is the v1
     manifest facts the build described (`snapshot.manifest_facts_document`), which
     Presentation's v1 doors load the version from, and sits outside the `cv_` and `facts`."""
@@ -126,6 +127,7 @@ class BuiltVersion:
     read_at: datetime
     release: str
     release_read_at: datetime
+    activation: int | None
     files: Mapping[FileFormat, RecordedFile]
     facts: Mapping[str, object]
     sources: Sequence[VersionSource]
@@ -302,7 +304,9 @@ def _publish(
         if fenced is None:
             return Superseded(version_id=built.version_id)
         observation = v2_versions.Observation(
-            release_read_at=built.release_read_at, read_at=built.read_at
+            activation=built.activation,
+            read_at=built.read_at,
+            release_read_at=built.release_read_at,
         )
         problem, own = _withdrawn(tx, built=built)
         if problem is not None:
@@ -357,7 +361,7 @@ def _publish(
             # below compares.
             if not built.inputs and release_moved(
                 built.sources,
-                head_release_read_at=observation.release_read_at,
+                head_activation=observation.activation,
                 serving=serving,
             ):
                 v2_versions.mark_stale(tx, built.dataset_id)

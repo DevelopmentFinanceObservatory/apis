@@ -468,19 +468,29 @@ def release_at_revision(revision: str) -> Release:
 
 
 def release_with(
-    *, blobs: Mapping[str, bytes] | None = None, **manifest_changes: object
+    *,
+    blobs: Mapping[str, bytes] | None = None,
+    activation: int | None = None,
+    **manifest_changes: object,
 ) -> Release:
     """The bound release with its manifest changed by `manifest_changes` and the blobs in
     `blobs` replacing its own, its views unchanged, served by no service, for a test of what
     keys on the release id or its import key. It carries no view keys, so its content key is
-    its release id (`Release.content_key`)."""
+    its release id (`Release.content_key`). `activation`, when given, replaces the bound
+    release's pointer activation (`Release.activation`), as a later pointer move gives one."""
     release = current_release()
     loaded = dataclasses.replace(
         release.loaded,
         manifest=dataclasses.replace(release.loaded.manifest, **manifest_changes),
         blobs={**release.loaded.blobs, **(blobs or {})},
     )
-    return dataclasses.replace(release, loaded=loaded, service=None, inputs={})
+    return dataclasses.replace(
+        release,
+        loaded=loaded,
+        service=None,
+        inputs={},
+        activation=release.activation if activation is None else activation,
+    )
 
 
 def release_of_import(execution: str) -> Release:
