@@ -6,7 +6,7 @@ its key: `{"status": "publishable", "support", "candidate"}` or `{"status": "hel
 
 - A reference made with a rendering option (`party_totals`, `without_party_totals` or
   `groupby`) is skipped, since a bare id names none.
-- An old id with any reference of status `held` maps to nothing.
+- An old id with any reference whose status is not `publishable` maps to nothing.
 - An old id whose publishable references name more than one target maps to nothing.
 
 Each kept mapping has its target's `support`.
@@ -46,7 +46,7 @@ def _rendered(reference: Reference) -> bool:
 @dataclass(frozen=True, slots=True)
 class Reduction:
     """The outcome of `reduce_outcomes`: the kept mappings by old id, the old ids dropped for a
-    `held` reference, and those dropped for naming more than one target."""
+    reference that is not `publishable`, and those dropped for naming more than one target."""
 
     mapped: Mapping[str, MappedId]
     held: frozenset[str]
@@ -69,7 +69,7 @@ def reduce_outcomes(
         if _rendered(reference):
             continue
         outcome = outcomes[reference.key]
-        if outcome["status"] == "held":
+        if outcome.get("status") != "publishable":
             held.add(reference.spec_id)
             continue
         support = outcome["support"]
