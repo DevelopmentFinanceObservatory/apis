@@ -441,6 +441,7 @@ def test_a_refused_latest_build_of_a_withdrawn_cv_counts_as_the_check(store, job
     assert after.stale_at is None
     assert before.checked_at is not None and after.checked_at is not None
     assert after.checked_at > before.checked_at
+    assert after.checked_at == after.head_read_at
     assert after.latest_version == _BASE
 
 
