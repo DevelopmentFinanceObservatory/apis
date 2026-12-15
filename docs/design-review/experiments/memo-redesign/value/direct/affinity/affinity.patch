@@ -1,0 +1,26 @@
+--- engine.py
++++ engine.py
+@@ -2,0 +3,4 @@
++from pin import pin, check as check_cpu
++
++pin("ENGINE")
++
+@@ -362,0 +367 @@
++    check_cpu("ENGINE", "finish")
+--- front.py
++++ front.py
+@@ -2,0 +3,4 @@
++from pin import pin, check as check_cpu
++
++pin("READER")
++
+@@ -228,0 +233 @@
++    check_cpu("READER", "finish")
+--- run.sh
++++ run.sh
+@@ -16 +16 @@
+-    -e MODE="$MODE" -e DFO_BUILD_COMMIT=unknown -e PYTHONHASHSEED=0 -e PYTHONPATH=/shared:/source:/packages/dfo-data-tools/src \
++    -e ENGINE="$ENGINE" -e READER="$READER" -e MODE="$MODE" -e DFO_BUILD_COMMIT=unknown -e PYTHONHASHSEED=0 -e PYTHONPATH=/shared:/source:/packages/dfo-data-tools/src \
+@@ -34 +34 @@
+-    db=$(docker run --pull=never --network none -d --rm -e POSTGRES_HOST_AUTH_METHOD=trust \
++    db=$(docker run --pull=never --network none --cpuset-cpus="$DB" -d --rm -e POSTGRES_HOST_AUTH_METHOD=trust \

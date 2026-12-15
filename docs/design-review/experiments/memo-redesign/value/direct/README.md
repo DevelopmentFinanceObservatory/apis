@@ -1,5 +1,7 @@
 # Direct answer experiment
 
+**15 December 2026 · [Offline CPU crossover](affinity/README.md).** Giving the reader another logical CPU brought busy lookup p95 to 13.773 and 15.800 ms. Including worker checks gave 21.700 and 20.432 ms. Write faults persisted. The memo remains off and the live gate is unchanged.
+
 Offline diagnostic only. This asks how quickly a reader can serve an already eligible repeat while the engine is busy. The fixed bank cannot establish live freshness, real reuse rates or deployment readiness.
 
 The [previous adapter experiment](../isolated/README.md) returned bytes to the engine. Here the reader owns request dispatch, header checks, response reconstruction and serialization. Only a fallback crosses into the engine. The control forwards every request over the same local socket. Both processes run in one container with one logical CPU and 4 GiB. Each has two warm PostgreSQL connections, including an idle reader pool in the control. The original deployed engine has only two total. PostgreSQL runs outside the app budget.
