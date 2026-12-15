@@ -5,6 +5,17 @@ The platform parts copy Spanner, less what a live mixer read cannot see, and hav
 closure and the authored rows, and refuses a snapshot the release format cannot represent.
 `stage_platform_parts` writes the parts through `dfo_data_tools.release.format.write_part`.
 
+Given each provenance's value fingerprint (`provenance_value_fingerprints`), `stage_platform_parts`
+also writes the `source_revisions` part (`source_revisions_document`): one revision per facet
+provenance, which moves when that provenance's import moves what a mint reads of it. A
+provenance's own content is its `series` files, its facet rows and the fingerprint of its
+observations' values, which the `series` part does not hold. Its revision digests its own
+content and that of every provenance holding one of its variables, since facet election ranks
+those against it, with every `edges` and `nodes` file, which no provenance owns alone: a
+variable's definition sits under the provenance that declared it. A change to one provenance
+then moves the revisions of the provenances that share a variable with it, and a change to
+the graph's arcs or nodes moves every revision.
+
 The edge closure has one rule. An edge whose subject is a live variable is kept. A second-hop
 edge, one whose subject is not a live variable, is kept only when its object has a Spanner
 `Node` row or a kept live variable's edge names that object. Every kept edge's subject and
@@ -13,6 +24,7 @@ object must then have a `Node` row, from Spanner or `Authored`.
 
 from __future__ import annotations
 
+import hashlib
 import json
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
@@ -27,14 +39,18 @@ from dfo_data_tools.datacommons.graph.visible_arcs import mixer_visible_mask
 from dfo_data_tools.release.format import (
     MASK_PERIODS,
     PLATFORM,
+    SOURCE_REVISIONS_PART,
+    PartRef,
     StagedPart,
     conform_part,
+    write_blob_part,
     write_part,
 )
 from dfo_data_tools.release.parts.authored import AUTHORED_PROVENANCE, Authored
 from dfo_data_tools.release.parts.reads import RawInputs
 
 _EXAMPLES: Final[int] = 5
+_WORD: Final[int] = (1 << 64) - 1
 _OBSERVATION_PROPERTIES: Final[str] = "observationProperties"
 # The graph type of a declared dataset whose members are the provenances part of it.
 _DATASET_TYPE: Final[str] = "Dataset"
@@ -140,10 +156,16 @@ def build_platform_parts(raw: RawInputs, *, authored: Authored) -> PlatformParts
 
 
 def stage_platform_parts(
-    parts: PlatformParts, *, staging_dir: Path, execution_id: str
+    parts: PlatformParts,
+    *,
+    staging_dir: Path,
+    execution_id: str,
+    value_fingerprints: Mapping[str, int] | None = None,
 ) -> list[StagedPart]:
     """Writes every part to `staging_dir`: `series` one file set per facet provenance, `edges`
-    one per edge provenance."""
+    one per edge provenance. With `value_fingerprints`, each provenance's
+    (`provenance_value_fingerprints`), it writes the `source_revisions` part last, from the
+    files written before it (`source_revisions_document`)."""
 
     def write(table: pa.Table, name: str, source: str, provenance: str | None = None) -> None:
         staged.extend(
@@ -166,8 +188,12 @@ def stage_platform_parts(
         _dictionary(parts.facets["provenance"]).dictionary_decode(),
         pc.index_in(facet_ids.dictionary, value_set=parts.facets["facet_id"]),
     )
+    variables: dict[str, list[str]] = {}
     for provenance, rows in _groups(parts.series, facet_ids.indices, facet_provenance):
         write(rows, "series", "spanner.observation.aggregate", provenance)
+        variables[provenance] = cast(
+            "list[str]", pc.unique(rows["variable_measured"].cast(pa.string())).to_pylist()
+        )
 
     edge_provenance = _dictionary(parts.edges["provenance"])
     for provenance, rows in _groups(
@@ -178,7 +204,107 @@ def stage_platform_parts(
 
     write(parts.nodes, "nodes", "spanner.node")
     write(parts.imports, "imports", "spanner.importstatus")
+    if value_fingerprints is not None:
+        document = source_revisions_document(
+            [part.ref for part in staged],
+            facets=parts.facets,
+            variables=variables,
+            value_fingerprints=value_fingerprints,
+        )
+        staged.append(
+            write_blob_part(
+                document,
+                staging_dir=staging_dir,
+                name=SOURCE_REVISIONS_PART,
+                source="graph_release.source_revisions",
+                produced_by_execution=execution_id,
+            )
+        )
     return staged
+
+
+def provenance_value_fingerprints(series_summary: pa.Table, facets: pa.Table) -> dict[str, int]:
+    """The `BIT_XOR` of the `value_fingerprint` of every series of each provenance, by the
+    provenance `facets` gives the series' facet (`reads.series_sql`). The fold is unordered, and
+    each series' fingerprint binds its key, so it moves when any value of the provenance's
+    observations does. Raises `ValueError` for a series with no fingerprint or a facet
+    `facets` lacks."""
+    fingerprints = series_summary["value_fingerprint"]
+    if fingerprints.null_count:
+        raise ValueError(f"{fingerprints.null_count} series have no value fingerprint")
+    facet_rank = pc.index_in(
+        series_summary["facet_id"].cast(pa.string()).combine_chunks(),
+        value_set=facets["facet_id"].cast(pa.string()),
+    )
+    if facet_rank.null_count:
+        raise ValueError("a series names a facet the facets lack")
+    names = facets["provenance"].cast(pa.string()).combine_chunks()
+    provenance = cast("pa.Array", pc.take(names, facet_rank))
+    distinct = sorted(set(cast("list[str]", provenance.to_pylist())))
+    rank = pc.index_in(provenance, value_set=pa.array(distinct, pa.string())).to_numpy()
+    order = np.argsort(rank, kind="stable")
+    values = fingerprints.combine_chunks().to_numpy()[order]
+    counts = np.bincount(rank, minlength=len(distinct))
+    starts = np.cumsum(counts) - counts
+    folded = np.bitwise_xor.reduceat(values, starts) if len(values) else values
+    return {name: int(fold) for name, fold in zip(distinct, folded.tolist(), strict=True)}
+
+
+def source_revisions_document(
+    refs: Sequence[PartRef],
+    *,
+    facets: pa.Table,
+    variables: Mapping[str, Sequence[str]],
+    value_fingerprints: Mapping[str, int],
+) -> bytes:
+    """The `source_revisions` part: `{"revisions": {provenance: "sha256:<hex>"}}`, one entry per
+    provenance of `facets`, as the module docstring defines it. `refs` are the platform files
+    written: each provenance's `series` files, and every `edges` and `nodes` file. `variables`
+    has the variables of each provenance's series and `value_fingerprints` the fold of their
+    values (`provenance_value_fingerprints`). A provenance with no series has no files, no
+    variables and no fingerprint. The bytes are compact JSON with sorted keys, so equal inputs
+    give equal bytes."""
+    series: dict[str, list[str]] = {}
+    for ref in refs:
+        if ref.name == "series" and ref.provenance is not None:
+            series.setdefault(ref.provenance, []).append(ref.sha256)
+    shared = {
+        name: sorted(ref.sha256 for ref in refs if ref.name == name) for name in ("edges", "nodes")
+    }
+    rows: dict[str, list[dict[str, object]]] = {}
+    for row in sorted(facets.to_pylist(), key=lambda row: str(row["facet_id"])):
+        rows.setdefault(str(row["provenance"]), []).append(row)
+    own = {
+        provenance: {
+            "facets": facet_rows,
+            "series": sorted(series.get(provenance, ())),
+            "values": (
+                None
+                if (fingerprint := value_fingerprints.get(provenance)) is None
+                else f"{fingerprint & _WORD:016x}"
+            ),
+        }
+        for provenance, facet_rows in rows.items()
+    }
+    holders: dict[str, set[str]] = {}
+    for provenance, names in variables.items():
+        for variable in names:
+            holders.setdefault(variable, set()).add(provenance)
+    revisions = {}
+    for provenance in sorted(own):
+        sharing = {provenance}
+        for variable in variables.get(provenance, ()):
+            sharing |= holders[variable]
+        payload = {
+            "provenances": {name: own[name] for name in sorted(sharing) if name in own},
+            **shared,
+        }
+        revisions[provenance] = f"sha256:{hashlib.sha256(_canonical(payload)).hexdigest()}"
+    return _canonical({"revisions": revisions})
+
+
+def _canonical(payload: object) -> bytes:
+    return json.dumps(payload, sort_keys=True, separators=(",", ":")).encode("utf-8")
 
 
 def _facets(raw: pa.Table) -> pa.Table:
@@ -430,5 +556,7 @@ __all__ = [
     "PlatformParts",
     "PlatformRefusal",
     "build_platform_parts",
+    "provenance_value_fingerprints",
+    "source_revisions_document",
     "stage_platform_parts",
 ]

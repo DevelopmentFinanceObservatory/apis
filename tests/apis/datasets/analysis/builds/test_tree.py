@@ -1,0 +1,270 @@
+"""The derived build's analysis request (`tree.derived_request`) computed by the engine over
+frames stated by hand."""
+
+from __future__ import annotations
+
+from collections.abc import Mapping, Sequence
+from dataclasses import dataclass, field
+from types import SimpleNamespace
+
+import pytest
+from dfo_frame_grammar import Frame
+
+from dfo_analysis_engine.spec.frame_ref import FrameRef
+from dfo_apis.datasets.analysis.builds.build import StoredVersions, grouped_frame
+from dfo_apis.datasets.analysis.builds.lines import Lines
+from dfo_apis.datasets.analysis.builds.tree import InputVersion, derived_request
+from dfo_apis.datasets.analysis.runner.computing import compute_analysis
+from dfo_apis.datasets.analysis.runner.requests import (
+    DatasetRoot,
+    LocatedRoot,
+    ResolvedRoot,
+    SpecRoot,
+)
+from tests.apis.datasets._frame_chunks import frame_of_rows
+
+_COLUMNS = ("stat_var", "recipient", "time_period", "value", "unit")
+_A = InputVersion(dataset_id="spec_" + "a" * 32, version_id="cv_" + "a" * 32)
+_B = InputVersion(dataset_id="spec_" + "b" * 32, version_id="cv_" + "b" * 32)
+_BY_RECIPIENT = Lines(keys=frozenset({"recipient"}), base=True)
+
+
+def _frame(rows: Sequence[tuple[str, str, float]]) -> Frame:
+    return frame_of_rows(
+        _COLUMNS, [("dcid:SV", recipient, year, value, "USD") for recipient, year, value in rows]
+    )
+
+
+@dataclass
+class _Frames:
+    """`RootSource` over frames by version id."""
+
+    frames: Mapping[str, Frame]
+    reads: list[str] = field(default_factory=list)
+
+    @property
+    def code_index(self) -> None:
+        return None
+
+    def resolve(self, root: SpecRoot | DatasetRoot, **_: object) -> ResolvedRoot:
+        assert isinstance(root, DatasetRoot)
+        pair = FrameRef(spec_id=root.spec_id, content_version=root.content_version)
+        record = {
+            "schema_version": 1,
+            "frame": pair.model_dump(),
+            "dataset": pair.model_dump(),
+            "options": {},
+        }
+        return ResolvedRoot(frame=pair, dataset=pair, record=record, rendering={}, source=None)
+
+    def locate(self, root: ResolvedRoot) -> LocatedRoot:
+        return LocatedRoot.of(root)
+
+    def read(self, root: LocatedRoot) -> Frame:
+        self.reads.append(root.dataset.content_version)
+        return self.frames[root.dataset.content_version]
+
+    def recipe(self, **_: object) -> None:
+        return None
+
+
+def _computed(
+    steps: list[dict],
+    frames: Mapping[str, Frame],
+    *,
+    lines: Mapping[str, Lines] | None = None,
+    growth_from: Mapping[str, str] | None = None,
+) -> list[dict]:
+    definition = {
+        "identity_version": 2,
+        "inputs": {"a": _A.dataset_id, "b": _B.dataset_id},
+        "steps": steps,
+    }
+    request = derived_request(
+        definition,
+        versions={"a": _A, "b": _B},
+        lines=lines or {"a": _BY_RECIPIENT, "b": _BY_RECIPIENT},
+        growth_from=growth_from,
+    )
+    computed = compute_analysis(request, source=_Frames(frames))
+    return computed.evaluation.frame.table.to_pylist()
+
+
+def _cells(rows: list[dict], *columns: str) -> list[tuple]:
+    return sorted(tuple(row.get(column) for column in columns) for row in rows)
+
+
+_KEN_UGA = {
+    _A.version_id: _frame(
+        [("country/KEN", "2020", 10.0), ("country/UGA", "2020", 30.0), ("country/KEN", "2019", 4.0)]
+    ),
+    _B.version_id: _frame([("country/KEN", "2020", 3.0), ("country/UGA", "2020", 5.0)]),
+}
+
+
+@pytest.mark.parametrize(
+    ("operation", "expected"),
+    [
+        ("difference", [("country/KEN", 7.0), ("country/UGA", 25.0)]),
+        ("sum", [("country/KEN", 13.0), ("country/UGA", 35.0)]),
+    ],
+)
+def test_compare_gives_input_less_of_per_shared_key(operation, expected):
+    step = {"as": "c", "op": "compare", "input": "a", "of": "b", "operation": operation}
+
+    rows = _computed([step], _KEN_UGA)
+
+    assert _cells(rows, "recipient", "value") == expected
+
+
+def _rank(period: object, limit: int) -> dict:
+    return {
+        "as": "r",
+        "op": "rank",
+        "input": "a",
+        "by": "value",
+        "order": "desc",
+        "limit": limit,
+        "period": period,
+    }
+
+
+def test_rank_at_one_period_reads_that_period_alone():
+    rows = _computed([_rank("latest", 1)], _KEN_UGA)
+
+    assert _cells(rows, "recipient", "time_period", "value") == [("country/UGA", "2020", 30.0)]
+
+
+def test_rank_over_the_last_periods_sums_each_member():
+    frames = {
+        _A.version_id: _frame(
+            [
+                ("country/KEN", "2019", 25.0),
+                ("country/KEN", "2020", 10.0),
+                ("country/UGA", "2019", 1.0),
+                ("country/UGA", "2020", 30.0),
+            ]
+        ),
+        _B.version_id: _frame([]),
+    }
+
+    rows = _computed([_rank({"last": 2}, 1)], frames)
+
+    assert _cells(rows, "recipient", "value") == [("country/KEN", 35.0)]
+
+
+def test_rank_keeps_every_member_tied_at_the_limit():
+    frames = {
+        _A.version_id: _frame(
+            [
+                ("country/KEN", "2020", 30.0),
+                ("country/UGA", "2020", 30.0),
+                ("country/TZA", "2020", 10.0),
+            ]
+        ),
+        _B.version_id: _frame([]),
+    }
+
+    rows = _computed([_rank("latest", 1)], frames)
+
+    assert _cells(rows, "recipient") == [("country/KEN",), ("country/UGA",)]
+
+
+def test_growth_with_no_from_starts_at_the_period_the_build_chose():
+    step = {
+        "as": "g",
+        "op": "growth",
+        "input": "a",
+        "operation": "difference",
+        "period": {"to": "latest"},
+    }
+
+    rows = _computed([step], _KEN_UGA, growth_from={"g": "2019"})
+
+    assert _cells(rows, "recipient", "value") == [("country/KEN", 6.0)]
+
+
+@pytest.mark.parametrize(
+    ("match", "expected"),
+    [
+        ("keyed", [("country/KEN", 10 / 3), ("country/UGA", 30 / 5)]),
+        ("pooled", [("country/KEN", 10 / 8), ("country/UGA", 30 / 8)]),
+    ],
+)
+def test_share_by_a_column_divides_by_its_match(match, expected):
+    frames = {
+        _A.version_id: _frame([("country/KEN", "2020", 10.0), ("country/UGA", "2020", 30.0)]),
+        _B.version_id: _KEN_UGA[_B.version_id],
+    }
+    step = {
+        "as": "s",
+        "op": "share",
+        "input": "a",
+        "of": "b",
+        "operation": "quotient",
+        "by": "recipient",
+        "match": match,
+    }
+
+    rows = _computed([step], frames)
+
+    assert [
+        (cell, pytest.approx(value)) for cell, value in _cells(rows, "recipient", "value")
+    ] == expected
+
+
+def test_aggregate_sums_over_the_columns_its_by_leaves_out():
+    step = {"as": "t", "op": "aggregate", "input": "a", "by": [], "operation": "sum"}
+
+    rows = _computed([step], _KEN_UGA)
+
+    assert _cells(rows, "time_period", "value") == [("2019", 4.0), ("2020", 40.0)]
+
+
+class _Stored(StoredVersions):
+    """`StoredVersions` over frames by version id, with no store."""
+
+    def __init__(self, frames: Mapping[str, Frame], index) -> None:
+        super().__init__(store=None, reads={}, groupby_index=index)  # ty: ignore[invalid-argument-type]
+        self.frames = frames
+
+    def version(self, version_id: str):
+        return SimpleNamespace(dataset_id=_A.dataset_id, version_id=version_id)
+
+    def stored_frame(self, version) -> Frame:
+        return self.frames[version.version_id]
+
+
+@pytest.mark.parametrize("level", [0, 1, None], ids=["level-0", "level-1", "slot"])
+def test_an_aggregate_by_level_gives_the_rows_of_v1s_groupby_with_that_level(level):
+    from tests.apis.datasets.frames import test_groupby_codes_refusal_order as fixture
+
+    index = fixture._index(extra=(), bare=False, absent_zero=False)
+    # One provider and one recipient, which the derived aggregate sums away and v1 keeps.
+    rows = [
+        row
+        for row in fixture._base().rows.values()
+        if (row["financingProvider"], row["financingRecipient"]) == ("country/FRA", "country/KEN")
+    ]
+    frame = Frame.build(role_keys=fixture._ROLES, rows=rows)
+    groupby = {"by": ["crsPurpose", "time_period"], "op": "sum"}
+    if level is not None:
+        groupby["levels"] = {"crsPurpose": level}
+    v1 = grouped_frame(frame, groupby=groupby, code_index=index, subject_id=_A.dataset_id)
+    step = {
+        "as": "t",
+        "op": "aggregate",
+        "input": "a",
+        "by": ["crsPurpose"] if level is None else [{"role": "crsPurpose", "level": level}],
+        "operation": "sum",
+    }
+    definition = {"identity_version": 2, "inputs": {"a": _A.dataset_id}, "steps": [step]}
+    lines = {"a": Lines(keys=frozenset({"crsPurpose"}), slots=frozenset({"crsPurpose"}), base=True)}
+
+    request = derived_request(definition, versions={"a": _A}, lines=lines)
+    derived = compute_analysis(request, source=_Stored({_A.version_id: frame}, index))
+
+    wanted = ("stat_var_crsPurpose", "time_period", "value")
+    v1_rows = _cells(v1.table.to_pylist(), *wanted)
+    assert len(v1_rows) > 1
+    assert _cells(derived.evaluation.frame.table.to_pylist(), *wanted) == v1_rows

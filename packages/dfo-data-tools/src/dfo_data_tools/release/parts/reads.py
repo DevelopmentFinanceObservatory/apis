@@ -65,18 +65,39 @@ def _mask_columns() -> str:
     return ",\n  ".join(columns)
 
 
-# One row per `TimeSeries` row with observations: its key, `entity2` and `entity3`, and the
-# summary of its `Observation` rows. `Observation` is interleaved in `TimeSeries` on the indicator
-# key, so the join runs within each split and the plan has no hash join.
-SERIES_SQL: Final[str] = f"""SELECT t.variable_measured, t.entity1, t.extra_entities_id, t.facet_id,
+# The separator `value_fingerprint` joins its fields with, a byte no key, date or value holds.
+_FIELD_SEPARATOR: Final[str] = r"\x1f"
+
+
+def series_sql(*, value_fingerprints: bool = False) -> str:
+    """One row per `TimeSeries` row with observations: its key, `entity2` and `entity3`, and the
+    summary of its `Observation` rows. `Observation` is interleaved in `TimeSeries` on the
+    indicator key, so the join runs within each split and the plan has no hash join.
+
+    With `value_fingerprints`, each row adds `value_fingerprint`: the `FARM_FINGERPRINT` of the
+    series key and the `BIT_XOR` of the fingerprint of each observation's date and value. It
+    moves when any observation's value changes, which the counts, dates and masks do not
+    record, and the scan that computes them reads every observation already."""
+    fingerprint = ""
+    if value_fingerprints:
+        sep = f"'{_FIELD_SEPARATOR}'"
+        fingerprint = (
+            f",\n  FARM_FINGERPRINT(CONCAT(t.variable_measured, {sep}, t.entity1, {sep}, "
+            f"t.extra_entities_id, {sep}, t.facet_id, {sep}, CAST(BIT_XOR(FARM_FINGERPRINT("
+            f"CONCAT(o.date, {sep}, o.value))) AS STRING))) AS value_fingerprint"
+        )
+    return f"""SELECT t.variable_measured, t.entity1, t.extra_entities_id, t.facet_id,
   t.entity2, t.entity3,
   COUNT(*) AS observation_count, MIN(o.date) AS earliest_date, MAX(o.date) AS latest_date,
-  {_mask_columns()}
+  {_mask_columns()}{fingerprint}
 FROM TimeSeries t
 JOIN Observation o
   ON o.variable_measured = t.variable_measured AND o.entity1 = t.entity1
   AND o.extra_entities_id = t.extra_entities_id AND o.facet_id = t.facet_id
 GROUP BY t.variable_measured, t.entity1, t.extra_entities_id, t.facet_id, t.entity2, t.entity3"""
+
+
+SERIES_SQL: Final[str] = series_sql()
 
 # Each facet's JSON twice, so `dfo_data_tools.release.parts.platform` can refuse a facet whose indicator disagree.
 FACETS_SQL: Final[str] = """SELECT facet_id, MIN(TO_JSON_STRING(facet)) AS facet_min,
@@ -156,6 +177,8 @@ RAW_SERIES = pa.schema(
         ("outside_mask", pa.bool_()),
     ]
 )
+RAW_FINGERPRINTED_SERIES = RAW_SERIES.append(pa.field("value_fingerprint", pa.int64()))
+"""`RAW_SERIES` with the `value_fingerprint` column `series_sql(value_fingerprints=True)` adds."""
 RAW_FACETS = pa.schema(
     [("facet_id", pa.string()), ("facet_min", pa.string()), ("facet_max", pa.string())]
 )
@@ -235,10 +258,14 @@ def snapshot_at(database: Any, *, read_timestamp: datetime) -> AbstractContextMa
     return database.snapshot(read_timestamp=read_timestamp, multi_use=True)
 
 
-def read_inputs(snapshot: Snapshot, *, declared: Sequence[str] = ()) -> RawInputs:
+def read_inputs(
+    snapshot: Snapshot, *, declared: Sequence[str] = (), value_fingerprints: bool = False
+) -> RawInputs:
     """Runs every statement in `snapshot`, which must be multi-use: the import key's three, then
     the live variables, the facets, the edge reads, the nodes, indicator and imports. The node
-    read covers the ids of `declared`, the declared datasets (`RawInputs.declared`)."""
+    read covers the ids of `declared`, the declared datasets (`RawInputs.declared`). With
+    `value_fingerprints`, the series read adds each series' `value_fingerprint`
+    (`series_sql`)."""
     import_key = read_import_key(_Tagged(snapshot, action="import_key"))
 
     live = _stream(snapshot, LIVE_VARIABLES_SQL, action="live_variables", schema=RAW_LIVE_VARIABLES)
@@ -301,7 +328,12 @@ def read_inputs(snapshot: Snapshot, *, declared: Sequence[str] = ()) -> RawInput
     declared_ids = sorted(set(declared))
     node_ids = _unique([edges["subject_id"], edges["object_id"], live_ids, declared_ids])
     nodes = _stream(snapshot, NODES_SQL, action="nodes", schema=RAW_NODES, params={"ids": node_ids})
-    series = _stream(snapshot, SERIES_SQL, action="series", schema=RAW_SERIES)
+    series = _stream(
+        snapshot,
+        series_sql(value_fingerprints=value_fingerprints),
+        action="series",
+        schema=RAW_FINGERPRINTED_SERIES if value_fingerprints else RAW_SERIES,
+    )
     imports = _stream(snapshot, IMPORTS_SQL, action="imports", schema=RAW_IMPORTS)
     return RawInputs(
         import_key=import_key,
@@ -478,6 +510,7 @@ __all__ = [
     "PROVENANCE_EDGES_SQL",
     "RAW_EDGES",
     "RAW_FACETS",
+    "RAW_FINGERPRINTED_SERIES",
     "RAW_IMPORTS",
     "RAW_LIVE_VARIABLES",
     "RAW_NODES",
@@ -490,5 +523,6 @@ __all__ = [
     "Snapshot",
     "read_ingested_imports",
     "read_inputs",
+    "series_sql",
     "snapshot_at",
 ]

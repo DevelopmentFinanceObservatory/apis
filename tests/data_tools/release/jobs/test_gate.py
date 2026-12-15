@@ -37,7 +37,12 @@ from dfo_data_tools.indexes.code_index.model.declarations import (
 from dfo_data_tools.indexes.entity_resolution import shared as entity_shared
 from dfo_data_tools.indexes.entity_resolution.pack import pack as entity_pack
 from dfo_data_tools.platform.vocabulary.roles import ROLE_AXES
-from dfo_data_tools.release.format import StagedPart, conform_part
+from dfo_data_tools.release.format import (
+    SOURCE_REVISIONS_PART,
+    StagedPart,
+    conform_part,
+    write_blob_part,
+)
 from dfo_data_tools.release.jobs.gate import (
     Dependency,
     GateResult,
@@ -750,6 +755,32 @@ def test_entity_records_the_service_cannot_read_fail_the_gate(tmp_path, entities
         part.path.write_bytes(entities)
 
     assert _codes(check_views(parts, staged=staged)) == ["entities_refused"]
+
+
+@pytest.mark.parametrize(
+    ("document", "codes"),
+    [
+        pytest.param(b'{"revisions": {"CRS": "sha256:ab"}}', [], id="well-formed"),
+        pytest.param(None, [], id="absent"),
+        pytest.param(b"not json", ["source_revisions_refused"], id="not-json"),
+        pytest.param(b"{}", ["source_revisions_refused"], id="no-revisions"),
+        pytest.param(b'{"revisions": {"CRS": 7}}', ["source_revisions_refused"], id="non-string"),
+    ],
+)
+def test_a_source_revisions_part_the_service_cannot_read_fails_the_gate(tmp_path, document, codes):
+    parts, staged = _staged_release(tmp_path)
+    if document is not None:
+        staged.append(
+            write_blob_part(
+                document,
+                staging_dir=tmp_path,
+                name=SOURCE_REVISIONS_PART,
+                source="graph_release.source_revisions",
+                produced_by_execution="exec-1",
+            )
+        )
+
+    assert _codes(check_views(parts, staged=staged)) == codes
 
 
 @pytest.mark.parametrize(

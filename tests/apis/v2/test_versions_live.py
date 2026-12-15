@@ -64,6 +64,7 @@ from dfo_apis.v2 import datasets as datasets_routes
 from dfo_apis.v2.callers import Tier
 from dfo_apis.v2.contract import code_rules
 from dfo_apis.v2.mount import RouteGroup, build_v2_app
+from dfo_apis.v2.rates import CallerRates
 from dfo_apis.v2.runtime import DatasetsRuntime, InlineSlots
 from dfo_data_tools.indexes.binding.release import bound_release, current_release
 from dfo_data_tools.indexes.series_coverage.coverage_types import Estimate
@@ -215,6 +216,8 @@ def _rig(
             header="x-dfo-principal", secrets=(("first-party-secret", Grant.publish),)
         ),
         slots=InlineSlots(slots),
+        # A frozen clock: no bucket refills mid-test, so a refusal's Retry-After is exact.
+        rates=CallerRates(clock=lambda: 1_000.0),
     )
     app = build_v2_app(
         [RouteGroup.DATASETS, RouteGroup.JOBS],
@@ -310,7 +313,7 @@ def _built(rig: _Rig) -> dict:
 
 def _estimate(monkeypatch: pytest.MonkeyPatch, rows: int, requests: int = 1) -> None:
     monkeypatch.setattr(
-        builds, "sync_estimate", lambda *a, **k: Estimate(rows=rows, requests=requests)
+        v2_jobs, "sync_estimate", lambda *a, **k: Estimate(rows=rows, requests=requests)
     )
 
 
@@ -870,8 +873,8 @@ def test_a_head_read_past_its_sources_window_builds_again(store, tmp_path):
     _built(rig)
     # The rig's one source is known by its refresh date, fresh for a day after the head's read.
     _sql(
-        "UPDATE datasets.v2_dataset SET head_read_at = now() - interval '8 days' "
-        "WHERE dataset_id = %s",
+        "UPDATE datasets.v2_dataset SET head_read_at = now() - interval '8 days', "
+        "head_sources_read_at = now() - interval '8 days' WHERE dataset_id = %s",
         rig.dataset,
     )
 
@@ -922,14 +925,14 @@ def test_a_release_that_left_the_rows_unchanged_rebuilds_once_then_serves(
 def test_route_8_reads_the_serving_release_before_its_transaction(store, tmp_path, monkeypatch):
     rig = _rig(store, tmp_path)
     _built(rig)
-    read = builds.serving_release_read_at
+    read = builds.serving_release
     in_transaction: list[bool] = []
 
-    def serving_release_read_at(runtime: DatasetsRuntime):
+    def serving_release(runtime: DatasetsRuntime):
         in_transaction.append(getattr(store._local, "in_transaction", False))
         return read(runtime)
 
-    monkeypatch.setattr(builds, "serving_release_read_at", serving_release_read_at)
+    monkeypatch.setattr(builds, "serving_release", serving_release)
 
     assert rig.post().status_code == 200
     assert in_transaction == [False]
