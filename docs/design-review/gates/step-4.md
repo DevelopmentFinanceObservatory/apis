@@ -1,6 +1,6 @@
 # Step 4 · The data path, with retention as one rule
 
-Claimed by Jorge Rivera with Claude Code on 14 December 2026. Status **pull requests open**. Every piece is a ready-for-review pull request into `v2`. The journey pull requests merge in stack order after the step 3 gate passes, and the takedown, file and id-map pull requests merge after the step 4 journey gate. Gates remain ordered.
+Jorge Rivera claimed implementation with Claude Code on 14 December 2026 and the step 4 review with Codex on 15 December 2026. **Review in progress.** The review covers the 20 open pull requests below and the journey across the five repositories. The journey pull requests wait for the step 3 gate. The takedown, file, and id-map pull requests wait for the step 4 journey gate.
 
 ## Brief
 
