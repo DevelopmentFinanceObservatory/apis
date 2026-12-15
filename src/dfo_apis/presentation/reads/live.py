@@ -3,8 +3,8 @@ snapshot, recipe and description readers it reads through. Its pins spend from t
 ledger the door passes (`dfo_apis.datasets.admission.retention_admission`). Beside it comes a store over the
 same readers whose pins spend nothing, which the share import pins through. Both stores carry
 the keeping deps (`dfo_apis.datasets.serving.builds.keeping`), on the same dataset store and the
-artefact store's buckets: with `DFO_V2_KEEPING` on they keep a v2 version they pin, and they
-release a v2 version's hold with the setting on or off. The render routes decide whether a target frame may stand in for a stored one from the snapshot and
+artefact store's buckets: with `DFO_V2_KEEPING` on they keep a v2 version they pin, and once any
+v2 version exists they load a v2 version and release its hold with the setting on or off. The render routes decide whether a target frame may stand in for a stored one from the snapshot and
 recipe readers.
 Each door borrows the ref-counted dataset pool independently. This function closes the pool
 borrow and graph client if construction fails.
@@ -86,8 +86,8 @@ def build_live_frame_store(
         )
         reference_writer = LiveArtifactReferenceWriter(store=store)
         spec_reader = LiveSpecReader(store=store)
-        # A pin of a v2 version keeps it while `DFO_V2_KEEPING` is on, read per pin and load.
-        # A release of one ends its hold with the setting on or off (`pins.release_pin`).
+        # A pin of a v2 version keeps it while `DFO_V2_KEEPING` is on, read per pin. A load or
+        # release of one reads the v2 store once any v2 version exists (`v2_state`).
         keeping = KeepingDeps(
             store=store,
             copies=artifacts.named_copies(source=Tier.working, target=Tier.pinned),
