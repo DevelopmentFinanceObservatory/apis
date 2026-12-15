@@ -38,7 +38,6 @@ from dfo_apis.search.models.doors.response import (
 from dfo_apis.search.models.terms.grammar import SentenceToken
 from dfo_apis.search.models.terms.vocab import SCOPE_AXES
 from dfo_apis.search.render.parts.envelope import part_sentence_plan
-from dfo_apis.stores.specs import runtime
 from dfo_apis.stores.specs.definition import ROLES
 from dfo_apis.stores.specs.identity import recompute_identity
 from dfo_apis.v2 import contract
@@ -51,9 +50,7 @@ from dfo_apis.v2.answer.candidates import (
     distinct_sentences,
 )
 from dfo_apis.v2.answer.named import dataset_ref, named_dataset
-from dfo_apis.v2.edits import public_base
 from dfo_apis.v2.naming import Named
-from dfo_apis.v2.problems import ProblemError
 
 MAX_CANDIDATES = 6
 """Candidates of a part in an answer of several parts."""
@@ -1306,7 +1303,7 @@ def _alternatives(
                 _compact(
                     {"relation": "scope", "axis": "unit", "label": m.get("label")}
                     | {"active": False}
-                    | _switch(base_id, base, base_document, document)
+                    | _switch(base_id, base, document)
                 )
             )
             continue
@@ -1361,9 +1358,7 @@ def _alternatives(
                 )
             )
     for source in p.get("sources") or []:
-        scope.setdefault("source", []).append(
-            _source_alternative(source, base_id, base, base_document)
-        )
+        scope.setdefault("source", []).append(_source_alternative(source, base_id, base))
     out: list[dict] = []
     truncated = False
     for relation, items in by_relation.items():
@@ -1441,7 +1436,6 @@ def _source_alternative(
     source: Mapping[str, Any],
     base_id: str | None,
     base: dict | None,
-    base_document: Mapping[str, Any] | None,
 ) -> dict:
     """A source of the part as a `scope` alternative on the `source` axis. An offered row
     that is not current carries the identity the part reads from it (`PartSource.identity`),
@@ -1450,7 +1444,7 @@ def _source_alternative(
     where it changes them (`_NEW_QUESTION`), the dataset the identity mints
     (`_source_dataset`). A row whose identity is the part's own definition is the active
     one, and an offered row route 5 or the identity rules refuse is unavailable with the
-    refusal's reason."""
+    refusal's code and cause (`_switch`)."""
     current = bool(source.get("current"))
     identity = source.get("identity") if not current else None
     action: dict[str, Any] = {"available": current or source.get("status") == "offered"}
@@ -1465,7 +1459,7 @@ def _source_alternative(
         ):
             action |= _source_dataset(identity)
         else:
-            switched = _switch(base_id, base, base_document, identity, target=target)
+            switched = _switch(base_id, base, identity)
             action |= switched if action["available"] else {"edit": switched.get("edit")}
     key = source.get("key")
     return _compact(
@@ -1486,62 +1480,21 @@ another family, or another measure or shape."""
 def _switch(
     base_id: str | None,
     base: Mapping[str, Any] | None,
-    base_document: Mapping[str, Any] | None,
     document: Mapping[str, Any] | None,
-    *,
-    target: Mapping[str, Any] | None = None,
 ) -> dict[str, Any]:
-    """An option that turns dataset `base_id`, whose public definition is `base` and engine
-    identity `base_document`, into the engine identity `document` (`target` its public
-    definition when already read): available with the edit route 5 stores
-    (`edits.edit_between`), else unavailable with the reason route 5 refuses it
-    (`_refusal`)."""
+    """An option that turns dataset `base_id`, whose public definition is `base`, into the
+    engine identity `document`: available with the edit route 5 stores, else unavailable
+    with the code route 5 refuses it with and, where the refusal names one, its cause in
+    `params` (`edits.edit_to`)."""
     if not base_id or document is None:
         return {"available": False, "reason": "dataset_unknown"}
-    if target is None:
-        target = edits.public_of(document)
-    if (edit := edits.edit_between(base_id, base, target)) is not None:
+    edit = edits.edit_to(base_id, base, document)
+    if not isinstance(edit, edits.EditRefused):
         return {"available": True, "edit": edit}
-    return {"available": False, "reason": _refusal(base, base_document, target, document)}
-
-
-def _refusal(
-    base: Mapping[str, Any] | None,
-    base_document: Mapping[str, Any] | None,
-    target: Mapping[str, Any] | None,
-    document: Mapping[str, Any],
-) -> str:
-    """The code route 5 refuses the edit of public definition `base` into `target` with,
-    for one `edits.edit_between` does not offer: the import's refusal of either engine
-    identity (`base_document`, `document`), `edit_changes_shape` for another family or
-    measure, `unit_request_unsupported` for an edit that would remove the unit conversion,
-    which has no `clear` path, else `request_invalid`, the set and clear check's refusal of
-    the edited definition."""
-    if base is None:
-        return _import_refusal(base_document)
-    if target is None:
-        return _import_refusal(document)
-    if any(base.get(m) != target.get(m) for m in _NEW_QUESTION):
-        return "edit_changes_shape"
-    if "unit" in base and "unit" not in target:
-        return "unit_request_unsupported"
-    return "request_invalid"
-
-
-def _import_refusal(document: Mapping[str, Any] | None) -> str:
-    """The code the import of the engine identity `document` refuses under: the importer's
-    reason, or the identity rules' category."""
-    if document is None:
-        return "dataset_unknown"
-    try:
-        public_base(document, rules=runtime.runtime_rules())
-    except ProblemError as refused:
-        return refused.code
-    except IdentityError as refused:
-        return refused.category
-    except (KeyError, TypeError):
-        pass
-    return "placement_error"
+    refused: dict[str, Any] = {"available": False, "reason": edit.code}
+    if edit.cause is not None:
+        refused["params"] = {"cause": edit.cause}
+    return refused
 
 
 def _source_dataset(identity: Mapping[str, Any]) -> dict[str, Any]:
