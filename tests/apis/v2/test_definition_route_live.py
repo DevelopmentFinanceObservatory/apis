@@ -9,9 +9,10 @@ from collections.abc import Iterator
 from pathlib import Path
 
 import pytest
-from dfo_spec_kit.identity import mint_spec_id
+from dfo_spec_kit.identity import mint_spec_id, spec_id_from_value
 from fastapi.testclient import TestClient
 
+from dfo_apis.datasets.identities.import_v1 import Reference, import_base
 from dfo_apis.stores.database import v2_versions as v2
 from dfo_apis.stores.database.pool import ConnectionPool
 from dfo_apis.stores.database.store import LiveDatasetStore
@@ -41,6 +42,10 @@ pytestmark = [
 ]
 
 _RUNTIME = os.environ.get("DATASET_STORE_RUNTIME_DB_USER")
+# Window and unit edits the `ai` data-mcp client makes locally, recorded from the dev API.
+_AI_EDITS = json.loads(
+    (Path(__file__).parents[2] / "fixtures" / "ai_client_edits.json").read_text()
+)
 # A family shape with an open party role, posted without `family` or `party_totals`.
 _FLOW = {
     "identity_version": 2,
@@ -186,16 +191,162 @@ def test_an_invalid_body_answers_request_invalid_and_stores_nothing(
     ]
 
 
-@pytest.mark.parametrize(
-    "body",
-    [
-        {"base": "spec_" + "0" * 32, "set": {"window": {"kind": "all"}}},
-        {"derive": {"inputs": {}, "steps": []}},
-    ],
-    ids=["edit", "derive"],
-)
-def test_the_edit_and_derive_forms_are_refused_as_unavailable(client: TestClient, body):
+def test_the_derive_form_is_refused_as_unavailable(client: TestClient):
+    body = {"derive": {"inputs": {}, "steps": []}}
+
     _problem(client.post("/v2/datasets", json=body), 422, "requested_option_unavailable")
+
+
+def _stored(client: TestClient, definition: dict) -> str:
+    response = client.post("/v2/datasets", json={"definition": definition})
+    assert response.status_code == 201, response.text
+    return response.json()["id"]
+
+
+def _imported(identity: dict) -> dict:
+    """The identity version 2 definition the importer makes of the version 1 `identity`, over
+    the taxonomy the client fixture enables."""
+    rules = identity_runtime.enabled_rules()
+    reference = Reference(key="ai", spec_id=spec_id_from_value(identity), definition=identity)
+    return json.loads(import_base(reference, rules.baseline, rules.working, dict(rules.aliases)))
+
+
+@pytest.mark.parametrize("case", _AI_EDITS["cases"], ids=[c["name"] for c in _AI_EDITS["cases"]])
+def test_an_ai_client_edit_gives_the_definition_its_local_edit_gives(client: TestClient, case):
+    """The `ai` data-mcp client's recorded window and unit edits, made by route 5 on the
+    imported seed, give the imported definition of the identity the client's local edit made,
+    and posting that definition answers the same id."""
+    seed = case["seed"]
+    assert spec_id_from_value(seed) == case["seed_id"]
+    if "window" in case:
+        local = {**seed, "requested_window": case["window"]}
+        names = {"start_year": "from", "end_year": "to"}
+        changes = {"window": {names.get(key, key): v for key, v in case["window"].items()}}
+    else:
+        unit = {"state": "value", "request": case["unit"]}
+        local = {**seed, "facets": {**seed.get("facets", {}), "unit": unit}}
+        changes = {"unit": case["unit"]}
+    assert spec_id_from_value(local) == case["minted"]
+    expected_id, expected = _canonical(_imported(local))
+    base_id = _stored(client, _imported(seed))
+
+    edited = client.post("/v2/datasets", json={"base": base_id, "set": changes})
+
+    assert edited.status_code == 201, edited.text
+    body = edited.json()
+    assert (body["id"], body["definition"]) == (expected_id, expected)
+    assert edited.headers["location"] == f"/v2/datasets/{expected_id}"
+    posted = client.post("/v2/datasets", json={"definition": body["definition"]})
+    assert posted.status_code == 200, posted.text
+    assert posted.json() == body
+
+
+@pytest.mark.parametrize(
+    "unit",
+    [
+        {"currency": "eur", "prices": "current"},
+        {"currency": "EUR", "prices": "constant"},
+        {"currency": "EUR", "prices": "constant", "base_year": "2024"},
+        {"currency": "EUR", "prices": "current", "base_year": 2024},
+        {"currency": "EUR", "prices": "real"},
+    ],
+    ids=["lower-case", "constant-no-year", "year-string", "current-with-year", "prices-real"],
+)
+def test_a_unit_the_ai_client_refuses_is_refused_at_the_set(client: TestClient, unit):
+    base_id = _stored(client, _V2_DEFINITION)
+    facets = {key: v for key, v in _V2_DEFINITION["facets"].items() if key != "unit"}
+    body = {"base": base_id, "set": {"unit": unit, "facets": facets}}
+
+    problem = _problem(client.post("/v2/datasets", json=body), 400, "request_invalid")
+
+    assert problem["pointer"] == "/set"
+
+
+def test_an_edit_merges_roles_and_clears_what_it_names(client: TestClient):
+    base = {**_FLOW, "family": "test-flow", "roles": {"recipient": ["country/KEN"]}}
+    base_id = _stored(client, base)
+    body = {
+        "base": base_id,
+        "set": {"roles": {"provider": ["country/FRA"]}, "facets": {"provenance": None}},
+        "clear": ["open_roles.provider", "roles.recipient"],
+    }
+
+    response = client.post("/v2/datasets", json=body)
+
+    assert response.status_code == 201, response.text
+    definition = response.json()["definition"]
+    assert definition["roles"] == {"provider": ["country/FRA"]}
+    assert definition["facets"] == {"provenance": None}
+    assert "open_roles" not in definition
+    assert "party_totals" not in definition
+
+
+def test_an_edit_keeps_the_measure_and_may_change_slots(client: TestClient):
+    base_id = _stored(client, {**_FLOW, "family": "test-flow"})
+    measure = _FLOW["shape"]
+
+    other = {**measure, "measure": "count"}
+    refused = client.post("/v2/datasets", json={"base": base_id, "set": {"shape": other}})
+    assert _problem(refused, 422, "edit_changes_shape")["pointer"] == "/set/shape"
+    pinned = {"variable": "MalariaGrantDisbursements"}
+    refused = client.post("/v2/datasets", json={"base": base_id, "set": {"shape": pinned}})
+    _problem(refused, 422, "edit_changes_shape")
+
+    slotted = {**measure, "slots": {"sector": "Health"}}
+    edited = client.post("/v2/datasets", json={"base": base_id, "set": {"shape": slotted}})
+    assert edited.status_code == 201, edited.text
+    assert edited.json()["definition"]["shape"] == slotted
+
+
+@pytest.mark.parametrize("kind", ["spec_v1", "ops"])
+def test_an_edit_of_a_mapped_old_base_edits_its_new_dataset(
+    client: TestClient, store: LiveDatasetStore, kind: str
+):
+    new_id = _stored(client, _V2_DEFINITION)
+    old_id = ("spec_" if kind == "spec_v1" else "ops_") + "b" * 32
+    with store.transaction() as tx:
+        assert v2.insert_id_mapping(
+            tx, v2.IdMapping(old_id=old_id, new_id=new_id, kind=kind, support="single")
+        )
+    changes = {"window": {"kind": "latest"}}
+
+    by_old = client.post("/v2/datasets", json={"base": old_id, "set": changes})
+
+    assert by_old.status_code == 201, by_old.text
+    assert by_old.json()["definition"] == {**_V2_DEFINITION, "window": {"kind": "latest"}}
+    by_new = client.post("/v2/datasets", json={"base": new_id, "set": changes})
+    assert by_new.status_code == 200, by_new.text
+    assert by_new.json() == by_old.json()
+
+
+@pytest.mark.parametrize(
+    ("base", "status", "code"),
+    [
+        ("spec_" + "c" * 32, 404, "dataset_unknown"),
+        ("ops_" + "c" * 32, 404, "not_found"),
+        ("stored-then-quarantined", 409, "identity_quarantined"),
+        ("cv_" + "c" * 32, 400, "request_invalid"),
+    ],
+    ids=["unknown", "unmapped-ops", "quarantined", "not-a-dataset-id"],
+)
+def test_a_base_route_6_refuses_is_refused_as_route_6_refuses_it(
+    client: TestClient, base: str, status: int, code: str
+):
+    if base == "stored-then-quarantined":
+        base = _stored(client, _V2_DEFINITION)
+        _sql(
+            "INSERT INTO datasets.identity_quarantine (id_kind, subject_id, held_bytes, "
+            "incoming_bytes) VALUES ('spec', %s, %s, %s)",
+            base,
+            b"held",
+            b"incoming",
+        )
+
+    response = client.post("/v2/datasets", json={"base": base, "set": {"window": {"kind": "all"}}})
+
+    _problem(response, status, code)
+    if status != 400:
+        assert client.get(f"/v2/datasets/{base}").json()["code"] == code
 
 
 @pytest.mark.parametrize(

@@ -429,16 +429,7 @@ def dataset_body(tx: Transaction, known: Registered | Defined) -> dict[str, Any]
         ProblemError: `identity_quarantined` for a quarantined id.
     """
     body: dict[str, Any] = {"id": known.id}
-    definition: dict[str, Any] | None = None
-    quarantined_ids, stored = read_stored_definitions(tx, [known.id])
-    if quarantined_ids:
-        raise quarantined(known.id)
-    if isinstance(known, Defined):
-        definition = json.loads(known.canonical)
-    elif known.identity_version == "2" and known.id in stored:
-        # The registry's identity version 2 bytes are the canonical public definition
-        # the id hashes (`runtime.registry_bytes`).
-        definition = json.loads(stored[known.id].identity_bytes)
+    definition = stored_definition(tx, known)
     derived = definition is not None and ("inputs" in definition or "steps" in definition)
     body["kind"] = "derived" if derived else "base"
     dataset = v2_versions.get_dataset(tx, known.id)
@@ -457,6 +448,24 @@ def dataset_body(tx: Transaction, known: Registered | Defined) -> dict[str, Any]
         body["checked_at"] = wire_time(dataset.checked_at)
     body["links"] = {"versions": f"/v2/datasets/{known.id}/versions"}
     return body
+
+
+def stored_definition(tx: Transaction, known: Registered | Defined) -> dict[str, Any] | None:
+    """The canonical public definition of `known`: a `Defined` dataset's, which its row
+    hashes to, or the registry's identity version 2 bytes, which the id hashes
+    (`runtime.registry_bytes`). `None` for a version 1 definition, which has no public form.
+
+    Raises:
+        ProblemError: `identity_quarantined` for a quarantined id.
+    """
+    quarantined_ids, stored = read_stored_definitions(tx, [known.id])
+    if quarantined_ids:
+        raise quarantined(known.id)
+    if isinstance(known, Defined):
+        return json.loads(known.canonical)
+    if known.identity_version == "2" and known.id in stored:
+        return json.loads(stored[known.id].identity_bytes)
+    return None
 
 
 def _check_licences(tx: Transaction, version: Version) -> None:
@@ -611,4 +620,11 @@ def _json_rows(
     return response
 
 
-__all__ = ["DEFAULT_WAIT_SECONDS", "PAGE_SIZE_MAX", "dataset_body", "datasets_router", "page_rows"]
+__all__ = [
+    "DEFAULT_WAIT_SECONDS",
+    "PAGE_SIZE_MAX",
+    "dataset_body",
+    "datasets_router",
+    "page_rows",
+    "stored_definition",
+]
