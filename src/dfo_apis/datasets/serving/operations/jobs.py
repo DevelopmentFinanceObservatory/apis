@@ -45,7 +45,8 @@ kind and a repeat publication of the version finds it. Only publication and the 
 task create or restart file jobs: `recover` starts again the newest failed job of a file when
 its problem has action `retry` and it ran fewer than `JOB_MAX_ATTEMPTS` attempts
 (`retry_failed_file_jobs`), and inserts one for a file of a live version that has no file job
-at all (`insert_missing_file_jobs`). A file job's mode is `file:<cv>`. It has no caller and
+at all, or whose newest job failed with action `retry` at `JOB_MAX_ATTEMPTS` attempts at least
+`FILE_RESTART_BACKOFF` ago (`insert_missing_file_jobs`). A file job's mode is `file:<cv>`. It has no caller and
 `background` priority, and v1's backlog count leaves it out (`store.live_at`), so it stays out
 of the caller cap, the backlog cap and `foreground_waiting`. The worker claims it,
 renews its lease and fences its writes exactly as a build's, and the recovery of a lapsed or
@@ -103,6 +104,12 @@ JOB_LEASE_SECONDS = 120
 
 # Attempts a job runs before a lapse fails it with `BUILD_INTERRUPTED`.
 JOB_MAX_ATTEMPTS = 3
+
+# How long after a file job fails with action `retry` at `JOB_MAX_ATTEMPTS` attempts the
+# `recover` task inserts a fresh job for its file. A file whose preparation fails on every
+# attempt then runs at most `JOB_MAX_ATTEMPTS` attempts a day, and one stopped by an outage
+# that outlasted its attempts is prepared within a day of the last.
+FILE_RESTART_BACKOFF = timedelta(days=1)
 
 # A lapsed attempt counts as out of memory when its last progress write recorded more than
 # this fraction of the instance memory limit, and this many counted attempts fail the job.
@@ -522,11 +529,23 @@ def recover_retries(job: Job) -> bool:
     newest failed job of its file: its problem has action `retry` and it ran fewer than
     `JOB_MAX_ATTEMPTS` attempts. A failed row with no problem counts as `INTERNAL_ERROR`, as
     `Job.problem` reads it."""
-    return (
-        job.status == "failed"
-        and (job.problem or {}).get("action") == "retry"
-        and job.attempt_count < JOB_MAX_ATTEMPTS
-    )
+    return _failed_for_retry(job) and job.attempt_count < JOB_MAX_ATTEMPTS
+
+
+def file_restart_at(job: Job) -> datetime | None:
+    """When the `recover` task may next prepare the file whose newest job is the failed `job`:
+    from its last update for a job it starts again (`recover_retries`), `FILE_RESTART_BACKOFF`
+    after it for one that failed with action `retry` at `JOB_MAX_ATTEMPTS` attempts, which
+    `insert_missing_file_jobs` replaces, and `None` for one that failed for good."""
+    if not _failed_for_retry(job):
+        return None
+    if job.attempt_count < JOB_MAX_ATTEMPTS:
+        return job.updated_at
+    return job.updated_at + FILE_RESTART_BACKOFF
+
+
+def _failed_for_retry(job: Job) -> bool:
+    return job.status == "failed" and (job.problem or {}).get("action") == "retry"
 
 
 def _file_wanted(version: str, kind: str) -> str:
@@ -583,19 +602,26 @@ def retry_failed_file_jobs(tx: Transaction, *, limit: int, at: datetime | None =
 def insert_missing_file_jobs(
     tx: Transaction, *, limit: int, at: datetime | None = None
 ) -> list[Job]:
-    """Inserts a `pending` file job (`insert_file_job`) for up to `limit` files with no file
-    job at all, oldest version first, inside the caller's transaction, and returns the live
-    jobs: each a file of `FILE_KINDS` its version wants, as `retry_failed_file_jobs` reads it,
-    such as one of a version published before its file jobs existed. A file whose newest job
-    failed for good keeps that job, so its refusal stands. `at` replaces the database clock in
-    tests."""
+    """Inserts a `pending` file job (`insert_file_job`) for up to `limit` files, oldest version
+    first, inside the caller's transaction, and returns the live jobs: each a file of
+    `FILE_KINDS` its version wants, as `retry_failed_file_jobs` reads it, that has no file job
+    at all, such as one of a version published before its file jobs existed, or whose newest
+    job failed with action `retry` at `JOB_MAX_ATTEMPTS` attempts at least
+    `FILE_RESTART_BACKOFF` ago (`file_restart_at`). The fresh job starts its own attempt count.
+    A file whose newest job failed for good keeps that job, so its refusal stands. `at`
+    replaces the database clock in tests."""
     missing = tx.fetch_all(
         "SELECT v2_version.dataset_id, v2_version.id, k.kind "
-        "FROM datasets.v2_version CROSS JOIN unnest(%s::text[]) AS k(kind), "
+        "FROM datasets.v2_version CROSS JOIN unnest(%s::text[]) AS k(kind) "
+        "LEFT JOIN LATERAL (SELECT o.state, o.problem, o.attempt_count, o.updated_at "
+        "FROM datasets.operation AS o WHERE o.dataset = v2_version.dataset_id "
+        "AND o.fingerprint = v2_version.id || ':' || k.kind "
+        "ORDER BY o.created_at DESC, o.id DESC LIMIT 1) AS newest ON TRUE, "
         f"{_CLOCK} WHERE {_file_wanted('v2_version.id', 'k.kind')} "
-        "AND NOT EXISTS (SELECT 1 FROM datasets.operation AS o "
-        "WHERE o.dataset = v2_version.dataset_id "
-        "AND o.fingerprint = v2_version.id || ':' || k.kind) "
+        "AND (newest.state IS NULL OR (newest.state = 'failed' "
+        "AND COALESCE(newest.problem->>'action', 'retry') = 'retry' "
+        f"AND newest.attempt_count >= {JOB_MAX_ATTEMPTS} "
+        f"AND newest.updated_at <= {now_minus(FILE_RESTART_BACKOFF.total_seconds())})) "
         "ORDER BY v2_version.built_at, v2_version.id, k.kind LIMIT %s",
         (list(FILE_KINDS), at, limit),
     )
@@ -1133,6 +1159,7 @@ __all__ = [
     "CALLER_QUEUED_MAX",
     "FILE_KINDS",
     "FILE_MODE_PREFIX",
+    "FILE_RESTART_BACKOFF",
     "INTERNAL_ERROR",
     "JOB_ID_PREFIX",
     "JOB_LEASE_SECONDS",
@@ -1154,6 +1181,7 @@ __all__ = [
     "fence_job",
     "file_fingerprint",
     "file_jobs_of",
+    "file_restart_at",
     "insert_file_job",
     "insert_file_jobs",
     "insert_missing_file_jobs",

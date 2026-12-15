@@ -78,6 +78,7 @@ from dfo_data_tools.platform.generation.provider import UNKNOWN_GENERATION
 from dfo_data_tools.platform.vocabulary.roles import (
     RoleAxis,
 )
+from search.engine.definition_rows import definition_rows_enabled
 from search.engine.enrichment import stream_place_options
 from search.engine.envelope import _terminal_events, now_ms
 from search.engine.events import DoneEvent, Event, PlaceOptionsEvent, ResponseEvent, RouteEvent
@@ -287,9 +288,13 @@ class CacheScope:
     observations events and the `done` event, published when `done` arrives (`observe`).
     Place options stay out of it. They run on a best-effort budget and the options cache
     keeps them, so a hit runs them again (`hit_events`). Any other request stores its
-    response at the `response` event. A hit sends either entry through `hit_events`. A
-    follower of an in-flight streamed leader therefore waits for the leader's `done`
-    before it sends anything. The generation stamp is read once and sets both the key
+    response, also published when `done` arrives. A hit sends either entry through
+    `hit_events`. A follower of an in-flight leader therefore waits for the leader's
+    `done` before it sends anything.
+    `resolve_events` observes `done` only after its consumer has taken the `response`, and
+    a consumer that stores the answer's definition rows (`definition_rows.definitions_first`)
+    stores them before it takes the next event, so no follower replays an answer whose
+    rows the leader has not stored. The generation stamp is read once and sets both the key
     and entry lifetime. New stamps produce new keys, leaving old entries unreachable.
     `binder` is the binder the request was routed to. Its name and model join the key,
     so answers two binders give never share one. Layer 2 serves one query's answer to
@@ -318,15 +323,17 @@ class CacheScope:
     snapshot contributes its stamp to the same scope, and this class does not read the
     coverage service again. The revision of the conversion catalogue and the
     build and UN System setting of the origin catalogue the request bound join the scope
-    too, so an answer computed under one catalogue is never served once another is live.
+    too, so an answer computed under one catalogue is never served once another is live,
+    and so does whether the request stores definition rows (`DFO_V2_DEFINITION_ROWS`), so an
+    answer stored without them is never served once they are on.
     Layer 1 stores an answer only when two samples of its query's exclusion read and two
     of its extraction each agreed on the reading (`note_extraction`), so layer 1 has no
     reading that rests on one sample. The request's reads serve their first sample at once
     and leave the second to the scope's holder (`hold_samples`), which ends each second
     `llm_second_sample_settle_s` after its first is read. Each second is judged as it
     answers, and an agreed read enters the extraction store then, whatever happens to the
-    request after. A request without trailing events publishes layer 2 at `response`.
-    layer 1 publishes at `done`, once the agreements have ended, and `release` cancels and
+    request after. Layer 2 publishes at `done`, and layer 1 after it, once the agreements
+    have ended, and `release` cancels and
     awaits any second sample still running. The LLM memo replays each sample of a
     wording for `llm_memo_ttl_s` whether or not they agreed. Cache clearing belongs to
     app wiring.
@@ -409,6 +416,7 @@ class CacheScope:
                 conversion_catalogue=conversion.revision if conversion is not None else None,
                 origin_catalogue=origin.build_id,
                 un_system_enabled=origin.un_system_enabled,
+                definition_rows=definition_rows_enabled(),
                 bundle=trailing,
                 studio_routing=studio_routing,
             )
@@ -777,13 +785,13 @@ class CacheScope:
     async def observe(self, event: Event) -> None:
         """Take one event of the live stream. Publish the answer once it is complete.
 
-        A request without trailing events publishes its response to layer 2 at `response`,
-        since layer 2 keys on the reading itself and its followers do not need any agreement, and to
-        layer 1 at `done`, once the reads' second samples have settled
-        (`_settle_extraction`). Settling can delay `done` after the `response` frame. A bundle
-        request records events from `response` on, leaving out place options, which a hit
-        runs again. Its bundle is complete only at `done`, where it publishes layer 2, then
-        settles, then publishes layer 1. The entry and its storability verdict are taken
+        Both entries publish at `done`, which `resolve_events` observes after its consumer
+        took the `response`: layer 2 first, since it keys on the reading itself and its
+        followers do not need any agreement, then layer 1, once the reads' second samples
+        have settled (`_settle_extraction`). Settling can delay `done` after the `response`
+        frame. A request without trailing events stores its response. A bundle request
+        records events from `response` on, leaving out place options, which a hit runs again,
+        and its bundle is complete only at `done`. The entry and its storability verdict are taken
         once, where the entry's bytes are final, `response` or a bundle's `done`, whether or
         not the request has a lease there (`_finalise`), and both layers publish that one
         value.
@@ -805,8 +813,8 @@ class CacheScope:
         if not self._bundle:
             if isinstance(event, ResponseEvent):
                 self._final = self._finalise(event.response)
-                await self._publish(layer=2, final=self._final)
             elif isinstance(event, DoneEvent) and self._final is not None:
+                await self._publish(layer=2, final=self._final)
                 await self._settle_extraction()
                 await self._publish(layer=1, final=self._final)
             return
