@@ -235,7 +235,7 @@ def withdrawal_problem(tx: Transaction, withdrawal: v2_versions.Withdrawal) -> P
         return ProblemError(
             "version_withdrawn", detail=f"Version {withdrawal.version_id} was withdrawn."
         )
-    replacement = _available_replacement(tx, withdrawal.replaced_by)
+    replacement = v2_versions.readable_replacement(tx, withdrawal.replaced_by)
     return ProblemError(
         "version_replaced",
         detail=f"Version {withdrawal.version_id} was replaced by {withdrawal.replaced_by}.",
@@ -249,18 +249,6 @@ def withdrawal_problem(tx: Transaction, withdrawal: v2_versions.Withdrawal) -> P
             }
         ],
     )
-
-
-def _available_replacement(tx: Transaction, version_id: str) -> Version | None:
-    """The replacing version's row while route 10 serves it: stored, not withdrawn and not
-    expired."""
-    replacement = v2_versions.get_version(tx, version_id)
-    if replacement is None or v2_versions.get_withdrawal(tx, version_id) is not None:
-        return None
-    expires_at = replacement.expires_at
-    if expires_at is not None and expires_at <= v2_versions.database_now(tx):
-        return None
-    return replacement
 
 
 def version_problem(
