@@ -15,7 +15,7 @@ import asyncio
 import json
 import re
 import time
-from collections.abc import Iterator, Mapping, Sequence
+from collections.abc import Iterator, Mapping
 from contextlib import contextmanager, nullcontext
 from datetime import date
 from typing import Any
@@ -30,14 +30,11 @@ from dfo_apis.search.runtime.clients.spend import active_scope
 from dfo_apis.search.runtime.durable_memo import Memo
 from dfo_apis.search.runtime.extraction_store import MemoryExtractionStore
 from dfo_apis.search.runtime.response_cache import ResponseCache
-from dfo_apis.stores.database.errors import PoolTimeoutError
 from dfo_apis.v2 import contract
 from dfo_apis.v2.answer import route
 from dfo_apis.v2.answer.route import AnswerCallers, AnswerServices
-from dfo_apis.v2.callers import V2Caller
 from dfo_apis.v2.limits.ledger import (
     LedgerUnavailable,
-    Reservation,
     Share,
     SpendExhausted,
     Window,
@@ -51,6 +48,7 @@ from tests.apis.search.support._harness import EMPTY_SDMX, member_walk_reader
 from tests.apis.search.test_durable_memo import Rows
 from tests.apis.search.test_response_cache_e2e import QUERY_A, _SeededLLM
 from tests.apis.v2.answer.conftest import RELEASE
+from tests.apis.v2.answer.doubles import Definitions, Ledger
 from tests.apis.v2.answer.test_projection import PANEL, _offline
 from tests.fixtures import PINNED_DATE, FakeGraph
 
@@ -78,68 +76,6 @@ _EVENT_SCHEMAS = {
 
 
 # ---------------------------------------------------------------- doubles
-
-
-class Definitions:
-    """A Datasets store double for route 4's definition rows: each transaction records the
-    rows its one statement writes, by id, and the transaction numbered `fail_on` (from 0)
-    fails as a store fault."""
-
-    def __init__(self, fail_on: int | None = None) -> None:
-        self.calls: list[list[str]] = []
-        self.rows: dict[str, dict[str, Any]] = {}
-        self.fail_on = fail_on
-
-    @contextmanager
-    def transaction(self) -> Iterator[Definitions]:
-        yield self
-
-    def execute(self, sql: str, params: Sequence[object]) -> None:
-        assert "INSERT INTO datasets.memo" in sql
-        if len(self.calls) == self.fail_on:
-            self.calls.append([])
-            raise PoolTimeoutError("pool timed out")
-        payloads = json.loads(str(params[1]))
-        self.calls.append(sorted(payloads))
-        self.rows |= payloads
-
-    @property
-    def written(self) -> set[str]:
-        return {spec_id for call in self.calls for spec_id in call}
-
-
-class Ledger:
-    """A `SpendLedger` double that grants every reservation, or refuses with `refusal`. It
-    records the parts each reservation counts in `reserved_parts`, the answer counts made
-    without one in `counted`, and the other daily counts by class in `daily`."""
-
-    def __init__(self, refusal: Exception | None = None) -> None:
-        self.refusal = refusal
-        self.reserved = 0
-        self.reserved_parts: list[int] = []
-        self.counted: list[int] = []
-        self.daily: dict[str, int] = {}
-
-    def reserve(
-        self, caller: V2Caller, max_cost_micros: int, *, parts: int = 0, **_: object
-    ) -> Reservation:
-        if self.refusal is not None:
-            raise self.refusal
-        self.reserved += 1
-        if parts:
-            self.reserved_parts.append(parts)
-        return Reservation(share=Share.OTHER, day=date(2026, 12, 14), hour=None, amount_micros=1)
-
-    def settle(self, reservation: Reservation, actual_cost_micros: int) -> None:
-        pass
-
-    def count(
-        self, caller: V2Caller, amount: int, *, metered_class: str = "answer", **_: object
-    ) -> None:
-        if metered_class == "answer":
-            self.counted.append(amount)
-        else:
-            self.daily[metered_class] = self.daily.get(metered_class, 0) + amount
 
 
 class SpendingLLM:

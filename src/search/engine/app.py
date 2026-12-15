@@ -1745,9 +1745,11 @@ def create_app(
     rate_cache: RateTableCache | None = None,
     skills_index: SharedSkillsIndex | None = None,
     generation: GenerationProvider | None = None,
+    deps_cell: SearchDepsCell | None = None,
 ) -> FastAPI:
     """Build a standalone Search app for tests and local runs. Deployed services compose
-    `search_surface()` with the other API surfaces.
+    `search_surface()` with the other API surfaces. `deps_cell` receives the `SearchDeps` the
+    lifespan publishes (`search_surface`).
     """
     return platform_create_app(
         [
@@ -1762,6 +1764,7 @@ def create_app(
                 rate_cache=rate_cache,
                 skills_index=skills_index,
                 generation=generation,
+                deps_cell=deps_cell,
             )
         ],
         cors_origins=parse_cors_origins(),

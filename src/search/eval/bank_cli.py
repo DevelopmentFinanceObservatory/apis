@@ -9,12 +9,12 @@ import json
 import os
 import socket
 import sys
-from collections.abc import AsyncGenerator, Generator, Mapping
+from collections.abc import AsyncGenerator, Callable, Generator, Mapping
 from contextlib import AsyncExitStack, ExitStack, asynccontextmanager, contextmanager
 from dataclasses import asdict, replace
 from datetime import UTC, date, datetime, time, tzinfo
 from pathlib import Path
-from typing import Any, override
+from typing import TYPE_CHECKING, Any, override
 from unittest.mock import patch
 
 import httpx
@@ -30,6 +30,11 @@ from search.eval.bank import (
     neutral,
 )
 from search.eval.bank_memo import ReplayStore
+
+if TYPE_CHECKING:
+    from fastapi import FastAPI
+
+    from search.engine.deps import SearchDepsCell
 
 _DATA = {"GRAPH_RELEASE_URI": "graph-release-head", "ORIGIN_CATALOGUE_URI": "origin-catalogue"}
 
@@ -198,9 +203,16 @@ def recorded_skills(bank: Bank) -> Generator[None]:
 
 
 @asynccontextmanager
-async def serving_app(bank: Bank) -> AsyncGenerator[tuple[Any, httpx.AsyncClient, Any]]:
+async def serving_app(
+    bank: Bank,
+    *,
+    deps_cell: SearchDepsCell | None = None,
+    mount: Callable[[FastAPI], None] | None = None,
+) -> AsyncGenerator[tuple[Any, httpx.AsyncClient, Any]]:
     """Search's app on the bank, with its lifespan entered and its skills index built from
-    the bank: the app, a client posting to it, and its `SearchDeps`."""
+    the bank: the app, a client posting to it, and its `SearchDeps`. `deps_cell` receives the
+    `SearchDeps` the lifespan publishes, and `mount` composes other routes onto the app before
+    its lifespan is entered."""
     from fastapi import Request
 
     from dfo_data_tools.materialise.rates.rate_tables import RateTable, RateTableCache
@@ -219,7 +231,11 @@ async def serving_app(bank: Bank) -> AsyncGenerator[tuple[Any, httpx.AsyncClient
             bank.snapshot(f"rate-{key}", admitted.version)
             return admitted
 
-    app = create_app(llm=BankModel(bank), generation=UNKNOWN_GENERATION, rate_cache=Rates())
+    app = create_app(
+        llm=BankModel(bank), generation=UNKNOWN_GENERATION, rate_cache=Rates(), deps_cell=deps_cell
+    )
+    if mount is not None:
+        mount(app)
     async with AsyncExitStack() as stack:
         stack.enter_context(recorded_skills(bank))
         await stack.enter_async_context(app.router.lifespan_context(app))

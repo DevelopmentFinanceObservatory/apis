@@ -25,7 +25,7 @@ from scripts.replay_v1_v2 import (
     mapping,
     may_differ,
     replay,
-    v2_beside_v1,
+    report,
 )
 from search.eval.bank import Bank
 from tests.apis.search.support._search_app import search_app
@@ -893,7 +893,7 @@ def test_the_list_opens_with_the_ambiguous_name_and_every_entry_has_a_reason():
     assert APPROVED.exists()
 
 
-def _offline_app(*, llm, generation, rate_cache):
+def _offline_app(*, llm, generation, rate_cache, deps_cell=None):
     from dfo_data_tools.indexes.skills_index.shared import SharedSkillsIndex
     from dfo_data_tools.indexes.skills_index.types import SkillsIndex
     from tests.apis.search.support._fake_sdmx import FakeSdmxClient
@@ -916,14 +916,27 @@ def _offline_app(*, llm, generation, rate_cache):
         generation=generation,
     )
     application.router.lifespan_context = lambda _: nullcontext()
+    if deps_cell is not None:
+        from fastapi import Request
+
+        from search.engine.deps import SEARCH_DEPS_SLOT
+
+        deps = SEARCH_DEPS_SLOT(Request({"type": "http", "app": application}))
+        deps_cell.set(deps, request_scope=nullcontext)
     return application
+
+
+_LONG_QUESTION = "GDP India " + "for each year " * 160
+"""A raw-text query past 2000 characters, which route 4's schema refuses."""
 
 
 def test_a_slice_replays_through_both_routes_and_a_missed_read_fails_only_its_case(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ):
-    """`std-02` is recorded and replays to a v1 body and its v2 answer; `std-03`, never
-    recorded, misses its model samples and is unreplayable without failing the run."""
+    """`std-02` is recorded and replays to a v1 body and route 4's answer, whose emit step
+    writes the definition row of every part's dataset; `std-03`, never recorded, misses its
+    model samples and is unreplayable without failing the run; a question past 2000
+    characters is route 4's `400 request_invalid` beside v1's `422 query_too_long`."""
     from dfo_apis.search.runtime.clients.llm import LLM
     from search.eval.bank_cli import run_cases
     from search.eval.cases import load_cases
@@ -939,26 +952,61 @@ def test_a_slice_replays_through_both_routes_and_a_missed_read_fails_only_its_ca
         )
         return result.model_dump_json(), usage
 
+    long = {"input": {"kind": "raw_text", "query": _LONG_QUESTION}}
+    assert len(_LONG_QUESTION) > 2000
     monkeypatch.setattr("search.engine.app.create_app", _offline_app)
-    monkeypatch.setattr("search.eval.cases.load_cases", lambda: [cases["std-02"]])
     recording = Bank(tmp_path / "reads.gz", recording=True)
     with patch.object(LLM, "_fetch_text", sample):
-        asyncio.run(run_cases(recording))
+        asyncio.run(run_cases(recording, requests={"std-02": build_request(cases["std-02"])}))
     recording.save()
 
     bank = CaseBank(recording.path)
     requests = {case_id: build_request(case) for case_id, case in sorted(cases.items())}
-    with v2_beside_v1():
-        pairs = asyncio.run(
-            replay(bank, requests, release="ab" * 32, as_of=date(2026, 12, 14), observations=False)
-        )
+    requests["long"] = long
+    pairs = asyncio.run(replay(bank, requests, observations=False))
+
     replayed = pairs["std-02"]
-    assert replayed["status"] == 200
+    assert (replayed["status"], replayed["v2_status"]) == (200, 200)
     assert replayed["v2"]["question"] == cases["std-02"].query
     assert len(replayed["v2"]["parts"]) == len(replayed["v1"]["parts"])
+    datasets = {part["dataset"]["id"] for part in replayed["v2"]["parts"] if "dataset" in part}
+    assert datasets
+    assert datasets <= set(replayed["v2_written"])
     assert pairs["std-03"]["status"] == "unreplayable"
     assert pairs["std-03"]["misses"]
+    assert pairs["long"]["v2_problem"] == "request_invalid"
     bank.check()
+
+    result = report(pairs, load_approved())
+    assert result["http"]["long"] == {"v1": 422, "v2": 400}
+    (problem,) = result["cases"]["long"]["differences"]
+    assert problem == {
+        "kind": "problem",
+        "name": "code",
+        "v1": "query_too_long",
+        "v2": "request_invalid",
+    }
+    assert result["cases"]["std-03"]["verdict"] == "unreplayable"
+
+
+def test_a_route_4_leg_that_misses_a_read_is_not_evidenced_and_never_a_match():
+    pair = {
+        "status": 200,
+        "v1": {"status": "answered", "parts": []},
+        "request": {"input": {"kind": "raw_text", "query": "GDP India"}},
+        "v2_status": 503,
+        "v2_problem": "upstream_unavailable",
+        "v2_misses": ["GET /v2/observation"],
+    }
+    result = report({"a": pair}, load_approved())
+
+    assert result["verdicts"] == {"not_evidenced": 1}
+    assert result["cases"]["a"] == {"verdict": "not_evidenced", "misses": ["GET /v2/observation"]}
+    assert result["http"]["a"] == {"v1": 200, "v2": 503}
+    assert failures(result, allow_unreplayable=(), required=()) == [
+        "not-evidenced and not allowed: a"
+    ]
+    assert failures(result, allow_unreplayable={"a"}, required=()) == []
 
 
 def test_a_parse_side_group_ref_the_resolved_spec_dropped_is_approved_by_its_entry():
