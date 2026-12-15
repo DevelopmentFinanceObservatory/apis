@@ -1,0 +1,231 @@
+# Typing and paste noise on ten base cases, half on fragile readings (creditor classes,
+# sectors, qualifiers) and half on sturdy ones. Each case shares its base's intent and
+# expect, so a noisy question must get the base question's answer.
+
+- id: noise-dq-ids-015-case
+  query: "GHANA DEBT SERVICE TO COMMERCIAL BANKS"
+  why: "Casing is typing noise, so the answer is dq-ids-015's: Ghana's debt service to commercial banks."
+  intent: ghana-debt-service-commercial-banks
+  tags: {theme: debt, entity: country, direction: destination_only, unit: default, time: none, operation: none, breakdown: creditor_class, door: raw_text, phrasing: casual, probe: noise}
+  # Known failure: search reads "commercial banks" as a place and refuses entity_not_resolved.
+  known_failure: {issue: 262, checks: [disposition]}
+  expect:
+    definite:
+      measure:
+        family: ids.debt_service
+        bound: {idsCreditorType: IDSCreditorTypePCBK}
+      entities:
+      - {dcid: country/GHA, role: destination}
+
+- id: noise-dq-ids-015-typo
+  query: "Ghana debt servise to commercial banks"
+  why: "A misspelt measure word is typing noise, so the answer is dq-ids-015's: Ghana's debt service to commercial banks."
+  intent: ghana-debt-service-commercial-banks
+  tags: {theme: debt, entity: country, direction: destination_only, unit: default, time: none, operation: none, breakdown: creditor_class, door: raw_text, phrasing: misspelt, probe: noise}
+  # Known failure: search reads "commercial banks" as a place and refuses entity_not_resolved.
+  known_failure: {issue: 262, checks: [disposition]}
+  expect:
+    definite:
+      measure:
+        family: ids.debt_service
+        bound: {idsCreditorType: IDSCreditorTypePCBK}
+      entities:
+      - {dcid: country/GHA, role: destination}
+
+- id: noise-dq-ids-015-prefix
+  query: "can you show me Ghana debt service to commercial banks"
+  why: "A chat prefix is typing noise, so the answer is dq-ids-015's: Ghana's debt service to commercial banks."
+  intent: ghana-debt-service-commercial-banks
+  tags: {theme: debt, entity: country, direction: destination_only, unit: default, time: none, operation: none, breakdown: creditor_class, door: raw_text, phrasing: casual, probe: noise}
+  # Known failure: search reads "commercial banks" as a place and refuses entity_not_resolved.
+  known_failure: {issue: 262, checks: [disposition]}
+  expect:
+    definite:
+      measure:
+        family: ids.debt_service
+        bound: {idsCreditorType: IDSCreditorTypePCBK}
+      entities:
+      - {dcid: country/GHA, role: destination}
+
+- id: noise-dq-crs-063-case
+  query: "Energy Aid From Japan To Bangladesh"
+  why: "Casing is typing noise, so the answer is dq-crs-063's: energy aid from Japan to Bangladesh."
+  intent: energy-aid-japan-bangladesh
+  tags: {theme: climate_energy, entity: two_roles, direction: both, unit: default, time: none, operation: none, breakdown: sector, door: raw_text, phrasing: casual, probe: noise}
+  expect:
+    definite:
+      measure:
+        family: crs.disbursement_gross
+        bound: {crsTypeOfFlow: CRSTypeOfFlow10, crsPurpose: CRSPurposeCode230}
+      entities:
+      - {dcid: country/JPN, role: origin}
+      - {dcid: country/BGD, role: destination}
+
+- id: noise-dq-crs-063-typo
+  query: "enrgy aid from Japan to Bangladesh"
+  why: "A misspelt measure word is typing noise, so the answer is dq-crs-063's: energy aid from Japan to Bangladesh."
+  intent: energy-aid-japan-bangladesh
+  tags: {theme: climate_energy, entity: two_roles, direction: both, unit: default, time: none, operation: none, breakdown: sector, door: raw_text, phrasing: misspelt, probe: noise}
+  expect:
+    definite:
+      measure:
+        family: crs.disbursement_gross
+        bound: {crsTypeOfFlow: CRSTypeOfFlow10, crsPurpose: CRSPurposeCode230}
+      entities:
+      - {dcid: country/JPN, role: origin}
+      - {dcid: country/BGD, role: destination}
+
+- id: noise-dq-crs-063-prefix
+  query: "Search: energy aid from Japan to Bangladesh"
+  why: "A chat prefix is typing noise, so the answer is dq-crs-063's: energy aid from Japan to Bangladesh."
+  intent: energy-aid-japan-bangladesh
+  tags: {theme: climate_energy, entity: two_roles, direction: both, unit: default, time: none, operation: none, breakdown: sector, door: raw_text, phrasing: casual, probe: noise}
+  expect:
+    definite:
+      measure:
+        family: crs.disbursement_gross
+        bound: {crsTypeOfFlow: CRSTypeOfFlow10, crsPurpose: CRSPurposeCode230}
+      entities:
+      - {dcid: country/JPN, role: origin}
+      - {dcid: country/BGD, role: destination}
+
+- id: noise-crs-grant-equivalent-kenya-case
+  query: "Grant Equivalent Aid to Kenya"
+  why: "Casing is typing noise, so the answer is crs-grant-equivalent-kenya's: grant-equivalent aid to Kenya."
+  intent: grant-equivalent-aid-kenya
+  tags: {conjunction: none, probe: noise}
+  expect:
+    definite:
+      measure:
+        shape: {population_type: FinancialFlow, measured_property: grantEquivalent, stat_type: measuredValue,
+          measurement_qualifier: Nominal, measurement_denominator: null}
+        bound:
+          crsTypeOfFlow: [CRSTypeOfFlow10, CRSTypeOfFlow60]
+          financialFlowType: Disbursement
+        open: [crsCooperationModality, crsPurpose, crsTypeOfFinance]
+      entities:
+      - {dcid: country/KEN, role: destination}
+
+- id: noise-crs-grant-equivalent-kenya-typo
+  tier: core
+  query: "grant equivelant aid to Kenya"
+  why: "A misspelt measure word is typing noise, so the answer is crs-grant-equivalent-kenya's: grant-equivalent aid to Kenya."
+  intent: grant-equivalent-aid-kenya
+  tags: {conjunction: none, probe: noise, phrasing: misspelt}
+  # Known failure: search drops the misspelt "grant equivalent" (query_qualifier_dropped) and serves gross CRS disbursements.
+  known_failure: {issue: 777, checks: [measure]}
+  expect:
+    definite:
+      measure:
+        shape: {population_type: FinancialFlow, measured_property: grantEquivalent, stat_type: measuredValue,
+          measurement_qualifier: Nominal, measurement_denominator: null}
+        bound:
+          crsTypeOfFlow: [CRSTypeOfFlow10, CRSTypeOfFlow60]
+          financialFlowType: Disbursement
+        open: [crsCooperationModality, crsPurpose, crsTypeOfFinance]
+      entities:
+      - {dcid: country/KEN, role: destination}
+
+- id: noise-crs-grant-equivalent-kenya-prefix
+  query: "I'd like to see grant equivalent aid to Kenya"
+  why: "A chat prefix is typing noise, so the answer is crs-grant-equivalent-kenya's: grant-equivalent aid to Kenya."
+  intent: grant-equivalent-aid-kenya
+  tags: {conjunction: none, probe: noise}
+  expect:
+    definite:
+      measure:
+        shape: {population_type: FinancialFlow, measured_property: grantEquivalent, stat_type: measuredValue,
+          measurement_qualifier: Nominal, measurement_denominator: null}
+        bound:
+          crsTypeOfFlow: [CRSTypeOfFlow10, CRSTypeOfFlow60]
+          financialFlowType: Disbursement
+        open: [crsCooperationModality, crsPurpose, crsTypeOfFinance]
+      entities:
+      - {dcid: country/KEN, role: destination}
+
+- id: noise-gdp-per-capita-vietnam-2023-case
+  query: "gdp per capita of vietnam in 2023"
+  why: "Casing is typing noise, so the answer is gdp-per-capita-vietnam-2023's: Vietnam's GDP per capita in 2023."
+  intent: gdp-per-capita-vietnam-2023
+  tags: {conjunction: none, probe: noise}
+  expect:
+    definite:
+      measure:
+        shape: {population_type: EconomicActivity, measured_property: amount, stat_type: measuredValue,
+          measurement_qualifier: Nominal, measurement_denominator: PerCapita}
+        bound: {activitySource: GrossDomesticProduction}
+        stat_vars: [Amount_EconomicActivity_GrossDomesticProduction_Nominal_PerCapita]
+      entities:
+      - {dcid: country/VNM, role: observationAbout}
+
+- id: noise-gdp-per-capita-vietnam-2023-typo
+  query: "GDP per capta of Vietnam in 2023"
+  why: "A misspelt measure word is typing noise, so the answer is gdp-per-capita-vietnam-2023's: Vietnam's GDP per capita in 2023."
+  intent: gdp-per-capita-vietnam-2023
+  tags: {conjunction: none, probe: noise, phrasing: misspelt}
+  expect:
+    definite:
+      measure:
+        shape: {population_type: EconomicActivity, measured_property: amount, stat_type: measuredValue,
+          measurement_qualifier: Nominal, measurement_denominator: PerCapita}
+        bound: {activitySource: GrossDomesticProduction}
+        stat_vars: [Amount_EconomicActivity_GrossDomesticProduction_Nominal_PerCapita]
+      entities:
+      - {dcid: country/VNM, role: observationAbout}
+
+- id: noise-gdp-per-capita-vietnam-2023-prefix
+  query: "Search: GDP per capita of Vietnam in 2023"
+  why: "A chat prefix is typing noise, so the answer is gdp-per-capita-vietnam-2023's: Vietnam's GDP per capita in 2023."
+  intent: gdp-per-capita-vietnam-2023
+  tags: {conjunction: none, probe: noise}
+  expect:
+    definite:
+      measure:
+        shape: {population_type: EconomicActivity, measured_property: amount, stat_type: measuredValue,
+          measurement_qualifier: Nominal, measurement_denominator: PerCapita}
+        bound: {activitySource: GrossDomesticProduction}
+        stat_vars: [Amount_EconomicActivity_GrossDomesticProduction_Nominal_PerCapita]
+      entities:
+      - {dcid: country/VNM, role: observationAbout}
+
+- id: noise-kenya-external-debt-case
+  query: "EXTERNAL DEBT OF KENYA"
+  why: "Casing is typing noise, so the answer is kenya-external-debt's: Kenya's external debt stock."
+  intent: kenya-external-debt
+  tags: {conjunction: none, probe: noise}
+  expect:
+    definite:
+      measure:
+        shape: {population_type: FinancialPosition, measured_property: amount, stat_type: measuredValue,
+          measurement_qualifier: Nominal, measurement_denominator: null}
+        stat_vars: [Amount_FinancialPosition_AmountOutstanding_Nominal]
+      entities:
+      - {dcid: country/KEN, role: destination}
+
+- id: noise-kenya-external-debt-typo
+  query: "external dept of Kenya"
+  why: "A misspelt measure word is typing noise, so the answer is kenya-external-debt's: Kenya's external debt stock."
+  intent: kenya-external-debt
+  tags: {conjunction: none, probe: noise, phrasing: misspelt}
+  expect:
+    definite:
+      measure:
+        shape: {population_type: FinancialPosition, measured_property: amount, stat_type: measuredValue,
+          measurement_qualifier: Nominal, measurement_denominator: null}
+        stat_vars: [Amount_FinancialPosition_AmountOutstanding_Nominal]
+      entities:
+      - {dcid: country/KEN, role: destination}
+
+- id: noise-kenya-external-debt-prefix
+  query: "could you find external debt of Kenya"
+  why: "A chat prefix is typing noise, so the answer is kenya-external-debt's: Kenya's external debt stock."
+  intent: kenya-external-debt
+  tags: {conjunction: none, probe: noise}
+  expect:
+    definite:
+      measure:
+        shape: {population_type: FinancialPosition, measured_property: amount, stat_type: measuredValue,
+          measurement_qualifier: Nominal, measurement_denominator: null}
+        stat_vars: [Amount_FinancialPosition_AmountOutstanding_Nominal]
+      entities:
+      - {dcid: country/KEN, role: destination}

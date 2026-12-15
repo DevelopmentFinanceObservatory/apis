@@ -88,8 +88,8 @@
   why: The UN SDG series holds lower secondary completion for rural girls in Nigeria (2003 to 2024).
   tier: core
   tags: {theme: education, entity: country, direction: subject, unit: default, time: none, operation: none, breakdown: residence, door: raw_text, phrasing: casual, overlap: [sdg_base]}
-  # Known failure: search serves UNICEF completion without "rural", though the SDG series holds rural girls in Nigeria.
-  known_failure: {issue: 757, checks: [measure, provenance]}
+  # Known failure: search drops "rural" and offers SDG and UNICEF completion for girls as candidates.
+  known_failure: {issue: 757, checks: [disposition, measure, provenance]}
   expect:
     definite:
       measure:
@@ -198,6 +198,8 @@
 - id: dq-ext-019
   query: climate vulnerability index for Bangladesh
   why: Base holds no climate vulnerability series, and the nearest, FEMA social vulnerability, has no Bangladesh facet, so the answer is no_data.
+  # Known failure: search refuses "climate" as a distinction the data does not record.
+  known_failure: {issue: 706, checks: [refusal]}
   tier: core
   tags: {theme: climate_energy, entity: country, direction: subject, unit: default, time: none, operation: none, breakdown: none, door: raw_text, phrasing: technical, probe: [missing_data]}
   expect: {no_data: {reason: [variable_not_resolved, no_observations]}}
@@ -270,6 +272,8 @@
 - id: dq-ext-027
   query: people in need of humanitarian assistance in Yemen
   why: Humanitarian need is absent (no OCHA needs data); humanitarian aid received is a different measure.
+  # Known failure: search refuses "people" and "need" as distinctions the data does not record.
+  known_failure: {issue: 706, checks: [refusal]}
   tier: core
   tags: {theme: humanitarian, entity: country, direction: subject, unit: default, time: none, operation: none, breakdown: none, door: raw_text, phrasing: casual, probe: [missing_data]}
   expect: {no_data: {reason: variable_not_resolved, category: unresolved}}

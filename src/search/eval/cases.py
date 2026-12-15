@@ -158,6 +158,7 @@ ProbeTag = Literal[
     "income_group",
     "missing_data",
     "mls_channel",
+    "noise",
     "sector_binding",
     "source_code",
     "source_election",

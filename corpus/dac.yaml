@@ -464,6 +464,8 @@
 - id: dq-dac-030
   query: DAC2b interest received on lending to Kenya in 2015
   why: DAC2b aid type 297 records the interest providers receive on other official flows and export credits, published at net disbursements, for country/KEN as destination in 2015.
+  # Known failure: search refuses "lending" as a distinction DAC2b does not record.
+  known_failure: {issue: 706, checks: [disposition]}
   tier: core
   tags: {theme: aid, entity: country, direction: destination_only, unit: default, time: year, operation: none, breakdown: flow_type, door: raw_text, phrasing: technical}
   expect:
