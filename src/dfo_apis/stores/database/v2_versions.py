@@ -580,12 +580,13 @@ def release_unkept_holds(tx: Transaction, version_id: str) -> int:
 
 
 def unkept_versions(tx: Transaction, *, older_than: timedelta, limit: int) -> list[str]:
-    """Up to `limit` versions with no `kept_at` that have a live hold placed more than
-    `older_than` ago, the oldest such hold first."""
+    """Up to `limit` versions with no `kept_at` and no withdrawal that have a live hold placed
+    more than `older_than` ago, the oldest such hold first."""
     rows = tx.fetch_all(
         "SELECT h.version_id FROM datasets.hold h "
         "JOIN datasets.v2_version v ON v.id = h.version_id "
         "WHERE h.released_at IS NULL AND v.kept_at IS NULL AND h.created_at < now() - %s::interval "
+        "AND NOT EXISTS (SELECT 1 FROM datasets.withdrawal w WHERE w.version_id = v.id) "
         "GROUP BY h.version_id ORDER BY min(h.created_at), h.version_id LIMIT %s",
         (older_than, limit),
     )
