@@ -25,7 +25,7 @@ from pathlib import Path
 from types import ModuleType
 from typing import cast, get_args
 
-from dfo_apis.stores.database import connection
+from dfo_apis.stores.database import connection, write_grants
 from dfo_apis.stores.database import v2_versions as v2
 from dfo_apis.stores.database.pool import ConnectionPool
 from dfo_apis.stores.database.store import LiveDatasetStore, Transaction
@@ -113,7 +113,7 @@ def _seed_versions(tx: Transaction) -> None:
         tx,
         dataset_id=_DATASET,
         version_id=_VERSION,
-        observation=v2.Observation(release_read_at=_T0, read_at=_T0),
+        observation=v2.Observation(activation=1, release_read_at=_T0, read_at=_T0),
         sources=_SOURCES,
     )
     assert v2.insert_hold(tx, version_id=_VERSION, holder_kind="component", holder_id="seed")
@@ -142,6 +142,15 @@ def _seed_versions(tx: Transaction) -> None:
         "(normal_form_hash, dataset_id, release, out_digest, input_versions) "
         "VALUES (%s, %s, 'rel-landing', %s, %s)",
         ("rnf_" + "5eed" * 8, _DATASET, "out_" + "5eed" * 8, f'{{"a": "{_VERSION}"}}'),
+    )
+    assert isinstance(
+        write_grants.register(tx, _VERSION, "working", [f"{_VERSION}/seed.csv"]),
+        write_grants.WriteGrant,
+    )
+    tx.execute(
+        "INSERT INTO datasets.memo (key_hash, kind, versions_hash, payload, datasets) "
+        "VALUES ('5eed', 'definition', '5eed', %s, %s)",
+        (b"{}", [_DATASET]),
     )
 
 
