@@ -72,6 +72,7 @@ from dfo_apis.search.runtime.clients import llm_clients
 from dfo_apis.search.runtime.clients.jev_client import JevError
 from dfo_apis.search.runtime.clients.jev_split import RequestTooLarge
 from dfo_apis.search.runtime.clients.llm_clients import sum_usage
+from dfo_apis.search.runtime.clients.spend import SPEND_SCOPE
 from dfo_apis.search.runtime.degraded_reads import note_degraded_read, recording_degraded_reads
 from dfo_apis.search.runtime.errors import LLMInfraError
 from search.engine import core
@@ -1408,6 +1409,42 @@ def test_a_failed_jev_shadow_call_leaves_the_served_part_whole():
 
     assert answer == (_GEMINI_QUANTITY, _GEMINI_USAGE)
     assert reads == []
+
+
+def test_a_shadow_call_runs_outside_the_request_spend_scope():
+    """The Jev shadow call sees no spend scope, so it reserves nothing against the caller,
+    while the served Gemini call keeps the request's."""
+    scope = object()
+    seen: dict[str, object] = {}
+
+    async def ask(state, questions, *, settings):
+        seen["shadow"] = SPEND_SCOPE.get()
+        raise JevError(503, "server")
+
+    class _ScopedGemini(_GeminiDouble):
+        async def read_quantity(self, request, *, llm):
+            seen["served"] = SPEND_SCOPE.get()
+            return await super().read_quantity(request, llm=llm)
+
+    binder = ShadowBinder(
+        served=_ScopedGemini(_ELECTS_FIRST),
+        shadow=JevBinder(ask=ask),
+        sample=1.0,
+        draw=_draws(0.0, 0.5),
+    )
+
+    async def run():
+        token = SPEND_SCOPE.set(scope)
+        try:
+            await binder.read_quantity(_QUANTITY, llm=None)
+            for _ in range(5):
+                await asyncio.sleep(0)
+        finally:
+            SPEND_SCOPE.reset(token)
+
+    asyncio.run(run())
+
+    assert seen == {"served": scope, "shadow": None}
 
 
 class _TwiceGemini(_GeminiDouble):

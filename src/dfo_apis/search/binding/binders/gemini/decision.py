@@ -22,6 +22,7 @@ import httpx
 
 from dfo_apis.search.runtime import durable_memo
 from dfo_apis.search.runtime.budgets.deadline import call_ceiling
+from dfo_apis.search.runtime.clients import spend
 from dfo_apis.search.runtime.clients.jev_client import JevQuestion
 from dfo_apis.search.runtime.clients.loop_local import LoopLocal
 from dfo_apis.search.runtime.config import SearchSettings
@@ -117,16 +118,30 @@ async def decide(
     (``send_request_headers.started``), so a stall while the connection opens leaves it
     unsent.
 
+    Under a spend scope (`spend.active_scope`) a call with time to be sent first reserves
+    the most it can cost, priced from the request body's length, which bounds its input tokens,
+    and settles to the input tokens the reply bills. A call never sent releases its
+    reservation, by any failure or by cancellation; one sent that fails, or whose reply
+    states no input tokens, keeps it.
+
     Raises:
         DecisionFailure: Too little time was left to send the call (``deadline``), the
             call failed, answered an error status or overran its ceiling
             (`httpx.HTTPError`, `TimeoutError`), or the reply is not the shape
             the API states, or a question came back unanswered (`ValueError`, `_answers`).
+        ProblemError, SpendExhausted, CountExhausted, LedgerUnavailable: the spend scope
+            refused the reservation, and nothing was sent.
     """
     ceiling = call_ceiling(CEILING_S, deadline)
     if ceiling is None:
         raise DecisionFailure("deadline", sent=False)
     body = decision_body(state, questions, model=settings.move_decision_model)
+    scope = spend.active_scope()
+    hold = None
+    if scope is not None:
+        hold = await scope.reserve(
+            model=settings.move_decision_model, input_tokens=len(json.dumps(body).encode())
+        )
     client = _CLIENTS.get(lambda: httpx.AsyncClient(timeout=CEILING_S))
     sent = False
 
@@ -150,6 +165,12 @@ async def decide(
         nouls, input_tokens = _answers(reply, _noul_ids(questions))
     except (httpx.HTTPError, TimeoutError, ValueError) as exc:
         raise DecisionFailure(type(exc).__name__, sent=sent) from exc
+    finally:
+        if scope is not None and hold is not None and not sent:
+            # Shielded, so a cancellation that ended the call still releases it.
+            await asyncio.shield(spend.release(scope, hold))
+    if scope is not None and hold is not None and input_tokens is not None:
+        await scope.settle(hold, input_tokens=input_tokens, output_tokens=0, calls=1)
     if (memo := durable_memo.current()) is not None:
         version = reply.get("modelVersion") or reply.get("model_version")
         if isinstance(version, str) and version:

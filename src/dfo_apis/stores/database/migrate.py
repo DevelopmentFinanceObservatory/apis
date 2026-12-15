@@ -156,7 +156,8 @@ def _database_ahead(history: list[_Applied], *, on_disk: set[str], missing: set[
 # The file job kinds widen the `kind` check only. The earlier image writes `build` rows alone,
 # which the wider check admits, and reads every `kind` value as text. It counts a live file job
 # in its backlog, and its worker fails a file job it claims, for want of a runner, with
-# `internal_error`. A version keeps every file it recorded.
+# `internal_error`. A version keeps every file it recorded. The daily count table is new and
+# touches no object the earlier image reads.
 _ROLLBACK_SAFE = {
     (
         _BOOKKEEPING_TABLE,
@@ -182,6 +183,10 @@ _ROLLBACK_SAFE = {
         _BOOKKEEPING_TABLE,
         "1005_v2_file_jobs.sql",
     ): "67937918f7572dfd56bf6f05e08b49e8c72a1c690db3ce0e8b9321d4de2e0e30",
+    (
+        _BOOKKEEPING_TABLE,
+        "1006_daily_count.sql",
+    ): "970649cfef990c268f47c53d08fb17be587bb789b97f1e2702e0d1608a72ca76",
 }
 
 

@@ -6,6 +6,8 @@ from __future__ import annotations
 import asyncio
 import json
 import time
+from datetime import date
+from typing import cast
 
 import httpx
 import pytest
@@ -14,6 +16,10 @@ from dfo_apis.search.binding.binders.gemini import decision as gemini_decision
 from dfo_apis.search.binding.binders.gemini.decision import DecisionFailure, decide
 from dfo_apis.search.binding.binders.jev.request import move_questions
 from dfo_apis.search.runtime.budgets import deadline as deadline_module
+from dfo_apis.v2.callers import Tier, V2Caller
+from dfo_apis.v2.limits.ledger import Reservation, Share, SpendExhausted, SpendLedger, Window
+from dfo_apis.v2.limits.prices import PRICES, cost_micros
+from dfo_apis.v2.limits.spend import RequestSpend, spending
 
 pytestmark = pytest.mark.usefixtures(
     "_held_families_read_off_the_loop",
@@ -34,12 +40,19 @@ _QUESTIONS = move_questions(
 )
 
 
-def _install(monkeypatch: pytest.MonkeyPatch, handler) -> list[httpx.Request]:
+def _install(
+    monkeypatch: pytest.MonkeyPatch, handler, *, reached: bool = True
+) -> list[httpx.Request]:
+    """Serve `handler` and record each request. A `reached` request reports through httpx's
+    ``trace`` extension that its headers began to go out, as the network transport does."""
     sent: list[httpx.Request] = []
 
-    def recording(request: httpx.Request) -> httpx.Response:
+    async def recording(request: httpx.Request) -> httpx.Response:
         sent.append(request)
-        return handler(request)
+        if reached and (trace := request.extensions.get("trace")) is not None:
+            await trace("http11.send_request_headers.started", {})
+        response = handler(request)
+        return await response if asyncio.iscoroutine(response) else response
 
     real = httpx.AsyncClient
 
@@ -256,3 +269,124 @@ def test_each_call_sends_the_key_its_settings_hold(
     asyncio.run(ask_twice())
 
     assert [request.headers["x-goog-api-key"] for request in sent] == ["key-one", "key-two"]
+
+
+class _SpendLedger:
+    """A `SpendLedger` double: records reservations and settlements, or refuses."""
+
+    def __init__(self, events: list, *, refusal: Exception | None = None) -> None:
+        self.events = events
+        self.refusal = refusal
+
+    def reserve(self, caller: V2Caller, max_cost_micros: int) -> Reservation:
+        if self.refusal is not None:
+            raise self.refusal
+        self.events.append(("reserve", max_cost_micros))
+        return Reservation(
+            share=Share.OTHER, day=date(2026, 12, 14), hour=None, amount_micros=max_cost_micros
+        )
+
+    def settle(self, reservation: Reservation, actual_cost_micros: int) -> None:
+        self.events.append(("settle", actual_cost_micros))
+
+
+def _scope(events: list, *, refusal: Exception | None = None) -> RequestSpend:
+    return RequestSpend(
+        ledger=cast(SpendLedger, _SpendLedger(events, refusal=refusal)),
+        caller=V2Caller(tier=Tier.SIGNED_IN, key="user:" + "b" * 32),
+    )
+
+
+def _decide_spending(search_settings, scope: RequestSpend, **kwargs):
+    settings = search_settings(move_decision_model="gemini-decision-1")
+
+    async def run():
+        with spending(scope):
+            return await decide(_STATE, _QUESTIONS, settings=settings, **kwargs)
+
+    return asyncio.run(run())
+
+
+_ALL = dict.fromkeys((qid.replace("|", "-") for qid in _QUESTIONS), 0.1)
+
+
+def test_a_scoped_call_reserves_its_input_bound_before_sending_and_settles_to_its_bill(
+    monkeypatch: pytest.MonkeyPatch, search_settings
+) -> None:
+    """The reservation prices the request body's length as input and no output, since the
+    API bills none, and settles to the input tokens the reply bills."""
+    events: list = []
+
+    def answer(request: httpx.Request) -> httpx.Response:
+        events.append(("send", len(request.content)))
+        return _answers(_ALL, tokens=300)
+
+    _install(monkeypatch, answer)
+    _decide_spending(search_settings, scope := _scope(events))
+
+    price = PRICES["gemini-decision-1"]
+    assert [name for name, _ in events] == ["reserve", "send", "settle"]
+    assert events[0][1] >= cost_micros(price, input_tokens=events[1][1], output_tokens=0)
+    assert events[2] == ("settle", cost_micros(price, input_tokens=300, output_tokens=0))
+    assert (scope.spent_micros, scope.open_micros) == (events[2][1], 0)
+
+
+@pytest.mark.parametrize(
+    "response",
+    [
+        pytest.param(httpx.Response(500), id="an-error-status"),
+        pytest.param(httpx.Response(200, json={"answers": {}}), id="an-unanswered-reply"),
+        pytest.param(
+            httpx.Response(200, json={"answers": {k: {"noul": v} for k, v in _ALL.items()}}),
+            id="no-usage",
+        ),
+    ],
+)
+def test_a_sent_call_whose_bill_is_unknown_keeps_its_reservation(
+    monkeypatch: pytest.MonkeyPatch, search_settings, response: httpx.Response
+) -> None:
+    events: list = []
+    _install(monkeypatch, lambda _request: response)
+    scope = _scope(events)
+    try:
+        _decide_spending(search_settings, scope)
+    except DecisionFailure as failure:
+        assert failure.sent
+
+    assert [name for name, _ in events] == ["reserve"]
+    assert scope.open_micros == scope.reserved_micros > 0
+
+
+def test_a_call_that_never_reaches_the_api_releases_its_reservation(
+    monkeypatch: pytest.MonkeyPatch, search_settings
+) -> None:
+    events: list = []
+
+    def refuse(request: httpx.Request) -> httpx.Response:
+        raise httpx.ConnectError("refused", request=request)
+
+    sent = _install(monkeypatch, refuse, reached=False)
+    with pytest.raises(DecisionFailure) as raised:
+        _decide_spending(search_settings, scope := _scope(events))
+
+    assert len(sent) == 1
+    assert not raised.value.sent
+    assert events[1:] == [("settle", 0)]
+    assert (scope.open_micros, scope.spent_micros) == (0, 0)
+
+
+def test_a_refused_reservation_sends_nothing_and_is_recorded(
+    monkeypatch: pytest.MonkeyPatch, search_settings
+) -> None:
+    events: list = []
+    sent = _install(monkeypatch, lambda _request: _answers(_ALL))
+    refusal = SpendExhausted(
+        share=Share.OTHER, hourly=False, window=Window(limit=1, used=1, reset_seconds=60)
+    )
+    scope = _scope(events, refusal=refusal)
+    with pytest.raises(SpendExhausted):
+        _decide_spending(search_settings, scope)
+
+    assert sent == []
+    assert events == []
+    assert scope.refusal is refusal

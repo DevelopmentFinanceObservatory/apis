@@ -14,6 +14,7 @@ from __future__ import annotations
 
 import asyncio
 import copy
+import functools
 import hashlib
 import json
 import time
@@ -25,6 +26,7 @@ from pydantic import BaseModel
 
 import dfo_apis.search.runtime.config as config  # module-attribute access for runtime-resolved values
 from dfo_apis.search.runtime import durable_memo
+from dfo_apis.search.runtime.clients import spend
 from dfo_apis.search.runtime.clients.llm_clients import (
     CALL_TIMING,
     INFLIGHT_LEADERS,
@@ -74,7 +76,7 @@ validate_stage_thinking_levels()
 
 def for_stage(
     llm: SupportsLLM,
-    stage: Literal["extract", "bind", "quantity", "stated_words", "exclusion_read"],
+    stage: Literal["extract", "bind", "quantity", "stated_words", "exclusion_read", "edit_read"],
 ) -> SupportsLLM:
     """Return ``llm`` or a shallow copy with the stage's thinking level.
 
@@ -310,8 +312,10 @@ async def _generate_structured[SchemaT: BaseModel](
     usage and that live time. One leader calls Gemini in a shielded task and publishes the
     model's text, an answer its schema refuses included. Followers wait up to
     ``llm_timeout_s`` and parse that text as the leader did, with its live time, so a
-    refusal reaches them as ``LLMOutputRefused``. Other leader failures reach followers as
-    ``LLMInfraError`` without another Gemini call.
+    refusal reaches them as ``LLMOutputRefused``. A leader whose spend scope refused the
+    call's reservation sent nothing, so its followers acquire the key again and one of them
+    leads under its own scope. Other leader failures reach followers as ``LLMInfraError``
+    without another Gemini call.
 
     Every holder releases its lease on success, failure, timeout, or
     cancellation. The leader serves followers until its last lease is released.
@@ -354,6 +358,10 @@ async def _generate_structured[SchemaT: BaseModel](
     finally:
         memo.leave(lease)
     if published is None:
+        if lease.rejoin:
+            # The leader's own spend scope refused the call before it was sent, so the key
+            # did not fail: this caller acquires it again, to lead under its own scope.
+            return await _generate_structured(llm, prompt=prompt, system=system, schema=schema)
         # A failed leader stores nothing and hands every parked caller None.
         # Re-acquiring the key here would re-issue the Gemini call that is
         # failing, once per parked request.
@@ -413,7 +421,7 @@ async def _lead[SchemaT: BaseModel](
             with timed_read("model"):
                 text, usage = await llm._fetch_text(prompt=prompt, config=config)
         except BaseException:
-            await memo.abandon(lease)
+            await memo.abandon(lease, rejoin=timing.spend_refused)
             raise
         finally:
             CALL_TIMING.reset(token)
@@ -581,8 +589,28 @@ class LLM:
         self, *, prompt: str, config: GenerateContentConfig
     ) -> tuple[str, dict | None]:
         """One live generate_content call: the model's text, empty when it sent none, and
-        its usage. `parse` reads the text against the request's schema."""
+        its usage. `parse` reads the text against the request's schema.
+
+        Under a spend scope (`spend.active_scope`) the call first reserves its maximum cost,
+        is sent with the reservation's output-token limit as its `max_output_tokens`, and
+        settles to its prompt, answer and thinking tokens. The limit is set on a copy of
+        `config` here, after the memo key was taken from it. A call that fails once sent
+        keeps its reservation, and so do an answer the limit cut short, which raises
+        `LLMInfraError`, and an answer whose reply reports no usage. A refused reservation is marked on the call's
+        `CallTiming`, so a memo leader's followers know the call was never sent."""
         client = self._client()
+        scope = spend.active_scope()
+        hold: spend.SpendHold | None = None
+        if scope is not None:
+            try:
+                hold = await scope.reserve(
+                    model=self._model, input_tokens=_input_bound(prompt, config)
+                )
+            except BaseException:
+                if (timing := CALL_TIMING.get()) is not None:
+                    timing.spend_refused = True
+                raise
+            config = config.model_copy(update={"max_output_tokens": hold.max_output_tokens})
         try:
             response = await client.aio.models.generate_content(
                 model=self._model,
@@ -591,6 +619,20 @@ class LLM:
             )
         except Exception as exc:
             raise LLMInfraError(f"Gemini API error: {exc}") from exc
+        if scope is not None and hold is not None:
+            if gemini_finish_reason(response) == "MAX_TOKENS":
+                raise LLMInfraError(
+                    f"Gemini API error: the answer passed {hold.max_output_tokens} output tokens"
+                )
+            meta = getattr(response, "usage_metadata", None)
+            if meta is not None:
+                await scope.settle(
+                    hold,
+                    input_tokens=getattr(meta, "prompt_token_count", 0) or 0,
+                    output_tokens=(getattr(meta, "candidates_token_count", 0) or 0)
+                    + (getattr(meta, "thoughts_token_count", 0) or 0),
+                    calls=1,
+                )
 
         if (request := durable_memo.current()) is not None and not self._detached:
             version = getattr(response, "model_version", None)
@@ -624,12 +666,30 @@ class LLM:
         return response.text or "", usage
 
 
+@functools.cache
+def _schema_bytes(schema: type[BaseModel]) -> int:
+    """The UTF-8 length of `schema`'s JSON schema, computed once per class."""
+    return len(json.dumps(schema.model_json_schema()).encode())
+
+
+def _input_bound(prompt: str, config: GenerateContentConfig) -> int:
+    """A ceiling on a call's input tokens: the UTF-8 length of its system instruction, prompt
+    and schema, since no token is shorter than a byte."""
+    schema = config.response_schema
+    schema_bytes = (
+        _schema_bytes(schema) if isinstance(schema, type) and issubclass(schema, BaseModel) else 0
+    )
+    system = str(config.system_instruction or "")
+    return len(system.encode()) + len(prompt.encode()) + schema_bytes
+
+
 class _ReplayLLM(LLM):
     """An extraction client of a parser replay (`search.engine.parser_replay`): no memo,
     no extraction store, and one `ReplayRecord` entry per provider call. Only `_fetch_text`
     differs from `LLM`, so the request's second samples, reseeding and parsing stay the
     service's. `reseeded` changes only `_seed`, so a call under another seed than
-    `_base_seed` is the second sample."""
+    `_base_seed` is the second sample. Its `_fetch_text` reserves no spend under a spend
+    scope: a parser replay is a dev comparison and stays outside the `/v2` spend ceiling."""
 
     def __init__(self, *, model: str, recorder: ReplayRecord, stream: bool) -> None:
         super().__init__(model=model)
