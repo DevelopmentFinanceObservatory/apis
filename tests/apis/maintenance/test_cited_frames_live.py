@@ -565,6 +565,31 @@ def test_an_imported_version_past_its_expiry_is_imported_again_by_a_rerun(
     assert _gate_classes(store, rig, export) == {"imported": 1}
 
 
+def test_an_expired_import_a_keep_is_copying_is_left_alone(store, tmp_path: Path):
+    """A keep placed its `hold` row before the import expired and is copying the working
+    objects: the rerun deletes and writes nothing and reports the keep in flight."""
+    rig = _rig(store, tmp_path)
+    ai, export, imported = _imported(store, rig, tmp_path)
+    _sql(
+        "UPDATE datasets.v2_version SET expires_at = now() - interval '1 hour' WHERE id = %s",
+        imported,
+    )
+    _sql(
+        "UPDATE datasets.version_write SET registered_at = now() - interval '30 days' "
+        "WHERE version_id = %s",
+        imported,
+    )
+    with store.transaction() as tx:
+        v2.insert_hold(tx, version_id=imported, holder_kind="component", holder_id=_COMPONENT)
+    before = (_state(), _files(rig.files.objects.root))
+
+    backfill = _backfill(store, rig, ai, export=export)
+
+    assert _counts(backfill) == {"keep_in_flight": 1}
+    assert backfill.unresolved == 1
+    assert (_state(), _files(rig.files.objects.root)) == before
+
+
 def test_a_rerun_that_finds_days_old_objects_caps_the_expiry_at_their_lifecycle(
     store, tmp_path: Path, monkeypatch
 ):

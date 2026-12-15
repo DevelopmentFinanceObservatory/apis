@@ -77,7 +77,9 @@ before the bucket's lifecycle deletes an object, its file jobs and the pinned ma
 v1 pair. A version of the same `cv_` already servable takes only the map row. An imported version
 past its expiry is imported again: the objects under names registered
 `keeping.IMPORTED_OBJECT_LIFETIME` or more ago are deleted under the version's write lock and
-written afresh, and the row takes a fresh `expires_at`. An unexpired imported version missing an
+written afresh, and the row takes a fresh `expires_at`. A version with a live `hold` row under
+that lock has a keep copying its objects, so nothing is deleted or written, and the pair is
+`keep_in_flight` until a rerun finds the keep finished or ended. An unexpired imported version missing an
 object, a tombstone reading as missing, has its files placed again the same way and keeps its
 `expires_at`, which the names' registrations already bound. The outcome is `imported`, or
 `objects_missing` when an object its row records is still absent. `requested_only`, `never_served` and `aged_out` are exclusions and fail
@@ -85,7 +87,7 @@ nothing.
 
 An eligible pair is unresolved while it ends `objects_missing`, `rows_unproven`,
 `mapping_conflict`, `pinned_in_apis` (which `migrate-pins` has not kept yet), `keep_failed`,
-`error`, `unreached` or `kept_expired` (`UNRESOLVED`). The command exits 1 while any pair is unresolved: the
+`error`, `unreached`, `kept_expired` or `keep_in_flight` (`UNRESOLVED`). The command exits 1 while any pair is unresolved: the
 gate a cutover waits on.
 
 `--dry-run` reads the same rows and objects, writes nothing, and counts the same outcomes. A rerun
@@ -196,6 +198,7 @@ class Outcome(StrEnum):
     REQUESTED_ONLY = "requested_only"
     NEVER_SERVED = "never_served"
     KEPT_EXPIRED = "kept_expired"
+    KEEP_IN_FLIGHT = "keep_in_flight"
 
 
 UNRESOLVED = frozenset(
@@ -208,6 +211,7 @@ UNRESOLVED = frozenset(
         Outcome.ERROR,
         Outcome.UNREACHED,
         Outcome.KEPT_EXPIRED,
+        Outcome.KEEP_IN_FLIGHT,
     }
 )
 """The outcomes that leave an eligible pair with no servable v2 version. Any of them fails the
@@ -471,7 +475,7 @@ def _conversation_pair(
     Raises:
         PinSkipped: An outcome the pin migration's checks give for the v1 record or the rows.
         _Skip: `requested_only`, `never_served`, `aged_out`, `unreached`, `objects_missing`,
-            `withdrawn`, `mapping_conflict`, `kept_expired` or `keep_failed`.
+            `withdrawn`, `mapping_conflict`, `kept_expired`, `keep_in_flight` or `keep_failed`.
         InventoryUnreadable: The keyed v2 read of the pair failed.
     """
     spec_id, old_id = cited.pair
@@ -571,16 +575,23 @@ def _register_fresh(
     under each name registered `keeping.IMPORTED_OBJECT_LIFETIME` or more ago and renew its
     registration (`write_grants.renew_stale`), so the next placement creates them afresh and
     `keeping.store_in_place` gives them a full `expires_at`. No tombstone is under such a name,
-    since the version has no withdrawal.
+    since the version has no withdrawal. A version with a live `hold` row has a keep copying
+    its working objects, so nothing is renewed or deleted under it.
 
     Raises:
-        _Skip: `withdrawn`, when the registration meets the version's withdrawal.
+        _Skip: `withdrawn`, when the registration meets the version's withdrawal, and
+            `keep_in_flight`, when the version has a live `hold` row.
     """
     names = [recorded.object_name for recorded in files.values()]
     with store.transaction() as tx:
         grant = write_grants.register(tx, version_id, "working", names)
         if isinstance(grant, v2_versions.Withdrawal):
             raise _Skip(Outcome.WITHDRAWN, f"{version_id} is withdrawn")
+        if v2_versions.live_holds(tx, version_id):
+            raise _Skip(
+                Outcome.KEEP_IN_FLIGHT,
+                f"a keep of {version_id} is copying its working objects; a rerun takes it",
+            )
         for name in write_grants.renew_stale(
             tx, version_id, "working", names, older_than=keeping.IMPORTED_OBJECT_LIFETIME
         ):
