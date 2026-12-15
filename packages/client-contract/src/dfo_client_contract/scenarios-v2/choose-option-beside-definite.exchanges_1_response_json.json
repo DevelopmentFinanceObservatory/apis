@@ -288,6 +288,96 @@
     {
      "active": true,
      "available": true,
+     "axis": "unit",
+     "label": "Current US dollars",
+     "relation": "scope"
+    },
+    {
+     "active": false,
+     "available": true,
+     "axis": "unit",
+     "edit": {
+      "base": "spec_feb9e6a7dec891771bb823ff24ceca86",
+      "set": {
+       "unit": {
+        "base_year": 2024,
+        "currency": "USD",
+        "prices": "constant"
+       }
+      }
+     },
+     "label": "Constant 2024 US dollars",
+     "relation": "scope"
+    },
+    {
+     "active": false,
+     "available": true,
+     "axis": "unit",
+     "edit": {
+      "base": "spec_feb9e6a7dec891771bb823ff24ceca86",
+      "set": {
+       "unit": {
+        "currency": "INR",
+        "prices": "current"
+       }
+      }
+     },
+     "label": "Current Indian rupees",
+     "relation": "scope"
+    },
+    {
+     "active": false,
+     "available": true,
+     "axis": "unit",
+     "edit": {
+      "base": "spec_feb9e6a7dec891771bb823ff24ceca86",
+      "set": {
+       "unit": {
+        "base_year": 2024,
+        "currency": "INR",
+        "prices": "constant"
+       }
+      }
+     },
+     "label": "Constant 2024 Indian rupees",
+     "relation": "scope"
+    },
+    {
+     "active": false,
+     "available": true,
+     "axis": "unit",
+     "edit": {
+      "base": "spec_feb9e6a7dec891771bb823ff24ceca86",
+      "set": {
+       "unit": {
+        "currency": "EUR",
+        "prices": "current"
+       }
+      }
+     },
+     "label": "Current euros",
+     "relation": "scope"
+    },
+    {
+     "active": false,
+     "available": true,
+     "axis": "unit",
+     "edit": {
+      "base": "spec_feb9e6a7dec891771bb823ff24ceca86",
+      "set": {
+       "unit": {
+        "base_year": 2024,
+        "currency": "EUR",
+        "prices": "constant"
+       }
+      }
+     },
+     "label": "Constant 2024 euros",
+     "relation": "scope"
+    },
+    {
+     "active": true,
+     "available": true,
      "axis": "measure_basis",
      "id": "measure_basis:net",
      "label": "net disbursements, current USD",

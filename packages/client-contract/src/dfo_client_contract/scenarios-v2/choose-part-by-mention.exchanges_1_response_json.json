@@ -6,6 +6,96 @@
     {
      "active": true,
      "available": true,
+     "axis": "unit",
+     "label": "Current US dollars",
+     "relation": "scope"
+    },
+    {
+     "active": false,
+     "available": true,
+     "axis": "unit",
+     "edit": {
+      "base": "spec_1f49edc1cb34ebb3ea772ca68f04a34e",
+      "set": {
+       "unit": {
+        "base_year": 2024,
+        "currency": "USD",
+        "prices": "constant"
+       }
+      }
+     },
+     "label": "Constant 2024 US dollars",
+     "relation": "scope"
+    },
+    {
+     "active": false,
+     "available": true,
+     "axis": "unit",
+     "edit": {
+      "base": "spec_1f49edc1cb34ebb3ea772ca68f04a34e",
+      "set": {
+       "unit": {
+        "currency": "CDF",
+        "prices": "current"
+       }
+      }
+     },
+     "label": "Current Congolese francs",
+     "relation": "scope"
+    },
+    {
+     "active": false,
+     "available": true,
+     "axis": "unit",
+     "edit": {
+      "base": "spec_1f49edc1cb34ebb3ea772ca68f04a34e",
+      "set": {
+       "unit": {
+        "base_year": 2024,
+        "currency": "CDF",
+        "prices": "constant"
+       }
+      }
+     },
+     "label": "Constant 2024 Congolese francs",
+     "relation": "scope"
+    },
+    {
+     "active": false,
+     "available": true,
+     "axis": "unit",
+     "edit": {
+      "base": "spec_1f49edc1cb34ebb3ea772ca68f04a34e",
+      "set": {
+       "unit": {
+        "currency": "EUR",
+        "prices": "current"
+       }
+      }
+     },
+     "label": "Current euros",
+     "relation": "scope"
+    },
+    {
+     "active": false,
+     "available": true,
+     "axis": "unit",
+     "edit": {
+      "base": "spec_1f49edc1cb34ebb3ea772ca68f04a34e",
+      "set": {
+       "unit": {
+        "base_year": 2024,
+        "currency": "EUR",
+        "prices": "constant"
+       }
+      }
+     },
+     "label": "Constant 2024 euros",
+     "relation": "scope"
+    },
+    {
+     "active": true,
+     "available": true,
      "axis": "measure_basis",
      "id": "measure_basis:net",
      "label": "net disbursements, current USD",

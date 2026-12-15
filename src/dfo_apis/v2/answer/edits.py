@@ -2,13 +2,15 @@
 
 A v2 edit is `{base, set, clear}` over the identity version 2 public definition of the base
 dataset (`public_of`), a spec1 base's import under the cutover taxonomy, which route 5 edits
-(`dfo_apis.v2.edits`). The engine states its edits in three forms, and each has one
+(`dfo_apis.v2.edits`). The engine states its edits in these forms, and each has one
 translation here:
 
 - A target identity, in a source option's resubmit request or an alternative measure's
   definition: `edit_between` writes the difference of the two public definitions as
   `set` and `clear`, and `edit_to` gives that edit or the code and cause route 5 refuses it
   with (`EditRefused`).
+- A unit, as a price basis or a currency the answer converts to: `unit_edit` sets it, or
+  gives the code and cause route 5 refuses it with.
 - A binding ref (`origin:`, `where:`, `source:`, `method:`, `when:`), as an assumption or a
   departure names it: `clearing_edit` returns the bound value to unstated.
 - A scope option's binding: `option_edit` sets the roles it names.
@@ -122,6 +124,19 @@ def edit_to(
     except IdentityError as refused:
         return EditRefused("placement_error", refused.category)
     return _edit_to_target(base_id, base, target)
+
+
+def unit_edit(
+    base_id: str, base: Mapping[str, Any] | EditRefused, unit: Mapping[str, Any]
+) -> dict[str, Any] | EditRefused:
+    """The edit of `base_id` that states `unit`, the definition's `unit` member (`currency`,
+    `prices` and, at constant prices, `base_year`), on its public definition `base`, or why
+    route 5 refuses it, as `edit_to` gives it: `base` itself where it is the refusal of the
+    base, `request_invalid` with cause `no_change` where `base` states that unit, else the
+    code and cause route 5 answers the edit with."""
+    if isinstance(base, EditRefused):
+        return base
+    return _edit_to_target(base_id, base, dict(base) | {"unit": dict(unit)})
 
 
 def edit_between(

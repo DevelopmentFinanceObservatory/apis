@@ -42,6 +42,9 @@
 #               unit_choices (each v1 ISO unit alternative of a part with an elected
 #               reading is a v2 edit setting that currency; each other one is a v2 `ask`
 #               whose label holds the v1 label),
+#               unit_basis_unserved (each v1 price basis no v2 unit row's edit sets is
+#               one the conversion states no year of in the served currency, or an
+#               unavailable v2 unit row stating route 5's refusal),
 #               years (each v1 data date range bound's first four characters are the v2
 #               coverage year), tokens (token by token over each v2 part's tokens, a text
 #               token is a stretch of one v1 sentence plan and any other token is a v1
@@ -133,6 +136,7 @@ group_total_warning,surface,digest,part,*,*,,warning:group_total_differs,group_t
 open_axis_values_at_the_cap,row,OpenAxisValueCount.value,part,definite,definite,,,axis_capped,An open axis lists its first values up to the contract's cap and states the distinct count.
 rows_are_download_rows,row,Coverage.observation_count ResolvedSpec.coverage,part,definite,definite,,,download_rows,"coverage.rows is the download's row count where the read states one, which can differ from the observation count."
 gate_is_the_refusal_code,row,NoData.reason,part,no_data:no_observations,no_data,,,gate_code,"The refusal code is the gate the elected reading failed, which refines v1's no_observations."
+price_basis_not_served,row,ResolvedSpec.price_bases,part,definite,definite,,,unit_basis_unserved,"A price basis the part's conversion states no year of in its served currency is no unit option, and one route 5 refuses is an unavailable unit option with route 5's refusal, so no edit sets it."
 role_currency_as_ask,row,NoData.unit_alternatives UnitAlternative.currency UnitAlternative.label,part,no_data:unit_not_resolved,no_data:unit_not_resolved,,,unit_choices,"A unit choice in a role's currency, or any unit choice on a part with no elected reading to edit, is a new question (ask), because a definition's unit states a fixed currency."
 coverage_dates_are_years,row,DateRange.start DateRange.end ResolvedStatVars.data_date_range,part,definite,definite,,,years,Coverage from and to are calendar years: the years of a monthly or quarterly series' first and last periods.
 slot_node_in_panel,surface,why_panel,part,definite,definite,,node:,slot_nodes,"A slot token holds the bound value as its node; v1 serves bound slots by route 6, so its answer holds none."

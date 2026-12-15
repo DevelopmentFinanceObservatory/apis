@@ -504,6 +504,59 @@ def _unit_choices(row: Mapping[str, str], v1: Mapping[str, Any], v2: Mapping[str
     return True
 
 
+def _unit_basis_unserved(
+    row: Mapping[str, str], v1: Mapping[str, Any], v2: Mapping[str, Any]
+) -> bool:
+    """Each v1 price basis a part reaches that no v2 unit row's edit sets is one its binding
+    cannot serve: a basis a unit request reaches is one the conversion states no year of
+    in the served currency (no conversion, no such currency, no years at that basis, or at
+    constant prices no base year), or an unavailable v2 unit row, labelled by that basis,
+    states route 5's refusal; a basis an alternative measure reaches is an unavailable v2
+    unit row with that measure's label."""
+    for a, b in _pairs(v1, v2):
+        resolved = _resolved_of(a)
+        rows = [
+            alt
+            for alt in b.get("alternatives") or []
+            if alt.get("relation") == "scope" and alt.get("axis") == "unit"
+        ]
+        set_prices = {
+            (((alt.get("edit") or {}).get("set") or {}).get("unit") or {}).get("prices")
+            for alt in rows
+        }
+        refused = {alt.get("label") or "" for alt in rows if alt.get("available") is False}
+        measures = {
+            m.get("label")
+            for m in resolved.get("alternative_measures") or []
+            if m.get("axis") == "unit"
+        }
+        conversion = resolved.get("unit_conversion") or {}
+        code = ((resolved.get("facets") or {}).get("unit") or {}).get("currency")
+        currency = next(
+            (c for c in conversion.get("currencies") or [] if c.get("code") == code), {}
+        )
+        for route in resolved.get("price_bases") or []:
+            prices, via = route.get("prices"), route.get("via")
+            if via == "served" or prices in set_prices:
+                continue
+            if via == "alternative":
+                if not measures & refused:
+                    return False
+                continue
+            converts = currency.get(f"{prices}_years") is not None and (
+                prices == "current"
+                or None
+                not in (
+                    currency.get("base_year_min"),
+                    currency.get("base_year_max"),
+                    conversion.get("default_base_year"),
+                )
+            )
+            if converts and not any(label.startswith(prices.title()) for label in refused):
+                return False
+    return True
+
+
 def _year_of(value: object) -> int | None:
     return int(value[:4]) if isinstance(value, str) and value[:4].isdigit() else None
 
@@ -1293,6 +1346,7 @@ CHECKS: dict[str, Callable[[Mapping[str, str], Mapping[str, Any], Mapping[str, A
     "served_provenance": _served_provenance,
     "gate_code": _gate_code,
     "unit_choices": _unit_choices,
+    "unit_basis_unserved": _unit_basis_unserved,
     "years": _years,
     "no_home": _no_home,
     "role_count_places": _role_count_places,

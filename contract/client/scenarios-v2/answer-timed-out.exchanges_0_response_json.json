@@ -6,6 +6,81 @@
     {
      "active": true,
      "available": true,
+     "axis": "unit",
+     "label": "Current US dollars",
+     "relation": "scope"
+    },
+    {
+     "active": false,
+     "available": true,
+     "axis": "unit",
+     "edit": {
+      "base": "spec_78d04fefc3b3f1ef71acd622957e4995",
+      "set": {
+       "unit": {
+        "base_year": 2024,
+        "currency": "USD",
+        "prices": "constant"
+       }
+      }
+     },
+     "label": "Constant 2024 US dollars",
+     "relation": "scope",
+     "years": [
+      [
+       1980,
+       2025
+      ]
+     ]
+    },
+    {
+     "active": false,
+     "available": true,
+     "axis": "unit",
+     "edit": {
+      "base": "spec_78d04fefc3b3f1ef71acd622957e4995",
+      "set": {
+       "unit": {
+        "currency": "KES",
+        "prices": "current"
+       }
+      }
+     },
+     "label": "Current Kenyan shillings",
+     "relation": "scope",
+     "years": [
+      [
+       1980,
+       2025
+      ]
+     ]
+    },
+    {
+     "active": false,
+     "available": true,
+     "axis": "unit",
+     "edit": {
+      "base": "spec_78d04fefc3b3f1ef71acd622957e4995",
+      "set": {
+       "unit": {
+        "base_year": 2024,
+        "currency": "KES",
+        "prices": "constant"
+       }
+      }
+     },
+     "label": "Constant 2024 Kenyan shillings",
+     "relation": "scope",
+     "years": [
+      [
+       1980,
+       2025
+      ]
+     ]
+    },
+    {
+     "active": true,
+     "available": true,
      "axis": "source",
      "label": "World Bank International Debt Statistics (IDS)",
      "node": "provenance/WorldBankInternationalDebtStatistics",

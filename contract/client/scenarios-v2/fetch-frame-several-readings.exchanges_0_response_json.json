@@ -6,6 +6,96 @@
     {
      "active": true,
      "available": true,
+     "axis": "unit",
+     "label": "Current US dollars",
+     "relation": "scope"
+    },
+    {
+     "active": false,
+     "available": true,
+     "axis": "unit",
+     "edit": {
+      "base": "spec_7a02b6facd2dc17b5d0d7c35c11bf5d2",
+      "set": {
+       "unit": {
+        "base_year": 2024,
+        "currency": "USD",
+        "prices": "constant"
+       }
+      }
+     },
+     "label": "Constant 2024 US dollars",
+     "relation": "scope"
+    },
+    {
+     "active": false,
+     "available": true,
+     "axis": "unit",
+     "edit": {
+      "base": "spec_7a02b6facd2dc17b5d0d7c35c11bf5d2",
+      "set": {
+       "unit": {
+        "currency": "KES",
+        "prices": "current"
+       }
+      }
+     },
+     "label": "Current Kenyan shillings",
+     "relation": "scope"
+    },
+    {
+     "active": false,
+     "available": true,
+     "axis": "unit",
+     "edit": {
+      "base": "spec_7a02b6facd2dc17b5d0d7c35c11bf5d2",
+      "set": {
+       "unit": {
+        "base_year": 2024,
+        "currency": "KES",
+        "prices": "constant"
+       }
+      }
+     },
+     "label": "Constant 2024 Kenyan shillings",
+     "relation": "scope"
+    },
+    {
+     "active": false,
+     "available": true,
+     "axis": "unit",
+     "edit": {
+      "base": "spec_7a02b6facd2dc17b5d0d7c35c11bf5d2",
+      "set": {
+       "unit": {
+        "currency": "EUR",
+        "prices": "current"
+       }
+      }
+     },
+     "label": "Current euros",
+     "relation": "scope"
+    },
+    {
+     "active": false,
+     "available": true,
+     "axis": "unit",
+     "edit": {
+      "base": "spec_7a02b6facd2dc17b5d0d7c35c11bf5d2",
+      "set": {
+       "unit": {
+        "base_year": 2024,
+        "currency": "EUR",
+        "prices": "constant"
+       }
+      }
+     },
+     "label": "Constant 2024 euros",
+     "relation": "scope"
+    },
+    {
+     "active": true,
+     "available": true,
      "axis": "sector",
      "id": "sector:110+120+130",
      "label": "education (CRS 110) + health (CRS 120) + population policy, programme, and reproductive health (CRS 130)",
@@ -485,6 +575,96 @@
   },
   {
    "alternatives": [
+    {
+     "active": true,
+     "available": true,
+     "axis": "unit",
+     "label": "Current US dollars",
+     "relation": "scope"
+    },
+    {
+     "active": false,
+     "available": true,
+     "axis": "unit",
+     "edit": {
+      "base": "spec_7a02b6facd2dc17b5d0d7c35c11bf5d2",
+      "set": {
+       "unit": {
+        "base_year": 2024,
+        "currency": "USD",
+        "prices": "constant"
+       }
+      }
+     },
+     "label": "Constant 2024 US dollars",
+     "relation": "scope"
+    },
+    {
+     "active": false,
+     "available": true,
+     "axis": "unit",
+     "edit": {
+      "base": "spec_7a02b6facd2dc17b5d0d7c35c11bf5d2",
+      "set": {
+       "unit": {
+        "currency": "KES",
+        "prices": "current"
+       }
+      }
+     },
+     "label": "Current Kenyan shillings",
+     "relation": "scope"
+    },
+    {
+     "active": false,
+     "available": true,
+     "axis": "unit",
+     "edit": {
+      "base": "spec_7a02b6facd2dc17b5d0d7c35c11bf5d2",
+      "set": {
+       "unit": {
+        "base_year": 2024,
+        "currency": "KES",
+        "prices": "constant"
+       }
+      }
+     },
+     "label": "Constant 2024 Kenyan shillings",
+     "relation": "scope"
+    },
+    {
+     "active": false,
+     "available": true,
+     "axis": "unit",
+     "edit": {
+      "base": "spec_7a02b6facd2dc17b5d0d7c35c11bf5d2",
+      "set": {
+       "unit": {
+        "currency": "EUR",
+        "prices": "current"
+       }
+      }
+     },
+     "label": "Current euros",
+     "relation": "scope"
+    },
+    {
+     "active": false,
+     "available": true,
+     "axis": "unit",
+     "edit": {
+      "base": "spec_7a02b6facd2dc17b5d0d7c35c11bf5d2",
+      "set": {
+       "unit": {
+        "base_year": 2024,
+        "currency": "EUR",
+        "prices": "constant"
+       }
+      }
+     },
+     "label": "Constant 2024 euros",
+     "relation": "scope"
+    },
     {
      "active": true,
      "available": true,

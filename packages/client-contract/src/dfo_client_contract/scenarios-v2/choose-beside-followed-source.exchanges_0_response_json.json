@@ -68,6 +68,63 @@
     {
      "active": true,
      "available": true,
+     "axis": "unit",
+     "label": "Current US dollars",
+     "relation": "scope"
+    },
+    {
+     "active": false,
+     "available": true,
+     "axis": "unit",
+     "edit": {
+      "base": "spec_d128bf4fdab3a45191ee3727f431cdda",
+      "set": {
+       "unit": {
+        "base_year": 2024,
+        "currency": "USD",
+        "prices": "constant"
+       }
+      }
+     },
+     "label": "Constant 2024 US dollars",
+     "relation": "scope"
+    },
+    {
+     "active": false,
+     "available": true,
+     "axis": "unit",
+     "edit": {
+      "base": "spec_d128bf4fdab3a45191ee3727f431cdda",
+      "set": {
+       "unit": {
+        "currency": "KES",
+        "prices": "current"
+       }
+      }
+     },
+     "label": "Current Kenyan shillings",
+     "relation": "scope"
+    },
+    {
+     "active": false,
+     "available": true,
+     "axis": "unit",
+     "edit": {
+      "base": "spec_d128bf4fdab3a45191ee3727f431cdda",
+      "set": {
+       "unit": {
+        "base_year": 2024,
+        "currency": "KES",
+        "prices": "constant"
+       }
+      }
+     },
+     "label": "Constant 2024 Kenyan shillings",
+     "relation": "scope"
+    },
+    {
+     "active": true,
+     "available": true,
      "axis": "measure_basis",
      "id": "measure_basis:net",
      "label": "net disbursements, current USD",

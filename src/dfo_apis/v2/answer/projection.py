@@ -1299,17 +1299,12 @@ def _alternatives(
     edit_base = _edit_base(base, base_document)
     by_relation: dict[str, list[dict]] = {k: [] for k in ALTERNATIVE_CAPS if k != "scope"}
     scope: dict[str, list[dict]] = {}
+    if units := _unit_alternatives(res, base_id, base, edit_base):
+        scope["unit"] = units
     for m in res.get("alternative_measures") or []:
-        dataset_id, document = _named_definition(m["definition"])
         if m.get("axis") == "unit":
-            scope.setdefault("unit", []).append(
-                _compact(
-                    {"relation": "scope", "axis": "unit", "label": m.get("label")}
-                    | {"active": False}
-                    | _switch(base_id, edit_base, document)
-                )
-            )
             continue
+        dataset_id = _named_definition(m["definition"])[0]
         about = ", ".join(
             label
             for v in m.get("measure_axis_values") or []
@@ -1321,12 +1316,6 @@ def _alternatives(
                 | {"about": about, "dataset": dataset_ref(dataset_id)}
                 | {"rows": m.get("served_rows"), "rows_exact": m.get("served_rows_exact")}
             )
-        )
-    if "unit" in scope and (unit := (res.get("facets") or {}).get("unit") or {}).get("label"):
-        scope["unit"].insert(
-            0,
-            {"relation": "scope", "axis": "unit", "label": unit["label"]}
-            | {"active": True, "available": True},
         )
     group = (res.get("related_group") or {}).get("label")
     for m in res.get("related_measures") or []:
@@ -1378,6 +1367,132 @@ def _alternatives(
         items.sort(key=lambda a: not a.get("active"))
         out += items[:cap]
     return out, truncated
+
+
+def _unit_alternatives(
+    res: Mapping[str, Any],
+    base_id: str | None,
+    base: Mapping[str, Any] | None,
+    edit_base: Mapping[str, Any] | edits.EditRefused,
+) -> list[dict[str, Any]]:
+    """The part's options on the unit axis, each a `scope` alternative: the unit it serves,
+    active, and each other unit its binding can serve, in this order:
+
+    - each price basis of `price_bases` a unit request reaches, in the served currency;
+    - each `unit` entry of `alternative_measures`, a definition counted in another unit;
+    - each currency of `unit_conversion.role_currencies`, the national currency of an
+      entity the part binds, at each price basis that currency converts.
+
+    A price or currency row states the definition's `unit` member: `currency`, `prices`,
+    and at constant prices the conversion's `default_base_year` moved into the currency's
+    base years. Each row is available with the edit route 5 stores, else unavailable with
+    the code and cause route 5 refuses it with (`_unit_choice`, `_switch`). A row covers
+    the years its conversion states (`years`) where they are fewer than the part serves.
+    A part with no other unit lists none, not even its served one."""
+    unit = (res.get("facets") or {}).get("unit") or {}
+    conversion = res.get("unit_conversion") or {}
+    currencies = {c["code"]: c for c in conversion.get("currencies") or [] if c.get("code")}
+    stated = (base or {}).get("unit") or {}
+    served_prices = next(
+        (r["prices"] for r in res.get("price_bases") or [] if r.get("via") == "served"), None
+    )
+    # A definition that states its unit in a role's currency serves the facet's currency.
+    stated_code = stated.get("currency")
+    served_code = stated_code if isinstance(stated_code, str) else unit.get("currency")
+    window = (res.get("download") or {}).get("window") or (res.get("coverage") or {}).get("window")
+    rows: list[dict[str, Any]] = []
+
+    def price_row(code: str, prices: str) -> None:
+        currency = currencies.get(code) or {}
+        years = currency.get(f"{prices}_years")
+        target: dict[str, Any] = {"currency": code, "prices": prices}
+        if prices == "constant":
+            low, high = currency.get("base_year_min"), currency.get("base_year_max")
+            default = conversion.get("default_base_year")
+            if low is None or high is None or default is None:
+                return
+            target["base_year"] = min(max(default, low), high)
+        if years is None or (code, prices) == (served_code, served_prices):
+            return
+        rows.append(
+            _compact(
+                {"relation": "scope", "axis": "unit"}
+                | {"label": _unit_label(target, currency.get("noun") or code), "active": False}
+                | _unit_choice(base_id, edit_base, target)
+                | {"years": _fewer_years(years, window)}
+            )
+        )
+
+    for route in res.get("price_bases") or []:
+        if route.get("via") == "unit_request" and isinstance(served_code, str):
+            price_row(served_code, route["prices"])
+    for m in res.get("alternative_measures") or []:
+        if m.get("axis") == "unit":
+            document = _named_definition(m["definition"])[1]
+            rows.append(
+                _compact(
+                    {"relation": "scope", "axis": "unit", "label": m.get("label")}
+                    | {"active": False}
+                    | _switch(base_id, edit_base, document)
+                )
+            )
+    for code in dict.fromkeys((conversion.get("role_currencies") or {}).values()):
+        if code != served_code:
+            for prices in ("current", "constant"):
+                price_row(code, prices)
+    if not rows:
+        return []
+    noun = (currencies.get(served_code) or {}).get("noun") if served_code else None
+    served = dict(stated) or {"currency": served_code, "prices": served_prices}
+    known = (
+        noun and served.get("prices") and (served["prices"] == "current" or "base_year" in served)
+    )
+    label = _unit_label(served, noun) if known else unit.get("label")
+    if label:
+        active = {"relation": "scope", "axis": "unit", "label": label}
+        rows.insert(0, active | {"active": True, "available": True})
+    return rows
+
+
+def _unit_label(unit: Mapping[str, Any], noun: str) -> str:
+    """A unit as a reader names it: "Current US dollars", "Constant 2022 US dollars"."""
+    if unit["prices"] == "constant":
+        return f"Constant {unit['base_year']} {noun}"
+    return f"Current {noun}"
+
+
+def _fewer_years(years: Mapping[str, Any], window: Mapping[str, Any] | None) -> list | None:
+    """The span `years` as the `years` of an option, `None` where it covers the part's
+    `window` or no window is known."""
+    span = [years["start_year"], years["end_year"]]
+    if not window or span == [window.get("start_year"), window.get("end_year")]:
+        return None
+    return [span]
+
+
+def _unit_choice(
+    base_id: str | None,
+    base: Mapping[str, Any] | edits.EditRefused,
+    unit: Mapping[str, Any],
+) -> dict[str, Any]:
+    """An option that states `unit` on dataset `base_id`, whose public definition is `base`
+    (or the refusal route 5 answers every edit of it with, `_edit_base`): available with the
+    edit route 5 stores, else unavailable with the code route 5 refuses it with and, where
+    the refusal gives one, its cause in `params` (`edits.unit_edit`)."""
+    if not base_id:
+        return {"available": False, "reason": "dataset_unknown"}
+    return _checked(edits.unit_edit(base_id, base, unit))
+
+
+def _checked(edit: dict[str, Any] | edits.EditRefused) -> dict[str, Any]:
+    """An option with `edit`: available with it, else unavailable with the refusal's
+    code and, where it gives one, its cause in `params`."""
+    if not isinstance(edit, edits.EditRefused):
+        return {"available": True, "edit": edit}
+    refused: dict[str, Any] = {"available": False, "reason": edit.code}
+    if edit.cause is not None:
+        refused["params"] = {"cause": edit.cause}
+    return refused
 
 
 def _edit_base(
@@ -1518,13 +1633,7 @@ def _switch(
     (`edits.edit_to`)."""
     if not base_id or document is None:
         return {"available": False, "reason": "dataset_unknown"}
-    edit = edits.edit_to(base_id, base, document)
-    if not isinstance(edit, edits.EditRefused):
-        return {"available": True, "edit": edit}
-    refused: dict[str, Any] = {"available": False, "reason": edit.code}
-    if edit.cause is not None:
-        refused["params"] = {"cause": edit.cause}
-    return refused
+    return _checked(edits.edit_to(base_id, base, document))
 
 
 def _source_dataset(identity: Mapping[str, Any]) -> dict[str, Any]:
@@ -1554,15 +1663,15 @@ def _no_data_refusal(
     the part's `nearest` and `alternate` alternatives (`part_alternatives`). A refusal
     with readings or edits is fixed by choosing one. A unit alternative's edit replaces the
     currency of `base`'s unit, the elected reading's public definition, and keeps the rest;
-    it is offered where route 5 stores it (`edits.edit_between`)."""
+    it is offered where route 5 stores it (`_unit_choice`)."""
     readings = [a for a in part_alternatives if a["relation"] in ("nearest", "alternate")]
     flagged = nd.get("flagged_match") or {}
     base_id = flagged.get("spec_id")
     alternatives = [a for o in nd.get("options") or [] if (a := _option(o)) is not None]
     for unit in nd.get("unit_alternatives") or []:
-        if base_id and base is not None and isinstance(unit.get("currency"), str):
+        if base is not None and isinstance(unit.get("currency"), str):
             stated = dict(base.get("unit") or {}) | {"currency": unit["currency"]}
-            if edit := edits.edit_between(base_id, base, dict(base) | {"unit": stated}):
+            if edit := _unit_choice(base_id, base, stated).get("edit"):
                 alternatives.append({"relation": "edit", "label": unit["label"], "edit": edit})
     serving = [a["dataset"]["id"] for a in readings if a.get("dataset")]
     sentences = []

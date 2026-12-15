@@ -18,6 +18,69 @@
     {
      "active": true,
      "available": true,
+     "axis": "unit",
+     "label": "Current US dollars",
+     "relation": "scope"
+    },
+    {
+     "active": false,
+     "available": true,
+     "axis": "unit",
+     "edit": {
+      "base": "spec_f3ae9d07218de8b5abaa2bf884c4c995",
+      "set": {
+       "unit": {
+        "base_year": 2024,
+        "currency": "USD",
+        "prices": "constant"
+       }
+      }
+     },
+     "label": "Constant 2024 US dollars",
+     "relation": "scope"
+    },
+    {
+     "active": false,
+     "available": true,
+     "axis": "unit",
+     "edit": {
+      "base": "spec_f3ae9d07218de8b5abaa2bf884c4c995",
+      "set": {
+       "unit": {
+        "currency": "KES",
+        "prices": "current"
+       }
+      }
+     },
+     "label": "Current Kenyan shillings",
+     "relation": "scope",
+     "years": [
+      [
+       1980,
+       2024
+      ]
+     ]
+    },
+    {
+     "active": false,
+     "available": true,
+     "axis": "unit",
+     "edit": {
+      "base": "spec_f3ae9d07218de8b5abaa2bf884c4c995",
+      "set": {
+       "unit": {
+        "base_year": 2024,
+        "currency": "KES",
+        "prices": "constant"
+       }
+      }
+     },
+     "label": "Constant 2024 Kenyan shillings",
+     "relation": "scope"
+    },
+    {
+     "active": true,
+     "available": true,
      "axis": "source",
      "label": "OECD DAC2a",
      "node": "provenance/OECDDAC2A",
@@ -302,6 +365,69 @@
      "relation": "measure",
      "rows": 65,
      "rows_exact": true
+    },
+    {
+     "active": true,
+     "available": true,
+     "axis": "unit",
+     "label": "Current US dollars",
+     "relation": "scope"
+    },
+    {
+     "active": false,
+     "available": true,
+     "axis": "unit",
+     "edit": {
+      "base": "spec_e0b88efd4d93e87aa32a40f3fd385a54",
+      "set": {
+       "unit": {
+        "base_year": 2024,
+        "currency": "USD",
+        "prices": "constant"
+       }
+      }
+     },
+     "label": "Constant 2024 US dollars",
+     "relation": "scope"
+    },
+    {
+     "active": false,
+     "available": true,
+     "axis": "unit",
+     "edit": {
+      "base": "spec_e0b88efd4d93e87aa32a40f3fd385a54",
+      "set": {
+       "unit": {
+        "currency": "GHS",
+        "prices": "current"
+       }
+      }
+     },
+     "label": "Current Ghanaian cedis",
+     "relation": "scope",
+     "years": [
+      [
+       1980,
+       2024
+      ]
+     ]
+    },
+    {
+     "active": false,
+     "available": true,
+     "axis": "unit",
+     "edit": {
+      "base": "spec_e0b88efd4d93e87aa32a40f3fd385a54",
+      "set": {
+       "unit": {
+        "base_year": 2024,
+        "currency": "GHS",
+        "prices": "constant"
+       }
+      }
+     },
+     "label": "Constant 2024 Ghanaian cedis",
+     "relation": "scope"
     },
     {
      "active": true,

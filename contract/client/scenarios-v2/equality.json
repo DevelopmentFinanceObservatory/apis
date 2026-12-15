@@ -1,7 +1,7 @@
 {
- "approved_list_sha256": "8233056b762723aca69aad125c66708b9fdd415a0c1ec89d97705af25b1ecc1a",
+ "approved_list_sha256": "80d406f5cc3bffdec1808b2c0e53d0da781567d0588516dae18cfd0b8ff6b5ef",
  "consumer": "contract",
- "contract_sha256": "1430ade038c9ff3d04bdf5f8ffc38f158dd103500d3b1bb7a212c577068b1ab7",
+ "contract_sha256": "a7e7e91adc775592f72ca1107f6c029a5c7c3a3583d801e14ba8f4ab0a42aed4",
  "differences": {
   "answer-candidates-choose-fetch.exchanges_0_response_json.json": [
    {
@@ -2205,7 +2205,7 @@
    "comparator": "",
    "map": "",
    "member": "ConversionCurrency.base_year_max",
-   "read_by": "sdk-python website",
+   "read_by": "ai sdk-python website",
    "v1_paths": "parts[].spec.resolved.unit_conversion.currencies[].base_year_max",
    "v2_home": "route 7 GET /v2/datasets/{id}/options role=unit: coverage",
    "v2_path": ""
@@ -2216,7 +2216,7 @@
    "comparator": "",
    "map": "",
    "member": "ConversionCurrency.base_year_min",
-   "read_by": "sdk-python website",
+   "read_by": "ai sdk-python website",
    "v1_paths": "parts[].spec.resolved.unit_conversion.currencies[].base_year_min",
    "v2_home": "route 7 GET /v2/datasets/{id}/options role=unit: coverage",
    "v2_path": ""
@@ -2238,7 +2238,7 @@
    "comparator": "",
    "map": "",
    "member": "ConversionCurrency.constant_years",
-   "read_by": "sdk-python website",
+   "read_by": "ai sdk-python website",
    "v1_paths": "parts[].spec.resolved.unit_conversion.currencies[].constant_years",
    "v2_home": "route 7 GET /v2/datasets/{id}/options role=unit: coverage",
    "v2_path": ""
@@ -2249,7 +2249,7 @@
    "comparator": "",
    "map": "",
    "member": "ConversionCurrency.current_years",
-   "read_by": "sdk-python website",
+   "read_by": "ai sdk-python website",
    "v1_paths": "parts[].spec.resolved.unit_conversion.currencies[].current_years",
    "v2_home": "route 7 GET /v2/datasets/{id}/options role=unit: coverage",
    "v2_path": ""
@@ -2260,7 +2260,7 @@
    "comparator": "",
    "map": "",
    "member": "ConversionCurrency.noun",
-   "read_by": "sdk-python website",
+   "read_by": "ai sdk-python website",
    "v1_paths": "parts[].spec.resolved.unit_conversion.currencies[].noun",
    "v2_home": "route 7 GET /v2/datasets/{id}/options role=unit: label",
    "v2_path": ""
@@ -4600,6 +4600,28 @@
   {
    "blocked": "",
    "class": "A",
+   "comparator": "map",
+   "map": "observationAbout=place origin=provider destination=recipient",
+   "member": "ResolvedScope.axis",
+   "read_by": "ai",
+   "v1_paths": "parts[].spec.resolved.scope.axis",
+   "v2_home": "entity_axes[].role",
+   "v2_path": "parts[].entity_axes[].role"
+  },
+  {
+   "blocked": "derived",
+   "class": "A",
+   "comparator": "",
+   "map": "",
+   "member": "ResolvedScope.members",
+   "read_by": "ai",
+   "v1_paths": "parts[].spec.resolved.scope.members",
+   "v2_home": "entity_axes[].members, the count of the members; tests/apis/v2/answer/test_projection.py::test_an_entity_axis_counts_only_the_members_its_scope_lists holds the cases",
+   "v2_path": ""
+  },
+  {
+   "blocked": "",
+   "class": "A",
    "comparator": "sequence",
    "map": "",
    "member": "ResolvedSpec.alternative_measures",
@@ -4607,6 +4629,17 @@
    "v1_paths": "parts[].spec.resolved.alternative_measures[].definition",
    "v2_home": "parts[].alternatives[relation=measure]",
    "v2_path": "parts[].alternatives[relation=measure].dataset.id"
+  },
+  {
+   "blocked": "",
+   "class": "A",
+   "comparator": "value",
+   "map": "",
+   "member": "ResolvedSpec.basis",
+   "read_by": "website",
+   "v1_paths": "parts[].candidates.specs[].resolved.basis",
+   "v2_home": "parts[].candidates[].reason",
+   "v2_path": "parts[].candidates[].reason"
   },
   {
    "blocked": "",
@@ -4775,6 +4808,17 @@
   },
   {
    "blocked": "",
+   "class": "A",
+   "comparator": "value",
+   "map": "",
+   "member": "ResolvedSpec.price_bases",
+   "read_by": "ai",
+   "v1_paths": "parts[].spec.resolved.price_bases[via!=served].prices",
+   "v2_home": "parts[].alternatives[relation=scope,axis=unit]: the served basis is the active row, and each basis a unit request or a unit alternative measure reaches is a row whose edit sets unit.prices, or an unavailable row with route 5's refusal",
+   "v2_path": "parts[].alternatives[relation=scope,axis=unit].edit.set.unit.prices"
+  },
+  {
+   "blocked": "",
    "class": "R",
    "comparator": "",
    "map": "",
@@ -4822,6 +4866,28 @@
    "class": "A",
    "comparator": "value",
    "map": "",
+   "member": "ResolvedSpec.role_axis_facts",
+   "read_by": "ai",
+   "v1_paths": "parts[].spec.resolved.role_axis_facts",
+   "v2_home": "parts[].entity_axes: each open flow side as its role, with members its count",
+   "v2_path": "parts[].entity_axes[].role"
+  },
+  {
+   "blocked": "",
+   "class": "A",
+   "comparator": "value",
+   "map": "",
+   "member": "ResolvedSpec.scope",
+   "read_by": "ai",
+   "v1_paths": "parts[].spec.resolved.scope",
+   "v2_home": "parts[].entity_axes: the axis Search defaulted as its role, with members the count of the members it lists",
+   "v2_path": "parts[].entity_axes[].role"
+  },
+  {
+   "blocked": "",
+   "class": "A",
+   "comparator": "value",
+   "map": "",
    "member": "ResolvedSpec.scope_choices",
    "read_by": "ai",
    "v1_paths": "parts[].spec.resolved.scope_choices",
@@ -4862,6 +4928,17 @@
    "v2_path": "parts[].guides"
   },
   {
+   "blocked": "",
+   "class": "R",
+   "comparator": "",
+   "map": "",
+   "member": "ResolvedSpec.slot_options",
+   "read_by": "ai",
+   "v1_paths": "parts[].spec.resolved.slot_options",
+   "v2_home": "route 7 GET /v2/datasets/{id}/options role=<slot property>: items (id, label)",
+   "v2_path": ""
+  },
+  {
    "blocked": "step 4 route 6",
    "class": "A",
    "comparator": "",
@@ -4900,7 +4977,7 @@
    "comparator": "",
    "map": "",
    "member": "ResolvedSpec.unit_conversion",
-   "read_by": "sdk-python website",
+   "read_by": "ai sdk-python website",
    "v1_paths": "parts[].spec.resolved.unit_conversion",
    "v2_home": "route 7 GET /v2/datasets/{id}/options role=unit",
    "v2_path": ""
@@ -4915,6 +4992,17 @@
    "v1_paths": "parts[].spec.resolved.unresolved_slots",
    "v2_home": "parts[].departures",
    "v2_path": "parts[].departures[].about"
+  },
+  {
+   "blocked": "",
+   "class": "R",
+   "comparator": "",
+   "map": "",
+   "member": "ResolvedSpec.years_with_data",
+   "read_by": "ai",
+   "v1_paths": "parts[].spec.resolved.years_with_data",
+   "v2_home": "route 8 GET /v2/datasets/{id}/versions/{cv} of a build over every year (window all): coverage.from and coverage.to; the answer's coverage.from and coverage.to bound the years served under the request's window",
+   "v2_path": ""
   },
   {
    "blocked": "",
@@ -5061,6 +5149,17 @@
   },
   {
    "blocked": "",
+   "class": "R",
+   "comparator": "",
+   "map": "",
+   "member": "RoleAxisFact.holds_multilaterals",
+   "read_by": "ai",
+   "v1_paths": "parts[].spec.resolved.role_axis_facts[].holds_multilaterals",
+   "v2_home": "route 7 GET /v2/datasets/{id}/options role=provider: items, each a node whose kind route 14 GET /v2/graph/node/detail gives",
+   "v2_path": ""
+  },
+  {
+   "blocked": "",
    "class": "A",
    "comparator": "value",
    "map": "",
@@ -5069,6 +5168,17 @@
    "v1_paths": "parts[].spec.resolved.role_axis_facts[].member_count",
    "v2_home": "entity_axes[].members",
    "v2_path": "parts[].entity_axes[].members"
+  },
+  {
+   "blocked": "",
+   "class": "A",
+   "comparator": "map",
+   "map": "origin=provider destination=recipient",
+   "member": "RoleAxisFact.role",
+   "read_by": "ai",
+   "v1_paths": "parts[].spec.resolved.role_axis_facts[].role",
+   "v2_home": "entity_axes[].role",
+   "v2_path": "parts[].entity_axes[].role"
   },
   {
    "blocked": "",
@@ -5923,7 +6033,7 @@
    "comparator": "",
    "map": "",
    "member": "UnitConversion.currencies",
-   "read_by": "sdk-python website",
+   "read_by": "ai sdk-python website",
    "v1_paths": "parts[].spec.resolved.unit_conversion.currencies",
    "v2_home": "route 7 GET /v2/datasets/{id}/options role=unit",
    "v2_path": ""
@@ -5934,7 +6044,7 @@
    "comparator": "",
    "map": "",
    "member": "UnitConversion.default_base_year",
-   "read_by": "sdk-python website",
+   "read_by": "ai sdk-python website",
    "v1_paths": "parts[].spec.resolved.unit_conversion.default_base_year",
    "v2_home": "route 7 GET /v2/datasets/{id}/options role=unit",
    "v2_path": ""
@@ -5945,7 +6055,7 @@
    "comparator": "",
    "map": "",
    "member": "UnitConversion.role_currencies",
-   "read_by": "website",
+   "read_by": "ai website",
    "v1_paths": "parts[].spec.resolved.unit_conversion.role_currencies",
    "v2_home": "route 7 GET /v2/datasets/{id}/options role=unit",
    "v2_path": ""
@@ -6059,6 +6169,39 @@
    "v1_paths": "parts[].warnings[].spec_id",
    "v2_home": "parts[].warnings[].dataset; a warning about one candidate sits on it: parts[].candidates[].warnings[].dataset",
    "v2_path": "parts[].warnings[].dataset.id | parts[].candidates[].warnings[].dataset.id"
+  },
+  {
+   "blocked": "",
+   "class": "R",
+   "comparator": "",
+   "map": "",
+   "member": "YearsWithData.end_year",
+   "read_by": "ai",
+   "v1_paths": "parts[].spec.resolved.years_with_data.end_year",
+   "v2_home": "route 8 GET /v2/datasets/{id}/versions/{cv} of a build over every year (window all): coverage.from and coverage.to; the answer's coverage.from and coverage.to bound the years served under the request's window",
+   "v2_path": ""
+  },
+  {
+   "blocked": "",
+   "class": "R",
+   "comparator": "",
+   "map": "",
+   "member": "YearsWithData.gap_years",
+   "read_by": "ai",
+   "v1_paths": "parts[].spec.resolved.years_with_data.gap_years",
+   "v2_home": "route 8 GET /v2/datasets/{id}/versions/{cv} of a build over every year (window all): the years between coverage.from and coverage.to its rows hold none of",
+   "v2_path": ""
+  },
+  {
+   "blocked": "",
+   "class": "R",
+   "comparator": "",
+   "map": "",
+   "member": "YearsWithData.start_year",
+   "read_by": "ai",
+   "v1_paths": "parts[].spec.resolved.years_with_data.start_year",
+   "v2_home": "route 8 GET /v2/datasets/{id}/versions/{cv} of a build over every year (window all): coverage.from and coverage.to; the answer's coverage.from and coverage.to bound the years served under the request's window",
+   "v2_path": ""
   },
   {
    "blocked": "",

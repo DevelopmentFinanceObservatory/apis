@@ -1520,6 +1520,110 @@ def test_every_available_unit_alternative_of_a_recorded_part_carries_an_edit_rou
     assert offered >= 3
 
 
+def test_a_recorded_part_offers_each_price_basis_it_serves_as_a_unit_row_route_5_stores() -> None:
+    """Each recorded part whose Spec lists price bases offers them on the unit axis: its
+    served unit is the one active row, listed first, and each basis a unit request reaches
+    in the served currency is an available row whose edit sets that basis and route 5
+    stores over the part's public definition (`v2.edits.edited_definition`), as is every
+    other available unit row. A part whose Spec states no conversion lists no unit row."""
+    from dfo_apis.v2.edits import edited_definition
+
+    checked = 0
+    for name, response in _recorded_responses():
+        if not isinstance(response, Resolution):
+            continue
+        wire = response.model_dump(mode="json", exclude_none=True)
+        answer = project(response, context=CONTEXT)
+        for part_v1, part in zip(wire["parts"], answer["parts"], strict=True):
+            spec = part_v1.get("spec") or {}
+            routes = (spec.get("resolved") or {}).get("price_bases")
+            requested = [r["prices"] for r in routes or [] if r["via"] == "unit_request"]
+            if not requested:
+                continue
+            units = [a for a in part.get("alternatives") or [] if a.get("axis") == "unit"]
+            if spec["resolved"].get("unit_conversion") is None:
+                # No conversion states the basis's years, so no row offers it.
+                assert units == [], name
+                continue
+            assert [a["active"] for a in units][:2] == [True, False], name
+            assert sum(a["active"] for a in units) == 1, name
+            base = edits.public_of(spec["definition"]["identity"])
+            assert base is not None, name
+            served = spec["resolved"]["facets"]["unit"]["currency"]
+            offered = {
+                (a["edit"]["set"]["unit"]["currency"], a["edit"]["set"]["unit"]["prices"])
+                for a in units
+                if a.get("available") and not a["active"]
+            }
+            assert {(served, prices) for prices in requested} <= offered, name
+            for row in units[1:]:
+                assert row["available"], (name, row)
+                edited_definition(
+                    base, row["edit"], base_id=spec["spec_id"], rules=runtime.runtime_rules()
+                )
+            checked += 1
+    assert checked >= 40
+
+
+_USD = {"code": "USD", "noun": "US dollars", "base_year_min": 2000, "base_year_max": 2023}
+_WINDOW = {"start_year": 2000, "end_year": 2024}
+
+
+@pytest.mark.parametrize(
+    ("usd", "edit_base", "expected"),
+    [
+        (
+            _USD | {"current_years": _WINDOW, "constant_years": _WINDOW},
+            _FLOW_BASE,
+            {"label": "Constant 2023 US dollars", "available": True},
+        ),
+        (
+            _USD | {"current_years": _WINDOW, "constant_years": {**_WINDOW, "end_year": 2023}},
+            _FLOW_BASE,
+            {"label": "Constant 2023 US dollars", "available": True, "years": [[2000, 2023]]},
+        ),
+        (
+            _USD | {"current_years": _WINDOW, "constant_years": _WINDOW},
+            edits.EditRefused("no_family"),
+            {"label": "Constant 2023 US dollars", "available": False, "reason": "no_family"},
+        ),
+        (_USD | {"current_years": _WINDOW, "constant_years": None}, _FLOW_BASE, None),
+    ],
+    ids=["served-over-the-window", "fewer-years", "base-refused", "not-converted"],
+)
+@pytest.mark.usefixtures("fixture_rules")
+def test_a_constant_price_row_is_the_basis_the_conversion_serves(
+    usd: dict[str, Any], edit_base: Any, expected: dict[str, Any] | None
+) -> None:
+    """A part served in current US dollars offers constant prices at the conversion's
+    default base year held to the currency's base years, available with the edit route 5
+    stores, unavailable with the code route 5 refuses every edit of its base with, and
+    absent where the conversion serves no constant year."""
+    res = {
+        "facets": {"unit": {"ref": "CurrencyUSD", "label": "US Dollar", "currency": "USD"}},
+        "price_bases": [
+            {"prices": "current", "via": "served"},
+            {"prices": "constant", "via": "unit_request"},
+        ],
+        "unit_conversion": {"currencies": [usd], "default_base_year": 2024},
+        "download": {"window": _WINDOW},
+    }
+    rows = projection._unit_alternatives(res, "spec_x", _FLOW_BASE, edit_base)
+    if expected is None:
+        assert rows == []
+        return
+    active, constant = rows
+    assert (active["label"], active["active"]) == ("Current US dollars", True)
+    assert {k: constant.get(k) for k in ("label", "available", "reason", "years")} == {
+        "reason": None,
+        "years": None,
+    } | expected
+    unit = {"currency": "USD", "prices": "constant", "base_year": 2023}
+    assert constant.get("edit") == (
+        {"base": "spec_x", "set": {"unit": unit}} if expected["available"] else None
+    )
+
+
 def _clause_texts(part: dict[str, Any], segment: str) -> str:
     return "".join(t["text"] for t in part.get("tokens") or [] if t["segment"] == segment)
 

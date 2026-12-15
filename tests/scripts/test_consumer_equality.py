@@ -16,6 +16,7 @@ import pytest
 import dfo_apis.search.models as models
 from dfo_apis.search.models.doors.response import Part, ResolveResponse
 from dfo_apis.search.models.spec.coverage import Coverage
+from dfo_apis.search.models.spec.spec import ResolvedSpec
 from scripts.consumer_equality import (
     _SEGMENT,
     ROUTE_7,
@@ -64,6 +65,34 @@ def test_every_member_a_consumer_reads_has_a_row() -> None:
         if consumer not in rows.get(member, set())
     )
     assert missing == []
+
+
+NOT_READ = {
+    "ResolvedSpec.available_at_place": "no consumer reads it; the website, ai and the SDKs "
+    "name it only in fixtures and generated wire models",
+    "ResolvedSpec.coverage_stamp": "no consumer reads it; ai names it only in a comment on the "
+    "operation id apis hashes",
+    "ResolvedSpec.equivalent_readings": "no consumer reads it; the website names it only in a "
+    "comment on the Spec it flattens",
+    "ResolvedSpec.measure_label_axes": "no consumer reads it; it appears only in fixtures and "
+    "generated wire models",
+}
+"""The `ResolvedSpec` fields no consumer of Search reads, each with what its consumers' code
+holds of it."""
+
+
+def test_every_resolved_spec_field_has_a_row_or_is_not_read() -> None:
+    """Each field of the v1 `ResolvedSpec` has a register row or a `NOT_READ` entry, and a
+    field no consumer reads is in no consumer's reads, so the next field the model gains
+    fails here until it is registered."""
+    rows = {r["member"] for r in REGISTER}
+    fields = {f"ResolvedSpec.{name}" for name in ResolvedSpec.model_fields}
+    assert sorted(fields - rows - NOT_READ.keys()) == []
+    assert sorted(NOT_READ.keys() - fields) == []
+    assert sorted(NOT_READ.keys() & rows) == []
+    lines = [line for line in READS.read_text(encoding="utf-8").splitlines() if line[:1] != "#"]
+    read = {r["member"] for r in csv.DictReader(io.StringIO("\n".join(lines)))}
+    assert sorted(NOT_READ.keys() & read) == []
 
 
 _V1 = {

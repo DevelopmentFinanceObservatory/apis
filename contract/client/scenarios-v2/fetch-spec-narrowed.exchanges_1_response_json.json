@@ -30,6 +30,96 @@
     {
      "active": true,
      "available": true,
+     "axis": "unit",
+     "label": "Current US dollars",
+     "relation": "scope"
+    },
+    {
+     "active": false,
+     "available": true,
+     "axis": "unit",
+     "edit": {
+      "base": "spec_cb5baa4161de718f18583060674dbca6",
+      "set": {
+       "unit": {
+        "base_year": 2024,
+        "currency": "USD",
+        "prices": "constant"
+       }
+      }
+     },
+     "label": "Constant 2024 US dollars",
+     "relation": "scope"
+    },
+    {
+     "active": false,
+     "available": true,
+     "axis": "unit",
+     "edit": {
+      "base": "spec_cb5baa4161de718f18583060674dbca6",
+      "set": {
+       "unit": {
+        "currency": "NGN",
+        "prices": "current"
+       }
+      }
+     },
+     "label": "Current Nigerian naira",
+     "relation": "scope"
+    },
+    {
+     "active": false,
+     "available": true,
+     "axis": "unit",
+     "edit": {
+      "base": "spec_cb5baa4161de718f18583060674dbca6",
+      "set": {
+       "unit": {
+        "base_year": 2024,
+        "currency": "NGN",
+        "prices": "constant"
+       }
+      }
+     },
+     "label": "Constant 2024 Nigerian naira",
+     "relation": "scope"
+    },
+    {
+     "active": false,
+     "available": true,
+     "axis": "unit",
+     "edit": {
+      "base": "spec_cb5baa4161de718f18583060674dbca6",
+      "set": {
+       "unit": {
+        "currency": "EUR",
+        "prices": "current"
+       }
+      }
+     },
+     "label": "Current euros",
+     "relation": "scope"
+    },
+    {
+     "active": false,
+     "available": true,
+     "axis": "unit",
+     "edit": {
+      "base": "spec_cb5baa4161de718f18583060674dbca6",
+      "set": {
+       "unit": {
+        "base_year": 2024,
+        "currency": "EUR",
+        "prices": "constant"
+       }
+      }
+     },
+     "label": "Constant 2024 euros",
+     "relation": "scope"
+    },
+    {
+     "active": true,
+     "available": true,
      "axis": "source",
      "label": "OECD Creditor Reporting System (CRS)",
      "node": "provenance/OECDCreditorReportingSystem",

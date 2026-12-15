@@ -66,6 +66,8 @@ Resolution.skills
 ResolvedFacet.selection
 ResolvedQualifier.disposition
 ResolvedQualifier.text
+ResolvedScope.axis  # no recorded Spec states a defaulted scope
+ResolvedSpec.scope  # no recorded Spec states a defaulted scope
 ResolvedSpec.skills
 ResolvedSpec.unresolved_slots
 ResolvedStatVars.splices_components

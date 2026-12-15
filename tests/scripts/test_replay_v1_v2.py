@@ -93,6 +93,35 @@ def _years(start: str, end: str, first: int, last: int) -> tuple[dict, dict]:
 
 
 _ISO_EDIT = {"edit": {"base": "s", "set": {"unit": {"currency": "EUR"}}}}
+_USD_BOTH = {
+    "code": "USD",
+    "current_years": {"start_year": 2000, "end_year": 2024},
+    "constant_years": {"start_year": 2000, "end_year": 2024},
+    "base_year_min": 2000,
+    "base_year_max": 2024,
+}
+
+
+def _bases(conversion: dict | None, *rows: dict) -> tuple[dict, dict]:
+    """A part served in current US dollars whose Spec reaches constant prices by unit
+    request, beside its v2 unit rows `rows`."""
+    resolved: dict = {
+        "facets": {"unit": {"currency": "USD"}},
+        "price_bases": [
+            {"prices": "current", "via": "served"},
+            {"prices": "constant", "via": "unit_request"},
+        ],
+    }
+    if conversion is not None:
+        resolved["unit_conversion"] = conversion
+    alternatives = [{"relation": "scope", "axis": "unit"} | row for row in rows]
+    return {"parts": [{"spec": {"resolved": resolved}}]}, {
+        "parts": [{"alternatives": alternatives}]
+    }
+
+
+_CONVERTS = {"currencies": [_USD_BOTH], "default_base_year": 2024}
+_REFUSED = {"label": "Constant 2024 US dollars", "available": False, "reason": "no_family"}
 
 
 @pytest.mark.parametrize(
@@ -108,6 +137,10 @@ _ISO_EDIT = {"edit": {"base": "s", "set": {"unit": {"currency": "EUR"}}}}
         ("unit_choices", _units("EUR", {"ask": {"question": "q"}}, flagged=False), True),
         ("years", _years("2012-03", "2025-03", 2012, 2025), True),
         ("years", _years("2012-03", "2025-03", 2012, 2024), False),
+        ("unit_basis_unserved", _bases(None), True),
+        ("unit_basis_unserved", _bases(_CONVERTS), False),
+        ("unit_basis_unserved", _bases(_CONVERTS, _REFUSED), True),
+        ("unit_basis_unserved", _bases(_CONVERTS, _REFUSED | {"label": "Current euros"}), False),
     ],
     ids=[
         "gate-is-code",
@@ -120,6 +153,10 @@ _ISO_EDIT = {"edit": {"base": "s", "set": {"unit": {"currency": "EUR"}}}}
         "iso-ask-without-reading",
         "same-years",
         "wrong-year",
+        "basis-not-converted",
+        "basis-converted-and-not-offered",
+        "basis-refused-by-route-5",
+        "another-unit-refused",
     ],
 )
 def test_a_named_check_passes_only_the_difference_its_entry_states(check, pair, passes):
@@ -1521,7 +1558,8 @@ def test_a_parse_side_group_ref_the_resolved_spec_dropped_is_approved_by_its_ent
 
 UNPOPULATED = Path(__file__).with_name("replay_unpopulated_rows.txt")
 """The compared register rows no recorded contract scenario holds equal on both sides, one
-member per line: the rows the mutation test cannot exercise."""
+member per line, any text after `#` saying why: the rows the mutation test cannot
+exercise."""
 
 
 _CAUGHT_BY_ANOTHER_ROW = frozenset({"NoData.entity_terms"})
@@ -1653,7 +1691,8 @@ def test_every_compared_row_fails_the_pair_when_its_v2_value_changes():
         if row["member"] not in caught:
             passed.append(f"{row['member']} on {name}: {judged.verdict}")
     assert passed == []
-    expected = UNPOPULATED.read_text(encoding="utf-8").split()
+    lines = UNPOPULATED.read_text(encoding="utf-8").splitlines()
+    expected = [member for line in lines if (member := line.split("#")[0].strip())]
     assert sorted(unpopulated) == expected
 
 
