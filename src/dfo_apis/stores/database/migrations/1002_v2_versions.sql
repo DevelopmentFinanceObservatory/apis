@@ -11,10 +11,15 @@ SET LOCAL lock_timeout = '5s';
 -- `latest_version` is the version a plain read serves, and it moves forward only.
 -- `checked_at` is the last build of the latest version, `stale_at` the moment a source of
 -- the latest version moved, and `last_used_at` starts the definition's 12 months.
+-- `head_release_read_at` and `head_read_at` are the observation that established
+-- `latest_version`: when the release it was read under read the graph, and when the read
+-- began. They are NULL until a build records one.
 CREATE TABLE IF NOT EXISTS datasets.v2_dataset (
     dataset_id text PRIMARY KEY REFERENCES datasets.spec_registry (spec_id),
     identity_version text NOT NULL CHECK (identity_version <> ''),
     latest_version text,
+    head_read_at timestamptz,
+    head_release_read_at timestamptz,
     checked_at timestamptz,
     last_used_at timestamptz NOT NULL DEFAULT now(),
     stale_at timestamptz,
@@ -26,8 +31,9 @@ CREATE TABLE IF NOT EXISTS datasets.v2_dataset (
 -- build. `files` maps a format to the object name, bytes and SHA-256 the winning attempt
 -- wrote, and every read resolves files through it. `read_at` is when the build began
 -- reading its sources under its one release, and `release_read_at` when that release read the
--- graph (its manifest's `read_timestamp`). The pair `(release_read_at, read_at)` orders two
--- builds' reads for `latest_version`, so a build under an older release never moves it back. `window_end` and `resolved_periods` are what `rebuild=cv_` reads under.
+-- graph (its manifest's `read_timestamp`). A build that moves `latest_version` copies the pair
+-- into the dataset's head observation, and the version row orders nothing. `window_end` and
+-- `resolved_periods` are what `rebuild=cv_` reads under.
 -- `inputs` maps a derived version's input names to the `cv_` each read, and is `{}` for a
 -- base version. `manifest` holds the v1 manifest facts the build described, keyed by the fact
 -- columns of `version_record`, from which Presentation's v1 doors load the version; it sits
