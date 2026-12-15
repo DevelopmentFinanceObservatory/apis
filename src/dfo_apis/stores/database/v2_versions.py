@@ -41,7 +41,8 @@ class Dataset:
     """A v2 dataset row. Its definition is the `spec_registry` row with the same id. Its head
     is `latest_version` with the observation that established it: `head_release_read_at`,
     when the release that build read under read the graph, and `head_read_at`, when the build
-    began reading its sources. The three are `None` until a build moves the head."""
+    began reading its sources. `checked_at` is `head_read_at`. The four are `None` until a
+    build moves the head."""
 
     dataset_id: str
     identity_version: str
@@ -195,7 +196,8 @@ def observe_head(
     moves to the version, with the observation, when the dataset has no head, when the
     observation is later than the head's, or when it equals the head's and names the same
     version. Return whether it moved. An older observation, such as a slower attempt
-    publishing late, leaves the head as it was. The first statement locks the dataset row
+    publishing late, leaves the head as it was. A move sets the dataset's `checked_at` to the
+    observation's `read_at`, in the same statement, so it is always the head's read time. The first statement locks the dataset row
     until the transaction ends, so concurrent observations of one dataset apply in turn."""
     row = tx.fetch_one(
         "SELECT latest_version, head_release_read_at, head_read_at FROM datasets.v2_dataset "
@@ -212,20 +214,16 @@ def observe_head(
             return False
     moved = tx.fetch_one(
         "UPDATE datasets.v2_dataset SET latest_version = %s, head_release_read_at = %s, "
-        "head_read_at = %s WHERE dataset_id = %s RETURNING dataset_id",
-        (version_id, observation.release_read_at, observation.read_at, dataset_id),
+        "head_read_at = %s, checked_at = %s WHERE dataset_id = %s RETURNING dataset_id",
+        (
+            version_id,
+            observation.release_read_at,
+            observation.read_at,
+            observation.read_at,
+            dataset_id,
+        ),
     )
     return moved is not None
-
-
-def set_checked(tx: Transaction, dataset_id: str) -> bool:
-    """Set the dataset's `checked_at` to now. Return whether the dataset exists."""
-    row = tx.fetch_one(
-        "UPDATE datasets.v2_dataset SET checked_at = now() WHERE dataset_id = %s "
-        "RETURNING dataset_id",
-        (dataset_id,),
-    )
-    return row is not None
 
 
 def clear_stale(tx: Transaction, *, dataset_id: str, read_at: datetime) -> bool:
