@@ -9,9 +9,15 @@ import pytest
 
 from dfo_apis.stores.database.dbapi import DBAPIConnection
 from dfo_apis.stores.database.migrate import (
+    _BOOKKEEPING_TABLE,
     _ROLLBACK_SAFE,
+    MIGRATIONS_DIR,
     MigrationChecksumError,
+    RollbackApproval,
+    RollbackPreconditionError,
     apply_pending,
+    discover_migrations,
+    migration_content_hash,
     verify_rollback,
 )
 from tests.apis.stores.database.conftest import RecordingConnection
@@ -34,7 +40,7 @@ _HASH = sha256(_SQL.encode()).hexdigest()
 def run_image(request, tmp_path: Path, monkeypatch):
     table = request.param
     for name in (_DEV, _V2, _LAST):
-        monkeypatch.setitem(_ROLLBACK_SAFE, (table, name), _HASH)
+        monkeypatch.setitem(_ROLLBACK_SAFE, (table, name), RollbackApproval(_HASH))
     schema = table.split(".")[0]
 
     def run(image, history):
@@ -123,24 +129,9 @@ def test_rollback_denies_unreviewed_sql(run_image, name, digest):
 @pytest.mark.parametrize(
     ("name", "digest"),
     [
-        (_MEMO, _DIGEST),
-        (
-            "1001_reference_gate_registry.sql",
-            "83d1abbf28335b2f286bd0c2593adf9eac60c8fd66f0e32b3c1ef938cc6fae79",
-        ),
-        (
-            "1002_v2_versions.sql",
-            "0c163bf5be8cddee3e3561dfd68595b6edee451f340b89d116a1b0a4de99031e",
-        ),
-        ("1003_v2_jobs.sql", "e619632a6bcc7fa6f4951481f91f00f93efff4f398ce3433d4b9d2bd5ec07ad5"),
-        (
-            "1004_memo_definition.sql",
-            "408c80c7d0ff46f6a0787cb996a26a9302ed93e82ece2bc9506640dae62ebf25",
-        ),
-        (
-            "1005_v2_file_jobs.sql",
-            "67937918f7572dfd56bf6f05e08b49e8c72a1c690db3ce0e8b9321d4de2e0e30",
-        ),
+        (name, approval.digest)
+        for (table, name), approval in _ROLLBACK_SAFE.items()
+        if table == _BOOKKEEPING_TABLE and approval.precondition is None
     ],
 )
 def test_review_is_scoped_to_the_datasets_table(run_image, request, name, digest):
@@ -150,6 +141,75 @@ def test_review_is_scoped_to_the_datasets_table(run_image, request, name, digest
     else:
         with pytest.raises(MigrationChecksumError, match=name):
             run_image([_BASE], history)
+
+
+def test_every_v2_migration_on_disk_is_approved_at_its_digest():
+    """The image before a migration approves it, so a file that drifts from the approved bytes
+    fails in the change that edits it."""
+    shipped = {
+        path.name: migration_content_hash(path)
+        for path in discover_migrations(MIGRATIONS_DIR)
+        if int(path.name.split("_", 1)[0]) >= 1000
+    }
+    assert shipped
+    approved = {
+        name: approval.digest
+        if (approval := _ROLLBACK_SAFE.get((_BOOKKEEPING_TABLE, name)))
+        else None
+        for name in shipped
+    }
+    assert approved == shipped
+
+
+_GUARDED = "1003_guarded.sql"
+_PRECONDITION = "SELECT id FROM datasets.operation WHERE kind IS NOT NULL"
+
+
+@pytest.mark.parametrize("live", [[], [("job_1",), ("job_2",)]], ids=["clear", "two-live"])
+def test_rollback_runs_a_missing_migration_s_precondition(tmp_path, monkeypatch, live):
+    monkeypatch.setitem(
+        _ROLLBACK_SAFE,
+        (_BOOKKEEPING_TABLE, _GUARDED),
+        RollbackApproval(_HASH, precondition=_PRECONDITION),
+    )
+    (tmp_path / _BASE).write_text(_SQL)
+
+    def answer(sql, _params):
+        conn.fetchall_result = list(live) if sql == _PRECONDITION else conn.fetchall_result
+
+    conn = RecordingConnection(
+        fetchall_result=[_row(_BASE, 0), _row(_GUARDED, 1)], on_execute=answer
+    )
+
+    def run():
+        return verify_rollback(
+            connect=lambda: cast(DBAPIConnection, conn), migrations_dir=tmp_path, substitutions={}
+        )
+
+    if live:
+        with pytest.raises(RollbackPreconditionError, match=rf"{_GUARDED} refused: 2 row"):
+            run()
+    else:
+        assert run() == []
+    assert (_PRECONDITION, ()) in conn.executed
+    assert conn.closed
+
+
+def test_a_precondition_runs_only_for_a_missing_migration(tmp_path, monkeypatch):
+    monkeypatch.setitem(
+        _ROLLBACK_SAFE,
+        (_BOOKKEEPING_TABLE, _GUARDED),
+        RollbackApproval(_HASH, precondition=_PRECONDITION),
+    )
+    for name in (_BASE, _GUARDED):
+        (tmp_path / name).write_text(_SQL)
+    conn = RecordingConnection(fetchall_result=[_row(_BASE, 0), _row(_GUARDED, 1)])
+
+    verify_rollback(
+        connect=lambda: cast(DBAPIConnection, conn), migrations_dir=tmp_path, substitutions={}
+    )
+
+    assert (_PRECONDITION, ()) not in conn.executed
 
 
 def test_identical_store_is_read_only(run_image):

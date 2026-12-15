@@ -7,10 +7,19 @@ so no attempt overwrites another's bytes. `record_later_file` then adds it to th
 `files` and marks the job done in one transaction, fenced on the job's attempt, so a lapsed
 attempt that finishes late records nothing and its object is an orphan.
 
+A withdrawn version gets no file. `write_later_file` reads the withdrawal before it creates the
+object, and `record_later_file` reads it under the version's row lock
+(`v2_versions.lock_version`), the lock takedown holds while it writes the withdrawal and fails
+the version's live file jobs. When the withdrawal commits first, the record finds the job failed
+or the withdrawal, and records nothing; takedown deletes the object it finds under `{cv}/`.
+When the record commits first, takedown finds the recorded file there and deletes it.
+
 The xlsx has the CSV's columns: the canonical Parquet's, read typed, then the CSV's
 enrichment columns, the labels, codes and party kinds the build read and froze
-(`enriched_table`). The writer is v1's (`formats.write_excel`), which sanitises formula
-triggers, refuses Excel's illegal characters and fixes the workbook's timestamps. A version of
+(`enriched_table`). Each text cell loses the characters a workbook cannot hold (openpyxl's
+`ILLEGAL_CHARACTERS_RE`: the control characters but tab, line feed and carriage return), as
+the file contract asks. The writer is v1's (`formats.write_excel`), which then sanitises
+formula triggers and fixes the workbook's timestamps. A version of
 more than `XLSX_MAX_ROWS` rows has no xlsx: the job fails with `422 too_many_rows` before any
 render.
 
@@ -41,13 +50,22 @@ from dataclasses import dataclass
 from typing import BinaryIO
 
 import pyarrow as pa
+import pyarrow.compute as pc
 import pyarrow.csv as pacsv
 import pyarrow.parquet as pq
+from openpyxl.cell.cell import ILLEGAL_CHARACTERS_RE
 
 from dfo_apis.datasets.render.reshape import ZIP_FIXED_DATE_TIME
 from dfo_apis.datasets.serving.builds.facts import role_columns
 from dfo_apis.datasets.serving.builds.files import attempt_prefix
-from dfo_apis.datasets.serving.operations.jobs import FileKind, Job, complete_job, fence_job
+from dfo_apis.datasets.serving.builds.publication import job_withdrawal_problem
+from dfo_apis.datasets.serving.operations.jobs import (
+    FileKind,
+    Job,
+    complete_job,
+    fail_job,
+    fence_job,
+)
 from dfo_apis.stores.artifacts.named import NamedCopies, NamedObjects
 from dfo_apis.stores.database import v2_versions
 from dfo_apis.stores.database.store import DatasetStore
@@ -73,7 +91,6 @@ from dfo_data_tools.materialise.download.bundle_naming import sources_slug
 from dfo_data_tools.materialise.output.formats import (
     EXCEL_MAX_ROWS,
     ArrowRows,
-    ExcelIllegalCharacterError,
     ExcelLimitError,
     Rendering,
     WrittenArtifact,
@@ -126,9 +143,9 @@ def too_many_rows(rows: int) -> Mapping[str, object]:
     }
 
 
-def xlsx_refused(refused: ExcelLimitError | ExcelIllegalCharacterError) -> Mapping[str, object]:
-    """The problem of an xlsx the writer refused: v1's code for the refusal (`excel_limit`, a
-    column or cell past Excel's limits, or `excel_illegal_character`), with its detail."""
+def xlsx_refused(refused: ExcelLimitError) -> Mapping[str, object]:
+    """The problem of an xlsx the writer refused for a column or cell past Excel's limits:
+    v1's code for it, `excel_limit`, with its detail."""
     return {
         "status": 422,
         "code": refused.code,
@@ -198,9 +215,25 @@ def parquet_rows(parquet: bytes) -> int:
 
 
 def write_xlsx(parquet: bytes, csv_bytes: bytes, *, sink: BinaryIO) -> WrittenArtifact:
-    """Write the xlsx of the version whose stored files are `parquet` and `csv_bytes`. The
-    caller checks the rows first (`parquet_rows`, `XLSX_MAX_ROWS`)."""
-    return write_excel((enriched_table(parquet, csv_bytes),), rendering=_PLAIN, sink=sink)
+    """Write the xlsx of the version whose stored files are `parquet` and `csv_bytes`, its text
+    cells stripped of the characters a workbook cannot hold (`spreadsheet_text`). The caller
+    checks the rows first (`parquet_rows`, `XLSX_MAX_ROWS`)."""
+    rows = spreadsheet_text(enriched_table(parquet, csv_bytes))
+    return write_excel((rows,), rendering=_PLAIN, sink=sink)
+
+
+def spreadsheet_text(rows: ArrowRows) -> ArrowRows:
+    """`rows` with every character openpyxl's `ILLEGAL_CHARACTERS_RE` matches removed from each
+    text cell, so the writer has none to refuse."""
+    table = rows.table
+    for index, column in enumerate(table.schema):
+        if pa.types.is_string(column.type) or pa.types.is_large_string(column.type):
+            cleaned = pc.replace_substring_regex(
+                table.column(index), pattern=ILLEGAL_CHARACTERS_RE.pattern, replacement=""
+            )
+            assert isinstance(cleaned, pa.ChunkedArray)
+            table = table.set_column(index, column, cleaned)
+    return ArrowRows(columns=rows.columns, table=table)
 
 
 def _sources(facts: Mapping[str, object]) -> tuple[SourceProvenance, ...]:
@@ -361,6 +394,7 @@ def write_later_file(
     kind: FileKind,
     version: Version,
     *,
+    store: DatasetStore,
     job: Job,
     parquet: bytes,
     csv_bytes: bytes,
@@ -371,11 +405,16 @@ def write_later_file(
     object name, size and SHA-256. A bundle needs `inputs`.
 
     Raises:
+        FileRefused: A withdrawn version, read from `store` before the object is created, with
+            the `410` its jobs fail with (`publication.job_withdrawal_problem`).
         FileRefused: An xlsx of more than `XLSX_MAX_ROWS` rows, refused from the Parquet
             footer before any object is created, or one the writer refuses for a column or
-            cell past Excel's limits or a character a workbook cannot hold (`xlsx_refused`),
-            which stores no object.
+            cell past Excel's limits (`xlsx_refused`), which stores no object.
     """
+    with store.transaction() as tx:
+        withdrawal = v2_versions.get_withdrawal(tx, version.version_id)
+        if withdrawal is not None:
+            raise FileRefused(job_withdrawal_problem(tx, withdrawal, subject=version.version_id))
     prefix = attempt_prefix(version_id=version.version_id, job_id=job.id, attempt=job.attempt_count)
     if kind == "xlsx":
         rows = parquet_rows(parquet)
@@ -385,7 +424,7 @@ def write_later_file(
         try:
             with objects.create(name, content_type=MEDIA_TYPES["xlsx"]) as sink:
                 written = write_xlsx(parquet, csv_bytes, sink=sink)  # ty: ignore[invalid-argument-type]
-        except (ExcelLimitError, ExcelIllegalCharacterError) as refused:
+        except ExcelLimitError as refused:
             raise FileRefused(xlsx_refused(refused)) from refused
     else:
         if inputs is None:
@@ -415,8 +454,10 @@ def record_later_file(
     """Record `file` as the `kind` file of the version `job` prepares and mark the job done,
     in one transaction fenced on the job's attempt, as the module docstring describes. Return
     whether this attempt recorded it: `False` when another attempt owns the job, the job left
-    `running`, or the version row is gone. A version that already records a `kind` file keeps
-    it, and the job is done.
+    `running`, or the version row is gone, and when the version is withdrawn, which fails the
+    job with its `410`. A version that already records a `kind` file keeps it, and the job is
+    done. The transaction locks the version row before the job row, the order takedown takes
+    them in.
 
     Raises:
         ValueError: The version is kept and no `copies` were given.
@@ -426,9 +467,13 @@ def record_later_file(
     copied = False
     while True:
         with store.transaction() as tx:
+            version, withdrawal = v2_versions.lock_version(tx, version_id)
             if fence_job(tx, job_id=job.id, attempt=job.attempt_count) is None:
                 return False
-            version = v2_versions.lock_version(tx, version_id)
+            if withdrawal is not None:
+                problem = job_withdrawal_problem(tx, withdrawal, subject=version_id)
+                fail_job(tx, job_id=job.id, attempt=job.attempt_count, problem=problem)
+                return False
             if version is None:
                 return False
             if version.kept_at is None or copied:

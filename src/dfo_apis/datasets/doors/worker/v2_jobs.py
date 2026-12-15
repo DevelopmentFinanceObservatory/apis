@@ -31,8 +31,10 @@ version's stored Parquet and CSV from the bucket `keeping.file_location` names a
 file, then records it (`later_files.record_later_file`). A bundle of a version one of whose sources is on the
 licence deny-list (`export_files.restricted_sources`) fails with `403
 licence_not_redistributable` before anything is read, an xlsx of too many rows with `422
-too_many_rows`, an xlsx the writer refuses with its v1 code (`later_files.xlsx_refused`), and
-a version whose row is gone with `404 dataset_unknown`. Any other failure
+too_many_rows`, an xlsx the writer refuses with its v1 code (`later_files.xlsx_refused`), a
+version whose row is gone with `404 dataset_unknown`, and a withdrawn version with the `410` a
+build of it fails with (`publication.job_withdrawal_problem`), read when the job starts and
+again before the file is written and when it is recorded. Any other failure
 leaves the lease to lapse, and the recovery runs the file again.
 """
 
@@ -67,7 +69,12 @@ from dfo_apis.datasets.serving.builds.later_files import (
     record_later_file,
     write_later_file,
 )
-from dfo_apis.datasets.serving.builds.publication import Published, Refused, Superseded
+from dfo_apis.datasets.serving.builds.publication import (
+    Published,
+    Refused,
+    Superseded,
+    job_withdrawal_problem,
+)
 from dfo_apis.datasets.serving.heads.heads import SpecNotFound, rehydrate_stored
 from dfo_apis.datasets.serving.heads.kinds.spec_id import resolve_served_definition
 from dfo_apis.datasets.serving.operations.jobs import (
@@ -280,8 +287,16 @@ def run_file_job(
     module docstring describes."""
     kind: FileKind = "xlsx" if job.kind == "xlsx" else "bundle"
     version_id = job.file_version
-    with services.store.transaction() as tx:
-        version = v2_versions.get_version(tx, version_id) if version_id is not None else None
+    version: v2_versions.Version | None = None
+    withdrawn: Mapping[str, object] | None = None
+    if version_id is not None:
+        with services.store.transaction() as tx:
+            if (withdrawal := v2_versions.get_withdrawal(tx, version_id)) is not None:
+                withdrawn = job_withdrawal_problem(tx, withdrawal, subject=version_id)
+            version = v2_versions.get_version(tx, version_id)
+    if withdrawn is not None:
+        job_store.fail(job.id, attempt=job.attempt_count, problem=withdrawn)
+        return
     if version is None or version.dataset_id != job.dataset:
         job_store.fail(job.id, attempt=job.attempt_count, problem=FILE_VERSION_GONE)
         return
@@ -319,6 +334,7 @@ def run_file_job(
             recorded = write_later_file(
                 kind,
                 version,
+                store=services.store,
                 job=job,
                 parquet=parquet,
                 csv_bytes=csv_bytes,
