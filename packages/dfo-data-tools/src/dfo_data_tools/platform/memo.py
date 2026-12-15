@@ -11,9 +11,6 @@ from pydantic_settings import BaseSettings, SettingsConfigDict
 # appears in the question. The calling resolve records that dependency.
 membership_day: ContextVar[Callable[[], date] | None] = ContextVar("membership_day", default=None)
 
-# Absolute monotonic limit shared by the publishing task, child writes and DB workers.
-memo_deadline: ContextVar[float] = ContextVar("memo_deadline", default=float("inf"))
-
 
 class _Settings(BaseSettings):
     model_config = SettingsConfigDict(env_prefix="DFO_")

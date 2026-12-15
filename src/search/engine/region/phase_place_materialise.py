@@ -189,7 +189,6 @@ from search.engine.region.grounding import (
     membership_unverified_warning,
     memoised_labels,
 )
-from search.engine.region.index_reads import read_index
 from search.engine.region.materialise_step import (
     NoDataMaterialise,
     UnsupportedMaterialise,
@@ -805,7 +804,7 @@ async def _plan_alternates(state: ResolveState) -> _AdmissionPlan:
             dict.fromkeys(state.breakdown_rivals, state.elected_place_roles)
         )
     await ready_alternate_plans(state)
-    state.status_plan = await _plan_status(state)
+    state.status_plan = _plan_status(state)
     state.reelection_siblings = _stand_in_indices(state)
     plan = _plan_admission(state)
     _start_alternate_walks(
@@ -831,7 +830,7 @@ def _open_axes(state: ResolveState) -> OpenAxes:
     )
 
 
-async def _plan_status(state: ResolveState) -> StatusPlan:
+def _plan_status(state: ResolveState) -> StatusPlan:
     """The status rule over the elected shape's admissible alternates
     (`status_rule.plan_status`): every capped shape beside it whose roles the query's places
     bind (`state.alternate_place_roles`, which has no `state.unbindable_alternates`) and
@@ -863,7 +862,20 @@ async def _plan_status(state: ResolveState) -> StatusPlan:
     bindable = [(i, shape) for i, shape in bindable if i not in refused]
     twins = set(judge.twin_alternates(bindable))
     nominated = set(state.bind_result.also_plausible or ())
-    menu = await read_index(_status_menu, state, bindable, twins, nominated) if bindable else []
+    series = series_at_places(state)
+    menu = [
+        MenuReading(
+            index=i,
+            shape=shape,
+            has_data=i not in state.read_empty
+            and has_data_where_asked(
+                state, shape, series=series, assignment=state.alternate_place_roles[i]
+            ),
+            nominated=i in nominated,
+            registry_twin=i in twins,
+        )
+        for i, shape in bindable
+    ]
     base_unmatched = state.named_denominator is not None and state.named_denominator.ref is None
     menu = _members_admitted(
         judge,
@@ -885,28 +897,6 @@ async def _plan_status(state: ResolveState) -> StatusPlan:
         *(Alternative(index=i, basis="breakdown") for i in state.breakdown_rivals),
     )
     return dataclasses.replace(plan, rivals=(*asked, *plan.rivals), sole=False)
-
-
-def _status_menu(
-    state: ResolveState,
-    bindable: Sequence[tuple[int, ShapeDraft]],
-    twins: set[int],
-    nominated: set[int],
-) -> list[MenuReading]:
-    series = series_at_places(state)
-    return [
-        MenuReading(
-            index=i,
-            shape=shape,
-            has_data=i not in state.read_empty
-            and has_data_where_asked(
-                state, shape, series=series, assignment=state.alternate_place_roles[i]
-            ),
-            nominated=i in nominated,
-            registry_twin=i in twins,
-        )
-        for i, shape in bindable
-    ]
 
 
 def _members_admitted(

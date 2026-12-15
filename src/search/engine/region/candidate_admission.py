@@ -188,7 +188,7 @@ async def admit_alternates(state: ResolveState) -> _AlternatesAdmission:
         isinstance(state.mat_result, Materialised) and state.mat_result.has_data
     )
     await ready_alternate_plans(state)
-    state.status_plan = await _plan_status(state)
+    state.status_plan = _plan_status(state)
     plan = _plan_admission(state)
     alt_indices = plan.alt_indices
     # Record clipping by the candidate budget, so `CandidateSet.truncated` reflects it even

@@ -14,7 +14,7 @@ transactions, and so how many pool borrows, that request made.
 from __future__ import annotations
 
 import threading
-from collections.abc import Callable, Generator, Mapping, Sequence
+from collections.abc import Generator, Mapping, Sequence
 from contextlib import AbstractContextManager, contextmanager
 from typing import Protocol
 
@@ -112,9 +112,7 @@ class LiveDatasetStore:
         )
 
     @contextmanager
-    def transaction(
-        self, *, commit_guard: Callable[[], None] | None = None
-    ) -> Generator[Transaction, None, None]:
+    def transaction(self) -> Generator[Transaction, None, None]:
         """Synchronous operation. Async callers run it in a worker thread."""
         if getattr(self._local, "in_transaction", False):
             # Fail before a nested borrow self-deadlocks into an opaque pool timeout.
@@ -131,8 +129,6 @@ class LiveDatasetStore:
             with self._connections.borrow(timeout=self._borrow_timeout) as conn:
                 try:
                     yield _LiveTransaction(conn)
-                    if commit_guard is not None:
-                        commit_guard()
                 except BaseException as exc:
                     # Mark failed rollbacks as broken so the pool discards the connection.
                     try:
@@ -143,11 +139,6 @@ class LiveDatasetStore:
                         ) from rollback_exc
                     raise
                 else:
-                    try:
-                        conn.commit()
-                    except Exception as exc:
-                        if commit_guard is None:
-                            raise
-                        raise DatasetStoreConnectionError("commit outcome unknown") from exc
+                    conn.commit()
         finally:
             self._local.in_transaction = False

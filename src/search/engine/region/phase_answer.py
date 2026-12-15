@@ -132,7 +132,6 @@ from search.engine.region.grounding import (
     requested_window_from_date_request,
     restate_role_scope_warnings,
 )
-from search.engine.region.index_reads import read_index
 from search.engine.region.materialise_step import (
     family_total_absent_departure,
     lone_breakdown_absent,
@@ -578,8 +577,7 @@ async def _ground_elected_answer(state: ResolveState) -> RegionResult | None:
     try:
         if unservable := code_unit_unservable(state, mat_result.read_plan):
             raise unservable
-        _filtered = await read_index(
-            filter_answer,
+        _filtered = filter_answer(
             mat_result,
             _admission,
             date_request=state.date_request,
