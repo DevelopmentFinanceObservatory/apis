@@ -292,7 +292,8 @@ def _part(
     spec = p.get("spec") or nd.get("flagged_match") or {}
     res = spec.get("resolved") or {}
     base_id = spec.get("spec_id")
-    base = edits.public_of(_named(spec)[1]) if base_id else None
+    document = _named(spec)[1] if base_id else None
+    base = edits.public_of(document) if document is not None else None
     # A no_data part that flagged its elected reading states that reading, and its
     # refusal states why the reading serves nothing.
     flagged = status == "no_data" and bool(nd.get("flagged_match"))
@@ -352,7 +353,7 @@ def _part(
         _put(out, "open_axes", _open_axes(res))
         _put(out, "licence", _licence(p, res))
         _put(out, "preview", _preview(res))
-    alternatives, truncated = _alternatives(index, p, res, base_id, base)
+    alternatives, truncated = _alternatives(index, p, res, base_id, base, document)
     if status == "no_data":
         out["refusal"] = _no_data_refusal(nd, alternatives, base)
     elif status == "unsupported":
@@ -1246,9 +1247,11 @@ def _alternatives(
     res: Mapping[str, Any],
     base_id: str | None,
     base: dict | None,
+    base_document: Mapping[str, Any] | None,
 ) -> tuple[list[dict], bool]:
     """Every alternative of a part, each relation capped and the active option of every
-    scope axis listed first."""
+    scope axis listed first. `base_document` is the engine identity of the dataset `base_id`,
+    whose public definition is `base`."""
     by_relation: dict[str, list[dict]] = {k: [] for k in ALTERNATIVE_CAPS if k != "scope"}
     scope: dict[str, list[dict]] = {}
     for m in res.get("alternative_measures") or []:
@@ -1304,17 +1307,12 @@ def _alternatives(
         settled = _settled(choice, record.get("entries") or [])
         for option in choice.get("options") or []:
             active = option.get("option_id") == choice.get("active")
-            availability = option.get("availability") or {}
-            available = availability.get("status") != "unavailable"
             scope.setdefault(choice["axis"], []).append(
                 _compact(
                     {"relation": "scope", "axis": choice["axis"], "label": option.get("label")}
                     | {"id": option.get("option_id"), "active": active}
                     | (settled if active else {})
-                    | {"available": available, "reason": availability.get("code")}
-                    | {"params": availability.get("detail")}
-                    | {"edit": _scope_edit(option, active, available, base_id, base)}
-                    | {"years": [list(span) for span in availability.get("years") or ()]}
+                    | _scope_option(option, active, base_id, base, base_document)
                 )
             )
     for source in p.get("sources") or []:
@@ -1350,24 +1348,35 @@ def _settled(choice: Mapping[str, Any], entries: Sequence[Mapping[str, Any]]) ->
     return {"settled_by": settled_by, "concept": concept}
 
 
-def _scope_edit(
+def _scope_option(
     option: Mapping[str, Any],
     active: bool,
-    available: bool,
     base_id: str | None,
     base: dict | None,
-) -> dict[str, Any] | None:
-    """The ready edit of a scope option that is not active: the `set` and `clear` of a
-    binding the definition states (`edits.option_edit`), else, for an available option, the
-    edit that switches it on by its id (`options`), which route 5 compiles. An unavailable
-    option with no binding edit has none."""
+    document: Mapping[str, Any] | None,
+) -> dict[str, Any]:
+    """Whether a scope option serves, why not, and its ready edit when it is not active: the
+    `set` and `clear` of a binding the definition states (`edits.option_edit`), else, for an
+    option the answer calls available, the edit that switches it on by its id where route 5
+    compiles and stores it (`edits.options_edit`). An option route 5 refuses is unavailable
+    with the compile's reason, so every available option that is not active has its edit."""
+    availability = option.get("availability") or {}
+    out: dict[str, Any] = {
+        "available": availability.get("status") != "unavailable",
+        "reason": availability.get("code"),
+        "params": availability.get("detail"),
+        "years": [list(span) for span in availability.get("years") or ()],
+    }
     if active or not base_id:
-        return None
+        return out
     if edit := edits.option_edit(base_id, base, option["binding"]):
-        return edit
-    if not available:
-        return None
-    return {"base": base_id, "options": [option["option_id"]]}
+        return out | {"edit": edit}
+    if not out["available"] or document is None:
+        return out
+    checked = edits.options_edit(base_id, document, option["option_id"])
+    if isinstance(checked, str):
+        return {"available": False, "reason": checked}
+    return out | {"edit": checked}
 
 
 def _reading_alternative(relation: str, spec: Mapping[str, Any], extra: dict) -> dict:

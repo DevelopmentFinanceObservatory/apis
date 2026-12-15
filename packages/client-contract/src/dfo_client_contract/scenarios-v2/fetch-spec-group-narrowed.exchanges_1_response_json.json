@@ -85,12 +85,24 @@
     {
      "about": "where:",
      "code": "entity_unavailable",
-     "detail": "The data holds no values for 1 of the 44 Least Developed Countries."
+     "detail": "The data holds no values for 1 of the 44 Least Developed Countries.",
+     "edit": {
+      "base": "spec_0cbc2682d8858844f8b1b14a96415b09",
+      "clear": [
+       "roles.recipient"
+      ]
+     }
     },
     {
      "about": "where:",
      "code": "group_read_as_members",
-     "detail": "This shows the 44 Least Developed Countries, each on its own."
+     "detail": "This shows the 44 Least Developed Countries, each on its own.",
+     "edit": {
+      "base": "spec_0cbc2682d8858844f8b1b14a96415b09",
+      "clear": [
+       "roles.recipient"
+      ]
+     }
     }
    ],
    "index": 0,

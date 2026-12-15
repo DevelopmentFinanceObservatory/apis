@@ -1030,7 +1030,9 @@ def test_a_rule_axis_lists_every_option_with_its_id_settlement_and_ready_edit(
     """Every option of a scope rule's axis is listed past the per-axis cap, under its option
     id. The active option states what settled it and the concept of a carried entry, which
     may omit its origin, and an option that cannot serve states its reason's parameters. An
-    available option no set or clear states is switched on by its id on route 5."""
+    available option no set or clear states is switched on by its id where route 5 compiles
+    and stores it, and one route 5 refuses, here an option id no rule declares, is
+    unavailable with the compile's reason and has no edit."""
     (response,) = _scenario("answer-definite-fetch")
     wire = response.model_dump(mode="json", exclude_none=True)
     spec = wire["parts"][0]["spec"]
@@ -1074,15 +1076,43 @@ def test_a_rule_axis_lists_every_option_with_its_id_settlement_and_ready_edit(
     unavailable = listed[basis["options"][2]["option_id"]]
     assert unavailable["params"] == {"dataset": "provenance/OECDDAC2A"}
     assert "edit" not in unavailable
+    net = listed["measure_basis:net"]
+    assert net["edit"] == {"base": spec["spec_id"], "options": ["measure_basis:net"]}
+    assert "settled_by" not in net
     extra = listed["measure_basis:extra0"]
-    assert extra["edit"] == {"base": spec["spec_id"], "options": ["measure_basis:extra0"]}
-    assert "settled_by" not in extra
+    assert (extra["available"], extra["reason"]) == (False, "option_unknown")
+    assert "edit" not in extra
     (carried,) = [
         a
         for a in part["alternatives"]
         if a["relation"] == "scope" and a["axis"] == "provider" and a.get("active")
     ]
     assert (carried["settled_by"], carried["concept"]) == ("carried", "health")
+
+
+def test_every_recorded_scope_option_has_its_edit_or_its_reason() -> None:
+    """Over every recorded answer projected now: an unavailable scope alternative states its
+    reason, and an available rule option that is not active has its edit, so an option route
+    5 refuses over the release in hand is unavailable. Source rows are left out of the edit
+    check: the recorded answers carry no row identity, which a source edit comes from."""
+    edited = unavailable = 0
+    missing = []
+    for case, response in _recorded_responses():
+        for part in project(response, context=CONTEXT)["parts"]:
+            for alternative in part.get("alternatives") or []:
+                if alternative["relation"] != "scope" or alternative.get("active"):
+                    continue
+                if not alternative.get("available"):
+                    unavailable += 1
+                    if "reason" not in alternative:
+                        missing.append((case, alternative))
+                elif "id" in alternative:
+                    edited += 1
+                    if "edit" not in alternative:
+                        missing.append((case, alternative))
+    assert missing == []
+    assert edited >= 30
+    assert unavailable >= 30
 
 
 def test_an_explicit_scope_entry_states_its_origin() -> None:
@@ -1097,9 +1127,9 @@ def test_a_source_row_edits_its_own_part_and_names_a_differing_measure(posted: s
     """A later part's source edit comes from that row's minted identity
     (`PartSource.identity`), whether the row posts a request or, on a part with no words,
     carries its identity alone; a source whose measure differs names the measure in
-    `about`. The recorded part reads `ONEDAC2aBilateral`, which the cutover import holds
-    (two families publish it), so route 5 cannot edit it and its rows offer no edit; read
-    as DAC2a, the part imports and its row's identity gives the edit."""
+    `about`. The recorded part reads the composite `ONEDAC2aBilateral`, which the cutover
+    import places in the family of its anchor table, DAC2a, so its row's identity gives the
+    edit."""
     response = _scenario("choose-beside-followed-source")[0]
     wire = response.model_dump(mode="json", exclude_none=True)
     part = wire["parts"][1]
@@ -1118,16 +1148,13 @@ def test_a_source_row_edits_its_own_part_and_names_a_differing_measure(posted: s
             if a["relation"] == "scope" and a["axis"] == "source"
         }
 
-    held = sources()
-    assert "edit" not in held["provenance/OECDCreditorReportingSystem"]
-    assert "about" not in held["provenance/OECDCreditorReportingSystem"]
-    assert held["dataset/InternationalAidTransparencyInitiative"]["about"] == "disbursements"
-
-    identity["facets"] = {"provenance": {"state": "value", "ref": "provenance/OECDDAC2A"}}
-    crs["identity"] = identity | {"requested_window": {"kind": "all"}}
-    assert sources()["provenance/OECDCreditorReportingSystem"]["edit"]["set"] == {
+    rows = sources()
+    assert identity["facets"]["provenance"]["ref"] == "provenance/ONEDAC2aBilateral"
+    assert rows["provenance/OECDCreditorReportingSystem"]["edit"]["set"] == {
         "window": {"kind": "all"}
     }
+    assert "about" not in rows["provenance/OECDCreditorReportingSystem"]
+    assert rows["dataset/InternationalAidTransparencyInitiative"]["about"] == "disbursements"
 
 
 def test_what_the_sentence_leaves_out_is_a_name() -> None:

@@ -19,6 +19,7 @@ import jsonschema
 import pytest
 from fastapi.testclient import TestClient
 
+import dfo_apis.v2.answer.edits as answer_edits
 import dfo_apis.v2.definitions as definitions_module
 import search.engine.core as search_core
 from dfo_apis.search.models.spec.spec import Spec
@@ -94,9 +95,11 @@ def _provider_alternatives(part: dict[str, Any]) -> list[dict[str, Any]]:
 @pytest.fixture
 def first(monkeypatch: pytest.MonkeyPatch) -> Spec:
     provider._cover(monkeypatch, provider._ALL_YEARS)
-    monkeypatch.setattr(
-        definitions_module, "get_coverage_service", lambda: search_core.get_coverage_service()
-    )
+    # Route 4 checks the edit over the coverage route 5 compiles it with.
+    for module in (definitions_module, answer_edits):
+        monkeypatch.setattr(
+            module, "get_coverage_service", lambda: search_core.get_coverage_service()
+        )
     spec = provider._ask(_MESSAGE, time="2015-2020")
     assert provider._provider(spec).active == "provider:bilateral"
     return spec

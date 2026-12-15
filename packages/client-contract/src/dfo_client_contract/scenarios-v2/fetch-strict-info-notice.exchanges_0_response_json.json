@@ -76,12 +76,6 @@
      "active": false,
      "available": true,
      "axis": "provider",
-     "edit": {
-      "base": "spec_774d6c001a6250aa67ca676ab067895e",
-      "options": [
-       "provider:inclusive"
-      ]
-     },
      "id": "provider:inclusive",
      "label": "bilateral plus imputed multilateral, 2020 to 2024",
      "reason": "imputed_coverage",

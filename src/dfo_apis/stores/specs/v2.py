@@ -410,7 +410,7 @@ def select_family(
     `IdentityError` when the admitted variables fall in several families or in none."""
     if refs := provenance_refs(doc):
         # A composite chooses its anchor family without inheriting the table's invariants.
-        # The legacy importer cannot publish an unverified composite.
+        # One with no single anchor, an unverified composite, places nothing.
         if allow_composite and len(refs) == 1:
             anchors = [family for family in families if refs <= family.composite_sources]
             if len(anchors) == 1:
