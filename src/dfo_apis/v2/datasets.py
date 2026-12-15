@@ -33,9 +33,7 @@
   `410 version_expired` with the rebuild request before any URL is signed, and a page past the
   instance's open page reads (`runtime.PageReads`) `503 capacity_exhausted`. A file is signed
   under the name `{cv}.{extension}`, `.zip` for the bundle. A format the version cannot make
-  (`v2_versions.can_make`) answers `404 not_found` naming the formats it can: a version kept
-  from a frame v1 pinned makes its Parquet alone, so a request with no `format`, which asks
-  for the CSV, answers `404` too. An xlsx or bundle the version can make but has
+  (`v2_versions.can_make`) answers `404 not_found` naming the formats it can. An xlsx or bundle the version can make but has
   not stored is read from its newest file job, and the route writes nothing: publication and
   the `recover` task own every file job (`dispatch.recover_jobs`). A live job answers `503
   service_unavailable` with cause `file_pending` and the `Retry-After` the job gives

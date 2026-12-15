@@ -35,10 +35,9 @@ Search memo rows across versions. Only the count is logged. The daily
 withdraws the v2 version and every version derived from it, recursively, with `replaced_by` on
 the named version alone, marks stale each dataset whose latest version it withdrew, and deletes
 the versions' objects from both buckets (`dfo_apis.datasets.serving.builds.takedown`), every
-object under each version's `{cv}/` prefix and every object its row's `files` names. It ends the versions' unkept `hold` rows. For a
+object under each version's `{cv}/` prefix. It ends the versions' unkept `hold` rows. For a
 version `admin migrate-pins` kept from a frame v1 pinned, it also writes the v1 revocation of
-the old pair, in the transaction that writes the withdrawal, and deletes the pinned frame the
-version's `files` names with its `artifact_location` row. It
+the old pair, in the transaction that writes the withdrawal. It
 writes one `datasets_version_taken_down` line listing the versions it withdrew, those withdrawn
 before, the datasets it marked stale and the v1 pairs it revoked, with the count of objects
 deleted, and exits 1 when a
@@ -81,19 +80,20 @@ that.
 
 `admin migrate-pins [--dry-run]` runs by hand, once, when Presentation switches to v2 ids,
 after `admin load-id-map` and with identity version 2 on. It keeps each version record with live `pin` or `presentation_draft` references as a v2
-version, with no byte moved (`dfo_apis.maintenance.pin_migration`): in one transaction per pin
-it writes the version row over the pinned canonical frame, kept in place, a `hold` row for the
+version (`dfo_apis.maintenance.pin_migration`): it writes the canonical Parquet and the CSV of
+the pinned rows to the pinned bucket under `{cv}/kept/`, then in one transaction per pin the
+version row kept in place with a file job for its xlsx and its bundle, a `hold` row for the
 principal or component that made each pin, and an id map row of kind `pinned_cv` from the old
 `cv_` to the kept one, which `/v2` answers with a `308`. The kept `cv_` is the one a v2 build of
 the same rows mints, and the pinned rows must hash to the old `cv_`. A pin it cannot keep that
 way writes nothing and goes on one `datasets_pin_unmigrated` `WARNING` line with its outcome and
-evidence. It writes one `datasets_pins_migrated` line with the count of each outcome, and exits
-1 when a keep failed. `--dry-run` writes nothing and counts the same outcomes. A rerun writes
-nothing for a pin already migrated. A v1 release of a pin after the run ends no `hold` row,
-which is why it runs at the switch, when Presentation stops writing v1 pins. While a live v1
-reference names the old pair's canonical frame, `age-operations` does not mark the kept
-version for deletion, and while a version row with no withdrawal names the pinned object,
-`sweep` does not report its digest as unreferenced. It reads the two bucket settings, the
+evidence, and a pin whose migration raises is logged and counted as `error` while the run goes
+on. It writes one `datasets_pins_migrated` line with the count of each outcome, and exits 1
+when a keep failed or a pin raised. `--dry-run` writes nothing and counts the same outcomes. A
+rerun writes nothing for a pin already migrated. A Presentation component's v1 release of a pin
+after the run ends its `hold` row on the kept version too. While a live v1 reference names the
+old pair's canonical frame, `age-operations` does not mark the kept version for deletion. It
+reads the two bucket settings, the
 runtime database settings and Presentation's database settings.
 
 `admin backfill-cited-frames --ai-bucket BUCKET [--dry-run]` runs by hand, after `admin
@@ -124,8 +124,8 @@ left alone. It reads the worker queue from `DFO_TASKS_QUEUE`, `DFO_WORKER_URL` a
 `DFO_WORKER_INVOKER_SERVICE_ACCOUNT`, and the background queue from the optional
 `DFO_TASKS_BACKGROUND_QUEUE`. It writes one `datasets_recovered` line with the finished,
 expired and failed keeps, the dispatched, failed and undispatched jobs, and the restarted and
-inserted file jobs. It then lists each withdrawn version's `{cv}/` prefix, and each object its
-row's `files` names, in both buckets (`takedown.reconcile_withdrawn`) and deletes nothing, since its identity has no delete rights: an
+inserted file jobs. It then lists each withdrawn version's `{cv}/` prefix in both buckets
+(`takedown.reconcile_withdrawn`) and deletes nothing, since its identity has no delete rights: an
 upload or copy that was in flight when a takedown committed lands there after the takedown
 deleted the prefix. Each object it finds goes on one `datasets_withdrawn_objects_found` `ERROR`
 line with its version, and a rerun of `admin takedown` for that version deletes it, with or
