@@ -185,6 +185,36 @@ def test_growth_with_no_from_starts_at_the_period_the_build_chose():
 
 
 @pytest.mark.parametrize(
+    "period",
+    [{"from": 2015, "to": 2022}, {"from": {"latest": -7}, "to": "latest"}],
+    ids=["years", "relative"],
+)
+def test_rank_of_a_growth_ranks_each_members_whole_span(period):
+    frames = {
+        _A.version_id: _frame(
+            [
+                ("country/KEN", "2015", 4.0),
+                ("country/KEN", "2022", 10.0),
+                ("country/UGA", "2015", 40.0),
+                ("country/UGA", "2022", 30.0),
+                ("country/TZA", "2015", 1.0),
+                ("country/TZA", "2022", 20.0),
+            ]
+        ),
+        _B.version_id: _frame([]),
+    }
+    grown = {"as": "g", "op": "growth", "input": "a", "operation": "difference", "period": period}
+    ranked = {**_rank("latest", 2), "input": "g"}
+
+    rows = _computed([grown, ranked], frames)
+
+    assert _cells(rows, "recipient", "time_period", "value") == [
+        ("country/KEN", "2015/2022", 6.0),
+        ("country/TZA", "2015/2022", 19.0),
+    ]
+
+
+@pytest.mark.parametrize(
     ("match", "expected"),
     [
         ("keyed", [("country/KEN", 10 / 3), ("country/UGA", 30 / 5)]),

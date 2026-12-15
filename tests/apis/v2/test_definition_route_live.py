@@ -712,7 +712,16 @@ def _levelled(level: str) -> dict:
             "derived_input_unusable",
             "/2/input",
         ),
-        ([_growth("f"), _rank("grown")], "derived_input_unusable", "/1/input"),
+        (
+            [_growth("f"), {**_rank("grown"), "period": 2016}],
+            "derived_input_unusable",
+            "/1/period",
+        ),
+        (
+            [_growth("f"), {**_rank("grown"), "period": {"last": 2}}],
+            "derived_input_unusable",
+            "/1/period",
+        ),
         ([_growth("grown_input", name="again")], "derived_input_unusable", "/0/input"),
         (
             [
@@ -760,7 +769,8 @@ def _levelled(level: str) -> dict:
     ids=[
         "growth-of-growth",
         "growth-of-a-filtered-span",
-        "latest-over-a-span",
+        "rank-of-a-span-at-a-year",
+        "rank-of-a-span-over-the-last-periods",
         "growth-of-a-derived-span",
         "level-over-a-step",
         "share-by-a-missing-column",

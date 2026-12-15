@@ -138,6 +138,22 @@ def test_a_derived_build_builds_its_input_first_and_publishes_with_its_inputs(ri
     assert again.json()["id"] == facts["id"]
 
 
+def test_a_rank_of_a_growth_ranks_each_members_whole_span(rig):
+    base = _base(rig)
+    grown = {"as": "grown", "op": "growth", "input": "aid"}
+    derived = _derived(rig, {"inputs": {"aid": base}, "steps": [grown, _rank("grown")]})
+
+    created = _build(rig, derived)
+
+    assert created.status_code == 201, created.text
+    facts = created.json()
+    assert not schema_errors("VersionFacts", facts), schema_errors("VersionFacts", facts)
+    # The base holds 1,000 in 2015 and 2,000 in 2016, and the growth starts at 2015.
+    assert facts["coverage"]["rows"] == 1
+    assert [(row["period"], row["value"]) for row in facts["preview"]] == [("2015/2016", 1000.0)]
+    assert facts["resolved_periods"]["period"] == "2016"
+
+
 def test_a_rebuild_of_a_derived_version_rebuilds_its_expired_recorded_input(rig):
     base = _base(rig)
     derived = _derived(rig, {"inputs": {"aid": base}, "steps": [_rank("aid")]})
