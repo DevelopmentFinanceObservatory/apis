@@ -504,10 +504,14 @@ def _load_ops(tx: Transaction, old_id: str, target: MappedId) -> tuple[str, bool
 
     Raises:
         _Refused: `source_missing` when the registry does not record the target at identity
-            version 2, and `conflicting` when the map has `old_id` elsewhere.
+            version 2, and `conflicting` when a read of the target refuses it as quarantined
+            (`reader.read_stored_definitions`) or the map has `old_id` elsewhere.
     """
     if registered_identity_version(tx, target.new_id) != "2":
         raise _Refused("source_missing")
+    quarantined, _ = read_stored_definitions(tx, [target.new_id])
+    if quarantined:
+        raise _Refused("conflicting")
     mapping = IdMapping(old_id=old_id, new_id=target.new_id, kind="ops", support=target.support)
     return _write_mapping(tx, mapping), False
 
