@@ -634,6 +634,20 @@ class DatasetsBuildSettings(Frame1DecodeSettings):
     # Maximum live pending/running rows. `create_or_get` refuses a new operation at the limit.
     operation_backlog_max: int = Field(default=20, ge=1)
 
+    # Whether background builds have a queue of their own, read from the task client's
+    # `DFO_TASKS_BACKGROUND_QUEUE`. A foreground join moves a raised background build to a new
+    # submission only when they do (`operations.jobs.LiveJobStore.create_or_join`).
+    tasks_background_queue: str | None = Field(
+        default=None, min_length=1, validation_alias="DFO_TASKS_BACKGROUND_QUEUE"
+    )
+
+    # Re-dispatch a v2 job dispatched and left unclaimed only once its Cloud Tasks queue
+    # reports the task gone (`operations.dispatch.recover_jobs`). It needs
+    # `cloudtasks.tasks.get` on both queues for the identity that runs the `recover` task. Off,
+    # a read, a join or the `recover` task re-dispatches such a job on a new submission once it
+    # has waited `operations.jobs.QUEUED_REDISPATCH_AFTER`.
+    job_queue_lookup: bool = False
+
     # The application's deadline for one submission of an operation, counted from its dispatch,
     # or its submission when no dispatch is recorded. A `pending` row, or a `running` row whose
     # lease has ended, that is still unfinished after it fails retryable at the next poll, a
