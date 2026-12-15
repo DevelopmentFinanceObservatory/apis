@@ -288,6 +288,13 @@ class RetryQueueSettings(BaseSettings):
             raise DatasetsConfigError(str(exc)) from exc
 
 
+def _live_build_services(
+    *, store: DatasetStore, artifact_store: LiveArtifactStore
+) -> BuildServices:
+    """The dataset store and the working bucket a v2 build writes to."""
+    return BuildServices(store=store, objects=artifact_store.named_objects(Tier.working))
+
+
 def _bearer_token(request: Request) -> str | None:
     header = request.headers.get("authorization", "")
     if not header.startswith("Bearer "):
@@ -387,6 +394,7 @@ def build_worker_app(
     _operation_store: OperationStore | None = operation_store
     _job_store: JobStore | None = job_store
     _build_services: BuildServices | None = build_services
+    _make_build_services: Callable[[], BuildServices] | None = None
     _deps: DefinitionDeps | None = deps
     _deps_for_index: partial[DefinitionDeps] | None = None
     _oidc_verifier: OidcVerifier = (
@@ -401,6 +409,7 @@ def build_worker_app(
     @asynccontextmanager
     async def lifespan(_app: FastAPI):
         nonlocal _operation_store, _job_store, _deps, _deps_for_index, _worker_url, _build_services
+        nonlocal _make_build_services
         nonlocal _worker_invoker_service_account, _retry_client
         async with AsyncExitStack() as stack:
             pool_opened_here = False
@@ -519,8 +528,10 @@ def build_worker_app(
                     with bound_served_release(_release):
                         get_index()
                     if _build_services is None:
-                        _build_services = BuildServices(
-                            store=store, objects=artifact_store.named_objects(Tier.working)
+                        # The working bucket's handle is made at a job's first run, so
+                        # startup does not touch the artefact store.
+                        _make_build_services = partial(
+                            _live_build_services, store=store, artifact_store=artifact_store
                         )
                     _deps_for_index = live_deps_factory(
                         store=store,
@@ -690,6 +701,11 @@ def build_worker_app(
         finds the job terminal or moved to a later submission answers 200, so the task stops.
         One inside another attempt's lease answers 409. An entry point that raises answers
         500 and leaves its lease to lapse."""
+        nonlocal _build_services
+        if _build_services is None and _make_build_services is not None:
+            with _lock:
+                if _build_services is None:
+                    _build_services = _make_build_services()
         if _job_store is None or _build_services is None:
             return JSONResponse({"detail": "no job store or build services"}, status_code=503)
         job = _job_store.claim(job_id, submission_count=submission_count)
