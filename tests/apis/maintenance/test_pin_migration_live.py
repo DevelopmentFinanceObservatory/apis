@@ -44,7 +44,7 @@ from dfo_apis.stores.dataset_records.snapshot import (
     LiveSnapshotReader,
     manifest_facts_from_document,
 )
-from dfo_data_tools.assembler.core.ports import FrameRef
+from dfo_data_tools.assembler.core.ports import FrameRef, FrameUnavailable
 from dfo_data_tools.materialise.output.formats import CANONICAL_FRAME_MEDIA_TYPE
 from tests.apis.datasets.serving.builds._support import (
     DirectoryCopies,
@@ -628,11 +628,8 @@ def test_a_pin_that_raises_is_counted_as_an_error_and_the_run_goes_on(
         assert v2.get_version(tx, kept) is not None
 
 
-def test_an_unpin_through_the_old_id_ends_the_hold_on_the_kept_version(store, tmp_path: Path):
-    rig = _rig(store, tmp_path)
-    old, kept = _pin(store, rig, target=_other_dataset(rig))
-    _migrate(store, rig)
-    frames = LiveFrameStore(
+def _frames(store: LiveDatasetStore, rig: _Rig) -> LiveFrameStore:
+    return LiveFrameStore(
         snapshots=LiveSnapshotReader(store=store, facts_stamp=NO_FACTS),
         artifacts=None,  # ty: ignore[invalid-argument-type]
         graph=None,
@@ -645,7 +642,13 @@ def test_an_unpin_through_the_old_id_ends_the_hold_on_the_kept_version(store, tm
         ),
     )
 
-    frames.release_pin(
+
+def test_an_unpin_through_the_old_id_ends_the_hold_on_the_kept_version(store, tmp_path: Path):
+    rig = _rig(store, tmp_path)
+    old, kept = _pin(store, rig, target=_other_dataset(rig))
+    _migrate(store, rig)
+
+    _frames(store, rig).release_pin(
         frame_ref=FrameRef(spec_id=_OLD, content_version=old), component_id=_COMPONENT
     )
 
@@ -657,6 +660,30 @@ def test_an_unpin_through_the_old_id_ends_the_hold_on_the_kept_version(store, tm
         "WHERE content_version = %s AND removed_at IS NULL",
         old,
     ) == [("pin",)]
+
+
+def test_an_unpin_through_a_revoked_old_id_still_ends_the_hold_on_the_kept_version(
+    store, tmp_path: Path
+):
+    rig = _rig(store, tmp_path)
+    old, kept = _pin(store, rig, target=_other_dataset(rig))
+    _migrate(store, rig)
+    _sql(
+        "INSERT INTO datasets.version_revocation (subject_id, content_version, reason, "
+        "revoked_at) VALUES (%s, %s, 'licence', now())",
+        _OLD,
+        old,
+    )
+
+    with pytest.raises(FrameUnavailable) as refused:
+        _frames(store, rig).release_pin(
+            frame_ref=FrameRef(spec_id=_OLD, content_version=old), component_id=_COMPONENT
+        )
+
+    with store.transaction() as tx:
+        holds = v2.live_holds(tx, kept)
+    assert refused.value.reason == "revoked"
+    assert [(h.holder_kind, h.holder_id) for h in holds] == [("pin", _PRINCIPAL)]
 
 
 def test_the_reference_gate_judges_a_pair_both_stores_record_by_its_v1_record(
