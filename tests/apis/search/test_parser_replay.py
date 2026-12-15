@@ -235,6 +235,7 @@ def _deps() -> SimpleNamespace:
         response_cache=object(),
         part_memo=object(),
         generation=SimpleNamespace(refresh_if_stale=refresh_if_stale),
+        definition_rows=None,
     )
 
 

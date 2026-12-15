@@ -21,15 +21,29 @@ import logging
 import re
 from collections.abc import AsyncGenerator, Iterable, Mapping
 from contextlib import aclosing
-from typing import Protocol
+from typing import TYPE_CHECKING, Protocol
+
+from pydantic_settings import BaseSettings, SettingsConfigDict
 
 from dfo_apis.search.runtime.errors import EngineInfraError
-from dfo_apis.stores.database.definition_rows import DefinitionRow
 from search.engine.events import Event, SentenceEvent
+
+if TYPE_CHECKING:
+    from dfo_apis.stores.database.definition_rows import DefinitionRow
 
 logger = logging.getLogger(__name__)
 
 _SPEC_ID = re.compile(r"spec_[0-9a-f]{32}")
+
+
+class _Settings(BaseSettings):
+    model_config = SettingsConfigDict(env_prefix="DFO_")
+    v2_definition_rows: bool = False
+
+
+def definition_rows_enabled() -> bool:
+    """Whether `DFO_V2_DEFINITION_ROWS` is on, read on each call."""
+    return _Settings().v2_definition_rows
 
 
 class DefinitionWriter(Protocol):
@@ -43,6 +57,9 @@ class DefinitionRowsUnavailable(EngineInfraError):
 def named_definitions(value: object) -> tuple[set[str], dict[str, DefinitionRow]]:
     """The `spec_` ids `value` names, and the definition of each that a `{spec_id, identity}`
     pair in `value` contains."""
+    # Imported here so that Search loads the Datasets store only while the setting is on.
+    from dfo_apis.stores.database.definition_rows import DefinitionRow
+
     named: set[str] = set()
     definitions: dict[str, DefinitionRow] = {}
 

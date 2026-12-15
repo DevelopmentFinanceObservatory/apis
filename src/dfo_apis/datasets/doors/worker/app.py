@@ -300,6 +300,26 @@ class RetryQueueSettings(BaseSettings):
             raise DatasetsConfigError(str(exc)) from exc
 
 
+def _live_build_services(
+    *,
+    store: DatasetStore,
+    artifact_store: LiveArtifactStore,
+    settings: DatasetsBuildSettings,
+    retry_client: LiveTaskClient | None,
+) -> BuildServices:
+    """The dataset store, the buckets a v2 build reads and writes, and the file job dispatch."""
+    return BuildServices(
+        store=store,
+        objects=artifact_store.named_objects(Tier.working),
+        reads={
+            Tier.working: artifact_store.named_objects(Tier.working),
+            Tier.pinned: artifact_store.named_objects(Tier.pinned),
+        },
+        copies=artifact_store.named_copies(source=Tier.working, target=Tier.pinned),
+        dispatch=_file_job_dispatch(LiveJobStore(store=store, settings=settings), retry_client),
+    )
+
+
 def _bearer_token(request: Request) -> str | None:
     header = request.headers.get("authorization", "")
     if not header.startswith("Bearer "):
@@ -401,6 +421,7 @@ def build_worker_app(
     _operation_store: OperationStore | None = operation_store
     _job_store: JobStore | None = job_store
     _build_services: BuildServices | None = build_services
+    _make_build_services: Callable[[], BuildServices] | None = None
     _deps: DefinitionDeps | None = deps
     _deps_for_index: partial[DefinitionDeps] | None = None
     _oidc_verifier: OidcVerifier = (
@@ -415,6 +436,7 @@ def build_worker_app(
     @asynccontextmanager
     async def lifespan(_app: FastAPI):
         nonlocal _operation_store, _job_store, _deps, _deps_for_index, _worker_url, _build_services
+        nonlocal _make_build_services
         nonlocal _worker_invoker_service_account, _retry_client
         async with AsyncExitStack() as stack:
             pool_opened_here = False
@@ -533,19 +555,14 @@ def build_worker_app(
                     with bound_served_release(_release):
                         get_index()
                     if _build_services is None:
-                        _build_services = BuildServices(
+                        # The working bucket's handle is made at a job's first run, so
+                        # startup does not touch the artefact store.
+                        _make_build_services = partial(
+                            _live_build_services,
                             store=store,
-                            objects=artifact_store.named_objects(Tier.working),
-                            reads={
-                                Tier.working: artifact_store.named_objects(Tier.working),
-                                Tier.pinned: artifact_store.named_objects(Tier.pinned),
-                            },
-                            copies=artifact_store.named_copies(
-                                source=Tier.working, target=Tier.pinned
-                            ),
-                            dispatch=_file_job_dispatch(
-                                LiveJobStore(store=store, settings=_settings), live_retry_client
-                            ),
+                            artifact_store=artifact_store,
+                            settings=_settings,
+                            retry_client=live_retry_client,
                         )
                     _deps_for_index = live_deps_factory(
                         store=store,
@@ -715,6 +732,11 @@ def build_worker_app(
         finds the job terminal or moved to a later submission answers 200, so the task stops.
         One inside another attempt's lease answers 409. An entry point that raises answers
         500 and leaves its lease to lapse."""
+        nonlocal _build_services
+        if _build_services is None and _make_build_services is not None:
+            with _lock:
+                if _build_services is None:
+                    _build_services = _make_build_services()
         if _job_store is None or _build_services is None:
             return JSONResponse({"detail": "no job store or build services"}, status_code=503)
         job = _job_store.claim(job_id, submission_count=submission_count)
