@@ -11,6 +11,7 @@ from pathlib import Path
 
 import pytest
 
+from dfo_apis.datasets.identities.import_v1 import import_digest
 from dfo_apis.maintenance import upkeep
 from dfo_apis.maintenance.cli import main
 from dfo_apis.search.models.terms.vocab import SCHEMA_VERSION
@@ -261,19 +262,58 @@ def test_an_old_id_is_mapped_or_held_never_both(
             )
         else:
             # The mapped old id of the rehearsal is already held.
-            assert v2.insert_held_id(tx, source_id, "merge_unverified")
+            v2.put_held_id(tx, source_id, v2.HeldId("merge_unverified", "0" * 64))
     rehearsal = upkeep.read_rehearsal(*_rehearsal(tmp_path, source=source_id, target=dataset_id))
 
     outcome = upkeep.load_id_map(store, rehearsal)
 
-    assert outcome.conflicting == 1
     if already == "mapped":
-        assert (outcome.loaded, outcome.held_loaded) == (1, 0)
+        assert (outcome.conflicting, outcome.loaded, outcome.held_loaded) == (1, 1, 0)
         assert _sql("SELECT old_id FROM datasets.held_id") == []
     else:
-        assert (outcome.loaded, outcome.held_loaded) == (0, 1)
-        assert _mappings() == []
-        assert _registered(dataset_id) == []
+        # The mapping the load imports replaces the held record.
+        assert (outcome.conflicting, outcome.loaded, outcome.held_loaded) == (0, 1, 1)
+        assert _mappings() == [(source_id, dataset_id, "spec_v1", "bytes_equal")]
+        assert _sql("SELECT old_id FROM datasets.held_id") == [(_HELD,)]
+
+
+@_live
+@pytest.mark.parametrize(
+    ("recorded", "outcome"),
+    [
+        pytest.param("taxonomy-a", "held_loaded", id="held-under-another-taxonomy"),
+        pytest.param("same-taxonomy", "conflicting", id="held-for-another-reason"),
+    ],
+)
+def test_a_held_record_made_under_another_taxonomy_is_replaced(
+    store,
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    request: pytest.FixtureRequest,
+    recorded: str,
+    outcome: str,
+):
+    """`_HELD` recorded as `merge_unverified` under taxonomy A, then held as `no_family` by a
+    load under taxonomy B: the load replaces the record with B's reason and digest. A record
+    made under B's own taxonomy for another reason is refused as conflicting."""
+    rig = _rig(store, tmp_path)
+    _enable_v2_identity(monkeypatch, request)
+    source_id, dataset_id, _ = _imported(rig)
+    rehearsal = upkeep.read_rehearsal(*_rehearsal(tmp_path, source=source_id, target=dataset_id))
+    digest_b = import_digest(rehearsal.taxonomy, rehearsal.aliases)
+    digest_a = "0" * 64 if recorded == "taxonomy-a" else digest_b
+    with store.transaction() as tx:
+        v2.put_held_id(tx, _HELD, v2.HeldId("merge_unverified", digest_a))
+
+    loaded = upkeep.load_id_map(store, rehearsal)
+
+    assert getattr(loaded, outcome) == 1
+    expected = (
+        ("no_family", digest_b) if outcome == "held_loaded" else ("merge_unverified", digest_a)
+    )
+    assert _sql(
+        "SELECT reason, taxonomy_digest FROM datasets.held_id WHERE old_id = %s", _HELD
+    ) == [expected]
 
 
 @_live

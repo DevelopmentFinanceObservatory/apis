@@ -3,10 +3,11 @@
 
 An option id is one declared option of a scope rule (`dfo_apis.search.scope.vocabulary`),
 such as `provider:inclusive`, `measure_basis:gross` or `sector:120+130`.
-`options_definition` compiles the base's scope with those options switched on
-(`search.engine.entry.dataset_resubmit.stored_scope`): every axis the options do not name
-keeps the option the base has, and the identity the scope compiles to is the edited
-dataset. It reads the code index and coverage of the bound release and calls no model.
+`options_definition` compiles the base's stored scope with those options switched on
+(`search.engine.entry.dataset_resubmit.StoredScope.compile`): every axis the options do not
+name keeps the option the base holds unless that option conflicts with a switched one, and
+then moves as a default does, and the identity the scope compiles to is the edited dataset.
+It reads the code index and coverage of the bound release and calls no model.
 
 The result is an identity version 2 public definition at either identity version of the
 base: a spec1 base compiles as spec1 and its result is imported under the cutover taxonomy
@@ -20,16 +21,18 @@ import re
 from collections.abc import Sequence
 from typing import Any
 
+from dfo_spec_kit.identity import IdentityError
+
 from dfo_apis.search.models.spec.scope import ChoiceOrigin, Entry, PartScope
 from dfo_apis.search.models.terms.identity import BaseIdentity
 from dfo_apis.search.models.terms.vocab import SCOPE_OPTION_ID_PATTERN
+from dfo_apis.search.scope.edits import ScopeTableError
 from dfo_apis.search.scope.vocabulary import option_axis
 from dfo_apis.stores.specs.runtime import enabled_rules
 from dfo_apis.stores.specs.v2 import IdentityRules
 from dfo_apis.v2.edits import public_base
 from dfo_apis.v2.problems import ProblemError
-from dfo_data_tools.indexes.series_coverage.shared import CoverageSnapshot
-from search.engine.entry.dataset_resubmit import stored_scope
+from search.engine.entry.dataset_resubmit import StoredScope
 
 MAX_OPTIONS = 6
 """Options one edit names: at most one per scope axis."""
@@ -60,27 +63,25 @@ def checked_options(options: object) -> list[str]:
 
 
 def options_definition(
-    base: BaseIdentity,
+    stored: StoredScope,
     options: Sequence[str],
     *,
     base_id: str,
-    coverage: CoverageSnapshot,
     rules: IdentityRules | None = None,
 ) -> dict[str, Any]:
-    """The identity version 2 public definition of `base`, the stored dataset `base_id`, with
-    the scope `options` applied, over the release's `coverage`, imported under `rules`, the
-    enabled identity rules when `None` (`public_v2`). An empty `options` gives the base
-    itself in that form. Call it with the release bound.
+    """The identity version 2 public definition of the stored dataset `base_id`, whose scope
+    `stored` is built over (`dataset_resubmit.read_stored_scope`), with the scope `options`
+    applied, imported under `rules`, the enabled identity rules when `None` (`public_v2`).
+    An empty `options` gives the base itself in that form. Call it with the release bound.
 
     Raises:
         ProblemError: `422 requested_option_unavailable` at `/options/<i>` for an option on
             an axis the base has no choice on, one the axis does not offer, or one that
             cannot serve, its `cause` the option's reason on the release, such as
-            `provider_not_offered` or `option_not_covered`. `422
-            conflicting_requested_options` for two options that conflict, its `cause` the
-            conflict.
-            `422` with the importer's reason as the code for a spec1 result the cutover
-            import refuses.
+            `provider_not_offered` or `option_not_covered`, and at `/options` with the cause
+            `option_not_applicable` for options whose bindings the base's identity cannot
+            take together. `422 conflicting_requested_options` for two options that
+            conflict, its `cause` the conflict. As `public_v2` raises for the result.
     """
     entries = [
         Entry(
@@ -91,7 +92,15 @@ def options_definition(
         )
         for option in options
     ]
-    scope = stored_scope(base, coverage=coverage, entries=entries)
+    try:
+        scope = stored.compile(entries)
+    except ScopeTableError as exc:
+        raise ProblemError(
+            "requested_option_unavailable",
+            detail=f"The options cannot apply to {base_id}: {exc}.",
+            pointer="/options",
+            cause="option_not_applicable",
+        ) from None
     if not isinstance(scope, PartScope):
         raise ProblemError(
             scope.code,
@@ -109,7 +118,11 @@ def public_v2(compiled: BaseIdentity, *, rules: IdentityRules | None = None) -> 
 
     Raises:
         ProblemError: `422` with the importer's reason as the code for a spec1 identity the
-            import refuses.
+            import refuses, and `422 placement_error` for an identity the identity rules do
+            not read.
     """
     document = compiled.model_dump(mode="json", exclude_none=True)
-    return public_base(document, rules=enabled_rules() if rules is None else rules)
+    try:
+        return public_base(document, rules=enabled_rules() if rules is None else rules)
+    except IdentityError as exc:
+        raise ProblemError("placement_error", detail=str(exc)) from None

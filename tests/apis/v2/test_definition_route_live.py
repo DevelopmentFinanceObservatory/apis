@@ -13,7 +13,7 @@ import pytest
 from dfo_spec_kit.identity import mint_spec_id, spec_id_from_value
 from fastapi.testclient import TestClient
 
-from dfo_apis.datasets.identities.import_v1 import Reference, import_base
+from dfo_apis.datasets.identities.import_v1 import Reference, import_base, import_digest
 from dfo_apis.stores.database import v2_versions as v2
 from dfo_apis.stores.database.definition_rows import confirm_definitions
 from dfo_apis.stores.database.pool import ConnectionPool
@@ -28,7 +28,7 @@ from dfo_apis.stores.specs.identity import recompute_identity
 from dfo_apis.stores.specs.registry import LiveSpecRegistry
 from dfo_apis.stores.specs.v2 import canonicalize
 from dfo_apis.v2 import builds
-from dfo_apis.v2.contract import code_rules, input_bounds, minute_rates
+from dfo_apis.v2.contract import code_rules, document, input_bounds, minute_rates
 from dfo_apis.v2.limits.admission import Admission
 from dfo_apis.v2.mount import RouteGroup, build_v2_app
 from dfo_data_tools.indexes.code_index.model.shared import get_index
@@ -287,17 +287,52 @@ def test_an_import_the_importer_holds_answers_its_reason(client: TestClient, def
     ]
 
 
+def _current_digest() -> str:
+    rules = identity_runtime.enabled_rules()
+    return import_digest(rules.baseline, rules.aliases)
+
+
 def test_an_import_of_a_held_version_1_id_answers_its_recorded_reason(
     client: TestClient, store: LiveDatasetStore
 ):
     with store.transaction() as tx:
-        assert v2.insert_held_id(tx, spec_id_from_value(_V1_FLOW), "merge_unverified")
+        v2.put_held_id(
+            tx, spec_id_from_value(_V1_FLOW), v2.HeldId("merge_unverified", _current_digest())
+        )
 
     _problem(client.post("/v2/datasets", json={"import": _V1_FLOW}), 422, "merge_unverified")
 
     assert _sql("SELECT count(*) FROM datasets.spec_registry WHERE identity_version = '2'") == [
         (0,)
     ]
+
+
+@pytest.mark.parametrize(
+    ("definition", "code"),
+    [
+        pytest.param(_V1_FLOW, None, id="imports"),
+        pytest.param(_v1_vector("shape-stat-var-pin-empty-slots"), "pinned_variable", id="held"),
+    ],
+)
+def test_an_import_of_a_version_1_id_held_under_another_taxonomy_imports_again(
+    client: TestClient, store: LiveDatasetStore, definition, code
+):
+    """An old id held as `merge_unverified` under taxonomy A, imported under this process's
+    taxonomy B: the import runs again. One that imports stores and drops the record; one the
+    importer holds answers its reason under B, which replaces the record."""
+    old_id = spec_id_from_value(definition)
+    with store.transaction() as tx:
+        v2.put_held_id(tx, old_id, v2.HeldId("merge_unverified", "0" * 64))
+
+    response = client.post("/v2/datasets", json={"import": definition})
+
+    held = _sql("SELECT reason, taxonomy_digest FROM datasets.held_id WHERE old_id = %s", old_id)
+    if code is None:
+        assert response.status_code == 201, response.text
+        assert held == []
+    else:
+        _problem(response, 422, code)
+        assert held == [(code, _current_digest())]
 
 
 def test_an_import_of_a_mapped_version_1_id_answers_the_dataset_it_maps_to(
@@ -568,7 +603,7 @@ def test_a_restored_derive_is_held_to_the_same_depth(client: TestClient):
     ("value", "status", "code", "pointer"),
     [
         ("spec_" + "e" * 32, 404, "dataset_unknown", "/derive/inputs/a"),
-        ("ops_" + "e" * 32, 404, "not_found", "/derive/inputs/a"),
+        ("ops_" + "e" * 32, 404, "dataset_unknown", "/derive/inputs/a"),
         (
             {"dataset": "BASE", "version": "cv_" + "e" * 32},
             404,
@@ -952,17 +987,18 @@ def test_a_set_or_clear_of_a_version_1_base_edits_its_import(
 
 
 @pytest.mark.parametrize(
-    ("base", "status", "code"),
+    ("base", "status", "code", "route_6_code"),
     [
-        ("spec_" + "c" * 32, 404, "dataset_unknown"),
-        ("ops_" + "c" * 32, 404, "not_found"),
-        ("stored-then-quarantined", 409, "identity_quarantined"),
-        ("cv_" + "c" * 32, 400, "request_invalid"),
+        ("spec_" + "c" * 32, 404, "dataset_unknown", "dataset_unknown"),
+        # Route 5 lists no `not_found`, so an unmapped old id is an unknown dataset there.
+        ("ops_" + "c" * 32, 404, "dataset_unknown", "not_found"),
+        ("stored-then-quarantined", 409, "identity_quarantined", "identity_quarantined"),
+        ("cv_" + "c" * 32, 400, "request_invalid", None),
     ],
     ids=["unknown", "unmapped-ops", "quarantined", "not-a-dataset-id"],
 )
 def test_a_base_route_6_refuses_is_refused_as_route_6_refuses_it(
-    client: TestClient, base: str, status: int, code: str
+    client: TestClient, base: str, status: int, code: str, route_6_code: str | None
 ):
     if base == "stored-then-quarantined":
         base = _stored(client, _V2_DEFINITION)
@@ -977,8 +1013,9 @@ def test_a_base_route_6_refuses_is_refused_as_route_6_refuses_it(
     response = client.post("/v2/datasets", json={"base": base, "set": {"window": {"kind": "all"}}})
 
     _problem(response, status, code)
-    if status != 400:
-        assert client.get(f"/v2/datasets/{base}").json()["code"] == code
+    assert code in document()["paths"]["/v2/datasets"]["post"]["x-problem-codes"]
+    if route_6_code is not None:
+        assert client.get(f"/v2/datasets/{base}").json()["code"] == route_6_code
 
 
 @pytest.mark.parametrize(

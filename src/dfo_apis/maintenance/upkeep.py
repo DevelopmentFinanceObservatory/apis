@@ -16,7 +16,7 @@ from pydantic_settings import BaseSettings, SettingsConfigDict
 from dfo_apis.datasets.admission.allowance import LiveAllowanceLedger
 from dfo_apis.datasets.admission.retention_admission import sweep_copy_claims
 from dfo_apis.datasets.identities.id_map import MappedId, Reduction, reduce_outcomes
-from dfo_apis.datasets.identities.import_v1 import Held, Reference, import_base
+from dfo_apis.datasets.identities.import_v1 import Held, Reference, import_base, import_digest
 from dfo_apis.datasets.runtime.config import (
     DEFAULT_OPERATION_DEADLINE_SECONDS,
     DatasetsConfigError,
@@ -69,12 +69,13 @@ from dfo_apis.stores.database.answer_memo import delete_expired_memos, purge
 from dfo_apis.stores.database.provider import close_shared_pool, shared_pool
 from dfo_apis.stores.database.store import DatasetStore, LiveDatasetStore, Transaction
 from dfo_apis.stores.database.v2_versions import (
-    HeldReason,
+    HeldId,
     IdMapping,
-    get_held_reason,
+    delete_held_id,
+    get_held_id,
     get_id_mapping,
-    insert_held_id,
     insert_id_mapping,
+    put_held_id,
     registered_identity_version,
 )
 from dfo_apis.stores.dataset_records.snapshot import WORKING_TIER_RETENTION
@@ -576,11 +577,12 @@ class IdMapLoad(NamedTuple):
 
     `loaded` mappings it wrote, `already_present` mappings the map had as given and
     `targets_registered` target definitions it registered. `held_loaded` held records it wrote
-    to `datasets.held_id`, and `held_already_present` ones that table had with the same reason.
+    to `datasets.held_id`, new or in place of one made under another taxonomy, and
+    `held_already_present` ones that table had with the same reason and taxonomy.
     `conflicting` mappings and held records it refused: the map has another target or support,
     the old id's definition does not import to the target, the registry has other bytes under
-    the target or quarantined it, the old id is held where it would map or mapped where it
-    would be held, or it is held for another reason. `source_missing` `spec_` ids the registry
+    the target or quarantined it, the old id is mapped where it would be held, or it is held
+    for another reason under the same taxonomy. `source_missing` `spec_` ids the registry
     has no version 1 definition for, and `ops_` ids whose target the registry does not record
     at identity version 2. `skipped_ambiguous` old ids the reduction dropped for naming more
     than one target."""
@@ -699,28 +701,37 @@ def _load_ops(tx: Transaction, old_id: str, target: MappedId) -> tuple[str, bool
 
 
 def _write_mapping(tx: Transaction, mapping: IdMapping) -> str:
-    if get_held_reason(tx, mapping.old_id) is not None:
-        raise _Refused("conflicting")
+    """Write `mapping` inside `tx`, in place of any record of its old id as held, and return
+    the outcome.
+
+    Raises:
+        _Refused: `conflicting` when the id map has the old id elsewhere.
+    """
     if insert_id_mapping(tx, mapping):
+        delete_held_id(tx, mapping.old_id)
         return "loaded"
     if get_id_mapping(tx, mapping.old_id) == mapping:
         return "already_present"
     raise _Refused("conflicting")
 
 
-def _load_held(tx: Transaction, old_id: str, reason: HeldReason) -> str:
-    """Record inside `tx` that the importer held `old_id` for `reason`, and return the outcome.
+def _load_held(tx: Transaction, old_id: str, held: HeldId) -> str:
+    """Record inside `tx` that the importer held `old_id` as `held`, in place of a record made
+    under another taxonomy, and return the outcome.
 
     Raises:
-        _Refused: `conflicting` when the id map has `old_id` or it is held for another reason.
+        _Refused: `conflicting` when the id map has `old_id`, or it is held for another reason
+            under the same taxonomy.
     """
     if get_id_mapping(tx, old_id) is not None:
         raise _Refused("conflicting")
-    if insert_held_id(tx, old_id, reason):
-        return "held_loaded"
-    if get_held_reason(tx, old_id) == reason:
+    recorded = get_held_id(tx, old_id)
+    if recorded == held:
         return "held_already_present"
-    raise _Refused("conflicting")
+    if recorded is not None and recorded.taxonomy_digest == held.taxonomy_digest:
+        raise _Refused("conflicting")
+    put_held_id(tx, old_id, held)
+    return "held_loaded"
 
 
 def load_id_map(store: DatasetStore, rehearsal: Rehearsal) -> IdMapLoad:
@@ -730,10 +741,12 @@ def load_id_map(store: DatasetStore, rehearsal: Rehearsal) -> IdMapLoad:
     hashes to the mapping's target, register the target (`registry.store_v2_definition`) and
     write the mapping with kind `spec_v1`; for an `ops_` id, write the mapping with kind `ops`
     once the registry records its target at identity version 2. A refused mapping writes nothing, so a redirect
-    always reaches a stored dataset. Each held old id of the reduction is then written to
-    `datasets.held_id` with its reason, in one transaction per id, which route 5's import form
-    answers. An old id is mapped or held, never both. Every write
-    inserts when absent, so a second load writes nothing. A target the registry has other bytes
+    always reaches a stored dataset, and a mapping replaces any record of its old id as held.
+    Each held old id of the reduction is then written to `datasets.held_id` with its reason and
+    the digest of the rehearsal's taxonomy and aliases (`import_v1.import_digest`), in one
+    transaction per id, in place of a record made under another taxonomy, which route 5's
+    import form answers. An old id is mapped or held, never both. A second load under the same
+    taxonomy writes nothing. A target the registry has other bytes
     under is quarantined (`LiveSpecRegistry.register_definition`)."""
     counts = dict.fromkeys(
         (
@@ -764,10 +777,13 @@ def load_id_map(store: DatasetStore, rehearsal: Rehearsal) -> IdMapLoad:
             continue
         counts[outcome] += 1
         registered += stored_now
-    for old_id, reason in sorted(rehearsal.reduction.held.items()):
+    held = rehearsal.reduction.held
+    digest = import_digest(rehearsal.taxonomy, rehearsal.aliases) if held else ""
+    for old_id, reason in sorted(held.items()):
         try:
             with store.transaction() as tx:
-                counts[_load_held(tx, old_id, reason)] += 1
+                record = HeldId(reason=reason, taxonomy_digest=digest)
+                counts[_load_held(tx, old_id, record)] += 1
         except _Refused as refused:
             counts[refused.outcome] += 1
     return IdMapLoad(

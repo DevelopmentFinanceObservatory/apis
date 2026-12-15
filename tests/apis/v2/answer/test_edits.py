@@ -1,0 +1,172 @@
+"""Route 4's ready edits (`dfo_apis.v2.answer.edits`): the scope option check reads each base's
+stored scope once, separates a refusal from a fault, and `edit_to` says why route 5 refuses
+an edit."""
+
+from __future__ import annotations
+
+import logging
+from types import SimpleNamespace
+
+import pytest
+
+from dfo_apis.search.models.doors.request import DatasetResubmitInput, ResolveRequest
+from dfo_apis.search.scope import rules as scope_rules
+from dfo_apis.v2.answer import edits
+from dfo_apis.v2.problems import ProblemError
+from search.engine.entry import dataset_resubmit
+from tests.apis.search import test_dataset_resubmit as resubmit
+from tests.apis.search.scope import test_whole_option as option_fixture
+from tests.apis.search.support._harness import offline_resolve
+
+_BASE_ID = "spec_" + "a" * 32
+
+
+@pytest.fixture
+def dac1(monkeypatch: pytest.MonkeyPatch) -> dict:
+    """US total ODA in 2019 on DAC1, as its engine identity document, over a coverage service
+    serving the fixture's snapshot."""
+    total, _ = option_fixture._total_base(monkeypatch)
+    coverage = option_fixture._facts().coverage
+    monkeypatch.setattr(
+        edits, "get_coverage_service", lambda: SimpleNamespace(snapshot=lambda: coverage)
+    )
+    return total.model_dump(mode="json", exclude_none=True)
+
+
+def _counting_reads(monkeypatch: pytest.MonkeyPatch) -> list[str]:
+    reads: list[str] = []
+    real = dataset_resubmit.read_stored_scope
+
+    def counted(identity, *, coverage):
+        reads.append(identity.model_dump_json())
+        return real(identity, coverage=coverage)
+
+    monkeypatch.setattr(edits, "read_stored_scope", counted)
+    return reads
+
+
+def test_the_options_of_one_base_compile_from_one_read_of_its_stored_scope(
+    monkeypatch: pytest.MonkeyPatch, dac1: dict
+):
+    """Inside `option_checks` every option of a base compiles from one stored scope, and each
+    gives what it gives without the memo."""
+    reads = _counting_reads(monkeypatch)
+    options = ["provider:bilateral", "provider:multilateral", "measure_basis:net"]
+
+    alone = [edits.options_edit(_BASE_ID, dac1, option) for option in options]
+    assert len(reads) == len(options)
+    with edits.option_checks():
+        checked = [edits.options_edit(_BASE_ID, dac1, option) for option in options]
+
+    assert len(reads) == len(options) + 1
+    assert checked == alone
+    assert {"base": _BASE_ID, "options": ["provider:bilateral"]} in checked
+
+
+def test_a_refusal_is_a_reason_and_a_fault_raises_and_is_logged(
+    monkeypatch: pytest.MonkeyPatch, dac1: dict, caplog: pytest.LogCaptureFixture
+):
+    def refused(*_args, **_kwargs):
+        raise ProblemError("requested_option_unavailable", detail="no", cause="option_not_covered")
+
+    monkeypatch.setattr(edits, "options_definition", refused)
+    assert edits.options_edit(_BASE_ID, dac1, "provider:bilateral") == "option_not_covered"
+
+    def fault(*_args, **_kwargs):
+        raise KeyError("family")
+
+    monkeypatch.setattr(edits, "options_definition", fault)
+    with caplog.at_level(logging.ERROR, logger=edits.__name__), pytest.raises(KeyError):
+        edits.options_edit(_BASE_ID, dac1, "provider:bilateral")
+
+    assert any(
+        "provider:bilateral" in record.getMessage() and _BASE_ID in record.getMessage()
+        for record in caplog.records
+    )
+
+
+_PUBLIC = {
+    "identity_version": 2,
+    "shape": {"measure": "oda"},
+    "family": "dac1",
+    "roles": {"provider": ["country/USA"]},
+    "unit": {"currency": "USD"},
+}
+
+
+@pytest.mark.parametrize(
+    ("base", "target", "refusal"),
+    [
+        pytest.param(
+            None, _PUBLIC, edits.EditRefused("request_invalid", "base_unreadable"), id="no-base"
+        ),
+        pytest.param(
+            _PUBLIC, _PUBLIC, edits.EditRefused("request_invalid", "no_change"), id="equal"
+        ),
+        pytest.param(
+            _PUBLIC,
+            {**_PUBLIC, "family": "crs"},
+            edits.EditRefused("edit_changes_shape", "family"),
+            id="another-family",
+        ),
+        pytest.param(
+            _PUBLIC,
+            {k: v for k, v in _PUBLIC.items() if k != "unit"},
+            edits.EditRefused("request_invalid", "unit_not_clearable"),
+            id="drops-the-unit",
+        ),
+    ],
+)
+def test_edit_to_names_why_route_5_refuses_an_edit(
+    monkeypatch: pytest.MonkeyPatch, base, target, refusal
+):
+    monkeypatch.setattr(edits, "public_base", lambda document, rules: dict(target))
+
+    assert edits.edit_to(_BASE_ID, base, {}) == refusal
+
+
+def test_edit_to_gives_the_importer_s_reason_for_a_target_it_holds(monkeypatch: pytest.MonkeyPatch):
+    def held(document, rules):
+        raise ProblemError("no_family", detail="held")
+
+    monkeypatch.setattr(edits, "public_base", held)
+
+    assert edits.edit_to(_BASE_ID, _PUBLIC, {}) == edits.EditRefused("no_family")
+
+
+@pytest.mark.parametrize(
+    ("synthetic_axis", "expected"),
+    [
+        pytest.param(True, "edit", id="axis-the-rule-builds"),
+        pytest.param(False, "axis_absent", id="production-rules"),
+    ],
+)
+def test_a_scope_switch_on_a_stored_base_carries_the_edit_route_5_stores(
+    monkeypatch: pytest.MonkeyPatch, synthetic_axis: bool, expected: str
+):
+    """The `resubmit_scope_switch` scenario: GDP for India, whose sector axis over
+    `activitySource` comes from a synthetic rule (`_activity_source_rule`). The stored base
+    builds that axis as the answer's scope does, so the switch to `sector:2` carries the edit
+    route 5 compiles and prepares. Under the production rules GDP binds no sector code, and
+    the stored base has no sector axis."""
+    if synthetic_axis:
+        monkeypatch.setattr(scope_rules, "AXIS_RULES", {"sector": resubmit._activity_source_rule})
+    served = (
+        offline_resolve(
+            ResolveRequest(
+                input=DatasetResubmitInput(entries=[resubmit.gdp_entry(resubmit._INDIA, "GDP")])
+            )
+        )
+        .parts[0]
+        .spec
+    )
+    document = served.definition.identity.model_dump(mode="json", exclude_none=True)
+
+    with edits.option_checks():
+        switched = edits.options_edit(served.spec_id, document, resubmit._SOURCE_B)
+
+    assert switched == (
+        {"base": served.spec_id, "options": [resubmit._SOURCE_B]}
+        if expected == "edit"
+        else expected
+    )

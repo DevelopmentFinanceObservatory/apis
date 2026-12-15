@@ -177,7 +177,7 @@ _DATASET_STORE = {
     "1008_v2_pass_jobs.sql": "023d851b52fbe06794f4538a94cfe8945e19ab627db5b1ce93033279c04d4d95",
     "1009_v2_job_waits.sql": "a78b6c5e84744ea1b8008d460c8ff43aba4b364d6e90d140972bf01035019fc9",
     "1010_daily_count.sql": "970649cfef990c268f47c53d08fb17be587bb789b97f1e2702e0d1608a72ca76",
-    "1011_held_id.sql": "03b46f40d16dd589b33b449318d435b39ec2d681e1a2a590eefb4193c1ad799a",
+    "1011_held_id.sql": "e3d2a1be6c8fe97187ab43e01229e13c7daa0ad74636f69e5b5f8a19eeb5008e",
 }
 
 _PRESENTATION_STORE = {
