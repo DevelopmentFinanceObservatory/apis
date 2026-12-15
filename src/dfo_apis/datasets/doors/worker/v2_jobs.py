@@ -26,7 +26,7 @@ A publication that wrote the version row hands its file jobs to `BuildServices.d
 
 `run_file_job` prepares the xlsx or the bundle of a published version (`later_files`), with
 the same progress writes, so the lease renews while it renders. Under one ledger reservation
-of the build charge (`pricing.build`), the one a build of the version held, it reads the
+of the build charge (`pricing.build`), the one a build of the version had, it reads the
 version's stored Parquet and CSV from the bucket `keeping.file_location` names and writes the
 file, then records it (`later_files.record_later_file`). A bundle of a version one of whose sources is on the
 licence deny-list (`export_files.restricted_sources`) fails with `403

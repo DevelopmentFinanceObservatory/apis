@@ -46,7 +46,7 @@ The id hashes the whole ``BaseIdentity`` document, dumped with null members omit
 
 ``identity_spec_id`` is the one function that hashes a definition into the id an answer
 names, and ``mint_identity`` hashes through it. Inside ``collecting_definitions`` it records
-each id with the definition it hashed, so a caller holds the definition of every id its run
+each id with the definition it hashed, so a caller has the definition of every id its run
 minted, in whichever thread or task of the run's context it was minted.
 """
 
@@ -334,8 +334,8 @@ def collecting_definitions() -> Generator[dict[str, BaseIdentity]]:
     try:
         yield minted
     finally:
-        # An async generator holding the block may be closed from another context, where
-        # the token does not apply; that context never saw the collector.
+        # An async generator suspended inside the block may be closed from another context,
+        # where the token does not apply. That context never saw the collector.
         with contextlib.suppress(ValueError):
             _MINTED.reset(token)
 

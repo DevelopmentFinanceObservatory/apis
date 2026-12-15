@@ -16,7 +16,7 @@ version kept already, pay nothing. The paying call gives the payment back when i
 the version gone (`VersionExpired`) or withdrawn (`VersionWithdrawn`).
 
 Each transaction reads the version's withdrawal under its row lock (`v2_versions.lock_version`),
-the lock takedown holds while it writes the withdrawal. A last transaction that finds one
+the lock takedown takes while it writes the withdrawal. A last transaction that finds one
 records nothing: it ends the version's unkept `hold` rows and raises `VersionWithdrawn`. The
 objects the copy placed in the pinned bucket stay for takedown's reconcile to delete. When the
 keep commits first, takedown finds the version kept and deletes its objects from both buckets.
@@ -31,15 +31,15 @@ a withdrawn version alone, so it copies nothing of it. The last transaction mark
 kept only while its row still records the files this keep copied: a rebuild that gave the
 expired row new files during the copy answers `KeepUnfinished`, and the `recover` task copies the
 new ones. A keep whose holder released it during the copy leaves the version kept with no live
-hold, so the same transaction starts its expiry as `release` does.
+`hold` row, so the same transaction starts its expiry as `release` does.
 
 `release` ends a holder's `hold` row. When the last live `hold` row of a kept version ends, the version's
 `released_at` is set, its `expires_at` is `VERSION_LIFETIME` on unless it is cited, and its
 dataset's `last_used_at` is set (`v2_versions.end_keep`). A withdrawn version's `hold` rows end
-and nothing else changes. A `pin` hold, which the datasets pin
+and nothing else changes. A `pin` `hold` row, which the datasets pin
 door places for a principal (`dfo_apis.datasets.doors.stored.pin`), is permanent until takedown
 or the pin migration, as the v1 pin reference it stands for is: no door releases it, so a
-version with one gets no `expires_at` when its other holds end.
+version with one does not get an `expires_at` when its other `hold` rows end.
 
 A kept version's files are read from the pinned bucket under the names `files` records
 (`file_location`), and an unkept version's from the working bucket.
@@ -49,7 +49,7 @@ through `keep` for a v2 version (`dfo_apis.presentation.frames.pins`), read on e
 v2 version exists (`dfo_apis.stores.database.v2_state.v2_state_exists`), Presentation's frame
 loads read a v2 version from its row and files (`dfo_apis.presentation.frames.locate`) and its
 releases of a v2 version go through `release`, with the setting on or off, so a v2 frame stays
-readable and its holds end after the setting is turned off.
+readable and its `hold` rows end after the setting is turned off.
 """
 
 from __future__ import annotations
@@ -101,7 +101,7 @@ def keeping_enabled() -> bool:
 
 class Holder(NamedTuple):
     """What keeps a version: a component, page, share, principal's pin or kept derived
-    version, by id. A `pin` hold is permanent until takedown or the pin migration."""
+    version, by id. A `pin` `hold` row is permanent until takedown or the pin migration."""
 
     kind: HolderKind
     id: str
@@ -118,7 +118,7 @@ class VersionUnknown(LookupError):
 class VersionExpired(Exception):
     """The version cannot be kept: its row is past `expires_at`, or an object its `files`
     names has gone from the working bucket. No keep of it is acknowledged. Each door maps it to
-    its own refusal: Presentation's frame pins to `FrameUnavailable(reason="expired")`."""
+    its refusal: Presentation's frame pins to `FrameUnavailable(reason="expired")`."""
 
     def __init__(self, version_id: str, *, detail: str) -> None:
         super().__init__(f"version {version_id!r} expired: {detail}")
