@@ -15,7 +15,7 @@ registry. The translated identity is never hashed.
 A version 2 definition the translation cannot express refuses with `DefinitionNotBuildable`:
 one whose registry form is its public document (`registry_projection` keeps `inputs`, `steps`,
 an open role beyond provider and recipient, or a null provenance facet public), one that
-leaves party totals out, and one whose family the working taxonomy no longer states. After
+leaves party totals out, and one whose family the working taxonomy does not state. After
 member resolution, `check_family` refuses a build whose members the build core elected from a
 dataset outside the definition's family.
 """
@@ -110,7 +110,7 @@ def check_family(stored: StoredDefinition, requests: Sequence[MaterialisationReq
 
     Raises:
         DefinitionNotBuildable: a request's dataset is outside the family, or the working
-            taxonomy no longer states the family.
+            taxonomy does not state the family.
     """
     family_id = stored.identity.get("family")
     if stored.identity_version != "2" or family_id is None:

@@ -25,7 +25,7 @@ SHA-256 of the file the winning attempt wrote.
 
 `version_problem` names a version's state as its `410`: a withdrawal record answers
 `version_withdrawn`, or `version_replaced` with `next` reading its successor under the
-successor's own dataset, read from the successor's row, and a version past its `expires_at` on
+successor's dataset, read from the successor's row, and a version past its `expires_at` on
 the database clock answers `version_expired` with `next` the rebuild request. A successor with
 no row, or one that is withdrawn or expired itself, leaves `next` out.
 """
@@ -196,8 +196,8 @@ def stored_facts(version: Version, *, series_from: int = 0) -> dict[str, Any]:
 
 def retention(version: Version) -> dict[str, Any]:
     """`kept`, `permanent` and `expires_at` of a version. A version is kept while it is
-    permanent, or kept with a live hold: `kept_at` set and no `released_at`, since the last
-    hold to end sets `released_at` and a keep clears it (`v2_versions.end_keep`, `mark_kept`).
+    permanent, or kept with a live `hold` row: `kept_at` set and no `released_at`, since the last
+    `hold` row to end sets `released_at` and a keep clears it (`v2_versions.end_keep`, `mark_kept`).
     A set `expires_at` is always reported."""
     permanent = version.cited_at is not None
     kept = permanent or (version.kept_at is not None and version.released_at is None)

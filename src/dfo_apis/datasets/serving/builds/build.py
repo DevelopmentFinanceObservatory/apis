@@ -16,7 +16,7 @@ computes the version's facts (`facts.version_facts`) and publishes
 v1's version record stores them (`snapshot.manifest_facts_document`), which Presentation's v1
 doors load the version from. The label read is the one graph read beside
 materialisation's that runs under the build charge, since the CSV needs the labels while the
-frame is held.
+frame is in memory.
 
 The version records the release id and the instant the release read the graph
 (`release_read_time`), which with `read_at` is the build's observation for the dataset's head,
