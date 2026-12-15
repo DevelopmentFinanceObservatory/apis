@@ -15,7 +15,11 @@ from dfo_apis.datasets.runtime.config import (
     DatasetsConfigError,
 )
 from dfo_apis.datasets.serving.builds.keeping import recover_keeps
-from dfo_apis.datasets.serving.builds.takedown import TakedownRefused, take_down
+from dfo_apis.datasets.serving.builds.takedown import (
+    TakedownRefused,
+    reconcile_withdrawn,
+    take_down,
+)
 from dfo_apis.datasets.serving.operations.dispatch import recover_jobs
 from dfo_apis.datasets.serving.operations.jobs import LiveJobStore
 from dfo_apis.datasets.serving.operations.move_facts_sweep import FILE_READ_RETENTION
@@ -127,9 +131,15 @@ def run_recover(
 ) -> int:
     """Finish the keeps of v2 versions whose `hold` rows have waited `KEEP_RETRY_AFTER` with no
     `kept_at` (`keeping.recover_keeps`), then recover the v2 jobs whose lease lapsed or whose
-    dispatch was lost (`dispatch.recover_jobs`), emit both counts on one line and return how
-    many keeps failed again plus how many jobs were left undispatched. v1 operations are left
-    to the reads that poll them and to `age-operations`."""
+    dispatch was lost (`dispatch.recover_jobs`), emit both counts on one line, then check both
+    buckets for objects under a withdrawn version (`takedown.reconcile_withdrawn` in check
+    mode). Return how many keeps failed again, plus how many jobs were left undispatched, plus
+    how many objects and failed listings the check found. v1 operations are left to the reads
+    that poll them and to `age-operations`.
+
+    The maintenance identity can list both buckets and delete in neither, so the check deletes
+    nothing: it writes one `datasets_withdrawn_objects_found` `ERROR` line naming each object
+    and its version, and a rerun of `admin takedown` for each version deletes them."""
     assert isinstance(artifact_store, LiveArtifactStore)
     recovered = recover_keeps(
         store, artifact_store.named_copies(source=Tier.working, target=Tier.pinned)
@@ -147,7 +157,19 @@ def run_recover(
         failed_jobs=jobs.failed,
         undispatched_jobs=jobs.undispatched,
     )
-    return recovered.failed + jobs.undispatched
+    late = reconcile_withdrawn(
+        store, {tier: artifact_store.named_objects(tier) for tier in Tier}, delete=False
+    )
+    if late.found or late.failed:
+        emit(
+            "datasets_withdrawn_objects_found",
+            severity="ERROR",
+            versions=sorted({entry.split(":", 1)[1].split("/", 1)[0] for entry in late.found}),
+            objects=late.found,
+            failed_listings=late.failed,
+            action="rerun `admin takedown` for each version with its stored --replaced-by",
+        )
+    return recovered.failed + jobs.undispatched + len(late.found) + len(late.failed)
 
 
 def recover_command() -> int:

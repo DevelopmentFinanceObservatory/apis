@@ -367,6 +367,12 @@ def mark_stale_where_latest(tx: Transaction, version_id: str) -> list[str]:
     return sorted(cast(str, row["dataset_id"]) for row in rows)
 
 
+def withdrawn_version_ids(tx: Transaction) -> list[str]:
+    """The `cv_` of every withdrawal, sorted. A withdrawal outlives its version row."""
+    rows = tx.fetch_all("SELECT version_id FROM datasets.withdrawal ORDER BY version_id")
+    return [cast(str, row["version_id"]) for row in rows]
+
+
 def withdrawals_of(tx: Transaction, version_ids: Sequence[str]) -> list[Withdrawal]:
     """The withdrawals recorded for any of `version_ids`, by `cv_`."""
     if not version_ids:
