@@ -179,7 +179,8 @@ class DirectoryObjects:
     `tier`: an object lands by a hard link from a temporary file, which fails when the name
     exists, so a write is create-only and a process killed mid-write leaves no object. A create
     needs a grant of the name in `tier`, as the GCS store does. A tombstone is an empty file
-    with a `.part-tombstone` sibling marker, which `names` does not list."""
+    with a `.part-tombstone` sibling marker, which `names` does not list. Every read treats a
+    tombstone as no object, as `GcsNamedObjects` does."""
 
     def __init__(self, root: Path, *, tier: str = "working") -> None:
         self.root = root
@@ -249,18 +250,17 @@ class DirectoryObjects:
         return hashlib.sha256((self.root / object_name).read_bytes()).hexdigest()
 
     def exists(self, object_name: str) -> bool:
-        return (self.root / object_name).is_file()
+        return (self.root / object_name).is_file() and not self.is_tombstone(object_name)
 
     def read(self, object_name: str) -> bytes:
-        path = self.root / object_name
-        if not path.is_file():
+        if not self.exists(object_name):
             raise ObjectMissing(bucket=self.bucket, object_name=object_name)
-        return path.read_bytes()
+        return (self.root / object_name).read_bytes()
 
     @contextmanager
     def open_reader(self, object_name: str) -> Generator[BinaryIO]:
         path = self.root / object_name
-        if not path.is_file():
+        if not self.exists(object_name):
             raise ObjectMissing(bucket=self.bucket, object_name=object_name)
         with path.open("rb") as reader:
             yield reader

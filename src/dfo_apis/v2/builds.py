@@ -53,7 +53,9 @@
    inline job starts its build in
    a thread, under a copy of the request's context with the release and catalogue bound, as the
    worker binds them (`doors.worker.v2_jobs.run_build_job`, which writes progress under
-   `JobProgress.writing`). A new worker job is dispatched, and so is a queued background build
+   `JobProgress.writing`). The thread's reads and work stop at a deadline
+   `RUN_DEADLINE_SECONDS` after it starts, the bound a worker run has, so a stalled read
+   ends and frees the slot. A new worker job is dispatched, and so is a queued background build
    a foreground request raised to the default queue. Any other joined job goes through its
    recovery.
 
@@ -70,6 +72,7 @@ import contextvars
 import json
 import logging
 import threading
+import time
 from dataclasses import dataclass, replace
 from typing import Literal
 
@@ -100,6 +103,7 @@ from dfo_apis.datasets.serving.operations.dispatch import (
     dispatch_job_if_due,
 )
 from dfo_apis.datasets.serving.operations.jobs import CallerQueueFull, Job, rebuild_mode
+from dfo_apis.datasets.serving.operations.lease import RUN_DEADLINE_SECONDS
 from dfo_apis.datasets.serving.operations.store import OperationBacklogFull
 from dfo_apis.search.models.terms.vocab import SCHEMA_VERSION
 from dfo_apis.stores.database import v2_versions
@@ -210,17 +214,25 @@ def _refuse_cut_over_cap(
 
 def _start_inline(runtime: DatasetsRuntime, job: Job) -> None:
     """Run the inline job's build in a thread under a copy of the current context, which the
-    caller has bound to the request scope. The thread frees the slot it was given."""
+    caller has bound to the request scope. Its reads (`DefinitionDeps.deadline`) and its work
+    (`DefinitionDeps.work_deadline`) stop at a deadline `RUN_DEADLINE_SECONDS` after the thread
+    starts. The thread frees the slot it was given."""
     context = contextvars.copy_context()
 
     def build() -> None:
+        deadline = time.monotonic() + RUN_DEADLINE_SECONDS
         try:
             run_build_job(
                 inline=True,
                 job=job,
                 job_store=runtime.job_store,
                 # The attempt's recheck reads the synchronous budget route 8 admitted it by.
-                deps=replace(runtime.definition_deps(), settings=runtime.settings),
+                deps=replace(
+                    runtime.definition_deps(),
+                    settings=runtime.settings,
+                    deadline=deadline,
+                    work_deadline=deadline,
+                ),
                 services=runtime.build_services,
             )
         except Exception:
