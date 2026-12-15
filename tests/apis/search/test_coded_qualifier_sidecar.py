@@ -703,6 +703,7 @@ _KEY_SCOPE = scope_document(
     conversion_catalogue=None,
     origin_catalogue="build-a",
     un_system_enabled=True,
+    definition_rows=False,
 )
 
 
