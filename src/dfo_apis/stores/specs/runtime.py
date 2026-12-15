@@ -47,7 +47,7 @@ def runtime_rules() -> IdentityRules:
 
 
 TAXONOMY_FILES = ("cutover.json.gz", "working.json.gz")
-"""The gzipped cutover snapshot and working taxonomy, kept as two files."""
+"""The files of the gzipped cutover snapshot and the working taxonomy."""
 
 
 def load_rules(directory: Path) -> IdentityRules:

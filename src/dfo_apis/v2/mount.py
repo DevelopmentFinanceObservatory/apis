@@ -81,7 +81,7 @@ def build_v2_app(
 
     The search group reads `search_deps`, the cell the Search surface's lifespan fills. Building
     the group without a cell raises `RuntimeError`, and so does the app's startup when the cell
-    is unset, since that lifespan runs before this app's (`mount_v2`). Its startup raises
+    is unset, since that lifespan runs before this app's (`mount_v2`). The group's startup raises
     `UnpricedModel` when the price table lacks the engine, Jev or decision model the Search
     settings name, since route 4 cannot reserve their spend, and its shutdown releases the
     process's spend ledger (`limits.spend.close_live_ledger`). Route 4 reads
@@ -89,7 +89,7 @@ def build_v2_app(
     `allowed_origins` too. Route 4's `base` body and the options route read stored definitions
     from the Datasets runtime, and route 4 writes its definition rows there unless
     `search_answers` names another store: `datasets`, or the live runtime built from
-    `datasets_deps` when given. With neither they answer `503 service_unavailable`.
+    `datasets_deps` when given. With neither, those reads answer `503 service_unavailable`.
     """
     served: ServedRelease | None = None
     if RouteGroup.SERVICE in groups and release_id is None:

@@ -10,7 +10,7 @@ or not at all. Parts no reservation counted, in an answer that made no model cal
 answer has past those its body asked, are counted when the answer is emitted (`count_pending`).
 
 A reservation runs in a worker thread that a cancellation does not stop. A call cancelled before
-it was sent waits for its reservation to finish and settles it to nothing; the parts it counted
+it was sent waits for its reservation to finish and settles it to nothing. The parts it counted
 stay counted. A call sent whose outcome is unknown keeps its reservation.
 
 `for_service` is the scope of comparison calls the service makes beside the answer: the same
@@ -137,7 +137,7 @@ class RequestSpend:
             ProblemError: `model_unavailable` when the price table has no row for `model`, or
                 its row bills output per token and the client sends no cap.
             SpendExhausted, CountExhausted, LedgerUnavailable: the ledger refused.
-            CancelledError: the call was cancelled; a reservation the ledger made is settled
+            CancelledError: the call was cancelled. A reservation the ledger made is settled
                 to nothing.
         """
         try:

@@ -3,19 +3,18 @@
 `described_part` looks the dataset up (`known.known_definition`, which reads the registry and
 then a definition row an answer stored, and writes nothing), and runs `describe_resolution`
 over its definition, the engine's describe entry, which reads the stored identity as stored at
-either identity version and calls no model. With
-`coverage` it asks the engine for option coverage (`include_option_coverage`), the probes that
-give each constraint-slot option its rows and parent and each entity option its coverage. With
-`answer` it asks for the reads a route 4 answer shows, observations and skills.
+either identity version and calls no model. With `coverage` it asks the engine for option
+coverage (`include_option_coverage`), the probes that give each constraint-slot option its
+rows and parent and each entity option its coverage. With `answer` it asks for the reads a
+route 4 answer shows, observations and skills.
 
 Parts are cached per instance in `DescribedParts`, keyed by the generation stamp the request
 binds, the content key of the release it binds (`served_content_key`), whose code index and
 coverage decide each option's availability, the dataset id, its definition's digest and the
-coverage and answer flags, so a visitor
-who opens several pickers on one dataset costs one describe. An entry built with coverage or
-answer reads also serves an ask without them. A part built from a cut read
-(`DescribedPart.cut`) is returned and never cached. The lookup runs before the cache, so a
-moved or quarantined id never answers from it.
+coverage and answer flags, so a visitor who opens several pickers on one dataset costs one
+describe. An entry built with coverage or answer reads also serves an ask without them. A
+part built from a cut read (`DescribedPart.cut`) is returned uncached. The lookup runs before
+the cache, so a moved or quarantined id is refused before the cache is read.
 """
 
 from __future__ import annotations
@@ -180,13 +179,13 @@ async def described_part(
 ) -> DescribedPart:
     """The described part of the stored dataset `dataset_id`, from `parts` when kept there.
 
-    Call inside `bound_search_deps`, whose generation stamp and bound release key the entry. The stored
-    definition is read in a short transaction on `store` that closes before the engine runs,
-    so the run keeps no pool connection, and before `parts`, so a moved or quarantined id
-    never answers from it. `named` keeps the stored definition, which route 4 writes as the
-    dataset's definition row before it names the id, a refusal's links included. `answer`
-    asks for the observations and skills a route 4 answer shows. A describe runs under
-    `budget`, the caller's request budget, or its own when omitted.
+    Call inside `bound_search_deps`, whose generation stamp and bound release key the entry.
+    The stored definition is read in a short transaction on `store` that closes before the
+    engine runs, so the run does not take a pool connection, and before `parts`, so a moved or
+    quarantined id is refused before the cache is read. `named` keeps the stored definition,
+    which route 4 writes as the dataset's definition row before it names the id, a refusal's
+    links included. `answer` asks for the observations and skills a route 4 answer shows. A
+    describe runs under `budget`, the caller's request budget, or a new one when omitted.
 
     Raises:
         DatasetMoved: the id map has `dataset_id`.

@@ -1,9 +1,9 @@
 """The whole of a stored dataset on one axis, the `whole` member of route 5's edit form.
 
-`{"base": "spec_...", "whole": {"axis": ..., "option": ...}}` asks for the base's whole: the
-same figure, every other choice of the base kept, with one axis widened, the provider axis to
-the option that counts every stream the base counts, or a flow side (`donor`, `recipient`)
-to its published total or its members summed. The base is described as stored
+`{"base": "spec_...", "whole": {"axis": ..., "option": ...}}` asks for the base's whole,
+the same figure with every other choice of the base kept and one axis widened. The provider
+axis widens to the option that counts every stream the base counts, and a flow side (`donor`,
+`recipient`) to its published total or its members summed. The base is described as stored
 (`dataset_resubmit.read_stored_scope`), its whole derived with the records and facts that scope
 is built over (`scope.whole.derive_whole`), and the identity the whole compiles to is the
 edited dataset, in its identity version 2 public form (`scope_edit.public_v2`). No model is

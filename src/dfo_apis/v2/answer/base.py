@@ -6,8 +6,8 @@ names it as a dataset a version request builds. The answer is the dataset's desc
 (`described.described_part`, without option coverage, with the observations and skills an
 answer to a question reads), projected as a one-part answer whose question, and its part's,
 is the base id: the describe posts no words. Its scope options are the ones the dataset has,
-so each rule axis's active option is `settled_by: held`. It calls no model and reserves no spend, and
-route 7 shares its cached parts. A derived base, or one the engine refuses, is a one-part
+so each rule axis's active option is `settled_by: held`. It calls no model and reserves no
+spend, and route 7 shares its cached parts. A derived base, or one the engine refuses, is a one-part
 `unsupported` answer (`description_unavailable`).
 """
 
@@ -115,9 +115,9 @@ async def base_answer(
 async def project_checked(
     response: ResolveResponse | Expanded, *, context: ProjectionContext, named: Named
 ) -> Projected:
-    """`project_named` in a worker thread, so the route 5 option checks its scope options run
-    (`edits.options_edit`) leave the event loop free, inside `edits.option_checks`, so each
-    base's stored scope is read once."""
+    """`project_named` in a worker thread, so the route 5 option checks (`edits.options_edit`)
+    leave the event loop free. It runs inside `edits.option_checks`, which reads each base's
+    stored scope once."""
 
     def checked() -> Projected:
         with edits.option_checks():

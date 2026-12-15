@@ -118,7 +118,7 @@ differs, and `different_pairs`, the v2 file names of the differences; a blocked 
 home is outside the answer counts `v1_present` instead. A row whose path is `route 7` compares
 every option menu a v1 part prefetched with route 7's page for that role, `role_items` over the
 part. A consumer's equality test reads `equality.json` and holds no exceptions of its own;
-text is never compared where an id exists.
+text is compared only where no id exists.
 
 Each `valid` pair from a recorded source is judged with the replay's judge
 (`scripts/replay_v1_v2.judge`) against the row entries of the approved list,
@@ -149,15 +149,15 @@ asserts that every key its surface offers on one side only is in `may_differ` on
     }
 
 A pair with no row difference has no key under `differences`, and `part` is null for an
-answer-level row; a consumer asserts that its own row comparison differs exactly where
+answer-level row. A consumer asserts that its own row comparison differs exactly where
 `differences` says. A pair with no licensed key has no key under `may_differ`, and a part
-with none is `{}`; a surface the consumer does not name (`surfaces` in the input manifest)
-never appears. A key kind is one of `replay_v1_v2.KEY_KINDS`: `node:<dcid>`,
+with none is `{}`. A surface appears only when the consumer names it (`surfaces` in the
+input manifest). A key kind is one of `replay_v1_v2.KEY_KINDS`: `node:<dcid>`,
 `source:<node>`, `assumption:<code>`, `departure:<code>`, `warning:<code>`,
 `refusal:<code>`, `candidate:<dataset id>`, `nearest:`, `alternate:`, `measure:` and
 `related:<dataset id>`, `dataset:<id>`, `scope:<axis>:<label>` and `code:<text>`.
 
-A difference no entry approves is never written: the run exits 1 first and names it. Pairs
+A difference no entry approves makes the run exit 1 and name it, with nothing written. Pairs
 from a path the input manifest lists under `unrecorded` (or from the envelopes its `#` pointer
 pattern reaches there, as in a registry module that re-exports a hand-written fixture beside
 recorded ones), or from a document whose value at its source's `recorded` pointer differs
@@ -585,7 +585,7 @@ def bound_build(build_dir: Path) -> Generator[str]:
     """Bind the graph release the offline test suite serves and the origin catalogue build in
     `build_dir` (a format root's contents), and yield the catalogue's build id.
 
-    The projection reads licence terms pages through both: the release's code index names a
+    The projection reads licence terms pages through both. The release's code index names a
     dataset's member provenances and the catalogue their licences. The release is published
     into a temporary directory by `tests.data_tools.release.support.build_session_release`.
     """
@@ -805,9 +805,9 @@ class JudgedPairs:
 
 
 def fixture_release(recorded: Collection[str]) -> Any:
-    """The release this run projects over, which `bound_build` binds: the offline test
-    suite's release, another than the one any recording was made on, so the coverage stamp
-    in hand is none of `recorded`, the coverage stamps the consumer's documents carry
+    """The release this run projects over, which `bound_build` binds. It is the offline test
+    suite's release, which differs from the release of every recording, so its coverage
+    stamp is none of `recorded`, the stamps the consumer's documents carry
     (`replay_v1_v2.stated_release`).
 
     Raises:
@@ -875,8 +875,8 @@ def contract_sha256() -> str:
 
 def route_7_outcome(pair: Pair) -> str:
     """Whether each option menu the v1 part prefetched lists the same option ids, in order,
-    as route 7's page for that role: `role_items` over the part the definition describes,
-    which the recorded definite part is. Options with no node count on the v1 side."""
+    as route 7's page for that role, which is `role_items` over the part the definition
+    describes (the recorded definite part). Options with no node count on the v1 side."""
     from dfo_apis.stores.specs.definition import ENGINE_ROLES
     from dfo_apis.v2.options import FACET_ROLES, role_items
 

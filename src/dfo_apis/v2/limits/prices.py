@@ -6,7 +6,7 @@ fee, rounded up to a whole micro-USD.
 
 A row bounds a call's cost one of two ways. A `TokenPrice` row prices the call's bounded input
 and the model's output-token limit, which the client sends with the call, so the provider stops
-the answer there: every Gemini generate_content call is sent with that limit as its
+the answer there. Every Gemini generate_content call is sent with that limit as its
 `max_output_tokens`, which covers thinking and answer together
 (`dfo_apis.search.runtime.clients.llm`). A client that sends no cap can use a `TokenPrice` row
 only when the row bills no output, as the Gemini Decisions API's does. A `FlatPrice` row
@@ -34,8 +34,8 @@ class TokenPrice:
     docstring). A row with no output price bills no output, so a client without a cap can use
     it.
 
-    `assumed` marks a row whose prices are not the provider's published list prices for the
-    model, so they need replacing before the ceiling is relied on.
+    `assumed` marks a row whose prices are estimates, which need replacing with the provider's
+    published list prices before the ceiling is relied on.
     """
 
     input_usd_per_million: Decimal
@@ -83,17 +83,16 @@ def _jev_price() -> FlatPrice:
     )
 
 
-# Every row is assumed. The Gemini rows take the list prices of Gemini 2.5 Flash-Lite (US$0.10
-# input and US$0.40 output per million tokens). Jev, TypeSafe's System One model, is priced per
-# token like the others, with a per-call fee on top.
+# Every row is an estimate. No price is on record for gemini-3.5-flash-lite, so the Gemini rows
+# take Gemini 2.5 Flash-Lite's list prices (US$0.10 input and US$0.40 output per million tokens).
+# Jev, TypeSafe's System One model, is priced per token like the others, with a per-call fee on top.
 PRICES: dict[str, ModelPrice] = {
     # `SearchSettings.engine_model`. The bank's largest finished answers in candidate tokens,
     # over 3,386 calls, by stage: bind 2,044, extract 249, exclusion_read 155, stated_words
     # 112, quantity 35. One more bind answer looped to 65,519 tokens, the model's own limit;
     # the cap cuts such an answer, which fails as `LLMInfraError`. The cap of 16,384 is eight
     # times the largest finished answer, leaving room for thinking tokens, which the bank does
-    # not record. Recording `thoughts_token_count` in the bank would confirm that the cap cuts
-    # no answer the model finishes.
+    # not record.
     "gemini-3.5-flash-lite": TokenPrice(
         input_usd_per_million=Decimal("0.10"),
         output_usd_per_million=Decimal("0.40"),
@@ -117,9 +116,6 @@ PRICES: dict[str, ModelPrice] = {
     #   Jev tokens per request   p50     p99      p99.9    max
     #   input                    8,189   60,357   94,684   97,907
     #   output                   1,824   13,480   21,812   22,694
-    #
-    # The next measurement is per call, from the Jev tokens and chunks each `binder_part` log
-    # line records.
     "jev-1.13.0": _jev_price(),
     "jev-1.14.0": _jev_price(),
 }

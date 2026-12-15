@@ -2,14 +2,14 @@
 
 A `DescribeRequest` enters `core.resolve_events` beside the public `ResolveRequest` and runs
 the `dataset_resubmit` door's promote over one `DescribeEntry`
-(`dataset_resubmit.handle`). The public request schema has no member for it: only the
+(`dataset_resubmit.handle`). The public request schema has no member for it. Only the
 service builds one, from a definition its registry stores.
 
 The entry differs from a resubmitted identity in three ways. It posts no words, so the part
 echoes no variable text and states no departure from a question. It reads the stored
 definition as stored: no containing total, bilateral line or latest window is chosen for
 it as a fresh search would choose (`dataset_resubmit._served_entry`). And its Spec is minted
-as the stored definition, under its id (`ResubmitIdentityPayload.minted_as`); an answer
+as the stored definition, under its id (`ResubmitIdentityPayload.minted_as`). An answer
 whose member query differs from the definition's is an internal error naming the dataset
 (`dfo_apis.search.runtime.errors.MintedQueryMismatch`).
 """

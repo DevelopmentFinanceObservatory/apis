@@ -5,7 +5,7 @@ with its v2 home, the path of that home in the v2 answer, and the comparator tha
 equality; its header documents every column. `outcome` applies one row to one pair of a v1
 envelope and a v2 answer. A consumer mirrors it in its own language and reads the rows from
 the `equality.json` the fixture generator writes beside its manifest. What a consumer's own
-views offer is the consumer's to compute; `equality.json` says which of those keys may differ.
+views offer is the consumer's to compute. `equality.json` says which of those keys may differ.
 
 A consumer's mirror implements:
 
@@ -23,8 +23,8 @@ A consumer's mirror implements:
 - `keyed`: each leaf is keyed by a member of the object that holds it, the row's `map`
   naming that member on each side as `v1 member=v2 member`; every v1 key needs a v2 object
   with the same key and an equal value, a false flag equalling an absent member;
-- rows whose `blocked` is `step 4 route 6`, `v1 route` or `derived` are counted, never
-  compared; a `derived` row names the test that holds its cases.
+- rows whose `blocked` is `step 4 route 6`, `v1 route` or `derived` are counted and
+  left uncompared, and a `derived` row names the test that holds its cases.
 """
 
 from __future__ import annotations
@@ -139,7 +139,7 @@ def _id_of(value: Any) -> str | None:
 
 
 def _v1_ids(leaves: Sequence[tuple[Any, str, Any]]) -> tuple[list[str], list[str]]:
-    """The ids the v1 leaves name, and their labels: a label or text leaf names the id of its
+    """The ids the v1 leaves name, and their labels. A label or text leaf names the id of its
     object (`ref`, `entity_refs`), any other leaf its own id."""
     ids: list[str] = []
     labels: list[str] = []
@@ -159,7 +159,7 @@ def _v1_ids(leaves: Sequence[tuple[Any, str, Any]]) -> tuple[list[str], list[str
 
 
 def _text_of(value: Any) -> str | None:
-    """A string, or an object's text, else its label: an empty text is the object's text."""
+    """A string, or an object's text, else its label. An empty text is its text."""
     if isinstance(value, Mapping):
         text = value.get("text")
         found = text if isinstance(text, str) else value.get("label")
@@ -245,8 +245,8 @@ def _compare(
     if not v2_values:
         return "different", False
     if comparator in ("value", "text") and any(isinstance(v, Mapping) for v in v1_values):
-        # The v1 member is a whole object, whose own members have rows of their own: the row
-        # says only that its home is filled.
+        # The v1 member is a whole object, whose own members have rows of their own, so the
+        # row says only that its home is filled.
         if comparator == "value" or any(_text_of(v) is None for v in v1_values):
             return "equal", False
         v1_values = [_text_of(v) for v in v1_values]

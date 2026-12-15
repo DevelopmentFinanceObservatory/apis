@@ -1,7 +1,7 @@
 """The definitions one answer names, and the rows route 4 writes before it sends an id.
 
-`Named` is the request's map from dataset id to the definition row (`stores.database.
-definition_rows`) that keeps it. The projection puts each id it mints (`projection._named`),
+`Named` is the request's map from dataset id to the definition row
+(`stores.database.definition_rows`) that keeps it. The projection puts each id it mints (`projection._named`),
 and the described part puts the stored definition it reads (`described.described_part`), so
 the map has every id the answer can name with the document the id hashes. Route 4 sends
 each event through one emit function (`route.emitted`), which walks the event's data for every

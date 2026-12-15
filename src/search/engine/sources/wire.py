@@ -753,7 +753,8 @@ def _minted_row(
     row: MintedSource, part: DefinitePart | NoDataPart, answered: str | None, *, request: _Request
 ) -> PartSource:
     """The wire row of a minted row. An offer is current when it is the origin's row of a
-    part that is its origin, or, on a part a switch rebuilt, when it matches the answer's spec id (`answered`). A current or greyed row posts nothing. An offer carries its minted
+    part that is its origin, or, on a part a switch rebuilt, when it matches the answer's spec id (`answered`).
+    A current or greyed row posts nothing. An offer has its minted
     identity (`PartSource.identity`), and posts no request on a part with no words, whose
     rows have no entry (`mint.SourceOffer.entry`)."""
     label = get_index().datasets[row.dataset].label
@@ -803,8 +804,8 @@ def _same_series(
     origin's publishers publish other statistical variables and are left out. Its request posts the
     part's entry (`PartReading.entry`) with that provenance pinned (`identity.facets`),
     including the origin the rows read, which a part that is its origin leaves off its entry.
-    A part with no words, a described dataset, has no entry (`own` None): its rows carry
-    the origin's identity, the stored definition, with the provenance pinned and post no
+    A part with no words, a described dataset, has no entry (`own` None). Its rows have
+    the origin's identity, the stored definition, with the provenance pinned, and post no
     request. Where `mark_current`, no minted row being current, the row on the answer's
     provenance is current and posts nothing."""
     origin = cast("PartOrigin", reading.origin)

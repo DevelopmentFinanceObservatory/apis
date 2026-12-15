@@ -3,11 +3,11 @@
 `known_definition` is the one dataset lookup, and writes nothing. It reads, in order, the id
 map (`DatasetMoved`), the quarantine (`DefinitionQuarantined`), the registry, and last the
 definition row an answer stored (`stores.database.definition_rows`), served only when it hashes
-to the id. A route that needs a registry row promotes the definition row instead
+to the id. A route that needs a registry row promotes the definition row
 (`builds.stored_dataset`). `dataset_unknown` is the `404` for an id neither records.
 
 A registered identity version 2 dataset is stored while its dataset row stands
-(`dataset_stands`): the daily delete removes the row of a definition unused for 12 months and
+(`dataset_stands`). The daily delete removes the row of a definition unused for 12 months and
 keeps the registry row, and the id then answers `404 dataset_unknown` until its definition is
 posted again or an answer names it.
 
@@ -120,7 +120,7 @@ def registered_dataset(tx: Transaction, dataset_id: str) -> KnownDataset | None:
 
 
 def dataset_stands(tx: Transaction, known: KnownDataset) -> bool:
-    """Whether the registered dataset `known` is stored: a version 1 dataset always, an
+    """Whether the registered dataset `known` is stored. A version 1 dataset always is, an
     identity version 2 one while its dataset row stands. The daily delete of unused definitions
     removes the dataset row and keeps the registry row."""
     return known.identity_version != "2" or v2_versions.get_dataset(tx, known.id) is not None
@@ -147,8 +147,8 @@ class DefinitionQuarantined(Exception):
 
 
 def known_definition(tx: Transaction, dataset_id: str) -> KnownDefinition:
-    """The dataset `dataset_id` as a read route serves it, read inside `tx`, which this
-    function writes nothing in.
+    """The dataset `dataset_id` as a read route serves it, read inside `tx`, in which it
+    writes nothing.
 
     Raises:
         DatasetMoved: the id map has `dataset_id`, whatever its spelling.

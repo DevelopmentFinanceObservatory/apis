@@ -10,7 +10,7 @@ then moves as a default does, and the identity the scope compiles to is the edit
 It reads the code index and coverage of the bound release and calls no model.
 
 The result is an identity version 2 public definition at either identity version of the
-base: a spec1 base compiles as spec1 and its result is imported under the cutover taxonomy
+base. A spec1 base compiles as spec1 and its result is imported under the cutover taxonomy
 (`import_v1.import_publishable`), the import route 5's import form runs, so a spec1 base and
 its identity version 2 import edit to one dataset.
 """

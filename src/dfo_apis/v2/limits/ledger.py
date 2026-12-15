@@ -4,12 +4,12 @@ Spend is reserved before it is spent. Before a model call `SpendLedger.reserve` 
 the call can cost (`dfo_apis.v2.limits.prices.max_cost_micros`) to the caller's tier rows: the
 tier's row for the UTC day and, for an anonymous caller, the anonymous row for the clock hour.
 One statement adds to every row only while each total stays within its ceiling, so concurrent
-reservations never overrun one. With `parts` the same statement adds an answer's parts to the
+reservations cannot overrun one. With `parts` the same statement adds an answer's parts to the
 caller's daily `answer` count, so the count and the reservation are written together or not at
-all. After the call `SpendLedger.settle` corrects the rows once, to
-the actual cost, in the day and hour the reservation names, so a call that spans midnight is
-corrected in the day it reserved. A call whose outcome is unknown is never settled and keeps
-its full reservation. A retry reserves again.
+all. After the call `SpendLedger.settle` corrects the rows once, to the actual cost, in the
+day and hour the reservation names, so a call that spans midnight is corrected in the day it
+reserved. A call whose outcome is unknown stays unsettled and keeps its full reservation. A
+retry reserves again.
 
 | Tier         | Spend rows                         | Ceiling                                     |
 | :----------- | :--------------------------------- | :------------------------------------------ |
@@ -24,13 +24,13 @@ A spent share refuses `503 model_unavailable` with `Retry-After` until the windo
 
 Every reservation writes the share's one spend row for the day, so concurrent reservations of
 a share queue on that row's lock. A statement waits at most `LOCK_TIMEOUT` (500 ms) for a lock
-and then runs within 50 ms more: Postgres counts a statement's lock wait inside its statement
+and then runs within 50 ms more. Postgres counts a statement's lock wait inside its statement
 timeout, so `STATEMENT_TIMEOUT` is the two together. The store borrows a pooled connection
 within 250 ms (`spend.SPEND_BORROW_TIMEOUT_S`). A reservation the store cannot write
-raises `LedgerUnavailable`, `503 model_unavailable`, since a model call never runs without its
-reservation. A count without a model call (`count`), an answer's parts or a `read-heavy` read,
-that the store cannot write is skipped, and the request is served. A correction the store cannot write is skipped too, which
-keeps the full reservation.
+raises `LedgerUnavailable`, `503 model_unavailable`, since a model call runs only with its
+reservation. A count without a model call (`count`, for an answer's parts or a `read-heavy`
+read) that the store cannot write is skipped, and the request is served. A correction the
+store cannot write is skipped too, which keeps the full reservation.
 
 The ledger is synchronous over a `DatasetStore`. Async callers run it in a worker thread.
 """

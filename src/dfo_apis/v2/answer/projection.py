@@ -59,7 +59,7 @@ MAX_CANDIDATES_ALONE = 10
 NAME_AMBIGUOUS = "name_ambiguous"
 """The `reason` of a candidate that is one reading of an ambiguous name."""
 ALTERNATIVE_CAPS = {"measure": 3, "related": 5, "nearest": 3, "alternate": 1, "scope": 6}
-"""The most alternatives of each relation a part or a refusal lists; `scope` is per axis, on
+"""The most alternatives of each relation a part or a refusal lists. `scope` counts per axis, on
 the unit and source axes. A scope rule's axis (`SCOPE_AXES`) lists every option, so a caller
 that decides or aligns on an axis reads all of them."""
 _SETTLED_BY = {"explicit": "asked", "carried": "carried", "default": "assumed"}
@@ -408,7 +408,7 @@ def _tokens(
     *,
     measure_asked: bool,
 ) -> list[dict[str, Any]]:
-    """The sentence's tokens, in order, each in its segment; their texts concatenate to the
+    """The sentence's tokens, in order, each in its segment. Their texts concatenate to the
     part's sentence. A group's token reads the group's published total, the source token
     of a report by the provider has the origin `provider_reported`, and the measure token
     is `assumed` unless `measure_asked` (`words_named_measure`)."""
@@ -453,7 +453,7 @@ def _tokens(
 def words_named_measure(res: Mapping[str, Any], asked: Sequence[Mapping[str, Any]] | None) -> bool:
     """Whether the request named what sets the measure a reading `res` elected apart from
     every other count of the flow it offers, each `alternative_measures` entry of axis
-    `what`. `asked` is the part's `asked.measure`: each measure-axis value the reading has,
+    `what`. `asked` is the part's `asked.measure`, each measure-axis value the reading has,
     `named` where the question's words name it ("commitments" names FinancialObligation and
     Commitment, "gross" names Gross), a measure-basis entry binds it or a posted identity
     binds it, else `elected`.
@@ -519,7 +519,7 @@ def _sentence_names(
 ) -> list[dict[str, Any]]:
     """A name for each token of the sentence other than its text, its label the token's words
     and its role the token's origin, except that the served source has the role `served`
-    (`provider_reported` for a provider's own report); then the names `_unstated` gives."""
+    (`provider_reported` for a report by the provider). The names `_unstated` gives follow."""
     reported = _reported(res)
     out = []
     for token in tokens:
@@ -573,8 +573,8 @@ def _entity_node(
     """The node of a token whose words name the entities `refs`: the entity's node, or the
     published total of the group it is. Words that name a group's members ("the 7 Group of
     Seven members") name the group, so their token has the group's total, else the group's
-    node, else none when the graph has no node for the group; each member then has a name of
-    its own (`_unstated`). `group` is the group of the token's role."""
+    node, else none when the graph has no node for the group. Each member then has a name
+    (`_unstated`). `group` is the group of the token's role."""
     if not refs:
         return None
     if refs[0] in totals:
@@ -590,8 +590,8 @@ def _unstated(
     """A name for each entity, group, facet and the measure the part resolved whose node no
     sentence token holds: a token names one node, so the members of a group and the second
     and later members of a set its words name each have one here. Its label is the node's
-    label. A unit or method the question bound is asked, one DFO chose is assumed; the
-    measure is asked when the question's words settle it (`words_named_measure`); the
+    label. A unit or method the question bound is asked, one DFO chose is assumed. The
+    measure is asked when the question's words settle it (`words_named_measure`). The
     source is the one the part serves."""
     out: list[dict[str, Any]] = []
     groups = {
@@ -646,7 +646,7 @@ def _parsed_names(p: Mapping[str, Any], names: Sequence[Mapping[str, Any]]) -> l
     """A name for each entity the question named, on a part that elected no reading: the
     resolved names beside the ones DFO could not resolve, which have no node. An entity a
     name of `names` already holds, by its node or by its kind and words, has its name
-    already; `_source_names` gives each source its name."""
+    already. `_source_names` gives each source its name."""
     form = (p.get("entry") or {}).get("form") or {}
     named = {n["node"] for n in names if n.get("node")}
     worded = {(n["kind"], n.get("label")) for n in names}
@@ -748,7 +748,7 @@ def _distinct(names: Iterable[dict[str, Any]]) -> list[dict[str, Any]]:
 
 def _component_warnings(res: Mapping[str, Any]) -> list[dict]:
     """`sums_components` and `splices_components` for a reading whose series sums or splices
-    components. The engine states only that it does, not which components."""
+    components. The engine does not say which components."""
     stat_vars = res.get("stat_vars") or {}
     return [
         {"code": code, "severity": _severity(code)}
@@ -936,7 +936,7 @@ _FLOW_ROLES = frozenset({"origin", "destination"})
 def _entity_axes(res: Mapping[str, Any]) -> list[dict[str, Any]]:
     """Each role the part names no entity on, with how many entities the dataset holds on
     it (`members`, null where Search could not count them), sorted by role. A flow side's
-    count is its `role_axis_facts` entry, which leaves out the group totals; the place
+    count is its `role_axis_facts` entry, which leaves out the group totals. The place
     axis, and a flow side with no count, count the members the defaulted `scope` lists,
     null where it lists none and 0 where its list is empty."""
     counts: dict[str, int | None] = {
@@ -1130,8 +1130,8 @@ def _name_candidates(out: dict[str, Any], readings: PartReadings, *, alone: bool
 def _put_candidates(
     out: dict[str, Any], readings: Sequence[Reading], *, alone: bool, total: int | None
 ) -> None:
-    """The part's candidates, distinct and capped, and `candidates_total`: `total` when
-    given, else the number of distinct candidates."""
+    """The part's candidates, distinct and capped, and `candidates_total`, which is `total`
+    when given, else the number of distinct candidates."""
     distinct = distinct_sentences(readings)
     cap = MAX_CANDIDATES_ALONE if alone else MAX_CANDIDATES
     out["candidates"] = distinct[:cap]
@@ -1384,14 +1384,14 @@ def _unit_alternatives(
       entity the part binds, at each price basis that currency converts.
 
     A price or currency row states the definition's `unit` member: `currency`, `prices`,
-    and at constant prices the conversion's `default_base_year` moved into the currency's
+    and at constant prices the conversion's `default_base_year` clamped to the currency's
     base years. Each row is available with the edit route 5 stores, else unavailable with
     the code and cause route 5 refuses it with (`_unit_choice`, `_switch`). A row covers
     the years its conversion states (`years`) where they are fewer than the part serves.
     Each row whose label is built from a unit (`_unit_label`) states that unit and its noun
     as `params.unit` (`_with_unit`), the served one included; a row of another definition,
-    labelled by it, and a served unit whose price basis is unknown, labelled by its own name,
-    state none. A part with no other unit lists none, not even its served one."""
+    labelled by it, and a served unit whose price basis is unknown, labelled by its name,
+    state none. A part with no other unit does not list its served one."""
     unit = (res.get("facets") or {}).get("unit") or {}
     conversion = res.get("unit_conversion") or {}
     currencies = {c["code"]: c for c in conversion.get("currencies") or [] if c.get("code")}
@@ -1491,9 +1491,9 @@ def _unit_choice(
     unit: Mapping[str, Any],
 ) -> dict[str, Any]:
     """An option that states `unit` on dataset `base_id`, whose public definition is `base`
-    (or the refusal route 5 answers every edit of it with, `_edit_base`): available with the
-    edit route 5 stores, else unavailable with the code route 5 refuses it with and, where
-    the refusal gives one, its cause in `params` (`edits.unit_edit`)."""
+    (or the refusal route 5 answers every edit of it with, `_edit_base`). The option is
+    available with the edit route 5 stores, else unavailable with the code route 5 refuses
+    it with and, where the refusal gives one, its cause in `params` (`edits.unit_edit`)."""
     if not base_id:
         return {"available": False, "reason": "dataset_unknown"}
     return _checked(edits.unit_edit(base_id, base, unit))
@@ -1598,7 +1598,7 @@ def _source_alternative(
     the part's definition into that identity (`_switch`), and where it changes them
     (`_NEW_QUESTION`), the dataset the identity mints (`_source_dataset`). An offered row
     route 5 or the identity rules refuse is unavailable with the refusal's code and cause
-    (`_switch`). A row whose identity is the part's own definition reads the same dataset as
+    (`_switch`). A row whose identity is the part's definition reads the same dataset as
     the active row: it is `None` once an active row is listed (`active_listed`), and the
     active row otherwise."""
     current = bool(source.get("current"))
@@ -1632,8 +1632,8 @@ def _source_alternative(
 
 
 _NEW_QUESTION = ("family", "shape")
-"""Public definition members a source switch that changes them reads as another dataset:
-another family, or another measure or shape."""
+"""The public definition members whose change makes a source switch another dataset, the
+family and the shape."""
 
 
 def _switch(
@@ -1643,8 +1643,8 @@ def _switch(
 ) -> dict[str, Any]:
     """An option that turns dataset `base_id`, whose public definition is `base` (or the
     refusal route 5 answers every edit of it with, `_edit_base`), into the engine identity
-    `document`: available with the edit route 5 stores, else unavailable with the code
-    route 5 refuses it with and, where the refusal names one, its cause in `params`
+    `document`. The option is available with the edit route 5 stores, else unavailable with
+    the code route 5 refuses it with and, where the refusal gives one, its cause in `params`
     (`edits.edit_to`)."""
     if not base_id or document is None:
         return {"available": False, "reason": "dataset_unknown"}
@@ -1652,9 +1652,9 @@ def _switch(
 
 
 def _source_dataset(identity: Mapping[str, Any]) -> dict[str, Any]:
-    """The `dataset` member naming the id `identity`, a source row's identity document,
-    mints, put into the projection's map so route 4 stores its row; for a document the
-    identity rules refuse, unavailable with the rules' category."""
+    """The `dataset` member naming the id that `identity`, a source row's identity document,
+    mints. The id and document go into the projection's map so route 4 stores its row. A
+    document the identity rules refuse is unavailable with the rules' category."""
     try:
         recomputed = recompute_identity(identity)
     except IdentityError as refused:
@@ -1674,11 +1674,11 @@ def _no_data_refusal(
     reading, its detail and `params.elected_count` state the readings DFO elected, and its
     `next` names a dataset that serves when one does. Its code is the reason, except that a
     gate refines `no_observations`: there the code is the gate the elected reading failed
-    (`refusal_code`). The readings with data are
-    the part's `nearest` and `alternate` alternatives (`part_alternatives`). A refusal
-    with readings or edits is fixed by choosing one. A unit alternative's edit replaces the
-    currency of `base`'s unit, the elected reading's public definition, and keeps the rest;
-    it is offered where route 5 stores it (`_unit_choice`)."""
+    (`refusal_code`). The readings with data are the part's `nearest` and `alternate`
+    alternatives (`part_alternatives`). A refusal with readings or edits is fixed by
+    choosing one. A unit alternative's edit replaces the currency of `base`'s unit, the
+    elected reading's public definition, and leaves the rest. It is offered where route 5
+    stores it (`_unit_choice`)."""
     readings = [a for a in part_alternatives if a["relation"] in ("nearest", "alternate")]
     flagged = nd.get("flagged_match") or {}
     base_id = flagged.get("spec_id")

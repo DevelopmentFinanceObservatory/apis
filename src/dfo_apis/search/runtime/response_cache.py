@@ -39,7 +39,7 @@ class Lease:
     @property
     def rejoin(self) -> bool:
         """Whether the leader abandoned the flight asking its followers to acquire the key
-        again (`ResponseCache.abandon`), as when its failure was its own and not the key's."""
+        again (`ResponseCache.abandon`), as when the failure belongs to the leader alone."""
         return self._waiter is not None and self._waiter.rejoin
 
 

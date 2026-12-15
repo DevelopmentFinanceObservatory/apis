@@ -1130,8 +1130,8 @@ async def resolve_async(
     event is read (``definition_rows.definitions_first``), so before the response returns.
     ``on_offer`` is called once with a raw-text request's Studio offer (``RouteEvent``) and
     the interpretation that follows it, both sent before the fan-out, so a caller can act on
-    the offer while the run goes on. A run that sends no offer, a cache hit's included, never
-    calls it.
+    the offer while the run goes on. A run without an offer, a cache hit's included,
+    skips it.
 
     Returns a ``ResolveResponse``: a ``Resolution`` includes one part per requested
     variable.

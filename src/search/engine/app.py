@@ -822,8 +822,8 @@ def read_stated_scopes(
 def read_stated_scopes_first_party(
     body: Annotated[StatedScopeRequest, Body(openapi_examples=STATED_SCOPE_BODY)],
 ) -> JSONResponse:
-    """`read_stated_scopes` for a first-party caller: the same readings, answered `no-store`.
-    The route admits only the callers `search_surface`'s `stated_scope_admits` accepts."""
+    """`read_stated_scopes` for a first-party caller, with the same readings
+    answered `no-store`. The route admits only the callers `search_surface`'s `stated_scope_admits` accepts."""
     return JSONResponse(
         _read_stated_scopes(body).model_dump(mode="json"),
         headers={"Cache-Control": "no-store"},
@@ -1430,7 +1430,7 @@ def _request_scope(
 ) -> Generator[None]:
     """Bind the origin catalogue's and the conversion catalogue's loaded snapshots, the
     served graph release, and the process's whole-variable breadth reader, for one request,
-    and run it `UNMETERED`: a v1 request reserves no model spend."""
+    and run it `UNMETERED`, since a v1 request reserves no model spend."""
     conversion = conversion_catalogue.snapshot() if conversion_catalogue is not None else None
     with (
         unmetered(),

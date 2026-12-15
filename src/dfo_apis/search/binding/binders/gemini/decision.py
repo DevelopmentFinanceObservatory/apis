@@ -121,10 +121,10 @@ async def decide(
     The call runs under the request's spend scope (`spend.active_scope`), and raises
     `NoSpendScope` unsent outside one. Under a metered scope a call with time to be sent first
     reserves the most it can cost, priced from the request body's length, which bounds its
-    input tokens, and settles to the input tokens the reply bills. The API bills no output, so
-    the call sends no output-token cap. A call never sent releases its
-    reservation, by any failure or by cancellation; one sent that fails, or whose reply
-    states no input tokens, keeps it.
+    input tokens, and settles to the input tokens the reply bills. The API does not bill
+    output, so the call does not send an output-token cap. A call never sent releases its
+    reservation, by any failure or by cancellation. One sent that fails, or whose reply states
+    no input tokens, keeps it.
 
     Raises:
         DecisionFailure: Too little time was left to send the call (``deadline``), the

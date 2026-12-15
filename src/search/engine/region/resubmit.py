@@ -97,7 +97,7 @@ def _member_query_payload(inp: ResubmitIdentityPayload) -> ResubmitIdentityPaylo
     """`inp` reading the member query of its posted identity (`legacy_read_identity`), with
     an identity version 2 definition kept to mint (`ResubmitIdentityPayload.minted_as`).
     A version 2 definition is validated first, so a malformed one refuses before it is
-    read; a spec1 identity is its own member query, validated by the promote."""
+    read. A spec1 identity already is a member query, validated by the promote."""
     if inp.identity.identity_version != 2:
         return inp
     validate_edited_identity(inp.identity, pointer="/input/identity")

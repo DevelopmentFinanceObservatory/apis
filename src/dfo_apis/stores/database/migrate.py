@@ -212,11 +212,11 @@ _ROLLBACK_SAFE = {
     (_BOOKKEEPING_TABLE, "1009_v2_job_waits.sql"): RollbackApproval(
         "a78b6c5e84744ea1b8008d460c8ff43aba4b364d6e90d140972bf01035019fc9"
     ),
-    # A new daily count table; the prior image reads no object it touches.
+    # A new daily count table. The prior image reads no object it touches.
     (_BOOKKEEPING_TABLE, "1010_daily_count.sql"): RollbackApproval(
         "970649cfef990c268f47c53d08fb17be587bb789b97f1e2702e0d1608a72ca76"
     ),
-    # A new held-id table; the prior image reads no object it touches.
+    # A new held-id table. The prior image reads no object it touches.
     (_BOOKKEEPING_TABLE, "1011_held_id.sql"): RollbackApproval(
         "e3d2a1be6c8fe97187ab43e01229e13c7daa0ad74636f69e5b5f8a19eeb5008e"
     ),

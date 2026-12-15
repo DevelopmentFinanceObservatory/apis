@@ -1,11 +1,12 @@
 """Give every candidate of a part a dataset and a sentence no other candidate shares.
 
-A reader chooses between candidates by their sentences, so two candidates must never read
-the same. `distinct_sentences` collapses candidates that name one dataset, and re-renders
-candidates whose sentences are equal with the token that tells them apart qualified: the
-entity's kind for a name ("Georgia (country)"), the label of the differing value for a
-measure. Where that still leaves two equal sentences, it appends the differing node's id,
-and last the dataset id, which is unique once equal ids are collapsed. It never fails.
+A reader chooses between candidates by their sentences, so each candidate needs a sentence
+that no other candidate has. `distinct_sentences` collapses candidates that name one
+dataset, and re-renders candidates whose sentences are equal with the token that tells them
+apart qualified. The qualifier is the entity's kind for a name ("Georgia (country)") and
+the label of the differing value for a measure. Where that still leaves two equal
+sentences, it appends the differing node's id, and last the dataset id, which is unique
+once equal ids are collapsed. It always returns a result.
 """
 
 from __future__ import annotations

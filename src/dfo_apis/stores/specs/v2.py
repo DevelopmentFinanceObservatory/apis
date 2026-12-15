@@ -408,7 +408,7 @@ def select_family(
     the query admits (`admitting_families`) is elected. Where several admit it, a slot of the
     query, bound or unbound, that only one admitting family's schema holds names that family
     (`_named_by_slots`), as a version 1 source row states each property of the dataset it
-    reads; slots naming several families place nothing. With no such slot, an opt-in family
+    reads. Slots naming several families place nothing. With no such slot, an opt-in family
     (`Family.opt_in`) a query naming no provenance admits beside another is left out. Raises
     `IdentityError` when the admitted variables fall in several families or in none."""
     if refs := provenance_refs(doc):

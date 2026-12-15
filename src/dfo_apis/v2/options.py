@@ -21,10 +21,10 @@ from the caller's per-minute bucket and one more in its daily count, `429` past 
 in the `no-store` class has the bucket's `X-RateLimit-*` headers, and a page in the `short`
 class none, since the edge can serve it to every caller.
 
-A role the dataset does not take answers `400 request_invalid`, its detail listing the roles
-it takes. A page has at most `page_size` items, and `page_token` names the next page of the
-same role. A page is in the `short` cache class with an `ETag`, or `no-store` when a read behind the part
-was cut.
+A role outside the dataset's roles answers `400 request_invalid`, its detail listing the
+roles it takes. A page has at most `page_size` items, and `page_token` names the next page of
+the same role. A page is in the `short` cache class with an `ETag`, or `no-store` when a read
+behind the part was cut.
 """
 
 from __future__ import annotations
@@ -142,8 +142,8 @@ def role_items(
     An entity item carries the `edit` of `base_id` that sets its role to the item
     (`edits.option_edit`, which the answer's scope alternatives use), clearing the role from
     `open_roles` when `base` leaves it open. The edit reads `base`, the identity version 2
-    definition route 5 edits, and never the member query the engine read for it. A facet or
-    constraint-slot item has no edit form there, so it has no `edit`.
+    definition route 5 edits. A facet or constraint-slot item has no edit form there, so it has
+    no `edit`.
 
     Raises:
         ProblemError: `request_invalid` when `role` is neither a reserved role nor the

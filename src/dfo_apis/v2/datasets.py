@@ -8,16 +8,17 @@
   link to its versions, with `Cache-Tag` naming the latest version. `stale` is `true` when
   the head is stale by the rule route 8 builds by (`staleness.dataset_stale_reason`). A
   quarantined id answers `409 identity_quarantined`. The dataset is looked up read-only
-  (`known.known_definition`): a dataset known only through a definition row an answer stored
-  is served from that row while it hashes to the id, with `latest_version` `null`, and the GET
-  registers nothing: route 8 promotes it.
+  (`known.known_definition`). A dataset known only through a definition row an answer stored
+  is served from that row while it hashes to the id, with `latest_version` `null`. The GET
+  registers nothing, and route 8 promotes it.
 - Route 8, `POST /v2/datasets/{id}/versions`, runs the request checks (`checks.json_body`), takes
   the body `{}`, and answers the stored latest version (`200`), a version built inside the wait
   (`201`) or the job (`202`), as `builds.request_version` decides. `format=` turns a `200` or
   `201` into a `303` to the data link. `Prefer: wait=N` waits up to N seconds (25 without it,
   at most 60). A failed job answers its problem. Before any of that past the dataset id and
-  the caller, it admits the request as `build` (`admission.Admission.admit`): a token of the
-  caller's per-minute rate and one of its daily count, or `429` with `Retry-After`.
+  the caller, it admits the request as `build` (`admission.Admission.admit`), taking a token
+  of the caller's per-minute rate and one of its daily count, or answering `429` with
+  `Retry-After`.
 - Route 9, `GET /v2/datasets/{id}/versions`, lists versions newest first in the `short` class,
   an empty page for a dataset known only by its definition row:
   `since=` lists later ones, `version=` that one, paged by `page_size` and `page_token`. A
@@ -458,8 +459,8 @@ def dataset_body(
     tx: Transaction, known: KnownDefinition, *, serving: ServingRelease
 ) -> dict[str, Any]:
     """Route 6's body for `known`. Only an identity version 2 dataset has a `definition`
-    (`stored_definition`): a version 1 definition has no public form in the contract's schema.
-    A dataset known only by its definition row has no dataset row, so no latest version.
+    (`stored_definition`), since a version 1 definition has no public form in the contract's
+    schema. A dataset known only by its definition row has no dataset row, so no latest version.
     `sentence` is the latest version's, and is left out while the dataset has none.
     `latest_version.stale` is route 8's rule (`staleness.dataset_stale_reason`) under the
     serving release `serving`."""

@@ -8,10 +8,10 @@ as `read-heavy`. Route 7 admits every options read as `read-heavy`, route 5 ever
 post as `write`, and route 8 every version request as `build`
 (`runtime.DatasetsRuntime.admission`).
 
-A daily count the store cannot write is skipped and the request is served, since a read does
-not need a row to be answered. Over a limit the request is refused: `429 rate_limited` for the minute,
-`429 allowance_exhausted` for the day, each with the `X-RateLimit-*` headers of the window that
-refused it.
+A daily count the store cannot write is skipped and the request is served, since a read is
+answered without a row. Over a limit the request is refused: `429 rate_limited` for the
+minute, `429 allowance_exhausted` for the day, each with the `X-RateLimit-*` headers of the
+window that refused it.
 """
 
 from __future__ import annotations

@@ -6,8 +6,8 @@ The route runs the body checks of `checks.json_body` without the `Content-Type` 
 checks, which the contract names for routes 4 and 8 and `/v2/mcp` only: a body over 64 KiB
 answers `413 payload_too_large`, and a compressed body or JSON nested deeper than 32 levels
 `400 request_invalid`. Past the body checks it admits the request as `write`
-(`admission.Admission.admit`): a token of the caller's per-minute rate and one of its daily
-count, or `429` with `Retry-After`. Three forms store:
+(`admission.Admission.admit`), taking a token of the caller's per-minute rate and one of
+its daily count, or answering `429` with `Retry-After`. Three forms store:
 
 - `{"definition": {...}}` canonicalises the definition (`v2.prepare_definition`) and stores it
   under the id its bytes hash to. A definition that omits `party_totals` and has an open party
@@ -26,9 +26,10 @@ count, or `429` with `Retry-After`. Three forms store:
   cutover. The imported definition is stored as a restore under that id. The version 1 id is
   looked up first: one the id map has answers `200` with the dataset it maps to, and one the
   id-map load recorded as held (`datasets.held_id`) under the taxonomy this process imports
-  under answers `422` with the recorded reason as the code, `merge_unverified` among them; one
-  held under another taxonomy is imported again (`_imported`). A definition the importer holds answers `422` with
-  its reason as the code: `no_family`, `pinned_variable` or `placement_error`.
+  under answers `422` with the recorded reason as the code, `merge_unverified` among them.
+  One recorded under another taxonomy is imported again (`_imported`). A definition the importer
+  refuses answers `422` with its reason as the code, such as `no_family`, `pinned_variable`
+  or `placement_error`.
 
 Each form stores through `builds.store_definition`, the store and registry problems route 8's
 promotion shares, over `registry.store_v2_definition`, the path the id-map loader also takes. A
@@ -41,23 +42,24 @@ that does not answer gives a retryable `503 service_unavailable`.
 
 The edit form, `{"base": "spec_...", "options": [...], "set": {...}, "clear": [...]}`, has at
 least one of `options`, `set` and `clear`. The base resolves as route 6 resolves a dataset id
-(`known.known_definition`): an old id the id map has is replaced by its identity version 2 id,
-an unknown base answers `404 dataset_unknown`, an unmapped `ops_` id among them, and a
+(`known.known_definition`). An old id the id map has is replaced by its identity version 2
+id, an unknown base answers `404 dataset_unknown`, an unmapped `ops_` id among them, and a
 quarantined one `409 identity_quarantined`. `options` are scope option ids, applied first by
 compiling the base's scope with them switched on and every other axis kept unless it
-conflicts with them (`scope_edit.options_definition`), with no model call, so a base at either identity version
-edits to an identity version 2 dataset. `set` and `clear` then apply to that result, or, with
-no `options`, to the base's public definition (`edits.edited_definition`): a version 2 base's
-canonical definition, and a version 1 base's import under the cutover taxonomy
-(`scope_edit.public_v2`), the import the options arm runs, so an edit of a version 1 base gives
-the identity version 2 dataset the same edit of its import gives, and a definition the
-importer holds answers `422` with its reason as the code. The result stores as a new
-definition is stored, so an edit and a posted definition with the same result answer the same
-id and status. A derived base, and one whose definition this process does not read, answer
-`400 request_invalid` at `/base` in every form. A set shape whose
-measure differs from the base's answers `422 edit_changes_shape` (`edits.changes_shape`). An
-edited definition the canonicaliser refuses answers `400 request_invalid` at `/set`, or at
-`/clear` for an edit with no `set`, or at `/options` for an edit with neither.
+conflicts with them (`scope_edit.options_definition`), with no model call, so a base at
+either identity version edits to an identity version 2 dataset. `set` and `clear` then apply
+to that result, or, with no `options`, to the base's public definition
+(`edits.edited_definition`), a version 2 base's canonical definition or a version 1 base's
+import under the cutover taxonomy (`scope_edit.public_v2`). The import is the one the
+options arm runs, so an edit of a version 1 base gives the identity version 2 dataset the
+same edit of its import gives, and a definition the importer refuses answers `422` with its
+reason as the code. The result stores as a new definition is stored, so an edit and a
+posted definition with the same result answer the same id and status. A derived base, and
+one whose definition this process does not read, answer `400 request_invalid` at `/base` in
+every form. A set shape whose measure differs from the base's answers `422
+edit_changes_shape` (`edits.changes_shape`). An edited definition the canonicaliser refuses
+answers `400 request_invalid` at `/set`, or at `/clear` for an edit with no `set`, or at
+`/options` for an edit with neither.
 
 The whole form, `{"base": "spec_...", "whole": {"axis": ..., "option": ...}}`, resolves its
 base as the edit form does and stores the base's whole on that axis
@@ -176,7 +178,7 @@ def _post(runtime: DatasetsRuntime, body: object) -> Response:
                 if "inputs" in definition or "steps" in definition:
                     check_restored(runtime, definition)
         if definition is None:
-            # A version 1 id the id map has: the load stored its dataset with the mapping.
+            # A version 1 id the id map has. The load stored its dataset with the mapping.
             assert supplied_id is not None
             dataset_id, canonical = supplied_id, None
         else:
@@ -241,14 +243,14 @@ def _imported(runtime: DatasetsRuntime, definition: object) -> tuple[Mapping[str
 
     A version 1 id recorded as held (`datasets.held_id`) under the taxonomy and aliases this
     process imports under (`import_v1.import_digest`) answers its recorded reason. One recorded
-    under another taxonomy is imported again: a hold replaces the record with its reason under
+    under another taxonomy is imported again. A refusal replaces the record with its reason under
     this taxonomy, and an import removes the record, so the id-map load can map the id.
 
     Raises:
         ProblemError: `400 request_invalid` for a definition the `DefinitionV1` schema or the
             version 1 identity core refuses, with the pointer of the member it refuses, and
             `422` with the reason as the code for a version 1 id held under this taxonomy or a
-            definition the importer holds.
+            definition the importer refuses.
     """
     error = jsonschema.exceptions.best_match(_v1_validator().iter_errors(definition))
     if error is not None:
@@ -378,7 +380,7 @@ def _edit_base(runtime: DatasetsRuntime, base_id: str) -> KnownDefinition:
 
 def _base_definition(known: KnownDefinition) -> dict[str, Any]:
     """The identity version 2 public definition the edit base `known` gives a `set` and
-    `clear`: a version 2 base's canonical definition, and a version 1 base's import under the
+    `clear`, a version 2 base's canonical definition or a version 1 base's import under the
     cutover taxonomy (`scope_edit.public_v2`) of its identity as stored, which the options arm
     reads too (`whole_edit.stored_base`).
 
@@ -412,7 +414,7 @@ def _options_definition(
     Raises:
         ProblemError: as `whole_edit.stored_base` raises for the base, each code
             `options_definition` refuses with, and `scope_edit.not_applicable` where reading
-            the base's stored scope finds an option a record of it holds that its identity
+            the base's stored scope finds an option in a record of it that its identity
             cannot take.
     """
     base = stored_base(known)

@@ -68,7 +68,7 @@ def served_rows(
 def catalogue_rows(catalogue: CatalogueSnapshot) -> list[StatVarRow]:
     """Every variable `catalogue` holds arcs for: its DFO and base arc tables and its
     admitted UN variables. A base variable's datasets are the admitted base provenances
-    with data for it. DFO and UN variables carry none here; `taxonomy_rows` gives a DFO
+    with data for it. DFO and UN variables carry none here, and `taxonomy_rows` gives a DFO
     variable the datasets the code index lists for it."""
     arcs: dict[str, Sequence[UnArc]] = {**catalogue.arcs.dfo, **catalogue.arcs.base}
     for dcid, variable in catalogue.un.mirror.variables.items():
@@ -94,7 +94,7 @@ def taxonomy_rows(index, served: Iterable[StatVarRow]) -> list[StatVarRow]:
 def declared_datasets(index) -> frozenset[str]:
     """The datasets the release declares: those of the code index's dataset declarations
     and the listed datasets the index lists variables of (`listed_statvars`), such as World
-    Bank IDS. Their rows split into families by property set; every other provenance's rows
+    Bank IDS. Their rows split into families by property set. Every other provenance's rows
     form one family per five-tuple (`families_by_five_tuple`)."""
     return frozenset(index.datasets) | {
         dataset for row in index.listed_statvars for dataset in row.datasets
@@ -245,8 +245,8 @@ def export_release(index: Path, manifest: Path, *, catalogue: str | None = None)
 
 def write_taxonomy(taxonomy: dict, directory: Path) -> None:
     """Write `taxonomy` as both the cutover snapshot and the working taxonomy, gzipped with
-    no timestamp so equal taxonomies give equal bytes, and an empty alias table: the files
-    `dfo_apis.stores.specs.runtime.load_rules` reads."""
+    no timestamp so equal taxonomies give equal bytes, and an empty alias table. These are
+    the files `dfo_apis.stores.specs.runtime.load_rules` reads."""
     encoded = json.dumps(taxonomy, separators=(",", ":"), sort_keys=True, ensure_ascii=False)
     packed = gzip.compress(encoded.encode() + b"\n", compresslevel=9, mtime=0)
     directory.mkdir(parents=True, exist_ok=True)

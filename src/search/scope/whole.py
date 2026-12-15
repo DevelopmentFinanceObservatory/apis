@@ -222,8 +222,8 @@ class _Derive:
         the part's entries, less those on `axis` and on the `dropped` axes whose parties the
         whole replaces, with the switch to `asked` where `axis` is not a side axis, compiled
         over the axes a fresh answer reads, with the part's held options on the same axes. An
-        entry on an axis the served identity provides
-        no table for (a choice the trial compile states none on) is left out, whatever row
+        entry on an axis the served identity provides no table for
+        (a choice the trial compile states none on) is left out, whatever row
         the compile writes for it, since the identity has its option (a provider side summed
         over its members reads no provider axis on DAC1). Refuses `whole_not_restated`
         if the recompiled result differs from the original whole."""

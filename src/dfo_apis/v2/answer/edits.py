@@ -51,7 +51,7 @@ from dfo_data_tools.indexes.series_coverage.shared import get_coverage_service
 from search.engine.entry.dataset_resubmit import StoredScope, read_stored_scope
 
 _KEPT = ("shape", "family")
-"""Members an edit cannot change: a change is a new question."""
+"""Members an edit cannot change, since a change is a new question."""
 _MERGED = ("roles", "facets")
 _REPLACED = ("window", "unit", "party_totals")
 _REF_FACETS = {"source:": "provenance", "method:": "measurement_method"}
@@ -83,11 +83,11 @@ class EditRefused:
 def public_or_refusal(identity_document: Mapping[str, Any]) -> dict[str, Any] | EditRefused:
     """The identity version 2 public definition an edit of the identity document applies to
     (`v2.edits.public_base`), a spec1 document's import under the packaged cutover taxonomy,
-    or the refusal route 5 answers every edit of that base with (`scope_edit.public_v2`):
-    the importer's reason, such as `no_family`, for a document the importer holds, and
-    `placement_error` for one the identity rules do not read. A version 2 document is
-    engine-shaped or, as a wire identity dumps it, already public (`runtime.registry_bytes`
-    reads both)."""
+    or the refusal route 5 answers every edit of that base with (`scope_edit.public_v2`).
+    That refusal is the importer's reason, such as `no_family`, for a document the importer
+    declines, and `placement_error` for one the identity rules do not read. A version 2
+    document is engine-shaped or, as a wire identity dumps it, already public
+    (`runtime.registry_bytes` reads both)."""
     try:
         return public_base(identity_document, rules=runtime.runtime_rules())
     except ProblemError as refused:
@@ -260,7 +260,7 @@ def options_edit(
     such as `provider_not_offered` or `option_not_covered`, else the code of the refusal, such
     as an importer's `no_family`, or the category of the identity error the store raises.
     With no release bound the coverage is unknown (`coverage_unknown`). Any other exception
-    is no refusal: it is logged with the option and the base, and raises."""
+    is logged with the option and the base, and raises."""
     if bound_release_or_none() is None:
         return "coverage_unknown"
     rules = runtime.runtime_rules()
@@ -300,7 +300,7 @@ def _stored_scope(base_id: str, identity_document: Mapping[str, Any]) -> StoredS
 
 
 def _reopened(role: str, opened: Iterable[str]) -> list[str]:
-    """`clear` for binding `role`: its `open_roles` entry when the base leaves it open."""
+    """`clear` for binding `role`, its `open_roles` entry when the base leaves it open."""
     return [f"open_roles.{role}"] if role in opened else []
 
 

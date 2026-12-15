@@ -24,7 +24,7 @@ entries of `scripts/v1_v2_approved_differences.csv`, whose header documents its 
 every entry names a relation between the v1 and v2 values. A pair is `identical` with no
 difference, `approved` when every difference matches an entry, and `unapproved` otherwise.
 The command exits 1 on any unapproved pair. A dataset resubmit that changes its definition
-runs through v1 alone and is `blocked` on route 5, which answers a structured edit; one
+runs through v1 alone and is `blocked` on route 5, which answers a structured edit. One
 posted back unchanged is the `base` body of its definition on route 4. The report gives each
 case's HTTP status on both routes, and counts the register's rows the pairs compared, the
 rows no pair evidenced, and the blocked rows and rows with no v2 path beside the verdicts.
@@ -114,8 +114,9 @@ def _in_parts(row: Mapping[str, str]) -> bool:
 
 
 def differences(v1: Mapping[str, Any], v2: Mapping[str, Any]) -> list[Difference]:
-    """Every register row on which `v1` (a v1 envelope) and `v2` (its v2 answer) differ. Part rows compare part by part when both have as many parts, and the pair as a
-    whole otherwise, marked `unpaired`."""
+    """Every register row on which `v1` (a v1 envelope) and `v2` (its v2 answer) differ.
+    Part rows compare part by part when both have as many parts, and the pair as a whole
+    otherwise, marked `unpaired`."""
     out: list[Difference] = []
     v1_parts, v2_parts = v1.get("parts") or [], v2.get("parts") or []
     paired = len(v1_parts) == len(v2_parts)
@@ -268,7 +269,7 @@ def _clauses(v1_part: Mapping[str, Any], v2_part: Mapping[str, Any]) -> bool:
 def _spec_sentence(row: Mapping[str, str], v1: Mapping[str, Any], v2: Mapping[str, Any]) -> bool:
     """The v2 part's sentence is the join of its tokens, every v1 text at the row's paths
     equals the join of its heading, byline and coverage tokens, and the clause tokens after
-    them state exactly the v1 part's departures and assumptions (`_clauses`): the part's
+    them state exactly the v1 part's departures and assumptions (`_clauses`). The part's
     sentence is its Spec's sentence followed by the part's departures and assumptions."""
     parts, v1_parts = v2.get("parts") or [], v1.get("parts") or []
     if len(parts) != 1 or len(v1_parts) != 1 or not parts[0].get("tokens"):
@@ -321,12 +322,12 @@ def _unquoted(text: str) -> str:
 
 
 def _tokens(row: Mapping[str, str], v1: Mapping[str, Any], v2: Mapping[str, Any]) -> bool:
-    """Spacing and quotes aside, token by token over each v2 part's tokens: a `text` token's
-    text is a stretch of one v1 sentence plan (the projection merges adjacent text), any
-    other token's text is a v1 plan token's text. A no_data part that elected a reading
-    compares with that reading's plan (`_plans`). Each v1 heading slot's text is a token
-    text or a name label of the v2 part it belongs to; a part with no dataset may state it
-    inside a text token. A part's leading token compares its first character
+    """Spacing and quotes aside, each v2 part's tokens match v1 token by token. A `text`
+    token's text is a stretch of one v1 sentence plan (the projection merges adjacent text),
+    and any other token's text is a v1 plan token's text. A no_data part that elected a
+    reading compares with that reading's plan (`_plans`). Each v1 heading slot's text is a
+    token text or a name label of the v2 part it belongs to, and a part with no dataset may
+    state it inside a text token. A part's leading token compares its first character
     case-insensitively, since v2 starts each part's sentence with a capital that v1 lowers
     mid-sentence. A definite part paired with a definite v1 part closes with its own
     departures and assumptions (`_clauses`), which a folded v1 envelope plan states once
@@ -508,10 +509,10 @@ def _unit_basis_unserved(
     row: Mapping[str, str], v1: Mapping[str, Any], v2: Mapping[str, Any]
 ) -> bool:
     """Each v1 price basis a part reaches that no v2 unit row's edit sets is one its binding
-    cannot serve: a basis a unit request reaches is one the conversion states no year of
+    cannot serve. A basis a unit request reaches is one the conversion states no year of
     in the served currency (no conversion, no such currency, no years at that basis, or at
     constant prices no base year), or an unavailable v2 unit row, labelled by that basis,
-    states route 5's refusal; a basis an alternative measure reaches is an unavailable v2
+    states route 5's refusal. A basis an alternative measure reaches is an unavailable v2
     unit row with that measure's label."""
     for a, b in _pairs(v1, v2):
         resolved = _resolved_of(a)
@@ -581,8 +582,8 @@ def _v2_paths(row: Mapping[str, str]) -> list[str]:
 
 
 def _no_home(row: Mapping[str, str], v1: Mapping[str, Any], v2: Mapping[str, Any]) -> bool:
-    """The v2 side holds nothing at any of the row's v2 paths: the member has no home in the
-    answer, and v2 states nothing in its place."""
+    """The v2 side holds nothing at any of the row's v2 paths, so the member has no home in the
+    answer and v2 states nothing in its place."""
     return not any(
         value not in (None, "", [], {}) for p in _v2_paths(row) for _, _, value in eq.walk(v2, p)
     )
@@ -598,7 +599,7 @@ def _role_count_places(
     row: Mapping[str, str], v1: Mapping[str, Any], v2: Mapping[str, Any]
 ) -> bool:
     """Each v2 part's coverage `places` is the largest of its v1 part's headline role counts,
-    and absent where v1 states none: the breadth dimensions count places, sources,
+    and absent where v1 states none. The breadth dimensions count places, sources,
     observations and variables, which route 7 states per role."""
     pairs = _pairs(v1, v2)
     for a, b in pairs:
@@ -855,7 +856,7 @@ def _option_refused_on_release(
     rule option on its id that either agrees with it (`_option_agrees`) or is unavailable,
     with no edit, no years and a coverage reason (`OPTION_COVERAGE_REASONS`), where v1
     offers it. At least one option is refused so. A v1 part that carries a
-    `coverage_stamp` agrees with the statement: its stamp is not the run's."""
+    `coverage_stamp` agrees with the statement when its stamp differs from the run's."""
     run = _RUN_RELEASE.get()
     if run is None or not run.another or row["member"] not in _OPTION_ROWS:
         return False
@@ -1185,7 +1186,7 @@ def _describe_states_no_closest_match(
 ) -> bool:
     """On a route 4 `base` case alone (`BASE`), each v1 part states a `closest_match`
     departure that its v2 part leaves out, every other departure being the same by code,
-    served value and detail; and every v1 sentence at the row's paths, the rendered sentence
+    served value and detail. Every v1 sentence at the row's paths, the rendered sentence
     or the sentence plan's texts joined, is v2's answer sentence with each such
     departure's clause, a space and its text, added once. A part row (`Departure.*`)
     reads the departures alone."""
@@ -1294,7 +1295,7 @@ def _measure_as_basis(row: Mapping[str, str], v1: Mapping[str, Any], v2: Mapping
     """Each v1 alternative measure on a basis alone (`_on_basis_alone`) is the inactive v2
     `measure_basis` scope alternative whose id is its basis option and whose label names it
     (`_names_measure`), available exactly when the v1 measure serves rows (a measure whose
-    rows v1 did not count fails); and with those left out, the v1 part's other alternative
+    rows v1 did not count fails). With those left out, the v1 part's other alternative
     measures hold the row equal to v2's measure alternatives. A described part lists its
     measure-basis choice, which a fresh answer lists too, and the choice is its one route to
     such a measure."""
@@ -1722,7 +1723,7 @@ def _served_year_keys(a: Mapping[str, Any], b: Mapping[str, Any]) -> Keys:
 
 
 def _slot_node_keys(a: Mapping[str, Any], b: Mapping[str, Any]) -> Keys:
-    """The node of each v2 slot name: the value a constraint slot binds, which v1 serves by
+    """The node of each v2 slot name, the value a constraint slot binds, which v1 serves by
     route 6."""
     nodes = {n["node"] for n in b.get("names") or [] if n.get("kind") == "slot" and n.get("node")}
     return [], [f"node:{n}" for n in sorted(nodes)]
@@ -1811,8 +1812,8 @@ def _any(_v1: object, _v2: object) -> bool:
 
 
 def debt_party(role_text: str) -> str | None:
-    """The debt party a role word names, or None: the one party the engine reads from a
-    role word (`role_text._DEBT_PARTIES`)."""
+    """The debt party a role word names, or None. It is the one party the engine reads from
+    a role word (`role_text._DEBT_PARTIES`)."""
     from dfo_apis.search.reading.words.role_text import party_for_text
 
     party = party_for_text(role_text)
@@ -1844,8 +1845,8 @@ def _same_axis(v1: object, v2: object) -> bool:
 
 
 def _folded(_v1: object, v2: object) -> bool:
-    """v2 leaves the field unset: `ParsedPart` folds it into `sources`, which the engine
-    reads and the comparison holds to equality."""
+    """v2 leaves the field unset, because `ParsedPart` folds it into `sources`, which the
+    engine reads and the comparison holds to equality."""
     return v2 is None
 
 
@@ -2201,12 +2202,12 @@ async def replay(
     Each case posts its v1 body to v1's route and its route 4 body (`route_4_body`) to
     `/v2/search/resolve` on the same app, over the same recorded reads, with neither leg's
     response cache or part memo. Route 4 writes its definition rows to a `Definitions`
-    double and reserves from a `Ledger` double through its own `RequestSpend`; a `base`
+    double and reserves from a `Ledger` double through its own `RequestSpend`. A `base`
     body reads its definition from a store holding the resubmit's identity. A pair keeps
     v2's status (`v2_status`), its answer (`v2`) or problem code (`v2_problem`), the ids it
     wrote (`v2_written`), its reservations (`v2_reserved`) and its re-asks (`reasks`). A
     resubmit that changes its definition posts to v1 alone. A case whose v1 leg misses a
-    read is `unreplayable`; one whose v2 leg alone misses keeps the reads it missed under
+    read is `unreplayable`. A case whose v2 leg alone misses keeps the reads it missed under
     `v2_misses`.
     """
     from dfo_apis.v2.mount import mount_v2
@@ -2311,7 +2312,7 @@ def run(
     pairs_out: Path | None = None,
 ) -> dict[str, Any]:
     """Replay the bank in `root` and judge every pair, writing the pairs to `pairs_out` when
-    given. Run in a fresh process: Search reads its settings once."""
+    given. Run in a fresh process, since Search reads its settings once."""
     import hashlib
 
     from search.eval.bank_cli import case_requests, configure, replay_inputs, staged_inputs
@@ -2613,12 +2614,13 @@ def report(pairs: Mapping[str, Mapping[str, Any]], entries: Sequence[Entry]) -> 
 
     A pair where either side answers a problem is a `problem` only when both answer one with
     the same code, `approved` when v1 alone answers one and a row entry naming `code`
-    approves it (`_problem_approved`), and `unapproved` otherwise. A case whose route 4 request differs from its
-    v1 request outside `MAPPING_DIFFERENCES`, or that no route 4 body states, is
-    `unapproved` too. A case whose route 4 leg missed a read the bank does not hold is
-    `not_evidenced`, with the reads it missed, and is compared no further. A dataset resubmit
-    that changes its definition is `blocked` on route 5, which answers a structured edit; one
-    posted back unchanged is a `base` body on route 4 and is judged as any other pair.
+    approves it (`_problem_approved`), and `unapproved` otherwise. A case whose route 4
+    request differs from its v1 request outside `MAPPING_DIFFERENCES`, or that no route 4
+    body states, is `unapproved` too. A case whose route 4 leg missed a read the bank does
+    not hold is `not_evidenced`, with the reads it missed, and is compared no further. A
+    dataset resubmit that changes its definition is `blocked` on route 5, which answers a
+    structured edit. One posted back unchanged is a `base` body on route 4 and is judged as
+    any other pair.
     """
     verdicts: Counter[str] = Counter()
     by_entry: Counter[str] = Counter({entry.id: 0 for entry in entries if entry.kind == "row"})

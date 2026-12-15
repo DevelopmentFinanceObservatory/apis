@@ -141,7 +141,7 @@ class SourceOffer:
     """A dataset of the origin's quantity, offered as a ready request.
 
     `identity` is the identity minted for it, and `entry` the dataset_resubmit identity entry
-    posting that identity, including the origin, which echoes the part's words: None for a
+    that posts it, including the origin, and echoes the part's words. It is None for a
     part with no words, such as a described dataset, which a request cannot post. `spec_id`
     is the Spec it answers. `origin` is true for the origin's dataset, whose
     entry posts the origin identity as it is. `measure_label` names the measure the
@@ -193,10 +193,10 @@ def mint_sources(
     offer (`SourceOffer`) or a greyed row (`GreyedSource`). Empty where the origin's identity pins
     a `StatVar`, reads no dataset or measures no declared quantity.
 
-    `variable_text` and `operations` are the part's, which each entry echoes; a part with no
-    words (`variable_text` None) mints every row's identity and posts no entry. So is
-    `excluded`, the provenances the part's source mentions exclude that a composite reads as
-    a component table (`DefinitePart.excluded_sources`). A minted identity is served with
+    `variable_text` and `operations` are the part's, which each entry echoes. A part with no
+    words (`variable_text` None) mints every row's identity and posts no entry.
+    `excluded` is also the part's, the provenances the part's source mentions exclude that a
+    composite reads as a component table (`DefinitePart.excluded_sources`). A minted identity is served with
     no composite reading one (`PartFacts.excluded`), as the part's search served it. A
     dataset the origin's request excluded (`PartAsked.excluded_datasets`) greys
     `source_excluded`. A dataset
@@ -915,8 +915,8 @@ def _offer(
     measure_differs: bool,
     origin: bool,
 ) -> MintedSource:
-    """The row for `identity`, posted as `entry`, read as the door reads it: the window the latest-year election
-    serves (`provider.elect_latest_window`), the table identity a composite reads
+    """The row for `identity`, posted as `entry`, read as the door reads it. The window the
+    latest-year election serves (`provider.elect_latest_window`), the table identity a composite reads
     (`composite_table_identity`), its served members (`bound_values.served_members`), the
     partition's measure label (`spec_build.measure_label_for_partition`, a composite's
     through `CompositeMint.measure_label`), and the years and observation-group count

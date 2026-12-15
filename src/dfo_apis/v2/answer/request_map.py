@@ -35,7 +35,7 @@ from dfo_apis.search.reading.words.role_text import party_for_text
 from dfo_data_tools.platform.vocabulary.roles import RoleAxis, role_axis_for_text
 
 MAX_QUESTION_CHARS = 2000
-"""The longest `question` a body holds."""
+"""The longest `question` a body may carry."""
 
 PART_TEXT_SEPARATOR = "; "
 """What joins the part texts of a `parts` body into the answer's `question`."""
@@ -193,8 +193,8 @@ _BODY_MEMBER: Mapping[str | int, str | None] = {
     "query": None,
 }
 """The body member each engine field a refusal locates is stated by (`PART_FIELDS`,
-`ENTITY_FIELDS`), so the pointer names the member the caller sent. `None` is the field the
-pointer's own member is, a question's `query`."""
+`ENTITY_FIELDS`), so the pointer names the member the caller sent. `None` marks the field the
+pointer already names, a question's `query`."""
 
 
 def _parsed_part(part: Mapping[str, Any], *, pointer: str) -> ParsedPart:

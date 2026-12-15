@@ -235,8 +235,8 @@ class PartSource(StrictModel):
 
     @model_serializer(mode="wrap")
     def _serialize(self, handler: SerializerFunctionWrapHandler, info: SerializationInfo):
-        # Unannotated on purpose: pydantic publishes a wrap serialiser's return annotation as
-        # the model's serialisation schema. The v1 wire leaves `identity` out; a caller that
+        # Left unannotated because pydantic publishes a wrap serialiser's return annotation as
+        # the model's serialisation schema. The v1 wire leaves `identity` out. A caller that
         # reads rows of a part with no words passes `ROW_IDENTITY_CONTEXT` to see it.
         data = handler(self)
         if self.identity is not None and info.context and info.context.get(ROW_IDENTITY):

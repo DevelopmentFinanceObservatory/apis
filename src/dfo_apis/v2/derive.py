@@ -8,8 +8,8 @@ in this order:
    input is a dataset id, `spec_` or an old `ops_` id, or `{dataset, version}`, else `400
    request_invalid` at the input.
 2. Inputs. Each input's dataset resolves as route 6 resolves a dataset id
-   (`datasets.served_definition`): an old id the id map has is replaced by its identity version 2
-   id, an unknown id answers `404 dataset_unknown`, an `ops_` id the map does not have among
+   (`datasets.served_definition`). An old id the id map has is replaced by its identity
+   version 2 id, an unknown id answers `404 dataset_unknown`, an `ops_` id the map does not have among
    them, and a quarantined one `409 identity_quarantined`. The version of a fixed
    input must have a row of that dataset. A `cv_` the id map has as `pinned_cv` is replaced by
    the kept version and its dataset. Any other answers `404 dataset_unknown` at the

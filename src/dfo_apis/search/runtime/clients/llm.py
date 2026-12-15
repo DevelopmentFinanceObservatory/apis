@@ -359,8 +359,8 @@ async def _generate_structured[SchemaT: BaseModel](
         memo.leave(lease)
     if published is None:
         if lease.rejoin:
-            # The leader's own spend scope refused the call before it was sent, so the key
-            # did not fail: this caller acquires it again, to lead under its own scope.
+            # The leader's spend scope refused the call before it was sent, so the key did
+            # not fail. This caller acquires it again, to lead under its scope.
             return await _generate_structured(llm, prompt=prompt, system=system, schema=schema)
         # A failed leader stores nothing and hands every parked caller None.
         # Re-acquiring the key here would re-issue the Gemini call that is
@@ -594,11 +594,12 @@ class LLM:
         The call runs under the request's spend scope (`spend.active_scope`), and raises
         `NoSpendScope` unsent outside one. Under a metered scope the call first reserves its
         maximum cost, is sent with the reservation's output-token limit as its
-        `max_output_tokens`, and settles to its prompt, answer and thinking tokens. The limit is set on a copy of
-        `config` here, after the memo key was taken from it. A call that fails once sent
-        keeps its reservation, and so do an answer the limit cut short, which raises
-        `LLMInfraError`, and an answer whose reply reports no usage. A refused reservation is marked on the call's
-        `CallTiming`, so a memo leader's followers know the call was never sent."""
+        `max_output_tokens`, and settles to its prompt, answer and thinking tokens. The limit
+        is set on a copy of `config` here, after the memo key was taken from it. A call that
+        fails once sent keeps its reservation, and so do an answer the limit cut short, which
+        raises `LLMInfraError`, and an answer whose reply reports no usage. A refused
+        reservation is marked on the call's `CallTiming`, so a memo leader's followers know the
+        call was never sent."""
         client = self._client()
         scope = spend.active_scope()
         hold: spend.SpendHold | None = None

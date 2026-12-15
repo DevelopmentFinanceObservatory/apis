@@ -5,8 +5,8 @@ Every request that can call a model runs under a scope set in `SPEND_SCOPE` at i
 a `SpendScope` that makes its reservations, which the `/v2` answer route sets
 (`dfo_apis.v2.limits.spend`), or `UNMETERED`, which the v1 Search routes, the eval harness, the
 catalogue job and the scripts set (`unmetered`). The variable has no default, so a model call
-made outside both raises `NoSpendScope` before it is sent: a path that loses the context cannot
-call a model for free.
+made outside both raises `NoSpendScope` before it is sent. A path that loses the context
+cannot call a model for free.
 
 Under a `SpendScope`, `LLM._fetch_text`, `jev_client.ask` and the Gemini decision binder's
 `decide` reserve the most a call can cost before sending it and settle the reservation to the
@@ -15,12 +15,12 @@ call's usage afterwards. A client states whether it sends an output-token cap wi
 (`dfo_apis.v2.limits.prices`). `LLM._fetch_text` sends its call within the output-token limit
 the reservation priced. A call whose outcome or usage is unknown, because it failed after it
 was sent or its reply reported no usage, keeps its reservation. A call that was never sent
-settles to nothing. Under `UNMETERED` the clients reserve nothing and send what they always
-sent.
+settles to nothing. Under `UNMETERED` the clients reserve nothing and send each call as
+configured.
 
 A comparison call that no answer waits on, such as a shadow binder's, reserves through
-`service_scope`: the request scope's `for_service`, the first-party tier's, so its cost is the
-service's and a refusal of it never becomes the request's.
+`service_scope`, the request scope's `for_service` in the first-party tier, so its cost is the
+service's and a refusal of it fails the comparison alone.
 
 The scope's implementation sits above Search, so this module has only its interface.
 """

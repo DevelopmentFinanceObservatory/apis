@@ -18,9 +18,9 @@ every dataset id it names (part datasets, candidates, alternatives, edit bases, 
 base links), takes each one's definition row from the request's `naming.Named` map, which the
 projection and the described base fill, and writes the rows the request has not yet written
 before the event leaves. An id missing from the map is logged and fails the answer with `500
-internal_error`; no event naming it is sent. The engine writes the durable answer
-memo itself when its run completes, before projection: a timed-out run is never memoised, and
-the memo stores the answer before its names are read, so a partial reading is never memoised
+internal_error`, and no event naming it is sent. The engine writes the durable answer
+memo when its run completes, before projection. A timed-out run is not memoised, and the
+memo stores the answer before its names are read, so a partial reading is not memoised
 either.
 
 The stream sends each event as `event: <kind>` and one line of JSON, and a comment every
@@ -35,7 +35,7 @@ v1's streams and from the version request's open waits.
 
 Before any work the route admits the request (`admission.Admission.admit`) as its metered
 class: `answer` for a question or parts, `read-heavy` for a base. Admission takes the
-per-minute token before the body is parsed; a base adds one to the caller's daily `read-heavy`
+per-minute token before the body is parsed. A base adds one to the caller's daily `read-heavy`
 count once its body passes the schema, so a malformed body takes no daily count. It then
 refuses `skip_cache` from a caller without the Datasets publish principal with `403
 forbidden`, and maps the body to the engine's request
@@ -310,11 +310,11 @@ async def _engine_answer(
 ) -> Projected:
     """Run the engine buffered with observations, read the ambiguous names, and project,
     putting every id the projection mints into `named`. The run and the readings share
-    `budget`: the readings stop at its soft deadline and both end at its hard one.
+    `budget`. The readings stop at its soft deadline and both end at its hard one.
     `on_offer` gets the engine's Studio offer while the run goes on (`resolve_async`).
 
     A refusal of the ledger raises here even where code between this call and the model
-    caught it, since a model call never runs without its reservation.
+    caught it, since every model call runs under a reservation.
     """
     options = request.response_options
     skip_cache = options is not None and options.skip_cache
@@ -667,7 +667,7 @@ def answer_router(
 ) -> APIRouter:
     """Route 4 over the Search dependencies in `cell`, reading the stored definition a
     `base` body names from the dataset store `store` returns. The definition rows go to
-    `services.definitions`, or to `store` when it is omitted; a store that is not available
+    `services.definitions`, or to `store` when it is omitted. A store that is unavailable
     answers its problem before any work."""
     router = APIRouter()
     checked_body = json_body(allowed_origins=allowed_origins)
@@ -703,8 +703,8 @@ def answer_router(
     @router.post(PATH)
     async def post_answer(
         request: Request,
-        # A default, not `Annotated`: the module's postponed annotations cannot name this
-        # function's local `checked_body`.
+        # A default parameter, since the module's postponed annotations cannot name this
+        # function's local `checked_body` inside `Annotated`.
         body: object = Depends(checked_body),
     ) -> Response:
         metered = READ_HEAVY_CLASS if isinstance(body, Mapping) and "base" in body else ANSWER_CLASS

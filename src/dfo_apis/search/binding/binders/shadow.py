@@ -8,11 +8,12 @@ disagreement with itself to read Jev's against. The control call skips the LLM m
 reaches the model, and takes the detached Gemini client (`clients.llm.detached`), whose
 connections are separate, so it never takes a served call's connection. At most
 `Settings.jev_shadow_max_inflight` shadow calls run per event loop. A sampled call made
-while that many run goes unshadowed. A shadow call's tokens stay out of the answer's usage, and a read it
-swallows stays out of the served part's degraded reads (`degraded_reads`). A shadow call
-reserves its cost in the first-party tier through the request scope's `for_service`, at its
-model's price row, so a `/v2` answer's comparison never spends the caller's share and never
-runs unreserved; under an `UNMETERED` request it is unmetered too.
+while that many run goes unshadowed. A shadow call's tokens stay out of the answer's usage,
+and a read it swallows stays out of the served part's degraded reads (`degraded_reads`). A
+shadow call reserves its cost in the first-party tier through the request scope's
+`for_service`, at its model's price row, so a metered `/v2` answer's comparison spends none
+of the caller's share and is always reserved. Under an `UNMETERED` request it is unmetered
+too.
 
 The served path never awaits the shadow task, so the shadow does not add any wait to the answer: a
 shadow request still running when Gemini answers goes on alone, a Jev request bounded by
@@ -245,8 +246,8 @@ async def _isolated[T](call: Coroutine[Any, Any, T]) -> T:
     records, which the task's copy of the request context still points at: a comparison
     call's tokens are not the answer's, and its failed read leaves the served part whole.
     It reserves in the service's scope (`spend.service_scope`), the first-party tier's, since
-    no answer waits on it: its cost is not the caller's, and a refusal of it fails the
-    comparison alone and never becomes the request's. A request with no scope raises
+    no answer waits on it. Its cost is the service's, and a refusal of it fails the
+    comparison alone. A request with no scope raises
     `NoSpendScope` before the call starts."""
     try:
         scope = service_scope()

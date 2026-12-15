@@ -121,7 +121,7 @@ class _CaptureStream(httpx.SyncByteStream):
 class Bank:
     """The first recorded response for a key also serves repeats during recording.
 
-    A `top_up` bank records over the reads already at `path`: a recorded key serves its
+    A `top_up` bank records over the reads already at `path`. A recorded key serves its
     recording, and only a key the bank lacks is fetched live and added (`added`). `save`
     then replaces the file, every earlier recording unchanged.
     """
