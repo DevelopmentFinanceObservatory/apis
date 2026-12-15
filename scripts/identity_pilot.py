@@ -9,12 +9,18 @@ placement, or supply rows_sha256 from rows built on that same release.
 A groupby also needs a publishable base and the candidate derived_id and
 derived_rows_sha256 on that release. Unverified renderings stay held.
 
-The rehearsal uses the same canonicaliser as the published vectors.
+The rehearsal uses the same canonicaliser as the published vectors. An `ops_`
+reference has no definition and stays held, unless `--ops-outcomes` names the
+report `datasets-maintenance admin prove-ops` printed for the same snapshot,
+whose outcomes replace those of the `ops_` references. The report names the
+snapshot by the SHA-256 of its bytes (`snapshot_sha256`), which
+`admin load-id-map` checks.
 """
 
 from __future__ import annotations
 
 import argparse
+import hashlib
 import json
 from collections import Counter, defaultdict
 from pathlib import Path
@@ -186,7 +192,7 @@ def rehearse_public(ref: Reference, snapshot: Snapshot) -> bytes:
     return expected
 
 
-def pilot(snapshot: Snapshot) -> dict:
+def pilot(snapshot: Snapshot, ops_outcomes: dict[str, dict] | None = None) -> dict:
     snapshot.check_evidence()
     groups: dict[str, list[tuple[Reference, bytes]]] = defaultdict(list)
     results = {}
@@ -243,6 +249,11 @@ def pilot(snapshot: Snapshot) -> dict:
             results[key] = {"status": "held", "reason": "merge_unverified"}
     if set(results) != {ref.key for ref in snapshot.references}:
         raise ValueError("Rehearsal left references unaccounted for")
+    ops_keys = {ref.key for ref in snapshot.references if ref.spec_id.startswith("ops_")}
+    for key, outcome in (ops_outcomes or {}).items():
+        if key not in ops_keys:
+            raise ValueError(f"A proof outcome names {key!r}, which is no ops_ reference")
+        results[key] = outcome
     held = Counter(item["reason"] for item in results.values() if item["status"] == "held")
     return {
         "release": snapshot.release,
@@ -259,5 +270,15 @@ def pilot(snapshot: Snapshot) -> dict:
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("snapshot", type=Path)
-    snapshot = Snapshot.model_validate_json(parser.parse_args().snapshot.read_bytes())
-    print(json.dumps(pilot(snapshot), sort_keys=True))
+    parser.add_argument("--ops-outcomes", type=Path)
+    args = parser.parse_args()
+    data = args.snapshot.read_bytes()
+    digest = hashlib.sha256(data).hexdigest()
+    ops_outcomes = None
+    if args.ops_outcomes is not None:
+        proved = json.loads(args.ops_outcomes.read_bytes())
+        if proved.get("snapshot_sha256") != digest:
+            raise SystemExit("The proof outcomes are of another snapshot")
+        ops_outcomes = proved["references"]
+    report = pilot(Snapshot.model_validate_json(data), ops_outcomes)
+    print(json.dumps({**report, "snapshot_sha256": digest}, sort_keys=True))

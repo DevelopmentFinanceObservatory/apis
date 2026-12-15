@@ -86,11 +86,26 @@ import hashes to the target, registers the target and writes its dataset row
 (`registry.store_v2_definition`), then writes the mapping to `datasets.id_map` with kind
 `spec_v1` and its support. A refused mapping writes nothing, so every redirect reaches a stored
 dataset, and a second run writes nothing. It writes one `datasets_id_map_loaded` line with the
-`IdMapLoad` counts, and exits 1 for a report or snapshot it cannot read, two that name
-different releases, identity version 2 off, or any refused mapping. An `ops_` id has no
-version 1 definition to import, so its mapping is written with kind `ops` only once the
-registry records the target at identity version 2, and is refused as `source_missing` before
-that.
+`IdMapLoad` counts, and exits 1 for a report or snapshot it cannot read, a report naming
+another snapshot by SHA-256 (`snapshot_sha256`), two that name different releases, identity
+version 2 off, or any refused mapping. An `ops_` id has no version 1 definition to import: its
+mapping is written with kind `ops` and support `rows_equal` by one statement that selects it
+from the `datasets.ops_proof` rows tying every stored recipe of its frames to the target
+(`ops_proofs.insert_proven_mapping`), and is refused as `unproven` when there is none.
+
+`admin prove-ops SNAPSHOT [--dry-run]` runs by hand, before `admin load-id-map`, with identity
+version 2 on. For each `ops_` reference of the snapshot made with no rendering option, it
+proves every stored recipe of the id's frames (`analysis.builds.ops_proof`): the recipe must be
+`Replayable`, each root's dataset must map to a version 2 dataset (its `spec_v1` mapping, or
+itself) whose head is fresh under the release the process serves, the decompiled definition
+must compile to the recipe's normal form (check 1), and the two trees, computed over the same
+head versions, must give one output digest (check 2). It registers each proven definition and
+writes one `datasets.ops_proof` row per normal form, building and publishing nothing, prints
+the outcomes as a rehearsal report for `scripts/identity_pilot.py --ops-outcomes`, and writes
+one `datasets_ops_proved` line with the count of each outcome. `--dry-run` reads recipes only,
+writes nothing, and writes one `datasets_ops_counted` line: the referenced `ops_` ids, how many
+have a `Replayable` recipe, how many of those decompile, and the reasons of the rest. It reads
+the settings `sweep` reads and the graph release settings.
 
 `admin migrate-pins [--dry-run]` runs by hand, once, when Presentation switches to v2 ids,
 after `admin load-id-map` and with identity version 2 on. It keeps each version record with live `pin` or `presentation_draft` references as a v2
@@ -911,6 +926,7 @@ from dfo_apis.maintenance.frame_facts_backfills import (
     backfill_reporters_combined,
 )
 from dfo_apis.maintenance.pin_migration import migrate_pins_command
+from dfo_apis.maintenance.prove_ops import prove_ops_command
 from dfo_apis.maintenance.recipes.golden import DEFAULT_MAX_BYTES
 from dfo_apis.maintenance.recipes.restore import (
     accept_flag,
@@ -1006,6 +1022,14 @@ def main(argv: Sequence[str] | None = None) -> int:
     load_id_map.add_argument("report", type=Path, metavar="pilot-report.json")
     load_id_map.add_argument("snapshot", type=Path, metavar="snapshot.json")
     load_id_map.set_defaults(run=load_id_map_command)
+    prove_ops = admin_tasks.add_parser(
+        "prove-ops",
+        help="prove that the legacy ops_ recipes a rehearsal snapshot references compute "
+        "version 2 datasets, storing a proof per recipe; builds and publishes nothing",
+    )
+    prove_ops.add_argument("snapshot", type=Path, metavar="snapshot.json")
+    prove_ops.add_argument("--dry-run", action="store_true")
+    prove_ops.set_defaults(run=prove_ops_command)
     migrate_pins = admin_tasks.add_parser(
         "migrate-pins",
         help="keep every live pin as a v2 version in place, with a hold and a pinned map row; "
