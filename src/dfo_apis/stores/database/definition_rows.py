@@ -9,7 +9,9 @@ lapses short of 12 months after the last answer. A row's payload is the canonica
 whose hash is its key: at identity version 2 the public form `/v2` reads. A write replaces a
 stored payload that differs, so a row stored in another form is repaired the next time an answer
 names its dataset, and `repair_definition_rows` deletes the identity version 2 rows that do not
-define their key. The memo's cleanup leaves the rows alone:
+define their key. `confirm_definitions`, which reads the ids an answer names without minting
+them, counts the answer as a use of each confirmed dataset with a dataset row, and moves its
+`last_used_at` as route 8 does. The memo's cleanup leaves the rows alone:
 `answer_memo.delete_expired_memos` skips them, and `answer_memo.purge` cannot match them,
 because they have no question and name no dataset in `datasets`. The daily delete of unused
 definitions removes expired rows (`delete_expired_definition_rows`) and the dataset rows of
@@ -29,6 +31,7 @@ import json
 import threading
 from collections.abc import Callable, Collection, Mapping
 from dataclasses import dataclass
+from datetime import timedelta
 from typing import Any, cast
 
 from dfo_apis.stores.database.provider import close_shared_pool, shared_pool
@@ -41,6 +44,10 @@ KIND = "definition"
 _RENEWAL = "1 day"
 _RETENTION = "12 months"
 _EXPIRY = f"now() + interval '{_RETENTION}' + interval '{_RENEWAL}'"
+
+LAST_USED_THROTTLE = timedelta(days=1)
+"""The least time between two writes of a dataset's `last_used_at` by a use: a route 8 request
+or an answer naming the dataset."""
 
 
 @dataclass(frozen=True)
@@ -107,6 +114,10 @@ def confirm_definitions(tx: Transaction, dataset_ids: Collection[str]) -> set[st
     definition and leaves its registry row. An answer naming such an id is a use, so its row is
     written from the registry's bytes (`write_definition_rows`) and the id is confirmed.
 
+    An answer naming a dataset is a use of it, so each confirmed id with a dataset row has its
+    `last_used_at` moved to now when it is `LAST_USED_THROTTLE` old or older, as route 8 moves
+    it (`v2_versions.touch_dataset`).
+
     Rows are locked in id order, as `write_definition_rows` locks them.
     """
     if not dataset_ids:
@@ -137,6 +148,7 @@ def confirm_definitions(tx: Transaction, dataset_ids: Collection[str]) -> set[st
     confirmed = {cast(str, row["id"]) for row in rows}
     if unconfirmed := sorted(set(ids) - confirmed):
         confirmed |= _revive(tx, unconfirmed)
+    _touch(tx, confirmed)
     return confirmed
 
 
@@ -156,6 +168,24 @@ def _revive(tx: Transaction, unconfirmed: list[str]) -> set[str]:
     }
     write_definition_rows(tx, revived)
     return set(revived)
+
+
+def _touch(tx: Transaction, dataset_ids: Collection[str]) -> None:
+    """Move the `last_used_at` of each dataset of `dataset_ids` with a dataset row to now when
+    it is `LAST_USED_THROTTLE` old or older, in id order."""
+    if not dataset_ids:
+        return
+    tx.execute(
+        """
+        UPDATE datasets.v2_dataset SET last_used_at = now()
+         WHERE dataset_id IN (
+               SELECT dataset_id FROM datasets.v2_dataset
+                WHERE dataset_id = ANY(%s) AND last_used_at <= now() - %s::interval
+                ORDER BY dataset_id
+                  FOR NO KEY UPDATE)
+        """,
+        (sorted(dataset_ids), LAST_USED_THROTTLE),
+    )
 
 
 def repair_definition_rows(
