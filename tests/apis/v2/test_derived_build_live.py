@@ -313,3 +313,40 @@ def _wait_until(check, seconds: float = 10.0) -> None:
     while not check():
         assert time.monotonic() < deadline, "the condition did not hold in time"
         time.sleep(0.05)
+
+
+def test_a_release_flip_during_a_derived_build_publishes_it_stale_and_the_next_request_rebuilds(
+    rig, monkeypatch: pytest.MonkeyPatch
+):
+    from dfo_apis.datasets.analysis.builds import build as derived_build
+
+    _known_by_release(monkeypatch)
+    base = _base(rig)
+    assert _build(rig, base).status_code == 201
+    first = _latest(rig, base)
+    following = _derived(rig, {"inputs": {"aid": base}, "steps": [_rank("aid")]})
+    later = _later_release()
+    publish = derived_build.publish_version
+
+    def flipped(store, **kwargs):
+        # The release flips after the build read its input and before it publishes: the
+        # publishing process now serves the later release.
+        return publish(store, **{**kwargs, "serving_release_read_at": release_read_time(later)})
+
+    monkeypatch.setattr(derived_build, "publish_version", flipped)
+
+    built = _build(rig, following)
+
+    assert built.status_code == 201, built.text
+    assert built.json()["inputs"] == {"aid": first}
+    monkeypatch.setattr(derived_build, "publish_version", publish)
+    _with_years(rig, (2015, 2016, 2017))
+    with bound_release(later):
+        assert _stale(rig, following) is True
+        rebuilt = _build(rig, following)
+        second = _latest(rig, base)
+
+    assert rebuilt.status_code == 201, rebuilt.text
+    assert second != first
+    assert rebuilt.json()["inputs"] == {"aid": second}
+    assert rebuilt.json()["id"] != built.json()["id"]
