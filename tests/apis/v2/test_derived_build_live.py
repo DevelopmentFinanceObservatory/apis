@@ -24,6 +24,7 @@ from dfo_apis.stores.database.pool import ConnectionPool
 from dfo_apis.stores.database.store import LiveDatasetStore
 from dfo_apis.v2 import builds
 from dfo_apis.v2.mount import RouteGroup, build_v2_app
+from dfo_data_tools.datacommons.graph.errors import GraphCapExceededError, GraphReadError
 from dfo_data_tools.indexes.binding.release import bound_release, current_release
 from dfo_data_tools.indexes.series_coverage.coverage_types import Estimate
 from dfo_data_tools.materialise.run import dependencies
@@ -416,6 +417,44 @@ def _deliver(rig, job_id: str):
         services=rig.runtime.build_services,
     )
     return rig.runtime.job_store.get(job_id)
+
+
+class _FailingLookup:
+    """An `EnrichmentLookup` whose graph read fails, past its byte cap or upstream."""
+
+    def __init__(self, error: Exception) -> None:
+        self.error = error
+
+    def lookup(self, refs, *, deadline=None):
+        raise self.error
+
+
+@pytest.mark.parametrize(
+    "error",
+    [
+        pytest.param(GraphReadError("the graph answered 503"), id="upstream"),
+        pytest.param(
+            GraphCapExceededError("too big", cap_kind="bytes", observed=10, cap=1),
+            id="past-the-cap",
+        ),
+    ],
+)
+def test_a_derived_build_whose_label_read_fails_fails_for_a_retry_and_publishes_nothing(
+    rig, monkeypatch: pytest.MonkeyPatch, error
+):
+    base = _base(rig)
+    assert _build(rig, base).status_code == 201
+    following = _derived(rig, {"inputs": {"aid": base}, "steps": [_rank("aid")]})
+    job = _queued(rig, following, "user:" + "c" * 32)
+    monkeypatch.setattr(rig.deps, "enrichment", _FailingLookup(error))
+
+    final = _deliver(rig, job.id)
+
+    assert final.problem is not None
+    assert (final.status, final.problem["action"]) == ("failed", "retry")
+    assert _sql("SELECT count(*) FROM datasets.v2_version WHERE dataset_id = %s", following) == [
+        (0,)
+    ]
 
 
 def test_a_derived_job_deferred_past_the_attempt_cap_still_retries_a_lapse_and_builds(rig):
