@@ -15,6 +15,7 @@ from pathlib import Path
 import pytest
 from dfo_frame_grammar import mint_content_version
 
+from dfo_apis.datasets.doors.worker import v2_jobs
 from dfo_apis.datasets.render.renditions import CANONICAL_FRAME_RENDERING
 from dfo_apis.datasets.serving.builds import expiry
 from dfo_apis.datasets.serving.builds.keeping import KeepingDeps
@@ -338,11 +339,10 @@ def test_a_migrated_version_serves_every_format_once_its_file_jobs_ran(store, tm
         assert (rig.files.pinned.root / recorded.object_name).is_file()
 
 
-def test_a_build_of_the_same_rows_completes_the_migrated_version(store, tmp_path: Path):
-    rig = _rig(store, tmp_path)
-    _with_copies(rig)
+def _migrated_before_any_build(store: LiveDatasetStore, rig: _Rig) -> v2.Version:
+    """Migrate a pin of the rows of the rig's dataset's first build, with that build's row
+    gone, so the migrated row stands alone in the dataset, as before any build of it."""
     _, kept = _pin(store, rig, target=rig.dataset)
-    # Leave the migrated row alone in the dataset, as before any build of it.
     _sql("UPDATE datasets.operation SET result_version = NULL WHERE result_version = %s", kept)
     _sql("UPDATE datasets.v2_dataset SET latest_version = NULL WHERE dataset_id = %s", rig.dataset)
     _sql("DELETE FROM datasets.version_source WHERE version_id = %s", kept)
@@ -352,6 +352,14 @@ def test_a_build_of_the_same_rows_completes_the_migrated_version(store, tmp_path
     with store.transaction() as tx:
         migrated = v2.get_version(tx, kept)
     assert migrated is not None and migrated.release is None
+    return migrated
+
+
+def test_a_build_of_the_same_rows_completes_the_migrated_version(store, tmp_path: Path):
+    rig = _rig(store, tmp_path)
+    _with_copies(rig)
+    migrated = _migrated_before_any_build(store, rig)
+    kept = migrated.version_id
 
     built = _built(rig)
 
@@ -378,6 +386,35 @@ def test_a_build_of_the_same_rows_completes_the_migrated_version(store, tmp_path
     served = rig.client.get(f"/v2/datasets/{rig.dataset}/versions/{kept}")
     assert served.status_code == 200, served.text
     assert served.json()["release"] == built["release"]
+
+
+def test_a_migrated_file_job_that_finishes_after_the_build_completed_the_row_records_nothing(
+    store, tmp_path: Path
+):
+    rig = _rig(store, tmp_path)
+    _with_copies(rig)
+    kept = _migrated_before_any_build(store, rig).version_id
+    ((job_id,),) = _sql("SELECT id FROM datasets.operation WHERE fingerprint = %s", kept + ":xlsx")
+    running = rig.runtime.job_store.claim(job_id, submission_count=0)
+    assert running is not None
+
+    _built(rig)
+    v2_jobs.run_file_job(
+        job=running,
+        job_store=rig.runtime.job_store,
+        deps=rig.deps,
+        services=rig.runtime.build_services,
+    )
+
+    with store.transaction() as tx:
+        version = v2.get_version(tx, kept)
+    assert version is not None and "xlsx" not in version.files
+    assert _sql(
+        "SELECT id = %s, state, problem->>'code' FROM datasets.operation "
+        "WHERE fingerprint = %s ORDER BY created_at",
+        job_id,
+        kept + ":xlsx",
+    ) == [(True, "failed", "version_expired"), (False, "pending", None)]
 
 
 def test_the_expiry_passes_leave_a_migrated_version_while_v1_references_its_frame(

@@ -28,7 +28,9 @@
    unexpired row that no release built, one `admin migrate-pins` kept (`release` `None`), is
    completed from this build: its release, reads, files, facts, window, periods, inputs and
    manifest become this build's, and it keeps its `kept_at`, `expires_at` and `hold` rows
-   (`v2_versions.complete_unbuilt_version`). A kept row reads its files from the pinned
+   (`v2_versions.complete_unbuilt_version`). Its live file jobs, which read the replaced CSV,
+   fail with `jobs.FILES_REPLACED` in the same transaction (`jobs.fail_live_file_jobs`), so a
+   running attempt records nothing, and step 8 inserts the build's own. A kept row reads its files from the pinned
    bucket, so this build's files are copied there first (`copies`): a transaction that finds
    such a row before they are copied rolls back, copies them and runs again. Any other
    unexpired row stays as it was. So publishing is idempotent on the `cv_`, and a row with a
@@ -70,9 +72,11 @@ from dfo_apis.datasets.serving.builds.staleness import (
     release_moved,
 )
 from dfo_apis.datasets.serving.operations.jobs import (
+    FILES_REPLACED,
     Job,
     complete_job,
     fail_job,
+    fail_live_file_jobs,
     fence_job,
     insert_file_jobs,
 )
@@ -437,7 +441,10 @@ def _write_version(
     if row is not None and row.release is None and (row.expires_at is None or row.expires_at > now):
         if row.kept_at is not None and not copied:
             raise _PinnedCopyNeeded
-        return False, False, v2_versions.complete_unbuilt_version(tx, version)
+        completed = v2_versions.complete_unbuilt_version(tx, version)
+        if completed:
+            fail_live_file_jobs(tx, version_id=built.version_id, problem=FILES_REPLACED)
+        return False, False, completed
     return False, v2_versions.refresh_expired_version(tx, version), False
 
 
