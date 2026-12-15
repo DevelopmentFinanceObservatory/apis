@@ -12,6 +12,7 @@ import threading
 from collections.abc import Iterator
 from contextlib import nullcontext
 from dataclasses import dataclass
+from datetime import timedelta
 from pathlib import Path
 from urllib.parse import parse_qs, urlsplit
 
@@ -22,7 +23,7 @@ from fastapi.testclient import TestClient
 from dfo_apis.datasets.admission.principals import Grant, Principals
 from dfo_apis.datasets.doors.worker.v2_jobs import run_build_job
 from dfo_apis.datasets.runtime.config import DatasetsBuildSettings
-from dfo_apis.datasets.serving.builds.build import BuildServices
+from dfo_apis.datasets.serving.builds.build import BuildServices, release_read_time
 from dfo_apis.datasets.serving.operations.jobs import Job, LiveJobStore
 from dfo_apis.datasets.serving.operations.task_client import FakeTaskClient
 from dfo_apis.datasets.serving.reads.definition_deps import DefinitionDeps
@@ -34,7 +35,9 @@ from dfo_apis.v2.callers import Tier
 from dfo_apis.v2.contract import code_rules
 from dfo_apis.v2.mount import RouteGroup, build_v2_app
 from dfo_apis.v2.runtime import DatasetsRuntime, InlineSlots
+from dfo_data_tools.indexes.binding.release import bound_release, current_release
 from dfo_data_tools.indexes.series_coverage.coverage_types import Estimate
+from dfo_data_tools.materialise.run import dependencies
 from dfo_data_tools.platform.runtime.config import CallerSettings
 from tests.apis.datasets.serving.builds._support import (
     DirectoryObjects,
@@ -48,6 +51,7 @@ from tests.apis.stores.database.live_database import (
     live_database,  # noqa: F401 (fixture)
 )
 from tests.apis.v2.support import schema_errors
+from tests.data_tools.release.support import release_with
 
 pytestmark = [
     pytest.mark.live,
@@ -409,8 +413,8 @@ def test_a_head_read_past_its_sources_window_builds_again(store, tmp_path):
     _built(rig)
     # The rig's one source is known by its refresh date, fresh for a day after the head's read.
     _sql(
-        "UPDATE datasets.v2_dataset SET head_read_at = now() - interval '8 days', "
-        "checked_at = now() - interval '8 days' WHERE dataset_id = %s",
+        "UPDATE datasets.v2_dataset SET head_read_at = now() - interval '8 days' "
+        "WHERE dataset_id = %s",
         rig.dataset,
     )
 
@@ -421,6 +425,41 @@ def test_a_head_read_past_its_sources_window_builds_again(store, tmp_path):
         "WHERE dataset_id = %s",
         rig.dataset,
     ) == [(True,)]
+
+
+def test_a_release_that_left_the_rows_unchanged_rebuilds_once_then_serves(
+    store, tmp_path, monkeypatch
+):
+    # The build knows its one source by the bound release's import, as for a DFO source.
+    monkeypatch.setattr(
+        dependencies,
+        "run_imported_data",
+        lambda *, stat_vars, provenances: current_release().imported_data,
+    )
+    rig = _rig(store, tmp_path)
+    first = current_release()
+    cv = _built(rig)["id"]
+    assert _sql(
+        "SELECT known_by, revision FROM datasets.version_source WHERE version_id = %s", cv
+    ) == [("release", first.imported_data)]
+    later = release_read_time(first) + timedelta(days=1)
+    second = release_with(read_timestamp=later.isoformat(), import_execution_id="exec-2")
+    assert second.imported_data != first.imported_data
+
+    with bound_release(second):
+        rebuilt = rig.post()
+        served = rig.post()
+
+    assert rebuilt.status_code == 201, rebuilt.text
+    assert rebuilt.json()["id"] == cv
+    assert served.status_code == 200, served.text
+    assert served.json()["id"] == cv
+    assert _sql("SELECT count(*) FROM datasets.operation WHERE kind = 'build'") == [(2,)]
+    assert _sql(
+        "SELECT latest_version, head_release_read_at FROM datasets.v2_dataset "
+        "WHERE dataset_id = %s",
+        rig.dataset,
+    ) == [(cv, later)]
 
 
 def test_a_rebuild_of_the_same_rows_returns_the_same_version(store, tmp_path):
