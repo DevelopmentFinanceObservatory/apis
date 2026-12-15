@@ -35,6 +35,12 @@
    "status": "candidates",
    "tokens": [
     {
+     "kind": "measure",
+     "origin": "asked",
+     "segment": "heading",
+     "text": "Mortality"
+    },
+    {
      "kind": "text",
      "segment": "heading",
      "text": "2 readings. Kenya's deaths rate per 1,000 people."
@@ -80,6 +86,12 @@
    "sentence": "2 readings. Kenya's percent of nominal GDP spent on education. World Development Indicators · 2013 to 2022. Kenya's percent of total government expenditure on education. World Development Indicators · 2013 to 2022.",
    "status": "candidates",
    "tokens": [
+    {
+     "kind": "measure",
+     "origin": "asked",
+     "segment": "heading",
+     "text": "Government education spending"
+    },
     {
      "kind": "text",
      "segment": "heading",

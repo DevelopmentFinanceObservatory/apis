@@ -342,8 +342,12 @@ def _part(
     _put(out, "sentence", own_sentence or res.get("rendered_sentence"))
     assumed = {a["binding_ref"] for a in p.get("assumptions") or []}
     tokens = _tokens(plan, assumed, p, res)
+    if status == "candidates":
+        tokens = _asked_measure(index, top_plan, assumed, p, res, tokens) + tokens
     if status == "no_data" and not flagged:
         tokens += _parsed_tokens(p, tokens)
+    if status == "no_data":
+        tokens += _asked_unit(p, nd, tokens)
     if tokens or status == "no_data":
         out["tokens"] = tokens
     _put(out, "steps", [_step(o) for o in p.get("operations") or []])
@@ -523,6 +527,46 @@ def _parsed_tokens(p: Mapping[str, Any], tokens: Sequence[Mapping[str, Any]]) ->
         node = row.get("node")
         out.append(_compact({"kind": "source", "text": text, "node": node, "origin": "asked"}))
     return out
+
+
+def _asked_measure(
+    index: int,
+    top_plan: Sequence[Mapping[str, Any]] | None,
+    assumed: set[str],
+    p: Mapping[str, Any],
+    res: Mapping[str, Any],
+    tokens: Sequence[Mapping[str, Any]],
+) -> list[dict]:
+    """The measure token the answer's sentence heads a candidates part with ("Mortality
+    has 2 readings."), when the part's sentence starts at its readings: the answer's
+    heading measure token for the part, read as `_tokens` reads every plan token. A part
+    whose tokens include a measure has its token already."""
+    if any(t["kind"] == "measure" for t in tokens):
+        return []
+    heading = [
+        t
+        for t in top_plan or []
+        if t.get("part_index") == index
+        and (t.get("segment") or "heading") == "heading"
+        and t.get("axis") == "what"
+        and t.get("text")
+    ]
+    return _tokens(heading[:1], assumed, p, res)
+
+
+def _asked_unit(
+    p: Mapping[str, Any], nd: Mapping[str, Any], tokens: Sequence[Mapping[str, Any]]
+) -> list[dict]:
+    """A unit token past the sentence, with no node, holding the unit words the question
+    asked, on a part refused because DFO could not resolve them. An elected reading's unit
+    token states the reading's unit, which is a different fact. Words a unit token of
+    `tokens` already holds have their token."""
+    text = ((p.get("entry") or {}).get("form") or {}).get("unit_text")
+    if nd.get("reason") != "unit_not_resolved" or not text:
+        return []
+    if any(t["kind"] == "unit" and t.get("text") == text for t in tokens):
+        return []
+    return [{"kind": "unit", "text": text, "origin": "asked"}]
 
 
 def _component_warnings(res: Mapping[str, Any]) -> list[dict]:

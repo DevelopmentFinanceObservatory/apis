@@ -35,6 +35,12 @@
    "status": "candidates",
    "tokens": [
     {
+     "kind": "measure",
+     "origin": "asked",
+     "segment": "heading",
+     "text": "Mortality"
+    },
+    {
      "kind": "text",
      "segment": "heading",
      "text": "2 readings. Kenya's deaths rate per 1,000 people."

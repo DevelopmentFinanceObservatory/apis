@@ -218,6 +218,22 @@ def _two_parts(refused: list[dict], *, period: str = "2015 to 2020") -> tuple[di
     return v1, v2
 
 
+def _leading(*tokens: tuple[str, str]) -> tuple[dict, dict]:
+    """v1's plan lowers the measure mid-sentence ("... and gross aid to Kenya."); the v2
+    part's tokens are `tokens`, (kind, text) pairs."""
+    plan = [_slot("gross aid", 0), _text(" to ", 0), _slot("Kenya", 0), _text(".", 0)]
+    v1 = {"sentence_plan": plan, "parts": [{"status": "definite"}]}
+    part = [{"kind": kind, "segment": "heading", "text": text} for kind, text in tokens]
+    return v1, {"parts": [{"status": "definite", "dataset": {"id": "d"}, "tokens": part}]}
+
+
+def _panel_node(kind: str) -> tuple[dict, dict]:
+    """A v2 part whose `kind` token holds a node the v1 part names nowhere."""
+    v1 = {"parts": [{"status": "definite", "spec": {"resolved": {}}}]}
+    token = {"kind": kind, "text": "basic education", "node": "CRSPurposeCode112"}
+    return v1, {"parts": [{"status": "definite", "tokens": [token]}]}
+
+
 _REFUSED_IN_ITS_OWN_WORDS = [
     {
         "kind": "text",
@@ -244,6 +260,26 @@ _REFUSED_WITH_A_CUT_PERIOD = [
         ("in_detail", "NoData.entity_terms", _terms("No place matches."), False),
         ("tokens", "SentenceToken.text", _two_parts(_REFUSED_IN_ITS_OWN_WORDS), True),
         ("tokens", "SentenceToken.text", _two_parts(_REFUSED_WITH_A_CUT_PERIOD), False),
+        (
+            "tokens",
+            "SentenceToken.text",
+            _leading(("measure", "Gross aid"), ("text", " to "), ("place", "Kenya")),
+            True,
+        ),
+        (
+            "tokens",
+            "SentenceToken.text",
+            _leading(("measure", "GRoss aid"), ("text", " to "), ("place", "Kenya")),
+            False,
+        ),
+        (
+            "tokens",
+            "SentenceToken.text",
+            _leading(("measure", "Gross aid"), ("text", " to "), ("place", "kenya")),
+            False,
+        ),
+        ("slot_nodes", "SentenceToken.text", _panel_node("slot"), True),
+        ("slot_nodes", "SentenceToken.text", _panel_node("place"), False),
         ("catalogue_place", "GraphRef.ref", _catalogue("/v2/graph/node?id=country%2FKEN"), True),
         ("catalogue_place", "GraphRef.ref", _catalogue("/v2/graph/node?id=country%2FUGA"), False),
         ("download_rows", "Coverage.observation_count", _rows(12, 10, 12), True),
@@ -280,6 +316,11 @@ _REFUSED_WITH_A_CUT_PERIOD = [
         "term-missing",
         "tokens-refused-part-in-its-words",
         "tokens-refused-part-cuts-a-period",
+        "tokens-leading-capital",
+        "tokens-leading-second-character",
+        "tokens-capital-past-the-leading-token",
+        "slot-node-in-panel",
+        "place-node-in-panel",
         "catalogue-place-in-next",
         "catalogue-other-place",
         "download-rows",

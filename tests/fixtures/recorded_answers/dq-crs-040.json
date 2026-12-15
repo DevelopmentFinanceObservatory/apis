@@ -1,0 +1,273 @@
+{
+ "diagnostics": {
+  "engine_build": "unknown",
+  "llm_usage": {
+   "cached_tokens": 0,
+   "input_tokens": 3860,
+   "output_tokens": 243
+  },
+  "timed_out": false,
+  "timing_ms": {
+   "by_step": {
+    "confirm_pins": 0,
+    "coverage": 0,
+    "interpret_parts": 0,
+    "sources": 0
+   },
+   "total": 27
+  },
+  "trace_id": "cabeb9c1e4c2421ea4ed05e1bc713ca7",
+  "warnings": []
+ },
+ "kind": "resolution",
+ "parts": [
+  {
+   "assumptions": [],
+   "departures": [],
+   "entity_refs": [
+    {
+     "refs": [
+      "country/DEU"
+     ],
+     "text": "Germany"
+    },
+    {
+     "refs": [
+      "country/KEN"
+     ],
+     "text": "Kenya"
+    }
+   ],
+   "entry": {
+    "bound_roles": [
+     "destination",
+     "origin"
+    ],
+    "entry_kind": "placeholder",
+    "form": {
+     "entities": [
+      {
+       "role_text": "from",
+       "text": "Germany"
+      },
+      {
+       "role_text": "to",
+       "text": "Kenya"
+      }
+     ],
+     "operations": [],
+     "sources": [],
+     "unit_text": "local currency",
+     "variable_text": "aid"
+    },
+    "operations": [],
+    "reason": "unit_not_resolved",
+    "restatement": {
+     "entities": [
+      {
+       "role_text": "from",
+       "text": "Germany"
+      },
+      {
+       "role_text": "to",
+       "text": "Kenya"
+      }
+     ],
+     "operations": [],
+     "sources": [],
+     "unit_text": "local currency",
+     "variable_text": "aid"
+    },
+    "status": "no_data",
+    "variable_text": "aid",
+    "warnings": [
+     {
+      "code": "slot_defaulted",
+      "message": "The answer covers official development assistance of every aid type.",
+      "severity": "warn"
+     },
+     {
+      "code": "time_window_defaulted",
+      "message": "No years were given, so the answer covers every year with data.",
+      "severity": "warn"
+     },
+     {
+      "code": "skills_not_matchable",
+      "message": "Skills were requested, but this part resolved to no spec, so it binds no graph nodes to match a skill against.",
+      "severity": "warn"
+     }
+    ]
+   },
+   "no_data": {
+    "ambiguous_entities": [],
+    "ambiguous_sources": [],
+    "category": "unresolved",
+    "entity_terms": [],
+    "message": "Could not read the requested unit in this query.",
+    "options": [
+     {
+      "data_query": {
+       "kind": "parsed",
+       "parts": [
+        {
+         "entities": [
+          {
+           "role_text": "from",
+           "text": "Germany"
+          },
+          {
+           "role_text": "to",
+           "text": "Kenya"
+          }
+         ],
+         "operations": [],
+         "sources": [],
+         "unit_text": "recipient currency",
+         "variable_text": "aid"
+        }
+       ]
+      },
+      "label": "recipient's currency",
+      "mentions": [
+       "local currency"
+      ]
+     },
+     {
+      "data_query": {
+       "kind": "parsed",
+       "parts": [
+        {
+         "entities": [
+          {
+           "role_text": "from",
+           "text": "Germany"
+          },
+          {
+           "role_text": "to",
+           "text": "Kenya"
+          }
+         ],
+         "operations": [],
+         "sources": [],
+         "unit_text": "donor currency",
+         "variable_text": "aid"
+        }
+       ]
+      },
+      "label": "provider's currency",
+      "mentions": [
+       "local currency"
+      ]
+     }
+    ],
+    "reason": "unit_not_resolved",
+    "source_terms": [],
+    "unbound_qualifiers": [],
+    "unit_alternatives": [
+     {
+      "currency": {
+       "role": "destination"
+      },
+      "label": "recipient"
+     },
+     {
+      "currency": {
+       "role": "origin"
+      },
+      "label": "provider"
+     }
+    ]
+   },
+   "operations": [],
+   "rendered_sentence": "Could not read the requested unit in this query.",
+   "restatement": {
+    "entities": [
+     {
+      "role_text": "from",
+      "text": "Germany"
+     },
+     {
+      "role_text": "to",
+      "text": "Kenya"
+     }
+    ],
+    "operations": [],
+    "sources": [],
+    "unit_text": "local currency",
+    "variable_text": "aid"
+   },
+   "sentence_plan": [
+    {
+     "entity_refs": [],
+     "kind": "text",
+     "segment": "heading",
+     "states": [],
+     "text": "Could not read the requested unit in this query."
+    }
+   ],
+   "status": "no_data",
+   "timing_ms": {
+    "by_step": {
+     "bind": 5,
+     "phase_bind": 1,
+     "phase_check_entities": 0,
+     "phase_derive_shapes": 0,
+     "phase_facet_requests": 1,
+     "phase_place_bindings": 2,
+     "phase_prune_and_rank": 0,
+     "phase_resolve_places": 0,
+     "phase_settle": 1,
+     "recall": 2,
+     "shape": 14,
+     "shape_admission": 5,
+     "shape_arcs": 0,
+     "shape_denominators": 0,
+     "shape_groups": 2,
+     "shape_labels": 0,
+     "shape_probe": 3,
+     "shape_probe_coverage": 2,
+     "shape_quantity": 0,
+     "shape_rank": 1
+    },
+    "total": 26
+   },
+   "variable_text": "aid",
+   "warnings": [
+    {
+     "code": "slot_defaulted",
+     "message": "The answer covers official development assistance of every aid type.",
+     "severity": "warn"
+    },
+    {
+     "code": "time_window_defaulted",
+     "message": "No years were given, so the answer covers every year with data.",
+     "severity": "warn"
+    },
+    {
+     "code": "skills_not_matchable",
+     "message": "Skills were requested, but this part resolved to no spec, so it binds no graph nodes to match a skill against.",
+     "severity": "warn"
+    }
+   ]
+  }
+ ],
+ "query_echo": {
+  "entry_path": "parsed",
+  "extract_skipped": true,
+  "raw_query": "parsed: aid from Germany to Kenya, in local currency"
+ },
+ "rendered_sentence": "Could not read the requested unit in this query.",
+ "schema_version": 1,
+ "sentence_plan": [
+  {
+   "entity_refs": [],
+   "kind": "text",
+   "part_index": 0,
+   "segment": "heading",
+   "states": [],
+   "text": "Could not read the requested unit in this query."
+  }
+ ],
+ "skills": {},
+ "status": "no_data"
+}

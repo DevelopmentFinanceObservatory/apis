@@ -9,10 +9,12 @@ from pathlib import Path
 
 import pytest
 
+from scripts import replay_v1_v2
 from scripts.consumer_equality import load_register
 from scripts.project_consumer_fixtures import (
     EQUALITY_NAME,
     MANIFEST_NAME,
+    approved_list_sha256,
     contract_sha256,
     main,
     v1_sha256,
@@ -31,7 +33,13 @@ MANIFEST = {
             "out": OUT,
             "readers": ["sdk-python"],
             "indent": 1,
-            "sources": [{"glob": "*.json", "envelopes": ["/exchanges/*/response/json"]}],
+            "sources": [
+                {
+                    "glob": "*.json",
+                    "envelopes": ["/exchanges/*/response/json"],
+                    "recorded": {"pointer": "/origin/kind", "equals": "recorded"},
+                }
+            ],
         }
     },
 }
@@ -116,8 +124,10 @@ def test_an_envelope_that_cannot_be_parsed_is_a_row_with_its_reason(
 
 
 def test_the_committed_v2_scenarios_match_their_projection() -> None:
-    """`contract/client/scenarios-v2/` is what the projection makes of the v1 scenarios today;
-    a change to either fails here until the generator is rerun."""
+    """`contract/client/scenarios-v2/` is what the projection makes of the v1 scenarios today,
+    `equality.json` included: every difference on a recorded scenario with the entry that
+    approves it. A change to either fails here until the generator is rerun, and so does any
+    difference the approved list does not cover."""
     root = Path(__file__).resolve().parents[2]
     assert (
         main(
@@ -152,3 +162,53 @@ def test_the_manifest_counts_every_register_row_the_consumer_reads(
     assert manifest["equality"]["ResolvedFacet.ref"]["different"] == 0
     for surface in ("measure_menu", "also_available", "no_data_callout", "why_panel", "ai_digest"):
         assert set(manifest["surfaces"][surface]) >= {"equal", "different", "not_evidenced"}
+
+
+def test_equality_names_the_entry_approving_each_difference_of_a_recorded_pair(
+    repo: Path, tmp_path: Path
+) -> None:
+    scenario = repo / "answer-declined.json"
+    document = json.loads(scenario.read_text(encoding="utf-8"))
+    document["origin"] = {"kind": "synthetic", "derived_from": "answer-declined", "edit": "-"}
+    scenario.write_text(json.dumps(document), encoding="utf-8")
+    out = tmp_path / "out"
+    assert _run(repo, out) == 0
+    manifest = json.loads((out / OUT / MANIFEST_NAME).read_text(encoding="utf-8"))
+    equality = json.loads((out / OUT / EQUALITY_NAME).read_text(encoding="utf-8"))
+
+    rows = {row["source"]: row for row in manifest["rows"]}
+    assert rows["answer-declined.json"]["recorded"] is False
+    assert "recorded" not in rows["answer-definite-fetch.json"]
+    assert manifest["unrecorded"] == 1
+    assert rows["answer-declined.json"]["v2"] not in equality["differences"]
+    assert all(
+        rows["answer-declined.json"]["v2"] not in c.get("different_pairs", [])
+        for c in manifest["equality"].values()
+    )
+
+    assert equality["approved_list_sha256"] == approved_list_sha256()
+    assert equality["contract_sha256"] == contract_sha256()
+    reasons = {entry.id: entry.reason for entry in replay_v1_v2.load_approved()}
+    named = set()
+    for differences in equality["differences"].values():
+        for difference in differences:
+            if difference["kind"] == "row":
+                named.add(difference["entry"])
+            else:
+                named |= {*difference["v1_only"].values(), *difference["v2_only"].values()}
+    assert rows["answer-definite-fetch.json"]["v2"] in equality["differences"]
+    assert equality["entries"] == {entry: reasons[entry] for entry in sorted(named)}
+
+
+def test_a_difference_no_entry_approves_fails_the_run_and_writes_nothing(
+    repo: Path, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(replay_v1_v2, "load_approved", list)
+    out = tmp_path / "out"
+    lines: list[str] = []
+    manifest = repo.parent / "manifest.json"
+    manifest.write_text(json.dumps(MANIFEST), encoding="utf-8")
+    argv = ["--manifest", str(manifest), "--out", str(out), "--repo", f"contract={repo}"]
+    assert main(argv, echo=lines.append) == 1
+    assert not out.exists()
+    assert any("answer-definite-fetch" in line for line in lines)

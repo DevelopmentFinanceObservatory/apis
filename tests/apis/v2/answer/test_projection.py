@@ -38,6 +38,7 @@ from dfo_apis.v2.answer.projection import (
 )
 from dfo_data_tools.indexes.code_index.model.shared import get_index
 from dfo_data_tools.materialise.rates.rate_tables import RateTableCache
+from scripts.consumer_equality import load_register, outcome
 from scripts.sentence_golden import golden_parts
 from search.engine.events import ResponseEvent
 from search.eval.cases import load_cases
@@ -49,6 +50,7 @@ from tests.apis.v2.support import contract
 
 CONGO_CASE = "ent-congo-ambiguous"
 PANEL_DIR = Path(__file__).parents[3] / "fixtures" / "sentence_panel"
+RECORDED_DIR = Path(__file__).parents[3] / "fixtures" / "recorded_answers"
 SCENARIO_DIR = Path(__file__).parents[4] / "contract" / "client" / "scenarios"
 _ENVELOPE = {"engine_build": "panel", "trace_id": "panel", "warnings": []}
 
@@ -327,6 +329,40 @@ def test_a_re_ask_no_route_4_body_states_is_left_out() -> None:
     (part,) = answer["parts"]
     asks = [a["label"] for a in part["refusal"]["alternatives"] if "ask" in a]
     assert asks == [o["label"] for o in options[1:]]
+
+
+def test_unit_words_dfo_could_not_resolve_are_a_unit_token_with_no_node() -> None:
+    """dq-crs-040 asks for aid "in local currency": the refusal is about those words, so the
+    part states them, and the register's rows for the asked unit read them."""
+    wire = json.loads((RECORDED_DIR / "dq-crs-040.json").read_text())
+    response = RESOLVE_RESPONSE_ADAPTER.validate_python(wire)
+    answer = project(response, context=CONTEXT)
+    assert schema_errors(answer) == []
+    (part,) = answer["parts"]
+    assert part["refusal"]["code"] == "unit_not_resolved"
+    units = [t for t in part["tokens"] if t["kind"] == "unit"]
+    assert units == [{"kind": "unit", "text": "local currency", "origin": "asked"}]
+    rows = {r["member"]: r for r in load_register()}
+    for member in ("NoDataOption.mentions", "ParsedPart.unit_text"):
+        assert outcome(rows[member], wire, answer)[0] == "equal", member
+
+
+def test_a_candidates_part_beside_another_part_leads_with_its_asked_measure() -> None:
+    """The answer's sentence heads the candidates part with its measure ("Mortality has 2
+    readings."), and the part's own sentence starts at its readings."""
+    response = _scenario("choose-candidate-two-parts")[0]
+    answer = project(response, context=CONTEXT)
+    assert schema_errors(answer) == []
+    candidates, definite = answer["parts"]
+    assert candidates["status"] == "candidates"
+    assert candidates["tokens"][0] == {
+        "kind": "measure",
+        "text": "Mortality",
+        "origin": "asked",
+        "segment": "heading",
+    }
+    assert candidates["tokens"][1]["text"].startswith("2 readings.")
+    assert [t["kind"] for t in definite["tokens"]].count("measure") == 1
 
 
 def test_a_unit_alternative_replaces_only_the_currency_of_the_elected_unit() -> None:

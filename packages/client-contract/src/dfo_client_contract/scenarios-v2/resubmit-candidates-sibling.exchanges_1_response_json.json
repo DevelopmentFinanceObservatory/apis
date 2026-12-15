@@ -160,6 +160,12 @@
    "status": "candidates",
    "tokens": [
     {
+     "kind": "measure",
+     "origin": "asked",
+     "segment": "heading",
+     "text": "Government education spending"
+    },
+    {
      "kind": "text",
      "segment": "heading",
      "text": "2 readings. Kenya's percent of nominal GDP spent on education."

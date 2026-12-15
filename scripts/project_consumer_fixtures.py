@@ -16,7 +16,9 @@ With `--ref NAME=REF` the files are read with `git show REF:<path>` from that ch
 nothing is read from its working tree. Every write goes under `--out`: consumer `NAME` writes
 to `<out>/<consumers.NAME.out>/`, and that directory holds its `manifest.json` and one file
 per projected answer, and its `equality.json`. `--check` writes nothing and exits 1 when any file would change or a
-file the old manifest lists would be left stale. The same inputs give byte-identical output.
+file the old manifest lists would be left stale. Any run exits 1, writing nothing, when a pair
+differs in a way the approved list does not cover (see Same entries). The same inputs give
+byte-identical output.
 
 Input manifest
 ==============
@@ -32,11 +34,14 @@ Input manifest
           "out": "<dir>",           under --out; the consumer's own path for its v2 copies
           "readers": ["<name>", ...], the register's `read_by` names whose rows it reads
           "indent": 1 | 2 | null,   JSON indent of the outputs (null: compact)
+          "unrecorded": ["<path glob>", ...],  hand-written sources, not recorded answers
           "sources": [{
             "glob": "<path glob>",  from the repo root; `*` within a segment, `**` any depth
             "reader": "json" | "ts",
             "ts_root": "<dir>",     ts only: the subtree a module's imports stay inside
-            "envelopes": ["<pointer pattern>", ...]
+            "envelopes": ["<pointer pattern>", ...],
+            "recorded": {"pointer": "<RFC 6901 pointer>", "equals": <value>}
+                                    a document is recorded only when the value at `pointer` is `equals`
           }]
         }
       }
@@ -68,6 +73,7 @@ Output manifest
       "equality": {"<member>": {...}}, "surfaces": {"<surface>": {...}},  see Same entries
       "route_auto": 0.6, "route_offer": 0.3,
       "counts": {"<status>": n, ...},
+      "unrecorded": n,              valid pairs from hand-written sources, left out of judging
       "rows": [{
         "source": "<path from the repo root>",
         "pointer": "<RFC 6901 pointer of the envelope in the source document>",
@@ -79,6 +85,7 @@ Output manifest
         "errors": ["<instance path>: <message>", ...],         schema statuses only
         "reason": "source_unreadable" | "v1_invalid" | "not_askable" | "projection_error",
                                                                not_projected only
+        "recorded": false,                                     a hand-written source only
         "detail": "<first line of the cause>"                  not_projected only
       }]
     }
@@ -110,8 +117,37 @@ part. `surfaces` counts the five named surfaces part by part through
 `consumer_equality.offered_sets`. A consumer's equality test reads `equality.json` and holds no
 exceptions of its own; text is never compared where an id exists.
 
+Each `valid` pair from a recorded source is judged with the replay's judge
+(`scripts/replay_v1_v2.judge`) against the approved list, `scripts/v1_v2_approved_differences.csv`,
+over the rows the consumer reads and the five surfaces. `equality.json` records every difference
+and the entry that approves it:
+
+    {
+      "format": 2, "consumer": "<name>",
+      "contract_sha256": "...", "approved_list_sha256": "<sha256 of the approved list>",
+      "entries": {"<entry id>": "<reason>"},            each entry a difference names, once
+      "differences": {
+        "<v2 file name>": [
+          {"kind": "surface", "name": "<surface>", "part": 0,
+           "v1_only": {"<key>": "<entry id>"}, "v2_only": {"<key>": "<entry id>"}},
+          {"kind": "row", "name": "<member>", "part": 0 | null, "entry": "<entry id>"}
+        ]
+      },
+      "rows": [<register row>, ...]
+    }
+
+A pair with no difference has no key; `part` is null for an answer-level row. A consumer
+asserts that its own comparison differs exactly where `differences` says. A difference no entry
+approves is never written: the run exits 1 first and names it. Pairs from a path the input
+manifest lists under `unrecorded`, or from a document whose value at its source's `recorded`
+pointer differs from `equals`, are hand-written, not recorded answers; their rows say
+`recorded: false`, they are left out of the counts and of `differences`, and the manifest
+counts them under `unrecorded`.
+
 `contract_sha256` is the sha256 of the packaged contract, `src/dfo_apis/v2/openapi.json`, every
 answer was validated against, so a consumer can check that its copy of the contract is the same.
+`approved_list_sha256` names the approved list the differences were judged against, so a
+consumer's copy made before a list edit is visibly stale.
 """
 
 from __future__ import annotations
@@ -154,6 +190,7 @@ DEFAULT_MANIFEST: Mapping[str, Any] = {
             "out": "src/lib/search/v2/test/fixtures/generated",
             "readers": ["website"],
             "indent": 2,
+            "unrecorded": ["src/lib/search/test/fixtures/definite-explain-operation.ts"],
             "sources": [
                 {
                     "glob": "src/lib/search/test/fixtures/*.ts",
@@ -192,6 +229,7 @@ DEFAULT_MANIFEST: Mapping[str, Any] = {
                 {
                     "glob": "contract/client/scenarios/*.json",
                     "envelopes": ["/exchanges/*/response/json"],
+                    "recorded": {"pointer": "/origin/kind", "equals": "recorded"},
                 }
             ],
         },
@@ -202,6 +240,7 @@ DEFAULT_MANIFEST: Mapping[str, Any] = {
 MANIFEST_NAME = "manifest.json"
 EQUALITY_NAME = "equality.json"
 MANIFEST_FORMAT = 2
+EQUALITY_FORMAT = 2
 ENVELOPE_KINDS = frozenset({"resolution", "declined", "catalogue"})
 PENDING_SEGMENT = "ask"
 """The member that holds a route 4 body, whose `parts` shape the contract has yet to adopt."""
@@ -360,6 +399,15 @@ def _matches(value: Any, segments: Sequence[str], at: tuple) -> Iterator[tuple[t
     for key, child in _children(value):
         if head in ("*", str(key)):
             yield from _matches(child, rest, (*at, key))
+
+
+def _recorded(document: Any, rule: Mapping[str, Any] | None) -> bool:
+    """Whether `document` is a recorded answer under its source's `recorded` rule: its value
+    at the rule's pointer equals the rule's value. A source with no rule is recorded."""
+    if rule is None:
+        return True
+    found = [value for _, value in _matches(document, _segments(rule["pointer"]), ())]
+    return found == [rule["equals"]]
 
 
 def is_envelope(value: Any) -> bool:
@@ -567,6 +615,8 @@ def consumer_outputs(
     files: dict[str, bytes] = {}
     rows: list[dict[str, Any]] = []
     pairs: list[Pair] = []
+    unrecorded = [_glob_regex(g) for g in consumer.get("unrecorded") or ()]
+    hand_written = 0
     for source in consumer["sources"]:
         paths = reader.paths(source["glob"])
         documents = reader.documents(paths, source)
@@ -586,6 +636,9 @@ def consumer_outputs(
                     }
                 )
                 continue
+            recorded = not any(r.fullmatch(path) for r in unrecorded) and _recorded(
+                document, source.get("recorded")
+            )
             for pointer, envelope in envelopes(document, source["envelopes"]):
                 projected = project_envelope(envelope, release=release, as_of=as_of)
                 row = {
@@ -595,13 +648,17 @@ def consumer_outputs(
                     "v1_sha256": v1_sha256(envelope),
                     **projected.row,
                 }
+                if not recorded:
+                    row["recorded"] = False
                 if projected.answer is not None:
                     file_name = _output_name(path, prefix, pointer)
                     if file_name in files or file_name in (MANIFEST_NAME, EQUALITY_NAME):
                         raise ValueError(f"{name}: two envelopes would write {file_name}")
                     files[file_name] = dump(projected.answer, indent)
                     row["v2"] = file_name
-                    if projected.row["status"] == "valid":
+                    if projected.row["status"] == "valid" and not recorded:
+                        hand_written += 1
+                    elif projected.row["status"] == "valid":
                         pairs.append(
                             Pair(file_name, envelope, projected.answer, projected.response)
                         )
@@ -609,6 +666,9 @@ def consumer_outputs(
     rows.sort(key=lambda r: (r["source"], r["pointer"]))
     pairs.sort(key=lambda p: p.id)
     register = register_rows(consumer.get("readers") or ())
+    judged = judge_pairs(register, pairs)
+    if judged.unapproved:
+        raise UnapprovedDifferences(name, judged.unapproved)
     auto, offer = route_thresholds()
     manifest = {
         "format": MANIFEST_FORMAT,
@@ -620,11 +680,21 @@ def consumer_outputs(
         "route_auto": auto,
         "route_offer": offer,
         "counts": dict(Counter(r["status"] for r in rows)),
+        "unrecorded": hand_written,
         "equality": equality_counts(register, pairs),
         "surfaces": surface_counts(pairs),
         "rows": rows,
     }
-    files[EQUALITY_NAME] = dump({"format": 1, "consumer": name, "rows": register}, indent)
+    equality = {
+        "format": EQUALITY_FORMAT,
+        "consumer": name,
+        "contract_sha256": manifest["contract_sha256"],
+        "approved_list_sha256": approved_list_sha256(),
+        "entries": judged.entries,
+        "differences": judged.differences,
+        "rows": register,
+    }
+    files[EQUALITY_NAME] = dump(equality, indent)
     files[MANIFEST_NAME] = dump(manifest, indent)
     return files
 
@@ -649,6 +719,73 @@ def _equality() -> Any:
     from scripts import consumer_equality
 
     return consumer_equality
+
+
+def _replay() -> Any:
+    if str(REPO_ROOT) not in sys.path:
+        sys.path.insert(0, str(REPO_ROOT))
+    from scripts import replay_v1_v2
+
+    return replay_v1_v2
+
+
+class UnapprovedDifferences(Exception):
+    """Pairs of consumer `consumer` differ in ways no approved entry covers, one line each."""
+
+    def __init__(self, consumer: str, lines: Sequence[str]) -> None:
+        super().__init__(f"{consumer}: {len(lines)} unapproved differences")
+        self.consumer = consumer
+        self.lines = list(lines)
+
+
+@dataclass(frozen=True, slots=True)
+class JudgedPairs:
+    """The approved differences by v2 file name, the reasons of the entries they name, and
+    one line per difference no entry approves."""
+
+    differences: dict[str, list[dict[str, Any]]]
+    entries: dict[str, str]
+    unapproved: list[str]
+
+
+def judge_pairs(register: Sequence[Mapping[str, str]], pairs: Sequence[Pair]) -> JudgedPairs:
+    """Judge every pair with the replay's judge and approved list, keeping the row differences
+    of the rows in `register` (the rows the consumer reads) and every surface difference."""
+    replay = _replay()
+    entries = replay.load_approved()
+    reasons = {entry.id: entry.reason for entry in entries}
+    members = {row["member"] for row in register}
+
+    def read(difference: Mapping[str, Any]) -> bool:
+        return difference["kind"] == "surface" or difference["name"] in members
+
+    differences: dict[str, list[dict[str, Any]]] = {}
+    used: set[str] = set()
+    unapproved: list[str] = []
+    for pair in pairs:
+        judged = replay.judge(pair.v1, pair.v2, entries)
+        approved = [d for d in judged.approved if read(d)]
+        for difference in approved:
+            used.update(
+                [difference["entry"]]
+                if difference["kind"] == "row"
+                else [*difference["v1_only"].values(), *difference["v2_only"].values()]
+            )
+        if approved:
+            differences[pair.id] = approved
+        unapproved += [
+            f"{pair.id}: {d['kind']} {d['name']} part {d['part']}"
+            + "".join(f" v1_only {k}" for k in d["v1_only"])
+            + "".join(f" v2_only {k}" for k in d["v2_only"])
+            for d in judged.unapproved
+            if read(d)
+        ]
+    return JudgedPairs(differences, {i: reasons[i] for i in sorted(used)}, unapproved)
+
+
+def approved_list_sha256() -> str:
+    """The sha256 of the approved list, `scripts/v1_v2_approved_differences.csv`."""
+    return hashlib.sha256(_replay().APPROVED.read_bytes()).hexdigest()
 
 
 def register_rows(readers: Sequence[str]) -> list[dict[str, str]]:
@@ -816,6 +953,7 @@ def summary(name: str, manifest_bytes: bytes) -> str:
     lines = [
         f"{name}: {len(rows)} envelopes, "
         + ", ".join(f"{status} {n}" for status, n in sorted(manifest["counts"].items()))
+        + f"; {manifest['unrecorded']} valid hand-written, not judged"
     ]
     reasons = Counter((r["reason"], r["detail"]) for r in rows if r["status"] == "not_projected")
     lines += [f"  {n:4d}  {reason}: {detail}" for (reason, detail), n in sorted(reasons.items())]
@@ -845,44 +983,53 @@ def main(argv: Sequence[str] | None = None, *, echo: Callable[[str], None] = pri
     if unknown:
         raise SystemExit(f"unknown consumers: {', '.join(unknown)}")
 
-    changed: list[str] = []
+    outputs: list[tuple[Path, dict[str, bytes]]] = []
+    unapproved: list[str] = []
     with bound_build(args.catalogue) as catalogue_build:
         for name in names:
-            changed += _run(
-                name, spec, args, repos=repos, refs=refs, build=catalogue_build, echo=echo
-            )
-    if changed:
-        echo("\n".join(changed))
+            try:
+                files = _outputs(name, spec, repos=repos, refs=refs, build=catalogue_build)
+            except UnapprovedDifferences as exc:
+                unapproved += [str(exc), *(f"  {line}" for line in exc.lines)]
+                continue
+            echo(summary(name, files[MANIFEST_NAME]))
+            outputs.append((args.out / spec["consumers"][name]["out"], files))
+    if unapproved:
+        echo("\n".join(unapproved))
         return 1
+    changed = [line for directory, files in outputs for line in changes(directory, files)]
+    if args.check:
+        if changed:
+            echo("\n".join(changed))
+            return 1
+        return 0
+    for directory, files in outputs:
+        write(directory, files)
     return 0
 
 
-def _run(
+def _outputs(
     name: str,
     spec: Mapping[str, Any],
-    args: argparse.Namespace,
     *,
     repos: Mapping[str, str],
     refs: Mapping[str, str],
     build: str,
-    echo: Callable[[str], None],
-) -> list[str]:
-    """Project consumer `name`; write its outputs, or under `--check` list what would change."""
+) -> dict[str, bytes]:
+    """Consumer `name`'s outputs.
+
+    Raises:
+        UnapprovedDifferences: a pair differs in a way no approved entry covers.
+    """
     release, as_of = spec["release"], date.fromisoformat(spec["as_of"])
     consumer = spec["consumers"][name]
     repo = consumer["repo"]
     if repo not in repos:
         raise SystemExit(f"consumer {name} needs --repo {repo}=PATH")
     reader = RepoReader(Path(repos[repo]), refs.get(repo))
-    files = consumer_outputs(
+    return consumer_outputs(
         name, consumer, reader, release=release, as_of=as_of, catalogue_build=build
     )
-    directory = args.out / consumer["out"]
-    echo(summary(name, files[MANIFEST_NAME]))
-    if args.check:
-        return changes(directory, files)
-    write(directory, files)
-    return []
 
 
 if __name__ == "__main__":

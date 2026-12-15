@@ -45,7 +45,8 @@
 #               code and no parts), download_rows
 #               (v2 coverage rows are v1's download rows, else its observation count),
 #               served_provenance (v2 source nodes at the row's v2 path, excluded sources
-#               left out, name v1's served facet's provenance)
+#               left out, name v1's served facet's provenance), slot_nodes (each node only
+#               the v2 Why panel offers is the node of a slot token of its part)
 #   reason      what v2 does instead, in one sentence
 id,decision,kind,names,scope,v1_part,v2_part,v1_only,v2_only,check,reason
 name_readings_as_candidates,07 40,*,*,part answer,no_data:entity_ambiguous,candidates,*,*,,A name with several readings is no_data under v1 and offers each reading with data as a candidate under v2.
@@ -74,3 +75,4 @@ rows_are_download_rows,67,row,Coverage.observation_count,part,definite,definite,
 gate_is_the_refusal_code,73,row,NoData.reason,part,no_data:no_observations,no_data,,,gate_code,"The refusal code is the gate the elected reading failed, which refines v1's no_observations."
 role_currency_as_ask,73,row,NoData.unit_alternatives UnitAlternative.currency UnitAlternative.label,part,no_data:unit_not_resolved,no_data:unit_not_resolved,,,unit_choices,"A unit choice in a role's currency, or any unit choice on a part with no elected reading to edit, is a new question (ask), because a definition's unit states a fixed currency."
 coverage_dates_are_years,73,row,DateRange.start DateRange.end ResolvedStatVars.data_date_range,part,definite,definite,,,years,Coverage from and to are calendar years: the years of a monthly or quarterly series' first and last periods.
+slot_node_in_panel,87,surface,why_panel,part,definite,definite,,node:,slot_nodes,"A slot token holds the bound value as its node; v1 serves bound slots by route 6, so its answer holds none."

@@ -268,7 +268,9 @@ def _tokens(row: Mapping[str, str], v1: Mapping[str, Any], v2: Mapping[str, Any]
     text), any other token's text is a v1 plan token's text. A no_data part that names its
     elected reading (`dataset`), which v1 never names, is exempt. Each v1 heading slot's
     text is a token text of the v2 part it belongs to; a part with no dataset may state it
-    inside a text token."""
+    inside a text token. A part's leading token compares its first character
+    case-insensitively, since v2 starts each part's sentence with a capital that v1 lowers
+    mid-sentence."""
     plans = _plans(v1)
     known = {_squeezed(t.get("text") or "") for plan in plans for t in plan}
     stretches = [_unquoted("".join(t.get("text") or "" for t in plan)) for plan in plans]
@@ -276,14 +278,17 @@ def _tokens(row: Mapping[str, str], v1: Mapping[str, Any], v2: Mapping[str, Any]
     for part in parts:
         if part.get("status") == "no_data" and part.get("dataset"):
             continue
+        leading = True
         for token in part.get("tokens") or []:
             text = _squeezed(token.get("text") or "")
             if not token.get("segment") or not text:
                 continue
+            forms = _initial_cases(text) if leading else {text}
+            leading = False
             if token.get("kind") == "text":
-                if not any(_unquoted(text) in stretch for stretch in stretches):
+                if not any(_unquoted(f) in stretch for f in forms for stretch in stretches):
                     return False
-            elif text not in known:
+            elif not forms & known:
                 return False
     slots = [(t, t.get("part_index")) for t in plans[0]]
     slots += [(t, index) for index, plan in enumerate(plans[1:]) for t in plan]
@@ -297,10 +302,23 @@ def _tokens(row: Mapping[str, str], v1: Mapping[str, Any], v2: Mapping[str, Any]
     return True
 
 
+def _initial_cases(text: str) -> set[str]:
+    """`text` with its first character in either case."""
+    return {text, text[:1].lower() + text[1:], text[:1].upper() + text[1:]}
+
+
 def _states(part: Mapping[str, Any], slot: str) -> bool:
-    """Whether a v2 part states a v1 heading slot: as a token's text, or inside a text
-    token when the part names no dataset."""
-    for token in part.get("tokens") or []:
+    """Whether a v2 part states a v1 heading slot: as a token's text, the part's leading
+    token's text with its first character in either case, or inside a text token when the
+    part names no dataset."""
+    tokens = part.get("tokens") or []
+    leading = next(
+        (text for t in tokens if t.get("segment") and (text := _squeezed(t.get("text") or ""))),
+        "",
+    )
+    if leading and slot in _initial_cases(leading):
+        return True
+    for token in tokens:
         text = _squeezed(token.get("text") or "")
         if text == slot:
             return True
@@ -438,6 +456,18 @@ def _years(row: Mapping[str, str], v1: Mapping[str, Any], v2: Mapping[str, Any])
     return True
 
 
+def _slot_nodes(row: Mapping[str, str], v1: Mapping[str, Any], v2: Mapping[str, Any]) -> bool:
+    """Each node the v2 part's Why panel offers and v1's does not is the node of a slot
+    token of that part: the value a constraint slot binds, which v1 serves by route 6."""
+    for (left, right), part in zip(
+        eq.offered_sets(v1, v2)["why_panel"], v2.get("parts") or [], strict=False
+    ):
+        slots = {t.get("node") for t in part.get("tokens") or [] if t.get("kind") == "slot"}
+        if any(kind == "node" and node not in slots for kind, node in set(right) - set(left)):
+            return False
+    return True
+
+
 CHECKS: dict[str, Callable[[Mapping[str, str], Mapping[str, Any], Mapping[str, Any]], bool]] = {
     "contained": _contained,
     "in_detail": _in_detail,
@@ -452,6 +482,7 @@ CHECKS: dict[str, Callable[[Mapping[str, str], Mapping[str, Any], Mapping[str, A
     "gate_code": _gate_code,
     "unit_choices": _unit_choices,
     "years": _years,
+    "slot_nodes": _slot_nodes,
 }
 """The checks an entry can name: on the one-part pair a row or surface differs on (the
 whole pair for an answer-level row), whether the difference is the one its decision
@@ -520,12 +551,17 @@ def _approving_key(
 
 @dataclass(slots=True)
 class Judged:
-    """One pair's verdict, the entries that approved its differences, and the differences no
-    entry approves."""
+    """One pair's verdict, the entries that approved its differences, each difference with
+    the entries that approve it (`approved`), and the differences no entry approves.
+
+    An approved row difference is `{kind: row, name, part, entry}`; an approved surface
+    difference maps each key only one side offers to its entry, `{kind: surface, name, part,
+    v1_only: {key: entry}, v2_only: {key: entry}}`. `part` is None for an answer-level row."""
 
     verdict: Verdict
     entries: list[str] = field(default_factory=list)
     unapproved: list[dict[str, Any]] = field(default_factory=list)
+    approved: list[dict[str, Any]] = field(default_factory=list)
 
 
 _ROWS = {row["member"]: row for row in eq.load_register()}
@@ -565,9 +601,14 @@ def judge(v1: Mapping[str, Any], v2: Mapping[str, Any], entries: Sequence[Entry]
             left = [] if approved else [difference.name]
             if approved:
                 use(approved[0])
+                judged.approved.append(
+                    {"kind": "row", "name": difference.name, "part": index}
+                    | {"entry": approved[0].id}
+                )
             right: list[str] = []
         else:
             left, right = [], []
+            by_key: dict[str, dict[str, str]] = {"v1": {}, "v2": {}}
             for side, keys, out in (
                 ("v1", difference.v1_only, left),
                 ("v2", difference.v2_only, right),
@@ -578,6 +619,12 @@ def judge(v1: Mapping[str, Any], v2: Mapping[str, Any], entries: Sequence[Entry]
                         out.append(key)
                     else:
                         use(entry)
+                        by_key[side][key] = entry.id
+            if not left and not right:
+                judged.approved.append(
+                    {"kind": "surface", "name": difference.name, "part": index}
+                    | {"v1_only": by_key["v1"], "v2_only": by_key["v2"]}
+                )
         if left or right:
             judged.verdict = "unapproved"
             judged.unapproved.append(

@@ -1,6 +1,1598 @@
 {
+ "approved_list_sha256": "bbba9549a73f49f0e4372f0abe8d5b7a164e85aca8513ea0409964225dffa0a3",
  "consumer": "contract",
- "format": 1,
+ "contract_sha256": "664a8339f1073a33a4edae80dd0151bb81a1d0a44ded4920b8b07b70a388e2ef",
+ "differences": {
+  "answer-candidates-choose-fetch.exchanges_0_response_json.json": [
+   {
+    "entry": "ordering_is_rank_order",
+    "kind": "row",
+    "name": "CandidateSet.ordering",
+    "part": 0
+   }
+  ],
+  "answer-candidates-choose-fetch.exchanges_1_response_json.json": [
+   {
+    "entry": "breadth_has_no_home",
+    "kind": "row",
+    "name": "BreadthDim.count",
+    "part": 0
+   },
+   {
+    "entry": "breadth_has_no_home",
+    "kind": "row",
+    "name": "BreadthDim.label",
+    "part": 0
+   },
+   {
+    "entry": "breadth_has_no_home",
+    "kind": "row",
+    "name": "Coverage.dimensions",
+    "part": 0
+   }
+  ],
+  "answer-declined.exchanges_0_response_json.json": [
+   {
+    "entry": "declined_place_dropped",
+    "kind": "row",
+    "name": "GraphRef.label",
+    "part": null
+   },
+   {
+    "entry": "declined_place_dropped",
+    "kind": "row",
+    "name": "GraphRef.ref",
+    "part": null
+   }
+  ],
+  "answer-definite-fetch.exchanges_0_response_json.json": [
+   {
+    "entry": "breadth_has_no_home",
+    "kind": "row",
+    "name": "BreadthDim.count",
+    "part": 0
+   },
+   {
+    "entry": "breadth_has_no_home",
+    "kind": "row",
+    "name": "BreadthDim.label",
+    "part": 0
+   },
+   {
+    "entry": "breadth_has_no_home",
+    "kind": "row",
+    "name": "ResolvedStatVars.served_count",
+    "part": 0
+   },
+   {
+    "entry": "scope_active_on_digest",
+    "kind": "row",
+    "name": "ScopeChoice.active",
+    "part": 0
+   }
+  ],
+  "answer-mixed-fetch-partial.exchanges_0_response_json.json": [
+   {
+    "entry": "breadth_has_no_home",
+    "kind": "row",
+    "name": "BreadthDim.count",
+    "part": 0
+   },
+   {
+    "entry": "breadth_has_no_home",
+    "kind": "row",
+    "name": "BreadthDim.label",
+    "part": 0
+   },
+   {
+    "entry": "elected_count_in_detail",
+    "kind": "row",
+    "name": "NoData.message",
+    "part": 1
+   },
+   {
+    "entry": "tokens_per_part",
+    "kind": "row",
+    "name": "SentenceToken.text",
+    "part": null
+   },
+   {
+    "entry": "code_token_without_exact",
+    "kind": "row",
+    "name": "SourceCode.exact",
+    "part": 0
+   }
+  ],
+  "answer-mixed-fetch-raises.exchanges_0_response_json.json": [
+   {
+    "entry": "breadth_has_no_home",
+    "kind": "row",
+    "name": "BreadthDim.count",
+    "part": 0
+   },
+   {
+    "entry": "breadth_has_no_home",
+    "kind": "row",
+    "name": "BreadthDim.label",
+    "part": 0
+   },
+   {
+    "entry": "elected_count_in_detail",
+    "kind": "row",
+    "name": "NoData.message",
+    "part": 1
+   },
+   {
+    "entry": "tokens_per_part",
+    "kind": "row",
+    "name": "SentenceToken.text",
+    "part": null
+   },
+   {
+    "entry": "code_token_without_exact",
+    "kind": "row",
+    "name": "SourceCode.exact",
+    "part": 0
+   }
+  ],
+  "answer-several-readings-folded.exchanges_0_response_json.json": [
+   {
+    "entry": "breadth_has_no_home",
+    "kind": "row",
+    "name": "BreadthDim.count",
+    "part": 0
+   },
+   {
+    "entry": "breadth_has_no_home",
+    "kind": "row",
+    "name": "BreadthDim.count",
+    "part": 1
+   },
+   {
+    "entry": "breadth_has_no_home",
+    "kind": "row",
+    "name": "BreadthDim.count",
+    "part": 2
+   },
+   {
+    "entry": "breadth_has_no_home",
+    "kind": "row",
+    "name": "BreadthDim.label",
+    "part": 0
+   },
+   {
+    "entry": "breadth_has_no_home",
+    "kind": "row",
+    "name": "BreadthDim.label",
+    "part": 1
+   },
+   {
+    "entry": "breadth_has_no_home",
+    "kind": "row",
+    "name": "BreadthDim.label",
+    "part": 2
+   },
+   {
+    "entry": "breadth_has_no_home",
+    "kind": "row",
+    "name": "Coverage.dimensions",
+    "part": 0
+   },
+   {
+    "entry": "breadth_has_no_home",
+    "kind": "row",
+    "name": "Coverage.dimensions",
+    "part": 1
+   },
+   {
+    "entry": "breadth_has_no_home",
+    "kind": "row",
+    "name": "Coverage.dimensions",
+    "part": 2
+   },
+   {
+    "entry": "breadth_has_no_home",
+    "kind": "row",
+    "name": "ResolvedSpec.coverage",
+    "part": 0
+   },
+   {
+    "entry": "breadth_has_no_home",
+    "kind": "row",
+    "name": "ResolvedSpec.coverage",
+    "part": 1
+   },
+   {
+    "entry": "scope_active_on_digest",
+    "kind": "row",
+    "name": "ScopeChoice.active",
+    "part": 0
+   },
+   {
+    "entry": "scope_active_on_digest",
+    "kind": "row",
+    "name": "ScopeChoice.active",
+    "part": 1
+   },
+   {
+    "entry": "tokens_per_part",
+    "kind": "row",
+    "name": "SentenceToken.text",
+    "part": null
+   },
+   {
+    "kind": "surface",
+    "name": "why_panel",
+    "part": 0,
+    "v1_only": {},
+    "v2_only": {
+     "assumption:expanded_to_children": "flags_only_v2_states",
+     "departure:stated_choice_not_applied": "gap_departures"
+    }
+   },
+   {
+    "kind": "surface",
+    "name": "why_panel",
+    "part": 1,
+    "v1_only": {},
+    "v2_only": {
+     "assumption:expanded_to_children": "flags_only_v2_states",
+     "departure:stated_choice_not_applied": "gap_departures"
+    }
+   },
+   {
+    "kind": "surface",
+    "name": "ai_digest",
+    "part": 0,
+    "v1_only": {},
+    "v2_only": {
+     "assumption:expanded_to_children": "flags_only_v2_states",
+     "departure:stated_choice_not_applied": "gap_departures"
+    }
+   },
+   {
+    "kind": "surface",
+    "name": "ai_digest",
+    "part": 1,
+    "v1_only": {},
+    "v2_only": {
+     "assumption:expanded_to_children": "flags_only_v2_states",
+     "departure:stated_choice_not_applied": "gap_departures"
+    }
+   }
+  ],
+  "choose-beside-followed-source.exchanges_0_response_json.json": [
+   {
+    "entry": "ordering_is_rank_order",
+    "kind": "row",
+    "name": "CandidateSet.ordering",
+    "part": 0
+   },
+   {
+    "entry": "parse_entity_group_has_no_home",
+    "kind": "row",
+    "name": "EntityGroup.label",
+    "part": 1
+   },
+   {
+    "entry": "source_alternative_without_edit",
+    "kind": "row",
+    "name": "PartSource.request",
+    "part": 1
+   },
+   {
+    "entry": "source_token_is_served_provenance",
+    "kind": "row",
+    "name": "ProvenanceRef.label",
+    "part": 1
+   },
+   {
+    "entry": "source_token_is_served_provenance",
+    "kind": "row",
+    "name": "ProvenanceRef.ref",
+    "part": 1
+   },
+   {
+    "entry": "source_token_is_served_provenance",
+    "kind": "row",
+    "name": "ResolutionTrace.resolved_sources",
+    "part": 1
+   },
+   {
+    "entry": "scope_active_on_digest",
+    "kind": "row",
+    "name": "ScopeChoice.active",
+    "part": 1
+   },
+   {
+    "entry": "tokens_per_part",
+    "kind": "row",
+    "name": "SentenceToken.text",
+    "part": null
+   }
+  ],
+  "choose-beside-followed-source.exchanges_1_response_json.json": [
+   {
+    "entry": "breadth_has_no_home",
+    "kind": "row",
+    "name": "BreadthDim.count",
+    "part": 1
+   },
+   {
+    "entry": "breadth_has_no_home",
+    "kind": "row",
+    "name": "BreadthDim.label",
+    "part": 1
+   },
+   {
+    "entry": "ordering_is_rank_order",
+    "kind": "row",
+    "name": "CandidateSet.ordering",
+    "part": 0
+   },
+   {
+    "entry": "open_axis_values_at_the_cap",
+    "kind": "row",
+    "name": "OpenAxisValueCount.value",
+    "part": 1
+   },
+   {
+    "entry": "source_alternative_without_edit",
+    "kind": "row",
+    "name": "PartSource.request",
+    "part": 1
+   },
+   {
+    "entry": "concept_label_has_no_member",
+    "kind": "row",
+    "name": "ResolvedSpec.concept_label",
+    "part": 1
+   },
+   {
+    "entry": "breadth_has_no_home",
+    "kind": "row",
+    "name": "ResolvedStatVars.served_count",
+    "part": 1
+   },
+   {
+    "entry": "tokens_per_part",
+    "kind": "row",
+    "name": "SentenceToken.text",
+    "part": null
+   }
+  ],
+  "choose-beside-followed-source.exchanges_2_response_json.json": [
+   {
+    "entry": "breadth_has_no_home",
+    "kind": "row",
+    "name": "BreadthDim.count",
+    "part": 0
+   },
+   {
+    "entry": "breadth_has_no_home",
+    "kind": "row",
+    "name": "BreadthDim.count",
+    "part": 1
+   },
+   {
+    "entry": "breadth_has_no_home",
+    "kind": "row",
+    "name": "BreadthDim.label",
+    "part": 0
+   },
+   {
+    "entry": "breadth_has_no_home",
+    "kind": "row",
+    "name": "BreadthDim.label",
+    "part": 1
+   },
+   {
+    "entry": "breadth_has_no_home",
+    "kind": "row",
+    "name": "Coverage.dimensions",
+    "part": 0
+   },
+   {
+    "entry": "open_axis_values_at_the_cap",
+    "kind": "row",
+    "name": "OpenAxisValueCount.value",
+    "part": 1
+   },
+   {
+    "entry": "source_alternative_without_edit",
+    "kind": "row",
+    "name": "PartSource.request",
+    "part": 1
+   },
+   {
+    "entry": "concept_label_has_no_member",
+    "kind": "row",
+    "name": "ResolvedSpec.concept_label",
+    "part": 1
+   },
+   {
+    "entry": "breadth_has_no_home",
+    "kind": "row",
+    "name": "ResolvedStatVars.served_count",
+    "part": 1
+   },
+   {
+    "entry": "tokens_per_part",
+    "kind": "row",
+    "name": "SentenceToken.text",
+    "part": null
+   }
+  ],
+  "choose-candidate-echoes-assumptions.exchanges_0_response_json.json": [
+   {
+    "entry": "ordering_is_rank_order",
+    "kind": "row",
+    "name": "CandidateSet.ordering",
+    "part": 0
+   },
+   {
+    "entry": "parse_entity_group_has_no_home",
+    "kind": "row",
+    "name": "EntityGroup.label",
+    "part": 1
+   },
+   {
+    "entry": "source_alternative_without_edit",
+    "kind": "row",
+    "name": "PartSource.request",
+    "part": 1
+   },
+   {
+    "entry": "source_token_is_served_provenance",
+    "kind": "row",
+    "name": "ProvenanceRef.label",
+    "part": 1
+   },
+   {
+    "entry": "source_token_is_served_provenance",
+    "kind": "row",
+    "name": "ProvenanceRef.ref",
+    "part": 1
+   },
+   {
+    "entry": "source_token_is_served_provenance",
+    "kind": "row",
+    "name": "ResolutionTrace.resolved_sources",
+    "part": 1
+   },
+   {
+    "entry": "scope_active_on_digest",
+    "kind": "row",
+    "name": "ScopeChoice.active",
+    "part": 1
+   },
+   {
+    "entry": "tokens_per_part",
+    "kind": "row",
+    "name": "SentenceToken.text",
+    "part": null
+   }
+  ],
+  "choose-candidate-echoes-assumptions.exchanges_1_response_json.json": [
+   {
+    "entry": "breadth_has_no_home",
+    "kind": "row",
+    "name": "BreadthDim.count",
+    "part": 0
+   },
+   {
+    "entry": "breadth_has_no_home",
+    "kind": "row",
+    "name": "BreadthDim.label",
+    "part": 0
+   },
+   {
+    "entry": "breadth_has_no_home",
+    "kind": "row",
+    "name": "Coverage.dimensions",
+    "part": 0
+   },
+   {
+    "entry": "parse_entity_group_has_no_home",
+    "kind": "row",
+    "name": "EntityGroup.label",
+    "part": 1
+   },
+   {
+    "entry": "source_alternative_without_edit",
+    "kind": "row",
+    "name": "PartSource.request",
+    "part": 1
+   },
+   {
+    "entry": "source_token_is_served_provenance",
+    "kind": "row",
+    "name": "ProvenanceRef.label",
+    "part": 1
+   },
+   {
+    "entry": "source_token_is_served_provenance",
+    "kind": "row",
+    "name": "ProvenanceRef.ref",
+    "part": 1
+   },
+   {
+    "entry": "source_token_is_served_provenance",
+    "kind": "row",
+    "name": "ResolutionTrace.resolved_sources",
+    "part": 1
+   },
+   {
+    "entry": "tokens_per_part",
+    "kind": "row",
+    "name": "SentenceToken.text",
+    "part": null
+   }
+  ],
+  "choose-candidate-two-parts.exchanges_0_response_json.json": [
+   {
+    "entry": "breadth_has_no_home",
+    "kind": "row",
+    "name": "BreadthDim.count",
+    "part": 1
+   },
+   {
+    "entry": "breadth_has_no_home",
+    "kind": "row",
+    "name": "BreadthDim.label",
+    "part": 1
+   },
+   {
+    "entry": "ordering_is_rank_order",
+    "kind": "row",
+    "name": "CandidateSet.ordering",
+    "part": 0
+   },
+   {
+    "entry": "breadth_has_no_home",
+    "kind": "row",
+    "name": "Coverage.dimensions",
+    "part": 1
+   },
+   {
+    "entry": "breadth_has_no_home",
+    "kind": "row",
+    "name": "ResolvedStatVars.served_count",
+    "part": 1
+   },
+   {
+    "entry": "tokens_per_part",
+    "kind": "row",
+    "name": "SentenceToken.text",
+    "part": null
+   }
+  ],
+  "choose-candidate-two-parts.exchanges_1_response_json.json": [
+   {
+    "entry": "breadth_has_no_home",
+    "kind": "row",
+    "name": "BreadthDim.count",
+    "part": 0
+   },
+   {
+    "entry": "breadth_has_no_home",
+    "kind": "row",
+    "name": "BreadthDim.count",
+    "part": 1
+   },
+   {
+    "entry": "breadth_has_no_home",
+    "kind": "row",
+    "name": "BreadthDim.label",
+    "part": 0
+   },
+   {
+    "entry": "breadth_has_no_home",
+    "kind": "row",
+    "name": "BreadthDim.label",
+    "part": 1
+   },
+   {
+    "entry": "breadth_has_no_home",
+    "kind": "row",
+    "name": "Coverage.dimensions",
+    "part": 0
+   },
+   {
+    "entry": "breadth_has_no_home",
+    "kind": "row",
+    "name": "Coverage.dimensions",
+    "part": 1
+   },
+   {
+    "entry": "breadth_has_no_home",
+    "kind": "row",
+    "name": "ResolvedStatVars.served_count",
+    "part": 1
+   },
+   {
+    "entry": "tokens_per_part",
+    "kind": "row",
+    "name": "SentenceToken.text",
+    "part": null
+   }
+  ],
+  "choose-option-beside-definite.exchanges_0_response_json.json": [
+   {
+    "entry": "breadth_has_no_home",
+    "kind": "row",
+    "name": "BreadthDim.count",
+    "part": 0
+   },
+   {
+    "entry": "breadth_has_no_home",
+    "kind": "row",
+    "name": "BreadthDim.label",
+    "part": 0
+   },
+   {
+    "entry": "breadth_has_no_home",
+    "kind": "row",
+    "name": "Coverage.dimensions",
+    "part": 0
+   },
+   {
+    "entry": "parse_entity_group_has_no_home",
+    "kind": "row",
+    "name": "EntityGroup.group_id",
+    "part": 0
+   },
+   {
+    "entry": "parse_entity_group_has_no_home",
+    "kind": "row",
+    "name": "EntityGroup.label",
+    "part": 0
+   },
+   {
+    "entry": "elected_count_in_detail",
+    "kind": "row",
+    "name": "NoData.message",
+    "part": 1
+   },
+   {
+    "entry": "time_text_not_echoed",
+    "kind": "row",
+    "name": "ParsedPart.time_text",
+    "part": 1
+   },
+   {
+    "entry": "breadth_has_no_home",
+    "kind": "row",
+    "name": "ResolvedStatVars.served_count",
+    "part": 0
+   },
+   {
+    "entry": "tokens_per_part",
+    "kind": "row",
+    "name": "SentenceToken.text",
+    "part": null
+   }
+  ],
+  "choose-option-beside-definite.exchanges_1_response_json.json": [
+   {
+    "entry": "breadth_has_no_home",
+    "kind": "row",
+    "name": "BreadthDim.count",
+    "part": 0
+   },
+   {
+    "entry": "breadth_has_no_home",
+    "kind": "row",
+    "name": "BreadthDim.label",
+    "part": 0
+   },
+   {
+    "entry": "breadth_has_no_home",
+    "kind": "row",
+    "name": "Coverage.dimensions",
+    "part": 0
+   },
+   {
+    "entry": "parse_entity_group_has_no_home",
+    "kind": "row",
+    "name": "EntityGroup.group_id",
+    "part": 0
+   },
+   {
+    "entry": "parse_entity_group_has_no_home",
+    "kind": "row",
+    "name": "EntityGroup.label",
+    "part": 0
+   },
+   {
+    "entry": "source_alternative_without_edit",
+    "kind": "row",
+    "name": "PartSource.request",
+    "part": 1
+   },
+   {
+    "entry": "source_token_is_served_provenance",
+    "kind": "row",
+    "name": "ProvenanceRef.label",
+    "part": 1
+   },
+   {
+    "entry": "source_token_is_served_provenance",
+    "kind": "row",
+    "name": "ProvenanceRef.ref",
+    "part": 1
+   },
+   {
+    "entry": "source_token_is_served_provenance",
+    "kind": "row",
+    "name": "ResolutionTrace.resolved_sources",
+    "part": 1
+   },
+   {
+    "entry": "breadth_has_no_home",
+    "kind": "row",
+    "name": "ResolvedStatVars.served_count",
+    "part": 0
+   },
+   {
+    "entry": "scope_active_on_digest",
+    "kind": "row",
+    "name": "ScopeChoice.active",
+    "part": 1
+   },
+   {
+    "entry": "tokens_per_part",
+    "kind": "row",
+    "name": "SentenceToken.text",
+    "part": null
+   }
+  ],
+  "choose-part-by-mention.exchanges_0_response_json.json": [
+   {
+    "entry": "elected_count_in_detail",
+    "kind": "row",
+    "name": "NoData.message",
+    "part": 0
+   },
+   {
+    "entry": "time_text_not_echoed",
+    "kind": "row",
+    "name": "ParsedPart.time_text",
+    "part": 0
+   }
+  ],
+  "choose-part-by-mention.exchanges_1_response_json.json": [
+   {
+    "entry": "source_alternative_without_edit",
+    "kind": "row",
+    "name": "PartSource.request",
+    "part": 0
+   },
+   {
+    "entry": "source_token_is_served_provenance",
+    "kind": "row",
+    "name": "ProvenanceRef.label",
+    "part": 0
+   },
+   {
+    "entry": "source_token_is_served_provenance",
+    "kind": "row",
+    "name": "ProvenanceRef.ref",
+    "part": 0
+   },
+   {
+    "entry": "source_token_is_served_provenance",
+    "kind": "row",
+    "name": "ResolutionTrace.resolved_sources",
+    "part": 0
+   },
+   {
+    "entry": "scope_active_on_digest",
+    "kind": "row",
+    "name": "ScopeChoice.active",
+    "part": 0
+   }
+  ],
+  "choose-place-one-part.exchanges_0_response_json.json": [
+   {
+    "entry": "elected_count_in_detail",
+    "kind": "row",
+    "name": "NoData.message",
+    "part": 0
+   },
+   {
+    "entry": "time_text_not_echoed",
+    "kind": "row",
+    "name": "ParsedPart.time_text",
+    "part": 0
+   }
+  ],
+  "choose-place-one-part.exchanges_1_response_json.json": [
+   {
+    "entry": "source_alternative_without_edit",
+    "kind": "row",
+    "name": "PartSource.request",
+    "part": 0
+   },
+   {
+    "entry": "source_token_is_served_provenance",
+    "kind": "row",
+    "name": "ProvenanceRef.label",
+    "part": 0
+   },
+   {
+    "entry": "source_token_is_served_provenance",
+    "kind": "row",
+    "name": "ProvenanceRef.ref",
+    "part": 0
+   },
+   {
+    "entry": "source_token_is_served_provenance",
+    "kind": "row",
+    "name": "ResolutionTrace.resolved_sources",
+    "part": 0
+   },
+   {
+    "entry": "scope_active_on_digest",
+    "kind": "row",
+    "name": "ScopeChoice.active",
+    "part": 0
+   }
+  ],
+  "choose-place-two-parts.exchanges_0_response_json.json": [
+   {
+    "entry": "elected_count_in_detail",
+    "kind": "row",
+    "name": "NoData.message",
+    "part": 0
+   },
+   {
+    "entry": "elected_count_in_detail",
+    "kind": "row",
+    "name": "NoData.message",
+    "part": 1
+   },
+   {
+    "entry": "tokens_per_part",
+    "kind": "row",
+    "name": "SentenceToken.text",
+    "part": null
+   }
+  ],
+  "choose-place-two-parts.exchanges_1_response_json.json": [
+   {
+    "entry": "elected_count_in_detail",
+    "kind": "row",
+    "name": "NoData.message",
+    "part": 0
+   },
+   {
+    "entry": "source_alternative_without_edit",
+    "kind": "row",
+    "name": "PartSource.request",
+    "part": 1
+   },
+   {
+    "entry": "source_token_is_served_provenance",
+    "kind": "row",
+    "name": "ProvenanceRef.label",
+    "part": 1
+   },
+   {
+    "entry": "source_token_is_served_provenance",
+    "kind": "row",
+    "name": "ProvenanceRef.ref",
+    "part": 1
+   },
+   {
+    "entry": "source_token_is_served_provenance",
+    "kind": "row",
+    "name": "ResolutionTrace.resolved_sources",
+    "part": 1
+   },
+   {
+    "entry": "scope_active_on_digest",
+    "kind": "row",
+    "name": "ScopeChoice.active",
+    "part": 1
+   },
+   {
+    "entry": "tokens_per_part",
+    "kind": "row",
+    "name": "SentenceToken.text",
+    "part": null
+   }
+  ],
+  "fetch-spec-entity-dropped.exchanges_1_response_json.json": [
+   {
+    "entry": "breadth_has_no_home",
+    "kind": "row",
+    "name": "BreadthDim.count",
+    "part": 0
+   },
+   {
+    "entry": "breadth_has_no_home",
+    "kind": "row",
+    "name": "BreadthDim.label",
+    "part": 0
+   },
+   {
+    "entry": "source_alternative_without_edit",
+    "kind": "row",
+    "name": "PartSource.request",
+    "part": 0
+   },
+   {
+    "entry": "breadth_has_no_home",
+    "kind": "row",
+    "name": "ResolvedStatVars.served_count",
+    "part": 0
+   }
+  ],
+  "fetch-spec-entity-rebound.exchanges_1_response_json.json": [
+   {
+    "entry": "breadth_has_no_home",
+    "kind": "row",
+    "name": "BreadthDim.count",
+    "part": 0
+   },
+   {
+    "entry": "breadth_has_no_home",
+    "kind": "row",
+    "name": "BreadthDim.label",
+    "part": 0
+   },
+   {
+    "entry": "breadth_has_no_home",
+    "kind": "row",
+    "name": "ResolvedStatVars.served_count",
+    "part": 0
+   }
+  ],
+  "fetch-spec-group-narrowed.exchanges_1_response_json.json": [
+   {
+    "entry": "parse_entity_group_has_no_home",
+    "kind": "row",
+    "name": "EntityGroup.group_id",
+    "part": 0
+   },
+   {
+    "entry": "parse_entity_group_has_no_home",
+    "kind": "row",
+    "name": "EntityGroup.label",
+    "part": 0
+   },
+   {
+    "entry": "source_alternative_without_edit",
+    "kind": "row",
+    "name": "PartSource.request",
+    "part": 0
+   },
+   {
+    "entry": "source_token_is_served_provenance",
+    "kind": "row",
+    "name": "ProvenanceRef.label",
+    "part": 0
+   },
+   {
+    "entry": "source_token_is_served_provenance",
+    "kind": "row",
+    "name": "ProvenanceRef.ref",
+    "part": 0
+   },
+   {
+    "entry": "source_token_is_served_provenance",
+    "kind": "row",
+    "name": "ResolutionTrace.resolved_sources",
+    "part": 0
+   },
+   {
+    "entry": "breadth_has_no_home",
+    "kind": "row",
+    "name": "ResolvedStatVars.served_count",
+    "part": 0
+   }
+  ],
+  "fetch-spec-group-origin-rebound.exchanges_1_response_json.json": [
+   {
+    "entry": "parse_entity_group_has_no_home",
+    "kind": "row",
+    "name": "EntityGroup.group_id",
+    "part": 0
+   },
+   {
+    "entry": "parse_entity_group_has_no_home",
+    "kind": "row",
+    "name": "EntityGroup.label",
+    "part": 0
+   },
+   {
+    "entry": "source_alternative_without_edit",
+    "kind": "row",
+    "name": "PartSource.request",
+    "part": 0
+   },
+   {
+    "entry": "source_token_is_served_provenance",
+    "kind": "row",
+    "name": "ProvenanceRef.label",
+    "part": 0
+   },
+   {
+    "entry": "source_token_is_served_provenance",
+    "kind": "row",
+    "name": "ProvenanceRef.ref",
+    "part": 0
+   },
+   {
+    "entry": "source_token_is_served_provenance",
+    "kind": "row",
+    "name": "ResolutionTrace.resolved_sources",
+    "part": 0
+   },
+   {
+    "entry": "breadth_has_no_home",
+    "kind": "row",
+    "name": "ResolvedStatVars.served_count",
+    "part": 0
+   }
+  ],
+  "fetch-spec-narrowed.exchanges_1_response_json.json": [
+   {
+    "entry": "breadth_has_no_home",
+    "kind": "row",
+    "name": "BreadthDim.count",
+    "part": 0
+   },
+   {
+    "entry": "breadth_has_no_home",
+    "kind": "row",
+    "name": "BreadthDim.label",
+    "part": 0
+   },
+   {
+    "entry": "breadth_has_no_home",
+    "kind": "row",
+    "name": "ResolvedStatVars.served_count",
+    "part": 0
+   }
+  ],
+  "fetch-spec-party-totals-kept.exchanges_1_response_json.json": [
+   {
+    "entry": "source_alternative_without_edit",
+    "kind": "row",
+    "name": "PartSource.request",
+    "part": 0
+   },
+   {
+    "entry": "source_token_is_served_provenance",
+    "kind": "row",
+    "name": "ProvenanceRef.label",
+    "part": 0
+   },
+   {
+    "entry": "source_token_is_served_provenance",
+    "kind": "row",
+    "name": "ProvenanceRef.ref",
+    "part": 0
+   },
+   {
+    "entry": "source_token_is_served_provenance",
+    "kind": "row",
+    "name": "ResolutionTrace.resolved_sources",
+    "part": 0
+   },
+   {
+    "entry": "breadth_has_no_home",
+    "kind": "row",
+    "name": "ResolvedStatVars.served_count",
+    "part": 0
+   }
+  ],
+  "fetch-spec-party-totals-left-out.exchanges_1_response_json.json": [
+   {
+    "entry": "source_alternative_without_edit",
+    "kind": "row",
+    "name": "PartSource.request",
+    "part": 0
+   },
+   {
+    "entry": "source_token_is_served_provenance",
+    "kind": "row",
+    "name": "ProvenanceRef.label",
+    "part": 0
+   },
+   {
+    "entry": "source_token_is_served_provenance",
+    "kind": "row",
+    "name": "ProvenanceRef.ref",
+    "part": 0
+   },
+   {
+    "entry": "source_token_is_served_provenance",
+    "kind": "row",
+    "name": "ResolutionTrace.resolved_sources",
+    "part": 0
+   },
+   {
+    "entry": "breadth_has_no_home",
+    "kind": "row",
+    "name": "ResolvedStatVars.served_count",
+    "part": 0
+   }
+  ],
+  "operation-resume.exchanges_6_response_json.json": [
+   {
+    "entry": "source_alternative_without_edit",
+    "kind": "row",
+    "name": "PartSource.request",
+    "part": 0
+   },
+   {
+    "entry": "source_token_is_served_provenance",
+    "kind": "row",
+    "name": "ProvenanceRef.label",
+    "part": 0
+   },
+   {
+    "entry": "source_token_is_served_provenance",
+    "kind": "row",
+    "name": "ProvenanceRef.ref",
+    "part": 0
+   },
+   {
+    "entry": "source_token_is_served_provenance",
+    "kind": "row",
+    "name": "ResolutionTrace.resolved_sources",
+    "part": 0
+   },
+   {
+    "entry": "breadth_has_no_home",
+    "kind": "row",
+    "name": "ResolvedStatVars.served_count",
+    "part": 0
+   }
+  ],
+  "resubmit-candidates-sibling.exchanges_0_response_json.json": [
+   {
+    "entry": "ordering_is_rank_order",
+    "kind": "row",
+    "name": "CandidateSet.ordering",
+    "part": 0
+   },
+   {
+    "entry": "ordering_is_rank_order",
+    "kind": "row",
+    "name": "CandidateSet.ordering",
+    "part": 1
+   },
+   {
+    "entry": "tokens_per_part",
+    "kind": "row",
+    "name": "SentenceToken.text",
+    "part": null
+   }
+  ],
+  "resubmit-candidates-sibling.exchanges_1_response_json.json": [
+   {
+    "entry": "breadth_has_no_home",
+    "kind": "row",
+    "name": "BreadthDim.count",
+    "part": 0
+   },
+   {
+    "entry": "breadth_has_no_home",
+    "kind": "row",
+    "name": "BreadthDim.label",
+    "part": 0
+   },
+   {
+    "entry": "ordering_is_rank_order",
+    "kind": "row",
+    "name": "CandidateSet.ordering",
+    "part": 1
+   },
+   {
+    "entry": "breadth_has_no_home",
+    "kind": "row",
+    "name": "Coverage.dimensions",
+    "part": 0
+   },
+   {
+    "entry": "tokens_per_part",
+    "kind": "row",
+    "name": "SentenceToken.text",
+    "part": null
+   }
+  ],
+  "resubmit-placeholder-without-restatement.exchanges_0_response_json.json": [
+   {
+    "entry": "ordering_is_rank_order",
+    "kind": "row",
+    "name": "CandidateSet.ordering",
+    "part": 0
+   },
+   {
+    "entry": "elected_count_in_detail",
+    "kind": "row",
+    "name": "NoData.message",
+    "part": 1
+   },
+   {
+    "entry": "tokens_per_part",
+    "kind": "row",
+    "name": "SentenceToken.text",
+    "part": null
+   }
+  ],
+  "resubmit-placeholder-without-restatement.exchanges_1_response_json.json": [
+   {
+    "entry": "breadth_has_no_home",
+    "kind": "row",
+    "name": "BreadthDim.count",
+    "part": 0
+   },
+   {
+    "entry": "breadth_has_no_home",
+    "kind": "row",
+    "name": "BreadthDim.label",
+    "part": 0
+   },
+   {
+    "entry": "breadth_has_no_home",
+    "kind": "row",
+    "name": "Coverage.dimensions",
+    "part": 0
+   },
+   {
+    "entry": "elected_count_in_detail",
+    "kind": "row",
+    "name": "NoData.message",
+    "part": 1
+   },
+   {
+    "entry": "tokens_per_part",
+    "kind": "row",
+    "name": "SentenceToken.text",
+    "part": null
+   }
+  ],
+  "search-place-ambiguous-twice.exchanges_0_response_json.json": [
+   {
+    "entry": "elected_count_in_detail",
+    "kind": "row",
+    "name": "NoData.message",
+    "part": 0
+   }
+  ],
+  "search-place-ambiguous.exchanges_0_response_json.json": [
+   {
+    "entry": "elected_count_in_detail",
+    "kind": "row",
+    "name": "NoData.message",
+    "part": 0
+   },
+   {
+    "entry": "time_text_not_echoed",
+    "kind": "row",
+    "name": "ParsedPart.time_text",
+    "part": 0
+   }
+  ],
+  "search-sources-offered.exchanges_0_response_json.json": [
+   {
+    "entry": "parse_entity_group_has_no_home",
+    "kind": "row",
+    "name": "EntityGroup.label",
+    "part": 0
+   },
+   {
+    "entry": "source_alternative_without_edit",
+    "kind": "row",
+    "name": "PartSource.request",
+    "part": 0
+   },
+   {
+    "entry": "source_token_is_served_provenance",
+    "kind": "row",
+    "name": "ProvenanceRef.label",
+    "part": 0
+   },
+   {
+    "entry": "source_token_is_served_provenance",
+    "kind": "row",
+    "name": "ProvenanceRef.ref",
+    "part": 0
+   },
+   {
+    "entry": "source_token_is_served_provenance",
+    "kind": "row",
+    "name": "ResolutionTrace.resolved_sources",
+    "part": 0
+   },
+   {
+    "entry": "scope_active_on_digest",
+    "kind": "row",
+    "name": "ScopeChoice.active",
+    "part": 0
+   }
+  ],
+  "search-sources-offered.exchanges_1_response_json.json": [
+   {
+    "entry": "breadth_has_no_home",
+    "kind": "row",
+    "name": "BreadthDim.count",
+    "part": 0
+   },
+   {
+    "entry": "breadth_has_no_home",
+    "kind": "row",
+    "name": "BreadthDim.label",
+    "part": 0
+   },
+   {
+    "entry": "open_axis_values_at_the_cap",
+    "kind": "row",
+    "name": "OpenAxisValueCount.value",
+    "part": 0
+   },
+   {
+    "entry": "source_alternative_without_edit",
+    "kind": "row",
+    "name": "PartSource.request",
+    "part": 0
+   },
+   {
+    "entry": "concept_label_has_no_member",
+    "kind": "row",
+    "name": "ResolvedSpec.concept_label",
+    "part": 0
+   },
+   {
+    "entry": "breadth_has_no_home",
+    "kind": "row",
+    "name": "ResolvedStatVars.served_count",
+    "part": 0
+   }
+  ],
+  "search-sources-offered.exchanges_2_response_json.json": [
+   {
+    "entry": "breadth_has_no_home",
+    "kind": "row",
+    "name": "BreadthDim.count",
+    "part": 0
+   },
+   {
+    "entry": "breadth_has_no_home",
+    "kind": "row",
+    "name": "BreadthDim.label",
+    "part": 0
+   },
+   {
+    "entry": "rows_are_download_rows",
+    "kind": "row",
+    "name": "Coverage.observation_count",
+    "part": 0
+   },
+   {
+    "entry": "parse_entity_group_has_no_home",
+    "kind": "row",
+    "name": "EntityGroup.label",
+    "part": 1
+   },
+   {
+    "entry": "open_axis_values_at_the_cap",
+    "kind": "row",
+    "name": "OpenAxisValueCount.value",
+    "part": 0
+   },
+   {
+    "entry": "source_alternative_without_edit",
+    "kind": "row",
+    "name": "PartSource.request",
+    "part": 0
+   },
+   {
+    "entry": "source_alternative_without_edit",
+    "kind": "row",
+    "name": "PartSource.request",
+    "part": 1
+   },
+   {
+    "entry": "source_token_is_served_provenance",
+    "kind": "row",
+    "name": "ProvenanceRef.label",
+    "part": 1
+   },
+   {
+    "entry": "source_token_is_served_provenance",
+    "kind": "row",
+    "name": "ProvenanceRef.ref",
+    "part": 1
+   },
+   {
+    "entry": "source_token_is_served_provenance",
+    "kind": "row",
+    "name": "ResolutionTrace.resolved_sources",
+    "part": 1
+   },
+   {
+    "entry": "concept_label_has_no_member",
+    "kind": "row",
+    "name": "ResolvedSpec.concept_label",
+    "part": 0
+   },
+   {
+    "entry": "breadth_has_no_home",
+    "kind": "row",
+    "name": "ResolvedStatVars.served_count",
+    "part": 0
+   },
+   {
+    "entry": "scope_active_on_digest",
+    "kind": "row",
+    "name": "ScopeChoice.active",
+    "part": 0
+   },
+   {
+    "entry": "scope_active_on_digest",
+    "kind": "row",
+    "name": "ScopeChoice.active",
+    "part": 1
+   },
+   {
+    "entry": "tokens_per_part",
+    "kind": "row",
+    "name": "SentenceToken.text",
+    "part": null
+   }
+  ],
+  "search-sources-offered.exchanges_3_response_json.json": [
+   {
+    "entry": "parse_entity_group_has_no_home",
+    "kind": "row",
+    "name": "EntityGroup.label",
+    "part": 1
+   },
+   {
+    "entry": "source_alternative_without_edit",
+    "kind": "row",
+    "name": "PartSource.request",
+    "part": 0
+   },
+   {
+    "entry": "source_alternative_without_edit",
+    "kind": "row",
+    "name": "PartSource.request",
+    "part": 1
+   },
+   {
+    "entry": "source_token_is_served_provenance",
+    "kind": "row",
+    "name": "ProvenanceRef.label",
+    "part": 0
+   },
+   {
+    "entry": "source_token_is_served_provenance",
+    "kind": "row",
+    "name": "ProvenanceRef.label",
+    "part": 1
+   },
+   {
+    "entry": "source_token_is_served_provenance",
+    "kind": "row",
+    "name": "ProvenanceRef.ref",
+    "part": 0
+   },
+   {
+    "entry": "source_token_is_served_provenance",
+    "kind": "row",
+    "name": "ProvenanceRef.ref",
+    "part": 1
+   },
+   {
+    "entry": "source_token_is_served_provenance",
+    "kind": "row",
+    "name": "ResolutionTrace.resolved_sources",
+    "part": 0
+   },
+   {
+    "entry": "source_token_is_served_provenance",
+    "kind": "row",
+    "name": "ResolutionTrace.resolved_sources",
+    "part": 1
+   },
+   {
+    "entry": "breadth_has_no_home",
+    "kind": "row",
+    "name": "ResolvedStatVars.served_count",
+    "part": 0
+   },
+   {
+    "entry": "tokens_per_part",
+    "kind": "row",
+    "name": "SentenceToken.text",
+    "part": null
+   }
+  ],
+  "search-two-parts-place-ambiguous.exchanges_0_response_json.json": [
+   {
+    "entry": "elected_count_in_detail",
+    "kind": "row",
+    "name": "NoData.message",
+    "part": 0
+   },
+   {
+    "entry": "elected_count_in_detail",
+    "kind": "row",
+    "name": "NoData.message",
+    "part": 1
+   },
+   {
+    "entry": "tokens_per_part",
+    "kind": "row",
+    "name": "SentenceToken.text",
+    "part": null
+   }
+  ],
+  "search-warning-top5.exchanges_0_response_json.json": [
+   {
+    "entry": "source_alternative_without_edit",
+    "kind": "row",
+    "name": "PartSource.request",
+    "part": 0
+   },
+   {
+    "entry": "source_token_is_served_provenance",
+    "kind": "row",
+    "name": "ProvenanceRef.label",
+    "part": 0
+   },
+   {
+    "entry": "source_token_is_served_provenance",
+    "kind": "row",
+    "name": "ProvenanceRef.ref",
+    "part": 0
+   },
+   {
+    "entry": "source_token_is_served_provenance",
+    "kind": "row",
+    "name": "ResolutionTrace.resolved_sources",
+    "part": 0
+   },
+   {
+    "entry": "breadth_has_no_home",
+    "kind": "row",
+    "name": "ResolvedStatVars.served_count",
+    "part": 0
+   },
+   {
+    "entry": "scope_active_on_digest",
+    "kind": "row",
+    "name": "ScopeChoice.active",
+    "part": 0
+   }
+  ]
+ },
+ "entries": {
+  "breadth_has_no_home": "Breadth dimensions and the served count have no v2 member; coverage states rows only for an exact count.",
+  "code_token_without_exact": "A v2 code token carries no exact flag.",
+  "concept_label_has_no_member": "The concept label has no member beyond the question and the tokens.",
+  "declined_place_dropped": "A declined answer drops scope.place: the question names no data to show.",
+  "elected_count_in_detail": "The refusal detail holds the v1 message, after the count of readings DFO elected and before the closing sentence when no dataset serves.",
+  "flags_only_v2_states": "loose_match and expanded_to_children appear only in v2; v1 held the first in spec confidence and dropped the second from its part.",
+  "gap_departures": "An unbound qualifier, an unrecognised measure term and a dropped stated choice are departures in v2.",
+  "open_axis_values_at_the_cap": "An open axis lists its first values up to the contract's cap and states the distinct count.",
+  "ordering_is_rank_order": "Candidates come in rank order with no ordering member.",
+  "parse_entity_group_has_no_home": "The parse-side entity group has no v2 home.",
+  "rows_are_download_rows": "coverage.rows is the download's row count where the read states one, which can differ from the observation count.",
+  "scope_active_on_digest": "The active scope choice is compared on the ai_digest surface by axis and label.",
+  "source_alternative_without_edit": "A shape-changing source alternative carries no edit.",
+  "source_token_is_served_provenance": "The source token names the served facet's provenance; the upstream source is route 14's read.",
+  "time_text_not_echoed": "The parsed time text is not echoed.",
+  "tokens_per_part": "Tokens are per part, each part's heading and byline a stretch of the v1 sentence plan, and a no_data part names its elected reading; the folded sentence is answer.sentence."
+ },
+ "format": 2,
  "rows": [
   {
    "blocked": "",
@@ -1506,8 +3098,8 @@
    "member": "NoDataOption.mentions",
    "read_by": "ai sdk-python sdk-typescript website",
    "v1_paths": "parts[].no_data.options[].mentions",
-   "v2_home": "refusal.alternatives[].label",
-   "v2_path": "parts[].refusal.alternatives[relation=edit].ask.parts[].entities[].text"
+   "v2_home": "refusal.alternatives[].label; the asked unit words: tokens (unit, asked).text",
+   "v2_path": "parts[].refusal.alternatives[relation=edit].ask.parts[].entities[].text | parts[].tokens[kind=unit,origin=asked].text"
   },
   {
    "blocked": "",
@@ -1924,8 +3516,8 @@
    "member": "ParsedPart.unit_text",
    "read_by": "ai",
    "v1_paths": "parts[].entry.form.unit_text",
-   "v2_home": "tokens (unit)",
-   "v2_path": "parts[].tokens"
+   "v2_home": "tokens (unit).text",
+   "v2_path": "parts[].tokens[kind=unit].text"
   },
   {
    "blocked": "",
@@ -2353,7 +3945,7 @@
    "member": "ProvenanceRef.label",
    "read_by": "ai sdk-python sdk-typescript website",
    "v1_paths": "parts[].spec.resolved.trace.resolved_sources[].label",
-   "v2_home": "tokens (source).text",
+   "v2_home": "tokens (source).text; a source the words excluded is left out",
    "v2_path": "parts[].tokens[kind=source,origin!=excluded].node"
   },
   {
@@ -2364,7 +3956,7 @@
    "member": "ProvenanceRef.ref",
    "read_by": "ai sdk-python sdk-typescript website",
    "v1_paths": "parts[].spec.resolved.trace.resolved_sources[].ref",
-   "v2_home": "tokens (source).node",
+   "v2_home": "tokens (source).node; a source the words excluded is left out",
    "v2_path": "parts[].tokens[kind=source,origin!=excluded].node"
   },
   {
@@ -2529,7 +4121,7 @@
    "member": "ResolutionTrace.resolved_sources",
    "read_by": "ai website",
    "v1_paths": "parts[].spec.resolved.trace.resolved_sources",
-   "v2_home": "tokens (source).node",
+   "v2_home": "tokens (source).node; a source the words excluded is left out",
    "v2_path": "parts[].tokens[kind=source,origin!=excluded].node"
   },
   {

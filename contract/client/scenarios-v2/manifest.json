@@ -2,7 +2,7 @@
  "as_of": "2026-12-14",
  "catalogue_build": "20261012T084113Z-21663d22",
  "consumer": "contract",
- "contract_sha256": "895cc8a90cee0d8e4c86295bfac2f94aa444859eac415443cc7ac73d0033cea1",
+ "contract_sha256": "664a8339f1073a33a4edae80dd0151bb81a1d0a44ded4920b8b07b70a388e2ef",
  "counts": {
   "not_projected": 16,
   "valid": 86
@@ -11,66 +11,60 @@
   "Alternative.label": {
    "different": 0,
    "equal": 0,
-   "not_evidenced": 86
+   "not_evidenced": 43
   },
   "Alternative.ref": {
    "different": 0,
    "equal": 0,
-   "not_evidenced": 86
+   "not_evidenced": 43
   },
   "AmbiguousEntityGroup.candidates": {
-   "different": 1,
-   "different_pairs": [
-    "choose-refused-no-options.exchanges_0_response_json.json"
-   ],
-   "equal": 25,
-   "not_evidenced": 60
+   "different": 0,
+   "equal": 7,
+   "not_evidenced": 36
   },
   "AmbiguousEntityGroup.text": {
-   "different": 1,
-   "different_pairs": [
-    "choose-refused-no-options.exchanges_0_response_json.json"
-   ],
-   "equal": 25,
-   "not_evidenced": 60
+   "different": 0,
+   "equal": 7,
+   "not_evidenced": 36
   },
   "Assumption.binding_ref": {
    "different": 0,
-   "equal": 20,
-   "not_evidenced": 66
+   "equal": 14,
+   "not_evidenced": 29
   },
   "Assumption.kind": {
    "different": 0,
-   "equal": 20,
-   "not_evidenced": 66
+   "equal": 14,
+   "not_evidenced": 29
   },
   "Assumption.refs": {
    "different": 0,
-   "equal": 6,
-   "not_evidenced": 80
+   "equal": 4,
+   "not_evidenced": 39
   },
   "Assumption.text": {
    "different": 0,
-   "equal": 20,
-   "not_evidenced": 66
+   "equal": 14,
+   "not_evidenced": 29
   },
   "BaseIdentity.entities": {
-   "v1_present": 51
+   "v1_present": 32
   },
   "BaseIdentity.facets": {
-   "v1_present": 23
+   "v1_present": 19
   },
   "BaseIdentity.open_roles": {
    "v1_present": 1
   },
   "BaseIdentity.requested_window": {
-   "v1_present": 51
+   "v1_present": 32
   },
   "BaseIdentity.shape": {
-   "v1_present": 51
+   "v1_present": 32
   },
   "BaseIdentity.slots": {
-   "v1_present": 51
+   "v1_present": 32
   },
   "BindingSet.kind": {
    "v1_present": 0
@@ -85,336 +79,282 @@
    "v1_present": 0
   },
   "BindingValue.ref": {
-   "v1_present": 23
+   "v1_present": 19
   },
   "BindingValue.state": {
-   "v1_present": 23
+   "v1_present": 19
   },
   "BindingValue.value": {
    "different": 0,
    "equal": 0,
-   "not_evidenced": 86
+   "not_evidenced": 43
   },
   "BreadthDim.count": {
-   "different": 38,
+   "different": 19,
    "different_pairs": [
     "answer-candidates-choose-fetch.exchanges_1_response_json.json",
     "answer-definite-fetch.exchanges_0_response_json.json",
-    "answer-definition-spec-id-mismatch.exchanges_0_response_json.json",
-    "answer-folded-parts-unnamed.exchanges_0_response_json.json",
     "answer-mixed-fetch-partial.exchanges_0_response_json.json",
     "answer-mixed-fetch-raises.exchanges_0_response_json.json",
     "answer-several-readings-folded.exchanges_0_response_json.json",
-    "answer-timed-out-keeps-reasons.exchanges_0_response_json.json",
-    "answer-timed-out.exchanges_0_response_json.json",
     "choose-beside-followed-source.exchanges_1_response_json.json",
     "choose-beside-followed-source.exchanges_2_response_json.json",
-    "choose-candidate-assumed-reading.exchanges_1_response_json.json",
-    "choose-candidate-by-label.exchanges_1_response_json.json",
     "choose-candidate-echoes-assumptions.exchanges_1_response_json.json",
     "choose-candidate-two-parts.exchanges_0_response_json.json",
     "choose-candidate-two-parts.exchanges_1_response_json.json",
-    "choose-echo-drops-malformed-items.exchanges_1_response_json.json",
-    "choose-echoes-separate-and-operations.exchanges_0_response_json.json",
-    "choose-echoes-separate-and-operations.exchanges_1_response_json.json",
     "choose-option-beside-definite.exchanges_0_response_json.json",
     "choose-option-beside-definite.exchanges_1_response_json.json",
-    "choose-refused-answered-part.exchanges_0_response_json.json",
-    "choose-refused-no-choice.exchanges_0_response_json.json",
-    "choose-refused-part-without-variable-text.exchanges_0_response_json.json",
-    "choose-refused-unknown-part.exchanges_0_response_json.json",
-    "fetch-frame-several-readings.exchanges_0_response_json.json",
-    "fetch-null-member.exchanges_0_response_json.json",
-    "fetch-renamed-strict-field.exchanges_0_response_json.json",
-    "fetch-retry-after-504.exchanges_0_response_json.json",
     "fetch-spec-entity-dropped.exchanges_1_response_json.json",
     "fetch-spec-entity-rebound.exchanges_1_response_json.json",
     "fetch-spec-narrowed.exchanges_1_response_json.json",
-    "fetch-spec-resubmit-other-spec.exchanges_1_response_json.json",
-    "fetch-strict-info-notice.exchanges_0_response_json.json",
     "resubmit-candidates-sibling.exchanges_1_response_json.json",
     "resubmit-placeholder-without-restatement.exchanges_1_response_json.json",
     "search-sources-offered.exchanges_1_response_json.json",
     "search-sources-offered.exchanges_2_response_json.json"
    ],
    "equal": 0,
-   "not_evidenced": 48
+   "not_evidenced": 24
   },
   "BreadthDim.label": {
-   "different": 38,
+   "different": 19,
    "different_pairs": [
     "answer-candidates-choose-fetch.exchanges_1_response_json.json",
     "answer-definite-fetch.exchanges_0_response_json.json",
-    "answer-definition-spec-id-mismatch.exchanges_0_response_json.json",
-    "answer-folded-parts-unnamed.exchanges_0_response_json.json",
     "answer-mixed-fetch-partial.exchanges_0_response_json.json",
     "answer-mixed-fetch-raises.exchanges_0_response_json.json",
     "answer-several-readings-folded.exchanges_0_response_json.json",
-    "answer-timed-out-keeps-reasons.exchanges_0_response_json.json",
-    "answer-timed-out.exchanges_0_response_json.json",
     "choose-beside-followed-source.exchanges_1_response_json.json",
     "choose-beside-followed-source.exchanges_2_response_json.json",
-    "choose-candidate-assumed-reading.exchanges_1_response_json.json",
-    "choose-candidate-by-label.exchanges_1_response_json.json",
     "choose-candidate-echoes-assumptions.exchanges_1_response_json.json",
     "choose-candidate-two-parts.exchanges_0_response_json.json",
     "choose-candidate-two-parts.exchanges_1_response_json.json",
-    "choose-echo-drops-malformed-items.exchanges_1_response_json.json",
-    "choose-echoes-separate-and-operations.exchanges_0_response_json.json",
-    "choose-echoes-separate-and-operations.exchanges_1_response_json.json",
     "choose-option-beside-definite.exchanges_0_response_json.json",
     "choose-option-beside-definite.exchanges_1_response_json.json",
-    "choose-refused-answered-part.exchanges_0_response_json.json",
-    "choose-refused-no-choice.exchanges_0_response_json.json",
-    "choose-refused-part-without-variable-text.exchanges_0_response_json.json",
-    "choose-refused-unknown-part.exchanges_0_response_json.json",
-    "fetch-frame-several-readings.exchanges_0_response_json.json",
-    "fetch-null-member.exchanges_0_response_json.json",
-    "fetch-renamed-strict-field.exchanges_0_response_json.json",
-    "fetch-retry-after-504.exchanges_0_response_json.json",
     "fetch-spec-entity-dropped.exchanges_1_response_json.json",
     "fetch-spec-entity-rebound.exchanges_1_response_json.json",
     "fetch-spec-narrowed.exchanges_1_response_json.json",
-    "fetch-spec-resubmit-other-spec.exchanges_1_response_json.json",
-    "fetch-strict-info-notice.exchanges_0_response_json.json",
     "resubmit-candidates-sibling.exchanges_1_response_json.json",
     "resubmit-placeholder-without-restatement.exchanges_1_response_json.json",
     "search-sources-offered.exchanges_1_response_json.json",
     "search-sources-offered.exchanges_2_response_json.json"
    ],
    "equal": 0,
-   "not_evidenced": 48
+   "not_evidenced": 24
   },
   "CandidateSet.display": {
    "different": 0,
-   "equal": 13,
-   "not_evidenced": 73
+   "equal": 8,
+   "not_evidenced": 35
   },
   "CandidateSet.ordering": {
-   "different": 13,
+   "different": 8,
    "different_pairs": [
     "answer-candidates-choose-fetch.exchanges_0_response_json.json",
     "choose-beside-followed-source.exchanges_0_response_json.json",
     "choose-beside-followed-source.exchanges_1_response_json.json",
-    "choose-candidate-assumed-reading.exchanges_0_response_json.json",
-    "choose-candidate-by-label.exchanges_0_response_json.json",
     "choose-candidate-echoes-assumptions.exchanges_0_response_json.json",
     "choose-candidate-two-parts.exchanges_0_response_json.json",
-    "choose-refused-option-out-of-range.exchanges_0_response_json.json",
-    "choose-refused-shared-candidate-label.exchanges_0_response_json.json",
-    "choose-refused-unknown-candidate-label.exchanges_0_response_json.json",
     "resubmit-candidates-sibling.exchanges_0_response_json.json",
     "resubmit-candidates-sibling.exchanges_1_response_json.json",
     "resubmit-placeholder-without-restatement.exchanges_0_response_json.json"
    ],
    "equal": 0,
-   "not_evidenced": 73
+   "not_evidenced": 35
   },
   "CandidateSet.specs": {
    "different": 0,
-   "equal": 13,
-   "not_evidenced": 73
+   "equal": 8,
+   "not_evidenced": 35
   },
   "CandidateSet.truncated": {
-   "v1_present": 13
+   "v1_present": 8
   },
   "CatalogueAnswer.kind": {
    "different": 0,
    "equal": 0,
-   "not_evidenced": 86
+   "not_evidenced": 43
   },
   "CatalogueAnswer.scope": {
    "v1_present": 1
   },
   "ConversionCurrency.base_year_max": {
-   "v1_present": 41
+   "v1_present": 26
   },
   "ConversionCurrency.base_year_min": {
-   "v1_present": 41
+   "v1_present": 26
   },
   "ConversionCurrency.code": {
-   "v1_present": 41
+   "v1_present": 26
   },
   "ConversionCurrency.constant_years": {
-   "v1_present": 41
+   "v1_present": 26
   },
   "ConversionCurrency.current_years": {
-   "v1_present": 41
+   "v1_present": 26
   },
   "ConversionCurrency.noun": {
-   "v1_present": 41
+   "v1_present": 26
   },
   "Coverage.dimensions": {
-   "different": 18,
+   "different": 10,
    "different_pairs": [
     "answer-candidates-choose-fetch.exchanges_1_response_json.json",
-    "answer-folded-parts-unnamed.exchanges_0_response_json.json",
     "answer-several-readings-folded.exchanges_0_response_json.json",
     "choose-beside-followed-source.exchanges_2_response_json.json",
-    "choose-candidate-assumed-reading.exchanges_1_response_json.json",
-    "choose-candidate-by-label.exchanges_1_response_json.json",
     "choose-candidate-echoes-assumptions.exchanges_1_response_json.json",
     "choose-candidate-two-parts.exchanges_0_response_json.json",
     "choose-candidate-two-parts.exchanges_1_response_json.json",
-    "choose-echo-drops-malformed-items.exchanges_1_response_json.json",
-    "choose-echoes-separate-and-operations.exchanges_0_response_json.json",
-    "choose-echoes-separate-and-operations.exchanges_1_response_json.json",
     "choose-option-beside-definite.exchanges_0_response_json.json",
     "choose-option-beside-definite.exchanges_1_response_json.json",
-    "choose-refused-part-without-variable-text.exchanges_0_response_json.json",
-    "fetch-frame-several-readings.exchanges_0_response_json.json",
     "resubmit-candidates-sibling.exchanges_1_response_json.json",
     "resubmit-placeholder-without-restatement.exchanges_1_response_json.json"
    ],
-   "equal": 20,
-   "not_evidenced": 48
+   "equal": 9,
+   "not_evidenced": 24
   },
   "Coverage.has_data": {
    "different": 0,
-   "equal": 53,
-   "not_evidenced": 33
+   "equal": 32,
+   "not_evidenced": 11
   },
   "Coverage.kind": {
    "different": 0,
-   "equal": 53,
-   "not_evidenced": 33
+   "equal": 32,
+   "not_evidenced": 11
   },
   "Coverage.observation_count": {
    "different": 1,
    "different_pairs": [
     "search-sources-offered.exchanges_2_response_json.json"
    ],
-   "equal": 52,
-   "not_evidenced": 33
+   "equal": 31,
+   "not_evidenced": 11
   },
   "Coverage.window": {
    "different": 0,
-   "equal": 35,
-   "not_evidenced": 51
+   "equal": 26,
+   "not_evidenced": 17
   },
   "DataCommonsRef.id": {
-   "v1_present": 53
+   "v1_present": 32
   },
   "DataCommonsRef.label": {
-   "v1_present": 53
+   "v1_present": 32
   },
   "DatasetResubmitInput.raw_query": {
    "different": 0,
    "equal": 8,
-   "not_evidenced": 78
+   "not_evidenced": 35
   },
   "DateRange.end": {
    "different": 0,
-   "equal": 53,
-   "not_evidenced": 33
+   "equal": 32,
+   "not_evidenced": 11
   },
   "DateRange.start": {
    "different": 0,
-   "equal": 53,
-   "not_evidenced": 33
+   "equal": 32,
+   "not_evidenced": 11
   },
   "DeclinedAnswer.reason": {
    "different": 0,
    "equal": 1,
-   "not_evidenced": 85
+   "not_evidenced": 42
   },
   "Departure.asked": {
    "different": 0,
-   "equal": 27,
-   "not_evidenced": 59
+   "equal": 15,
+   "not_evidenced": 28
   },
   "Departure.binding_ref": {
    "different": 0,
-   "equal": 26,
-   "not_evidenced": 60
+   "equal": 16,
+   "not_evidenced": 27
   },
   "Departure.code": {
    "different": 0,
-   "equal": 39,
-   "not_evidenced": 47
+   "equal": 26,
+   "not_evidenced": 17
   },
   "Departure.shown": {
    "different": 0,
-   "equal": 18,
-   "not_evidenced": 68
+   "equal": 14,
+   "not_evidenced": 29
   },
   "Departure.text": {
    "different": 0,
-   "equal": 39,
-   "not_evidenced": 47
+   "equal": 26,
+   "not_evidenced": 17
   },
   "Diagnostics.timed_out": {
    "different": 0,
-   "equal": 2,
-   "not_evidenced": 84
+   "equal": 0,
+   "not_evidenced": 43
   },
   "Diagnostics.timing_ms": {
-   "v1_present": 86
+   "v1_present": 43
   },
   "Diagnostics.trace_id": {
-   "v1_present": 86
+   "v1_present": 43
   },
   "Diagnostics.warnings": {
    "different": 0,
    "equal": 0,
-   "not_evidenced": 86
+   "not_evidenced": 43
   },
   "DownloadFacts.licence": {
    "different": 0,
-   "equal": 53,
-   "not_evidenced": 33
+   "equal": 32,
+   "not_evidenced": 11
   },
   "DownloadFacts.rows": {
    "different": 0,
-   "equal": 53,
-   "not_evidenced": 33
+   "equal": 32,
+   "not_evidenced": 11
   },
   "DownloadFacts.rows_exact": {
    "different": 0,
-   "equal": 53,
-   "not_evidenced": 33
+   "equal": 32,
+   "not_evidenced": 11
   },
   "DownloadFacts.series": {
    "different": 0,
-   "equal": 53,
-   "not_evidenced": 33
+   "equal": 32,
+   "not_evidenced": 11
   },
   "DownloadFacts.window": {
    "different": 0,
-   "equal": 53,
-   "not_evidenced": 33
+   "equal": 32,
+   "not_evidenced": 11
   },
   "DownloadLicence.label": {
    "different": 0,
-   "equal": 53,
-   "not_evidenced": 33
+   "equal": 32,
+   "not_evidenced": 11
   },
   "EntityGroup.entity_type": {
    "v1_present": 2
   },
   "EntityGroup.group_id": {
-   "different": 5,
+   "different": 4,
    "different_pairs": [
-    "choose-echoes-separate-and-operations.exchanges_1_response_json.json",
     "choose-option-beside-definite.exchanges_0_response_json.json",
     "choose-option-beside-definite.exchanges_1_response_json.json",
     "fetch-spec-group-narrowed.exchanges_1_response_json.json",
     "fetch-spec-group-origin-rebound.exchanges_1_response_json.json"
    ],
    "equal": 0,
-   "not_evidenced": 81
+   "not_evidenced": 39
   },
   "EntityGroup.holds_multilaterals": {
-   "v1_present": 7
+   "v1_present": 6
   },
   "EntityGroup.label": {
-   "different": 12,
+   "different": 10,
    "different_pairs": [
     "choose-beside-followed-source.exchanges_0_response_json.json",
     "choose-candidate-echoes-assumptions.exchanges_0_response_json.json",
     "choose-candidate-echoes-assumptions.exchanges_1_response_json.json",
-    "choose-echo-drops-malformed-items.exchanges_1_response_json.json",
-    "choose-echoes-separate-and-operations.exchanges_1_response_json.json",
     "choose-option-beside-definite.exchanges_0_response_json.json",
     "choose-option-beside-definite.exchanges_1_response_json.json",
     "fetch-spec-group-narrowed.exchanges_1_response_json.json",
@@ -424,53 +364,53 @@
     "search-sources-offered.exchanges_3_response_json.json"
    ],
    "equal": 2,
-   "not_evidenced": 72
+   "not_evidenced": 31
   },
   "EntityGroup.left_out": {
    "different": 0,
    "equal": 0,
-   "not_evidenced": 86
+   "not_evidenced": 43
   },
   "EntityGroup.ref": {
    "different": 0,
    "equal": 2,
-   "not_evidenced": 84
+   "not_evidenced": 41
   },
   "EntityGroup.side_classes": {
-   "v1_present": 7
+   "v1_present": 6
   },
   "EntityGroup.sum_differs": {
    "different": 0,
    "equal": 0,
-   "not_evidenced": 86
+   "not_evidenced": 43
   },
   "EntityGroup.total": {
    "different": 0,
-   "equal": 7,
-   "not_evidenced": 79
+   "equal": 6,
+   "not_evidenced": 37
   },
   "EntityGroup.whole_of": {
-   "v1_present": 7
+   "v1_present": 6
   },
   "EntityOptions.entity_ref": {
    "different": 0,
    "equal": 0,
-   "not_evidenced": 86
+   "not_evidenced": 43
   },
   "EntityOptions.options": {
    "different": 0,
    "equal": 0,
-   "not_evidenced": 86
+   "not_evidenced": 43
   },
   "EntityOptions.role": {
    "different": 0,
    "equal": 9,
-   "not_evidenced": 77
+   "not_evidenced": 34
   },
   "EntityOptions.truncated": {
    "different": 0,
    "equal": 9,
-   "not_evidenced": 77
+   "not_evidenced": 34
   },
   "ErrorEvent.code": {
    "v1_present": 0
@@ -480,18 +420,18 @@
   },
   "FacetOptions.axis": {
    "different": 0,
-   "equal": 53,
-   "not_evidenced": 33
+   "equal": 32,
+   "not_evidenced": 11
   },
   "FacetOptions.options": {
    "different": 0,
-   "equal": 53,
-   "not_evidenced": 33
+   "equal": 32,
+   "not_evidenced": 11
   },
   "FacetOptions.truncated": {
    "different": 0,
-   "equal": 53,
-   "not_evidenced": 33
+   "equal": 32,
+   "not_evidenced": 11
   },
   "GraphRef.label": {
    "different": 1,
@@ -499,7 +439,7 @@
     "answer-declined.exchanges_0_response_json.json"
    ],
    "equal": 0,
-   "not_evidenced": 85
+   "not_evidenced": 42
   },
   "GraphRef.ref": {
    "different": 1,
@@ -507,42 +447,42 @@
     "answer-declined.exchanges_0_response_json.json"
    ],
    "equal": 0,
-   "not_evidenced": 85
+   "not_evidenced": 42
   },
   "Headline.missing_year": {
    "different": 0,
    "equal": 0,
-   "not_evidenced": 86
+   "not_evidenced": 43
   },
   "Headline.named_window": {
    "different": 0,
    "equal": 0,
-   "not_evidenced": 86
+   "not_evidenced": 43
   },
   "Headline.observations": {
    "different": 0,
    "equal": 0,
-   "not_evidenced": 86
+   "not_evidenced": 43
   },
   "Headline.role_counts": {
    "different": 0,
    "equal": 0,
-   "not_evidenced": 86
+   "not_evidenced": 43
   },
   "Headline.series": {
    "different": 0,
    "equal": 0,
-   "not_evidenced": 86
+   "not_evidenced": 43
   },
   "Headline.year": {
    "different": 0,
    "equal": 0,
-   "not_evidenced": 86
+   "not_evidenced": 43
   },
   "Headline.year_named": {
    "different": 0,
    "equal": 0,
-   "not_evidenced": 86
+   "not_evidenced": 43
   },
   "IdentityCurrencyRole.role": {
    "v1_present": 0
@@ -551,34 +491,34 @@
    "v1_present": 0
   },
   "IdentityShapeDenominatorRef.ref": {
-   "v1_present": 9
+   "v1_present": 6
   },
   "IdentityShapePin.id": {
    "v1_present": 0
   },
   "IdentityShapeSchema.kind": {
-   "v1_present": 51
+   "v1_present": 32
   },
   "IdentityShapeSchema.measured_property": {
-   "v1_present": 51
+   "v1_present": 32
   },
   "IdentityShapeSchema.measurement_denominator": {
-   "v1_present": 9
+   "v1_present": 6
   },
   "IdentityShapeSchema.measurement_qualifier": {
-   "v1_present": 46
+   "v1_present": 29
   },
   "IdentityShapeSchema.population_type": {
-   "v1_present": 51
+   "v1_present": 32
   },
   "IdentityShapeSchema.stat_type": {
-   "v1_present": 51
+   "v1_present": 32
   },
   "IdentitySlot.binding": {
-   "v1_present": 51
+   "v1_present": 32
   },
   "IdentitySlot.property": {
-   "v1_present": 51
+   "v1_present": 32
   },
   "IdentityUnitRequest.base_year": {
    "v1_present": 0
@@ -593,13 +533,13 @@
    "v1_present": 0
   },
   "IdentityWindowAll.kind": {
-   "v1_present": 51
+   "v1_present": 32
   },
   "IdentityWindowRange.end_year": {
-   "v1_present": 27
+   "v1_present": 22
   },
   "IdentityWindowRange.start_year": {
-   "v1_present": 27
+   "v1_present": 22
   },
   "LateDepartures.departures": {
    "v1_present": 0
@@ -611,183 +551,152 @@
    "v1_present": 0
   },
   "MeasureAxisValue.axis": {
-   "v1_present": 37
+   "v1_present": 24
   },
   "MeasureAxisValue.value": {
-   "v1_present": 37
+   "v1_present": 24
   },
   "MissingYear.end_year": {
    "different": 0,
    "equal": 0,
-   "not_evidenced": 86
+   "not_evidenced": 43
   },
   "MissingYear.series": {
    "different": 0,
    "equal": 0,
-   "not_evidenced": 86
+   "not_evidenced": 43
   },
   "MissingYear.start_year": {
    "different": 0,
    "equal": 0,
-   "not_evidenced": 86
+   "not_evidenced": 43
   },
   "NoData.alternate_match": {
    "different": 0,
    "equal": 0,
-   "not_evidenced": 86
+   "not_evidenced": 43
   },
   "NoData.ambiguous_entities": {
-   "different": 1,
-   "different_pairs": [
-    "choose-refused-no-options.exchanges_0_response_json.json"
-   ],
-   "equal": 25,
-   "not_evidenced": 60
+   "different": 0,
+   "equal": 7,
+   "not_evidenced": 36
   },
   "NoData.ambiguous_sources": {
    "different": 0,
    "equal": 0,
-   "not_evidenced": 86
+   "not_evidenced": 43
   },
   "NoData.category": {
    "different": 0,
-   "equal": 37,
-   "not_evidenced": 49
+   "equal": 12,
+   "not_evidenced": 31
   },
   "NoData.denominator": {
    "different": 0,
    "equal": 0,
-   "not_evidenced": 86
+   "not_evidenced": 43
   },
   "NoData.elected_count": {
    "different": 0,
    "equal": 0,
-   "not_evidenced": 86
+   "not_evidenced": 43
   },
   "NoData.entity_terms": {
-   "different": 1,
-   "different_pairs": [
-    "choose-refused-no-options.exchanges_0_response_json.json"
-   ],
-   "equal": 28,
-   "not_evidenced": 57
+   "different": 0,
+   "equal": 8,
+   "not_evidenced": 35
   },
   "NoData.flagged_match": {
    "different": 0,
    "equal": 0,
-   "not_evidenced": 86
+   "not_evidenced": 43
   },
   "NoData.gate": {
    "different": 0,
    "equal": 0,
-   "not_evidenced": 86
+   "not_evidenced": 43
   },
   "NoData.message": {
-   "different": 37,
+   "different": 12,
    "different_pairs": [
     "answer-mixed-fetch-partial.exchanges_0_response_json.json",
     "answer-mixed-fetch-raises.exchanges_0_response_json.json",
-    "answer-timed-out-keeps-reasons.exchanges_0_response_json.json",
-    "answer-timed-out.exchanges_0_response_json.json",
-    "choose-echoes-separate-and-operations.exchanges_0_response_json.json",
     "choose-option-beside-definite.exchanges_0_response_json.json",
-    "choose-option-two-part-query.exchanges_0_response_json.json",
     "choose-part-by-mention.exchanges_0_response_json.json",
-    "choose-place-after-sibling-choice.exchanges_0_response_json.json",
-    "choose-place-after-sibling-choice.exchanges_1_response_json.json",
     "choose-place-one-part.exchanges_0_response_json.json",
     "choose-place-two-parts.exchanges_0_response_json.json",
     "choose-place-two-parts.exchanges_1_response_json.json",
-    "choose-refused-answered-part.exchanges_0_response_json.json",
-    "choose-refused-label-in-two-groups.exchanges_0_response_json.json",
-    "choose-refused-mention-names-two-parts.exchanges_0_response_json.json",
-    "choose-refused-no-options.exchanges_0_response_json.json",
-    "choose-refused-part-without-variable-text.exchanges_0_response_json.json",
-    "choose-refused-shared-label.exchanges_0_response_json.json",
-    "choose-refused-two-choices.exchanges_0_response_json.json",
-    "choose-refused-unknown-label.exchanges_0_response_json.json",
-    "choose-refused-unknown-part.exchanges_0_response_json.json",
-    "fetch-partial-nothing-answered.exchanges_0_response_json.json",
-    "follow-source-beside-sibling-choice.exchanges_0_response_json.json",
-    "follow-source-beside-sibling-choice.exchanges_1_response_json.json",
     "resubmit-placeholder-without-restatement.exchanges_0_response_json.json",
     "resubmit-placeholder-without-restatement.exchanges_1_response_json.json",
     "search-place-ambiguous-twice.exchanges_0_response_json.json",
     "search-place-ambiguous.exchanges_0_response_json.json",
-    "search-proxy-rate-limited.exchanges_1_response_json.json",
-    "search-retry-after-503.exchanges_1_response_json.json",
-    "search-server-warning.exchanges_0_response_json.json",
-    "search-server-warning.exchanges_1_response_json.json",
-    "search-server-warning.exchanges_2_response_json.json",
-    "search-sunset-warning.exchanges_0_response_json.json",
-    "search-sunset-warning.exchanges_1_response_json.json",
     "search-two-parts-place-ambiguous.exchanges_0_response_json.json"
    ],
    "equal": 0,
-   "not_evidenced": 49
+   "not_evidenced": 31
   },
   "NoData.nearest_real": {
    "different": 0,
    "equal": 0,
-   "not_evidenced": 86
+   "not_evidenced": 43
   },
   "NoData.options": {
    "different": 0,
-   "equal": 28,
-   "not_evidenced": 58
+   "equal": 8,
+   "not_evidenced": 35
   },
   "NoData.reason": {
    "different": 0,
-   "equal": 37,
-   "not_evidenced": 49
+   "equal": 12,
+   "not_evidenced": 31
   },
   "NoData.unbound_qualifiers": {
    "different": 0,
    "equal": 0,
-   "not_evidenced": 86
+   "not_evidenced": 43
   },
   "NoData.unit_alternatives": {
    "different": 0,
    "equal": 0,
-   "not_evidenced": 86
+   "not_evidenced": 43
   },
   "NoDataDenominator.asked": {
    "different": 0,
    "equal": 0,
-   "not_evidenced": 86
+   "not_evidenced": 43
   },
   "NoDataDenominator.found": {
    "different": 0,
    "equal": 0,
-   "not_evidenced": 86
+   "not_evidenced": 43
   },
   "NoDataOption.data_query": {
    "different": 0,
-   "equal": 28,
-   "not_evidenced": 58
+   "equal": 8,
+   "not_evidenced": 35
   },
   "NoDataOption.entity_choice": {
-   "v1_present": 25
+   "v1_present": 7
   },
   "NoDataOption.label": {
    "different": 0,
-   "equal": 28,
-   "not_evidenced": 58
+   "equal": 8,
+   "not_evidenced": 35
   },
   "NoDataOption.mentions": {
    "different": 0,
-   "equal": 28,
-   "not_evidenced": 58
+   "equal": 8,
+   "not_evidenced": 35
   },
   "ObservationPoint.date": {
    "different": 0,
    "equal": 0,
-   "not_evidenced": 86
+   "not_evidenced": 43
   },
   "ObservationPoint.value": {
    "different": 0,
    "equal": 0,
-   "not_evidenced": 86
+   "not_evidenced": 43
   },
   "ObservationSeries.axes": {
    "v1_present": 0
@@ -839,79 +748,79 @@
     "search-sources-offered.exchanges_1_response_json.json",
     "search-sources-offered.exchanges_2_response_json.json"
    ],
-   "equal": 12,
-   "not_evidenced": 70
+   "equal": 4,
+   "not_evidenced": 35
   },
   "OpenConstraintAxisFact.distinct_count": {
    "different": 0,
-   "equal": 16,
-   "not_evidenced": 70
+   "equal": 8,
+   "not_evidenced": 35
   },
   "OpenConstraintAxisFact.property": {
    "different": 0,
-   "equal": 16,
-   "not_evidenced": 70
+   "equal": 8,
+   "not_evidenced": 35
   },
   "OpenConstraintAxisFact.undeclared_count": {
    "different": 0,
-   "equal": 16,
-   "not_evidenced": 70
+   "equal": 8,
+   "not_evidenced": 35
   },
   "OpenConstraintAxisFact.values": {
    "different": 0,
-   "equal": 16,
-   "not_evidenced": 70
+   "equal": 8,
+   "not_evidenced": 35
   },
   "OpenConstraintAxisFact.varies": {
    "different": 0,
-   "equal": 16,
-   "not_evidenced": 70
+   "equal": 8,
+   "not_evidenced": 35
   },
   "Operation.over": {
    "different": 0,
-   "equal": 2,
-   "not_evidenced": 84
+   "equal": 1,
+   "not_evidenced": 42
   },
   "Operation.phrase": {
    "different": 0,
-   "equal": 2,
-   "not_evidenced": 84
+   "equal": 1,
+   "not_evidenced": 42
   },
   "Operation.target_year": {
    "different": 0,
    "equal": 0,
-   "not_evidenced": 86
+   "not_evidenced": 43
   },
   "Operation.verb": {
    "different": 0,
-   "equal": 2,
-   "not_evidenced": 84
+   "equal": 1,
+   "not_evidenced": 42
   },
   "OptionAvailability.years": {
    "different": 0,
-   "equal": 11,
-   "not_evidenced": 75
+   "equal": 3,
+   "not_evidenced": 40
   },
   "ParsedEntity.dcid": {
    "different": 0,
    "equal": 0,
-   "not_evidenced": 86
+   "not_evidenced": 43
   },
   "ParsedEntity.role_text": {
-   "v1_present": 23
+   "v1_present": 6
   },
   "ParsedEntity.text": {
    "different": 0,
-   "equal": 29,
-   "not_evidenced": 57
+   "equal": 8,
+   "not_evidenced": 35
   },
   "ParsedInput.parts": {
-   "v1_present": 28
+   "v1_present": 8
   },
   "ParsedPart.entities": {
    "different": 0,
-   "equal": 29,
-   "not_evidenced": 57
+   "equal": 8,
+   "not_evidenced": 35
   },
   "ParsedPart.open_roles": {
    "v1_present": 0
@@ -919,102 +828,88 @@
   "ParsedPart.operations": {
    "different": 0,
    "equal": 0,
-   "not_evidenced": 86
+   "not_evidenced": 43
   },
   "ParsedPart.source_code": {
    "different": 0,
    "equal": 0,
-   "not_evidenced": 86
+   "not_evidenced": 43
   },
   "ParsedPart.sources": {
    "different": 0,
    "equal": 0,
-   "not_evidenced": 86
+   "not_evidenced": 43
   },
   "ParsedPart.time_text": {
-   "different": 18,
+   "different": 4,
    "different_pairs": [
-    "choose-echoes-separate-and-operations.exchanges_0_response_json.json",
     "choose-option-beside-definite.exchanges_0_response_json.json",
-    "choose-option-two-part-query.exchanges_0_response_json.json",
     "choose-part-by-mention.exchanges_0_response_json.json",
     "choose-place-one-part.exchanges_0_response_json.json",
-    "choose-refused-no-options.exchanges_0_response_json.json",
-    "choose-refused-part-without-variable-text.exchanges_0_response_json.json",
-    "choose-refused-shared-label.exchanges_0_response_json.json",
-    "choose-refused-unknown-label.exchanges_0_response_json.json",
-    "fetch-partial-nothing-answered.exchanges_0_response_json.json",
-    "search-place-ambiguous.exchanges_0_response_json.json",
-    "search-proxy-rate-limited.exchanges_1_response_json.json",
-    "search-retry-after-503.exchanges_1_response_json.json",
-    "search-server-warning.exchanges_0_response_json.json",
-    "search-server-warning.exchanges_1_response_json.json",
-    "search-server-warning.exchanges_2_response_json.json",
-    "search-sunset-warning.exchanges_0_response_json.json",
-    "search-sunset-warning.exchanges_1_response_json.json"
+    "search-place-ambiguous.exchanges_0_response_json.json"
    ],
    "equal": 0,
-   "not_evidenced": 68
+   "not_evidenced": 39
   },
   "ParsedPart.unit_text": {
    "different": 0,
    "equal": 0,
-   "not_evidenced": 86
+   "not_evidenced": 43
   },
   "ParsedPart.variable_text": {
    "different": 0,
-   "equal": 29,
-   "not_evidenced": 57
+   "equal": 8,
+   "not_evidenced": 35
   },
   "ParsedSource.polarity": {
    "different": 0,
    "equal": 0,
-   "not_evidenced": 86
+   "not_evidenced": 43
   },
   "Part.asked": {
    "different": 0,
    "equal": 0,
-   "not_evidenced": 86
+   "not_evidenced": 43
   },
   "Part.assumptions": {
    "different": 0,
-   "equal": 20,
-   "not_evidenced": 66
+   "equal": 14,
+   "not_evidenced": 29
   },
   "Part.candidates": {
    "different": 0,
    "equal": 0,
-   "not_evidenced": 86
+   "not_evidenced": 43
   },
   "Part.dataset_options": {
    "different": 0,
    "equal": 0,
-   "not_evidenced": 86
+   "not_evidenced": 43
   },
   "Part.departures": {
    "different": 0,
    "equal": 0,
-   "not_evidenced": 86
+   "not_evidenced": 43
   },
   "Part.entity_refs": {
    "different": 0,
    "equal": 0,
-   "not_evidenced": 86
+   "not_evidenced": 43
   },
   "Part.entry": {
    "different": 0,
-   "equal": 84,
+   "equal": 41,
    "not_evidenced": 2
   },
   "Part.no_data": {
    "different": 0,
    "equal": 0,
-   "not_evidenced": 86
+   "not_evidenced": 43
   },
   "Part.operations": {
    "different": 0,
    "equal": 0,
-   "not_evidenced": 86
+   "not_evidenced": 43
   },
   "Part.origin": {
    "v1_present": 0
@@ -1022,104 +917,102 @@
   "Part.reading_assumptions": {
    "different": 0,
    "equal": 0,
-   "not_evidenced": 86
+   "not_evidenced": 43
   },
   "Part.reading_entries": {
    "different": 0,
    "equal": 0,
-   "not_evidenced": 86
+   "not_evidenced": 43
   },
   "Part.rendered_sentence": {
    "different": 0,
    "equal": 0,
-   "not_evidenced": 86
+   "not_evidenced": 43
   },
   "Part.restatement": {
    "different": 0,
    "equal": 0,
-   "not_evidenced": 86
+   "not_evidenced": 43
   },
   "Part.sentence_plan": {
    "different": 0,
    "equal": 0,
-   "not_evidenced": 86
+   "not_evidenced": 43
   },
   "Part.separate": {
    "v1_present": 0
   },
   "Part.sources": {
    "different": 0,
-   "equal": 52,
-   "not_evidenced": 34
+   "equal": 32,
+   "not_evidenced": 11
   },
   "Part.spec": {
    "different": 0,
    "equal": 0,
-   "not_evidenced": 86
+   "not_evidenced": 43
   },
   "Part.status": {
    "different": 0,
-   "equal": 84,
+   "equal": 41,
    "not_evidenced": 2
   },
   "Part.unsupported": {
    "different": 0,
    "equal": 0,
-   "not_evidenced": 86
+   "not_evidenced": 43
   },
   "Part.variable_text": {
    "different": 0,
    "equal": 0,
-   "not_evidenced": 86
+   "not_evidenced": 43
   },
   "Part.warnings": {
    "different": 0,
    "equal": 0,
-   "not_evidenced": 86
+   "not_evidenced": 43
   },
   "PartAsked.measure": {
    "different": 0,
-   "equal": 53,
-   "not_evidenced": 33
+   "equal": 32,
+   "not_evidenced": 11
   },
   "PartSource.caveats": {
-   "v1_present": 36
+   "v1_present": 24
   },
   "PartSource.current": {
-   "v1_present": 52
+   "v1_present": 32
   },
   "PartSource.key": {
-   "v1_present": 52
+   "v1_present": 32
   },
   "PartSource.kind": {
    "different": 0,
-   "equal": 52,
-   "not_evidenced": 34
+   "equal": 32,
+   "not_evidenced": 11
   },
   "PartSource.label": {
    "different": 0,
-   "equal": 52,
-   "not_evidenced": 34
+   "equal": 32,
+   "not_evidenced": 11
   },
   "PartSource.measure_differs": {
-   "v1_present": 52
+   "v1_present": 32
   },
   "PartSource.measure_label": {
-   "v1_present": 36
+   "v1_present": 24
   },
   "PartSource.reason": {
-   "v1_present": 36
+   "v1_present": 24
   },
   "PartSource.request": {
-   "different": 23,
+   "different": 20,
    "different_pairs": [
     "choose-beside-followed-source.exchanges_0_response_json.json",
     "choose-beside-followed-source.exchanges_1_response_json.json",
     "choose-beside-followed-source.exchanges_2_response_json.json",
     "choose-candidate-echoes-assumptions.exchanges_0_response_json.json",
     "choose-candidate-echoes-assumptions.exchanges_1_response_json.json",
-    "choose-echo-drops-malformed-items.exchanges_1_response_json.json",
-    "choose-echoes-separate-and-operations.exchanges_1_response_json.json",
     "choose-option-beside-definite.exchanges_1_response_json.json",
     "choose-part-by-mention.exchanges_1_response_json.json",
     "choose-place-one-part.exchanges_1_response_json.json",
@@ -1129,7 +1022,6 @@
     "fetch-spec-group-origin-rebound.exchanges_1_response_json.json",
     "fetch-spec-party-totals-kept.exchanges_1_response_json.json",
     "fetch-spec-party-totals-left-out.exchanges_1_response_json.json",
-    "follow-source-beside-sibling-choice.exchanges_1_response_json.json",
     "operation-resume.exchanges_6_response_json.json",
     "search-sources-offered.exchanges_0_response_json.json",
     "search-sources-offered.exchanges_1_response_json.json",
@@ -1138,406 +1030,381 @@
     "search-warning-top5.exchanges_0_response_json.json"
    ],
    "equal": 0,
-   "not_evidenced": 63
+   "not_evidenced": 23
   },
   "PartSource.series": {
-   "v1_present": 36
+   "v1_present": 24
   },
   "PartSource.status": {
-   "v1_present": 52
+   "v1_present": 32
   },
   "PartSource.years": {
-   "v1_present": 36
+   "v1_present": 24
   },
   "ProvenanceRef.documentation": {
-   "v1_present": 53
+   "v1_present": 32
   },
   "ProvenanceRef.label": {
-   "different": 20,
+   "different": 16,
    "different_pairs": [
     "choose-beside-followed-source.exchanges_0_response_json.json",
     "choose-candidate-echoes-assumptions.exchanges_0_response_json.json",
     "choose-candidate-echoes-assumptions.exchanges_1_response_json.json",
-    "choose-echo-drops-malformed-items.exchanges_1_response_json.json",
-    "choose-echoes-separate-and-operations.exchanges_1_response_json.json",
     "choose-option-beside-definite.exchanges_1_response_json.json",
     "choose-part-by-mention.exchanges_1_response_json.json",
-    "choose-place-after-sibling-choice.exchanges_1_response_json.json",
     "choose-place-one-part.exchanges_1_response_json.json",
     "choose-place-two-parts.exchanges_1_response_json.json",
     "fetch-spec-group-narrowed.exchanges_1_response_json.json",
     "fetch-spec-group-origin-rebound.exchanges_1_response_json.json",
     "fetch-spec-party-totals-kept.exchanges_1_response_json.json",
     "fetch-spec-party-totals-left-out.exchanges_1_response_json.json",
-    "follow-source-beside-sibling-choice.exchanges_1_response_json.json",
     "operation-resume.exchanges_6_response_json.json",
     "search-sources-offered.exchanges_0_response_json.json",
     "search-sources-offered.exchanges_2_response_json.json",
     "search-sources-offered.exchanges_3_response_json.json",
     "search-warning-top5.exchanges_0_response_json.json"
    ],
-   "equal": 33,
-   "not_evidenced": 33,
-   "text_differs": 2
+   "equal": 16,
+   "not_evidenced": 11
   },
   "ProvenanceRef.ref": {
-   "different": 20,
+   "different": 16,
    "different_pairs": [
     "choose-beside-followed-source.exchanges_0_response_json.json",
     "choose-candidate-echoes-assumptions.exchanges_0_response_json.json",
     "choose-candidate-echoes-assumptions.exchanges_1_response_json.json",
-    "choose-echo-drops-malformed-items.exchanges_1_response_json.json",
-    "choose-echoes-separate-and-operations.exchanges_1_response_json.json",
     "choose-option-beside-definite.exchanges_1_response_json.json",
     "choose-part-by-mention.exchanges_1_response_json.json",
-    "choose-place-after-sibling-choice.exchanges_1_response_json.json",
     "choose-place-one-part.exchanges_1_response_json.json",
     "choose-place-two-parts.exchanges_1_response_json.json",
     "fetch-spec-group-narrowed.exchanges_1_response_json.json",
     "fetch-spec-group-origin-rebound.exchanges_1_response_json.json",
     "fetch-spec-party-totals-kept.exchanges_1_response_json.json",
     "fetch-spec-party-totals-left-out.exchanges_1_response_json.json",
-    "follow-source-beside-sibling-choice.exchanges_1_response_json.json",
     "operation-resume.exchanges_6_response_json.json",
     "search-sources-offered.exchanges_0_response_json.json",
     "search-sources-offered.exchanges_2_response_json.json",
     "search-sources-offered.exchanges_3_response_json.json",
     "search-warning-top5.exchanges_0_response_json.json"
    ],
-   "equal": 33,
-   "not_evidenced": 33
+   "equal": 16,
+   "not_evidenced": 11
   },
   "ProvenanceRef.source": {
-   "v1_present": 53
+   "v1_present": 32
   },
   "RelatedMeasure.definition": {
    "different": 0,
-   "equal": 17,
-   "not_evidenced": 69
+   "equal": 9,
+   "not_evidenced": 34
   },
   "RelatedMeasure.stat_var": {
    "different": 0,
-   "equal": 17,
-   "not_evidenced": 69
+   "equal": 9,
+   "not_evidenced": 34
   },
   "Relaxation.axis": {
    "different": 0,
    "equal": 0,
-   "not_evidenced": 86
+   "not_evidenced": 43
   },
   "Resolution.diagnostics": {
-   "v1_present": 86
+   "v1_present": 43
   },
   "Resolution.kind": {
    "different": 0,
-   "equal": 86,
+   "equal": 43,
    "not_evidenced": 0
   },
   "Resolution.parts": {
    "different": 0,
-   "equal": 84,
+   "equal": 41,
    "not_evidenced": 2
   },
   "Resolution.rendered_sentence": {
    "different": 0,
-   "equal": 84,
+   "equal": 41,
    "not_evidenced": 2
   },
   "Resolution.route": {
    "different": 0,
    "equal": 0,
-   "not_evidenced": 86
+   "not_evidenced": 43
   },
   "Resolution.sentence_plan": {
    "different": 0,
-   "equal": 82,
-   "not_evidenced": 4
+   "equal": 41,
+   "not_evidenced": 2
   },
   "Resolution.skills": {
    "different": 0,
    "equal": 0,
-   "not_evidenced": 86
+   "not_evidenced": 43
   },
   "Resolution.status": {
    "different": 0,
-   "equal": 84,
+   "equal": 41,
    "not_evidenced": 2
   },
   "ResolutionTrace.requested_window": {
-   "v1_present": 29
+   "v1_present": 22
   },
   "ResolutionTrace.resolved_entities": {
    "different": 0,
-   "equal": 53,
-   "not_evidenced": 33
+   "equal": 32,
+   "not_evidenced": 11
   },
   "ResolutionTrace.resolved_sources": {
-   "different": 20,
+   "different": 16,
    "different_pairs": [
     "choose-beside-followed-source.exchanges_0_response_json.json",
     "choose-candidate-echoes-assumptions.exchanges_0_response_json.json",
     "choose-candidate-echoes-assumptions.exchanges_1_response_json.json",
-    "choose-echo-drops-malformed-items.exchanges_1_response_json.json",
-    "choose-echoes-separate-and-operations.exchanges_1_response_json.json",
     "choose-option-beside-definite.exchanges_1_response_json.json",
     "choose-part-by-mention.exchanges_1_response_json.json",
-    "choose-place-after-sibling-choice.exchanges_1_response_json.json",
     "choose-place-one-part.exchanges_1_response_json.json",
     "choose-place-two-parts.exchanges_1_response_json.json",
     "fetch-spec-group-narrowed.exchanges_1_response_json.json",
     "fetch-spec-group-origin-rebound.exchanges_1_response_json.json",
     "fetch-spec-party-totals-kept.exchanges_1_response_json.json",
     "fetch-spec-party-totals-left-out.exchanges_1_response_json.json",
-    "follow-source-beside-sibling-choice.exchanges_1_response_json.json",
     "operation-resume.exchanges_6_response_json.json",
     "search-sources-offered.exchanges_0_response_json.json",
     "search-sources-offered.exchanges_2_response_json.json",
     "search-sources-offered.exchanges_3_response_json.json",
     "search-warning-top5.exchanges_0_response_json.json"
    ],
-   "equal": 33,
-   "not_evidenced": 33
+   "equal": 16,
+   "not_evidenced": 11
   },
   "ResolutionTrace.slot_filters": {
-   "v1_present": 53
+   "v1_present": 32
   },
   "ResolvedEntity.entity_type": {
-   "v1_present": 53
+   "v1_present": 32
   },
   "ResolvedEntity.label": {
    "different": 0,
-   "equal": 53,
-   "not_evidenced": 33,
+   "equal": 32,
+   "not_evidenced": 11,
    "text_differs": 3
   },
   "ResolvedEntity.ref": {
    "different": 0,
-   "equal": 53,
-   "not_evidenced": 33
+   "equal": 32,
+   "not_evidenced": 11
   },
   "ResolvedEntity.role": {
    "different": 0,
-   "equal": 53,
-   "not_evidenced": 33
+   "equal": 32,
+   "not_evidenced": 11
   },
   "ResolvedFacet.account": {
    "different": 0,
-   "equal": 37,
-   "not_evidenced": 49
+   "equal": 24,
+   "not_evidenced": 19
   },
   "ResolvedFacet.basis": {
    "different": 0,
-   "equal": 53,
-   "not_evidenced": 33
+   "equal": 32,
+   "not_evidenced": 11
   },
   "ResolvedFacet.currency": {
-   "v1_present": 48
+   "v1_present": 29
   },
   "ResolvedFacet.data_commons": {
-   "v1_present": 53
+   "v1_present": 32
   },
   "ResolvedFacet.label": {
    "different": 0,
-   "equal": 53,
-   "not_evidenced": 33,
-   "text_differs": 51
+   "equal": 32,
+   "not_evidenced": 11,
+   "text_differs": 32
   },
   "ResolvedFacet.ref": {
    "different": 0,
-   "equal": 53,
-   "not_evidenced": 33
+   "equal": 32,
+   "not_evidenced": 11
   },
   "ResolvedFacet.selection": {
    "different": 0,
    "equal": 0,
-   "not_evidenced": 86
+   "not_evidenced": 43
   },
   "ResolvedFacet.source": {
-   "v1_present": 53
+   "v1_present": 32
   },
   "ResolvedQualifier.disposition": {
    "different": 0,
    "equal": 0,
-   "not_evidenced": 86
+   "not_evidenced": 43
   },
   "ResolvedQualifier.text": {
    "different": 0,
    "equal": 0,
-   "not_evidenced": 86
+   "not_evidenced": 43
   },
   "ResolvedSpec.alternative_measures": {
    "different": 0,
-   "equal": 15,
-   "not_evidenced": 71
+   "equal": 13,
+   "not_evidenced": 30
   },
   "ResolvedSpec.concept_label": {
-   "different": 6,
+   "different": 4,
    "different_pairs": [
     "choose-beside-followed-source.exchanges_1_response_json.json",
     "choose-beside-followed-source.exchanges_2_response_json.json",
-    "choose-place-after-sibling-choice.exchanges_1_response_json.json",
-    "follow-source-beside-sibling-choice.exchanges_1_response_json.json",
     "search-sources-offered.exchanges_1_response_json.json",
     "search-sources-offered.exchanges_2_response_json.json"
    ],
-   "equal": 31,
-   "not_evidenced": 49
+   "equal": 20,
+   "not_evidenced": 19
   },
   "ResolvedSpec.confidence": {
-   "v1_present": 53
+   "v1_present": 32
   },
   "ResolvedSpec.coverage": {
-   "different": 3,
+   "different": 1,
    "different_pairs": [
-    "answer-folded-parts-unnamed.exchanges_0_response_json.json",
-    "answer-several-readings-folded.exchanges_0_response_json.json",
-    "fetch-frame-several-readings.exchanges_0_response_json.json"
+    "answer-several-readings-folded.exchanges_0_response_json.json"
    ],
-   "equal": 50,
-   "not_evidenced": 33
+   "equal": 31,
+   "not_evidenced": 11
   },
   "ResolvedSpec.download": {
    "different": 0,
-   "equal": 53,
-   "not_evidenced": 33
+   "equal": 32,
+   "not_evidenced": 11
   },
   "ResolvedSpec.entities": {
    "different": 0,
-   "equal": 53,
-   "not_evidenced": 33
+   "equal": 32,
+   "not_evidenced": 11
   },
   "ResolvedSpec.entity_groups": {
    "different": 0,
-   "equal": 9,
-   "not_evidenced": 77
+   "equal": 8,
+   "not_evidenced": 35
   },
   "ResolvedSpec.entity_options": {
    "different": 0,
    "equal": 9,
-   "not_evidenced": 77
+   "not_evidenced": 34
   },
   "ResolvedSpec.facet_options": {
    "different": 0,
-   "equal": 53,
-   "not_evidenced": 33
+   "equal": 32,
+   "not_evidenced": 11
   },
   "ResolvedSpec.facets": {
    "different": 0,
-   "equal": 53,
-   "not_evidenced": 33
+   "equal": 32,
+   "not_evidenced": 11
   },
   "ResolvedSpec.headline": {
    "different": 0,
-   "equal": 40,
-   "not_evidenced": 46
+   "equal": 25,
+   "not_evidenced": 18
   },
   "ResolvedSpec.inapplicable_slots": {
-   "v1_present": 47
+   "v1_present": 27
   },
   "ResolvedSpec.measure_axis_values": {
-   "v1_present": 37
+   "v1_present": 24
   },
   "ResolvedSpec.measure_label": {
-   "v1_present": 37
+   "v1_present": 24
   },
   "ResolvedSpec.observations": {
    "v1_present": 0
   },
   "ResolvedSpec.open_axis_facts": {
    "different": 0,
-   "equal": 16,
-   "not_evidenced": 70
+   "equal": 8,
+   "not_evidenced": 35
   },
   "ResolvedSpec.published_tables": {
-   "v1_present": 53
+   "v1_present": 32
   },
   "ResolvedSpec.related_group": {
    "different": 0,
-   "equal": 17,
-   "not_evidenced": 69
+   "equal": 9,
+   "not_evidenced": 34
   },
   "ResolvedSpec.related_measures": {
    "different": 0,
-   "equal": 17,
-   "not_evidenced": 69
+   "equal": 9,
+   "not_evidenced": 34
   },
   "ResolvedSpec.rendered_sentence": {
    "different": 0,
-   "equal": 53,
-   "not_evidenced": 33
+   "equal": 32,
+   "not_evidenced": 11
   },
   "ResolvedSpec.scope_choices": {
    "different": 0,
-   "equal": 20,
-   "not_evidenced": 66
+   "equal": 11,
+   "not_evidenced": 32
   },
   "ResolvedSpec.sentence_plan": {
    "different": 0,
-   "equal": 51,
-   "not_evidenced": 35
+   "equal": 32,
+   "not_evidenced": 11
   },
   "ResolvedSpec.shape": {
    "different": 0,
-   "equal": 53,
-   "not_evidenced": 33
+   "equal": 32,
+   "not_evidenced": 11
   },
   "ResolvedSpec.skills": {
    "different": 0,
    "equal": 0,
-   "not_evidenced": 86
+   "not_evidenced": 43
   },
   "ResolvedSpec.slots": {
-   "v1_present": 53
+   "v1_present": 32
   },
   "ResolvedSpec.stat_vars": {
    "different": 0,
-   "equal": 53,
-   "not_evidenced": 33
+   "equal": 32,
+   "not_evidenced": 11
   },
   "ResolvedSpec.trace": {
-   "v1_present": 53
+   "v1_present": 32
   },
   "ResolvedSpec.unit_conversion": {
-   "v1_present": 41
+   "v1_present": 26
   },
   "ResolvedSpec.unresolved_slots": {
    "different": 0,
    "equal": 0,
-   "not_evidenced": 86
+   "not_evidenced": 43
   },
   "ResolvedStatVars.data_date_range": {
    "different": 0,
-   "equal": 53,
-   "not_evidenced": 33
+   "equal": 32,
+   "not_evidenced": 11
   },
   "ResolvedStatVars.member_count": {
    "different": 0,
-   "equal": 53,
-   "not_evidenced": 33
+   "equal": 32,
+   "not_evidenced": 11
   },
   "ResolvedStatVars.member_count_exact": {
    "different": 0,
-   "equal": 53,
-   "not_evidenced": 33
+   "equal": 32,
+   "not_evidenced": 11
   },
   "ResolvedStatVars.served_count": {
-   "different": 29,
+   "different": 19,
    "different_pairs": [
     "answer-definite-fetch.exchanges_0_response_json.json",
-    "answer-definition-spec-id-mismatch.exchanges_0_response_json.json",
     "choose-beside-followed-source.exchanges_1_response_json.json",
     "choose-beside-followed-source.exchanges_2_response_json.json",
     "choose-candidate-two-parts.exchanges_0_response_json.json",
     "choose-candidate-two-parts.exchanges_1_response_json.json",
-    "choose-echoes-separate-and-operations.exchanges_0_response_json.json",
-    "choose-echoes-separate-and-operations.exchanges_1_response_json.json",
     "choose-option-beside-definite.exchanges_0_response_json.json",
     "choose-option-beside-definite.exchanges_1_response_json.json",
-    "choose-refused-no-choice.exchanges_0_response_json.json",
-    "choose-refused-part-without-variable-text.exchanges_0_response_json.json",
-    "fetch-null-member.exchanges_0_response_json.json",
-    "fetch-renamed-strict-field.exchanges_0_response_json.json",
-    "fetch-retry-after-504.exchanges_0_response_json.json",
     "fetch-spec-entity-dropped.exchanges_1_response_json.json",
     "fetch-spec-entity-rebound.exchanges_1_response_json.json",
     "fetch-spec-group-narrowed.exchanges_1_response_json.json",
@@ -1545,46 +1412,44 @@
     "fetch-spec-narrowed.exchanges_1_response_json.json",
     "fetch-spec-party-totals-kept.exchanges_1_response_json.json",
     "fetch-spec-party-totals-left-out.exchanges_1_response_json.json",
-    "fetch-spec-resubmit-other-spec.exchanges_1_response_json.json",
-    "fetch-strict-info-notice.exchanges_0_response_json.json",
     "operation-resume.exchanges_6_response_json.json",
     "search-sources-offered.exchanges_1_response_json.json",
     "search-sources-offered.exchanges_2_response_json.json",
     "search-sources-offered.exchanges_3_response_json.json",
     "search-warning-top5.exchanges_0_response_json.json"
    ],
-   "equal": 24,
-   "not_evidenced": 33
+   "equal": 13,
+   "not_evidenced": 11
   },
   "ResolvedStatVars.source_codes": {
    "different": 0,
-   "equal": 6,
-   "not_evidenced": 80
+   "equal": 2,
+   "not_evidenced": 41
   },
   "ResolvedStatVars.splices_components": {
    "different": 0,
    "equal": 0,
-   "not_evidenced": 86
+   "not_evidenced": 43
   },
   "ResolvedStatVars.sums_components": {
    "different": 0,
-   "equal": 20,
-   "not_evidenced": 66
+   "equal": 16,
+   "not_evidenced": 27
   },
   "ResubmitIdentityEntry.assumptions": {
-   "v1_present": 19
-  },
-  "ResubmitIdentityEntry.entity_groups": {
    "v1_present": 14
   },
+  "ResubmitIdentityEntry.entity_groups": {
+   "v1_present": 12
+  },
   "ResubmitIdentityEntry.identity": {
-   "v1_present": 51
+   "v1_present": 32
   },
   "ResubmitIdentityEntry.operations": {
    "v1_present": 1
   },
   "ResubmitIdentityEntry.variable_text": {
-   "v1_present": 84
+   "v1_present": 41
   },
   "ResubmitParsedEntry.entry_kind": {
    "v1_present": 0
@@ -1593,125 +1458,105 @@
    "v1_present": 1
   },
   "ScopeChoice.active": {
-   "different": 20,
+   "different": 11,
    "different_pairs": [
     "answer-definite-fetch.exchanges_0_response_json.json",
-    "answer-definition-spec-id-mismatch.exchanges_0_response_json.json",
-    "answer-folded-parts-unnamed.exchanges_0_response_json.json",
     "answer-several-readings-folded.exchanges_0_response_json.json",
     "choose-beside-followed-source.exchanges_0_response_json.json",
     "choose-candidate-echoes-assumptions.exchanges_0_response_json.json",
-    "choose-echoes-separate-and-operations.exchanges_1_response_json.json",
     "choose-option-beside-definite.exchanges_1_response_json.json",
     "choose-part-by-mention.exchanges_1_response_json.json",
     "choose-place-one-part.exchanges_1_response_json.json",
     "choose-place-two-parts.exchanges_1_response_json.json",
-    "choose-refused-no-choice.exchanges_0_response_json.json",
-    "fetch-frame-several-readings.exchanges_0_response_json.json",
-    "fetch-null-member.exchanges_0_response_json.json",
-    "fetch-renamed-strict-field.exchanges_0_response_json.json",
-    "fetch-retry-after-504.exchanges_0_response_json.json",
-    "fetch-strict-info-notice.exchanges_0_response_json.json",
     "search-sources-offered.exchanges_0_response_json.json",
     "search-sources-offered.exchanges_2_response_json.json",
     "search-warning-top5.exchanges_0_response_json.json"
    ],
    "equal": 0,
-   "not_evidenced": 66
+   "not_evidenced": 32
   },
   "ScopeChoice.alternatives": {
    "different": 0,
    "equal": 0,
-   "not_evidenced": 86
+   "not_evidenced": 43
   },
   "ScopeChoice.axis": {
    "different": 0,
-   "equal": 20,
-   "not_evidenced": 66
+   "equal": 11,
+   "not_evidenced": 32
   },
   "ScopeChoice.options": {
    "different": 0,
-   "equal": 20,
-   "not_evidenced": 66
+   "equal": 11,
+   "not_evidenced": 32
   },
   "ScopeChoices.choices": {
    "different": 0,
    "equal": 0,
-   "not_evidenced": 86
+   "not_evidenced": 43
   },
   "ScopeChoices.dropped_entries": {
    "different": 0,
    "equal": 0,
-   "not_evidenced": 86
+   "not_evidenced": 43
   },
   "ScopeOption.availability": {
    "different": 0,
    "equal": 0,
-   "not_evidenced": 86
+   "not_evidenced": 43
   },
   "ScopeOption.option_id": {
    "different": 0,
    "equal": 0,
-   "not_evidenced": 86
+   "not_evidenced": 43
   },
   "SentenceToken.axis": {
-   "different": 2,
-   "different_pairs": [
-    "resubmit-candidates-sibling.exchanges_0_response_json.json",
-    "resubmit-placeholder-without-restatement.exchanges_0_response_json.json"
-   ],
-   "equal": 74,
-   "not_evidenced": 10
+   "different": 0,
+   "equal": 40,
+   "not_evidenced": 3
   },
   "SentenceToken.binding_ref": {
    "different": 0,
-   "equal": 51,
-   "not_evidenced": 35
+   "equal": 32,
+   "not_evidenced": 11
   },
   "SentenceToken.entity_choice": {
-   "v1_present": 24
+   "v1_present": 7
   },
   "SentenceToken.entity_refs": {
    "different": 0,
-   "equal": 41,
-   "not_evidenced": 45
+   "equal": 26,
+   "not_evidenced": 17
   },
   "SentenceToken.kind": {
-   "different": 2,
-   "different_pairs": [
-    "resubmit-candidates-sibling.exchanges_0_response_json.json",
-    "resubmit-placeholder-without-restatement.exchanges_0_response_json.json"
-   ],
-   "equal": 80,
-   "not_evidenced": 4
+   "different": 0,
+   "equal": 41,
+   "not_evidenced": 2
   },
   "SentenceToken.part_index": {
    "different": 0,
-   "equal": 82,
-   "not_evidenced": 4
+   "equal": 41,
+   "not_evidenced": 2
   },
   "SentenceToken.role": {
    "different": 0,
-   "equal": 64,
-   "not_evidenced": 22
+   "equal": 32,
+   "not_evidenced": 11
   },
   "SentenceToken.segment": {
    "different": 0,
-   "equal": 82,
-   "not_evidenced": 4
+   "equal": 41,
+   "not_evidenced": 2
   },
   "SentenceToken.states": {
-   "v1_present": 51
+   "v1_present": 32
   },
   "SentenceToken.text": {
-   "different": 35,
+   "different": 21,
    "different_pairs": [
-    "answer-folded-parts-unnamed.exchanges_0_response_json.json",
     "answer-mixed-fetch-partial.exchanges_0_response_json.json",
     "answer-mixed-fetch-raises.exchanges_0_response_json.json",
     "answer-several-readings-folded.exchanges_0_response_json.json",
-    "answer-timed-out-keeps-reasons.exchanges_0_response_json.json",
-    "answer-timed-out.exchanges_0_response_json.json",
     "choose-beside-followed-source.exchanges_0_response_json.json",
     "choose-beside-followed-source.exchanges_1_response_json.json",
     "choose-beside-followed-source.exchanges_2_response_json.json",
@@ -1719,21 +1564,10 @@
     "choose-candidate-echoes-assumptions.exchanges_1_response_json.json",
     "choose-candidate-two-parts.exchanges_0_response_json.json",
     "choose-candidate-two-parts.exchanges_1_response_json.json",
-    "choose-echo-drops-malformed-items.exchanges_1_response_json.json",
-    "choose-echoes-separate-and-operations.exchanges_0_response_json.json",
-    "choose-echoes-separate-and-operations.exchanges_1_response_json.json",
     "choose-option-beside-definite.exchanges_0_response_json.json",
     "choose-option-beside-definite.exchanges_1_response_json.json",
-    "choose-place-after-sibling-choice.exchanges_0_response_json.json",
     "choose-place-two-parts.exchanges_0_response_json.json",
     "choose-place-two-parts.exchanges_1_response_json.json",
-    "choose-refused-answered-part.exchanges_0_response_json.json",
-    "choose-refused-mention-names-two-parts.exchanges_0_response_json.json",
-    "choose-refused-part-without-variable-text.exchanges_0_response_json.json",
-    "choose-refused-two-choices.exchanges_0_response_json.json",
-    "choose-refused-unknown-part.exchanges_0_response_json.json",
-    "fetch-frame-several-readings.exchanges_0_response_json.json",
-    "follow-source-beside-sibling-choice.exchanges_0_response_json.json",
     "resubmit-candidates-sibling.exchanges_0_response_json.json",
     "resubmit-candidates-sibling.exchanges_1_response_json.json",
     "resubmit-placeholder-without-restatement.exchanges_0_response_json.json",
@@ -1742,8 +1576,8 @@
     "search-sources-offered.exchanges_3_response_json.json",
     "search-two-parts-place-ambiguous.exchanges_0_response_json.json"
    ],
-   "equal": 47,
-   "not_evidenced": 4
+   "equal": 20,
+   "not_evidenced": 2
   },
   "SeriesAxisRef.label": {
    "v1_present": 0
@@ -1779,18 +1613,18 @@
    "v1_present": 0
   },
   "Shape.data_commons": {
-   "v1_present": 53
+   "v1_present": 32
   },
   "Shape.label": {
    "different": 0,
-   "equal": 53,
-   "not_evidenced": 33,
-   "text_differs": 51
+   "equal": 32,
+   "not_evidenced": 11,
+   "text_differs": 32
   },
   "Shape.member_digest": {
    "different": 0,
-   "equal": 53,
-   "not_evidenced": 33
+   "equal": 32,
+   "not_evidenced": 11
   },
   "Shape.upstream": {
    "v1_present": 0
@@ -1801,22 +1635,22 @@
   "Skill.id": {
    "different": 0,
    "equal": 0,
-   "not_evidenced": 86
+   "not_evidenced": 43
   },
   "Slot.binding": {
    "different": 0,
    "equal": 0,
-   "not_evidenced": 86
+   "not_evidenced": 43
   },
   "Slot.expansion": {
    "different": 0,
    "equal": 0,
-   "not_evidenced": 86
+   "not_evidenced": 43
   },
   "Slot.key": {
    "different": 0,
    "equal": 0,
-   "not_evidenced": 86
+   "not_evidenced": 43
   },
   "Slot.summable": {
    "v1_present": 0
@@ -1824,138 +1658,131 @@
   "SlotExpansion.added": {
    "different": 0,
    "equal": 0,
-   "not_evidenced": 86
+   "not_evidenced": 43
   },
   "SlotKey.axis": {
    "different": 0,
    "equal": 0,
-   "not_evidenced": 86
+   "not_evidenced": 43
   },
   "SlotKey.label": {
    "different": 0,
    "equal": 0,
-   "not_evidenced": 86
+   "not_evidenced": 43
   },
   "SlotKey.property": {
    "different": 0,
    "equal": 0,
-   "not_evidenced": 86
+   "not_evidenced": 43
   },
   "SlotOption.coverage": {
    "different": 0,
    "equal": 0,
-   "not_evidenced": 86
+   "not_evidenced": 43
   },
   "SlotOption.parent": {
    "different": 0,
    "equal": 0,
-   "not_evidenced": 86
+   "not_evidenced": 43
   },
   "SlotOption.relation": {
    "different": 0,
    "equal": 0,
-   "not_evidenced": 86
+   "not_evidenced": 43
   },
   "SlotOption.served_rows": {
    "different": 0,
    "equal": 0,
-   "not_evidenced": 86
+   "not_evidenced": 43
   },
   "SlotOption.served_rows_exact": {
    "different": 0,
    "equal": 0,
-   "not_evidenced": 86
+   "not_evidenced": 43
   },
   "SlotOption.value": {
    "different": 0,
    "equal": 0,
-   "not_evidenced": 86
+   "not_evidenced": 43
   },
   "SlotValue.ref": {
    "different": 0,
    "equal": 0,
-   "not_evidenced": 86
+   "not_evidenced": 43
   },
   "SlotValue.value_kind": {
    "v1_present": 0
   },
   "SourceCode.code": {
    "different": 0,
-   "equal": 6,
-   "not_evidenced": 80
+   "equal": 2,
+   "not_evidenced": 41
   },
   "SourceCode.exact": {
-   "different": 6,
+   "different": 2,
    "different_pairs": [
     "answer-mixed-fetch-partial.exchanges_0_response_json.json",
-    "answer-mixed-fetch-raises.exchanges_0_response_json.json",
-    "answer-timed-out-keeps-reasons.exchanges_0_response_json.json",
-    "answer-timed-out.exchanges_0_response_json.json",
-    "choose-refused-answered-part.exchanges_0_response_json.json",
-    "choose-refused-unknown-part.exchanges_0_response_json.json"
+    "answer-mixed-fetch-raises.exchanges_0_response_json.json"
    ],
    "equal": 0,
-   "not_evidenced": 80
+   "not_evidenced": 41
   },
   "SourceRef.label": {
-   "v1_present": 53
+   "v1_present": 32
   },
   "Spec.definition": {
-   "v1_present": 53
+   "v1_present": 32
   },
   "Spec.relaxation": {
    "different": 0,
    "equal": 0,
-   "not_evidenced": 86
+   "not_evidenced": 43
   },
   "Spec.resolved": {
-   "v1_present": 53
+   "v1_present": 32
   },
   "Spec.spec_id": {
    "different": 0,
-   "equal": 53,
-   "not_evidenced": 33
+   "equal": 32,
+   "not_evidenced": 11
   },
   "SpecAlternativeMeasure.axis": {
    "different": 0,
-   "equal": 15,
-   "not_evidenced": 71
+   "equal": 13,
+   "not_evidenced": 30
   },
   "SpecAlternativeMeasure.definition": {
    "different": 0,
-   "equal": 15,
-   "not_evidenced": 71
+   "equal": 13,
+   "not_evidenced": 30
   },
   "SpecAlternativeMeasure.label": {
    "different": 0,
-   "equal": 15,
-   "not_evidenced": 71
+   "equal": 13,
+   "not_evidenced": 30
   },
   "SpecAlternativeMeasure.measure_axis_values": {
    "different": 0,
-   "equal": 15,
-   "not_evidenced": 71
+   "equal": 13,
+   "not_evidenced": 30
   },
   "SpecAlternativeMeasure.served_rows": {
    "different": 0,
-   "equal": 15,
-   "not_evidenced": 71
+   "equal": 13,
+   "not_evidenced": 30
   },
   "SpecAlternativeMeasure.served_rows_exact": {
    "different": 0,
-   "equal": 15,
-   "not_evidenced": 71
+   "equal": 13,
+   "not_evidenced": 30
   },
   "SpecDefinition.identity": {
-   "v1_present": 53
+   "v1_present": 32
   },
   "SpecDefinition.spec_id": {
-   "different": 1,
-   "different_pairs": [
-    "answer-definition-spec-id-mismatch.exchanges_0_response_json.json"
-   ],
-   "equal": 52,
-   "not_evidenced": 33
+   "different": 0,
+   "equal": 32,
+   "not_evidenced": 11
   },
   "SpecObservations.order": {
    "v1_present": 0
@@ -1966,104 +1793,104 @@
   "SpecObservations.total_obs": {
    "different": 0,
    "equal": 0,
-   "not_evidenced": 86
+   "not_evidenced": 43
   },
   "StudioRoute.mode": {
    "different": 0,
    "equal": 0,
-   "not_evidenced": 86
+   "not_evidenced": 43
   },
   "StudioRoute.probability": {
    "different": 0,
    "equal": 0,
-   "not_evidenced": 86
+   "not_evidenced": 43
   },
   "TimeWindow.end_year": {
    "different": 0,
    "equal": 0,
-   "not_evidenced": 86
+   "not_evidenced": 43
   },
   "TimeWindow.start_year": {
    "different": 0,
    "equal": 0,
-   "not_evidenced": 86
+   "not_evidenced": 43
   },
   "Timing.by_step": {
-   "v1_present": 84
+   "v1_present": 41
   },
   "UnitAlternative.currency": {
    "different": 0,
    "equal": 0,
-   "not_evidenced": 86
+   "not_evidenced": 43
   },
   "UnitAlternative.label": {
    "different": 0,
    "equal": 0,
-   "not_evidenced": 86
+   "not_evidenced": 43
   },
   "UnitConversion.currencies": {
-   "v1_present": 41
+   "v1_present": 26
   },
   "UnitConversion.default_base_year": {
-   "v1_present": 41
+   "v1_present": 26
   },
   "UnitConversion.role_currencies": {
-   "v1_present": 40
+   "v1_present": 25
   },
   "Unresolved.ask": {
    "different": 0,
-   "equal": 37,
-   "not_evidenced": 49
+   "equal": 12,
+   "not_evidenced": 31
   },
   "Unsupported.cause": {
    "different": 0,
    "equal": 0,
-   "not_evidenced": 86
+   "not_evidenced": 43
   },
   "Unsupported.code": {
    "different": 0,
    "equal": 0,
-   "not_evidenced": 86
+   "not_evidenced": 43
   },
   "Unsupported.detail": {
    "different": 0,
    "equal": 0,
-   "not_evidenced": 86
+   "not_evidenced": 43
   },
   "Unsupported.pointer": {
    "different": 0,
    "equal": 0,
-   "not_evidenced": 86
+   "not_evidenced": 43
   },
   "Warning.code": {
    "different": 0,
-   "equal": 27,
-   "not_evidenced": 59
+   "equal": 18,
+   "not_evidenced": 25
   },
   "Warning.message": {
    "different": 0,
-   "equal": 27,
-   "not_evidenced": 59
+   "equal": 18,
+   "not_evidenced": 25
   },
   "Warning.params": {
    "different": 0,
    "equal": 9,
-   "not_evidenced": 77
+   "not_evidenced": 34
   },
   "Warning.severity": {
    "different": 0,
-   "equal": 27,
-   "not_evidenced": 59
+   "equal": 18,
+   "not_evidenced": 25
   },
   "Warning.spec_id": {
    "different": 0,
    "equal": 4,
-   "not_evidenced": 82
+   "not_evidenced": 39
   },
   "stream.anchor_ref": {
    "different": 0,
    "equal": 0,
-   "not_evidenced": 86
+   "not_evidenced": 43
   },
   "stream.code": {
    "v1_present": 0
@@ -2074,7 +1901,7 @@
   "stream.entity_ref": {
    "different": 0,
    "equal": 0,
-   "not_evidenced": 86
+   "not_evidenced": 43
   },
   "stream.headline": {
    "v1_present": 0
@@ -2082,7 +1909,7 @@
   "stream.key": {
    "different": 0,
    "equal": 0,
-   "not_evidenced": 86
+   "not_evidenced": 43
   },
   "stream.kind": {
    "v1_present": 0
@@ -2108,7 +1935,7 @@
   "stream.role": {
    "different": 0,
    "equal": 0,
-   "not_evidenced": 86
+   "not_evidenced": 43
   },
   "stream.route": {
    "v1_present": 0
@@ -2116,7 +1943,7 @@
   "stream.scope": {
    "different": 0,
    "equal": 0,
-   "not_evidenced": 86
+   "not_evidenced": 43
   },
   "stream.sentence_plan": {
    "v1_present": 0
@@ -2124,7 +1951,7 @@
   "stream.sources": {
    "different": 0,
    "equal": 0,
-   "not_evidenced": 86
+   "not_evidenced": 43
   },
   "stream.spec_id": {
    "v1_present": 0
@@ -2163,6 +1990,7 @@
    "detail": "1 errors; resolution/parts/0/candidates/candidates/specs: Input should be a valid list",
    "pointer": "/exchanges/0/response/json",
    "reason": "v1_invalid",
+   "recorded": false,
    "source": "contract/client/scenarios/answer-candidate-specs-not-a-list.json",
    "source_sha256": "eeb0019e98371ae95ecbcc2eb1737cf22a8247ae81c4242bb8934602a65d8fee",
    "status": "not_projected",
@@ -2210,6 +2038,7 @@
   },
   {
    "pointer": "/exchanges/0/response/json",
+   "recorded": false,
    "source": "contract/client/scenarios/answer-definition-spec-id-mismatch.json",
    "source_sha256": "b509a4339993530eb7e2d1332fd6a54507cb30b77a3a971609fc626c00bff1e7",
    "status": "valid",
@@ -2220,6 +2049,7 @@
    "detail": "1 errors; resolution/parts: List should have at least 1 item after validation, not 0",
    "pointer": "/exchanges/0/response/json",
    "reason": "v1_invalid",
+   "recorded": false,
    "source": "contract/client/scenarios/answer-empty-parts.json",
    "source_sha256": "718fb52fbb073b574e5892fec78a9217aaefa36e88b56586d055674730402a05",
    "status": "not_projected",
@@ -2227,6 +2057,7 @@
   },
   {
    "pointer": "/exchanges/0/response/json",
+   "recorded": false,
    "source": "contract/client/scenarios/answer-folded-parts-unnamed.json",
    "source_sha256": "4e5579494c4200284b10a16aa558fcd1f45f163914917aaa76d832e935da8883",
    "status": "valid",
@@ -2253,6 +2084,7 @@
    "detail": "4 errors; resolution/parts/0/no_data/no_data/flagged_match/definition/identity: Field required",
    "pointer": "/exchanges/0/response/json",
    "reason": "v1_invalid",
+   "recorded": false,
    "source": "contract/client/scenarios/answer-nested-specs-unchecked.json",
    "source_sha256": "50ec860e9ad627dfd7ca6e6fb013614d9afc1700b47e18e25741124f38ab1541",
    "status": "not_projected",
@@ -2262,6 +2094,7 @@
    "detail": "2 errors; resolution/parts/0/definite/spec/resolved/equivalent_readings/0/definition/identity: Field required",
    "pointer": "/exchanges/1/response/json",
    "reason": "v1_invalid",
+   "recorded": false,
    "source": "contract/client/scenarios/answer-nested-specs-unchecked.json",
    "source_sha256": "50ec860e9ad627dfd7ca6e6fb013614d9afc1700b47e18e25741124f38ab1541",
    "status": "not_projected",
@@ -2271,6 +2104,7 @@
    "detail": "1 errors; resolution/parts/0/definite/operations: Input should be a valid list",
    "pointer": "/exchanges/0/response/json",
    "reason": "v1_invalid",
+   "recorded": false,
    "source": "contract/client/scenarios/answer-operations-not-a-list.json",
    "source_sha256": "17cf901d7192180aee5cf23cfcf66b77944c4bf2bd949671666bccab42614111",
    "status": "not_projected",
@@ -2280,6 +2114,7 @@
    "detail": "1 errors; resolution/parts/1: Input tag '7' found using 'status' does not match any of the expected tags: 'definite', 'candidates', 'no_data', 'unsupported'",
    "pointer": "/exchanges/0/response/json",
    "reason": "v1_invalid",
+   "recorded": false,
    "source": "contract/client/scenarios/answer-part-status-not-a-string.json",
    "source_sha256": "241728ff8f0cc7870a8f72934fc7c88a5e5a2ea36d3ee2688d25a70c4157ca82",
    "status": "not_projected",
@@ -2297,6 +2132,7 @@
    "detail": "1 errors; resolution/parts/0/definite/spec/definition/identity: Field required",
    "pointer": "/exchanges/0/response/json",
    "reason": "v1_invalid",
+   "recorded": false,
    "source": "contract/client/scenarios/answer-spec-without-identity.json",
    "source_sha256": "ffaafa375d76b191d117fd82d3eda09b117d05c20bc5d51bb8d204bbab800e5d",
    "status": "not_projected",
@@ -2306,6 +2142,7 @@
    "detail": "1 errors; resolution/parts/0/definite/spec/resolved: Field required",
    "pointer": "/exchanges/0/response/json",
    "reason": "v1_invalid",
+   "recorded": false,
    "source": "contract/client/scenarios/answer-spec-without-resolved.json",
    "source_sha256": "a7901021c8db760b6cd268e367fa08fe73c4bd5a075fc06a714254b153269e0b",
    "status": "not_projected",
@@ -2313,6 +2150,7 @@
   },
   {
    "pointer": "/exchanges/0/response/json",
+   "recorded": false,
    "source": "contract/client/scenarios/answer-timed-out-keeps-reasons.json",
    "source_sha256": "622c28c6d45d23d95845ec9d2884ac07bcf239c4d26c68ae6a7eb1f7b9977457",
    "status": "valid",
@@ -2321,6 +2159,7 @@
   },
   {
    "pointer": "/exchanges/0/response/json",
+   "recorded": false,
    "source": "contract/client/scenarios/answer-timed-out.json",
    "source_sha256": "3bf6dee17ce6f53d620884549e99b6396b64283d0b753510ea0811bd5ac379f8",
    "status": "valid",
@@ -2331,6 +2170,7 @@
    "detail": "1 errors; resolution/parts/0/no_data/no_data/category: Input should be 'unresolved' or 'absent'",
    "pointer": "/exchanges/0/response/json",
    "reason": "v1_invalid",
+   "recorded": false,
    "source": "contract/client/scenarios/answer-unknown-enum-value.json",
    "source_sha256": "d5e2305c5f9af51c24155ab4122726616a949517f48cf75ed963bd9f2419a572",
    "status": "not_projected",
@@ -2340,6 +2180,7 @@
    "detail": "1 errors; resolution/parts/1: Input tag 'deferred' found using 'status' does not match any of the expected tags: 'definite', 'candidates', 'no_data', 'unsupported'",
    "pointer": "/exchanges/0/response/json",
    "reason": "v1_invalid",
+   "recorded": false,
    "source": "contract/client/scenarios/answer-unknown-part-status.json",
    "source_sha256": "245fbc875b367a968ca8d68858bb7fddacd5757a2146aeeaee8faf9b2d3b83fc",
    "status": "not_projected",
@@ -2349,6 +2190,7 @@
    "detail": "1 errors; resolution/parts/1/unsupported/unsupported/definition: Field required",
    "pointer": "/exchanges/0/response/json",
    "reason": "v1_invalid",
+   "recorded": false,
    "source": "contract/client/scenarios/answer-unsupported-part.json",
    "source_sha256": "60c9c7a99c37de237f6304680f74bb4fe65f3b84824e31f3dab81dc5a595857f",
    "status": "not_projected",
@@ -2380,6 +2222,7 @@
   },
   {
    "pointer": "/exchanges/0/response/json",
+   "recorded": false,
    "source": "contract/client/scenarios/choose-candidate-assumed-reading.json",
    "source_sha256": "894218fe8ca8d1b9c2baf648bdba0db3ad7a22a539a51d7e1acaae7596d072b9",
    "status": "valid",
@@ -2388,6 +2231,7 @@
   },
   {
    "pointer": "/exchanges/1/response/json",
+   "recorded": false,
    "source": "contract/client/scenarios/choose-candidate-assumed-reading.json",
    "source_sha256": "894218fe8ca8d1b9c2baf648bdba0db3ad7a22a539a51d7e1acaae7596d072b9",
    "status": "valid",
@@ -2396,6 +2240,7 @@
   },
   {
    "pointer": "/exchanges/0/response/json",
+   "recorded": false,
    "source": "contract/client/scenarios/choose-candidate-by-label.json",
    "source_sha256": "c64abb9627b235146d3fd6d8b1efc43ee5e22d30221a4957b00e6cdd3e356c8b",
    "status": "valid",
@@ -2404,6 +2249,7 @@
   },
   {
    "pointer": "/exchanges/1/response/json",
+   "recorded": false,
    "source": "contract/client/scenarios/choose-candidate-by-label.json",
    "source_sha256": "c64abb9627b235146d3fd6d8b1efc43ee5e22d30221a4957b00e6cdd3e356c8b",
    "status": "valid",
@@ -2446,6 +2292,7 @@
    "detail": "10 errors; resolution/parts/0/candidates/reading_assumptions/spec_10bf62f9687154286b463d206f03a086/0: Input should be a valid dictionary or instance of Assumption",
    "pointer": "/exchanges/0/response/json",
    "reason": "v1_invalid",
+   "recorded": false,
    "source": "contract/client/scenarios/choose-echo-drops-malformed-items.json",
    "source_sha256": "c60836fb018eb9aceb964668d87d13157766d9f7f57f65c6d1316222a0704176",
    "status": "not_projected",
@@ -2453,6 +2300,7 @@
   },
   {
    "pointer": "/exchanges/1/response/json",
+   "recorded": false,
    "source": "contract/client/scenarios/choose-echo-drops-malformed-items.json",
    "source_sha256": "c60836fb018eb9aceb964668d87d13157766d9f7f57f65c6d1316222a0704176",
    "status": "valid",
@@ -2461,6 +2309,7 @@
   },
   {
    "pointer": "/exchanges/0/response/json",
+   "recorded": false,
    "source": "contract/client/scenarios/choose-echoes-separate-and-operations.json",
    "source_sha256": "2d20666bfe76fc45e023dae0e5be06b7f037164ad2145d7e250767e4a7ad70ab",
    "status": "valid",
@@ -2469,6 +2318,7 @@
   },
   {
    "pointer": "/exchanges/1/response/json",
+   "recorded": false,
    "source": "contract/client/scenarios/choose-echoes-separate-and-operations.json",
    "source_sha256": "2d20666bfe76fc45e023dae0e5be06b7f037164ad2145d7e250767e4a7ad70ab",
    "status": "valid",
@@ -2493,6 +2343,7 @@
   },
   {
    "pointer": "/exchanges/0/response/json",
+   "recorded": false,
    "source": "contract/client/scenarios/choose-option-two-part-query.json",
    "source_sha256": "14623a058c80dc6872e9ea3b0eee33d020e73d80f9ece467aa97c55f7092a998",
    "status": "valid",
@@ -2503,6 +2354,7 @@
    "detail": "1 errors; resolution/parts/0/no_data/no_data/options/0/data_query: Field required",
    "pointer": "/exchanges/0/response/json",
    "reason": "v1_invalid",
+   "recorded": false,
    "source": "contract/client/scenarios/choose-option-without-data-query.json",
    "source_sha256": "c0a35d1e061dd9d5cff03c52b507adef3a7d2a853bb65ae966b1ffa9d1508767",
    "status": "not_projected",
@@ -2526,6 +2378,7 @@
   },
   {
    "pointer": "/exchanges/0/response/json",
+   "recorded": false,
    "source": "contract/client/scenarios/choose-place-after-sibling-choice.json",
    "source_sha256": "27652253bc05c00de6b1ab5849c140a1762a1d7cbcf131b4045389c1f25208cb",
    "status": "valid",
@@ -2534,6 +2387,7 @@
   },
   {
    "pointer": "/exchanges/1/response/json",
+   "recorded": false,
    "source": "contract/client/scenarios/choose-place-after-sibling-choice.json",
    "source_sha256": "27652253bc05c00de6b1ab5849c140a1762a1d7cbcf131b4045389c1f25208cb",
    "status": "valid",
@@ -2576,6 +2430,7 @@
    "detail": "3 errors; resolution/parts/0/unsupported/unsupported/definition: Field required",
    "pointer": "/exchanges/0/response/json",
    "reason": "v1_invalid",
+   "recorded": false,
    "source": "contract/client/scenarios/choose-posts-unsupported-placeholder.json",
    "source_sha256": "15be3d9ce2ba78afc644e3ed6d20435c8b1d73782745effa88a1e40e752464a3",
    "status": "not_projected",
@@ -2585,6 +2440,7 @@
    "detail": "3 errors; resolution/parts/0/unsupported/unsupported/definition: Field required",
    "pointer": "/exchanges/1/response/json",
    "reason": "v1_invalid",
+   "recorded": false,
    "source": "contract/client/scenarios/choose-posts-unsupported-placeholder.json",
    "source_sha256": "15be3d9ce2ba78afc644e3ed6d20435c8b1d73782745effa88a1e40e752464a3",
    "status": "not_projected",
@@ -2592,6 +2448,7 @@
   },
   {
    "pointer": "/exchanges/0/response/json",
+   "recorded": false,
    "source": "contract/client/scenarios/choose-refused-answered-part.json",
    "source_sha256": "8bae22b822b836c5d8f63788715e34f026334dc6ab0d086cb93204133850fc93",
    "status": "valid",
@@ -2600,6 +2457,7 @@
   },
   {
    "pointer": "/exchanges/0/response/json",
+   "recorded": false,
    "source": "contract/client/scenarios/choose-refused-label-in-two-groups.json",
    "source_sha256": "4c655d3b514f5df86ca5aa0d8fe4f87a9bcdee667eb5f0d49efcb2fc81200db1",
    "status": "valid",
@@ -2608,6 +2466,7 @@
   },
   {
    "pointer": "/exchanges/0/response/json",
+   "recorded": false,
    "source": "contract/client/scenarios/choose-refused-mention-names-two-parts.json",
    "source_sha256": "0d92a7b3d30175ab2157f3cb7d29b5766c63839613e74a289ccb2ed8711df41c",
    "status": "valid",
@@ -2616,6 +2475,7 @@
   },
   {
    "pointer": "/exchanges/0/response/json",
+   "recorded": false,
    "source": "contract/client/scenarios/choose-refused-no-choice.json",
    "source_sha256": "0564ef332a3d28351199cd741f4baed67c17250f34ac5bbd5fa384b4d77f27b6",
    "status": "valid",
@@ -2624,6 +2484,7 @@
   },
   {
    "pointer": "/exchanges/0/response/json",
+   "recorded": false,
    "source": "contract/client/scenarios/choose-refused-no-options.json",
    "source_sha256": "e0a69f51b79ca2cb23b172dcb0c0bf3a2dda5fed6018a0fb477a236d15d11f0d",
    "status": "valid",
@@ -2632,6 +2493,7 @@
   },
   {
    "pointer": "/exchanges/0/response/json",
+   "recorded": false,
    "source": "contract/client/scenarios/choose-refused-option-out-of-range.json",
    "source_sha256": "59299c863b838dd070289c038eb278e63a1c4b030c449344b52476765941767e",
    "status": "valid",
@@ -2640,6 +2502,7 @@
   },
   {
    "pointer": "/exchanges/0/response/json",
+   "recorded": false,
    "source": "contract/client/scenarios/choose-refused-part-without-variable-text.json",
    "source_sha256": "f625d2d7818064f0a5c520436a32e2ac0b25c8c5355f597ea909c208a604f452",
    "status": "valid",
@@ -2648,6 +2511,7 @@
   },
   {
    "pointer": "/exchanges/0/response/json",
+   "recorded": false,
    "source": "contract/client/scenarios/choose-refused-shared-candidate-label.json",
    "source_sha256": "0ddc799ee79953fe780532d616d0195ec2860b0c46b25aa6fd99855ee6bd381d",
    "status": "valid",
@@ -2656,6 +2520,7 @@
   },
   {
    "pointer": "/exchanges/0/response/json",
+   "recorded": false,
    "source": "contract/client/scenarios/choose-refused-shared-label.json",
    "source_sha256": "afdbb90b81e2803bac2e8f4f05a4f2b46bdf6b2bcaad315babc61a71a18cb84f",
    "status": "valid",
@@ -2664,6 +2529,7 @@
   },
   {
    "pointer": "/exchanges/0/response/json",
+   "recorded": false,
    "source": "contract/client/scenarios/choose-refused-two-choices.json",
    "source_sha256": "96bae6b95ec60a0e78fcd1af1d022cb5105c42d1f93d830fe2ea86fa675c30f2",
    "status": "valid",
@@ -2672,6 +2538,7 @@
   },
   {
    "pointer": "/exchanges/0/response/json",
+   "recorded": false,
    "source": "contract/client/scenarios/choose-refused-unknown-candidate-label.json",
    "source_sha256": "2cd897f05ceb3aa115c50e7203368dbefe4fe1864e2d1f3369ba7600407f8f0b",
    "status": "valid",
@@ -2680,6 +2547,7 @@
   },
   {
    "pointer": "/exchanges/0/response/json",
+   "recorded": false,
    "source": "contract/client/scenarios/choose-refused-unknown-label.json",
    "source_sha256": "637ebc9a2927a9b38962bf12f60224ccfa133219b7ee7b120514ff382f76ab56",
    "status": "valid",
@@ -2688,6 +2556,7 @@
   },
   {
    "pointer": "/exchanges/0/response/json",
+   "recorded": false,
    "source": "contract/client/scenarios/choose-refused-unknown-part.json",
    "source_sha256": "eef72290b819fb3d3aec980cad68f5c78680a952e62c0e18f6c1284ca1f6a8da",
    "status": "valid",
@@ -2698,6 +2567,7 @@
    "detail": "1 errors; resolution/parts/0: Input tag 'deferred' found using 'status' does not match any of the expected tags: 'definite', 'candidates', 'no_data', 'unsupported'",
    "pointer": "/exchanges/0/response/json",
    "reason": "v1_invalid",
+   "recorded": false,
    "source": "contract/client/scenarios/choose-refused-unknown-status.json",
    "source_sha256": "c2552193296d6b6a7ce4a699c997e028a6154223b4f20a78a4f78899f4f9637f",
    "status": "not_projected",
@@ -2705,6 +2575,7 @@
   },
   {
    "pointer": "/exchanges/0/response/json",
+   "recorded": false,
    "source": "contract/client/scenarios/fetch-frame-several-readings.json",
    "source_sha256": "0e89a313f7fb78de754860a19be10d16305bd0c669e537d6b2a554fa0a3c2844",
    "status": "valid",
@@ -2713,6 +2584,7 @@
   },
   {
    "pointer": "/exchanges/0/response/json",
+   "recorded": false,
    "source": "contract/client/scenarios/fetch-null-member.json",
    "source_sha256": "f5dd1414ca4e31856777e7ce7114e6dcf4884a23abe527e3f9c06871a1d8cdef",
    "status": "valid",
@@ -2721,6 +2593,7 @@
   },
   {
    "pointer": "/exchanges/0/response/json",
+   "recorded": false,
    "source": "contract/client/scenarios/fetch-partial-nothing-answered.json",
    "source_sha256": "9ab32cddaf71cfda69baaaa7e4b6125e7905477d70b1c987107852dcf4c917f2",
    "status": "valid",
@@ -2729,6 +2602,7 @@
   },
   {
    "pointer": "/exchanges/0/response/json",
+   "recorded": false,
    "source": "contract/client/scenarios/fetch-renamed-strict-field.json",
    "source_sha256": "2ed97668ed0597393b3e6e7932517c35b7b04398ef9ae1e332f578af08ec6775",
    "status": "valid",
@@ -2737,6 +2611,7 @@
   },
   {
    "pointer": "/exchanges/0/response/json",
+   "recorded": false,
    "source": "contract/client/scenarios/fetch-retry-after-504.json",
    "source_sha256": "2da97ed904ec35dcd08c62af38b6c2879cfc7405cfd5ef3d97fb2a8b7c36b6d7",
    "status": "valid",
@@ -2801,6 +2676,7 @@
   },
   {
    "pointer": "/exchanges/1/response/json",
+   "recorded": false,
    "source": "contract/client/scenarios/fetch-spec-resubmit-other-spec.json",
    "source_sha256": "2080818add7683d79e1bdae18e9480ac83b389a6a1eae83637c26d80f7e2bffa",
    "status": "valid",
@@ -2809,6 +2685,7 @@
   },
   {
    "pointer": "/exchanges/0/response/json",
+   "recorded": false,
    "source": "contract/client/scenarios/fetch-strict-info-notice.json",
    "source_sha256": "053cfae2c92d7f7e84d59d726a3be77181d2660acd2fc2dc492b9a5ec2d9faa4",
    "status": "valid",
@@ -2817,6 +2694,7 @@
   },
   {
    "pointer": "/exchanges/0/response/json",
+   "recorded": false,
    "source": "contract/client/scenarios/follow-source-beside-sibling-choice.json",
    "source_sha256": "d2f9fe2e261eebb4cd3513bb042cd67942805ac755569fa8e16bf5bcdb0c9dd7",
    "status": "valid",
@@ -2825,6 +2703,7 @@
   },
   {
    "pointer": "/exchanges/1/response/json",
+   "recorded": false,
    "source": "contract/client/scenarios/follow-source-beside-sibling-choice.json",
    "source_sha256": "d2f9fe2e261eebb4cd3513bb042cd67942805ac755569fa8e16bf5bcdb0c9dd7",
    "status": "valid",
@@ -2889,6 +2768,7 @@
   },
   {
    "pointer": "/exchanges/1/response/json",
+   "recorded": false,
    "source": "contract/client/scenarios/search-proxy-rate-limited.json",
    "source_sha256": "ba446f0b5ad832c4bcd349c216df174fb1e70dc192327e6637fdf284005a9a34",
    "status": "valid",
@@ -2897,6 +2777,7 @@
   },
   {
    "pointer": "/exchanges/1/response/json",
+   "recorded": false,
    "source": "contract/client/scenarios/search-retry-after-503.json",
    "source_sha256": "958946032e3061b52c9993a9bff2a6712cc7943c28df74f25ad50c4400e17aa4",
    "status": "valid",
@@ -2905,6 +2786,7 @@
   },
   {
    "pointer": "/exchanges/0/response/json",
+   "recorded": false,
    "source": "contract/client/scenarios/search-server-warning.json",
    "source_sha256": "ce854974f2f6aca512a40e04a962660a74e0a4d8a38feea875bbf6b49138a1ca",
    "status": "valid",
@@ -2913,6 +2795,7 @@
   },
   {
    "pointer": "/exchanges/1/response/json",
+   "recorded": false,
    "source": "contract/client/scenarios/search-server-warning.json",
    "source_sha256": "ce854974f2f6aca512a40e04a962660a74e0a4d8a38feea875bbf6b49138a1ca",
    "status": "valid",
@@ -2921,6 +2804,7 @@
   },
   {
    "pointer": "/exchanges/2/response/json",
+   "recorded": false,
    "source": "contract/client/scenarios/search-server-warning.json",
    "source_sha256": "ce854974f2f6aca512a40e04a962660a74e0a4d8a38feea875bbf6b49138a1ca",
    "status": "valid",
@@ -2961,6 +2845,7 @@
   },
   {
    "pointer": "/exchanges/0/response/json",
+   "recorded": false,
    "source": "contract/client/scenarios/search-sunset-warning.json",
    "source_sha256": "67d712941a66a6f4871a6362e315b6c18b64f4e825323bdb7715be48edc1030b",
    "status": "valid",
@@ -2969,6 +2854,7 @@
   },
   {
    "pointer": "/exchanges/1/response/json",
+   "recorded": false,
    "source": "contract/client/scenarios/search-sunset-warning.json",
    "source_sha256": "67d712941a66a6f4871a6362e315b6c18b64f4e825323bdb7715be48edc1030b",
    "status": "valid",
@@ -2994,39 +2880,36 @@
  ],
  "surfaces": {
   "ai_digest": {
-   "different": 6,
+   "different": 2,
    "different_pairs": [
-    "answer-folded-parts-unnamed.exchanges_0_response_json.json",
-    "answer-several-readings-folded.exchanges_0_response_json.json",
-    "fetch-frame-several-readings.exchanges_0_response_json.json"
+    "answer-several-readings-folded.exchanges_0_response_json.json"
    ],
-   "equal": 78,
-   "not_evidenced": 40
+   "equal": 48,
+   "not_evidenced": 13
   },
   "also_available": {
    "different": 0,
-   "equal": 17,
-   "not_evidenced": 107
+   "equal": 9,
+   "not_evidenced": 54
   },
   "measure_menu": {
    "different": 0,
-   "equal": 16,
-   "not_evidenced": 108
+   "equal": 14,
+   "not_evidenced": 49
   },
   "no_data_callout": {
    "different": 0,
-   "equal": 43,
-   "not_evidenced": 81
+   "equal": 14,
+   "not_evidenced": 49
   },
   "why_panel": {
-   "different": 6,
+   "different": 2,
    "different_pairs": [
-    "answer-folded-parts-unnamed.exchanges_0_response_json.json",
-    "answer-several-readings-folded.exchanges_0_response_json.json",
-    "fetch-frame-several-readings.exchanges_0_response_json.json"
+    "answer-several-readings-folded.exchanges_0_response_json.json"
    ],
-   "equal": 61,
-   "not_evidenced": 57
+   "equal": 38,
+   "not_evidenced": 23
   }
- }
+ },
+ "unrecorded": 43
 }
