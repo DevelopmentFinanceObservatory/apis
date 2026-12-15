@@ -55,7 +55,7 @@ Route 5 (definition, restore and edit) and derivation. Route 6 serves the contra
 
 ### Verification
 
-On the stack tip, `feat/step-4-id-map`: ruff, `ty check`, 72 import contracts, migration numbering, the v2 OpenAPI sync and the contract preview check (16 tasks, 0 failed) passed. The 46 test files the stack touches ran against PostgreSQL 18: 1,787 passed, and the three cases of one promotion test that failed were fixed in apis#844 and pass on rerun. The SDK passed 4,132 Python and 1,125 TypeScript targeted tests, `ai` 1,257 data-mcp tests, and the website its targeted tests and type check.
+CI ran the whole suite on every `apis` pull request, #829 to #844, and all pass. On the stack tip, ruff, `ty check`, 72 import contracts, migration numbering, the v2 OpenAPI sync and the contract preview check (16 tasks, 0 failed) passed. `ai`, the website and `infra` pass CI. The SDK passes CI except its contract pin, which names the client-refs commit and turns green once apis#829 reaches `v2` and the pin moves to its merge commit.
 
 ### Open for the owner
 
