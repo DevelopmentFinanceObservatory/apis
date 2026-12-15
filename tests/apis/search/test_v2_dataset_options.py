@@ -34,6 +34,7 @@ from dfo_apis.v2.answer.identity_entry import base_definition
 from dfo_apis.v2.answer.route import AnswerCallers, AnswerServices
 from dfo_apis.v2.edits import edited_definition
 from dfo_apis.v2.limits.ledger import CountExhausted, Window
+from dfo_apis.v2.limits.minute import MinuteBuckets
 from dfo_apis.v2.mount import RouteGroup, build_v2_app
 from dfo_apis.v2.options import currency_items
 from dfo_apis.v2.search import bound_search_deps
@@ -180,7 +181,12 @@ class Rig:
         )
 
     def v2(self, groups: tuple[RouteGroup, ...] = (RouteGroup.SEARCH,)) -> TestClient:
-        services = AnswerServices(callers=AnswerCallers.from_env(), ledger=lambda: self.ledger)
+        services = AnswerServices(
+            callers=AnswerCallers.from_env(),
+            ledger=lambda: self.ledger,
+            # A frozen clock: no bucket refills while the reads run.
+            buckets=MinuteBuckets(clock=lambda: 1_000.0),
+        )
         app = build_v2_app(
             groups,
             datasets=self.datasets.runtime(),

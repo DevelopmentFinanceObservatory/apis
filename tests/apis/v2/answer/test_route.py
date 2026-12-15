@@ -41,6 +41,7 @@ from dfo_apis.v2.limits.ledger import (
     SpendExhausted,
     Window,
 )
+from dfo_apis.v2.limits.minute import MinuteBuckets
 from dfo_apis.v2.mount import RouteGroup, build_v2_app
 from dfo_apis.v2.problems import ProblemError
 from dfo_data_tools.indexes.skills_index.types import SkillsIndex
@@ -107,6 +108,8 @@ class SpendingLLM:
 def _services(definitions: Definitions, ledger: Ledger, **kwargs: Any) -> AnswerServices:
     """Route 4's services over the doubles."""
     principals = Principals(header=PRINCIPAL_HEADER, secrets=((PUBLISH, Grant.publish),))
+    # A frozen clock: no bucket refills mid-test, so a refusal comes at the contract's limit.
+    kwargs.setdefault("buckets", MinuteBuckets(clock=lambda: 1_000.0))
     return AnswerServices(
         callers=AnswerCallers(principals=principals, caller=CallerSettings()),
         ledger=lambda: ledger,  # type: ignore[arg-type,return-value]
