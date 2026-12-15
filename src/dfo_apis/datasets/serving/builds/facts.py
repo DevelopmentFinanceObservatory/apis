@@ -40,7 +40,7 @@ import math
 from collections.abc import Callable, Iterable, Iterator, Mapping, Sequence
 from dataclasses import dataclass, replace
 from decimal import ROUND_HALF_EVEN, Decimal, localcontext
-from typing import cast
+from typing import Any, cast
 
 import pyarrow as pa
 import pyarrow.compute as pc
@@ -435,8 +435,8 @@ def series_entries(
 
 
 def folded_series(
-    rows: Sequence[Mapping[str, object]], *, continuing: Sequence[ContinuedSeries]
-) -> list[Mapping[str, object]]:
+    rows: Sequence[dict[str, Any]], *, continuing: Sequence[ContinuedSeries]
+) -> list[dict[str, Any]]:
     """The `series-statistics/1` `rows` with each row `continuing` admits folded into the row
     it continues (`continued_series.continuation_leads`, matched as `FiguresFold` matches,
     by `statistics.series_identity`), in order of the rows they fold into. A folded row's first
@@ -457,7 +457,7 @@ def folded_series(
         methods=[facet.get("measurementMethod") for facet in facets],
         provenances=[facet.get("provenance") for facet in facets],
     )
-    folded: dict[int, dict[str, object]] = {}
+    folded: dict[int, dict[str, Any]] = {}
     for position, (row, lead) in enumerate(zip(rows, leads, strict=True)):
         if lead is None:
             folded.setdefault(position, dict(row))
@@ -467,7 +467,7 @@ def folded_series(
     return [folded[position] for position in sorted(folded)]
 
 
-def _fold(into: Mapping[str, object], row: Mapping[str, object]) -> dict[str, object]:
+def _fold(into: dict[str, Any], row: dict[str, Any]) -> dict[str, Any]:
     """`into` with the points of `row`, a continuation of its observation group, folded in."""
 
     def start(period: object) -> str:
