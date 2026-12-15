@@ -2186,7 +2186,7 @@ components:
         checked_at:
           type: string
           format: date-time
-          description: When a build last confirmed the latest version. A build of a stale dataset that returns the cv_ it already has sets it and clears the stale mark. The 24-hour and 7-day staleness windows run from it. A rebuild= request leaves it as it is.
+          description: The read time of the latest version's head observation, when the build that established it began reading its sources. A build of a stale dataset that returns the cv_ it already has advances it to that build's read time and clears the stale mark. The 24-hour and 7-day staleness windows run from it. A rebuild= request leaves it as it is.
         expires_at:
           type: string
           format: date-time
