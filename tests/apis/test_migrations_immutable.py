@@ -166,7 +166,7 @@ _DATASET_STORE = {
     ),
     "1001_reference_gate_registry.sql": "83d1abbf28335b2f286bd0c2593adf9eac60c8fd66f0e32b3c1ef938cc6fae79",
     "1000_memo.sql": "f8b08ee886a4a49a277c28d59816b4cb03e58d257da9cda72d11f1be42db33c8",
-    "1002_v2_versions.sql": "bf4f29ccd083c87d728eabe1ee7fd42e4ef529b79c7f81c09c5385cb298c6ff9",
+    "1002_v2_versions.sql": "2c366387d02c2d3dc38fdc689124949210e1faccbc50d00a9d1e318f1963c0e6",
 }
 
 _PRESENTATION_STORE = {

@@ -3,7 +3,8 @@
 Every function runs inside a caller's `Transaction`, so one publication transaction can
 insert a version, record its sources and move `latest_version` together. The functions contain
 no rule beyond what the SQL states: a version row is written once, `latest_version` moves only
-to a version that read its sources later, a holder has one live hold on a version, and a
+to a version built under a release read no earlier and, under one release, read its sources
+later, a holder has one live hold on a version, and a
 withdrawal is kept for good. Timestamps the functions write come from the database clock.
 """
 
@@ -17,7 +18,7 @@ from typing import Any, Literal, NamedTuple, cast
 from dfo_apis.stores.database.store import Transaction
 
 type FileFormat = Literal["parquet", "csv", "xlsx", "bundle"]
-type HolderKind = Literal["component", "page", "share", "version"]
+type HolderKind = Literal["component", "page", "share", "version", "pin"]
 type KnownBy = Literal["release", "refresh_date", "age"]
 type MappingKind = Literal["spec_v1", "ops", "pinned_cv"]
 type MappingSupport = Literal["single", "bytes_equal", "rows_equal"]
@@ -48,19 +49,23 @@ class Dataset:
 
 @dataclass(frozen=True)
 class Version:
-    """A v2 version row. `read_at` is when the build began reading its sources, and orders two
-    builds' reads for `latest_version`."""
+    """A v2 version row. `release_read_at` is when the graph release the build read under was
+    read (its manifest's `read_timestamp`), and `read_at` when the build began reading its
+    sources. The two, in that order, order two builds' reads for `latest_version`. `manifest`
+    is the v1 manifest facts the build described, `None` on a version published without one."""
 
     version_id: str
     dataset_id: str
     built_at: datetime
     read_at: datetime
     release: str
+    release_read_at: datetime
     facts: Mapping[str, object]
     files: Mapping[FileFormat, RecordedFile]
     window_end: Mapping[str, object] | None = None
     resolved_periods: Mapping[str, object] | None = None
     inputs: Mapping[str, str] = field(default_factory=dict)
+    manifest: Mapping[str, object] | None = None
     expires_at: datetime | None = None
     kept_at: datetime | None = None
     released_at: datetime | None = None
@@ -117,8 +122,9 @@ _DATASET_COLUMNS = (
     "dataset_id, identity_version, latest_version, checked_at, last_used_at, stale_at, created_at"
 )
 _VERSION_COLUMNS = (
-    "id, dataset_id, built_at, read_at, release, facts, files, window_end, resolved_periods, "
-    "inputs, expires_at, kept_at, released_at, cited_at, delete_marked_at"
+    "id, dataset_id, built_at, read_at, release, release_read_at, facts, files, window_end, "
+    "resolved_periods, inputs, manifest, expires_at, kept_at, released_at, cited_at, "
+    "delete_marked_at"
 )
 _HOLD_COLUMNS = "id, version_id, holder_kind, holder_id, created_at, released_at"
 
@@ -143,9 +149,10 @@ def get_dataset(tx: Transaction, dataset_id: str) -> Dataset | None:
 
 
 def advance_latest_version(tx: Transaction, *, dataset_id: str, version_id: str) -> bool:
-    """Make `version_id` the dataset's latest version when it read its sources later than the
-    current latest did, or when the dataset has none. Return whether it is the latest version
-    afterwards.
+    """Make `version_id` the dataset's latest version when the dataset has none, or when its read
+    is later than the current latest's: built under a release read later, or under a release
+    read at the same instant and reading its sources later. Return whether it is the latest
+    version afterwards.
 
     A first statement locks the dataset row. Under READ COMMITTED the update then
     reads with a snapshot taken after the lock, so it sees the version row of a concurrent
@@ -156,7 +163,8 @@ def advance_latest_version(tx: Transaction, *, dataset_id: str, version_id: str)
         "FROM datasets.v2_version v "
         "WHERE d.dataset_id = %s AND v.id = %s AND v.dataset_id = d.dataset_id "
         "AND (d.latest_version IS NULL OR d.latest_version = v.id "
-        "OR v.read_at > (SELECT l.read_at FROM datasets.v2_version l "
+        "OR (v.release_read_at, v.read_at) > (SELECT l.release_read_at, l.read_at "
+        "FROM datasets.v2_version l "
         "WHERE l.id = d.latest_version)) "
         "RETURNING d.dataset_id",
         (dataset_id, version_id),
@@ -191,7 +199,7 @@ def insert_version(tx: Transaction, version: Version) -> bool:
     existing row stays as it was."""
     row = tx.fetch_one(
         f"INSERT INTO datasets.v2_version ({_VERSION_COLUMNS}) "
-        "VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s) "
+        "VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s) "
         "ON CONFLICT (id) DO NOTHING RETURNING id",
         (
             version.version_id,
@@ -199,6 +207,7 @@ def insert_version(tx: Transaction, version: Version) -> bool:
             version.built_at,
             version.read_at,
             version.release,
+            version.release_read_at,
             dict(version.facts),
             {
                 format_: {"object": f.object_name, "bytes": f.bytes, "sha256": f.sha256}
@@ -207,6 +216,7 @@ def insert_version(tx: Transaction, version: Version) -> bool:
             None if version.window_end is None else dict(version.window_end),
             None if version.resolved_periods is None else dict(version.resolved_periods),
             dict(version.inputs),
+            None if version.manifest is None else dict(version.manifest),
             version.expires_at,
             version.kept_at,
             version.released_at,
@@ -252,6 +262,7 @@ def _version(row: Mapping[str, object]) -> Version:
         built_at=cast(datetime, row["built_at"]),
         read_at=cast(datetime, row["read_at"]),
         release=cast(str, row["release"]),
+        release_read_at=cast(datetime, row["release_read_at"]),
         facts=cast("Mapping[str, object]", row["facts"]),
         files={
             format_: RecordedFile(
@@ -264,6 +275,7 @@ def _version(row: Mapping[str, object]) -> Version:
         window_end=cast("Mapping[str, object] | None", row["window_end"]),
         resolved_periods=cast("Mapping[str, object] | None", row["resolved_periods"]),
         inputs=cast("Mapping[str, str]", row["inputs"]),
+        manifest=cast("Mapping[str, object] | None", row["manifest"]),
         expires_at=cast("datetime | None", row["expires_at"]),
         kept_at=cast("datetime | None", row["kept_at"]),
         released_at=cast("datetime | None", row["released_at"]),
