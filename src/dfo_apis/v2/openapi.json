@@ -182,7 +182,7 @@
   }
  },
  "x-assumption-codes": {
-  "description": "Assumption codes of a part or candidate. Every assumption has the edit that clears it (I-25). A code listed with a value shape has its value in that shape, and Assumption requires it.",
+  "description": "Assumption codes of a part or candidate. An assumption has the edit that clears it when an edit can (I-25). A code listed with a value shape has its value in that shape, and Assumption requires it.",
   "expanded_to_children": {
    "value": "a non-empty list of {id, label}, the children added to the group the words named"
   }
@@ -1274,7 +1274,7 @@
       "name": "role",
       "in": "query",
       "required": true,
-      "description": "provider, recipient and place list the part's entity options, with coverage and no parent. source, unit and method list the facet options on provenance, unit and measurement method. Any other value is the property id of one of the dataset's constraint slots, and its options carry rows, rows_exact and parent. A value the dataset does not take answers 400 request_invalid, and the detail lists the values it does. A dataset whose definition cannot be described (a derived or party_totals definition) answers 404 not_found.",
+      "description": "provider, recipient and place list the part's entity options, with coverage, no parent, and the edit that picks each. source, unit and method list the facet options on provenance, unit and measurement method. Any other value is the property id of one of the dataset's constraint slots, and its options carry rows, rows_exact and parent. A value the dataset does not take answers 400 request_invalid, and the detail lists the values it does. A dataset whose definition cannot be described (a derived, party_totals or identity version 2 definition) answers 404 not_found.",
       "schema": {
        "type": "string"
       }
