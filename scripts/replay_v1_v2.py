@@ -16,11 +16,10 @@ observations read them. `--judge <pairs.json>` judges the pairs an earlier run w
 without replaying, after an edit to the approved list.
 
 A pair is compared through the consumer-equality register (`scripts/consumer_equality.py`):
-every register row a consumer compares (not blocked, with a v2 path) under its comparator,
-and the five surfaces of `offered_sets`. Rows under `parts[]` and the surfaces are judged part
-by part. Each difference is checked against `scripts/v1_v2_approved_differences.csv`, whose
-header documents its columns: every entry names a relation between the v1 and v2 values. A
-pair is `identical` with no difference, `approved` when every difference matches an entry,
+every register row a consumer compares (not blocked, with a v2 path) under its comparator.
+Rows under `parts[]` are judged part by part. Each difference is checked against the row
+entries of `scripts/v1_v2_approved_differences.csv`, whose header documents its columns:
+every entry names a relation between the v1 and v2 values. A pair is `identical` with no difference, `approved` when every difference matches an entry,
 and `unapproved` otherwise. The command exits 1 on any unapproved pair. A dataset resubmit
 runs through v1 alone and is `blocked` on route 5, which answers a structured edit; route 4
 takes no edit. The report counts the register's rows the pairs compared, the rows no pair
@@ -77,21 +76,13 @@ Verdict = str
 
 @dataclass(frozen=True, slots=True)
 class Difference:
-    """One way a pair differs: a register row (`kind` `row`, `name` its member) or a surface
-    (`kind` `surface`, `name` the surface), on part `part` (None for an answer-level row),
-    with the surface keys only v1 or only v2 offers."""
+    """One register row, `name` its member, on which a pair differs, on part `part` (None for
+    an answer-level row)."""
 
-    kind: str
     name: str
     part: int | None
-    v1_only: tuple[str, ...] = ()
-    v2_only: tuple[str, ...] = ()
     unpaired: bool = False
     candidate: bool = False
-
-
-def _key(key: tuple[str, str | None]) -> str:
-    return f"{key[0]}:{key[1]}"
 
 
 def compared_rows() -> list[dict[str, str]]:
@@ -108,8 +99,7 @@ def _in_parts(row: Mapping[str, str]) -> bool:
 
 
 def differences(v1: Mapping[str, Any], v2: Mapping[str, Any]) -> list[Difference]:
-    """Every register row and surface on which `v1` (a v1 envelope) and `v2` (its v2 answer)
-    differ. Part rows compare part by part when both have as many parts, and the pair as a
+    """Every register row on which `v1` (a v1 envelope) and `v2` (its v2 answer) differ. Part rows compare part by part when both have as many parts, and the pair as a
     whole otherwise, marked `unpaired`."""
     out: list[Difference] = []
     v1_parts, v2_parts = v1.get("parts") or [], v2.get("parts") or []
@@ -118,25 +108,9 @@ def differences(v1: Mapping[str, Any], v2: Mapping[str, Any]) -> list[Difference
         if _in_parts(row) and paired:
             for index, (a, b) in enumerate(zip(v1_parts, v2_parts, strict=True)):
                 if eq.outcome(row, {"parts": [a]}, {"parts": [b]})[0] == "different":
-                    out.append(Difference("row", row["member"], index))
+                    out.append(Difference(row["member"], index))
         elif eq.outcome(row, v1, v2)[0] == "different":
-            out.append(Difference("row", row["member"], None, unpaired=_in_parts(row)))
-    for surface, per_part in eq.offered_sets(v1, v2).items():
-        for index, (left, right) in enumerate(per_part):
-            if left != right:
-                if {_key(k) for k in left} == {_key(k) for k in right}:
-                    # The same keys in another order or repeated.
-                    out.append(Difference("surface", surface, index, ("order",), ("order",)))
-                    continue
-                out.append(
-                    Difference(
-                        "surface",
-                        surface,
-                        index,
-                        tuple(sorted({_key(k) for k in left} - {_key(k) for k in right})),
-                        tuple(sorted({_key(k) for k in right} - {_key(k) for k in left})),
-                    )
-                )
+            out.append(Difference(row["member"], None, unpaired=_in_parts(row)))
     return out
 
 
@@ -145,7 +119,9 @@ def differences(v1: Mapping[str, Any], v2: Mapping[str, Any]) -> list[Difference
 
 @dataclass(frozen=True, slots=True)
 class Entry:
-    """One approved class of difference (`v1_v2_approved_differences.csv`)."""
+    """One approved class of difference (`v1_v2_approved_differences.csv`): a `row` entry
+    approves a register row's difference, a `surface` entry licenses the keys a consumer
+    surface may offer on one side only (`may_differ`)."""
 
     id: str
     kind: str
@@ -171,8 +147,10 @@ def load_approved(path: Path = APPROVED) -> list[Entry]:
     """The approved list's entries, in file order.
 
     Raises:
-        ValueError: an entry names no check or one `CHECKS` does not hold, names `*` as
-            its kind or among its names, or a scope outside `SCOPES`.
+        ValueError: an entry names no check, a row entry a check `CHECKS` does not hold or
+            a surface entry one `KEY_RELATIONS` does not hold, names `*` as its kind or
+            among its names, a surface outside `SURFACES` or a key kind outside
+            `KEY_KINDS`, or a scope outside `SCOPES`.
     """
     lines = [line for line in path.read_text(encoding="utf-8").splitlines() if line[:1] != "#"]
     entries = [
@@ -193,10 +171,16 @@ def load_approved(path: Path = APPROVED) -> list[Entry]:
     for entry in entries:
         if not entry.check:
             raise ValueError(f"{entry.id}: an entry approves by a named check")
-        if entry.check not in CHECKS:
-            raise ValueError(f"{entry.id}: no check named {entry.check!r}")
         if entry.kind not in ("row", "surface") or "*" in entry.names or not entry.names:
             raise ValueError(f"{entry.id}: an entry names its kind and its members")
+        if entry.check not in (CHECKS if entry.kind == "row" else KEY_RELATIONS):
+            raise ValueError(f"{entry.id}: no check named {entry.check!r}")
+        if entry.kind == "surface":
+            if entry.names - set(SURFACES):
+                raise ValueError(f"{entry.id}: no surface {' '.join(sorted(entry.names))!r}")
+            kinds = {k.partition(":")[0] for k in (entry.v1_only + " " + entry.v2_only).split()}
+            if kinds - KEY_KINDS or not kinds:
+                raise ValueError(f"{entry.id}: key kinds {' '.join(sorted(kinds))!r}")
         if not entry.scope or entry.scope - SCOPES:
             raise ValueError(f"{entry.id}: scope {' '.join(sorted(entry.scope))!r}")
     return entries
@@ -252,11 +236,6 @@ def _capped(row: Mapping[str, str], v1: Mapping[str, Any], v2: Mapping[str, Any]
     right = _texts(v2, [p.strip() for p in sources["v2_path"].split("|")])
     cap = eq.CAPS["scope"]
     return len(left) > cap and right == left[:cap]
-
-
-def _over_cap(row: Mapping[str, str], v1: Mapping[str, Any], v2: Mapping[str, Any]) -> bool:
-    """v1 lists more sources than the contract's cap of one scope axis."""
-    return len(_texts(v1, eq.envelope_paths(_ROWS["Part.sources"]))) > eq.CAPS["scope"]
 
 
 def _squeezed(text: str) -> str:
@@ -470,34 +449,6 @@ def _years(row: Mapping[str, str], v1: Mapping[str, Any], v2: Mapping[str, Any])
             return False
         if _year_of(dates.get("end")) != coverage.get("to"):
             return False
-    return True
-
-
-def _slot_nodes(row: Mapping[str, str], v1: Mapping[str, Any], v2: Mapping[str, Any]) -> bool:
-    """Each node the v2 part's Why panel offers and v1's does not is the node of a slot
-    name of that part: the value a constraint slot binds, which v1 serves by route 6."""
-    for (left, right), part in zip(
-        eq.offered_sets(v1, v2)["why_panel"], v2.get("parts") or [], strict=False
-    ):
-        slots = {n.get("node") for n in part.get("names") or [] if n.get("kind") == "slot"}
-        if any(kind == "node" and node not in slots for kind, node in set(right) - set(left)):
-            return False
-    return True
-
-
-def _components_flagged(
-    row: Mapping[str, str], v1: Mapping[str, Any], v2: Mapping[str, Any]
-) -> bool:
-    """Each component warning a v2 part states is a flag of the stat_vars of its v1 part's
-    Spec, or of the reading its no_data refusal elected: `sums_components` a sum,
-    `splices_components` a splice."""
-    for a, b in _pairs(v1, v2):
-        spec = a.get("spec") or (a.get("no_data") or {}).get("flagged_match") or {}
-        stat_vars = (spec.get("resolved") or {}).get("stat_vars") or {}
-        for warning in b.get("warnings") or []:
-            code = warning.get("code")
-            if code in ("sums_components", "splices_components") and not stat_vars.get(code):
-                return False
     return True
 
 
@@ -734,136 +685,6 @@ def _facet_basis(row: Mapping[str, str], v1: Mapping[str, Any], v2: Mapping[str,
     return bool(pairs)
 
 
-def _derived_flags(row: Mapping[str, str], v1: Mapping[str, Any], v2: Mapping[str, Any]) -> bool:
-    """Each `loose_match` warning v2 states is a v1 reading graded `medium` or `low` with
-    data at the place, and each `expanded_to_children` assumption names a slot whose v1
-    expansion added those children."""
-    pairs = _pairs(v1, v2)
-    for a, b in pairs:
-        res = _resolved_of(a)
-        loose = (
-            res.get("confidence") in ("medium", "low")
-            and res.get("available_at_place") is not False
-        )
-        if any(w.get("code") == "loose_match" for w in b.get("warnings") or []) and not loose:
-            return False
-        expanded = {
-            (g.get("ref"))
-            for slot in res.get("slots") or []
-            for g in (slot.get("expansion") or {}).get("added") or []
-        }
-        for assumption in b.get("assumptions") or []:
-            if assumption.get("code") != "expanded_to_children":
-                continue
-            values = {v.get("id") for v in assumption.get("value") or []}
-            if not values or not values <= expanded:
-                return False
-    return bool(pairs)
-
-
-_GAP_DEPARTURES = {
-    "measure_not_applied": "unbound",
-    "measure_not_recognised": "no_vocabulary",
-}
-
-
-def _gap_departures(row: Mapping[str, str], v1: Mapping[str, Any], v2: Mapping[str, Any]) -> bool:
-    """Each gap departure v2 states is a v1 fact: `measure_not_applied` and
-    `measure_not_recognised` an unbound qualifier of that disposition whose words v2 asks,
-    and `stated_choice_not_applied` and `carried_choice_not_applied` a dropped scope entry
-    of that code (an entry with no code is carried) on the axis it is about."""
-    pairs = _pairs(v1, v2)
-    for a, b in pairs:
-        nd = a.get("no_data") or {}
-        res = _resolved_of(a)
-        qualifiers = {
-            (q.get("disposition"), q.get("text")) for q in nd.get("unbound_qualifiers") or []
-        }
-        dropped = {
-            (
-                item.get("code") or "carried_choice_not_applied",
-                f"{(item.get('entry') or {}).get('axis')}:",
-            )
-            for item in (res.get("scope_choices") or {}).get("dropped_entries") or []
-        }
-        stated = {d.get("code") for d in a.get("departures") or []}
-        for departure in b.get("departures") or []:
-            code = departure.get("code")
-            if code in stated:
-                continue
-            if code in _GAP_DEPARTURES:
-                if (_GAP_DEPARTURES[code], departure.get("asked")) not in qualifiers:
-                    return False
-            elif (
-                code in ("stated_choice_not_applied", "carried_choice_not_applied")
-                and (code, departure.get("about")) not in dropped
-            ):
-                return False
-    return bool(pairs)
-
-
-def _group_total_differs(
-    row: Mapping[str, str], v1: Mapping[str, Any], v2: Mapping[str, Any]
-) -> bool:
-    """Each `group_total_differs` warning v2 states names the members of a v1 entity group
-    whose `sum_differs` is set."""
-    pairs = _pairs(v1, v2)
-    for a, b in pairs:
-        res = _resolved_of(a)
-        differs = [
-            role
-            for role, g in (res.get("entity_groups") or {}).items()
-            if isinstance(g, Mapping) and g.get("sum_differs")
-        ]
-        members = {e.get("ref") for e in res.get("entities") or [] if e.get("role") in differs}
-        for warning in b.get("warnings") or []:
-            if warning.get("code") != "group_total_differs":
-                continue
-            named = {
-                m.get("node") or m.get("id")
-                for m in (warning.get("params") or {}).get("members") or []
-            }
-            if not differs or not named or not named <= members:
-                return False
-    return bool(pairs)
-
-
-def _served_provenance_panel(
-    row: Mapping[str, str], v1: Mapping[str, Any], v2: Mapping[str, Any]
-) -> bool:
-    """On the Why panel, each provenance node only v2 offers is v1's served facet's
-    provenance or a source v2 names `excluded` that the v1 part excludes, and each one only
-    v1 offers is the source a v1 slot binds where v2 names the served provenance as a
-    source."""
-    pairs = _pairs(v1, v2)
-    for (a, b), (left, right) in zip(pairs, eq.offered_sets(v1, v2)["why_panel"], strict=False):
-        res = _resolved_of(a)
-        served = ((res.get("facets") or {}).get("provenance") or {}).get("ref")
-        bound = {
-            eq._slot_node(slot.get("binding") or {})
-            for slot in res.get("slots") or []
-            if (slot.get("key") or {}).get("axis") == "source"
-        }
-        roles = {
-            n.get("node"): n.get("role") for n in b.get("names") or [] if n.get("kind") == "source"
-        }
-        parse = a.get("restatement") or (a.get("entry") or {}).get("form") or {}
-        excluded = set(a.get("excluded_sources") or []) | {
-            s.get("ref") for s in parse.get("sources") or [] if s.get("polarity") == "exclude"
-        }
-        for kind, node in set(right) - set(left):
-            if kind != "node" or not node.startswith("provenance/"):
-                continue
-            if node != served and not (roles.get(node) == "excluded" and node in excluded):
-                return False
-        for kind, node in set(left) - set(right):
-            if kind != "node" or not node.startswith("provenance/"):
-                continue
-            if node not in bound or served not in roles:
-                return False
-    return bool(pairs)
-
-
 # ---------------------------------------------------------------- the readings of a name
 
 READINGS = "reading_failures"
@@ -1007,7 +828,7 @@ def reading_failures(
         for row in _candidate_rows():
             if eq.outcome(row, answer, one)[0] != "different":
                 continue
-            difference = Difference("row", row["member"], 0, candidate=True)
+            difference = Difference(row["member"], 0, candidate=True)
             if not any(
                 _approves_row(e, difference, ["definite"], ["definite"], (answer, one))
                 for e in entries
@@ -1063,7 +884,6 @@ CHECKS: dict[str, Callable[[Mapping[str, str], Mapping[str, Any], Mapping[str, A
     "contained": _contained,
     "in_detail": _in_detail,
     "capped": _capped,
-    "over_cap": _over_cap,
     "axis_capped": _axis_capped,
     "tokens": _tokens,
     "catalogue_place": _catalogue_place,
@@ -1073,8 +893,6 @@ CHECKS: dict[str, Callable[[Mapping[str, str], Mapping[str, Any], Mapping[str, A
     "gate_code": _gate_code,
     "unit_choices": _unit_choices,
     "years": _years,
-    "slot_nodes": _slot_nodes,
-    "components_flagged": _components_flagged,
     "no_home": _no_home,
     "role_count_places": _role_count_places,
     "series_count": _series_count,
@@ -1084,17 +902,12 @@ CHECKS: dict[str, Callable[[Mapping[str, str], Mapping[str, Any], Mapping[str, A
     "dropped_group": _dropped_group,
     "source_edit": _source_edit,
     "facet_basis": _facet_basis,
-    "derived_flags": _derived_flags,
-    "gap_departures": _gap_departures,
-    "group_total_differs": _group_total_differs,
-    "served_provenance_panel": _served_provenance_panel,
     "readings": _readings_judged,
     "partial_cut": _partial_cut,
     "answer_status": _answer_status,
 }
-"""The checks an entry can name: on the one-part pair a row or surface differs on (the
-whole pair for an answer-level row), whether the difference is the one the entry
-approves."""
+"""The checks a row entry can name: on the one-part pair a row differs on (the whole pair
+for an answer-level row), whether the difference is the one the entry approves."""
 
 
 def _scope_of(difference: Difference) -> str:
@@ -1128,40 +941,12 @@ def _approves_row(
     return CHECKS[entry.check](_ROWS[difference.name], *pair)
 
 
-def _approving_key(
-    entries: Sequence[Entry],
-    difference: Difference,
-    key: str,
-    side: str,
-    v1_kinds: Sequence[str],
-    v2_kinds: Sequence[str],
-    pair: tuple[Mapping[str, Any], Mapping[str, Any]],
-) -> Entry | None:
-    """The first surface entry that approves `key`, offered only on `side` (`v1` or `v2`)."""
-    for entry in entries:
-        if entry.kind != "surface" or difference.name not in entry.names:
-            continue
-        if _scope_of(difference) not in entry.scope:
-            continue
-        if not _matches_parts(entry, v1_kinds, v2_kinds):
-            continue
-        pattern = entry.v1_only if side == "v1" else entry.v2_only
-        if not (pattern == "*" or any(key.startswith(prefix) for prefix in pattern.split())):
-            continue
-        if not CHECKS[entry.check]({}, *pair):
-            continue
-        return entry
-    return None
-
-
 @dataclass(slots=True)
 class Judged:
     """One pair's verdict, the entries that approved its differences, each difference with
-    the entries that approve it (`approved`), and the differences no entry approves.
+    the entry that approves it (`approved`), and the differences no entry approves.
 
-    An approved row difference is `{kind: row, name, part, entry}`; an approved surface
-    difference maps each key only one side offers to its entry, `{kind: surface, name, part,
-    v1_only: {key: entry}, v2_only: {key: entry}}`. `part` is None for an answer-level row."""
+    An approved difference is `{name, part, entry}`, `part` None for an answer-level row."""
 
     verdict: Verdict
     entries: list[str] = field(default_factory=list)
@@ -1172,6 +957,21 @@ class Judged:
 _ROWS = {row["member"]: row for row in eq.load_register()}
 
 
+def _reading_failures_by_part(
+    v1: Mapping[str, Any],
+    v2: Mapping[str, Any],
+    entries: Sequence[Entry],
+    reasks: Sequence[Mapping[str, Any]] | None,
+) -> dict[int, list[dict[str, Any]]]:
+    """`reading_failures` for each v1 `entity_ambiguous` part that v2 answers with
+    candidates, by part index."""
+    return {
+        index: reading_failures(v1, index, b, reasks, entries)
+        for index, (a, b) in enumerate(_pairs(v1, v2))
+        if part_kind(a) == "no_data:entity_ambiguous" and b.get("status") == "candidates"
+    }
+
+
 def judge(
     v1: Mapping[str, Any],
     v2: Mapping[str, Any],
@@ -1179,10 +979,10 @@ def judge(
     *,
     reasks: Sequence[Mapping[str, Any]] | None = None,
 ) -> Judged:
-    """The verdict on one pair against the approved list. A row difference needs one entry
-    that approves it; a surface difference needs an entry for every key only one side
-    offers. An entry approves only differences of its scope (`SCOPES`): a part's difference
-    when that part matches its parts, an answer-level row when every part does.
+    """The verdict on one pair against the approved list's row entries. A row difference
+    needs one entry that approves it. An entry approves only differences of its scope
+    (`SCOPES`): a part's difference when that part matches its parts, an answer-level row
+    when every part does.
 
     A v1 `entity_ambiguous` part that v2 answers with candidates is judged reading by
     reading against v1's own answers to its re-asks, `reasks` (`{input, v1}` per re-ask v1
@@ -1191,11 +991,7 @@ def judge(
     there is none."""
     found = differences(v1, v2)
     v1_parts, v2_parts = v1.get("parts") or [], v2.get("parts") or []
-    readings: dict[int, list[dict[str, Any]]] = {
-        index: reading_failures(v1, index, b, reasks, entries)
-        for index, (a, b) in enumerate(_pairs(v1, v2))
-        if part_kind(a) == "no_data:entity_ambiguous" and b.get("status") == "candidates"
-    }
+    readings = _reading_failures_by_part(v1, v2, entries, reasks)
     if not found and not any(readings.values()):
         return Judged("identical")
     judged = Judged("approved")
@@ -1204,14 +1000,9 @@ def judge(
             judged.verdict = "unapproved"
             judged.unapproved.append({"kind": "reading", "part": index} | failure)
 
-    def use(entry: Entry) -> None:
-        if entry.id not in judged.entries:
-            judged.entries.append(entry.id)
-
     for difference in found:
         index = difference.part
         if index is None:
-            a, b = None, None
             v1_kinds = [part_kind(p) for p in v1_parts] or ["-"]
             v2_kinds = [part_kind(p) for p in v2_parts] or ["-"]
             pair = ({**v1, READINGS: readings}, v2)
@@ -1223,51 +1014,282 @@ def judge(
             if index in readings:
                 v1_side[READINGS] = readings[index]
             pair = (v1_side, {"parts": [b] if b else []})
-        if difference.kind == "row":
-            approved = [
-                e for e in entries if _approves_row(e, difference, v1_kinds, v2_kinds, pair)
-            ]
-            left = [] if approved else [difference.name]
-            if approved:
-                use(approved[0])
-                judged.approved.append(
-                    {"kind": "row", "name": difference.name, "part": index}
-                    | {"entry": approved[0].id}
-                )
-            right: list[str] = []
-        else:
-            left, right = [], []
-            by_key: dict[str, dict[str, str]] = {"v1": {}, "v2": {}}
-            for side, keys, out in (
-                ("v1", difference.v1_only, left),
-                ("v2", difference.v2_only, right),
-            ):
-                for key in keys:
-                    entry = _approving_key(entries, difference, key, side, v1_kinds, v2_kinds, pair)
-                    if entry is None:
-                        out.append(key)
-                    else:
-                        use(entry)
-                        by_key[side][key] = entry.id
-            if not left and not right:
-                judged.approved.append(
-                    {"kind": "surface", "name": difference.name, "part": index}
-                    | {"v1_only": by_key["v1"], "v2_only": by_key["v2"]}
-                )
-        if left or right:
-            judged.verdict = "unapproved"
-            judged.unapproved.append(
-                {
-                    "kind": difference.kind,
-                    "name": difference.name,
-                    "part": index,
-                    "v1_part": "+".join(v1_kinds),
-                    "v2_part": "+".join(v2_kinds),
-                    "v1_only": left if difference.kind == "surface" else [],
-                    "v2_only": right,
-                }
-            )
+        approved = next(
+            (e for e in entries if _approves_row(e, difference, v1_kinds, v2_kinds, pair)), None
+        )
+        if approved is not None:
+            if approved.id not in judged.entries:
+                judged.entries.append(approved.id)
+            judged.approved.append({"name": difference.name, "part": index, "entry": approved.id})
+            continue
+        judged.verdict = "unapproved"
+        judged.unapproved.append(
+            {
+                "kind": "row",
+                "name": difference.name,
+                "part": index,
+                "v1_part": "+".join(v1_kinds),
+                "v2_part": "+".join(v2_kinds),
+            }
+        )
     return judged
+
+
+# ---------------------------------------------------------------- the keys that may differ
+
+SURFACES = (
+    "why_panel",
+    "also_available",
+    "measure_menu",
+    "no_data_callout",
+    "digest",
+    "confirmations",
+)
+"""The consumer surfaces a `surface` entry can name: the website's Why panel, its Also
+available list, its measure menu and its no-data callout, ai's digest, and the confirmations
+the SDK's `fetch` asks."""
+
+KEY_KINDS = frozenset(
+    {
+        "node",
+        "source",
+        "assumption",
+        "departure",
+        "warning",
+        "refusal",
+        "candidate",
+        "nearest",
+        "alternate",
+        "measure",
+        "related",
+        "dataset",
+        "scope",
+        "code",
+    }
+)
+"""The kinds of a surface key, `kind:id`: a graph node, a source option by its node, an
+assumption, departure, warning or refusal by its code, a candidate or alternative dataset by
+its id, an active scope option as `scope:axis:label`, and a publisher code by its text."""
+
+Keys = tuple[list[str], list[str]]
+
+
+def _served_provenance_keys(a: Mapping[str, Any], b: Mapping[str, Any]) -> Keys:
+    """The served facet's provenance, where a v2 source name holds it, and each source v2
+    names `excluded` that the v1 part excludes, as v2's nodes; the source a v1 slot binds, as
+    v1's node, where a v2 source name holds the served provenance."""
+    res = _resolved_of(a)
+    served = ((res.get("facets") or {}).get("provenance") or {}).get("ref")
+    roles = {
+        n.get("node"): n.get("role") for n in b.get("names") or [] if n.get("kind") == "source"
+    }
+    parse = a.get("restatement") or (a.get("entry") or {}).get("form") or {}
+    excluded = set(a.get("excluded_sources") or []) | {
+        s.get("ref") for s in parse.get("sources") or [] if s.get("polarity") == "exclude"
+    }
+    if not isinstance(served, str) or served not in roles:
+        return [], []
+    bound = {
+        node
+        for slot in res.get("slots") or []
+        if (slot.get("key") or {}).get("axis") == "source"
+        and (node := eq._slot_node(slot.get("binding") or {}))
+    }
+    shown = {served} | {
+        n
+        for n, role in roles.items()
+        if isinstance(n, str) and role == "excluded" and n in excluded
+    }
+    return [f"node:{n}" for n in sorted(bound)], [f"node:{n}" for n in sorted(shown)]
+
+
+def _asked_source_keys(a: Mapping[str, Any], b: Mapping[str, Any]) -> Keys:
+    """Each v2 source name whose role is `asked` or `excluded` and whose node is the ref of
+    a v1 restated source of that polarity (`include` or `exclude`), as v2's node."""
+    polarity = {"asked": "include", "excluded": "exclude"}
+    restated = {
+        (s.get("polarity"), s.get("ref"))
+        for s in (a.get("restatement") or {}).get("sources") or []
+        if isinstance(s, Mapping)
+    }
+    nodes = {
+        n["node"]
+        for n in b.get("names") or []
+        if n.get("kind") == "source"
+        and n.get("node")
+        and (polarity.get(n.get("role") or ""), n["node"]) in restated
+    }
+    return [], [f"node:{n}" for n in sorted(nodes)]
+
+
+def _past_the_cap_keys(a: Mapping[str, Any], b: Mapping[str, Any]) -> Keys:
+    """The v1 sources past the cap of a scope axis, by key."""
+    keys = [s["key"] for s in a.get("sources") or [] if s.get("key")]
+    return [f"source:{k}" for k in keys[eq.CAPS["scope"] :]], []
+
+
+def _derived_flag_keys(a: Mapping[str, Any], b: Mapping[str, Any]) -> Keys:
+    """`loose_match` where v2 states it and v1's reading is graded `medium` or `low` with
+    data at the place; `expanded_to_children` where every child each such v2 assumption
+    names is one a v1 slot expansion added."""
+    res = _resolved_of(a)
+    out: list[str] = []
+    loose = (
+        res.get("confidence") in ("medium", "low") and res.get("available_at_place") is not False
+    )
+    if loose and any(w.get("code") == "loose_match" for w in b.get("warnings") or []):
+        out.append("warning:loose_match")
+    expanded = {
+        g.get("ref")
+        for slot in res.get("slots") or []
+        for g in (slot.get("expansion") or {}).get("added") or []
+    }
+    stated = [
+        {v.get("id") for v in x.get("value") or []}
+        for x in b.get("assumptions") or []
+        if x.get("code") == "expanded_to_children"
+    ]
+    if stated and all(values and values <= expanded for values in stated):
+        out.append("assumption:expanded_to_children")
+    return [], out
+
+
+_GAP_DEPARTURES = {
+    "measure_not_applied": "unbound",
+    "measure_not_recognised": "no_vocabulary",
+}
+
+
+def _gap_departure_keys(a: Mapping[str, Any], b: Mapping[str, Any]) -> Keys:
+    """Each departure code v2 states that is a v1 fact v1 states no departure for:
+    `measure_not_applied` and `measure_not_recognised` an unbound qualifier of that
+    disposition whose words v2 asks, and `stated_choice_not_applied` and
+    `carried_choice_not_applied` a dropped scope entry of that code (an entry with no code
+    is carried) on the axis it is about. A code is left out when any of its departures is
+    no such fact."""
+    nd = a.get("no_data") or {}
+    qualifiers = {(q.get("disposition"), q.get("text")) for q in nd.get("unbound_qualifiers") or []}
+    dropped = {
+        (
+            item.get("code") or "carried_choice_not_applied",
+            f"{(item.get('entry') or {}).get('axis')}:",
+        )
+        for item in (_resolved_of(a).get("scope_choices") or {}).get("dropped_entries") or []
+    }
+    stated = {d.get("code") for d in a.get("departures") or []}
+    facts: dict[str, bool] = {}
+    for departure in b.get("departures") or []:
+        code = departure.get("code")
+        if code in stated:
+            continue
+        if code in _GAP_DEPARTURES:
+            fact = (_GAP_DEPARTURES[code], departure.get("asked")) in qualifiers
+        elif code in ("stated_choice_not_applied", "carried_choice_not_applied"):
+            fact = (code, departure.get("about")) in dropped
+        else:
+            continue
+        facts[code] = facts.get(code, True) and fact
+    return [], [f"departure:{code}" for code, fact in sorted(facts.items()) if fact]
+
+
+def _group_total_keys(a: Mapping[str, Any], b: Mapping[str, Any]) -> Keys:
+    """`group_total_differs` where every such v2 warning names members of a v1 entity group
+    whose `sum_differs` is set."""
+    res = _resolved_of(a)
+    differs = [
+        role
+        for role, g in (res.get("entity_groups") or {}).items()
+        if isinstance(g, Mapping) and g.get("sum_differs")
+    ]
+    members = {e.get("ref") for e in res.get("entities") or [] if e.get("role") in differs}
+    warnings = [w for w in b.get("warnings") or [] if w.get("code") == "group_total_differs"]
+    named = [
+        {m.get("node") or m.get("id") for m in (w.get("params") or {}).get("members") or []}
+        for w in warnings
+    ]
+    if not warnings or not all(n and n <= members for n in named):
+        return [], []
+    return [], ["warning:group_total_differs"]
+
+
+def _slot_node_keys(a: Mapping[str, Any], b: Mapping[str, Any]) -> Keys:
+    """The node of each v2 slot name: the value a constraint slot binds, which v1 serves by
+    route 6."""
+    nodes = {n["node"] for n in b.get("names") or [] if n.get("kind") == "slot" and n.get("node")}
+    return [], [f"node:{n}" for n in sorted(nodes)]
+
+
+def _readings_offered_keys(a: Mapping[str, Any], b: Mapping[str, Any]) -> Keys:
+    """Where every candidate is v1's own answer to its reading (`reading_failures` finds
+    none), v1's ambiguity refusal and each v2 candidate's dataset."""
+    if a.get(READINGS) != []:
+        return [], []
+    candidates = [(c.get("dataset") or {}).get("id") for c in b.get("candidates") or []]
+    return ["refusal:entity_ambiguous"], [f"candidate:{i}" for i in candidates if i]
+
+
+KEY_RELATIONS: dict[str, Callable[[Mapping[str, Any], Mapping[str, Any]], Keys]] = {
+    "served_provenance_panel": _served_provenance_keys,
+    "asked_sources": _asked_source_keys,
+    "over_cap": _past_the_cap_keys,
+    "derived_flags": _derived_flag_keys,
+    "gap_departures": _gap_departure_keys,
+    "group_total_differs": _group_total_keys,
+    "slot_nodes": _slot_node_keys,
+    "readings": _readings_offered_keys,
+}
+"""The relations a surface entry can name: from one v1 part and its v2 part, the concrete
+keys a consumer surface may offer only on the v1 side and only on the v2 side. A relation
+that does not hold on the pair gives no key. A v1 part judged by its readings carries its
+`reading_failures` under `READINGS`."""
+
+
+def _licensed(prefixes: str, keys: Sequence[str]) -> list[str]:
+    return [k for k in keys if any(k.startswith(p) for p in prefixes.split())]
+
+
+def may_differ(
+    v1: Mapping[str, Any],
+    v2: Mapping[str, Any],
+    entries: Sequence[Entry],
+    surfaces: Collection[str] = SURFACES,
+    *,
+    reasks: Sequence[Mapping[str, Any]] | None = None,
+) -> list[dict[str, dict[str, dict[str, str]]]]:
+    """Per part in order, per surface of `surfaces`, the keys the surface may offer only on
+    the v1 side and only on the v2 side, each mapped to the id of the first surface entry
+    whose relation (`KEY_RELATIONS`) gives it: `{surface: {"v1_only": {key: entry},
+    "v2_only": {key: entry}}}`. An entry licenses keys on the parts its `v1_part` and
+    `v2_part` match, of the kinds its `v1_only` and `v2_only` prefixes name. A part with
+    no such key is `{}`, and a part only one side has licenses nothing."""
+    readings = _reading_failures_by_part(v1, v2, entries, reasks)
+    v1_parts, v2_parts = v1.get("parts") or [], v2.get("parts") or []
+    out: list[dict[str, dict[str, dict[str, str]]]] = []
+    for index in range(max(len(v1_parts), len(v2_parts))):
+        found: dict[str, dict[str, dict[str, str]]] = {}
+        out.append(found)
+        if index >= len(v1_parts) or index >= len(v2_parts):
+            continue
+        a, b = v1_parts[index], v2_parts[index]
+        if index in readings:
+            a = {**a, READINGS: readings[index]}
+        for entry in entries:
+            named = [s for s in SURFACES if s in entry.names and s in surfaces]
+            if entry.kind != "surface" or not named:
+                continue
+            if not _matches_parts(entry, [part_kind(a)], [part_kind(b)]):
+                continue
+            left, right = KEY_RELATIONS[entry.check](a, b)
+            for side, keys in (
+                ("v1_only", _licensed(entry.v1_only, left)),
+                ("v2_only", _licensed(entry.v2_only, right)),
+            ):
+                for surface in named:
+                    for key in keys:
+                        found.setdefault(surface, {"v1_only": {}, "v2_only": {}})[side].setdefault(
+                            key, entry.id
+                        )
+    return out
 
 
 # ---------------------------------------------------------------- route 4's request
@@ -1659,7 +1681,7 @@ def row_counts(v1_answers: Sequence[Mapping[str, Any]]) -> dict[str, int]:
 
 
 def report(pairs: Mapping[str, Mapping[str, Any]], entries: Sequence[Entry]) -> dict[str, Any]:
-    """Counts by verdict, by approving entry (every entry, zero included), by mapping kind
+    """Counts by verdict, by approving row entry (every one, zero included), by mapping kind
     and of the register's rows (`row_counts` over the judged pairs), and each
     unapproved, problem or unreplayable case.
 
@@ -1670,7 +1692,7 @@ def report(pairs: Mapping[str, Mapping[str, Any]], entries: Sequence[Entry]) -> 
     edit, and is listed by case id.
     """
     verdicts: Counter[str] = Counter()
-    by_entry: Counter[str] = Counter({entry.id: 0 for entry in entries})
+    by_entry: Counter[str] = Counter({entry.id: 0 for entry in entries if entry.kind == "row"})
     mappings: Counter[str] = Counter()
     cases: dict[str, Any] = {}
     judged_v1: list[Mapping[str, Any]] = []

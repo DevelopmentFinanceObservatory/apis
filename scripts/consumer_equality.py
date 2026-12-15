@@ -3,9 +3,9 @@
 `scripts/consumer_equality_register.csv` holds one row per v1 answer member a consumer reads,
 with its v2 home, the path of that home in the v2 answer, and the comparator that decides
 equality; its header documents every column. `outcome` applies one row to one pair of a v1
-envelope and a v2 answer. `offered_sets` compares, per part, the things five surfaces offer,
-keyed by kind and id. A consumer mirrors both in its own language and reads the rows from the
-`equality.json` the fixture generator writes beside its manifest.
+envelope and a v2 answer. A consumer mirrors it in its own language and reads the rows from
+the `equality.json` the fixture generator writes beside its manifest. What a consumer's own
+views offer is the consumer's to compute; `equality.json` says which of those keys may differ.
 
 A consumer's mirror implements:
 
@@ -20,6 +20,9 @@ A consumer's mirror implements:
 - `map`: each v1 value needs a key in the row's `map` and one of that key's v2 values at
   the v2 path, `-` meaning nothing there;
 - `sequence` exact up to the contract's caps, and `text` exact or equal when joined;
+- `keyed`: each leaf is keyed by a member of the object that holds it, the row's `map`
+  naming that member on each side as `v1 member=v2 member`; every v1 key needs a v2 object
+  with the same key and an equal value, a false flag equalling an absent member;
 - rows whose `blocked` is `step 4 route 6`, `v1 route` or `derived` are counted, never
   compared; a `derived` row names the test that holds its cases.
 """
@@ -218,6 +221,8 @@ def _compare(
 ) -> tuple[Outcome, bool]:
     """The outcome of one row within one scope (a part or the whole answer), and whether the
     labels beside equal ids differ. `table` is the row's map, for the `map` comparator."""
+    if comparator == "keyed":
+        return _keyed(table or {}, v1_paths, v2_paths, v1, v2), False
     v1_leaves = [leaf for p in v1_paths for leaf in walk(v1, p)]
     v2_leaves = [leaf for p in v2_paths for leaf in walk(v2, p)]
     v1_values = [v for v in _flat(v1_leaves) if v not in (None, "", [], {})]
@@ -276,6 +281,36 @@ def _compare(
     return ("equal" if set(left_set) <= set(right_set) else "different"), False
 
 
+def _keyed_values(value: Any, paths: Sequence[str], key: str) -> dict[str, Any]:
+    """The leaf at each path keyed by the `key` member of the object that holds it, a false
+    flag and an absent member both reading as False."""
+    out: dict[str, Any] = {}
+    for path in paths:
+        holder, _, leaf = path.rpartition(".")
+        for _, _, found in walk(value, holder):
+            for item in found if isinstance(found, list) else [found]:
+                if isinstance(item, Mapping) and isinstance(name := item.get(key), str):
+                    out[name] = item.get(leaf) or False
+    return out
+
+
+def _keyed(
+    table: Mapping[str, frozenset[str]],
+    v1_paths: Sequence[str],
+    v2_paths: Sequence[str],
+    v1: Any,
+    v2: Any,
+) -> Outcome:
+    """Each v1 leaf against the v2 leaf whose object has the same key: the row's `map` holds
+    one pair, the v1 key member and the v2 one."""
+    ((v1_key, v2_keys),) = table.items()
+    left = _keyed_values(v1, v1_paths, v1_key)
+    if not left:
+        return "not_evidenced"
+    right = _keyed_values(v2, v2_paths, next(iter(v2_keys)))
+    return "equal" if all(k in right and right[k] == v for k, v in left.items()) else "different"
+
+
 def outcome(
     row: Mapping[str, str], v1: Mapping[str, Any], v2: Mapping[str, Any]
 ) -> tuple[Outcome, bool]:
@@ -285,7 +320,7 @@ def outcome(
     v1_paths = envelope_paths(row)
     v2_paths = [p.strip() for p in row["v2_path"].split("|")]
     comparator = row["comparator"]
-    table = parse_map(row.get("map") or "") if comparator == "map" else None
+    table = parse_map(row.get("map") or "") if comparator in ("map", "keyed") else None
     v1_parts, v2_parts = v1.get("parts") or [], v2.get("parts") or []
     in_parts = [_split_parts(p) for p in v1_paths], [_split_parts(p) for p in v2_paths]
     if (
@@ -315,15 +350,7 @@ def v1_holds(row: Mapping[str, str], v1: Mapping[str, Any]) -> bool:
     )
 
 
-# ---------------------------------------------------------------- offered sets
-
-Key = tuple[str, str]
-SURFACES = ("measure_menu", "also_available", "no_data_callout", "why_panel", "ai_digest")
-# The warning codes ai's v2 digest keeps off its warning list, printing their facts
-# elsewhere: `_NOT_LISTED` in dfo-ai's services/data-mcp/src/data_mcp/search/digest_v2.py.
-DIGEST_NOT_LISTED = frozenset(
-    {"loose_match", "unit_per_series", "members_left_out", "group_total_differs"}
-)
+# ---------------------------------------------------------------- ids the relations read
 
 
 def _spec_id(spec: Any) -> str | None:
@@ -333,155 +360,7 @@ def _spec_id(spec: Any) -> str | None:
     return spec.get("spec_id") or spec.get("id") or definition.get("spec_id")
 
 
-def _spec(part: Mapping[str, Any]) -> Mapping[str, Any]:
-    """The Spec a part states: its own, else the reading its no_data refusal elected."""
-    return part.get("spec") or (part.get("no_data") or {}).get("flagged_match") or {}
-
-
-def _resolved(part: Mapping[str, Any]) -> Mapping[str, Any]:
-    return _spec(part).get("resolved") or {}
-
-
-def _slot_key(slot: Mapping[str, Any]) -> str:
-    """The slot's binding ref, `axis:property`."""
-    key = slot.get("key") or {}
-    return f"{key.get('axis')}:{_id_of(key.get('property')) or ''}"
-
-
 def _slot_node(binding: Mapping[str, Any]) -> str | None:
     """The node a slot binding names: its one value's node, else its set's group."""
     value = (binding.get("value") or {}).get("ref")
     return _id_of(value) if value else _id_of(binding.get("set_ref"))
-
-
-def _v1_part(part: Mapping[str, Any]) -> dict[str, list[Key]]:
-    res = _resolved(part)
-    nd = part.get("no_data") or {}
-    unsupported = part.get("unsupported") or {}
-    measure = [("measure", _spec_id(m)) for m in res.get("alternative_measures") or []][:3]
-    related = [("related", _spec_id(m)) for m in res.get("related_measures") or []][:5]
-    readings = [("nearest", _spec_id(n)) for n in nd.get("nearest_real") or []][:3]
-    if alternate := nd.get("alternate_match"):
-        readings.append(("alternate", _spec_id(alternate)))
-    # A gate is the code only where it refines no_observations (`projection.refusal_code`).
-    gate = nd.get("gate") if nd.get("reason") == "no_observations" else None
-    code = gate or nd.get("reason") or nd.get("category") or unsupported.get("code")
-    callout: list[Key] = [("refusal", code), *readings] if code else readings
-    plan = res.get("sentence_plan") or []
-    nodes = {ref for tok in plan for ref in tok.get("entity_refs") or []}
-    nodes |= {e["ref"] for e in res.get("entities") or [] if e.get("ref")}
-    nodes |= {g["ref"] for g in (res.get("entity_groups") or {}).values() if (g or {}).get("ref")}
-    nodes |= {f["ref"] for f in (res.get("facets") or {}).values() if f.get("ref")}
-    nodes |= {n for n in [_id_of((res.get("shape") or {}).get("measured_property"))] if n}
-    # A slot is a node of the panel where the sentence names it; the others are the
-    # measure's own partition, which the definition holds.
-    named = {tok.get("binding_ref") for tok in plan if tok.get("text")}
-    nodes |= {
-        n
-        for s in res.get("slots") or []
-        if _slot_key(s) in named and (n := _slot_node(s.get("binding") or {}))
-    }
-    assumptions = [("assumption", a.get("kind")) for a in part.get("assumptions") or []]
-    departures = [("departure", d.get("code")) for d in part.get("departures") or []]
-    sources = [("source", s.get("key")) for s in part.get("sources") or [] if s.get("key")]
-    why = sorted({("node", n) for n in nodes} | set(assumptions) | set(departures) | set(sources))
-    candidates = [
-        ("candidate", _spec_id(s)) for s in (part.get("candidates") or {}).get("specs") or []
-    ]
-    datasets = [("dataset", _spec_id(_spec(part)))] if _spec(part) else []
-    actives = [
-        ("scope", f"{c.get('axis')}:{o.get('label')}")
-        for c in (res.get("scope_choices") or {}).get("choices") or []
-        for o in c.get("options") or []
-        if o.get("option_id") == c.get("active")
-    ]
-    # ai's v1 digest lists the part's warnings alone; it has no reader for the stat_vars flags.
-    warnings = [("warning", w.get("code")) for w in part.get("warnings") or []]
-    digest = sorted(
-        {*datasets, *candidates, *measure, *related, *readings, *actives, *warnings}
-        | set(departures)
-        | set(assumptions)
-    )
-    return {
-        "measure_menu": measure,
-        "also_available": related,
-        "no_data_callout": callout,
-        "why_panel": why,
-        "ai_digest": digest,
-    }
-
-
-def _v2_part(part: Mapping[str, Any]) -> dict[str, list[Key]]:
-    alternatives = part.get("alternatives") or []
-    refusal = part.get("refusal") or {}
-
-    def ids(relation: str) -> list[Key]:
-        return [
-            (relation, (a.get("dataset") or {}).get("id") or a.get("node"))
-            for a in alternatives
-            if a.get("relation") == relation
-        ]
-
-    readings = ids("nearest") + ids("alternate")
-    code = refusal.get("code")
-    callout: list[Key] = [("refusal", code), *readings] if code else readings
-    nodes = {n["node"] for n in part.get("names") or [] if n.get("node")}
-    assumptions = [("assumption", a.get("code")) for a in part.get("assumptions") or []]
-    departures = [("departure", d.get("code")) for d in part.get("departures") or []]
-    sources = [
-        ("source", a["node"])
-        for a in alternatives
-        if a.get("relation") == "scope" and a.get("axis") == "source" and a.get("node")
-    ]
-    why = sorted({("node", n) for n in nodes} | set(assumptions) | set(departures) | set(sources))
-    candidates = [
-        ("candidate", (c.get("dataset") or {}).get("id")) for c in part.get("candidates") or []
-    ]
-    datasets = [("dataset", part["dataset"]["id"])] if part.get("dataset") else []
-    actives = [
-        ("scope", f"{a.get('axis')}:{a.get('label')}")
-        for a in alternatives
-        if a.get("relation") == "scope" and a.get("active") and a.get("axis") != "source"
-    ]
-    warnings = [
-        ("warning", code)
-        for w in part.get("warnings") or []
-        if (code := w.get("code")) not in DIGEST_NOT_LISTED
-    ]
-    digest = sorted(
-        {
-            *datasets,
-            *candidates,
-            *ids("measure"),
-            *ids("related"),
-            *readings,
-            *actives,
-            *warnings,
-        }
-        | set(departures)
-        | set(assumptions)
-    )
-    return {
-        "measure_menu": ids("measure"),
-        "also_available": ids("related"),
-        "no_data_callout": callout,
-        "why_panel": why,
-        "ai_digest": digest,
-    }
-
-
-def offered_sets(
-    v1: Mapping[str, Any], v2: Mapping[str, Any]
-) -> dict[str, list[tuple[list[Key], list[Key]]]]:
-    """Per surface, per part in order, the keys v1 offers and the keys v2 offers. A surface is
-    the same on a part when the two lists are equal; ordered surfaces (the menus and the
-    callout) compare in order, the others are sorted."""
-    v1_parts = [_v1_part(p) for p in v1.get("parts") or []]
-    v2_parts = [_v2_part(p) for p in v2.get("parts") or []]
-    out: dict[str, list[tuple[list[Key], list[Key]]]] = {s: [] for s in SURFACES}
-    for index in range(max(len(v1_parts), len(v2_parts))):
-        left = v1_parts[index] if index < len(v1_parts) else {key: [] for key in SURFACES}
-        right = v2_parts[index] if index < len(v2_parts) else {key: [] for key in SURFACES}
-        for surface in SURFACES:
-            out[surface].append((list(left[surface]), list(right[surface])))
-    return out

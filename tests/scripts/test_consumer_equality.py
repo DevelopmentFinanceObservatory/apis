@@ -20,14 +20,13 @@ from scripts.consumer_equality import (
     _SEGMENT,
     ROUTE_7,
     load_register,
-    offered_sets,
     outcome,
     parse_map,
 )
 
 READS = Path(__file__).parents[2] / "scripts" / "consumer_equality_reads.csv"
 REGISTER = load_register()
-COMPARATORS = {"id", "value", "sequence", "text", "map"}
+COMPARATORS = {"id", "value", "sequence", "text", "map", "keyed"}
 
 
 def test_every_row_names_a_known_comparator_and_a_readable_path() -> None:
@@ -39,7 +38,9 @@ def test_every_row_names_a_known_comparator_and_a_readable_path() -> None:
             for path in row["v2_path"].split("|"):
                 assert all(_SEGMENT.match(s) for s in path.strip().split(".")), row["member"]
         assert row["blocked"] in {"", "step 4 route 6", "v1 route", "derived"}, row["member"]
-        assert bool(row["map"]) == (row["comparator"] == "map"), row["member"]
+        assert bool(row["map"]) == (row["comparator"] in ("map", "keyed")), row["member"]
+        if row["comparator"] == "keyed":
+            assert len(parse_map(row["map"])) == 1, row["member"]
         if row["blocked"] == "step 4 route 6":
             assert "route 6" in row["v2_home"]
 
@@ -136,47 +137,28 @@ def test_a_sequence_row_is_equal_up_to_the_contract_cap() -> None:
     assert outcome(row, v1, v2([ids[1], ids[0], ids[2]]))[0] == "different"
 
 
-def test_offered_sets_key_the_measure_menu_by_dataset() -> None:
-    v1 = {
-        "parts": [
-            {
-                "spec": {
-                    "spec_id": "spec_a",
-                    "resolved": {"alternative_measures": [{"definition": {"spec_id": "spec_b"}}]},
-                }
-            }
-        ]
-    }
-    v2 = {
-        "parts": [
-            {
-                "dataset": {"id": "spec_a"},
-                "alternatives": [
-                    {"relation": "measure", "label": "x", "dataset": {"id": "spec_b"}}
-                ],
-            }
-        ]
-    }
-    sets = offered_sets(v1, v2)
-    assert sets["measure_menu"] == [([("measure", "spec_b")], [("measure", "spec_b")])]
-    assert sets["ai_digest"][0][0] == sets["ai_digest"][0][1]
+def _codes(*codes: tuple[str, bool]) -> list[dict]:
+    return [{"code": code, "exact": exact} for code, exact in codes]
 
 
-def test_the_digest_keeps_every_nearest_reading_with_or_without_a_refusal_code() -> None:
-    v1 = {"parts": [{"no_data": {"nearest_real": [{"spec_id": "spec_n"}]}}]}
-    v2 = {"parts": [{"alternatives": [{"relation": "nearest", "dataset": {"id": "spec_n"}}]}]}
-    sets = offered_sets(v1, v2)
-    assert sets["ai_digest"] == [([("nearest", "spec_n")], [("nearest", "spec_n")])]
-
-
-def test_the_digest_lists_what_ai_lists_on_each_side() -> None:
-    stat_vars = {"sums_components": True, "splices_components": True}
-    v1 = {"parts": [{"spec": {"spec_id": "s", "resolved": {"stat_vars": stat_vars}}}]}
-    codes = ["sums_components", "loose_match", "group_total_differs", "unit_per_series"]
-    v2 = {"parts": [{"dataset": {"id": "s"}, "warnings": [{"code": code} for code in codes]}]}
-    sets = offered_sets(v1, v2)
-    dataset = ("dataset", "s")
-    assert sets["ai_digest"] == [([dataset], [dataset, ("warning", "sums_components")])]
+@pytest.mark.parametrize(
+    ("v2_codes", "expected"),
+    [
+        ([("NGDP", True), ("NGDPD", False)], "equal"),
+        ([("NGDP", False), ("NGDPD", True)], "different"),
+        ([("NGDP", True)], "different"),
+        ([("NGDP", True), ("NGDPD", False), ("NGDP_R", True)], "equal"),
+    ],
+    ids=["same-flags", "swapped-flags", "code-missing", "code-added"],
+)
+def test_a_code_flag_is_compared_code_by_code(v2_codes: list, expected: str) -> None:
+    """`SourceCode.exact` keys each flag by its code: two codes whose flags swap hold the
+    same set of flags and still differ."""
+    row = next(r for r in REGISTER if r["member"] == "SourceCode.exact")
+    stat_vars = {"source_codes": _codes(("NGDP", True), ("NGDPD", False))}
+    v1 = {"parts": [{"spec": {"resolved": {"stat_vars": stat_vars}}}]}
+    names = [{"kind": "code", "text": code, "exact": exact} for code, exact in v2_codes]
+    assert outcome(row, v1, {"parts": [{"names": names}]})[0] == expected
 
 
 _UNIONS = {"Resolution": ResolveResponse, "Coverage": Coverage, "Part": Part}

@@ -34,6 +34,8 @@ Input manifest
           "repo": "<repo key>",     matched by --repo and --ref
           "out": "<dir>",           under --out; the consumer's own path for its v2 copies
           "readers": ["<name>", ...], the register's `read_by` names whose rows it reads
+          "surfaces": ["<surface>", ...], the consumer surfaces its equality.json licenses
+                                    keys for (`replay_v1_v2.SURFACES`)
           "indent": 1 | 2 | null,   JSON indent of the outputs (null: compact)
           "unrecorded": ["<path glob>[#<pointer pattern>]", ...],  hand-written envelopes:
                                     every one in a matching file, or those the pattern reaches
@@ -68,11 +70,11 @@ Output manifest
 `<out>/<consumer out>/manifest.json`, sorted keys, indented as the consumer's outputs:
 
     {
-      "format": 2,
+      "format": 3,
       "consumer": "<name>",
       "release": "...", "as_of": "...", "catalogue_build": "<build id>",
       "contract_sha256": "<sha256 of the packaged contract>",
-      "equality": {"<member>": {...}}, "surfaces": {"<surface>": {...}},  see Same entries
+      "equality": {"<member>": {...}},  see Same entries
       "route_auto": 0.6, "route_offer": 0.3,
       "counts": {"<status>": n, ...},
       "unrecorded": n,              valid pairs from hand-written sources, left out of judging
@@ -107,45 +109,61 @@ Same entries
 
 `scripts/consumer_equality_register.csv` holds one row per v1 answer member a consumer reads:
 its class, its v2 home, the path of that home in the answer, the comparator that decides
-equality (`id`, `value`, `sequence`, `text` or `map`) and, for a row not compared, why.
-Its header documents every column. A consumer's manifest entry names the reader names of
-that register (`readers`), and its out dir gets `equality.json`: the register rows those
+equality (`id`, `value`, `sequence`, `text`, `map` or `keyed`) and, for a row not compared,
+why. Its header documents every column. A consumer's manifest entry names the reader names
+of that register (`readers`), and its out dir gets `equality.json`: the register rows those
 readers read. On every `valid` pair the manifest counts each row under `equality`, by member:
 `equal`, `different` and `not_evidenced`, `text_differs` where a label beside an equal id
 differs, and `different_pairs`, the v2 file names of the differences; a blocked row or one whose
 home is outside the answer counts `v1_present` instead. A row whose path is `route 7` compares
 every option menu a v1 part prefetched with route 7's page for that role, `role_items` over the
-part. `surfaces` counts the five named surfaces part by part through
-`consumer_equality.offered_sets`. A consumer's equality test reads `equality.json` and holds no
-exceptions of its own; text is never compared where an id exists.
+part. A consumer's equality test reads `equality.json` and holds no exceptions of its own;
+text is never compared where an id exists.
 
 Each `valid` pair from a recorded source is judged with the replay's judge
-(`scripts/replay_v1_v2.judge`) against the approved list, `scripts/v1_v2_approved_differences.csv`,
-over the rows the consumer reads and the five surfaces. `equality.json` records every difference
-and the entry that approves it:
+(`scripts/replay_v1_v2.judge`) against the row entries of the approved list,
+`scripts/v1_v2_approved_differences.csv`, over the rows the consumer reads. A consumer's own
+views (the website's Why panel, ai's digest, the SDK's confirmations) are the consumer's to
+compute, on both sides, from the functions that render them; apis models none of them. For each
+pair it states instead which keys each of the consumer's surfaces may offer on one side only:
+the concrete `kind:id` keys the list's surface entries give from the pair by their relations
+(`scripts/replay_v1_v2.may_differ`), each tied to the entry that licenses it. A consumer
+asserts that every key its surface offers on one side only is in `may_differ` on that side.
+
+`equality.json`, sorted keys, indented as the consumer's outputs:
 
     {
-      "format": 2, "consumer": "<name>",
+      "format": 3, "consumer": "<name>",
       "contract_sha256": "...", "approved_list_sha256": "<sha256 of the approved list>",
-      "entries": {"<entry id>": "<reason>"},            each entry a difference names, once
+      "entries": {"<entry id>": "<reason>"},   each entry a difference or a key cites, once
       "differences": {
-        "<v2 file name>": [
-          {"kind": "surface", "name": "<surface>", "part": 0,
-           "v1_only": {"<key>": "<entry id>"}, "v2_only": {"<key>": "<entry id>"}},
-          {"kind": "row", "name": "<member>", "part": 0 | null, "entry": "<entry id>"}
+        "<v2 file name>": [{"name": "<member>", "part": 0 | null, "entry": "<entry id>"}]
+      },
+      "may_differ": {
+        "<v2 file name>": [                      one object per part, in part order
+          {"<surface>": {"v1_only": {"<kind:id>": "<entry id>"},
+                         "v2_only": {"<kind:id>": "<entry id>"}}}
         ]
       },
       "rows": [<register row>, ...]
     }
 
-A pair with no difference has no key; `part` is null for an answer-level row. A consumer
-asserts that its own comparison differs exactly where `differences` says. A difference no entry
-approves is never written: the run exits 1 first and names it. Pairs from a path the input
-manifest lists under `unrecorded` (or from the envelopes its `#` pointer pattern reaches there,
-as in a registry module that re-exports a hand-written fixture beside recorded ones), or from a
-document whose value at its source's `recorded` pointer differs from `equals`, are
-hand-written, not recorded answers; their rows say `recorded: false`, they are left out of the
-counts and of `differences`, and the manifest counts them under `unrecorded`.
+A pair with no row difference has no key under `differences`, and `part` is null for an
+answer-level row; a consumer asserts that its own row comparison differs exactly where
+`differences` says. A pair with no licensed key has no key under `may_differ`, and a part
+with none is `{}`; a surface the consumer does not name (`surfaces` in the input manifest)
+never appears. A key kind is one of `replay_v1_v2.KEY_KINDS`: `node:<dcid>`,
+`source:<node>`, `assumption:<code>`, `departure:<code>`, `warning:<code>`,
+`refusal:<code>`, `candidate:<dataset id>`, `nearest:`, `alternate:`, `measure:` and
+`related:<dataset id>`, `dataset:<id>`, `scope:<axis>:<label>` and `code:<text>`.
+
+A difference no entry approves is never written: the run exits 1 first and names it. Pairs
+from a path the input manifest lists under `unrecorded` (or from the envelopes its `#` pointer
+pattern reaches there, as in a registry module that re-exports a hand-written fixture beside
+recorded ones), or from a document whose value at its source's `recorded` pointer differs
+from `equals`, are hand-written, not recorded answers; their rows say `recorded: false`, they
+are left out of the counts, `differences` and `may_differ`, and the manifest counts them under
+`unrecorded`.
 
 `contract_sha256` is the sha256 of the packaged contract, `src/dfo_apis/v2/openapi.json`, every
 answer was validated against, so a consumer can check that its copy of the contract is the same.
@@ -185,6 +203,7 @@ DEFAULT_MANIFEST: Mapping[str, Any] = {
             "repo": "sdk",
             "out": "python/tests/data-v2",
             "readers": ["sdk-python", "sdk-typescript"],
+            "surfaces": ["confirmations"],
             "indent": 1,
             "sources": [{"glob": "python/tests/data/*.json", "envelopes": [""]}],
         },
@@ -192,6 +211,7 @@ DEFAULT_MANIFEST: Mapping[str, Any] = {
             "repo": "website",
             "out": "src/lib/search/v2/test/fixtures/generated",
             "readers": ["website"],
+            "surfaces": ["why_panel", "also_available", "measure_menu", "no_data_callout"],
             "indent": 2,
             "unrecorded": [
                 "src/lib/search/test/fixtures/definite-explain-operation.ts",
@@ -211,6 +231,7 @@ DEFAULT_MANIFEST: Mapping[str, Any] = {
             "repo": "ai",
             "out": "services/data-mcp/tests/fixtures-v2",
             "readers": ["ai"],
+            "surfaces": ["digest"],
             "indent": 2,
             "sources": [
                 {
@@ -231,6 +252,14 @@ DEFAULT_MANIFEST: Mapping[str, Any] = {
             "repo": "apis",
             "out": "contract/client/scenarios-v2",
             "readers": ["ai", "sdk-python", "sdk-typescript", "website"],
+            "surfaces": [
+                "why_panel",
+                "also_available",
+                "measure_menu",
+                "no_data_callout",
+                "digest",
+                "confirmations",
+            ],
             "indent": 1,
             "sources": [
                 {
@@ -246,8 +275,8 @@ DEFAULT_MANIFEST: Mapping[str, Any] = {
 
 MANIFEST_NAME = "manifest.json"
 EQUALITY_NAME = "equality.json"
-MANIFEST_FORMAT = 2
-EQUALITY_FORMAT = 2
+MANIFEST_FORMAT = 3
+EQUALITY_FORMAT = 3
 ENVELOPE_KINDS = frozenset({"resolution", "declined", "catalogue"})
 PENDING_SEGMENT = "ask"
 """The member that holds a route 4 body, whose `parts` shape the contract has yet to adopt."""
@@ -685,7 +714,7 @@ def consumer_outputs(
     rows.sort(key=lambda r: (r["source"], r["pointer"]))
     pairs.sort(key=lambda p: p.id)
     register = register_rows(consumer.get("readers") or ())
-    judged = judge_pairs(register, pairs)
+    judged = judge_pairs(register, pairs, consumer.get("surfaces") or ())
     if judged.unapproved:
         raise UnapprovedDifferences(name, judged.unapproved)
     auto, offer = route_thresholds()
@@ -701,7 +730,6 @@ def consumer_outputs(
         "counts": dict(Counter(r["status"] for r in rows)),
         "unrecorded": hand_written,
         "equality": equality_counts(register, pairs),
-        "surfaces": surface_counts(pairs),
         "rows": rows,
     }
     equality = {
@@ -711,6 +739,7 @@ def consumer_outputs(
         "approved_list_sha256": approved_list_sha256(),
         "entries": judged.entries,
         "differences": judged.differences,
+        "may_differ": judged.may_differ,
         "rows": register,
     }
     files[EQUALITY_NAME] = dump(equality, indent)
@@ -759,47 +788,51 @@ class UnapprovedDifferences(Exception):
 
 @dataclass(frozen=True, slots=True)
 class JudgedPairs:
-    """The approved differences by v2 file name, the reasons of the entries they name, and
-    one line per difference no entry approves."""
+    """The approved row differences and the keys that may differ, by v2 file name, the
+    reasons of the entries they cite, and one line per difference no entry approves."""
 
     differences: dict[str, list[dict[str, Any]]]
+    may_differ: dict[str, list[dict[str, Any]]]
     entries: dict[str, str]
     unapproved: list[str]
 
 
-def judge_pairs(register: Sequence[Mapping[str, str]], pairs: Sequence[Pair]) -> JudgedPairs:
-    """Judge every pair with the replay's judge and approved list, keeping the row differences
-    of the rows in `register` (the rows the consumer reads) and every surface difference."""
+def judge_pairs(
+    register: Sequence[Mapping[str, str]], pairs: Sequence[Pair], surfaces: Sequence[str]
+) -> JudgedPairs:
+    """Judge every pair with the replay's judge and approved list, keeping the differences of
+    the rows in `register` (the rows the consumer reads), and give each pair's keys that may
+    differ on `surfaces`."""
     replay = _replay()
     entries = replay.load_approved()
     reasons = {entry.id: entry.reason for entry in entries}
     members = {row["member"] for row in register}
-
-    def read(difference: Mapping[str, Any]) -> bool:
-        return difference["kind"] == "surface" or difference["name"] in members
+    unknown = set(surfaces) - set(replay.SURFACES)
+    if unknown:
+        raise ValueError(f"no consumer surface {' '.join(sorted(unknown))!r}")
 
     differences: dict[str, list[dict[str, Any]]] = {}
+    may_differ: dict[str, list[dict[str, Any]]] = {}
     used: set[str] = set()
     unapproved: list[str] = []
     for pair in pairs:
         judged = replay.judge(pair.v1, pair.v2, entries)
-        approved = [d for d in judged.approved if read(d)]
-        for difference in approved:
-            used.update(
-                [difference["entry"]]
-                if difference["kind"] == "row"
-                else [*difference["v1_only"].values(), *difference["v2_only"].values()]
-            )
+        approved = [d for d in judged.approved if d["name"] in members]
+        used.update(d["entry"] for d in approved)
         if approved:
             differences[pair.id] = approved
+        keys = replay.may_differ(pair.v1, pair.v2, entries, surfaces) if surfaces else []
+        for part in keys:
+            for sides in part.values():
+                used.update(sides["v1_only"].values(), sides["v2_only"].values())
+        if any(keys):
+            may_differ[pair.id] = keys
         unapproved += [
             f"{pair.id}: {d['kind']} {d['name']} part {d['part']}"
-            + "".join(f" v1_only {k}" for k in d["v1_only"])
-            + "".join(f" v2_only {k}" for k in d["v2_only"])
             for d in judged.unapproved
-            if read(d)
+            if d["name"] in members
         ]
-    return JudgedPairs(differences, {i: reasons[i] for i in sorted(used)}, unapproved)
+    return JudgedPairs(differences, may_differ, {i: reasons[i] for i in sorted(used)}, unapproved)
 
 
 def approved_list_sha256() -> str:
@@ -891,32 +924,6 @@ def equality_counts(register: Sequence[Mapping[str, str]], pairs: Sequence[Pair]
         if different:
             counts["different_pairs"] = different
         out[row["member"]] = counts
-    return out
-
-
-def surface_counts(pairs: Sequence[Pair]) -> dict[str, Any]:
-    """Per named surface, the parts on which v1 and v2 offer the same keys, different keys or
-    nothing, with the pair ids of the differences."""
-    eq = _equality()
-    out: dict[str, Any] = {}
-    for surface in eq.SURFACES:
-        tally: Counter[str] = Counter()
-        different: list[str] = []
-        for pair in pairs:
-            for left, right in eq.offered_sets(pair.v1, pair.v2)[surface]:
-                result = (
-                    "not_evidenced"
-                    if not left and not right
-                    else "equal"
-                    if left == right
-                    else "different"
-                )
-                tally[result] += 1
-                if result == "different" and pair.id not in different:
-                    different.append(pair.id)
-        out[surface] = {k: tally[k] for k in ("equal", "different", "not_evidenced")}
-        if different:
-            out[surface]["different_pairs"] = different
     return out
 
 

@@ -32,6 +32,7 @@ MANIFEST = {
             "repo": "contract",
             "out": OUT,
             "readers": ["sdk-python"],
+            "surfaces": ["why_panel", "digest"],
             "indent": 1,
             "sources": [
                 {
@@ -160,8 +161,7 @@ def test_the_manifest_counts_every_register_row_the_consumer_reads(
         assert len(counts.get("different_pairs", [])) == counts["different"]
     # The definite answer's unit token carries the facet node v1 states beside its label.
     assert manifest["equality"]["ResolvedFacet.ref"]["different"] == 0
-    for surface in ("measure_menu", "also_available", "no_data_callout", "why_panel", "ai_digest"):
-        assert set(manifest["surfaces"][surface]) >= {"equal", "different", "not_evidenced"}
+    assert "surfaces" not in manifest
 
 
 def test_equality_names_the_entry_approving_each_difference_of_a_recorded_pair(
@@ -189,15 +189,35 @@ def test_equality_names_the_entry_approving_each_difference_of_a_recorded_pair(
     assert equality["approved_list_sha256"] == approved_list_sha256()
     assert equality["contract_sha256"] == contract_sha256()
     reasons = {entry.id: entry.reason for entry in replay_v1_v2.load_approved()}
-    named = set()
-    for differences in equality["differences"].values():
-        for difference in differences:
-            if difference["kind"] == "row":
-                named.add(difference["entry"])
-            else:
-                named |= {*difference["v1_only"].values(), *difference["v2_only"].values()}
+    named = {d["entry"] for ds in equality["differences"].values() for d in ds}
+    for parts in equality["may_differ"].values():
+        for part in parts:
+            assert set(part) <= {"why_panel", "digest"}
+            named |= {
+                e for sides in part.values() for keys in sides.values() for e in keys.values()
+            }
     assert rows["answer-definite-fetch.json"]["v2"] in equality["differences"]
+    assert rows["answer-declined.json"]["v2"] not in equality["may_differ"]
     assert equality["entries"] == {entry: reasons[entry] for entry in sorted(named)}
+    assert equality["format"] == 3
+
+
+def test_may_differ_names_the_keys_a_relation_gives_each_part(repo: Path, tmp_path: Path) -> None:
+    """The definite answer's source names: the served provenance licensed on the Why panel
+    by its entry, and the same keys `may_differ` gives for that pair."""
+    out = tmp_path / "out"
+    assert _run(repo, out) == 0
+    manifest = json.loads((out / OUT / MANIFEST_NAME).read_text(encoding="utf-8"))
+    equality = json.loads((out / OUT / EQUALITY_NAME).read_text(encoding="utf-8"))
+    row = next(r for r in manifest["rows"] if r["source"] == "answer-definite-fetch.json")
+    v1 = json.loads((repo / row["source"]).read_text(encoding="utf-8"))
+    v1 = v1["exchanges"][int(row["pointer"].split("/")[2])]["response"]["json"]
+    v2 = json.loads((out / OUT / row["v2"]).read_text(encoding="utf-8"))
+    expected = replay_v1_v2.may_differ(
+        v1, v2, replay_v1_v2.load_approved(), ("why_panel", "digest")
+    )
+    assert any(expected)
+    assert equality["may_differ"][row["v2"]] == expected
 
 
 def test_a_difference_no_entry_approves_fails_the_run_and_writes_nothing(

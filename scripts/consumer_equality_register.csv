@@ -1,9 +1,9 @@
 # The consumer-equality register: one row per v1 answer member a consumer of Search reads.
 #
 # A consumer's v2 path shows the same entries as its v1 path when every member it reads is
-# equal at the home this register gives, under the row's comparator, and when the five
-# surfaces below offer the same things. Rendered text and whole display models are never
-# compared. `scripts/project_consumer_fixtures.py` writes the rows a consumer reads as
+# equal at the home this register gives, under the row's comparator, or differs only where
+# the consumer's `equality.json` says it may (`may_differ`). Rendered text and whole display
+# models are never compared. `scripts/project_consumer_fixtures.py` writes the rows a consumer reads as
 # `equality.json` beside its manifest, and counts each row on every projected pair.
 #
 # Columns:
@@ -21,6 +21,8 @@
 #               relation 3, 5, 3, 1 and 6 an axis; candidates 10)
 #               text: exact, only where text is the one carrier
 #               map: a closed v1 enumeration renamed in v2, read through the row's `map`
+#               keyed: a value per code, each leaf keyed by a member of its object, the
+#               row's `map` naming that member as `v1 member=v2 member`
 #   blocked     step 4 route 6: served by route 6, not built; counted, not compared
 #               v1 route: keeps being read from a v1 route that does not depend on the answer
 #               derived: a number or text v2 turns into a flag; not compared, and v2_home
@@ -28,7 +30,8 @@
 #   read_by     the consumers whose code reads it
 #   v1_paths    the v1 envelope paths those consumers read, `[]` a list and `{}` a map;
 #               `[k!=v]` keeps the items whose member is not v (absent reads as empty)
-#   map         map rows only: `v1=v2` pairs separated by spaces, several v2 values joined
+#   map         keyed rows: the one `v1 member=v2 member` pair that keys the leaves.
+#               map rows: `v1=v2` pairs separated by spaces, several v2 values joined
 #               by `/`, `-` for no value at v2_path, booleans as `true` and `false`. Each v1
 #               value at the row's paths needs a key (a v1 value with none is different) and
 #               one of its v2 values at v2_path, or nothing there for `-`. A v1 member that is
@@ -38,17 +41,6 @@
 # or differs); not_evidenced (the v1 side holds nothing at the row's envelope paths; stream
 # event paths read no envelope).
 # Rows with no v2_path or a blocked row count `v1_present`, the pairs whose v1 side holds it.
-#
-# Offered sets (`scripts/consumer_equality.py` `offered_sets`), per part, keys in order:
-#   measure_menu     ("measure", dataset id), first 3
-#   also_available   ("related", dataset id), first 5
-#   no_data_callout  ("refusal", code), then ("nearest", dataset id) and ("alternate", dataset id)
-#   why_panel        ("node", token node) for every token with a node (v1: entity refs and facet
-#                    refs), ("assumption", code),
-#                    ("departure", code), ("source", option node) on the source axis
-#   ai_digest        ("dataset", id), ("candidate", dataset id), (relation, dataset id or
-#                    node) per alternative, ("scope", "axis:label") for each active option,
-#                    ("warning", code), ("departure", code), ("assumption", code)
 member,class,v2_home,v2_path,comparator,blocked,read_by,v1_paths,map
 Alternative.label,A,refusal.alternatives[].label,parts[].refusal.alternatives[].node,id,,sdk-typescript website,event:error:alternatives[].label,
 Alternative.ref,A,refusal.alternatives[].node,parts[].refusal.alternatives[].node,id,,sdk-typescript website,event:error:alternatives[].ref,
@@ -392,7 +384,7 @@ SlotOption.value,R,"route 7 GET /v2/datasets/{id}/options: item.id, item.label",
 SlotValue.ref,A,names[].node,parts[].names[].node,id,,ai sdk-python sdk-typescript website,event:slot_options:options[].value.ref,
 SlotValue.value_kind,R,route 6 GET /v2/datasets/{id}: definition.shape.slots,,,step 4 route 6,website,event:slot_options:options[].value.value_kind,
 SourceCode.code,G,see ResolvedStatVars.source_codes,parts[].names[kind=code].text,value,,ai sdk-python sdk-typescript,parts[].spec.resolved.stat_vars.source_codes[].code,
-SourceCode.exact,G,parts[].names (kind code).exact,parts[].names[kind=code].exact,value,,ai sdk-python sdk-typescript,parts[].spec.resolved.stat_vars.source_codes[].exact,
+SourceCode.exact,G,parts[].names (kind code).exact,parts[].names[kind=code].exact,keyed,,ai sdk-python sdk-typescript,parts[].spec.resolved.stat_vars.source_codes[].exact,code=text
 SourceRef.label,R,route 14 GET /v2/graph/node/detail of the source token's node: the publisher is its source arc,,,,ai sdk-python sdk-typescript website,parts[].spec.resolved.facets{}.source.label,
 Spec.definition,R,route 6 GET /v2/datasets/{id}: definition,,,step 4 route 6,ai sdk-python sdk-typescript website,parts[].spec.definition,
 Spec.relaxation,A,parts[].alternatives[relation=nearest].axis,parts[].alternatives[relation=nearest].axis,value,,ai,,

@@ -15,6 +15,7 @@ from scripts.consumer_equality import CAPS, load_register
 from scripts.replay_v1_v2 import (
     APPROVED,
     CHECKS,
+    KEY_RELATIONS,
     CaseBank,
     Entry,
     differences,
@@ -22,6 +23,7 @@ from scripts.replay_v1_v2 import (
     judge,
     load_approved,
     mapping,
+    may_differ,
     replay,
     v2_beside_v1,
 )
@@ -275,8 +277,6 @@ def _heading_slot(*, in_tokens: bool) -> tuple[dict, dict]:
         ("tokens", "SentenceToken.text", _heading_slot(in_tokens=False), False),
         ("capped", "Part.sources", _sources(8, CAPS["scope"]), True),
         ("capped", "Part.sources", _sources(8, CAPS["scope"] - 1), False),
-        ("over_cap", "Part.sources", _sources(CAPS["scope"] + 1, 0), True),
-        ("over_cap", "Part.sources", _sources(CAPS["scope"], 0), False),
         ("axis_capped", "OpenAxisValueCount.value", _axis(["a", "b", "c"], ["a", "b", "c"]), True),
         ("axis_capped", "OpenAxisValueCount.value", _axis(["a", "b", "c"], ["b", "a", "c"]), False),
         ("in_detail", "NoData.entity_terms", _terms("No place matches Atlantis."), True),
@@ -301,8 +301,6 @@ def _heading_slot(*, in_tokens: bool) -> tuple[dict, dict]:
             _leading(("measure", "Gross aid"), ("text", " to "), ("place", "kenya")),
             False,
         ),
-        ("slot_nodes", "SentenceToken.text", _panel_node("slot"), True),
-        ("slot_nodes", "SentenceToken.text", _panel_node("place"), False),
         ("catalogue_place", "GraphRef.ref", _catalogue("/v2/graph/node?id=country%2FKEN"), True),
         ("catalogue_place", "GraphRef.ref", _catalogue("/v2/graph/node?id=country%2FUGA"), False),
         ("download_rows", "Coverage.observation_count", _rows(12, 10, 12), True),
@@ -333,8 +331,6 @@ def _heading_slot(*, in_tokens: bool) -> tuple[dict, dict]:
         "elected-reading-slot-only-in-detail",
         "capped-first-six",
         "capped-short",
-        "over-cap",
-        "at-cap",
         "axis-in-order",
         "axis-reordered",
         "term-in-detail",
@@ -344,8 +340,6 @@ def _heading_slot(*, in_tokens: bool) -> tuple[dict, dict]:
         "tokens-leading-capital",
         "tokens-leading-second-character",
         "tokens-capital-past-the-leading-token",
-        "slot-node-in-panel",
-        "place-node-in-panel",
         "catalogue-place-in-next",
         "catalogue-other-place",
         "download-rows",
@@ -686,8 +680,24 @@ def test_an_ambiguous_name_is_judged_by_its_readings_only_under_entity_ambiguous
         ("e,row,NoData.message,part,definite,definite,,,,r", "named check"),
         ("e,row,NoData.message,part,definite,definite,,,nothing,r", "no check named"),
         ("e,row,NoData.message,whole,definite,definite,,,tokens,r", "scope"),
+        ("e,surface,why_panel,part,definite,definite,,node:,tokens,r", "no check named"),
+        ("e,row,NoData.message,part,definite,definite,,,slot_nodes,r", "no check named"),
+        ("e,surface,ai_digest,part,definite,definite,,node:,slot_nodes,r", "no surface"),
+        ("e,surface,why_panel,part,definite,definite,,thing:,slot_nodes,r", "key kinds"),
+        ("e,surface,why_panel,part,definite,definite,,,slot_nodes,r", "key kinds"),
     ],
-    ids=["any-member", "any-kind", "no-check", "unknown-check", "unknown-scope"],
+    ids=[
+        "any-member",
+        "any-kind",
+        "no-check",
+        "unknown-check",
+        "unknown-scope",
+        "surface-with-a-row-check",
+        "row-with-a-key-relation",
+        "unknown-surface",
+        "unknown-key-kind",
+        "no-key-kind",
+    ],
 )
 def test_the_list_refuses_an_entry_that_approves_without_a_relation(tmp_path, line, refusal):
     path = tmp_path / "list.csv"
@@ -715,7 +725,7 @@ def _departure_pair(code: str, dropped: str | None) -> tuple[dict, dict]:
 
 
 @pytest.mark.parametrize(
-    ("code", "dropped", "approved"),
+    ("code", "dropped", "licensed"),
     [
         ("stated_choice_not_applied", "stated_choice_not_applied", True),
         ("carried_choice_not_applied", "carried_choice_not_applied", True),
@@ -731,35 +741,124 @@ def _departure_pair(code: str, dropped: str | None) -> tuple[dict, dict]:
         "other-departure",
     ],
 )
-def test_only_the_gap_departures_are_v2_only_on_the_why_panel_and_digest(code, dropped, approved):
-    judged = judge(*_departure_pair(code, dropped), load_approved())
-    surfaces = {d["name"] for d in judged.unapproved if d["kind"] == "surface"}
-    assert surfaces == (set() if approved else {"why_panel", "ai_digest"})
-    assert ("gap_departures" in judged.entries) is approved
+def test_only_a_gap_departure_may_be_v2_only_on_the_why_panel_and_digest(code, dropped, licensed):
+    (part,) = may_differ(*_departure_pair(code, dropped), load_approved())
+    expected = {"v1_only": {}, "v2_only": {f"departure:{code}": "gap_departures"}}
+    assert part == ({"why_panel": expected, "digest": expected} if licensed else {})
 
 
-def _components_pair(flag: str, code: str) -> tuple[dict, dict]:
-    spec = {"spec_id": "s", "resolved": {"stat_vars": {flag: True}}}
-    v1 = {"kind": "resolution", "parts": [{"status": "definite", "spec": spec}]}
-    part = {"index": 0, "status": "definite", "dataset": {"id": "s"}}
-    part["warnings"] = [{"code": code}]
-    return v1, {"status": "answered", "parts": [part]}
+def _keys(check: str, pair: tuple[dict, dict]) -> tuple[list[str], list[str]]:
+    (a,), (b,) = pair[0]["parts"], pair[1]["parts"]
+    return KEY_RELATIONS[check](a, b)
+
+
+def _restated(role: str, polarity: str) -> tuple[dict, dict]:
+    restatement = {"sources": [{"ref": "dc/s/WorldBank", "polarity": polarity, "text": "WB"}]}
+    name = {"kind": "source", "node": "dc/s/WorldBank", "role": role, "label": "World Bank"}
+    return {"parts": [{"restatement": restatement}]}, {"parts": [{"names": [name]}]}
+
+
+def _panel_provenance(role: str, *, v1_excludes: bool) -> tuple[dict, dict]:
+    facets = {"provenance": {"ref": "provenance/DAC2a"}}
+    slot = {
+        "key": {"axis": "source", "property": {"ref": "provenance"}},
+        "binding": {"value": {"ref": {"ref": "provenance/OECD"}}},
+    }
+    v1 = {"spec": {"resolved": {"facets": facets, "slots": [slot]}}}
+    if v1_excludes:
+        v1["excluded_sources"] = ["provenance/CRS"]
+    names = [
+        {"kind": "source", "node": "provenance/DAC2a", "role": "provider_reported"},
+        {"kind": "source", "node": "provenance/CRS", "role": role},
+    ]
+    return {"parts": [v1]}, {"parts": [{"names": names}]}
+
+
+def _flags(confidence: str, warning: str) -> tuple[dict, dict]:
+    v1 = {"spec": {"resolved": {"confidence": confidence}}}
+    return {"parts": [v1]}, {"parts": [{"warnings": [{"code": warning}]}]}
+
+
+def _group_total(sum_differs: bool) -> tuple[dict, dict]:
+    group = {"ref": "groups/G", "sum_differs": sum_differs}
+    resolved = {"entity_groups": {"origin": group}, "entities": [{"ref": "A", "role": "origin"}]}
+    warning = {"code": "group_total_differs", "params": {"members": [{"node": "A"}]}}
+    return {"parts": [{"spec": {"resolved": resolved}}]}, {"parts": [{"warnings": [warning]}]}
 
 
 @pytest.mark.parametrize(
-    ("flag", "code", "approved"),
+    ("check", "pair", "keys"),
     [
-        ("sums_components", "sums_components", True),
-        ("splices_components", "splices_components", True),
-        ("sums_components", "splices_components", False),
+        ("slot_nodes", _panel_node("slot"), ([], ["node:CRSPurposeCode112"])),
+        ("slot_nodes", _panel_node("place"), ([], [])),
+        (
+            "over_cap",
+            _sources(CAPS["scope"] + 2, CAPS["scope"]),
+            (["source:provenance/S6", "source:provenance/S7"], []),
+        ),
+        ("over_cap", _sources(CAPS["scope"], CAPS["scope"]), ([], [])),
+        ("asked_sources", _restated("asked", "include"), ([], ["node:dc/s/WorldBank"])),
+        ("asked_sources", _restated("excluded", "exclude"), ([], ["node:dc/s/WorldBank"])),
+        ("asked_sources", _restated("asked", "exclude"), ([], [])),
+        (
+            "served_provenance_panel",
+            _panel_provenance("excluded", v1_excludes=True),
+            (["node:provenance/OECD"], ["node:provenance/CRS", "node:provenance/DAC2a"]),
+        ),
+        (
+            "served_provenance_panel",
+            _panel_provenance("excluded", v1_excludes=False),
+            (["node:provenance/OECD"], ["node:provenance/DAC2a"]),
+        ),
+        ("derived_flags", _flags("low", "loose_match"), ([], ["warning:loose_match"])),
+        ("derived_flags", _flags("high", "loose_match"), ([], [])),
+        ("group_total_differs", _group_total(True), ([], ["warning:group_total_differs"])),
+        ("group_total_differs", _group_total(False), ([], [])),
     ],
-    ids=["flagged-sum", "flagged-splice", "splice-without-its-flag"],
+    ids=[
+        "slot-node",
+        "place-node",
+        "sources-past-the-cap",
+        "sources-at-the-cap",
+        "asked-source",
+        "excluded-source",
+        "asked-source-v1-excludes",
+        "served-excluded-and-slot-bound",
+        "excluded-v1-keeps",
+        "loose-reading",
+        "close-reading",
+        "group-sum-differs",
+        "group-sum-holds",
+    ],
 )
-def test_a_component_warning_on_the_digest_is_approved_where_v1_flags_it(flag, code, approved):
-    judged = judge(*_components_pair(flag, code), load_approved())
-    surfaces = {d["name"] for d in judged.unapproved if d["kind"] == "surface"}
-    assert surfaces == (set() if approved else {"ai_digest"})
-    assert ("components_on_digest" in judged.entries) is approved
+def test_each_key_relation_gives_the_keys_of_its_pair_and_none_of_a_near_miss(check, pair, keys):
+    assert _keys(check, pair) == keys
+
+
+def test_a_name_whose_readings_hold_licenses_its_refusal_and_candidates():
+    v1, v2, reasks = _readings_pair()
+    (part,) = may_differ(v1, v2, load_approved(), reasks=reasks)
+    candidates = {
+        f"candidate:{c['dataset']['id']}": "name_readings_offered"
+        for c in v2["parts"][0]["candidates"]
+    }
+    expected = {"v1_only": {"refusal:entity_ambiguous": "name_readings_offered"}}
+    expected["v2_only"] = candidates
+    assert candidates
+    assert part == {"no_data_callout": expected, "digest": expected}
+    changed_v1, changed_v2, changed_reasks = _changed_reading("dataset")
+    (changed,) = may_differ(changed_v1, changed_v2, load_approved(), reasks=changed_reasks)
+    assert changed == {}
+
+
+def test_a_component_warning_is_licensed_by_no_entry():
+    """A v2 component warning beside a v1 stat_vars flag is no register difference (the
+    warning row compares v1's warnings as a subset), and no surface entry licenses it."""
+    spec = {"spec_id": "s", "resolved": {"stat_vars": {"sums_components": True}}}
+    v1 = {"kind": "resolution", "parts": [{"status": "definite", "spec": spec}]}
+    part = {"index": 0, "status": "definite", "dataset": {"id": "s"}}
+    v2 = {"status": "answered", "parts": [part | {"warnings": [{"code": "sums_components"}]}]}
+    assert may_differ(v1, v2, load_approved()) == [{}]
 
 
 def _result(**verdicts: str) -> dict:
@@ -789,7 +888,7 @@ def test_the_list_opens_with_the_ambiguous_name_and_every_entry_has_a_reason():
     first = entries[0]
     assert (first.v1_part, first.v2_part) == ("no_data:entity_ambiguous", "candidates")
     assert all(e.reason for e in entries)
-    assert all(e.kind in {"row", "surface", "*"} for e in entries)
+    assert all(e.kind in {"row", "surface"} for e in entries)
     assert len({e.id for e in entries}) == len(entries)
     assert APPROVED.exists()
 
@@ -877,7 +976,7 @@ def test_a_parse_side_group_ref_the_resolved_spec_dropped_is_approved_by_its_ent
     assert "EntityGroup.ref" in names
     judged = judge(v1, v2, load_approved())
     assert "EntityGroup.ref" not in {d["name"] for d in judged.unapproved}
-    assert "parse_entity_group_has_no_home" in judged.entries
+    assert "parse_group_named_where_kept" in judged.entries
 
 
 UNPOPULATED = Path(__file__).with_name("replay_unpopulated_rows.txt")

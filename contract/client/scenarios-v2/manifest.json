@@ -1987,7 +1987,7 @@
    "v1_present": 0
   }
  },
- "format": 2,
+ "format": 3,
  "release": "5d3c1f0e9a8b7c6d5e4f3a2b1c0d9e8f7a6b5c4d3e2f1a0b9c8d7e6f5a4b3c2d",
  "route_auto": 0.6,
  "route_offer": 0.3,
@@ -2884,54 +2884,5 @@
    "v2": "search-warning-top5.exchanges_0_response_json.json"
   }
  ],
- "surfaces": {
-  "ai_digest": {
-   "different": 19,
-   "different_pairs": [
-    "answer-several-readings-folded.exchanges_0_response_json.json",
-    "choose-beside-followed-source.exchanges_0_response_json.json",
-    "choose-candidate-echoes-assumptions.exchanges_0_response_json.json",
-    "choose-candidate-echoes-assumptions.exchanges_1_response_json.json",
-    "choose-option-beside-definite.exchanges_1_response_json.json",
-    "choose-part-by-mention.exchanges_1_response_json.json",
-    "choose-place-one-part.exchanges_1_response_json.json",
-    "choose-place-two-parts.exchanges_1_response_json.json",
-    "fetch-spec-group-narrowed.exchanges_1_response_json.json",
-    "fetch-spec-group-origin-rebound.exchanges_1_response_json.json",
-    "fetch-spec-party-totals-kept.exchanges_1_response_json.json",
-    "fetch-spec-party-totals-left-out.exchanges_1_response_json.json",
-    "operation-resume.exchanges_6_response_json.json",
-    "search-sources-offered.exchanges_0_response_json.json",
-    "search-sources-offered.exchanges_2_response_json.json",
-    "search-sources-offered.exchanges_3_response_json.json",
-    "search-warning-top5.exchanges_0_response_json.json"
-   ],
-   "equal": 31,
-   "not_evidenced": 13
-  },
-  "also_available": {
-   "different": 0,
-   "equal": 9,
-   "not_evidenced": 54
-  },
-  "measure_menu": {
-   "different": 0,
-   "equal": 14,
-   "not_evidenced": 49
-  },
-  "no_data_callout": {
-   "different": 0,
-   "equal": 14,
-   "not_evidenced": 49
-  },
-  "why_panel": {
-   "different": 2,
-   "different_pairs": [
-    "answer-several-readings-folded.exchanges_0_response_json.json"
-   ],
-   "equal": 38,
-   "not_evidenced": 23
-  }
- },
  "unrecorded": 43
 }
