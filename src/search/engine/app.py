@@ -107,7 +107,6 @@ from dfo_apis.search.runtime.errors import (
 )
 from dfo_apis.search.runtime.extraction_store import build_extraction_store
 from dfo_apis.search.runtime.response_cache import ResponseCache
-from dfo_apis.stores.database.definition_rows import DefinitionRows, definition_rows_enabled
 from dfo_data_tools.datacommons.graph.read_policy import interactive_graph_reads
 from dfo_data_tools.datacommons.sdmx.client import SdmxClient as MaterialiseSdmxClient
 from dfo_data_tools.indexes.binding.catalogue import bound_catalogue, current_catalogue
@@ -196,7 +195,11 @@ from search.engine.core import (
     resolve_events,
     resolve_line,
 )
-from search.engine.definition_rows import definitions_first
+from search.engine.definition_rows import (
+    DefinitionWriter,
+    definition_rows_enabled,
+    definitions_first,
+)
 from search.engine.deps import (
     SEARCH_DEPS_SLOT,
     SearchDeps,
@@ -996,12 +999,14 @@ async def _build_resolver() -> SharedResolver:
         raise
 
 
-def _definition_rows(owned: AsyncExitStack) -> DefinitionRows | None:
+def _definition_rows(owned: AsyncExitStack) -> DefinitionWriter | None:
     """The writer of answers' definition rows while `DFO_V2_DEFINITION_ROWS` is on, closed with
     `owned`. Independent of the answer memo: the memo is a saving, and `/v2` route 8 reads
     the rows."""
     if not definition_rows_enabled():
         return None
+    from dfo_apis.stores.database.definition_rows import DefinitionRows
+
     writer = DefinitionRows()
     owned.push_async_callback(writer.aclose)
     return writer
