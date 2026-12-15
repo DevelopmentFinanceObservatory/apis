@@ -219,7 +219,7 @@ def _rig(
         ),
         slots=InlineSlots(slots),
         # A frozen clock: no bucket refills mid-test, so a refusal's Retry-After is exact.
-        rates=CallerRates(clock=lambda: 1_000.0),
+        rates=CallerRates(clock=lambda: 1_000 * 10**9),
     )
     app = build_v2_app(
         [RouteGroup.DATASETS, RouteGroup.JOBS],
@@ -782,7 +782,8 @@ def test_the_eleventh_anonymous_build_in_a_minute_is_rate_limited_and_a_signed_i
     store, tmp_path
 ):
     rig = _rig(store, tmp_path)
-    assert [rig.post().status_code for _ in range(10)] == [201] + [200] * 9
+    responses = [rig.post() for _ in range(10)]
+    assert [response.status_code for response in responses] == [201] + [200] * 9
 
     refused = rig.post("?rebuild=cv_" + "0" * 32)
 
@@ -790,6 +791,11 @@ def test_the_eleventh_anonymous_build_in_a_minute_is_rate_limited_and_a_signed_i
     problem = refused.json()
     assert (problem["code"], problem["action"]) == ("rate_limited", "retry")
     assert refused.headers["retry-after"] == str(problem["retry_after"]) == "6"
+    counts = [
+        tuple(response.headers[f"x-ratelimit-{name}"] for name in ("limit", "remaining", "reset"))
+        for response in [*responses, refused]
+    ]
+    assert counts == [("10", str(9 - n), str(6 * (n + 1))) for n in range(10)] + [("10", "0", "60")]
     assert _sql("SELECT count(*) FROM datasets.operation WHERE kind = 'build'") == [(1,)]
     assert rig.post(headers=_SIGNED_IN).status_code == 200
 
