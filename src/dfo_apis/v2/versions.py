@@ -20,7 +20,7 @@ SHA-256 of the file the winning attempt wrote.
 
 `version_problem` names a version's state as its `410`: a withdrawal record answers
 `version_withdrawn`, or `version_replaced` with `next` reading its successor under the
-successor's own dataset, read from the successor's row, and a version past its `expires_at` on
+successor's dataset, read from the successor's row, and a version past its `expires_at` on
 the database clock answers `version_expired` with `next` the rebuild request. A successor with
 no row, or one that is withdrawn or expired itself, leaves `next` out.
 """
