@@ -27,7 +27,7 @@
    recovery.
 
 The route then waits on the job (`jobs.wait_for_job`) unless the request has
-`priority=background` or the wait finds no room (`runtime.OpenWaits`): the caller already has
+`priority=background` or no room is left for the wait (`runtime.OpenWaits`): the caller already has
 `OPEN_WAITS_PER_CALLER` open waits, or the instance `OPEN_WAITS_PER_INSTANCE`.
 """
 
@@ -74,9 +74,9 @@ CEILING_REQUESTS = 800
 ANONYMOUS_ROWS = 100_000
 ANONYMOUS_REQUESTS = 40
 CAPACITY_RETRY_AFTER_SECONDS = 3
-# How long a head stays fresh after its build began reading, by how the version knew a
-# source's revision: a DFO source, known by the release, for edits made without an import,
-# and a base Data Commons or UN System source, known by its refresh date or its age. A DFO
+# How long a head stays fresh after its build began reading, by how a
+# source's revision is known: a DFO source, by the release, for edits made without an import,
+# and a base Data Commons or UN System source, by its refresh date or its age. A DFO
 # source is also stale once the bound release read the graph after the head's release did.
 DFO_FRESHNESS = timedelta(days=7)
 BASE_FRESHNESS = timedelta(hours=24)
@@ -283,7 +283,7 @@ def _stored_state(
 ) -> Served | Version | None:
     """Step 1 and 2: the served latest version, the version a rebuild names, or `None` when
     the request builds the latest version. The serving release is read before the store
-    transaction opens, so no release binding runs while the transaction holds a connection."""
+    transaction opens, so no release binding runs while the transaction has a connection."""
     serving_release_read_at = _serving_release_read_at(runtime)
     with runtime.store.transaction() as tx:
         if v2_versions.registered_identity_version(tx, dataset_id) is None:
@@ -338,11 +338,11 @@ def head_is_fresh(
     now: datetime,
 ) -> bool:
     """Whether the dataset's head, established by `observation`, may be served without a
-    build. Every source the head version read must be fresh: one known by the release while
-    the serving release (`serving_release_read_at`, when it read the graph) read no later
-    than the release the head was observed under, and within `DFO_FRESHNESS` of the head's
-    read; one known by its refresh date or its age within `BASE_FRESHNESS`. A head with no
-    observation is never fresh, and one that recorded no source is fresh for
+    build. Every source the head version read must be fresh. One known by the release is
+    fresh while the serving release (`serving_release_read_at`, when it read the graph) read
+    no later than the release the head was observed under, and within `DFO_FRESHNESS` of the
+    head's read. One known by its refresh date or its age is fresh within `BASE_FRESHNESS`.
+    A head with no observation is never fresh, and one that recorded no source is fresh for
     `BASE_FRESHNESS`.
 
     The observation decides, and the version row's recorded revisions do not: a build under

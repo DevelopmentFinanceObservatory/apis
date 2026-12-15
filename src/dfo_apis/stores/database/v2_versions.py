@@ -1,11 +1,11 @@
 """Rows of the v2 dataset, version and retention tables (`1002_v2_versions.sql`).
 
 Every function runs inside a caller's `Transaction`, so one publication transaction can
-insert a version, record its sources and move `latest_version` together. The functions contain
-no rule beyond what the SQL states: a version row is written once and only an expired one is
-rewritten, whole, from a later build, as an unkept version, the dataset's head moves only to an
-observation read no earlier than the one that established it (`observe_head`), a holder has one
-live `hold` row on a version, a kept version has no `expires_at` while a `hold` row on it is
+insert a version, record its sources and move `latest_version` together. The functions apply
+only the rules the SQL states. A version row is written once, and only an expired one is
+rewritten, whole, from a later build, as an unkept version. The dataset's head moves only to an
+observation read no earlier than the one that established it (`observe_head`). A holder has one
+live `hold` row on a version. A kept version has no `expires_at` while a `hold` row on it is
 live and gets one when the last ends, and a withdrawal is kept for good. Timestamps the
 functions write come from the database clock, read by `database_now` where a caller passes
 them.
@@ -60,7 +60,7 @@ class Dataset:
 class Version:
     """A v2 version row. `release_read_at` is when the graph release the build read under was
     read (its manifest's `read_timestamp`), and `read_at` when the build began reading its
-    sources. They describe the build that wrote the row. The dataset's head carries its own
+    sources. They describe the build that wrote the row. The dataset's head has a separate
     observation, so they order nothing. `manifest` is the v1 manifest facts the build
     described (`dfo_apis.stores.dataset_records.snapshot.manifest_facts_document`), from which
     Presentation's v1 doors load the version, `None` on a version published without one."""
@@ -299,7 +299,7 @@ class LockedVersion(NamedTuple):
 
 def lock_version(tx: Transaction, version_id: str) -> LockedVersion:
     """The version row, locked `FOR UPDATE` until the transaction ends, and its withdrawal,
-    read after the lock. Takedown writes the withdrawal while it holds the same lock, so under
+    read after the lock. Takedown writes the withdrawal while it has the same lock, so under
     READ COMMITTED a caller that waited on the lock reads the withdrawal the takedown committed,
     and a takedown that comes later waits for the caller's transaction."""
     row = tx.fetch_one(
@@ -432,8 +432,8 @@ def _version(row: Mapping[str, object]) -> Version:
 def insert_hold(
     tx: Transaction, *, version_id: str, holder_kind: HolderKind, holder_id: str
 ) -> bool:
-    """Place a live hold on the version. Return whether this call placed it. A second call
-    for the same holder and version leaves the one live hold."""
+    """Place a live `hold` on the version. Return whether this call placed it. A second call
+    for the same holder and version leaves the one live `hold`."""
     row = tx.fetch_one(
         "INSERT INTO datasets.hold (version_id, holder_kind, holder_id) VALUES (%s, %s, %s) "
         "ON CONFLICT (version_id, holder_kind, holder_id) WHERE released_at IS NULL "
@@ -446,7 +446,7 @@ def insert_hold(
 def release_hold(
     tx: Transaction, *, version_id: str, holder_kind: HolderKind, holder_id: str
 ) -> bool:
-    """End the holder's live hold on the version. Return whether there was one."""
+    """End the holder's live `hold` on the version. Return whether there was one."""
     row = tx.fetch_one(
         "UPDATE datasets.hold SET released_at = now() "
         "WHERE version_id = %s AND holder_kind = %s AND holder_id = %s "
@@ -457,7 +457,7 @@ def release_hold(
 
 
 def live_holds(tx: Transaction, version_id: str) -> list[Hold]:
-    """The version's live holds, oldest first."""
+    """The version's live `hold` rows, oldest first."""
     rows = tx.fetch_all(
         f"SELECT {_HOLD_COLUMNS} FROM datasets.hold "
         "WHERE version_id = %s AND released_at IS NULL ORDER BY created_at, id",
@@ -553,8 +553,8 @@ _LIVE_HOLD = (
 
 def mark_kept(tx: Transaction, version_id: str) -> bool:
     """Set the version's `kept_at` to now, keeping an earlier instant, and, while the version
-    has a live hold, clear its `expires_at` and `released_at`. Return whether the version
-    exists. The caller locks the version row first (`lock_version`), so the hold check reads
+    has a live `hold` row, clear its `expires_at` and `released_at`. Return whether the version
+    exists. The caller locks the version row first (`lock_version`), so the `hold` check reads
     after every release that committed before the lock."""
     row = tx.fetch_one(
         "UPDATE datasets.v2_version v SET kept_at = COALESCE(v.kept_at, now()), "
@@ -567,9 +567,9 @@ def mark_kept(tx: Transaction, version_id: str) -> bool:
 
 
 def end_keep(tx: Transaction, version_id: str, *, lifetime: timedelta) -> bool:
-    """When a kept version has no live hold, set its `released_at` to now, its `expires_at`
+    """When a kept version has no live `hold` row, set its `released_at` to now, its `expires_at`
     `lifetime` later unless it is cited, and its dataset's `last_used_at` to now. Return
-    whether it did. A version never kept, or still held, stays as it was. The caller locks the
+    whether it did. A version never kept, or with a live `hold` row, stays as it was. The caller locks the
     version row first (`lock_version`)."""
     row = tx.fetch_one(
         "UPDATE datasets.v2_version v SET released_at = now(), "
@@ -588,8 +588,8 @@ def end_keep(tx: Transaction, version_id: str, *, lifetime: timedelta) -> bool:
 
 
 def release_unkept_holds(tx: Transaction, version_id: str) -> int:
-    """End every live hold on a version with no `kept_at`, and return how many. A kept
-    version's holds stay. The caller locks the version row first (`lock_version`)."""
+    """End every live `hold` row on a version with no `kept_at`, and return how many. A kept
+    version's `hold` rows stay. The caller locks the version row first (`lock_version`)."""
     rows = tx.fetch_all(
         "UPDATE datasets.hold h SET released_at = now() FROM datasets.v2_version v "
         "WHERE h.version_id = v.id AND v.id = %s AND v.kept_at IS NULL "
@@ -600,8 +600,8 @@ def release_unkept_holds(tx: Transaction, version_id: str) -> int:
 
 
 def unkept_versions(tx: Transaction, *, older_than: timedelta, limit: int) -> list[str]:
-    """Up to `limit` versions with no `kept_at` and no withdrawal that have a live hold placed
-    more than `older_than` ago, the oldest such hold first."""
+    """Up to `limit` versions with no `kept_at` and no withdrawal that have a live `hold` row placed
+    more than `older_than` ago, the oldest such `hold` row first."""
     rows = tx.fetch_all(
         "SELECT h.version_id FROM datasets.hold h "
         "JOIN datasets.v2_version v ON v.id = h.version_id "
