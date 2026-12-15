@@ -40,6 +40,7 @@ from dfo_apis.v2.answer.projection import (
 from dfo_data_tools.indexes.code_index.model.shared import get_index
 from dfo_data_tools.materialise.rates.rate_tables import RateTableCache
 from scripts.consumer_equality import load_register, outcome
+from scripts.replay_v1_v2 import judge, load_approved
 from scripts.sentence_golden import golden_parts
 from search.engine.events import ResponseEvent
 from search.eval.cases import load_cases
@@ -403,6 +404,32 @@ def test_a_flagged_no_data_part_states_its_elected_reading() -> None:
     assert part["sentence"] != part_v1.rendered_sentence
     assert "measure" in {t["kind"] for t in part["tokens"]}
     assert part["refusal"]["code"] == "qualifier_not_bound"
+
+
+def test_a_flagged_no_data_part_names_the_measure_its_reading_stands_in_for() -> None:
+    """The answer's heading names the asked measure before the elected reading ("No series
+    for aid per person is in the form it asks for. The closest series is ..."), as a
+    quotient question's denominator refusal does. The part's tokens state the reading, so
+    the asked words are a measure name with no node, and the heading's slot has its home."""
+    response = _offline("nd-06")
+    assert isinstance(response, Resolution)
+    wire = response.model_dump(mode="json", exclude_none=True)
+    lead = [
+        {"kind": "text", "text": "No series for "},
+        {"kind": "slot", "text": "aid per person", "axis": "what"},
+        {"kind": "text", "text": " is in the form it asks for. The closest series is "},
+    ]
+    wire["sentence_plan"] = [t | {"part_index": 0, "segment": "heading"} for t in lead] + (
+        wire.get("sentence_plan") or []
+    )
+    v1 = Resolution.model_validate(wire)
+    answer = project(v1, context=CONTEXT)
+    assert schema_errors(answer) == []
+    (part,) = answer["parts"]
+    assert {"kind": "measure", "label": "aid per person", "role": "asked"} in part["names"]
+    assert "aid per person" not in "".join(t["text"] for t in part["tokens"])
+    judged = judge(v1.model_dump(mode="json"), answer, load_approved())
+    assert [d for d in judged.unapproved if d.get("name") == "SentenceToken.text"] == []
 
 
 def test_an_unbound_qualifier_is_a_departure_asked_and_not_served() -> None:

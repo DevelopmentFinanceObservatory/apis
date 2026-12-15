@@ -350,6 +350,8 @@ def _part(
     names = _sentence_names(plan, tokens, res)
     if status == "candidates":
         names += _asked_measure(index, top_plan, assumed, res, names)
+    if flagged:
+        names += _replaced_measure(index, top_plan, names)
     if status == "no_data" and not flagged:
         names += _parsed_names(p, names)
     if status == "no_data":
@@ -626,6 +628,29 @@ def _asked_measure(
         | {"role": t["origin"]}
         for t in _tokens(heading[:1], assumed, res)
     ]
+
+
+def _replaced_measure(
+    index: int,
+    top_plan: Sequence[Mapping[str, Any]] | None,
+    names: Sequence[Mapping[str, Any]],
+) -> list[dict]:
+    """A measure name with no node, holding the measure words the question asked, on a
+    no_data part that elected a reading in their place: the answer's heading measure slot
+    for the part ("No series for aid per person is in the form it asks for. The closest
+    series is ..."). The part's tokens state the elected reading, whose measure is a
+    different fact. Words a measure name of `names` already holds have their name."""
+    worded = {n.get("label") for n in names if n["kind"] == "measure"}
+    return [
+        {"kind": "measure", "label": text, "role": "asked"}
+        for t in top_plan or []
+        if t.get("part_index") == index
+        and (t.get("segment") or "heading") == "heading"
+        and t.get("kind") == "slot"
+        and t.get("axis") == "what"
+        and (text := t.get("text"))
+        and text not in worded
+    ][:1]
 
 
 def _asked_unit(
