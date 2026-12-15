@@ -49,9 +49,10 @@ import csv
 import json
 import math
 import re
+import shutil
 import sys
 from collections import Counter
-from collections.abc import Callable, Collection, Generator, Mapping, Sequence
+from collections.abc import Awaitable, Callable, Collection, Generator, Mapping, Sequence
 from contextlib import contextmanager
 from contextvars import ContextVar
 from dataclasses import dataclass, field, replace
@@ -70,7 +71,7 @@ if str(REPO_ROOT) not in sys.path:
 
 from dfo_apis.search.runtime.clients.spend import unmetered  # noqa: E402
 from scripts import consumer_equality as eq  # noqa: E402
-from search.eval.bank import CASE_SECONDS, Bank, BankError  # noqa: E402
+from search.eval.bank import CASE_SECONDS, Bank, BankError, canonical  # noqa: E402
 
 Verdict = str
 """`identical`, `approved`, `unapproved`, `unreplayable` or `blocked`."""
@@ -885,6 +886,17 @@ def _answer_status(row: Mapping[str, str], v1: Mapping[str, Any], v2: Mapping[st
     return len(parts) == len(v1.get("parts") or [])
 
 
+def _problem_code(row: Mapping[str, str], v1: Mapping[str, Any], v2: Mapping[str, Any]) -> bool:
+    """v1 answers a problem, and v2 answers one unsupported part refused with its code."""
+    parts = v2.get("parts") or []
+    return (
+        bool(v1.get("code"))
+        and len(parts) == 1
+        and parts[0].get("status") == "unsupported"
+        and (parts[0].get("refusal") or {}).get("code") == v1["code"]
+    )
+
+
 CHECKS: dict[str, Callable[[Mapping[str, str], Mapping[str, Any], Mapping[str, Any]], bool]] = {
     "contained": _contained,
     "in_detail": _in_detail,
@@ -910,6 +922,7 @@ CHECKS: dict[str, Callable[[Mapping[str, str], Mapping[str, Any], Mapping[str, A
     "readings": _readings_judged,
     "partial_cut": _partial_cut,
     "answer_status": _answer_status,
+    "problem_code": _problem_code,
 }
 """The checks a row entry can name: on the one-part pair a row differs on (the whole pair
 for an answer-level row), whether the difference is the one the entry approves."""
@@ -1498,12 +1511,16 @@ class CaseBank(Bank):
     """A bank whose missing reads fail only the case that makes them: each miss is kept
     under `case`, the case or leg whose request started the work that read, which work
     carries in its context, so a read a finished leg left running counts against that leg.
-    Work started outside every request counts against the case started last."""
+    Work started outside every request counts against the case started last.
 
-    def __init__(self, path: Path) -> None:
-        super().__init__(path, recording=False)
+    A `top_up` bank fetches each missing read or model sample live and adds it, counting
+    the live attempts in `live` (`Bank`'s top-up)."""
+
+    def __init__(self, path: Path, *, top_up: bool = False) -> None:
+        super().__init__(path, recording=top_up, top_up=top_up)
         self._started: str | None = None
         self.misses: dict[str, set[str]] = {}
+        self.live: Counter[str] = Counter()
 
     @property
     def case(self) -> str | None:
@@ -1519,12 +1536,24 @@ class CaseBank(Bank):
     def upstream(
         self, request: httpx.Request, fetch: Callable[[], httpx.Response]
     ) -> httpx.Response:
+        def counted() -> httpx.Response:
+            self.live["requests"] += 1
+            return fetch()
+
         try:
-            return super().upstream(request, fetch)
+            return super().upstream(request, counted)
         except BankError as exc:
             if self.case is not None and str(exc).startswith("bank miss "):
                 self.misses.setdefault(self.case, set()).add(f"{request.method} {request.url.path}")
             raise
+
+    @override
+    async def sample(self, key: str, fetch: Callable[[], Awaitable[object]]) -> Any:
+        async def counted() -> object:
+            self.live["model_calls"] += 1
+            return await fetch()
+
+        return await super().sample(key, counted)
 
     @override
     def fail(self, reason: str) -> Never:
@@ -1827,6 +1856,59 @@ def run(
     return report(pairs, entries)
 
 
+def top_up(
+    root: Path, *, case_ids: tuple[str, ...] = (), observations: bool = True
+) -> dict[str, Any]:
+    """Run the replay over the bank in `root`, fetching live only the reads and model
+    samples it lacks, and add them to its reads, every recorded key unchanged. The manifest
+    takes the new reads' digest. Returns the live attempts and the keys added, by kind. An
+    interrupted top-up resumes from its checkpoints in `root/.recording`, which a finished
+    one removes. Run in a fresh process with the graph and model credentials set."""
+    import hashlib
+
+    from search.eval.bank_cli import case_requests, configure, replay_inputs, staged_inputs
+
+    manifest = root / "manifest.json"
+    metadata = json.loads(manifest.read_text())
+    if metadata["scope"] != "full":
+        raise BankError("top up a full bank")
+    if metadata["files"] != staged_inputs(root):
+        raise BankError("staged release or catalogue changed")
+    reads = root / "reads.json.gz"
+    if hashlib.sha256(reads.read_bytes()).hexdigest() != metadata["reads_sha256"]:
+        raise BankError("recorded reads changed")
+    configure(root, metadata)
+    bank = CaseBank(reads, top_up=True)
+    bank.resume_recording({"top_up": metadata["reads_sha256"]})
+    with replay_inputs(bank, metadata, recording=True):
+        from search.eval.bank_model import stage_versions
+
+        if metadata["stages"] != stage_versions():
+            raise BankError("model contract changed, re-record the bank")
+        requests = case_requests(case_ids)
+        if requests.keys() - metadata["answers"].keys():
+            raise BankError("eligible corpus changed")
+        asyncio.run(
+            replay(
+                bank,
+                requests,
+                observations=observations,
+                progress=lambda line: print(line, file=sys.stderr, flush=True),
+            )
+        )
+        bank.check()
+    bank.save()
+    shutil.rmtree(root / ".recording")
+    metadata["reads_sha256"] = hashlib.sha256(reads.read_bytes()).hexdigest()
+    staged = manifest.with_suffix(".tmp")
+    staged.write_text(canonical(metadata) + "\n")
+    staged.replace(manifest)
+    return {
+        "live": dict(bank.live),
+        "added": dict(Counter(key.split("-", 1)[0] for key in bank.added)),
+    }
+
+
 def _v1_code(body: object) -> str | None:
     """The code of a v1 problem body: its `code`, or `error.code`."""
     if not isinstance(body, Mapping):
@@ -1863,7 +1945,8 @@ def report(pairs: Mapping[str, Mapping[str, Any]], entries: Sequence[Entry]) -> 
     them (`resubmits`).
 
     A pair where either side answers a problem is a `problem` only when both answer one with
-    the same code, and `unapproved` otherwise. A case whose route 4 request differs from its
+    the same code, `approved` when v1 alone answers one and a row entry naming `code`
+    approves it (`_problem_approved`), and `unapproved` otherwise. A case whose route 4 request differs from its
     v1 request outside `MAPPING_DIFFERENCES`, or that no route 4 body states, is
     `unapproved` too. A case whose route 4 leg missed a read the bank does not hold is
     `not_evidenced`, with the reads it missed, and is compared no further. A dataset resubmit
@@ -1913,6 +1996,12 @@ def report(pairs: Mapping[str, Mapping[str, Any]], entries: Sequence[Entry]) -> 
         v2_code = pair.get("v2_problem")
         if v1_code is not None or v2_code is not None or "v2" not in pair:
             if v1_code is None or v1_code != v2_code:
+                approved = None if refused else _problem_approved(pair, entries)
+                if approved is not None:
+                    by_entry[approved] += 1
+                    verdicts["approved"] += 1
+                    cases[case_id] = {"verdict": "approved", "entries": [approved]}
+                    continue
                 refused.append({"kind": "problem", "name": "code", "v1": v1_code, "v2": v2_code})
             verdict = "unapproved" if refused else "problem"
             verdicts[verdict] += 1
@@ -1936,6 +2025,26 @@ def report(pairs: Mapping[str, Mapping[str, Any]], entries: Sequence[Entry]) -> 
         "http": dict(sorted(http.items())),
         "cases": dict(sorted(cases.items())),
     }
+
+
+def _problem_approved(pair: Mapping[str, Any], entries: Sequence[Entry]) -> str | None:
+    """The row entry naming `code` at answer scope that approves a pair where v1 answers a
+    problem and v2 answers, by its parts and its check, if any."""
+    if "v2" not in pair or pair["status"] == 200:
+        return None
+    v2_kinds = [part_kind(p) for p in pair["v2"].get("parts") or []] or ["-"]
+    return next(
+        (
+            entry.id
+            for entry in entries
+            if entry.kind == "row"
+            and "code" in entry.names
+            and "answer" in entry.scope
+            and _matches_parts(entry, ["-"], v2_kinds)
+            and CHECKS[entry.check]({}, pair["v1"], pair["v2"])
+        ),
+        None,
+    )
 
 
 def failures(
@@ -1996,9 +2105,20 @@ def main() -> None:
         metavar="ID",
         help="fail when this approved entry judges no pair (repeatable)",
     )
+    parser.add_argument(
+        "--top-up",
+        action="store_true",
+        help="fetch live the reads and model samples the bank lacks and add them to it",
+    )
     parser.add_argument("--out", type=Path, help="write the report as JSON")
     parser.add_argument("--pairs", type=Path, help="write every pair as JSON")
     args = parser.parse_args()
+    if args.top_up:
+        added = top_up(
+            args.staged, case_ids=tuple(args.case_id), observations=not args.recorded_options
+        )
+        print(json.dumps(added, indent=1, sort_keys=True))
+        return
     if args.judge:
         result = report(json.loads(args.staged.read_text()), load_approved())
     else:

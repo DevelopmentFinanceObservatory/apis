@@ -12,7 +12,8 @@
 #               consumer's equality.json as `may_differ` (`replay_v1_v2.may_differ`)
 #   names       the register members (row) or the surfaces (surface, `SURFACES` in the
 #               script: why_panel, also_available, measure_menu, no_data_callout, digest,
-#               confirmations) it covers, space-separated
+#               confirmations) it covers, space-separated; `code` names the problem code of a
+#               v1 problem where v2 answers, judged at answer scope with v1_part `-`
 #   scope       where it approves, space-separated (`SCOPES` in the script): part (a
 #               difference on one part, both sides having as many parts), answer (an
 #               answer-level row, when every part of each side matches v1_part and v2_part
@@ -66,7 +67,8 @@
 #               the register, with the candidate count, total and partial flag),
 #               partial_cut (a part is partial exactly when v1 timed out or a reading was
 #               cut), answer_status (the answer status is its parts' status, a name's
-#               readings answering candidates where v1 answers no_data)
+#               readings answering candidates where v1 answers no_data), problem_code (v1
+#               answers a problem and v2 answers one unsupported part refused with its code)
 #               surface: a key relation (`KEY_RELATIONS` in the script) that gives, from one
 #               v1 part and its v2 part, the concrete keys each side alone may offer:
 #               readings (where every candidate is v1's answer to its reading: v1's
@@ -114,3 +116,4 @@ gate_is_the_refusal_code,row,NoData.reason,part,no_data:no_observations,no_data,
 role_currency_as_ask,row,NoData.unit_alternatives UnitAlternative.currency UnitAlternative.label,part,no_data:unit_not_resolved,no_data:unit_not_resolved,,,unit_choices,"A unit choice in a role's currency, or any unit choice on a part with no elected reading to edit, is a new question (ask), because a definition's unit states a fixed currency."
 coverage_dates_are_years,row,DateRange.start DateRange.end ResolvedStatVars.data_date_range,part,definite,definite,,,years,Coverage from and to are calendar years: the years of a monthly or quarterly series' first and last periods.
 slot_node_in_panel,surface,why_panel,part,definite,definite,,node:,slot_nodes,"A slot token holds the bound value as its node; v1 serves bound slots by route 6, so its answer holds none."
+problem_is_the_part_refusal,row,code,answer,-,unsupported:facet_binding_unsupported,,,problem_code,"v2 answers the request with one unsupported part refused with the code of v1's whole-request problem."

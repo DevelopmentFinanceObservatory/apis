@@ -1009,6 +1009,37 @@ def test_a_route_4_leg_that_misses_a_read_is_not_evidenced_and_never_a_match():
     assert failures(result, allow_unreplayable={"a"}, required=()) == []
 
 
+def _unsupported(code: str) -> dict:
+    return {"index": 0, "status": "unsupported", "refusal": {"action": "fix", "code": code}}
+
+
+@pytest.mark.parametrize(
+    ("parts", "verdict"),
+    [
+        ([_unsupported("facet_binding_unsupported")], "approved"),
+        ([_unsupported("unit_unsupported")], "unapproved"),
+        ([_unsupported("facet_binding_unsupported")] * 2, "unapproved"),
+    ],
+    ids=["same-code", "other-code", "two-parts"],
+)
+def test_a_v1_problem_is_approved_only_where_v2_refuses_its_one_part_with_that_code(parts, verdict):
+    pair = {
+        "status": 501,
+        "v1": {"status": 501, "code": "facet_binding_unsupported", "title": "Unsupported"},
+        "request": {"input": {"kind": "raw_text", "query": "French aid in SDR"}},
+        "v2_status": 200,
+        "v2": {"status": "unsupported", "parts": parts},
+    }
+    result = report({"a": pair}, load_approved())
+
+    assert result["verdicts"] == {verdict: 1}
+    if verdict == "approved":
+        assert result["cases"]["a"]["entries"] == ["problem_is_the_part_refusal"]
+        assert result["approved_by_entry"]["problem_is_the_part_refusal"] == 1
+    else:
+        assert result["cases"]["a"]["differences"][-1]["kind"] == "problem"
+
+
 def test_a_parse_side_group_ref_the_resolved_spec_dropped_is_approved_by_its_entry():
     v1 = {
         "kind": "resolution",
