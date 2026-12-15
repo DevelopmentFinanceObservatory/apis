@@ -16,13 +16,14 @@ from pathlib import Path
 from dfo_apis.datasets.serving.builds.keeping import Holder, keep
 from dfo_apis.stores.database.pool import ConnectionPool
 from dfo_apis.stores.database.store import LiveDatasetStore
+from dfo_apis.stores.database.write_grants import WriteGrant
 from tests.apis.datasets.serving.builds._support import DirectoryCopies, DirectoryObjects
 from tests.apis.stores.database import live_database
 
 
 class _DieAfterFirstCopy(DirectoryCopies):
-    def copy(self, object_name: str, *, size: int, sha256: str) -> bool:
-        created = super().copy(object_name, size=size, sha256=sha256)
+    def copy(self, object_name: str, *, grant: WriteGrant, size: int, sha256: str) -> bool:
+        created = super().copy(object_name, grant=grant, size=size, sha256=sha256)
         if created:
             sys.stdout.flush()
             os.kill(os.getpid(), signal.SIGKILL)

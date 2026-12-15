@@ -10,8 +10,10 @@ takes the version row only while it records the canonical Parquet the job read
 (`v2_versions.lock_built`): a build that rewrote the row since fails the job with
 `jobs.FILES_REPLACED`, and the build's own file job writes the file from the new CSV.
 
-A withdrawn version does not get a file. `write_later_file` reads the withdrawal before it creates the
-object, and `record_later_file` reads it under the version's row lock
+A withdrawn version does not get a file. `write_later_file` registers the object's name
+(`write_grants.register`), which reads the withdrawal of the version and its inputs, before it
+creates the object, and answers a name a takedown's tombstone took as withdrawn
+(`publication.fenced_withdrawal`). `record_later_file` reads it under the version's row lock
 (`v2_versions.lock_version`), the lock takedown keeps while it writes the withdrawal and fails
 the version's live file jobs. When the withdrawal commits first, the record finds the job failed
 or the withdrawal, and records nothing; takedown deletes the object it finds under `{cv}/`.
@@ -41,8 +43,9 @@ deflated and has a fixed timestamp, and the bundle's `prepared_at` is the versio
 `built_at`, so the bytes are a function of the version's row and its recorded files.
 
 A version kept before its file is recorded gets the file in the pinned bucket too:
-`record_later_file` copies it there before the transaction that records it, and when the
-version became kept between that copy check and the transaction, copies it and tries again. A
+`record_later_file` registers its name in the pinned tier and copies it there before the
+transaction that records it, and when the version became kept between that copy check and the
+transaction, copies it and tries again. A
 keep that runs later copies every file `files` records (`keeping.keep`).
 """
 
@@ -71,7 +74,7 @@ from dfo_apis.datasets.serving.builds.files import (
     csv_column_types,
     read_codebook,
 )
-from dfo_apis.datasets.serving.builds.publication import job_withdrawal_problem
+from dfo_apis.datasets.serving.builds.publication import fenced_withdrawal, job_withdrawal_problem
 from dfo_apis.datasets.serving.operations.jobs import (
     FILES_REPLACED,
     FileKind,
@@ -80,9 +83,9 @@ from dfo_apis.datasets.serving.operations.jobs import (
     fail_job,
     fence_job,
 )
-from dfo_apis.stores.artifacts.named import NamedCopies, NamedObjects
-from dfo_apis.stores.database import v2_versions
-from dfo_apis.stores.database.store import DatasetStore
+from dfo_apis.stores.artifacts.named import NamedCopies, NamedObjects, ObjectNameTaken
+from dfo_apis.stores.database import v2_versions, write_grants
+from dfo_apis.stores.database.store import DatasetStore, Transaction
 from dfo_apis.stores.database.v2_versions import FileFormat, RecordedFile, Version
 from dfo_apis.stores.specs.reader import StoredDefinition
 from dfo_data_tools.materialise.download.bundle import (
@@ -506,38 +509,62 @@ def write_later_file(
     checks an xlsx's rows first (`xlsx_rows`).
 
     Raises:
-        FileRefused: A withdrawn version, read from `store` before the object is created, with
-            the `410` its jobs fail with (`publication.job_withdrawal_problem`).
+        FileRefused: A withdrawn version or input, read from `store` as the object's name is
+            registered, or after a tombstone took the name, with the `410` its jobs fail with
+            (`publication.job_withdrawal_problem`).
         FileRefused: An xlsx the writer refuses for a column or cell past Excel's limits
             (`xlsx_refused`), which stores no object.
     """
-    with store.transaction() as tx:
-        withdrawal = v2_versions.get_withdrawal(tx, version.version_id)
-        if withdrawal is not None:
-            raise FileRefused(job_withdrawal_problem(tx, withdrawal, subject=version.version_id))
+    if kind != "xlsx" and inputs is None:
+        raise ValueError("a bundle needs its BundleInputs")
     prefix = attempt_prefix(version_id=version.version_id, job_id=job.id, attempt=job.attempt_count)
-    if kind == "xlsx":
-        parquet, csv_bytes = files.read("parquet"), files.read("csv")
-        name = prefix + XLSX_FILE
-        try:
-            with objects.create(name, content_type=MEDIA_TYPES["xlsx"]) as sink:
-                written = write_xlsx(parquet, csv_bytes, sink=sink)  # ty: ignore[invalid-argument-type]
-        except ExcelLimitError as refused:
-            raise FileRefused(xlsx_refused(refused)) from refused
-    else:
-        if inputs is None:
-            raise ValueError("a bundle needs its BundleInputs")
-        name = prefix + BUNDLE_FILE
-        with objects.create(name, content_type=MEDIA_TYPES["bundle"]) as sink:
-            written = write_bundle(
-                version,
-                files=files,
-                inputs=inputs,
-                sink=sink,  # ty: ignore[invalid-argument-type]
-            )
+    name = prefix + (XLSX_FILE if kind == "xlsx" else BUNDLE_FILE)
+    version_inputs = sorted(set(version.inputs.values()))
+    with store.transaction() as tx:
+        grant = write_grants.register(
+            tx, version.version_id, "working", [name], inputs=version_inputs
+        )
+        if isinstance(grant, v2_versions.Withdrawal):
+            raise FileRefused(_withdrawal_problem(tx, grant, version_id=version.version_id))
+    try:
+        if kind == "xlsx":
+            parquet, csv_bytes = files.read("parquet"), files.read("csv")
+            try:
+                with objects.create(name, grant=grant, content_type=MEDIA_TYPES["xlsx"]) as sink:
+                    written = write_xlsx(parquet, csv_bytes, sink=sink)  # ty: ignore[invalid-argument-type]
+            except ExcelLimitError as refused:
+                raise FileRefused(xlsx_refused(refused)) from refused
+        else:
+            assert inputs is not None
+            with objects.create(name, grant=grant, content_type=MEDIA_TYPES["bundle"]) as sink:
+                written = write_bundle(
+                    version,
+                    files=files,
+                    inputs=inputs,
+                    sink=sink,  # ty: ignore[invalid-argument-type]
+                )
+    except ObjectNameTaken:
+        withdrawal = fenced_withdrawal(store, version.version_id, inputs=version_inputs)
+        if withdrawal is None:
+            raise
+        with store.transaction() as tx:
+            raise FileRefused(
+                _withdrawal_problem(tx, withdrawal, version_id=version.version_id)
+            ) from None
     return RecordedFile(
         object_name=name, bytes=written.size_bytes, sha256=written.digest.removeprefix("sha256:")
     )
+
+
+def _withdrawal_problem(
+    tx: Transaction, withdrawal: v2_versions.Withdrawal, *, version_id: str
+) -> Mapping[str, object]:
+    """The `410` a file job of `version_id` fails with for `withdrawal`, the version's own or
+    an input's."""
+    subject = (
+        version_id if withdrawal.version_id == version_id else f"input {withdrawal.version_id}"
+    )
+    return job_withdrawal_problem(tx, withdrawal, subject=subject)
 
 
 def xlsx_rows(version: Version, files: StoredFiles) -> int:
@@ -564,7 +591,7 @@ def record_later_file(
     `kind` file of the version `job` prepares and mark the job done, in one transaction fenced
     on the job's attempt, as the module docstring describes. Return whether this attempt
     recorded it: `False` when another attempt owns the job, the job left `running`, or the
-    version row is gone, when the version is withdrawn, which fails the job with its `410`,
+    version row is gone, when the version or an input is withdrawn, which fails the job with its `410`,
     and when a build rewrote the row since, which fails the job with `jobs.FILES_REPLACED`. A version that already records a `kind` file keeps it, and the job is
     done. The transaction locks the version row before the job row, the order takedown takes
     them in.
@@ -598,8 +625,42 @@ def record_later_file(
                 return completed is not None
         if copies is None:
             raise ValueError(f"version {version_id} is kept and its {kind} needs the pinned copy")
-        copies.copy(file.object_name, size=file.bytes, sha256=file.sha256)
+        withdrawal = _copy_pinned(store, copies, version, file)
+        if withdrawal is not None:
+            with store.transaction() as tx:
+                if fence_job(tx, job_id=job.id, attempt=job.attempt_count) is None:
+                    return False
+                problem = _withdrawal_problem(tx, withdrawal, version_id=version_id)
+                fail_job(tx, job_id=job.id, attempt=job.attempt_count, problem=problem)
+            return False
         copied = True
+
+
+def _copy_pinned(
+    store: DatasetStore, copies: NamedCopies, version: Version, file: RecordedFile
+) -> v2_versions.Withdrawal | None:
+    """Register `file`'s name in the pinned tier and copy it there. Return the withdrawal of
+    the version or an input that the registration met, or that a tombstone under the name
+    stands for, with nothing copied, else `None`.
+
+    Raises:
+        ObjectNameTaken: The name is taken and neither the version nor an input is withdrawn.
+    """
+    inputs = sorted(set(version.inputs.values()))
+    with store.transaction() as tx:
+        grant = write_grants.register(
+            tx, version.version_id, "pinned", [file.object_name], inputs=inputs
+        )
+    if isinstance(grant, v2_versions.Withdrawal):
+        return grant
+    try:
+        copies.copy(file.object_name, grant=grant, size=file.bytes, sha256=file.sha256)
+    except ObjectNameTaken:
+        withdrawal = fenced_withdrawal(store, version.version_id, inputs=inputs)
+        if withdrawal is None:
+            raise
+        return withdrawal
+    return None
 
 
 __all__ = [

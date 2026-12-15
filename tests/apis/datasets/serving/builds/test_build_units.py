@@ -22,7 +22,7 @@ from dfo_apis.datasets.serving.builds.build import (
     under_recorded_window,
     version_sources,
 )
-from dfo_apis.datasets.serving.builds.files import CsvEnrichment, write_version_files
+from dfo_apis.datasets.serving.builds.files import CsvEnrichment, attempt_names, write_version_files
 from dfo_apis.datasets.serving.builds.version_id import base_version_id
 from dfo_apis.datasets.serving.operations.jobs import Job
 from dfo_apis.stores.artifacts.named import GcsNamedObjects, ObjectMissing, ObjectNameTaken
@@ -36,6 +36,7 @@ from dfo_data_tools.materialise.vocabulary.progress import MaterialisationCancel
 from dfo_data_tools.materialise.vocabulary.window import RequestedWindow
 from dfo_data_tools.platform.wire.problem import Cause, ProblemSpec
 from tests.apis.datasets._frame_chunks import frame_chunks_of
+from tests.apis.datasets.serving.builds._support import grant_for
 from tests.apis.stores.artifacts.conftest import FakeGCSClient
 from tests.data_tools.indexes.origin_catalogue.fake_catalogue import FakeCatalogue, provenance_row
 
@@ -92,7 +93,7 @@ class TestVersionId:
 class TestFiles:
     def test_an_attempt_writes_the_canonical_parquet_csv_and_codebook_under_its_own_names(self):
         client = FakeGCSClient()
-        objects = GcsNamedObjects(client=client, bucket="working")  # ty: ignore[invalid-argument-type]
+        objects = GcsNamedObjects(client=client, bucket="working", tier="working")  # ty: ignore[invalid-argument-type]
 
         chunks = frame_chunks_of(_COLUMNS, [_ROWS[:2], _ROWS[2:]])
         columns = next(chunks()).columns
@@ -103,6 +104,9 @@ class TestFiles:
             job_id="job_1",
             attempt=2,
             objects=objects,
+            grant=grant_for(
+                objects, *attempt_names(version_id="cv_" + "a" * 32, job_id="job_1", attempt=2)
+            ),
             enrichment=CsvEnrichment(fields={}, code_index=get_index()),
         )
 
@@ -129,7 +133,7 @@ class TestFiles:
     def test_the_canonical_parquet_holds_row_groups_of_at_most_10_000_rows(self):
         """Route 11 decodes the row groups a JSON page reaches, so they stay small."""
         client = FakeGCSClient()
-        objects = GcsNamedObjects(client=client, bucket="working")  # ty: ignore[invalid-argument-type]
+        objects = GcsNamedObjects(client=client, bucket="working", tier="working")  # ty: ignore[invalid-argument-type]
         rows = [
             ("dcid:SV_A", f"country/C{index:05d}", "2021", float(index), "USD", "p1")
             for index in range(25_001)
@@ -141,6 +145,9 @@ class TestFiles:
             job_id="job_1",
             attempt=1,
             objects=objects,
+            grant=grant_for(
+                objects, *attempt_names(version_id="cv_" + "a" * 32, job_id="job_1", attempt=1)
+            ),
             enrichment=CsvEnrichment(fields={}, code_index=get_index()),
         )
 
@@ -151,13 +158,17 @@ class TestFiles:
 
     def test_a_taken_name_raises_and_keeps_the_first_bytes(self):
         client = FakeGCSClient()
-        objects = GcsNamedObjects(client=client, bucket="working")  # ty: ignore[invalid-argument-type]
-        with objects.create("a/b.csv", content_type="text/csv") as sink:
+        objects = GcsNamedObjects(client=client, bucket="working", tier="working")  # ty: ignore[invalid-argument-type]
+        with objects.create(
+            "a/b.csv", grant=grant_for(objects, "a/b.csv"), content_type="text/csv"
+        ) as sink:
             sink.write(b"first")
 
         with (
             pytest.raises(ObjectNameTaken),
-            objects.create("a/b.csv", content_type="text/csv") as sink,
+            objects.create(
+                "a/b.csv", grant=grant_for(objects, "a/b.csv"), content_type="text/csv"
+            ) as sink,
         ):
             sink.write(b"second")
 
@@ -165,8 +176,10 @@ class TestFiles:
 
     def test_a_read_by_name_returns_the_bytes_and_a_missing_name_raises_object_missing(self):
         client = FakeGCSClient()
-        objects = GcsNamedObjects(client=client, bucket="working")  # ty: ignore[invalid-argument-type]
-        with objects.create("a/b.csv", content_type="text/csv") as sink:
+        objects = GcsNamedObjects(client=client, bucket="working", tier="working")  # ty: ignore[invalid-argument-type]
+        with objects.create(
+            "a/b.csv", grant=grant_for(objects, "a/b.csv"), content_type="text/csv"
+        ) as sink:
             sink.write(b"rows")
 
         assert objects.read("a/b.csv") == b"rows"
@@ -175,11 +188,13 @@ class TestFiles:
 
     def test_a_block_that_raises_stores_nothing(self):
         client = FakeGCSClient()
-        objects = GcsNamedObjects(client=client, bucket="working")  # ty: ignore[invalid-argument-type]
+        objects = GcsNamedObjects(client=client, bucket="working", tier="working")  # ty: ignore[invalid-argument-type]
 
         with (
             pytest.raises(RuntimeError),
-            objects.create("a/b.csv", content_type="text/csv") as sink,
+            objects.create(
+                "a/b.csv", grant=grant_for(objects, "a/b.csv"), content_type="text/csv"
+            ) as sink,
         ):
             sink.write(b"partial")
             raise RuntimeError("the build failed mid-write")

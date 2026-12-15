@@ -271,9 +271,12 @@ class FakeGCSBlob:
         exists = self.name in self._bucket.objects
         if if_generation_match == 0 and exists:
             raise PreconditionFailed(f"object {self.name!r} already exists")
+        if if_generation_match and self._bucket.generations.get(self.name) != if_generation_match:
+            raise PreconditionFailed(f"object {self.name!r} is not at {if_generation_match}")
         self._bucket._land(self.name, data)
         self._bucket.cache_control[self.name] = self.cache_control
         self._bucket.content_types[self.name] = content_type
+        self._bucket.metadata[self.name] = self.metadata
 
     def upload_from_file(
         self,

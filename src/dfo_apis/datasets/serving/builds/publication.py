@@ -15,9 +15,11 @@
    dataset, and when the head moved it counts as the dataset's check: `checked_at` becomes the
    build's `read_at` and the stale mark is cleared when it was set at or before it, so a takedown's
    stale mark costs one build and route 8 then answers the `410` without building again. A
-   newer head, or a `cv_` whose row is gone, leaves the head, `checked_at` and the stale mark. A build checks
-   the `cv_` it builds the same way before it uploads anything (`refuse_withdrawn`), so that one
-   build writes no objects. This check stays for a takedown that commits in between.
+   newer head, or a `cv_` whose row is gone, leaves the head, `checked_at` and the stale mark. A
+   build registers the names it writes before it uploads anything (`write_grants.register`),
+   which refuses a withdrawn `cv_` or input, and is refused here the same way
+   (`refuse_withdrawn`), so that build writes no objects. This check stays for a takedown that
+   commits in between.
 3. The dataset row. It refuses a dataset whose definition `spec_registry` does not have
    (`DatasetNotRegistered`, which rolls the transaction back), and inserts the dataset row
    when there is none.
@@ -33,7 +35,9 @@
    running attempt records nothing, and step 8 inserts the build's file jobs. A kept row reads
    its files from the pinned bucket, so this build's files are copied there first (`copies`). A
    transaction that finds such a row before they are copied rolls back, copies them and runs
-   again. An unexpired row with a release whose recorded object went missing, when the caller
+   again. The pinned copies are registered first (`write_grants.register`), and a
+   registration or a copy refused for a withdrawal leaves the refusal to the transaction that
+   follows. An unexpired row with a release whose recorded object went missing, when the caller
    names the files it found incomplete (`lost`, a `rebuild:cv_...` job's repair) and the row
    still records them, takes this build's files, facts, release, reads, window, periods,
    inputs and manifest whole, so an xlsx or bundle written from the old CSV goes with them,
@@ -98,8 +102,8 @@ from dfo_apis.datasets.serving.operations.jobs import (
     insert_file_jobs,
     insert_pass_job,
 )
-from dfo_apis.stores.artifacts.named import NamedCopies
-from dfo_apis.stores.database import v2_versions
+from dfo_apis.stores.artifacts.named import NamedCopies, ObjectNameTaken
+from dfo_apis.stores.database import v2_versions, write_grants
 from dfo_apis.stores.database.store import DatasetStore, Transaction
 from dfo_apis.stores.database.v2_versions import FileFormat, RecordedFile, VersionSource
 
@@ -229,9 +233,52 @@ def publish_version(
                 raise ValueError(
                     f"version {built.version_id} is kept and its build's files need the pinned copy"
                 ) from None
-            for recorded in built.files.values():
-                copies.copy(recorded.object_name, size=recorded.bytes, sha256=recorded.sha256)
+            _copy_pinned(store, copies, built)
             copied = True
+
+
+def _copy_pinned(store: DatasetStore, copies: NamedCopies, built: BuiltVersion) -> None:
+    """Register `built`'s files in the pinned tier and copy them there. A withdrawal of the
+    version or an input, met by the registration or as a tombstone under a name, copies no
+    more: `_publish` then refuses the build under its locks.
+
+    Raises:
+        ObjectNameTaken: A name is taken and neither the version nor an input is withdrawn.
+    """
+    inputs = sorted(set(built.inputs.values()))
+    with store.transaction() as tx:
+        grant = write_grants.register(
+            tx,
+            built.version_id,
+            "pinned",
+            [recorded.object_name for recorded in built.files.values()],
+            inputs=inputs,
+        )
+    if isinstance(grant, v2_versions.Withdrawal):
+        return
+    try:
+        for recorded in built.files.values():
+            copies.copy(
+                recorded.object_name, grant=grant, size=recorded.bytes, sha256=recorded.sha256
+            )
+    except ObjectNameTaken:
+        if fenced_withdrawal(store, built.version_id, inputs=inputs) is None:
+            raise
+
+
+def fenced_withdrawal(
+    store: DatasetStore, version_id: str, *, inputs: Sequence[str] = ()
+) -> v2_versions.Withdrawal | None:
+    """The withdrawal of `version_id`, else of the first of `inputs` by id, read after a
+    create-only write found its name taken (`ObjectNameTaken`): a withdrawal means a takedown's
+    tombstone took it."""
+    with store.transaction() as tx:
+        own = v2_versions.get_withdrawal(tx, version_id)
+        if own is not None:
+            return own
+        for withdrawal in v2_versions.withdrawals_of(tx, sorted(set(inputs) - {version_id})):
+            return withdrawal
+    return None
 
 
 def _publish(
@@ -348,14 +395,19 @@ def refuse_withdrawn(
     version_id: str,
     observation: v2_versions.Observation,
     sources: Sequence[VersionSource],
+    inputs: Sequence[str] = (),
 ) -> Refused | Superseded:
-    """Refuse the withdrawn `version_id` for the attempt of `job` that computed it under
-    `observation`, reading `sources`, as `publish_version` would, before the build uploads its
-    files. Withdrawal rows are kept for good, so the caller's earlier read of the row remains
-    valid."""
+    """Refuse `version_id`, withdrawn itself or through one of `inputs`, for the attempt of
+    `job` that computed it under `observation`, reading `sources`, as `publish_version` would,
+    before the build uploads its files. Withdrawal rows are kept for good, so the caller's
+    earlier read of the row remains valid."""
+    input_ids = sorted(set(inputs) - {version_id})
     with store.transaction() as tx:
-        withdrawal = v2_versions.get_withdrawal(tx, version_id)
-        assert withdrawal is not None, f"{version_id} has no withdrawal row"
+        own = v2_versions.get_withdrawal(tx, version_id)
+        withdrawal = own
+        if withdrawal is None:
+            withdrawal = next(iter(v2_versions.withdrawals_of(tx, input_ids)), None)
+        assert withdrawal is not None, f"neither {version_id} nor an input has a withdrawal row"
         if fence_job(tx, job_id=job.id, attempt=job.attempt_count) is None:
             return Superseded(version_id=version_id)
         return _refuse(
@@ -365,8 +417,12 @@ def refuse_withdrawn(
             version_id=version_id,
             observation=observation,
             sources=sources,
-            problem=job_withdrawal_problem(tx, withdrawal, subject=version_id),
-            own=True,
+            problem=job_withdrawal_problem(
+                tx,
+                withdrawal,
+                subject=version_id if own is not None else f"input {withdrawal.version_id}",
+            ),
+            own=own is not None,
         )
 
 
@@ -545,6 +601,7 @@ __all__ = [
     "Published",
     "Refused",
     "Superseded",
+    "fenced_withdrawal",
     "job_withdrawal_problem",
     "publish_version",
     "refuse_withdrawn",

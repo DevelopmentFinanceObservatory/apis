@@ -1,4 +1,4 @@
-"""The v2 schema from 1011 to 1015, applied to a fresh database over rows 1010 left.
+"""The v2 schema from 1011 to 1017, applied to a fresh database over rows 1010 left.
 
 Each test migrates an empty database to 1010, seeds what the later files read, applies the
 rest, and checks what the database itself refuses: the constraints and the runtime role's
@@ -41,6 +41,7 @@ _FROZEN = (
     "1014_v2_ops_proof.sql",
     "1015_v2_head_activation.sql",
 )
+_LATER = ("1016_v2_id_map_pinned_move.sql", "1017_v2_version_write.sql")
 CHECK = "23514"
 _FOREIGN_KEY = "23503"
 _DENIED = "42501"
@@ -102,6 +103,14 @@ def migrated(tmp_path: Path) -> Iterator[Callable[[], Run]]:
             return run
 
         yield rest
+
+
+@pytest.fixture
+def migrated_to_1017(tmp_path: Path) -> Iterator[Run]:
+    """An empty database migrated through 1017 over the rows 1010 left."""
+    with staged_database(tmp_path, first=_FROZEN[0]) as (run, apply):
+        assert apply((*_FROZEN, *_LATER)) == [*_FROZEN, *_LATER]
+        yield run
 
 
 def _runner(conn: pg8000.legacy.Connection) -> Run:
@@ -192,8 +201,10 @@ def test_the_pinned_map_leaves_id_map_as_it_was(migrated):
     ) == [(OLD_A,), (OLD_B,)]
 
 
-def test_a_purge_row_needs_a_listing_past_the_fence_and_stays_as_written(migrated):
-    run = migrated()
+def test_a_purge_row_needs_a_listing_after_the_withdrawal_and_stays_as_written(
+    migrated_to_1017,
+):
+    run = migrated_to_1017
     run(
         "INSERT INTO datasets.withdrawal (version_id, withdrawn_by, reason, withdrawn_at) "
         "VALUES (%s, 'operator', 'takedown', %s)",
@@ -201,21 +212,41 @@ def test_a_purge_row_needs_a_listing_past_the_fence_and_stays_as_written(migrate
         _T0,
     )
     purge = (
-        "INSERT INTO datasets.withdrawal_purge "
-        "(version_id, withdrawn_at, writer_deadline, listed_at, verified_by) "
-        "VALUES (%s, %s, interval '15 minutes', %s, 'recover')"
+        "INSERT INTO datasets.withdrawal_purge (version_id, withdrawn_at, listed_at, verified_by) "
+        "VALUES (%s, %s, %s, 'recover')"
     )
-    fence = _T0 + timedelta(minutes=15)
 
-    assert refused(run, purge, NEW_CV, _T0, fence - timedelta(seconds=1)) == CHECK
-    assert refused(run, purge, NEW_CV, fence, fence + timedelta(minutes=15)) == _FOREIGN_KEY
-    run(purge, NEW_CV, _T0, fence, role=_RUNTIME)
+    assert refused(run, purge, NEW_CV, _T0, _T0 - timedelta(seconds=1)) == CHECK
+    assert refused(run, purge, NEW_CV, _T0 + timedelta(seconds=1), _T0 + timedelta(minutes=1)) == (
+        _FOREIGN_KEY
+    )
+    run(purge, NEW_CV, _T0, _T0, role=_RUNTIME)
     for change in (
         "UPDATE datasets.withdrawal_purge SET verified_by = 'other'",
         "DELETE FROM datasets.withdrawal_purge",
     ):
         assert refused(run, change, role=_RUNTIME) == _DENIED
     assert run("SELECT verified_by FROM datasets.withdrawal_purge") == [("recover",)]
+
+
+def test_a_write_registration_names_a_tier_and_is_never_updated(migrated_to_1017):
+    run = migrated_to_1017
+    write = (
+        "INSERT INTO datasets.version_write (version_id, tier, object_name, inputs) "
+        "VALUES (%s, %s, %s, %s)"
+    )
+
+    assert refused(run, write, NEW_CV, "ai", f"{NEW_CV}/a", []) == CHECK
+    run(write, NEW_CV, "working", f"{NEW_CV}/a", [OLD_CV], role=_RUNTIME)
+    run(write, NEW_CV, "pinned", f"{NEW_CV}/a", [], role=_RUNTIME)
+    assert refused(run, "UPDATE datasets.version_write SET inputs = '{}'", role=_RUNTIME) == (
+        _DENIED
+    )
+    assert run(
+        "SELECT tier FROM datasets.version_write WHERE inputs @> ARRAY[%s]::text[]", OLD_CV
+    ) == [("working",)]
+    run("DELETE FROM datasets.version_write WHERE tier = 'pinned'", role=_RUNTIME)
+    assert run("SELECT count(*) FROM datasets.version_write") == [(1,)]
 
 
 def test_a_hold_charge_is_a_kind_map_with_its_day(migrated):

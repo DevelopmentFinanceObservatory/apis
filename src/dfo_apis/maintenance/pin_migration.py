@@ -103,13 +103,8 @@ from dfo_apis.datasets.serving.builds.files import (
     recorded_file,
 )
 from dfo_apis.datasets.serving.builds.keeping import Holder
+from dfo_apis.datasets.serving.builds.publication import fenced_withdrawal
 from dfo_apis.datasets.serving.builds.version_id import base_version_id
-from dfo_apis.datasets.serving.builds.writer_deadline import (
-    PIN_KEEP_SECONDS,
-    DeadlineCopies,
-    DeadlineObjects,
-    deadline_after,
-)
 from dfo_apis.datasets.versions.manifests.manifest import stored_manifest
 from dfo_apis.datasets.versions.storage.reference_store import PIN_REFERENCE_KIND
 from dfo_apis.maintenance.upkeep import MaintenanceSettings
@@ -126,11 +121,12 @@ from dfo_apis.stores.artifacts.named import (
     ObjectNameTaken,
 )
 from dfo_apis.stores.artifacts.store import LiveArtifactStore, Tier
-from dfo_apis.stores.database import pinned_map, v2_versions
+from dfo_apis.stores.database import pinned_map, v2_versions, write_grants
 from dfo_apis.stores.database.pinned_map import PinnedMapping
 from dfo_apis.stores.database.provider import close_shared_pool, shared_pool
 from dfo_apis.stores.database.store import DatasetStore, LiveDatasetStore
 from dfo_apis.stores.database.v2_versions import FileFormat, RecordedFile, Version
+from dfo_apis.stores.database.write_grants import WriteGrant
 from dfo_apis.stores.dataset_records.snapshot import (
     NO_FACTS,
     LiveSnapshotReader,
@@ -303,29 +299,20 @@ def migrate_pins(
     `snapshots` reads the v1 records, `pinned` and `pinned_writes` read and write the pinned
     bucket's objects, `copies` copies a built version's objects for `keep`, and
     `missing_components` names the component ids Presentation has no row of. With `dry_run`
-    nothing is written. Each pin's writes and copies stop `writer_deadline.PIN_KEEP_SECONDS`
-    after its migration starts. A copy past it leaves the keep unfinished (`keep_failed`) and a
-    placement past it fails the pin (`error`); a rerun finishes either."""
+    nothing is written."""
     pins = live_pins(store)
     gone = frozenset(missing_components(component_ids(pins)))
     migration = PinMigration()
     for pin in pins:
-        # Counted before the pin's withdrawal is read, so nothing of it lands past the fence
-        # takedown trusts (`writer_deadline`).
-        deadline = deadline_after(PIN_KEEP_SECONDS)
         try:
             planned, encoded = _plan(store, pin, snapshots=snapshots, pinned=pinned, gone=gone)
             outcome, placed = keep_planned(
                 store,
                 planned,
-                copies=DeadlineCopies(copies, deadline=deadline),
+                copies=copies,
                 dry_run=dry_run,
                 place_files=partial(
-                    place_kept_files,
-                    pinned,
-                    DeadlineObjects(pinned_writes, deadline=deadline),
-                    planned.version.files,
-                    encoded,
+                    place_kept_files, pinned, pinned_writes, planned.version.files, encoded
                 ),
             )
         except PinSkipped as skip:
@@ -400,9 +387,10 @@ def place_kept_files(
     pinned_writes: NamedObjects,
     files: Mapping[FileFormat, RecordedFile],
     encoded: Mapping[FileFormat, bytes],
+    grant: WriteGrant,
 ) -> None:
     """Write each of `encoded` to the pinned bucket under the name `files` records for it,
-    create-only. An object an earlier run placed under the name is kept when it has the
+    create-only, through `grant`, which registered the names. An object an earlier run placed under the name is kept when it has the
     recorded SHA-256, so a run that stopped between the writes and the rows is finished by the
     next.
 
@@ -413,7 +401,7 @@ def place_kept_files(
         recorded = files[file_format]
         try:
             with pinned_writes.create(
-                recorded.object_name, content_type=MEDIA_TYPES[file_format]
+                recorded.object_name, grant=grant, content_type=MEDIA_TYPES[file_format]
             ) as sink:
                 sink.write(data)
         except ObjectNameTaken:
@@ -645,11 +633,12 @@ def keep_planned(
     *,
     copies: NamedCopies,
     dry_run: bool,
-    place_files: Callable[[], None] | None = None,
+    place_files: Callable[[WriteGrant], None] | None = None,
 ) -> tuple[Outcome, int]:
     """Keep `planned`, or with `dry_run` only judge it, and return the pin's outcome and how
     many `hold` rows the keep placed. A version kept in place gets its files in the pinned
-    bucket from `place_files` before its rows. A built version of the same `cv_` is kept from
+    bucket from `place_files` before its rows, through the grant the registration of their
+    names gives (`write_grants.register`). A built version of the same `cv_` is kept from
     its files through `keeping.keep`. A built version past its expiry, or one whose objects the
     keep finds gone, is kept in place from the proven files instead (`keeping.keep_in_place`),
     and a dry run judges it the same way.
@@ -737,13 +726,35 @@ def _keep_in_place(
     store: DatasetStore,
     planned: PlannedKeep,
     *,
-    place_files: Callable[[], None] | None,
+    place_files: Callable[[WriteGrant], None] | None,
     lost: Mapping[FileFormat, RecordedFile] | None = None,
 ) -> int:
-    """Place `planned`'s files, then keep it in place (`keeping.keep_in_place`), and return
-    how many `hold` rows the keep placed."""
+    """Register `planned`'s file names in the pinned tier, place its files, then keep it in
+    place (`keeping.keep_in_place`), and return how many `hold` rows the keep placed.
+
+    Raises:
+        keeping.VersionWithdrawn: The registration met the version's withdrawal, or a
+            placement found a name taken and the version is withdrawn: a takedown's tombstone
+            took it.
+    """
     if place_files is not None:
-        place_files()
+        version = planned.version
+        names = [recorded.object_name for recorded in version.files.values()]
+        with store.transaction() as tx:
+            grant = write_grants.register(tx, version.version_id, "pinned", names)
+        if isinstance(grant, v2_versions.Withdrawal):
+            raise keeping.VersionWithdrawn(
+                version.version_id, grant.replaced_by, reason=grant.reason
+            )
+        try:
+            place_files(grant)
+        except KeptFileDiffers:
+            withdrawal = fenced_withdrawal(store, version.version_id)
+            if withdrawal is None:
+                raise
+            raise keeping.VersionWithdrawn(
+                version.version_id, withdrawal.replaced_by, reason=withdrawal.reason
+            ) from None
     kept = keeping.keep_in_place(
         store,
         version=planned.version,

@@ -26,6 +26,7 @@ from dfo_apis.stores.artifacts.named import (
     SourceObjectMissing,
 )
 from dfo_apis.stores.database.store import DatasetStore
+from dfo_apis.stores.database.write_grants import WriteGrant
 from dfo_apis.stores.specs.identity import recompute_identity
 from dfo_apis.stores.specs.reader import LiveSpecReader
 from dfo_apis.stores.specs.registry import LiveSpecRegistry
@@ -166,20 +167,33 @@ def register_definition(deps: DefinitionDeps, *, window: Mapping[str, object] | 
     return recomputed.spec_id
 
 
-class DirectoryObjects:
-    """`NamedObjects`, `NamedReads` and `NamedDeletes` kept as files under `root`: an object
-    lands by a hard link from a temporary file, which fails when the name exists, so a write is
-    create-only and a process killed mid-write leaves no object."""
+def grant_for(bucket: object, *names: str) -> WriteGrant:
+    """A grant of `names` in `bucket`'s tier, for a test that places objects itself. The
+    service gets a grant only from `write_grants.register`."""
+    tier = getattr(bucket, "tier", None) or "working"
+    return WriteGrant(version_id=names[0].split("/", 1)[0], tier=tier, names=frozenset(names))
 
-    def __init__(self, root: Path) -> None:
+
+class DirectoryObjects:
+    """`NamedObjects`, `NamedReads` and `NamedDeletes` kept as files under `root`, the bucket of
+    `tier`: an object lands by a hard link from a temporary file, which fails when the name
+    exists, so a write is create-only and a process killed mid-write leaves no object. A create
+    needs a grant of the name in `tier`, as the GCS store does. A tombstone is an empty file
+    with a `.part-tombstone` sibling, which `names` does not list."""
+
+    def __init__(self, root: Path, *, tier: str = "working") -> None:
         self.root = root
+        self.tier = tier
 
     @property
     def bucket(self) -> str:
-        return "working"
+        return self.tier
 
     @contextmanager
-    def create(self, object_name: str, *, content_type: str) -> Generator[BinaryIO]:
+    def create(
+        self, object_name: str, *, grant: WriteGrant, content_type: str
+    ) -> Generator[BinaryIO]:
+        grant.require(object_name, tier=self.tier)
         target = self.root / object_name
         target.parent.mkdir(parents=True, exist_ok=True)
         temporary = target.with_name(f"{target.name}.part-{os.getpid()}")
@@ -208,6 +222,24 @@ class DirectoryObjects:
             return False
         path.unlink()
         return True
+
+    def tombstone(self, object_name: str) -> bool:
+        if self.is_tombstone(object_name):
+            return False
+        target = self.root / object_name
+        target.parent.mkdir(parents=True, exist_ok=True)
+        temporary = target.with_name(f"{target.name}.part-writing-tombstone")
+        temporary.write_bytes(b"")
+        temporary.replace(target)
+        self._marker(object_name).write_bytes(b"")
+        return True
+
+    def is_tombstone(self, object_name: str) -> bool:
+        return self._marker(object_name).is_file() and (self.root / object_name).is_file()
+
+    def _marker(self, object_name: str) -> Path:
+        target = self.root / object_name
+        return target.with_name(f"{target.name}.part-tombstone")
 
     def sha256(self, object_name: str) -> str:
         return hashlib.sha256((self.root / object_name).read_bytes()).hexdigest()
@@ -238,10 +270,11 @@ class DirectoryCopies:
 
     def __init__(self, source: DirectoryObjects, target: Path) -> None:
         self.source = source
-        self.target = DirectoryObjects(target)
+        self.target = DirectoryObjects(target, tier="pinned")
         self.copied: list[str] = []
 
-    def copy(self, object_name: str, *, size: int, sha256: str) -> bool:
+    def copy(self, object_name: str, *, grant: WriteGrant, size: int, sha256: str) -> bool:
+        grant.require(object_name, tier=self.target.tier)
         if self._found(object_name, size=size, sha256=sha256):
             return False
         source = self.source.root / object_name
@@ -250,7 +283,7 @@ class DirectoryCopies:
         if source.stat().st_size != size:
             raise CopyDiffers(bucket="working", object_name=object_name)
         try:
-            with self.target.create(object_name, content_type="") as sink:
+            with self.target.create(object_name, grant=grant, content_type="") as sink:
                 sink.write(source.read_bytes())
         except ObjectNameTaken:
             if self._found(object_name, size=size, sha256=sha256):
@@ -263,6 +296,8 @@ class DirectoryCopies:
         path = self.target.root / object_name
         if not path.is_file():
             return False
+        if self.target.is_tombstone(object_name):
+            raise ObjectNameTaken(bucket="pinned", object_name=object_name)
         data = path.read_bytes()
         if len(data) != size or hashlib.sha256(data).hexdigest() != sha256:
             raise CopyDiffers(bucket="pinned", object_name=object_name)

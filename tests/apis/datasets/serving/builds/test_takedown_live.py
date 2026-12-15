@@ -32,10 +32,12 @@ from dfo_apis.stores.database import v2_versions as v2
 from dfo_apis.stores.database.pool import ConnectionPool
 from dfo_apis.stores.database.store import LiveDatasetStore
 from dfo_apis.stores.database.v2_versions import RecordedFile
+from dfo_apis.stores.database.write_grants import WriteGrant
 from tests.apis.datasets.serving.builds._support import (
     DirectoryCopies,
     DirectoryObjects,
     build_deps,
+    grant_for,
     register_definition,
 )
 from tests.apis.datasets.serving.builds.test_build_live import _built, _claimed, _dataset, _sql
@@ -77,7 +79,7 @@ def jobs(store) -> LiveJobStore:
 
 @pytest.fixture
 def buckets(tmp_path: Path) -> dict[Tier, DirectoryObjects]:
-    return {tier: DirectoryObjects(tmp_path / tier.value) for tier in Tier}
+    return {tier: DirectoryObjects(tmp_path / tier.value, tier=tier.value) for tier in Tier}
 
 
 def _publish(store, jobs, buckets, dataset: str, version_id: str, **fields) -> Published:
@@ -85,9 +87,13 @@ def _publish(store, jobs, buckets, dataset: str, version_id: str, **fields) -> P
     working bucket."""
     name = f"{version_id}/job.1/data.csv"
     for bucket in buckets.values():
-        with bucket.create(name, content_type="text/csv") as sink:
+        with bucket.create(name, grant=grant_for(bucket, name), content_type="text/csv") as sink:
             sink.write(b"x")
-    with buckets[Tier.working].create(f"{version_id}/job.0/data.csv", content_type="") as sink:
+    with buckets[Tier.working].create(
+        f"{version_id}/job.0/data.csv",
+        grant=grant_for(buckets[Tier.working], f"{version_id}/job.0/data.csv"),
+        content_type="",
+    ) as sink:
         sink.write(b"y")
     outcome = publish_version(
         store,
@@ -148,7 +154,11 @@ def test_a_takedown_withdraws_the_derived_chain_deletes_its_objects_and_marks_st
     _copy_version(_TWICE_DERIVED, of=_DERIVED, inputs='{"y": "' + _DERIVED + '"}')
     _copy_version(_REPLACEMENT)
     unrelated = "cv_" + "e" * 32
-    with buckets[Tier.working].create(f"{unrelated}/job.1/data.csv", content_type="") as sink:
+    with buckets[Tier.working].create(
+        f"{unrelated}/job.1/data.csv",
+        grant=grant_for(buckets[Tier.working], f"{unrelated}/job.1/data.csv"),
+        content_type="",
+    ) as sink:
         sink.write(b"z")
     with store.transaction() as tx:
         # A keep whose copy has not finished: the takedown ends its hold.
@@ -337,7 +347,9 @@ def test_a_derived_publication_holding_the_input_lock_first_ends_withdrawn(
 
     monkeypatch.setattr(publication, "insert_file_jobs", paused)
     derived_file = f"{_DERIVED}/job.1/data.csv"
-    with buckets[Tier.working].create(derived_file, content_type="text/csv") as sink:
+    with buckets[Tier.working].create(
+        derived_file, grant=grant_for(buckets[Tier.working], derived_file), content_type="text/csv"
+    ) as sink:
         sink.write(b"x")
     published: list[object] = []
     publishing = threading.Thread(
@@ -480,7 +492,11 @@ def test_a_refresh_waiting_on_a_takedown_that_commits_is_refused(store, jobs, bu
     files = _sql("SELECT files FROM datasets.v2_version WHERE id = %s", _BASE)
     job = _claimed(jobs, dataset)
     # The refresh uploaded its file before it publishes.
-    with buckets[Tier.working].create(f"{_BASE}/job.2/data.csv", content_type="") as sink:
+    with buckets[Tier.working].create(
+        f"{_BASE}/job.2/data.csv",
+        grant=grant_for(buckets[Tier.working], f"{_BASE}/job.2/data.csv"),
+        content_type="",
+    ) as sink:
         sink.write(b"x")
     locked, release = threading.Event(), threading.Event()
     mark = v2.mark_stale_where_latest
@@ -657,13 +673,15 @@ def test_a_copy_in_flight_at_the_takedown_lands_late_and_recover_names_it(
     buckets[Tier.pinned].delete(name)
     copies = _copies(buckets)
 
-    def taken_down_mid_copy(object_name: str, *, size: int, sha256: str) -> bool:
+    def taken_down_mid_copy(object_name: str, *, grant: WriteGrant, size: int, sha256: str) -> bool:
         # The copy has read its source; the takedown commits and lists the prefix before the
         # copy's object lands in the pinned bucket.
         data = (buckets[Tier.working].root / object_name).read_bytes()
         outcome = _take_down(store, buckets)
         assert outcome.withdrawn == [_BASE]
-        with buckets[Tier.pinned].create(object_name, content_type="") as sink:
+        with buckets[Tier.pinned].create(
+            object_name, grant=grant_for(buckets[Tier.pinned], object_name), content_type=""
+        ) as sink:
             sink.write(data)
         return True
 
@@ -701,7 +719,9 @@ def test_a_rerun_deletes_the_late_objects_of_a_withdrawn_version_whose_row_is_go
     _publish(store, jobs, buckets, dataset, _BASE)
     _take_down(store, buckets)
     late = f"{_BASE}/job.2/data.csv"
-    with buckets[Tier.pinned].create(late, content_type="text/csv") as sink:
+    with buckets[Tier.pinned].create(
+        late, grant=grant_for(buckets[Tier.pinned], late), content_type="text/csv"
+    ) as sink:
         sink.write(b"late")
     # The row is gone, as retention deletes it; the withdrawal stays for good.
     _sql("UPDATE datasets.v2_dataset SET latest_version = NULL WHERE dataset_id = %s", dataset)
@@ -726,7 +746,7 @@ def test_a_rerun_deletes_the_late_objects_of_a_withdrawn_version_whose_row_is_go
 
 def _purges() -> list[tuple]:
     return _sql(
-        "SELECT version_id, verified_by, listed_at >= withdrawn_at + writer_deadline "
+        "SELECT version_id, verified_by, listed_at >= withdrawn_at "
         "FROM datasets.withdrawal_purge ORDER BY version_id"
     )
 
@@ -783,7 +803,9 @@ def test_a_rerun_after_its_replacement_was_withdrawn_resumes_and_another_is_refu
     _take_down(store, buckets, replaced_by=_REPLACEMENT)
     _take_down(store, buckets, version_id=_REPLACEMENT)
     late = f"{_BASE}/job.3/data.csv"
-    with buckets[Tier.working].create(late, content_type="") as sink:
+    with buckets[Tier.working].create(
+        late, grant=grant_for(buckets[Tier.working], late), content_type=""
+    ) as sink:
         sink.write(b"late")
 
     resumed = _take_down(store, buckets, replaced_by=_REPLACEMENT)
@@ -862,7 +884,7 @@ def test_recover_writes_the_purge_row_only_after_the_fence(store, jobs, buckets,
     assert (status, lines[0]["state"], lines[0]["withdrawing"]) == (0, "purged", [])
 
 
-def test_the_database_refuses_a_purge_row_listed_before_the_fence(store, jobs, buckets):
+def test_the_database_refuses_a_purge_row_listed_before_the_withdrawal(store, jobs, buckets):
     from dfo_apis.stores.database import withdrawals
 
     dataset = register_definition(build_deps(store))
@@ -875,8 +897,7 @@ def test_the_database_refuses_a_purge_row_listed_before_the_fence(store, jobs, b
             tx,
             version_id=_BASE,
             withdrawn_at=withdrawn_at,
-            writer_deadline=WRITER_DEADLINE,
-            listed_at=withdrawn_at,
+            listed_at=withdrawn_at - timedelta(seconds=1),
             verified_by="test",
         )
 
@@ -890,7 +911,7 @@ def test_a_late_copy_after_the_first_listing_leaves_no_purge_row_until_a_rerun_d
     command(buckets)
     late = f"{_BASE}/job.2/data.csv"
     # A copy in flight at the takedown lands after its listing.
-    with buckets[tier].create(late, content_type="") as sink:
+    with buckets[tier].create(late, grant=grant_for(buckets[tier], late), content_type="") as sink:
         sink.write(b"late")
     _past_the_fence(OVERDUE_AFTER)
 

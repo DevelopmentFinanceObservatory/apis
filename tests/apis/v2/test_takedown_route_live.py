@@ -62,7 +62,7 @@ def test_a_withdrawn_latest_builds_once_then_answers_its_410(
     )
     buckets = {
         Tier.working: DirectoryObjects(tmp_path / "bucket"),
-        Tier.pinned: DirectoryObjects(tmp_path / "pinned"),
+        Tier.pinned: DirectoryObjects(tmp_path / "pinned", tier="pinned"),
     }
     outcome = take_down(
         store,

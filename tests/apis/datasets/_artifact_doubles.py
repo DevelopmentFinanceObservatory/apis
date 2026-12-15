@@ -177,4 +177,4 @@ class RecordingArtifactStore:
     def named_objects(self, tier: Tier) -> GcsNamedObjects:
         """The named-object access to `tier`'s bucket: a client-less stand-in that serves
         construction and reads nothing."""
-        return GcsNamedObjects(client=None, bucket=self.buckets[tier])  # type: ignore[arg-type]
+        return GcsNamedObjects(client=None, bucket=self.buckets[tier], tier=tier.value)  # type: ignore[arg-type]

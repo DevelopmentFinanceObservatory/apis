@@ -31,7 +31,11 @@ from dfo_apis.stores.database.pool import ConnectionPool
 from dfo_apis.stores.database.store import LiveDatasetStore
 from dfo_apis.stores.dataset_records.snapshot import NO_FACTS, LiveSnapshotReader
 from dfo_data_tools.materialise.output.formats import read_canonical_frame
-from tests.apis.datasets.serving.builds._support import DirectoryCopies, DirectoryObjects
+from tests.apis.datasets.serving.builds._support import (
+    DirectoryCopies,
+    DirectoryObjects,
+    grant_for,
+)
 from tests.apis.maintenance.test_pin_migration_live import (
     _COMPONENT,
     _OLD,
@@ -77,7 +81,11 @@ def _ai_copy(rig: _Rig, old: str, *, drop_rows: int = 0) -> DirectoryObjects:
     sink = io.BytesIO()
     pq.write_table(table.replace_schema_metadata({"envelope": b'{"trace": {}}'}), sink)
     bucket = DirectoryObjects(rig.files.objects.root.parent / "ai")
-    with bucket.create(f"frames/v5/{_OLD}/{old}.parquet", content_type="") as object_sink:
+    with bucket.create(
+        f"frames/v5/{_OLD}/{old}.parquet",
+        grant=grant_for(bucket, f"frames/v5/{_OLD}/{old}.parquet"),
+        content_type="",
+    ) as object_sink:
         object_sink.write(sink.getvalue())
     return bucket
 
