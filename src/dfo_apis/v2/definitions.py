@@ -21,7 +21,8 @@ rate (`rates.CallerRates`) or answers `429 rate_limited` with `Retry-After`. Two
 
 Both store through `builds.store_definition`, the store and registry problems route 8's
 promotion shares, over `registry.store_v2_definition`, the path the id-map loader also takes. A
-dataset this call registered answers `201` with `Location`, one the registry already had
+dataset this call stored, its registry row or its dataset row, answers `201` with `Location`, so
+a definition the daily delete removed is stored again with `201`, and one already stored
 `200`, each with route 6's body for the stored dataset (`known.resolve_dataset`,
 `datasets.dataset_body`) and `no-store`. A quarantined id, or one the registry has other bytes
 under, answers `409 identity_quarantined` and quarantines the collision. A registry or store

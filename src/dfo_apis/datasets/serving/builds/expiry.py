@@ -1,0 +1,211 @@
+"""The daily delete of v2 retention: expired pinned objects in two passes, and unused dataset
+definitions.
+
+Pinned objects go in two passes, a day apart at least.
+
+1. `mark_expired` sets `delete_marked_at` on every version kept once whose `expires_at` has
+   passed and that nothing keeps: no live `hold` row and no withdrawal. A cited version has no
+   `expires_at`, so it is never marked, and takedown deletes a withdrawn version's objects
+   itself. The daily `age-operations` task runs it.
+2. `delete_marked` takes every version marked `DELETE_AFTER_MARK` or more earlier and locks
+   its row. If the version is marked, not cited and has no live `hold` row, it deletes every
+   object under the version's `{cv}/` prefix in the pinned bucket. It then clears the version's
+   `kept_at` and mark, so the row stays as an unkept version's does. Every object a build or a
+   keep writes for a version is named under that prefix (`files.attempt_prefix`), so the
+   copies of an earlier build go too. A version whose listing or delete failed keeps its mark
+   and row, and the next run deletes what is left. `admin delete-expired-pinned` runs it by
+   hand, since the maintenance identity cannot delete in the pinned bucket.
+
+A keep clears the mark in its last transaction (`v2_versions.mark_kept`) and has a live
+`hold` row through its copy. A keep placed between the passes therefore wins, and the second
+pass leaves the version alone. A keep after the second pass finds the version expired
+(`keeping.VersionExpired`), as a keep of any expired version does. A rebuild of an expired
+version that was kept rewrites its row with new working files and marks it
+(`v2_versions.refresh_expired_version`). The old build's pinned copies, which no row names, then
+go in the second pass unless a keep comes first.
+
+`delete_unused_definitions` deletes the dataset row of every definition whose `last_used_at` is
+more than `DEFINITION_LIFETIME` and `LAST_USED_THROTTLE` old. Its version rows go with it, with
+their `hold` and `version_source` rows, and so does every expired definition row of the memo
+(`definition_rows.delete_expired_definition_rows`). `last_used_at` is the latest of three
+moments: the dataset's creation, a version request, and the moment the last holder of one of
+its versions went (`v2_versions.end_keep`). Route 8 writes it at most once per
+`LAST_USED_THROTTLE`, which widens the age by as much. A definition stays while one of these
+is true:
+
+- It has an unexpired definition row, written when an answer names it.
+- One of its versions is kept, cited, marked or has a live `hold` row.
+- An id map row points to it or to one of its versions.
+- A v2 job row names it.
+
+A withdrawn version keeps nothing: takedown deleted its objects, and its withdrawal row, which
+outlives the version row, answers for its `cv_`. The registry row stays, as registry rows
+always do. The id answers `404 dataset_unknown` (`dfo_apis.v2.known.resolve_dataset`) until its
+definition is posted again, which answers `201` with the same id, or an answer names it.
+"""
+
+from __future__ import annotations
+
+import logging
+from dataclasses import dataclass, field
+from datetime import timedelta
+
+from google.api_core.exceptions import GoogleAPICallError
+
+from dfo_apis.stores.artifacts.named import NamedDeletes
+from dfo_apis.stores.database import definition_rows, v2_versions
+from dfo_apis.stores.database.store import DatasetStore
+
+logger = logging.getLogger(__name__)
+
+DELETE_AFTER_MARK = timedelta(hours=24)
+"""How long a version stays marked before the second pass may delete its pinned objects."""
+
+DEFINITION_LIFETIME = "12 months"
+"""How long a definition outlives its `last_used_at`, as a Postgres interval."""
+
+LAST_USED_THROTTLE = timedelta(days=1)
+"""The least time between two writes of a dataset's `last_used_at` by route 8."""
+
+# The most rows one statement marks or deletes, and the most definitions one read lists.
+_BATCH = 500
+_DEFINITION_BATCH = 100
+
+
+@dataclass
+class PinnedDeletes:
+    """What one `delete_marked` run did: `versions` whose pinned objects it deleted and whose
+    rows it recorded unkept, `objects` the names it deleted, and `failed` each listing
+    (`{cv}/`) or object whose delete failed."""
+
+    versions: list[str] = field(default_factory=list)
+    objects: list[str] = field(default_factory=list)
+    failed: list[str] = field(default_factory=list)
+
+
+@dataclass(frozen=True)
+class DefinitionsDeleted:
+    """What one `delete_unused_definitions` run deleted: dataset rows, version rows and
+    expired memo definition rows."""
+
+    definitions: int
+    versions: int
+    definition_rows: int
+
+
+def unused_for() -> str:
+    """The age past which a definition may be deleted, as a Postgres interval: its lifetime
+    widened by the throttle on `last_used_at`."""
+    return f"{DEFINITION_LIFETIME} {int(LAST_USED_THROTTLE.total_seconds())} seconds"
+
+
+def mark_expired(store: DatasetStore) -> int:
+    """Run the first pass (`v2_versions.mark_expired_kept`) in batches until none is left, and
+    return how many versions it marked."""
+    marked = 0
+    while True:
+        with store.transaction() as tx:
+            batch = v2_versions.mark_expired_kept(tx, limit=_BATCH)
+        marked += len(batch)
+        if len(batch) < _BATCH:
+            return marked
+
+
+def delete_marked(
+    store: DatasetStore, pinned: NamedDeletes, *, marked_before: timedelta = DELETE_AFTER_MARK
+) -> PinnedDeletes:
+    """Run the second pass over every version marked at least `marked_before` ago, as the module
+    docstring describes, deleting from `pinned`."""
+    outcome = PinnedDeletes()
+    seen: set[str] = set()
+    while True:
+        with store.transaction() as tx:
+            listed = v2_versions.deletable_marked(
+                tx, marked_before=marked_before, limit=_BATCH + len(seen)
+            )
+        batch = [version_id for version_id in listed if version_id not in seen]
+        if not batch:
+            return outcome
+        for version_id in batch:
+            seen.add(version_id)
+            _delete_pinned(store, pinned, version_id, marked_before=marked_before, into=outcome)
+
+
+def _delete_pinned(
+    store: DatasetStore,
+    pinned: NamedDeletes,
+    version_id: str,
+    *,
+    marked_before: timedelta,
+    into: PinnedDeletes,
+) -> None:
+    with store.transaction() as tx:
+        if v2_versions.lock_version(tx, version_id).row is None:
+            return
+        if not v2_versions.still_deletable(tx, version_id, marked_before=marked_before):
+            return
+        prefix = f"{version_id}/"
+        try:
+            names = pinned.names(prefix)
+        except GoogleAPICallError:
+            logger.exception("listing the pinned objects of %s failed", version_id)
+            into.failed.append(prefix)
+            return
+        failed = False
+        for name in sorted(names):
+            try:
+                if pinned.delete(name):
+                    into.objects.append(name)
+            except GoogleAPICallError:
+                logger.exception("deleting pinned object %s failed", name)
+                into.failed.append(name)
+                failed = True
+        if failed:
+            return
+        v2_versions.end_pinned(tx, version_id)
+    into.versions.append(version_id)
+
+
+def delete_unused_definitions(store: DatasetStore) -> DefinitionsDeleted:
+    """Delete every unused definition and every expired memo definition row, as the module
+    docstring describes, each definition in a separate transaction."""
+    age = unused_for()
+    definitions = versions = 0
+    seen: set[str] = set()
+    while True:
+        with store.transaction() as tx:
+            listed = v2_versions.unused_definitions(
+                tx, unused_for=age, limit=_DEFINITION_BATCH + len(seen)
+            )
+        batch = [dataset_id for dataset_id in listed if dataset_id not in seen]
+        if not batch:
+            break
+        for dataset_id in batch:
+            seen.add(dataset_id)
+            with store.transaction() as tx:
+                deleted = v2_versions.delete_definition(tx, dataset_id, unused_for=age)
+            if deleted is not None:
+                definitions += 1
+                versions += deleted
+    rows = 0
+    while True:
+        with store.transaction() as tx:
+            batch_rows = definition_rows.delete_expired_definition_rows(tx, limit=_BATCH)
+        rows += batch_rows
+        if batch_rows < _BATCH:
+            return DefinitionsDeleted(
+                definitions=definitions, versions=versions, definition_rows=rows
+            )
+
+
+__all__ = [
+    "DEFINITION_LIFETIME",
+    "DELETE_AFTER_MARK",
+    "LAST_USED_THROTTLE",
+    "DefinitionsDeleted",
+    "PinnedDeletes",
+    "delete_marked",
+    "delete_unused_definitions",
+    "mark_expired",
+    "unused_for",
+]

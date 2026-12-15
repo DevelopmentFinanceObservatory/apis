@@ -122,6 +122,16 @@ def test_a_new_definition_answers_201_then_200(client: TestClient):
     assert "location" not in again.headers
     assert again.json() == body
 
+    # The daily delete removes the dataset row of an unused definition and keeps the registry
+    # row: the id is unknown until the definition is posted again, which stores it now.
+    _sql("DELETE FROM datasets.v2_dataset WHERE dataset_id = %s", dataset_id)
+    unknown = _problem(client.get(f"/v2/datasets/{dataset_id}"), 404, "dataset_unknown")
+    restored = client.post("/v2/datasets", json={"id": dataset_id, "definition": canonical})
+
+    assert unknown["next"] == [{"method": "POST", "href": "/v2/datasets"}]
+    assert restored.status_code == 201, restored.text
+    assert restored.json() == body
+
 
 def test_a_definition_without_party_totals_is_stored_left_out(client: TestClient):
     response = client.post("/v2/datasets", json={"definition": {**_FLOW, "family": "test-flow"}})

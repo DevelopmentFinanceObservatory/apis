@@ -7,7 +7,8 @@ dataset leaves the expiry at least 12 months on: a write, or `confirm_definition
 row expiring within 12 months to 12 months and a day on, so a row renewed at most daily never
 lapses short of 12 months after the last answer. The memo's cleanup leaves the rows alone:
 `answer_memo.delete_expired_memos` skips them, and `answer_memo.purge` cannot match them,
-because they have no question and name no dataset in `datasets`. Route 8 reads a row on a
+because they have no question and name no dataset in `datasets`. The daily delete of unused
+definitions removes expired rows (`delete_expired_definition_rows`). Route 8 reads a row on a
 registry miss and promotes it (`dfo_apis.v2.builds`).
 
 `DFO_V2_DEFINITION_ROWS` turns the write on in Search (`search.engine.definition_rows`). It
@@ -90,8 +91,10 @@ def read_definition_row(tx: Transaction, dataset_id: str) -> DefinitionRow | Non
 
 
 def confirm_definitions(tx: Transaction, dataset_ids: Collection[str]) -> set[str]:
-    """The ids of `dataset_ids` that have a definition: registered in `spec_registry`, or with
-    an unexpired row, which is renewed as `write_definition_rows` renews it.
+    """The ids of `dataset_ids` that have a definition: registered in `spec_registry` (an
+    identity version 2 id only while its dataset row stands, since the daily delete removes the
+    row of an unused definition and leaves its registry row), or with an unexpired row, which is
+    renewed as `write_definition_rows` renews it.
 
     Rows are locked in id order, as `write_definition_rows` locks them.
     """
@@ -112,11 +115,31 @@ def confirm_definitions(tx: Transaction, dataset_ids: Collection[str]) -> set[st
         SELECT id FROM unnest(%s::text[]) AS named(id)
          WHERE EXISTS (SELECT 1 FROM datasets.memo
                         WHERE key_hash = id AND kind = %s AND expires_at > now())
-            OR EXISTS (SELECT 1 FROM datasets.spec_registry WHERE spec_id = id)
+            OR EXISTS (SELECT 1 FROM datasets.spec_registry r
+                        WHERE r.spec_id = id
+                          AND (r.identity_version <> '2'
+                               OR EXISTS (SELECT 1 FROM datasets.v2_dataset d
+                                           WHERE d.dataset_id = id)))
         """,
         (ids, KIND, ids, KIND),
     )
     return {cast(str, row["id"]) for row in rows}
+
+
+def delete_expired_definition_rows(tx: Transaction, *, limit: int) -> int:
+    """Delete up to `limit` definition rows past their `expires_at`, the earliest first, and
+    return how many. Rows another transaction has locked are left for the next call."""
+    rows = tx.fetch_all(
+        """
+        DELETE FROM datasets.memo WHERE key_hash IN (
+            SELECT key_hash FROM datasets.memo
+             WHERE kind = %s AND expires_at <= now()
+             ORDER BY expires_at LIMIT %s FOR UPDATE SKIP LOCKED
+        ) RETURNING 1
+        """,
+        (KIND, limit),
+    )
+    return len(rows)
 
 
 class DefinitionRows:

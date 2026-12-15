@@ -463,7 +463,9 @@ def test_a_rebuild_of_an_expired_once_kept_version_reads_and_keeps_its_new_files
     files = _rebuild(store, working)
 
     rebuilt, _ = _read(store)
-    assert (rebuilt.kept_at, rebuilt.released_at, rebuilt.delete_marked_at) == (None, None, None)
+    assert (rebuilt.kept_at, rebuilt.released_at) == (None, None)
+    # The first build's pinned copies are named by no row now, so the rebuild marks them.
+    assert rebuilt.delete_marked_at is not None
     assert {f: keeping.file_location(rebuilt, f) for f in files} == {
         f: (Tier.working, recorded.object_name) for f, recorded in files.items()
     }
@@ -471,6 +473,7 @@ def test_a_rebuild_of_an_expired_once_kept_version_reads_and_keeps_its_new_files
     again = keeping.keep(store, copies, version_id=_VERSION, holder=_HOLDER)
 
     kept, _ = _read(store)
+    assert kept.delete_marked_at is None
     assert again.copied == 2
     assert sorted(copies.copied[-2:]) == sorted(f.object_name for f in files.values())
     assert _pinned_bytes(copies, kept) == _FILES

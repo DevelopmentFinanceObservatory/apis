@@ -466,10 +466,16 @@ def test_age_operations_runs_from_the_job_environment_alone(monkeypatch, capsys)
     monkeypatch.setattr(maintenance_references, "close_shared_pool", lambda: closed.append(True))
     monkeypatch.setattr(render_ahead, "close_shared_pool", lambda: closed.append(True))
     monkeypatch.setattr(upkeep, "close_shared_pool", lambda: closed.append(True))
+    # The v2 retention runs on the same store; its SQL is covered against Postgres
+    # (`test_expiry_live`).
+    retained: list[object] = []
+    monkeypatch.setattr(upkeep, "run_v2_retention", lambda *, store: retained.append(store))
     try:
         assert maintenance.main(["age-operations"]) == 0
     finally:
         fake.close()
+
+    assert retained == [fake]
 
     lines = [json.loads(line) for line in capsys.readouterr().out.splitlines()]
     assert [
@@ -507,6 +513,7 @@ def test_age_operations_counts_the_operations_it_aged_when_the_refusal_delete_fa
     monkeypatch.setattr(render_ahead, "close_shared_pool", lambda: None)
     monkeypatch.setattr(upkeep, "close_shared_pool", lambda: None)
     monkeypatch.setattr(upkeep, "delete_aged_sum_refusals", failing)
+    monkeypatch.setattr(upkeep, "run_v2_retention", lambda *, store: 0)
     try:
         assert maintenance.main(["age-operations"]) == 1
     finally:
