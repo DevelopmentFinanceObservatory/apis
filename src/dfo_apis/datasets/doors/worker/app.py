@@ -100,7 +100,7 @@ from dfo_apis.datasets.runtime.config import (
 from dfo_apis.datasets.runtime.generation import enter_shared_generation, register_place_scope_memo
 from dfo_apis.datasets.runtime.profile_breadth import open_profile_breadth
 from dfo_apis.datasets.serving.builds.build import BuildServices
-from dfo_apis.datasets.serving.operations.dispatch import dispatch_job_if_due
+from dfo_apis.datasets.serving.operations.dispatch import dispatch_job_if_due, dispatch_waiters
 from dfo_apis.datasets.serving.operations.jobs import (
     JOB_ID_PREFIX,
     Job,
@@ -746,7 +746,9 @@ def build_worker_app(
     async def _run_job(job_id: str, *, submission_count: int) -> JSONResponse:
         """Claims a v2 job of a kind `job_runners` names for this delivery and runs its kind's
         entry point. A delivery that finds the job terminal or moved to a later submission
-        answers 200, so the task stops. One for a job of a kind no entry point runs answers 200
+        answers 200, so the task stops, and one that finds it failed, as the claim's settle of
+        a lapsed lease leaves it at its attempt cap, first dispatches the jobs that wait on it
+        (`dispatch_waiters`). One for a job of a kind no entry point runs answers 200
         `unsupported` and leaves the job as it was: no claim, no attempt, no failure, so an
         image that runs the kind takes it. One inside another attempt's lease answers 409. An
         entry point that raises answers 500 and leaves its lease to lapse."""
@@ -765,6 +767,10 @@ def build_worker_app(
             if current.submission_count != submission_count:
                 return JSONResponse({"status": "superseded"}, status_code=200)
             if current.state in ("done", "failed"):
+                if current.state == "failed" and _build_services.dispatch is not None:
+                    dispatch_waiters(
+                        job_id, job_store=_job_store, dispatch=_build_services.dispatch
+                    )
                 return JSONResponse({"status": current.status}, status_code=200)
             if current.kind not in job_runners:
                 logger.warning(
