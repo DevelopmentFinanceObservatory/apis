@@ -17,16 +17,16 @@ A head is stale, checked in this order, when:
    (`Dataset.head_release_read_at`), and a source the head read as known by the release, a DFO
    source, has another revision in it (`dfo_data_tools.release.serving.service.Release.source_revision`),
    the revision of the provenances that source reads. An instance serving an older release
-   judges nothing by revision, since its builds cannot move the head. An import of a provenance that shares no
-   variable with them leaves the head fresh. A release without per-provenance revisions gives every source its whole import's
-   digest, so the comparison holds across releases of both kinds. A caller that knows no
+   judges nothing by revision, since its builds cannot move the head. An import of a provenance
+   with no variable in common with them leaves the head fresh. A release without per-provenance revisions gives every source its whole import's
+   digest, so the comparison is valid across releases of both kinds. A caller that knows no
    serving release passes `None`, and the rule skips this comparison.
 4. The head's window has passed since its build began reading (`head_read_at`): `DFO_WINDOW`
    when every source was known by the release, else `BASE_WINDOW`, the window of a base Data
    Commons or UN System source known by its refresh date or its age, and of a head that read
    no source.
 
-The head observation decides, and the version row's own reads do not: a build under a later
+The head observation decides, and the version row's reads do not. A build under a later
 release that finds the same rows keeps the row as it was and moves only the observation, with
 the revisions it read (`v2_versions.observe_head`).
 
@@ -35,7 +35,7 @@ place of rules 3 and 4, since its rows depend on those versions alone (`dataset_
 It is stale when it is marked or unobserved, or when an input its definition names by dataset
 id, which follows that dataset's latest version, has moved on or is stale itself: the input
 dataset's latest version is not the `cv_` the head recorded for it, or its head is stale by
-these rules, its own inputs included. An input fixed to a version never makes the head stale.
+these rules, its inputs included. An input fixed to a version never makes the head stale.
 """
 
 from __future__ import annotations

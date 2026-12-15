@@ -610,10 +610,10 @@ def insert_missing_file_jobs(
 ) -> list[Job]:
     """Inserts a `pending` file job (`insert_file_job`) for up to `limit` files, oldest version
     first, inside the caller's transaction, and returns the live jobs: each a file of
-    `FILE_KINDS` its version wants, as `retry_failed_file_jobs` reads it, that has no file job
+    `FILE_KINDS` the version is due, as `retry_failed_file_jobs` reads it, that has no file job
     at all, such as one of a version published before its file jobs existed, or whose newest
     job failed with action `retry` at `JOB_MAX_ATTEMPTS` attempts at least
-    `FILE_RESTART_BACKOFF` ago (`file_restart_at`). The fresh job starts its own attempt count.
+    `FILE_RESTART_BACKOFF` ago (`file_restart_at`). The fresh job starts a new attempt count.
     A file whose newest job failed for good keeps that job, so its refusal stands. `at`
     replaces the database clock in tests."""
     missing = tx.fetch_all(
