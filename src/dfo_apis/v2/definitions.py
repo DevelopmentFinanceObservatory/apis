@@ -39,7 +39,11 @@ from the base's answers `422 edit_changes_shape` (`edits.changes_shape`). An edi
 the canonicaliser refuses answers `400 request_invalid` at `/set`, or at `/clear` for an edit
 with no `set`.
 
-The `derive` form is not served yet: it answers `422 requested_option_unavailable`.
+The derive form, `{"derive": {"inputs": {...}, "steps": [...]}}`, runs the derive checks
+(`derive.derive_definition`): bounds, input existence with each old input id replaced by the
+id the resolver gives, depth, the canonicaliser and the roll-up rule. It then stores the result
+as a new definition is stored. A restore of a derived definition runs the same checks on the
+definition as written (`derive.check_restored`).
 """
 
 from __future__ import annotations
@@ -59,6 +63,7 @@ from dfo_apis.v2.builds import serving_release_read_at, store_definition
 from dfo_apis.v2.callers import v2_caller
 from dfo_apis.v2.checks import json_body
 from dfo_apis.v2.datasets import dataset_body, stored_definition
+from dfo_apis.v2.derive import check_restored, derive_definition
 from dfo_apis.v2.edits import apply_edit, changes_shape
 from dfo_apis.v2.jobs import json_response
 from dfo_apis.v2.known import DatasetMoved, registered_dataset, resolve_dataset
@@ -92,10 +97,20 @@ def definitions_router(cell: RuntimeCell) -> APIRouter:
         )
         if isinstance(body, dict) and "base" in body:
             dataset_id, canonical = _edited(runtime, body)
+        elif isinstance(body, dict) and "derive" in body:
+            if extra := sorted(frozenset(body) - {"derive"}):
+                raise ProblemError(
+                    "request_invalid",
+                    detail="A derive body has derive alone.",
+                    pointer=f"/{extra[0]}",
+                )
+            dataset_id, canonical = derive_definition(runtime, body["derive"])
         else:
             definition, supplied_id = _stored_form(body)
             if supplied_id is not None:
                 supplied_id = _current_id(runtime, supplied_id)
+                if "inputs" in definition or "steps" in definition:
+                    check_restored(runtime, definition)
             dataset_id, canonical = _canonical(definition, supplied_id=supplied_id)
         stored = store_definition(runtime, dataset_id=dataset_id, canonical=canonical)
         serving = serving_release_read_at(runtime)
@@ -116,16 +131,10 @@ def _stored_form(body: object) -> tuple[Mapping[str, Any], str | None]:
     """The definition of a new or restore body and the restore's stated id.
 
     Raises:
-        ProblemError: `400 request_invalid` for a body of no form, and
-            `422 requested_option_unavailable` for the derive form.
+        ProblemError: `400 request_invalid` for a body of no form.
     """
     if not isinstance(body, dict):
         raise ProblemError("request_invalid", detail="The body is a JSON object.", pointer="")
-    if "derive" in body:
-        raise ProblemError(
-            "requested_option_unavailable",
-            detail="This server does not take the derive form yet. Post a definition.",
-        )
     keys = frozenset(body)
     if keys not in (_NEW, _RESTORE):
         extra = sorted(keys - _RESTORE)
