@@ -42,13 +42,13 @@
   a `POST` answers `405` with `Allow: GET`.
 
 Routes 6, 8 and 9 resolve the dataset id (`known.resolve_dataset`). Routes 10 and 11 read the
-version by its own row (`known.resolve_version`) and answer a withdrawn, replaced or expired
+version by its row (`known.resolve_version`) and answer a withdrawn, replaced or expired
 version with its `410`. A token of another query answers `400 request_invalid`.
 
 An old id the id map has moves. On routes 6, 8 and 9 it answers `308` to the same path on its
 identity version 2 dataset, with the query kept (`known.DatasetMoved`). On routes 10 and 11 a
-version with a row under the path's dataset is served there, moved dataset or not; a `cv_` the
-map has as `pinned_cv` answers `308` to the kept version under its own dataset; any other
+version with a row under the path's dataset is served there, moved dataset or not. A `cv_` the
+map has as `pinned_cv` answers `308` to the kept version under its dataset. Any other
 version of a moved dataset answers `404 not_found` with `next` naming the new dataset. An `ops_`
 id is an old id alone: mapped, it answers `308` on routes 6, 8 and 9 as above, a `cv_` under
 it answers as under any moved dataset, and an `ocv_` under it answers `308` to the new dataset
