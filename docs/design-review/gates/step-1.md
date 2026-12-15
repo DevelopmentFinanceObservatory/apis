@@ -1,5 +1,7 @@
 # Step 1 · Durable answer memo
 
+**15 December 2026 · [Fifth comparison](#fifth-comparison) failed.** [APIs #880](https://github.com/DevelopmentFinanceObservatory/apis/pull/880) is deployed to v2 and the memo is off. The average improved by 120 ms but successful-answer p95 rose by 574 ms. The isolated run is closed. No gate tag, promotion to dev or activation.
+
 **15 December 2026 · [One-CPU value comparison](../experiments/memo-redesign/value/direct/gain/README.md).** The ordinary memo saved 74% of recorded model calls on serial repeats after local cache reset. It added 89 calls on warm bursts. The separate reader added 26 there. Keep the current CPU limit and leave the memo off pending reliability work. The gate remains failed.
 
 **15 December 2026 · [Offline comparison at equal CPU capacity](../experiments/memo-redesign/value/direct/capacity/README.md).** The existing engine measured 123.111 ms pooled lookup p95 on two CPUs. The separate reader measured 18.005 ms, or 29.814 ms including worker checks. One split run exceeded 30 ms including those checks. Write faults persisted. The live gate remains failed.
@@ -372,3 +374,36 @@ Terraform removed the setting. Revision `00021-4wj` took 100% of traffic. Four p
 [The restored deployment](https://github.com/DevelopmentFinanceObservatory/apis/actions/runs/49528198624) served API `00023-tv2` and worker `00015-zl4`. Both legs passed protected CI, migrations, fixture rehearsal and deployment. The restored images took 100% of traffic and the four probes passed. A final count showed no memo rows, active operations or export claims. The temporary count job was removed. The two test manifests and two parts were removed by generation after checking the original was the only other manifest and referenced neither test part. The bucket retains soft-deleted objects for seven days.
 
 The original release pointer had no hold after cleanup. All five temporary dev mixer grants were removed, all six schedules paused and the queue was empty. Both service minimums were zero. Both v2 provider versions were disabled. At 11:45 UTC SQL reported STOPPED with activation policy NEVER and deletion protection enabled. From 09:48:28 UTC this window used about USD 4.87 of standing allowance at USD 2.50 per hour. This excludes ancillary usage. Actual shared billing was unavailable. Jorge retains responsibility for disposal, backups and log expiry under the [approved limits](#run-limits-and-inputs).
+
+## Fifth comparison
+
+On 15 December 2026 the owner approved an isolated run at current capacity and asked to judge the benefit even if lookup p95 exceeded 30 ms under load. We treated both lookup limits as diagnostics. To recommend enabling the memo we required parity and no increase in server errors, successful-answer p95 or reported provider work. **Successful-answer p95 regressed by 5.7%.** Keep the one-process implementation disabled. Review this result before attempting another gate. No consumer changed.
+
+[APIs #880](https://github.com/DevelopmentFinanceObservatory/apis/pull/880) merged as [a8972a3cf](https://github.com/DevelopmentFinanceObservatory/apis/commit/a8972a3cf08bb84214d16ffa16c505ad47359a16) with the reviewed tree. It groups publications in one transaction and lets reads validate purge state after a failed write. The [one-CPU experiment](../experiments/memo-redesign/value/direct/gain/reliability/README.md) found fewer repeated calls after this change but more first-pass write faults under load. Both bank runs matched 645 cases with zero degraded answers. The enabled run verified 348 warm hits. All 250 focused tests and 15 PostgreSQL integration tests passed. [CI](https://github.com/DevelopmentFinanceObservatory/apis/actions/runs/49572977275), [migrations](https://github.com/DevelopmentFinanceObservatory/apis/actions/runs/49572977205), [fixture rehearsal](https://github.com/DevelopmentFinanceObservatory/apis/actions/runs/49572977398) and [deployment](https://github.com/DevelopmentFinanceObservatory/apis/actions/runs/49572978564) passed.
+
+### Replay and result
+
+The [fourth comparison inputs](#fourth-comparison-preparation) reproduced the same checksum. This preserves order, repetition and transport for 1,153 text requests from 7–13 December UTC. Substituting 589 public questions cannot establish the historical hit rate. Six clients ran against five instances per arm, each with one CPU and 4 GiB. Only the memo setting changed. The graph stayed on `8a4055063641`, origin on `20261214T113017Z-eae7885d` and mixer on `00329-8gl`. Neither window logged a release flip. Each arm had 1,153 distinct traces, 422 completed streams and the same 33 buffered positions with a response kind other than resolution. The server recorded no unanswered requests, problems or timeouts.
+
+| Measure | Off · 00026-xcr | On · 00027-6rv |
+| --- | ---: | ---: |
+| Window UTC | 16:09:14–16:21:31 | 16:23:37–16:35:28 |
+| Mean server time | 3,648 ms | 3,528 ms |
+| Successful server p95, nearest rank | 10,040 ms | 10,614 ms |
+| Client p95, all requests | 10,365 ms | 10,971 ms |
+| Errors | 0 | 0 |
+| Gemini input / output tokens | 6,763,838 / 224,569 | 6,167,831 / 209,848 |
+| Jev input / output tokens | 9,443,764 / 1,954,665 | 8,829,776 / 1,828,785 |
+| Calls missing usage | 88 | 81 |
+
+The reported token sum fell 7.3%. Missing usage and different prices preclude a billing estimate. All five instances reused answers. In instance order the hit/miss counts were 50/158, 58/227, 52/199, 1/36 and 34/199. In total 195 hits, 819 misses, 91 timed faults and 48 untimed backoffs covered all requests. There were 52 write faults. Of 1,105 timed lookups, 224 reached 20 ms and 178 reached 30 ms. Exact p95 was **113.527 ms**.
+
+Hits had a server p95 of 105 ms against 9,429 ms for misses, 17,346 ms for faults and 23,535 ms for backoffs. The slowest groups include requests where the engine was already busy. The comparison ran off first and on second with live providers. It cannot separate provider variation, scaling and contention from memo overhead. The measured regression is sufficient to withhold activation.
+
+### Fifth rollback and shutdown
+
+Removing the setting routed 100% to `00028-grh`. All four probes and two control resolves passed with no memo activity. The [release change](#serving-release-check) and [code rollback and restoration](#rollback-and-shutdown) were exercised on the preceding implementation. This run repeated the setting rollback only. It held the graph fixed and did not verify a fresh publication or a code revert of #880.
+
+The database started with no memo rows. All 321 answers and 863 readings had the seven-day lifetime. After expiring just these rows, age-operations removed all 1,184. One completed operation remained with no active operations or claims. The temporary job, local workload, request records and saved plans were removed. The original graph pointer has no hold. The five temporary mixer permissions are gone. All six schedules are paused, the queue is empty, both service minimums are zero and both provider versions are disabled. The drained API revision `00029-ts5` has the memo off.
+
+SQL reported STOPPED with activation policy NEVER and deletion protection enabled. The 14:56:45–16:41:08 UTC window used about USD 4.35 of standing allowance at USD 2.50 per hour. This excludes ancillary usage and model calls. Shared billing remains unreconciled. SQL retains seven backups by count. The [run limits and disposal responsibilities](#run-limits-and-inputs) remain in effect.
