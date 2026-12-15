@@ -173,7 +173,7 @@ def v1_location(
     deps, frame_ref: FrameRef, *, revoked_under: Sequence[str] | None = None
 ) -> tuple[ServableVersion, StoredArtifactLocation]:
     """`canonical_location` on the v1 records alone, with no v2 query: the path of a pin
-    that keeps no v2 version, as every pin while `DFO_V2_KEEPING` is off, and of a release of
+    that does not keep a v2 version, as every pin while `DFO_V2_KEEPING` is off, and of a release of
     a ref no v2 version row names."""
     now = deps.now()
     try:

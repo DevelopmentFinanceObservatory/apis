@@ -39,7 +39,7 @@ if TYPE_CHECKING:
     from dfo_apis.stores.artifacts.store import Tier as StorageTier
 
 OPEN_WAITS_PER_CALLER = 3
-# Open waits one instance holds. Provisional until the concurrency sweep sets the figure: at 50,
+# Open waits one instance allows. Provisional until the concurrency sweep sets the figure: at 50,
 # the waits read about 200 job rows a second through the instance's 12 pooled connections.
 OPEN_WAITS_PER_INSTANCE = 50
 # JSON row pages one instance reads at once. Each decodes at most two row groups of a version's
@@ -233,7 +233,7 @@ async def open_live_runtime(cell: RuntimeCell, *, datasets: object) -> AsyncGene
     """Set `cell` to the runtime built from the Datasets surface's dependency cell `datasets`
     (`dfo_apis.datasets.doors.deps.DepsCell`) for the block, over a borrow of the shared
     dataset-store pool. Call it inside the composed app's lifespan, after the Datasets
-    surface's has set its `Deps`. It holds the process's catalogue and graph release services
+    surface's has set its `Deps`. It keeps the process's catalogue and graph release services
     for the block, taken in a worker thread since a first take loads them, and gives both back
     on exit."""
     from dfo_apis.datasets.doors.deps import DepsCell
