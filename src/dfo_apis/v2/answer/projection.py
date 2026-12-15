@@ -303,10 +303,20 @@ def _part(
         own_plan, own_sentence = None, None
     plan = own_plan or res.get("sentence_plan")
     if plan is None and top_plan:
-        plan = [t for t in top_plan if t.get("part_index") in (index, None)]
+        # The answer's own words belong to every part, except a heading's connector between
+        # parts (" and "), which belongs to none.
+        plan = [
+            t
+            for t in top_plan
+            if t.get("part_index") == index
+            or (
+                t.get("part_index") is None
+                and (alone or t.get("segment") != "heading" or t.get("axis") or t.get("role"))
+            )
+        ]
     out: dict[str, Any] = {"index": index, "status": status}
     _put(out, "question", p.get("variable_text"))
-    if status == "definite" and base_id:
+    if (status == "definite" or flagged) and base_id:
         out["dataset"] = dataset_ref(base_id)
     _put(out, "sentence", own_sentence or res.get("rendered_sentence"))
     assumed = {a["binding_ref"] for a in p.get("assumptions") or []}
@@ -334,7 +344,7 @@ def _part(
         _put(out, "open_axes", _open_axes(res))
         _put(out, "licence", _licence(p, res))
         _put(out, "preview", _preview(res))
-    alternatives, truncated = _alternatives(p, res, base_id, base)
+    alternatives, truncated = _alternatives(index, p, res, base_id, base)
     if status == "no_data":
         out["refusal"] = _no_data_refusal(nd, alternatives)
         alternatives = [a for a in alternatives if a["relation"] in ("measure", "related", "scope")]
@@ -363,9 +373,10 @@ def _tokens(
     p: Mapping[str, Any],
     res: Mapping[str, Any],
 ) -> list[dict[str, Any]]:
-    """The sentence's tokens, then the sources the words excluded and the publisher series
-    codes. A group's token reads the group's published total, and the source token of a
-    report by the provider has the origin `provider_reported`."""
+    """The sentence's tokens, then the entities, facets and measure the part resolved that
+    the sentence leaves out, the sources the words excluded and the publisher series codes.
+    A group's token reads the group's published total, and the source token of a report by
+    the provider has the origin `provider_reported`."""
     totals = {g["ref"]: g["total"] for g in _groups(res) if g.get("ref") and g.get("total")}
     by_axis = res.get("facets") or {}
     reported = any(f.get("account") == "provider" for f in by_axis.values())
@@ -399,6 +410,14 @@ def _tokens(
             _compact({"kind": kind, "text": text, "node": node, "origin": origin})
             | _compact({"about": ref, "segment": segment})
         )
+    # A group's published total stands for every member its token names.
+    named = {t["node"] for t in out if t.get("node")} | {
+        ref
+        for tok in plan or []
+        if (refs := tok.get("entity_refs") or []) and refs[0] in totals
+        for ref in refs
+    }
+    out += _unstated(res, named, reported)
     labels = {
         s.get("ref"): s.get("text") for s in (p.get("restatement") or {}).get("sources") or []
     }
@@ -410,6 +429,43 @@ def _tokens(
         {"kind": "code", "text": code["code"]}
         for code in (res.get("stat_vars") or {}).get("source_codes") or []
     ]
+    return out
+
+
+def _unstated(res: Mapping[str, Any], named: set[str], reported: bool) -> list[dict[str, Any]]:
+    """A token past the sentence, with no segment, for each entity, group, facet and the
+    measure the part resolved whose node no sentence token holds: a token names one node, so
+    the second and later members of a set its words name each get one here. Its text is the
+    node's label. A facet's origin follows its basis: a facet the question bound is asked,
+    one DFO chose is assumed."""
+    out: list[dict[str, Any]] = []
+    groups = res.get("entity_groups") or {}
+    entities = [
+        g | {"role": role} for role, g in groups.items() if isinstance(g, dict) and g.get("ref")
+    ] + list(res.get("entities") or [])
+    for entity in entities:
+        ref = entity.get("ref")
+        if not ref or ref in named:
+            continue
+        kind = _ROLE_KIND.get(entity.get("role") or "", "place")
+        text = entity.get("label") or ref
+        out.append({"kind": kind, "text": text, "node": ref, "origin": "asked"})
+        named.add(ref)
+    by_axis = res.get("facets") or {}
+    for kind, axis in _FACET_AXES.items():
+        facet = by_axis.get(axis) or {}
+        ref = facet.get("ref")
+        if not ref or ref in named:
+            continue
+        origin = "asked" if facet.get("basis") == "bound" else "assumed"
+        if kind == "source" and reported:
+            origin = "provider_reported"
+        out.append({"kind": kind, "text": facet.get("label") or ref, "node": ref, "origin": origin})
+    shape = res.get("shape") or {}
+    measure = _ref(shape.get("measured_property"))
+    if measure and measure not in named:
+        text = shape.get("label") or measure
+        out.append({"kind": "measure", "text": text, "node": measure, "origin": "asked"})
     return out
 
 
@@ -657,15 +713,17 @@ def _open_axes(res: Mapping[str, Any]) -> list[dict]:
 
 def _licence(p: Mapping[str, Any], res: Mapping[str, Any]) -> dict | None:
     """The licence of the source the part serves, with the terms page the catalogue gives
-    its provenance. A licence without a terms page is omitted, since the contract requires
-    both."""
+    its provenance, else the first upstream source the trace names (a DFO table derived from
+    an upstream source carries the upstream's licence). A licence without a terms page is
+    omitted, since the contract requires both."""
     label = ((res.get("download") or {}).get("licence") or {}).get("label")
-    provenance = (res.get("facets") or {}).get("provenance") or {}
-    ref = provenance.get("ref")
-    url = _licence_url(ref) if label and ref else None
-    if not label or not url:
+    if not label:
         return None
-    return {"label": label, "url": url}
+    provenance = (res.get("facets") or {}).get("provenance") or {}
+    upstream = ((res.get("trace") or {}).get("resolved_sources")) or []
+    refs = [provenance.get("ref"), *(s.get("ref") for s in upstream)]
+    url = next((u for ref in refs if ref and (u := _licence_url(ref))), None)
+    return {"label": label, "url": url} if url else None
 
 
 def _licence_url(provenance: str) -> str | None:
@@ -858,6 +916,13 @@ def _member_warnings(res: Mapping[str, Any]) -> list[dict]:
         ]
         if group.get("sum_differs") and members:
             out.append(_member_warning("group_total_differs", nodes(members)))
+    stat_vars = res.get("stat_vars") or {}
+    # The engine states only that the series sums or splices components, not which ones.
+    out += [
+        {"code": code, "severity": _severity(code)}
+        for code in ("sums_components", "splices_components")
+        if stat_vars.get(code)
+    ]
     facets = (res.get("facets") or {}).values()
     if any(f.get("selection") == "per_series" for f in facets):
         series = [
@@ -883,7 +948,11 @@ def _member_warning(code: str, members: list[dict[str, str]]) -> dict[str, Any]:
 
 
 def _alternatives(
-    p: Mapping[str, Any], res: Mapping[str, Any], base_id: str | None, base: dict | None
+    index: int,
+    p: Mapping[str, Any],
+    res: Mapping[str, Any],
+    base_id: str | None,
+    base: dict | None,
 ) -> tuple[list[dict], bool]:
     """Every alternative of a part, each relation capped and the active option of every
     scope axis listed first."""
@@ -955,7 +1024,7 @@ def _alternatives(
                 )
             )
     for source in p.get("sources") or []:
-        scope.setdefault("source", []).append(_source_alternative(source, base_id, base))
+        scope.setdefault("source", []).append(_source_alternative(index, source, base_id, base))
     out: list[dict] = []
     truncated = False
     for relation, items in by_relation.items():
@@ -979,15 +1048,19 @@ def _reading_alternative(relation: str, spec: Mapping[str, Any], extra: dict) ->
     )
 
 
-def _source_alternative(source: Mapping[str, Any], base_id: str | None, base: dict | None) -> dict:
+def _source_alternative(
+    index: int, source: Mapping[str, Any], base_id: str | None, base: dict | None
+) -> dict:
     """A source of the part as a `scope` alternative on the `source` axis. Its edit is the
-    difference between the part's definition and the identity the source's request posts."""
+    difference between the part's definition and the identity the source's request posts
+    for this part: the request has one entry per part of the answer, in part order."""
     current = bool(source.get("current"))
     edit = None
     request = source.get("request") or {}
     entries = request.get("entries") or []
-    if base_id and not current and len(entries) == 1 and entries[0].get("identity"):
-        edit = edits.edit_between(base_id, base, edits.public_of(entries[0]["identity"]))
+    entry = entries[index] if index < len(entries) else {}
+    if base_id and not current and entry.get("identity"):
+        edit = edits.edit_between(base_id, base, edits.public_of(entry["identity"]))
     key = source.get("key")
     return _compact(
         {"relation": "scope", "axis": "source", "label": source.get("label")}

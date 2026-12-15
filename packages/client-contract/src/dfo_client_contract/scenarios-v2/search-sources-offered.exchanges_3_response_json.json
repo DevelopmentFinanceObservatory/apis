@@ -85,6 +85,10 @@
     "id": "spec_f3ae9d07218de8b5abaa2bf884c4c995"
    },
    "index": 0,
+   "licence": {
+    "label": "OECD Terms and Conditions",
+    "url": "https://www.oecd.org/en/about/terms-conditions.html"
+   },
    "members": {
     "count": 1,
     "digest": "1a36e1a7292b1bfff95a5415de0be74cac7bb033217ed50e79faa8ce51a224c0",
@@ -205,6 +209,10 @@
       "whole_of": "official"
      },
      "severity": "info"
+    },
+    {
+     "code": "sums_components",
+     "severity": "info"
     }
    ]
   },
@@ -308,6 +316,10 @@
     }
    ],
    "index": 1,
+   "licence": {
+    "label": "OECD Terms and Conditions",
+    "url": "https://www.oecd.org/en/about/terms-conditions.html"
+   },
    "members": {
     "count": 1,
     "digest": "c2d373442ac21a31377df76cd343f156c72a530649757c399c6661cbf56c9a71",
@@ -415,6 +427,10 @@
     {
      "code": "retrieval_score_weak",
      "detail": "the chosen reading's match to the query is weak; treat it with less confidence than a strong match.",
+     "severity": "info"
+    },
+    {
+     "code": "sums_components",
      "severity": "info"
     }
    ]

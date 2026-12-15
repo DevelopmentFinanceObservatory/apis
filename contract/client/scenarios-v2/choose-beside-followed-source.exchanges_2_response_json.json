@@ -120,6 +120,18 @@
      "kind": "text",
      "segment": "byline",
      "text": "."
+    },
+    {
+     "kind": "place",
+     "node": "country/KEN",
+     "origin": "asked",
+     "text": "Kenya"
+    },
+    {
+     "kind": "method",
+     "node": "WorldBankWeightedAverage",
+     "origin": "assumed",
+     "text": "World Bank Weighted Average"
     }
    ]
   },

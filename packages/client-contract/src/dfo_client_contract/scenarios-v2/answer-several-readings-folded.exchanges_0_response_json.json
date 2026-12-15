@@ -950,6 +950,12 @@
      "kind": "text",
      "segment": "byline",
      "text": "."
+    },
+    {
+     "kind": "place",
+     "node": "country/KEN",
+     "origin": "asked",
+     "text": "Kenya"
     }
    ],
    "warnings": [

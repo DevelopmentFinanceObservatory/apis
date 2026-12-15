@@ -162,6 +162,13 @@ def test_offered_sets_key_the_measure_menu_by_dataset() -> None:
     assert sets["ai_digest"][0][0] == sets["ai_digest"][0][1]
 
 
+def test_the_digest_keeps_every_nearest_reading_with_or_without_a_refusal_code() -> None:
+    v1 = {"parts": [{"no_data": {"nearest_real": [{"spec_id": "spec_n"}]}}]}
+    v2 = {"parts": [{"alternatives": [{"relation": "nearest", "dataset": {"id": "spec_n"}}]}]}
+    sets = offered_sets(v1, v2)
+    assert sets["ai_digest"] == [([("nearest", "spec_n")], [("nearest", "spec_n")])]
+
+
 _UNIONS = {"Resolution": ResolveResponse, "Coverage": Coverage, "Part": Part}
 """Models the register names by a union: the envelope (`Resolution.kind` reads every
 envelope's kind), coverage and the part (aliases over their arms)."""
@@ -204,12 +211,16 @@ def _closed_values(annotation: object) -> set[str] | None:
     return values
 
 
+_READER_MEMBERS = {"Unresolved.ask": "NoData.category"}
+"""Members of a consumer's own reading model, and the wire member their v1 path reads."""
+
+
 def test_every_map_keys_the_values_of_its_v1_member() -> None:
     classes = _model_classes()
     rows = [r for r in REGISTER if r["comparator"] == "map"]
     assert rows
     for row in rows:
-        model, field = row["member"].split(".")
+        model, field = _READER_MEMBERS.get(row["member"], row["member"]).split(".")
         owners = _arms(_UNIONS[model]) if model in _UNIONS else [classes[model]]
         annotations = [
             o.model_fields[field].annotation  # type: ignore[attr-defined]

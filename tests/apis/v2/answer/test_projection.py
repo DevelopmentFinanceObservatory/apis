@@ -606,3 +606,51 @@ def test_a_partial_scope_option_states_the_years_it_covers() -> None:
     ]
     assert scope["years"] == [[2010, 2014], [2018, 2020]]
     assert scope["available"] is True
+
+
+def test_a_source_row_edits_its_own_part_and_names_a_differing_measure() -> None:
+    """A source's request posts one entry per part, so a later part's source edit comes from
+    that part's entry; a source whose measure differs names the measure in `about`."""
+    response = _scenario("choose-beside-followed-source")[0]
+    wire = response.model_dump(mode="json", exclude_none=True)
+    part = wire["parts"][1]
+    identity = part["spec"]["definition"]["identity"]
+    target = identity | {
+        "facets": {"provenance": {"state": "value", "ref": "provenance/OECDDAC2A"}}
+    }
+    (crs,) = [s for s in part["sources"] if s["key"] == "provenance/OECDCreditorReportingSystem"]
+    first, entry = crs["request"]["entries"]
+    crs["request"]["entries"] = [first, entry | {"identity": target}]
+    answer = project(Resolution.model_validate(wire), context=CONTEXT)
+    assert schema_errors(answer) == []
+    sources = {
+        a["node"]: a
+        for a in answer["parts"][1]["alternatives"]
+        if a["relation"] == "scope" and a["axis"] == "source"
+    }
+    assert sources["provenance/OECDCreditorReportingSystem"]["edit"]["set"] == {
+        "facets": {"provenance": "provenance/OECDDAC2A"}
+    }
+    assert "about" not in sources["provenance/OECDCreditorReportingSystem"]
+    assert sources["dataset/InternationalAidTransparencyInitiative"]["about"] == "disbursements"
+
+
+def test_what_the_sentence_leaves_out_gets_a_token_past_the_sentence() -> None:
+    """With no words naming them, the part's entities, facets and measure each get a token
+    with no segment, so every node the part resolved has a home."""
+    (response,) = _scenario("answer-definite-fetch")
+    wire = response.model_dump(mode="json", exclude_none=True)
+    text = {"kind": "text", "text": "A sentence.", "segment": "heading"}
+    wire["sentence_plan"] = [text]
+    wire["parts"][0]["spec"]["resolved"]["sentence_plan"] = [text]
+    wire["parts"][0]["spec"]["resolved"]["stat_vars"]["sums_components"] = True
+    (part,) = project(Resolution.model_validate(wire), context=CONTEXT)["parts"]
+    unstated = {(t["kind"], t["node"]) for t in part["tokens"] if "segment" not in t}
+    assert unstated >= {
+        ("recipient", "country/NGA"),
+        ("provider", "country/DEU"),
+        ("source", "provenance/OECDCreditorReportingSystem"),
+        ("unit", "CurrencyUSD"),
+        ("measure", "amount"),
+    }
+    assert "sums_components" in {w["code"] for w in part["warnings"]}

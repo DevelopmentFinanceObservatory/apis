@@ -129,6 +129,10 @@
     "id": "spec_bd72a89e859771ac04e1082c6bdbede3"
    },
    "index": 1,
+   "licence": {
+    "label": "OECD Terms and Conditions",
+    "url": "https://www.oecd.org/en/about/terms-conditions.html"
+   },
    "members": {
     "count": 1,
     "digest": "c2d373442ac21a31377df76cd343f156c72a530649757c399c6661cbf56c9a71",
@@ -137,6 +141,38 @@
    "question": "ODA disbursements",
    "sentence": "Germany's net disbursements (bilateral flows) to Democratic Republic of the Congo for official development assistance, 1960 to 2024. Current US dollars · OECD DAC2a.",
    "status": "definite",
+   "tokens": [
+    {
+     "kind": "recipient",
+     "node": "country/COD",
+     "origin": "asked",
+     "text": "Democratic Republic of the Congo"
+    },
+    {
+     "kind": "provider",
+     "node": "country/DEU",
+     "origin": "asked",
+     "text": "Germany"
+    },
+    {
+     "kind": "source",
+     "node": "provenance/ONEDAC2aBilateral",
+     "origin": "provider_reported",
+     "text": "OECD DAC2a (bilateral flows)"
+    },
+    {
+     "kind": "unit",
+     "node": "CurrencyUSD",
+     "origin": "assumed",
+     "text": "US Dollar"
+    },
+    {
+     "kind": "measure",
+     "node": "amount",
+     "origin": "asked",
+     "text": "net disbursements (official development assistance)"
+    }
+   ],
    "warnings": [
     {
      "code": "retrieval_score_weak",
@@ -147,6 +183,10 @@
      "code": "time_window_defaulted",
      "detail": "No years were given, so the answer covers every year with data.",
      "severity": "warn"
+    },
+    {
+     "code": "sums_components",
+     "severity": "info"
     }
    ]
   }

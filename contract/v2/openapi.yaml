@@ -1875,6 +1875,9 @@ components:
       properties:
         index: *id001
         question: *id002
+        dataset:
+          $ref: '#/components/schemas/DatasetRef'
+          description: The reading DFO elected, which the part's sentence and tokens state and which holds no data at the scope asked. Absent when no reading was elected.
         sentence: *id003
         tokens: *id004
         steps: *id005

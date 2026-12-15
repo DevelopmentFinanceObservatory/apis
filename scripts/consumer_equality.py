@@ -6,6 +6,22 @@ equality; its header documents every column. `outcome` applies one row to one pa
 envelope and a v2 answer. `offered_sets` compares, per part, the things five surfaces offer,
 keyed by kind and id. A consumer mirrors both in its own language and reads the rows from the
 `equality.json` the fixture generator writes beside its manifest.
+
+A consumer's mirror implements:
+
+- the path walker: `[]` and `{}` walk a list or a map, `[k=v,...]` keeps the items whose
+  members equal those values, `[k!=v]` keeps the items whose member is not `v` (an absent
+  member reads as empty, so `[k!=]` keeps the items that have `k`), and `a | b` reads both;
+- `id`: an object's id is its first string member among `_ID_KEYS` (`ref`, `node`, `id`,
+  `spec_id`, `dcid`, `key`, `measured_property`), followed into a nested object; a label
+  or text leaf stands for its object's id, or its `entity_refs`;
+- `value` as a subset: every v1 value is among the v2 values, and a false flag equals an
+  absent member;
+- `map`: each v1 value needs a key in the row's `map` and one of that key's v2 values at
+  the v2 path, `-` meaning nothing there;
+- `sequence` exact up to the contract's caps, and `text` exact or equal when joined;
+- rows whose `blocked` is `step 4 route 6`, `v1 route` or `derived` are counted, never
+  compared; a `derived` row names the test that holds its cases.
 """
 
 from __future__ import annotations
@@ -26,7 +42,7 @@ Outcome = Literal["equal", "different", "not_evidenced"]
 CAPS = {"measure": 3, "related": 5, "nearest": 3, "alternate": 1, "scope": 6, "candidates": 10}
 """The contract's caps: alternatives per relation (scope per axis) and candidates per part."""
 
-_ID_KEYS = ("ref", "node", "id", "spec_id", "dcid", "measured_property")
+_ID_KEYS = ("ref", "node", "id", "spec_id", "dcid", "key", "measured_property")
 _SEGMENT = re.compile(r"^(?P<name>[A-Za-z_]*)(?:(?P<all>\[\]|\{\})|\[(?P<where>[^\]]+)\])?$")
 
 
@@ -312,8 +328,19 @@ def _spec_id(spec: Any) -> str | None:
     return spec.get("spec_id") or spec.get("id") or definition.get("spec_id")
 
 
+def _spec(part: Mapping[str, Any]) -> Mapping[str, Any]:
+    """The Spec a part states: its own, else the reading its no_data refusal elected."""
+    return part.get("spec") or (part.get("no_data") or {}).get("flagged_match") or {}
+
+
 def _resolved(part: Mapping[str, Any]) -> Mapping[str, Any]:
-    return ((part.get("spec") or {}).get("resolved")) or {}
+    return _spec(part).get("resolved") or {}
+
+
+def _slot_key(slot: Mapping[str, Any]) -> str:
+    """The slot's binding ref, `axis:property`."""
+    key = slot.get("key") or {}
+    return f"{key.get('axis')}:{_id_of(key.get('property')) or ''}"
 
 
 def _slot_node(binding: Mapping[str, Any]) -> str | None:
@@ -328,16 +355,25 @@ def _v1_part(part: Mapping[str, Any]) -> dict[str, list[Key]]:
     unsupported = part.get("unsupported") or {}
     measure = [("measure", _spec_id(m)) for m in res.get("alternative_measures") or []][:3]
     related = [("related", _spec_id(m)) for m in res.get("related_measures") or []][:5]
-    callout: list[Key] = []
-    if code := nd.get("reason") or nd.get("category") or unsupported.get("code"):
-        callout.append(("refusal", code))
-    callout += [("nearest", _spec_id(n)) for n in nd.get("nearest_real") or []][:3]
+    readings = [("nearest", _spec_id(n)) for n in nd.get("nearest_real") or []][:3]
     if alternate := nd.get("alternate_match"):
-        callout.append(("alternate", _spec_id(alternate)))
-    nodes = {ref for tok in res.get("sentence_plan") or [] for ref in tok.get("entity_refs") or []}
+        readings.append(("alternate", _spec_id(alternate)))
+    code = nd.get("reason") or nd.get("category") or unsupported.get("code")
+    callout: list[Key] = [("refusal", code), *readings] if code else readings
+    plan = res.get("sentence_plan") or []
+    nodes = {ref for tok in plan for ref in tok.get("entity_refs") or []}
+    nodes |= {e["ref"] for e in res.get("entities") or [] if e.get("ref")}
+    nodes |= {g["ref"] for g in (res.get("entity_groups") or {}).values() if (g or {}).get("ref")}
     nodes |= {f["ref"] for f in (res.get("facets") or {}).values() if f.get("ref")}
     nodes |= {n for n in [_id_of((res.get("shape") or {}).get("measured_property"))] if n}
-    nodes |= {n for s in res.get("slots") or [] if (n := _slot_node(s.get("binding") or {}))}
+    # A slot is a node of the panel where the sentence names it; the others are the
+    # measure's own partition, which the definition holds.
+    named = {tok.get("binding_ref") for tok in plan if tok.get("text")}
+    nodes |= {
+        n
+        for s in res.get("slots") or []
+        if _slot_key(s) in named and (n := _slot_node(s.get("binding") or {}))
+    }
     assumptions = [("assumption", a.get("kind")) for a in part.get("assumptions") or []]
     departures = [("departure", d.get("code")) for d in part.get("departures") or []]
     sources = [("source", s.get("key")) for s in part.get("sources") or [] if s.get("key")]
@@ -345,7 +381,7 @@ def _v1_part(part: Mapping[str, Any]) -> dict[str, list[Key]]:
     candidates = [
         ("candidate", _spec_id(s)) for s in (part.get("candidates") or {}).get("specs") or []
     ]
-    datasets = [("dataset", _spec_id(part.get("spec")))] if part.get("spec") else []
+    datasets = [("dataset", _spec_id(_spec(part)))] if _spec(part) else []
     actives = [
         ("scope", f"{c.get('axis')}:{o.get('label')}")
         for c in (res.get("scope_choices") or {}).get("choices") or []
@@ -353,8 +389,14 @@ def _v1_part(part: Mapping[str, Any]) -> dict[str, list[Key]]:
         if o.get("option_id") == c.get("active")
     ]
     warnings = [("warning", w.get("code")) for w in part.get("warnings") or []]
+    stat_vars = res.get("stat_vars") or {}
+    warnings += [
+        ("warning", code)
+        for code in ("sums_components", "splices_components")
+        if stat_vars.get(code)
+    ]
     digest = sorted(
-        {*datasets, *candidates, *measure, *related, *callout[1:], *actives, *warnings}
+        {*datasets, *candidates, *measure, *related, *readings, *actives, *warnings}
         | set(departures)
         | set(assumptions)
     )
@@ -378,8 +420,9 @@ def _v2_part(part: Mapping[str, Any]) -> dict[str, list[Key]]:
             if a.get("relation") == relation
         ]
 
-    callout: list[Key] = [("refusal", refusal["code"])] if refusal.get("code") else []
-    callout += ids("nearest") + ids("alternate")
+    readings = ids("nearest") + ids("alternate")
+    code = refusal.get("code")
+    callout: list[Key] = [("refusal", code), *readings] if code else readings
     nodes = {t["node"] for t in part.get("tokens") or [] if t.get("node")}
     assumptions = [("assumption", a.get("code")) for a in part.get("assumptions") or []]
     departures = [("departure", d.get("code")) for d in part.get("departures") or []]
@@ -405,7 +448,7 @@ def _v2_part(part: Mapping[str, Any]) -> dict[str, list[Key]]:
             *candidates,
             *ids("measure"),
             *ids("related"),
-            *callout[1:],
+            *readings,
             *actives,
             *warnings,
         }

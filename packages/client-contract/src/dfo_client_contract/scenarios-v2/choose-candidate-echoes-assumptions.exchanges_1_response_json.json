@@ -120,6 +120,18 @@
      "kind": "text",
      "segment": "byline",
      "text": "."
+    },
+    {
+     "kind": "place",
+     "node": "country/KEN",
+     "origin": "asked",
+     "text": "Kenya"
+    },
+    {
+     "kind": "method",
+     "node": "WorldBankWeightedAverage",
+     "origin": "assumed",
+     "text": "World Bank Weighted Average"
     }
    ]
   },
@@ -219,6 +231,10 @@
     }
    ],
    "index": 1,
+   "licence": {
+    "label": "OECD Terms and Conditions",
+    "url": "https://www.oecd.org/en/about/terms-conditions.html"
+   },
    "members": {
     "count": 1,
     "digest": "c2d373442ac21a31377df76cd343f156c72a530649757c399c6661cbf56c9a71",
@@ -332,6 +348,10 @@
      "code": "slot_defaulted",
      "detail": "The answer covers official development assistance of every aid type.",
      "severity": "warn"
+    },
+    {
+     "code": "sums_components",
+     "severity": "info"
     }
    ]
   }

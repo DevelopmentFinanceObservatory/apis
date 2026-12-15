@@ -140,6 +140,120 @@
      "kind": "text",
      "segment": "byline",
      "text": "."
+    },
+    {
+     "kind": "place",
+     "node": "country/ARG",
+     "origin": "asked",
+     "text": "Argentina"
+    },
+    {
+     "kind": "place",
+     "node": "country/AUS",
+     "origin": "asked",
+     "text": "Australia"
+    },
+    {
+     "kind": "place",
+     "node": "country/BRA",
+     "origin": "asked",
+     "text": "Brazil"
+    },
+    {
+     "kind": "place",
+     "node": "country/CAN",
+     "origin": "asked",
+     "text": "Canada"
+    },
+    {
+     "kind": "place",
+     "node": "country/CHN",
+     "origin": "asked",
+     "text": "China"
+    },
+    {
+     "kind": "place",
+     "node": "country/DEU",
+     "origin": "asked",
+     "text": "Germany"
+    },
+    {
+     "kind": "place",
+     "node": "country/FRA",
+     "origin": "asked",
+     "text": "France"
+    },
+    {
+     "kind": "place",
+     "node": "country/GBR",
+     "origin": "asked",
+     "text": "United Kingdom"
+    },
+    {
+     "kind": "place",
+     "node": "country/IDN",
+     "origin": "asked",
+     "text": "Indonesia"
+    },
+    {
+     "kind": "place",
+     "node": "country/IND",
+     "origin": "asked",
+     "text": "India"
+    },
+    {
+     "kind": "place",
+     "node": "country/ITA",
+     "origin": "asked",
+     "text": "Italy"
+    },
+    {
+     "kind": "place",
+     "node": "country/JPN",
+     "origin": "asked",
+     "text": "Japan"
+    },
+    {
+     "kind": "place",
+     "node": "country/KOR",
+     "origin": "asked",
+     "text": "South Korea"
+    },
+    {
+     "kind": "place",
+     "node": "country/MEX",
+     "origin": "asked",
+     "text": "Mexico"
+    },
+    {
+     "kind": "place",
+     "node": "country/RUS",
+     "origin": "asked",
+     "text": "Russia"
+    },
+    {
+     "kind": "place",
+     "node": "country/SAU",
+     "origin": "asked",
+     "text": "Saudi Arabia"
+    },
+    {
+     "kind": "place",
+     "node": "country/TUR",
+     "origin": "asked",
+     "text": "Turkey"
+    },
+    {
+     "kind": "place",
+     "node": "country/USA",
+     "origin": "asked",
+     "text": "United States"
+    },
+    {
+     "kind": "place",
+     "node": "country/ZAF",
+     "origin": "asked",
+     "text": "South Africa"
     }
    ]
   },
