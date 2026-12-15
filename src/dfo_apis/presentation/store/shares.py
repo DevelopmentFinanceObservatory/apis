@@ -61,7 +61,9 @@ to learn whether another follows.
 
 `create_share` mints the id (`ids.mint_share_id`) and inserts it with `ON CONFLICT DO NOTHING`,
 minting again while the id is taken, by a share made here or one imported from the website,
-up to `_MINT_ATTEMPTS` times before `GeneratedIdCollision`. The store keeps
+up to `MINT_ATTEMPTS` times before `GeneratedIdCollision`. A caller that needs the id before the
+share commits mints it with `mint_share_id` and passes it as `share_id`. That create inserts it
+once and raises `ShareIdTaken` when it is taken, for the caller to mint again. The store keeps
 the write token digest it is given, and `read_share` returns it for the caller to compare. No
 two shares have one token digest (migration 0015). A create given a digest another share uses,
 taken down or not, raises `ShareWriteTokenInUse`, and `prior_create` finds that share with the
@@ -97,6 +99,7 @@ from dfo_data_tools.assembler.core.ports import EditConflict, FrameRef
 
 __all__ = [
     "MAX_SHARE_PAYLOAD_BYTES",
+    "MINT_ATTEMPTS",
     "Freshness",
     "ImportedShare",
     "LiveShareFrame",
@@ -134,7 +137,7 @@ what its slots show with these; a card revision absent from it records no render
 
 # The chance that one minted id is taken is the stored share count over 62**8, about 2.2e14, so
 # five tries in a row fail only on a broken minter.
-_MINT_ATTEMPTS = 5
+MINT_ATTEMPTS = 5
 
 _SHARE_COLUMNS = "id, kind, mode, title, write_token_sha256, owner, payload, created_at"
 
@@ -189,7 +192,7 @@ class ShareWriteTokenInUse(Exception):
 
 class ShareIdTaken(Exception):
     """An imported share's id identifies another share, either one made here or a website share of
-    another kind or creation time. With `token_differs`, the id has this share under another
+    another kind or creation time, or the id a create was given identifies a share already. With `token_differs`, the id has this share under another
     write token digest, or another share has the digest sent."""
 
     def __init__(self, share_id: str, *, token_differs: bool = False) -> None:
@@ -334,17 +337,23 @@ class ShareStore(Protocol):
         renderings: Renderings,
         payload: object = None,
         create_request_sha256: bytes | None = None,
+        share_id: str | None = None,
     ) -> ShareRecord:
-        """Store a new share at revision 1, one slot per card in order, under a minted id, and
-        record what each slot shows. `payload` is stored as given. `None` stores none.
-        `create_request_sha256` is the digest of the create request a client's write token
-        keys, which `prior_create` returns.
+        """Store a new share at revision 1, one slot per card in order, under a minted id, or
+        under `share_id` when given, and record what each slot shows. `payload` is stored as
+        given. `None` stores none. `create_request_sha256` is the digest of the create request a
+        client's write token keys, which `prior_create` returns.
 
         Raises:
             ShareWriteTokenInUse: Another share has `write_token_sha256`.
-            GeneratedIdCollision: Every minted id was taken.
+            ShareIdTaken: `share_id` is given and identifies a share already.
+            GeneratedIdCollision: `share_id` is `None` and every minted id was taken.
             PresentationStoreUnavailable: The store failed.
         """
+        ...
+
+    def mint_share_id(self) -> str:
+        """A fresh share id for `create_share`'s `share_id`, which that create checks."""
         ...
 
     def prior_create(self, *, write_token_sha256: bytes) -> PriorShareCreate | None:
@@ -585,9 +594,10 @@ class LiveShareStore:
         renderings: Renderings,
         payload: object = None,
         create_request_sha256: bytes | None = None,
+        share_id: str | None = None,
     ) -> ShareRecord:
         def write(tx: Transaction) -> ShareRecord:
-            share_id = self._insert_share(
+            inserted = self._insert_share(
                 tx,
                 kind=kind,
                 mode=mode,
@@ -595,15 +605,19 @@ class LiveShareStore:
                 write_token_sha256=write_token_sha256,
                 create_request_sha256=create_request_sha256,
                 payload=payload,
+                share_id=share_id,
             )
             slots = tuple(ShareSlot(slot=n, card=card) for n, card in enumerate(cards, start=1))
-            at = _insert_revision(tx, share_id=share_id, revision=1, slots=slots)
+            at = _insert_revision(tx, share_id=inserted, revision=1, slots=slots)
             _record_revision(
-                tx, share_id=share_id, mode=mode, slots=slots, renderings=renderings, at=at
+                tx, share_id=inserted, mode=mode, slots=slots, renderings=renderings, at=at
             )
-            return _read(tx, share_id=share_id, for_update=False)
+            return _read(tx, share_id=inserted, for_update=False)
 
         return self._in_transaction("creating a share", write)
+
+    def mint_share_id(self) -> str:
+        return self._mint_id()
 
     def prior_create(self, *, write_token_sha256: bytes) -> PriorShareCreate | None:
         def read(tx: Transaction) -> PriorShareCreate | None:
@@ -1031,12 +1045,14 @@ class LiveShareStore:
         write_token_sha256: bytes | None,
         create_request_sha256: bytes | None,
         payload: object,
+        share_id: str | None,
     ) -> str:
-        """Insert the share row under the first available minted id. A unique violation
-        on the write token index raises `ShareWriteTokenInUse`, after Postgres had the insert
-        until the transaction with the digest ended."""
-        for _ in range(_MINT_ATTEMPTS):
-            share_id = self._mint_id()
+        """Insert the share row under `share_id`, raising `ShareIdTaken` when it is taken, or,
+        with `None`, under the first available minted id. A unique violation on the write token
+        index raises `ShareWriteTokenInUse`, after Postgres had the insert until the transaction
+        with the digest ended."""
+        for _ in range(1 if share_id is not None else MINT_ATTEMPTS):
+            candidate = share_id if share_id is not None else self._mint_id()
             in_use = False
             try:
                 row = tx.fetch_one(
@@ -1044,7 +1060,7 @@ class LiveShareStore:
                     "create_request_sha256, payload) VALUES (%s, %s, %s, %s, %s, %s, %s) "
                     "ON CONFLICT (id) DO NOTHING RETURNING id",
                     (
-                        share_id,
+                        candidate,
                         kind,
                         mode,
                         title,
@@ -1063,7 +1079,9 @@ class LiveShareStore:
             if in_use:
                 raise ShareWriteTokenInUse
             if row is not None:
-                return share_id
+                return candidate
+        if share_id is not None:
+            raise ShareIdTaken(share_id)
         raise GeneratedIdCollision(subject_kind="share")
 
     def _in_transaction[T](self, action: str, work: Callable[[Transaction], T]) -> T:
