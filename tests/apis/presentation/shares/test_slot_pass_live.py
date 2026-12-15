@@ -815,7 +815,12 @@ def test_a_share_on_a_card_older_than_the_head_has_its_pass_job_dispatched_by_th
     tasks = FakeTaskClient()
     datasets = SimpleNamespace(
         keeping=deps.slot_pass.keeping,
-        settings=SimpleNamespace(operation_backlog_max=10, operation_deadline_seconds=600),
+        settings=SimpleNamespace(
+            operation_backlog_max=10,
+            operation_deadline_seconds=600,
+            tasks_background_queue=None,
+            job_queue_lookup=False,
+        ),
         task_client=tasks,
     )
     link = DatasetsLink(cell=DepsCell(cast("Deps", datasets)), running_analyses=RunningAnalyses())

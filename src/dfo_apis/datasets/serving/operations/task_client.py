@@ -22,8 +22,9 @@ one submission may have a task on each, and the worker's claim admits one of the
 
 `exists` asks the queue whether a submission's first-delivery task is still there: queued,
 or delivered and awaiting a retry. Cloud Tasks deletes a task once a delivery answers 2xx, so
-a task found gone never comes back, and the `recover` task re-dispatches a job whose task is
-gone (`dispatch.recover_jobs`). The lookup needs `cloudtasks.tasks.get` on the queue.
+a task found gone never comes back. With `DATASETS_JOB_QUEUE_LOOKUP` on, the `recover` task
+re-dispatches a job left unclaimed only once its task is gone (`dispatch.recover_jobs`). The
+lookup needs `cloudtasks.tasks.get` on the queue.
 """
 
 from __future__ import annotations

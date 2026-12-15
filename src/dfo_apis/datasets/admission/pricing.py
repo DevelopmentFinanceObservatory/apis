@@ -191,6 +191,28 @@ def build(build_charge: int) -> Price:
     return Price(build_charge, PriceKind.build)
 
 
+# Peak bytes the party-totals cut of a v2 build holds a row of the frame it cuts
+# (`builds.build.leave_party_totals_out`): a 2,000,000-row frame whose one total shares a cell
+# with almost every row peaked 2,105 MiB above its start, which this share covers.
+PARTY_TOTALS_CUT_BYTES_PER_ROW = 1_100
+
+
+def party_totals_cut_build(build_charge: int, *, rows: int, ledger: ByteLedger | None) -> Price:
+    """A v2 build of a definition that leaves party totals out, whose cut holds memory in
+    proportion to the frame: the larger of the build charge (`build`) and
+    `PARTY_TOTALS_CUT_BYTES_PER_ROW` for each of the `rows` the build estimates.
+
+    Raises:
+        CapacityOverCeiling: `bytes`, past the cap of the caller's class (`class_cap`), so the
+            build is refused before it reserves anything.
+    """
+    held = max(build_charge, PARTY_TOTALS_CUT_BYTES_PER_ROW * rows)
+    cap = class_cap(ledger)
+    if cap is not None and held > cap:
+        raise _over_cap(what=f"leaving party totals out of {rows} rows", held=held, cap=cap)
+    return Price(held, PriceKind.build)
+
+
 def frame1_decode_bytes(location: StoredArtifactLocation) -> int:
     """The bytes the decode of the frame1 document at `location` uses, the document included:
     `STORED_RENDER_BASE_BYTES` and `FRAME1_DECODE_BYTES_PER_BYTE` a recorded byte."""
@@ -805,6 +827,7 @@ def serial(ledger: ByteLedger) -> Price:
 
 
 __all__ = [
+    "PARTY_TOTALS_CUT_BYTES_PER_ROW",
     "Price",
     "PriceKind",
     "RenderAsk",
@@ -819,6 +842,7 @@ __all__ = [
     "facts_refill",
     "observations",
     "own_class_cap",
+    "party_totals_cut_build",
     "publish",
     "publish_charge",
     "render",
