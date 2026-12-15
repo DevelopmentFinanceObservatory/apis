@@ -36,6 +36,7 @@ from dfo_apis.datasets.serving.operations.task_client import FakeTaskClient
 from dfo_apis.stores.database import v2_versions as v2
 from dfo_apis.stores.database.pool import ConnectionPool
 from dfo_apis.stores.database.store import LiveDatasetStore
+from dfo_apis.stores.database.write_grants import WriteGrant
 from dfo_data_tools.indexes.series_coverage.coverage_types import Estimate
 from tests.apis.datasets.serving.builds._support import (
     DirectoryObjects,
@@ -230,8 +231,10 @@ class _PausingObjects:
         return self._inner.bucket
 
     @contextmanager
-    def create(self, object_name: str, *, content_type: str) -> Generator[BinaryIO]:
-        with self._inner.create(object_name, content_type=content_type) as sink:
+    def create(
+        self, object_name: str, *, grant: WriteGrant, content_type: str
+    ) -> Generator[BinaryIO]:
+        with self._inner.create(object_name, grant=grant, content_type=content_type) as sink:
             yield sink
             if object_name.endswith(f".1/{CSV_FILE}"):
                 self._on_pause()

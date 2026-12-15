@@ -18,7 +18,10 @@ no relative period, such as a `growth` to a year, records the starts alone (`{"f
 and its facts state no `resolved_periods`. The `cv_` hashes the dataset, the rows, every
 input's `cv_` and the period, rule and starts (`version_id.derived_version_id`).
 
-The build writes the canonical Parquet and the CSV (`files.write_version_files`), states facts
+The build registers the names of its files under its `cv_` with its input versions
+(`write_grants.register`), which refuses a withdrawn `cv_` or input before anything is
+uploaded and lets an input's takedown find the names, then writes the canonical Parquet and the
+CSV (`files.write_version_files`), states facts
 from the frame (`derived_facts`), each estimate continuation folded into the series it continues
 by the continuations the base versions under its inputs recorded (`input_continuations`), as a
 base build's facts fold them, records the sources its inputs' versions recorded, and
@@ -71,11 +74,16 @@ from dfo_apis.datasets.serving.builds.facts import (
     read_entity_fields,
     series_entries,
 )
-from dfo_apis.datasets.serving.builds.files import CsvEnrichment, write_version_files
+from dfo_apis.datasets.serving.builds.files import (
+    CsvEnrichment,
+    attempt_names,
+    write_version_files,
+)
 from dfo_apis.datasets.serving.builds.keeping import file_location
 from dfo_apis.datasets.serving.builds.publication import (
     BuiltVersion,
     Publication,
+    fenced_withdrawal,
     publish_version,
     refuse_withdrawn,
 )
@@ -84,9 +92,9 @@ from dfo_apis.datasets.serving.builds.version_id import derived_version_id
 from dfo_apis.datasets.serving.operations.jobs import Job
 from dfo_apis.datasets.serving.reads.definition_deps import DefinitionDeps
 from dfo_apis.datasets.wire.models.mint import GroupbyOptions, MintOptions
-from dfo_apis.stores.artifacts.named import NamedReads, ObjectMissing
+from dfo_apis.stores.artifacts.named import NamedReads, ObjectMissing, ObjectNameTaken
 from dfo_apis.stores.artifacts.store import Tier
-from dfo_apis.stores.database import v2_versions
+from dfo_apis.stores.database import v2_versions, write_grants
 from dfo_apis.stores.database.clock import utc_now
 from dfo_apis.stores.database.store import DatasetStore, Transaction
 from dfo_apis.stores.database.v2_versions import FileFormat, RecordedFile, Version, VersionSource
@@ -402,33 +410,53 @@ def build_derived(
     observation = v2_versions.Observation(
         release_read_at=release_read_time(release), read_at=read_at
     )
+    input_ids = sorted(set(inputs.values()))
     with services.store.transaction() as tx:
-        withdrawn = v2_versions.get_withdrawal(tx, version_id) is not None
+        grant = write_grants.register(
+            tx,
+            version_id,
+            "working",
+            attempt_names(version_id=version_id, job_id=job.id, attempt=job.attempt_count),
+            inputs=input_ids,
+        )
         sources = _input_sources(tx, inputs.values())
         continuing = input_continuations(
             inputs.values(), read=lambda version: v2_versions.get_version(tx, version)
         )
-    if withdrawn:
-        if progress is not None:
-            progress.stop()
-        return refuse_withdrawn(
-            services.store,
+    if isinstance(grant, v2_versions.Withdrawal):
+        return _refuse_withdrawn(
+            services,
             job=job,
-            dataset_id=job.dataset,
             version_id=version_id,
             observation=observation,
             sources=sources,
+            inputs=input_ids,
+            progress=progress,
         )
     fields = read_entity_fields(deps.enrichment, frame_refs(chunks), deadline=deps.deadline)
-    files = write_version_files(
-        chunks,
-        version_id=version_id,
-        job_id=job.id,
-        attempt=job.attempt_count,
-        objects=services.objects,
-        enrichment=CsvEnrichment(fields=fields, code_index=deps.code_index),
-        progress=progress,
-    )
+    try:
+        files = write_version_files(
+            chunks,
+            version_id=version_id,
+            job_id=job.id,
+            attempt=job.attempt_count,
+            objects=services.objects,
+            grant=grant,
+            enrichment=CsvEnrichment(fields=fields, code_index=deps.code_index),
+            progress=progress,
+        )
+    except ObjectNameTaken:
+        if fenced_withdrawal(services.store, version_id, inputs=input_ids) is None:
+            raise
+        return _refuse_withdrawn(
+            services,
+            job=job,
+            version_id=version_id,
+            observation=observation,
+            sources=sources,
+            inputs=input_ids,
+            progress=progress,
+        )
     facts = derived_facts(
         chunks,
         rows_sha256=rows_sha256,
@@ -510,6 +538,31 @@ def _left_out(
         }
         for series in periods.left_out
     ]
+
+
+def _refuse_withdrawn(
+    services: BuildServices,
+    *,
+    job: Job,
+    version_id: str,
+    observation: v2_versions.Observation,
+    sources: tuple[VersionSource, ...],
+    inputs: Sequence[str],
+    progress: JobProgress | None,
+) -> Publication:
+    """Refuse the build of `version_id`, withdrawn itself or through one of `inputs`, before
+    it uploads anything more (`publication.refuse_withdrawn`)."""
+    if progress is not None:
+        progress.stop()
+    return refuse_withdrawn(
+        services.store,
+        job=job,
+        dataset_id=job.dataset,
+        version_id=version_id,
+        observation=observation,
+        sources=sources,
+        inputs=inputs,
+    )
 
 
 def _input_sources(tx: Transaction, version_ids: Iterator[str] | Any) -> tuple[VersionSource, ...]:

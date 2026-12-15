@@ -55,6 +55,7 @@ from dfo_apis.stores.database import v2_versions as v2
 from dfo_apis.stores.database.errors import DatasetStoreConnectionError, PoolTimeoutError
 from dfo_apis.stores.database.pool import ConnectionPool
 from dfo_apis.stores.database.store import LiveDatasetStore, Transaction
+from dfo_apis.stores.database.write_grants import WriteGrant
 from dfo_apis.stores.dataset_records.snapshot import (
     SnapshotNotFound,
     StoredArtifactLocation,
@@ -88,6 +89,7 @@ from tests.apis.datasets.serving.builds._support import (
     DirectoryObjects,
     NoV1Artifacts,
     build_deps,
+    grant_for,
     graph,
     register_definition,
 )
@@ -142,7 +144,7 @@ def _publish(
     files: dict[v2.FileFormat, v2.RecordedFile] = {}
     for format_, data in _FILES.items():
         name = f"{_VERSION}/job_1.1/{format_}"
-        with working.create(name, content_type="") as sink:
+        with working.create(name, grant=grant_for(working, name), content_type="") as sink:
             sink.write(data)
         files[format_] = v2.RecordedFile(
             object_name=name, bytes=len(data), sha256=hashlib.sha256(data).hexdigest()
@@ -285,11 +287,11 @@ class _HookedCopies:
         self._copies = copies
         self._before: Callable[[], None] | None = before
 
-    def copy(self, object_name: str, *, size: int, sha256: str) -> bool:
+    def copy(self, object_name: str, *, grant: WriteGrant, size: int, sha256: str) -> bool:
         if self._before is not None:
             before, self._before = self._before, None
             before()
-        return self._copies.copy(object_name, size=size, sha256=sha256)
+        return self._copies.copy(object_name, grant=grant, size=size, sha256=sha256)
 
 
 def _fail() -> None:
@@ -426,7 +428,7 @@ def _rebuild(store: LiveDatasetStore, working: DirectoryObjects) -> dict[str, v2
     files: dict[v2.FileFormat, v2.RecordedFile] = {}
     for format_, data in _FILES.items():
         name = f"{_VERSION}/job_2.1/{format_}"
-        with working.create(name, content_type="") as sink:
+        with working.create(name, grant=grant_for(working, name), content_type="") as sink:
             sink.write(data)
         files[format_] = v2.RecordedFile(
             object_name=name, bytes=len(data), sha256=hashlib.sha256(data).hexdigest()
@@ -524,12 +526,12 @@ def test_a_withdrawal_during_the_copy_leaves_the_keep_unrecorded(
     _publish(store, working)
     copy = copies.copy
 
-    def withdrawn_first(object_name: str, *, size: int, sha256: str) -> bool:
+    def withdrawn_first(object_name: str, *, grant: WriteGrant, size: int, sha256: str) -> bool:
         with store.transaction() as tx:
             withdrawn = v2.get_withdrawal(tx, _VERSION) is not None
         if not withdrawn:
             _withdraw(store)
-        return copy(object_name, size=size, sha256=sha256)
+        return copy(object_name, grant=grant, size=size, sha256=sha256)
 
     monkeypatch.setattr(copies, "copy", withdrawn_first)
 
@@ -558,12 +560,18 @@ def test_recover_copies_nothing_of_a_withdrawn_version_and_a_release_starts_no_e
     assert (copies.copied, copies.target.names()) == ([], [])
 
     other = "cv_" + "c" * 32
+    for path in (working.root / _VERSION).rglob("*"):
+        if path.is_file():
+            moved = working.root / other / path.relative_to(working.root / _VERSION)
+            moved.parent.mkdir(parents=True, exist_ok=True)
+            moved.write_bytes(path.read_bytes())
     with store.transaction() as tx:
         tx.execute(
             "INSERT INTO datasets.v2_version (id, dataset_id, built_at, read_at, release, "
             "release_read_at, facts, files) SELECT %s, dataset_id, built_at, read_at, release, "
-            "release_read_at, facts, files FROM datasets.v2_version WHERE id = %s",
-            (other, _VERSION),
+            "release_read_at, facts, replace(files::text, %s, %s)::jsonb "
+            "FROM datasets.v2_version WHERE id = %s",
+            (other, _VERSION, other, _VERSION),
         )
     keeping.keep(store, copies, version_id=other, holder=_HOLDER)
     with store.transaction() as tx:
@@ -1161,7 +1169,7 @@ def _rewrite_csv(store: LiveDatasetStore, working: DirectoryObjects, *, csv: byt
     files = {}
     for format_, data in {"parquet": _FILES["parquet"], "csv": csv}.items():
         name = f"{_VERSION}/job_1.2/{format_}"
-        with working.create(name, content_type="") as sink:
+        with working.create(name, grant=grant_for(working, name), content_type="") as sink:
             sink.write(data)
         files[format_] = {
             "object": name,
@@ -1315,11 +1323,11 @@ def test_a_keep_retried_during_its_copy_pays_once(store, working, copies, monkey
 
     copy = copies.copy
 
-    def retry_then_copy(object_name: str, *, size: int, sha256: str) -> bool:
+    def retry_then_copy(object_name: str, *, grant: WriteGrant, size: int, sha256: str) -> bool:
         monkeypatch.setattr(copies, "copy", copy)
         retry = keeping.keep(store, copies, version_id=_VERSION, holder=_HOLDER, spend=spend)
         assert (retry.placed, retry.copied) == (False, 2)
-        return copy(object_name, size=size, sha256=sha256)
+        return copy(object_name, grant=grant, size=size, sha256=sha256)
 
     monkeypatch.setattr(copies, "copy", retry_then_copy)
     first = keeping.keep(store, copies, version_id=_VERSION, holder=_HOLDER, spend=spend)

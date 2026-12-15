@@ -17,6 +17,7 @@ from dfo_apis.datasets.serving.builds.facts import change_facts, frame_refs, ser
 from dfo_apis.datasets.serving.builds.files import (
     ENRICHMENT_SLICE_ROWS,
     CsvEnrichment,
+    attempt_names,
     write_version_files,
 )
 from dfo_apis.datasets.serving.builds.version_id import base_version_id
@@ -28,6 +29,7 @@ from dfo_data_tools.materialise.frames.statistics import (
 )
 from dfo_data_tools.materialise.vocabulary.continued_series import ContinuedSeries
 from tests.apis.datasets._frame_chunks import frame_chunks_of
+from tests.apis.datasets.serving.builds._support import grant_for
 from tests.apis.stores.artifacts.conftest import FakeGCSClient
 
 _COLUMNS = ("stat_var", "provider", "recipient", "time_period", "value", "unit", "provenance")
@@ -214,15 +216,17 @@ class TestUnitLabels:
 
 def _csv_and_parquet(fields) -> tuple[list[list[str]], bytes, str]:
     client = FakeGCSClient()
-    objects = GcsNamedObjects(client=client, bucket="working")  # ty: ignore[invalid-argument-type]
+    objects = GcsNamedObjects(client=client, bucket="working", tier="working")  # ty: ignore[invalid-argument-type]
     chunks = frame_chunks_of(_COLUMNS, [_ROWS[:2], _ROWS[2:]])
     rows_sha256 = stream_frame_sha256(chunks())
+    version_id = base_version_id(dataset_id=_DATASET, rows_sha256=rows_sha256)
     files = write_version_files(
         chunks,
-        version_id=base_version_id(dataset_id=_DATASET, rows_sha256=rows_sha256),
+        version_id=version_id,
         job_id="job_1",
         attempt=1,
         objects=objects,
+        grant=grant_for(objects, *attempt_names(version_id=version_id, job_id="job_1", attempt=1)),
         enrichment=CsvEnrichment(fields=fields, code_index=_index()),  # ty: ignore[invalid-argument-type]
     )
     stored = client.bucket("working").objects
@@ -307,12 +311,16 @@ class TestCsvEnrichment:
         ]
         chunks = frame_chunks_of(_COLUMNS, [rows[:12_000], rows[12_000:]])
         client = FakeGCSClient()
+        version_id = base_version_id(dataset_id=_DATASET, rows_sha256="0" * 64)
         files = write_version_files(
             chunks,
-            version_id=base_version_id(dataset_id=_DATASET, rows_sha256="0" * 64),
+            version_id=version_id,
             job_id="job_1",
             attempt=1,
-            objects=GcsNamedObjects(client=client, bucket="working"),  # ty: ignore[invalid-argument-type]
+            objects=GcsNamedObjects(client=client, bucket="working", tier="working"),  # ty: ignore[invalid-argument-type]
+            grant=grant_for(
+                "working", *attempt_names(version_id=version_id, job_id="job_1", attempt=1)
+            ),
             enrichment=CsvEnrichment(fields=_LABELS, code_index=_index()),  # ty: ignore[invalid-argument-type]
         )
 

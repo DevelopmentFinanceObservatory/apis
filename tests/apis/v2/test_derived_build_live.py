@@ -320,11 +320,22 @@ def test_a_takedown_after_a_derived_build_withdraws_the_derived_version(rig):
     base = _base(rig)
     following = _derived(rig, {"inputs": {"aid": base}, "steps": [_rank("aid")]})
     derived_cv = _build(rig, following).json()["id"]
+    base_cv = _latest(rig, base)
+    registered = _sql(
+        "SELECT tier, object_name, inputs FROM datasets.version_write WHERE version_id = %s "
+        "ORDER BY object_name",
+        derived_cv,
+    )
+    files = _sql("SELECT files FROM datasets.v2_version WHERE id = %s", derived_cv)[0][0]
 
-    outcome = _take_down(rig, _latest(rig, base))
+    outcome = _take_down(rig, base_cv)
 
     assert derived_cv in outcome.withdrawn
     assert rig.client.get(f"/v2/datasets/{following}/versions/{derived_cv}").status_code == 410
+    # The derived attempt registered its names under its own cv_, naming its input.
+    assert registered == [
+        ("working", name, [base_cv]) for name in sorted(file["object"] for file in files.values())
+    ]
 
 
 def test_a_derived_build_after_its_input_is_taken_down_publishes_nothing(rig):

@@ -53,9 +53,7 @@
    inline job starts its build in
    a thread, under a copy of the request's context with the release and catalogue bound, as the
    worker binds them (`doors.worker.v2_jobs.run_build_job`, which writes progress under
-   `JobProgress.writing`). The thread's reads and every upload and copy it makes stop at a work
-   deadline `writer_deadline.INLINE_BUILD_SECONDS` after it starts, which ends before the
-   deadline takedown trusts every writer to keep. A new worker job is dispatched, and so is a queued background build
+   `JobProgress.writing`). A new worker job is dispatched, and so is a queued background build
    a foreground request raised to the default queue. Any other joined job goes through its
    recovery.
 
@@ -97,12 +95,6 @@ from dfo_apis.datasets.serving.builds.engine_query import (
 )
 from dfo_apis.datasets.serving.builds.expiry import LAST_USED_THROTTLE
 from dfo_apis.datasets.serving.builds.staleness import ServingRelease, dataset_stale_reason
-from dfo_apis.datasets.serving.builds.writer_deadline import (
-    INLINE_BUILD_SECONDS,
-    DeadlineCopies,
-    DeadlineObjects,
-    deadline_after,
-)
 from dfo_apis.datasets.serving.operations.dispatch import (
     claim_and_dispatch_job,
     dispatch_job_if_due,
@@ -218,33 +210,18 @@ def _refuse_cut_over_cap(
 
 def _start_inline(runtime: DatasetsRuntime, job: Job) -> None:
     """Run the inline job's build in a thread under a copy of the current context, which the
-    caller has bound to the request scope. The thread frees the slot it was given. Its reads
-    and its uploads and copies stop at a deadline `INLINE_BUILD_SECONDS` after the thread
-    starts (`writer_deadline`)."""
+    caller has bound to the request scope. The thread frees the slot it was given."""
     context = contextvars.copy_context()
 
     def build() -> None:
-        deadline = deadline_after(INLINE_BUILD_SECONDS)
-        services = runtime.build_services
         try:
             run_build_job(
                 inline=True,
                 job=job,
                 job_store=runtime.job_store,
                 # The attempt's recheck reads the synchronous budget route 8 admitted it by.
-                deps=replace(
-                    runtime.definition_deps(),
-                    deadline=deadline,
-                    work_deadline=deadline,
-                    settings=runtime.settings,
-                ),
-                services=replace(
-                    services,
-                    objects=DeadlineObjects(services.objects, deadline=deadline),
-                    copies=None
-                    if services.copies is None
-                    else DeadlineCopies(services.copies, deadline=deadline),
-                ),
+                deps=replace(runtime.definition_deps(), settings=runtime.settings),
+                services=runtime.build_services,
             )
         except Exception:
             logger.exception("v2 inline build of job %r raised", job.id)

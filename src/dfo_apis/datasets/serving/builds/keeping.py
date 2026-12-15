@@ -2,9 +2,12 @@
 
 `keep` runs in three steps. A first transaction locks the version row, refuses a withdrawn or
 replaced version (`VersionWithdrawn`) and a version past its `expires_at` (`VersionExpired`),
-and inserts the holder's `hold` row. Then every object the
-version's `files` names is copied from the working bucket to the pinned bucket under the same
-name, create-only (`NamedCopies.copy`), so a repeat finds each copy and moves no bytes. A last
+and inserts the holder's `hold` row. Then the names the version's `files` record are
+registered in the pinned tier (`write_grants.register`), under the advisory locks of the
+version and its inputs, and every object is copied from the working bucket to the pinned bucket
+under the same name, create-only (`NamedCopies.copy`), so a repeat finds each copy and moves no
+bytes. A registration that meets a withdrawal of the version or an input, or a copy whose name a
+takedown's tombstone took, ends the version's unkept `hold` rows and raises `VersionWithdrawn`. A last
 transaction sets `kept_at`, clears `delete_marked_at`, so a keep placed between the two passes
 of the pinned delete wins (`expiry`), and, while a `hold` row is live, clears `expires_at` and
 `released_at` (`v2_versions.mark_kept`). The keep is acknowledged only when `keep` returns, after the objects
@@ -86,7 +89,7 @@ from typing import NamedTuple
 from pydantic import field_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
-from dfo_apis.datasets.serving.builds.publication import VERSION_LIFETIME
+from dfo_apis.datasets.serving.builds.publication import VERSION_LIFETIME, fenced_withdrawal
 from dfo_apis.datasets.serving.operations.jobs import (
     FILES_REPLACED,
     KEEP_RETRY_AFTER,
@@ -97,10 +100,11 @@ from dfo_apis.stores.artifacts.named import (
     CopyDiffers,
     NamedCopies,
     NamedReads,
+    ObjectNameTaken,
     SourceObjectMissing,
 )
 from dfo_apis.stores.artifacts.store import Tier
-from dfo_apis.stores.database import pinned_map, v2_versions
+from dfo_apis.stores.database import pinned_map, v2_versions, write_grants
 from dfo_apis.stores.database.pinned_map import PinnedMapping
 from dfo_apis.stores.database.store import DatasetStore, Transaction
 from dfo_apis.stores.database.v2_versions import (
@@ -523,11 +527,36 @@ def _finish(store: DatasetStore, copies: NamedCopies, version: Version) -> int:
     ends the version's unkept `hold` rows and raises `VersionWithdrawn`. A row whose build
     another build replaced during the copy (`v2_versions.lock_built`) ends nothing and raises
     `KeepUnfinished`, as do a row whose `files` changed otherwise and any other failure. With
-    no live `hold` row left, the version's expiry starts (`v2_versions.end_keep`)."""
+    no live `hold` row left, the version's expiry starts (`v2_versions.end_keep`). The names are
+    registered in the pinned tier first: a withdrawal of the version or an input, met there or
+    as a tombstone under a name, ends the version's unkept `hold` rows and raises
+    `VersionWithdrawn`."""
+    inputs = sorted(set(version.inputs.values()))
+    with store.transaction() as tx:
+        grant = write_grants.register(
+            tx,
+            version.version_id,
+            "pinned",
+            [recorded.object_name for recorded in version.files.values()],
+            inputs=inputs,
+        )
+        if isinstance(grant, v2_versions.Withdrawal):
+            v2_versions.release_unkept_holds(tx, version.version_id)
+    if isinstance(grant, v2_versions.Withdrawal):
+        raise _withdrawn(version.version_id, grant)
     copied = 0
     try:
         for recorded in version.files.values():
-            copied += copies.copy(recorded.object_name, size=recorded.bytes, sha256=recorded.sha256)
+            copied += copies.copy(
+                recorded.object_name, grant=grant, size=recorded.bytes, sha256=recorded.sha256
+            )
+    except ObjectNameTaken as exc:
+        withdrawal = fenced_withdrawal(store, version.version_id, inputs=inputs)
+        if withdrawal is None:
+            raise KeepUnfinished(version.version_id) from exc
+        with store.transaction() as tx:
+            v2_versions.release_unkept_holds(tx, version.version_id)
+        raise _withdrawn(version.version_id, withdrawal) from exc
     except (SourceObjectMissing, CopyDiffers) as exc:
         if isinstance(exc, CopyDiffers):
             logger.error(
@@ -567,6 +596,15 @@ def _finish(store: DatasetStore, copies: NamedCopies, version: Version) -> int:
         raise VersionWithdrawn(version.version_id, withdrawal.replaced_by, reason=withdrawal.reason)
     # A rebuild gave the expired row other files during the copy.
     raise KeepUnfinished(version.version_id)
+
+
+def _withdrawn(version_id: str, withdrawal: v2_versions.Withdrawal) -> VersionWithdrawn:
+    """`VersionWithdrawn` for `version_id` under `withdrawal`, its own or an input's. Only its
+    own names a replacement."""
+    own = withdrawal.version_id == version_id
+    return VersionWithdrawn(
+        version_id, withdrawal.replaced_by if own else None, reason=withdrawal.reason
+    )
 
 
 __all__ = [

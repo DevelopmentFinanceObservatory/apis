@@ -48,9 +48,11 @@ from dfo_apis.datasets.serving.builds.staleness import ServingRelease
 from dfo_apis.datasets.serving.builds.version_id import base_version_id
 from dfo_apis.datasets.serving.operations.jobs import Job, LiveJobStore, rebuild_mode
 from dfo_apis.stores.database import v2_versions as v2
+from dfo_apis.stores.database import write_grants
 from dfo_apis.stores.database.pool import ConnectionPool
 from dfo_apis.stores.database.store import LiveDatasetStore
 from dfo_apis.stores.database.v2_versions import RecordedFile, VersionSource
+from dfo_apis.stores.database.write_grants import WriteGrant
 from dfo_apis.stores.specs import runtime as identity_runtime
 from dfo_apis.stores.specs.registry import V2Stored, store_v2_definition
 from dfo_apis.stores.specs.v2 import prepare_definition
@@ -539,6 +541,49 @@ def test_a_withdrawn_cv_is_never_published(store, jobs, objects, caplog, replace
     assert objects.names() == uploaded
     assert again.problem is not None and again.problem["code"] == code
     assert again.problem["status"] == 410
+    assert _sql("SELECT count(*) FROM datasets.v2_version") == [(0,)]
+
+
+class _TakenDownMidUpload:
+    """`DirectoryObjects` where a takedown of the version lands while the CSV uploads: it
+    takes the version's write lock, writes the withdrawal and a tombstone under the name, then
+    lets the upload finish."""
+
+    def __init__(self, inner: DirectoryObjects, store: LiveDatasetStore) -> None:
+        self.inner = inner
+        self._store = store
+
+    @property
+    def bucket(self) -> str:
+        return self.inner.bucket
+
+    @contextlib.contextmanager
+    def create(self, object_name: str, *, grant: WriteGrant, content_type: str):
+        with self.inner.create(object_name, grant=grant, content_type=content_type) as sink:
+            yield sink
+            if object_name.endswith(CSV_FILE):
+                with self._store.transaction() as tx:
+                    write_grants.lock_version_writes(tx, [grant.version_id])
+                    v2.insert_withdrawal(
+                        tx, version_id=grant.version_id, withdrawn_by="ops", reason="takedown"
+                    )
+                assert self.inner.tombstone(object_name)
+
+
+def test_an_upload_a_takedown_tombstones_fails_and_the_build_answers_withdrawn(
+    store, jobs, objects
+):
+    dataset = register_definition(build_deps(store))
+    job = _claimed(jobs, dataset)
+    taken_down = _TakenDownMidUpload(objects, store)
+
+    again = _build(store, jobs, taken_down, job)
+
+    [csv] = [name for name in objects.names() if name.endswith(CSV_FILE)]
+    assert again.status == "failed"
+    assert again.problem is not None
+    assert (again.problem["code"], again.problem["status"]) == ("version_withdrawn", 410)
+    assert objects.is_tombstone(csv)
     assert _sql("SELECT count(*) FROM datasets.v2_version") == [(0,)]
 
 
