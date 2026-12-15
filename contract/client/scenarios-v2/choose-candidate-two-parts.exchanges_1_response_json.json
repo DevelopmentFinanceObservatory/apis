@@ -275,288 +275,336 @@
     {
      "kind": "place",
      "label": "Angola",
+     "member_of": "SubSaharanAfrica",
      "node": "country/AGO",
      "role": "asked"
     },
     {
      "kind": "place",
      "label": "Burundi",
+     "member_of": "SubSaharanAfrica",
      "node": "country/BDI",
      "role": "asked"
     },
     {
      "kind": "place",
      "label": "Benin",
+     "member_of": "SubSaharanAfrica",
      "node": "country/BEN",
      "role": "asked"
     },
     {
      "kind": "place",
      "label": "Burkina Faso",
+     "member_of": "SubSaharanAfrica",
      "node": "country/BFA",
      "role": "asked"
     },
     {
      "kind": "place",
      "label": "Botswana",
+     "member_of": "SubSaharanAfrica",
      "node": "country/BWA",
      "role": "asked"
     },
     {
      "kind": "place",
      "label": "Central African Republic",
+     "member_of": "SubSaharanAfrica",
      "node": "country/CAF",
      "role": "asked"
     },
     {
      "kind": "place",
      "label": "Ivory Coast",
+     "member_of": "SubSaharanAfrica",
      "node": "country/CIV",
      "role": "asked"
     },
     {
      "kind": "place",
      "label": "Cameroon",
+     "member_of": "SubSaharanAfrica",
      "node": "country/CMR",
      "role": "asked"
     },
     {
      "kind": "place",
      "label": "Democratic Republic of the Congo",
+     "member_of": "SubSaharanAfrica",
      "node": "country/COD",
      "role": "asked"
     },
     {
      "kind": "place",
      "label": "Republic of the Congo",
+     "member_of": "SubSaharanAfrica",
      "node": "country/COG",
      "role": "asked"
     },
     {
      "kind": "place",
      "label": "Comoros",
+     "member_of": "SubSaharanAfrica",
      "node": "country/COM",
      "role": "asked"
     },
     {
      "kind": "place",
      "label": "Cape Verde",
+     "member_of": "SubSaharanAfrica",
      "node": "country/CPV",
      "role": "asked"
     },
     {
      "kind": "place",
      "label": "Djibouti",
+     "member_of": "SubSaharanAfrica",
      "node": "country/DJI",
      "role": "asked"
     },
     {
      "kind": "place",
      "label": "Eritrea",
+     "member_of": "SubSaharanAfrica",
      "node": "country/ERI",
      "role": "asked"
     },
     {
      "kind": "place",
      "label": "Ethiopia",
+     "member_of": "SubSaharanAfrica",
      "node": "country/ETH",
      "role": "asked"
     },
     {
      "kind": "place",
      "label": "Gabon",
+     "member_of": "SubSaharanAfrica",
      "node": "country/GAB",
      "role": "asked"
     },
     {
      "kind": "place",
      "label": "Ghana",
+     "member_of": "SubSaharanAfrica",
      "node": "country/GHA",
      "role": "asked"
     },
     {
      "kind": "place",
      "label": "Guinea",
+     "member_of": "SubSaharanAfrica",
      "node": "country/GIN",
      "role": "asked"
     },
     {
      "kind": "place",
      "label": "The Gambia",
+     "member_of": "SubSaharanAfrica",
      "node": "country/GMB",
      "role": "asked"
     },
     {
      "kind": "place",
      "label": "Guinea-Bissau",
+     "member_of": "SubSaharanAfrica",
      "node": "country/GNB",
      "role": "asked"
     },
     {
      "kind": "place",
      "label": "Equatorial Guinea",
+     "member_of": "SubSaharanAfrica",
      "node": "country/GNQ",
      "role": "asked"
     },
     {
      "kind": "place",
      "label": "Kenya",
+     "member_of": "SubSaharanAfrica",
      "node": "country/KEN",
      "role": "asked"
     },
     {
      "kind": "place",
      "label": "Liberia",
+     "member_of": "SubSaharanAfrica",
      "node": "country/LBR",
      "role": "asked"
     },
     {
      "kind": "place",
      "label": "Lesotho",
+     "member_of": "SubSaharanAfrica",
      "node": "country/LSO",
      "role": "asked"
     },
     {
      "kind": "place",
      "label": "Madagascar",
+     "member_of": "SubSaharanAfrica",
      "node": "country/MDG",
      "role": "asked"
     },
     {
      "kind": "place",
      "label": "Mali",
+     "member_of": "SubSaharanAfrica",
      "node": "country/MLI",
      "role": "asked"
     },
     {
      "kind": "place",
      "label": "Mozambique",
+     "member_of": "SubSaharanAfrica",
      "node": "country/MOZ",
      "role": "asked"
     },
     {
      "kind": "place",
      "label": "Mauritania",
+     "member_of": "SubSaharanAfrica",
      "node": "country/MRT",
      "role": "asked"
     },
     {
      "kind": "place",
      "label": "Mauritius",
+     "member_of": "SubSaharanAfrica",
      "node": "country/MUS",
      "role": "asked"
     },
     {
      "kind": "place",
      "label": "Malawi",
+     "member_of": "SubSaharanAfrica",
      "node": "country/MWI",
      "role": "asked"
     },
     {
      "kind": "place",
      "label": "Namibia",
+     "member_of": "SubSaharanAfrica",
      "node": "country/NAM",
      "role": "asked"
     },
     {
      "kind": "place",
      "label": "Niger",
+     "member_of": "SubSaharanAfrica",
      "node": "country/NER",
      "role": "asked"
     },
     {
      "kind": "place",
      "label": "Nigeria",
+     "member_of": "SubSaharanAfrica",
      "node": "country/NGA",
      "role": "asked"
     },
     {
      "kind": "place",
      "label": "Rwanda",
+     "member_of": "SubSaharanAfrica",
      "node": "country/RWA",
      "role": "asked"
     },
     {
      "kind": "place",
      "label": "Senegal",
+     "member_of": "SubSaharanAfrica",
      "node": "country/SEN",
      "role": "asked"
     },
     {
      "kind": "place",
      "label": "Sierra Leone",
+     "member_of": "SubSaharanAfrica",
      "node": "country/SLE",
      "role": "asked"
     },
     {
      "kind": "place",
      "label": "Somalia",
+     "member_of": "SubSaharanAfrica",
      "node": "country/SOM",
      "role": "asked"
     },
     {
      "kind": "place",
      "label": "South Sudan",
+     "member_of": "SubSaharanAfrica",
      "node": "country/SSD",
      "role": "asked"
     },
     {
      "kind": "place",
      "label": "São Tomé and Príncipe",
+     "member_of": "SubSaharanAfrica",
      "node": "country/STP",
      "role": "asked"
     },
     {
      "kind": "place",
      "label": "Swaziland",
+     "member_of": "SubSaharanAfrica",
      "node": "country/SWZ",
      "role": "asked"
     },
     {
      "kind": "place",
      "label": "Seychelles",
+     "member_of": "SubSaharanAfrica",
      "node": "country/SYC",
      "role": "asked"
     },
     {
      "kind": "place",
      "label": "Chad",
+     "member_of": "SubSaharanAfrica",
      "node": "country/TCD",
      "role": "asked"
     },
     {
      "kind": "place",
      "label": "Togo",
+     "member_of": "SubSaharanAfrica",
      "node": "country/TGO",
      "role": "asked"
     },
     {
      "kind": "place",
      "label": "Tanzania",
+     "member_of": "SubSaharanAfrica",
      "node": "country/TZA",
      "role": "asked"
     },
     {
      "kind": "place",
      "label": "Uganda",
+     "member_of": "SubSaharanAfrica",
      "node": "country/UGA",
      "role": "asked"
     },
     {
      "kind": "place",
      "label": "South Africa",
+     "member_of": "SubSaharanAfrica",
      "node": "country/ZAF",
      "role": "asked"
     },
     {
      "kind": "place",
      "label": "Zambia",
+     "member_of": "SubSaharanAfrica",
      "node": "country/ZMB",
      "role": "asked"
     },
     {
      "kind": "place",
      "label": "Zimbabwe",
+     "member_of": "SubSaharanAfrica",
      "node": "country/ZWE",
      "role": "asked"
     }

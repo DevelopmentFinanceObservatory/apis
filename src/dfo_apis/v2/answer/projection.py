@@ -279,6 +279,8 @@ def _part(
     _put(out, "question", p.get("variable_text"))
     if (status == "definite" or flagged) and base_id:
         out["dataset"] = dataset_ref(base_id)
+        # The answer's guides that apply to this part's dataset, most specific first.
+        _put(out, "guides", res.get("skills"))
     assumed = {a["binding_ref"] for a in p.get("assumptions") or []}
     tokens = _tokens(plan, assumed, res)
     # The tokens are the sentence. A part with no sentence plan has no tokens, and its
@@ -503,17 +505,24 @@ def _unstated(res: Mapping[str, Any], named: set[str], reported: bool) -> list[d
     label. A unit or method the question bound is asked, one DFO chose is assumed; the
     source is the one the part serves."""
     out: list[dict[str, Any]] = []
-    groups = res.get("entity_groups") or {}
-    entities = [
-        g | {"role": role} for role, g in groups.items() if isinstance(g, dict) and g.get("ref")
-    ] + list(res.get("entities") or [])
+    groups = {
+        role: g for role, g in (res.get("entity_groups") or {}).items() if isinstance(g, dict)
+    }
+    entities = [g | {"role": role} for role, g in groups.items() if g.get("ref")]
+    entities += [
+        e | {"member_of": _expanded(groups.get(e.get("role")), e)}
+        for e in res.get("entities") or []
+    ]
     for entity in entities:
         ref = entity.get("ref")
         if not ref or ref in named:
             continue
         kind = _ROLE_KIND.get(entity.get("role") or "", "place")
         label = entity.get("label") or ref
-        out.append({"kind": kind, "node": ref, "label": label, "role": "asked"})
+        out.append(
+            {"kind": kind, "node": ref, "label": label, "role": "asked"}
+            | _compact({"member_of": entity.get("member_of")})
+        )
         named.add(ref)
     by_axis = res.get("facets") or {}
     for kind, axis in _FACET_AXES.items():
@@ -531,6 +540,16 @@ def _unstated(res: Mapping[str, Any], named: set[str], reported: bool) -> list[d
         label = shape.get("label") or measure
         out.append({"kind": "measure", "node": measure, "label": label, "role": "asked"})
     return out
+
+
+def _expanded(group: Mapping[str, Any] | None, entity: Mapping[str, Any]) -> str | None:
+    """The node of the group `entity` is a member of, where its role's entities are the
+    members of a named group the answer expanded ("the 7 Group of Seven members"), else
+    None. A role that binds the total a dataset publishes for the group reads the total,
+    and its one entity is no member."""
+    if not group or not group.get("ref") or entity.get("ref") in (group["ref"], group.get("total")):
+        return None
+    return group["ref"]
 
 
 def _parsed_names(p: Mapping[str, Any], names: Sequence[Mapping[str, Any]]) -> list[dict]:
@@ -827,9 +846,10 @@ def _coverage(res: Mapping[str, Any]) -> dict | None:
     window = dl.get("window") or cov.get("window") or {}
     dates = sv.get("data_date_range") or {}
     roles = head.get("role_counts") or {}
+    runs = cov.get("held_back") or []
     held = [
         f"{_span(h['start_year'], h['end_year'])} ({h['kind']}{', served' if h.get('served') else ''})"
-        for h in cov.get("held_back") or []
+        for h in runs
     ]
     if missing := head.get("missing_year"):
         span = _span(missing["start_year"], missing["end_year"])
@@ -848,6 +868,16 @@ def _coverage(res: Mapping[str, Any]) -> dict | None:
             if dl.get("rows")
             else (cov.get("kind") == "exact" and "observation_count" in cov) or None,
             "held_back": held,
+            "held_back_runs": [
+                {
+                    "start_year": h["start_year"],
+                    "end_year": h["end_year"],
+                    "partial": h["kind"] == "partial",
+                    "served": h["served"],
+                    "source": h["source"],
+                }
+                for h in runs
+            ],
             "gaps_known": gaps,
         }
     )

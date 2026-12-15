@@ -1147,3 +1147,62 @@ def test_a_code_name_carries_whether_the_code_is_exact(exact: bool) -> None:
     assert schema_errors(answer) == []
     codes = [n for n in answer["parts"][0]["names"] if n["kind"] == "code"]
     assert codes == [{"kind": "code", "text": code["code"], "exact": exact}]
+
+
+def _recorded_wire(name: str, exchange: int = 0) -> tuple[dict[str, Any], dict[str, Any]]:
+    """A recorded answer as its wire form and its first definite part's resolved Spec."""
+    response = _scenario(name)[exchange]
+    wire = response.model_dump(mode="json", exclude_none=True)
+    part = next(p for p in wire["parts"] if p["status"] == "definite")
+    return wire, part["spec"]["resolved"]
+
+
+def _first_definite(wire: dict[str, Any]) -> dict[str, Any]:
+    answer = project(Resolution.model_validate(wire), context=CONTEXT)
+    assert schema_errors(answer) == []
+    return next(p for p in answer["parts"] if p["status"] == "definite")
+
+
+@pytest.mark.parametrize("skills", [["oda-dac2a", "oda-channels"], None])
+def test_a_parts_guides_are_the_guides_its_spec_names(skills: list[str] | None) -> None:
+    wire, resolved = _recorded_wire("answer-timed-out")
+    if skills is None:
+        resolved.pop("skills", None)
+    else:
+        resolved["skills"] = skills
+    assert _first_definite(wire).get("guides") == skills
+
+
+def test_each_held_back_run_is_stated_by_its_years_kind_and_source() -> None:
+    """Each v1 held-back run is one structured run beside its phrase; the phrase for the
+    series a latest answer's year leaves out is no run."""
+    wire, resolved = _recorded_wire("answer-timed-out")
+    (run,) = resolved["coverage"]["held_back"]
+    resolved["coverage"]["held_back"].append(run | {"kind": "partial", "served": True})
+    resolved["headline"]["missing_year"] = {"series": 3, "start_year": 2019, "end_year": 2023}
+    coverage = _first_definite(wire)["coverage"]
+    assert len(coverage["held_back"]) == 3
+    assert coverage["held_back_runs"] == [
+        {
+            "start_year": run["start_year"],
+            "end_year": run["end_year"],
+            "partial": partial,
+            "served": served,
+            "source": run["source"],
+        }
+        for partial, served in [(False, False), (True, True)]
+    ]
+
+
+def test_a_member_of_an_expanded_group_names_the_group_and_a_named_set_does_not() -> None:
+    wire, resolved = _recorded_wire("choose-candidate-two-parts")
+    ((role, group),) = resolved["entity_groups"].items()
+    members = {e["ref"] for e in resolved["entities"] if e["role"] == role}
+    assert len(members) > 1
+    names = {n["node"]: n for n in _first_definite(wire)["names"] if n.get("node") in members}
+    assert names.keys() == members
+    assert {n.get("member_of") for n in names.values()} == {group["ref"]}
+    del resolved["entity_groups"]
+    as_set = [n for n in _first_definite(wire)["names"] if n.get("node") in members]
+    assert as_set
+    assert all("member_of" not in n for n in as_set)
