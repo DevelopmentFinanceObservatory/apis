@@ -4,14 +4,17 @@ Spend is counted in integer micro-USD. A price per million tokens in US dollars 
 per token in micro-USD, so a call's cost is its tokens times the prices, plus the per-call
 price, rounded up to a whole micro-USD.
 
-The most a call can cost is priced from its bounded input and the model's output-token limit,
-the `max_output_tokens` the call is sent with. On Gemini that limit covers thinking and answer
-together.
+The most a call can cost is priced from its bounded input and the model's output-token limit.
+Every Gemini generate_content call is sent with that limit as its `max_output_tokens`, which
+covers thinking and answer together, so its reservation bounds it
+(`dfo_apis.search.runtime.clients.llm`). The Gemini Decisions API bills no output tokens, so its
+row's limit is 0. Jev's limit is per question, since its answers are choices.
 """
 
 from __future__ import annotations
 
 import math
+from collections.abc import Iterable
 from dataclasses import dataclass
 from decimal import Decimal
 
@@ -23,10 +26,11 @@ MICROS_PER_USD = 1_000_000
 
 @dataclass(frozen=True, slots=True, kw_only=True)
 class ModelPrice:
-    """One model's prices and output-token limit.
+    """One model's prices and output-token limit (module docstring).
 
-    `assumed` marks a row whose prices are not the provider's published list prices for the
-    model, so a reviewer replaces them before the ceiling is relied on.
+    `assumed` marks a row whose prices are not the provider's
+    published list prices for the model, so a reviewer replaces them before the ceiling is
+    relied on.
     """
 
     input_usd_per_million: Decimal
@@ -37,25 +41,32 @@ class ModelPrice:
 
 
 # Every row is assumed. The Gemini rows take the list prices of Gemini 2.5 Flash-Lite (US$0.10
-# input and US$0.40 output per million tokens), and the output-token limits are round numbers
-# to be set from the largest output and thought totals in recorded usage. Jev, TypeSafe's
-# System One model, is priced per token like the others, with a per-call price on top.
+# input and US$0.40 output per million tokens). Jev, TypeSafe's System One model, is priced per
+# token like the others, with a per-call price on top.
 PRICES: dict[str, ModelPrice] = {
-    # `SearchSettings.engine_model`.
+    # `SearchSettings.engine_model`. The bank's largest finished answers in candidate tokens,
+    # over 3,386 calls, by stage: bind 2,044, extract 249, exclusion_read 155, stated_words
+    # 112, quantity 35. One more bind answer looped to 65,519 tokens, the model's own limit;
+    # the cap cuts such an answer, which fails as `LLMInfraError`. The cap of 16,384 is eight
+    # times the largest finished answer, leaving room for thinking tokens, which the bank does
+    # not record. The bank should record `thoughts_token_count` before the release that turns
+    # spend on, to confirm the cap cuts no answer the model finishes today.
     "gemini-3.5-flash-lite": ModelPrice(
         input_usd_per_million=Decimal("0.10"),
         output_usd_per_million=Decimal("0.40"),
-        max_output_tokens=8_192,
+        max_output_tokens=16_384,
         assumed=True,
     ),
-    # `SearchSettings.move_decision_model`.
+    # `SearchSettings.move_decision_model`. The Decisions API bills input tokens only; the
+    # bank's 15 decision calls carry no usage.
     "gemini-decision-1": ModelPrice(
         input_usd_per_million=Decimal("0.10"),
         output_usd_per_million=Decimal("0.40"),
-        max_output_tokens=1_024,
+        max_output_tokens=0,
         assumed=True,
     ),
     # `SearchSettings.jev_model`. `max_output_tokens` is per question: answers are choices.
+    # The bank holds no Jev call.
     "jev-1.13.0": ModelPrice(
         input_usd_per_million=Decimal("0.10"),
         output_usd_per_million=Decimal("0.40"),
@@ -75,6 +86,17 @@ PRICES: dict[str, ModelPrice] = {
 
 class UnpricedModel(LookupError):
     """The price table has no row for a model, so no reservation can be priced for its call."""
+
+
+def check_priced(models: Iterable[str]) -> None:
+    """Refuse to start serving spend with a configured model the price table lacks.
+
+    Raises:
+        UnpricedModel: the table has no row for one of `models`, all of them named.
+    """
+    missing = sorted({model for model in models if model not in PRICES})
+    if missing:
+        raise UnpricedModel(f"no price for configured models {missing!r}; add rows to PRICES")
 
 
 def price_of(model: str) -> ModelPrice:

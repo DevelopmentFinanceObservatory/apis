@@ -12,8 +12,10 @@ from fastapi import FastAPI
 from fastapi.testclient import TestClient
 
 import dfo_apis.app as dfo_apis_app
+import dfo_apis.search.runtime.config as search_config
 import dfo_apis.v2.mount as v2_mount
 import search.engine.app as search_app
+from dfo_apis.v2.limits.prices import PRICES, UnpricedModel
 from dfo_apis.v2.mount import RouteGroup, build_v2_app, mount_v2
 from dfo_apis.v2.problems import ProblemError
 from dfo_apis.v2.search import bound_search_deps
@@ -159,6 +161,15 @@ def test_the_search_group_reads_the_bundle_the_search_lifespan_sets(
         response = client.get("/v2/answers")
         assert (response.status_code, response.json()["code"]) == (404, "not_found")
     assert not cell.is_set
+
+
+def test_the_search_group_refuses_to_start_with_an_unpriced_configured_model(
+    composed, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.delitem(PRICES, search_config.settings().engine_model)
+    monkeypatch.setenv("DFO_V2_MOUNT_SEARCH", "true")
+    with pytest.raises(UnpricedModel), TestClient(composed()):
+        pass
 
 
 def test_the_search_group_is_unmounted_without_its_setting(

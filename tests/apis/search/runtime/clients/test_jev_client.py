@@ -727,11 +727,14 @@ class _SpendLedger:
 _SIGNED_IN = V2Caller(tier=Tier.SIGNED_IN, key="user:" + "b" * 32)
 
 
-def test_a_scoped_call_reserves_two_attempts_and_settles_to_the_reported_usage(
-    jev: _Jev,
+@pytest.mark.parametrize("statuses", [(), (503,)], ids=["first-attempt", "retried"])
+def test_a_scoped_call_reserves_two_attempts_and_settles_every_attempt_sent(
+    jev: _Jev, statuses: tuple[int, ...]
 ) -> None:
+    """The answering attempt settles to its reported usage, and an attempt the SDK retried,
+    whose usage no response reports, keeps its reserved share."""
     events: list = []
-    jev.serve(_script(503, headers=_NOW))
+    jev.serve(_script(*statuses, headers=_NOW))
     _ask_spending(jev, scope := _scope(events))
 
     price = PRICES[jev.settings.jev_model]
@@ -739,8 +742,14 @@ def test_a_scoped_call_reserves_two_attempts_and_settles_to_the_reported_usage(
     reserved = cost_micros(
         price, input_tokens=2 * body, output_tokens=2 * price.max_output_tokens, calls=2
     )
-    settled = cost_micros(price, input_tokens=10, output_tokens=2)
-    assert len(jev.requests) == 2
+    retried = len(statuses)
+    settled = cost_micros(
+        price,
+        input_tokens=10 + retried * body,
+        output_tokens=2 + retried * price.max_output_tokens,
+        calls=1 + retried,
+    )
+    assert len(jev.requests) == 1 + retried
     assert events == [("reserve", reserved), ("settle", settled)]
     assert (scope.spent_micros, scope.open_micros) == (settled, 0)
 
@@ -775,5 +784,93 @@ def test_a_scoped_call_that_sends_nothing_holds_no_reservation(
     assert (scope.open_micros, scope.spent_micros) == (0, 0)
 
 
+@pytest.mark.parametrize("ending", ["cancelled", "other_error"])
+def test_a_scoped_call_ended_before_sending_by_any_failure_releases_its_reservation(
+    jev: _Jev, monkeypatch: pytest.MonkeyPatch, ending: str
+) -> None:
+    events: list = []
+    scope = _scope(events)
+
+    async def unsent_chunks(*args, **kwargs):
+        if ending == "other_error":
+            raise RuntimeError("failed before sending")
+        await asyncio.Event().wait()
+
+    monkeypatch.setattr(jev_client, "_ask_chunks", unsent_chunks)
+
+    async def run() -> None:
+        with spending(scope):
+            task = asyncio.create_task(ask(_STATE, _QUESTIONS, settings=jev.settings))
+            if ending == "cancelled":
+                for _ in range(5):
+                    await asyncio.sleep(0)
+                task.cancel()
+            await task
+
+    with pytest.raises(asyncio.CancelledError if ending == "cancelled" else RuntimeError):
+        asyncio.run(run())
+
+    assert [name for name, _ in events] == ["reserve", "settle"]
+    assert events[1] == ("settle", 0)
+    assert (scope.open_micros, scope.spent_micros) == (0, 0)
+
+
+def test_a_scoped_call_whose_answer_reports_no_usage_keeps_its_reservation(jev: _Jev) -> None:
+    events: list = []
+
+    async def no_usage(request: httpx2.Request) -> httpx2.Response:
+        questions = _body(request)["questions"]
+        return httpx2.Response(
+            200,
+            json={
+                "model": "jev-1.13.0",
+                "usage": {},
+                "answers": {qid: {"type": "noul", "noul": 0.9} for qid in questions},
+            },
+        )
+
+    jev.serve(no_usage)
+    _ask_spending(jev, scope := _scope(events))
+
+    assert [name for name, _ in events] == ["reserve"]
+    assert scope.open_micros == scope.reserved_micros > 0
+
+
 async def _answers_async(request: httpx2.Request) -> httpx2.Response:
     return _answers(request)
+
+
+def test_a_split_scoped_call_keeps_a_share_only_for_the_chunk_that_retried(jev: _Jev) -> None:
+    """Each chunk counts its own requests, so the one chunk whose first attempt failed keeps
+    one attempt's share and the others settle to their usage alone."""
+    failed: list[int] = []
+
+    async def retry_first_chunk(request: httpx2.Request) -> httpx2.Response:
+        if "m|0" in _body(request)["questions"] and not failed:
+            failed.append(1)
+            return httpx2.Response(503, json={"error": "scripted"}, headers=_NOW)
+        return _answers(request)
+
+    events: list = []
+    jev.serve(retry_first_chunk)
+    questions = _large_questions()
+    chunks = split_questions(_STATE, questions)
+
+    async def run() -> JevResponse:
+        with spending(_scope(events)):
+            return await ask(_STATE, questions, settings=jev.settings)
+
+    asyncio.run(run())
+
+    price = PRICES[jev.settings.jev_model]
+    (retried,) = [chunk for chunk in chunks if "m|0" in chunk]
+    body = len(json.dumps({"state": _STATE, "questions": retried}))
+    settled = cost_micros(
+        price,
+        input_tokens=10 * len(chunks) + body,
+        output_tokens=2 * len(chunks) + len(retried) * price.max_output_tokens,
+        calls=len(chunks) + 1,
+    )
+    assert len(chunks) > 1
+    assert len(jev.requests) == len(chunks) + 1
+    assert events[1] == ("settle", settled)

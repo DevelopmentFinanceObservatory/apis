@@ -4,6 +4,7 @@ migrated Postgres clone."""
 from __future__ import annotations
 
 import os
+import threading
 from concurrent.futures import ThreadPoolExecutor
 from datetime import UTC, datetime
 from decimal import Decimal
@@ -117,6 +118,7 @@ def test_a_call_spanning_midnight_is_corrected_in_the_day_it_reserved(ledger, st
 def test_concurrent_reservations_never_overrun_the_ceiling(ledger, store, monkeypatch):
     # Every reservation of a tier writes one row, so they queue on its lock. The test is of
     # the ceiling: a longer timeout keeps the queue from timing out on a loaded machine.
+    monkeypatch.setattr(ledger_module, "LOCK_TIMEOUT", "5s")
     monkeypatch.setattr(ledger_module, "STATEMENT_TIMEOUT", "5s")
 
     def reserve(_: int) -> bool:
@@ -226,6 +228,22 @@ def test_a_statement_timeout_refuses_the_model_call_with_model_unavailable(ledge
     assert _spend(store, "other", "2026-12-14") == 1_000
     assert _spend(store, "anonymous", "2026-12-14") == 1_000
     assert _count(store, _ANONYMOUS.key) == 1
+
+
+def test_a_reservation_queued_behind_another_waits_for_its_lock(ledger, store):
+    ledger.reserve(_SIGNED_IN, 1_000, now=_NOON)
+    held = _hold(
+        "SELECT 1 FROM datasets.daily_count WHERE caller_key = 'tier:other' FOR UPDATE", ()
+    )
+    # The other reservation holds the row for 200 ms, past the statement's own 50 ms.
+    release = threading.Timer(0.2, held.rollback)
+    release.start()
+    try:
+        ledger.reserve(_SIGNED_IN, 1_000, now=_NOON)
+    finally:
+        release.join()
+        held.close()
+    assert _spend(store, "other", "2026-12-14") == 2_000
 
 
 def test_the_daily_sweep_deletes_rows_older_than_the_retention(ledger, store):

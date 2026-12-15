@@ -3,11 +3,12 @@ they are sent.
 
 A request that pays for its model calls sets a `SpendScope` in `SPEND_SCOPE` for the length of
 the request. The `/v2` answer route sets it (`dfo_apis.v2.limits.spend`). With a scope set,
-`LLM._fetch_text` and `jev_client.ask` reserve the most a call can cost before sending it, send
-it within the output-token limit the reservation names, and settle the reservation to the
-call's usage afterwards. A call whose outcome is unknown, because it failed after it was sent,
-keeps its reservation. A call that was never sent settles to nothing. With no scope set the
-clients reserve nothing and send what they always sent.
+`LLM._fetch_text`, `jev_client.ask` and the Gemini decision binder's `decide` reserve the most
+a call can cost before sending it and settle the reservation to the call's usage afterwards.
+`LLM._fetch_text` sends its call within the output-token limit the reservation priced. A call whose outcome or usage is unknown, because
+it failed after it was sent or its reply reported no usage, keeps its reservation. A call that
+was never sent settles to nothing. With no scope set the clients reserve nothing and send what
+they always sent.
 
 The scope's implementation sits above Search, so this module has only its interface.
 """
@@ -21,8 +22,8 @@ from typing import Protocol
 
 @dataclass(frozen=True, slots=True, kw_only=True)
 class SpendHold:
-    """A reservation made for one call of `model`: the output-token limit per output that
-    the reservation priced, and the scope's record of it."""
+    """A reservation made for one call of `model`: the output tokens per output that the
+    reservation priced, and the scope's record of the reservation."""
 
     model: str
     max_output_tokens: int

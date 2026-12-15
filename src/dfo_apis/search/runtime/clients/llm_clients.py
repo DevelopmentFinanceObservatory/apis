@@ -86,6 +86,8 @@ class CallTiming:
     def __init__(self) -> None:
         self.sent_at: float | None = None
         self.model_version: str = ""
+        # The request's spend scope refused the call's reservation, so it was never sent.
+        self.spend_refused = False
 
     async def trace(self, _event: str, _info: dict[str, Any]) -> None:
         if self.sent_at is None:

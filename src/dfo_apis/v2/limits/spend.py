@@ -8,31 +8,57 @@ priced from `PRICES`. Nothing else sets a scope, so a `/v1` request reserves not
 
 The ledger is synchronous, so every reservation and settlement runs in a worker thread. The
 ledger's store borrows a pooled connection within `SPEND_BORROW_TIMEOUT_S`, so a wait for the
-pool fails as `LedgerUnavailable` within the ledger's bound and the call is not sent.
+pool fails as `LedgerUnavailable` within the ledger's bound and the call is not sent. The
+process builds one live ledger (`live_ledger`), which holds one borrow of the shared pool until
+`close_live_ledger` releases it.
 """
 
 from __future__ import annotations
 
 import asyncio
+import logging
+import threading
 from collections.abc import Generator
 from contextlib import contextmanager
 from dataclasses import dataclass
 
 from dfo_apis.search.runtime.clients.spend import SPEND_SCOPE, SpendHold
-from dfo_apis.stores.database.provider import shared_pool
+from dfo_apis.stores.database.provider import close_shared_pool, shared_pool
 from dfo_apis.stores.database.store import LiveDatasetStore
 from dfo_apis.v2.callers import Tier, V2Caller
 from dfo_apis.v2.limits.ledger import Reservation, SpendLedger
-from dfo_apis.v2.limits.prices import SpendSettings, cost_micros, price_of
+from dfo_apis.v2.limits.prices import SpendSettings, UnpricedModel, cost_micros, price_of
 from dfo_apis.v2.problems import ProblemError
 
-SPEND_BORROW_TIMEOUT_S = 0.05
+logger = logging.getLogger(__name__)
+
+SPEND_BORROW_TIMEOUT_S = 0.25
+
+_live: SpendLedger | None = None
+_live_lock = threading.Lock()
 
 
-def live_ledger(settings: SpendSettings | None = None) -> SpendLedger:
-    """A ledger over the process's shared pool, borrowing within `SPEND_BORROW_TIMEOUT_S`."""
-    store = LiveDatasetStore(connections=shared_pool(), borrow_timeout=SPEND_BORROW_TIMEOUT_S)
-    return SpendLedger(store=store, settings=settings or SpendSettings())
+def live_ledger() -> SpendLedger:
+    """The process's ledger over the shared pool, borrowing connections within
+    `SPEND_BORROW_TIMEOUT_S`. The first call builds it and borrows the pool once."""
+    global _live
+    with _live_lock:
+        if _live is None:
+            store = LiveDatasetStore(
+                connections=shared_pool(), borrow_timeout=SPEND_BORROW_TIMEOUT_S
+            )
+            _live = SpendLedger(store=store, settings=SpendSettings())
+        return _live
+
+
+def close_live_ledger() -> None:
+    """Drop the process's ledger and release its borrow of the shared pool, if it was built."""
+    global _live
+    with _live_lock:
+        if _live is None:
+            return
+        _live = None
+        close_shared_pool()
 
 
 @dataclass(frozen=True, slots=True, kw_only=True)
@@ -68,18 +94,26 @@ class RequestSpend:
         """Reserve the most the calls can cost (`SpendScope.reserve`).
 
         Raises:
-            UnpricedModel: the price table has no row for `model`.
+            ProblemError: `model_unavailable` when the price table has no row for `model`.
             SpendExhausted, CountExhausted, LedgerUnavailable: the ledger refused.
         """
-        price = price_of(model)
-        amount = cost_micros(
-            price,
-            input_tokens=input_tokens,
-            output_tokens=outputs * price.max_output_tokens,
-            calls=calls,
-        )
         try:
+            price = price_of(model)
+            amount = cost_micros(
+                price,
+                input_tokens=input_tokens,
+                output_tokens=outputs * price.max_output_tokens,
+                calls=calls,
+            )
             reservation = await asyncio.to_thread(self._ledger.reserve, self.caller, amount)
+        except UnpricedModel as unpriced:
+            logger.error("refused a model call: %s", unpriced)
+            refused = ProblemError(
+                "model_unavailable", detail="model spend could not be priced; retry later"
+            )
+            if self.refusal is None:
+                self.refusal = refused
+            raise refused from unpriced
         except ProblemError as refused:
             if self.refusal is None:
                 self.refusal = refused
@@ -119,4 +153,10 @@ def spending(scope: RequestSpend) -> Generator[RequestSpend]:
         SPEND_SCOPE.reset(token)
 
 
-__all__ = ["SPEND_BORROW_TIMEOUT_S", "RequestSpend", "live_ledger", "spending"]
+__all__ = [
+    "SPEND_BORROW_TIMEOUT_S",
+    "RequestSpend",
+    "close_live_ledger",
+    "live_ledger",
+    "spending",
+]

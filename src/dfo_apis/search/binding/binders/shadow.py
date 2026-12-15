@@ -50,6 +50,7 @@ from dfo_apis.search.binding.binders.part_log import Call, elapsed_ms, log_binde
 from dfo_apis.search.runtime.clients.llm import detached
 from dfo_apis.search.runtime.clients.llm_clients import unrecorded_llm_usage
 from dfo_apis.search.runtime.clients.loop_local import LoopLocal
+from dfo_apis.search.runtime.clients.spend import SPEND_SCOPE
 from dfo_apis.search.runtime.config import settings
 from dfo_apis.search.runtime.degraded_reads import recording_degraded_reads
 from dfo_apis.search.runtime.durable_memo import active_request
@@ -239,13 +240,17 @@ async def _control[R](call: Awaitable[tuple[R, dict | None]]) -> tuple[R, _Spent
 async def _isolated[T](call: Awaitable[T]) -> T:
     """`call` with its model usage and its swallowed reads kept out of the request's
     records, which the task's copy of the request context still points at: a comparison
-    call's tokens are not the answer's, and its failed read leaves the served part whole."""
+    call's tokens are not the answer's, and its failed read leaves the served part whole.
+    It runs outside the request's spend scope, since no answer waits on it: it reserves
+    nothing against the caller, and a refusal cannot become the request's."""
     # A comparison model's revision is not an input to the served answer.
     token = active_request.set(None)
+    spend_token = SPEND_SCOPE.set(None)
     try:
         with unrecorded_llm_usage(), recording_degraded_reads(detached=True):
             return await call
     finally:
+        SPEND_SCOPE.reset(spend_token)
         active_request.reset(token)
 
 

@@ -21,7 +21,11 @@ A spent share refuses `503 model_unavailable` with `Retry-After` until the windo
 `429 allowance_exhausted` with the `X-RateLimit-*` headers of the row that refused
 (`CountExhausted`).
 
-Every statement runs with a 50 ms statement timeout. A reservation the store cannot write
+Every reservation writes the share's one spend row for the day, so concurrent reservations of
+a share queue on that row's lock. A statement waits at most `LOCK_TIMEOUT` (500 ms) for a lock
+and then runs within 50 ms more: Postgres counts a statement's lock wait inside its statement
+timeout, so `STATEMENT_TIMEOUT` is the two together. The store borrows a pooled connection
+within 250 ms (`spend.SPEND_BORROW_TIMEOUT_S`). A reservation the store cannot write
 raises `LedgerUnavailable`, `503 model_unavailable`, since a model call never runs without its
 reservation. A count without a model call (`count_parts`) that the store cannot write is
 skipped, and the request is served. A correction the store cannot write is skipped too, which
@@ -50,7 +54,9 @@ from dfo_data_tools.platform.wire.store_errors import safe_diagnostics
 
 logger = logging.getLogger(__name__)
 
-STATEMENT_TIMEOUT = "50ms"
+# The longest a statement waits for a row lock, and its whole bound: the wait plus 50 ms to run.
+LOCK_TIMEOUT = "500ms"
+STATEMENT_TIMEOUT = "550ms"
 SPEND_CLASS = "spend"
 ANSWER_CLASS = "answer"
 
@@ -358,13 +364,15 @@ class SpendLedger:
 
     @contextmanager
     def _transaction(self, doing: str) -> Generator[Transaction]:
-        """A transaction whose statements run under the statement timeout. A store fault or
-        timeout raises `_StoreFailed` after the transaction rolls back."""
+        """A transaction whose statements run under the lock and statement timeouts. A store
+        fault or timeout raises `_StoreFailed` after the transaction rolls back."""
         failed = False
         try:
             with self._store.transaction() as tx:
                 tx.fetch_one(
-                    "SELECT set_config('statement_timeout', %s, true)", (STATEMENT_TIMEOUT,)
+                    "SELECT set_config('lock_timeout', %s, true),"
+                    " set_config('statement_timeout', %s, true)",
+                    (LOCK_TIMEOUT, STATEMENT_TIMEOUT),
                 )
                 yield tx
         except _Refused:

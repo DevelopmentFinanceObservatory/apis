@@ -36,6 +36,7 @@ import threading
 import time
 from collections import deque
 from collections.abc import Callable, Mapping
+from contextvars import ContextVar
 from dataclasses import dataclass
 from typing import TYPE_CHECKING, Literal
 
@@ -228,12 +229,15 @@ class _LoopLocalTransport(httpx2.AsyncBaseTransport):
 
 
 class _ModelTransport(httpx2.AsyncBaseTransport):
-    """Measure each chunk and SDK retry separately."""
+    """Measure each chunk and SDK retry separately, and count each request a chunk sends on
+    its `_Attempt` (`_SENDING`), its SDK retry included."""
 
     def __init__(self, transport: httpx2.AsyncBaseTransport) -> None:
         self._transport = transport
 
     async def handle_async_request(self, request: httpx2.Request) -> httpx2.Response:
+        if (attempt := _SENDING.get()) is not None:
+            attempt.requests += 1
         with timed_read("model"):
             return await self._transport.handle_async_request(request)
 
@@ -335,10 +339,16 @@ def _jev_error(exc: TypeSafeError) -> JevError:
 @dataclass(slots=True)
 class _Attempt:
     """One chunk's request: whether every slot was taken when it asked for one (`queued`),
-    and whether it has its slot and started (`sent`)."""
+    whether it has its slot and started (`sent`), and how many HTTP requests it sent, the
+    SDK's retry included (`requests`)."""
 
     queued: bool = False
     sent: bool = False
+    requests: int = 0
+
+
+# The chunk whose request the running task sends, so `_ModelTransport` counts its requests.
+_SENDING: ContextVar[_Attempt | None] = ContextVar("jev_sending", default=None)
 
 
 async def _send(
@@ -368,10 +378,13 @@ async def _send(
             timeout=budget,
         )
         attempt.sent = True
+        token = _SENDING.set(attempt)
         try:
             return await client.system_one(state, questions, model=model, retry=retry)
         except TypeSafeError as exc:
             raise _jev_error(exc) from exc
+        finally:
+            _SENDING.reset(token)
 
 
 async def _ask_chunks(
@@ -461,8 +474,11 @@ async def ask(
 
     Under a spend scope (`spend.active_scope`) a call the breaker admits first reserves two
     attempts of every chunk, since `_send` retries once, and settles to the usage the
-    chunks report. A call that fails before any chunk was sent releases its reservation,
-    and one that fails after keeps it, since its cost is unknown.
+    chunks report and the reserved share of each attempt a retry followed, whose usage no
+    response reports; a chunk whose response reports no usage keeps its share of the
+    reservation (`_settlement`). A call that ends, by any failure or by cancellation,
+    before any chunk was sent releases its reservation, and one that fails after keeps it,
+    since its cost is unknown.
 
     Raises:
         ValueError: `state`, or `state` with one question, exceeds the request budget.
@@ -481,6 +497,7 @@ async def ask(
     attempts = [_Attempt() for _ in chunks]
     scope = spend.active_scope()
     hold: spend.SpendHold | None = None
+    settled = False
     try:
         if scope is not None:
             hold = await _reserve(scope, state, chunks, model=model or settings.jev_model)
@@ -498,12 +515,10 @@ async def ask(
         )
         response = _merge(responses, started=started)
         if scope is not None and hold is not None:
-            await scope.settle(
-                hold,
-                input_tokens=response.usage.input_tokens,
-                output_tokens=response.usage.output_tokens,
-                calls=response.chunks,
-            )
+            settled = True
+            settlement = _settlement(state, chunks, responses, attempts, hold=hold)
+            if settlement is not None:
+                await scope.settle(hold, **settlement)
         if not questions.keys() <= response.nouls.keys() | response.choices.keys():
             raise JevError(None, "unanswered")
         if (memo := durable_memo.current()) is not None:
@@ -513,11 +528,13 @@ async def ask(
         return response
     except JevError as exc:
         ok = False if exc.kind in _HEALTH_KINDS else None
-        if scope is not None and hold is not None and not any(a.sent for a in attempts):
-            await spend.release(scope, hold)
         raise
     finally:
         breaker.leave(ok, probe=probe)
+        unsent = not settled and not any(a.sent for a in attempts)
+        if scope is not None and hold is not None and unsent:
+            # Shielded, so a cancellation that ended the call still releases it.
+            await asyncio.shield(spend.release(scope, hold))
 
 
 async def _reserve(
@@ -529,7 +546,7 @@ async def _reserve(
 ) -> spend.SpendHold:
     """Reserve two attempts of every chunk, with input bounded by the request bodies' length
     and the model's output-token limit for every question."""
-    body_bytes = sum(len(json.dumps({"state": state, "questions": chunk})) for chunk in chunks)
+    body_bytes = sum(_body_bytes(state, chunk) for chunk in chunks)
     questions = sum(len(chunk) for chunk in chunks)
     return await scope.reserve(
         model=model,
@@ -537,6 +554,43 @@ async def _reserve(
         outputs=2 * questions,
         calls=2 * len(chunks),
     )
+
+
+def _body_bytes(state: JSONContent, chunk: dict[str, JevQuestion]) -> int:
+    return len(json.dumps({"state": state, "questions": chunk}))
+
+
+def _settlement(
+    state: JSONContent,
+    chunks: list[dict[str, JevQuestion]],
+    responses: list[SystemOneResponse],
+    attempts: list[_Attempt],
+    *,
+    hold: spend.SpendHold,
+) -> dict[str, int] | None:
+    """The tokens and calls to settle `hold` to: each chunk's reported usage plus one
+    attempt's reserved share for each request before its last, a failed attempt the SDK
+    retried, which the response does not count; and the reserved two attempts of a chunk
+    whose response reports no usage, which keeps that share. `None` when no response
+    reports usage, so the whole reservation stands."""
+    input_tokens = output_tokens = calls = 0
+    reported = False
+    for chunk, response, attempt in zip(chunks, responses, attempts, strict=True):
+        body = _body_bytes(state, chunk)
+        usage = response.usage
+        if usage.input_tokens is None or usage.output_tokens is None:
+            input_tokens += 2 * body
+            output_tokens += 2 * len(chunk) * hold.max_output_tokens
+            calls += 2
+            continue
+        reported = True
+        retried = max(attempt.requests - 1, 0)
+        input_tokens += usage.input_tokens + retried * body
+        output_tokens += usage.output_tokens + retried * len(chunk) * hold.max_output_tokens
+        calls += 1 + retried
+    if not reported:
+        return None
+    return {"input_tokens": input_tokens, "output_tokens": output_tokens, "calls": calls}
 
 
 def _merge(responses: list[SystemOneResponse], *, started: float) -> JevResponse:
