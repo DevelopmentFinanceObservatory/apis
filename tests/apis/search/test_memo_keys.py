@@ -22,6 +22,7 @@ def _key(
     day: str | None = None,
     reading: str | None = None,
     route: bool = False,
+    version: str = "gemini-v1",
 ) -> str:
     material = memo_scope(scope, route=route)
     assert material is not None
@@ -30,6 +31,7 @@ def _key(
         query=query,
         as_of=day,
         reading=reading,
+        provider_versions={"gemini": version},
     )
 
 
@@ -99,7 +101,7 @@ def test_reading_answer_route_date_and_model_keys_are_distinct(
                 _key(scope, day="2026-09-20"),
                 _key(scope, day="2026-09-21"),
                 _key(scope, route=True),
-                _key(_scope(model="gemini-v2"), reading="extract"),
+                _key(scope, version="gemini-v2"),
                 _key(_scope(binder="jev")),
                 _key(_scope(model="other")),
                 _key(_scope(engine_model="other")),
@@ -167,25 +169,3 @@ def test_registry_only_change_invalidates_answer(tmp_path):
     first = memo_keys._source_digest((tmp_path,))
     registry.write_text('{"currency":"EUR"}')
     assert first != memo_keys._source_digest((tmp_path,))
-
-
-@pytest.mark.parametrize("field", ["model", "engine_model", "move_decision_model"])
-def test_answer_and_reading_follow_model_pins(field):
-    changed = _scope(**{field: "different-pin"})
-    for reading in (None, "extract"):
-        assert _key(_scope(), reading=reading) != _key(changed, reading=reading)
-    assert memo_scope(_scope(**{field: "gemini-flash-latest"}), route=False) is None
-
-
-def test_router_pin_only_changes_routed_keys(monkeypatch):
-    from types import SimpleNamespace
-
-    routed = {**_scope(), "studio_routing": {"version": "route-v1"}}
-    first = _key(routed, route=True)
-    plain = _key(_scope())
-    monkeypatch.setattr(memo_keys, "ROUTER_QUESTIONS", SimpleNamespace(model="other-pin"))
-    assert first != _key(routed, route=True)
-    assert plain == _key(_scope())
-    monkeypatch.setattr(memo_keys, "ROUTER_QUESTIONS", SimpleNamespace(model="latest"))
-    assert memo_scope(routed, route=True) is None
-    assert plain == _key(_scope())

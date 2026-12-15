@@ -25,11 +25,16 @@ class ReplayStore:
     def begin(self) -> None:
         self.case.set(_Case())
 
-    async def candidates(self, keys: tuple[str, ...]) -> tuple[list[bytes], int]:
+    async def observe(self, versions: dict[str, str], *, expected: dict[str, str]) -> bool:
+        raise BankError("recorded model replies do not supply revisions")
+
+    async def candidates(
+        self, keys: tuple[str, ...], *, models: tuple[str, ...] = ()
+    ) -> tuple[list[bytes], int, dict[str, str]]:
         case = self.case.get()
         if case.answer in keys:
             case.hit = True
-        return [case.rows[k] for k in keys if k in case.rows], 0
+        return [case.rows[k] for k in keys if k in case.rows], 0, {}
 
     async def put(self, key: str, payload: bytes, **metadata: Any) -> None:
         case = self.case.get()

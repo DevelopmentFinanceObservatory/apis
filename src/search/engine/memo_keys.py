@@ -101,13 +101,6 @@ def memo_scope(scope: dict, *, route: bool) -> dict | None:
     engine = engine_digest()
     if release is None or release.unkeyed or not release.inputs or engine is None:
         return None
-    # A floating provider alias cannot identify a model across deployments.
-    router = ROUTER_QUESTIONS.model if scope.get("studio_routing") else None
-    models = (scope["model"], scope["engine_model"], scope["move_decision_model"], router)
-    if any(
-        model and model.rsplit("/", 1)[-1].lower().split("-")[-1] == "latest" for model in models
-    ):
-        return None
     document = {key: value for key, value in scope.items() if key not in _LOCAL_STAMPS}
     if mint_version() == 2:
         document["identity"] = {"version": 2, "rules": rules_digest()}
@@ -123,7 +116,7 @@ def memo_scope(scope: dict, *, route: bool) -> dict | None:
         "router_available": bool(
             scope.get("studio_routing") and config.settings().jev_api_key.get_secret_value()
         ),
-        "router_model": router,
+        "router_model": ROUTER_QUESTIONS.model if scope.get("studio_routing") else None,
         # View inputs exclude live observation values. Keep the serving token
         # separate from the catalogue build id (already keyed by content above).
         "graph_generation": scope["graph_generation"].partition("@")[0],

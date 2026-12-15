@@ -328,7 +328,8 @@ async def _generate_structured[SchemaT: BaseModel](
     key = memo_key(model=llm._model, prompt=prompt, schema=schema, config=config_obj)
 
     if request is not None:
-        key = f"durable:{request.local_generation}:{key}"
+        # Keep a sample from an older provider revision out of a new pair.
+        key = f"versioned:{request.local_generation}:{request.versions.get(llm._model, '')}:{key}"
     stored, lease = await memo.acquire(key)
     if stored is not None:
         logger.info("LLM memo hit: schema=%s", schema.__name__)
@@ -380,9 +381,13 @@ async def _lead[SchemaT: BaseModel](
     request = durable_memo.current()
     generation = request.local_generation if request is not None else None
 
-    async def publish(text: str, live_s: float) -> None:
+    async def publish(text: str, live_s: float, version: str) -> None:
         # Preserve the caller's outcome if memo publication fails.
         try:
+            # Followers did not see the provider reply. Pass its revision on
+            # with the sample, including when both joined before the first reply.
+            if request is not None:
+                text = version + "\0" + text
             payload = memo_value(text, live_s=live_s)
             await memo.publish(
                 lease,
@@ -417,12 +422,12 @@ async def _lead[SchemaT: BaseModel](
             parsed = parse(text, schema, model=llm._model, usage=usage)
         except LLMOutputRefused:
             # A refusal is the model's answer, so the memo stores it like any other.
-            await publish(text, live_s)
+            await publish(text, live_s, timing.model_version)
             raise
         except BaseException:
             await memo.abandon(lease)
             raise
-        await publish(text, live_s)
+        await publish(text, live_s, timing.model_version)
         return parsed, usage
 
     task = asyncio.create_task(lead_and_settle())
@@ -518,11 +523,6 @@ class LLM:
         self._memo = memo
         self.extraction_store = extraction_store
 
-    @property
-    def model_name(self) -> str:
-        """The model selected by this client, including an explicit override."""
-        return self._model
-
     def sampling_identity(self) -> dict[str, object]:
         """The model id, seed and thinking level that, with the request, decide the answer."""
         return {"model": self._model, "seed": self._seed, "thinking_level": self._thinking_level}
@@ -592,6 +592,12 @@ class LLM:
         except Exception as exc:
             raise LLMInfraError(f"Gemini API error: {exc}") from exc
 
+        if (request := durable_memo.current()) is not None and not self._detached:
+            version = getattr(response, "model_version", None)
+            if isinstance(version, str) and version:
+                request.note_model(self._model, version)
+                if (timing := CALL_TIMING.get()) is not None:
+                    timing.model_version = version
         usage: dict | None = None
         usage_meta = getattr(response, "usage_metadata", None)
         if usage_meta is not None:
