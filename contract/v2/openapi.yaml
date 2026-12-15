@@ -7,7 +7,7 @@ externalDocs:
   description: Contract design and section references
   url: https://github.com/DevelopmentFinanceObservatory/apis/blob/6eb790a431499ad90ce1093e3b84aeb150b373a1/docs/design-review/05-target-contract.md
 servers:
-  - url: https://api.developmentfinance.org
+  - url: https://developmentfinance.org
 x-request-checks:
   description: Request checks. They run before any other work.
   content-type: A POST to routes 4 or 8 or to /v2/mcp sends Content-Type application/json, and a plain version request sends the body {}. Without it the request answers 400 request_invalid. A page on another site cannot send JSON without a preflight and an Origin.
