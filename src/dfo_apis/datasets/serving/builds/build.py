@@ -5,7 +5,8 @@ The build starts below `heads.current.materialise_and_record`, at
 or artefact inventory row. It reads one graph release from start to end, the one bound to the
 calling context, and takes the job's `claimed_at`, the database clock at the attempt's claim,
 as `read_at`. Under one ledger reservation of the build charge it materialises the
-definition, mints the `cv_` from the dataset id and the canonical rows
+definition, cuts the group totals out of a definition that leaves party totals out
+(`without_party_totals`), mints the `cv_` from the dataset id and the canonical rows
 (`version_id.base_version_id`), refuses a withdrawn `cv_` before it uploads anything
 (`publication.refuse_withdrawn`), writes the attempt's files (`files.write_version_files`),
 reads the graph fields of every node the frame names once (`facts.read_entity_fields`), which
@@ -17,6 +18,16 @@ v1's version record stores them (`snapshot.manifest_facts_document`), which Pres
 doors load the version from. The label read is the one graph read beside
 materialisation's that runs under the build charge, since the CSV needs the labels while the
 frame is held.
+
+A version 2 definition stating `party_totals: left_out` is cut as v1 cuts a `without_party_totals`
+rendering (`dfo_apis.datasets.frames.party_totals`): for each open party role of the query
+(`open_party_roles`), the rows whose party the code index declares a total in the row's dataset
+leave the frame, cell by cell. The cut replaces the materialisation's result before any read of
+it, so the `cv_`, the files, the preview, the series statistics, the coverage counts, the
+output profile and the v1 manifest all describe the cut rows (`leave_party_totals_out`). The v1
+manifest's trace lists the totals left out under `party_totals_left_out`, the key a v1 cut
+version records, and the facts name each party left out (`party_totals_left_out`). A cut that
+leaves nothing out keeps the frame, so its `cv_` is the one a `kept` definition's frame gives.
 
 The version records the release id and the instant the release read the graph
 (`release_read_time`), which orders its read against other builds' for `latest_version`, each source it read with its revision and how the
@@ -41,6 +52,8 @@ from contextlib import contextmanager
 from dataclasses import dataclass, field, replace
 from datetime import UTC, datetime
 
+from dfo_frame_grammar import TIME_PERIOD_COLUMN
+
 from dfo_apis.datasets.admission import pricing
 from dfo_apis.datasets.admission.admission import (
     bounded_materialise_slot,
@@ -48,6 +61,12 @@ from dfo_apis.datasets.admission.admission import (
     sync_estimate,
 )
 from dfo_apis.datasets.admission.ledger import rss_bytes
+from dfo_apis.datasets.frames.party_totals import (
+    YEARS_DIMENSION,
+    cut_frame,
+    cut_party_totals,
+    open_party_roles,
+)
 from dfo_apis.datasets.identities.adapter import identity_composite, shape_measurement_qualifier
 from dfo_apis.datasets.render.bundle import native_price_basis
 from dfo_apis.datasets.runtime.config import container_memory_limit
@@ -75,6 +94,7 @@ from dfo_apis.datasets.serving.reads.persisted_responses import (
 )
 from dfo_apis.datasets.serving.reads.serve import materialise_definition
 from dfo_apis.datasets.versions.manifests.coverage import year_members
+from dfo_apis.datasets.wire.models.manifest import PartyTotalsLeftOutModel
 from dfo_apis.stores.artifacts.named import NamedCopies, NamedObjects, NamedReads
 from dfo_apis.stores.artifacts.store import Tier
 from dfo_apis.stores.database import v2_versions
@@ -84,9 +104,18 @@ from dfo_apis.stores.database.v2_versions import VersionSource
 from dfo_apis.stores.dataset_records.snapshot import manifest_facts_document
 from dfo_apis.stores.specs.reader import StoredDefinition
 from dfo_data_tools.indexes.binding.release import current_release
+from dfo_data_tools.indexes.code_index.model.types import PartyRow
 from dfo_data_tools.materialise.facets.candidates import bound_variable_breadth
+from dfo_data_tools.materialise.frames.content_version import mint_version_from_digest
+from dfo_data_tools.materialise.frames.statistics import (
+    SeriesStatisticsSink,
+    compute_series_statistics_table,
+)
+from dfo_data_tools.materialise.output.formats import frame_entity_columns
+from dfo_data_tools.materialise.output.profile import measure_output_profile_from_chunks
 from dfo_data_tools.materialise.run.dependencies import Dependencies
-from dfo_data_tools.materialise.run.request import MaterialisationRequest
+from dfo_data_tools.materialise.run.request import MaterialisationRequest, MaterialisationResult
+from dfo_data_tools.materialise.vocabulary.continued_series import continued_series_of_trace
 from dfo_data_tools.materialise.vocabulary.progress import RowProgress
 from dfo_data_tools.release.serving.service import Release
 
@@ -214,7 +243,8 @@ def build_and_publish(
     under `job`'s claimed attempt, and publish it. `stored` is the job's dataset's definition,
     served at version 1 and registered at version 2, whose id the `cv_` hashes. The build core
     reads its query (`engine_query.legacy_build_definition`), and the v1 manifest facts record
-    that query under `stored`'s id, the form v1 readers parse.
+    that query under `stored`'s id, the form v1 readers parse. A definition stating
+    `party_totals: left_out` builds the frame `leave_party_totals_out` cuts.
 
     Raises `DefinitionNotBuildable` for a version 2 definition the build core cannot read, and
     what the build core raises for the definition: an estimate over the async limits
@@ -255,6 +285,12 @@ def build_and_publish(
             coverage_index=snapshot.index,
             progress=progress,
         )
+        left_out: tuple[PartyTotalsLeftOutModel, ...] | None = None
+        if stored.identity.get("party_totals") == "left_out":
+            cut_result, left_out = leave_party_totals_out(
+                materialised.result, identity=query.identity, parties=deps.code_index.parties
+            )
+            materialised = replace(materialised, result=cut_result)
         result = materialised.result
         if progress is not None:
             progress.raise_if_cancelled()
@@ -272,8 +308,11 @@ def build_and_publish(
                 version_id=version_id,
                 read_at=read_at,
             )
+        left_out_refs = _left_out_refs(left_out or ())
         fields = read_entity_fields(
-            deps.enrichment, frame_refs(result.frame_chunks), deadline=deps.deadline
+            deps.enrichment,
+            [*frame_refs(result.frame_chunks), *left_out_refs],
+            deadline=deps.deadline,
         )
         files = write_version_files(
             result.frame_chunks,
@@ -298,6 +337,7 @@ def build_and_publish(
         deps=serve,
         coverage_index=snapshot.index,
         year_members=years,
+        party_totals_left_out=left_out or (),
     )
     if progress is not None:
         progress.raise_if_cancelled()
@@ -319,6 +359,7 @@ def build_and_publish(
             resolved_stat_var_refs=refs_from_resolved_stat_vars(result.trace.resolved_stat_vars),
             shape_qualifier=shape_measurement_qualifier(query.identity),
         ),
+        party_totals_left_out=None if left_out is None else left_out_refs,
     )
     built = BuiltVersion(
         dataset_id=job.dataset,
@@ -345,6 +386,75 @@ def build_and_publish(
         built=built,
         release_revision=served.imported_data,
     )
+
+
+def leave_party_totals_out(
+    result: MaterialisationResult,
+    *,
+    identity: Mapping[str, object],
+    parties: Mapping[str, PartyRow],
+) -> tuple[MaterialisationResult, tuple[PartyTotalsLeftOutModel, ...]]:
+    """`result` less the group totals of the open party roles of the query `identity`, as v1's
+    `without_party_totals` rendering cuts them (`party_totals.cut_party_totals`), with kinds from
+    the code index's `parties`, and the cut's trace entries (`PartyTotalsCut.trace_entries`).
+
+    The cut result reads the cut frame alone: its chunks, hash and `content_version`, its
+    coverage counts and refs, its series statistics, counted with the continuations its trace
+    records as v1 counts a derived version's (`serve.derived_statistics_file`), and its output
+    profile. Every other member describes the materialisation's reads, which the cut leaves as
+    they were. A frame with no rows, or no total to cut, is `result` itself with no entries."""
+    first = next(iter(result.frame_chunks()), None)
+    if first is None:
+        return result, ()
+    entity_columns = frame_entity_columns(first.columns)
+    party_cut = cut_party_totals(
+        result.frame_chunks, roles=open_party_roles(identity, entity_columns), parties=parties
+    )
+    if not party_cut.left_out:
+        return result, ()
+    cut = cut_frame(result.frame_chunks, party_cut, role_columns=entity_columns)
+    labels = [
+        label
+        for dimension in result.coverage.dimensions
+        if (label := str(dimension["label"])) in entity_columns
+    ]
+    refs: dict[str, set[str | int]] = {label: set() for label in (*labels, YEARS_DIMENSION)}
+    statistics = SeriesStatisticsSink(continuing=continued_series_of_trace(result.trace.to_dict()))
+    for chunk in cut.frame_chunks():
+        statistics.write(compute_series_statistics_table(chunk))
+        for label in labels:
+            values = chunk.table.column(label).unique().to_pylist()
+            refs[label].update(value for value in values if value is not None)
+        periods = chunk.table.column(TIME_PERIOD_COLUMN).unique().to_pylist()
+        refs[YEARS_DIMENSION].update(int(str(period)[:4]) for period in periods if period)
+    coverage = replace(
+        result.coverage,
+        rows=cut.rows,
+        dimensions=tuple(
+            {**dimension, "count": len(refs[label])}
+            if (label := str(dimension["label"])) in refs
+            else dimension
+            for dimension in result.coverage.dimensions
+        ),
+        entity_refs={label: frozenset(values) for label, values in refs.items()},
+    )
+    cut_result = replace(
+        result,
+        frame_chunks=cut.frame_chunks,
+        frame_sha256=cut.frame_sha256,
+        content_version=mint_version_from_digest(cut.frame_sha256),
+        coverage=coverage,
+        series_statistics=statistics.finish(),
+        output_profile=measure_output_profile_from_chunks(
+            cut.frame_chunks, role_columns=entity_columns, parties=parties
+        ),
+    )
+    return cut_result, cut.left_out
+
+
+def _left_out_refs(entries: Sequence[PartyTotalsLeftOutModel]) -> tuple[str, ...]:
+    """Each party the cut's trace `entries` name, once, in entry order."""
+    return tuple(dict.fromkeys(ref for entry in entries for ref in entry["entities"]))
 
 
 def release_read_time(release: Release) -> datetime:
@@ -427,6 +537,7 @@ __all__ = [
     "BuildServices",
     "JobProgress",
     "build_and_publish",
+    "leave_party_totals_out",
     "memory_fraction",
     "under_recorded_periods",
     "under_recorded_window",

@@ -434,30 +434,10 @@ def test_a_stored_definition_row_is_promoted_and_built_like_its_version_1_source
         resolve_spec_requests(spec_id=dataset_id, deps=rig.deps)
 
 
-@pytest.mark.parametrize(
-    "definition",
-    [
-        dict(_V2_DEFINITION, facets={**_V2_DEFINITION["facets"], "provenance": None}),
-        {
-            "family": "test-flow",
-            "identity_version": 2,
-            "open_roles": ["provider"],
-            "party_totals": "left_out",
-            "shape": {
-                "measure": "amount",
-                "population_type": "FinancialFlow",
-                "stat_type": "measuredValue",
-            },
-            "window": {"kind": "all"},
-        },
-    ],
-    ids=["public-form-only", "party-totals-left-out"],
-)
-def test_a_definition_the_build_cannot_read_refuses_at_the_estimate(
-    store, tmp_path, v2_identity, definition
-):
+def test_a_definition_the_build_cannot_read_refuses_at_the_estimate(store, tmp_path, v2_identity):
     rig = _rig(store, tmp_path)
     v2_identity()
+    definition = dict(_V2_DEFINITION, facets={**_V2_DEFINITION["facets"], "provenance": None})
     dataset_id, _ = prepare_definition(definition, rules=identity_runtime.enabled_rules())
     _store_definition(store, dataset_id, definition)
 
