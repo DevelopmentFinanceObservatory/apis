@@ -11,6 +11,10 @@ in this order:
   read no further than that bound.
 - The body is JSON nested at most `x-input-bounds.json_depth` levels, else
   `400 request_invalid`. Depth is counted on the bytes before parsing.
+
+The first two guard against a post from another site, and the contract names them for routes
+4 and 8 and `/v2/mcp` only (`x-request-checks`). A route outside those, such as route 5, builds
+its dependency with `cross_site=False` and runs the other three.
 """
 
 from __future__ import annotations
@@ -73,10 +77,22 @@ async def _read_capped(request: Request, cap: int) -> bytes:
     return bytes(body)
 
 
-def json_body(*, allowed_origins: Collection[str]) -> Callable[[Request], Awaitable[object]]:
+def _check_cross_site(request: Request, origins: frozenset[str]) -> None:
+    media_type = request.headers.get("content-type", "").split(";", 1)[0].strip().lower()
+    if media_type != "application/json":
+        raise ProblemError("request_invalid", detail="Send Content-Type: application/json.")
+    origin = request.headers.get("origin")
+    if origin is not None and origin not in origins:
+        raise ProblemError("forbidden", detail="This origin may not send this request.")
+
+
+def json_body(
+    *, allowed_origins: Collection[str] = (), cross_site: bool = True
+) -> Callable[[Request], Awaitable[object]]:
     """A dependency that runs the request checks and returns the parsed JSON body.
 
     `allowed_origins` is the first-party allow-list an `Origin` header must be on.
+    `cross_site=False` skips the `Content-Type` and `Origin` checks.
     """
     origins = frozenset(allowed_origins)
     bounds = input_bounds()
@@ -84,12 +100,8 @@ def json_body(*, allowed_origins: Collection[str]) -> Callable[[Request], Awaita
     max_depth = bounds["json_depth"]
 
     async def checked_json_body(request: Request) -> object:
-        media_type = request.headers.get("content-type", "").split(";", 1)[0].strip().lower()
-        if media_type != "application/json":
-            raise ProblemError("request_invalid", detail="Send Content-Type: application/json.")
-        origin = request.headers.get("origin")
-        if origin is not None and origin not in origins:
-            raise ProblemError("forbidden", detail="This origin may not send this request.")
+        if cross_site:
+            _check_cross_site(request, origins)
         encoding = request.headers.get("content-encoding", "identity").strip().lower()
         if encoding not in ("", "identity"):
             raise ProblemError("request_invalid", detail="Send the body uncompressed.")

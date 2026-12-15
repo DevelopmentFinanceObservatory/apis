@@ -58,7 +58,7 @@ from dfo_apis.stores.dataset_records.snapshot import WORKING_TIER_RETENTION
 from dfo_apis.stores.dataset_records.warning_formats import rewrite_old_formats
 from dfo_apis.stores.specs.errors import IdentityCollision, IdentityQuarantined
 from dfo_apis.stores.specs.reader import read_stored_definitions
-from dfo_apis.stores.specs.registry import LiveSpecRegistry, store_v2_definition
+from dfo_apis.stores.specs.registry import LiveSpecRegistry, V2Stored, store_v2_definition
 from dfo_apis.stores.specs.runtime import enabled_rules, mint_version
 from dfo_apis.stores.specs.v2 import Taxonomy, prepare_definition
 from dfo_data_tools.platform.memo import normalise_query
@@ -457,8 +457,11 @@ def _load_one(
             json.loads(imported), rules=enabled_rules(), supplied_id=target.new_id
         )
         absent = registered_identity_version(tx, target.new_id) is None
-        if not store_v2_definition(
-            tx, dataset_id=target.new_id, canonical=canonical, schema_version=SCHEMA_VERSION
+        if (
+            store_v2_definition(
+                tx, dataset_id=target.new_id, canonical=canonical, schema_version=SCHEMA_VERSION
+            )
+            is V2Stored.COLLIDED
         ):
             raise _Refused("conflicting", collided=canonical)
     except (Held, identity.IdentityError, IdentityQuarantined):

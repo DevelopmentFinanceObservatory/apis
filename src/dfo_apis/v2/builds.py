@@ -81,7 +81,7 @@ from dfo_apis.stores.specs.errors import (
     SpecRegistryStoreError,
     SpecRegistryUnavailable,
 )
-from dfo_apis.stores.specs.registry import LiveSpecRegistry, store_v2_definition
+from dfo_apis.stores.specs.registry import LiveSpecRegistry, V2Stored, store_v2_definition
 from dfo_apis.stores.specs.runtime import enabled_rules, mint_version
 from dfo_apis.stores.specs.v2 import prepare_definition
 from dfo_apis.v2.callers import V2Caller
@@ -340,14 +340,14 @@ def _promote(runtime: DatasetsRuntime, dataset_id: str) -> bool:
         stored = store_v2_definition(
             tx, dataset_id=dataset_id, canonical=canonical, schema_version=SCHEMA_VERSION
         )
-    if not stored:
+    if stored is V2Stored.COLLIDED:
         # Quarantines the collision and raises it.
         LiveSpecRegistry(store=runtime.store).register_definition(
             identity_definition=json.loads(canonical),
             schema_version=SCHEMA_VERSION,
             supplied_spec_id=dataset_id,
         )
-    return stored
+    return stored is not V2Stored.COLLIDED
 
 
 def quarantined(dataset_id: str) -> ProblemError:
