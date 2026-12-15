@@ -1,0 +1,923 @@
+"""The v2 answer projection over recorded and offline engine answers.
+
+Every projected answer is validated against the packaged contract's `Answer` schema, so a
+drift between the projection and the contract fails here.
+"""
+
+from __future__ import annotations
+
+import gzip
+import json
+from functools import cache
+from pathlib import Path
+from typing import Any, get_args
+
+import pytest
+from dfo_spec_kit import identity
+
+from dfo_apis.search.models.doors.request import ResolveRequest
+from dfo_apis.search.models.doors.response import (
+    RESOLVE_RESPONSE_ADAPTER,
+    CatalogueAnswer,
+    DeclinedAnswer,
+    Resolution,
+    ResolveResponse,
+)
+from dfo_apis.search.models.terms.vocab import DeclinedReason, NoDataGate, NoDataReason
+from dfo_apis.search.runtime.errors import EngineInputError
+from dfo_apis.stores.specs.identity import recompute_identity
+from dfo_apis.v2.answer import edits
+from dfo_apis.v2.answer.candidates import Mark, Reading, distinct_sentences
+from dfo_apis.v2.answer.named import named_dataset
+from dfo_apis.v2.answer.projection import (
+    ALTERNATIVE_CAPS,
+    QUALIFIER_DEPARTURES,
+    project,
+    project_named,
+    refusal_code,
+)
+from dfo_data_tools.indexes.code_index.model.shared import get_index
+from dfo_data_tools.materialise.rates.rate_tables import RateTableCache
+from scripts.consumer_equality import load_register, outcome
+from scripts.sentence_golden import golden_parts
+from search.engine.events import ResponseEvent
+from search.eval.cases import load_cases
+from search.eval.runner import build_request
+from tests.apis.search.support._fake_sdmx import FakeSdmxClient
+from tests.apis.search.support._harness import build_materialise_double, offline_events
+from tests.apis.v2.answer.conftest import CONTEXT, schema_errors
+from tests.apis.v2.support import contract
+
+CONGO_CASE = "ent-congo-ambiguous"
+PANEL_DIR = Path(__file__).parents[3] / "fixtures" / "sentence_panel"
+RECORDED_DIR = Path(__file__).parents[3] / "fixtures" / "recorded_answers"
+SCENARIO_DIR = Path(__file__).parents[4] / "contract" / "client" / "scenarios"
+_ENVELOPE = {"engine_build": "panel", "trace_id": "panel", "warnings": []}
+
+
+def _panel() -> list[tuple[str, Resolution]]:
+    out = []
+    for path in sorted(PANEL_DIR.glob("*.jsonl.gz")):
+        for text in gzip.decompress(path.read_bytes()).splitlines():
+            line = json.loads(text)
+            resolution = Resolution.model_validate(
+                {
+                    "query_echo": {
+                        "entry_path": "raw_text",
+                        "raw_query": line["query"],
+                        "extract_skipped": False,
+                    },
+                    "diagnostics": _ENVELOPE,
+                    "kind": "resolution",
+                    "parts": [p.model_dump(mode="json") for p in golden_parts(line["parts"])],
+                    "rendered_sentence": line["rendered_sentence"],
+                    "sentence_plan": line["sentence_plan"],
+                }
+            )
+            out.append((line["id"], resolution))
+    return out
+
+
+PANEL = _panel()
+
+
+def test_the_panel_has_every_recorded_answer() -> None:
+    assert len(PANEL) == 182
+
+
+@pytest.mark.parametrize(("case", "response"), PANEL, ids=[case for case, _ in PANEL])
+def test_a_panel_answer_projects_onto_the_contract(case: str, response: Resolution) -> None:
+    answer = project(response, context=CONTEXT)
+    assert schema_errors(answer) == []
+    assert [p["index"] for p in answer["parts"]] == list(range(len(response.parts)))
+    refusals = [answer.get("refusal"), *(p.get("refusal") for p in answer["parts"])]
+    assert {r["code"] for r in refusals if r} <= _ROUTE_REFUSAL_CODES
+
+
+def _route_refusal_codes() -> frozenset[str]:
+    return frozenset(contract()["paths"]["/v2/search/resolve"]["post"]["x-refusal-codes"])
+
+
+_ROUTE_REFUSAL_CODES = _route_refusal_codes()
+
+
+def test_every_code_the_engine_can_refuse_with_is_a_route_refusal_code() -> None:
+    """Each declined reason, each no-data reason and each gate the projection can make a
+    refusal code is listed on the answer route and registered."""
+    codes = {
+        *get_args(DeclinedReason),
+        *(refusal_code({"reason": reason}) for reason in get_args(NoDataReason)),
+        *(refusal_code({"reason": "no_observations", "gate": g}) for g in get_args(NoDataGate)),
+    }
+    assert codes - _ROUTE_REFUSAL_CODES == set()
+    assert codes - contract()["x-problem-registry"].keys() == set()
+
+
+def test_every_definition_row_of_the_panel_hashes_to_its_id() -> None:
+    """A row that does not hash to its id never promotes, so a route answers 404 for an id
+    an answer gave the client."""
+    checked = 0
+    for _, response in PANEL:
+        projected = project_named(response, context=CONTEXT)
+        for rows in (*projected.parts, projected.outside):
+            for dataset_id, row in rows.items():
+                assert row.definition, dataset_id
+                assert recompute_identity(row.definition).spec_id == dataset_id
+                assert row.identity_version == row.definition.get(
+                    "identity_version", identity.IDENTITY_VERSION
+                )
+                checked += 1
+    assert checked
+
+
+@cache
+def _offline(case_id: str) -> ResolveResponse | None:
+    (case,) = [c for c in load_cases() if c.id == case_id]
+    request = ResolveRequest.model_validate(build_request(case))
+    materialise_graph, materialise_sdmx, _ = build_materialise_double({})
+    try:
+        events = offline_events(
+            request,
+            sdmx=FakeSdmxClient(),
+            materialise_graph=materialise_graph,
+            materialise_sdmx=materialise_sdmx,
+            rate_cache=RateTableCache(),
+        )
+    except EngineInputError:
+        return None
+    (response,) = [e.response for e in events if isinstance(e, ResponseEvent)]
+    return response
+
+
+OFFLINE_CASES = [
+    "cand-r3",
+    "agricultural-land-kenya",
+    "ent-congo-ambiguous",
+    "dq-ext-040",
+    "dq-ext-041",
+    "oos-temperature-guatemala-city",
+    "nd-06",
+]
+
+
+@pytest.mark.parametrize("case_id", OFFLINE_CASES)
+def test_an_offline_answer_projects_onto_the_contract(case_id: str) -> None:
+    response = _offline(case_id)
+    assert response is not None
+    answer = project(response, context=CONTEXT)
+    assert schema_errors(answer) == []
+    assert "observations" not in _keys(answer)
+
+
+def _keys(node: object) -> set[str]:
+    """Every member name anywhere in `node`."""
+    if isinstance(node, dict):
+        return set(node).union(*(_keys(v) for v in node.values()))
+    if isinstance(node, list):
+        return set().union(*(_keys(v) for v in node))
+    return set()
+
+
+def test_a_catalogue_question_names_the_read_that_answers_it() -> None:
+    by_place = _offline("dq-ext-040")
+    unscoped = _offline("dq-ext-041")
+    assert isinstance(by_place, CatalogueAnswer)
+    assert isinstance(unscoped, CatalogueAnswer)
+    refusal = project(by_place, context=CONTEXT)["refusal"]
+    assert (refusal["code"], refusal["action"]) == ("catalogue_question", "fix")
+    assert refusal["next"] == [
+        {"method": "GET", "href": "/v2/graph/node/members?id=country%2FMWI&relation=variable"}
+    ]
+    assert project(unscoped, context=CONTEXT)["refusal"]["next"] == [
+        {"method": "GET", "href": "/v2"}
+    ]
+
+
+def test_an_out_of_scope_question_is_declined_with_stop() -> None:
+    response = _offline("oos-temperature-guatemala-city")
+    assert isinstance(response, DeclinedAnswer)
+    answer = project(response, context=CONTEXT)
+    assert (answer["status"], answer["parts"]) == ("declined", [])
+    assert answer["refusal"]["action"] == "stop"
+    assert answer["refusal"]["detail"]
+
+
+def test_a_recorded_declined_answer_carries_its_detail() -> None:
+    (response,) = _scenario("answer-declined")
+    refusal = project(response, context=CONTEXT)["refusal"]
+    assert (refusal["code"], refusal["action"]) == ("requires_analysis", "fix")
+    assert refusal["detail"]
+
+
+def test_a_no_data_refusal_states_the_readings_dfo_elected() -> None:
+    response = _offline("agricultural-land-kenya")
+    assert isinstance(response, Resolution)
+    (part_v1,) = response.parts
+    assert part_v1.status == "no_data"
+    count = part_v1.no_data.elected_count
+    assert count is not None
+    (part,) = project(response, context=CONTEXT)["parts"]
+    assert part["refusal"]["detail"].startswith(f"DFO elected {count} reading")
+    assert part["refusal"]["params"] == {"elected_count": count}
+
+
+def test_a_no_data_refusal_is_coded_by_the_gate_its_reading_failed() -> None:
+    response = _offline("agricultural-land-kenya")
+    assert isinstance(response, Resolution)
+    (part_v1,) = response.parts
+    assert (part_v1.no_data.reason, part_v1.no_data.gate) == (
+        "no_observations",
+        "no_member_has_data_at_place",
+    )
+    (part,) = project(response, context=CONTEXT)["parts"]
+    assert part["refusal"]["code"] == "no_member_has_data_at_place"
+
+
+def test_a_gate_beside_another_reason_leaves_the_reason_the_code() -> None:
+    """A gate is the code only where it refines `no_observations`."""
+    response = _offline("agricultural-land-kenya")
+    assert isinstance(response, Resolution)
+    wire = response.model_dump(mode="json")
+    wire["parts"][0]["no_data"] |= {
+        "reason": "no_matching_slice",
+        "gate": "no_member_asserts_bound_properties",
+    }
+    (part,) = project(Resolution.model_validate(wire), context=CONTEXT)["parts"]
+    assert part["refusal"]["code"] == "no_matching_slice"
+
+
+def test_a_reading_with_data_is_the_parts_alternative_and_the_refusals_next() -> None:
+    """The alternate reading sits on the part; the refusal keeps the edits, is fixed by
+    choosing the reading, and names its dataset in `next`."""
+    response = _offline("agricultural-land-kenya")
+    assert isinstance(response, Resolution)
+    wire = response.model_dump(mode="json", exclude_none=True)
+    no_data = wire["parts"][0]["no_data"]
+    no_data |= {"gate": "only_alternate_has_data", "alternate_match": no_data.pop("flagged_match")}
+    answer = project(Resolution.model_validate(wire), context=CONTEXT)
+    assert schema_errors(answer) == []
+    (part,) = answer["parts"]
+    (alternate,) = [a for a in part["alternatives"] if a["relation"] == "alternate"]
+    refusal = part["refusal"]
+    assert "alternatives" not in refusal
+    assert (refusal["code"], refusal["action"]) == ("only_alternate_has_data", "fix")
+    assert refusal["next"] == [
+        {"tool": "get_data", "method": "GET", "href": alternate["dataset"]["href"]}
+    ]
+
+
+def test_a_flagged_no_data_part_warns_that_its_reading_sums_components() -> None:
+    response = _offline("agricultural-land-kenya")
+    assert isinstance(response, Resolution)
+    wire = response.model_dump(mode="json", exclude_none=True)
+    wire["parts"][0]["no_data"]["flagged_match"]["resolved"]["stat_vars"] |= {
+        "sums_components": True,
+        "splices_components": True,
+    }
+    (part,) = project(Resolution.model_validate(wire), context=CONTEXT)["parts"]
+    codes = [w["code"] for w in part["warnings"]]
+    assert {"sums_components", "splices_components"} <= set(codes)
+
+
+@pytest.mark.parametrize(
+    ("case_id", "named"),
+    [
+        ("dq-ids-007", [("place", "Zambia"), ("creditor", "Bondholders")]),
+        (
+            "dataset-parsed-oda-kenya-unknown-source",
+            [("recipient", "Kenya"), ("source", "XYZ statistics")],
+        ),
+    ],
+)
+def test_a_part_that_elected_no_reading_has_a_token_per_name_it_parsed(
+    case_id: str, named: list[tuple[str, str]]
+) -> None:
+    """The resolved names beside the one DFO could not resolve, past the sentence."""
+    response = _offline(case_id)
+    assert isinstance(response, Resolution)
+    answer = project(response, context=CONTEXT)
+    assert schema_errors(answer) == []
+    (part,) = answer["parts"]
+    assert part["status"] == "no_data"
+    past = [(t["kind"], t["text"]) for t in part["tokens"] if "segment" not in t]
+    assert past == named
+
+
+def test_a_parsed_name_with_an_unknown_role_word_is_a_place_token() -> None:
+    response = _offline("dq-ids-007")
+    assert isinstance(response, Resolution)
+    wire = response.model_dump(mode="json", exclude_none=True)
+    entities = wire["parts"][0]["entry"]["form"]["entities"]
+    assert entities[0]["text"] == "Zambia"
+    entities[0]["role_text"] = "alongside"
+    answer = project(Resolution.model_validate(wire), context=CONTEXT)
+    assert schema_errors(answer) == []
+    (part,) = answer["parts"]
+    past = [(t["kind"], t["text"]) for t in part["tokens"] if "segment" not in t]
+    assert past == [("place", "Zambia"), ("creditor", "Bondholders")]
+
+
+def test_a_re_ask_no_route_4_body_states_is_left_out() -> None:
+    response = _offline(CONGO_CASE)
+    assert isinstance(response, Resolution)
+    wire = response.model_dump(mode="json", exclude_none=True)
+    options = wire["parts"][0]["no_data"]["options"]
+    assert len(options) > 1
+    options[0]["data_query"]["user_message"] = "and only the latest year"
+    answer = project(Resolution.model_validate(wire), context=CONTEXT)
+    assert schema_errors(answer) == []
+    (part,) = answer["parts"]
+    asks = [a["label"] for a in part["refusal"]["alternatives"] if "ask" in a]
+    assert asks == [o["label"] for o in options[1:]]
+
+
+def test_unit_words_dfo_could_not_resolve_are_a_unit_token_with_no_node() -> None:
+    """dq-crs-040 asks for aid "in local currency": the refusal is about those words, so the
+    part states them, and the register's rows for the asked unit read them."""
+    wire = json.loads((RECORDED_DIR / "dq-crs-040.json").read_text())
+    response = RESOLVE_RESPONSE_ADAPTER.validate_python(wire)
+    answer = project(response, context=CONTEXT)
+    assert schema_errors(answer) == []
+    (part,) = answer["parts"]
+    assert part["refusal"]["code"] == "unit_not_resolved"
+    units = [t for t in part["tokens"] if t["kind"] == "unit"]
+    assert units == [{"kind": "unit", "text": "local currency", "origin": "asked"}]
+    rows = {r["member"]: r for r in load_register()}
+    for member in ("NoDataOption.mentions", "ParsedPart.unit_text"):
+        assert outcome(rows[member], wire, answer)[0] == "equal", member
+
+
+def test_a_candidates_part_beside_another_part_leads_with_its_asked_measure() -> None:
+    """The answer's sentence heads the candidates part with its measure ("Mortality has 2
+    readings."), and the part's own sentence starts at its readings."""
+    response = _scenario("choose-candidate-two-parts")[0]
+    answer = project(response, context=CONTEXT)
+    assert schema_errors(answer) == []
+    candidates, definite = answer["parts"]
+    assert candidates["status"] == "candidates"
+    assert candidates["tokens"][0] == {
+        "kind": "measure",
+        "text": "Mortality",
+        "origin": "asked",
+        "segment": "heading",
+    }
+    assert candidates["tokens"][1]["text"].startswith("2 readings.")
+    assert [t["kind"] for t in definite["tokens"]].count("measure") == 1
+
+
+def test_a_unit_alternative_replaces_only_the_currency_of_the_elected_unit() -> None:
+    response = _offline("nd-06")
+    assert isinstance(response, Resolution)
+    wire = response.model_dump(mode="json", exclude_none=True)
+    (elected,) = [r for case, r in PANEL if case == "crs-038"]
+    spec = elected.parts[0].spec
+    wire["parts"][0]["no_data"] |= {
+        "reason": "unit_not_resolved",
+        "gate": "no_member_has_data_at_place",
+        "flagged_match": spec.model_dump(mode="json", exclude_none=True),
+        "unbound_qualifiers": [],
+        "unit_alternatives": [{"currency": "EUR", "label": "Euro"}],
+    }
+    answer = project(Resolution.model_validate(wire), context=CONTEXT)
+    assert schema_errors(answer) == []
+    (part,) = answer["parts"]
+    (unit,) = [a for a in part["refusal"]["alternatives"] if a["label"] == "Euro"]
+    assert unit["edit"] == {
+        "base": spec.spec_id,
+        "set": {"unit": {"currency": "EUR", "prices": "constant", "base_year": 2022}},
+    }
+
+
+def test_a_flagged_no_data_part_states_its_elected_reading() -> None:
+    """The part's sentence and tokens are the elected reading's; the refusal says why it
+    serves nothing."""
+    response = _offline("nd-06")
+    assert isinstance(response, Resolution)
+    (part_v1,) = response.parts
+    assert part_v1.status == "no_data"
+    flagged = part_v1.no_data.flagged_match
+    assert flagged is not None
+    (part,) = project(response, context=CONTEXT)["parts"]
+    assert part["sentence"] == flagged.resolved.rendered_sentence
+    assert part["sentence"] != part_v1.rendered_sentence
+    assert "measure" in {t["kind"] for t in part["tokens"]}
+    assert part["refusal"]["code"] == "qualifier_not_bound"
+
+
+def test_an_unbound_qualifier_is_a_departure_asked_and_not_served() -> None:
+    response = _offline("nd-06")
+    assert isinstance(response, Resolution)
+    (part_v1,) = response.parts
+    unbound = part_v1.no_data.unbound_qualifiers
+    assert unbound
+    (part,) = project(response, context=CONTEXT)["parts"]
+    departures = [d for d in part["departures"] if d["code"] in QUALIFIER_DEPARTURES.values()]
+    assert [(d["code"], d["asked"]) for d in departures] == [
+        (QUALIFIER_DEPARTURES[q.disposition], q.text) for q in unbound
+    ]
+    assert all("served" not in d for d in departures)
+
+
+def test_an_ambiguous_name_offers_each_reading_as_a_new_question() -> None:
+    response = _offline("ent-congo-ambiguous")
+    assert isinstance(response, Resolution)
+    (part,) = project(response, context=CONTEXT)["parts"]
+    asks = [a["ask"] for a in part["refusal"]["alternatives"] if a["relation"] == "edit"]
+    assert len(asks) >= 2
+    assert all("parts" in ask or "question" in ask for ask in asks)
+
+
+def test_candidates_never_share_a_sentence_across_the_panel_and_corpus() -> None:
+    responses = [r for _, r in PANEL] + [_offline("cand-r3")]
+    checked = 0
+    for response in responses:
+        if not isinstance(response, Resolution):
+            continue
+        for part in project(response, context=CONTEXT)["parts"]:
+            sentences = [c.get("sentence") for c in part.get("candidates") or []]
+            ids = [c["dataset"]["id"] for c in part.get("candidates") or []]
+            assert len(set(ids)) == len(ids)
+            assert len(set(sentences)) == len(sentences), sentences
+            checked += bool(sentences)
+    assert checked >= 10
+
+
+def test_the_cand_r3_pair_reads_apart() -> None:
+    response = _offline("cand-r3")
+    assert isinstance(response, Resolution)
+    raw = [
+        s.resolved.rendered_sentence
+        for p in response.parts
+        if p.status == "candidates"
+        for s in p.candidates.specs
+    ]
+    assert len(raw) != len(set(raw)), "the recorded pair no longer shares a sentence"
+    for part in project(response, context=CONTEXT)["parts"]:
+        sentences = [c["sentence"] for c in part.get("candidates") or []]
+        assert len(sentences) == len(set(sentences))
+
+
+# ---------------------------------------------------------------- distinct sentences
+
+
+def _reading(dataset: str, sentence: str, *marks: Mark) -> Reading:
+    return Reading(candidate={"dataset": {"id": dataset}, "sentence": sentence}, marks=marks)
+
+
+def test_equal_dataset_ids_collapse_to_one_candidate() -> None:
+    readings = [_reading("spec_a", "GDP of Georgia."), _reading("spec_a", "GDP of Georgia.")]
+    assert [c["dataset"]["id"] for c in distinct_sentences(readings)] == ["spec_a"]
+
+
+def test_an_equal_name_is_qualified_by_its_kind() -> None:
+    readings = [
+        _reading("spec_a", "GDP of Georgia.", Mark("Georgia", "country/GEO", "country")),
+        _reading("spec_b", "GDP of Georgia.", Mark("Georgia", "geoId/13", "state")),
+    ]
+    assert [c["sentence"] for c in distinct_sentences(readings)] == [
+        "GDP of Georgia (country).",
+        "GDP of Georgia (state).",
+    ]
+
+
+def test_a_name_inside_a_longer_word_is_qualified_where_it_stands_alone() -> None:
+    readings = [
+        _reading("spec_a", "Aid to Nigeria and Niger.", Mark("Niger", "country/NER", "country")),
+        _reading("spec_b", "Aid to Nigeria and Niger.", Mark("Niger", "geoId/NE", "river")),
+        _reading("spec_c", "Aid to Nigeria.", Mark("Niger", "country/NER", "country")),
+        _reading("spec_d", "Aid to Nigeria.", Mark("Niger", "geoId/NE", "river")),
+    ]
+    assert [c["sentence"] for c in distinct_sentences(readings)] == [
+        "Aid to Nigeria and Niger (country).",
+        "Aid to Nigeria and Niger (river).",
+        "Aid to Nigeria (country).",
+        "Aid to Nigeria (river).",
+    ]
+
+
+def test_an_equal_qualifier_falls_back_to_the_node_then_the_dataset() -> None:
+    readings = [
+        _reading("spec_a", "GDP.", Mark("GDP", "Nominal", "Price basis")),
+        _reading("spec_b", "GDP.", Mark("GDP", "Real", "Price basis")),
+        _reading("spec_c", "GDP."),
+    ]
+    assert [c["sentence"] for c in distinct_sentences(readings)] == [
+        "GDP (Price basis) (Nominal).",
+        "GDP (Price basis) (Real).",
+        "GDP.",
+    ]
+    twins = [_reading("spec_a", "GDP."), _reading("spec_b", "GDP.")]
+    assert [c["sentence"] for c in distinct_sentences(twins)] == ["GDP (spec_a).", "GDP (spec_b)."]
+
+
+# ---------------------------------------------------------------- caps, warnings, preview
+
+
+def _definite_wire() -> tuple[str, Resolution]:
+    for case, response in PANEL:
+        if [p.status for p in response.parts] == ["definite"]:
+            return case, response
+    raise AssertionError("the panel has no one-part definite answer")
+
+
+def _with_resolved(response: Resolution, **resolved: Any) -> Resolution:
+    wire = response.model_dump(mode="json", exclude_none=True)
+    wire["parts"][0]["spec"]["resolved"].update(resolved)
+    return Resolution.model_validate(wire)
+
+
+def _other_definition(spec_id: str) -> dict[str, Any]:
+    """The definition of a one-part definite panel answer other than `spec_id`'s."""
+    for _, response in PANEL:
+        (part, *more) = response.parts
+        if not more and part.status == "definite" and part.spec.spec_id != spec_id:
+            return part.spec.definition.model_dump(mode="json", exclude_none=True)
+    raise AssertionError("the panel has one definite dataset")
+
+
+@pytest.mark.parametrize("relation", ["measure", "related"])
+def test_each_relation_is_capped_and_marks_the_cut(relation: str) -> None:
+    """Each alternative names its own dataset, whose row holds the identity it hashes from."""
+    _, response = _definite_wire()
+    spec = response.parts[0].spec
+    definition = _other_definition(spec.spec_id)
+    count = ALTERNATIVE_CAPS[relation] + 2
+    if relation == "measure":
+        resolved = {
+            "alternative_measures": [
+                {
+                    "definition": definition,
+                    "label": f"m{i}",
+                    "axis": "what",
+                    "measure_axis_values": [],
+                }
+                for i in range(count)
+            ]
+        }
+    else:
+        resolved = {
+            "related_group": {"ref": "g", "label": "Group"},
+            "related_measures": [
+                {"stat_var": {"ref": f"sv{i}", "label": f"r{i}"}, "definition": definition}
+                for i in range(count)
+            ],
+        }
+    (part,) = project(_with_resolved(response, **resolved), context=CONTEXT)["parts"]
+    listed = [a for a in part["alternatives"] if a["relation"] == relation]
+    assert len(listed) == ALTERNATIVE_CAPS[relation]
+    assert part["alternatives_truncated"] is True
+    assert {a["dataset"]["id"] for a in listed} == {definition["spec_id"]}
+    projected = project_named(_with_resolved(response, **resolved), context=CONTEXT)
+    assert schema_errors(projected.answer) == []
+    (rows,) = projected.parts
+    row = rows[definition["spec_id"]]
+    assert recompute_identity(row.definition).spec_id == definition["spec_id"]
+
+
+@pytest.mark.parametrize(
+    ("confidence", "available", "expected"),
+    [("medium", None, True), ("low", True, True), ("high", None, False), ("low", False, False)],
+)
+def test_loose_match_follows_the_weak_score_grade(
+    confidence: str, available: bool | None, expected: bool
+) -> None:
+    _, response = _definite_wire()
+    edited = _with_resolved(response, confidence=confidence, available_at_place=available)
+    answer = project(edited, context=CONTEXT)
+    loose = [w for w in answer["parts"][0].get("warnings") or [] if w["code"] == "loose_match"]
+    assert bool(loose) is expected
+    if loose:
+        assert loose[0]["severity"] == "info"
+        assert loose[0]["params"]["label"]
+    assert schema_errors(answer) == []
+
+
+def test_the_preview_is_the_latest_embedded_reading() -> None:
+    _, response = _definite_wire()
+    observations = {
+        "series": [
+            {
+                "stat_var": {"ref": "sv", "label": "GDP"},
+                "entities": [],
+                "points": [{"date": "2021", "value": 1.5}, {"date": "2022", "value": 2.5}],
+                "total_obs": 2,
+            }
+        ],
+        "total_obs": 2,
+        "truncated": False,
+    }
+    (part,) = project(_with_resolved(response, observations=observations), context=CONTEXT)["parts"]
+    assert part["preview"]["period"] == "2022"
+    assert part["preview"]["value"] == 2.5
+
+
+def _scenario(name: str) -> list[ResolveResponse]:
+    """The resolve responses a recorded client scenario holds, in exchange order."""
+    document = json.loads((SCENARIO_DIR / f"{name}.json").read_text())
+    out = []
+    for exchange in document["exchanges"]:
+        body = (exchange.get("response") or {}).get("json") or {}
+        if body.get("kind") in ("resolution", "declined", "catalogue"):
+            out.append(RESOLVE_RESPONSE_ADAPTER.validate_python(body))
+    return out
+
+
+def test_a_dropped_scope_entry_is_a_departure_asked_and_not_served() -> None:
+    (response,) = _scenario("answer-folded-parts-unnamed")
+    assert isinstance(response, Resolution)
+    answer = project(response, context=CONTEXT)
+    assert schema_errors(answer) == []
+    checked = 0
+    for part_v1, part in zip(response.parts, answer["parts"], strict=True):
+        scope = part_v1.spec.resolved.scope_choices if part_v1.status == "definite" else None
+        for dropped in scope.dropped_entries if scope else []:
+            (choice,) = [c for c in scope.choices if c.axis == dropped.entry.axis]
+            labels = {o.option_id: o.label for o in choice.options}
+            departure = {
+                "code": dropped.code,
+                "about": f"{dropped.entry.axis}:",
+                "asked": labels.get(dropped.entry.option_id, dropped.entry.option_id),
+                "served": labels[choice.active],
+            }
+            assert departure in part["departures"]
+            checked += 1
+    assert checked == 2
+
+
+def _range_parts() -> list[tuple[str, dict[str, Any], dict[str, Any]]]:
+    """Every definite part of the panel and the offline cases whose request states a
+    range of years: its case, its requested window and its v2 part."""
+    responses = [*PANEL, *((c, _offline(c)) for c in OFFLINE_CASES)]
+    out = []
+    for case, response in responses:
+        if not isinstance(response, Resolution):
+            continue
+        answer = project(response, context=CONTEXT)
+        for part_v1, part in zip(response.parts, answer["parts"], strict=True):
+            if part_v1.status != "definite":
+                continue
+            identity = part_v1.spec.definition.model_dump(mode="json")["identity"]
+            window = identity.get("requested_window") or {}
+            if window.get("kind") == "range":
+                out.append((case, window, part))
+    return out
+
+
+def test_a_window_departure_exists_exactly_where_the_served_years_differ() -> None:
+    """A part states `year_unavailable` exactly when a year its request's range states is
+    not a year it serves; an open bound states nothing."""
+    parts = _range_parts()
+    assert len(parts) >= 30
+    for case, window, part in parts:
+        coverage = part.get("coverage") or {}
+        if coverage.get("from") is None or coverage.get("to") is None:
+            continue
+        start, end = window.get("start_year"), window.get("end_year")
+        differs = (start is not None and start != coverage["from"]) or (
+            end is not None and end != coverage["to"]
+        )
+        departed = any(d["code"] == "year_unavailable" for d in part.get("departures") or [])
+        assert departed == differs, case
+
+
+def test_a_window_departure_is_added_where_the_engine_states_none() -> None:
+    _, response = _definite_wire()
+    wire = response.model_dump(mode="json", exclude_none=True)
+    resolved = wire["parts"][0]["spec"]["resolved"]
+    resolved.pop("download", None)
+    resolved["coverage"]["window"] = {"start_year": 2015, "end_year": 2020}
+    identity = wire["parts"][0]["spec"]["definition"]["identity"]
+    identity["requested_window"] = {"kind": "range", "start_year": 2010, "end_year": 2020}
+    answer = project(Resolution.model_validate(wire), context=CONTEXT)
+    (departure,) = [d for d in answer["parts"][0]["departures"] if d["code"] == "year_unavailable"]
+    assert (departure["about"], departure["asked"], departure["served"]) == (
+        "when:",
+        "2010 to 2020",
+        "2015 to 2020",
+    )
+    assert schema_errors(answer) == []
+
+
+@pytest.mark.parametrize("kind", ["exact", "breadth", "bare"])
+def test_coverage_states_how_its_footprint_was_counted(kind: str) -> None:
+    _, response = _definite_wire()
+    wire = response.model_dump(mode="json", exclude_none=True)
+    resolved = wire["parts"][0]["spec"]["resolved"]
+    if kind != "exact":
+        kept = {k: v for k, v in resolved["coverage"].items() if k in {"has_data", "window"}}
+        resolved["coverage"] = kept | {"kind": kind}
+    if kind == "breadth":
+        resolved["coverage"]["dimensions"] = [{"label": "places", "count": 3}]
+    answer = project(Resolution.model_validate(wire), context=CONTEXT)
+    assert answer["parts"][0]["coverage"]["kind"] == kind
+    assert schema_errors(answer) == []
+
+
+def test_held_back_runs_and_missing_latest_years_are_listed_in_coverage() -> None:
+    _, response = _definite_wire()
+    wire = response.model_dump(mode="json", exclude_none=True)
+    resolved = wire["parts"][0]["spec"]["resolved"]
+    run = {
+        "source": "provenance/OECDCreditorReportingSystem",
+        "source_name": None,
+        "reported_share": None,
+        "start_year": 2025,
+    }
+    resolved["coverage"]["held_back"] = [
+        run | {"kind": "partial", "served": False, "end_year": 2025},
+        run | {"kind": "projected", "served": True, "end_year": 2027},
+    ]
+    if resolved.get("headline"):
+        resolved["headline"]["missing_year"] = {"series": 3, "start_year": 1992, "end_year": 2023}
+    answer = project(Resolution.model_validate(wire), context=CONTEXT)
+    held = answer["parts"][0]["coverage"]["held_back"]
+    assert held[:2] == ["2025 (partial)", "2025 to 2027 (projected, served)"]
+    if resolved.get("headline"):
+        assert held[2] == "1992 to 2023 (latest year of 3 series)"
+    assert schema_errors(answer) == []
+
+
+def test_members_left_out_name_each_residual_by_its_id_and_label() -> None:
+    index = get_index()
+    group, total = next(
+        (group, total) for group, total in index.totals_by_group.items() if total.residuals
+    )
+    rows = [index.parties[dcid] for dcid in total.residuals if dcid in index.parties]
+    _, response = _definite_wire()
+    edited = _with_resolved(
+        response,
+        entity_groups={
+            "destination": {
+                "label": "the group",
+                "ref": group,
+                "left_out": [row.label or row.dcid for row in rows],
+            }
+        },
+    )
+    answer = project(edited, context=CONTEXT)
+    (warning,) = [w for w in answer["parts"][0]["warnings"] if w["code"] == "members_left_out"]
+    assert warning["params"]["members"] == [
+        {"id": row.dcid, "label": row.label or row.dcid} for row in rows
+    ]
+    assert schema_errors(answer) == []
+
+
+def test_a_group_whose_total_differs_names_the_members_its_role_binds() -> None:
+    _, response = _definite_wire()
+    entities = response.parts[0].spec.resolved.entities
+    assert entities
+    role = entities[0].role
+    group = {"label": "the group", "sum_differs": True}
+    edited = _with_resolved(response, entity_groups={role: group})
+    answer = project(edited, context=CONTEXT)
+    (warning,) = [w for w in answer["parts"][0]["warnings"] if w["code"] == "group_total_differs"]
+    assert warning["params"]["members"] == [
+        {"id": e.ref, "label": e.label or e.ref} for e in entities if e.role == role
+    ]
+    assert schema_errors(answer) == []
+
+
+def test_the_route_mode_follows_the_thresholds() -> None:
+    _, response = _definite_wire()
+    wire = response.model_dump(mode="json", exclude_none=True)
+    for probability, mode in [(0.9, "auto"), (0.4, "offer"), (0.1, None)]:
+        wire["route"] = {"target": "studio", "mode": "offer", "probability": probability}
+        answer = project(Resolution.model_validate(wire), context=CONTEXT)
+        assert (answer.get("route") or {}).get("mode") == mode
+        assert schema_errors(answer) == []
+
+
+# ---------------------------------------------------------------- named dataset and edits
+
+
+@pytest.mark.parametrize(("case", "response"), PANEL[:40], ids=[c for c, _ in PANEL[:40]])
+def test_the_named_identity_hashes_to_the_named_id(case: str, response: Resolution) -> None:
+    for part in response.parts:
+        if part.status != "definite":
+            continue
+        dataset_id, document = named_dataset(part.spec)
+        projection = identity.build_projection(document)
+        assert identity.spec_id_from_value(projection) == dataset_id
+
+
+def test_an_open_role_assumption_clears_the_open_role_it_lists() -> None:
+    """An open role read member by member clears with `open_roles.<role>`. An open role
+    read as the total over its members states no role, so no edit clears it."""
+    listed = total = 0
+    for _, response in PANEL:
+        answer = project(response, context=CONTEXT)
+        for part, projected in zip(response.parts, answer["parts"], strict=True):
+            if part.status != "definite":
+                continue
+            base = edits.public_of(named_dataset(part.spec)[1])
+            assert base is not None
+            for assumption in projected.get("assumptions") or []:
+                if assumption["code"] != "open_role":
+                    continue
+                if base.get("open_roles"):
+                    listed += 1
+                    assert assumption["edit"]["base"] == part.spec.spec_id
+                    assert assumption["edit"]["clear"][0].startswith("open_roles.")
+                else:
+                    total += 1
+                    assert "edit" not in assumption
+    assert total
+    assert listed == 0, "a recorded open role is listed: assert its edit here"
+    listed_base = {"shape": {"measure": "amount"}, "open_roles": ["provider"]}
+    assert edits.clearing_edit("spec_x", listed_base, "origin:") == {
+        "base": "spec_x",
+        "clear": ["open_roles.provider"],
+    }
+
+
+def test_a_source_option_becomes_the_difference_of_the_two_definitions() -> None:
+    base = {
+        "identity_version": 1,
+        "shape": {"measure": "amount"},
+        "roles": {"provider": ["country/DEU"], "recipient": ["country/KEN"]},
+        "facets": {"provenance": "dc/s/OECD_CRS"},
+        "window": {"kind": "all"},
+    }
+    target = base | {
+        "facets": {"provenance": "dc/s/OECD_DAC2a"},
+        "roles": {"recipient": ["country/KEN"]},
+    }
+    assert edits.edit_between("spec_x", base, target) == {
+        "base": "spec_x",
+        "set": {"facets": {"provenance": "dc/s/OECD_DAC2a"}},
+        "clear": ["roles.provider"],
+    }
+    assert edits.edit_between("spec_x", base, base | {"shape": {"measure": "other"}}) is None
+    unset = base | {"facets": {"provenance": "dc/s/OECD_CRS", "measurement_method": None}}
+    assert edits.edit_between("spec_x", base, unset) == {
+        "base": "spec_x",
+        "set": {"facets": {"measurement_method": None}},
+    }
+
+
+def test_a_partial_scope_option_states_the_years_it_covers() -> None:
+    (response,) = _scenario("answer-definite-fetch")
+    assert isinstance(response, Resolution)
+    wire = response.model_dump(mode="json", exclude_none=True)
+    choice = wire["parts"][0]["spec"]["resolved"]["scope_choices"]["choices"][0]
+    option = choice["options"][0]
+    option["availability"] = {"status": "partial", "years": [[2010, 2014], [2018, 2020]]}
+    answer = project(Resolution.model_validate(wire), context=CONTEXT)
+    assert schema_errors(answer) == []
+    (scope,) = [
+        a
+        for a in answer["parts"][0]["alternatives"]
+        if a["relation"] == "scope"
+        and a["axis"] == choice["axis"]
+        and a["label"] == option["label"]
+    ]
+    assert scope["years"] == [[2010, 2014], [2018, 2020]]
+    assert scope["available"] is True
+
+
+def test_a_source_row_edits_its_own_part_and_names_a_differing_measure() -> None:
+    """A source's request posts one entry per part, so a later part's source edit comes from
+    that part's entry; a source whose measure differs names the measure in `about`."""
+    response = _scenario("choose-beside-followed-source")[0]
+    wire = response.model_dump(mode="json", exclude_none=True)
+    part = wire["parts"][1]
+    identity = part["spec"]["definition"]["identity"]
+    target = identity | {
+        "facets": {"provenance": {"state": "value", "ref": "provenance/OECDDAC2A"}}
+    }
+    (crs,) = [s for s in part["sources"] if s["key"] == "provenance/OECDCreditorReportingSystem"]
+    first, entry = crs["request"]["entries"]
+    crs["request"]["entries"] = [first, entry | {"identity": target}]
+    answer = project(Resolution.model_validate(wire), context=CONTEXT)
+    assert schema_errors(answer) == []
+    sources = {
+        a["node"]: a
+        for a in answer["parts"][1]["alternatives"]
+        if a["relation"] == "scope" and a["axis"] == "source"
+    }
+    assert sources["provenance/OECDCreditorReportingSystem"]["edit"]["set"] == {
+        "facets": {"provenance": "provenance/OECDDAC2A"}
+    }
+    assert "about" not in sources["provenance/OECDCreditorReportingSystem"]
+    assert sources["dataset/InternationalAidTransparencyInitiative"]["about"] == "disbursements"
+
+
+def test_what_the_sentence_leaves_out_gets_a_token_past_the_sentence() -> None:
+    """With no words naming them, the part's entities, facets and measure each get a token
+    with no segment, so every node the part resolved has a home."""
+    (response,) = _scenario("answer-definite-fetch")
+    wire = response.model_dump(mode="json", exclude_none=True)
+    text = {"kind": "text", "text": "A sentence.", "segment": "heading"}
+    wire["sentence_plan"] = [text]
+    wire["parts"][0]["spec"]["resolved"]["sentence_plan"] = [text]
+    wire["parts"][0]["spec"]["resolved"]["stat_vars"]["sums_components"] = True
+    (part,) = project(Resolution.model_validate(wire), context=CONTEXT)["parts"]
+    unstated = {(t["kind"], t["node"]) for t in part["tokens"] if "segment" not in t}
+    assert unstated >= {
+        ("recipient", "country/NGA"),
+        ("provider", "country/DEU"),
+        ("source", "provenance/OECDCreditorReportingSystem"),
+        ("unit", "CurrencyUSD"),
+        ("measure", "amount"),
+    }
+    assert "sums_components" in {w["code"] for w in part["warnings"]}

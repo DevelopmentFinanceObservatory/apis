@@ -4,8 +4,10 @@ A row is keyed by the dataset's `spec_` id, and its payload is `{identity_versio
 as Search minted the definition. Every write sets the row's `expires_at` to 12 months on, the
 retention of a definition after its last use. The memo's cleanup leaves the rows alone:
 `answer_memo.delete_expired_memos` skips them, and `answer_memo.purge` cannot match them,
-because they have no question and name no dataset in `datasets`. Route 8 reads a row on a
-registry miss and promotes it (`dfo_apis.v2.builds`).
+because they have no question and name no dataset in `datasets`. A `/v2` route that looks a
+dataset up reads its row on a registry miss and promotes it (`dfo_apis.v2.builds.stored_dataset`).
+Route 4 writes the rows of every dataset an answer part names before it sends the part
+(`dfo_apis.v2.naming`).
 
 `DFO_V2_DEFINITION_ROWS` turns the write on in Search (`search.engine.definition_rows`). It
 changes production behaviour, so it is off by default.

@@ -23,6 +23,7 @@ from collections.abc import AsyncGenerator, Iterable, Mapping
 from contextlib import aclosing
 from typing import TYPE_CHECKING, Protocol
 
+from dfo_spec_kit.identity import IDENTITY_VERSION as SPEC1
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 from dfo_apis.search.runtime.errors import EngineInfraError
@@ -72,8 +73,9 @@ def named_definitions(value: object) -> tuple[set[str], dict[str, DefinitionRow]
                 and _SPEC_ID.fullmatch(spec_id)
                 and isinstance(identity, dict)
             ):
+                # A document without the member was hashed as `spec1` (`recompute_identity`).
                 definitions[spec_id] = DefinitionRow(
-                    identity_version=identity.get("identity_version", ""), definition=identity
+                    identity_version=identity.get("identity_version", SPEC1), definition=identity
                 )
             for member in item.values():
                 visit(member)

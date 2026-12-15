@@ -181,7 +181,7 @@ def datasets_router(
     def get_dataset(dataset_id: str, request: Request) -> Response:
         runtime = cell.get()
         _check_dataset_id(dataset_id)
-        known = stored_dataset(runtime, dataset_id)
+        known = stored_dataset(runtime.store, dataset_id)
         with runtime.store.transaction() as tx:
             body = dataset_body(tx, known)
         response = cached_response(request, _dumps(body), CacheClass.SHORT)

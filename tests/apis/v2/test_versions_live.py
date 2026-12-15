@@ -368,7 +368,8 @@ def test_an_unregistered_dataset_answers_dataset_unknown_naming_the_definition_p
     v2_identity()
     dataset_id, definition = _promotable()
     if stored is not None:
-        # A version 1 row goes to the importer, never to the registry.
+        # A version 2 document under a `spec1` row does not hash to its id, so it registers
+        # nothing.
         _store_definition(store, dataset_id, dict(definition, identity_version=stored))
     response = rig.client.post(f"/v2/datasets/{dataset_id}/versions", content="{}", headers=_JSON)
     assert response.status_code == 404
@@ -468,21 +469,42 @@ def test_a_definition_the_build_cannot_read_refuses_at_the_estimate(
     assert _sql("SELECT count(*) FROM datasets.operation") == [(0,)]
 
 
-def test_a_deployment_without_identity_version_2_reads_no_definition_row(
-    store, tmp_path, monkeypatch
+def test_a_deployment_without_identity_version_2_promotes_no_version_2_row(
+    store, tmp_path, v2_identity, monkeypatch
 ):
     rig = _rig(store, tmp_path)
-    reads: list[str] = []
-    monkeypatch.setattr(
-        definition_rows, "read_definition_row", lambda _tx, dataset_id: reads.append(dataset_id)
-    )
+    v2_identity()
+    dataset_id, definition = _promotable()
+    _store_definition(store, dataset_id, definition)
+    monkeypatch.delenv("DFO_V2_IDENTITY")
+    identity_runtime.mint_version.cache_clear()
 
-    response = rig.client.post(
-        f"/v2/datasets/{'spec_' + '2' * 32}/versions", content="{}", headers=_JSON
-    )
+    response = rig.client.post(f"/v2/datasets/{dataset_id}/versions", content="{}", headers=_JSON)
 
     assert response.json()["code"] == "dataset_unknown"
-    assert reads == []
+    assert _sql("SELECT 1 FROM datasets.spec_registry WHERE spec_id = %s", dataset_id) == []
+
+
+def test_a_spec1_definition_row_is_promoted_and_built(store, tmp_path, v2_identity):
+    rig = _rig(store, tmp_path)
+    v2_identity()
+    rules = identity_runtime.enabled_rules()
+    _, canonical = prepare_definition(_V2_DEFINITION, rules=rules)
+    query = identity_runtime.legacy_member_document(
+        identity_runtime.registry_projection(json.loads(canonical), "2")
+    )
+    source = recompute_identity(query)
+    _store_definition(store, source.spec_id, dict(source.identity))
+
+    created = rig.client.post(
+        f"/v2/datasets/{source.spec_id}/versions", content="{}", headers=_JSON
+    )
+
+    assert created.status_code == 201, created.text
+    assert created.json()["dataset"] == source.spec_id
+    assert _sql(
+        "SELECT identity_version FROM datasets.spec_registry WHERE spec_id = %s", source.spec_id
+    ) == [("spec1",)]
 
 
 def _raise(exc: Exception):

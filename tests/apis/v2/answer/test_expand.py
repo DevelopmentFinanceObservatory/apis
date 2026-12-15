@@ -1,0 +1,330 @@
+"""The readings of an ambiguous name, run as separate questions and offered as candidates.
+
+`run` is a fake over recorded answers: the offline answer to "aid to Congo" and its re-asks,
+and one-part definite answers from the sentence panel standing for the readings that answer.
+"""
+
+from __future__ import annotations
+
+import asyncio
+import time
+from collections.abc import Callable, Sequence
+from functools import cache
+from typing import Any
+
+import pytest
+
+from dfo_apis.search.models.doors.outcomes import NoDataOption
+from dfo_apis.search.models.doors.request import ParsedInput, ResolveRequest
+from dfo_apis.search.models.doors.response import (
+    DefinitePart,
+    NoDataPart,
+    Resolution,
+    ResolveResponse,
+)
+from dfo_apis.v2.answer.expand import expand_candidates
+from dfo_apis.v2.answer.projection import MAX_CANDIDATES, MAX_CANDIDATES_ALONE, project
+from dfo_data_tools.materialise.rates.rate_tables import RateTableCache
+from search.engine.events import ResponseEvent
+from search.eval.cases import load_cases
+from search.eval.runner import build_request
+from tests.apis.search.support._fake_sdmx import FakeSdmxClient
+from tests.apis.search.support._harness import build_materialise_double, offline_events
+from tests.apis.v2.answer.conftest import CONTEXT, schema_errors
+from tests.apis.v2.answer.test_projection import PANEL, _offline
+
+CONGO = "ent-congo-ambiguous"
+
+
+def _congo() -> Resolution:
+    response = _offline(CONGO)
+    assert isinstance(response, Resolution)
+    return response
+
+
+@cache
+def _definites() -> tuple[Resolution, ...]:
+    """One-part definite panel answers, one per dataset id."""
+    seen: set[str] = set()
+    out = []
+    for _, response in PANEL:
+        (part, *more) = response.parts
+        if more or not isinstance(part, DefinitePart) or part.spec.spec_id in seen:
+            continue
+        seen.add(part.spec.spec_id)
+        out.append(response)
+    assert len(out) >= 16
+    return tuple(out)
+
+
+def _option(template: NoDataOption, key: str, choice: int) -> NoDataOption:
+    """A copy of `template` whose request is told apart by `key`, settling name `choice`."""
+    (part,) = template.data_query.parts
+    query = ParsedInput(parts=[part.model_copy(update={"variable_text": key})])
+    return template.model_copy(update={"label": key, "data_query": query, "entity_choice": choice})
+
+
+def _ambiguous(keys: Sequence[Sequence[str]]) -> Resolution:
+    """The Congo answer with one re-ask per key, the keys of name `i` in `keys[i]`."""
+    response = _congo()
+    (part,) = response.parts
+    assert isinstance(part, NoDataPart)
+    template = part.no_data.options[0]
+    options = [_option(template, key, i) for i, group in enumerate(keys) for key in group]
+    no_data = part.no_data.model_copy(update={"options": options})
+    return response.model_copy(update={"parts": [part.model_copy(update={"no_data": no_data})]})
+
+
+def _key(query: ParsedInput) -> str:
+    (part,) = query.parts
+    assert part.variable_text is not None
+    return part.variable_text
+
+
+def _fake(answers: dict[str, ResolveResponse], *, calls: list[str] | None = None) -> Callable:
+    async def run(query: ParsedInput) -> ResolveResponse:
+        key = _key(query)
+        if calls is not None:
+            calls.append(key)
+        await asyncio.sleep(0)
+        return answers[key]
+
+    return run
+
+
+def _expand(response: ResolveResponse, run: Callable, *, seconds: float = 30.0) -> dict[str, Any]:
+    async def go() -> dict[str, Any]:
+        deadline = time.monotonic() + seconds
+        expanded = await expand_candidates(response, run=run, deadline=deadline)
+        return project(expanded, context=CONTEXT)
+
+    answer = asyncio.run(go())
+    assert schema_errors(answer) == []
+    return answer
+
+
+def _ids(part: dict[str, Any]) -> list[str]:
+    return [c["dataset"]["id"] for c in part.get("candidates") or []]
+
+
+def _spec_id(response: Resolution) -> str:
+    (part,) = response.parts
+    assert isinstance(part, DefinitePart)
+    return part.spec.spec_id
+
+
+# ---------------------------------------------------------------- caps and total
+
+
+@pytest.mark.parametrize(("alone", "cap"), [(True, MAX_CANDIDATES_ALONE), (False, MAX_CANDIDATES)])
+def test_readings_run_in_resolver_order_up_to_the_cap(alone: bool, cap: int) -> None:
+    keys = [f"r{i}" for i in range(12)]
+    definites = _definites()
+    answers: dict[str, ResolveResponse] = {k: definites[i] for i, k in enumerate(keys)}
+    response = _ambiguous([keys])
+    if not alone:
+        response = response.model_copy(update={"parts": [*response.parts, definites[-1].parts[0]]})
+    calls: list[str] = []
+    answer = _expand(response, _fake(answers, calls=calls))
+    part = answer["parts"][0]
+    assert part["status"] == "candidates"
+    assert _ids(part) == [_spec_id(definites[i]) for i in range(cap)]
+    assert part["candidates_total"] == 12
+    assert sorted(calls) == sorted(keys[:cap])
+    assert all(c["reason"] == "name_ambiguous" for c in part["candidates"])
+    assert "partial" not in part
+
+
+def test_refused_readings_are_dropped_and_still_counted() -> None:
+    definites = _definites()
+    refused = _congo()
+    answers: dict[str, ResolveResponse] = {"a": definites[0], "b": refused, "c": definites[1]}
+    (part,) = _expand(_ambiguous([["a", "b", "c"]]), _fake(answers))["parts"]
+    assert _ids(part) == [_spec_id(definites[0]), _spec_id(definites[1])]
+    assert part["candidates_total"] == 3
+
+
+def test_one_definite_reading_is_one_candidate() -> None:
+    answers: dict[str, ResolveResponse] = {"a": _definites()[0], "b": _congo()}
+    (part,) = _expand(_ambiguous([["a", "b"]]), _fake(answers))["parts"]
+    assert (part["status"], len(part["candidates"]), part["candidates_total"]) == (
+        "candidates",
+        1,
+        2,
+    )
+
+
+# ---------------------------------------------------------------- refusals
+
+
+@cache
+def _congo_readings() -> dict[str, ResolveResponse]:
+    """The offline answers to the Congo answer's own re-asks, keyed by variable text and
+    label."""
+    (case,) = [c for c in load_cases() if c.id == CONGO]
+    body = build_request(case)
+    (part,) = _congo().parts
+    assert isinstance(part, NoDataPart)
+    out = {}
+    for option in part.no_data.options:
+        request = ResolveRequest.model_validate(
+            body | {"input": option.data_query.model_dump(mode="json", exclude_none=True)}
+        )
+        materialise_graph, materialise_sdmx, _ = build_materialise_double({})
+        events = offline_events(
+            request,
+            sdmx=FakeSdmxClient(),
+            materialise_graph=materialise_graph,
+            materialise_sdmx=materialise_sdmx,
+            rate_cache=RateTableCache(),
+        )
+        (response,) = [e.response for e in events if isinstance(e, ResponseEvent)]
+        out[option.label] = response
+    return out
+
+
+def test_with_every_reading_refused_the_part_stays_no_data_with_its_re_asks() -> None:
+    readings = _congo_readings()
+    assert len(readings) >= 2
+    assert all(r.parts[0].status == "no_data" for r in readings if isinstance(r, Resolution))
+    response = _congo()
+    (part_v1,) = response.parts
+    assert isinstance(part_v1, NoDataPart)
+    by_query = {o.data_query.model_dump_json(): readings[o.label] for o in part_v1.no_data.options}
+
+    async def run(query: ParsedInput) -> ResolveResponse:
+        return by_query[query.model_dump_json()]
+
+    expanded = _expand(response, run)
+    assert expanded == project(response, context=CONTEXT)
+    (part,) = expanded["parts"]
+    assert part["status"] == "no_data"
+    asks = [a for a in part["refusal"]["alternatives"] if a["relation"] == "edit"]
+    assert len(asks) == len(readings)
+    assert all("ask" in a for a in asks)
+
+
+def test_a_failed_run_drops_its_reading_and_marks_the_part_partial() -> None:
+    definites = _definites()
+
+    async def run(query: ParsedInput) -> ResolveResponse:
+        if _key(query) == "b":
+            raise RuntimeError("upstream down")
+        return definites[0]
+
+    (part,) = _expand(_ambiguous([["a", "b"]]), run)["parts"]
+    assert _ids(part) == [_spec_id(definites[0])]
+    assert part["partial"] is True
+
+
+# ---------------------------------------------------------------- deadline
+
+
+def test_the_deadline_cancels_slow_readings_and_keeps_what_finished() -> None:
+    definites = _definites()
+    cancelled: list[str] = []
+
+    async def run(query: ParsedInput) -> ResolveResponse:
+        key = _key(query)
+        if key == "slow":
+            try:
+                await asyncio.sleep(30)
+            except asyncio.CancelledError:
+                cancelled.append(key)
+                raise
+        return definites[0] if key == "fast" else definites[1]
+
+    started = time.monotonic()
+    (part,) = _expand(_ambiguous([["slow", "fast"]]), run, seconds=0.3)["parts"]
+    assert time.monotonic() - started < 5
+    assert cancelled == ["slow"]
+    assert _ids(part) == [_spec_id(definites[0])]
+    assert part["partial"] is True
+    assert part["candidates_total"] == 2
+
+
+def test_a_deadline_with_nothing_finished_leaves_a_partial_refusal() -> None:
+    async def run(query: ParsedInput) -> ResolveResponse:
+        await asyncio.sleep(30)
+        raise AssertionError("unreachable")
+
+    (part,) = _expand(_ambiguous([["a", "b"]]), run, seconds=0.05)["parts"]
+    assert part["status"] == "no_data"
+    assert part["partial"] is True
+    assert part["refusal"]["alternatives"]
+
+
+def test_the_deadline_marks_partial_only_the_part_it_cut() -> None:
+    definites = _definites()
+    (fast,) = _ambiguous([["a", "b"]]).parts
+    (slow,) = _ambiguous([["slow", "c"]]).parts
+    response = _congo().model_copy(update={"parts": [fast, slow]})
+
+    async def run(query: ParsedInput) -> ResolveResponse:
+        if _key(query) == "slow":
+            await asyncio.sleep(30)
+        return definites[0]
+
+    first, second = _expand(response, run, seconds=0.3)["parts"]
+    assert first["status"] == "candidates"
+    assert "partial" not in first
+    assert second["partial"] is True
+
+
+# ---------------------------------------------------------------- two names
+
+
+def test_two_names_in_one_part_read_the_product_under_one_cap() -> None:
+    """Each first-name choice asks the second name again; its re-asks read the pairs."""
+    definites = _definites()
+    firsts = [f"a{i}" for i in range(4)]
+    answers: dict[str, ResolveResponse] = {}
+    for i, first in enumerate(firsts):
+        pairs = [f"{first}b{j}" for j in range(4)]
+        answers[first] = _ambiguous([pairs])
+        for j, pair in enumerate(pairs):
+            answers[pair] = definites[i * 4 + j]
+    top = _ambiguous([firsts, [f"b{j}" for j in range(4)]])
+    calls: list[str] = []
+    (part,) = _expand(top, _fake(answers, calls=calls))["parts"]
+    assert part["candidates_total"] == 16
+    assert _ids(part) == [_spec_id(definites[k]) for k in range(MAX_CANDIDATES_ALONE)]
+    assert "a3" not in calls
+    assert [c for c in calls if c.startswith("a2b")] == ["a2b0", "a2b1"]
+
+
+# ---------------------------------------------------------------- sentences
+
+
+def test_two_readings_with_one_sentence_read_apart() -> None:
+    first, second = (
+        r.model_copy(
+            update={"parts": [r.parts[0].model_copy(update={"rendered_sentence": "Aid."})]}
+        )
+        for r in _definites()[:2]
+    )
+    answers: dict[str, ResolveResponse] = {"a": first, "b": second}
+    (part,) = _expand(_ambiguous([["a", "b"]]), _fake(answers))["parts"]
+    sentences = [c["sentence"] for c in part["candidates"]]
+    assert len(sentences) == 2
+    assert len(set(sentences)) == 2
+
+
+def test_no_two_candidates_of_an_expanded_part_share_a_sentence() -> None:
+    definites = _definites()
+    keys = [f"r{i}" for i in range(len(definites))]
+    answers: dict[str, ResolveResponse] = dict(zip(keys, definites, strict=True))
+    for start in range(0, len(keys), MAX_CANDIDATES_ALONE):
+        group = keys[start : start + MAX_CANDIDATES_ALONE]
+        (part,) = _expand(_ambiguous([group]), _fake(answers))["parts"]
+        sentences = [c.get("sentence") for c in part.get("candidates") or []]
+        assert len(set(sentences)) == len(sentences)
+
+
+def test_an_answer_with_no_ambiguous_part_projects_as_before() -> None:
+    _, response = PANEL[0]
+
+    async def run(query: ParsedInput) -> ResolveResponse:
+        raise AssertionError("no reading to run")
+
+    assert _expand(response, run) == project(response, context=CONTEXT)
