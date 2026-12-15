@@ -1,0 +1,28 @@
+--- pin.py
++++ pin.py
+@@ -6 +6 @@
+-    target = int(os.environ[role])
++    target = tuple(sorted(map(int, os.environ[role].split(","))))
+@@ -14 +14 @@
+-    assert masks == {(target,)}
++    assert masks == {target}
+@@ -18 +18 @@
+-    os.sched_setaffinity(0, {int(os.environ[role])})
++    os.sched_setaffinity(0, set(map(int, os.environ[role].split(","))))
+--- run.sh
++++ run.sh
+@@ -42,0 +43,3 @@
++  actual=$(docker exec "$db" awk '/^Cpus_allowed_list:/{print $2}' /proc/1/status)
++  [[ "$actual" == "$DB" ]]
++  echo "database $actual" > "$out/$adapter.out"
+@@ -52 +55 @@
+-    cat /scratch/run.jsonl' run "${COUNT:-36}" > "$out/$adapter.out"
++    cat /scratch/run.jsonl' run "${COUNT:-36}" >> "$out/$adapter.out"
+--- front.py
++++ front.py
+@@ -237,0 +238 @@
++    print("control", after, flush=True)
+@@ -239,0 +241 @@
++    print("control", after, flush=True)
+@@ -241,0 +244 @@
++    print("control", after, flush=True)

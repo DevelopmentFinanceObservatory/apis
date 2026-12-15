@@ -1,5 +1,7 @@
 # Does a separate CPU help the answer reader?
 
+**15 December 2026 · [Offline comparison at equal CPU capacity](../capacity/README.md).** The existing engine measured 123.111 ms pooled lookup p95 on two CPUs. The separate reader measured 18.005 ms, or 29.814 ms including worker checks. One split run exceeded 30 ms including those checks. Write faults persisted. The live gate remains failed.
+
 This offline experiment changes CPU placement for the [shared-scope reader](../README.md). Every arm uses the same direct-serving code, including forwarding a clean miss to the engine. Each engine has one logical CPU. In a shared arm the reader uses the engine's CPU. In a split arm the reader uses a second logical CPU. Both processes share a 4 GiB memory limit. Each PostgreSQL instance has its own CPU assignment outside the app. CPU affinity restricts placement in the Docker Linux VM. It cannot reserve physical cores on the host.
 
 ## Results on 15 December 2026

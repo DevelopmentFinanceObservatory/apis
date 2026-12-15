@@ -1,5 +1,7 @@
 # Direct answer experiment
 
+**15 December 2026 · [Offline comparison at equal CPU capacity](capacity/README.md).** The existing engine measured 123.111 ms pooled lookup p95 on two CPUs. The separate reader measured 18.005 ms, or 29.814 ms including worker checks. One split run exceeded 30 ms including those checks. Write faults persisted. The live gate remains failed.
+
 **15 December 2026 · [Offline CPU crossover](affinity/README.md).** Giving the reader another logical CPU brought busy lookup p95 to 13.773 and 15.800 ms. Including worker checks gave 21.700 and 20.432 ms. Write faults persisted. The memo remains off and the live gate is unchanged.
 
 Offline diagnostic only. This asks how quickly a reader can serve an already eligible repeat while the engine is busy. The fixed bank cannot establish live freshness, real reuse rates or deployment readiness.
