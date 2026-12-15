@@ -4,11 +4,14 @@ directory bucket, and every v2 row in the live tables. No v1 row or artefact is 
 
 from __future__ import annotations
 
+import contextlib
 import functools
+import gc
 import hashlib
 import json
 import logging
 import os
+import weakref
 from collections.abc import Iterator
 from dataclasses import replace
 from datetime import UTC, datetime, timedelta
@@ -287,6 +290,47 @@ def test_the_serving_release_is_read_after_the_last_progress_write(
 
     assert final.status == "succeeded"
     assert events[-2:] == ["progress", "snapshot"]
+
+
+def test_the_frame_is_freed_before_the_build_returns_its_reservation(
+    store, jobs, objects, monkeypatch
+):
+    """Publication runs on what the build kept of its frame, so the ledger's bytes go back
+    with no frame left in memory."""
+
+    class _Chunks:
+        def __init__(self, chunks) -> None:
+            self._chunks = chunks
+
+        def __call__(self):
+            return self._chunks()
+
+    held: list[weakref.ref] = []
+    alive_at_release: list[bool] = []
+    materialise = build_module.materialise_definition
+    slot = build_module.bounded_materialise_slot
+
+    def _materialise(**options):
+        materialised = materialise(**options)
+        chunks = _Chunks(materialised.result.frame_chunks)
+        held.append(weakref.ref(chunks))
+        return replace(materialised, result=replace(materialised.result, frame_chunks=chunks))
+
+    @contextlib.contextmanager
+    def _slot(*args, **options):
+        with slot(*args, **options):
+            yield
+        gc.collect()
+        alive_at_release.append(held[0]() is not None)
+
+    monkeypatch.setattr(build_module, "materialise_definition", _materialise)
+    monkeypatch.setattr(build_module, "bounded_materialise_slot", _slot)
+    dataset = register_definition(build_deps(store))
+
+    final = _build(store, jobs, objects, _claimed(jobs, dataset))
+
+    assert final.status == "succeeded"
+    assert alive_at_release == [False]
 
 
 def test_a_build_of_the_same_rows_keeps_the_unexpired_version(store, jobs, objects):
