@@ -19,7 +19,10 @@ It reads its arguments and the bound code index, and does no I/O. The rules it f
   window. A included entry asking for it is dropped, since only the user may change the
   period asked for.
 - Every other axis takes its derived default: the first option of its preference that is
-  available and that no entry, and no default derived before it, conflicts with.
+  available and that no entry, and no default derived before it, conflicts with. With
+  `keep_held`, as for a stored dataset described as stored, it keeps the option the base
+  holds (`AxisTable.held`) instead, whatever its availability, so the selection compiles to
+  the base.
 - An option that would conflict with an entry on another axis is unavailable, with
   `conflicts_with` naming the entry, which is the switch compile refuses. One that
   conflicts only with a default stays available, since the default moves.
@@ -135,9 +138,10 @@ def _first_conflict(
 
 
 def compile(
-    base: BaseIdentity, entries: Sequence[Entry], facts: CompileFacts
+    base: BaseIdentity, entries: Sequence[Entry], facts: CompileFacts, *, keep_held: bool = False
 ) -> Compiled | Refusal:
-    """The selection `entries` make over `base`, under `facts`, or the refusal of it."""
+    """The selection `entries` make over `base`, under `facts`, or the refusal of it. With
+    `keep_held`, every axis no entry settles keeps the option `base` holds."""
     tables = {table.axis: table for table in facts.axes}
     order = [table.axis for table in facts.axes]
     conflicts = _conflicts(facts.conflicts)
@@ -183,6 +187,9 @@ def compile(
     for axis in order:
         if axis in fixed:
             active[axis] = fixed[axis]
+            continue
+        if keep_held:
+            active[axis] = _Settled(tables[axis].held, "default", None)
             continue
         settled = _derived_default(tables[axis], fixed=fixed, derived=active, conflicts=conflicts)
         if isinstance(settled, Refusal):

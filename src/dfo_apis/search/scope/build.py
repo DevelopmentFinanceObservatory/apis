@@ -50,6 +50,7 @@ def build_part_scope(
     rules: Mapping[ScopeAxis, AxisRule] | None = None,
     conflicts: tuple[Conflict, ...] | None = None,
     refuse: bool = True,
+    as_stored: bool = False,
 ) -> PartScope | Refusal:
     """The scope of a part whose identity is `base`, or the refusal of its entries.
 
@@ -83,7 +84,10 @@ def build_part_scope(
     headline per year) is applied to `base` first (`_with_recorded_composites`), so the
     scope's base is the identity the answer serves.
     A composite asking for the latest year compiles to the one year its tables both cover
-    (`provider.elect_latest_window`), while the base keeps the `latest` window. The scope's
+    (`provider.elect_latest_window`), while the base keeps the `latest` window. With
+    `as_stored`, `base` is a stored dataset described as stored: every axis no entry settles
+    keeps the option `base` holds (`compile`'s `keep_held`) and no year is elected, so the
+    scope compiles to `base`. The scope's
     id is the base identity's spec_id. The server does not keep any ledger, so the scope's is []."""
     rules = scope_rules.AXIS_RULES if rules is None else rules
     conflicts = scope_rules.CONFLICTS if conflicts is None else conflicts
@@ -107,13 +111,14 @@ def build_part_scope(
             base,
             compiling,
             _compile_facts(base, compiling, tables, records, facts, rules, conflicts),
+            keep_held=as_stored,
         ),
         Refusal,
     ):
         if refuse:
             return compiled
         popped.append((compiling.pop(compiled.entry), compiled.cause))
-    served = elect_latest_window(compiled.identity, facts)
+    served = compiled.identity if as_stored else elect_latest_window(compiled.identity, facts)
     if served is not compiled.identity:
         compiled = dataclasses.replace(compiled, identity=served, spec_id=identity_spec_id(served))
     left = [entry for entry, _ in popped]

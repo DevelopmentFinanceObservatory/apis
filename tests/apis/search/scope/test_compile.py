@@ -7,6 +7,7 @@ Every compiled selection is then switched to each option of each axis.
 
 from __future__ import annotations
 
+import dataclasses
 import itertools
 from collections.abc import Iterator
 from typing import get_args
@@ -213,6 +214,27 @@ def test_a_selection_the_base_holds_compiles_to_the_base_itself():
     assert isinstance(result, Compiled)
     assert result.identity is BASE
     assert result.spec_id == result.base_spec_id
+
+
+def test_a_base_kept_as_held_compiles_to_itself_where_its_defaults_would_move_it():
+    """Tables preferring other options than the ones the base holds move a selection with no
+    entry off the base, and `keep_held`, as a describe compiles, keeps every held option."""
+    held_last = CompileFacts(
+        axes=tuple(
+            dataclasses.replace(table, preference=tuple(reversed(table.preference)))
+            for table in tables()
+        ),
+        conflicts=CONFLICTS,
+    )
+
+    defaulted = compile(BASE, (), held_last)
+    kept = compile(BASE, (), held_last, keep_held=True)
+
+    assert isinstance(defaulted, Compiled)
+    assert defaulted.spec_id != defaulted.base_spec_id
+    assert isinstance(kept, Compiled)
+    assert kept.identity is BASE
+    assert _active(kept) == {table.axis: (table.held, "default") for table in tables()}
 
 
 def test_a_default_moves_when_an_explicit_entry_blocks_it():
