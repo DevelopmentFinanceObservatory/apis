@@ -6,7 +6,7 @@ from __future__ import annotations
 
 import logging
 import time
-from collections.abc import Callable, Mapping
+from collections.abc import Callable, Collection, Mapping
 from dataclasses import replace
 from datetime import UTC, datetime, timedelta
 from typing import cast, override
@@ -1361,16 +1361,20 @@ def _job(*, state: OperationState = "pending", submission_count: int = 0) -> Job
 
 
 class _FakeJobStore:
-    """Holds one job. `claim` takes a pending one of the task's submission, and `fail` ends a
-    running one of the claimed attempt."""
+    """Holds one job. `claim` takes a pending one of the task's submission and of the kinds it
+    is given, and `fail` ends a running one of the claimed attempt."""
 
     def __init__(self, job: Job) -> None:
         self.job = job
         self.failed: list[tuple[str, int, Mapping[str, object]]] = []
 
-    def claim(self, id: str, *, submission_count: int) -> Job | None:
+    def claim(
+        self, id: str, *, submission_count: int, kinds: Collection[str] | None = None
+    ) -> Job | None:
         job = self.job
         if id != job.id or job.state != "pending" or job.submission_count != submission_count:
+            return None
+        if kinds is not None and job.kind not in kinds:
             return None
         self.job = replace(job, state="running", attempt_count=job.attempt_count + 1)
         return self.job
@@ -1452,3 +1456,13 @@ class TestV2Jobs:
         job_store = _FakeJobStore(_job(state="running"))
 
         assert self._post(job_store).status_code == 409
+
+    @pytest.mark.parametrize("state", ["pending", "running"])
+    def test_a_job_of_a_kind_no_entry_point_runs_is_200_unsupported_and_left_as_it_was(self, state):
+        job = replace(_job(state=state), kind="xlsx")
+        job_store = _FakeJobStore(job)
+
+        resp = self._post(job_store)
+
+        assert (resp.status_code, resp.json()) == (200, {"status": "unsupported"})
+        assert (job_store.job, job_store.failed, _BUILD_CALLS) == (job, [], [])
