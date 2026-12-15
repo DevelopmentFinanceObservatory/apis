@@ -974,6 +974,67 @@ def _own_echo(row: Mapping[str, str], v1: Mapping[str, Any], v2: Mapping[str, An
     return v2.get("question") == asked
 
 
+BASE = "route_4_base"
+"""The key under which `judge` marks, on the v1 side of each pair it hands the checks, a case
+route 4 answers from a `base` body: it describes the stored definition, posting no words."""
+
+_CLOSEST = "closest_match"
+
+
+def _departures(part: Mapping[str, Any], *, v1: bool) -> list[tuple[Any, Any, Any]]:
+    """A part's departures as (code, served, detail): v1's `shown` and `text`, v2's `served`
+    and `detail`."""
+    served, detail = ("shown", "text") if v1 else ("served", "detail")
+    return [(d.get("code"), d.get(served), d.get(detail)) for d in part.get("departures") or []]
+
+
+def _plan_or_text(value: object) -> str | None:
+    """A sentence at a v1 path: the string itself, or a sentence plan's token texts joined."""
+    if isinstance(value, str):
+        return value
+    if isinstance(value, list):
+        return "".join(t.get("text") or "" for t in value if isinstance(t, Mapping))
+    return None
+
+
+def _describe_states_no_closest_match(
+    row: Mapping[str, str], v1: Mapping[str, Any], v2: Mapping[str, Any]
+) -> bool:
+    """On a route 4 `base` case alone (`BASE`), each v1 part states a `closest_match`
+    departure that its v2 part leaves out, every other departure being the same by code,
+    served value and detail; and every v1 sentence at the row's paths, the rendered sentence
+    or the sentence plan's texts joined, is v2's answer sentence with each such
+    departure's clause, a space and its text, added once. A part row (`Departure.*`)
+    reads the departures alone."""
+    pairs = _pairs(v1, v2)
+    if not v1.get(BASE) or not pairs:
+        return False
+    clauses: list[str] = []
+    for a, b in pairs:
+        left, right = _departures(a, v1=True), _departures(b, v1=False)
+        closest = [d for d in left if d[0] == _CLOSEST]
+        if not closest or [d for d in left if d[0] != _CLOSEST] != right:
+            return False
+        clauses += [f" {text}" for _, _, text in closest]
+    if _in_parts(row):
+        return True
+    sentence = v2.get("sentence") or ""
+    texts = [
+        text
+        for path in eq.envelope_paths(row)
+        for _, _, leaf in eq.walk(v1, path)
+        if (text := _plan_or_text(leaf)) is not None
+    ]
+    for text in texts:
+        for clause in clauses:
+            if clause not in text:
+                return False
+            text = text.replace(clause, "", 1)
+        if text != sentence:
+            return False
+    return bool(texts)
+
+
 CHECKS: dict[str, Callable[[Mapping[str, str], Mapping[str, Any], Mapping[str, Any]], bool]] = {
     "contained": _contained,
     "in_detail": _in_detail,
@@ -1002,6 +1063,7 @@ CHECKS: dict[str, Callable[[Mapping[str, str], Mapping[str, Any], Mapping[str, A
     "answer_status": _answer_status,
     "problem_code": _problem_code,
     "own_echo": _own_echo,
+    "describe_states_no_closest_match": _describe_states_no_closest_match,
 }
 """The checks a row entry can name: on the one-part pair a row differs on (the whole pair
 for an answer-level row), whether the difference is the one the entry approves."""
@@ -1075,6 +1137,7 @@ def judge(
     entries: Sequence[Entry],
     *,
     reasks: Sequence[Mapping[str, Any]] | None = None,
+    base: bool = False,
 ) -> Judged:
     """The verdict on one pair against the approved list's row entries. A row difference
     needs one entry that approves it. An entry approves only differences of its scope
@@ -1085,7 +1148,8 @@ def judge(
     reading against v1's own answers to its re-asks, `reasks` (`{input, v1}` per re-ask v1
     answered, `{input, error}` per one that failed): each failure `reading_failures` finds
     is unapproved, and the `readings` check approves the part's own differences only when
-    there is none."""
+    there is none. `base` marks a case route 4 answers from a `base` body, which the checks
+    read under `BASE`."""
     found = differences(v1, v2)
     v1_parts, v2_parts = v1.get("parts") or [], v2.get("parts") or []
     readings = _reading_failures_by_part(v1, v2, entries, reasks)
@@ -1102,12 +1166,12 @@ def judge(
         if index is None:
             v1_kinds = [part_kind(p) for p in v1_parts] or ["-"]
             v2_kinds = [part_kind(p) for p in v2_parts] or ["-"]
-            pair = ({**v1, READINGS: readings}, v2)
+            pair = ({**v1, READINGS: readings, BASE: base}, v2)
         else:
             a = v1_parts[index] if index < len(v1_parts) else None
             b = v2_parts[index] if index < len(v2_parts) else None
             v1_kinds, v2_kinds = [part_kind(a)], [part_kind(b)]
-            v1_side: dict[str, Any] = {"parts": [a] if a else []}
+            v1_side: dict[str, Any] = {"parts": [a] if a else [], BASE: base}
             if index in readings:
                 v1_side[READINGS] = readings[index]
             pair = (v1_side, {"parts": [b] if b else []})
@@ -2150,7 +2214,9 @@ def report(pairs: Mapping[str, Mapping[str, Any]], entries: Sequence[Entry]) -> 
             verdicts[verdict] += 1
             cases[case_id] = {"verdict": verdict, "code": v1_code, "differences": refused}
             continue
-        judged = judge(pair["v1"], pair["v2"], entries, reasks=pair.get("reasks"))
+        judged = judge(
+            pair["v1"], pair["v2"], entries, reasks=pair.get("reasks"), base=kind == "base"
+        )
         judged_v1.append(pair["v1"])
         by_entry.update(judged.entries)
         verdict = "unapproved" if refused else judged.verdict

@@ -24,7 +24,11 @@ from dfo_apis.search.runtime.errors import GraphDeadlineFailure, GraphInfraError
 from dfo_data_tools.datacommons.graph import transport
 from dfo_data_tools.indexes.binding.catalogue import note_un_blocked_places
 from dfo_data_tools.indexes.code_index.model.query import CodeIndex
-from dfo_data_tools.indexes.code_index.model.types import IndexStamp, StatVarRow
+from dfo_data_tools.indexes.code_index.model.types import (
+    DatasetDeclaration,
+    IndexStamp,
+    StatVarRow,
+)
 from dfo_data_tools.indexes.origin_catalogue.tables.origins import BASE, DFO, UN_SYSTEM
 from search.engine.response_cache_keys import is_storable
 from tests.apis.search.support._harness import make_request, member_walk_reader, offline_resolve
@@ -167,10 +171,12 @@ def _ge_row(dcid: str, provenance: str, roles: tuple[str, ...], **codes: str) ->
 
 
 def _grant_equivalent_index() -> CodeIndex:
-    """One grant-equivalent five-tuple published by three families: CRS by donor and
-    recipient, DAC1 by donor, its narrower row first in index order, and DAC2b."""
+    """One grant-equivalent five-tuple published by three declared tables, each its own
+    family: CRS by donor and recipient, DAC1 by donor, its narrower row first in index order,
+    and DAC2b."""
     crs = "provenance/OECDCreditorReportingSystem"
     pair = ("financingProvider", "financingRecipient")
+    tables = (crs, "provenance/OECDDAC1", "provenance/OECDDAC2B")
     return CodeIndex(
         stamp=IndexStamp(
             graph_endpoint="https://fixture.example.org",
@@ -179,6 +185,18 @@ def _grant_equivalent_index() -> CodeIndex:
             content_hash="sha256:fixture",
         ),
         declarations=[],
+        datasets=[
+            DatasetDeclaration(
+                id=table,
+                label=table,
+                description="A test table.",
+                opt_in=False,
+                absent_observation="zero",
+                account="provider",
+                rank=rank,
+            )
+            for rank, table in enumerate(tables)
+        ],
         codes=[],
         statvars=[
             *(_ge_row(dcid, crs, pair, crsPurpose=dcid) for dcid in _CRS_GE),

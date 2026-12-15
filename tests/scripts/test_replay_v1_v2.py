@@ -1221,6 +1221,58 @@ def test_a_v1_problem_is_approved_only_where_v2_refuses_its_one_part_with_that_c
         assert result["cases"]["a"]["differences"][-1]["kind"] == "problem"
 
 
+_CLOSEST_MATCH = "This shows economic activity, the closest measure the data holds."
+_DESCRIBED = frozenset(
+    {
+        "Departure.code",
+        "Departure.shown",
+        "Departure.text",
+        "Resolution.rendered_sentence",
+        "Resolution.sentence_plan",
+    }
+)
+
+
+def _closest_match_pair() -> tuple[dict, dict]:
+    """v1 resubmits the original words and states a closest_match departure, closing its
+    sentence with it; v2 describes the stored definition and states none."""
+    heading = {"kind": "text", "segment": "heading", "text": "India's economic activity."}
+    clause = [
+        {"kind": "text", "part_index": 0, "segment": "departure", "text": " "},
+        {"kind": "text", "part_index": 0, "segment": "departure", "text": _CLOSEST_MATCH},
+    ]
+    departure = {"code": "closest_match", "shown": "economic activity", "text": _CLOSEST_MATCH}
+    v1 = {
+        "kind": "resolution",
+        "rendered_sentence": f"India's economic activity. {_CLOSEST_MATCH}",
+        "sentence_plan": [heading, *clause],
+        "parts": [{"status": "definite", "departures": [departure]}],
+    }
+    v2 = {
+        "status": "definite",
+        "sentence": "India's economic activity.",
+        "parts": [{"index": 0, "status": "definite", "tokens": [heading]}],
+    }
+    return v1, v2
+
+
+@pytest.mark.parametrize(
+    ("base", "approved"),
+    [(True, True), (False, False)],
+    ids=["describe-states-none", "question-must-state-it"],
+)
+def test_only_a_describe_leaves_out_v1s_closest_match_departure(base, approved):
+    judged = judge(*_closest_match_pair(), load_approved(), base=base)
+    if approved:
+        assert (judged.verdict, judged.entries) == (
+            "approved",
+            ["describe_states_no_closest_match"],
+        )
+    else:
+        assert judged.verdict == "unapproved"
+        assert {d["name"] for d in judged.unapproved} == _DESCRIBED
+
+
 def test_a_parse_side_group_ref_the_resolved_spec_dropped_is_approved_by_its_entry():
     v1 = {
         "kind": "resolution",

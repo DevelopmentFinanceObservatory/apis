@@ -631,7 +631,7 @@ def _sources(
     answered = _answered_spec_id(part, reading)
     rows = [_minted_row(row, part, answered, request=request) for row in minted]
     own = reading.entry
-    if isinstance(part, DefinitePart) and isinstance(own, ResubmitIdentityEntry):
+    if isinstance(part, DefinitePart) and (own is None or isinstance(own, ResubmitIdentityEntry)):
         rows.extend(
             _same_series(
                 part,
@@ -787,7 +787,7 @@ def _minted_row(
 def _same_series(
     part: DefinitePart,
     reading: PartReading,
-    own: ResubmitIdentityEntry,
+    own: ResubmitIdentityEntry | None,
     named: set[str],
     *,
     mark_current: bool,
@@ -803,12 +803,15 @@ def _same_series(
     origin's publishers publish other statistical variables and are left out. Its request posts the
     part's entry (`PartReading.entry`) with that provenance pinned (`identity.facets`),
     including the origin the rows read, which a part that is its origin leaves off its entry.
-    Where `mark_current`, no minted row being current, the row on the answer's
+    A part with no words, a described dataset, has no entry (`own` None): its rows carry
+    the origin's identity, the stored definition, with the provenance pinned and post no
+    request. Where `mark_current`, no minted row being current, the row on the answer's
     provenance is current and posts nothing."""
     origin = cast("PartOrigin", reading.origin)
     spec = part.spec
     shown = spec.resolved.facets.get("provenance")
-    same = _unpinned(own.identity) == _unpinned(_origin_entry_identity(origin))
+    answered = origin.identity if own is None else own.identity
+    same = own is None or _unpinned(own.identity) == _unpinned(_origin_entry_identity(origin))
     carried = origin.publishers if same else []
     index = get_index()
     rows: list[PartSource] = []
@@ -818,7 +821,12 @@ def _same_series(
             continue
         named.add(ref)
         here = mark_current and shown is not None and shown.ref == ref
-        entry = own.model_copy(update={"identity": _pinned(own.identity, ref), "origin": origin})
+        identity = _pinned(answered, ref)
+        entry = (
+            None
+            if here or own is None
+            else own.model_copy(update={"identity": identity, "origin": origin})
+        )
         rows.append(
             PartSource(
                 key=ref,
@@ -827,8 +835,8 @@ def _same_series(
                 current=here,
                 status="offered",
                 measure_label=spec.resolved.measure_label,
-                request=None if here else request(entry),
-                identity=entry.identity,
+                request=None if entry is None else request(entry),
+                identity=identity,
             )
         )
     return rows
