@@ -65,7 +65,8 @@ def _mask_columns() -> str:
     return ",\n  ".join(columns)
 
 
-# The separator `value_fingerprint` joins its fields with, a byte no key, date or value holds.
+# The separator `value_fingerprint` joins its fields with, a byte that no key, date or value
+# contains.
 _FIELD_SEPARATOR: Final[str] = r"\x1f"
 
 
@@ -75,7 +76,7 @@ def series_sql(*, value_fingerprints: bool = False) -> str:
     indicator key, so the join runs within each split and the plan has no hash join.
 
     With `value_fingerprints`, each row adds `value_fingerprint`: the `FARM_FINGERPRINT` of the
-    series key and the `BIT_XOR` of the fingerprint of each observation's date and value. It
+    `TimeSeries` key and the `BIT_XOR` of the fingerprint of each observation's date and value. It
     moves when any observation's value changes, which the counts, dates and masks do not
     record, and the scan that computes them reads every observation already."""
     fingerprint = ""
@@ -264,7 +265,7 @@ def read_inputs(
     """Runs every statement in `snapshot`, which must be multi-use: the import key's three, then
     the live variables, the facets, the edge reads, the nodes, indicator and imports. The node
     read covers the ids of `declared`, the declared datasets (`RawInputs.declared`). With
-    `value_fingerprints`, the series read adds each series' `value_fingerprint`
+    `value_fingerprints`, the `TimeSeries` read adds each row's `value_fingerprint`
     (`series_sql`)."""
     import_key = read_import_key(_Tagged(snapshot, action="import_key"))
 

@@ -29,14 +29,14 @@
   `SERIES_PAGE_SIZE` entries, and a token of another version answers `400 request_invalid`.
 - Route 11, `GET /v2/datasets/{id}/versions/{cv}/data`, answers a stored file by `302` to a
   storage URL signed for 5 minutes (`no-store`), and `format=json` by a page of rows read from
-  the row groups of the stored Parquet that hold them (`page_rows`), in the `short` class, with
-  a `page_token` bound to the version. A recorded object the bucket no longer has answers
+  the row groups of the stored Parquet that contain them (`page_rows`), in the `short` class, with
+  a `page_token` bound to the version. A recorded object missing from the bucket answers
   `410 version_expired` with the rebuild request before any URL is signed, and a page past the
   instance's open page reads (`runtime.PageReads`) `503 capacity_exhausted`. A file is signed
   under the name `{cv}.{extension}`, `.zip` for the bundle. A format the version cannot make
   (`v2_versions.can_make`) answers `404 not_found` naming the formats it can. An xlsx or bundle the version can make but has
   not stored is read from its newest file job, and the route writes nothing: publication and
-  the `recover` task own every file job (`dispatch.recover_jobs`). A live job answers `503
+  the `recover` task are responsible for every file job (`dispatch.recover_jobs`). A live job answers `503
   service_unavailable` with cause `file_pending` and the `Retry-After` the job gives
   (`jobs.ready_in`). No job answers the same with the `Retry-After` of the `recover` period
   (`dispatch.RECOVER_PERIOD`), and a failed job `recover` starts again or replaces answers it
@@ -49,13 +49,13 @@
 
 Routes 6 and 9 look the dataset id up read-only (`known.known_definition`), and route 8
 promotes a dataset known only by its definition row (`builds.stored_dataset`). Routes 10 and 11
-read the version by its own row (`known.resolve_version`) and answer a withdrawn, replaced or
+read the version by its row (`known.resolve_version`) and answer a withdrawn, replaced or
 expired version with its `410`. A token of another query answers `400 request_invalid`.
 
 An old id the id map has moves. On routes 6, 8 and 9 it answers `308` to the same path on its
 identity version 2 dataset, with the query kept (`known.DatasetMoved`). On routes 10 and 11 a
-version with a row under the path's dataset is served there, moved dataset or not; a `cv_` the
-map has as `pinned_cv` answers `308` to the kept version under its own dataset; any other
+version with a row under the path's dataset is served there, moved dataset or not. A `cv_` the
+map has as `pinned_cv` answers `308` to the kept version under its dataset. Any other
 version of a moved dataset answers `404 not_found` with `next` naming the new dataset. An `ops_`
 id is an old id alone: mapped, it answers `308` on routes 6, 8 and 9 as above, a `cv_` under
 it answers as under any moved dataset, and an `ocv_` under it answers `308` to the new dataset
@@ -562,8 +562,8 @@ def _file_pending(version: Version, file_format: str, retry_after: int) -> Probl
 
 
 def _expired(version: Version, *, what: str) -> ProblemError:
-    """`410 version_expired` with the rebuild request, for a recorded object of `version` the
-    bucket no longer has. `what` names the object, as "rows"."""
+    """`410 version_expired` with the rebuild request, for a recorded object of `version` that is
+    missing from the bucket. `what` names the object, as "rows"."""
     return ProblemError(
         "version_expired",
         detail=f"Storage no longer holds the {what} of {version.version_id}. Rebuild the "
@@ -595,7 +595,7 @@ def _row_offset(page_token: str | None, version: Version) -> int:
 
 def page_rows(source: BinaryIO, *, offset: int, page_size: int) -> tuple[list[dict[str, Any]], int]:
     """The rows `offset` to `offset + page_size` of the Parquet file `source`, and the file's
-    row count. Only the row groups that hold those rows are read, so a page of a large file
+    row count. Only the row groups that contain those rows are read, so a page of a large file
     reads its footer and a few row groups."""
     parquet = pq.ParquetFile(source)
     metadata = parquet.metadata
@@ -623,8 +623,8 @@ def _json_rows(
     page_size: int,
     page_token: str | None,
 ) -> Response:
-    """A page of the version's rows, read from the row groups of its stored Parquet that hold
-    them. A Parquet object the bucket no longer has answers `410 version_expired` with the
+    """A page of the version's rows, read from the row groups of its stored Parquet that contain
+    them. A Parquet object missing from the bucket answers `410 version_expired` with the
     rebuild request, and a read past the instance's open page reads (`PageReads`) answers
     `503 capacity_exhausted`."""
     offset = _row_offset(page_token, version)

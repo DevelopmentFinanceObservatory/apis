@@ -192,7 +192,7 @@ class SourceObjectMissing(LookupError):
 
 
 class CopyDiffers(RuntimeError):
-    """An object under the name holds other bytes than the copy expects: the target's copy, or
+    """An object under the name has other bytes than the copy expects: the target's copy, or
     the source, has another size or SHA-256."""
 
     def __init__(self, *, bucket: str, object_name: str) -> None:
@@ -204,7 +204,7 @@ class CopyDiffers(RuntimeError):
 class NamedCopies(Protocol):
     def copy(self, object_name: str, *, size: int, sha256: str) -> bool:
         """Copy `object_name` from the source bucket to the target bucket under the same name,
-        create-only, unless the target holds it already. Return whether this call created the
+        create-only, unless the target has it already. Return whether this call created the
         copy. A copy found in the target counts only when its size and SHA-256 are `size` and
         `sha256`.
 

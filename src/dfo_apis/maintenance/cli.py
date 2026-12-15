@@ -101,7 +101,7 @@ runtime database settings and Presentation's database settings.
 
 `admin backfill-cited-frames --ai-bucket BUCKET [--dry-run]` runs by hand, after `admin
 migrate-pins`, with identity version 2 on (`dfo_apis.maintenance.cited_frames`). For each live
-pin whose canonical frame is no longer in the pinned bucket, it reads the frame `ai`'s frame
+pin whose canonical frame is missing from the pinned bucket, it reads the frame `ai`'s frame
 bucket `BUCKET` keeps under the same pair, checks that its rows mint the old `cv_`, writes their
 canonical Parquet and CSV to the pinned bucket under `{cv}/kept/`, and keeps them as `migrate-pins`
 would: the version row with a file job for its xlsx and its bundle, a `hold` row for each holder

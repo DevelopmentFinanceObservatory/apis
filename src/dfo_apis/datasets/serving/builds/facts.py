@@ -96,7 +96,7 @@ PREVIEW_ROWS = 50
 # `warn`.
 _SEVERITIES = {"info": "info", "warn": "warn", "degraded": "degraded"}
 
-# The `dcid:` prefix of a frame's `stat_var` cells. The graph names the bare dcid.
+# The `dcid:` prefix of a frame's `stat_var` cells. The graph stores the bare dcid.
 _STAT_VAR_PREFIX = "dcid:"
 
 # The graph fields of each node a build names, by node id (`read_entity_fields`).
@@ -328,14 +328,14 @@ def change_facts(*, first: float, change_value: float | None) -> dict[str, float
     return facts
 
 
-# Digits the division carries past the third decimal place, so the half-even rounding to three
-# places reads the quotient's own digits.
+# Digits the division works out past the third decimal place, so the half-even rounding to three
+# places reads the quotient's digits.
 _GUARD_DIGITS = 20
 
 
 def _change(first: Decimal, change_value: Decimal) -> float | None:
     """`change_value / first` rounded half-even to three places, or `None` when it is no
-    finite float. The context's precision holds every integer digit of the quotient, sized
+    finite float. The context's precision covers every integer digit of the quotient, sized
     from the operands' exponents, plus three places and the guard digits, so the quantise
     never exceeds it."""
     if not (first.is_finite() and change_value.is_finite()):

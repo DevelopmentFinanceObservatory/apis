@@ -378,8 +378,8 @@ def _principal_mismatch(settings: CallerSettings) -> CallerUnresolved:
 
 def resolve_caller(request: Request, settings: CallerSettings, *, ipv6_prefix: int = 64) -> Caller:
     """Name the caller of `request` for an limit. See the module docstring. A caller named by
-    its own address has its IPv6 address folded to the block of `ipv6_prefix` bits; a key an
-    upstream names is taken as named.
+    its address has an IPv6 address folded to its block of `ipv6_prefix` bits (`fold_address`).
+    A key an upstream names is taken as named.
 
     Raises:
         CallerHeaderInvalid: The caller principal matches, and `x-dfo-caller` is missing,

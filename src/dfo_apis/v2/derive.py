@@ -33,9 +33,9 @@ in this order:
    - a `growth` over a span of periods (a `growth`, or a `rank` over `{"last": n}` with n of 2
      or more, through any `filter`), or a period counted from the latest period over one:
      `derived_input_unusable`;
-   - a `share` by a column its input lacks: `share_of_key_unknown`;
    - an `aggregate` by, a `join` by or a `filter` on a column its input lacks, and a
-     `compare` whose sides have different key columns: `role_ambiguous`.
+     `compare` whose sides have different key columns: `role_ambiguous`;
+   - a `share` by a column its input lacks: `share_of_key_unknown`.
 
    A `share` by `by` states how it matches `of` (`match`): `keyed` when `of` has the `by`
    column, else `pooled`. A posted `match` that differs, or one on a share with no `by`,

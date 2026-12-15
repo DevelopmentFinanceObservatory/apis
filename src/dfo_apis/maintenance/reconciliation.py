@@ -2,7 +2,7 @@
 digest needs an `artifact_reference` row, and any row, even soft-deleted, satisfies that. A
 v2 version kept from a frame v1 pinned (`dfo_apis.maintenance.pin_migration`) names that
 frame's pinned object in its `files`, so while a version row with no withdrawal names the
-object, its digest needs no reference row either. The working tier has no such leg.
+object, its digest does not need a reference row either. The working tier has no such leg.
 
 Object names come from `artifact_location.object_name`, which is the digest or, after a working
 tier renewal, `<digest>#r<renewal>`. A renewal leaves the previous object in the bucket until the

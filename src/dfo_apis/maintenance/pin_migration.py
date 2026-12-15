@@ -23,17 +23,17 @@ give without a graph read: `rows_sha256`, `coverage`, `series` (each labelled by
 `series_total`, `citation`, `dimensions` and `warnings`. Its `manifest` is the v1 record's
 facts, its `built_at`, `read_at` and `release_read_at` the record's `prepared_at`, and its
 `release` `None`, since no graph release built it. The first build whose rows mint the same
-`cv_` completes the row with its own release, files, facts and sources
+`cv_` completes the row with its release, files, facts and sources
 (`publication.publish_version`). A v2 version of the same `cv_` built already keeps its
 files through `keeping.keep`, and the map row follows the keep.
 
-After the run the two ledgers hold the same rows. A Presentation component's v1 release of a
+After the run the two ledgers have the same rows. A Presentation component's v1 release of a
 pin ends the component's `hold` row on the kept version too, through the `pinned_cv` row
 (`dfo_apis.presentation.frames.pins.release_pin`). A datasets pin has no release, and its
-`pin` hold is permanent until takedown. Each ledger keeps the other's objects:
+`pin` `hold` is permanent until takedown. Each ledger keeps the other's objects:
 
 - The expiry passes (`v2_versions.mark_expired_kept`) skip a kept version while a live v1
-  `artifact_reference` row names the canonical frame of a pair the id map has as its own.
+  `artifact_reference` row is for the canonical frame of a pair the id map maps to the version.
 - The reconciliation sweep reports no pinned digest as unreferenced while a v2 version row
   with no withdrawal names its object (`reconciliation.sweep_tier`).
 - `admin takedown` of a kept version deletes the objects under its `{cv}/` prefix and writes

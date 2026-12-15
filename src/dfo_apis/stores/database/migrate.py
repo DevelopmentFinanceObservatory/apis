@@ -145,13 +145,13 @@ def _database_ahead(history: list[_Applied], *, on_disk: set[str], missing: set[
 
 
 class RollbackPreconditionError(DatasetStoreError):
-    """The database holds rows an image without an approved migration cannot run beside."""
+    """The database contains rows an image without an approved migration cannot run beside."""
 
 
 @dataclass(frozen=True)
 class RollbackApproval:
     """The reviewed SHA-256 of a migration an earlier image may run beside, and a read that
-    must return no rows before it does. The precondition is no part of the digest."""
+    must return zero rows before it does. The precondition is no part of the digest."""
 
     digest: str
     precondition: str | None = None
@@ -168,7 +168,7 @@ _ROLLBACK_SAFE = {
     (_BOOKKEEPING_TABLE, "1001_reference_gate_registry.sql"): RollbackApproval(
         "83d1abbf28335b2f286bd0c2593adf9eac60c8fd66f0e32b3c1ef938cc6fae79"
     ),
-    # New v2 tables and grants on them alone; their foreign key's `spec_registry` rows stay.
+    # New v2 tables and grants on them alone. Their foreign key's `spec_registry` rows stay.
     (_BOOKKEEPING_TABLE, "1002_v2_versions.sql"): RollbackApproval(
         "3a03abadc6a11440eefb48ab96e9c8722c6d1d2a3e754b451632fd4e328e7609"
     ),
@@ -185,7 +185,7 @@ _ROLLBACK_SAFE = {
     (_BOOKKEEPING_TABLE, "1004_memo_definition.sql"): RollbackApproval(
         "408c80c7d0ff46f6a0787cb996a26a9302ed93e82ece2bc9506640dae62ebf25"
     ),
-    # Widened `kind` check; the prior image writes `build` rows and fails a file job it claims.
+    # Widened `kind` check. The prior image writes `build` rows and fails a file job it claims.
     (_BOOKKEEPING_TABLE, "1005_v2_file_jobs.sql"): RollbackApproval(
         "67937918f7572dfd56bf6f05e08b49e8c72a1c690db3ce0e8b9321d4de2e0e30"
     ),
@@ -200,7 +200,7 @@ _ROLLBACK_SAFE = {
         "866fb4afb6e0dfd81b7d0cd1f4b8205f789bbe7c305cfbd32feafffbc1fc9481",
         precondition="SELECT id FROM datasets.v2_version WHERE release IS NULL",
     ),
-    # Widened `kind` check and a cursor column only a `pass` row holds. The prior image fails a
+    # Widened `kind` check and a cursor column only a `pass` row has. The prior image fails a
     # pass job it claims, so it runs only once no pass job is queued or running.
     (_BOOKKEEPING_TABLE, "1008_v2_pass_jobs.sql"): RollbackApproval(
         "023d851b52fbe06794f4538a94cfe8945e19ab627db5b1ce93033279c04d4d95",
@@ -243,7 +243,7 @@ def verify_rollback(
     """Check a rollback image without applying SQL or backfilling legacy checksums.
 
     Each migration recorded in the database and absent from the image needs an approval at its
-    recorded digest, and its precondition, when it has one, must return no rows. A refused
+    recorded digest, and its precondition, when it has one, must return zero rows. A refused
     precondition raises `RollbackPreconditionError` naming the migration and the row count."""
     _validate_bookkeeping_identifiers(
         bookkeeping_schema=bookkeeping_schema, bookkeeping_table=bookkeeping_table

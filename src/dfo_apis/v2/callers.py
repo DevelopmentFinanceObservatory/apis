@@ -10,15 +10,15 @@ Until `/v2` verifies tokens, the tier comes from what v1 already recognises:
   (`dfo_data_tools.platform.wire.caller.resolve_caller`).
 - `anonymous`: everything else, a vouched Studio conversation (`conversation:`) included. The
   contract counts a relayed visitor in the tier of the token the relay sends, and a
-  conversation key carries no signed-in user's token, so it counts as a guest.
+  conversation key has no signed-in user's token, so it counts as a guest.
 
 The caller key is what per-caller counts (queued jobs, open waits, daily counts) count under:
-a first-party principal's label, else the resolved caller key, with an anonymous caller's own
-IPv6 address keyed by its /56 (`IPV6_PREFIX`, the contract's `x-limits`), else `unresolved` for
-a caller the service cannot name by address, as v1's analysis share does. A key an upstream
-names in `x-dfo-caller` is the upstream's digest, taken as named.
+a first-party principal's label, else the resolved caller key, with an anonymous caller's IPv6
+address keyed by its /56 (`IPV6_PREFIX`, the contract's `x-limits`), else `unresolved` for a
+caller the service cannot name by address, as v1's analysis share does. A key an upstream names
+in `x-dfo-caller` is the upstream's digest, taken as named.
 
-A request whose `x-dfo-caller-principal` matches no configured `DFO_CALLER_PRINCIPAL` carries
+A request whose `x-dfo-caller-principal` matches no configured `DFO_CALLER_PRINCIPAL` has
 a credential that fails its check, so it answers `401 unauthenticated`. A vouched request
 whose `x-dfo-caller` is missing, repeated or malformed answers `400 request_invalid`, as v1
 answers it.
