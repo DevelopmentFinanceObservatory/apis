@@ -7,7 +7,7 @@ checks, which the contract names for routes 4 and 8 and `/v2/mcp` only: a body o
 answers `413 payload_too_large`, and a compressed body or JSON nested deeper than 32 levels
 `400 request_invalid`. Past the body checks it admits the request as `write`
 (`admission.Admission.admit`): a token of the caller's per-minute rate and one of its daily
-count, or `429` with `Retry-After`. Two forms store:
+count, or `429` with `Retry-After`. Three forms store:
 
 - `{"definition": {...}}` canonicalises the definition (`v2.prepare_definition`) and stores it
   under the id its bytes hash to. A definition that omits `party_totals` and has an open party
@@ -19,8 +19,15 @@ count, or `429` with `Retry-After`. Two forms store:
   `/id`. An old id the id map has, by the rule route 6 resolves it with
   (`known.registered_dataset`), is replaced by its identity version 2 id first, so a restore
   under an old id stores, and answers, the dataset the old id moved to.
+- `{"import": {...}}` imports an identity version 1 definition, one the contract's
+  `DefinitionV1` schema admits (else `400 request_invalid` at the member it refuses), through
+  the importer over the cutover taxonomy snapshot (`import_v1.import_publishable`, the import
+  the cutover rehearsal runs), so the definition gets the id it got, or would have got, at
+  cutover. The imported definition is stored as a restore under that id. A definition the
+  importer holds answers `422` with its reason as the code: `no_family`, `pinned_variable` or
+  `placement_error`.
 
-Both store through `builds.store_definition`, the store and registry problems route 8's
+Each form stores through `builds.store_definition`, the store and registry problems route 8's
 promotion shares, over `registry.store_v2_definition`, the path the id-map loader also takes. A
 dataset this call registered answers `201` with `Location`, one the registry already had
 `200`, each with route 6's body for the stored dataset (`datasets.served_definition`,
@@ -35,18 +42,23 @@ The edit form (`base`, `set`, `clear`) and the `derive` form are not served yet:
 from __future__ import annotations
 
 import asyncio
+import functools
+import json
 import re
 from collections.abc import Mapping
 from typing import Any
 
-from dfo_spec_kit.identity import IdentityError, mint_spec_id
+import jsonschema
+from dfo_spec_kit.identity import IdentityError, mint_spec_id, spec_id_from_value
 from fastapi import APIRouter, Depends, Request, Response
 
+from dfo_apis.datasets.identities.import_v1 import Held, Reference, import_publishable
 from dfo_apis.stores.specs.registry import V2Stored
 from dfo_apis.stores.specs.runtime import enabled_rules
 from dfo_apis.stores.specs.v2 import canonicalize, prepare_definition
 from dfo_apis.v2.builds import store_definition
 from dfo_apis.v2.checks import json_body
+from dfo_apis.v2.contract import document
 from dfo_apis.v2.datasets import dataset_body, served_definition
 from dfo_apis.v2.jobs import json_response
 from dfo_apis.v2.known import DatasetMoved, registered_dataset
@@ -57,6 +69,7 @@ from dfo_apis.v2.runtime import DatasetsRuntime, RuntimeCell
 _SPEC_ID = r"^spec_[0-9a-f]{32}$"
 _NEW = frozenset({"definition"})
 _RESTORE = frozenset({"id", "definition"})
+_IMPORT = frozenset({"import"})
 _UNSERVED = {"base": "edit", "derive": "derive"}
 
 
@@ -81,9 +94,12 @@ def definitions_router(cell: RuntimeCell) -> APIRouter:
 
 def _post(runtime: DatasetsRuntime, body: object) -> Response:
     """Store the definition `body` posts and answer route 6's body for it."""
-    definition, supplied_id = _stored_form(body)
-    if supplied_id is not None:
-        supplied_id = _current_id(runtime, supplied_id)
+    if isinstance(body, dict) and frozenset(body) == _IMPORT:
+        definition, supplied_id = _imported(body["import"])
+    else:
+        definition, supplied_id = _stored_form(body)
+        if supplied_id is not None:
+            supplied_id = _current_id(runtime, supplied_id)
     dataset_id, canonical = _canonical(definition, supplied_id=supplied_id)
     stored = store_definition(runtime.store, dataset_id=dataset_id, canonical=canonical)
     with runtime.store.transaction() as tx:
@@ -116,7 +132,7 @@ def _stored_form(body: object) -> tuple[Mapping[str, Any], str | None]:
         pointer = f"/{extra[0]}" if extra else "/definition"
         raise ProblemError(
             "request_invalid",
-            detail="The body is {definition}, {id, definition}, an edit or a derive.",
+            detail="The body is {definition}, {id, definition}, an edit, a derive or an import.",
             pointer=pointer,
         )
     definition = body["definition"]
@@ -136,6 +152,42 @@ def _stored_form(body: object) -> tuple[Mapping[str, Any], str | None]:
     if not isinstance(supplied_id, str) or not re.fullmatch(_SPEC_ID, supplied_id):
         raise ProblemError("request_invalid", detail="The id is a spec_ id.", pointer="/id")
     return definition, supplied_id
+
+
+def _imported(definition: object) -> tuple[Mapping[str, Any], str]:
+    """The identity version 2 definition the version 1 `definition` imports to under the
+    cutover taxonomy, and its id.
+
+    Raises:
+        ProblemError: `400 request_invalid` for a definition the `DefinitionV1` schema or the
+            version 1 identity core refuses, with the pointer of the member it refuses, and
+            `422` with the importer's reason as the code for a definition the importer holds.
+    """
+    error = jsonschema.exceptions.best_match(_v1_validator().iter_errors(definition))
+    if error is not None:
+        pointer = "".join(f"/{step}" for step in error.absolute_path)
+        raise ProblemError("request_invalid", detail=error.message, pointer=f"/import{pointer}")
+    assert isinstance(definition, dict)
+    try:
+        old_id = spec_id_from_value(definition)
+    except IdentityError as exc:
+        raise ProblemError("request_invalid", detail=str(exc), pointer="/import") from None
+    rules = enabled_rules()
+    reference = Reference(key=old_id, spec_id=old_id, definition=definition)
+    try:
+        canonical = import_publishable(reference, rules.baseline, dict(rules.aliases))
+    except Held as held:
+        raise ProblemError(str(held), detail=f"The importer holds {old_id}: {held}.") from None
+    except IdentityError as exc:
+        raise ProblemError("placement_error", detail=str(exc)) from None
+    return json.loads(canonical), mint_spec_id(canonical)
+
+
+@functools.cache
+def _v1_validator() -> jsonschema.protocols.Validator:
+    """The contract's `DefinitionV1` schema, the identity version 1 definition."""
+    root = {"$ref": "#/components/schemas/DefinitionV1", "components": document()["components"]}
+    return jsonschema.Draft202012Validator(root)
 
 
 def _current_id(runtime: DatasetsRuntime, dataset_id: str) -> str:
