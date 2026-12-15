@@ -318,9 +318,9 @@ def _publish(
                 pass_job = insert_pass_job(
                     tx, dataset=built.dataset_id, version_id=built.version_id
                 )
-        dataset = v2_versions.get_dataset(tx, built.dataset_id)
+        head = v2_versions.get_head(tx, built.dataset_id)
         # The dataset row was inserted above when there was none.
-        assert dataset is not None
+        assert head is not None
         succeeded = complete_job(
             tx, job_id=job.id, attempt=job.attempt_count, version_id=built.version_id
         )
@@ -330,8 +330,8 @@ def _publish(
             version_id=built.version_id,
             inserted=written.inserted,
             refreshed=written.refreshed,
-            latest=dataset.latest_version == built.version_id,
-            stale=_head_stale(tx, dataset, serving=serving, now=now),
+            latest=head.dataset.latest_version == built.version_id,
+            stale=_head_stale(tx, head, serving=serving, now=now),
             job=succeeded,
             file_jobs=tuple(file_jobs),
             pass_job=pass_job,
@@ -525,15 +525,15 @@ def _log_orphaned_pinned(
 
 def _head_stale(
     tx: Transaction,
-    dataset: v2_versions.Dataset,
+    head: v2_versions.Head,
     *,
     serving: ServingRelease | None,
     now: datetime,
 ) -> bool:
-    """Whether the dataset's head is stale (`staleness.dataset_stale_reason`), judged on the
-    source revisions its observation read (`v2_versions.head_sources`), or for a derived head on
-    its recorded inputs."""
-    reason = dataset_stale_reason(tx, dataset, serving=serving, now=now)
+    """Whether `head` is stale (`staleness.dataset_stale_reason`), judged on the source
+    revisions its observation read (`Head.sources`), or for a derived head on its recorded
+    inputs."""
+    reason = dataset_stale_reason(tx, head, serving=serving, now=now)
     return reason is not None
 
 

@@ -15,7 +15,11 @@ from dfo_apis.datasets.serving.builds import expiry, keeping
 from dfo_apis.datasets.serving.builds.keeping import Holder, VersionExpired
 from dfo_apis.maintenance import upkeep
 from dfo_apis.stores.database import v2_versions as v2
-from dfo_apis.stores.database.definition_rows import DefinitionRow, write_definition_rows
+from dfo_apis.stores.database.definition_rows import (
+    DefinitionRow,
+    confirm_definitions,
+    write_definition_rows,
+)
 from dfo_apis.stores.database.pool import ConnectionPool
 from dfo_apis.stores.database.store import LiveDatasetStore
 from dfo_apis.stores.specs import runtime as identity_runtime
@@ -367,6 +371,19 @@ def test_an_input_of_a_live_derived_definition_stays_until_the_derived_one_goes(
     with store.transaction() as tx:
         store_v2_definition(tx, dataset_id=derived, canonical=canonical, schema_version=1)
 
+    # Storing the derived definition is a use of its inputs.
+    renewed = _sql(
+        "SELECT count(*) FROM datasets.v2_dataset WHERE dataset_id IN (%s, %s) "
+        "AND last_used_at > now() - interval '1 minute'",
+        named,
+        fixed,
+    )
+    _sql(
+        "UPDATE datasets.v2_dataset SET last_used_at = now() - interval '14 months' "
+        "WHERE dataset_id IN (%s, %s)",
+        named,
+        fixed,
+    )
     live = expiry.delete_unused_definitions(store)
     left_live = _left()
     _sql(
@@ -377,6 +394,7 @@ def test_an_input_of_a_live_derived_definition_stays_until_the_derived_one_goes(
     # The derived definition goes first, and its inputs are listed again after it.
     unused = expiry.delete_unused_definitions(store)
 
+    assert renewed == [(2,)]
     assert live.definitions == 0
     assert left_live == {named: 1, fixed: 1, derived: 0}
     assert unused == expiry.DefinitionsDeleted(definitions=3, versions=2, definition_rows=0)
@@ -410,6 +428,33 @@ def test_a_version_request_moves_last_used_at_once_a_day(store):
     assert used is not None and again is not None
     assert again.last_used_at == used.last_used_at
     assert datetime.now(UTC) - used.last_used_at < timedelta(minutes=1)
+
+
+def test_an_answer_naming_an_aged_definition_keeps_it_another_year(store):
+    """An answer naming a registered dataset it did not mint is a use: the confirm moves the
+    dataset's `last_used_at` to now, so the daily delete leaves it and route 8 still knows it.
+    A second answer within the day writes nothing."""
+    named = _define(store, 1, last_used="14 months")
+    unnamed = _define(store, 2, last_used="14 months")
+    with store.transaction() as tx:
+        assert confirm_definitions(tx, [named]) == {named}
+        used = v2.get_dataset(tx, named)
+    with store.transaction() as tx:
+        confirm_definitions(tx, [named])
+        again = v2.get_dataset(tx, named)
+
+    deleted = expiry.delete_unused_definitions(store)
+
+    assert used is not None and again is not None
+    assert datetime.now(UTC) - used.last_used_at < timedelta(minutes=1)
+    assert again.last_used_at == used.last_used_at
+    assert deleted.definitions == 1
+    assert set(_left()) == {named}
+    with store.transaction() as tx:
+        assert resolve_dataset(tx, named) == Registered(id=named, identity_version="2")
+    with pytest.raises(ProblemError) as raised, store.transaction() as tx:
+        resolve_dataset(tx, unnamed)
+    assert raised.value.code == "dataset_unknown"
 
 
 def test_a_release_keeps_a_definition_another_year(store, working, copies):

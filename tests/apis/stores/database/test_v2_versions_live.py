@@ -10,6 +10,11 @@ from datetime import UTC, datetime, timedelta
 import pg8000.exceptions
 import pytest
 
+from dfo_apis.datasets.serving.builds.staleness import (
+    ServingRelease,
+    StaleReason,
+    dataset_stale_reason,
+)
 from dfo_apis.stores.database import v2_versions as v2
 from dfo_apis.stores.database.pool import ConnectionPool
 from dfo_apis.stores.database.store import LiveDatasetStore, Transaction
@@ -159,9 +164,9 @@ def test_the_head_follows_the_latest_observation(store):
             )
             for step, (n, observation, _) in enumerate(steps)
         ]
-        head = v2.get_dataset(tx, _DATASET)
-        assert head is not None
-        head_sources = v2.head_sources(tx, head)
+        recorded = v2.get_head(tx, _DATASET)
+        assert recorded is not None
+        head = recorded.dataset
         unknown = v2.observe_head(
             tx, dataset_id=_OTHER, version_id=_cv(1), observation=_observed(10), sources=()
         )
@@ -174,7 +179,7 @@ def test_the_head_follows_the_latest_observation(store):
     )
     # The sources of the last observation that moved the head, which a later older one leaves.
     assert head.head_sources_read_at == head.head_read_at
-    assert head_sources == list(_sources(8))
+    assert recorded.sources == _sources(8)
     assert unknown is False
 
 
@@ -204,11 +209,11 @@ def test_a_head_a_writer_moved_without_sources_has_none_recorded(store):
             "WHERE dataset_id = %s",
             (_cv(2), _T0 + timedelta(hours=2), _DATASET),
         )
-        head = v2.get_dataset(tx, _DATASET)
-        assert head is not None
-        recorded = v2.head_sources(tx, head)
+        head = v2.get_head(tx, _DATASET)
 
-    assert recorded is None
+    assert head is not None
+    assert head.dataset.latest_version == _cv(2)
+    assert head.sources is None
 
 
 def test_a_version_of_another_dataset_never_becomes_the_head(store):
@@ -431,3 +436,69 @@ def test_can_make_sql_answers_as_can_make(store, recorded: tuple[v2.FileFormat, 
     assert [kind for kind in formats if v2.can_make(files, kind)] == (
         ["parquet"] if recorded == ("parquet",) else list(formats)
     )
+
+
+@pytest.fixture
+def other_store() -> Iterator[LiveDatasetStore]:
+    """A second store on its own connection, for a transaction that runs while one on `store`
+    is open in the same thread."""
+    pool = _pool()
+    try:
+        yield LiveDatasetStore(connections=pool)
+    finally:
+        pool.close_all()
+
+
+def test_a_head_is_judged_on_the_sources_read_with_it(store, other_store):
+    """A request reads head A, built when a DFO source was at r1. A publication of B under r2
+    commits before the request judges A. The request judges A on r1, read in the same statement
+    as A, so A is stale under a release that serves r2."""
+    dfo = (v2.VersionSource(source="dfo/crs", revision="r1", known_by="release"),)
+    moved = (v2.VersionSource(source="dfo/crs", revision="r2", known_by="release"),)
+    later_release = _T0 + timedelta(days=1)
+    with store.transaction() as tx:
+        _dataset(tx)
+        for n in (1, 2):
+            v2.insert_version(tx, _version(n, read_at=_T0))
+        assert v2.observe_head(
+            tx, dataset_id=_DATASET, version_id=_cv(1), observation=_observed(1), sources=dfo
+        )
+    serving = ServingRelease(read_at=later_release + timedelta(hours=1), revision=lambda _: "r2")
+    with store.transaction() as tx:
+        head = v2.get_head(tx, _DATASET)
+        with other_store.transaction() as publisher:
+            assert v2.observe_head(
+                publisher,
+                dataset_id=_DATASET,
+                version_id=_cv(2),
+                observation=_observed(2, release_read_at=later_release),
+                sources=moved,
+            )
+        assert head is not None
+        reason = dataset_stale_reason(tx, head, serving=serving, now=_T0 + timedelta(hours=3))
+
+    assert head.dataset.latest_version == _cv(1)
+    assert head.sources == dfo
+    assert reason == StaleReason.RELEASE
+
+
+def test_a_locked_version_takes_new_holds_and_fences_input_readers(store, other_store):
+    """`lock_version` leaves a `hold` insert, whose foreign key takes `KEY SHARE` on the
+    version row, free to proceed, and still holds off a derived publication's `FOR SHARE` read
+    of the version as an input."""
+    with store.transaction() as tx:
+        _dataset(tx)
+        v2.insert_version(tx, _version(1, read_at=_T0))
+    with store.transaction() as tx:
+        assert v2.lock_version(tx, _cv(1)).row is not None
+        with other_store.transaction() as other:
+            other.execute("SET LOCAL lock_timeout = '2s'")
+            assert v2.insert_hold(other, version_id=_cv(1), holder_kind="share", holder_id="sh_1")
+        with (
+            pytest.raises(pg8000.exceptions.DatabaseError) as fenced,
+            other_store.transaction() as reader,
+        ):
+            reader.execute("SET LOCAL lock_timeout = '200ms'")
+            v2.lock_input_versions(reader, [_cv(1)])
+
+    assert fenced.value.args[0]["C"] == "55P03"

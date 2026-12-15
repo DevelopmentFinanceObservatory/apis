@@ -4,8 +4,11 @@
 is replaced whole and every other one stays, and replaces `shape`, `window`, `unit`,
 `open_roles` and `party_totals` whole. `null` inside `facets` is a binding and is kept.
 `clear` lists paths, `roles.<role>`, `open_roles.<role>` or `facets.<axis>`, and returns each
-role or axis it names to unstated. One already unstated stays so. `unit` and `facets.unit`
-state the one unit facet (`definition.engine_definition` reads both into it), so setting
+role or axis it names to unstated. One already unstated stays so. A role is named in the
+grammar of a definition's role names (`stores.specs.v2._role_dcid`), so it may hold a slash,
+a hyphen, a dot or any letter, and is matched in its NFC form, the form a canonical definition
+stores. A facet axis is ASCII letters, digits and underscores. `unit` and `facets.unit` state
+the one unit facet (`definition.engine_definition` reads both into it), so setting
 either replaces the other and clearing `facets.unit` clears both. A path both set and cleared
 is refused.
 
@@ -29,13 +32,15 @@ from typing import Any
 from dfo_spec_kit.identity import IdentityError
 
 from dfo_apis.stores.specs.v2 import IdentityRules, canonicalize
+from dfo_apis.stores.specs.v2 import _role_dcid as role_dcid
 from dfo_apis.v2.problems import ProblemError
 
 SET_MEMBERS = frozenset(
     {"shape", "roles", "open_roles", "window", "unit", "facets", "party_totals"}
 )
 _MERGED = ("roles", "facets")
-_CLEAR_PATH = r"^(roles|open_roles|facets)\.[A-Za-z0-9_]+$"
+_CLEAR_MEMBERS = ("roles", "open_roles", "facets")
+_FACET_AXIS = r"^[A-Za-z0-9_]+$"
 
 
 def apply_edit(base: Mapping[str, Any], edit: Mapping[str, Any]) -> dict[str, Any]:
@@ -51,7 +56,7 @@ def apply_edit(base: Mapping[str, Any], edit: Mapping[str, Any]) -> dict[str, An
         raise _invalid("An edit has set, clear or both.", pointer="")
     _check_set(changes)
     if "clear" in edit:
-        _check_clear(paths, changes)
+        paths = _checked_clear(paths, changes)
     edited = dict(base)
     for member, value in changes.items():
         if member in _MERGED:
@@ -62,8 +67,7 @@ def apply_edit(base: Mapping[str, Any], edit: Mapping[str, Any]) -> dict[str, An
         _drop(edited, "facets", "unit")
     if "unit" in changes.get("facets", {}) and "unit" not in changes:
         edited.pop("unit", None)
-    for path in paths:
-        member, name = path.split(".", 1)
+    for member, name in paths:
         if member == "open_roles":
             opened = [role for role in edited.get("open_roles", []) if role != name]
             edited["open_roles"] = opened
@@ -71,7 +75,7 @@ def apply_edit(base: Mapping[str, Any], edit: Mapping[str, Any]) -> dict[str, An
                 del edited["open_roles"]
             continue
         _drop(edited, member, name)
-        if path == "facets.unit":
+        if (member, name) == ("facets", "unit"):
             edited.pop("unit", None)
     return edited
 
@@ -112,24 +116,50 @@ def _check_set(changes: object) -> None:
             raise _invalid(f"The set's {member} is a JSON object.", pointer=f"/set/{member}")
 
 
-def _check_clear(paths: object, changes: Mapping[str, Any]) -> None:
+def _checked_clear(paths: object, changes: Mapping[str, Any]) -> list[tuple[str, str]]:
+    """The member and name of each clear path, a role name in its NFC form.
+
+    Raises:
+        ProblemError: `400 request_invalid` at the path for one of the wrong form or one the
+            edit also sets.
+    """
     if not isinstance(paths, list) or not paths:
         raise _invalid("The clear is a list of at least one path.", pointer="/clear")
+    cleared = []
     for index, path in enumerate(paths):
         pointer = f"/clear/{index}"
-        if not isinstance(path, str) or not re.fullmatch(_CLEAR_PATH, path):
+        named = _clear_path(path)
+        if named is None:
             raise _invalid(
                 "A clear path is roles.<role>, open_roles.<role> or facets.<axis>.",
                 pointer=pointer,
             )
-        member, name = path.split(".", 1)
+        member, name = named
         set_too = (
             "open_roles" in changes
             if member == "open_roles"
-            else name in changes.get(member, {}) or (path == "facets.unit" and "unit" in changes)
+            else name in changes.get(member, {})
+            or ((member, name) == ("facets", "unit") and "unit" in changes)
         )
         if set_too:
             raise _invalid(f"The edit both sets and clears {path}.", pointer=pointer)
+        cleared.append(named)
+    return cleared
+
+
+def _clear_path(path: object) -> tuple[str, str] | None:
+    """The member and name `path` clears, or `None` for a path of the wrong form."""
+    if not isinstance(path, str) or "." not in path:
+        return None
+    member, name = path.split(".", 1)
+    if member not in _CLEAR_MEMBERS:
+        return None
+    if member == "facets":
+        return (member, name) if re.fullmatch(_FACET_AXIS, name) else None
+    try:
+        return member, role_dcid(name)
+    except IdentityError:
+        return None
 
 
 def _drop(definition: dict[str, Any], member: str, key: str) -> None:
