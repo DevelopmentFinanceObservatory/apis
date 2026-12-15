@@ -524,7 +524,9 @@ def test_a_read_during_a_check_states_the_last_check_and_runs_none_of_its_own(do
     assert due.headers["x-dfo-checked-at"] == (_START + timedelta(minutes=15)).isoformat()
 
 
-def test_a_read_time_check_leaves_a_check_the_slot_pass_wrote_while_it_ran(door: Door):
+def test_a_read_time_check_leaves_a_check_the_slot_pass_wrote_while_it_ran(
+    door: Door, caplog: pytest.LogCaptureFixture
+):
     share = door.share(door.card(), latest=True)
     deps = getattr(door.client.app.state, SHARES_DEPS_SLOT.name)
     card = deps.share_store.read_share(share_id=share["id"]).slots[0].card
@@ -550,8 +552,15 @@ def test_a_read_time_check_leaves_a_check_the_slot_pass_wrote_while_it_ran(door:
 
     door.newest.answer = MOVED
     door.newest.during = pass_switches
-    read = door.data(share["id"])
+    with caplog.at_level(logging.INFO, logger=share_slots.__name__):
+        read = door.data(share["id"])
 
+    declined = [
+        fields
+        for r in caplog.records
+        if "slot_check" in (fields := getattr(r, JSON_FIELDS_ATTR, {}))
+    ]
+    assert declined == [{"share_id": share["id"], "slot": 1, "slot_check": "declined"}]
     assert switched == [True]
     assert stated(read)[:2] == ("current", MOVED.content_version)
     check = deps.share_store.slot_check(share_id=share["id"], slot=1, card=card)

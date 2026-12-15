@@ -7,6 +7,7 @@ from __future__ import annotations
 import base64
 import contextvars
 import json
+import logging
 import os
 import threading
 from collections.abc import Callable, Iterator
@@ -1276,6 +1277,48 @@ def test_following_route_11_s_rebuild_for_a_gone_object_serves_the_file_again(
         before.facts,
     )
     assert after.built_at > before.built_at
+
+
+def test_a_rebuild_whose_file_lookup_fails_fails_its_job_for_a_retry(store, tmp_path, monkeypatch):
+    rig = _rig(store, tmp_path)
+    cv = _built(rig)["id"]
+
+    def unreachable(object_name: str) -> bool:
+        raise OSError("the bucket read timed out")
+
+    monkeypatch.setattr(rig.files.objects, "exists", unreachable)
+
+    rig.post(f"?rebuild={cv}")
+
+    ((state, problem),) = _sql(
+        "SELECT state, problem FROM datasets.operation WHERE kind = 'build' "
+        "AND request_identity->>'mode' = %s",
+        f"rebuild:{cv}",
+    )
+    assert (state, problem["code"], problem["action"]) == ("failed", "internal_error", "retry")
+
+
+def test_a_rebuild_of_an_expired_version_looks_up_none_of_its_files(
+    store, tmp_path, monkeypatch, caplog
+):
+    rig = _rig(store, tmp_path)
+    cv = _built(rig)["id"]
+    _sql("UPDATE datasets.v2_version SET expires_at = now() - interval '1 day' WHERE id = %s", cv)
+    looked_up: list[str] = []
+    real_exists = rig.files.objects.exists
+
+    def recorded(object_name: str) -> bool:
+        looked_up.append(object_name)
+        return real_exists(object_name)
+
+    monkeypatch.setattr(rig.files.objects, "exists", recorded)
+
+    with caplog.at_level(logging.WARNING, logger=v2_jobs.__name__):
+        rebuilt = rig.post(f"?rebuild={cv}")
+
+    assert (rebuilt.status_code, rebuilt.json()["id"]) == (201, cv)
+    assert looked_up == []
+    assert [r for r in caplog.records if r.name == v2_jobs.__name__] == []
 
 
 def test_a_rebuild_of_a_whole_version_leaves_its_files(store, tmp_path):

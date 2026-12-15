@@ -396,11 +396,24 @@ def serve_on_slot_frame[T](
                 check = replace(check, frame=card.frame)
                 drawn = draw(card.frame)
             ran = True
-        if ran:
-            # A compare-and-set on the frame the check started from, so a check the slot pass
-            # wrote meanwhile stands.
-            deps.share_store.record_slot_check(
-                share_id=share.id, slot=slot, card=card, check=check, read=last
+        # A compare-and-set on the frame the check started from, so a check the slot pass or
+        # another read wrote meanwhile stands.
+        if ran and not deps.share_store.record_slot_check(
+            share_id=share.id, slot=slot, card=card, check=check, read=last
+        ):
+            logger.info(
+                "Share %s slot %s kept a check written during its read; this read's check "
+                "on %s was not stored",
+                share.id,
+                slot,
+                check.frame,
+                extra={
+                    JSON_FIELDS_ATTR: {
+                        "share_id": share.id,
+                        "slot": slot,
+                        "slot_check": "declined",
+                    }
+                },
             )
         frame, freshness, checked_at = check.frame, check.freshness, check.checked_at
     deps.share_store.record_served(

@@ -38,7 +38,7 @@ from dfo_apis.datasets.serving.builds.takedown import (
     unwithdrawn_revocations,
 )
 from dfo_apis.datasets.serving.operations.dispatch import RECOVER_JOBS_BATCH, recover_jobs
-from dfo_apis.datasets.serving.operations.jobs import KEEP_RETRY_AFTER, LiveJobStore
+from dfo_apis.datasets.serving.operations.jobs import JOB_KINDS, KEEP_RETRY_AFTER, LiveJobStore
 from dfo_apis.datasets.serving.operations.move_facts_sweep import FILE_READ_RETENTION
 from dfo_apis.datasets.serving.operations.store import (
     Clock,
@@ -175,7 +175,8 @@ def run_recover(
     under a withdrawn version (`takedown.reconcile_withdrawn` in check mode), then checks for
     v1 revocations of pairs whose kept v2 version has no withdrawal
     (`takedown.unwithdrawn_revocations`). Return how many keeps failed again, plus how many
-    jobs were left undispatched, plus how many slot repairs failed, plus how many objects and
+    jobs were left undispatched, plus one when every queue lookup of the run failed
+    (`RecoveredJobs.lookups_all_failed`), plus how many slot repairs failed, plus how many objects and
     failed listings the first check found, plus how many versions the second found. v1
     operations are left to the reads that poll them and to `age-operations`.
 
@@ -210,7 +211,20 @@ def run_recover(
         repaired_slots=slots.repaired,
         ended_slot_holds=slots.ended,
         failed_slot_repairs=slots.failed,
+        redispatch_rule="queue_lookup" if jobs.queue_lookup else "unclaimed_after",
+        task_lookups=jobs.lookups,
+        failed_task_lookups=jobs.failed_lookups,
     )
+    if jobs.lookups_all_failed:
+        emit(
+            "datasets_task_lookups_failed",
+            severity="ERROR",
+            failed_task_lookups=jobs.failed_lookups,
+            action=(
+                "grant cloudtasks.tasks.get on both task queues to the identity that runs "
+                "`recover`, or turn DATASETS_JOB_QUEUE_LOOKUP off"
+            ),
+        )
     late = reconcile_withdrawn(
         store, {tier: artifact_store.named_objects(tier) for tier in Tier}, delete=False
     )
@@ -241,6 +255,7 @@ def run_recover(
     return (
         recovered.failed
         + jobs.undispatched
+        + int(jobs.lookups_all_failed)
         + slots.failed
         + len(late.found)
         + len(late.failed)
@@ -347,7 +362,7 @@ def run_age_operations(
     A failed refusal or read delete is logged, its count emitted as `None` beside the others,
     and returned as one failure. Operations are judged on the database's clock, which `now`
     replaces in a test."""
-    failed = fail_abandoned_operations(store=store, deadline=deadline, now=now)
+    failed = fail_abandoned_operations(store=store, deadline=deadline, kinds=JOB_KINDS, now=now)
     deleted = delete_terminal_operations(store=store, older_than=WORKING_TIER_RETENTION, now=now)
     refusals: int | None = None
     try:
