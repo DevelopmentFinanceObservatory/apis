@@ -49,7 +49,6 @@ import contextvars
 import json
 import logging
 import threading
-from collections.abc import Callable
 from dataclasses import dataclass
 from typing import Literal
 
@@ -62,11 +61,12 @@ from dfo_apis.datasets.doors.worker.v2_jobs import (
     run_build_job,
 )
 from dfo_apis.datasets.identities.adapter import identity_composite
+from dfo_apis.datasets.serving.builds.build import release_read_time
 from dfo_apis.datasets.serving.builds.engine_query import (
     DefinitionNotBuildable,
     legacy_build_definition,
 )
-from dfo_apis.datasets.serving.builds.staleness import stale_reason
+from dfo_apis.datasets.serving.builds.staleness import ServingRelease, stale_reason
 from dfo_apis.datasets.serving.operations.dispatch import (
     claim_and_dispatch_job,
     dispatch_job_if_due,
@@ -389,7 +389,7 @@ def _stored_state(
     the request builds the latest version. The serving release is read before the store
     transaction opens, so no release binding runs while the transaction holds a connection."""
     stored_dataset(runtime, dataset_id)
-    serving = serving_revision(runtime)
+    serving = serving_release(runtime)
     with runtime.store.transaction() as tx:
         if rebuild is not None:
             withdrawal = v2_versions.get_withdrawal(tx, rebuild)
@@ -413,7 +413,7 @@ def _stored_state(
             stale_reason(
                 dataset,
                 v2_versions.head_sources(tx, dataset),
-                serving_revision=serving,
+                serving=serving,
                 now=v2_versions.database_now(tx),
             )
             is not None
@@ -429,13 +429,14 @@ def _stored_state(
         raise problem
 
 
-def serving_revision(runtime: DatasetsRuntime) -> Callable[[str], str]:
-    """The revision the request scope's bound release, the one an inline build of this
-    request reads under, gives a source (`Release.source_revision`). Routes take it before
-    their store transaction opens, so no release binding runs while the transaction holds a
-    connection: the revision reads the release object alone."""
+def serving_release(runtime: DatasetsRuntime) -> ServingRelease:
+    """The request scope's bound release, the one an inline build of this request reads under:
+    when it read the graph and the revision it gives a source (`Release.source_revision`).
+    Routes take it before their store transaction opens, so no release binding runs while the
+    transaction holds a connection: the revision reads the release object alone."""
     with runtime.request_scope():
-        return current_release().source_revision
+        release = current_release()
+        return ServingRelease(read_at=release_read_time(release), revision=release.source_revision)
 
 
 async def request_version(
@@ -474,7 +475,7 @@ __all__ = [
     "quarantined",
     "refusal_problem",
     "request_version",
-    "serving_revision",
+    "serving_release",
     "store_definition",
     "stored_dataset",
 ]

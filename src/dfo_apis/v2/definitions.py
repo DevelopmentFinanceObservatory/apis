@@ -59,7 +59,7 @@ from dfo_apis.stores.database import v2_versions
 from dfo_apis.stores.specs.registry import V2Stored
 from dfo_apis.stores.specs.runtime import enabled_rules
 from dfo_apis.stores.specs.v2 import canonicalize, prepare_definition
-from dfo_apis.v2.builds import serving_revision, store_definition
+from dfo_apis.v2.builds import serving_release, store_definition
 from dfo_apis.v2.callers import v2_caller
 from dfo_apis.v2.checks import json_body
 from dfo_apis.v2.datasets import dataset_body, stored_definition
@@ -113,9 +113,9 @@ def definitions_router(cell: RuntimeCell) -> APIRouter:
                     check_restored(runtime, definition)
             dataset_id, canonical = _canonical(definition, supplied_id=supplied_id)
         stored = store_definition(runtime, dataset_id=dataset_id, canonical=canonical)
-        serving = serving_revision(runtime)
+        serving = serving_release(runtime)
         with runtime.store.transaction() as tx:
-            content = dataset_body(tx, resolve_dataset(tx, dataset_id), serving_revision=serving)
+            content = dataset_body(tx, resolve_dataset(tx, dataset_id), serving=serving)
         if stored is V2Stored.NEW:
             return json_response(
                 content, status_code=201, headers={"Location": f"/v2/datasets/{dataset_id}"}

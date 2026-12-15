@@ -873,14 +873,14 @@ def test_a_release_that_left_the_rows_unchanged_rebuilds_once_then_serves(
 def test_route_8_reads_the_serving_release_before_its_transaction(store, tmp_path, monkeypatch):
     rig = _rig(store, tmp_path)
     _built(rig)
-    read = builds.serving_revision
+    read = builds.serving_release
     in_transaction: list[bool] = []
 
-    def serving_revision(runtime: DatasetsRuntime):
+    def serving_release(runtime: DatasetsRuntime):
         in_transaction.append(getattr(store._local, "in_transaction", False))
         return read(runtime)
 
-    monkeypatch.setattr(builds, "serving_revision", serving_revision)
+    monkeypatch.setattr(builds, "serving_release", serving_release)
 
     assert rig.post().status_code == 200
     assert in_transaction == [False]

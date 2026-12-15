@@ -89,6 +89,7 @@ from dfo_apis.datasets.serving.builds.publication import (
     publish_version,
     refuse_withdrawn,
 )
+from dfo_apis.datasets.serving.builds.staleness import ServingRelease
 from dfo_apis.datasets.serving.builds.version_id import base_version_id
 from dfo_apis.datasets.serving.operations.jobs import Job, JobStore
 from dfo_apis.datasets.serving.reads.definition_deps import DefinitionDeps, serve_deps
@@ -391,7 +392,7 @@ def build_and_publish(
         services.store,
         job=job,
         built=built,
-        serving_revision=served.source_revision,
+        serving=ServingRelease(read_at=release_read_time(served), revision=served.source_revision),
     )
 
 
