@@ -139,6 +139,7 @@ CREATE TABLE datasets.v2_version (
     built_at TEXT NOT NULL,
     read_at TEXT,
     release TEXT,
+    release_read_at TEXT,
     facts TEXT,
     files TEXT,
     window_end TEXT,
