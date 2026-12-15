@@ -39,7 +39,14 @@ from dfo_data_tools.platform.publication.uri import (
     read_uri_bytes_and_generation,
     write_uri_bytes,
 )
-from dfo_data_tools.release.format import Manifest, manifest_uri, pointer_uri, read_pointer
+from dfo_data_tools.release.format import (
+    SOURCE_REVISIONS_PART,
+    Manifest,
+    manifest_uri,
+    part_uri,
+    pointer_uri,
+    read_pointer,
+)
 from dfo_data_tools.release.jobs import job, verify
 from dfo_data_tools.release.jobs.gate import (
     MAX_PART_BYTES,
@@ -292,6 +299,7 @@ class Builder:
     now: datetime = _NOW
     catalogue_job: str = ""
     max_part_bytes: int = MAX_PART_BYTES
+    source_revisions: bool = False
 
     def settings(self) -> job.JobSettings:
         return job.JobSettings(
@@ -304,6 +312,7 @@ class Builder:
             sdmx_base_url="http://graph.invalid/core/api",
             search_catalogue_job=self.catalogue_job,
             max_part_bytes=self.max_part_bytes,
+            source_revisions=self.source_revisions,
         )
 
     def run(self, **options: Any) -> None:
@@ -350,8 +359,16 @@ def _named(events: list[dict], name: str) -> list[dict]:
 
 @pytest.fixture
 def builder(tmp_path: Path, capsys: pytest.CaptureFixture[str], monkeypatch) -> Builder:
-    def read_recorded(snapshot, *, declared):
-        return dataclasses.replace(raw_inputs(), import_key=read_import_key(snapshot))
+    def read_recorded(snapshot, *, declared, value_fingerprints=False):
+        raw = raw_inputs()
+        if value_fingerprints:
+            # One fingerprint per series row, as the series read gives with the setting on.
+            fingerprints = pa.array(range(1, raw.series_summary.num_rows + 1), pa.int64())
+            raw = dataclasses.replace(
+                raw,
+                series_summary=raw.series_summary.append_column("value_fingerprint", fingerprints),
+            )
+        return dataclasses.replace(raw, import_key=read_import_key(snapshot))
 
     monkeypatch.setattr(job, "read_inputs", read_recorded)
     with FakeDatabase().snapshot() as snapshot:
@@ -403,6 +420,31 @@ def test_a_tick_publishes_the_release_and_the_next_exits_at_step_three(builder):
     assert _outcome(events) == "inputs_built"
     assert len(builder.database.snapshots) == 3
     assert read_pointer(builder.root) == pointer
+
+
+def _published_manifest(builder: Builder) -> Manifest:
+    pointer = read_pointer(builder.root)
+    assert pointer is not None
+    return Manifest.from_json(read_uri_bytes(manifest_uri(builder.root, pointer.release_id)))
+
+
+def test_the_source_revisions_setting_adds_a_revision_per_provenance_and_rebuilds(builder):
+    assert _outcome(builder.tick()) == "published"
+    before = _published_manifest(builder)
+    assert SOURCE_REVISIONS_PART not in {ref.name for ref in before.parts}
+    assert "source_revisions" not in builder.state()["last_built"]["inputs"]
+
+    builder.source_revisions = True
+    events = builder.tick()
+
+    assert _outcome(events) == "published"
+    after = _published_manifest(builder)
+    (ref,) = [ref for ref in after.parts if ref.name == SOURCE_REVISIONS_PART]
+    revisions = json.loads(read_uri_bytes(part_uri(builder.root, ref)))["revisions"]
+    facets = platform_parts().facets
+    assert set(revisions) == set(facets["provenance"].cast(pa.string()).to_pylist())
+    assert after.release_id != before.release_id
+    assert builder.state()["last_built"]["inputs"]["source_revisions"] is True
 
 
 def test_a_build_of_the_serving_release_records_its_inputs_and_publishes_nothing(
@@ -754,7 +796,7 @@ def _inconsistent_facets(builder: Builder, monkeypatch: pytest.MonkeyPatch) -> N
         2, "facet_max", pa.array(["{}"] * raw.facets.num_rows, pa.string())
     )
 
-    def read_inconsistent(snapshot, *, declared):
+    def read_inconsistent(snapshot, *, declared, value_fingerprints=False):
         return dataclasses.replace(raw, import_key=read_import_key(snapshot), facets=facets)
 
     monkeypatch.setattr(job, "read_inputs", read_inconsistent)
@@ -940,7 +982,7 @@ def test_a_stale_check_that_cannot_read_is_logged_when_the_tick_already_failed(
 
 
 def test_a_key_that_moved_before_the_build_snapshot_discards_the_build(builder, monkeypatch):
-    def moved(snapshot, *, declared):
+    def moved(snapshot, *, declared, value_fingerprints=False):
         key = read_import_key(snapshot)
         assert key is not None
         return dataclasses.replace(

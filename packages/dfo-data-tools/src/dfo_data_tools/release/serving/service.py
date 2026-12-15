@@ -118,7 +118,10 @@ from dfo_data_tools.release.serving.views import (
     coverage_view_build,
     entities_view_build,
     imported_data_digest,
+    mint_view_inputs,
     release_exported_at,
+    release_source_revisions,
+    source_revision,
 )
 
 logger = logging.getLogger(__name__)
@@ -410,6 +413,36 @@ class Release:
         releases that differ only in their builder, declarations text or DC serving
         revision."""
         return imported_data_digest(self.loaded)
+
+    @cached_property
+    def source_revisions(self) -> Mapping[str, str] | None:
+        """The revision of each facet provenance the release's `source_revisions` part records
+        (`dfo_data_tools.release.serving.views.release_source_revisions`), `None` for a release
+        built without it."""
+        return release_source_revisions(self.loaded)
+
+    @cached_property
+    def _view_inputs(self) -> Mapping[str, object]:
+        return mint_view_inputs(self.loaded)
+
+    def source_revision(self, source: str) -> str:
+        """The revision this release gives `source`, a provenance or a declared dataset's id
+        that a mint read: with the `source_revisions` part, the digest of the recorded
+        revisions of the members of its dataset in this release's code index and of the view
+        inputs (`dfo_data_tools.release.serving.views.source_revision`), so an import of a
+        provenance that shares no variable with them leaves it. A release without the part
+        gives every source its `imported_data`, which every import moves. The two kinds of
+        digest never compare equal, so a source recorded under one release compares correctly
+        with another of either kind."""
+        revisions = self.source_revisions
+        if revisions is None:
+            return self.imported_data
+        index = self.views.code_index
+        return source_revision(
+            view_inputs=self._view_inputs,
+            members=index.provenances_of(index.dataset_of(source)),
+            revisions=revisions,
+        )
 
 
 class LocalFiles:

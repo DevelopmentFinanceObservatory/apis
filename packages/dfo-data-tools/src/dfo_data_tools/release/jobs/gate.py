@@ -57,7 +57,14 @@ from dfo_data_tools.indexes.statvar_members.types import (
     SubjectPage,
 )
 from dfo_data_tools.platform.vocabulary.roles import RoleAxis
-from dfo_data_tools.release.format import DFO, PLATFORM, LoadedRelease, StagedPart, join_part_files
+from dfo_data_tools.release.format import (
+    DFO,
+    PART_SCHEMAS,
+    PLATFORM,
+    LoadedRelease,
+    StagedPart,
+    join_part_files,
+)
 from dfo_data_tools.release.parts.coverage import coverage_rows, role_map
 from dfo_data_tools.release.parts.declarations import Declarations
 from dfo_data_tools.release.parts.dfo import build_dfo_parts, dfo_inputs
@@ -342,7 +349,7 @@ def read_back(staged: Sequence[StagedPart]) -> PlatformParts:
     put back in key order without decoding a dictionary (`join_part_files`)."""
     files: dict[str, list[pa.Table]] = {}
     for part in staged:
-        if part.ref.layer == PLATFORM:
+        if part.ref.layer == PLATFORM and part.ref.name in PART_SCHEMAS:
             table = pa.ipc.open_file(pa.memory_map(str(part.path), "r")).read_all()
             files.setdefault(part.ref.name, []).append(table)
     return PlatformParts(

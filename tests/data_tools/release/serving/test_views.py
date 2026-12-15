@@ -29,9 +29,17 @@ from dfo_data_tools.indexes.code_index.model.types import IndexFormatError
 from dfo_data_tools.indexes.origin_catalogue.tables.arc_tables import ArcTablesBuilder
 from dfo_data_tools.indexes.origin_catalogue.tables.families import summarise_table
 from dfo_data_tools.indexes.series_coverage.index import CoverageIndex
-from dfo_data_tools.release.format import DFO, LoadedRelease, PartRef, open_release
+from dfo_data_tools.release.format import (
+    DFO,
+    PLATFORM,
+    SOURCE_REVISIONS_PART,
+    LoadedRelease,
+    PartRef,
+    open_release,
+)
 from dfo_data_tools.release.parts.dfo import build_dfo_parts, dfo_inputs
 from dfo_data_tools.release.serving.origin import release_origin
+from dfo_data_tools.release.serving.service import Release
 from dfo_data_tools.release.serving.views import (
     CODE_INDEX_PART,
     DECLARATIONS_PART,
@@ -332,6 +340,22 @@ def _moved(name: str) -> dict[str, object]:
     }
 
 
+def _source_revisions_added() -> dict[str, object]:
+    """Manifest changes adding a `source_revisions` part, which digests the platform parts."""
+    added = PartRef(
+        name=SOURCE_REVISIONS_PART,
+        layer=PLATFORM,
+        sha256="a" * 64,
+        bytes=2,
+        rows=None,
+        columns=(),
+        source="test",
+        produced_by_execution="execution",
+        suffix=".json",
+    )
+    return {"parts": (*current_release().manifest.parts, added)}
+
+
 def _role_axes_moved() -> dict[str, object]:
     declarations = json.loads(current_release().loaded.blobs[DECLARATIONS_PART])
     role, axis = next(iter(sorted(declarations["role_axes"].items())))
@@ -356,6 +380,7 @@ def _declarations_text_moved() -> dict[str, object]:
         pytest.param(lambda: {"builder_code_hash": "c" * 64}, False, id="builder"),
         pytest.param(_declarations_text_moved, False, id="declarations-text"),
         pytest.param(lambda: _moved("base_parties"), False, id="base-parties"),
+        pytest.param(_source_revisions_added, False, id="source-revisions"),
         pytest.param(lambda: {"import_execution_id": "execution-2"}, True, id="import"),
         pytest.param(lambda: _moved("series"), True, id="platform-part"),
         pytest.param(lambda: _moved(CODE_INDEX_PART), True, id="code-index"),
@@ -371,3 +396,59 @@ def test_the_import_key_moves_with_what_a_mint_reads_alone(changes, moves):
     changed = release_with(**changes())
 
     assert (changed.imported_data != bound.imported_data) is moves
+
+
+_CRS = "provenance/OECDCreditorReportingSystem"
+_DAC1 = "provenance/OECDDAC1"
+_IATI = "dataset/InternationalAidTransparencyInitiative"
+_IATI_MEMBER = "provenance/IATICanadaGlobalAffairsCanada"
+_RECORDED = {_CRS: "sha256:crs-1", _DAC1: "sha256:dac1-1", _IATI_MEMBER: "sha256:iati-1"}
+
+
+def _recorded(revisions: dict[str, str], **manifest_changes: object) -> Release:
+    """The bound release carrying `revisions` as its `source_revisions` part."""
+    document = json.dumps({"revisions": revisions}).encode()
+    return release_with(blobs={SOURCE_REVISIONS_PART: document}, **manifest_changes)
+
+
+@pytest.mark.parametrize(
+    ("source", "changes", "moves"),
+    [
+        pytest.param(_CRS, {"revisions": {_DAC1: "sha256:dac1-2"}}, False, id="another"),
+        pytest.param(_CRS, {"revisions": {_CRS: "sha256:crs-2"}}, True, id="its-own"),
+        pytest.param(_IATI, {"revisions": {_IATI_MEMBER: "sha256:iati-2"}}, True, id="a-member"),
+        pytest.param(_CRS, {"read_timestamp": "2031-01-01T00:00:00+00:00"}, True, id="build-year"),
+    ],
+)
+def test_a_source_revision_moves_with_its_own_provenances_and_the_view_inputs(
+    source, changes, moves
+):
+    before = _recorded(_RECORDED).source_revision(source)
+
+    revisions = {**_RECORDED, **changes.pop("revisions", {})}
+    after = _recorded(revisions, **changes).source_revision(source)
+
+    assert (after != before) is moves
+
+
+def test_a_dataset_member_has_its_dataset_s_revision():
+    recorded = _recorded(_RECORDED)
+
+    assert recorded.source_revision(_IATI_MEMBER) == recorded.source_revision(_IATI)
+
+
+def test_a_release_without_source_revisions_gives_every_source_its_imported_data():
+    bound = current_release()
+    recorded = _recorded(_RECORDED)
+
+    assert bound.source_revisions is None
+    assert bound.source_revision(_CRS) == bound.source_revision(_IATI) == bound.imported_data
+    assert recorded.source_revision(_CRS) not in {bound.imported_data, recorded.imported_data}
+
+
+@pytest.mark.parametrize(
+    "document", [b"[]", b"{}", b'{"revisions": {"dc/a": 1}}', b"not json"], ids=str
+)
+def test_a_malformed_source_revisions_part_is_refused(document):
+    with pytest.raises(ViewRefused, match=SOURCE_REVISIONS_PART):
+        release_with(blobs={SOURCE_REVISIONS_PART: document}).source_revision(_CRS)
