@@ -13,7 +13,9 @@ import pytest
 
 from dfo_apis.datasets.serving.builds import expiry, keeping
 from dfo_apis.datasets.serving.builds.keeping import Holder, VersionExpired
+from dfo_apis.datasets.serving.builds.takedown import reconcile_withdrawn, take_down
 from dfo_apis.maintenance import upkeep
+from dfo_apis.stores.artifacts.store import Tier
 from dfo_apis.stores.database import v2_versions as v2
 from dfo_apis.stores.database.definition_rows import (
     DefinitionRow,
@@ -144,6 +146,25 @@ def test_a_mark_then_a_delete_a_day_later_removes_the_pinned_objects(store, work
     with pytest.raises(VersionExpired):
         keeping.keep(store, copies, version_id=_VERSION, holder=_HOLDER)
     assert expiry.delete_marked(store, copies.target) == expiry.PinnedDeletes()
+
+
+def test_a_takedown_after_the_mark_voids_it_and_the_delete_leaves_the_tombstones(
+    store, working, copies
+):
+    _kept_and_released(store, working, copies)
+    assert expiry.mark_expired(store) == 1
+    pinned = _pinned(copies)
+    buckets = {Tier.working: working, Tier.pinned: copies.target}
+    take_down(store, buckets, version_id=_VERSION, reason="licence", withdrawn_by="ops")
+    _age_mark()
+
+    outcome = expiry.delete_marked(store, copies.target)
+    recheck = reconcile_withdrawn(store, buckets, tombstone=False, verified_by="recover")
+
+    assert outcome == expiry.PinnedDeletes()
+    assert _pinned(copies) == pinned
+    assert all(copies.target.is_tombstone(name) for name in pinned)
+    assert (recheck.late, recheck.found, recheck.unpurged) == ([], [], [])
 
 
 def test_a_keep_between_the_passes_clears_the_mark_and_the_delete_leaves_it(store, working, copies):
