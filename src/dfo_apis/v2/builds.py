@@ -310,8 +310,6 @@ def promote_definition(runtime: DatasetsRuntime, dataset_id: str) -> bool:
             other bytes at, and a retryable `503 service_unavailable` when the registry or the
             store does not answer.
     """
-    if mint_version() != 2:
-        return False
     try:
         return _promote(runtime, dataset_id)
     except (IdentityQuarantined, IdentityCollision):
@@ -324,17 +322,30 @@ def promote_definition(runtime: DatasetsRuntime, dataset_id: str) -> bool:
         ) from None
 
 
-def _promote(runtime: DatasetsRuntime, dataset_id: str) -> bool:
+def row_definition(runtime: DatasetsRuntime, dataset_id: str) -> bytes | None:
+    """The canonical public definition of the version 2 definition row an answer stored for
+    `dataset_id` (`prepare_definition`), written nowhere. `None` when the deployment has
+    identity version 2 off, when there is no row, and for a row of another identity version or
+    one that does not hash to `dataset_id`."""
+    if mint_version() != 2:
+        return None
     with runtime.store.transaction() as tx:
         row = definition_rows.read_definition_row(tx, dataset_id)
     if row is None or row.identity_version != 2:
-        return False
+        return None
     try:
         _, canonical = prepare_definition(
             row.definition, rules=enabled_rules(), supplied_id=dataset_id
         )
     except IdentityError as exc:
         logger.warning("definition row of %s does not promote: %s", dataset_id, exc.category)
+        return None
+    return canonical
+
+
+def _promote(runtime: DatasetsRuntime, dataset_id: str) -> bool:
+    canonical = row_definition(runtime, dataset_id)
+    if canonical is None:
         return False
     with runtime.store.transaction() as tx:
         stored = store_v2_definition(
@@ -447,5 +458,6 @@ __all__ = [
     "quarantined",
     "refusal_problem",
     "request_version",
+    "row_definition",
     "stored_dataset",
 ]

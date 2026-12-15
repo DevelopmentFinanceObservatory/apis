@@ -3,10 +3,12 @@
 
 - Route 6, `GET /v2/datasets/{id}`, serves the dataset in the `short` class: its `id`, `kind`,
   the canonical public definition of an identity version 2 dataset, its latest version as a
-  route 9 item, or `null` when it has none or the latest is withdrawn, `checked_at` once a
-  build confirmed it, and the link to its versions, with `Cache-Tag` naming the latest
-  version. A quarantined id answers `409 identity_quarantined`. A dataset known only through a definition row an answer stored is promoted first,
-  as route 8 promotes it (`builds.stored_dataset`).
+  route 9 item, or `null` when it has none or the latest is withdrawn, the `sentence` of that
+  latest version's facts, `checked_at` once a build confirmed it, and the links to its
+  versions and its options, with `Cache-Tag` naming the latest version. A quarantined id
+  answers `409 identity_quarantined`. A dataset known only through a definition row an answer
+  stored is served from that row (`builds.row_definition`) with `latest_version` `null`, and
+  the route writes nothing: route 8 promotes the row when a version is requested.
 - Route 8, `POST /v2/datasets/{id}/versions`, runs the request checks (`checks.json_body`), takes
   the body `{}`, and answers the stored latest version (`200`), a version built inside the wait
   (`201`) or the job (`202`), as `builds.request_version` decides. `format=` turns a `200` or
@@ -69,7 +71,7 @@ from dfo_apis.stores.database import v2_versions
 from dfo_apis.stores.database.store import Transaction
 from dfo_apis.stores.database.v2_versions import Version, VersionCursor
 from dfo_apis.stores.specs.reader import read_stored_definitions
-from dfo_apis.v2.builds import Served, quarantined, request_version, stored_dataset
+from dfo_apis.v2.builds import Served, quarantined, request_version, row_definition
 from dfo_apis.v2.caching import CacheClass, cached_response
 from dfo_apis.v2.callers import v2_caller
 from dfo_apis.v2.checks import json_body
@@ -82,7 +84,13 @@ from dfo_apis.v2.jobs import (
     prefer_wait,
     wait_for_job,
 )
-from dfo_apis.v2.known import KnownDataset, check_moved, known_dataset
+from dfo_apis.v2.known import (
+    KnownDataset,
+    check_moved,
+    dataset_unknown,
+    known_dataset,
+    registered_dataset,
+)
 from dfo_apis.v2.problems import ProblemError
 from dfo_apis.v2.runtime import DatasetsRuntime, RuntimeCell
 from dfo_apis.v2.versions import (
@@ -181,9 +189,16 @@ def datasets_router(
     def get_dataset(dataset_id: str, request: Request) -> Response:
         runtime = cell.get()
         _check_dataset_id(dataset_id)
-        known = stored_dataset(runtime, dataset_id)
         with runtime.store.transaction() as tx:
-            body = dataset_body(tx, known)
+            known = registered_dataset(tx, dataset_id)
+            body = None if known is None else dataset_body(tx, known)
+        if body is None:
+            canonical = row_definition(runtime, dataset_id)
+            if canonical is None:
+                raise dataset_unknown(dataset_id)
+            unpromoted = KnownDataset(id=dataset_id, identity_version="2")
+            with runtime.store.transaction() as tx:
+                body = dataset_body(tx, unpromoted, canonical=canonical)
         response = cached_response(request, _dumps(body), CacheClass.SHORT)
         if body["latest_version"] is not None:
             response.headers["Cache-Tag"] = body["latest_version"]["version"]
@@ -372,9 +387,14 @@ def datasets_router(
     return router
 
 
-def dataset_body(tx: Transaction, known: KnownDataset) -> dict[str, Any]:
+def dataset_body(
+    tx: Transaction, known: KnownDataset, *, canonical: bytes | None = None
+) -> dict[str, Any]:
     """Route 6's body for `known`. Only an identity version 2 dataset has a `definition`: a
-    version 1 definition has no public form in the contract's schema.
+    version 1 definition has no public form in the contract's schema. `canonical` is the
+    canonical definition of a dataset the registry does not record, read from its definition
+    row (`builds.row_definition`). `sentence` is the latest version's, and is left out while
+    the dataset has none.
 
     Raises:
         ProblemError: `identity_quarantined` for a quarantined id.
@@ -384,24 +404,32 @@ def dataset_body(tx: Transaction, known: KnownDataset) -> dict[str, Any]:
     quarantined_ids, stored = read_stored_definitions(tx, [known.id])
     if quarantined_ids:
         raise quarantined(known.id)
-    if known.identity_version == "2" and known.id in stored:
+    if canonical is not None:
+        definition = json.loads(canonical)
+    elif known.identity_version == "2" and known.id in stored:
         # The registry's identity version 2 bytes are the canonical public definition
         # the id hashes (`runtime.registry_bytes`).
         definition = json.loads(stored[known.id].identity_bytes)
     derived = definition is not None and ("inputs" in definition or "steps" in definition)
     body["kind"] = "derived" if derived else "base"
-    if definition is not None:
-        body["definition"] = definition
     dataset = v2_versions.get_dataset(tx, known.id)
     latest = None
     if dataset is not None and dataset.latest_version is not None:
         latest = v2_versions.get_version(tx, dataset.latest_version)
         if latest is not None and v2_versions.get_withdrawal(tx, latest.version_id) is not None:
             latest = None
+    sentence = None if latest is None else latest.facts.get("sentence")
+    if isinstance(sentence, str):
+        body["sentence"] = sentence
+    if definition is not None:
+        body["definition"] = definition
     body["latest_version"] = None if latest is None else version_ref(latest)
     if dataset is not None and dataset.checked_at is not None:
         body["checked_at"] = wire_time(dataset.checked_at)
-    body["links"] = {"versions": f"/v2/datasets/{known.id}/versions"}
+    body["links"] = {
+        "versions": f"/v2/datasets/{known.id}/versions",
+        "options": f"/v2/datasets/{known.id}/options",
+    }
     return body
 
 

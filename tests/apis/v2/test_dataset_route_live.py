@@ -113,13 +113,23 @@ def test_route_6_serves_a_version_1_dataset_with_its_latest_version(store, tmp_p
     rig = _rig(store, tmp_path)
     empty = rig.client.get(f"/v2/datasets/{rig.dataset}")
     assert empty.status_code == 200, empty.text
+    links = {
+        "versions": f"/v2/datasets/{rig.dataset}/versions",
+        "options": f"/v2/datasets/{rig.dataset}/options",
+    }
     assert empty.json() == {
         "id": rig.dataset,
         "kind": "base",
         "latest_version": None,
-        "links": {"versions": f"/v2/datasets/{rig.dataset}/versions"},
+        "links": links,
     }
     cv = _built(rig)["id"]
+    # The fixture's build composes no title, so the version's facts get one here.
+    _sql(
+        "UPDATE datasets.v2_version SET facts = facts || %s::jsonb WHERE id = %s",
+        json.dumps({"sentence": "Malaria grants to Kenya"}),
+        cv,
+    )
 
     response = rig.client.get(f"/v2/datasets/{rig.dataset}")
 
@@ -129,6 +139,10 @@ def test_route_6_serves_a_version_1_dataset_with_its_latest_version(store, tmp_p
     [listed] = rig.client.get(f"/v2/datasets/{rig.dataset}/versions").json()["items"]
     assert body["latest_version"] == listed
     assert listed["version"] == cv
+    assert body["sentence"] == "Malaria grants to Kenya"
+    # An edit's base is not a member: two edits from different bases reach one dataset.
+    assert schema_errors("Dataset", {**body, "based_on": rig.dataset})
+    assert body["links"] == links
     assert "definition" not in body
     assert response.headers["cache-control"] == _SHORT
     assert response.headers["cache-tag"] == cv
@@ -137,7 +151,7 @@ def test_route_6_serves_a_version_1_dataset_with_its_latest_version(store, tmp_p
     assert again.status_code == 304
 
 
-def test_route_6_promotes_a_definition_row_and_serves_its_canonical_definition(
+def test_route_6_serves_a_definition_row_unpromoted_and_writes_nothing(
     store, tmp_path: Path, monkeypatch: pytest.MonkeyPatch, request: pytest.FixtureRequest
 ):
     rig = _rig(store, tmp_path)
@@ -151,15 +165,22 @@ def test_route_6_promotes_a_definition_row_and_serves_its_canonical_definition(
     assert response.status_code == 200, response.text
     body = response.json()
     assert not schema_errors("Dataset", body), schema_errors("Dataset", body)
-    assert body["id"] == dataset_id
-    assert body["kind"] == "base"
-    assert body["definition"] == json.loads(canonical)
-    assert body["latest_version"] is None
-    assert _sql(
-        "SELECT identity_version FROM datasets.spec_registry WHERE spec_id = %s", dataset_id
-    ) == [("2",)]
+    assert body == {
+        "id": dataset_id,
+        "kind": "base",
+        "definition": json.loads(canonical),
+        "latest_version": None,
+        "links": {
+            "versions": f"/v2/datasets/{dataset_id}/versions",
+            "options": f"/v2/datasets/{dataset_id}/options",
+        },
+    }
+    assert "cache-tag" not in response.headers
+    assert _sql("SELECT count(*) FROM datasets.spec_registry WHERE spec_id = %s", dataset_id) == [
+        (0,)
+    ]
     assert _sql("SELECT count(*) FROM datasets.v2_dataset WHERE dataset_id = %s", dataset_id) == [
-        (1,)
+        (0,)
     ]
 
 
