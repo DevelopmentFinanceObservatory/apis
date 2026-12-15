@@ -1289,9 +1289,8 @@ def test_a_new_holder_of_a_kept_version_spends_nothing_and_a_refused_keep_gives_
         )
     spent: list[str] = []
 
-    def spend(tx: Transaction) -> Callable[[], None]:
+    def spend(tx: Transaction) -> None:
         spent.append("unit")
-        return spent.clear
 
     with pytest.raises(keeping.VersionWithdrawn):
         keeping.keep(
@@ -1300,7 +1299,7 @@ def test_a_new_holder_of_a_kept_version_spends_nothing_and_a_refused_keep_gives_
     assert spent == []
 
 
-def _keep_spend(store: LiveDatasetStore) -> Callable[[Transaction], Callable[[], None]]:
+def _keep_spend(store: LiveDatasetStore) -> Callable[[Transaction], v2.HoldCharge | None]:
     """The pin door's `spend` for a granted caller, over a limit ledger on `store`."""
     return functools.partial(
         spend_keep_units, _ledger(store), caller=None, clock=lambda: datetime.now(UTC)
@@ -1311,9 +1310,8 @@ def test_a_keep_retried_during_its_copy_pays_once(store, working, copies, monkey
     _publish(store, working)
     paid: list[int] = []
 
-    def spend(tx: Transaction) -> Callable[[], None]:
+    def spend(tx: Transaction) -> None:
         paid.append(1)
-        return paid.pop
 
     copy = copies.copy
 
@@ -1346,7 +1344,7 @@ def test_a_keep_s_units_roll_back_with_its_hold_and_a_retry_spends_once(store, w
     _publish(store, working)
     spend = _keep_spend(store)
 
-    def spend_then_fail(tx: Transaction) -> Callable[[], None]:
+    def spend_then_fail(tx: Transaction) -> v2.HoldCharge | None:
         spend(tx)
         raise OSError("connection lost")
 
@@ -1357,6 +1355,96 @@ def test_a_keep_s_units_roll_back_with_its_hold_and_a_retry_spends_once(store, w
     keeping.keep(store, copies, version_id=_VERSION, holder=_HOLDER, spend=spend)
     keeping.keep(store, copies, version_id=_VERSION, holder=_HOLDER, spend=spend)
     assert _spent(store) == {("all", "pin_budget"): 1}
+
+
+def _charges(store: LiveDatasetStore) -> list[tuple[str | None, dict[str, str] | None]]:
+    """Each `hold` row of the version, oldest first: when it was released, as text, and its
+    charge."""
+    with store.transaction() as tx:
+        rows = tx.fetch_all(
+            "SELECT released_at IS NULL AS live, charge FROM datasets.hold "
+            "WHERE version_id = %s ORDER BY id",
+            (_VERSION,),
+        )
+    return [("live" if row["live"] else "ended", row["charge"]) for row in rows]
+
+
+_CHARGE = {"pin_budget": "all"}
+
+
+def _unfinished_keep(store: LiveDatasetStore, copies: DirectoryCopies) -> None:
+    """A paid keep whose copy failed transiently: the hold and its charge stay."""
+    with pytest.raises(keeping.KeepUnfinished):
+        keeping.keep(
+            store,
+            _HookedCopies(copies, _fail),
+            version_id=_VERSION,
+            holder=_HOLDER,
+            spend=_keep_spend(store),
+        )
+    assert _charges(store) == [("live", _CHARGE)]
+    assert _spent(store) == {("all", "pin_budget"): 1}
+
+
+def _retry_finds_the_version_gone(store, copies):
+    with pytest.raises(VersionExpired):
+        keeping.keep(store, copies, version_id=_VERSION, holder=_HOLDER, spend=_keep_spend(store))
+
+
+def _recover_finds_the_version_gone(store, copies):
+    recovered = keeping.recover_keeps(store, copies, older_than=timedelta(0))
+    assert recovered == keeping.RecoveredKeeps(finished=0, expired=1, failed=0)
+
+
+def _holder_releases(store, copies):
+    assert keeping.release(store, version_id=_VERSION, holder=_HOLDER)
+
+
+@pytest.mark.parametrize(
+    "end", [_retry_finds_the_version_gone, _recover_finds_the_version_gone, _holder_releases]
+)
+def test_an_unfinished_keep_s_charge_comes_back_once_whatever_ends_its_hold(
+    store, working, copies, end
+):
+    published = _publish(store, working)
+    _unfinished_keep(store, copies)
+    (working.root / published.files["csv"].object_name).unlink()
+
+    end(store, copies)
+
+    # The hold ended with its charge given back, in the transaction that ended it.
+    assert (_charges(store), _spent(store)) == ([("ended", None)], {})
+    # Nothing ends it again, so nothing comes back twice.
+    assert keeping.recover_keeps(store, copies, older_than=timedelta(0)).expired == 0
+    assert not keeping.release(store, version_id=_VERSION, holder=_HOLDER)
+    assert _spent(store) == {}
+
+
+def test_a_withdrawal_ends_an_unfinished_keep_s_hold_and_refunds_its_charge(store, working, copies):
+    _publish(store, working)
+    _unfinished_keep(store, copies)
+
+    with store.transaction() as tx:
+        v2.lock_version(tx, _VERSION)
+        v2.insert_withdrawal(
+            tx, version_id=_VERSION, withdrawn_by="operator", reason="bad", replaced_by=None
+        )
+        assert v2.release_unkept_holds(tx, _VERSION) == 1
+
+    assert (_charges(store), _spent(store)) == ([("ended", None)], {})
+
+
+def test_a_finished_keep_s_charge_stands_through_the_release_of_its_hold(store, working, copies):
+    _publish(store, working)
+    _unfinished_keep(store, copies)
+
+    assert keeping.recover_keeps(store, copies, older_than=timedelta(0)).finished == 1
+    assert keeping.release(store, version_id=_VERSION, holder=_HOLDER)
+
+    assert (_charges(store), _spent(store)) == (
+        [("ended", _CHARGE)],
+        {("all", "pin_budget"): 1},
+    )
 
 
 def test_a_pin_door_pin_of_an_expired_v2_version_refuses_artifact_expired(
