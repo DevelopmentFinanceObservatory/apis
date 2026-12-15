@@ -55,7 +55,7 @@ from collections.abc import Mapping, Sequence
 from dataclasses import dataclass, field
 from datetime import datetime, timedelta
 
-from dfo_apis.datasets.serving.builds.staleness import stale_reason
+from dfo_apis.datasets.serving.builds.staleness import dataset_stale_reason
 from dfo_apis.datasets.serving.operations.jobs import (
     Job,
     complete_job,
@@ -98,7 +98,7 @@ class Published:
     """The version a job published. `inserted` says whether this publication wrote its row,
     `refreshed` whether it rewrote an expired row, `latest` whether the version is the
     dataset's latest afterwards, and `stale` whether the dataset's head is stale afterwards
-    (`staleness.stale_reason`), under the release the publishing process serves.
+    (`staleness.dataset_stale_reason`), under the release the publishing process serves.
     `file_jobs` are the version's live file jobs when this publication wrote or refreshed the
     row, for the caller to dispatch, and empty otherwise."""
 
@@ -370,15 +370,10 @@ def _head_stale(
     serving_release_read_at: datetime | None,
     now: datetime,
 ) -> bool:
-    """Whether the dataset's head is stale (`staleness.stale_reason`). A dataset with no head
-    has no sources to read, and the rule finds its head unobserved."""
-    sources = (
-        []
-        if dataset.latest_version is None
-        else v2_versions.version_sources(tx, dataset.latest_version)
-    )
-    reason = stale_reason(
-        dataset, sources, serving_release_read_at=serving_release_read_at, now=now
+    """Whether the dataset's head is stale (`staleness.dataset_stale_reason`). A dataset with no
+    head has no sources to read, and the rule finds its head unobserved."""
+    reason = dataset_stale_reason(
+        tx, dataset, serving_release_read_at=serving_release_read_at, now=now
     )
     return reason is not None
 

@@ -1,0 +1,234 @@
+"""Route 8 builds of derived datasets, on a live database: the inputs built first inside the
+job, the request the steps make, the derived version id and its publication."""
+
+from __future__ import annotations
+
+import os
+from collections.abc import Iterator
+
+import pytest
+from fastapi.testclient import TestClient
+
+from dfo_apis.datasets.serving.builds.version_id import derived_version_id
+from dfo_apis.stores.database.pool import ConnectionPool
+from dfo_apis.stores.database.store import LiveDatasetStore
+from dfo_apis.v2.mount import RouteGroup, build_v2_app
+from tests.apis.stores.database.live_database import (
+    SERVER_DSN,
+    connect_live,
+    connect_live_as,
+    live_database,  # noqa: F401 (fixture)
+)
+from tests.apis.v2.support import schema_errors
+from tests.apis.v2.test_versions_live import (
+    _JSON,
+    _enable_v2_identity,
+    _imported,
+    _rig,
+    _sql,
+    _store_definition,
+)
+
+pytestmark = [
+    pytest.mark.live,
+    pytest.mark.usefixtures("live_database"),
+    pytest.mark.skipif(not SERVER_DSN, reason="set DFO_DATASET_STORE_LIVE_DSN to run live tests"),
+]
+
+_RUNTIME = os.environ.get("DATASET_STORE_RUNTIME_DB_USER")
+
+
+@pytest.fixture
+def store() -> Iterator[LiveDatasetStore]:
+    pool = ConnectionPool(connect=connect_live_as(_RUNTIME) if _RUNTIME else connect_live, size=6)
+    try:
+        yield LiveDatasetStore(connections=pool)
+    finally:
+        pool.close_all()
+
+
+@pytest.fixture
+def rig(store, tmp_path, monkeypatch: pytest.MonkeyPatch, request: pytest.FixtureRequest):
+    """The versions rig, with identity version 2 on after its version 1 definition."""
+    made = _rig(store, tmp_path)
+    _enable_v2_identity(monkeypatch, request)
+    # Route 5 is declared when identity version 2 is on as the app is built.
+    app = build_v2_app([RouteGroup.DATASETS, RouteGroup.JOBS], datasets=made.runtime)
+    made.client = TestClient(app, follow_redirects=False)
+    return made
+
+
+def _base(rig) -> str:
+    """Store `_V2_DEFINITION` as the registry's version 2 row of the rig's version 1 query, so
+    route 8 builds it."""
+    _, dataset_id, definition = _imported(rig)
+    _store_definition(rig.store, dataset_id, definition)
+    return dataset_id
+
+
+def _derived(rig, derive: dict) -> str:
+    response = rig.client.post("/v2/datasets", json={"derive": derive})
+    assert response.status_code in (200, 201), response.text
+    return response.json()["id"]
+
+
+def _build(rig, dataset_id: str, query: str = ""):
+    return rig.client.post(
+        f"/v2/datasets/{dataset_id}/versions{query}", content="{}", headers=_JSON
+    )
+
+
+def _rank(source: str, name: str = "top") -> dict:
+    return {"as": name, "op": "rank", "input": source, "by": "value"}
+
+
+def test_a_derived_build_builds_its_input_first_and_publishes_with_its_inputs(rig):
+    base = _base(rig)
+    derived = _derived(rig, {"inputs": {"aid": base}, "steps": [_rank("aid")]})
+
+    created = _build(rig, derived)
+
+    assert created.status_code == 201, created.text
+    facts = created.json()
+    assert not schema_errors("VersionFacts", facts), schema_errors("VersionFacts", facts)
+    [(input_cv, input_facts)] = _sql(
+        "SELECT v.id, v.facts FROM datasets.v2_dataset d "
+        "JOIN datasets.v2_version v ON v.id = d.latest_version WHERE d.dataset_id = %s",
+        base,
+    )
+    assert facts["inputs"] == {"aid": input_cv}
+    assert facts["resolved_periods"]["period"] == str(input_facts["coverage"]["to"])
+    assert facts["resolved_periods"]["rule"] == "half1"
+    [(inputs, resolved)] = _sql(
+        "SELECT inputs, resolved_periods FROM datasets.v2_version WHERE id = %s", facts["id"]
+    )
+    assert inputs == {"aid": input_cv}
+    assert facts["id"] == derived_version_id(
+        dataset_id=derived,
+        rows_sha256=facts["rows_sha256"],
+        inputs=inputs,
+        resolved_periods=resolved,
+    )
+    assert facts["coverage"]["rows"] == 1
+    # The derived job built its input inside its own slot, as the input's own job.
+    assert sorted(
+        _sql("SELECT dataset, state FROM datasets.operation WHERE kind = 'build'")
+    ) == sorted([(derived, "done"), (base, "done")])
+
+    again = _build(rig, derived)
+
+    assert again.status_code == 200, again.text
+    assert again.json()["id"] == facts["id"]
+
+
+_STALE_MARK = "UPDATE datasets.v2_dataset SET stale_at = now() WHERE dataset_id = %s"
+
+
+def _latest(rig, dataset_id: str) -> str:
+    [(latest,)] = _sql(
+        "SELECT latest_version FROM datasets.v2_dataset WHERE dataset_id = %s", dataset_id
+    )
+    return latest
+
+
+def _stale(rig, dataset_id: str) -> bool:
+    response = rig.client.get(f"/v2/datasets/{dataset_id}")
+    assert response.status_code == 200, response.text
+    return response.json()["latest_version"]["stale"]
+
+
+@pytest.mark.parametrize("levels", [1, 2], ids=["derived", "derived-of-derived"])
+def test_a_head_following_a_moved_input_is_stale_and_one_fixed_to_it_is_fresh(rig, levels):
+    base = _base(rig)
+    assert _build(rig, base).status_code == 201
+    first = _latest(rig, base)
+    following = _derived(rig, {"inputs": {"aid": base}, "steps": [_rank("aid")]})
+    fixed = _derived(
+        rig, {"inputs": {"aid": {"dataset": base, "version": first}}, "steps": [_rank("aid")]}
+    )
+    for _ in range(levels - 1):
+        following = _derived(rig, {"inputs": {"inner": following}, "steps": [_rank("inner")]})
+        fixed = _derived(rig, {"inputs": {"inner": fixed}, "steps": [_rank("inner")]})
+    for dataset_id in (following, fixed):
+        assert _build(rig, dataset_id).status_code == 201
+    assert (_stale(rig, following), _stale(rig, fixed)) == (False, False)
+    # The input moves to another latest version.
+    _sql("UPDATE datasets.v2_dataset SET latest_version = NULL WHERE dataset_id = %s", base)
+
+    stale = (_stale(rig, following), _stale(rig, fixed))
+    builds = (_build(rig, following).status_code, _build(rig, fixed).status_code)
+
+    assert stale == (True, False)
+    assert builds[0] != 200 and builds[1] == 200
+    assert _latest(rig, base) == first
+    assert _stale(rig, following) is False
+
+
+def test_a_stale_input_makes_its_follower_stale_until_route_8_builds_it(rig):
+    base = _base(rig)
+    following = _derived(rig, {"inputs": {"aid": base}, "steps": [_rank("aid")]})
+    assert _build(rig, following).status_code == 201
+    _sql(_STALE_MARK, base)
+
+    reported = _stale(rig, following)
+    built = _build(rig, following)
+
+    assert (reported, built.status_code != 200) == (True, True)
+    assert _stale(rig, following) is False
+
+
+def _take_down(rig, version_id: str):
+    from dfo_apis.datasets.serving.builds.takedown import take_down
+    from dfo_apis.stores.artifacts.store import Tier
+
+    return take_down(
+        rig.store,
+        {Tier.working: rig.runtime.build_services.objects, Tier.pinned: rig.runtime.files.pinned},
+        version_id=version_id,
+        reason="test",
+        withdrawn_by="test",
+    )
+
+
+def test_a_takedown_after_a_derived_build_withdraws_the_derived_version(rig):
+    base = _base(rig)
+    following = _derived(rig, {"inputs": {"aid": base}, "steps": [_rank("aid")]})
+    derived_cv = _build(rig, following).json()["id"]
+
+    outcome = _take_down(rig, _latest(rig, base))
+
+    assert derived_cv in outcome.withdrawn
+    assert rig.client.get(f"/v2/datasets/{following}/versions/{derived_cv}").status_code == 410
+
+
+def test_a_derived_build_after_its_input_is_taken_down_publishes_nothing(rig):
+    base = _base(rig)
+    assert _build(rig, base).status_code == 201
+    _take_down(rig, _latest(rig, base))
+    following = _derived(rig, {"inputs": {"aid": base}, "steps": [_rank("aid")]})
+
+    built = _build(rig, following)
+
+    assert built.status_code == 410, built.text
+    assert built.json()["code"] == "version_withdrawn"
+    assert _sql("SELECT count(*) FROM datasets.v2_version WHERE dataset_id = %s", following) == [
+        (0,)
+    ]
+
+
+def test_a_derived_build_over_the_ceiling_in_sum_is_refused(rig, monkeypatch: pytest.MonkeyPatch):
+    from dfo_apis.datasets.doors.worker.v2_jobs import build_estimate
+    from dfo_apis.v2 import builds
+
+    base = _base(rig)
+    compare = {"as": "c", "op": "compare", "input": "a", "of": "b", "operation": "sum"}
+    derived = _derived(rig, {"inputs": {"a": base, "b": base}, "steps": [compare]})
+    one = build_estimate(base, deps=rig.deps)
+    assert one.rows > 0
+    monkeypatch.setattr(builds, "CEILING_ROWS", one.rows)
+
+    refused = _build(rig, derived)
+
+    assert refused.json()["code"] == "too_many_rows", refused.text
+    assert build_estimate(derived, deps=rig.deps).rows == 2 * one.rows
+    assert _build(rig, base).status_code == 201

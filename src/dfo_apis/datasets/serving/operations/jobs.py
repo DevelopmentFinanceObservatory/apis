@@ -664,6 +664,19 @@ class JobStore(Protocol):
         self, id: str, *, attempt: int, inputs: Mapping[str, object]
     ) -> Job | None: ...
 
+    def create_or_join(
+        self,
+        *,
+        kind: JobKind,
+        dataset: str,
+        mode: str,
+        build_rule: str,
+        estimate: Estimate,
+        inline: bool,
+        priority: JobPriority = "foreground",
+        caller: str | None = None,
+    ) -> tuple[Job, bool]: ...
+
     def complete(self, id: str, *, attempt: int, version_id: str) -> Job | None: ...
 
     def fail(self, id: str, *, attempt: int, problem: Mapping[str, object]) -> Job | None: ...
