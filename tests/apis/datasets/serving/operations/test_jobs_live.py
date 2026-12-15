@@ -10,6 +10,7 @@ from collections.abc import Iterator
 from datetime import UTC, datetime, timedelta
 
 import pytest
+from google.api_core.exceptions import NotFound
 
 from dfo_apis.datasets.doors.worker.runner import BACKGROUND_MARKERS
 from dfo_apis.datasets.serving.operations.dispatch import (
@@ -222,7 +223,7 @@ def test_progress_renews_the_lease(jobs, clock):
     assert taken is not None and taken.attempt_count == 2
 
 
-def test_a_read_redispatches_a_lapsed_job_and_a_queued_job_left_unclaimed(jobs, clock):
+def test_a_read_redispatches_a_lapsed_job_and_recover_one_whose_task_is_gone(jobs, clock):
     tasks = FakeTaskClient()
     job, _ = _create(jobs, inline=True)
     assert _recover(job, jobs=jobs, tasks=tasks).status == "running"
@@ -237,15 +238,57 @@ def test_a_read_redispatches_a_lapsed_job_and_a_queued_job_left_unclaimed(jobs, 
     _recover(job, jobs=jobs, tasks=tasks)
     assert tasks.enqueued == [(job.id, 1)]
 
-    # The task never reached a worker.
+    # The task left the queue without reaching a worker. A read leaves the dispatched job to
+    # the queue, and `recover` finds the task gone and dispatches a new submission.
+    tasks.queued.clear()
     clock.advance(QUEUED_REDISPATCH_AFTER.total_seconds() + 1)
-    again = _recover(job, jobs=jobs, tasks=tasks)
+    assert _recover(job, jobs=jobs, tasks=tasks).submission_count == 1
+    assert recover_jobs(job_store=jobs, task_client=tasks).dispatched == 1
+    assert tasks.lookups == [(job.id, 1, "default")]
     assert tasks.enqueued == [(job.id, 1), (job.id, 2)]
-    assert again.submission_count == 2
     # The superseded task's delivery claims nothing.
     assert jobs.claim(job.id, submission_count=1) is None
     claimed = jobs.claim(job.id, submission_count=2)
     assert claimed is not None and claimed.attempt_count == 2
+
+
+class _LookupFails(FakeTaskClient):
+    """A queue whose task lookup cannot answer."""
+
+    def exists(self, **kwargs) -> bool:
+        raise TimeoutError("the lookup timed out")
+
+
+@pytest.mark.parametrize("lookup_fails", [False, True], ids=["task-queued", "lookup-fails"])
+def test_a_job_behind_a_long_build_keeps_its_submission(jobs, clock, lookup_fails):
+    """The background queue runs one task at a time, so a dispatched build can wait behind a
+    long one. Neither a read, a join nor `recover` moves it while its task is queued, or while
+    the queue cannot say."""
+    tasks = _LookupFails() if lookup_fails else FakeTaskClient()
+    job = dispatch_job_if_due(_background_build(jobs), job_store=jobs, task_client=tasks)
+    assert (job.submission_count, tasks.queued) == (0, {(job.id, 0, "background")})
+
+    clock.advance(timedelta(minutes=15).total_seconds())
+    read = _recover(job, jobs=jobs, tasks=tasks)
+    joined, created = jobs.create_or_join(
+        kind="build",
+        dataset=_DATASET,
+        mode="latest",
+        build_rule="r1",
+        estimate=_ESTIMATE,
+        inline=False,
+        priority="background",
+    )
+    recovered = recover_jobs(job_store=jobs, task_client=tasks)
+
+    assert (read.submission_count, joined.id, created) == (0, job.id, False)
+    assert recovered == RecoveredJobs(0, 0, 0)
+    assert tasks.enqueued == [(job.id, 0)]
+    current = jobs.get(job.id)
+    assert current is not None
+    assert (current.submission_count, current.dispatched_at) == (0, job.dispatched_at)
+    claimed = jobs.claim(job.id, submission_count=0)
+    assert claimed is not None and claimed.attempt_count == 1
 
 
 def test_a_lost_create_is_dispatched_again_under_the_same_name(jobs, clock):
@@ -482,13 +525,19 @@ _BACKGROUND_QUEUE = "projects/p/locations/l/queues/background"
 
 
 class _QueueRecordingCloudTasks:
-    """A Cloud Tasks stub that records the queue each create names."""
+    """A Cloud Tasks stub that records the queue each create names and each lookup's task
+    name, and finds no task."""
 
     def __init__(self) -> None:
         self.queues: list[str] = []
+        self.lookups: list[str] = []
 
     def create_task(self, *, request: dict, timeout: float) -> None:
         self.queues.append(request["parent"])
+
+    def get_task(self, *, request: dict, timeout: float) -> None:
+        self.lookups.append(request["name"])
+        raise NotFound("the task is gone")
 
 
 def _two_queue_client(cloud_tasks: _QueueRecordingCloudTasks, *, background: str | None):
@@ -534,6 +583,7 @@ def test_a_background_build_and_each_re_dispatch_go_to_the_background_queue(
 
     clock.advance(QUEUED_REDISPATCH_AFTER.total_seconds() + 1)
     assert recover_jobs(job_store=jobs, task_client=tasks).dispatched == 1
+    assert cloud_tasks.lookups == [f"{expected}/tasks/{job.id}-0"]
     current = jobs.get(job.id)
     assert current is not None
     claimed = jobs.claim(job.id, submission_count=current.submission_count)

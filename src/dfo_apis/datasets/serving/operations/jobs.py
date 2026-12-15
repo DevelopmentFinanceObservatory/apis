@@ -161,7 +161,8 @@ OOM_ATTEMPTS_TO_FAIL = 2
 # How long a key whose job failed out of memory answers that job without a new build.
 OOM_REPEAT_WINDOW = timedelta(hours=24)
 
-# How long a dispatched job may wait unclaimed before a read re-dispatches it.
+# How long a dispatched job waits unclaimed before the `recover` task asks the queue whether its
+# task still exists (`dispatch.recover_jobs`).
 QUEUED_REDISPATCH_AFTER = timedelta(minutes=10)
 
 # How long a `hold` row may wait for its version's `kept_at` before the `recover` task
@@ -1215,18 +1216,20 @@ class LiveJobStore:
         *,
         submission_count: int,
         retry_after: timedelta,
-        unclaimed_after: timedelta = QUEUED_REDISPATCH_AFTER,
+        unclaimed_after: timedelta | None = None,
     ) -> Job | None:
         """Claims the re-dispatch of a queued job of this submission and of the store's kinds,
         for one caller across instances: one with no recorded dispatch whose `updated_at` is
         more than `retry_after` old, whose task create was lost, keeps its submission, so the
-        create repeats the task's name. One dispatched more than `unclaimed_after` ago and
-        never claimed moves to a new submission with no recorded dispatch, so its next task
-        takes a new name and the old task's delivery finds itself superseded. Returns the row
-        when this call claimed it, else `None`."""
+        create repeats the task's name. With `unclaimed_after`, one dispatched more than that
+        long ago and never claimed, whose task the caller found gone from the queue
+        (`dispatch.recover_jobs`), moves to a new submission with no recorded dispatch, so its
+        next task takes a new name. Returns the row when this call claimed it, else `None`."""
         lost = f"(dispatched_at IS NULL AND updated_at < {now_minus(retry_after.total_seconds())})"
         unclaimed = (
-            f"(dispatched_at IS NOT NULL "
+            "FALSE"
+            if unclaimed_after is None
+            else f"(dispatched_at IS NOT NULL "
             f"AND dispatched_at < {now_minus(unclaimed_after.total_seconds())})"
         )
         moves = "(dispatched_at IS NOT NULL)"
@@ -1294,7 +1297,7 @@ class LiveJobStore:
 
     def recoverable_jobs(self, *, retry_after: timedelta, limit: int) -> list[Job]:
         """Up to `limit` jobs of the store's kinds, oldest update first, that
-        `dispatch.claim_and_dispatch_job` recovers: a `running` job whose lease lapsed, a queued job with
+        `dispatch.recover_jobs` recovers: a `running` job whose lease lapsed, a queued job with
         no recorded dispatch whose `updated_at` is more than `retry_after` old, and a queued job
         dispatched more than `QUEUED_REDISPATCH_AFTER` ago. v1 operations are never listed."""
         lost = f"(dispatched_at IS NULL AND updated_at < {now_minus(retry_after.total_seconds())})"
