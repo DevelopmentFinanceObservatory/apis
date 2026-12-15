@@ -58,6 +58,8 @@ on:
       - tests/apis/maintenance/test_pin_migration_live.py
       - src/dfo_apis/presentation/store/**
       - tests/apis/presentation/store/**
+      - tests/apis/presentation/shares/test_slot_pass_live.py
+      - src/dfo_apis/presentation/shares/**
       - .github/workflows/migrations.yml
       - scripts/seed_landing_rows.py
       - pyproject.toml
@@ -121,6 +123,8 @@ on:
       - tests/apis/maintenance/test_pin_migration_live.py
       - src/dfo_apis/presentation/store/**
       - tests/apis/presentation/store/**
+      - tests/apis/presentation/shares/test_slot_pass_live.py
+      - src/dfo_apis/presentation/shares/**
       - .github/workflows/migrations.yml
       - scripts/seed_landing_rows.py
       - pyproject.toml
@@ -373,10 +377,29 @@ jobs:
           cat migrate_stderr.txt
           grep -q "0001_bootstrap.sql" migrate_stderr.txt || { echo "stderr did not name the modified file"; exit 1; }
 
+      # The slot pass suite reads Presentation's database beside the
+      # dataset store's. It sits on the same server, created and migrated
+      # with Presentation's own migrations.
+      - name: Create and migrate Presentation's database
+        env:
+          PRESENTATION_STORE_HOST: localhost
+          PRESENTATION_STORE_PORT: "5432"
+          PRESENTATION_STORE_DATABASE: presentation
+          PRESENTATION_STORE_MIGRATOR_DB_USER: dataset_store_migrator
+          PRESENTATION_STORE_MIGRATOR_DB_PASSWORD: ci-throwaway
+          PRESENTATION_STORE_RUNTIME_DB_USER: presentation-runtime-placeholder@ci.dev
+        run: |
+          psql -h localhost -U dataset_store_migrator -d postgres -v ON_ERROR_STOP=1 -c \
+            "CREATE DATABASE presentation;"
+          psql -h localhost -U dataset_store_migrator -d postgres -v ON_ERROR_STOP=1 -c \
+            "CREATE ROLE \"presentation-runtime-placeholder@ci.dev\" LOGIN;"
+          uv run python -m dfo_apis.presentation.store.migrate up
+
       - name: Run the live-gated dataset_store suite against the ephemeral instance
         env:
           DFO_DATASET_STORE_LIVE_DSN: postgresql://dataset_store_migrator:ci-throwaway@localhost:5432/datasets
-        run: uv run pytest -q tests/apis/stores/database/test_answer_memo_live.py tests/apis/stores/database/test_definition_rows_live.py tests/apis/search/test_durable_memo_live.py tests/apis/stores/database/test_live.py tests/apis/stores/database/test_warning_formats_live.py tests/apis/maintenance/test_warning_backfill_live.py tests/apis/datasets/test_normalise_recipes_live.py tests/apis/datasets/serving/operations/test_move_facts_sweep_live.py tests/apis/stores/database/test_v2_versions_live.py tests/apis/datasets/serving/operations/test_jobs_live.py tests/apis/datasets/serving/builds/test_build_live.py tests/apis/datasets/serving/builds/test_build_crash_live.py tests/apis/datasets/serving/builds/test_keeping_live.py tests/apis/v2/test_versions_live.py tests/apis/datasets/serving/builds/test_takedown_live.py tests/apis/v2/test_takedown_route_live.py tests/apis/v2/test_dataset_route_live.py tests/apis/v2/test_definition_route_live.py tests/apis/maintenance/test_load_id_map_live.py tests/apis/datasets/serving/builds/test_later_files_live.py tests/apis/datasets/serving/builds/test_expiry_live.py tests/apis/maintenance/test_pin_migration_live.py
+          DFO_PRESENTATION_STORE_LIVE_DSN: postgresql://dataset_store_migrator:ci-throwaway@localhost:5432/presentation
+        run: uv run pytest -q tests/apis/stores/database/test_answer_memo_live.py tests/apis/stores/database/test_definition_rows_live.py tests/apis/search/test_durable_memo_live.py tests/apis/stores/database/test_live.py tests/apis/stores/database/test_warning_formats_live.py tests/apis/maintenance/test_warning_backfill_live.py tests/apis/datasets/test_normalise_recipes_live.py tests/apis/datasets/serving/operations/test_move_facts_sweep_live.py tests/apis/stores/database/test_v2_versions_live.py tests/apis/datasets/serving/operations/test_jobs_live.py tests/apis/datasets/serving/builds/test_build_live.py tests/apis/datasets/serving/builds/test_build_crash_live.py tests/apis/datasets/serving/builds/test_keeping_live.py tests/apis/v2/test_versions_live.py tests/apis/datasets/serving/builds/test_takedown_live.py tests/apis/v2/test_takedown_route_live.py tests/apis/v2/test_dataset_route_live.py tests/apis/v2/test_definition_route_live.py tests/apis/maintenance/test_load_id_map_live.py tests/apis/datasets/serving/builds/test_later_files_live.py tests/apis/datasets/serving/builds/test_expiry_live.py tests/apis/maintenance/test_pin_migration_live.py tests/apis/presentation/shares/test_slot_pass_live.py
 
   landing:
     # Proves a pull request lands over its base and rolls back to it. One
