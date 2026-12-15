@@ -719,6 +719,7 @@ def test_a_takedown_between_registration_and_import_answers_withdrawn(
     backfill = _backfill(store, rig, ai, export=export)
 
     assert _counts(backfill) == {"withdrawn": 1}
+    assert backfill.unresolved == 1
     assert rig.files.objects.live_names(f"{imported}/") == []
 
 

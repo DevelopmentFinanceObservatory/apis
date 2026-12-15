@@ -87,7 +87,8 @@ nothing.
 
 An eligible pair is unresolved while it ends `objects_missing`, `rows_unproven`,
 `mapping_conflict`, `pinned_in_apis` (which `migrate-pins` has not kept yet), `keep_failed`,
-`error`, `unreached`, `kept_expired` or `keep_in_flight` (`UNRESOLVED`). The command exits 1 while any pair is unresolved: the
+`error`, `unreached`, `kept_expired`, `keep_in_flight` or `withdrawn` (a version taken down
+while its v1 record is not revoked, which the gate fails too) (`UNRESOLVED`). The command exits 1 while any pair is unresolved: the
 gate a cutover waits on.
 
 `--dry-run` reads the same rows and objects, writes nothing, and counts the same outcomes. A rerun
@@ -212,6 +213,7 @@ UNRESOLVED = frozenset(
         Outcome.UNREACHED,
         Outcome.KEPT_EXPIRED,
         Outcome.KEEP_IN_FLIGHT,
+        Outcome.WITHDRAWN,
     }
 )
 """The outcomes that leave an eligible pair with no servable v2 version. Any of them fails the
