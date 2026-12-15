@@ -2,13 +2,13 @@
 
 Every function runs inside a caller's `Transaction`, so one publication transaction can
 insert a version, record its sources and move `latest_version` together. The functions contain
-no rule beyond what the SQL states: a version row is written once and only an expired one takes
-a later build's files, `built_at` and `expires_at`, as an unkept version, `latest_version`
-moves only to a version built under a release read no earlier and, under one release, read its
-sources later, a holder has one live `hold` row on a version, a kept version has
-no `expires_at` while a `hold` row on it is live and gets one when the last ends, and a
-withdrawal is kept for good. Timestamps the functions write come from the database clock,
-read by `database_now` where a caller passes them.
+no rule beyond what the SQL states: a version row is written once and only an expired one is
+rewritten, whole, from a later build, as an unkept version, the dataset's head moves only to an
+observation read no earlier than the one that established it (`observe_head`), a holder has one
+live `hold` row on a version, a kept version has no `expires_at` while a `hold` row on it is
+live and gets one when the last ends, and a withdrawal is kept for good. Timestamps the
+functions write come from the database clock, read by `database_now` where a caller passes
+them.
 """
 
 from __future__ import annotations
@@ -39,11 +39,16 @@ class RecordedFile:
 
 @dataclass(frozen=True)
 class Dataset:
-    """A v2 dataset row. Its definition is the `spec_registry` row with the same id."""
+    """A v2 dataset row. Its definition is the `spec_registry` row with the same id. Its head
+    is `latest_version` with the observation that established it: `head_release_read_at`,
+    when the release that build read under read the graph, and `head_read_at`, when the build
+    began reading its sources. The three are `None` until a build moves the head."""
 
     dataset_id: str
     identity_version: str
     latest_version: str | None
+    head_release_read_at: datetime | None
+    head_read_at: datetime | None
     checked_at: datetime | None
     last_used_at: datetime
     stale_at: datetime | None
@@ -54,8 +59,9 @@ class Dataset:
 class Version:
     """A v2 version row. `release_read_at` is when the graph release the build read under was
     read (its manifest's `read_timestamp`), and `read_at` when the build began reading its
-    sources. The two, in that order, order two builds' reads for `latest_version`. `manifest` is the v1 manifest facts the build described
-    (`dfo_apis.stores.dataset_records.snapshot.manifest_facts_document`), from which
+    sources. They describe the build that wrote the row. The dataset's head carries its own
+    observation, so they order nothing. `manifest` is the v1 manifest facts the build
+    described (`dfo_apis.stores.dataset_records.snapshot.manifest_facts_document`), from which
     Presentation's v1 doors load the version, `None` on a version published without one."""
 
     version_id: str
@@ -75,6 +81,15 @@ class Version:
     released_at: datetime | None = None
     cited_at: datetime | None = None
     delete_marked_at: datetime | None = None
+
+
+class Observation(NamedTuple):
+    """One build's read, which orders it against another build's for the dataset's head: when
+    the release it read under read the graph, then when it began reading its sources. Tuple
+    order is that order."""
+
+    release_read_at: datetime
+    read_at: datetime
 
 
 class VersionCursor(NamedTuple):
@@ -123,12 +138,17 @@ class IdMapping:
 
 
 _DATASET_COLUMNS = (
-    "dataset_id, identity_version, latest_version, checked_at, last_used_at, stale_at, created_at"
+    "dataset_id, identity_version, latest_version, head_release_read_at, head_read_at, "
+    "checked_at, last_used_at, stale_at, created_at"
+)
+# The columns one build writes. An insert writes them, and the refresh of an expired version
+# rewrites all of them, so a row is always one build's output.
+_BUILD_COLUMNS = (
+    "built_at, read_at, release, release_read_at, facts, files, window_end, resolved_periods, "
+    "inputs, manifest, expires_at"
 )
 _VERSION_COLUMNS = (
-    "id, dataset_id, built_at, read_at, release, release_read_at, facts, files, window_end, "
-    "resolved_periods, "
-    "inputs, manifest, expires_at, kept_at, released_at, cited_at, delete_marked_at"
+    f"id, dataset_id, {_BUILD_COLUMNS}, kept_at, released_at, cited_at, delete_marked_at"
 )
 _HOLD_COLUMNS = "id, version_id, holder_kind, holder_id, created_at, released_at"
 
@@ -169,29 +189,34 @@ def get_dataset(tx: Transaction, dataset_id: str) -> Dataset | None:
     return None if row is None else Dataset(**cast("dict[str, Any]", row))
 
 
-def advance_latest_version(tx: Transaction, *, dataset_id: str, version_id: str) -> bool:
-    """Make `version_id` the dataset's latest version when the dataset has none, or when its read
-    is later than the current latest's: built under a release read later, or under a release
-    read at the same instant and reading its sources later. A version built against an older
-    release never replaces one built against a newer, whichever claimed its job later. Return
-    whether it is the latest version afterwards.
-
-    A first statement locks the dataset row. Under READ COMMITTED the update then
-    reads with a snapshot taken after the lock, so it sees the version row of a concurrent
-    call that moved the latest version and committed first."""
-    tx.execute("SELECT 1 FROM datasets.v2_dataset WHERE dataset_id = %s FOR UPDATE", (dataset_id,))
+def observe_head(
+    tx: Transaction, *, dataset_id: str, version_id: str, observation: Observation
+) -> bool:
+    """Record that a build read `observation` and found `version_id`. The dataset's head
+    moves to the version, with the observation, when the dataset has no head, when the
+    observation is later than the head's, or when it equals the head's and names the same
+    version. Return whether it moved. An older observation, such as a slower attempt
+    publishing late, leaves the head as it was. The first statement locks the dataset row
+    until the transaction ends, so concurrent observations of one dataset apply in turn."""
     row = tx.fetch_one(
-        "UPDATE datasets.v2_dataset d SET latest_version = v.id "
-        "FROM datasets.v2_version v "
-        "WHERE d.dataset_id = %s AND v.id = %s AND v.dataset_id = d.dataset_id "
-        "AND (d.latest_version IS NULL OR d.latest_version = v.id "
-        "OR (v.release_read_at, v.read_at) > (SELECT l.release_read_at, l.read_at "
-        "FROM datasets.v2_version l "
-        "WHERE l.id = d.latest_version)) "
-        "RETURNING d.dataset_id",
-        (dataset_id, version_id),
+        "SELECT latest_version, head_release_read_at, head_read_at FROM datasets.v2_dataset "
+        "WHERE dataset_id = %s FOR UPDATE",
+        (dataset_id,),
     )
-    return row is not None
+    if row is None:
+        return False
+    head_release_read_at = cast("datetime | None", row["head_release_read_at"])
+    head_read_at = cast("datetime | None", row["head_read_at"])
+    if head_release_read_at is not None and head_read_at is not None:
+        head = Observation(release_read_at=head_release_read_at, read_at=head_read_at)
+        if observation < head or (observation == head and row["latest_version"] != version_id):
+            return False
+    moved = tx.fetch_one(
+        "UPDATE datasets.v2_dataset SET latest_version = %s, head_release_read_at = %s, "
+        "head_read_at = %s WHERE dataset_id = %s RETURNING dataset_id",
+        (version_id, observation.release_read_at, observation.read_at, dataset_id),
+    )
+    return moved is not None
 
 
 def set_checked(tx: Transaction, dataset_id: str) -> bool:
@@ -230,31 +255,39 @@ def mark_stale(tx: Transaction, dataset_id: str) -> bool:
 def insert_version(tx: Transaction, version: Version) -> bool:
     """Write the version row. Return whether this call wrote it. A `cv_` has one row, and an
     existing row stays as it was."""
+    values = (
+        version.version_id,
+        version.dataset_id,
+        *_build_values(version),
+        version.kept_at,
+        version.released_at,
+        version.cited_at,
+        version.delete_marked_at,
+    )
     row = tx.fetch_one(
         f"INSERT INTO datasets.v2_version ({_VERSION_COLUMNS}) "
-        "VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s) "
+        f"VALUES ({', '.join(['%s'] * len(values))}) "
         "ON CONFLICT (id) DO NOTHING RETURNING id",
-        (
-            version.version_id,
-            version.dataset_id,
-            version.built_at,
-            version.read_at,
-            version.release,
-            version.release_read_at,
-            dict(version.facts),
-            _files_json(version.files),
-            None if version.window_end is None else dict(version.window_end),
-            None if version.resolved_periods is None else dict(version.resolved_periods),
-            dict(version.inputs),
-            None if version.manifest is None else dict(version.manifest),
-            version.expires_at,
-            version.kept_at,
-            version.released_at,
-            version.cited_at,
-            version.delete_marked_at,
-        ),
+        values,
     )
     return row is not None
+
+
+def _build_values(version: Version) -> tuple[object, ...]:
+    """The values of `_BUILD_COLUMNS`, in order."""
+    return (
+        version.built_at,
+        version.read_at,
+        version.release,
+        version.release_read_at,
+        dict(version.facts),
+        _files_json(version.files),
+        None if version.window_end is None else dict(version.window_end),
+        None if version.resolved_periods is None else dict(version.resolved_periods),
+        dict(version.inputs),
+        None if version.manifest is None else dict(version.manifest),
+        version.expires_at,
+    )
 
 
 def lock_version(tx: Transaction, version_id: str) -> Version | None:
@@ -266,40 +299,21 @@ def lock_version(tx: Transaction, version_id: str) -> Version | None:
     return None if row is None else _version(row)
 
 
-def refresh_expired_version(
-    tx: Transaction,
-    *,
-    version_id: str,
-    files: Mapping[FileFormat, RecordedFile],
-    manifest: Mapping[str, object] | None,
-    release: str,
-    release_read_at: datetime,
-    read_at: datetime,
-    built_at: datetime,
-    expires_at: datetime,
-) -> bool:
-    """Give a version that expired at or before `built_at` the files and manifest a new build
-    wrote, the release it read under, that release's `release_read_at`, the build's `read_at`
-    and `built_at`, and a new `expires_at`, and clear its `kept_at`, `released_at` and
+def refresh_expired_version(tx: Transaction, version: Version) -> bool:
+    """Rewrite a version that expired at or before `version.built_at` with every column the
+    new build wrote (`_BUILD_COLUMNS`): its files, facts, release, reads, window, periods,
+    inputs, manifest, `built_at` and `expires_at`, and clear its `kept_at`, `released_at` and
     `delete_marked_at`, since the new files are unkept working objects. Return whether it did.
-    An unexpired version and a kept or cited one, which has no `expires_at`, stay as they
-    were."""
+    An unexpired version and a kept or cited one, which has no `expires_at`, stay as they were.
+    The caller replaces the version's sources with the same build's
+    (`record_version_sources`)."""
+    values = _build_values(version)
     row = tx.fetch_one(
-        "UPDATE datasets.v2_version SET files = %s, manifest = %s, release = %s, "
-        "release_read_at = %s, read_at = %s, built_at = %s, "
-        "expires_at = %s, kept_at = NULL, released_at = NULL, delete_marked_at = NULL "
+        f"UPDATE datasets.v2_version SET ({_BUILD_COLUMNS}) = "
+        f"ROW({', '.join(['%s'] * len(values))}), "
+        "kept_at = NULL, released_at = NULL, delete_marked_at = NULL "
         "WHERE id = %s AND expires_at IS NOT NULL AND expires_at <= %s RETURNING id",
-        (
-            _files_json(files),
-            None if manifest is None else dict(manifest),
-            release,
-            release_read_at,
-            read_at,
-            built_at,
-            expires_at,
-            version_id,
-            built_at,
-        ),
+        (*values, version.version_id, version.built_at),
     )
     return row is not None
 
@@ -502,12 +516,13 @@ def get_withdrawal(tx: Transaction, version_id: str) -> Withdrawal | None:
 def record_version_sources(
     tx: Transaction, version_id: str, sources: Sequence[VersionSource]
 ) -> None:
-    """Record the source revisions the version read. A source already recorded for the
-    version keeps its first revision."""
+    """Record the source revisions the version read, in place of any recorded before, so the
+    rows describe the one build that wrote the version row."""
+    tx.execute("DELETE FROM datasets.version_source WHERE version_id = %s", (version_id,))
     for source in sources:
         tx.execute(
             "INSERT INTO datasets.version_source (version_id, source, revision, known_by) "
-            "VALUES (%s, %s, %s, %s) ON CONFLICT (version_id, source) DO NOTHING",
+            "VALUES (%s, %s, %s, %s)",
             (version_id, source.source, source.revision, source.known_by),
         )
 

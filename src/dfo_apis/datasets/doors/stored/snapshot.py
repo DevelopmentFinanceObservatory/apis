@@ -151,7 +151,7 @@ def build_snapshot_door(*, deps: DepsCell) -> DoorContribution:
             return v1_or_v2(
                 lambda: read_under_served_id(id=id, spec_reader=current.spec_reader, read=_read),
                 _read_v2,
-                files=lambda: current.v2_files,
+                files=lambda: current.stored_v2_files(),
                 id=id,
                 content_version=content_version,
                 now=current.now,
