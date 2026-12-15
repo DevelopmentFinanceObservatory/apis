@@ -6,12 +6,14 @@ from __future__ import annotations
 import json
 import os
 from collections.abc import Iterator
+from datetime import UTC, datetime, timedelta
 from pathlib import Path
 
 import pytest
-from dfo_spec_kit.identity import mint_spec_id
+from dfo_spec_kit.identity import mint_spec_id, spec_id_from_value
 from fastapi.testclient import TestClient
 
+from dfo_apis.datasets.identities.import_v1 import Reference, import_base
 from dfo_apis.stores.database import v2_versions as v2
 from dfo_apis.stores.database.pool import ConnectionPool
 from dfo_apis.stores.database.store import LiveDatasetStore
@@ -25,6 +27,8 @@ from dfo_apis.stores.specs.v2 import canonicalize
 from dfo_apis.v2 import builds
 from dfo_apis.v2.contract import code_rules, input_bounds, minute_rates
 from dfo_apis.v2.mount import RouteGroup, build_v2_app
+from dfo_data_tools.indexes.code_index.model.shared import get_index
+from dfo_data_tools.indexes.code_index.model.types import level_axes
 from tests.apis.stores.database.live_database import (
     SERVER_DSN,
     connect_live,
@@ -32,7 +36,13 @@ from tests.apis.stores.database.live_database import (
     live_database,  # noqa: F401 (fixture)
 )
 from tests.apis.v2.support import schema_errors
-from tests.apis.v2.test_versions_live import _V2_DEFINITION, _enable_v2_identity, _rig, _sql
+from tests.apis.v2.test_versions_live import (
+    _V2_DEFINITION,
+    _enable_v2_identity,
+    _rig,
+    _sql,
+    _store_definition,
+)
 
 pytestmark = [
     pytest.mark.live,
@@ -41,6 +51,10 @@ pytestmark = [
 ]
 
 _RUNTIME = os.environ.get("DATASET_STORE_RUNTIME_DB_USER")
+# Window and unit edits the `ai` data-mcp client makes locally, recorded from the dev API.
+_AI_EDITS = json.loads(
+    (Path(__file__).parents[2] / "fixtures" / "ai_client_edits.json").read_text()
+)
 # A family shape with an open party role, posted without `family` or `party_totals`.
 _FLOW = {
     "identity_version": 2,
@@ -196,16 +210,397 @@ def test_an_invalid_body_answers_request_invalid_and_stores_nothing(
     ]
 
 
+def _rank(source: str, name: str = "top") -> dict:
+    return {"as": name, "op": "rank", "input": source, "by": "value"}
+
+
+def _derive(inputs: dict, steps: list | None = None) -> dict:
+    return {"derive": {"inputs": inputs, "steps": steps or [_rank(next(iter(inputs)))]}}
+
+
+def _derived(client: TestClient, inputs: dict, steps: list | None = None) -> str:
+    response = client.post("/v2/datasets", json=_derive(inputs, steps))
+    assert response.status_code == 201, response.text
+    return response.json()["id"]
+
+
+def _version(store: LiveDatasetStore, dataset_id: str, version_id: str) -> None:
+    """Store a version row of `dataset_id`, as a published build writes it."""
+    now = datetime.now(UTC)
+    with store.transaction() as tx:
+        v2.insert_dataset(tx, dataset_id=dataset_id, identity_version="2")
+        assert v2.insert_version(
+            tx,
+            v2.Version(
+                version_id=version_id,
+                dataset_id=dataset_id,
+                built_at=now,
+                read_at=now,
+                release="release-1",
+                release_read_at=now,
+                facts={},
+                files={},
+                expires_at=now + timedelta(days=30),
+            ),
+        )
+
+
+def test_a_derive_answers_201_then_200_with_the_derived_dataset(client: TestClient):
+    base = _stored(client, _V2_DEFINITION)
+    body = _derive({"aid": base})
+
+    first = client.post("/v2/datasets", json=body)
+
+    assert first.status_code == 201, first.text
+    stored = first.json()
+    assert not schema_errors("Dataset", stored), schema_errors("Dataset", stored)
+    assert stored["kind"] == "derived"
+    assert stored["definition"]["inputs"] == {"aid": base}
+    assert stored["definition"]["steps"] == [
+        {**_rank("aid"), "order": "desc", "limit": 10, "period": "latest"}
+    ]
+    assert first.headers["location"] == f"/v2/datasets/{stored['id']}"
+    again = client.post("/v2/datasets", json=body)
+    assert again.status_code == 200, again.text
+    assert again.json() == stored
+
+
 @pytest.mark.parametrize(
-    "body",
+    ("derive", "pointer"),
     [
-        {"base": "spec_" + "0" * 32, "set": {"window": {"kind": "all"}}},
-        {"derive": {"inputs": {}, "steps": []}},
+        ({"inputs": {f"i{n}": "BASE" for n in range(9)}, "steps": [_rank("i0")]}, "/derive/inputs"),
+        (
+            {"inputs": {"a": "BASE"}, "steps": [_rank("a", f"s{n}") for n in range(21)]},
+            "/derive/steps",
+        ),
+        ({"inputs": {}, "steps": [_rank("a")]}, "/derive/inputs"),
+        ({"inputs": {"a": "BASE"}, "steps": []}, "/derive/steps"),
+        ({"inputs": {"a": "BASE"}, "steps": [_rank("a")], "extra": 1}, "/derive/extra"),
+        ({"inputs": {"a": "cv_" + "0" * 32}, "steps": [_rank("a")]}, "/derive/inputs/a"),
+        ({"inputs": {"a": {"dataset": "BASE"}}, "steps": [_rank("a")]}, "/derive/inputs/a"),
+        ({"inputs": {"a": "BASE"}, "steps": [_rank("b")]}, "/derive/steps/0/input"),
+        ({"inputs": {"a": "BASE"}, "steps": [_rank("a", "a")]}, "/derive/steps/0/as"),
+        ({"inputs": {"a": "BASE"}, "steps": [{**_rank("a"), "by": "rows"}]}, "/derive/steps/0"),
+        ("not an object", "/derive"),
     ],
-    ids=["edit", "derive"],
 )
-def test_the_edit_and_derive_forms_are_refused_as_unavailable(client: TestClient, body):
-    _problem(client.post("/v2/datasets", json=body), 422, "requested_option_unavailable")
+def test_a_derive_out_of_form_or_bounds_answers_400_at_its_pointer(
+    client: TestClient, derive: object, pointer: str
+):
+    base = _stored(client, _V2_DEFINITION)
+    body = {"derive": json.loads(json.dumps(derive).replace("BASE", base))}
+    registered = _sql("SELECT count(*) FROM datasets.spec_registry")
+
+    problem = _problem(client.post("/v2/datasets", json=body), 400, "request_invalid")
+
+    assert problem["pointer"] == pointer
+    assert _sql("SELECT count(*) FROM datasets.spec_registry") == registered
+
+
+def test_a_derive_beside_another_member_answers_400(client: TestClient):
+    base = _stored(client, _V2_DEFINITION)
+    body = {**_derive({"a": base}), "definition": _V2_DEFINITION}
+
+    problem = _problem(client.post("/v2/datasets", json=body), 400, "request_invalid")
+
+    assert problem["pointer"] == "/definition"
+
+
+def test_a_derive_nests_three_deep_and_no_deeper(client: TestClient):
+    base = _stored(client, _V2_DEFINITION)
+    first = _derived(client, {"a": base})
+    second = _derived(client, {"a": first, "b": base})
+    third = _derived(client, {"a": base, "b": second})
+
+    problem = _problem(
+        client.post("/v2/datasets", json=_derive({"a": base, "deep": third})),
+        400,
+        "request_invalid",
+    )
+
+    assert problem["pointer"] == "/derive/inputs/deep"
+    fixed = {"dataset": third, "version": "cv_" + "1" * 32}
+    _problem(client.post("/v2/datasets", json=_derive({"deep": fixed})), 404, "dataset_unknown")
+
+
+def test_a_restored_derive_is_held_to_the_same_depth(client: TestClient):
+    base = _stored(client, _V2_DEFINITION)
+    third = _derived(client, {"a": _derived(client, {"a": _derived(client, {"a": base})})})
+    too_deep = {"identity_version": 2, "inputs": {"a": third}, "steps": [_rank("a")]}
+    within = {"identity_version": 2, "inputs": {"a": base}, "steps": [_rank("a", "kept")]}
+
+    refused = client.post(
+        "/v2/datasets", json={"id": _canonical(too_deep)[0], "definition": too_deep}
+    )
+    restored = client.post("/v2/datasets", json={"id": _canonical(within)[0], "definition": within})
+
+    assert _problem(refused, 400, "request_invalid")["pointer"] == "/definition/inputs/a"
+    assert restored.status_code == 201, restored.text
+
+
+@pytest.mark.parametrize(
+    ("value", "status", "code", "pointer"),
+    [
+        ("spec_" + "e" * 32, 404, "dataset_unknown", "/derive/inputs/a"),
+        ("ops_" + "e" * 32, 404, "not_found", "/derive/inputs/a"),
+        (
+            {"dataset": "BASE", "version": "cv_" + "e" * 32},
+            404,
+            "dataset_unknown",
+            "/derive/inputs/a/version",
+        ),
+        (
+            {"dataset": "spec_" + "e" * 32, "version": "cv_" + "e" * 32},
+            404,
+            "dataset_unknown",
+            "/derive/inputs/a/dataset",
+        ),
+    ],
+)
+def test_a_derive_over_an_input_that_does_not_exist_is_refused(
+    client: TestClient, value: object, status: int, code: str, pointer: str
+):
+    base = _stored(client, _V2_DEFINITION)
+    value = json.loads(json.dumps(value).replace("BASE", base))
+
+    problem = _problem(client.post("/v2/datasets", json=_derive({"a": value})), status, code)
+
+    assert problem["pointer"] == pointer
+
+
+def test_a_derive_replaces_an_old_input_id_by_the_id_the_resolver_gives(
+    client: TestClient, store: LiveDatasetStore
+):
+    base = _stored(client, _V2_DEFINITION)
+    old_spec, old_ops = "spec_" + "a" * 32, "ops_" + "b" * 32
+    old_cv, kept_cv = "cv_" + "c" * 32, "cv_" + "d" * 32
+    _version(store, base, kept_cv)
+    with store.transaction() as tx:
+        for old_id, new_id, kind in (
+            (old_spec, base, "spec_v1"),
+            (old_ops, base, "ops"),
+            (old_cv, kept_cv, "pinned_cv"),
+        ):
+            assert v2.insert_id_mapping(
+                tx, v2.IdMapping(old_id=old_id, new_id=new_id, kind=kind, support="single")
+            )
+    inputs = {"a": old_spec, "b": old_ops, "c": {"dataset": old_spec, "version": old_cv}}
+    current = {"a": base, "b": base, "c": {"dataset": base, "version": kept_cv}}
+
+    moved = client.post("/v2/datasets", json=_derive(inputs))
+
+    assert moved.status_code == 201, moved.text
+    assert moved.json()["definition"]["inputs"] == current
+    assert moved.json()["id"] == _derived_id(client, current)
+
+
+def _derived_id(client: TestClient, inputs: dict) -> str:
+    response = client.post("/v2/datasets", json=_derive(inputs))
+    assert response.status_code == 200, response.text
+    return response.json()["id"]
+
+
+def test_a_derive_promotes_an_input_known_by_its_definition_row(
+    client: TestClient, store: LiveDatasetStore
+):
+    dataset_id, _ = _canonical(_V2_DEFINITION)
+    _store_definition(store, dataset_id, _V2_DEFINITION)
+
+    response = client.post("/v2/datasets", json=_derive({"a": dataset_id}))
+
+    assert response.status_code == 201, response.text
+    assert _sql(
+        "SELECT identity_version FROM datasets.spec_registry WHERE spec_id = %s", dataset_id
+    ) == [("2",)]
+
+
+def _level_axis() -> str:
+    """A code system this deployment's code index rolls up by level."""
+    return sorted(level_axes(get_index().declarations))[0]
+
+
+@pytest.mark.parametrize(
+    ("step", "pointer"),
+    [
+        ({"by": [{"role": "recipient", "level": 1}]}, "/derive/steps/0/by/0"),
+        ({"by": {"role": "recipient", "level": 1}}, "/derive/steps/0/by"),
+        (
+            {"by": ["recipient", {"role": "LEVEL", "level": 0}], "operation": "mean"},
+            "/derive/steps/0/operation",
+        ),
+    ],
+)
+def test_an_aggregate_by_a_level_that_cannot_roll_up_answers_rollup_not_summable(
+    client: TestClient, step: dict, pointer: str
+):
+    base = _stored(client, _V2_DEFINITION)
+    step = json.loads(json.dumps(step).replace("LEVEL", _level_axis()))
+    steps = [{"as": "rolled", "op": "aggregate", "input": "a", **step}]
+
+    problem = _problem(
+        client.post("/v2/datasets", json=_derive({"a": base}, steps)), 422, "rollup_not_summable"
+    )
+
+    assert problem["pointer"] == pointer
+    rolled = {
+        "as": "rolled",
+        "op": "aggregate",
+        "input": "a",
+        "by": {"role": _level_axis(), "level": 0},
+    }
+    assert client.post("/v2/datasets", json=_derive({"a": base}, [rolled])).status_code == 201
+
+
+def _stored(client: TestClient, definition: dict) -> str:
+    response = client.post("/v2/datasets", json={"definition": definition})
+    assert response.status_code == 201, response.text
+    return response.json()["id"]
+
+
+def _imported(identity: dict) -> dict:
+    """The identity version 2 definition the importer makes of the version 1 `identity`, over
+    the taxonomy the client fixture enables."""
+    rules = identity_runtime.enabled_rules()
+    reference = Reference(key="ai", spec_id=spec_id_from_value(identity), definition=identity)
+    return json.loads(import_base(reference, rules.baseline, rules.working, dict(rules.aliases)))
+
+
+@pytest.mark.parametrize("case", _AI_EDITS["cases"], ids=[c["name"] for c in _AI_EDITS["cases"]])
+def test_an_ai_client_edit_gives_the_definition_its_local_edit_gives(client: TestClient, case):
+    """The `ai` data-mcp client's recorded window and unit edits, made by route 5 on the
+    imported seed, give the imported definition of the identity the client's local edit made,
+    and posting that definition answers the same id."""
+    seed = case["seed"]
+    assert spec_id_from_value(seed) == case["seed_id"]
+    if "window" in case:
+        local = {**seed, "requested_window": case["window"]}
+        names = {"start_year": "from", "end_year": "to"}
+        changes = {"window": {names.get(key, key): v for key, v in case["window"].items()}}
+    else:
+        unit = {"state": "value", "request": case["unit"]}
+        local = {**seed, "facets": {**seed.get("facets", {}), "unit": unit}}
+        changes = {"unit": case["unit"]}
+    assert spec_id_from_value(local) == case["minted"]
+    expected_id, expected = _canonical(_imported(local))
+    base_id = _stored(client, _imported(seed))
+
+    edited = client.post("/v2/datasets", json={"base": base_id, "set": changes})
+
+    assert edited.status_code == 201, edited.text
+    body = edited.json()
+    assert (body["id"], body["definition"]) == (expected_id, expected)
+    assert edited.headers["location"] == f"/v2/datasets/{expected_id}"
+    posted = client.post("/v2/datasets", json={"definition": body["definition"]})
+    assert posted.status_code == 200, posted.text
+    assert posted.json() == body
+
+
+@pytest.mark.parametrize(
+    "unit",
+    [
+        {"currency": "eur", "prices": "current"},
+        {"currency": "EUR", "prices": "constant"},
+        {"currency": "EUR", "prices": "constant", "base_year": "2024"},
+        {"currency": "EUR", "prices": "current", "base_year": 2024},
+        {"currency": "EUR", "prices": "real"},
+    ],
+    ids=["lower-case", "constant-no-year", "year-string", "current-with-year", "prices-real"],
+)
+def test_a_unit_the_ai_client_refuses_is_refused_at_the_set(client: TestClient, unit):
+    base_id = _stored(client, _V2_DEFINITION)
+    facets = {key: v for key, v in _V2_DEFINITION["facets"].items() if key != "unit"}
+    body = {"base": base_id, "set": {"unit": unit, "facets": facets}}
+
+    problem = _problem(client.post("/v2/datasets", json=body), 400, "request_invalid")
+
+    assert problem["pointer"] == "/set"
+
+
+def test_an_edit_merges_roles_and_clears_what_it_names(client: TestClient):
+    base = {**_FLOW, "family": "test-flow", "roles": {"recipient": ["country/KEN"]}}
+    base_id = _stored(client, base)
+    body = {
+        "base": base_id,
+        "set": {"roles": {"provider": ["country/FRA"]}, "facets": {"provenance": None}},
+        "clear": ["open_roles.provider", "roles.recipient"],
+    }
+
+    response = client.post("/v2/datasets", json=body)
+
+    assert response.status_code == 201, response.text
+    definition = response.json()["definition"]
+    assert definition["roles"] == {"provider": ["country/FRA"]}
+    assert definition["facets"] == {"provenance": None}
+    assert "open_roles" not in definition
+    assert "party_totals" not in definition
+
+
+def test_an_edit_keeps_the_measure_and_may_change_slots(client: TestClient):
+    base_id = _stored(client, {**_FLOW, "family": "test-flow"})
+    measure = _FLOW["shape"]
+
+    other = {**measure, "measure": "count"}
+    refused = client.post("/v2/datasets", json={"base": base_id, "set": {"shape": other}})
+    assert _problem(refused, 422, "edit_changes_shape")["pointer"] == "/set/shape"
+    pinned = {"variable": "MalariaGrantDisbursements"}
+    refused = client.post("/v2/datasets", json={"base": base_id, "set": {"shape": pinned}})
+    _problem(refused, 422, "edit_changes_shape")
+
+    slotted = {**measure, "slots": {"sector": "Health"}}
+    edited = client.post("/v2/datasets", json={"base": base_id, "set": {"shape": slotted}})
+    assert edited.status_code == 201, edited.text
+    assert edited.json()["definition"]["shape"] == slotted
+
+
+@pytest.mark.parametrize("kind", ["spec_v1", "ops"])
+def test_an_edit_of_a_mapped_old_base_edits_its_new_dataset(
+    client: TestClient, store: LiveDatasetStore, kind: str
+):
+    new_id = _stored(client, _V2_DEFINITION)
+    old_id = ("spec_" if kind == "spec_v1" else "ops_") + "b" * 32
+    with store.transaction() as tx:
+        assert v2.insert_id_mapping(
+            tx, v2.IdMapping(old_id=old_id, new_id=new_id, kind=kind, support="single")
+        )
+    changes = {"window": {"kind": "latest"}}
+
+    by_old = client.post("/v2/datasets", json={"base": old_id, "set": changes})
+
+    assert by_old.status_code == 201, by_old.text
+    assert by_old.json()["definition"] == {**_V2_DEFINITION, "window": {"kind": "latest"}}
+    by_new = client.post("/v2/datasets", json={"base": new_id, "set": changes})
+    assert by_new.status_code == 200, by_new.text
+    assert by_new.json() == by_old.json()
+
+
+@pytest.mark.parametrize(
+    ("base", "status", "code"),
+    [
+        ("spec_" + "c" * 32, 404, "dataset_unknown"),
+        ("ops_" + "c" * 32, 404, "not_found"),
+        ("stored-then-quarantined", 409, "identity_quarantined"),
+        ("cv_" + "c" * 32, 400, "request_invalid"),
+    ],
+    ids=["unknown", "unmapped-ops", "quarantined", "not-a-dataset-id"],
+)
+def test_a_base_route_6_refuses_is_refused_as_route_6_refuses_it(
+    client: TestClient, base: str, status: int, code: str
+):
+    if base == "stored-then-quarantined":
+        base = _stored(client, _V2_DEFINITION)
+        _sql(
+            "INSERT INTO datasets.identity_quarantine (id_kind, subject_id, held_bytes, "
+            "incoming_bytes) VALUES ('spec', %s, %s, %s)",
+            base,
+            b"held",
+            b"incoming",
+        )
+
+    response = client.post("/v2/datasets", json={"base": base, "set": {"window": {"kind": "all"}}})
+
+    _problem(response, status, code)
+    if status != 400:
+        assert client.get(f"/v2/datasets/{base}").json()["code"] == code
 
 
 @pytest.mark.parametrize(
