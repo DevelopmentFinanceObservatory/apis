@@ -122,51 +122,60 @@ def test_a_version_row_refuses_what_the_schema_rules_out(store, bad):
         v2.insert_version(tx, v2.Version(**{**version.__dict__, **bad}))
 
 
-def test_latest_version_moves_forward_only(store):
+def _observed(hours: float, *, release_read_at: datetime = _T0) -> v2.Observation:
+    return v2.Observation(release_read_at=release_read_at, read_at=_T0 + timedelta(hours=hours))
+
+
+def test_the_head_follows_the_latest_observation(store):
+    newer_release = _T0 + timedelta(days=1)
+    # (version, observation, moves): A then B then A returns the head to A; an older read, an
+    # equal read of another version and a later read under an older release leave it; an equal
+    # read of the head's own version keeps it; a version of another dataset never takes it.
+    steps = [
+        (1, _observed(1), True),
+        (2, _observed(2), True),
+        (1, _observed(3), True),
+        (2, _observed(2.5), False),
+        (2, _observed(3), False),
+        (1, _observed(3), True),
+        (2, _observed(9, release_read_at=_T0 - timedelta(days=1)), False),
+        (3, _observed(0, release_read_at=newer_release), True),
+    ]
+    with store.transaction() as tx:
+        _dataset(tx)
+        for n in (1, 2, 3):
+            v2.insert_version(tx, _version(n, read_at=_T0))
+        moves = [
+            v2.observe_head(tx, dataset_id=_DATASET, version_id=_cv(n), observation=observation)
+            for n, observation, _ in steps
+        ]
+        head = v2.get_dataset(tx, _DATASET)
+        unknown = v2.observe_head(
+            tx, dataset_id=_OTHER, version_id=_cv(1), observation=_observed(10)
+        )
+
+    assert moves == [expected for _, _, expected in steps]
+    assert head is not None
+    assert (head.latest_version, head.head_release_read_at, head.head_read_at) == (
+        _cv(3),
+        newer_release,
+        _T0,
+    )
+    assert unknown is False
+
+
+def test_a_version_of_another_dataset_never_becomes_the_head(store):
     with store.transaction() as tx:
         _dataset(tx)
         _dataset(tx, _OTHER)
-        for n, hours in ((1, 2), (2, 1), (3, 3)):
-            v2.insert_version(tx, _version(n, read_at=_T0 + timedelta(hours=hours)))
-        v2.insert_version(tx, _version(4, read_at=_T0 + timedelta(hours=9), dataset_id=_OTHER))
-        moves = [
-            v2.advance_latest_version(tx, dataset_id=_DATASET, version_id=_cv(n))
-            for n in (1, 2, 1, 3, 4)
-        ]
-        latest = v2.get_dataset(tx, _DATASET)
-
-    # 2 read before 1, and 4 is another dataset's version.
-    assert moves == [True, False, True, True, False]
-    assert latest is not None
-    assert latest.latest_version == _cv(3)
-
-
-def test_latest_version_never_moves_to_an_older_release(store):
-    newer_release = _T0 + timedelta(days=1)
-    with store.transaction() as tx:
-        _dataset(tx)
-        # 1 claimed first under the newer release, 2 claimed later on an instance still
-        # serving the older one, 3 claimed later still under the newer release.
-        v2.insert_version(
-            tx, _version(1, read_at=_T0 + timedelta(hours=1), release_read_at=newer_release)
-        )
-        v2.insert_version(tx, _version(2, read_at=_T0 + timedelta(hours=2)))
-        v2.insert_version(
-            tx, _version(3, read_at=_T0 + timedelta(hours=3), release_read_at=newer_release)
-        )
-        moves = [
-            v2.advance_latest_version(tx, dataset_id=_DATASET, version_id=_cv(n)) for n in (1, 2, 3)
-        ]
-        latest = v2.get_dataset(tx, _DATASET)
-
-    assert moves == [True, False, True]
-    assert latest is not None and latest.latest_version == _cv(3)
+        v2.insert_version(tx, _version(4, read_at=_T0, dataset_id=_OTHER))
+    with pytest.raises(pg8000.exceptions.DatabaseError), store.transaction() as tx:
+        v2.observe_head(tx, dataset_id=_DATASET, version_id=_cv(4), observation=_observed(1))
 
 
 def test_a_later_read_publishing_concurrently_becomes_latest(store):
     """Two publications of one dataset race. The later read waits on the earlier one's lock
-    and becomes latest once the earlier one commits, although its snapshot predates that
-    commit."""
+    and becomes the head once the earlier one commits."""
     with store.transaction() as tx:
         _dataset(tx)
     pool = _pool(size=3)
@@ -176,12 +185,18 @@ def test_a_later_read_publishing_concurrently_becomes_latest(store):
     def publish_later() -> None:
         with racing.transaction() as tx:
             v2.insert_version(tx, _version(2, read_at=_T0 + timedelta(hours=2)))
-            moved.append(v2.advance_latest_version(tx, dataset_id=_DATASET, version_id=_cv(2)))
+            moved.append(
+                v2.observe_head(
+                    tx, dataset_id=_DATASET, version_id=_cv(2), observation=_observed(2)
+                )
+            )
 
     try:
         with racing.transaction() as tx:
             v2.insert_version(tx, _version(1, read_at=_T0 + timedelta(hours=1)))
-            assert v2.advance_latest_version(tx, dataset_id=_DATASET, version_id=_cv(1))
+            assert v2.observe_head(
+                tx, dataset_id=_DATASET, version_id=_cv(1), observation=_observed(1)
+            )
             later = threading.Thread(target=publish_later)
             later.start()
             _wait_for_lock_wait()
@@ -244,16 +259,21 @@ def test_one_live_hold_per_holder(store):
         v2.insert_version(tx, _version(1, read_at=_T0))
         placed = [
             v2.insert_hold(tx, version_id=_cv(1), holder_kind=kind, holder_id=holder)
-            for kind, holder in (("component", "c1"), ("component", "c1"), ("page", "c1"))
+            for kind, holder in (
+                ("component", "c1"),
+                ("component", "c1"),
+                ("page", "c1"),
+                ("pin", "caller-1"),
+            )
         ]
         released = v2.release_hold(tx, version_id=_cv(1), holder_kind="component", holder_id="c1")
         again = v2.release_hold(tx, version_id=_cv(1), holder_kind="component", holder_id="c1")
         live = v2.live_holds(tx, _cv(1))
         rehold = v2.insert_hold(tx, version_id=_cv(1), holder_kind="component", holder_id="c1")
 
-    assert placed == [True, False, True]
+    assert placed == [True, False, True, True]
     assert (released, again, rehold) == (True, False, True)
-    assert [(h.holder_kind, h.holder_id) for h in live] == [("page", "c1")]
+    assert [(h.holder_kind, h.holder_id) for h in live] == [("page", "c1"), ("pin", "caller-1")]
 
 
 def test_a_withdrawal_is_recorded_once_and_kept(store):
@@ -268,8 +288,12 @@ def test_a_withdrawal_is_recorded_once_and_kept(store):
     assert withdrawal is not None
     assert (withdrawal.withdrawn_by, withdrawal.replaced_by) == ("ops", _cv(2))
     if _RUNTIME:
-        with pytest.raises(pg8000.exceptions.DatabaseError), store.transaction() as tx:
-            tx.execute("DELETE FROM datasets.withdrawal")
+        for statement in (
+            "DELETE FROM datasets.withdrawal",
+            "UPDATE datasets.withdrawal SET reason = 'edited'",
+        ):
+            with pytest.raises(pg8000.exceptions.DatabaseError), store.transaction() as tx:
+                tx.execute(statement)
 
 
 def test_version_sources_and_id_map(store):
@@ -292,7 +316,8 @@ def test_version_sources_and_id_map(store):
         repeated = v2.insert_id_mapping(tx, v2.IdMapping(**{**mapping.__dict__, "new_id": _OTHER}))
         found = v2.get_id_mapping(tx, mapping.old_id)
 
-    assert recorded == sorted(sources, key=lambda s: s.source)
+    # The second record replaces the first: a version's sources are one build's.
+    assert recorded == [v2.VersionSource(source="dfo/crs", revision="r8", known_by="release")]
     assert (inserted, repeated, found) == (True, False, mapping)
 
 

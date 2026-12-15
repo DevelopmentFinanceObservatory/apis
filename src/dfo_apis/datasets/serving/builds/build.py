@@ -18,12 +18,13 @@ materialisation's that runs under the build charge, since the CSV needs the labe
 frame is held.
 
 The version records the release id and the instant the release read the graph
-(`release_read_time`), which orders its read against other builds' for `latest_version`, each source it read with its revision and how the
-revision was known (`VersionSource`), the window its definition resolved from the clock and
-the periods a `latest` read elected. A source is known by the release when every source the
-build read is DFO's, which the dependency fingerprint states with the release's
-imported-data digest (`Dependencies.imported_data`). Its revision is that digest. Otherwise a
-source with a refresh date is known by it, and one without by its age.
+(`release_read_time`), which with `read_at` is the build's observation for the dataset's head,
+each source it read with its revision and how the revision was known (`VersionSource`), the
+window its definition resolved from the clock and the periods a `latest` read elected. A
+source is known by the release when every source the build read is DFO's, which the dependency
+fingerprint states with the release's imported-data digest (`Dependencies.imported_data`). Its
+revision is that digest. Otherwise a source with a refresh date is known by it, and one
+without by its age.
 
 `JobProgress` is the row counter an attempt's build reports to: a writer thread writes the rows
 written, the estimate and the instance's memory use over its limit every `interval`, each
@@ -305,12 +306,6 @@ def build_and_publish(
     )
 
 
-def release_read_time(release: Release) -> datetime:
-    """When `release` read the graph, its manifest's `read_timestamp` in UTC. Releases are
-    built in the order they read, so a later instant names a newer release."""
-    return datetime.fromisoformat(release.manifest.read_timestamp).astimezone(UTC)
-
-
 def under_recorded_window(
     requests: Sequence[MaterialisationRequest], window_end: Mapping[str, object] | None
 ) -> tuple[MaterialisationRequest, ...]:
@@ -355,6 +350,12 @@ def under_recorded_periods(
         else request
         for request in requests
     )
+
+
+def release_read_time(release: Release) -> datetime:
+    """When `release` read the graph, its manifest's `read_timestamp` in UTC. Releases are
+    built in the order they read, so a later instant names a newer release."""
+    return datetime.fromisoformat(release.manifest.read_timestamp).astimezone(UTC)
 
 
 def version_sources(dependencies: Dependencies) -> tuple[VersionSource, ...]:
