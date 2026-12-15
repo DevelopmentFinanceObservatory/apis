@@ -47,7 +47,11 @@ version is left alone and logged at ERROR.
 (`share_holds.pass_batch`), from the job's cursor, switches each slot, then moves the cursor
 past the batch and renews the lease (`jobs.advance_pass`). A slot whose switch fails stays
 behind the cursor, and the job succeeds. An empty batch, or a head other than the job's
-version, completes the job. With `DFO_V2_LIVE_SLOT_PASS` off the job completes without
+version, completes the job, in the transaction that locked the job row (`jobs.fence_job`), read
+its cursor and read the batch. `settle_slot` commits a slot's `hold` row before it inserts its
+pass job, and that insert joins a live job through the job row. So either the pass's batch
+read sees the new `hold` row, or the insert waits for the pass to commit, finds the job
+terminal and inserts a new one: no slot settled during a pass is left behind it. With `DFO_V2_LIVE_SLOT_PASS` off the job completes without
 a switch. `LiveSlotPass` runs it over the Presentation stores it opens at its first job.
 """
 
@@ -87,6 +91,8 @@ from dfo_apis.datasets.serving.operations.jobs import (
     Job,
     JobStore,
     advance_pass,
+    complete_job,
+    fence_job,
     insert_pass_job,
     pass_cursor,
 )
@@ -521,10 +527,13 @@ def run_pass_job(*, job: Job, job_store: JobStore, deps: PassDeps) -> PassRun:
     if not live_slot_pass_enabled():
         job_store.complete(job.id, attempt=job.attempt_count, version_id=target)
         return PassRun(outcomes=outcomes, completed=True)
-    with store.transaction() as tx:
-        cursor = pass_cursor(tx, job.id)
     while True:
         with store.transaction() as tx:
+            # The job row stays locked until the batch is read and, when it is empty, the job
+            # completes, so an insert that joins the job waits and then finds it terminal.
+            if fence_job(tx, job_id=job.id, attempt=job.attempt_count) is None:
+                return _lost(job, outcomes)
+            cursor = pass_cursor(tx, job.id)
             dataset = v2_versions.get_dataset(tx, job.dataset)
             batch = (
                 pass_batch(
@@ -533,8 +542,9 @@ def run_pass_job(*, job: Job, job_store: JobStore, deps: PassDeps) -> PassRun:
                 if dataset is not None and dataset.latest_version == target
                 else []
             )
+            if not batch:
+                complete_job(tx, job_id=job.id, attempt=job.attempt_count, version_id=target)
         if not batch:
-            job_store.complete(job.id, attempt=job.attempt_count, version_id=target)
             logger.info(
                 "Datasets job %r: the pass to %s finished",
                 job.id,
@@ -564,13 +574,16 @@ def run_pass_job(*, job: Job, job_store: JobStore, deps: PassDeps) -> PassRun:
                 cursor=batch[-1].hold_id,
             )
         if advanced is None:
-            logger.warning(
-                "Datasets job %r: attempt %d lost the pass to another attempt; it stops here",
-                job.id,
-                job.attempt_count,
-            )
-            return PassRun(outcomes=outcomes, completed=False)
-        cursor = advanced
+            return _lost(job, outcomes)
+
+
+def _lost(job: Job, outcomes: dict[Switch, int]) -> PassRun:
+    logger.warning(
+        "Datasets job %r: attempt %d lost the pass to another attempt; it stops here",
+        job.id,
+        job.attempt_count,
+    )
+    return PassRun(outcomes=outcomes, completed=False)
 
 
 class LiveSlotPass:
