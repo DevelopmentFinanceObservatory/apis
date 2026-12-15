@@ -554,7 +554,9 @@ def part_memo_key(
     commit and the graph generation fix its members, so a role read open within a population
     and one naming the same parties key apart. A payload binding none adds nothing to the
     key. The composite a payload answers as enters whole, so a table answer stored for its
-    table identity never serves the composite. `preview_years`, the years a composite's
+    table identity never serves the composite. The identity a payload is minted as
+    (`ResubmitIdentityPayload.minted_as`) enters whole too, so two stored definitions with
+    one member query never serve each other's Spec. `preview_years`, the years a composite's
     component preview reads rows in (`EngineOptions.preview_years`), enters sorted where set,
     so a preview read in one composite's years never serves another's.
     `engine_flags` are the four enrichment flags of the call's `EngineOptions`. The build commit covers the
@@ -581,6 +583,8 @@ def part_memo_key(
         }
     if payload.composite is not None:
         document["composite"] = payload.composite.model_dump(mode="json")
+    if payload.minted_as is not None:
+        document["minted_as"] = payload.minted_as.model_dump(mode="json")
     if preview_years is not None:
         document["preview_years"] = sorted(preview_years)
     return _digest("m", document)
