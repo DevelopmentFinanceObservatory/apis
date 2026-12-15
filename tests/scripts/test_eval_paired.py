@@ -367,7 +367,7 @@ def test_single_mode_records_each_case_as_its_modal_sample(corpus, tmp_path):
         assert {c.name: c.verdict.value for c in result.checks} == {
             name: check["head"][modal]["verdict"] for name, check in entry["checks"].items()
         }
-        assert result.tags == ("corpus/main.yaml",)
+        assert result.tags == ("corpus/main.yaml", "answerability:answer")
         assert result.trace_id == "0" * 32
         assert result.fault is None
     verdicts = {r.case_id: {c.name: c.verdict.value for c in r.checks} for r in run.results}

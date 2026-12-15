@@ -3,7 +3,6 @@
   query: maternal mortality ratio
   why: Maternal mortality ratio with no place resolves to sdg/SH_STA_MORT.SEX--F; the word ratio pins the SDG rate over the raw count.
   tags:
-    directional_flow: na
     conjunction: none
   expect:
     definite:
@@ -23,7 +22,6 @@
   why: Tuberculosis incidence rate SDG 3.3.2 in Ethiopia resolves to sdg/SH_TBS_INCD through the SDG taxonomy
     topic expansion.
   tags:
-    directional_flow: na
     conjunction: none
   expect:
     definite:
@@ -44,7 +42,6 @@
   why: HIV incidence rate in Kenya resolves to the bare aggregate sdg/SH_HIV_INCD, with the sex-disaggregated
     siblings inside that one reading.
   tags:
-    directional_flow: na
     conjunction: none
   expect:
     definite:

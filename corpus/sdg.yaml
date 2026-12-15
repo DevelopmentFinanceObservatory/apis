@@ -2,7 +2,6 @@
   query: maternal mortality ratio female SDG
   why: Maternal mortality ratio for women under the SDG framing resolves to undata/sdg/SH_STA_MORT.SEX--F; the raw-count shape has too little data to compete.
   tags:
-    directional_flow: na
     conjunction: none
   expect:
     definite:
@@ -19,7 +18,6 @@
   query: tuberculosis incidence rate SDG 3.3.2 Ethiopia
   why: Tuberculosis incidence rate SDG 3.3.2 in Ethiopia resolves to undata/sdg/SH_TBS_INCD through the SDG taxonomy topic expansion.
   tags:
-    directional_flow: na
     conjunction: none
   expect:
     definite:
@@ -38,7 +36,6 @@
   query: HIV incidence rate Kenya
   why: HIV incidence rate in Kenya resolves to the bare aggregate undata/sdg/SH_HIV_INCD, with the sex-disaggregated siblings inside that one reading.
   tags:
-    directional_flow: na
     conjunction: none
   expect:
     definite:
@@ -58,7 +55,6 @@
   query: poverty headcount ratio below national poverty line in Ethiopia
   why: Poverty headcount ratio below the national poverty line in Ethiopia resolves to undata/sdg/SI_POV_NAHC, the national line.
   tags:
-    directional_flow: na
     conjunction: none
   expect:
     definite:
@@ -78,7 +74,6 @@
   query: adolescent birth rate
   why: Adolescent birth rate with no place resolves to undata/sdg/SP_DYN_ADKL.AGE--Y15T19__SEX--F, identified by its age and sex constraints.
   tags:
-    directional_flow: na
     conjunction: none
   expect:
     definite:
@@ -98,7 +93,6 @@
   query: adolescent birth rate in Bangladesh
   why: Adolescent birth rate in Bangladesh resolves to undata/sdg/SP_DYN_ADKL.AGE--Y15T19__SEX--F with no competing shape.
   tags:
-    directional_flow: na
     conjunction: none
   expect:
     definite:
@@ -120,7 +114,6 @@
   query: prevalence of stunting in young children
   why: Prevalence of stunting in young children resolves to undata/sdg/SH_STA_STNT.AGE--Y0T4, the under-5 bucket; candidates over it and the WHO series also answer.
   tags:
-    directional_flow: na
     conjunction: none
   expect:
     definite:
@@ -140,7 +133,6 @@
   query: global stunting prevalence in children under 5
   why: Global stunting prevalence in children under 5 resolves to undata/sdg/SH_STA_STNT.AGE--Y0T4 with no place bound.
   tags:
-    directional_flow: na
     conjunction: none
   expect:
     definite:
@@ -161,7 +153,6 @@
   # Known failure: search drops "safe" and offers the safely managed and basic water series as candidates.
   known_failure: {issue: 706, checks: [disposition]}
   tags:
-    directional_flow: na
     conjunction: none
   expect:
     definite:
@@ -181,7 +172,6 @@
   why: The UN SDG copy holds CO2 emissions from fuel combustion for Kenya (2000 to 2021), so undata/sdg/EN_ATM_CO2 answers.
   tier: core
   tags:
-    directional_flow: na
     conjunction: none
   # Known failure: search serves base annual CO2 emissions with the source unbound and no note.
   known_failure: {issue: 757, checks: [measure]}
@@ -202,7 +192,6 @@
   query: global rate of extreme poverty
   why: Global rate of extreme poverty resolves to undata/sdg/SI_POV_DAY1, the international line, with no place bound.
   tags:
-    directional_flow: na
     conjunction: none
   expect:
     definite:
@@ -220,7 +209,6 @@
   why: Forest cover in Kenya and Tanzania is the SDG forest share of land or forest area; either answers alone, or both come as candidates.
   tier: core
   tags:
-    directional_flow: na
     conjunction: none
   expect:
     entities:
@@ -238,7 +226,6 @@
   query: forest area in Ethiopia
   why: Forest area in Ethiopia is the SDG forest area or forest share of land; either answers alone, or both come as candidates.
   tags:
-    directional_flow: na
     conjunction: none
   expect:
     entities:
@@ -254,7 +241,6 @@
   why: External debt of Kenya resolves to Amount_FinancialPosition_AmountOutstanding_Nominal with Kenya as destination; the per-person series is refused as an alternate.
   tier: core
   tags:
-    directional_flow: na
     conjunction: none
   expect:
     definite:
@@ -273,7 +259,6 @@
   query: share of marine area protected
   why: Share of marine area protected resolves to undata/sdg/ER_MRN_MPA; the terrestrial indicator is a distinct scope.
   tags:
-    directional_flow: na
     conjunction: none
   expect:
     definite:
@@ -290,7 +275,6 @@
   query: maternal mortality ratio
   why: The word ratio pins the rate over the raw count, which the SDG database and UNICEF both publish, so either answers with no place bound.
   tags:
-    directional_flow: na
     conjunction: none
   expect:
     definite:
@@ -300,7 +284,6 @@
   query: compare maternal mortality in Nigeria and India
   why: Comparing maternal mortality in Nigeria and India resolves to undata/sdg/SH_STA_MORT.SEX--F with both countries bound as one set.
   tags:
-    directional_flow: na
     conjunction: none
   expect:
     definite:
@@ -324,7 +307,6 @@
   query: maternal mortality in India
   why: Maternal mortality in India resolves to the single SDG ratio shape undata/sdg/SH_STA_MORT.SEX--F.
   tags:
-    directional_flow: na
     conjunction: none
   expect:
     definite:
@@ -345,7 +327,6 @@
   query: most recent maternal mortality ratio in Rwanda
   why: Most recent maternal mortality ratio in Rwanda resolves to undata/sdg/SH_STA_MORT.SEX--F; the raw-count shape has no Rwandan observations.
   tags:
-    directional_flow: na
     conjunction: none
   expect:
     definite:
@@ -369,7 +350,6 @@
   # Known failure: search offers the neonatal deaths count beside the rate as candidates.
   known_failure: {issue: 863, checks: [disposition]}
   tags:
-    directional_flow: na
     conjunction: none
   expect:
     definite:
@@ -390,7 +370,6 @@
   query: neonatal mortality rate
   why: Neonatal mortality rate with no place resolves to undata/sdg/SH_DYN_NMRT.AGE--M0, the one indicator with observations.
   tags:
-    directional_flow: na
     conjunction: none
   expect:
     definite:
@@ -409,7 +388,6 @@
   query: extreme poverty rate in Kenya compared to Ethiopia
   why: Extreme poverty rate in Kenya compared to Ethiopia resolves to undata/sdg/SI_POV_DAY1 with both countries bound as one set.
   tags:
-    directional_flow: na
     conjunction: none
   expect:
     definite:
@@ -430,7 +408,6 @@
   query: poverty headcount ratio at $2.15 per day in Nigeria
   why: Poverty headcount ratio at $2.15 per day in Nigeria resolves to undata/sdg/SI_POV_DAY1.
   tags:
-    directional_flow: na
     conjunction: none
   expect:
     definite:
@@ -450,7 +427,6 @@
   why: Pre-primary enrolment is SDG 4.2.2 participation in organised learning or UNICEF pre-primary attendance; either answers alone, or both come as candidates.
   tier: core
   tags:
-    directional_flow: na
     conjunction: none
   expect:
     definite:
@@ -464,7 +440,6 @@
   query: renewable energy share in India
   why: Renewable energy share in India resolves to undata/sdg/EG_FEC_RNEW; the electricity-only share is narrower; candidates over it and the WDI copy also answer.
   tags:
-    directional_flow: na
     conjunction: none
   expect:
     definite:
@@ -485,7 +460,6 @@
   query: share of renewable energy in total energy
   why: The query asks for renewable energy over total energy. The SDG and World Development Indicators series both divide renewables by total final energy consumption, so either answers.
   tags:
-    directional_flow: na
     conjunction: none
   expect:
     definite:
@@ -495,7 +469,6 @@
   query: basic sanitation coverage in Bangladesh
   why: Basic sanitation coverage in Bangladesh resolves to undata/sdg/SP_ACS_BSRVSAN.
   tags:
-    directional_flow: na
     conjunction: none
   expect:
     definite:
@@ -514,7 +487,6 @@
   query: percentage of children under 5 who are stunted in Ghana
   why: Percentage of children under 5 who are stunted in Ghana resolves to undata/sdg/SH_STA_STNT.AGE--Y0T4.
   tags:
-    directional_flow: na
     conjunction: none
   expect:
     definite:
@@ -535,7 +507,6 @@
   query: malaria incidence rate in Kenya
   why: Malaria incidence rate in Kenya resolves to undata/sdg/SH_STA_MALR, the SDG incidence-rate indicator.
   tags:
-    directional_flow: na
     conjunction: none
   expect:
     definite:
@@ -555,7 +526,6 @@
   why: Poverty in Bangladesh names no line, so the SDG international or national line rate answers alone, or both lines come as candidates.
   tier: core
   tags:
-    directional_flow: na
     conjunction: none
   expect:
     definite:
@@ -573,7 +543,6 @@
   query: poverty headcount ratio in Bangladesh
   why: Poverty headcount ratio in Bangladesh names no line, so the SDG international or national poverty line rate answers.
   tags:
-    directional_flow: na
     conjunction: none
   expect:
     definite:
@@ -586,7 +555,6 @@
   query: tuberculosis incidence rate in Ethiopia
   why: Tuberculosis incidence rate in Ethiopia resolves to undata/sdg/SH_TBS_INCD.
   tags:
-    directional_flow: na
     conjunction: none
   expect:
     definite:
@@ -605,7 +573,6 @@
   query: women in parliament in Togo
   why: Women in parliament in Togo resolves to undata/sdg/SG_GEN_PARL.SEX--F, with no other shape competing.
   tags:
-    directional_flow: na
     conjunction: none
   expect:
     definite:
@@ -626,7 +593,6 @@
   query: global tuberculosis incidence rate
   why: Global tuberculosis incidence rate resolves to undata/sdg/SH_TBS_INCD with no place bound.
   tags:
-    directional_flow: na
     conjunction: none
   expect:
     definite:
@@ -643,7 +609,6 @@
   query: tuberculosis incidence in Kenya
   why: Tuberculosis incidence in Kenya resolves to undata/sdg/SH_TBS_INCD.
   tags:
-    directional_flow: na
     conjunction: none
   expect:
     definite:
@@ -663,7 +628,6 @@
   why: Terrestrial protected area in Ghana resolves to undata/sdg/ER_PTD_TERR; the marine indicator is a distinct scope.
   tier: core
   tags:
-    directional_flow: na
     conjunction: none
   expect:
     definite:
@@ -682,7 +646,6 @@
   query: share of women in parliament
   why: Share of women in parliament with no place resolves to undata/sdg/SG_GEN_PARL.SEX--F; the topic node is not a resolvable StatVar.
   tags:
-    directional_flow: na
     conjunction: none
   expect:
     definite:
@@ -702,7 +665,6 @@
   why: The SDG database publishes the world share of parliamentary seats held by women, so the global question reads the World aggregate for the latest year.
   tier: core
   tags:
-    directional_flow: na
     conjunction: none
   # Known failure: answers with every country's share and no World value.
   known_failure: {issue: 708, checks: [entities]}
@@ -724,7 +686,6 @@
   query: proportion of women in parliament in Kenya in 2020
   why: Proportion of women in parliament in Kenya in 2020 resolves to undata/sdg/SG_GEN_PARL.SEX--F; the year is a date window.
   tags:
-    directional_flow: na
     conjunction: none
   expect:
     definite:
@@ -746,7 +707,6 @@
   slice: holdout
   why: SDG 3.3.1 HIV new infections per 1000 women resolves to the female series undata/sdg/SH_HIV_INCD.SEX--F.
   tags:
-    directional_flow: na
     conjunction: none
   expect:
     definite:
@@ -766,7 +726,6 @@
   slice: holdout
   why: Maternal mortality in Nauru resolves to the SDG maternal mortality ratio for women (SDG 3.1.1, deaths per 100,000 live births), which holds Nauru from 2000 to 2023.
   tags:
-    directional_flow: na
     conjunction: none
   expect:
     definite:

@@ -27,7 +27,7 @@
 - id: exclusion-oda-africa-except-kenya
   query: "ODA to Africa except Kenya in 2022"
   why: 'Africa binds the DACAfrica total, which cannot subtract a member, so the answer is Africa and the exclusion is disclosed.'
-  tags: {theme: aid, entity: group, direction: destination_only, door: raw_text}
+  tags: {theme: aid, entity: region_group, direction: destination_only, door: raw_text}
   expect:
     definite:
       measure: {family: dac2a.oda_net_received}
@@ -134,7 +134,7 @@
 - id: exclusion-oda-africa-north-africa
   query: "ODA to Africa excluding North Africa in 2022"
   why: 'The DACAfrica total cannot subtract a region, so the answer is Africa and the exclusion is disclosed.'
-  tags: {theme: aid, entity: group, direction: destination_only, door: raw_text}
+  tags: {theme: aid, entity: region_group, direction: destination_only, door: raw_text}
   expect:
     definite:
       measure: {family: dac2a.oda_net_received}

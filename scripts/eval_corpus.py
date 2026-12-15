@@ -2,9 +2,10 @@
 """Check the eval case corpus, or print its JSON schema.
 
 `check` loads `corpus/*.yaml` with the families under `corpus/families/` and exits 1 on any
-schema error, duplicate id, unknown family, `why` over 200 characters, `known_failure`
-naming an unknown check, or required warning code outside the allowlist for the case's door
-(`search.eval.assertable_warnings`). It prints each ineligible case with its reasons; ineligibility
+schema error (a tag outside its axis's vocabulary among them), duplicate id, unknown family,
+`why` over 200 characters, `known_failure` naming an unknown check, intent whose variants
+expect different answers without an `intent_delta`, or required warning code outside the
+allowlist for the case's door (`search.eval.assertable_warnings`). It prints each ineligible case with its reasons; ineligibility
 alone does not fail, except on a `core` case, which the eval gate would silently skip.
 `--corpus-dir` points it at another corpus.
 

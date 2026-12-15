@@ -287,7 +287,7 @@
 - id: dataset-imputed-rent-kenya
   query: imputed rent in Kenya
   why: No served dataset publishes imputed rent; the nearest reading, imputed multilateral aid, cannot apply "rent", so the part refuses naming that word.
-  tags: {theme: economy, entity: country, door: raw_text, dataset: none}
+  tags: {theme: macro, entity: country, door: raw_text, dataset: none}
   expect:
     no_data: {reason: qualifier_not_bound, category: absent}
 
@@ -386,7 +386,7 @@
 - id: dataset-kenya-gdp-from-crs
   query: Kenya's GDP from the CRS
   why: The CRS publishes no GDP series, so a part that names it as the source refuses with qualifier_not_bound.
-  tags: {theme: economy, entity: country, door: raw_text, dataset: named}
+  tags: {theme: macro, entity: country, door: raw_text, dataset: named}
   expect:
     no_data: {reason: qualifier_not_bound, category: absent}
 

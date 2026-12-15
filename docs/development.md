@@ -132,7 +132,7 @@ The Search API evaluation scores the engine's answers to a set of cases. Each ca
 
 `corpus/README.md` describes the case format. Scoring needs a running app and live credentials (see `.env.example`).
 
-A run record contains one trial per case, its modal sample, with every check's verdict, scored by the derived `answer` check and tagged with its case file. A case whose modal sample failed on infrastructure, or whose `answer` is not a definite failure and lost a read of the graph or coverage, records an infra fault, which the results page leaves out of its scores; a definite `answer` failure stays a finding. Langfuse still scores every case the nightly pushes, so a run that failed on infrastructure shows there as a failed `task_outcome` and `answer`.
+A run record contains one trial per case, its modal sample, with every check's verdict, scored by the derived `answer` check and tagged with its case file, the case's tags as `axis:value`, its `intent:` and a derived `answerability:`, as `corpus/README.md` documents. A case whose modal sample failed on infrastructure, or whose `answer` is not a definite failure and lost a read of the graph or coverage, records an infra fault, which the results page leaves out of its scores; a definite `answer` failure stays a finding. Langfuse still scores every case the nightly pushes, so a run that failed on infrastructure shows there as a failed `task_outcome` and `answer`.
 
 ```bash
 just corpus-check                                  # validate cases, list those that cannot gate

@@ -187,7 +187,7 @@
   tier: core
   tags:
     {
-      theme: population,
+      theme: demography,
       entity: country,
       direction: subject,
       unit: default,
