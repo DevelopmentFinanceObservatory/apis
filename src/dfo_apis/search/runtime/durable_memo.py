@@ -125,6 +125,7 @@ class MemoRequest:
     pending: dict[str, bytes] = field(default_factory=dict)
     failed: bool = False
     outage_epoch: str | None = None
+    outage_generation: int | None = None
     generation: int | None = None
 
     @property
@@ -142,11 +143,21 @@ class MemoRequest:
     @property
     def can_share(self) -> bool:
         if self.unavailable:
-            return id(self) in self.memo.outage_requests
+            # A healthy probe retires the epoch. Existing waiters may still
+            # finish together if it confirmed their original purge counter.
+            return id(self) in self.memo.outage_requests or (
+                self.outage_generation is not None
+                and self.outage_generation == self.memo.last_generation
+            )
         latest = self.memo.last_generation
         return not self.failed and (
             latest is None or self.generation is None or self.generation >= latest
         )
+
+    def _join_outage(self, epoch: str) -> None:
+        self.outage_epoch = epoch
+        self.outage_generation = self.memo.last_generation
+        self.memo.outage_requests[id(self)] = self
 
     def clock_day(self) -> date:
         """A reader of current membership depends on the full UTC date."""
@@ -177,8 +188,7 @@ class MemoRequest:
         try:
             if (epoch := self.memo.outage()) is not None:
                 self.failed = True
-                self.outage_epoch = epoch
-                self.memo.outage_requests[id(self)] = self
+                self._join_outage(epoch)
                 result = "backoff"
                 return None
             keys = tuple(self._key(reading, day) for day in (None, self.today))
@@ -206,8 +216,7 @@ class MemoRequest:
         except Exception:
             self.fault()
             if not self.memo.offline:
-                self.outage_epoch = self.memo.back_off()
-                self.memo.outage_requests[id(self)] = self
+                self._join_outage(self.memo.back_off())
             result = "fault"
             _log.warning("Memo read failed, continuing without the memo")
             return None

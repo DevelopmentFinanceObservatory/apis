@@ -422,3 +422,51 @@ def test_recovery_retires_an_outage_flight():
         assert not old.can_share
 
     asyncio.run(run())
+
+
+def test_injected_binder_preserves_its_own_model_even_with_the_gemini_name():
+    from dfo_apis.search.binding.binders.gemini.binder import GeminiBinder
+
+    class SeparateBinder(GeminiBinder):
+        @property
+        def model(self):
+            return "independent-pin"
+
+    cache = ResponseCache()
+    cache.durable = Memo(Rows())
+    scope = make_scope(cache, generation=FakeGeneration(token="gen-a"), binder=SeparateBinder())
+    assert scope.durable is not None
+    assert scope.durable.scope["model"] == "independent-pin"
+
+
+@pytest.mark.parametrize("purged", [True, False])
+def test_probe_during_outage_flight_checks_the_original_counter(monkeypatch, purged):
+    now = 10.0
+    monkeypatch.setattr(durable_memo, "monotonic", lambda: now)
+    answer = _base_response()
+
+    async def run():
+        nonlocal now
+        rows = Rows()
+        cache = ResponseCache()
+        cache.durable = Memo(rows)
+        prime = _scope(cache)
+        assert await prime.lookup_raw("prime") is None
+        await prime.release()
+        cache.durable.store = _Outage()
+        leader, follower = _scope(cache), _scope(cache)
+        assert await leader.lookup_raw(_QUERY) is None
+        waiting = asyncio.create_task(follower.lookup_raw(_QUERY))
+        await _parked(cache, misses=3)
+        now += 2
+        cache.durable.store = rows
+        if purged:
+            rows.generation += 1
+        probe = _scope(cache)
+        assert await probe.lookup_raw("probe") is None
+        await observe_answer(leader, answer)
+        assert (await waiting is None) is purged
+        for scope in (leader, follower, probe):
+            await scope.release()
+
+    asyncio.run(run())

@@ -362,6 +362,7 @@ class CacheScope:
         generation: GenerationProvider = UNKNOWN_GENERATION,
         studio_routing: Mapping[str, object] | None = None,
         llm: SupportsLLM | None = None,
+        injected_binder: bool = True,
     ) -> None:
         self._cache = cache
         self._skills_index_incomplete = skills_index_incomplete
@@ -427,7 +428,7 @@ class CacheScope:
         )
         if durable is not None and self._scope is not None and request.input.kind == "raw_text":
             # Gemini binds with this same client. Its process default may be unused.
-            if binder.name == "gemini":
+            if not injected_binder and binder.name == "gemini":
                 self._scope["model"] = engine_model
             if isinstance(llm, LLM):
                 self._scope["thinking_level"] = llm.sampling_identity()["thinking_level"]
@@ -546,7 +547,7 @@ class CacheScope:
             self._scope["purge_generation"] = self.durable.local_generation
             # Freeze the last observed generation before computing an outage answer.
             # Only a later successful database read can select this integer key.
-            previous = self.durable.memo.last_generation
+            previous = self.durable.outage_generation
             if self.durable.unavailable and previous is not None and self._local:
                 key = layer1_key(query=query, scope={**self._scope, "purge_generation": previous})
                 self._recovery_key = (previous, key)
