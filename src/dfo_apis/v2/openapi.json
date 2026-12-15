@@ -5874,6 +5874,8 @@
         "type": "string"
        },
        {
+        "maximum": 9999,
+        "minimum": 1000,
         "type": "integer"
        },
        {
@@ -5889,6 +5891,8 @@
         "type": "string"
        },
        {
+        "maximum": 9999,
+        "minimum": 1000,
         "type": "integer"
        },
        {
@@ -6023,6 +6027,7 @@
       "type": "string"
      },
      "limit": {
+      "maximum": 1000,
       "minimum": 1,
       "title": "Limit",
       "type": "integer"
@@ -6034,6 +6039,8 @@
         "type": "string"
        },
        {
+        "maximum": 9999,
+        "minimum": 1000,
         "type": "integer"
        },
        {
@@ -6089,6 +6096,14 @@
        "quotient"
       ],
       "title": "Operation",
+      "type": "string"
+     },
+     "match": {
+      "enum": [
+       "keyed",
+       "pooled"
+      ],
+      "title": "Match",
       "type": "string"
      }
     },

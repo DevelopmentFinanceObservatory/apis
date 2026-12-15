@@ -232,16 +232,22 @@ def version_ref(version: Version, *, stale: bool | None) -> dict[str, Any]:
     }
 
 
-def withdrawal_problem(tx: Transaction, withdrawal: v2_versions.Withdrawal) -> ProblemError:
-    """The `410` of a withdrawn version, as the module docstring describes."""
+def withdrawal_problem(
+    tx: Transaction, withdrawal: v2_versions.Withdrawal, *, pointer: str | None = None
+) -> ProblemError:
+    """The `410` of a withdrawn version, as the module docstring describes, at `pointer`
+    when a request member named the version."""
     if withdrawal.replaced_by is None:
         return ProblemError(
-            "version_withdrawn", detail=f"Version {withdrawal.version_id} was withdrawn."
+            "version_withdrawn",
+            detail=f"Version {withdrawal.version_id} was withdrawn.",
+            pointer=pointer,
         )
     replacement = v2_versions.readable_replacement(tx, withdrawal.replaced_by)
     return ProblemError(
         "version_replaced",
         detail=f"Version {withdrawal.version_id} was replaced by {withdrawal.replaced_by}.",
+        pointer=pointer,
         next_requests=None
         if replacement is None
         else [

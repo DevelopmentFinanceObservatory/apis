@@ -360,6 +360,7 @@ type = layers
 containers = dfo_apis.datasets.analysis
 exhaustive = True
 layers =
+    builds
     roots
     derived
     runner
