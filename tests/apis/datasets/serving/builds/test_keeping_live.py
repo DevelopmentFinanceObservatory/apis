@@ -48,6 +48,7 @@ from dfo_apis.presentation.app import presentation_surface
 from dfo_apis.presentation.frames.frame_store import LiveFrameStore
 from dfo_apis.presentation.store.card_pins import pin_card_frames
 from dfo_apis.stores.artifacts.store import Tier
+from dfo_apis.stores.database import v2_state
 from dfo_apis.stores.database import v2_versions as v2
 from dfo_apis.stores.database.errors import PoolTimeoutError
 from dfo_apis.stores.database.pool import ConnectionPool
@@ -184,6 +185,12 @@ def _pinned_bytes(copies: DirectoryCopies, version: v2.Version) -> dict[str, byt
         assert tier == Tier.pinned
         found[format_] = (roots[tier] / name).read_bytes()
     return found
+
+
+def test_v2_state_exists_once_a_version_row_does(store, working):
+    assert not v2_state.any_v2_version(store)
+    _publish(store, working)
+    assert v2_state.any_v2_version(store)
 
 
 def test_a_keep_copies_every_file_to_pinned_and_reads_resolve_there(store, working, copies):
@@ -394,6 +401,22 @@ def test_a_release_during_the_copy_leaves_the_version_kept_and_expiring(store, w
     assert version.kept_at is not None and version.released_at is not None
     assert version.expires_at == version.released_at + timedelta(days=30)
     assert retention(version)["kept"] is False
+
+
+def test_a_version_holding_a_pin_gets_no_expiry_when_its_last_component_leaves(
+    store, working, copies
+):
+    _publish(store, working)
+    pin = Holder(kind="pin", id="principal_a")
+    keeping.keep(store, copies, version_id=_VERSION, holder=pin)
+    keeping.keep(store, copies, version_id=_VERSION, holder=_HOLDER)
+
+    assert keeping.release(store, version_id=_VERSION, holder=_HOLDER)
+
+    version, holds = _read(store)
+    assert [(h.holder_kind, h.holder_id) for h in holds] == [("pin", "principal_a")]
+    assert (version.expires_at, version.released_at) == (None, None)
+    assert version.kept_at is not None
 
 
 def _rebuild(store: LiveDatasetStore, working: DirectoryObjects) -> dict[str, v2.RecordedFile]:
@@ -713,14 +736,11 @@ def test_a_card_on_a_v2_version_loads_through_the_v1_door_as_v1_loads_it(
     )
     frames = _frame_store(store, copies)
 
-    # With the setting off the load reads the v1 records, as it does today.
+    # The setting gates new holds alone: once a v2 version exists a load reads it, on or off.
     monkeypatch.delenv("DFO_V2_KEEPING", raising=False)
-    with pytest.raises(AssertionError, match="v1 artefact store"):
-        frames.load(frame_ref=frame_ref)
-
-    monkeypatch.setenv("DFO_V2_KEEPING", "true")
     loaded = frames.load(frame_ref=frame_ref)
     expected = v1_frames.load(frame_ref=frame_ref)
+    monkeypatch.setenv("DFO_V2_KEEPING", "true")
 
     columns = cast("list[str]", loaded.frame["columns"])
     loaded_rows = [dict(zip(columns, row, strict=True)) for row in loaded.frame["rows"]]
@@ -753,6 +773,15 @@ def test_a_card_on_a_v2_version_loads_through_the_v1_door_as_v1_loads_it(
     (working.root / version.files["parquet"].object_name).unlink()
     reloaded = _frame_store(store, copies).load(frame_ref=frame_ref)
     assert reloaded.frame == loaded.frame
+
+    # With the setting switched off the kept version still loads, and its hold still ends.
+    monkeypatch.delenv("DFO_V2_KEEPING")
+    switched_off = _frame_store(store, copies)
+    assert switched_off.load(frame_ref=frame_ref).frame == loaded.frame
+    switched_off.release_pin(frame_ref=frame_ref, component_id=component_id)
+    released, holds = _read_version(store, version.version_id)
+    assert holds == []
+    assert released.released_at is not None and released.expires_at is not None
 
 
 @pytest.mark.parametrize("replaced", [False, True])
@@ -1370,6 +1399,32 @@ def test_a_v1_door_refuses_a_version_neither_record_has_as_before(
     response = _get(_v2_doors(store, copies), door, asked)
 
     assert (response.status_code, response.json()["code"]) == (404, "snapshot_not_found")
+
+
+@pytest.mark.parametrize("door", ["version", "observations", "files"])
+def test_a_v1_miss_stays_404_with_the_v2_store_down_and_a_stored_v2_version_still_opens(
+    store, working, copies, monkeypatch, door
+):
+    for setting in ("DFO_V2_KEEPING", "DFO_V2_MOUNT_DATASETS", "DFO_V2_MOUNT_JOBS"):
+        monkeypatch.delenv(setting, raising=False)
+    version = _built(store, working)
+    # A process that has seen no v2 version yet, whose v2 store is down.
+    down = _FailingStore(RuntimeError("connection lost"))
+    v2_state.bind_latch(down, v2_state.V2StateLatch(lambda: False))
+    before = _door_clients(
+        {
+            "spec_reader": LiveSpecReader(store=store),
+            "snapshot_reader": FakeSnapshotReader(),
+            "artifact_store": _Signer(),
+            "v2_files": V2Files(store=down, objects={}),  # ty: ignore[invalid-argument-type]
+        }
+    )
+
+    missed = _get(before, door, version)
+    opened = _get(_v2_doors(store, copies), door, version)
+
+    assert (missed.status_code, missed.json()["code"]) == (404, "snapshot_not_found")
+    assert opened.status_code == (302 if door == "files" else 200), opened.text
 
 
 def test_the_observations_door_refuses_a_v2_file_whose_bytes_do_not_hash_to_the_record(

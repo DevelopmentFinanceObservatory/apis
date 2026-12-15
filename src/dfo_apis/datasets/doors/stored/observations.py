@@ -438,7 +438,7 @@ def _snapshot_observations(
             ),
         ),
         lambda stored: stored,
-        files=lambda: deps.v2_files,
+        files=lambda: deps.stored_v2_files(),
         id=id,
         content_version=content_version,
         now=lambda: read_at,
