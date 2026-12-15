@@ -8,7 +8,7 @@ no other v2 query before any v2 state exists.
 `v2_state_exists(store)` answers from a latch per dataset store (`V2StateLatch`) over "a
 `datasets.v2_version` row exists" (`any_v2_version`). Once a read finds a row the latch
 answers true for good. The daily delete of unused definitions can remove every version row.
-A process started after that reads false, which is right, since no hold or frame of a v2
+A process started after that reads false, which is right, since no `hold` row or frame of a v2
 version is left to read or release.
 While it answers false it reads again once `RECHECK_SECONDS` have passed since its last read,
 so a process sees the first version another process publishes within that interval. A read

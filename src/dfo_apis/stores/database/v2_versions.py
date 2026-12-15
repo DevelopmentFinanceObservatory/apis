@@ -648,8 +648,8 @@ _LIVE_HOLD = (
 def mark_kept(tx: Transaction, version_id: str) -> bool:
     """Set the version's `kept_at` to now, keeping an earlier instant, clear its
     `delete_marked_at`, since its pinned objects are wanted again, and, while the version has a
-    live hold, clear its `expires_at` and `released_at`. Return whether the version exists. The
-    caller locks the version row first (`lock_version`), so the hold check reads after every
+    live `hold`, clear its `expires_at` and `released_at`. Return whether the version exists. The
+    caller locks the version row first (`lock_version`), so the `hold` check reads after every
     release that committed before the lock."""
     row = tx.fetch_one(
         "UPDATE datasets.v2_version v SET kept_at = COALESCE(v.kept_at, now()), "
@@ -726,7 +726,7 @@ _WITHDRAWN = "EXISTS (SELECT 1 FROM datasets.withdrawal w WHERE w.version_id = v
 
 def mark_expired_kept(tx: Transaction, *, limit: int) -> list[str]:
     """Set `delete_marked_at` to now on up to `limit` versions whose pinned objects nothing
-    keeps: kept once, past `expires_at`, with no live hold, no mark and no withdrawal, the
+    keeps: kept once, past `expires_at`, with no live `hold`, no mark and no withdrawal, the
     earliest expiry first. Return their ids. A cited version has no `expires_at`, so it is never
     marked, and a withdrawn version's objects are takedown's to delete. Rows another
     transaction has locked are left for the next run."""
@@ -742,7 +742,7 @@ def mark_expired_kept(tx: Transaction, *, limit: int) -> list[str]:
 
 
 # A marked version whose pinned objects may go: marked at least the given interval ago, not
-# cited and with no live hold. A keep clears the mark (`mark_kept`), so a keep placed after the
+# cited and with no live `hold`. A keep clears the mark (`mark_kept`), so a keep placed after the
 # mark wins.
 _DELETABLE = (
     f"v.delete_marked_at <= now() - %s::interval AND v.cited_at IS NULL AND NOT {_LIVE_HOLD}"
@@ -763,7 +763,7 @@ def deletable_marked(tx: Transaction, *, marked_before: timedelta, limit: int) -
 def still_deletable(tx: Transaction, version_id: str, *, marked_before: timedelta) -> bool:
     """Whether the version's pinned objects may still be deleted (`_DELETABLE`). The caller
     locks the version row first (`lock_version`), so a keep that committed before the lock has
-    cleared the mark or placed a live hold, and one that comes later waits."""
+    cleared the mark or placed a live `hold`, and one that comes later waits."""
     row = tx.fetch_one(
         f"SELECT 1 FROM datasets.v2_version v WHERE v.id = %s AND {_DELETABLE}",
         (version_id, marked_before),
@@ -799,9 +799,9 @@ _INPUT_OF_LIVE_DERIVE = (
 # given interval, with no version that keeps it, no id map row naming it or one of its
 # versions, no unexpired definition row in the memo (an answer named it), no v2 job row and no
 # live derived definition taking it as an input (`_INPUT_OF_LIVE_DERIVE`). A version keeps it
-# while it is kept, cited, marked (its pinned objects are not deleted yet) or held, unless it
-# is withdrawn: takedown deleted a withdrawn version's objects, and its withdrawal row answers
-# for its `cv_` without the version row.
+# while it is kept, cited, marked (its pinned objects are not deleted yet) or has a `hold`,
+# unless it is withdrawn: takedown deleted a withdrawn version's objects, and its withdrawal row
+# answers for its `cv_` without the version row.
 _DEFINITION_UNUSED = (
     "d.last_used_at < now() - %s::interval "
     "AND NOT EXISTS (SELECT 1 FROM datasets.v2_version v WHERE v.dataset_id = d.dataset_id "
@@ -835,7 +835,7 @@ def delete_definition(tx: Transaction, dataset_id: str, *, unused_for: str) -> i
     withdrawals stay.
 
     The version rows are locked before the dataset row, the order a keep, a release and
-    takedown take, so a keep that commits first is found and one that comes later finds no
+    takedown take, so a keep that commits first is found and one that comes later does not find a
     row."""
     tx.fetch_all(
         "SELECT id FROM datasets.v2_version WHERE dataset_id = %s ORDER BY id FOR UPDATE",
