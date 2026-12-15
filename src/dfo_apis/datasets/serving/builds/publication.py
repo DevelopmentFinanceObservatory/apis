@@ -10,14 +10,14 @@
    SHARE` (`v2_versions.lock_input_versions`), then refuses a `cv_` with a `withdrawal` row and
    a version whose input has one (`Refused`, the job failed with `410 version_withdrawn` or
    `410 version_replaced`, whose `next` reads the replacing version). A base version has no
-   inputs. A `latest` build refused for its own `cv_` read the sources as they stand and found
+   inputs. A `latest` build refused for the `cv_` it builds read the sources as they stand and found
    the withdrawn bytes, so it observes the head as step 6 does when the `cv_` has a row in the
    dataset, and when the head moved it counts as the dataset's check: `checked_at` becomes the
    build's `read_at` and the stale mark is cleared when it was set at or before it, so a takedown's
    stale mark costs one build and route 8 then answers the `410` without building again. A
    newer head, or a `cv_` whose row is gone, leaves the head, `checked_at` and the stale mark. A build checks
-   its own `cv_` the same way before it uploads anything (`refuse_withdrawn`), so that one
-   build writes no objects; this check stays for a takedown that commits in between.
+   the `cv_` it builds the same way before it uploads anything (`refuse_withdrawn`), so that one
+   build writes no objects. This check stays for a takedown that commits in between.
 3. The dataset row. It refuses a dataset whose definition `spec_registry` does not have
    (`DatasetNotRegistered`, which rolls the transaction back), and inserts the dataset row
    when there is none.
@@ -30,32 +30,33 @@
    manifest become this build's, and it keeps its `kept_at`, `expires_at` and `hold` rows
    (`v2_versions.complete_unbuilt_version`). Its live file jobs, which read the replaced CSV,
    fail with `jobs.FILES_REPLACED` in the same transaction (`jobs.fail_live_file_jobs`), so a
-   running attempt records nothing, and step 8 inserts the build's own. A kept row reads its files from the pinned
-   bucket, so this build's files are copied there first (`copies`): a transaction that finds
-   such a row before they are copied rolls back, copies them and runs again. Any other
-   unexpired row stays as it was. So publishing is idempotent on the `cv_`, and a row with a
-   release is one build's output. An existing row is locked before the rewrite, and the lock
-   returns its withdrawal (`v2_versions.lock_version`), so a takedown that committed while
-   publication waited on the lock refuses the version as step 2 does.
+   running attempt records nothing, and step 8 inserts the build's file jobs. A kept row reads
+   its files from the pinned bucket, so this build's files are copied there first (`copies`). A
+   transaction that finds such a row before they are copied rolls back, copies them and runs
+   again. Any other unexpired row stays as it was. So publishing is idempotent on the `cv_`,
+   and a row with a release is one build's output. An existing row is locked before the
+   rewrite, and the lock returns its withdrawal (`v2_versions.lock_version`), so a takedown
+   that committed while publication waited on the lock refuses the version as step 2 does.
 5. `version_source`: when the row was inserted, rewritten or completed, the source revisions
    this build read, in place of any recorded before.
-6. The head (`v2_versions.observe_head`): the dataset's `latest_version` moves to the `cv_`,
-   with the source revisions this build read, when the build's observation, its release's
-   graph read then its own read, is later than the one that established the head, or equal
-   to it with the same `cv_`, and `checked_at` becomes the observation's `read_at` in the same
-   statement. So A, then B, then A again returns the head to A, and a slower attempt that read
-   earlier and publishes late leaves it. A `rebuild:cv_...` job observes nothing, so it leaves
-   the head, `checked_at` and the stale mark as they were.
+6. The head (`v2_versions.observe_head`): a build's observation is its release's graph read,
+   then the build's read. The dataset's `latest_version` moves to the `cv_`, with the source
+   revisions this build read, when the build's observation is later than the one that
+   established the head, or equal to it with the same `cv_`. In the same statement,
+   `checked_at` becomes the observation's `read_at`. So A, then B, then A again returns the
+   head to A, and a slower attempt that read earlier and publishes late leaves it. A
+   `rebuild:cv_...` job observes nothing, so it leaves the head, `checked_at` and the stale
+   mark as they were.
 7. When the observation moved the head: the stale mark cleared when it was set at or before
-   the build's `read_at`, then a new stale mark when a source the build knew by the release
-   has another revision in the release the service now serves, when that release read the
-   graph after the build's (`serving`). A derived version, one with inputs, takes no such
-   mark: its head is judged by its recorded inputs (`staleness.dataset_stale_reason`), so
+   the build's `read_at`. A new stale mark follows when a source the build knew by the release
+   has another revision in the release the service now serves, and that release read the
+   graph after the build's (`serving`). A derived version, one with inputs, does not take such
+   a mark: its head is judged by its recorded inputs (`staleness.dataset_stale_reason`), so
    `Published.stale` says whether an input moved or went stale while it built. When a version
    of the dataset has a live `hold` row of kind `share` (`v2_versions.has_live_share_holds`),
-   a pass job to the new head (`jobs.insert_pass_job`), whose live row of that key, if any,
-   starts again from the first `hold` row, since the slots behind its cursor may have moved
-   to another head meanwhile. The caller dispatches it after the commit
+   a pass job to the new head follows (`jobs.insert_pass_job`). The pass job's live row of
+   that key, if any, starts again from the first `hold` row, since the slots behind its cursor
+   may have moved to another head meanwhile. The caller dispatches it after the commit
    (`Published.pass_job`).
 8. The file jobs, when this publication wrote, refreshed or completed the version row: one `pending`
    row per prepared file, xlsx and bundle (`jobs.insert_file_jobs`), which the caller
@@ -322,8 +323,8 @@ def refuse_withdrawn(
 ) -> Refused | Superseded:
     """Refuse the withdrawn `version_id` for the attempt of `job` that computed it under
     `observation`, reading `sources`, as `publish_version` would, before the build uploads its
-    files. Withdrawal
-    rows are kept for good, so the caller's earlier read of the row still holds."""
+    files. Withdrawal rows are kept for good, so the caller's earlier read of the row remains
+    valid."""
     with store.transaction() as tx:
         withdrawal = v2_versions.get_withdrawal(tx, version_id)
         assert withdrawal is not None, f"{version_id} has no withdrawal row"
@@ -352,7 +353,7 @@ def _refuse(
     problem: Mapping[str, object],
     own: bool,
 ) -> Refused:
-    """Fail the job with `problem`. A `latest` build refused for its own `cv_` observes the
+    """Fail the job with `problem`. A `latest` build refused for the `cv_` it builds observes the
     head, and counts as the dataset's check when the head moved (`observe_head` sets
     `checked_at`), as the module docstring's step 2 describes. The head can only name a version row of its dataset, so a `cv_` with no
     such row observes nothing."""
@@ -376,7 +377,7 @@ def _refuse(
 
 def _withdrawn(tx: Transaction, *, built: BuiltVersion) -> tuple[Mapping[str, object] | None, bool]:
     """The problem the version's withdrawal or an input's answers, after locking the input
-    version rows, or `None` when neither is withdrawn, and whether the version's own `cv_` is
+    version rows, or `None` when neither is withdrawn, and whether the version's `cv_` is
     the withdrawn one."""
     input_ids = sorted(set(built.inputs.values()))
     v2_versions.lock_input_versions(tx, input_ids)
@@ -395,7 +396,7 @@ def job_withdrawal_problem(
 ) -> Mapping[str, object]:
     """The `410` a job of a withdrawn version fails with: a build (`publish_version`), a file
     job (`later_files`) and a file job takedown ends (`takedown.take_down`). A replaced
-    version's `next` reads the replacing version (route 10) under the replacement's own
+    version's `next` reads the replacing version (route 10) under the replacement's
     dataset, read from its row while it is readable (`v2_versions.readable_replacement`), as
     route 10's `410` does."""
     if withdrawal.replaced_by is None:

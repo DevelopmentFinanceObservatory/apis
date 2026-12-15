@@ -17,11 +17,11 @@ are written to the map, so a row means moved. The lookup raises `DatasetMoved` f
 when the registry records it, since a version 1 id stays registered for the v1 routes. An
 identity version 2 id is never an old id, so its lookup reads no map row.
 
-A version is addressed by its own row, since a cited version URL must keep answering
+A version is addressed by its row, since a cited version URL must keep answering
 (`resolve_version`). A row under the path's dataset id is served there, moved dataset or not.
 Without one, a `cv_` the map has as `pinned_cv` answers `308` to the kept version under that
-version's own dataset (`Relocated`), and a version of a moved dataset with no mapping of its
-own answers `404 not_found` with `next` naming the dataset it moved to. An `ocv_` under a
+version's dataset (`Relocated`), and a version of a moved dataset with no mapping
+answers `404 not_found` with `next` naming the dataset it moved to. An `ocv_` under a
 mapped `ops_` answers `308` to that dataset alone, since no version succeeds it
 (`moved_derived_version`). `install_moved_handler` answers `DatasetMoved` and `Relocated` on
 an app.
@@ -80,8 +80,8 @@ class DatasetMoved(Exception):
 
 class Relocated(Exception):
     """Raised inside a `/v2` request to answer `308` with the request path's `old_prefix`
-    replaced by `new_prefix`. With `keep_rest` the rest of the path and the query are kept;
-    without it the location is `new_prefix` alone."""
+    replaced by `new_prefix`. With `keep_rest` the rest of the path and the query are kept.
+    Without it the location is `new_prefix` alone."""
 
     def __init__(self, old_prefix: str, new_prefix: str, *, keep_rest: bool) -> None:
         super().__init__(old_prefix)
@@ -166,11 +166,11 @@ def resolve_dataset(tx: Transaction, dataset_id: str) -> Registered | Defined:
 
 
 def resolve_version(tx: Transaction, *, dataset_id: str, version_id: str) -> Version:
-    """The available version `version_id` of `dataset_id`, read by its own row first.
+    """The available version `version_id` of `dataset_id`, read by its row first.
 
     Raises:
         Relocated: the version has no row under `dataset_id` and the id map has it as
-            `pinned_cv`; the path names the kept version under its own dataset.
+            `pinned_cv`. The path names the kept version under its dataset.
         ProblemError: `410` for a withdrawn, replaced or expired version, `404 not_found` with
             `next` naming the moved-to dataset when the id map has `dataset_id` and not the
             version, and `404 not_found` for any other id with no row of this dataset.

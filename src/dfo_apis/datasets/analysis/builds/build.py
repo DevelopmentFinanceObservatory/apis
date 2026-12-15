@@ -479,7 +479,7 @@ def _start(
 def _left_out(
     periods: Any, request: Any, versions: Mapping[str, InputVersion]
 ) -> list[dict[str, str]]:
-    """Each series the latest period left out, as `{input, label}`: the input whose anchor
+    """Each line the latest period left out, as `{input, label}`: the input whose anchor
     root it was read from, and its key cells but the period, joined."""
     by_version = {version.version_id: name for name, version in versions.items()}
     anchors = [by_version[root.content_version] for root in request.anchor_roots or ()]
