@@ -11,6 +11,7 @@ infra fault, which the results page leaves out of its scores.
 from __future__ import annotations
 
 import argparse
+from collections.abc import Mapping
 from datetime import datetime
 from typing import Any
 
@@ -22,6 +23,7 @@ from pydantic_evals.reporting import EvaluationReport
 from search.eval.cases import Case, ExpectedKind, StatusKey
 from search.eval.checks import ANSWER
 from search.eval.corpus_dataset import SUITE, CorpusCase
+from search.eval.degradation import ModalAnswer
 from search.eval.evaluator import ScoredAnswer
 
 # A run id identifies the run record's directory, so it follows dfo-evals' safe-name rule.
@@ -75,18 +77,29 @@ def record_manifest(
 
 
 def run_record(
-    report: EvaluationReport[Any, ScoredAnswer, CorpusCase], *, manifest: RunManifest
+    report: EvaluationReport[Any, ScoredAnswer, CorpusCase],
+    *,
+    manifest: RunManifest,
+    modal_answers: Mapping[str, ModalAnswer] | None = None,
 ) -> Run:
     """Return the run record of a report of modal samples, one trial per case.
 
     Args:
         report: The report of the corpus dataset evaluated with ``SearchChecks``.
         manifest: The run's manifest (``record_manifest``).
+        modal_answers: Nightly response groups keyed by case id.
     """
+
+    def tags(case: AnyReportCase | AnyReportCaseFailure) -> tuple[str, ...]:
+        base = _case_tags(case)
+        if modal_answers is None:
+            return base
+        return (*base, modal_answers[case.name])
+
     return run_from_report(
         report=report,
         manifest=manifest,
-        tags_of=_case_tags,
+        tags_of=tags,
         fault_of=_infra_fault,
         trace_of=_trace_id,
     )

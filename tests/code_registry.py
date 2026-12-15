@@ -4,8 +4,8 @@ from __future__ import annotations
 
 from dfo_spec_kit.registry import load_registry
 
-from dfo_platform.app import Surface
-from dfo_platform.doors import RouteKey, route_keys
+from dfo_data_tools.platform.web.app import Surface
+from dfo_data_tools.platform.web.doors import RouteKey, route_keys
 
 
 def _registered_pairs() -> frozenset[tuple[str, str, int]]:

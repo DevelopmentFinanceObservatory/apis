@@ -6,9 +6,9 @@ import json
 
 import jsonschema
 
+from dfo_apis.search.reading.model_reads.extract import _EXTRACTION_SYSTEM_PROMPT
 from promptlab.compose import compose
 from promptlab.manifest import PROMPTLAB_ROOT, load_rung
-from search.engine.extract import _EXTRACTION_SYSTEM_PROMPT
 
 EXTRACT_MANIFEST = PROMPTLAB_ROOT / "rungs" / "production-extract.json"
 BIND_MANIFEST = PROMPTLAB_ROOT / "rungs" / "production-bind.json"

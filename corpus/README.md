@@ -15,7 +15,7 @@ Each `corpus/*.yaml` file is a YAML list of cases. Measure families live in `cor
   query: gender equality aid to Afghanistan
   why: Gender marker is dropped; only purpose codes 15170 and 15180 answer, or the qualifier is refused.
   tags: { theme: gender, entity: country, direction: destination_only }
-  known_failure: { issue: 1156, checks: [measure] }
+  known_failure: { issue: 757, checks: [measure] }
   expect:
     entities: [{ dcid: country/AFG, role: destination }]
     window: { kind: all }
@@ -30,24 +30,24 @@ Each `corpus/*.yaml` file is a YAML list of cases. Measure families live in `cor
     no_data: { reason: qualifier_not_bound, category: absent }
 ```
 
-| Field                  | Meaning                                                                                                                          |
-| ---------------------- | -------------------------------------------------------------------------------------------------------------------------------- |
-| `id`                   | Lower-case letters, digits and hyphens; unique across all files.                                                                 |
-| `query`                | The question text.                                                                                                               |
-| `door`                 | `raw_text` (default), `parsed` with a `parsed` list of `search.models.ParsedPart`, or `dataset_resubmit` with a `resubmit` body. |
-| `resubmit`             | `variable_text`, `shape`, `slots`, and optional `entity_dcids`, `origin_dcids` and `facets`.                                     |
-| `include_observations` | Asks for the observation preview on the request.                                                                                 |
-| `slice`                | `main` (default) or `holdout`. Holdout cases never gate.                                                                         |
-| `activation`           | `live` (default) or `pending_data:<dataset>` for data not yet imported.                                                          |
-| `tier`                 | `full` (default) or `core`. Core cases run on every pull request's eval gate; every eligible case runs in the nightly.           |
-| `why`                  | Required. One line of at most 200 characters stating, in the present tense, why the expected answer is right.                    |
-| `reuse`                | Optional sentence-panel id.                                                                                                      |
-| `intent`               | Optional. The information need the case is one variant of, in lower-case snake or kebab case. See [Intents](#intents).           |
-| `intent_delta`         | One line on why this variant's `expect` differs from the rest of its intent's. Needs `intent`.                                   |
-| `tags`                 | A mapping of tag axis to a value or list of values from that axis's vocabulary. See [Tags](#tags).                               |
-| `known_failure`        | `{issue, checks}`: checks that fail on the current engine, with the issue tracking the fault.                                    |
-| `repeat`               | Fresh runs the case takes on each side of the gate, at least two. The `agreement` check fails unless every run gives one answer. |
-| `expect`               | What a correct answer looks like.                                                                                                |
+| Field                  | Meaning                                                                                                                                                 |
+| ---------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `id`                   | Lower-case letters, digits and hyphens; unique across all files.                                                                                        |
+| `query`                | The question text.                                                                                                                                      |
+| `door`                 | `raw_text` (default), `parsed` with a `parsed` list of `dfo_apis.search.models.doors.request.ParsedPart`, or `dataset_resubmit` with a `resubmit` body. |
+| `resubmit`             | `variable_text`, `shape`, `slots`, and optional `entity_dcids`, `origin_dcids` and `facets`.                                                            |
+| `include_observations` | Asks for the observation preview on the request.                                                                                                        |
+| `slice`                | `main` (default) or `holdout`. Holdout cases never gate.                                                                                                |
+| `activation`           | `live` (default) or `pending_data:<dataset>` for data not yet imported.                                                                                 |
+| `tier`                 | `full` (default) or `core`. Core cases run on every pull request's eval gate; every eligible case runs in the nightly.                                  |
+| `why`                  | Required. One line of at most 200 characters stating, in the present tense, why the expected answer is right.                                           |
+| `reuse`                | Optional sentence-panel id.                                                                                                                             |
+| `intent`               | Optional. The information need the case is one variant of, in lower-case snake or kebab case. See [Intents](#intents).                                  |
+| `intent_delta`         | One line on why this variant's `expect` differs from the rest of its intent's. Needs `intent`.                                                          |
+| `tags`                 | A mapping of tag axis to a value or list of values from that axis's vocabulary. See [Tags](#tags).                                                      |
+| `known_failure`        | `{issue, checks}`: checks that fail on the current engine, with the issue tracking the fault.                                                           |
+| `repeat`               | Fresh runs the case takes on each side of the gate, at least two. The `agreement` check fails unless every run gives one answer.                        |
+| `expect`               | What a correct answer looks like.                                                                                                                       |
 
 ## The `expect` block
 
@@ -144,7 +144,7 @@ A case gates when it sits in the `main` slice, its activation is `live`, it hold
 
 ## Tiers
 
-The nightly runs every eligible case. The eval gate on a pull request runs the `core` cases, about a quarter of the eligible ones, plus every case the pull request adds or changes, including a case whose `known_failure` it drops a check from. For a pull request that changes few cases, that cuts its model calls by about three quarters. The `run-eval-full` label runs every eligible case on a pull request.
+The nightly runs every eligible case. The eval gate on a pull request runs the `core` cases, about a quarter of the eligible ones, plus every case the pull request adds, changes, or makes eligible, including a case whose `known_failure` it drops a check from. For a pull request that changes few cases, that cuts its model calls by about three quarters. The `run-eval-full` label runs every eligible case on a pull request.
 
 The core set began as a random draw of six cases from each capability and domain pair (all of them where a pair had fewer), and is now kept by hand. Three kinds of case were added after the draw: five cases of each expected answer kind (answer, candidates, the no-data reasons, decline, catalogue), three expert and three novice phrasings in each of aid, debt and macro, and at least one sentinel case for each issue a `known_failure` cites, so the gate shows when a pull request fixes it. `tests/eval/test_corpus_tiers.py` fails when an eligible case cites an issue no eligible core case cites, so a new known failure comes with a core case for its issue. Cost played no part in the draw, because the cheapest cases are the short, easy ones that rarely fail. To change core, set `tier: core` on a case or take it off. Only the sentinel rule is checked, so keep the spread across themes and answer kinds by eye.
 

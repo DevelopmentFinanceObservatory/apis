@@ -1,6 +1,7 @@
 name: Eval nightly
 
-# One sample of every eligible corpus case against the deployed dev service
+# Three times a week, one sample of every eligible corpus case against the
+# deployed dev service
 # (python -m search.eval.sync --nightly, which syncs the Langfuse datasets
 # first). The run is written as a dfo-evals run record and pushed to Langfuse
 # as one experiment per case file. The run summary lists every check that
@@ -30,11 +31,25 @@ name: Eval nightly
 # account mints and refreshes for the run (search.eval.apis_auth). A 401 or 403
 # from the service is a crash (2), which fails the job. An eval the service
 # refuses measures nothing.
+#
+# A scheduled run skips the eval when nothing it reads has changed since the
+# last run that judged (exit 0 or 1). scripts/eval_nightly_fingerprint.py
+# reads the commit the dev service runs (its x-dfo-commit header), the graph
+# release id and the origin catalogue build id their pointers name; the step
+# adds the commit this run checks out, the eval code. The run skips when the
+# release and catalogue ids equal the saved ones, neither commit range touches
+# an eval-relevant path (eval-gate.yml's list, plus the Dockerfile), and the
+# saved fingerprint is from fewer than 7 UTC days ago. The eval runs when a
+# reading fails or a commit cannot be compared, and on every dispatch. A
+# skipped run names the earlier run in its summary. A run on dev that exits 0
+# or 1 saves its fingerprint in the actions cache, nightly-fingerprint-v1-*.
+# The Data Commons graph service exposes no build, so a change to its data
+# alone waits for the 7-day ceiling.
 
 on:
   schedule:
-    # 04:17 UTC daily. GitHub cron is always UTC.
-    - cron: "17 4 * * *"
+    # 04:17 UTC on Monday, Wednesday and Friday. GitHub cron is always UTC.
+    - cron: "17 4 * * 1,3,5"
   workflow_dispatch:
 
 permissions:
@@ -52,6 +67,8 @@ env:
   UV_NO_SYNC: "1"
   # The dfo-dev Cloud Run service `infra` defines.
   SEARCH_API_URL: https://dfo-dev-apis-zms5lj4zhq-nn.a.run.app
+  GRAPH_RELEASE_URI: ${{ vars.GRAPH_RELEASE_URI }}
+  ORIGIN_CATALOGUE_URI: gs://dfo-dev-origin-catalogue-dev-fin-observatory/
   ISSUE_TITLE: "Nightly Search eval: unmarked failures"
 
 jobs:
@@ -66,10 +83,14 @@ jobs:
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
+          # Every commit and tree, for the skip's diffs, and no blob it does not
+          # check out.
+          fetch-depth: 0
+          filter: blob:none
           persist-credentials: false
 
       - name: Install uv
-        uses: astral-sh/setup-uv@1db35dd8eee11c5894872e0b383ae6c406cf738d # v10.4.0
+        uses: astral-sh/setup-uv@2a39bcff78b189a5800d31cfcf0205c7a3e8381e # v10.4.1
         with:
           version: "0.13.13"
           enable-cache: true
@@ -82,7 +103,7 @@ jobs:
       # buckets, and the eval calls the dev service with ID tokens it mints as
       # this account. The checks also read the graph service, which admits only
       # callers holding roles/run.invoker. For each *.run.app host,
-      # dfo_platform.cloud_run_auth mints an ID token from this step's workload
+      # dfo_data_tools.platform.cloud_run_auth mints an ID token from this step's workload
       # identity credentials as the eval reader, which holds
       # roles/iam.serviceAccountOpenIdTokenCreator on itself, and refreshes it
       # before it expires.
@@ -92,7 +113,81 @@ jobs:
           workload_identity_provider: ${{ secrets.EVAL_WIF_PROVIDER }}
           service_account: ${{ secrets.EVAL_WIF_SA }}
 
+      - name: Restore the last judged fingerprint
+        if: ${{ github.event_name == 'schedule' }}
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ${{ runner.temp }}/nightly-fingerprint.json
+          key: nightly-fingerprint-v1-${{ github.run_id }}-${{ github.run_attempt }}
+          restore-keys: nightly-fingerprint-v1-
+
+      # A failure here leaves `skip` unset, so the eval runs.
+      - name: Decide whether anything changed since the last judged run
+        id: decide
+        continue-on-error: true
+        env:
+          EVENT: ${{ github.event_name }}
+          EVAL_COMMIT: ${{ github.sha }}
+          RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+          # A commit the partial clone lacks fails the diff instead of prompting.
+          GIT_TERMINAL_PROMPT: "0"
+        run: |
+          set -euo pipefail
+          last="$RUNNER_TEMP/nightly-fingerprint.json"
+          prev=""
+          if [ -f "$last" ]; then prev="$(cat "$last")"; fi
+          rm -f "$last"
+          run() {
+            echo "The nightly eval runs: $1"
+            echo "skip=false" >> "$GITHUB_OUTPUT"
+            exit 0
+          }
+          readings="$(uv run python -m scripts.eval_nightly_fingerprint "$SEARCH_API_URL")" || readings=""
+          if ! jq -e 'type == "object"' <<< "$readings" > /dev/null 2>&1; then
+            echo "::warning::Could not fingerprint the deployed service."
+            run "no fingerprint for this run."
+          fi
+          now="$(jq -c --arg eval "$EVAL_COMMIT" --argjson at "$(date -u +%s)" --arg run "$RUN_URL" \
+            '. + {eval: $eval, saved_at: $at, run: $run}' <<< "$readings")"
+          echo "$now" > "$last"
+          echo "written=true" >> "$GITHUB_OUTPUT"
+          echo "Fingerprint: $now"
+
+          if [ "$EVENT" != schedule ]; then run "a $EVENT run never skips."; fi
+          if ! jq -e 'type == "object"' <<< "$prev" > /dev/null 2>&1; then
+            run "no fingerprint from an earlier judged run."
+          fi
+          field() { jq -r --arg key "$2" '.[$key] // empty | strings' <<< "$1"; }
+          for key in release catalogue; do
+            is="$(field "$now" "$key")"
+            was="$(field "$prev" "$key")"
+            if [ -z "$is" ] || [ "$is" != "$was" ]; then
+              run "the $key moved from '${was:-none}' to '${is:-unknown}'."
+            fi
+          done
+          saved_at="$(jq -r '(.saved_at | numbers | floor) // 0' <<< "$prev")"
+          days=$(( $(date -u +%s) / 86400 - saved_at / 86400 ))
+          if [ "$days" -ge 7 ]; then run "the last judged run was $days UTC days ago."; fi
+          pattern='^(src/|packages/|corpus/|scripts/eval_|scripts/stage_eval_data\.py$|uv\.lock$|pyproject\.toml$|Dockerfile$|\.github/workflows/eval-(gate|nightly|sync)\.yml$)'
+          for key in deployed eval; do
+            is="$(field "$now" "$key")"
+            was="$(field "$prev" "$key")"
+            if [ -z "$is" ] || [ -z "$was" ]; then run "no $key commit to compare."; fi
+            if ! changed="$(git diff --no-renames --name-only "$was" "$is")"; then
+              run "cannot compare the $key commits $was and $is."
+            fi
+            if relevant="$(grep -E "$pattern" <<< "$changed")"; then
+              run "the $key commit moved from $was to $is and changes $(wc -l <<< "$relevant" | tr -d ' ') eval-relevant paths."
+            fi
+          done
+          earlier="$(field "$prev" run)"
+          echo "skip=true" >> "$GITHUB_OUTPUT"
+          echo "::notice::Nothing the nightly reads has changed since ${earlier:-the last judged run}; the eval is skipped."
+          echo "Skipped: nothing the nightly reads has changed since ${earlier:-the last judged run} (deployed $(field "$now" deployed), graph release $(field "$now" release), catalogue build $(field "$now" catalogue))." >> "$GITHUB_STEP_SUMMARY"
+
       - name: Run the nightly eval
+        id: eval
+        if: ${{ steps.decide.outputs.skip != 'true' }}
         env:
           LANGFUSE_PUBLIC_KEY: ${{ secrets.LANGFUSE_PUBLIC_KEY }}
           LANGFUSE_SECRET_KEY: ${{ secrets.LANGFUSE_SECRET_KEY }}
@@ -103,8 +198,6 @@ jobs:
           # WAF bypass for the graph: CI runner IPs are datacenter ranges the
           # graph's bot protection challenges, and this header exempts them.
           SEARCH_GRAPH_TOKEN: ${{ secrets.SEARCH_GRAPH_TOKEN }}
-          GRAPH_RELEASE_URI: ${{ vars.GRAPH_RELEASE_URI }}
-          ORIGIN_CATALOGUE_URI: gs://dfo-dev-origin-catalogue-dev-fin-observatory/
           ALERT: ${{ vars.EVAL_NIGHTLY_ALERT }}
           GH_TOKEN: ${{ github.token }}
           RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
@@ -114,6 +207,7 @@ jobs:
           rc=0
           uv run python -m search.eval.sync --nightly "$SEARCH_API_URL" --summary "$summary" \
             --records "$RUNNER_TEMP/eval-records" || rc=$?
+          echo "code=$rc" >> "$GITHUB_OUTPUT"
           if [ -f "$summary" ]; then
             cat "$summary" >> "$GITHUB_STEP_SUMMARY"
           fi
@@ -144,11 +238,11 @@ jobs:
       # bucket, and its workload identity binding admits only this workflow
       # file on dev. The bucket is the private destination for raw records.
       - name: Skip the upload off dev
-        if: ${{ !cancelled() && github.ref != 'refs/heads/dev' }}
+        if: ${{ !cancelled() && steps.decide.outputs.skip != 'true' && github.ref != 'refs/heads/dev' }}
         run: echo "::notice::Run from $GITHUB_REF. Only runs on dev persist their records."
 
       - name: Authenticate to Google Cloud as the eval runs writer
-        if: ${{ !cancelled() && github.ref == 'refs/heads/dev' }}
+        if: ${{ !cancelled() && steps.decide.outputs.skip != 'true' && github.ref == 'refs/heads/dev' }}
         uses: google-github-actions/auth@7c6bc770dae815cd3e89ee6cdf493a5fab2cc093 # v3.0.0
         with:
           workload_identity_provider: ${{ secrets.EVAL_WIF_PROVIDER }}
@@ -160,7 +254,7 @@ jobs:
       # writer may create objects and nothing else, and gcloud storage cp reads
       # the destination first.
       - name: Upload the run record
-        if: ${{ !cancelled() && github.ref == 'refs/heads/dev' }}
+        if: ${{ !cancelled() && steps.decide.outputs.skip != 'true' && github.ref == 'refs/heads/dev' }}
         env:
           BUCKET: ${{ vars.EVAL_RUNS_BUCKET }}
         run: |
@@ -177,3 +271,54 @@ jobs:
             run_id="$(basename "$(dirname "$manifest")")"
             echo "Uploaded the run record to gs://$BUCKET/apis-search/$run_id/" >> "$GITHUB_STEP_SUMMARY"
           done
+
+      # The eval writer cannot read the bucket. Keep only the corpus digest,
+      # schedule, nightly ids and per-case outcomes between scheduled runs.
+      # Eviction restarts the baseline. Manual runs and retries never contribute to it.
+      - name: Restore recent nightly verdicts
+        if: ${{ !cancelled() && steps.decide.outputs.skip != 'true' && github.event_name == 'schedule' && github.run_attempt == 1 && github.ref == 'refs/heads/dev' }}
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ${{ runner.temp }}/nightly-trend.json
+          key: nightly-trend-v1-${{ github.run_id }}-${{ github.run_attempt }}
+          restore-keys: nightly-trend-v1-
+
+      - name: Compare nightly pass rates
+        id: trend
+        if: ${{ !cancelled() && steps.decide.outputs.skip != 'true' && github.event_name == 'schedule' && github.run_attempt == 1 && github.ref == 'refs/heads/dev' }}
+        env:
+          ALERT: ${{ vars.EVAL_NIGHTLY_ALERT }}
+          SCHEDULE: ${{ github.event.schedule }}
+        run: |
+          set -euo pipefail
+          root="$RUNNER_TEMP/eval-records"
+          if ! compgen -G "$root/apis-search/nightly-*/manifest.json" > /dev/null; then
+            echo "::warning::No complete run to include in the nightly trend."
+            exit 0
+          fi
+          rc=0
+          uv run python -m scripts.nightly_trend "$root" --schedule "$SCHEDULE" --alert \
+            --history "$RUNNER_TEMP/nightly-trend.json" >> "$GITHUB_STEP_SUMMARY" || rc=$?
+          if [ "$rc" -ne 0 ] && [ "$rc" -ne 3 ]; then exit "$rc"; fi
+          echo "written=true" >> "$GITHUB_OUTPUT"
+          if [ "$rc" -eq 3 ] && [ "$ALERT" != "true" ]; then
+            echo "::warning::Nightly trend threshold exceeded. See the summary."
+            exit 0
+          fi
+          exit "$rc"
+
+      - name: Save recent nightly verdicts
+        if: ${{ !cancelled() && github.run_attempt == 1 && steps.trend.outputs.written == 'true' }}
+        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ${{ runner.temp }}/nightly-trend.json
+          key: nightly-trend-v1-${{ github.run_id }}-${{ github.run_attempt }}
+
+      # Only a run that judged (0 or 1) stands for its fingerprint. Each run saves
+      # under its own key, and the restore step reads the newest.
+      - name: Save the fingerprint of a judged run
+        if: ${{ !cancelled() && github.ref == 'refs/heads/dev' && steps.decide.outputs.written == 'true' && (steps.eval.outputs.code == '0' || steps.eval.outputs.code == '1') }}
+        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ${{ runner.temp }}/nightly-fingerprint.json
+          key: nightly-fingerprint-v1-${{ github.run_id }}-${{ github.run_attempt }}

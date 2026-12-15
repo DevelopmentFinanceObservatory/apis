@@ -5,11 +5,11 @@ decides (`index_decides_membership`, the Datasets mint's test). Its synthetic
 `ShapeDraft` sets `sv_arc_facts_complete=False` so `shape_member_facts` reads
 the family the index resolves. An empty indexed result remains empty. Other
 identities use the mint's graph walk, through the enumerator every surface shares
-(`statvar_members.shared_enumerator`), with registry-defined absent readings: a first
+(`dfo_data_tools.indexes.statvar_members.cache.shared_enumerator`), with registry-defined absent readings: a first
 page that truncates without proof reads the whole filtered set up to
 `settings().resubmit_subject_ceiling` subjects, as the mint and a resubmit do. A family
 with a row the index lists outside its code systems, as IDS families do, is elected
-from the index in place of the walk (`code_index.members.listed_group`), as the mint
+from the index in place of the walk (`dfo_data_tools.indexes.code_index.views.members.listed_group`), as the mint
 elects it.
 
 Index populations are uncapped; the ODA-to-Kenya family has 3,812 members.
@@ -32,23 +32,18 @@ from collections.abc import Iterable, Mapping, Sequence
 from dataclasses import dataclass
 from typing import Literal, cast
 
-from code_index.members import FamilyQuery, listed_group
-from code_index.query import dedupe_first_seen
-from code_index.shared import get_index
-from dfo_platform.named import named_capped
-from materialise import GraphReader
-from materialise.facets import ElectedDataset
-from search.engine.config import settings
-from search.engine.errors import EngineInputError, RoleSignatureError
-from search.engine.retrieval.bound_values import (
+from dfo_apis.search.families.values.bound_values import (
     declared_role_signature,
+    shape_member_facts,
+)
+from dfo_apis.search.families.values.measure_election import (
     identity_query,
     index_decides_membership,
-    shape_member_facts,
+)
+from dfo_apis.search.families.values.measure_families import (
     synthetic_shape_for_identity,
 )
-from search.engine.retrieval.elected_dataset import ElectedDatasets, elected_datasets
-from search.models import (
+from dfo_apis.search.models.terms.identity import (
     BaseIdentity,
     IdentityBindingExact,
     IdentityBindingSet,
@@ -58,18 +53,33 @@ from search.models import (
     IdentityShapeSchema,
     IdentitySlot,
 )
-from statvar_members import (
-    AbsentReading,
+from dfo_apis.search.retrieval.plans.elected_dataset import ElectedDatasets, elected_datasets
+from dfo_apis.search.runtime.config import settings
+from dfo_apis.search.runtime.errors import EngineInputError, RoleSignatureError
+from dfo_data_tools.indexes.code_index.model.five_tuples import dedupe_first_seen
+from dfo_data_tools.indexes.code_index.model.shared import get_index
+from dfo_data_tools.indexes.code_index.views.members import FamilyQuery, listed_group
+from dfo_data_tools.indexes.statvar_members.cache import (
+    shared_enumerator,
+)
+from dfo_data_tools.indexes.statvar_members.member_groups import (
     DegenerateObservationProperties,
     MemberEnumerationTooLarge,
-    MemberQueryUnanchored,
     MemberRoleDisagreement,
     MultiValuedConstraint,
     NotAStatisticalVariable,
-    SlotBinding,
-    shared_enumerator,
 )
-from statvar_members import FiveTuple as MemberFiveTuple
+from dfo_data_tools.indexes.statvar_members.reverse import (
+    MemberQueryUnanchored,
+    SlotBinding,
+)
+from dfo_data_tools.indexes.statvar_members.types import (
+    AbsentReading,
+)
+from dfo_data_tools.indexes.statvar_members.types import FiveTuple as MemberFiveTuple
+from dfo_data_tools.materialise.facets.candidates import ElectedDataset
+from dfo_data_tools.materialise.reads.graph import GraphReader
+from dfo_data_tools.platform.wire.named import named_capped
 
 
 @dataclass(frozen=True, slots=True)
@@ -92,8 +102,8 @@ class OptionsPopulation:
 
 def _absent_readings() -> Mapping[str, AbsentReading]:
     """Every declared code system's `absent_reading`, keyed by `code_system`: the
-    registry-backed mapping `retrieval.read_plan._absent_readings` and
-    `datasets_api.adapter._absent_readings` also build, and the one every production
+    registry-backed mapping `retrieval.read_plan.absent_readings` and
+    `dfo_apis.datasets.identities.adapter._absent_readings` also build, and the one every production
     `enumerate_members` call site must pass
     (`tests/conformance/test_absent_reading_call_sites.py`).
     """
@@ -104,8 +114,8 @@ def _absent_readings() -> Mapping[str, AbsentReading]:
 
 
 def _member_five_tuple(shape: IdentityShapeSchema) -> MemberFiveTuple:
-    """`shape`'s five schema members, translated into `statvar_members.FiveTuple`, a field-for-field mirror
-    (`statvar_members`'s package docstring), so this is a retag, never
+    """`shape`'s five schema members, translated into `dfo_data_tools.indexes.statvar_members.types.FiveTuple`, a field-for-field mirror
+    (`dfo_data_tools.indexes.statvar_members`'s package docstring), so this is a retag, never
     a re-derivation. The `measurement_denominator` sub-union unpacks the
     same way `retrieval.bound_values.synthetic_shape_for_identity` unpacks
     it for `ShapeDraft`: a resolved ref's dcid, or `None` with
@@ -125,7 +135,7 @@ def _member_five_tuple(shape: IdentityShapeSchema) -> MemberFiveTuple:
 
 
 def _member_slot_bindings(slots: Sequence[IdentitySlot]) -> dict[str, SlotBinding]:
-    """`identity.slots`, retagged into `statvar_members`'s `SlotBinding`
+    """`identity.slots`, retagged into `dfo_data_tools.indexes.statvar_members`'s `SlotBinding`
     triad -- the identical value/set/unbound states `IdentitySlot.binding`
     includes, converted from wire objects to tuples for `enumerate_members`.
 

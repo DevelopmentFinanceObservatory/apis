@@ -107,8 +107,6 @@
   tier: core
   reuse: panel/crs-011
   tags: {theme: aid, entity: organisation, direction: origin_only, unit: default, time: none, operation: none, breakdown: flow_type, door: raw_text, phrasing: casual}
-  # Known failure: search refuses no_observations for the Gates Foundation with no recipient.
-  known_failure: {issue: 749, checks: [disposition]}
   expect:
     definite:
       measure:
@@ -121,10 +119,10 @@
 
 - id: dq-crs-010
   query: AFD aid to Senegal
-  why: CRS aggregates to the provider country and drops the agency; mapping AFD to France gives a different, larger total.
+  why: CRS aggregates to the provider country and drops the agency, so AFD is unresolved or has no observations; mapping AFD to France gives a larger total.
   reuse: panel/crs-012
   tags: {theme: aid, entity: organisation, direction: both, unit: default, time: none, operation: none, breakdown: none, door: raw_text, phrasing: misspelt, probe: [crs_quirk]}
-  expect: {no_data: {reason: entity_not_resolved, category: unresolved}}
+  expect: {no_data: {reason: [entity_not_resolved, no_observations]}}
 
 - id: dq-crs-011
   query: aid from China to Kenya
@@ -317,8 +315,6 @@
   why: Humanitarian aid to Yemen is a plain recipient question, so DAC2a's humanitarian aid line (aid type 216) answers it.
   reuse: panel/crs-030
   tags: {theme: humanitarian, entity: country, direction: destination_only, unit: default, time: year, operation: none, breakdown: sector, door: raw_text, phrasing: casual}
-  # Known failure: search binds CRS humanitarian purpose codes 720-740 with no donor, not DAC2a line 216.
-  known_failure: {issue: 650, checks: [measure, entities, provenance]}
   expect:
     definite:
       measure: {family: dac2a.humanitarian_aid}
@@ -357,8 +353,8 @@
   tier: core
   reuse: panel/crs-033
   tags: {theme: aid, entity: two_roles, direction: both, unit: default, time: none, operation: none, breakdown: instrument, door: raw_text, phrasing: casual, probe: [crs_quirk]}
-  # Known failure: search widens transport (210) to economic infrastructure (200).
-  known_failure: {issue: 711, checks: [measure]}
+  # Known failure: search refuses "loans" as a category it cannot apply, or widens transport (210) to economic infrastructure (200).
+  known_failure: {issue: 711, checks: [disposition, measure]}
   expect:
     definite:
       measure:
@@ -441,7 +437,7 @@
   tier: core
   tags: {theme: aid, entity: two_roles, direction: both, unit: default, time: year, operation: none, breakdown: commitment_vs_disbursement, door: raw_text, phrasing: technical}
   # Known failure: search answers the net part from the CRS with the DAC2a aid type unbound, in place of the DAC2a bilateral net series.
-  known_failure: {issue: 652, checks: [measure, parts, provenance]}
+  known_failure: {issue: 652, checks: [measure, parts]}
   expect:
     parts:
       - definite:
@@ -901,12 +897,12 @@
 
 - id: dq-crs-071
   query: Global Fund disbursements to Malawi since 2015
-  why: The Global Fund is the provider and no netting basis is named, so DAC2a's net ODA disbursements to Malawi, the default for recipient flows, answer.
+  why: No netting basis is named, so DAC2a net ODA received, the default for recipient flows, and the CRS gross disbursements the question names both answer.
   tier: core
   tags: {theme: health, entity: organisation, direction: both, unit: default, time: range, operation: none, breakdown: none, door: raw_text, phrasing: casual}
   expect:
     definite:
-      measure: {family: dac2a.oda_net_received}
+      measure: {family: [dac2a.oda_net_received, crs.disbursement_gross]}
       provenance: {origin: dfo}
       entities: [{dcid: GlobalFund, role: origin}, {dcid: country/MWI, role: destination}]
       window: {kind: range, start: 2015}
@@ -914,6 +910,9 @@
 - id: dq-crs-072
   query: Low income countries budget support from Germany 2020 to 2024
   why: Germany is the donor, so the low income countries take the free side. Gemini binds purpose 510 until the graph names it general budget support, and fails here till then.
+  tier: core
+  # Known failure: search finds no budget support for Germany to the low-income countries and refuses no_data.
+  known_failure: {issue: 861, checks: [disposition]}
   tags: {theme: aid, entity: two_roles, direction: both, unit: default, time: range, operation: none, breakdown: modality, door: raw_text, phrasing: casual, probe: [income_group]}
   expect:
     definite:
@@ -926,6 +925,8 @@
 - id: dq-crs-073
   query: Germany budget support to low income countries 2020 to 2024
   why: The directed twin of dq-crs-072. Gemini binds purpose 510 until the graph names it general budget support, and fails here till then.
+  # Known failure: search finds no budget support for Germany to the low-income countries and refuses no_data.
+  known_failure: {issue: 861, checks: [disposition]}
   tags: {theme: aid, entity: two_roles, direction: both, unit: default, time: range, operation: none, breakdown: modality, door: raw_text, phrasing: casual, probe: [income_group]}
   expect:
     definite:

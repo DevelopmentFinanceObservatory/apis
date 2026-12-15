@@ -10,15 +10,15 @@ from __future__ import annotations
 from collections.abc import Mapping, Sequence
 from typing import TYPE_CHECKING
 
-from search.engine.bind import SlotBindingDraft
-from search.engine.retrieval.bound_values import shape_population_arcs
-from search.engine.retrieval.facts import read_constraints
-from search.engine.retrieval.member_facts import ArcsMemberFacts
-from search.engine.shape import ShapeDraft
-from search.models import Slot
+from dfo_apis.search.families.series.facts import read_constraints
+from dfo_apis.search.families.series.member_facts import ArcsMemberFacts
+from dfo_apis.search.families.shape import ShapeDraft
+from dfo_apis.search.families.values.bound_values import shape_population_arcs
+from dfo_apis.search.families.values.slot_drafts import SlotBindingDraft
+from dfo_apis.search.models.terms.grammar import Slot
 
 if TYPE_CHECKING:
-    from search.engine.retrieval.member_facts import MemberFacts
+    from dfo_apis.search.families.series.member_facts import MemberFacts
 
 
 def standard_bindings_from_arcs(

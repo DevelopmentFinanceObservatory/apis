@@ -9,9 +9,9 @@ from pathlib import Path
 import pytest
 
 import scripts.stage_eval_data as m
-from graph_release.format import FORMAT, UPGRADES_FROM, open_release, pointer_path
-from origin_catalogue.schema import FORMAT_ROOT as CATALOGUE_ROOT
-from tests.graph_release.support import build_fixture_index_release
+from dfo_data_tools.indexes.origin_catalogue.tables.schema import FORMAT_ROOT as CATALOGUE_ROOT
+from dfo_data_tools.release.format import FORMAT, UPGRADES_FROM, open_release, pointer_path
+from tests.data_tools.release.support import build_fixture_index_release
 
 REPO = Path(__file__).resolve().parents[2]
 
@@ -310,7 +310,7 @@ def test_an_unset_graph_url_stops_before_staging(catalogue, release, tmp_path, m
 
 
 def test_checkout_rebuild_runs_the_head_runner_in_the_checkout(tmp_path):
-    # A base checkout may predate `graph_release.rebuild`, so the runner is a copy of head's
+    # A base checkout may predate `dfo_data_tools.release.jobs.rebuild`, so the runner is a copy of head's
     # file outside the checkout, run as a script from the checkout's own environment.
     runner = m.copy_rebuild_runner(tmp_path / "runner")
     assert runner.read_bytes() == Path(m.rebuild_module.__file__).read_bytes()

@@ -3,12 +3,12 @@
   "disable_existing_loggers": false,
   "filters": {
     "replay_privacy": {
-      "()": "dfo_platform.cloud_logging.replay_log_filter"
+      "()": "dfo_data_tools.platform.telemetry.cloud_logging.replay_log_filter"
     }
   },
   "handlers": {
     "stdout": {
-      "()": "dfo_platform.cloud_logging.stdout_handler",
+      "()": "dfo_data_tools.platform.telemetry.cloud_logging.stdout_handler",
       "filters": ["replay_privacy"]
     }
   },
@@ -20,28 +20,37 @@
     "dfo_platform.request": {
       "level": "INFO"
     },
-    "datasets_api": {
+    "dfo_apis.datasets": {
       "level": "INFO"
     },
-    "dfo_apis": {
+    "dfo_apis.maintenance": {
       "level": "INFO"
     },
-    "graph_api": {
+    "dfo_data_tools.indexes.entity_resolution.pack.entities": {
       "level": "INFO"
     },
-    "graph_release": {
+    "dfo_apis.app": {
       "level": "INFO"
     },
-    "materialise.facet_collapse": {
+    "dfo_apis.graph": {
       "level": "INFO"
     },
-    "origin_catalogue": {
+    "dfo_data_tools.release": {
+      "level": "INFO"
+    },
+    "dfo_data_tools.materialise.frames.facet_collapse": {
+      "level": "INFO"
+    },
+    "dfo_data_tools.indexes.origin_catalogue": {
       "level": "INFO"
     },
     "search": {
       "level": "INFO"
     },
-    "skills_index": {
+    "dfo_apis.search": {
+      "level": "INFO"
+    },
+    "dfo_data_tools.indexes.skills_index": {
       "level": "INFO"
     },
     "uvicorn": {

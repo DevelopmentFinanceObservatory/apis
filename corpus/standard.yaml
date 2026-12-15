@@ -322,7 +322,7 @@
   tags:
     conjunction: none
   # Known failure: search leaves age open and serves all 14 UNICEF CME_MR age bands, three with Ethiopia data, as the closest match, where the question wants under five.
-  known_failure: {issue: 762, checks: [measure, materialisation]}
+  known_failure: {issue: 762, checks: [measure]}
   expect:
     definite:
       measure:
@@ -456,8 +456,6 @@
   why: Internet access is the share of people using the internet, in WDI or the SDG series; either answers alone, or both come as candidates.
   tags:
     conjunction: none
-  # Known failure: search refuses "access" as a qualifier the data does not record.
-  known_failure: {issue: 706, checks: [disposition]}
   expect:
     definite:
       measure: {family: [base.internet_users, un.sdg_internet_use]}
@@ -892,8 +890,6 @@
   why: Infant mortality with no place covers every place with data; the base infant StatVar, the SDG under-1 series or the WHO under-12-months series answers it.
   tags:
     conjunction: none
-  # Known failure: search offers only WHO infant mortality series each sliced by a breakdown nobody asked for.
-  known_failure: {issue: 649, checks: [disposition]}
   expect:
     definite:
       measure: {family: [base.infant_mortality, un.sdg_infant_mortality, un.who_infant_mortality]}
@@ -901,7 +897,7 @@
 - id: internet-users-ethiopia
   tier: core
   query: internet users in Ethiopia
-  why: Internet users in Ethiopia answers from the ITU share of individuals using the Internet, in WDI or its UN SDG copy.
+  why: Internet users in Ethiopia answers from the ITU share of individuals using the Internet, in WDI or its UN SDG copy, or candidates over both.
   tags:
     conjunction: none
   # Known failure: search answers the ITU household-survey series HHU4212 as the closest match, with sex and urbanisation unbound.
@@ -912,6 +908,7 @@
       entities:
       - dcid: country/ETH
         role: observationAbout
+    candidates: {}
 - id: labor-force-participation
   query: labor force participation rate
   why: Labour force participation rate with no place resolves to the 15-to-64 participation fraction, whose age constraint slot is bound.
@@ -1047,7 +1044,7 @@
         role: observationAbout
 - id: ood-hiv-deaths-zaf
   query: HIV deaths in South Africa
-  why: HIV deaths in South Africa have five UN readings (WHO and UNAIDS counts and rates), so candidates answer, and so does a definite answer with any one of them.
+  why: HIV deaths in South Africa have five UN readings (WHO and UNAIDS counts and rates), so a definite answer with any one of them answers, and so do candidates that offer the WHO and UNAIDS death counts.
   tier: core
   tags:
     conjunction: none
@@ -1067,13 +1064,10 @@
       measure:
         stat_vars:
         - undata/unaids/AIDS_DTH
-        - undata/who/HIV_DTH_R
-        - undata/unaids/PLHIV_DTH
         - undata/who/HIV_DTH_CNT
-        - undata/unaids/AIDS_MORT
 - id: overweight-children-ethiopia
   query: overweight prevalence in children under 5 in Ethiopia
-  why: Overweight prevalence in children under 5 in Ethiopia answers from the joint malnutrition estimates, in WDI or the UN SDG copy, both with observations at Ethiopia.
+  why: Overweight in children under 5 in Ethiopia answers from the joint malnutrition estimates in WDI or the UN SDG copy; either, or candidates over them, answers.
   tags:
     conjunction: none
   expect:
@@ -1082,6 +1076,7 @@
       entities:
       - dcid: country/ETH
         role: observationAbout
+    candidates: {}
 - id: pop-female-togo
   query: female population of Togo
   why: When the DFO and base paths end no_data for the female population of Togo, the UN System Data Commons answers with undata/unicef/DM_POP.SEX--F.
