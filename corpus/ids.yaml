@@ -325,8 +325,8 @@
   why: Resolves to ids.net_flows for country/GHA as destination.
   reuse: panel/ids-035
   tags: {theme: debt, entity: country, direction: destination_only, unit: default, time: none, operation: none, breakdown: none, door: raw_text, phrasing: technical}
-  # Known failure: search refuses "net financial flows on external debt" as variable_not_resolved.
-  known_failure: {issue: 741, checks: [disposition]}
+  # Known failure: search answers net flows with the IDS flow type unbound.
+  known_failure: {issue: 862, checks: [measure]}
   expect: {definite: {measure: {family: ids.net_flows}, entities: [{dcid: country/GHA, role: destination}]}}
 
 - id: dq-ids-031
@@ -721,6 +721,9 @@
 - id: dq-ids-066
   query: World Bank debt service from Kenya to the IMF
   why: No words state the World Bank's role, so it is the source; IDS lists the IMF as a creditor, so the IMF reads as a party beside Kenya as debtor.
+  tier: core
+  # Known failure: search serves the IMF's flows to Kenya with the IDS flow type unbound, not debt service.
+  known_failure: {issue: 862, checks: [measure]}
   tags: {theme: debt, entity: organisation, direction: both, unit: default, time: none, operation: none, breakdown: none, door: raw_text, phrasing: technical}
   expect:
     definite:

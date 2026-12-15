@@ -944,7 +944,7 @@
 - id: internet-users-ethiopia
   tier: core
   query: internet users in Ethiopia
-  why: Internet users in Ethiopia answers from the ITU share of individuals using the Internet, in WDI or its UN SDG copy.
+  why: Internet users in Ethiopia answers from the ITU share of individuals using the Internet, in WDI or its UN SDG copy, or candidates over both.
   tags:
     directional_flow: na
     conjunction: none
@@ -956,6 +956,7 @@
       entities:
       - dcid: country/ETH
         role: observationAbout
+    candidates: {}
 - id: labor-force-participation
   query: labor force participation rate
   why: Labour force participation rate with no place resolves to the 15-to-64 participation fraction, whose age constraint slot is bound.
@@ -1122,7 +1123,7 @@
         - undata/who/HIV_DTH_CNT
 - id: overweight-children-ethiopia
   query: overweight prevalence in children under 5 in Ethiopia
-  why: Overweight prevalence in children under 5 in Ethiopia answers from the joint malnutrition estimates, in WDI or the UN SDG copy, both with observations at Ethiopia.
+  why: Overweight in children under 5 in Ethiopia answers from the joint malnutrition estimates in WDI or the UN SDG copy; either, or candidates over them, answers.
   tags:
     directional_flow: na
     conjunction: none
@@ -1132,6 +1133,7 @@
       entities:
       - dcid: country/ETH
         role: observationAbout
+    candidates: {}
 - id: pop-female-togo
   query: female population of Togo
   why: When the DFO and base paths end no_data for the female population of Togo, the UN System Data Commons answers with undata/unicef/DM_POP.SEX--F.

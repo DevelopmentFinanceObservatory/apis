@@ -118,7 +118,7 @@
         role: observationAbout
 - id: child-stunting
   query: prevalence of stunting in young children
-  why: Prevalence of stunting in young children resolves to undata/sdg/SH_STA_STNT.AGE--Y0T4, the under-5 bucket.
+  why: Prevalence of stunting in young children resolves to undata/sdg/SH_STA_STNT.AGE--Y0T4, the under-5 bucket; candidates over it and the WHO series also answer.
   tags:
     directional_flow: na
     conjunction: none
@@ -135,6 +135,7 @@
           undataAge: undata/AGE-Y0T4
         stat_vars: [undata/sdg/SH_STA_STNT.AGE--Y0T4]
       entities: []
+    candidates: {}
 - id: children-stunting-global
   query: global stunting prevalence in children under 5
   why: Global stunting prevalence in children under 5 resolves to undata/sdg/SH_STA_STNT.AGE--Y0T4 with no place bound.
@@ -157,6 +158,8 @@
 - id: clean-water-access-nigeria
   query: access to safe drinking water in Nigeria
   why: Access to safe drinking water in Nigeria resolves to undata/sdg/SH_H2O_SAFE, matching the 'safely managed' framing.
+  # Known failure: search drops "safe" and offers the safely managed and basic water series as candidates.
+  known_failure: {issue: 706, checks: [disposition]}
   tags:
     directional_flow: na
     conjunction: none
@@ -362,6 +365,9 @@
 - id: neonatal-mortality-bangladesh
   query: neonatal mortality in Bangladesh
   why: Neonatal mortality in Bangladesh resolves to undata/sdg/SH_DYN_NMRT.AGE--M0, the SDG rate shape that carries data.
+  tier: core
+  # Known failure: search offers the neonatal deaths count beside the rate as candidates.
+  known_failure: {issue: 863, checks: [disposition]}
   tags:
     directional_flow: na
     conjunction: none
@@ -456,7 +462,7 @@
         - undata/sdg/SE_PRE_PARTN
 - id: renewable-energy-india
   query: renewable energy share in India
-  why: Renewable energy share in India resolves to undata/sdg/EG_FEC_RNEW; the electricity-only share is narrower and does not compete.
+  why: Renewable energy share in India resolves to undata/sdg/EG_FEC_RNEW; the electricity-only share is narrower; candidates over it and the WDI copy also answer.
   tags:
     directional_flow: na
     conjunction: none
@@ -474,6 +480,7 @@
       - dcid: country/IND
         role: observationAbout
       operations: []
+    candidates: {}
 - id: renewable-energy-share
   query: share of renewable energy in total energy
   why: The query asks for renewable energy over total energy. The SDG and World Development Indicators series both divide renewables by total final energy consumption, so either answers.

@@ -57,10 +57,7 @@
 - id: climate-germany-commitments-2022
   query: climate finance commitments from Germany in 2022
   why: '"Commitments" picks ONE Data''s commitment series; a question naming only a provider reads the total over all recipients.'
-  tier: core
   tags: {theme: climate, entity: country, direction: origin_only, unit: default, time: year, operation: none, breakdown: none, door: raw_text, phrasing: technical}
-  # Fails on a graph release built before the climate total read "climate finance"; passes once the release is rebuilt from these declarations.
-  known_failure: {issue: 278, checks: [disposition, measure]}
   expect:
     definite:
       measure:
@@ -74,8 +71,6 @@
   query: Germany climate finance commitments 2022
   why: 'The terse word order reads the same as the full sentence: commitments, total objective, Germany as provider.'
   tags: {theme: climate, entity: country, direction: origin_only, unit: default, time: year, operation: none, breakdown: none, door: raw_text, phrasing: terse}
-  # Fails on a graph release built before the climate total read "climate finance"; passes once the release is rebuilt from these declarations.
-  known_failure: {issue: 278, checks: [measure]}
   expect:
     definite:
       measure:
@@ -116,8 +111,6 @@
   query: climate finance from Germany in 2022
   why: 'No measure word, so the declared preference for gross disbursements applies; the commitment family is accepted as the other ONE Data reading.'
   tags: {theme: climate, entity: country, direction: origin_only, unit: default, time: year, operation: none, breakdown: none, door: raw_text, phrasing: casual}
-  # Fails on a graph release built before the climate total read "climate finance"; passes once the release is rebuilt from these declarations.
-  known_failure: {issue: 278, checks: [disposition]}
   expect:
     definite:
       measure:

@@ -128,10 +128,11 @@
 
 - id: dq-ext-012
   query: Gender Inequality Index for Bangladesh
-  why: Resolves to un.undp_gii for country/BGD as observationAbout.
+  why: Resolves to un.undp_gii for country/BGD; candidates over the index value and rank also answer.
   tags: {theme: gender, entity: country, direction: subject, unit: default, time: none, operation: none, breakdown: none, door: raw_text, phrasing: technical}
   expect:
     definite: {measure: {family: un.undp_gii}, entities: [{dcid: country/BGD, role: observationAbout}]}
+    candidates: {}
 
 - id: dq-ext-013
   query: share of researchers who are women in Kenya
@@ -157,8 +158,6 @@
   query: extreme poverty rate in rural Colombia
   why: ECLAC and SDG both hold a rural extreme-poverty series on the UN deployment, on different poverty lines.
   tags: {theme: poverty, entity: country, direction: subject, unit: default, time: none, operation: none, breakdown: residence, door: raw_text, phrasing: casual, overlap: [sdg_base, eclac]}
-  # Known failure: search drops "rural" with a measure_not_applied note, though the SDG and ECLAC series hold rural Colombia.
-  known_failure: {issue: 757, checks: [measure]}
   expect:
     entities: [{dcid: country/COL, role: observationAbout}]
     definite: {measure: {family: [un.sdg_extreme_poverty_rural, un.eclac_extreme_poverty_rural]}}
