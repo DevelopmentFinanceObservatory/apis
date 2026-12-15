@@ -688,7 +688,10 @@ def test_two_concurrent_requests_join_one_job(store, tmp_path):
     def request() -> None:
         answers.append(rig.post(headers={"Prefer": "wait=0"}).json())
 
-    threads = [threading.Thread(target=request) for _ in range(2)]
+    # Each thread carries the test's bound release, as a request carries its scope's.
+    threads = [
+        threading.Thread(target=contextvars.copy_context().run, args=(request,)) for _ in range(2)
+    ]
     for thread in threads:
         thread.start()
     for thread in threads:
@@ -854,6 +857,22 @@ def test_a_release_that_left_the_rows_unchanged_rebuilds_once_then_serves(
         "WHERE dataset_id = %s",
         rig.dataset,
     ) == [(cv, later)]
+
+
+def test_route_8_reads_the_serving_release_before_its_transaction(store, tmp_path, monkeypatch):
+    rig = _rig(store, tmp_path)
+    _built(rig)
+    read = builds._serving_release_read_at
+    in_transaction: list[bool] = []
+
+    def serving_release_read_at(runtime: DatasetsRuntime):
+        in_transaction.append(getattr(store._local, "in_transaction", False))
+        return read(runtime)
+
+    monkeypatch.setattr(builds, "_serving_release_read_at", serving_release_read_at)
+
+    assert rig.post().status_code == 200
+    assert in_transaction == [False]
 
 
 def test_a_rebuild_of_the_same_rows_returns_the_same_version(store, tmp_path):
