@@ -1,0 +1,84 @@
+# Step 5 implementation review, 15 December 2026
+
+**Hold all four stacks.** A user can choose an edit the service cannot apply, lose another part of the answer, or fetch a series the old SDK would have asked them to confirm. The spend ceiling can be exceeded. The comparison can approve a wrong dataset.
+
+The [gate record](../gates/step-5.md) gives the build results. The first two offline comparisons found 43 and then 16 differences outside the list. The team changed the list after that stop point (decisions 87–90). The later zero tells us how the revised rules classified the recorded projections. The owner still needs to review those changes and agree the remaining scope under [the stop rule](../08-implementation.md#8-gates-and-order). The v2 environment gate has yet to run.
+
+## Individual reviews
+
+Each row compares the PR head with its immediate base. The first base in each repository is its step 4 head. Every base was an ancestor of its head. The findings below also apply to the combined stacks. These are reviews of the proposed changes, before a merge into `v2`.
+
+| PR                                                                               | Base → head           | Verdict and action                                                                                                              |
+| -------------------------------------------------------------------------------- | --------------------- | ------------------------------------------------------------------------------------------------------------------------------- |
+| [apis 853](https://github.com/DevelopmentFinanceObservatory/apis/pull/853)       | `f7fafa69 → 00505629` | No defect found in the literal path substitutions. The opening brief omits the back-out. Typed readers still use the old shape. |
+| [apis 854](https://github.com/DevelopmentFinanceObservatory/apis/pull/854)       | `00505629 → 61c56743` | No defect found in the cache switch or stated-scope adapter. Keep `all` until the two cache modes have matched on replay.       |
+| [apis 855](https://github.com/DevelopmentFinanceObservatory/apis/pull/855)       | `61c56743 → 73608d34` | Block on spend bounds, cancellation, and daily accounting.                                                                      |
+| [apis 856](https://github.com/DevelopmentFinanceObservatory/apis/pull/856)       | `73608d34 → 42ded04b` | Require the operation fields the mapper reads. Preserve evidence of exact series matches.                                       |
+| [apis 857](https://github.com/DevelopmentFinanceObservatory/apis/pull/857)       | `42ded04b → 6a3afcf5` | Preserve exactness and automatic routing. Separate definition reads from registration.                                          |
+| [apis 858](https://github.com/DevelopmentFinanceObservatory/apis/pull/858)       | `6a3afcf5 → dc7f4dec` | Check every final reference before emission, meter both reads, and deliver the route early.                                     |
+| [apis 859](https://github.com/DevelopmentFinanceObservatory/apis/pull/859)       | `dc7f4dec → 16076a03` | Exercise both HTTP routes and narrow the comparisons before using the score.                                                    |
+| [sdk 93](https://github.com/DevelopmentFinanceObservatory/sdk/pull/93)           | `4f394c9e → 6f898943` | The intermediate clients send `origin` for an open role. Move the provider/recipient mapping from 94 into this change.          |
+| [sdk 94](https://github.com/DevelopmentFinanceObservatory/sdk/pull/94)           | `6f898943 → a97c5adf` | Keep sibling parts and code checks on a choice. Verify edit follow-up against route 5.                                          |
+| [website 427](https://github.com/DevelopmentFinanceObservatory/website/pull/427) | `a02d8eca → 9b9a1c92` | No blocking finding in the types or default-off switch. The gateway also needs `V2_VERSIONS_ENABLED`.                           |
+| [website 428](https://github.com/DevelopmentFinanceObservatory/website/pull/428) | `9b9a1c92 → f349a08c` | Preserve the gateway's own problem codes, status, and retry delay.                                                              |
+| [website 429](https://github.com/DevelopmentFinanceObservatory/website/pull/429) | `f349a08c → 9844055c` | Keep the last successful edit visible if the next one fails.                                                                    |
+| [website 430](https://github.com/DevelopmentFinanceObservatory/website/pull/430) | `9844055c → 18e29854` | Preserve the place-specific catalogue action in the callout.                                                                    |
+| [website 431](https://github.com/DevelopmentFinanceObservatory/website/pull/431) | `18e29854 → 62311fd9` | Keep sibling parts, pass the visitor's tier, and act on interpretation. Restore the missing user actions before switching.      |
+| [website 432](https://github.com/DevelopmentFinanceObservatory/website/pull/432) | `62311fd9 → f4f24bd1` | Open constraint pickers by property ID and test applying a choice.                                                              |
+| [website 433](https://github.com/DevelopmentFinanceObservatory/website/pull/433) | `f4f24bd1 → 46fc1371` | Compare the entries each surface actually offers.                                                                               |
+| [ai 501](https://github.com/DevelopmentFinanceObservatory/ai/pull/501)           | `e380cbb2 → 4f6c6b59` | Close the fresh-ID retrieval gap, migrate the in-process readers, restore context, and fix the import violations.               |
+
+## What fails across the four repositories
+
+### A choice must lead to the intended data
+
+1. **Edits stop at route 5.** The website's `datasets.ts` and both SDKs' `follow` implementations post an edit to `/v2/datasets`. A local POST returned `404 not_found` with all route groups mounted at `16076a03`. [Step 4 lists this handler as outstanding](../gates/step-4.md#remaining-route-work). The SDK tests supply the reply. Run a real options → edit → describe sequence before switching. Include a mapped ID. The current contract expressly allows route 4 to return `description_unavailable` and route 7 to return 404 for identity version 2. That leaves a design gap for the same journey after the identity switch. The redirect test in `test_base.py` maps between two spec1 fixtures.
+1. **The SDK can silently accept an inexact series.** In `projection.py:456–459` the code token loses `SourceCode.exact`. Python's `answer_v2.py:832–845` checks the spelling alone and TypeScript's `answer-v2.ts:676–685` sets every code to exact. With the same `DT.TDS.MLAT.CD` text and `exact=false`, v1 kept a gap and v2 cleared it in a fixture test. Preserve the flag through projection, the register, and saved answers. Require confirmation when exactness is unknown.
+1. **Choosing one option drops other parts.** Python's `choose_v2` and TypeScript's `chooseV2` replace the answer with the response to a one-part ask. The website does the same in `useDataSearchV2.ts:232–247`. Choosing Congo Republic on the second part of `index.twoPartAmbiguous.json` removed the population result. Replace only the selected index. Keep whole-answer asks for a new question. In `run.ts:213–248`, keep the last successful part separately from pending actions. A second edit that failed restored the original part in a reducer test.
+1. **A new ID can fail on the first public data call.** The API writes a definition memo. In `data_mcp/server.py:219–222`, public `get_data` forces `place_types=True`. That excludes the version path in `get_data/version_path.py:95–115`. With no local definition and no prior registry entry, the old mint has neither source for the definition (`spec_id.py:563–569`). Test ordinary and scoped retrieval immediately after search, with empty stores and no intervening promotion. Serve the required columns from the version path or supply the definition before minting.
+
+### Spend, time, and stored definitions
+
+- **Bound spend before sending.** Jev reserves 16 output tokens per question per attempt, with no matching provider limit. `ledger.py:298–318` charges any excess afterwards. When enabled, comparison calls in `binders/shadow.py:240–251` clear the spend context. Require an enforceable upper bound and a reservation for every paid call, or disable that path. The choice of daily ceiling cannot fix either issue.
+- **Count the right caller once.** The website's `forward.ts:458–462` vouches for an account only on an API-key request. A signed-in browser can therefore be refused when the anonymous pool runs out. Exercise both sessions and keys through the gateway. In `route.py:533–556`, a base-only read skips daily metering. Route 7 skips both origin limits. A separate answer count can fail open while the spend write succeeds. Couple the count with the reservation and cover a transient database failure. Cancellation during `spend.py:108` can leave a committed reservation for an unsent call. Release it once the worker finishes, retaining the reservation for a sent call with unknown outcome.
+- **Keep GET read-only.** On a registry miss, routes 6 and 7 reach `builds.stored_dataset` and can register a memo definition. Read the memo without promotion. In `described.py:148–152`, a cache hit also precedes the mapping and quarantine checks. Warm the cache, move or quarantine the ID, and check the next response. In `options.py:76`, look up mapped `ops_` IDs before rejecting the spelling so the promised 308 works.
+- **Write every named definition.** `text_edit.py:578–582` adds `edit.base` after projection collected the rows. The test at `test_route4_text_edit.py:130–134` explicitly subtracts that ID. A refusal can also add base links without rows. Collect references from the final payload, refresh their rows, and fail the base write on both transports to prove no affected part escapes.
+- **Use one deadline.** The original description, the model read, and the edited description can each start a new budget (`base.py:55`, `text_edit.py:503–508,572–578`). Pass one absolute deadline through all three and delay each leg in the same test.
+- **Send Studio's decision when available.** `raw_text.py:2702` can emit an offer before fan-out. Route 4 drains the buffered engine and expands candidates before `interpretation`. The website also waits for `answered` to arm an automatic move (`DataSearchV2.tsx:185–196`). A `requires_analysis` decision with no probability disappears in `projection.py:227–235`. Preserve the engine's mode and test the handoff while observations and the final frame are withheld.
+
+### Other caller-visible failures
+
+- Both SDKs reject a v2 `Answer.fetch()` with two distinct, definite datasets. They also reject existing narrowing and conversion arguments (`answer.py:655–707`, `answer.ts:565–605`). A global switch would break those callers. Preserve those behaviours or agree the migration with the owner before changing the default.
+- `{"parts":[{"text":"aid","steps":[{}]}]}` passed the request schema but returned 500 on both transports and consumed a count. `AnswerStep` leaves the keys optional while `request_map.py:221` indexes them. Validate operations before counting and return 400 with a field pointer.
+- The gateway's `problem.ts` emits `retryable`, while `stream.ts` and `datasets.ts` expect `action`. A gateway 429 with a 37-second reset became an unreadable response. Return the v2 problem shape and honour retry, fix, and stop.
+- `PartView.tsx:281–309` leaves the recorded malaria-control slot as plain text. Open route 7 for `crsPurpose` and check parents and row counts. `view.ts:423–430` also drops Kenya's catalogue link and offers Studio. Keep the scoped read. The website still needs the version-backed chart, download, share, edited permalink, and Studio turn paths.
+- `vouched_executor` always dispatches internal search to `search_v1`. The `resolve_definition` tool still submits a v1 `dataset_resubmit` request (`definitions/resolve_tool.py:79,160`). The public v2 path drops conversation context in `answer_route.drop_context`. Move both readers and verify follow-up turns before starting the zero-call week. Preserve the v1 fallback until then.
+
+## What the evidence establishes
+
+At `16076a03`, 169 offline tests passed with `SEARCH_GRAPH_BASE=https://graph.offline.invalid` and `python -m pytest -q -p no:cacheprovider` on the following files.
+
+```text
+tests/scripts/test_{replay_v1_v2,consumer_equality,project_consumer_fixtures}.py
+tests/apis/v2/answer/test_{route,route_streams,route_spend,base}.py
+tests/apis/search/test_v2_dataset_options.py
+tests/ci/test_v2_defaults.py
+```
+
+The same generator serves both transports. The focused tests cover mixed and declined answers, a failed second write, disconnects, and memo hits. The [offline probes](../experiments/step-5-review.md) reproduce the replay, request validation, and route 5 results. Three gaps prevent a conclusion about equality.
+
+1. `scripts/replay_v1_v2.py:834–866,903–945` posts only to v1. It projects the same engine response and checks the request mapping separately. Replay both HTTP entry points over identical recorded dependencies, including the ten resubmits. Distinguish missing reads from matches.
+1. In `test_replay_v1_v2._readings_pair()`, substituting a schema-valid candidate ID and matching link still passed `judge` and the required `name_readings_as_candidates` check. Changing the sentence or removing `partial` also passed. The wildcard at `v1_v2_approved_differences.csv:51` accepts all differences for that status transition. Verify each candidate against its recorded reading. Bound the group exception on line 64 and remove the exactness exception on line 65 once the flag survives.
+1. The register has 404 rows. The answer comparison selects 226, with 21 routed to options, 51 blocked, and 106 others without a comparison path. `route_7_outcome` compares only IDs from the recorded part. Change a parent or count with IDs fixed and require failure. Website `view.test.ts:397` counts two related measures for the population example while `alsoAvailable(part)` returns none. Compare each actual surface and the digest with its specific approved differences. A blocked or different row cannot excuse any change to a digest entry.
+
+The website passed 238 focused tests. At SDK 94, 128 Python and 128 TypeScript tests passed against the final API schema. SDK 93 failed the open-role check in both languages. These checks used the earlier consumer heads. Comparing each of the ten updated trees showed only the addition of `cc/**` to the CI branch filter.
+
+AI passed 816 tests with 229 expected failures and two PostgreSQL tests deselected. The separate check of what the digest offers passed all 230 pairs. In `test_digest_v2_offered.py:89–130`, a reason for one differing kind can still mark a whole pair as an expected failure. Change the dataset on a pair with a known warning difference and require the dataset mismatch to fail.
+
+At review time all 17 PRs were mergeable against their immediate bases. Each API PR had 19 successful checks and two skips. The [SDK 93](https://github.com/DevelopmentFinanceObservatory/sdk/actions/runs/49491614424/job/152359414043) and [SDK 94](https://github.com/DevelopmentFinanceObservatory/sdk/actions/runs/49491619187/job/152359428354) contract jobs could not find `e85654c1` in the checked API history. [AI lint](https://github.com/DevelopmentFinanceObservatory/ai/actions/runs/49491625771/job/152359448318) rejected imports from `data_mcp.server` in `vouched.py` and `data_mcp.search.digest_v2` in public middleware. Keep service wiring at the application boundary. Website CI was running. No check was restarted.
+
+## Order after the owner reviews the scope
+
+1. Settle the difference list, the identity-version journey, and the missing reader behaviour. Keep the definition memo approach subject to the write and read checks above. Confirm the spend ceiling and Postgres availability before activation.
+1. Complete the step 4 edit dependency. Then check the API, SDK, website, and AI together in that order. Include the old and new identity versions, an empty registry, and a rollback to existing saved answers and links. Switch consumers back before removing the API routes. In particular, the AI planner checks the old stated-scope capability after a 404 on the new operation, so rolling back the API first can leave the planner unable to read scope.
+1. After the preceding gate passes, run the outstanding [step 5 checks](../gates/step-5.md#not-yet-measured), default-off v1 replay, and deployment rollback on the v2 environment. Keep the current deadline until the corpus supports a change. The build team's full-bank totals and live ledger results were not rerun in this review.
