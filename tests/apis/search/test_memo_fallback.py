@@ -386,3 +386,39 @@ def test_unused_recovery_entry_is_evicted_before_a_healthy_answer():
         assert await cache.get("third") == b"three"
 
     asyncio.run(run())
+
+
+def test_observed_purge_retires_a_parked_local_flight():
+    answer = _base_response()
+
+    async def run():
+        rows = Rows()
+        cache = ResponseCache()
+        cache.durable = Memo(rows)
+        leader, follower = _scope(cache), _scope(cache)
+        assert await leader.lookup_raw(_QUERY) is None
+        waiting = asyncio.create_task(follower.lookup_raw(_QUERY))
+        await _parked(cache, misses=2)
+        rows.generation += 1
+        fresh = _scope(cache)
+        assert await fresh.lookup_raw(_QUERY) is None
+        await observe_answer(leader, answer)
+        assert await waiting is None
+        assert cache.stats().entries == 0
+        for scope in (leader, follower, fresh):
+            await scope.release()
+
+    asyncio.run(run())
+
+
+def test_recovery_retires_an_outage_flight():
+    async def run():
+        memo = Memo(_Outage())
+        old = MemoRequest(memo, {}, _QUERY, "2026-12-15")
+        assert await old.load() is None
+        assert old.can_share
+        memo.store = Rows()
+        memo.recovered()
+        assert not old.can_share
+
+    asyncio.run(run())

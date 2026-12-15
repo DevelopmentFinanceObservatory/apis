@@ -483,3 +483,24 @@ def test_injected_client_without_pin_cannot_consume_or_publish_answers():
     assert len(client.extraction_seeds) >= 2
     assert len(rows.writes) == before
     assert not cache.stats().entries
+
+
+def test_injected_gemini_uses_the_serving_pin_and_thinking_level(monkeypatch):
+    from dfo_apis.search.runtime.config import settings
+
+    monkeypatch.setattr(settings(), "engine_model", "gemini-flash-lite-latest")
+    rows = Rows()
+
+    def serve(level):
+        cache = ResponseCache()
+        cache.durable = Memo(rows)
+        llm = _SeededLLM(disagreeing=None, store=MemoryExtractionStore(max_bytes=1000000))
+        llm._model = "serving-pin"
+        llm._thinking_level = level
+        _run(make_request(QUERY_A), llm=llm, cache=cache)
+        return len(llm.extraction_seeds)
+
+    assert serve("low") == 2
+    assert serve("low") == 0
+    assert serve("high") == 2
+    assert serve("high") == 0

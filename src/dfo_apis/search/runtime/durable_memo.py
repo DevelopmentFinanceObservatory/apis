@@ -141,7 +141,11 @@ class MemoRequest:
 
     @property
     def can_share(self) -> bool:
-        return self.unavailable or not self.failed
+        if self.unavailable:
+            return id(self) in self.memo.outage_requests
+        return not self.failed and (
+            self.generation is None or self.generation == self.memo.last_generation
+        )
 
     def clock_day(self) -> date:
         """A reader of current membership depends on the full UTC date."""
@@ -224,7 +228,7 @@ class MemoRequest:
         self.pending[key] = payload
 
     async def publish(self, answer: bytes | None) -> None:
-        if self.unavailable or self.failed or (answer is None and not self.pending):
+        if self.unavailable or not self.can_share or (answer is None and not self.pending):
             return
         day = self.today if self.dated or self.read_day else None
         deadline = min(memo_deadline.get(), monotonic() + self.memo.timeout)

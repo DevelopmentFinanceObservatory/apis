@@ -426,6 +426,11 @@ class CacheScope:
             else None
         )
         if durable is not None and self._scope is not None and request.input.kind == "raw_text":
+            # Gemini binds with this same client. Its process default may be unused.
+            if binder.name == "gemini":
+                self._scope["model"] = engine_model
+            if isinstance(llm, LLM):
+                self._scope["thinking_level"] = llm.sampling_identity()["thinking_level"]
             self.durable = durable.start(
                 memo_scope(self._scope, route=request.input.studio_routing),
                 query=request.input.query,
@@ -496,6 +501,9 @@ class CacheScope:
                 )
             except TimeoutError:
                 return None, None  # this request's deadline is spent. Proceed unleased
+            # Another lookup may have observed a purge while we were parked.
+            if not self._can_share():
+                return None, None
             if awaited is not None:
                 self._served_timed_out = awaited.timed_out
                 self._served_degraded_leg = awaited.degraded_leg
