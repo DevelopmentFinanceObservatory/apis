@@ -14,6 +14,10 @@ leg, at most `SWEEP_NAMES_PER_LEG` of them, under `<leg>_sample`. The report rep
 reads `DATASETS_ARTIFACT_BUCKET_WORKING`, `DATASETS_ARTIFACT_BUCKET_PINNED` and the runtime
 database settings `dfo_apis.stores.database.provider.shared_pool` reads.
 
+`reconcile-slot-holds` runs daily from Cloud Scheduler, and by hand before
+`DFO_V2_LIVE_SLOT_PASS` goes on and after a roll forward (`dfo_apis.maintenance.slot_holds`). It
+settles every live share slot's `hold` rows and builds the stale datasets only live shares read.
+
 `sweep-export-claims` runs every five minutes from Cloud Scheduler. It settles each claim an
 export or a pin left past its lease by itself (`retention_admission.sweep_copy_claims`), `held`
 ones before `copying` ones, so a claim that fails leaves the rest settled. It starts no claim
@@ -865,6 +869,7 @@ from dfo_apis.maintenance.references import (
     take_down_share,
 )
 from dfo_apis.maintenance.render_ahead import render_ahead_command
+from dfo_apis.maintenance.slot_holds import reconcile_slot_holds_command
 from dfo_apis.maintenance.upkeep import (
     age_operations,
     delete_expired_pinned_command,
@@ -900,6 +905,11 @@ def main(argv: Sequence[str] | None = None) -> int:
         help="finish the keeps of v2 versions whose hold rows waited ten minutes with no kept_at, "
         "and start and recover v2 jobs",
     ).set_defaults(run=recover_command)
+    tasks.add_parser(
+        "reconcile-slot-holds",
+        help="bring every live share slot's hold rows in line with its share, and build the "
+        "stale datasets only live shares read",
+    ).set_defaults(run=reconcile_slot_holds_command)
     tasks.add_parser(
         "age-operations",
         help="fail abandoned operations and delete done and failed ones past their retention",

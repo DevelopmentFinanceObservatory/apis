@@ -82,6 +82,12 @@ revision absent from this service 404 `not_found`, and a frame that cannot be pi
 `GET /api/presentation/shares/{share_id}` is public and allows any origin. It returns kind,
 mode, title, revision, slots, the website's payload and created_at, and omits the token.
 
+While `DFO_V2_LIVE_SLOT_PASS` is on, a create, replace, snapshot or delete then brings each of
+the share's slots' `hold` rows in line with the share (`slot_pass.settle_slot`): a live slot
+over a v2 frame keeps the version it serves, and every other slot keeps none. A settle that
+fails is logged, and `datasets-maintenance reconcile-slot-holds` settles the slot later. A pass
+job a settle inserts waits for the `recover` task to dispatch it.
+
 `GET /api/presentation/shares/{share_id}/slots/{slot}/data?format=json|csv|xlsx|parquet&bundle=`
 is public and allows any origin. It serves the rows behind the slot's card, JSON by default, on
 the frame `dfo_apis.presentation.shares.slots` chooses. That is a snapshot's recorded frame, or a live
@@ -95,8 +101,9 @@ The reply includes a strong `ETag` over what its body is drawn from: the share, 
 slot, the card revision, the frame served and its freshness, the format, and for a card drawn
 on a newer frame the catalogue release. An `If-None-Match` naming it answers 304 without
 drawing the body while the slot does not need any check: a snapshot, or a live slot whose last check is
-not yet due. A live slot's reply is `no-cache`, so a cache revalidates it, and a snapshot's is
-`public, max-age=300`. A slot number the share has not had, or a slot a
+not yet due. A live slot over a v2 frame, while `DFO_V2_LIVE_SLOT_PASS` is on, serves the
+check the slot pass stored and runs none (`slots.kept_slot_check`). A live slot's reply is
+`no-cache`, so a cache revalidates it, and a snapshot's is `public, max-age=300`. A slot number the share has not had, or a slot a
 replacement left empty, answers 404 `not_found`, and so does a note's slot.
 
 `GET /api/presentation/shares/{share_id}/slots/{slot}` is public and allows any origin. It
@@ -182,6 +189,7 @@ import asyncio
 import contextlib
 import hashlib
 import json
+import logging
 from collections.abc import Callable, Iterable, Mapping
 from contextlib import asynccontextmanager
 from dataclasses import dataclass, field
@@ -219,6 +227,7 @@ from dfo_apis.datasets.admission.retention_admission import (
 )
 from dfo_apis.datasets.runtime.config import DatasetsBuildSettings
 from dfo_apis.datasets.runtime.shutdown import ShutdownBudget
+from dfo_apis.datasets.serving.builds.share_holds import live_slot_pass_enabled
 from dfo_apis.datasets.serving.operations.task_create_pool import joining_creates
 from dfo_apis.datasets.wire.refusals.store_errors import DatasetsStoreUnavailable
 from dfo_apis.presentation.config import (
@@ -274,7 +283,7 @@ from dfo_apis.presentation.shares.responses import (
     slot_headers,
     slot_response,
 )
-from dfo_apis.presentation.shares.slot_pass import SlotDeps
+from dfo_apis.presentation.shares.slot_pass import SlotDeps, settle_slot
 from dfo_apis.presentation.shares.slots import (
     HISTORY_PAGE_DEFAULT,
     HISTORY_PAGE_MAX,
@@ -478,6 +487,8 @@ class SharesDeps:
     slot_pass: SlotDeps | None = None
 
 
+logger = logging.getLogger(__name__)
+
 SHARES_DEPS_SLOT: StateSlot[SharesDeps] = StateSlot(
     "presentation_shares_deps", unset_exception=SharesUnavailable
 )
@@ -646,6 +657,7 @@ async def create_share(
             if replayed is None:
                 raise EditConflict from None
             return replayed
+        _settle_slots(share.id, len(share.slots), deps=deps)
         return _created(share, token=token, deps=deps)
 
     return await _run(deps, job)
@@ -686,9 +698,27 @@ async def replace_share(
         share = deps.share_store.replace_share(
             share_id=share_id, revision=current.revision, cards=cards, renderings=renderings
         )
+        _settle_slots(share_id, max(len(current.slots), len(share.slots)), deps=deps)
         return JSONResponse(locations(share, site=deps.site.public_site_url))
 
     return await _run(deps, job)
+
+
+def _settle_slots(share_id: str, slots: int, *, deps: SharesDeps) -> None:
+    """Settle slots 1 to `slots` of share `share_id` (`slot_pass.settle_slot`) while the slot
+    pass runs. A failure is logged and leaves the slot to `reconcile-slot-holds`."""
+    if deps.slot_pass is None or not live_slot_pass_enabled():
+        return
+    for slot in range(1, slots + 1):
+        try:
+            settle_slot(share_id, slot, deps.slot_pass)
+        except Exception:
+            logger.warning(
+                "Share %s slot %s: settling its holds failed; reconcile-slot-holds settles it",
+                share_id,
+                slot,
+                exc_info=True,
+            )
 
 
 def _holds_token(share_id: str, *, presented: str | None, deps: SharesDeps) -> bool:
@@ -715,6 +745,7 @@ async def delete_share(
         # A concurrent delete by the holder took it down first, so this delete succeeded too.
         with contextlib.suppress(ShareNotFound):
             deps.share_store.delete_share(share_id=share_id)
+        _settle_slots(share_id, len(current.slots), deps=deps)
         return Response(status_code=204)
 
     return await _run(deps, job)
@@ -759,6 +790,7 @@ async def post_share_snapshot(
                 frames=frames,
                 renderings=renderings(current, revision_store=deps.revision_store),
             )
+            _settle_slots(share_id, len(current.slots), deps=deps)
         return JSONResponse(locations(current, site=deps.site.public_site_url))
 
     return await _run(deps, job)
@@ -1255,12 +1287,7 @@ def build_shares_door(
                 import_frame_store = live.unmetered_frame_store
                 effective_snapshot_reader = live.snapshot_reader
                 if live.keeping is not None:
-                    effective_slot_pass = SlotDeps(
-                        keeping=live.keeping,
-                        locks=LiveDatasetStore(connections=dataset_shared_pool()),
-                        share_store=effective_share_store,
-                    )
-                    dataset_borrows += 1
+                    effective_slot_pass = SlotDeps.over(live.keeping, effective_share_store)
             deps = SharesDeps(
                 share_store=effective_share_store,
                 revision_store=(

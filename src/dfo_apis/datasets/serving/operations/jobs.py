@@ -68,7 +68,7 @@ job it stays out of v1's backlog count, the caller cap and `foreground_waiting`,
 goes to the default queue. `insert_pass_job` inserts it `pending` through the join index, one
 live row per dataset and target version. A live row found there keeps its id and moves its
 `pass_cursor`, the last `datasets.hold` id the pass finished, back to the insert's `rewind_to`
-when that is lower, so the pass visits again the holds from there. A claim leaves
+when that is lower, so the pass visits the `hold` rows from there again. A claim leaves
 `pass_cursor` alone, so the next attempt resumes where the last stopped. `advance_pass` writes the
 cursor after each batch and renews the lease, fenced on the attempt, and keeps a cursor an
 insert moved back meanwhile, which the runner then resumes from.
@@ -566,7 +566,7 @@ def advance_pass(
     at: datetime | None = None,
 ) -> int | None:
     """Moves a running pass job of this attempt from `expected` to `cursor` and renews its
-    lease to `JOB_LEASE_SECONDS` from now. Returns the cursor the row holds afterwards:
+    lease to `JOB_LEASE_SECONDS` from now. Returns the cursor the row has afterwards:
     `cursor`, or the lower one an insert moved it back to since the attempt read `expected`
     (`insert_pass_job`), from which the attempt goes on. Returns `None` when the attempt is
     stale or the job left `running`. `at` replaces the database clock in tests."""

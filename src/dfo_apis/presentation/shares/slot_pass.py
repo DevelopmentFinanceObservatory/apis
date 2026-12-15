@@ -107,7 +107,6 @@ from dfo_apis.presentation.store.shares import (
 )
 from dfo_apis.stores.database import v2_versions
 from dfo_apis.stores.database.provider import close_shared_pool as close_dataset_pool
-from dfo_apis.stores.database.provider import shared_pool as dataset_shared_pool
 from dfo_apis.stores.database.store import DatasetStore, LiveDatasetStore
 from dfo_data_tools.assembler.catalogue import BakedReleaseRegistry
 from dfo_data_tools.assembler.core.ports import (
@@ -174,7 +173,7 @@ class Switch(StrEnum):
 class SlotDeps:
     """What `settle_slot`, `repair_slot` and `switch_slot` run on: the dataset store and the
     copies a keep makes (`keeping`), the share store, and the clock a check is dated by.
-    `locks` is a second dataset store over the same pool, whose transaction holds a slot's lock
+    `locks` is a second dataset store over the same pool, whose transaction keeps a slot's lock
     while the steps run in transactions of `keeping.store`, since a store runs one transaction
     per thread."""
 
@@ -182,6 +181,18 @@ class SlotDeps:
     locks: DatasetStore
     share_store: ShareStore
     now: Callable[[], datetime] = field(default=_utc_now)
+
+    @classmethod
+    def over(cls, keeping: KeepingDeps, share_store: ShareStore) -> SlotDeps:
+        """The deps over `keeping`, whose store is a `LiveDatasetStore`, with `locks` a second
+        store over its pool."""
+        store = keeping.store
+        assert isinstance(store, LiveDatasetStore)
+        return cls(
+            keeping=keeping,
+            locks=LiveDatasetStore(connections=store.connections),
+            share_store=share_store,
+        )
 
 
 @dataclass(frozen=True)
@@ -229,9 +240,9 @@ class _Slot:
         )
 
 
-def _read_slot(share_id: str, slot: int, share_store: ShareStore) -> _Slot | None:
-    """The live slot, or `None` for a share taken down or a snapshot, an empty slot or a
-    note."""
+def _read_card(share_id: str, slot: int, share_store: ShareStore) -> ShareCard | None:
+    """The card a live slot shows, which draws a frame, or `None` for a share taken down or a
+    snapshot, an empty slot or a note."""
     try:
         share = share_store.read_share(share_id=share_id)
     except ShareNotFound:
@@ -239,6 +250,14 @@ def _read_slot(share_id: str, slot: int, share_store: ShareStore) -> _Slot | Non
     if share.mode != "live" or not 1 <= slot <= len(share.slots):
         return None
     card = share.slots[slot - 1].card
+    if card is None or card.frame is None:
+        return None
+    return card
+
+
+def _read_slot(share_id: str, slot: int, share_store: ShareStore) -> _Slot | None:
+    """The live slot with its check, or `None` where `_read_card` gives none."""
+    card = _read_card(share_id, slot, share_store)
     if card is None or card.frame is None:
         return None
     check = share_store.slot_check(share_id=share_id, slot=slot, card=card)
@@ -378,12 +397,21 @@ def _settled_version(share_id: str, slot: int, deps: SlotDeps) -> tuple[_Slot, s
     module docstring."""
     if not live_slot_pass_enabled():
         return None
-    read = _read_slot(share_id, slot, deps.share_store)
-    if read is None or not slot_pass_keeps(
-        deps.keeping.store,
-        dataset_id=read.frame.spec_id,
-        version_id=read.frame.content_version,
+    card = _read_card(share_id, slot, deps.share_store)
+    if (
+        card is None
+        or card.frame is None
+        or not slot_pass_keeps(
+            deps.keeping.store,
+            dataset_id=card.frame.spec_id,
+            version_id=card.frame.content_version,
+        )
     ):
+        return None
+    # The share store's check is read only for a slot the pass keeps, so a write of a slot
+    # over a v1 frame reads what it read with the setting off.
+    read = _read_slot(share_id, slot, deps.share_store)
+    if read is None or read.card != card:
         return None
     return read, read.on.content_version
 
@@ -580,11 +608,7 @@ class LiveSlotPass:
         assert keeping_deps is not None
         self._draws = ThreadPoolExecutor(_DRAW_THREADS, thread_name_prefix="slot-draw")
         return PassDeps(
-            slots=SlotDeps(
-                keeping=keeping_deps,
-                locks=LiveDatasetStore(connections=dataset_shared_pool()),
-                share_store=LiveShareStore(store=presentation),
-            ),
+            slots=SlotDeps.over(keeping_deps, LiveShareStore(store=presentation)),
             revision_store=LivePresentationStore(store=presentation),
             frame_store=self._frames.frame_store,
             release_registry=BakedReleaseRegistry(),
@@ -599,9 +623,7 @@ class LiveSlotPass:
                 self._draws.shutdown(wait=False, cancel_futures=True)
                 self._draws = None
             if self._frames is not None:
-                # The frame store's borrow and the lock store's.
                 self._frames.graph.close()
-                close_dataset_pool()
                 close_dataset_pool()
                 self._frames = None
             if self._presentation_open:

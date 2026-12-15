@@ -111,6 +111,12 @@ class LiveDatasetStore:
             borrow=self._borrow_timeout, connect=self._connections.connect_timeout
         )
 
+    @property
+    def connections(self) -> ConnectionSource:
+        """The pool this store borrows from, for a second store over it, whose transaction
+        runs beside one of this store's on the same thread."""
+        return self._connections
+
     @contextmanager
     def transaction(
         self, *, commit_guard: Callable[[], None] | None = None

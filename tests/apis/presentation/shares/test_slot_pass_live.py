@@ -23,6 +23,8 @@ from dfo_apis.datasets.serving.builds.share_holds import slot_holder
 from dfo_apis.datasets.serving.operations.dispatch import claim_and_dispatch_job
 from dfo_apis.datasets.serving.operations.jobs import Job, LiveJobStore, insert_pass_job
 from dfo_apis.datasets.serving.operations.task_client import FakeTaskClient
+from dfo_apis.maintenance import upkeep
+from dfo_apis.maintenance.slot_holds import Reconciled, run_reconcile_slot_holds
 from dfo_apis.presentation.shares.door import SHARES_DEPS_SLOT
 from dfo_apis.presentation.shares.slot_pass import (
     PassDeps,
@@ -130,6 +132,7 @@ class World:
     working: DirectoryObjects
     copies: DirectoryCopies
     shares: LiveShareStore
+    presentation: LiveDatasetStore
     revisions: FakeRevisionStore
     frames: FakeFrameStore
     deps: PassDeps
@@ -197,7 +200,9 @@ class World:
         return list(self.holders)
 
     def holds(self) -> dict[str, list[str]]:
-        """The versions each holder has a live `hold` row on, in `hold` id order."""
+        """The versions each of this world's holders has a live `hold` row on, in `hold` id
+        order. Presentation's database outlives the test, so other tests' shares may hold
+        versions in this clone too."""
         with self.store.transaction() as tx:
             rows = tx.fetch_all(
                 "SELECT holder_id, version_id FROM datasets.hold WHERE holder_kind = 'share' "
@@ -205,7 +210,8 @@ class World:
             )
         found: dict[str, list[str]] = {holder: [] for holder in self.holders}
         for row in rows:
-            found[cast(str, row["holder_id"])].append(cast(str, row["version_id"]))
+            if (holder := cast(str, row["holder_id"])) in found:
+                found[holder].append(cast(str, row["version_id"]))
         return found
 
     def check(self, holder: str) -> SlotCheck | None:
@@ -285,7 +291,8 @@ def world(tmp_path: Path, setting, release_registry: FakeReleaseRegistry) -> Ite
         for index, version in enumerate((_O, _A, _B, _C)):
             ref = FrameRef(spec_id=_DATASET, content_version=version)
             frames.put(resolved_frame=_frame(ref, moved_by=float(index)))
-        shares = LiveShareStore(store=LiveDatasetStore(connections=presentation))
+        presentation_store = LiveDatasetStore(connections=presentation)
+        shares = LiveShareStore(store=presentation_store)
         revisions = FakeRevisionStore()
         world = World(
             store=store,
@@ -293,6 +300,7 @@ def world(tmp_path: Path, setting, release_registry: FakeReleaseRegistry) -> Ite
             working=working,
             copies=copies,
             shares=shares,
+            presentation=presentation_store,
             revisions=revisions,
             frames=frames,
             deps=PassDeps(
@@ -465,7 +473,7 @@ def reads(release_registry: FakeReleaseRegistry, monkeypatch) -> Iterator[Door]:
             deps = getattr(door.client.app.state, SHARES_DEPS_SLOT.name)
             deps.slot_pass = SlotDeps(
                 keeping=KeepingDeps(store=store, copies=cast("NamedCopies", None), objects={}),
-                locks=store,
+                locks=LiveDatasetStore(connections=datasets),
                 share_store=deps.share_store,
             )
             yield door
@@ -572,3 +580,148 @@ def test_a_live_slot_the_pass_does_not_keep_reads_as_it_does_with_the_setting_of
         monkeypatch.setenv("DFO_V2_LIVE_SLOT_PASS", "1")
 
     assert _read_calls(reads, monkeypatch) == baseline
+
+
+def _age_holds(world: World) -> None:
+    """Date every `hold` row an hour back, past `KEEP_RETRY_AFTER`."""
+    with world.store.transaction() as tx:
+        tx.execute("UPDATE datasets.hold SET created_at = created_at - interval '1 hour'")
+
+
+@pytest.mark.parametrize(
+    ("kill", "check_on"), [("after-keep", _O), ("after-switch", _A)], ids=lambda value: value
+)
+def test_a_switch_killed_part_way_keeps_its_checks_version_and_recover_repairs_it(
+    world, monkeypatch, kill, check_on
+):
+    world.live_slots(2)
+    pass_a = world.publish(_A, minutes=1).pass_job
+    assert pass_a is not None
+    killed = world.holders[0]
+    share_id = killed.rpartition(":")[0]
+    if kill == "after-keep":
+        real_keep = slot_pass.keeping.keep
+
+        def keep_then_die(*args, **kwargs):
+            real_keep(*args, **kwargs)
+            raise _Killed
+
+        monkeypatch.setattr(slot_pass.keeping, "keep", keep_then_die)
+    else:
+        real_switch = world.shares.switch_slot_check
+
+        def switch_then_die(**kwargs):
+            assert real_switch(**kwargs)
+            raise _Killed
+
+        monkeypatch.setattr(world.shares, "switch_slot_check", switch_then_die)
+
+    with pytest.raises(_Killed):
+        switch_slot(share_id, 1, _A, world.deps)
+    monkeypatch.undo()
+
+    # The version the check names keeps a live `hold` row from the slot.
+    assert world.check(killed).frame.content_version == check_on
+    assert world.holds()[killed] == [_O, _A]
+    # A live pass job keeps the repair away. With it gone, the repair ends the other row.
+    with world.store.transaction() as tx:
+        tx.execute("UPDATE datasets.operation SET state = 'failed' WHERE id = %s", (pass_a.id,))
+    _age_holds(world)
+    monkeypatch.setattr(upkeep, "presentation_shared_pool", lambda: world.presentation.connections)
+    monkeypatch.setattr(upkeep, "close_presentation_pool", lambda: None)
+
+    repaired = upkeep.repair_slots(world.store, world.copies)
+
+    assert repaired == upkeep.SlotRepairs(repaired=1, ended=1, failed=0)
+    assert world.holds() == {killed: [check_on], world.holders[1]: [_O]}
+
+
+def test_reconcile_settles_every_slot_and_builds_a_stale_dataset_only_shares_read(
+    world, monkeypatch
+):
+    settled, taken_down = world.live_slots(2)
+    # A share taken down with no settle after it keeps its `hold` row until the task runs.
+    world.shares.delete_share(share_id=taken_down.rpartition(":")[0])
+    card = world.card("Unsettled")
+    unsettled = world.shares.create_share(
+        kind="card",
+        mode="live",
+        title=None,
+        write_token_sha256=None,
+        cards=[card],
+        renderings={},
+    )
+    world.holders.append(slot_holder(unsettled.id, 1).id)
+    with world.store.transaction() as tx:
+        tx.execute(
+            "UPDATE datasets.v2_dataset SET stale_at = now() WHERE dataset_id = %s", (_DATASET,)
+        )
+    tasks = FakeTaskClient()
+
+    def reconcile() -> Reconciled:
+        return run_reconcile_slot_holds(
+            store=world.store,
+            copies=world.copies,
+            task_client=tasks,
+            presentation=world.presentation,
+            job_store=world.jobs,
+        )
+
+    done = reconcile()
+
+    assert (done.builds, done.passes, done.failed) == (1, 0, 0)
+    world.holders.remove(taken_down)
+    _all_on(world, _O)
+    world.holders.append(taken_down)
+    assert world.holds()[taken_down] == []
+    assert settled in world.holders
+    with world.store.transaction() as tx:
+        builds = tx.fetch_all(
+            "SELECT request_identity->>'mode' AS mode, priority, "
+            "dispatched_at IS NOT NULL AS dispatched "
+            "FROM datasets.operation WHERE kind = 'build' AND state = 'pending'"
+        )
+    assert [tuple(row.values()) for row in builds] == [("latest", "background", True)]
+
+    monkeypatch.delenv("DFO_V2_LIVE_SLOT_PASS")
+    off = reconcile()
+
+    assert off.builds == 0
+    assert world.holds() == {holder: [] for holder in world.holders}
+
+
+def test_a_share_write_settles_its_slots_holds_while_the_setting_is_on(reads, monkeypatch):
+    deps = getattr(reads.client.app.state, SHARES_DEPS_SLOT.name)
+    store = deps.slot_pass.keeping.store
+    _insert_version(store, dataset_id=_DATASET, version_id=_O)
+    with store.transaction() as tx:
+        tx.execute(
+            "UPDATE datasets.v2_dataset SET latest_version = %s WHERE dataset_id = %s",
+            (_O, _DATASET),
+        )
+
+    def holds() -> list[tuple[str, str]]:
+        with store.transaction() as tx:
+            rows = tx.fetch_all(
+                "SELECT holder_id, version_id FROM datasets.hold WHERE holder_kind = 'share' "
+                "AND released_at IS NULL ORDER BY id"
+            )
+        return [(row["holder_id"], row["version_id"]) for row in rows]
+
+    monkeypatch.setenv("DFO_V2_KEEPING", "1")
+    unset = reads.share(reads.card(), latest=True)
+    monkeypatch.setenv("DFO_V2_LIVE_SLOT_PASS", "1")
+    kept = reads.share(reads.card(), latest=True)
+    card = deps.share_store.read_share(share_id=kept["id"]).slots[0].card
+    check = deps.share_store.slot_check(share_id=kept["id"], slot=1, card=card)
+    after_create = holds()
+    deleted = reads.client.delete(
+        f"/api/presentation/shares/{kept['id']}",
+        headers={"x-dfo-write-token": kept["write_token"]},
+    )
+
+    assert unset["id"] != kept["id"]
+    assert after_create == [(f"{kept['id']}:1", _O)]
+    assert check is not None and (check.frame, check.freshness) == (STORED, "current")
+    assert deleted.status_code == 204
+    assert holds() == []
