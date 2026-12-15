@@ -1080,3 +1080,8 @@ def test_keys_are_stable_across_independently_built_equal_inputs() -> None:
     key_forward = layer1_key(query="gdp kenya", scope=scope_forward)
     key_reversed = layer1_key(query="gdp kenya", scope=scope_reversed)
     assert key_forward == key_reversed
+
+
+def test_a_request_that_stores_no_definition_rows_keys_as_without_the_member() -> None:
+    assert "definition_rows" not in _scope(definition_rows=False)
+    assert _scope(definition_rows=True)["definition_rows"] is True
