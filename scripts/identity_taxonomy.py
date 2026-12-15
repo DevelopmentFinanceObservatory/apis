@@ -91,6 +91,16 @@ def taxonomy_rows(index, served: Iterable[StatVarRow]) -> list[StatVarRow]:
     return list(rows.values())
 
 
+def declared_datasets(index) -> frozenset[str]:
+    """The datasets the release declares: those of the code index's dataset declarations
+    and the listed datasets the index lists variables of (`listed_statvars`), such as World
+    Bank IDS. Their rows split into families by property set; every other provenance's rows
+    form one family per five-tuple (`families_by_five_tuple`)."""
+    return frozenset(index.datasets) | {
+        dataset for row in index.listed_statvars for dataset in row.datasets
+    }
+
+
 def _key(row: StatVarRow) -> tuple[tuple[str, str], ...]:
     return tuple(sorted(row.constraint_properties.items()))
 
@@ -120,8 +130,10 @@ def export_taxonomy(
     """Derive deterministic property and placement rules on one fixed graph release.
 
     `served` adds the rows of the variables the release serves outside its code index
-    (`catalogue_rows`). Every five-tuple of the index or of `served` gets its families,
-    and a five-tuple whose rows carry no constraint property gets one family with no
+    (`catalogue_rows`). Every five-tuple of the index or of `served` gets its families:
+    the rows of declared datasets (`declared_datasets`) split by property set, and all
+    other rows, base and UN, form one family whose properties are the union of theirs. A
+    five-tuple whose rows carry no constraint property gets one family with no
     properties. Where a five-tuple has several families, each records the constraint
     values of its variables (`Family.variables`), by position in the taxonomy's list of
     them, and the taxonomy records the codes a broader code reads among them
@@ -143,12 +155,12 @@ def export_taxonomy(
             anchors[ref] = next(iter(tables))
     families: list[dict] = []
     recorded: dict[str, set[tuple[tuple[str, str], ...]]] = {}
-    built = families_by_five_tuple(taxonomy_rows(index, served), index.datasets)
+    declared = declared_datasets(index)
+    built = families_by_five_tuple(taxonomy_rows(index, served), index.datasets, declared=declared)
     for shape, group in built.items():
         key = "|".join(getattr(shape, field) or "" for field in FIVE_TUPLE_FIELDS)
         for family in group:
             datasets = sorted(family.datasets)
-            # A family has at most one unpublished group per five-tuple.
             # An undeclared provenance cannot prove a fixed value.
             rules = {
                 name: dict(decl.invariants or {}) if (decl := index.datasets.get(name)) else {}
@@ -158,7 +170,9 @@ def export_taxonomy(
             distinct = any(rule != common for rule in rules.values())
             families.append(
                 {
-                    "id": f"{datasets[0] if datasets else ''}@{key}",
+                    # The family of undeclared rows names no dataset, so a base provenance
+                    # joining a later release keeps its id.
+                    "id": f"{datasets[0] if datasets and datasets[0] in declared else ''}@{key}",
                     "five_tuple": key,
                     "properties": sorted(family.properties),
                     "datasets": datasets,

@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 import json
-from collections.abc import Mapping
+from collections.abc import Collection, Iterable, Mapping
 from dataclasses import dataclass
 from types import MappingProxyType
 from typing import Annotated, Any, Self, cast
@@ -338,35 +338,46 @@ def provenance_refs(definition: Mapping[str, Any]) -> frozenset[str]:
     return frozenset(binding.get("refs", ()))
 
 
-def admitting_families(doc: Mapping[str, Any], families: tuple[Family, ...]) -> tuple[Family, ...]:
-    """The families of `families` holding a variable the legacy query `doc` admits.
+def admitted_variables(
+    doc: Mapping[str, Any],
+    variables: Iterable[Mapping[str, str]],
+    expansions: Mapping[str, Collection[str]],
+) -> tuple[Mapping[str, str], ...]:
+    """The constraint maps of `variables` the legacy query `doc` admits.
 
     A legacy query admits a variable whose constraint properties are all among its slots,
     bound or unbound, and whose value on each bound slot is one the slot reads: the code
-    itself for an `exact` binding, and the code and the codes beneath it
-    (`Family.expansions`) for a `value` or `set` binding. A property the query omits
-    excludes every variable carrying it."""
+    itself for an `exact` binding, and the code and the codes beneath it (`expansions`, as
+    `Family.expansions` records them) for a `value` or `set` binding. A property the query
+    omits excludes every variable carrying it."""
     keys = {slot["property"] for slot in doc["slots"]}
-    admitting = []
-    for family in families:
-        allowed: dict[str, set[str]] = {}
-        for slot in doc["slots"]:
-            binding = slot["binding"]
-            match binding["state"]:
-                case "exact":
-                    allowed[slot["property"]] = {binding["ref"]}
-                case "value" | "set":
-                    refs = binding.get("refs") or [binding["ref"]]
-                    allowed[slot["property"]] = {
-                        code for ref in refs for code in (ref, *family.expansions.get(ref, ()))
-                    }
-        if any(
-            values.keys() <= keys
-            and all(values.get(prop) in codes for prop, codes in allowed.items())
-            for values in family.variables
-        ):
-            admitting.append(family)
-    return tuple(admitting)
+    allowed: dict[str, set[str]] = {}
+    for slot in doc["slots"]:
+        binding = slot["binding"]
+        match binding["state"]:
+            case "exact":
+                allowed[slot["property"]] = {binding["ref"]}
+            case "value" | "set":
+                refs = binding.get("refs") or [binding["ref"]]
+                allowed[slot["property"]] = {
+                    code for ref in refs for code in (ref, *expansions.get(ref, ()))
+                }
+    return tuple(
+        values
+        for values in variables
+        if values.keys() <= keys
+        and all(values.get(prop) in codes for prop, codes in allowed.items())
+    )
+
+
+def admitting_families(doc: Mapping[str, Any], families: tuple[Family, ...]) -> tuple[Family, ...]:
+    """The families of `families` holding a variable the legacy query `doc` admits
+    (`admitted_variables`)."""
+    return tuple(
+        family
+        for family in families
+        if admitted_variables(doc, family.variables, family.expansions)
+    )
 
 
 def _pinned(families: tuple[Family, ...], refs: frozenset[str]) -> tuple[Family, ...]:

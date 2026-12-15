@@ -166,15 +166,17 @@ class IndexFamily:
     """The rows of one five-tuple that one property set describes, and the datasets
     publishing them.
 
-    The datasets publishing a five-tuple form one family when their rows there include the same
-    constraint properties (`properties`, the union over each dataset's rows), and separate
-    families when they do not: the CRS and DAC1 both publish ODA disbursements, under
-    `crs*` and `dac1AidType` codes, and so are two families. A family is what an election
-    elects among (`dfo_data_tools.indexes.code_index.views.members.elect_dataset`), what a Search shape is built from,
-    and what an identity's named dataset or slot keys select
-    (`dfo_data_tools.indexes.code_index.views.members.query_family`). A row no dataset publishes joins the one family
-    whose properties include the row's. If there is no unique match, it joins a family
-    without a dataset."""
+    The declared datasets publishing a five-tuple form one family when their rows there
+    include the same constraint properties (`properties`, the union over each dataset's rows),
+    and separate families when they do not: the CRS and DAC1 both publish ODA disbursements,
+    under `crs*` and `dac1AidType` codes, and so are two families. The rows no declared
+    dataset publishes, those of undeclared provenances (base Data Commons) and those with no
+    provenance (UN System Data Commons series), form one family of the five-tuple whose
+    properties are the union over those rows, so each such variable sits in one family. A
+    family is what an election elects among
+    (`dfo_data_tools.indexes.code_index.views.members.elect_dataset`), what a Search shape is
+    built from, and what an identity's named dataset or slot keys select
+    (`dfo_data_tools.indexes.code_index.views.members.query_family`)."""
 
     five_tuple: FiveTuple
     properties: frozenset[str]
@@ -193,10 +195,18 @@ class IndexFamily:
 
 
 def families_by_five_tuple(
-    statvars: Iterable[StatVarRow], datasets: Mapping[str, DatasetDeclaration]
+    statvars: Iterable[StatVarRow],
+    datasets: Mapping[str, DatasetDeclaration],
+    *,
+    declared: AbstractSet[str] | None = None,
 ) -> dict[FiveTuple, tuple[IndexFamily, ...]]:
     """Groups each five-tuple's rows into its families (`IndexFamily`), in the serving order
-    of each family's first dataset, a family with no dataset last."""
+    of each family's first dataset, the family of undeclared rows last.
+
+    `declared` names the provenances whose rows split into families by property set, by
+    default those `datasets` declares. Every other provenance, and a row with none, joins
+    the five-tuple's one family of undeclared rows."""
+    declared = datasets.keys() if declared is None else declared
     rows_by_five_tuple: dict[FiveTuple, list[StatVarRow]] = defaultdict(list)
     for row in statvars:
         rows_by_five_tuple[row_five_tuple(row)].append(row)
@@ -208,43 +218,43 @@ def families_by_five_tuple(
     families: dict[FiveTuple, tuple[IndexFamily, ...]] = {}
     for five_tuple, rows in rows_by_five_tuple.items():
         carried: dict[str, set[str]] = defaultdict(set)
-        unpublished: set[str] = set()
         for row in rows:
             for provenance in row.datasets:
-                carried[provenance].update(row.constraint_properties)
-            if not row.datasets:
-                unpublished.update(row.constraint_properties)
+                if provenance in declared:
+                    carried[provenance].update(row.constraint_properties)
         groups: dict[frozenset[str], list[str]] = defaultdict(list)
         for provenance, properties in carried.items():
             groups[frozenset(properties)].append(provenance)
-        # Rows no dataset publishes join the one family whose properties include theirs.
-        holding = [properties for properties in groups if unpublished <= properties]
-        home = holding[0] if len(holding) == 1 else frozenset(unpublished)
-        if any(not row.datasets for row in rows):
-            groups.setdefault(home, [])
-        built: list[IndexFamily] = []
-        for properties, provenances in groups.items():
-            members = tuple(
-                row
-                for row in rows
-                if set(row.datasets) & set(provenances) or (not row.datasets and properties == home)
+        built = [
+            _family(
+                five_tuple,
+                tuple(row for row in rows if set(row.datasets) & set(provenances)),
+                tuple(sorted(provenances, key=serving_order)),
             )
-            built.append(
-                IndexFamily(
-                    five_tuple=five_tuple,
-                    properties=properties,
-                    datasets=tuple(sorted(provenances, key=serving_order)),
-                    rows=members,
-                    key_sets=frozenset(frozenset(row.constraint_properties) for row in members),
-                )
-            )
-        built.sort(
-            key=lambda family: (
-                serving_order(family.datasets[0]) if family.datasets else (True, 0, "~")
-            )
+            for provenances in groups.values()
+        ]
+        built.sort(key=lambda family: serving_order(family.datasets[0]))
+        undeclared = tuple(
+            row for row in rows if not row.datasets or not set(row.datasets) <= declared
         )
+        if undeclared:
+            provenances = {p for row in undeclared for p in row.datasets if p not in declared}
+            built.append(_family(five_tuple, undeclared, tuple(sorted(provenances))))
         families[five_tuple] = tuple(built)
     return families
+
+
+def _family(
+    five_tuple: FiveTuple, rows: tuple[StatVarRow, ...], datasets: tuple[str, ...]
+) -> IndexFamily:
+    key_sets = frozenset(frozenset(row.constraint_properties) for row in rows)
+    return IndexFamily(
+        five_tuple=five_tuple,
+        properties=frozenset().union(*key_sets),
+        datasets=datasets,
+        rows=rows,
+        key_sets=key_sets,
+    )
 
 
 def dataset_pins(

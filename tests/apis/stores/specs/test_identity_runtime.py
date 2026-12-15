@@ -7,6 +7,7 @@ import shutil
 import subprocess
 import sys
 import zipfile
+from collections import Counter
 from pathlib import Path
 
 import pytest
@@ -44,6 +45,12 @@ def test_packaged_taxonomy_names_its_release_and_covers_served_five_tuples():
         "stat_type": "measuredValue",
     }
     assert rules.working.families_for(shape)
+    # Base and UN variables form one family per five-tuple, whatever their provenances.
+    people = {**shape, "population_type": "Person", "measured_property": "count"}
+    (family,) = rules.working.families_for(people)
+    assert family.id == "@Person|count|measuredValue||"
+    undeclared = Counter(f.five_tuple for f in rules.working.families if f.id.startswith("@"))
+    assert undeclared and max(undeclared.values()) == 1
 
 
 def test_wheel_ships_the_packaged_taxonomy(tmp_path):
@@ -576,6 +583,93 @@ def _check_derived_mints_read_the_base_family(shape, slots):
     assert sibling.identity.family == "dc/base/WDI"
 
 
+def _check_related_base_measure_takes_its_one_family():
+    """A related measure on a base five-tuple takes the five-tuple's one family, though the
+    datasets the elected measure read publish none of its variables. Two base provenances
+    publish the member's variable and carry different properties beside it."""
+    from unittest.mock import patch
+
+    from dfo_apis.search.families.series.facts import FiveTuple
+    from dfo_apis.search.models.terms.grammar import GraphRef
+    from dfo_apis.search.models.terms.identity import BaseIdentity
+    from dfo_apis.search.retrieval.graph_reads.related import (
+        Related,
+        RelatedMember,
+        related_measures,
+    )
+    from dfo_data_tools.indexes.code_index.model.types import StatVarRow
+    from scripts.identity_taxonomy import export_taxonomy
+
+    def row(dcid, measured, stat, constraints, datasets):
+        return StatVarRow(
+            dcid=dcid,
+            population_type="Person",
+            measured_property=measured,
+            stat_type=stat,
+            measurement_qualifier=None,
+            measurement_denominator=None,
+            observation_properties=(),
+            constraint_properties=constraints,
+            datasets=datasets,
+        )
+
+    rows = [
+        row(
+            "Count_Person_Female",
+            "count",
+            "measuredValue",
+            {"gender": "Female"},
+            ("dc/base/A", "dc/base/B"),
+        ),
+        row(
+            "Count_Person_Female_Urban",
+            "count",
+            "measuredValue",
+            {"gender": "Female", "placeOfResidenceClassification": "Urban"},
+            ("dc/base/A",),
+        ),
+        row(
+            "Count_Person_Upto5Years",
+            "count",
+            "measuredValue",
+            {"age": "Upto5Years"},
+            ("dc/base/B",),
+        ),
+        row("Median_Age_Person", "age", "medianValue", {}, ("dc/base/C",)),
+    ]
+    fixture = CONTRACT.parents[1] / "tests/fixtures/code_index/index.json.gz"
+    payload = json.loads(gzip.decompress(fixture.read_bytes()))
+    taxonomy = runtime.Taxonomy.model_validate(export_taxonomy(payload, "fixture", served=rows))
+    rules = runtime.IdentityRules(baseline=taxonomy, working=taxonomy, aliases={})
+    with patch.object(runtime, "runtime_rules", return_value=rules):
+        elected = BaseIdentity.model_validate(
+            runtime.import_search_query(
+                {
+                    "identity_version": 2,
+                    "shape": {
+                        "kind": "statvar_schema",
+                        "population_type": "Person",
+                        "measured_property": "age",
+                        "stat_type": "medianValue",
+                    },
+                    "slots": [],
+                    "entities": {},
+                    "requested_window": {"kind": "all"},
+                }
+            )
+        )
+        member = RelatedMember(
+            dcids=("Count_Person_Female",),
+            stat_var=GraphRef(ref="Count_Person_Female", label="Women"),
+            five_tuple=FiveTuple("Person", "count", "measuredValue", None, None),
+            constraints={"gender": "Female"},
+        )
+        related = Related(group=GraphRef(ref="group", label="People"), members=(member,))
+        (measure,) = related_measures(related, elected)
+    assert measure.definition.identity.family == "@Person|count|measuredValue||"
+
+
 if __name__ == "__main__":
     _check_services()
     _check_fresh_mint_keeps_open_slots_of_the_elected_family()
+    _check_related_base_measure_takes_its_one_family()

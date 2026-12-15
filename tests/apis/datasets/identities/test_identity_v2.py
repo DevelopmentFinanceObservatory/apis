@@ -506,18 +506,25 @@ def test_partial_index_does_not_infer_invariants_for_undeclared_provenance(monke
         provenances_of=lambda name: (name,),
         statvars=rows,
         listed_statvars=(),
+        codes=(),
         datasets={"known": SimpleNamespace(invariants={"sector": "Health"}, rank=0)},
     )
     monkeypatch.setattr(identity_taxonomy, "parse_index", lambda payload: index)
     result = identity_taxonomy.export_taxonomy({"stamp": {"content_hash": "fixture"}}, "fixture")
-    (family,) = Taxonomy.model_validate(result).families
-    assert family.datasets == {"provenance/Undeclared", "known"}
-    assert not family.invariants
-    assert family.dataset_invariants["known"] == {"sector": "Health"}
-    assert family.dataset_invariants["provenance/Undeclared"] == {}
-    taxonomy = Taxonomy(families=(family,))
+    taxonomy = Taxonomy.model_validate(result)
+    # An undeclared provenance forms its own family, which proves no fixed value.
+    known, undeclared = sorted(
+        taxonomy.families, key=lambda family: not family.id.startswith("known")
+    )
+    assert known.datasets == {"known"}
+    assert known.invariants == {"sector": "Health"}
+    assert undeclared.id.startswith("@")
+    assert undeclared.datasets == {"provenance/Undeclared"}
+    assert not undeclared.invariants
+    assert not undeclared.dataset_invariants
     rules = rules_for(taxonomy, baseline=taxonomy)
-    for dataset in family.datasets:
+    for family in (known, undeclared):
+        (dataset,) = family.datasets
         doc = {
             "identity_version": 2,
             "family": family.id,
