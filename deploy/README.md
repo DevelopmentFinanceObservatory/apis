@@ -401,6 +401,36 @@ SERVICE="$SERVICE_APIS" REGION="$REGION" PROJECT_ID="$PROJECT_ID" \
 
 The last command points the three scheduled jobs at the digest the older revision serves, which Cloud Run records for the service. Setting a job by tag (`dfo-apis:$OLDER_SHA`) would leave an image string that never equals the serving digest, so the next push to the branch would see the job behind, deploy, and undo the rollback. Run the script from a checkout of this repository after the traffic move, so the serving revision is the older one. The recipe moves the worker, then the apis service, then all three scheduled jobs after the traffic move. A dispatch moves the graph release and search catalogue jobs before the services and the origin catalogue job after them; both end with the worker and the scheduled jobs on the apis service's image. The datasets maintenance job and the two migration jobs stay on the newer image: the maintenance job's scheduled tasks run there as they do between a deploy's steps, and leaving it there is what keeps the older `settle` from ever running. The recipe skips the dispatch's candidate job steps and relies on the older format roots still holding their last build (see [deploy/origin-catalogue.md](origin-catalogue.md) and [deploy/graph-release.md](graph-release.md)). Dispatch the current commit again before turning keys back on.
 
+## Datasets v2 operator tasks
+
+Each task below is a `datasets-maintenance` subcommand run as the maintenance Cloud Run job. `src/dfo_apis/maintenance/cli.py` documents every argument, output line and exit status.
+
+### Answer memo and the mixer
+
+With `DFO_GRAPH_GENERATION_FOLLOWS_RELEASE=true` and `DFO_V2_ANSWER_MEMO=true`, Search admits and publishes answer-memo entries only while the live mixer serves the bound release's `dc_serving_revision` alone. Search reads the mixer's revision from the Cloud Run Admin API through `DFO_GRAPH_GENERATION_SERVICE`, refreshes it at most once a minute while memo requests arrive, and trusts a read for at most 300 seconds. An unknown read, split traffic or another revision turns the memo off for those requests until a read matches, and the requests still resolve live. A fixed `DFO_GRAPH_GENERATION` token never matches, so set `DFO_GRAPH_GENERATION_SERVICE` before turning both settings on. The conversion catalogue reloads after a release swap commits.
+
+### Takedown
+
+`admin takedown cv_... --reason TEXT` runs under an operator identity with `storage.objectAdmin` on both datasets buckets. It withdraws the version and every version derived from it, tombstones every registered and listed name in both buckets, and writes each version's purge row in the same run, exiting 0 with `state` `purged`. Exit 3 means a check after the tombstones found a live object, and exit 1 a listing or write that failed; a second run retries both. The `datasets_version_taken_down` line counts `tombstoned_objects` and `failed_writes`, and lists in `soft_deleted_pinned` the pinned objects a tombstone replaced, whose old generations stay in soft delete until the operator removes them. A run cut short leaves the versions it reached withdrawn, and `recover` withdraws the rest of the tree.
+
+### Identity map
+
+`admin prove-ops SNAPSHOT` runs before `admin load-id-map`, with identity version 2 on. It proves each stored recipe of an `ops_` reference against the version 2 datasets its roots map to and writes one `datasets.ops_proof` row per normal form, building nothing. `--dry-run` counts the recipes and writes nothing.
+
+`admin load-id-map REPORT SNAPSHOT` maps only an old id whose every reference the rehearsal report marks `publishable` with one target. It refuses a report whose `snapshot_sha256` differs from the snapshot's SHA-256. A `spec_` id maps once its version 1 definition imports to the target. An `ops_` id maps only from a `datasets.ops_proof` row, and one with no proof counts as `unproven` on the `datasets_id_map_loaded` line, which exits 1.
+
+### Cited frames
+
+`admin backfill-cited-frames --ai-bucket BUCKET --conversation-export NAME --sha256 HEX` runs after `admin migrate-pins`. It refuses an export whose bytes do not hash to `HEX`, whose pair count differs from its lines, or that is more than 24 hours old. It keeps each live pin's frame that the pinned bucket lost from the copy `ai` keeps. An export pair that no kept pin covers and that the API can serve today is `imported`: its Parquet and CSV go to the working bucket, with an unkept version row expiring in 30 days, its file jobs and a `pinned_version_map` row, so a later chart write keeps it. A pair only a card's write requested (`requested_only`), one the API never served (`never_served`) and one that aged out (`aged_out`) are excluded.
+
+`admin cited-frames-gate` takes the same export arguments, writes nothing, and classes every pair of live pins, live references and the export. It exits 0 only when every pair is `kept`, `imported` or `v2_version`, or excluded by rule, and writes one `datasets_cited_frame_failing` line per pair that fails.
+
+### recover and age-operations
+
+`recover` runs every five minutes once `datasets_recover_schedule_enabled` is on in `infra`. It checks each withdrawal with no purge row and writes a `datasets_withdrawals_unpurged` warning naming the versions whose objects are not yet tombstones, until an operator reruns `admin takedown` for each. The line becomes an `ERROR` listing the versions as `overdue` once one was withdrawn more than 24 hours ago. A live object under a version purged in the last 24 hours goes on a `datasets_withdrawn_objects_found` `ERROR` line, and a v1 revocation of a pair kept as a v2 version that has no withdrawal on a `datasets_revoked_pins_unwithdrawn` `ERROR` line; `admin takedown` of the version clears both.
+
+`age-operations` runs daily. Beside the operation and memo rows, it deletes the object name registrations (`datasets.version_write`) of every `cv_` with no version row and no withdrawal of it or an input once they are older than the working bucket's 30-day lifecycle and a run's 25-minute deadline, and the registering attempt no longer holds its job's claim.
+
 ## Workload Identity Federation & Authentication
 
 Deployments authenticate to Google Cloud using GitHub Actions OIDC tokens exchanged via a Workload Identity Pool.
