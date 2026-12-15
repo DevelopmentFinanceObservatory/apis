@@ -16,7 +16,10 @@ translated query (`builds.engine_query.legacy_build_definition`) and checks agai
 reads under the window end and the `latest` years the named version recorded
 (`build.under_recorded_window`, `build.under_recorded_periods`), so unchanged upstream data
 return the same `cv_`, a newer year included; a job whose version row is gone fails with
-`404 dataset_unknown`. It builds and publishes (`builds.build.build_and_publish`), writing
+`404 dataset_unknown`. Before it builds, it checks that every object the row's `files` record
+is in the bucket it is read from (`keeping.file_location`). When one is missing, a build that
+returns the same `cv_` replaces the row's files whole (`publication.publish_version`'s
+`lost`), so route 11 serves the file again; a build that returns another `cv_` leaves the row. It builds and publishes (`builds.build.build_and_publish`), writing
 progress every `build.PROGRESS_WRITE_SECONDS`. A refusal fails the job with the problem the
 synchronous call would answer (`job_problem` of `classify_definition_exception`, with its pointer and wait), a version 2
 definition the build core cannot read (`DefinitionNotBuildable`) with its `422`, an
@@ -29,7 +32,8 @@ its pass job too.
 A derived dataset's build (`analysis.builds.build.build_derived`) first takes the version of every
 input (`input_versions`). A fixed input is its version, rebuilt from its recorded window when it
 has expired. A rebuild that returns another `cv_` fails the job with `410 version_expired` for
-that input, its `next` naming the rebuilt version. An input that names a dataset is that
+that input, its `next` naming the rebuilt version. A `rebuild:cv_...` job takes each input
+version the named version recorded the same way, as a fixed input of its recorded dataset. An input that names a dataset is that
 dataset's latest version while its head is fresh (`staleness.dataset_stale_reason`) and the
 version has not expired, else the version a build of it returns. Each input build is the
 input's `build` job (`LiveJobStore.create_or_join`): a new one runs here, inside the
@@ -230,6 +234,7 @@ def _run_build(
         if recorded is None or recorded.dataset_id != job.dataset:
             job_store.fail(job.id, attempt=job.attempt_count, problem=VERSION_GONE)
             return
+    lost = None if recorded is None else _lost_files(services, recorded)
     progress = JobProgress(job=job, job_store=job_store)
     try:
         with progress.writing():
@@ -243,12 +248,18 @@ def _run_build(
                     deps=deps,
                     services=services,
                     progress=progress,
+                    lost=lost,
                 )
                 if outcome is None:
                     return
             else:
                 outcome = _base_outcome(
-                    job, recorded=recorded, deps=deps, services=services, progress=progress
+                    job,
+                    recorded=recorded,
+                    deps=deps,
+                    services=services,
+                    progress=progress,
+                    lost=lost,
                 )
     except MaterialisationCancelled:
         logger.warning(
@@ -285,6 +296,27 @@ def _run_build(
         _dispatch_left(outcome, services=services)
 
 
+def _lost_files(
+    services: BuildServices, recorded: v2_versions.Version
+) -> Mapping[FileFormat, v2_versions.RecordedFile] | None:
+    """`recorded.files` when an object they name is missing from the bucket it is read from
+    (`keeping.file_location`), else `None`. A tier the worker has no reads of checks
+    nothing."""
+    for file_format in recorded.files:
+        tier, object_name = file_location(recorded, file_format)
+        reads = services.reads.get(tier)
+        if reads is not None and not reads.exists(object_name):
+            logger.warning(
+                "Datasets version %s: its %s object %s is missing; a rebuild of the same "
+                "version replaces its files",
+                recorded.version_id,
+                file_format,
+                object_name,
+            )
+            return recorded.files
+    return None
+
+
 def _base_outcome(
     job: Job,
     *,
@@ -292,16 +324,23 @@ def _base_outcome(
     deps: DefinitionDeps,
     services: BuildServices,
     progress: JobProgress,
+    lost: Mapping[FileFormat, v2_versions.RecordedFile] | None,
 ) -> Publication:
     """Build and publish a base dataset's version, a rebuild under the window end and periods
-    `recorded` states."""
+    `recorded` states, repairing the row whose files are `lost`."""
     stored, requests = resolve_build_requests(dataset_id=job.dataset, deps=deps)
     if recorded is not None and recorded.window_end is not None:
         requests = under_recorded_window(requests, recorded.window_end)
     if recorded is not None and recorded.resolved_periods is not None:
         requests = under_recorded_periods(requests, recorded.resolved_periods)
     return build_and_publish(
-        job=job, stored=stored, requests=requests, deps=deps, services=services, progress=progress
+        job=job,
+        stored=stored,
+        requests=requests,
+        deps=deps,
+        services=services,
+        progress=progress,
+        lost=lost,
     )
 
 
@@ -332,12 +371,16 @@ def _derived_outcome(
     deps: DefinitionDeps,
     services: BuildServices,
     progress: JobProgress,
+    lost: Mapping[FileFormat, v2_versions.RecordedFile] | None,
 ) -> Publication | None:
     """Take the input versions, record them on the job and build the derived version, as the
-    module docstring describes. `None` when the job failed for an input."""
+    module docstring describes, repairing the row whose files are `lost`. `None` when the job
+    failed for an input."""
     try:
         if recorded is not None:
-            versions = _recorded_versions(services, recorded)
+            versions = _recorded_versions(
+                recorded, job=job, job_store=job_store, deps=deps, services=services
+            )
         else:
             versions = input_versions(
                 definition, job=job, job_store=job_store, deps=deps, services=services
@@ -369,19 +412,40 @@ def _derived_outcome(
         deps=deps,
         services=services,
         progress=progress,
+        lost=lost,
     )
 
 
 def _recorded_versions(
-    services: BuildServices, recorded: v2_versions.Version
+    recorded: v2_versions.Version,
+    *,
+    job: Job,
+    job_store: JobStore,
+    deps: DefinitionDeps,
+    services: BuildServices,
 ) -> dict[str, InputVersion]:
+    """The input versions `recorded` names, each taken as a fixed input of the dataset its row
+    records (`_fixed_version`), so an expired one is rebuilt.
+
+    Raises:
+        InputBuildFailed: An input's row is gone, its rebuild failed or returned another
+            `cv_`.
+        InputBuilding: As `_input_build`.
+    """
     with services.store.transaction() as tx:
         rows = {name: v2_versions.get_version(tx, cv) for name, cv in recorded.inputs.items()}
     versions: dict[str, InputVersion] = {}
-    for name, row in rows.items():
+    for name, row in sorted(rows.items()):
         if row is None:
             raise InputBuildFailed(VERSION_GONE)
-        versions[name] = InputVersion(dataset_id=row.dataset_id, version_id=row.version_id)
+        versions[name] = _fixed_version(
+            name,
+            {"dataset": row.dataset_id, "version": row.version_id},
+            job=job,
+            job_store=job_store,
+            deps=deps,
+            services=services,
+        )
     return versions
 
 
@@ -721,7 +785,14 @@ def run_file_job(
             kind,
         )
         return
-    if record_later_file(services.store, services.copies, job=job, kind=kind, file=recorded):
+    if record_later_file(
+        services.store,
+        services.copies,
+        job=job,
+        kind=kind,
+        file=recorded,
+        token=version.build_token,
+    ):
         logger.info("Datasets job %r: recorded the %s of %s", job.id, kind, version_id)
 
 

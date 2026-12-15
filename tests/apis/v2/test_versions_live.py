@@ -71,6 +71,7 @@ from dfo_data_tools.indexes.series_coverage.coverage_types import Estimate
 from dfo_data_tools.materialise.run import dependencies
 from dfo_data_tools.platform.runtime.config import CallerSettings
 from tests.apis.datasets.serving.builds._support import (
+    DirectoryCopies,
     DirectoryObjects,
     build_deps,
     register_definition,
@@ -206,6 +207,7 @@ def _rig(
             store=store,
             objects=objects,
             reads={StorageTier.working: objects, StorageTier.pinned: files.pinned},
+            copies=DirectoryCopies(objects, files.pinned.root),
             site_url="https://site.test",
         ),
         files=files,
@@ -1197,6 +1199,63 @@ def test_route_11_answers_a_recorded_object_that_is_gone_as_expired(store, tmp_p
     problem = response.json()
     assert (problem["code"], problem["action"]) == ("version_expired", "fix")
     assert problem["next"][0]["href"] == f"/v2/datasets/{rig.dataset}/versions?rebuild={cv}"
+
+
+def _keep_by_hand(store: LiveDatasetStore, rig: _Rig, cv: str) -> None:
+    """Move the version's files to the pinned bucket and mark it kept, as a finished keep
+    leaves it."""
+    files = rig.files
+    for recorded in _version(store, cv).files.values():
+        target = files.pinned.root / recorded.object_name
+        target.parent.mkdir(parents=True, exist_ok=True)
+        target.write_bytes((files.objects.root / recorded.object_name).read_bytes())
+        (files.objects.root / recorded.object_name).unlink()
+    _sql("UPDATE datasets.v2_version SET kept_at = now(), expires_at = NULL WHERE id = %s", cv)
+
+
+@pytest.mark.parametrize("kept", [False, True], ids=["working", "kept"])
+@pytest.mark.parametrize("stored", ["parquet", "csv"])
+def test_following_route_11_s_rebuild_for_a_gone_object_serves_the_file_again(
+    store, tmp_path, kept, stored
+):
+    rig = _rig(store, tmp_path)
+    cv = _built(rig)["id"]
+    if kept:
+        _keep_by_hand(store, rig, cv)
+    before = _version(store, cv)
+    tier = rig.files.pinned if kept else rig.files.objects
+    (tier.root / before.files[stored].object_name).unlink()
+    base = f"/v2/datasets/{rig.dataset}/versions/{cv}/data?format={stored}"
+    gone = rig.client.get(base)
+    assert gone.status_code == 410
+    (follow,) = gone.json()["next"]
+
+    rebuilt = rig.client.post(follow["href"], content="{}", headers=_JSON)
+
+    assert (rebuilt.status_code, rebuilt.json()["id"]) == (201, cv)
+    served = rig.client.get(base)
+    assert served.status_code == 302
+    after = _version(store, cv)
+    assert after.files[stored].object_name != before.files[stored].object_name
+    assert served.headers["location"].startswith(
+        f"https://storage.test/{'pinned' if kept else 'working'}/{after.files[stored].object_name}?"
+    )
+    assert (after.kept_at, after.expires_at, after.facts) == (
+        before.kept_at,
+        before.expires_at,
+        before.facts,
+    )
+    assert after.built_at > before.built_at
+
+
+def test_a_rebuild_of_a_whole_version_leaves_its_files(store, tmp_path):
+    rig = _rig(store, tmp_path)
+    cv = _built(rig)["id"]
+    before = _version(store, cv)
+
+    assert rig.post(f"?rebuild={cv}").status_code == 201
+
+    assert _version(store, cv) == before
 
 
 def test_a_kept_version_serves_route_11_from_the_pinned_bucket(store, tmp_path):

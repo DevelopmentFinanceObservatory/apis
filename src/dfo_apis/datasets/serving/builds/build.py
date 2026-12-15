@@ -105,7 +105,7 @@ from dfo_apis.stores.artifacts.store import Tier
 from dfo_apis.stores.database import v2_versions
 from dfo_apis.stores.database.clock import utc_now
 from dfo_apis.stores.database.store import DatasetStore
-from dfo_apis.stores.database.v2_versions import VersionSource
+from dfo_apis.stores.database.v2_versions import FileFormat, RecordedFile, VersionSource
 from dfo_apis.stores.dataset_records.snapshot import manifest_facts_document
 from dfo_apis.stores.specs.reader import StoredDefinition
 from dfo_data_tools.indexes.binding.release import current_release
@@ -243,9 +243,11 @@ def build_and_publish(
     deps: DefinitionDeps,
     services: BuildServices,
     progress: JobProgress | None = None,
+    lost: Mapping[FileFormat, RecordedFile] | None = None,
 ) -> Publication:
     """Build the version of `job.dataset` that `stored` and its resolved `requests` define,
-    under `job`'s claimed attempt, and publish it. `stored` is the job's dataset's definition,
+    under `job`'s claimed attempt, and publish it, repairing the row whose files are `lost`
+    (`publication.publish_version`). `stored` is the job's dataset's definition,
     served at version 1 and registered at version 2, whose id the `cv_` hashes. The build core
     reads its query (`engine_query.legacy_build_definition`), and the v1 manifest facts record
     that query under `stored`'s id, the form v1 readers parse. A definition stating
@@ -394,6 +396,7 @@ def build_and_publish(
         built=built,
         serving=ServingRelease(read_at=release_read_time(served), revision=served.source_revision),
         copies=services.copies,
+        lost=lost,
     )
 
 
@@ -491,22 +494,33 @@ def under_recorded_periods(
     """`requests` as a rebuild of a recorded version reads them: a `latest` request whose
     `StatVar` the version recorded a year for (`resolved_periods`, as `build_and_publish`
     writes it) pins that year (`RequestedWindow.pinned_year`), the year its rows had, else the
-    year the index elected, in place of the year the index elects today. Every other request,
-    and every request of a version that recorded no periods, stays as it is."""
+    year the index elected, in place of the year the index elects today, and the exact period
+    its rows had in that year (`RequestedWindow.pinned_period`, from `served_period`), so a
+    newer month of the same year does not displace it. Every other request, and every request
+    of a version that recorded no periods, stays as it is."""
     recorded = resolved_periods.get("latest_years") if resolved_periods is not None else None
-    years: dict[str, int] = {}
+    pins: dict[str, tuple[int, str | None]] = {}
     for entry in recorded if isinstance(recorded, list) else ():
         if not isinstance(entry, Mapping):
             continue
         year = entry.get("served")
+        period = entry.get("served_period")
         if not isinstance(year, int):
             year = entry.get("elected")
+            period = None
         stat_var = entry.get("stat_var")
         if isinstance(stat_var, str) and isinstance(year, int):
-            years[stat_var] = year
+            pins[stat_var] = (year, period if isinstance(period, str) else None)
     return tuple(
-        replace(request, window=replace(request.window, pinned_year=years[request.stat_var]))
-        if request.window.kind == "latest" and request.stat_var in years
+        replace(
+            request,
+            window=replace(
+                request.window,
+                pinned_year=pins[request.stat_var][0],
+                pinned_period=pins[request.stat_var][1],
+            ),
+        )
+        if request.window.kind == "latest" and request.stat_var in pins
         else request
         for request in requests
     )

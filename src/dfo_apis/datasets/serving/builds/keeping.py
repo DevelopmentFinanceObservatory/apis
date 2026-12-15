@@ -28,10 +28,12 @@ A process that dies between the steps leaves a `hold` row on a version with no `
 differ from what `files` records (`CopyDiffers`, logged at ERROR), answers `VersionExpired`, and
 the `hold` rows waiting on that version end, so no keep of it is ever acknowledged. Any other copy
 failure leaves the `hold` row for the `recover` task (`KeepUnfinished`). The `recover` task leaves
-a withdrawn version alone, so it copies nothing of it. The last transaction marks the version
-kept only while its row still records the files this keep copied: a rebuild that gave the
-expired row new files during the copy answers `KeepUnfinished`, and the `recover` task copies the
-new ones. A keep whose holder released it during the copy leaves the version kept with no live
+a withdrawn version alone, so it copies nothing of it. Both outcomes of the copy take the row
+only while it records the canonical Parquet the keep read (`v2_versions.lock_built`). A
+rebuild that gave the row new files during the copy answers `KeepUnfinished` and ends no `hold`
+row, whether the copy finished or found an object gone, and the `recover` task copies the new
+ones. The last transaction also marks the version kept only while its `files` are the ones this
+keep copied, so a file recorded during the copy is copied by the next keep. A keep whose holder released it during the copy leaves the version kept with no live
 `hold` row, so the same transaction starts its expiry as `release` does.
 
 `release` ends a holder's `hold` row. When the last live `hold` row of a kept version ends, the version's
@@ -417,9 +419,10 @@ def _finish(store: DatasetStore, copies: NamedCopies, version: Version) -> int:
     """Copy the version's files to the pinned bucket and set `kept_at`. Return how many objects
     this call copied. A missing source, or an object whose bytes differ from `files`, ends the
     version's live `hold` rows and raises `VersionExpired`. A withdrawal found under the last lock
-    ends the version's unkept `hold` rows and raises `VersionWithdrawn`. A row whose `files`
-    changed during the copy, and any other failure, raise `KeepUnfinished`. With no live `hold`
-    row left, the version's expiry starts (`v2_versions.end_keep`)."""
+    ends the version's unkept `hold` rows and raises `VersionWithdrawn`. A row whose build
+    another build replaced during the copy (`v2_versions.lock_built`) ends nothing and raises
+    `KeepUnfinished`, as do a row whose `files` changed otherwise and any other failure. With
+    no live `hold` row left, the version's expiry starts (`v2_versions.end_keep`)."""
     copied = 0
     try:
         for recorded in version.files.values():
@@ -437,16 +440,25 @@ def _finish(store: DatasetStore, copies: NamedCopies, version: Version) -> int:
         else:
             detail = f"its object {exc.object_name!r} has gone"
         with store.transaction() as tx:
-            if v2_versions.lock_version(tx, version.version_id).row is not None:
+            locked = v2_versions.lock_built(tx, version.version_id, version.build_token)
+            moved = isinstance(locked, v2_versions.Moved)
+            if not moved and locked.row is not None:
                 v2_versions.release_unkept_holds(tx, version.version_id)
+        if moved:
+            raise KeepUnfinished(version.version_id) from exc
         raise VersionExpired(version.version_id, detail=detail) from exc
     except Exception as exc:
         raise KeepUnfinished(version.version_id) from exc
     with store.transaction() as tx:
-        current, withdrawal = v2_versions.lock_version(tx, version.version_id)
+        locked = v2_versions.lock_built(tx, version.version_id, version.build_token)
+        withdrawal = locked.withdrawal
         if withdrawal is not None:
             v2_versions.release_unkept_holds(tx, version.version_id)
-        elif current is not None and current.files == version.files:
+        elif (
+            not isinstance(locked, v2_versions.Moved)
+            and locked.row is not None
+            and locked.row.files == version.files
+        ):
             v2_versions.mark_kept(tx, version.version_id)
             v2_versions.end_keep(tx, version.version_id, lifetime=VERSION_LIFETIME)
             return copied
