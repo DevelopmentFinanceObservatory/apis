@@ -1,5 +1,6 @@
 """Both deploy jobs compare a rollback image with the order PostgreSQL recorded."""
 
+import sqlite3
 from datetime import UTC, datetime, timedelta
 from hashlib import sha256
 from pathlib import Path
@@ -210,6 +211,108 @@ def test_a_precondition_runs_only_for_a_missing_migration(tmp_path, monkeypatch)
     )
 
     assert (_PRECONDITION, ()) not in conn.executed
+
+
+def _rollback_across(tmp_path: Path, name: str, setup: str = ""):
+    """Run `verify_rollback` for an image missing `name`, with the migration's own precondition
+    answered by SQLite tables built from `setup`."""
+    approval = _ROLLBACK_SAFE[(_BOOKKEEPING_TABLE, name)]
+    (tmp_path / _BASE).write_text(_SQL)
+    db = sqlite3.connect(":memory:")
+    db.execute("ATTACH DATABASE ':memory:' AS datasets")
+    db.executescript(setup)
+
+    def answer(sql, _params):
+        if sql == approval.precondition:
+            conn.fetchall_result = db.execute(sql).fetchall()
+
+    conn = RecordingConnection(
+        fetchall_result=[_row(_BASE, 0), _row(name, 1, approval.digest)], on_execute=answer
+    )
+    try:
+        return verify_rollback(
+            connect=lambda: cast(DBAPIConnection, conn), migrations_dir=tmp_path, substitutions={}
+        )
+    finally:
+        db.close()
+
+
+_OPERATION = """
+CREATE TABLE datasets.operation (
+    id text PRIMARY KEY, kind text NOT NULL, state text NOT NULL, deferrals integer NOT NULL
+);
+"""
+
+
+def _operation(kind: str, state: str, deferrals: int = 0) -> str:
+    return f"INSERT INTO datasets.operation VALUES ('job', '{kind}', '{state}', {deferrals});"
+
+
+@pytest.mark.parametrize(
+    ("setup", "refused"),
+    [
+        ("", False),
+        (_operation("xlsx", "pending"), True),
+        (_operation("bundle", "running"), True),
+        (_operation("xlsx", "succeeded"), False),
+        (_operation("pass", "pending"), False),
+    ],
+    ids=["none", "pending-xlsx", "running-bundle", "finished-xlsx", "other-kind"],
+)
+def test_rollback_across_file_jobs_waits_for_live_ones(tmp_path, setup, refused):
+    name = "1005_v2_file_jobs.sql"
+    if refused:
+        with pytest.raises(RollbackPreconditionError, match=rf"{name} refused"):
+            _rollback_across(tmp_path, name, _OPERATION + setup)
+    else:
+        assert _rollback_across(tmp_path, name, _OPERATION + setup) == []
+
+
+@pytest.mark.parametrize(
+    ("setup", "refused"),
+    [
+        (_operation("pass", "pending", 0), False),
+        (_operation("pass", "pending", 2), True),
+        (_operation("build", "running", 1), True),
+        (_operation("pass", "succeeded", 3), False),
+    ],
+    ids=["undeferred", "pending-deferred", "running-deferred", "finished-deferred"],
+)
+def test_rollback_across_job_waits_refuses_a_live_deferred_job(tmp_path, setup, refused):
+    name = "1009_v2_job_waits.sql"
+    if refused:
+        with pytest.raises(RollbackPreconditionError, match=rf"{name} refused"):
+            _rollback_across(tmp_path, name, _OPERATION + setup)
+    else:
+        assert _rollback_across(tmp_path, name, _OPERATION + setup) == []
+
+
+@pytest.mark.parametrize(
+    "name", ["1011_v2_pinned_version_map.sql", "1016_v2_id_map_pinned_move.sql"]
+)
+@pytest.mark.parametrize("rows", [0, 1])
+def test_rollback_across_pinned_redirect_moves_needs_an_empty_map(tmp_path, name, rows):
+    setup = "CREATE TABLE datasets.pinned_version_map (old_dataset text, old_version text);"
+    setup += "INSERT INTO datasets.pinned_version_map VALUES ('d', 'v');" * rows
+    if rows:
+        with pytest.raises(RollbackPreconditionError, match=rf"{name} refused: 1 row"):
+            _rollback_across(tmp_path, name, setup)
+    else:
+        assert _rollback_across(tmp_path, name, setup) == []
+
+
+@pytest.mark.parametrize(
+    "name",
+    [
+        "1010_v2_dataset_backfill.sql",
+        "1012_v2_withdrawal_purge.sql",
+        "1013_v2_hold_charge.sql",
+        "1014_v2_ops_proof.sql",
+        "1015_v2_head_activation.sql",
+    ],
+)
+def test_rollback_across_additive_migrations_is_approved_at_its_digest(tmp_path, name):
+    assert _rollback_across(tmp_path, name) == []
 
 
 def test_identical_store_is_read_only(run_image):
