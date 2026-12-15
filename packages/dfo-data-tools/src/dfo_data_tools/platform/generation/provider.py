@@ -14,9 +14,10 @@ With a release (`DFO_GRAPH_GENERATION_FOLLOWS_RELEASE`), the stamp's token is th
 A new release whose revision differs from the served one clears registered caches before it
 serves, ahead of what the release's preparation seeds. A cache registered with
 `after_release_serve`, one whose clear starts a reload that binds the served release, is
-cleared once the new release serves instead, so the reload reads it. Reads still run at startup and for
-`refresh_for_swap`, and `mixer_token` reports them for the mixer check of a release swap. A read
-token change then clears nothing."""
+cleared once the new release serves instead, so the reload reads it. Reads still run at startup, for
+`refresh_for_swap`, and from `mixer_serves_release` once per poll interval. `mixer_token` reports
+them for the mixer check of a release swap, and `mixer_serves_release` compares them with the
+bound release for values a live mixer read produced. A read token change then clears nothing."""
 
 from __future__ import annotations
 
@@ -149,6 +150,20 @@ class GraphGeneration:
         if snapshot.read_at is None or (self._clock() - snapshot.read_at) >= self._stale_after:
             return None
         return snapshot.token
+
+    def mixer_serves_release(self) -> bool:
+        """Whether the live mixer serves the bound release's revision alone, for a value a live
+        mixer read produced under a stamp that follows the release. With a release, the last
+        read, at most `stale_after` old, must equal the bound release's `dc_serving_revision`,
+        so an unknown, split (`rev-a+rev-b`) or different read answers False. Starts a read once
+        the poll interval has passed, without waiting for it. Without a release, the stamp's
+        token is the read itself, and this answers True."""
+        if self._release is None:
+            return True
+        # Judge the read this call found, so a poll it starts decides only later calls.
+        token = self.mixer_token()
+        self._maybe_start_refresh(now=self._clock(), force=False)
+        return token is not None and "+" not in token and token == self._release.request_revision()
 
     async def refresh_if_stale(self, *, timeout_s: float = 1.0) -> None:
         if self._release is not None:
