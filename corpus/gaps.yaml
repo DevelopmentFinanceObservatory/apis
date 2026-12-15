@@ -6,6 +6,9 @@
 - id: gap-dpf-tax-expert
   query: tax-to-GDP ratio in Ghana
   why: WDI and the SDG database both publish Ghana's tax revenue as a percent of GDP, so either answers.
+  tier: core
+  # Known failure: search answers central government total revenue as a share of GDP, not tax revenue.
+  known_failure: {issue: 867, checks: [measure]}
   intent: dpf-tax
   tags: {theme: macro, entity: country, direction: subject, unit: default, time: none, operation: none, breakdown: none, door: raw_text, phrasing: technical, profile: expert, overlap: [wb_datasets, sdg_un]}
   expect:
@@ -122,8 +125,8 @@
   intent: debt-china-africa
   intent_delta: Lending may mean the flow as well as the stock, so IDS disbursements answer too.
   tags: {theme: debt, entity: [region_group, two_roles], direction: both, unit: default, time: none, operation: none, breakdown: none, door: raw_text, phrasing: casual, profile: novice}
-  # Known failure: search reads CRS gross ODA from China for debt action and refuses no_observations.
-  known_failure: {issue: 782, checks: [disposition]}
+  # Known failure: search answers the lending interest rate for African places, not lending from China.
+  known_failure: {issue: 782, checks: [measure, entities, provenance]}
   expect:
     definite:
       measure: {family: [ids.debt_stock, ids.disbursement]}
@@ -333,8 +336,8 @@
   intent: u5mr-trend
   intent_delta: The novice asks for a judgement and leaves the window open, so a requires_analysis decline also answers.
   tags: {theme: health, entity: country, direction: subject, unit: default, time: none, operation: growth, breakdown: age, door: raw_text, phrasing: casual, profile: novice, overlap: [wdi, sdg_un]}
-  # Known failure: search offers candidates (a Nigeria Statistics mortality ratio and WDI under-five mortality) instead of one answer.
-  known_failure: {issue: 784, checks: [disposition]}
+  # Known failure: search serves UNICEF child mortality split into age subgroups with no under-five total.
+  known_failure: {issue: 762, checks: [measure]}
   expect:
     kind: [declined, resolution]
     definite:
@@ -468,8 +471,8 @@
   why: DFO holds WDI's total debt service as a percent of exports (DT.TDS.DECT.EX.ZS), which answers.
   intent: debt-exports-ratio
   tags: {theme: debt, entity: country, direction: subject, unit: default, time: none, operation: none, breakdown: none, door: raw_text, phrasing: casual, profile: informed, overlap: wb_datasets}
-  # Known failure: search builds the ratio from IDS, finds no exports denominator and refuses denominator_not_available, missing WDI's ready-made ratio.
-  known_failure: {issue: 781, checks: [disposition]}
+  # Known failure: search answers IDS debt service as a share of GNI, missing WDI's ratio to exports.
+  known_failure: {issue: 781, checks: [measure, entities, provenance]}
   expect:
     definite:
       measure: {family: base.wb_debt_service_exports}
@@ -480,8 +483,8 @@
   why: DFO holds WDI's total debt service as a percent of exports (DT.TDS.DECT.EX.ZS), which answers.
   intent: debt-exports-ratio
   tags: {theme: debt, entity: country, direction: subject, unit: default, time: none, operation: none, breakdown: none, door: raw_text, phrasing: casual, profile: novice, overlap: wb_datasets}
-  # Known failure: search builds the ratio from IDS, finds no exports denominator and refuses denominator_not_available, missing WDI's ready-made ratio.
-  known_failure: {issue: 781, checks: [disposition]}
+  # Known failure: search answers IDS debt service as a share of GNI, missing WDI's ratio to exports.
+  known_failure: {issue: 781, checks: [measure, entities, provenance]}
   expect:
     definite:
       measure: {family: base.wb_debt_service_exports}
