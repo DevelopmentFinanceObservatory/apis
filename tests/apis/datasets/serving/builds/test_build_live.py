@@ -697,6 +697,7 @@ def test_checked_at_is_the_head_observations_read_time(store, jobs):
         job=_claimed(jobs, dataset),
         built=_built(dataset, read_at=first_read),
         release_revision=None,
+        serving_release_read_at=None,
     )
     after_first = _dataset(store, dataset)
     # The same cv_, built later under a new release.
@@ -705,6 +706,7 @@ def test_checked_at_is_the_head_observations_read_time(store, jobs):
         job=_claimed(jobs, dataset),
         built=_built(dataset, read_at=later_read, release_read_at=later_read, release="e" * 64),
         release_revision=None,
+        serving_release_read_at=None,
     )
     after_second = _dataset(store, dataset)
 
