@@ -8,36 +8,53 @@ row by its primary key, with its withdrawal, in one transaction, and take it whe
 `dataset_id` is one of the ids the reader asked under. Nothing is cached, so a version another
 process publishes is found by the next read.
 
-The keyed read can fail after the v1 read has settled that v1 has no such version. With
-`DFO_V2_KEEPING` or `DFO_V2_MOUNT_DATASETS` on (`v2_serving_enabled`), either of which lets a
-reader be handed a v2 version, the failure raises `V2RecordUnreadable`, which each reader
-answers as its retryable store failure, since the version may exist. With both off, the v1
-miss stands, as it did before any reader looked in `datasets.v2_version`.
+The keyed read can fail in its store (`STORE_FAILURES`) after the v1 read has settled that v1
+has no such version. With `DFO_V2_KEEPING` or `DFO_V2_MOUNT_DATASETS` on
+(`v2_serving_enabled`), either of which lets a reader be handed a v2 version, the failure
+raises `V2RecordUnreadable`, which each reader answers as its retryable store failure, since
+the version may exist. With both off, the v1 miss stands, as it did before any reader looked
+in `datasets.v2_version`, and the failure is logged as a warning naming the version. Any other
+exception from the keyed read propagates.
 """
 
 from __future__ import annotations
 
+import logging
 from collections.abc import Callable, Collection
 from dataclasses import dataclass
 
+import pg8000.exceptions
 from pydantic import field_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 from dfo_apis.datasets.serving.builds.keeping import keeping_enabled
 from dfo_apis.stores.database import v2_versions
-from dfo_apis.stores.database.errors import PoolTimeoutError
+from dfo_apis.stores.database.errors import DatasetStoreError, PoolTimeoutError
 from dfo_apis.stores.database.store import DatasetStore
 from dfo_apis.stores.dataset_records.snapshot import SnapshotNotFound
 from dfo_data_tools.platform.runtime.flags import lenient_bool
 from dfo_data_tools.platform.wire.store_errors import safe_diagnostics
 
 __all__ = [
+    "STORE_FAILURES",
     "V2Frame",
     "V2RecordUnreadable",
     "read_v2_frame",
     "resolve_frame",
     "v2_serving_enabled",
 ]
+
+
+logger = logging.getLogger(__name__)
+
+STORE_FAILURES: tuple[type[Exception], ...] = (
+    DatasetStoreError,
+    pg8000.exceptions.Error,
+    OSError,
+)
+"""What a keyed read raises when its store cannot answer: a connection the pool cannot give
+(`DatasetStoreError`), a query the database refuses (`pg8000.exceptions.Error`), or a socket
+that fails (`OSError`)."""
 
 
 @dataclass(frozen=True)
@@ -102,9 +119,10 @@ def resolve_frame[T](
     `store`, or no such row, the v1 miss propagates.
 
     Raises:
-        Whatever `read_v1` raises other than `misses`.
-        V2RecordUnreadable: The keyed read failed while `v2_serving_enabled`. With both
-            settings off the v1 miss propagates instead.
+        Whatever `read_v1` raises other than `misses`, and whatever the keyed read raises
+            other than `STORE_FAILURES`.
+        V2RecordUnreadable: The keyed read failed in its store while `v2_serving_enabled`.
+            With both settings off the v1 miss propagates instead, and the failure is logged.
     """
     try:
         return read_v1()
@@ -114,8 +132,13 @@ def resolve_frame[T](
         raise missing
     try:
         found = read_v2_frame(store, version_id=version_id, dataset_ids=dataset_ids)
-    except Exception as exc:
+    except STORE_FAILURES as exc:
         if not v2_serving_enabled():
+            logger.warning(
+                "keyed v2 read of %s failed after a v1 miss: %s",
+                version_id,
+                safe_diagnostics(exc),
+            )
             raise missing from None
         raise V2RecordUnreadable(
             version_id=version_id,

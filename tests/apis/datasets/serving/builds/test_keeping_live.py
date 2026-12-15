@@ -51,7 +51,7 @@ from dfo_apis.presentation.frames.frame_store import LiveFrameStore
 from dfo_apis.presentation.store.card_pins import pin_card_frames
 from dfo_apis.stores.artifacts.store import Tier
 from dfo_apis.stores.database import v2_versions as v2
-from dfo_apis.stores.database.errors import PoolTimeoutError
+from dfo_apis.stores.database.errors import DatasetStoreConnectionError, PoolTimeoutError
 from dfo_apis.stores.database.pool import ConnectionPool
 from dfo_apis.stores.database.store import LiveDatasetStore, Transaction
 from dfo_apis.stores.dataset_records.snapshot import (
@@ -1606,7 +1606,7 @@ def test_a_v1_miss_stays_404_with_the_v2_store_down_and_a_stored_v2_version_stil
         monkeypatch.delenv(setting, raising=False)
     version = _built(store, working)
     # With every v2 setting off, the keyed read after the v1 miss fails.
-    down = _FailingStore(RuntimeError("connection lost"))
+    down = _FailingStore(DatasetStoreConnectionError("connection lost"))
     before = _door_clients(
         {
             "spec_reader": LiveSpecReader(store=store),
@@ -1700,7 +1700,7 @@ class _FailingStore:
 @pytest.mark.parametrize(
     ("error", "raised"),
     [
-        (RuntimeError("connection lost"), SpecRegistryStoreError),
+        (DatasetStoreConnectionError("connection lost"), SpecRegistryStoreError),
         (PoolTimeoutError("no connection free"), SpecRegistryUnavailable),
     ],
 )
