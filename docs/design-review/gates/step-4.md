@@ -1,6 +1,6 @@
 # Step 4 · The data path, with retention as one rule
 
-Jorge Rivera claimed implementation with Claude Code on 14 December 2026 and the step 4 review with Codex on 15 December 2026. **Review in progress.** The review covers the 20 open pull requests below and the journey across the five repositories. The journey pull requests wait for the step 3 gate. The takedown, file, and id-map pull requests wait for the step 4 journey gate.
+Jorge Rivera claimed implementation with Claude Code on 14 December 2026 and the step 4 review with Codex on 15 December 2026. **Changes required before the journey gate.** The [implementation review](../reviews/step-4.md) covers each of the 20 open pull requests below. The local migration and rollback checks failed. Neither gate has run. The journey pull requests wait for the step 3 gate. The takedown, file, and id-map pull requests wait for the step 4 journey gate.
 
 ## Brief
 
@@ -10,7 +10,9 @@ The journey gate, the check that can fail and the back-out are in `07-migration.
 
 ## Implementation results, 15 December 2026
 
-Step 4 is built in `apis`, the SDK, `ai`, the website and `infra`. The `apis` pull requests form one stack: each is based on the branch above it, and the first on `v2`. Each `feat/step-4-*` branch carries `origin/v2` at 4c5f5f9ab, which holds steps 1 and 3. The mounting settings are off in production, and every production-changing setting defaults to today's behaviour.
+The implementation spans five repositories. In `apis`, #830 carries the brief and starts a stack on `v2` at `4c5f5f9ab`. The journey ends at #841. #829 targets `v2` separately. The mount settings default off. Review found that the v1 fallback in #839 runs even with keeping off.
+
+The journey tree passed 467 focused tests on a fresh database. Applying it after #831 and #832 failed because migration 1002 had changed. The previous verifier also rejected 1002 on the full schema. The [ten additional probes](../experiments/step-4-review.md) reproduced failures in publication, expiry, keeping, withdrawal, reads, and redirects. Keep the stack on its branches while the team corrects these issues. No settings changed.
 
 ### Pull requests
 
@@ -25,7 +27,7 @@ Step 4 is built in `apis`, the SDK, `ai`, the website and `infra`. The `apis` pu
 | [apis#836](https://github.com/DevelopmentFinanceObservatory/apis/pull/836) | `feat/step-4-keeping` | The keeping function, the `recover` task, Presentation's v1 doors loading and keeping a v2 version, and the reference gate reading v2 pairs | Production-changing; `DFO_V2_KEEPING` |
 | [apis#837](https://github.com/DevelopmentFinanceObservatory/apis/pull/837) | `feat/step-4-pin-door` | The v1 pin route keeping a v2 version | Production-changing; `DFO_V2_KEEPING` |
 | [apis#838](https://github.com/DevelopmentFinanceObservatory/apis/pull/838) | `feat/step-4-fix-jobs` | A v1 operation row keeps its kind, and the v2 job reader ignores v1 rows | Dark-additive |
-| [apis#839](https://github.com/DevelopmentFinanceObservatory/apis/pull/839) | `feat/step-4-v1-doors` | Released versions kept while a v1 door serves them, and v2 lookup failures mapped to the v1 problems | Production-changing; `DFO_V2_KEEPING` |
+| [apis#839](https://github.com/DevelopmentFinanceObservatory/apis/pull/839) | `feat/step-4-v1-doors` | v1 version, observations, and file reads fall back to a stored v2 version | Production-changing, fallback currently ungated |
 | [apis#840](https://github.com/DevelopmentFinanceObservatory/apis/pull/840) | `feat/step-4-review-fixes` | Security and correctness fixes from review across routes 8 to 12 and keeping | Dark-additive and `DFO_V2_KEEPING` |
 | [apis#841](https://github.com/DevelopmentFinanceObservatory/apis/pull/841) | `feat/step-4-definitions` | Definition rows written by v1 search, promoted by route 8, and the v2 data path translating at the build boundary | Production-changing; `DFO_V2_DEFINITION_ROWS`, `DFO_V2_IDENTITY` |
 | [apis#842](https://github.com/DevelopmentFinanceObservatory/apis/pull/842) | `feat/step-4-takedown` | `datasets-maintenance admin takedown`: withdrawal over derived versions, deletion from both buckets, and the refusal before upload | Dark-additive (operator command) |
@@ -40,28 +42,29 @@ Step 4 is built in `apis`, the SDK, `ai`, the website and `infra`. The `apis` pu
 ### Decisions
 
 - A release on the wire is today's 64-hex graph release digest.
-- A failed definition-row write answers `503 upstream_unavailable` with action `retry` when its setting is on.
+- With the setting on, a failed definition write raises a retryable `503 service_unavailable` on v1. The v2 adapter can map that failure to `upstream_unavailable`.
 - The v2 data path builds from today's engine: the build translates a v2 definition to a v1 member document (`legacy_member_document`), and the v1 manifest of a v2 build records that member query under the v2 id.
 - `ai` accepts both identity versions. Its planner window pin, full-history read, conversation digest and source discovery refuse a version 2 base until route 5 takes edits.
 - The SDK's v2 `fetch` returns today's `Dataset`. A ref names a v2 version as `{dataset, version}` in format 3.
 - A v1 card loads a v2 version from v1 manifest facts stored on the version row. The column goes when step 6 retires the v1 doors.
-- A bundle's links point at `{site}/v2/...`, the website's gateway.
-- `admin takedown` deletes a withdrawn version's files from the working and pinned buckets, and a build refuses to upload a withdrawn version.
-- The id-map loader imports each mapped v1 definition, checks it hashes to the mapping's new id, and stores it with its dataset row in the mapping's transaction, so a 308 always leads to a stored dataset. Route 6 answers `409 identity_quarantined` for a quarantined id.
+- The owner chose the website gateway on 15 December. Bundle links use `{site}/v2/...` and #843 names `https://developmentfinance.org` in OpenAPI.
+- Until step 7, an operator with delete rights runs `admin takedown`. The ordinary maintenance identity keeps its current permissions. A late worker can still restore withdrawn bytes after deletion.
+- The id-map loader imports each mapped v1 definition, checks it hashes to the mapping's new id, and stores it with its dataset row in the mapping's transaction, so a dataset redirect has a stored target. An old version URL can still redirect to a 404. Route 6 answers `409 identity_quarantined` for a quarantined id.
+- For new definitions with an open party role, route 5 defaults to `party_totals: left_out` under the [13 December decision](../07-migration.md#14-decisions-for-the-owner). Preserve each existing reference's choice on import. On 15 December the owner accepted `422 requested_option_unavailable` for unsupported definitions, including public-form and `left_out` definitions, for the opening journey until derivation lands.
 
-### Not built
+### Remaining route work
 
 Route 5 (definition, restore and edit) and derivation. Route 6 serves the contract's required members and leaves out `sentence`, `members`, `based_on` and `links.options`.
 
+The [review](../reviews/step-4.md#design-and-sequencing) also lists outstanding freshness, retention, component, and consumer work for the full gate.
+
 ### Verification
 
-CI ran the whole suite on every `apis` pull request, #829 to #844, and all pass. On the stack tip, ruff, `ty check`, 72 import contracts, migration numbering, the v2 OpenAPI sync and the contract preview check (16 tasks, 0 failed) passed. `ai`, the website and `infra` pass CI. The SDK passes CI except its contract pin, which names the client-refs commit and turns green once apis#829 reaches `v2` and the pin moves to its merge commit.
+The implementation team reported passing API checks on the original heads, 2,434 local tests across 64 files, Ruff, `ty check`, 72 import contracts, migration numbering, OpenAPI sync, and 16 contract preview tasks. The [independent checks](../reviews/step-4.md#evidence-and-limits) identify the revisions, later server change, and remaining CI dependencies. SDK #92 needs a new contract pin after #829 lands.
 
-### Open for the owner
+### Remaining checks
 
-- `ai`'s public server sets `place_types` on every `get_data`, and no v2 file carries a place type, so agents read v1 until the contract adds one or `ai` reads types elsewhere.
-- The per-instance cap on open waits is 50 until the concurrency sweep sets it.
-- `DFO_V2_DEFINITION_ROWS` on the API must be on before `V2_VERSIONS_ENABLED` on the website, or route 8 answers `404 dataset_unknown` and a share fails with 502.
-- Whether `https://api.developmentfinance.org`, the contract's server, becomes the public `/v2` host.
-- An xlsx cell with a character Excel refuses answers `400`; the problem code for it is open.
-- Pricing per row for file jobs, and a test for the derived part row.
+- The public agent still uses v1 because it requests place types. The owner put a place type column on the [later list](../07-migration.md#9-later-on-a-trigger). The registered tool still needs the two-call check.
+- Confirm the provisional cap of 50 open waits per instance at the concurrency sweep.
+- Verify definition writes, dual readers, identity, and keeping before enabling website snapshots. With definition rows missing, route 8 can return `404 dataset_unknown` and the share fails with 502. Without keeping, the pin falls back to the legacy store.
+- Reconcile the XLSX writer's rejection of illegal characters with the contract's removal rule. Check file job pricing per row and coverage of the derived part's definition.
