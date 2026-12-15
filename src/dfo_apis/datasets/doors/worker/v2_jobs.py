@@ -354,7 +354,7 @@ def _derived_outcome(
         deferred = job_store.defer(job.id, attempt=job.attempt_count, waiting_on=building.input_job)
         waited = job_store.get(building.input_job)
         if deferred is not None and (waited is None or waited.status in ("succeeded", "failed")):
-            # The input's job finished before the deferral committed, so its finish found no
+            # The input's job finished before the deferral committed, so its finish did not find a
             # waiter: the deferred job dispatches itself.
             _dispatch(deferred, services=services)
         return None
