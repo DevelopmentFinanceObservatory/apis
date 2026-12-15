@@ -1,5 +1,5 @@
 {
- "approved_list_sha256": "bbba9549a73f49f0e4372f0abe8d5b7a164e85aca8513ea0409964225dffa0a3",
+ "approved_list_sha256": "d4cef3916073c745a514b63bdf7064c882a6642b781b7db153e75b33b372e5ed",
  "consumer": "contract",
  "contract_sha256": "664a8339f1073a33a4edae80dd0151bb81a1d0a44ded4920b8b07b70a388e2ef",
  "differences": {
@@ -1581,7 +1581,7 @@
   "declined_place_dropped": "A declined answer drops scope.place: the question names no data to show.",
   "elected_count_in_detail": "The refusal detail holds the v1 message, after the count of readings DFO elected and before the closing sentence when no dataset serves.",
   "flags_only_v2_states": "loose_match and expanded_to_children appear only in v2; v1 held the first in spec confidence and dropped the second from its part.",
-  "gap_departures": "An unbound qualifier, an unrecognised measure term and a dropped stated choice are departures in v2.",
+  "gap_departures": "An unbound qualifier, an unrecognised measure term and a dropped stated or carried choice are departures in v2.",
   "open_axis_values_at_the_cap": "An open axis lists its first values up to the contract's cap and states the distinct count.",
   "ordering_is_rank_order": "Candidates come in rank order with no ordering member.",
   "parse_entity_group_has_no_home": "The parse-side entity group has no v2 home.",

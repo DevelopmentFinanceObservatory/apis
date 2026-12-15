@@ -34,7 +34,8 @@ Input manifest
           "out": "<dir>",           under --out; the consumer's own path for its v2 copies
           "readers": ["<name>", ...], the register's `read_by` names whose rows it reads
           "indent": 1 | 2 | null,   JSON indent of the outputs (null: compact)
-          "unrecorded": ["<path glob>", ...],  hand-written sources, not recorded answers
+          "unrecorded": ["<path glob>[#<pointer pattern>]", ...],  hand-written envelopes:
+                                    every one in a matching file, or those the pattern reaches
           "sources": [{
             "glob": "<path glob>",  from the repo root; `*` within a segment, `**` any depth
             "reader": "json" | "ts",
@@ -139,10 +140,11 @@ and the entry that approves it:
 A pair with no difference has no key; `part` is null for an answer-level row. A consumer
 asserts that its own comparison differs exactly where `differences` says. A difference no entry
 approves is never written: the run exits 1 first and names it. Pairs from a path the input
-manifest lists under `unrecorded`, or from a document whose value at its source's `recorded`
-pointer differs from `equals`, are hand-written, not recorded answers; their rows say
-`recorded: false`, they are left out of the counts and of `differences`, and the manifest
-counts them under `unrecorded`.
+manifest lists under `unrecorded` (or from the envelopes its `#` pointer pattern reaches there,
+as in a registry module that re-exports a hand-written fixture beside recorded ones), or from a
+document whose value at its source's `recorded` pointer differs from `equals`, are
+hand-written, not recorded answers; their rows say `recorded: false`, they are left out of the
+counts and of `differences`, and the manifest counts them under `unrecorded`.
 
 `contract_sha256` is the sha256 of the packaged contract, `src/dfo_apis/v2/openapi.json`, every
 answer was validated against, so a consumer can check that its copy of the contract is the same.
@@ -190,7 +192,11 @@ DEFAULT_MANIFEST: Mapping[str, Any] = {
             "out": "src/lib/search/v2/test/fixtures/generated",
             "readers": ["website"],
             "indent": 2,
-            "unrecorded": ["src/lib/search/test/fixtures/definite-explain-operation.ts"],
+            "unrecorded": [
+                "src/lib/search/test/fixtures/definite-explain-operation.ts",
+                "src/lib/search/test/fixtures/index.ts#/definiteExplainOperation",
+                "src/lib/search/test/fixtures/index.ts#/definiteExplainEdited",
+            ],
             "sources": [
                 {
                     "glob": "src/lib/search/test/fixtures/*.ts",
@@ -410,6 +416,13 @@ def _recorded(document: Any, rule: Mapping[str, Any] | None) -> bool:
     return found == [rule["equals"]]
 
 
+def _unrecorded_rule(entry: str) -> tuple[re.Pattern[str], list[str]]:
+    """An `unrecorded` entry, `<path glob>` or `<path glob>#<pointer pattern>`, as the path
+    regex and the pointer patterns of the hand-written envelopes in a matching document."""
+    glob, _, pattern = entry.partition("#")
+    return _glob_regex(glob), [pattern if pattern else "**"]
+
+
 def is_envelope(value: Any) -> bool:
     """Whether `value` is a v1 `/api/search/resolve` response body."""
     return isinstance(value, dict) and value.get("kind") in ENVELOPE_KINDS and "query_echo" in value
@@ -615,7 +628,7 @@ def consumer_outputs(
     files: dict[str, bytes] = {}
     rows: list[dict[str, Any]] = []
     pairs: list[Pair] = []
-    unrecorded = [_glob_regex(g) for g in consumer.get("unrecorded") or ()]
+    unrecorded = [_unrecorded_rule(entry) for entry in consumer.get("unrecorded") or ()]
     hand_written = 0
     for source in consumer["sources"]:
         paths = reader.paths(source["glob"])
@@ -636,10 +649,15 @@ def consumer_outputs(
                     }
                 )
                 continue
-            recorded = not any(r.fullmatch(path) for r in unrecorded) and _recorded(
-                document, source.get("recorded")
-            )
+            from_recording = _recorded(document, source.get("recorded"))
+            written = {
+                pointer
+                for glob, patterns in unrecorded
+                if glob.fullmatch(path)
+                for pointer, _ in envelopes(document, patterns)
+            }
             for pointer, envelope in envelopes(document, source["envelopes"]):
+                recorded = from_recording and pointer not in written
                 projected = project_envelope(envelope, release=release, as_of=as_of)
                 row = {
                     "source": path,

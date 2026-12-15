@@ -54,9 +54,9 @@ def repo(tmp_path: Path) -> Path:
     return root
 
 
-def _run(repo: Path, out: Path, *extra: str) -> int:
+def _run(repo: Path, out: Path, *extra: str, spec: dict | None = None) -> int:
     manifest = repo.parent / "manifest.json"
-    manifest.write_text(json.dumps(MANIFEST), encoding="utf-8")
+    manifest.write_text(json.dumps(spec or MANIFEST), encoding="utf-8")
     argv = ["--manifest", str(manifest), "--out", str(out), "--repo", f"contract={repo}"]
     return main([*argv, *extra], echo=lambda _: None)
 
@@ -212,3 +212,27 @@ def test_a_difference_no_entry_approves_fails_the_run_and_writes_nothing(
     assert main(argv, echo=lines.append) == 1
     assert not out.exists()
     assert any("answer-definite-fetch" in line for line in lines)
+
+
+def test_an_unrecorded_pointer_marks_only_the_envelopes_it_reaches(
+    repo: Path, tmp_path: Path
+) -> None:
+    """A registry that re-exports a hand-written fixture beside recorded ones: an `unrecorded`
+    entry with a pointer marks that copy hand-written, and the registry's other envelopes stay
+    recorded."""
+    declined = json.loads((repo / "answer-declined.json").read_text(encoding="utf-8"))
+    registry = json.loads((repo / "answer-definite-fetch.json").read_text(encoding="utf-8"))
+    copy = f"/exchanges/{len(registry['exchanges'])}/response/json"
+    registry["exchanges"].append(declined["exchanges"][0])
+    (repo / "registry.json").write_text(json.dumps(registry), encoding="utf-8")
+    spec = json.loads(json.dumps(MANIFEST))
+    spec["consumers"]["contract"]["unrecorded"] = ["answer-declined.json", f"registry.json#{copy}"]
+    out = tmp_path / "out"
+    assert _run(repo, out, spec=spec) == 0
+
+    manifest = json.loads((out / OUT / MANIFEST_NAME).read_text(encoding="utf-8"))
+    rows = {(row["source"], row["pointer"]): row for row in manifest["rows"]}
+    assert rows[("registry.json", copy)]["recorded"] is False
+    assert "recorded" not in rows[("registry.json", "/exchanges/0/response/json")]
+    assert rows[("answer-declined.json", "/exchanges/0/response/json")]["recorded"] is False
+    assert manifest["unrecorded"] == 2

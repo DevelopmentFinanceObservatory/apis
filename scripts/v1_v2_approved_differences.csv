@@ -62,13 +62,13 @@ source_token_is_served_provenance_panel,P13,surface,why_panel,part,definite,defi
 concept_label_has_no_member,P15,row,ResolvedSpec.concept_label,part,definite,definite,,,,The concept label has no member beyond the question and the tokens.
 scope_active_on_digest,P17,row,ScopeChoice.active,part,definite,definite,,,,The active scope choice is compared on the ai_digest surface by axis and label.
 source_alternative_without_edit,P12,row,PartSource.request,part,definite,definite,,,,A shape-changing source alternative carries no edit.
-parse_entity_group_has_no_home,P6,row,EntityGroup.label EntityGroup.group_id,part,definite,definite,,,,The parse-side entity group has no v2 home.
+parse_entity_group_has_no_home,P6 89,row,EntityGroup.label EntityGroup.group_id EntityGroup.ref,part,definite,definite,,,,The parse-side entity group has no v2 home.
 code_token_without_exact,50,row,SourceCode.exact,part,definite,definite,,,,A v2 code token carries no exact flag.
 time_text_not_echoed,P11,row,ParsedPart.time_text,part,*,*,,,,The parsed time text is not echoed.
 sources_at_the_cap,P10,row,Part.sources PartSource.label,part,definite,definite,,,capped,"Source options stop at the contract's six per axis: v1's first six, in v1's order."
 sources_at_the_cap_panel,P10,surface,why_panel,part,definite,definite,source:,,over_cap,The Why panel's source options stop at six where v1 lists more than six.
 flags_only_v2_states,56 63,surface,ai_digest why_panel,part,*,*,,warning:loose_match assumption:expanded_to_children,,loose_match and expanded_to_children appear only in v2; v1 held the first in spec confidence and dropped the second from its part.
-gap_departures,47 54,surface,ai_digest why_panel,part,*,*,,departure:measure_not_applied departure:measure_not_recognised departure:stated_choice_not_applied,,"An unbound qualifier, an unrecognised measure term and a dropped stated choice are departures in v2."
+gap_departures,47 54 88,surface,ai_digest why_panel,part,*,*,,departure:carried_choice_not_applied departure:measure_not_applied departure:measure_not_recognised departure:stated_choice_not_applied,,"An unbound qualifier, an unrecognised measure term and a dropped stated or carried choice are departures in v2."
 group_total_warning,4 26,surface,ai_digest,part,*,*,,warning:group_total_differs,,A group whose total differs from its members' sum states group_total_differs with its members.
 open_axis_values_at_the_cap,P10,row,OpenAxisValueCount.value,part,definite,definite,,,axis_capped,An open axis lists its first values up to the contract's cap and states the distinct count.
 rows_are_download_rows,67,row,Coverage.observation_count,part,definite,definite,,,download_rows,"coverage.rows is the download's row count where the read states one, which can differ from the observation count."

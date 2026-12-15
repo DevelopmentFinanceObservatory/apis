@@ -268,7 +268,8 @@ def _tokens(row: Mapping[str, str], v1: Mapping[str, Any], v2: Mapping[str, Any]
     text), any other token's text is a v1 plan token's text. A no_data part that names its
     elected reading (`dataset`), which v1 never names, is exempt. Each v1 heading slot's
     text is a token text of the v2 part it belongs to; a part with no dataset may state it
-    inside a text token. A part's leading token compares its first character
+    inside a text token, and a no_data part with a dataset may state it in its refusal
+    detail. A part's leading token compares its first character
     case-insensitively, since v2 starts each part's sentence with a capital that v1 lowers
     mid-sentence."""
     plans = _plans(v1)
@@ -309,14 +310,17 @@ def _initial_cases(text: str) -> set[str]:
 
 def _states(part: Mapping[str, Any], slot: str) -> bool:
     """Whether a v2 part states a v1 heading slot: as a token's text, the part's leading
-    token's text with its first character in either case, or inside a text token when the
-    part names no dataset."""
+    token's text with its first character in either case, inside a text token when the
+    part names no dataset, or inside the refusal detail of a no_data part that names one."""
     tokens = part.get("tokens") or []
     leading = next(
         (text for t in tokens if t.get("segment") and (text := _squeezed(t.get("text") or ""))),
         "",
     )
     if leading and slot in _initial_cases(leading):
+        return True
+    detail = _unquoted((part.get("refusal") or {}).get("detail") or "")
+    if part.get("status") == "no_data" and part.get("dataset") and slot in detail:
         return True
     for token in tokens:
         text = _squeezed(token.get("text") or "")

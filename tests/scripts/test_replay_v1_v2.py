@@ -17,6 +17,7 @@ from scripts.replay_v1_v2 import (
     CHECKS,
     CaseBank,
     Entry,
+    differences,
     failures,
     judge,
     load_approved,
@@ -247,9 +248,35 @@ _REFUSED_WITH_A_CUT_PERIOD = [
 ]
 
 
+def _heading_slot(*, dataset: str | None, detail: str) -> tuple[dict, dict]:
+    """A one-part no_data answer: v1 heads it with the slot "aid per person", v2 states the
+    slot in the refusal detail and the elected reading in its tokens."""
+    slot = {"kind": "slot", "segment": "heading", "text": "aid per person", "part_index": 0}
+    v1 = {"sentence_plan": [], "parts": [{"status": "no_data", "sentence_plan": [slot]}]}
+    part = {
+        "index": 0,
+        "status": "no_data",
+        "refusal": {"detail": detail},
+        "tokens": [{"kind": "measure", "segment": "heading", "text": "Aid to France"}],
+    }
+    return v1, {"parts": [part | ({"dataset": dataset} if dataset else {})]}
+
+
 @pytest.mark.parametrize(
     ("check", "member", "pair", "passes"),
     [
+        (
+            "tokens",
+            "SentenceToken.text",
+            _heading_slot(dataset="DAC1", detail="No series for aid per person is in that form."),
+            True,
+        ),
+        (
+            "tokens",
+            "SentenceToken.text",
+            _heading_slot(dataset=None, detail="No series for aid per person is in that form."),
+            False,
+        ),
         ("capped", "Part.sources", _sources(8, CAPS["scope"]), True),
         ("capped", "Part.sources", _sources(8, CAPS["scope"] - 1), False),
         ("over_cap", "Part.sources", _sources(CAPS["scope"] + 1, 0), True),
@@ -306,6 +333,8 @@ _REFUSED_WITH_A_CUT_PERIOD = [
         ("declined_place", "GraphRef.ref", _declined("out_of_scope", "requires_analysis"), False),
     ],
     ids=[
+        "slot-in-detail-of-elected-reading",
+        "slot-in-detail-without-dataset",
         "capped-first-six",
         "capped-short",
         "over-cap",
@@ -462,6 +491,28 @@ def test_an_ambiguous_name_offered_as_candidates_is_approved_by_the_first_entry(
         assert judged.entries == ["name_readings_as_candidates"]
 
 
+def _departure_pair(code: str) -> tuple[dict, dict]:
+    v1 = {"kind": "resolution", "parts": [{"status": "definite"}]}
+    part = {"index": 0, "status": "definite", "departures": [{"code": code, "about": "unit:"}]}
+    return v1, {"status": "answered", "parts": [part]}
+
+
+@pytest.mark.parametrize(
+    ("code", "approved"),
+    [
+        ("stated_choice_not_applied", True),
+        ("carried_choice_not_applied", True),
+        ("year_unavailable", False),
+    ],
+    ids=["stated-choice", "carried-choice", "other-departure"],
+)
+def test_only_the_gap_departures_are_v2_only_on_the_why_panel_and_digest(code, approved):
+    judged = judge(*_departure_pair(code), load_approved())
+    surfaces = {d["name"] for d in judged.unapproved if d["kind"] == "surface"}
+    assert surfaces == (set() if approved else {"why_panel", "ai_digest"})
+    assert ("gap_departures" in judged.entries) is approved
+
+
 def _result(**verdicts: str) -> dict:
     counts: dict[str, int] = {}
     for verdict in verdicts.values():
@@ -560,3 +611,21 @@ def test_a_slice_replays_through_both_routes_and_a_missed_read_fails_only_its_ca
     assert pairs["std-03"]["status"] == "unreplayable"
     assert pairs["std-03"]["misses"]
     bank.check()
+
+
+def test_a_parse_side_group_ref_the_resolved_spec_dropped_is_approved_by_its_entry():
+    v1 = {
+        "kind": "resolution",
+        "parts": [
+            {"status": "definite", "entry": {"entity_groups": {"destination": {"ref": "africa"}}}}
+        ],
+    }
+    v2 = {
+        "status": "answered",
+        "parts": [{"index": 0, "status": "definite", "tokens": [{"node": "DACAfrica"}]}],
+    }
+    names = {d.name for d in differences(v1, v2)}
+    assert "EntityGroup.ref" in names
+    judged = judge(v1, v2, load_approved())
+    assert "EntityGroup.ref" not in {d["name"] for d in judged.unapproved}
+    assert "parse_entity_group_has_no_home" in judged.entries
