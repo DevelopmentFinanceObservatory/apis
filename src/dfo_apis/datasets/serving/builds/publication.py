@@ -24,7 +24,7 @@
 5. `version_source`: when the row was inserted or rewritten, the source revisions this build
    read, in place of any recorded before.
 6. The head (`v2_versions.observe_head`): the dataset's `latest_version` moves to the `cv_`
-   when the build's observation, its release's graph read then its own read, is later than
+   when the build's observation, its release's graph read then the build's read, is later than
    the one that established the head, or equal to it with the same `cv_`, and `checked_at`
    becomes the observation's `read_at` in the same statement. So A, then B, then
    A again returns the head to A, and a slower attempt that read earlier and publishes late
