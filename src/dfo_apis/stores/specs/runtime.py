@@ -1,8 +1,9 @@
 """Select the identity domain for new mints. Existing documents keep their version."""
 
+import gzip
 import hashlib
 import json
-from collections.abc import Mapping
+from collections.abc import Collection, Mapping
 from functools import cache
 from pathlib import Path
 from typing import Any, Literal
@@ -45,9 +46,15 @@ def runtime_rules() -> IdentityRules:
     return load_rules(Path(__file__).with_name("taxonomy"))
 
 
+TAXONOMY_FILES = ("cutover.json.gz", "working.json.gz")
+"""The gzipped cutover snapshot and working taxonomy, kept as two files."""
+
+
 def load_rules(directory: Path) -> IdentityRules:
-    baseline = Taxonomy.model_validate_json((directory / "cutover.json").read_bytes())
-    working = Taxonomy.model_validate_json((directory / "working.json").read_bytes())
+    cutover, current = (gzip.decompress((directory / name).read_bytes()) for name in TAXONOMY_FILES)
+    baseline = Taxonomy.model_validate_json(cutover)
+    # Until the working taxonomy first grows, both files hold the same bytes.
+    working = baseline if current == cutover else Taxonomy.model_validate_json(current)
     aliases = TypeAdapter(dict[str, str]).validate_json((directory / "aliases.json").read_bytes())
     return IdentityRules(baseline=baseline, working=working, aliases=aliases)
 
@@ -101,15 +108,33 @@ def legacy_member_document(document: Mapping[str, Any]) -> Mapping[str, Any]:
     return query
 
 
-def import_search_query(document: Mapping[str, Any]) -> dict:
-    """Translate the legacy query behind a fresh read, never a saved definition."""
+def import_search_query(document: Mapping[str, Any], *, sources: Collection[str] = ()) -> dict:
+    """Translate the legacy query behind a fresh read, never a saved definition.
+
+    The family is the one holding the variables the query reads (`select_family`):
+    `sources` names the datasets the read took them from, where the caller knows them.
+    Each property of that family the query omits is written `absent`, and each it leaves
+    unbound stays unbound."""
     rules = enabled_rules()
     query = project_v1(dict(document, identity_version=identity.IDENTITY_VERSION), rules)
     families = rules.mint_families(query)
     if families:
-        import_v1_slots(query, select_family(query, families, allow_composite=True))
+        family = select_family(query, families, allow_composite=True, sources=frozenset(sources))
+        import_v1_slots(query, family)
     query["identity_version"] = 2
     return search_projection(query)
+
+
+def family_datasets(document: Mapping[str, Any]) -> frozenset[str]:
+    """The datasets publishing the family an identity version 2 `document` states, the
+    datasets a definition derived from it reads. Empty for a document stating none."""
+    family_id = document.get("family")
+    if document.get("identity_version") != 2 or family_id is None:
+        return frozenset()
+    family = next((f for f in enabled_rules().working.families if f.id == family_id), None)
+    if family is None:
+        raise identity.IdentityError("schema_violation", "Unknown family")
+    return family.datasets
 
 
 def search_projection(document: Mapping[str, Any]) -> dict:
@@ -135,7 +160,7 @@ def rules_digest() -> str:
     """Scope durable answers to the packaged taxonomy and node names."""
     enabled_rules()
     digest = hashlib.sha256()
-    for name in ("cutover.json", "working.json", "aliases.json"):
+    for name in (*TAXONOMY_FILES, "aliases.json"):
         digest.update(
             hashlib.sha256((Path(__file__).with_name("taxonomy") / name).read_bytes()).digest()
         )

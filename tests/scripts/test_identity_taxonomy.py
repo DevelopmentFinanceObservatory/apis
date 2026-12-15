@@ -9,7 +9,7 @@ from pathlib import Path
 
 import pytest
 
-from dfo_apis.stores.specs.v2 import Taxonomy
+from dfo_apis.stores.specs.v2 import FIVE_TUPLE_FIELDS, Taxonomy
 from dfo_data_tools.indexes.code_index.exchange.loader import parse_index
 from dfo_data_tools.indexes.code_index.model.five_tuples import families_by_five_tuple
 from dfo_data_tools.indexes.code_index.model.types import StatVarRow
@@ -126,3 +126,181 @@ def test_index_and_graph_reads_give_one_five_tuple_the_same_families(payload):
     assert from_graph.keys() == index.families_by_five_tuple.keys()
     for five_tuple, families in index.families_by_five_tuple.items():
         assert placed(from_graph[five_tuple]) == placed(families)
+
+
+def test_families_sharing_a_five_tuple_record_their_variables_and_code_readings(payload):
+    exported = export_taxonomy(payload, "fixture")
+    taxonomy = Taxonomy.model_validate(exported)
+    index = parse_index(payload)
+    rows = {}
+    for row in index.statvars:
+        rows.setdefault(row.dcid, row)
+    built = families_by_five_tuple(rows.values(), index.datasets)
+    key = "FinancialFlow|amount|measuredValue|Nominal|"
+    (flows,) = (
+        group
+        for shape, group in built.items()
+        if "|".join(getattr(shape, field) or "" for field in FIVE_TUPLE_FIELDS) == key
+    )
+    assert len(flows) > 1
+    recorded = {family.id: family for family in _families(taxonomy, key)}
+    for family in flows:
+        (stored,) = (f for f in recorded.values() if f.datasets == set(family.datasets))
+        assert {tuple(sorted(v.items())) for v in stored.variables} == {
+            tuple(sorted(row.constraint_properties.items())) for row in family.rows
+        }
+    (crs,) = (
+        f for f in recorded.values() if "provenance/OECDCreditorReportingSystem" in f.datasets
+    )
+    purposes = {
+        values["crsPurpose"]
+        for family in taxonomy.families
+        for values in family.variables
+        if "crsPurpose" in values
+    }
+    read = set(crs.expansions["CRSPurposeCode110"])
+    assert read == set(index.expansion("CRSPurposeCode110")) & purposes - {"CRSPurposeCode110"}
+    assert read & {v.get("crsPurpose") for v in crs.variables}
+    # A five-tuple with one family records nothing.
+    assert all(
+        not family.variables
+        for family in taxonomy.families
+        if sum(f.five_tuple == family.five_tuple for f in taxonomy.families) == 1
+    )
+
+
+def _person(dcid: str, constraints: dict[str, str], datasets: tuple[str, ...]) -> StatVarRow:
+    return StatVarRow(
+        dcid=dcid,
+        population_type="Person",
+        measured_property="count",
+        stat_type="measuredValue",
+        measurement_qualifier=None,
+        measurement_denominator=None,
+        observation_properties=(),
+        constraint_properties=constraints,
+        datasets=datasets,
+    )
+
+
+def test_undeclared_provenances_share_one_family_and_declared_datasets_split(payload):
+    listed = parse_index(payload).listed_statvars[0]
+    (ids,) = listed.datasets
+    rows = [
+        _person("Count_Person_Female", {"gender": "Female"}, ("dc/base/Census",)),
+        _person(
+            "Count_Person_Female_Urban",
+            {"gender": "Female", "placeOfResidenceClassification": "Urban"},
+            ("dc/base/Census", "dc/base/Survey"),
+        ),
+        _person("Count_Person_Upto5Years", {"age": "Upto5Years"}, ("dc/base/Survey",)),
+        # A UN series row has no provenance.
+        _person("Count_Person_Disabled", {"disabilityStatus": "Disabled"}, ()),
+        _person("Count_Person_Listed", {"educationalAttainment": "Primary"}, (ids,)),
+    ]
+    taxonomy = Taxonomy.model_validate(export_taxonomy(payload, "fixture", served=rows))
+
+    families = {family.id: family for family in _families(taxonomy, "Person|count|measuredValue||")}
+    assert families.keys() == {
+        "@Person|count|measuredValue||",
+        f"{ids}@Person|count|measuredValue||",
+    }
+    union = families["@Person|count|measuredValue||"]
+    assert union.properties == {
+        "age",
+        "disabilityStatus",
+        "gender",
+        "placeOfResidenceClassification",
+    }
+    assert union.datasets == {"dc/base/Census", "dc/base/Survey"}
+    assert families[f"{ids}@Person|count|measuredValue||"].properties == {"educationalAttainment"}
+    # A base-only five-tuple has the one family, so it records no variables.
+    only_base = rows[:3]
+    alone = Taxonomy.model_validate(export_taxonomy(payload, "fixture", served=only_base))
+    (family,) = _families(alone, "Person|count|measuredValue||")
+    assert family.id == "@Person|count|measuredValue||"
+    assert not family.variables
+
+
+_PERSON_SHAPE = {
+    "kind": "statvar_schema",
+    "population_type": "Person",
+    "measured_property": "count",
+    "stat_type": "measuredValue",
+}
+_FEMALE = {"property": "gender", "binding": {"state": "value", "ref": "Female"}}
+
+
+@pytest.fixture
+def base_rules(payload, monkeypatch):
+    """Identity version 2 rules over a taxonomy where two base provenances publish one
+    variable of a five-tuple and carry different properties beside it, so a split by
+    provenance would place that variable in two families."""
+    from dfo_apis.stores.specs import runtime
+
+    rows = [
+        _person("Count_Person_Female", {"gender": "Female"}, ("dc/base/Census", "dc/base/Survey")),
+        _person(
+            "Count_Person_Female_Urban",
+            {"gender": "Female", "placeOfResidenceClassification": "Urban"},
+            ("dc/base/Census",),
+        ),
+        _person("Count_Person_Upto5Years", {"age": "Upto5Years"}, ("dc/base/Survey",)),
+        _person("Count_Person_Female_Upto5Years", {"age": "Upto5Years", "gender": "Female"}, ()),
+    ]
+    taxonomy = Taxonomy.model_validate(export_taxonomy(payload, "fixture", served=rows))
+    rules = runtime.IdentityRules(baseline=taxonomy, working=taxonomy, aliases={})
+    monkeypatch.setattr(runtime, "mint_version", lambda: 2)
+    monkeypatch.setattr(runtime, "runtime_rules", lambda: rules)
+    return rules, [dict(row.constraint_properties) for row in rows]
+
+
+def test_a_base_five_tuple_mints_and_imports_with_its_one_family(base_rules):
+    """A fresh mint states the five-tuple's one family with no sources and keeps an
+    unbound slot unbound. The importer writes every family property a version 1 definition
+    leaves out as absent, so the legacy member query read back from the imported
+    definition admits the variables the version 1 definition admitted."""
+    from dfo_spec_kit import identity
+
+    from dfo_apis.datasets.identities.import_v1 import Reference, import_v1
+    from dfo_apis.stores.specs import runtime
+    from dfo_apis.stores.specs.v2 import admitted_variables, project_v1
+
+    rules, variables = base_rules
+    family = "@Person|count|measuredValue||"
+    fresh = {
+        "identity_version": 2,
+        "shape": _PERSON_SHAPE,
+        "slots": [_FEMALE, {"property": "age", "binding": {"state": "unbound"}}],
+        "entities": {},
+        "requested_window": {"kind": "all"},
+    }
+    minted = runtime.import_search_query(fresh)
+    assert minted["family"] == family
+    assert {slot["property"]: slot["binding"]["state"] for slot in minted["slots"]} == {
+        "gender": "value",
+        "placeOfResidenceClassification": "absent",
+    }
+    read = runtime.legacy_member_document(minted)
+    assert {slot["property"]: slot["binding"]["state"] for slot in read["slots"]} == {
+        "age": "unbound",
+        "gender": "value",
+    }
+    query = project_v1(dict(fresh, identity_version="spec1"), rules)
+    assert admitted_variables(read, variables, {}) == admitted_variables(query, variables, {})
+
+    legacy = dict(fresh, identity_version="spec1", slots=[_FEMALE])
+    imported = import_v1(
+        Reference(key="k", definition=legacy, spec_id=identity.spec_id_from_value(legacy)),
+        rules.baseline,
+        rules,
+    )
+    assert imported["family"] == family
+    assert {slot["property"]: slot["binding"]["state"] for slot in imported["slots"]} == {
+        "age": "absent",
+        "gender": "value",
+        "placeOfResidenceClassification": "absent",
+    }
+    before = admitted_variables(project_v1(legacy, rules), variables, {})
+    after = admitted_variables(runtime.legacy_member_document(imported), variables, {})
+    assert before == after == ({"gender": "Female"},)

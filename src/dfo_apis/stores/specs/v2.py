@@ -3,14 +3,21 @@
 from __future__ import annotations
 
 import json
-from collections.abc import Mapping
+from collections.abc import Collection, Iterable, Mapping
 from dataclasses import dataclass
 from types import MappingProxyType
-from typing import Any, Self, cast
+from typing import Annotated, Any, Self, cast
 from unicodedata import category, normalize
 
 from dfo_spec_kit import identity
-from pydantic import BaseModel, Field, field_serializer, field_validator, model_validator
+from pydantic import (
+    BaseModel,
+    Field,
+    SkipValidation,
+    field_serializer,
+    field_validator,
+    model_validator,
+)
 
 from dfo_apis.stores.specs.definition import PARTIES, ROLES, engine_definition, public_definition
 from dfo_apis.stores.specs.derived import canonical_derived
@@ -58,6 +65,17 @@ class Family(BaseModel, frozen=True):
         default_factory=dict, validate_default=True
     )
     key_sets: tuple[frozenset[str], ...] = ()
+    # The packaged taxonomy records tens of thousands of variables. Their maps are built
+    # once (`Taxonomy.share_records`) and skip per-item validation.
+    variables: Annotated[tuple[Mapping[str, str], ...], SkipValidation] = ()
+    """The constraint values of each of the family's variables, by property, recorded where
+    its five-tuple has several families. An election between those families reads them
+    (`admitting_families`)."""
+    expansions: Annotated[Mapping[str, tuple[str, ...]], SkipValidation] = Field(
+        default_factory=lambda: MappingProxyType({})
+    )
+    """The codes of `variables` a `value` or `set` binding of a broader code reads, by that
+    code, from the code hierarchy of the release the taxonomy was built from."""
 
     def fixed_bindings(self, document: Mapping[str, Any]) -> Mapping[str, str]:
         """Only one known dataset can supply implicit bindings."""
@@ -90,6 +108,29 @@ class Family(BaseModel, frozen=True):
     def dump_invariants(self, values: Mapping[str, str]) -> dict[str, str]:
         return dict(values)
 
+    @field_validator("variables", mode="before")
+    @classmethod
+    def immutable_variables(cls, values: Any) -> tuple[Mapping[str, str], ...]:
+        return tuple(
+            value if isinstance(value, MappingProxyType) else MappingProxyType(dict(value))
+            for value in values
+        )
+
+    @field_validator("expansions", mode="before")
+    @classmethod
+    def immutable_expansions(cls, values: Any) -> Mapping[str, tuple[str, ...]]:
+        if isinstance(values, MappingProxyType):
+            return values
+        return MappingProxyType({code: tuple(read) for code, read in values.items()})
+
+    @field_serializer("expansions")
+    def dump_expansions(self, values: Mapping[str, tuple[str, ...]]) -> dict[str, list[str]]:
+        return {code: sorted(read) for code, read in values.items()}
+
+    @field_serializer("variables")
+    def dump_variables(self, values: tuple[Mapping[str, str], ...]) -> list[dict[str, str]]:
+        return [dict(value) for value in values]
+
 
 class Taxonomy(BaseModel, frozen=True):
     release: str | None = None
@@ -97,6 +138,28 @@ class Taxonomy(BaseModel, frozen=True):
     catalogue_build: str | None = None
     """The origin catalogue build whose variables joined the release's code index."""
     families: tuple[Family, ...]
+
+    @model_validator(mode="before")
+    @classmethod
+    def share_records(cls, data: Any) -> Any:
+        """Read the stored form, which lists each variable's constraint map once
+        (`variables`) and each broader code's reading once (`expansions`), with every
+        family naming its variables by position in that list."""
+        if not isinstance(data, dict) or "variables" not in data:
+            return data
+        table = [MappingProxyType(values) for values in data["variables"]]
+        expansions = MappingProxyType(
+            {code: tuple(read) for code, read in data.get("expansions", {}).items()}
+        )
+        families = [
+            {**family, "variables": tuple(table[i] for i in family["variables"])}
+            | {"expansions": expansions}
+            if "variables" in family
+            else family
+            for family in data["families"]
+        ]
+        rest = {key: value for key, value in data.items() if key not in ("variables", "expansions")}
+        return {**rest, "families": families}
 
     @model_validator(mode="after")
     def validate_families(self) -> Self:
@@ -116,8 +179,10 @@ class Taxonomy(BaseModel, frozen=True):
                 )
             ):
                 raise ValueError("Invalid dataset-specific invariants")
-            if not family.invariants.keys() <= family.properties or any(
-                not keys <= family.properties for keys in family.key_sets
+            if (
+                not family.invariants.keys() <= family.properties
+                or any(not keys <= family.properties for keys in family.key_sets)
+                or any(not values.keys() <= family.properties for values in family.variables)
             ):
                 raise ValueError("Family rules refer to undeclared properties")
         return self
@@ -147,6 +212,10 @@ class Taxonomy(BaseModel, frozen=True):
                 or current.datasets != old.datasets
                 or not old.properties <= current.properties
                 or not set(old.key_sets) <= set(current.key_sets)
+                or (
+                    old.variables != current.variables
+                    and not _variable_keys(old) <= _variable_keys(current)
+                )
             ):
                 raise ValueError(f"Taxonomy rewrites family {old.id}")
 
@@ -164,6 +233,10 @@ class Taxonomy(BaseModel, frozen=True):
             values.append(value or "")
         key = "|".join(values)
         return tuple(family for family in self.families if family.five_tuple == key)
+
+
+def _variable_keys(family: Family) -> set[tuple[tuple[str, str], ...]]:
+    return {tuple(sorted(values.items())) for values in family.variables}
 
 
 def _invalid(message: str) -> identity.IdentityError:
@@ -265,9 +338,72 @@ def provenance_refs(definition: Mapping[str, Any]) -> frozenset[str]:
     return frozenset(binding.get("refs", ()))
 
 
+def admitted_variables(
+    doc: Mapping[str, Any],
+    variables: Iterable[Mapping[str, str]],
+    expansions: Mapping[str, Collection[str]],
+) -> tuple[Mapping[str, str], ...]:
+    """The constraint maps of `variables` the legacy query `doc` admits.
+
+    A legacy query admits a variable whose constraint properties are all among its slots,
+    bound or unbound, and whose value on each bound slot is one the slot reads: the code
+    itself for an `exact` binding, and the code and the codes beneath it (`expansions`, as
+    `Family.expansions` records them) for a `value` or `set` binding. A property the query
+    omits excludes every variable carrying it."""
+    keys = {slot["property"] for slot in doc["slots"]}
+    allowed: dict[str, set[str]] = {}
+    for slot in doc["slots"]:
+        binding = slot["binding"]
+        match binding["state"]:
+            case "exact":
+                allowed[slot["property"]] = {binding["ref"]}
+            case "value" | "set":
+                refs = binding.get("refs") or [binding["ref"]]
+                allowed[slot["property"]] = {
+                    code for ref in refs for code in (ref, *expansions.get(ref, ()))
+                }
+    return tuple(
+        values
+        for values in variables
+        if values.keys() <= keys
+        and all(values.get(prop) in codes for prop, codes in allowed.items())
+    )
+
+
+def admitting_families(doc: Mapping[str, Any], families: tuple[Family, ...]) -> tuple[Family, ...]:
+    """The families of `families` holding a variable the legacy query `doc` admits
+    (`admitted_variables`)."""
+    return tuple(
+        family
+        for family in families
+        if admitted_variables(doc, family.variables, family.expansions)
+    )
+
+
+def _pinned(families: tuple[Family, ...], refs: frozenset[str]) -> tuple[Family, ...]:
+    return tuple(
+        family
+        for family in families
+        if all(family.members.get(ref, ref) in family.datasets for ref in refs)
+    )
+
+
 def select_family(
-    doc: dict, families: tuple[Family, ...], *, allow_composite: bool = False
+    doc: dict,
+    families: tuple[Family, ...],
+    *,
+    allow_composite: bool = False,
+    sources: frozenset[str] = frozenset(),
 ) -> Family:
+    """The family of the variables the legacy query `doc` reads among its five-tuple's
+    `families`.
+
+    A provenance the query binds keeps the families publishing it, and one no family
+    publishes, such as a composite outside `allow_composite`, places nothing. Otherwise
+    `sources`, the datasets an engine read the query's variables from, keep the families
+    publishing one of them, when some do. Among several, the family holding every variable the
+    query admits (`admitting_families`) is elected. Raises `IdentityError` when the
+    admitted variables fall in several families or in none."""
     if refs := provenance_refs(doc):
         # A composite chooses its anchor family without inheriting the table's invariants.
         # The legacy importer cannot publish an unverified composite.
@@ -275,16 +411,23 @@ def select_family(
             anchors = [family for family in families if refs <= family.composite_sources]
             if len(anchors) == 1:
                 return anchors[0]
-        pinned = [
+        families = _pinned(families, refs)
+        if not families:
+            raise _invalid("Ambiguous family")
+    elif sources:
+        read = tuple(
             family
             for family in families
-            if all(family.members.get(ref, ref) in family.datasets for ref in refs)
-        ]
-        if len(pinned) != 1:
-            raise _invalid("Ambiguous family")
-        return pinned[0]
+            if any(family.members.get(ref, ref) in family.datasets for ref in sources)
+        )
+        families = read or families
     if len(families) == 1:
         return families[0]
+    if any(family.variables for family in families):
+        admitted = admitting_families(doc, families)
+        if len(admitted) != 1:
+            raise _invalid("Ambiguous family")
+        return admitted[0]
     declared = set().union(*(f.properties for f in families))
     keys = {
         s["property"]

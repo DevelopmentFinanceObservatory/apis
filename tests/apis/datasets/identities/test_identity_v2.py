@@ -506,18 +506,25 @@ def test_partial_index_does_not_infer_invariants_for_undeclared_provenance(monke
         provenances_of=lambda name: (name,),
         statvars=rows,
         listed_statvars=(),
+        codes=(),
         datasets={"known": SimpleNamespace(invariants={"sector": "Health"}, rank=0)},
     )
     monkeypatch.setattr(identity_taxonomy, "parse_index", lambda payload: index)
     result = identity_taxonomy.export_taxonomy({"stamp": {"content_hash": "fixture"}}, "fixture")
-    (family,) = Taxonomy.model_validate(result).families
-    assert family.datasets == {"provenance/Undeclared", "known"}
-    assert not family.invariants
-    assert family.dataset_invariants["known"] == {"sector": "Health"}
-    assert family.dataset_invariants["provenance/Undeclared"] == {}
-    taxonomy = Taxonomy(families=(family,))
+    taxonomy = Taxonomy.model_validate(result)
+    # An undeclared provenance forms its own family, which proves no fixed value.
+    known, undeclared = sorted(
+        taxonomy.families, key=lambda family: not family.id.startswith("known")
+    )
+    assert known.datasets == {"known"}
+    assert known.invariants == {"sector": "Health"}
+    assert undeclared.id.startswith("@")
+    assert undeclared.datasets == {"provenance/Undeclared"}
+    assert not undeclared.invariants
+    assert not undeclared.dataset_invariants
     rules = rules_for(taxonomy, baseline=taxonomy)
-    for dataset in family.datasets:
+    for family in (known, undeclared):
+        (dataset,) = family.datasets
         doc = {
             "identity_version": 2,
             "family": family.id,
@@ -679,3 +686,111 @@ def test_open_property_conflict_precedes_invariant_elision():
     }
     with pytest.raises(IdentityError):
         canonical(doc)
+
+
+def _flow_families(*, crs_flows=("Disbursement",)) -> Taxonomy:
+    """Two families on one five-tuple: CRS variables carry a purpose code beneath
+    `CRSPurposeCode110`, IDS variables carry only a flow type."""
+    five_tuple = "FinancialFlow|amount|measuredValue||"
+    return Taxonomy(
+        families=(
+            Family(
+                id="crs",
+                five_tuple=five_tuple,
+                properties=frozenset({"crsPurpose", "flowType"}),
+                datasets=frozenset({"provenance/CRS"}),
+                key_sets=(frozenset({"crsPurpose", "flowType"}),),
+                variables=tuple(
+                    {"crsPurpose": "CRSPurposeCode11110", "flowType": flow} for flow in crs_flows
+                ),
+                expansions={"CRSPurposeCode110": frozenset({"CRSPurposeCode11110"})},
+            ),
+            Family(
+                id="ids",
+                five_tuple=five_tuple,
+                properties=frozenset({"flowType"}),
+                datasets=frozenset({"provenance/IDS"}),
+                key_sets=(frozenset({"flowType"}),),
+                variables=({"flowType": "Disbursement"}, {"flowType": "Commitment"}),
+            ),
+        )
+    )
+
+
+def _legacy(*slots: tuple[str, dict], provenance: str | None = None) -> dict:
+    legacy = dict(
+        DEFINITION,
+        identity_version="spec1",
+        slots=[{"property": prop, "binding": binding} for prop, binding in slots],
+    )
+    if provenance is not None:
+        legacy["facets"] = {"provenance": {"state": "value", "ref": provenance}}
+    return legacy
+
+
+_PURPOSE = ("crsPurpose", {"state": "value", "ref": "CRSPurposeCode110"})
+_OPEN_PURPOSE = ("crsPurpose", {"state": "unbound"})
+
+
+@pytest.mark.parametrize(
+    ("legacy", "family"),
+    [
+        # A broader purpose code reads the CRS variables beneath it; the IDS variables
+        # carry no purpose, so the bound purpose excludes them.
+        (_legacy(_PURPOSE, ("flowType", {"state": "value", "ref": "Disbursement"})), "crs"),
+        # An open purpose admits both kinds of variable, but no CRS variable is a commitment.
+        (_legacy(_OPEN_PURPOSE, ("flowType", {"state": "value", "ref": "Commitment"})), "ids"),
+    ],
+)
+def test_import_elects_the_family_of_the_variables_a_definition_admits(legacy, family):
+    from dfo_apis.datasets.identities.import_v1 import import_v1
+
+    taxonomy = _flow_families()
+    ref = Reference(key="k", definition=legacy, spec_id=identity.spec_id_from_value(legacy))
+    assert import_v1(ref, taxonomy, rules_for(taxonomy, baseline=taxonomy))["family"] == family
+
+
+@pytest.mark.parametrize(
+    "legacy",
+    [
+        # The admitted variables fall in both families.
+        _legacy(_OPEN_PURPOSE, ("flowType", {"state": "value", "ref": "Disbursement"})),
+        # No variable carries a refugee flow.
+        _legacy(_OPEN_PURPOSE, ("flowType", {"state": "value", "ref": "Refugee"})),
+        # A provenance no family publishes, such as an unverified composite, places nothing
+        # even where the admitted variables would.
+        _legacy(_PURPOSE, ("flowType", {"state": "unbound"}), provenance="provenance/Composite"),
+    ],
+)
+def test_import_holds_a_definition_whose_variables_span_families_or_none(legacy):
+    from dfo_apis.datasets.identities.import_v1 import Held, import_v1
+
+    taxonomy = _flow_families()
+    ref = Reference(key="k", definition=legacy, spec_id=identity.spec_id_from_value(legacy))
+    with pytest.raises(Held, match="placement_error"):
+        import_v1(ref, taxonomy, rules_for(taxonomy, baseline=taxonomy))
+
+
+def test_sources_an_engine_read_elect_among_admitted_families():
+    from dfo_apis.stores.specs.v2 import project_v1, select_family
+
+    taxonomy = _flow_families()
+    legacy = _legacy(_OPEN_PURPOSE, ("flowType", {"state": "value", "ref": "Disbursement"}))
+    doc = project_v1(legacy, rules_for(taxonomy, baseline=taxonomy))
+    families = taxonomy.families_for(doc["shape"])
+    assert select_family(doc, families, sources=frozenset({"provenance/IDS"})).id == "ids"
+    assert select_family(doc, families, sources=frozenset({"provenance/CRS"})).id == "crs"
+    with pytest.raises(IdentityError, match="Ambiguous family"):
+        select_family(doc, families)
+
+
+def test_variable_records_must_stay_within_their_family():
+    family = Family(
+        id="x",
+        five_tuple="A|b|c||",
+        properties=frozenset({"p"}),
+        datasets=frozenset(),
+        variables=({"q": "v"},),
+    )
+    with pytest.raises(ValueError, match="undeclared properties"):
+        Taxonomy(families=(family,))
