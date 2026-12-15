@@ -21,13 +21,13 @@ Step 5 is built in `apis`, the SDK, `ai` and the website. The `apis` pull reques
 
 | Pull request | Branch | What it ships | Kind and setting |
 | --- | --- | --- | --- |
-| [apis#845](https://github.com/DevelopmentFinanceObservatory/apis/pull/845) | `cc/step-5-pr-eval-view` | The eval checks read literal answer paths through one view, and the step brief | Dark-additive |
-| [apis#852](https://github.com/DevelopmentFinanceObservatory/apis/pull/852) | `cc/step-5-pr-engine` | The extraction-keyed cache layers behind a setting read once at startup, and the stated-scope read as a first-party operation | Production-changing; `DFO_SEARCH_CACHE_LAYERS`, default `all` |
-| [apis#846](https://github.com/DevelopmentFinanceObservatory/apis/pull/846) | `cc/step-5-pr-spend` | Migration 1006 `daily_count`, the spend ledger, and a reservation before every model call on a v2 request | Dark-additive |
-| [apis#848](https://github.com/DevelopmentFinanceObservatory/apis/pull/848) | `cc/step-5-pr-contract` | Route 4's answer, its five events, route 7's options and every refusal code route 4 sends | Dark-additive |
-| [apis#849](https://github.com/DevelopmentFinanceObservatory/apis/pull/849) | `cc/step-5-pr-projection` | The projection of the engine's answer onto the v2 answer, candidates, edits, and the consumer-equality register | Dark-additive |
-| [apis#850](https://github.com/DevelopmentFinanceObservatory/apis/pull/850) | `cc/step-5-pr-routes` | Routes 4 and 7, buffered and streamed, with base and text edits | Dark-additive; `DFO_V2_MOUNT_SEARCH` |
-| [apis#851](https://github.com/DevelopmentFinanceObservatory/apis/pull/851) | `cc/step-5-pr-equality` | The v1 and v2 replay against the approved list, and consumer fixtures with their approvals | Dark-additive (scripts and tests) |
+| [apis#853](https://github.com/DevelopmentFinanceObservatory/apis/pull/853) | `feat/step-5-eval-view` | The eval checks read literal answer paths through one view, and the step brief | Dark-additive |
+| [apis#854](https://github.com/DevelopmentFinanceObservatory/apis/pull/854) | `feat/step-5-engine` | The extraction-keyed cache layers behind a setting read once at startup, and the stated-scope read as a first-party operation | Production-changing; `DFO_SEARCH_CACHE_LAYERS`, default `all` |
+| [apis#855](https://github.com/DevelopmentFinanceObservatory/apis/pull/855) | `feat/step-5-spend` | Migration 1006 `daily_count`, the spend ledger, and a reservation before every model call on a v2 request | Dark-additive |
+| [apis#856](https://github.com/DevelopmentFinanceObservatory/apis/pull/856) | `feat/step-5-contract` | Route 4's answer, its five events, route 7's options and every refusal code route 4 sends | Dark-additive |
+| [apis#857](https://github.com/DevelopmentFinanceObservatory/apis/pull/857) | `feat/step-5-projection` | The projection of the engine's answer onto the v2 answer, candidates, edits, and the consumer-equality register | Dark-additive |
+| [apis#858](https://github.com/DevelopmentFinanceObservatory/apis/pull/858) | `feat/step-5-routes` | Routes 4 and 7, buffered and streamed, with base and text edits | Dark-additive; `DFO_V2_MOUNT_SEARCH` |
+| [apis#859](https://github.com/DevelopmentFinanceObservatory/apis/pull/859) | `feat/step-5-equality` | The v1 and v2 replay against the approved list, and consumer fixtures with their approvals | Dark-additive (scripts and tests) |
 | [sdk#93](https://github.com/DevelopmentFinanceObservatory/sdk/pull/93) | `cc/step-5-sdk-route` | Search through route 4 in Python and TypeScript | Opt-in; `search_api="v2"`, `searchApi: "v2"` |
 | [sdk#94](https://github.com/DevelopmentFinanceObservatory/sdk/pull/94) | `cc/step-5-sdk-int` | Choose, follow and fetch on a v2 answer | Opt-in, as sdk#93 |
 | [ai#501](https://github.com/DevelopmentFinanceObservatory/ai/pull/501) | `cc/step-5-ai-int` | The search tool answers through route 4, and its digest reads the v2 answer | Deploy setting `SEARCH_READS_V2_ANSWER`, off |
