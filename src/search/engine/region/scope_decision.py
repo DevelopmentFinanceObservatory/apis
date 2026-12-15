@@ -667,7 +667,7 @@ def stated_scope_warnings(
         entry = dropped.entry
         if (
             dropped.code != STATED_CHOICE_NOT_APPLIED
-            or entry.origin.kind != "text"
+            or not entry.read_from_text
             or dropped.cause not in _CAUSES
         ):
             continue

@@ -1072,7 +1072,7 @@ def _scope_window_facts(spec: Spec) -> list[DepartureFact]:
     stated = {
         (entry.axis, entry.option_id)
         for entry in scope.entries
-        if entry.provenance == "explicit" and entry.origin.kind == "text"
+        if entry.provenance == "explicit" and entry.read_from_text
     }
     window = scope.base.identity.requested_window
     requested = (

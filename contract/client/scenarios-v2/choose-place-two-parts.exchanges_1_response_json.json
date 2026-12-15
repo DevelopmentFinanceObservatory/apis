@@ -79,13 +79,22 @@
      "active": true,
      "available": true,
      "axis": "measure_basis",
+     "id": "measure_basis:net",
      "label": "net disbursements, current USD",
-     "relation": "scope"
+     "relation": "scope",
+     "settled_by": "assumed"
     },
     {
      "active": false,
      "available": true,
      "axis": "measure_basis",
+     "edit": {
+      "base": "spec_bd72a89e859771ac04e1082c6bdbede3",
+      "options": [
+       "measure_basis:gross"
+      ]
+     },
+     "id": "measure_basis:gross",
      "label": "gross disbursements, current USD",
      "relation": "scope"
     },
@@ -93,7 +102,11 @@
      "active": false,
      "available": false,
      "axis": "measure_basis",
+     "id": "measure_basis:grant_equivalent",
      "label": "grant equivalents, current USD",
+     "params": {
+      "dataset": "provenance/OECDDAC2A"
+     },
      "reason": "basis_not_published",
      "relation": "scope"
     },
@@ -101,7 +114,11 @@
      "active": false,
      "available": false,
      "axis": "measure_basis",
+     "id": "measure_basis:commitments",
      "label": "commitments, current USD",
+     "params": {
+      "dataset": "provenance/OECDDAC2A"
+     },
      "reason": "basis_not_published",
      "relation": "scope"
     },
@@ -109,13 +126,22 @@
      "active": true,
      "available": true,
      "axis": "provider",
+     "id": "provider:bilateral",
      "label": "bilateral flows to countries and regions, without core contributions to multilateral agencies",
-     "relation": "scope"
+     "relation": "scope",
+     "settled_by": "assumed"
     },
     {
      "active": false,
      "available": true,
      "axis": "provider",
+     "edit": {
+      "base": "spec_bd72a89e859771ac04e1082c6bdbede3",
+      "options": [
+       "provider:inclusive"
+      ]
+     },
+     "id": "provider:inclusive",
      "label": "net bilateral plus imputed multilateral as published, by convention, 1989 to 2024",
      "reason": "imputed_coverage",
      "relation": "scope",
@@ -134,7 +160,11 @@
      "active": false,
      "available": false,
      "axis": "provider",
+     "id": "provider:contributions",
      "label": "total ODA, including core contributions to multilateral agencies",
+     "params": {
+      "why": "destination_bilateral"
+     },
      "reason": "provider_not_offered",
      "relation": "scope"
     },

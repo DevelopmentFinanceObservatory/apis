@@ -14,13 +14,22 @@
      "active": true,
      "available": true,
      "axis": "measure_basis",
+     "id": "measure_basis:net",
      "label": "net disbursements, current USD",
-     "relation": "scope"
+     "relation": "scope",
+     "settled_by": "assumed"
     },
     {
      "active": false,
      "available": true,
      "axis": "measure_basis",
+     "edit": {
+      "base": "spec_7073b80d69e5be87d1266cc2884d2620",
+      "options": [
+       "measure_basis:gross"
+      ]
+     },
+     "id": "measure_basis:gross",
      "label": "gross disbursements, current USD",
      "relation": "scope"
     },
@@ -28,7 +37,11 @@
      "active": false,
      "available": false,
      "axis": "measure_basis",
+     "id": "measure_basis:grant_equivalent",
      "label": "grant equivalents, current USD",
+     "params": {
+      "dataset": "provenance/OECDDAC2A"
+     },
      "reason": "basis_not_published",
      "relation": "scope"
     },
@@ -36,7 +49,11 @@
      "active": false,
      "available": false,
      "axis": "measure_basis",
+     "id": "measure_basis:commitments",
      "label": "commitments, current USD",
+     "params": {
+      "dataset": "provenance/OECDDAC2A"
+     },
      "reason": "basis_not_published",
      "relation": "scope"
     },

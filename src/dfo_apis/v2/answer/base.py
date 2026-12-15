@@ -5,7 +5,8 @@ The base is promoted into the registry first (`builds.stored_dataset`), since th
 names it as a dataset a version request builds. The answer is the dataset's described part
 (`described.described_part`, without option coverage, with the observations and skills an
 answer to a question reads), projected as a one-part answer whose question, and its part's,
-is the base id: the describe posts no words. It calls no model and reserves no spend, and
+is the base id: the describe posts no words. Its scope options are the ones the dataset has,
+so each rule axis's active option is `settled_by: held`. It calls no model and reserves no spend, and
 route 7 shares its cached parts. A derived base, or one the engine refuses, is a one-part
 `unsupported` answer (`description_unavailable`).
 """
@@ -91,7 +92,9 @@ async def base_answer(
             refusal=description_unavailable(exc),
             named=named,
         )
-    context = projection_context(release=release, as_of=as_of, question=request.base)
+    context = projection_context(
+        release=release, as_of=as_of, question=request.base, described=True
+    )
     projected = project_named(described.resolution, context=context, named=named)
     # The part states its question beside its index and status, where a question part does.
     projected.answer["parts"] = [

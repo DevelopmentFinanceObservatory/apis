@@ -7,20 +7,31 @@
      "active": true,
      "available": true,
      "axis": "sector",
+     "id": "sector:110+120+130",
      "label": "education (CRS 110) + health (CRS 120) + population policy, programme, and reproductive health (CRS 130)",
-     "relation": "scope"
+     "relation": "scope",
+     "settled_by": "assumed"
     },
     {
      "active": true,
      "available": true,
      "axis": "measure_basis",
+     "id": "measure_basis:gross",
      "label": "gross disbursements, current USD",
-     "relation": "scope"
+     "relation": "scope",
+     "settled_by": "assumed"
     },
     {
      "active": false,
      "available": true,
      "axis": "measure_basis",
+     "edit": {
+      "base": "spec_7a02b6facd2dc17b5d0d7c35c11bf5d2",
+      "options": [
+       "measure_basis:net"
+      ]
+     },
+     "id": "measure_basis:net",
      "label": "net disbursements, current USD",
      "relation": "scope"
     },
@@ -28,6 +39,13 @@
      "active": false,
      "available": true,
      "axis": "measure_basis",
+     "edit": {
+      "base": "spec_7a02b6facd2dc17b5d0d7c35c11bf5d2",
+      "options": [
+       "measure_basis:grant_equivalent"
+      ]
+     },
+     "id": "measure_basis:grant_equivalent",
      "label": "grant equivalents, current USD",
      "relation": "scope"
     },
@@ -35,6 +53,13 @@
      "active": false,
      "available": true,
      "axis": "measure_basis",
+     "edit": {
+      "base": "spec_7a02b6facd2dc17b5d0d7c35c11bf5d2",
+      "options": [
+       "measure_basis:commitments"
+      ]
+     },
+     "id": "measure_basis:commitments",
      "label": "commitments, current USD",
      "relation": "scope"
     },
@@ -42,13 +67,22 @@
      "active": true,
      "available": true,
      "axis": "provider",
+     "id": "provider:bilateral",
      "label": "bilateral flows only",
-     "relation": "scope"
+     "relation": "scope",
+     "settled_by": "assumed"
     },
     {
      "active": false,
      "available": true,
      "axis": "provider",
+     "edit": {
+      "base": "spec_7a02b6facd2dc17b5d0d7c35c11bf5d2",
+      "options": [
+       "provider:inclusive"
+      ]
+     },
+     "id": "provider:inclusive",
      "label": "bilateral plus imputed multilateral, 2011 to 2024",
      "reason": "imputed_coverage",
      "relation": "scope",
@@ -464,20 +498,31 @@
      "active": true,
      "available": true,
      "axis": "sector",
+     "id": "sector:110+120+130",
      "label": "education (CRS 110) + health (CRS 120) + population policy, programme, and reproductive health (CRS 130)",
-     "relation": "scope"
+     "relation": "scope",
+     "settled_by": "assumed"
     },
     {
      "active": true,
      "available": true,
      "axis": "measure_basis",
+     "id": "measure_basis:gross",
      "label": "gross disbursements, current USD",
-     "relation": "scope"
+     "relation": "scope",
+     "settled_by": "assumed"
     },
     {
      "active": false,
      "available": true,
      "axis": "measure_basis",
+     "edit": {
+      "base": "spec_7a02b6facd2dc17b5d0d7c35c11bf5d2",
+      "options": [
+       "measure_basis:net"
+      ]
+     },
+     "id": "measure_basis:net",
      "label": "net disbursements, current USD",
      "relation": "scope"
     },
@@ -485,6 +530,13 @@
      "active": false,
      "available": true,
      "axis": "measure_basis",
+     "edit": {
+      "base": "spec_7a02b6facd2dc17b5d0d7c35c11bf5d2",
+      "options": [
+       "measure_basis:grant_equivalent"
+      ]
+     },
+     "id": "measure_basis:grant_equivalent",
      "label": "grant equivalents, current USD",
      "relation": "scope"
     },
@@ -492,6 +544,13 @@
      "active": false,
      "available": true,
      "axis": "measure_basis",
+     "edit": {
+      "base": "spec_7a02b6facd2dc17b5d0d7c35c11bf5d2",
+      "options": [
+       "measure_basis:commitments"
+      ]
+     },
+     "id": "measure_basis:commitments",
      "label": "commitments, current USD",
      "relation": "scope"
     },
@@ -499,13 +558,22 @@
      "active": true,
      "available": true,
      "axis": "provider",
+     "id": "provider:bilateral",
      "label": "bilateral flows only",
-     "relation": "scope"
+     "relation": "scope",
+     "settled_by": "assumed"
     },
     {
      "active": false,
      "available": true,
      "axis": "provider",
+     "edit": {
+      "base": "spec_7a02b6facd2dc17b5d0d7c35c11bf5d2",
+      "options": [
+       "provider:inclusive"
+      ]
+     },
+     "id": "provider:inclusive",
      "label": "bilateral plus imputed multilateral, 2011 to 2024",
      "reason": "imputed_coverage",
      "relation": "scope",

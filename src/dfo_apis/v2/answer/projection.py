@@ -33,6 +33,7 @@ from dfo_apis.search.models.doors.response import (
     ResolveResponse,
 )
 from dfo_apis.search.models.terms.grammar import SentenceToken
+from dfo_apis.search.models.terms.vocab import SCOPE_AXES
 from dfo_apis.search.render.parts.envelope import part_sentence_plan
 from dfo_apis.v2 import contract
 from dfo_apis.v2.answer import edits, request_map
@@ -53,7 +54,11 @@ MAX_CANDIDATES_ALONE = 10
 NAME_AMBIGUOUS = "name_ambiguous"
 """The `reason` of a candidate that is one reading of an ambiguous name."""
 ALTERNATIVE_CAPS = {"measure": 3, "related": 5, "nearest": 3, "alternate": 1, "scope": 6}
-"""The most alternatives of each relation a part or a refusal lists; `scope` is per axis."""
+"""The most alternatives of each relation a part or a refusal lists; `scope` is per axis, on
+the unit and source axes. A scope rule's axis (`SCOPE_AXES`) lists every option, so a caller
+that decides or aligns on an axis reads all of them."""
+_SETTLED_BY = {"explicit": "asked", "carried": "carried", "default": "assumed"}
+"""Each scope choice provenance as the `settled_by` of the axis's active option."""
 OPEN_AXIS_VALUES = 10
 
 _AXIS_KIND = {
@@ -78,7 +83,8 @@ class ProjectionContext:
     `release` is the release id (64 hex), `as_of` the UTC day a relative date was read
     against, `question` the question of the request (the engine's echo when `None`), and
     `route_auto` and `route_offer` the probabilities at which the Studio route is `auto` and
-    `offer`.
+    `offer`. `described` is true for the answer that describes a stored dataset, whose scope
+    options are the ones the dataset has (`settled_by: held`).
     """
 
     release: str
@@ -86,10 +92,11 @@ class ProjectionContext:
     route_auto: float
     route_offer: float
     question: str | None = None
+    described: bool = False
 
 
 def projection_context(
-    *, release: str, as_of: date, question: str | None = None
+    *, release: str, as_of: date, question: str | None = None, described: bool = False
 ) -> ProjectionContext:
     """A context with the Studio route thresholds of the search settings."""
     settings = config.settings()
@@ -99,6 +106,7 @@ def projection_context(
         route_auto=settings.studio_router_auto,
         route_offer=settings.studio_router_offer,
         question=question,
+        described=described,
     )
 
 
@@ -109,6 +117,16 @@ def project(response: ResolveResponse | Expanded, *, context: ProjectionContext)
     readings: Mapping[int, PartReadings] = {}
     if isinstance(response, Expanded):
         response, readings = response.response, response.readings
+    token = _DESCRIBED.set(context.described)
+    try:
+        return _project(response, readings, context)
+    finally:
+        _DESCRIBED.reset(token)
+
+
+def _project(
+    response: ResolveResponse, readings: Mapping[int, PartReadings], context: ProjectionContext
+) -> dict[str, Any]:
     wire = RESOLVE_RESPONSE_ADAPTER.dump_python(
         response, mode="json", exclude_none=True, context=ROW_IDENTITY_CONTEXT
     )
@@ -134,6 +152,7 @@ def project(response: ResolveResponse | Expanded, *, context: ProjectionContext)
 
 
 _NAMED: ContextVar[Named | None] = ContextVar("v2_named", default=None)
+_DESCRIBED: ContextVar[bool] = ContextVar("v2_described", default=False)
 
 
 @dataclass(frozen=True, slots=True)
@@ -1221,20 +1240,21 @@ def _alternatives(
         by_relation["alternate"].append(
             _reading_alternative("alternate", alternate, {"reason": reason})
         )
-    for choice in (res.get("scope_choices") or {}).get("choices") or []:
+    record = res.get("scope_choices") or {}
+    for choice in record.get("choices") or []:
+        settled = _settled(choice, record.get("entries") or [])
         for option in choice.get("options") or []:
             active = option.get("option_id") == choice.get("active")
             availability = option.get("availability") or {}
-            edit = (
-                None
-                if active or not base_id
-                else edits.option_edit(base_id, base, option["binding"])
-            )
+            available = availability.get("status") != "unavailable"
             scope.setdefault(choice["axis"], []).append(
                 _compact(
                     {"relation": "scope", "axis": choice["axis"], "label": option.get("label")}
-                    | {"active": active, "available": availability.get("status") != "unavailable"}
-                    | {"reason": availability.get("code"), "edit": edit}
+                    | {"id": option.get("option_id"), "active": active}
+                    | (settled if active else {})
+                    | {"available": available, "reason": availability.get("code")}
+                    | {"params": availability.get("detail")}
+                    | {"edit": _scope_edit(option, active, available, base_id, base)}
                     | {"years": [list(span) for span in availability.get("years") or ()]}
                 )
             )
@@ -1245,11 +1265,50 @@ def _alternatives(
     for relation, items in by_relation.items():
         truncated |= len(items) > ALTERNATIVE_CAPS[relation]
         out += items[: ALTERNATIVE_CAPS[relation]]
-    for items in scope.values():
-        truncated |= len(items) > ALTERNATIVE_CAPS["scope"]
+    for axis, items in scope.items():
+        cap = None if axis in SCOPE_AXES else ALTERNATIVE_CAPS["scope"]
+        truncated |= cap is not None and len(items) > cap
         items.sort(key=lambda a: not a.get("active"))
-        out += items[: ALTERNATIVE_CAPS["scope"]]
+        out += items[:cap]
     return out, truncated
+
+
+def _settled(choice: Mapping[str, Any], entries: Sequence[Mapping[str, Any]]) -> dict[str, Any]:
+    """What settled `choice`'s active option, as `settled_by`, and the concept of the entry
+    that settled it. A described dataset's default is the option the dataset has (`held`)."""
+    settled_by = _SETTLED_BY.get(choice.get("provenance") or "default", "assumed")
+    if settled_by == "assumed" and _DESCRIBED.get():
+        settled_by = "held"
+    concept = next(
+        (
+            entry.get("concept")
+            for entry in entries
+            if entry.get("axis") == choice.get("axis")
+            and entry.get("option_id") == choice.get("active")
+        ),
+        None,
+    )
+    return {"settled_by": settled_by, "concept": concept}
+
+
+def _scope_edit(
+    option: Mapping[str, Any],
+    active: bool,
+    available: bool,
+    base_id: str | None,
+    base: dict | None,
+) -> dict[str, Any] | None:
+    """The ready edit of a scope option that is not active: the `set` and `clear` of a
+    binding the definition states (`edits.option_edit`), else, for an available option, the
+    edit that switches it on by its id (`options`), which route 5 compiles. An unavailable
+    option with no binding edit has none."""
+    if active or not base_id:
+        return None
+    if edit := edits.option_edit(base_id, base, option["binding"]):
+        return edit
+    if not available:
+        return None
+    return {"base": base_id, "options": [option["option_id"]]}
 
 
 def _reading_alternative(relation: str, spec: Mapping[str, Any], extra: dict) -> dict:

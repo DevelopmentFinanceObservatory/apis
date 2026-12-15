@@ -37,8 +37,15 @@ dataset this call registered answers `201` with `Location`, one the registry alr
 under, answers `409 identity_quarantined` and quarantines the collision. A registry or store
 that does not answer gives a retryable `503 service_unavailable`.
 
-The edit form (`base`, `set`, `clear`) and the `derive` form are not served yet: each answers
-`422 requested_option_unavailable`.
+- `{"base": "spec_...", "options": [...], "set": {...}, "clear": [...]}` edits a stored base
+  dataset (`_edited`), which resolves as route 6 resolves an id, an old id the id map has
+  editing the dataset it moved to. `options` are scope option ids, applied first by compiling
+  the base's scope with them switched on and every other axis kept
+  (`scope_edit.options_definition`), with no model call; `set` and `clear` then apply to the
+  result (`datasets.identities.edit.apply_edit`). The edited definition stores as a new
+  definition does. A base at either identity version edits to an identity version 2 dataset.
+
+The `derive` form is not served yet: it answers `422 requested_option_unavailable`.
 """
 
 from __future__ import annotations
@@ -54,26 +61,31 @@ import jsonschema
 from dfo_spec_kit.identity import IdentityError, mint_spec_id, spec_id_from_value
 from fastapi import APIRouter, Depends, Request, Response
 
+from dfo_apis.datasets.identities.edit import EditRefused, apply_edit
 from dfo_apis.datasets.identities.import_v1 import Held, Reference, import_publishable
 from dfo_apis.stores.database.v2_versions import get_held_reason, get_id_mapping
 from dfo_apis.stores.specs.registry import V2Stored
 from dfo_apis.stores.specs.runtime import enabled_rules
 from dfo_apis.stores.specs.v2 import canonicalize, prepare_definition
+from dfo_apis.v2.answer.identity_entry import NotDescribable, describe_entry
 from dfo_apis.v2.builds import store_definition
 from dfo_apis.v2.checks import json_body
 from dfo_apis.v2.contract import document
 from dfo_apis.v2.datasets import dataset_body, served_definition
 from dfo_apis.v2.jobs import json_response
-from dfo_apis.v2.known import DatasetMoved, registered_dataset
+from dfo_apis.v2.known import DatasetMoved, dataset_unknown, registered_dataset
 from dfo_apis.v2.limits.ledger import WRITE_CLASS
 from dfo_apis.v2.problems import ProblemError
 from dfo_apis.v2.runtime import DatasetsRuntime, RuntimeCell
+from dfo_apis.v2.scope_edit import checked_options, options_definition
+from dfo_data_tools.indexes.series_coverage.shared import get_coverage_service
 
 _SPEC_ID = r"^spec_[0-9a-f]{32}$"
 _NEW = frozenset({"definition"})
 _RESTORE = frozenset({"id", "definition"})
 _IMPORT = frozenset({"import"})
-_UNSERVED = {"base": "edit", "derive": "derive"}
+_UNSERVED = {"derive": "derive"}
+_EDIT = frozenset({"base", "options", "set", "clear"})
 
 
 def definitions_router(cell: RuntimeCell) -> APIRouter:
@@ -99,6 +111,8 @@ def _post(runtime: DatasetsRuntime, body: object) -> Response:
     """Store the definition `body` posts and answer route 6's body for it."""
     if isinstance(body, dict) and frozenset(body) == _IMPORT:
         definition, supplied_id = _imported(runtime, body["import"])
+    elif isinstance(body, dict) and "base" in body:
+        definition, supplied_id = _edited(runtime, body), None
     else:
         definition, supplied_id = _stored_form(body)
         if supplied_id is not None:
@@ -160,6 +174,54 @@ def _stored_form(body: object) -> tuple[Mapping[str, Any], str | None]:
     if not isinstance(supplied_id, str) or not re.fullmatch(_SPEC_ID, supplied_id):
         raise ProblemError("request_invalid", detail="The id is a spec_ id.", pointer="/id")
     return definition, supplied_id
+
+
+def _edited(runtime: DatasetsRuntime, body: Mapping[str, Any]) -> dict[str, Any]:
+    """The definition the edit `body` gives: its base's, with its `options` applied and then
+    its `set` and `clear`.
+
+    Raises:
+        ProblemError: `400 request_invalid` for a member the form does not take, an edit
+            with no change, or a derived base, and each code `apply_edit` and
+            `scope_edit.options_definition` refuse with. `404 dataset_unknown` and
+            `409 identity_quarantined` as route 6 answers the base.
+    """
+    if extra := sorted(body.keys() - _EDIT):
+        raise ProblemError(
+            "request_invalid",
+            detail="An edit is {base, options, set, clear}.",
+            pointer=f"/{extra[0]}",
+        )
+    if not body.keys() & {"options", "set", "clear"}:
+        raise ProblemError(
+            "request_invalid", detail="An edit needs options, set or clear.", pointer=""
+        )
+    base_id = body["base"]
+    if not isinstance(base_id, str) or not re.fullmatch(_SPEC_ID, base_id):
+        raise ProblemError("request_invalid", detail="The base is a spec_ id.", pointer="/base")
+    options = checked_options(body["options"]) if "options" in body else []
+    base_id = _current_id(runtime, base_id)
+    with runtime.store.transaction() as tx:
+        stored = served_definition(tx, base_id).stored
+    if stored is None:
+        raise dataset_unknown(base_id)
+    try:
+        base = describe_entry(stored).identity
+    except NotDescribable:
+        raise ProblemError(
+            "request_invalid",
+            detail="A derived dataset has no scope, roles, window, unit or facets to edit.",
+            pointer="/base",
+        ) from None
+    with runtime.request_scope():
+        coverage = get_coverage_service().snapshot()
+        definition = options_definition(base, options, base_id=base_id, coverage=coverage)
+    if "set" not in body and "clear" not in body:
+        return definition
+    try:
+        return apply_edit(definition, set=body.get("set"), clear=body.get("clear"))
+    except EditRefused as refused:
+        raise ProblemError(refused.code, detail=refused.detail, pointer=refused.pointer) from None
 
 
 def _imported(runtime: DatasetsRuntime, definition: object) -> tuple[Mapping[str, Any] | None, str]:

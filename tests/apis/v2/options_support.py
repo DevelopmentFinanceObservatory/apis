@@ -71,6 +71,12 @@ class _Transaction:
         if "FROM datasets.memo" in sql:
             row = self._store.rows.get(key)
             return None if row is None else {"payload": json.dumps(row)}
+        if "INSERT INTO datasets.v2_dataset" in sql:
+            # A stored definition's dataset row, which route 5 writes beside the registry's.
+            if key in self._store.datasets:
+                return None
+            self._store.datasets.add(key)
+            return {"dataset_id": key}
         if "INSERT INTO datasets.spec_registry" in sql:
             if key in self._store.stored or key in self._store.registered:
                 return None
@@ -118,8 +124,8 @@ class _Transaction:
 
 class StoredDatasets:
     """A dataset store holding `stored`, counting its transactions. `rows` holds the
-    definition rows written to it, by id. `id_map` maps old ids to their identity version 2
-    ids."""
+    definition rows written to it, by id, and `datasets` the ids of the dataset rows route 5
+    wrote. `id_map` maps old ids to their identity version 2 ids."""
 
     def __init__(
         self, stored: Mapping[str, StoredDefinition], *, quarantined: set[str] | None = None
@@ -129,6 +135,7 @@ class StoredDatasets:
         self.rows: dict[str, dict[str, Any]] = {}
         self.registered: dict[str, dict[str, Any]] = {}
         self.id_map: dict[str, str] = {}
+        self.datasets: set[str] = set()
         self.transactions = 0
 
     @contextmanager

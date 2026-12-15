@@ -59,7 +59,9 @@ EntryOrigin = Annotated[TextOrigin | ChoiceOrigin, Field(discriminator="kind")]
 
 
 class Entry(StrictModel):
-    """One explicit or carried scope entry: an option the user asked for on one axis."""
+    """One explicit or carried scope entry: an option the user asked for on one axis. An
+    explicit entry states its origin. A carried entry may omit it, since compile weighs a
+    carried entry by its axis, option and concept alone."""
 
     axis: ScopeAxis = Field(description="the axis the entry settles")
     option_id: OptionId = Field(description="the option asked for; its prefix is `axis`")
@@ -77,13 +79,28 @@ class Entry(StrictModel):
             "only to a part asking for that concept; None when the axis has no concept"
         ),
     )
-    origin: EntryOrigin = Field(description="where the entry was read or switched")
+    origin: EntryOrigin | None = Field(
+        default=None,
+        description="where the entry was read or switched; None only on a carried entry",
+    )
 
     @model_validator(mode="after")
     def _option_on_axis(self) -> Entry:
         if self.option_id.partition(":")[0] != self.axis:
             raise ValueError(f"option_id {self.option_id!r} is not an option of {self.axis!r}")
+        if self.origin is None and self.provenance == "explicit":
+            raise ValueError("an explicit scope entry states its origin")
         return self
+
+    @property
+    def read_from_text(self) -> bool:
+        """Whether the request's words stated the entry: its origin is text."""
+        return isinstance(self.origin, TextOrigin)
+
+    @property
+    def switched(self) -> bool:
+        """Whether the entry was switched on a scope choice: its origin is a choice."""
+        return isinstance(self.origin, ChoiceOrigin)
 
 
 class SlotBinding(StrictModel):
