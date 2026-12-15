@@ -194,6 +194,17 @@ def run_build_job(
         )
 
 
+def not_buildable_problem(exc: DefinitionNotBuildable) -> dict[str, object]:
+    """The `/v2` problem for a version 2 definition the build core cannot read: the body its
+    failed job stores and route 8 answers synchronously (`v2.builds.refusal_problem`)."""
+    return {
+        "status": 422,
+        "code": "requested_option_unavailable",
+        "action": "fix",
+        "detail": exc.detail,
+    }
+
+
 def _fail(job: Job, *, job_store: JobStore, exc: Exception) -> None:
     """Fail the job with the problem a synchronous retrieval of its dataset would answer."""
     if isinstance(exc, DefinitionNotBuildable):
@@ -206,7 +217,7 @@ def _fail(job: Job, *, job_store: JobStore, exc: Exception) -> None:
         job_store.fail(
             job.id,
             attempt=job.attempt_count,
-            problem={"status": 422, "code": exc.code, "action": "fix", "detail": exc.detail},
+            problem=not_buildable_problem(exc),
         )
         return
     try:
@@ -232,6 +243,7 @@ __all__ = [
     "VERSION_GONE",
     "JobRunner",
     "job_problem",
+    "not_buildable_problem",
     "resolve_build_requests",
     "run_build_job",
 ]

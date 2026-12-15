@@ -50,6 +50,7 @@ from dfo_apis.datasets.admission.admission import sync_estimate, within_sync_bud
 from dfo_apis.datasets.doors.minting.definition import classify_definition_exception
 from dfo_apis.datasets.doors.worker.v2_jobs import (
     job_problem,
+    not_buildable_problem,
     resolve_build_requests,
     run_build_job,
 )
@@ -123,9 +124,9 @@ def refusal_problem(exc: BaseException) -> ProblemError:
     """The `/v2` problem for a refusal the build core raised: the body a failed job stores for
     it (`doors.worker.v2_jobs.job_problem`), as `codes.stored_problem` renders it, so a
     synchronous refusal and a failed job answer the same problem. A version 2 definition the
-    build core cannot read answers `DefinitionNotBuildable`'s code."""
+    build core cannot read answers `not_buildable_problem`."""
     if isinstance(exc, DefinitionNotBuildable):
-        return ProblemError(exc.code, detail=exc.detail)
+        return stored_problem(not_buildable_problem(exc))
     with bound_registry_endpoint("datasets.mint"):
         spec = classify_definition_exception(exc)
     if spec is None:
