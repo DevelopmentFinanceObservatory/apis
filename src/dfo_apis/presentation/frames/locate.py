@@ -33,7 +33,6 @@ from dfo_apis.stores.artifacts.errors import ArtifactIntegrityError, ArtifactNot
 from dfo_apis.stores.artifacts.named import ObjectMissing
 from dfo_apis.stores.artifacts.store import Tier
 from dfo_apis.stores.database import v2_versions
-from dfo_apis.stores.database.store import DatasetStore
 from dfo_apis.stores.dataset_records.snapshot import (
     ServableVersion,
     SnapshotNotFound,
@@ -240,28 +239,6 @@ def _not_found(frame_ref: FrameRef) -> FrameUnavailable:
             f"{frame_ref.content_version!r}"
         ),
     )
-
-
-def v2_version(
-    store: DatasetStore, frame_ref: FrameRef
-) -> tuple[v2_versions.Version, v2_versions.Withdrawal | None] | None:
-    """The v2 version row of the ref's `content_version` under its `spec_id`, with its
-    withdrawal, from one transaction, or `None` when there is no such row. A store that
-    cannot answer refuses `io`."""
-    try:
-        with store.transaction() as tx:
-            version = v2_versions.get_version(tx, frame_ref.content_version)
-            if version is None or version.dataset_id != frame_ref.spec_id:
-                return None
-            return version, v2_versions.get_withdrawal(tx, version.version_id)
-    except Exception as exc:
-        raise FrameUnavailable(
-            reason="io",
-            detail=(
-                f"reading v2 version {frame_ref.content_version!r} of {frame_ref.spec_id!r} "
-                f"raised {type(exc).__name__}"
-            ),
-        ) from None
 
 
 def v2_location(

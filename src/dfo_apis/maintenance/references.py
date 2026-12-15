@@ -29,6 +29,7 @@ from dfo_apis.datasets.analysis.recipes.replay_verdict import (
     replay_verdict,
 )
 from dfo_apis.datasets.analysis.recipes.store import LiveRecipeStore
+from dfo_apis.datasets.serving.builds.frame_record import V2Frame, resolve_frame
 from dfo_apis.datasets.serving.operations.store import Clock, utc_now
 from dfo_apis.datasets.wire.codes.snapshot import SpecNotFound
 from dfo_apis.datasets.wire.records.subject_ids import served_subject_ids
@@ -55,6 +56,7 @@ from dfo_data_tools.platform.publication.jobs import emit
 
 if TYPE_CHECKING:
     from dfo_apis.presentation.store.shares import ShareStore
+    from dfo_data_tools.assembler.core.ports import FrameRef
 
 
 class FrameReferenceDisposition(StrEnum):
@@ -186,29 +188,28 @@ def _refused_on_admission(stored, location) -> bool:
 
 
 def _v2_disposition(
-    datasets: DatasetStore, *, spec_id: str, content_version: str, now: datetime
-) -> FrameReferenceDisposition | ObjectCheck | None:
-    """The disposition of a pair naming a v2 version, judged as
+    frame_ref: FrameRef, found: V2Frame, *, now: datetime
+) -> FrameReferenceDisposition | ObjectCheck:
+    """The disposition of a pair whose frame `datasets.v2_version` records (`found`), judged as
     the card load judges it (`dfo_apis.presentation.frames.locate.v2_location`): a withdrawn
     or replaced version, or one with no manifest or Parquet, is `artifact_missing`, an unkept
     version past its `expires_at` is `artifact_expired`, and any other waits on the object at
     the tier `keeping.file_location` gives, `served` when the bucket has it, else
-    `artifact_expired`. `None` when no v2 version row has the pair, so the v1 path judges it.
-    A v2 version appears on a card only where the API's keeping put it there, so `DFO_V2_KEEPING` is
-    not read. The bucket names come from `MaintenanceSettings`."""
-    from dfo_apis.presentation.frames.locate import v2_location, v2_version
-    from dfo_data_tools.assembler.core.ports import FrameRef, FrameUnavailable
+    `artifact_expired`. The bucket names come from `MaintenanceSettings`."""
+    from dfo_apis.presentation.frames.locate import v2_location
+    from dfo_data_tools.assembler.core.ports import FrameUnavailable
 
-    frame_ref = FrameRef(spec_id=spec_id, content_version=content_version)
-    if (found := v2_version(datasets, frame_ref)) is None:
-        return None
     buckets = {
         Tier.working: MaintenanceSettings().artifact_bucket_working,
         Tier.pinned: MaintenanceSettings().artifact_bucket_pinned,
     }
     try:
         stored, location = v2_location(
-            buckets.__getitem__, frame_ref, version=found[0], withdrawal=found[1], now=now
+            buckets.__getitem__,
+            frame_ref,
+            version=found.version,
+            withdrawal=found.withdrawal,
+            now=now,
         )
     except FrameUnavailable as exc:
         if exc.reason == "expired":
@@ -228,29 +229,39 @@ def stored_disposition(
     datasets: DatasetStore, *, spec_id: str, content_version: str, now: datetime
 ) -> FrameReferenceDisposition | ObjectCheck:
     """`frame_disposition` read from the dataset store alone: the disposition, or the object
-    read it waits on and the disposition each answer gives."""
+    read it waits on and the disposition each answer gives.
+
+    The pair's record is found as the card load finds it (`frame_record.resolve_frame`): the
+    v1 record first, and the `datasets.v2_version` row only on a v1 miss, so a pair both stores
+    record is judged by its v1 record, as cards serve it. With both v2 settings off, a failed
+    keyed read leaves the v1 miss standing, as at the card load.
+
+    Raises:
+        V2RecordUnreadable: The keyed read failed while a v2 setting is on.
+    """
     # Presentation is another surface's store, so its modules load for this task alone.
     from dfo_apis.presentation.frames.locate import (
         drawable_frame,
     )
-    from dfo_data_tools.assembler.core.ports import FrameUnavailable
+    from dfo_data_tools.assembler.core.ports import FrameRef, FrameUnavailable
 
-    if (
-        v2 := _v2_disposition(datasets, spec_id=spec_id, content_version=content_version, now=now)
-    ) is not None:
-        return v2
     revoked_under = _revoking_ids(datasets, spec_id)
     if revoked_under is None:
         return FrameReferenceDisposition.ARTIFACT_MISSING
     derived = spec_id.startswith(_DERIVED_SPEC_PREFIX)
     location = None
     try:
-        stored = read_servable_version(
-            LiveSnapshotReader(store=datasets, facts_stamp=EVERY_FACTS_ROW),
-            subject_id=spec_id,
-            content_version=content_version,
-            now=now,
-            revoked_under=revoked_under,
+        stored = resolve_frame(
+            lambda: read_servable_version(
+                LiveSnapshotReader(store=datasets, facts_stamp=EVERY_FACTS_ROW),
+                subject_id=spec_id,
+                content_version=content_version,
+                now=now,
+                revoked_under=revoked_under,
+            ),
+            datasets,
+            version_id=content_version,
+            dataset_ids=(spec_id,),
         )
     except SnapshotNotFound:
         if not derived:
@@ -258,6 +269,10 @@ def stored_disposition(
     except SnapshotRevoked:
         return FrameReferenceDisposition.ARTIFACT_MISSING
     else:
+        if isinstance(stored, V2Frame):
+            return _v2_disposition(
+                FrameRef(spec_id=spec_id, content_version=content_version), stored, now=now
+            )
         with suppress(FrameUnavailable):
             location = drawable_frame(stored, now=now)
         if location is not None and _refused_on_admission(stored, location):
