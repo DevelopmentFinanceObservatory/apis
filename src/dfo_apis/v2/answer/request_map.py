@@ -2,8 +2,8 @@
 route 4 body.
 
 A `question` body is the raw-text door. A `parts` body is the parsed door, one v2 part to
-one `ParsedPart`, field by field (`PART_FIELDS`). A `base` body, with or without `text`,
-names a stored definition, which route 4 serves itself (`BaseRequest`).
+one `ParsedPart`, field by field (`PART_FIELDS`). A `base` body names a stored
+definition, which route 4 serves itself (`BaseRequest`).
 
 `ask_body` is the inverse: a v1 re-ask, the one-part `ParsedInput` of a `NoDataOption` or
 a raw-text query, becomes the body of `POST /v2/search/resolve` that asks the same
@@ -87,11 +87,10 @@ _AXIS_OF_ROLE: Mapping[str, RoleAxis] = {role: axis for axis, role in _ROLE_OF_A
 
 @dataclass(frozen=True, slots=True)
 class BaseRequest:
-    """A body naming a stored definition: `text` reads an edit of it, `None` asks for its
-    full part. Route 4 serves both without the parsed or raw-text door."""
+    """A body naming a stored definition, which asks for its full part. Route 4 serves it
+    without the parsed or raw-text door."""
 
     base: str
-    text: str | None
     skip_cache: bool
 
 
@@ -119,7 +118,7 @@ def to_resolve_request(body: Mapping[str, Any]) -> ResolveRequest | BaseRequest:
     """
     skip_cache = bool(body.get("skip_cache", False))
     if "base" in body:
-        return BaseRequest(base=body["base"], text=body.get("text"), skip_cache=skip_cache)
+        return BaseRequest(base=body["base"], skip_cache=skip_cache)
     options = ResolveOptions(include_observations=True, skip_cache=skip_cache)
     if "question" in body:
         question = body["question"]

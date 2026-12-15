@@ -243,8 +243,8 @@ x-tool-descriptions:
     id, assumptions you can change, candidates to choose from, and refusals. Use get_data
     next.'
   refine: 'Change one thing about a dataset without asking again: places, groups,
-    source, unit, price basis or years. Pass `set` with the new values or `text` with
-    the change in words. Pass `role` alone to list the choices that have data. A different
+    source, unit, price basis or years. Pass `set` with the new values or `clear` with
+    the paths to return to unstated. Pass `role` alone to list the choices that have data. A different
     measure is a new question for search. Returns the new dataset id and its sentence.'
   get_data: 'Get the facts of data: coverage, unit, source, assumptions, and for each
     series its first, latest, lowest and highest value and change, with file links.
@@ -337,12 +337,12 @@ paths:
     post:
       operationId: postAnswer
       tags: [answers]
-      summary: Route 4. Interpret a question, parts, or a text edit of a dataset
-      description: The one entry point for a model call. No question text travels in a URL. The body is a question, parts, or a base with or without text. Only a question body takes route. A base alone returns a one-part answer with no edit that describes the dataset. It makes no model call, reserves no spend, and is metered as read-heavy, as route 7 is, not as answer. Accept text/event-stream asks for the stream. Route 3 is retired and its number is not reused.
+      summary: Route 4. Interpret a question or parts, or describe a dataset
+      description: The one entry point for a model call. No question text travels in a URL. The body is a question, parts, or a base. Only a question body takes route. A base returns a one-part answer that describes the dataset. It makes no model call, reserves no spend, and is metered as read-heavy, as route 7 is, not as answer. Accept text/event-stream asks for the stream. Route 3 is retired and its number is not reused.
       x-route: 4
       x-cache-class: no-store
       x-caller: any
-      x-metered: answer for a question, parts or a base with text; read-heavy for a base with no text
+      x-metered: answer for a question or parts; read-heavy for a base
       x-cors: first-party allow-list
       x-definition-rows: An answer writes a definition row for every dataset id it names before any event or body names that id, for candidates, streamed parts and partial answers alike. If the write fails, the answer fails with 503 upstream_unavailable.
       x-reads-headers: [Accept, Authorization, X-API-Key, Content-Type, Origin]
@@ -388,17 +388,11 @@ paths:
           timed_out,
           role_incompatible,
           role_signature_incompatible,
+          open_role_unavailable,
+          requested_option_unavailable,
+          conflicting_requested_options,
         ]
-      x-refusal-codes-edit:
-        codes:
-          [
-            open_role_unavailable,
-            requested_option_unavailable,
-            conflicting_requested_options,
-            edit_changes_shape,
-          ]
-        x-ruling: C1 ruling 4. A text edit the dataset cannot serve is a 200 answer whose part has a refusal. A set edit (route 5) is a 422 problem.
-        x-note: A text edit's refusal may carry any refusal code the route lists. A text that states no change answers 400 request_invalid at /text. A base that cannot be described, a derived, party_totals or identity version 2 dataset, answers 200 with one unsupported part whose refusal is description_unavailable, with or without text.
+      x-note: A base whose definition the engine refuses outright answers 200 with one unsupported part whose refusal has the engine's code, such as requested_option_unavailable. A base that cannot be described, a derived, party_totals or identity version 2 dataset, answers 200 with one unsupported part whose refusal is description_unavailable.
       x-sse-events:
         description: Five events, accepted, interpretation, part, result and error, and a comment every 15 s to keep the connection alive. After accepted has been sent, a failure that would have made the buffered response a non-2xx status is the error event, which has the problem and its retry_after, and the stream ends. Nothing else ends a stream with error. A refusal of the question or of a part stays inside the answer, as in the buffered body. A declined answer, or a no_data or unsupported part, ends the stream with result, and a two-part question with one definite part and one refused part streams both parts and a result whose status is mixed. The result event equals the buffered body of the same request. A buffered response answers a failure with the status and the Retry-After header.
         accepted: { $ref: "#/components/schemas/SseAccepted" }
@@ -416,7 +410,7 @@ paths:
       x-problem-codes: [request_invalid, payload_too_large, unauthenticated, invalid_api_key, forbidden, dataset_unknown, dataset_not_carried_over, identity_quarantined, rate_limited, allowance_exhausted, capacity_exhausted, model_unavailable, upstream_unavailable, internal_error, service_unavailable, invalid_role_ref, role_incompatible, role_signature_incompatible]
       responses:
         "200":
-          description: The answer, buffered or streamed. A declined question is a 200 with a refusal. For a text edit, one part whose edit has the set it applied.
+          description: The answer, buffered or streamed. A declined question is a 200 with a refusal.
           headers:
             Cache-Control: { $ref: "#/components/headers/CacheNoStore" }
             x-dfo-commit: { $ref: "#/components/headers/DfoCommit" }
@@ -1305,7 +1299,7 @@ paths:
           routes: ["4"]
           hints: { readOnlyHint: true }
         - name: refine
-          routes: ["7 when asked for choices", "5 for set", "4 for text"]
+          routes: ["7 when asked for choices", "5 for set or clear"]
           hints: { idempotentHint: true }
           x-ruling: C1 ruling 13. refine stores a definition, so it is not read-only.
         - name: get_data
@@ -1851,9 +1845,6 @@ components:
             $ref: '#/components/schemas/Warning'
         partial: &id012
           type: boolean
-        edit: &id013
-          $ref: '#/components/schemas/Edit'
-          x-ruling: C1 ruling 4. The set a text edit applied, with its base.
         alternatives: &id014
           $ref: '#/components/schemas/AlternativeList'
         alternatives_truncated: &id015
@@ -1905,7 +1896,6 @@ components:
         preview: *id010
         warnings: *id011
         partial: *id012
-        edit: *id013
         alternatives: *id014
         alternatives_truncated: *id015
         status:
@@ -1939,7 +1929,6 @@ components:
           description: The refusal of a no_data part states the count of readings DFO elected in params.elected_count and in its detail, and its alternatives give the edits that change that reading.
         warnings: *id011
         partial: *id012
-        edit: *id013
         alternatives: *id014
         alternatives_truncated: *id015
         status:
@@ -1966,7 +1955,6 @@ components:
         refusal: *id016
         warnings: *id011
         partial: *id012
-        edit: *id013
         alternatives: *id014
         alternatives_truncated: *id015
         status:
@@ -1976,8 +1964,8 @@ components:
     Route:
       type: object
       additionalProperties: false
-      required: [mode, probability]
-      description: The Studio offer. With route true in the request the answer and the interpretation event have it, so the website can move to the Studio early.
+      required: [mode]
+      description: The Studio offer. With route true in the request the answer and the interpretation event have it, so the website can move to the Studio early. probability is the router's when it gives one; without it, mode is the engine's.
       properties:
         mode: { type: string, enum: [auto, offer] }
         probability: { type: number, minimum: 0, maximum: 1 }
@@ -2036,10 +2024,10 @@ components:
         text: { type: string }
         node:
           $ref: "#/components/schemas/NodeId"
-          description: The graph node the token's words name, readable at routes 13 and 14. A provider, recipient or place token holds the entity, or the group's published total when the publisher states one. Words that name a group's members hold the group's published total, else the group, and each member has a token of its own. A measure token holds the measured property of the dataset's shape. Two measures can share a measured property, so the dataset id identifies the measure and this node does not. A slot token holds the value the slot binds, or the group a set of values was drawn from, and its `about` names the slot. A source, unit or method token holds the facet's value. A text, period or code token has no node, nor has a slot bound to a literal or to a set with no group, nor a measure whose shape asserts no measured property, nor words that name the members of a group the graph holds no node for. Any other provider, recipient, place, source or unit token with no node is a name DFO could not resolve.
+          description: The graph node the token's words name, readable at routes 13 and 14. A provider, recipient or place token holds the entity, or the group's published total when the publisher states one. Words that name a group's members hold the group's published total, else the group, and each member has a token of its own. A measure token holds the measured property of the dataset's shape. Two measures can share a measured property, so the dataset id identifies the measure and this node does not. A slot token holds the value the slot binds, or the group a set of values was drawn from, and its `about` names the slot. A source, unit or method token holds the facet's value. Each source the question names has a token of its own beside it, with the origin asked or excluded, that holds the provenance, dataset or publisher the words name, even where that is the facet's value. A text, period or code token has no node, nor has a slot bound to a literal or to a set with no group, nor a measure whose shape asserts no measured property, nor words that name the members of a group the graph holds no node for. Any other provider, recipient, place, source or unit token with no node is a name DFO could not resolve.
         origin:
           type: string
-          description: Where the reading came from. The origin excluded marks a source the words excluded, and provider_reported marks a source whose table is the provider's own report of its flows (the account of the source).
+          description: Where the reading came from. A source the question names and includes has a token with the origin asked, whose node is the source the words name, beside the token of the source the answer read. The origin excluded marks a source the words excluded, and provider_reported marks a source whose table is the provider's own report of its flows (the account of the source).
         about: { type: string }
         segment:
           x-provisional: true
@@ -2091,6 +2079,7 @@ components:
     AnswerStep:
       type: object
       additionalProperties: false
+      required: [verb, phrase]
       x-provisional: true
       x-note: Member names only. Types guessed. over and period could be lists or objects.
       properties:
@@ -2382,7 +2371,7 @@ components:
         pattern: "^(roles|open_roles|facets)\\.[A-Za-z0-9_]+$"
 
     AnswerRequest:
-      description: A question, parts, or a base. route is accepted on a question body only, and a parts or base body that sends it answers 400 request_invalid. A base with no text returns a one-part answer with no edit that describes that dataset, with no model call, no spend reservation, and metering as read-heavy instead of answer. A base with text is a text edit.
+      description: A question, parts, or a base. route is accepted on a question body only, and a parts or base body that sends it answers 400 request_invalid. A base returns a one-part answer that describes that dataset, with no model call, no spend reservation, and metering as read-heavy instead of answer. A base with text answers 400 request_invalid at /text.
       oneOf:
         - type: object
           additionalProperties: false
@@ -2406,10 +2395,6 @@ components:
           required: [base]
           properties:
             base: { $ref: "#/components/schemas/DatasetOrOldId" }
-            text:
-              type: string
-              maxLength: 200
-              description: The change in words, such as "only Kenya" or "since 2015", read once by a model against the dataset's description. A text that states no change answers 400 request_invalid at /text. Without it the answer is one part with no edit that describes the dataset. It makes no model call, reserves no spend, and is metered as read-heavy, as route 7 is, not as answer.
             skip_cache: { $ref: "#/components/schemas/SkipCacheRequest" }
 
     AnswerPartRequest:

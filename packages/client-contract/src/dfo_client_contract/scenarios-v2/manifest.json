@@ -2,7 +2,7 @@
  "as_of": "2026-12-14",
  "catalogue_build": "20261012T084113Z-21663d22",
  "consumer": "contract",
- "contract_sha256": "1599c8141f536179c35ee9995b4248f24b996f5ac5de8e032b6a398066ed887c",
+ "contract_sha256": "d5b77e334cea630923f3f43241b7576ae00224bc1b36a23cd6e421bf8f9e8c8f",
  "counts": {
   "not_projected": 16,
   "valid": 86
@@ -865,6 +865,16 @@
    "different": 0,
    "equal": 0,
    "not_evidenced": 43
+  },
+  "ParsedSource.ref": {
+   "different": 0,
+   "equal": 1,
+   "not_evidenced": 42
+  },
+  "ParsedSource.text": {
+   "different": 0,
+   "equal": 1,
+   "not_evidenced": 42
   },
   "Part.asked": {
    "different": 0,

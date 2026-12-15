@@ -22,6 +22,7 @@ from dfo_apis.search.models.doors.response import (
     DeclinedAnswer,
     Resolution,
     ResolveResponse,
+    StudioRoute,
 )
 from dfo_apis.search.models.terms.vocab import DeclinedReason, NoDataGate, NoDataReason
 from dfo_apis.search.runtime.errors import EngineInputError
@@ -202,11 +203,16 @@ def test_an_out_of_scope_question_is_declined_with_stop() -> None:
     assert answer["refusal"]["detail"]
 
 
-def test_a_recorded_declined_answer_carries_its_detail() -> None:
+def test_a_recorded_declined_answer_carries_its_detail_and_the_engine_route_mode() -> None:
+    """A route the first parse sets, with no probability, keeps the engine's mode."""
     (response,) = _scenario("answer-declined")
-    refusal = project(response, context=CONTEXT)["refusal"]
+    routed = response.model_copy(update={"route": StudioRoute(mode="auto", probability=None)})
+    answer = project(routed, context=CONTEXT)
+    refusal = answer["refusal"]
     assert (refusal["code"], refusal["action"]) == ("requires_analysis", "fix")
     assert refusal["detail"]
+    assert answer["route"] == {"mode": "auto"}
+    assert schema_errors(answer) == []
 
 
 def test_a_no_data_refusal_states_the_readings_dfo_elected() -> None:
@@ -935,3 +941,46 @@ def test_words_naming_a_groups_members_name_the_group(case: str, group: str | No
     assert heading.get("node") == group
     members = [t["node"] for t in part["tokens"] if "segment" not in t and t["kind"] == "provider"]
     assert members == token.entity_refs
+
+
+_CRS = "provenance/OECDCreditorReportingSystem"
+
+
+@pytest.mark.parametrize(
+    ("exchange", "mention", "token"),
+    [
+        (
+            0,
+            {"text": "OECD DAC2a", "ref": "provenance/OECDDAC2A", "polarity": "include"},
+            {
+                "kind": "source",
+                "text": "OECD DAC2a",
+                "node": "provenance/OECDDAC2A",
+                "origin": "asked",
+                "segment": "byline",
+            },
+        ),
+        (2, None, {"kind": "source", "text": "CRS", "node": _CRS, "origin": "asked"}),
+        (
+            2,
+            {"text": "CRS", "ref": _CRS, "polarity": "exclude"},
+            {"kind": "source", "text": "CRS", "node": _CRS, "origin": "excluded"},
+        ),
+    ],
+    ids=["asked-differs-from-served", "asked-is-served", "excluded"],
+)
+def test_each_source_the_question_names_has_a_token_beside_the_served_one(
+    exchange: int, mention: dict[str, str] | None, token: dict[str, str]
+) -> None:
+    """Each source the parse names is a token holding the node its words name, `asked` or
+    `excluded` by its polarity, in the segment of the sentence token that holds the words,
+    else past the sentence; the served provenance's token stands beside it."""
+    wire = _scenario("search-sources-offered")[exchange].model_dump(mode="json", exclude_none=True)
+    first = wire["parts"][0]
+    if mention is not None:
+        first["restatement"]["sources"] = [mention]
+    served = first["spec"]["resolved"]["facets"]["provenance"]["ref"]
+    part = project(Resolution.model_validate(wire), context=CONTEXT)["parts"][0]
+    sources = [t for t in part["tokens"] if t["kind"] == "source"]
+    assert token in sources
+    assert any(t["node"] == served and t["origin"] != "excluded" for t in sources)

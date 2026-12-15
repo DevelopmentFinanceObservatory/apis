@@ -21,7 +21,8 @@ and the five surfaces of `offered_sets`. Rows under `parts[]` and the surfaces a
 by part. Each difference is checked against `scripts/v1_v2_approved_differences.csv`, whose
 header documents its columns. A pair is `identical` with no difference, `approved` when every
 difference matches an entry, and `unapproved` otherwise. The command exits 1 on any
-unapproved pair.
+unapproved pair. A dataset resubmit runs through v1 alone and is `blocked` on route 5, which
+answers a structured edit; route 4 takes no edit.
 
 A read the bank does not hold fails only its case: the case is `unreplayable`, with the reads
 it missed, and counts apart. The bank holds the reads each case made when it was recorded, so
@@ -61,7 +62,7 @@ from scripts import consumer_equality as eq  # noqa: E402
 from search.eval.bank import CASE_SECONDS, Bank, BankError  # noqa: E402
 
 Verdict = str
-"""`identical`, `approved`, `unapproved` or `unreplayable`."""
+"""`identical`, `approved`, `unapproved`, `unreplayable` or `blocked`."""
 
 
 # ---------------------------------------------------------------- the differences
@@ -824,9 +825,7 @@ class CaseBank(Bank):
 type Project = Callable[[Any, Callable[[Any], Awaitable[Any]], float], Awaitable[None]]
 """Given the engine response (or the exception the engine run raised), a function that
 resolves one parsed re-ask as route 4 does, and the expansion deadline, projects the v2
-answer, or keeps the problem route 4 answers. Route 4 reaches a dataset resubmit through a
-base with text, so an engine refusal of one keeps the code that edit answers inside the
-answer (`text_edit.edit_refusal_code`)."""
+answer, or keeps the problem route 4 answers."""
 
 _PROJECT: ContextVar[Project | None] = ContextVar("v2_projection", default=None)
 
@@ -891,11 +890,9 @@ async def replay(
 ) -> dict[str, dict[str, Any]]:
     """Each case's v1 body and v2 answer, or the reads it missed. With `observations` every
     case asks for observations; without, each keeps its recorded options."""
-    from dfo_apis.search.runtime.errors import EngineInputError
     from dfo_apis.v2.answer.expand import expand_candidates
     from dfo_apis.v2.answer.projection import project_named, projection_context
     from dfo_apis.v2.answer.route import problem_of
-    from dfo_apis.v2.answer.text_edit import edit_refusal_code
     from search.engine.deps import SEARCH_DEPS_SLOT
     from search.eval.bank_cli import serving_app
     from search.eval.runner import RESOLVE_PATH
@@ -911,7 +908,6 @@ async def replay(
                     "include_observations": True,
                 }
             context = projection_context(release=release, as_of=as_of, question=_question(request))
-            resubmit = request["input"]["kind"] == "dataset_resubmit"
             projected: dict[str, Any] = {}
 
             async def project(
@@ -919,15 +915,10 @@ async def replay(
                 run: Callable[[Any], Awaitable[Any]],
                 deadline: float,
                 context: Any = context,
-                resubmit: bool = resubmit,
                 projected: dict[str, Any] = projected,
             ) -> None:
                 if isinstance(response, BaseException):
-                    projected["v2_problem"] = (
-                        edit_refusal_code(response)
-                        if resubmit and isinstance(response, EngineInputError)
-                        else problem_of(response).code
-                    )
+                    projected["v2_problem"] = problem_of(response).code
                     return
                 try:
                     expanded = await expand_candidates(response, run=run, deadline=deadline)
@@ -938,7 +929,9 @@ async def replay(
                     projected["v2_problem"] = problem_of(exc).code
 
             bank.case = case_id
-            _PROJECT.set(project)
+            # A dataset resubmit is a structured edit, which route 5 answers: v1 runs alone.
+            if request["input"]["kind"] != "dataset_resubmit":
+                _PROJECT.set(project)
             row: dict[str, Any] = {"status": "unreplayable"}
             try:
                 async with asyncio.timeout(CASE_SECONDS):
@@ -1027,7 +1020,8 @@ def report(pairs: Mapping[str, Mapping[str, Any]], entries: Sequence[Entry]) -> 
     A pair where either side answers a problem is a `problem` only when both answer one with
     the same code, and `unapproved` otherwise. A case whose route 4 request differs from its
     v1 request outside `MAPPING_DIFFERENCES`, or that no route 4 body states, is
-    `unapproved` too.
+    `unapproved` too. A dataset resubmit is `blocked` on route 5, which answers a structured
+    edit, and is listed by case id.
     """
     verdicts: Counter[str] = Counter()
     by_entry: Counter[str] = Counter({entry.id: 0 for entry in entries})
@@ -1043,6 +1037,10 @@ def report(pairs: Mapping[str, Mapping[str, Any]], entries: Sequence[Entry]) -> 
         if kind == "mapped" and mapped["differences"]:
             kind = "differs"
         mappings[kind] += 1
+        if kind == "resubmit":
+            verdicts["blocked"] += 1
+            cases[case_id] = {"verdict": "blocked", "on": "route 5"}
+            continue
         refused: list[dict[str, Any]] = []
         if kind in ("differs", "not_askable"):
             refused.append(

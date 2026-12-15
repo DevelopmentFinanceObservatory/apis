@@ -152,6 +152,10 @@
                   "items": {
                     "type": "object",
                     "additionalProperties": false,
+                    "required": [
+                      "verb",
+                      "phrase"
+                    ],
                     "properties": {
                       "verb": {
                         "type": "string"
@@ -185,7 +189,7 @@
     },
     {
       "name": "refine",
-      "description": "Change one thing about a dataset without asking again: places, groups, source, unit, price basis or years. Pass `set` with the new values or `text` with the change in words. Pass `role` alone to list the choices that have data. A different measure is a new question for search. Returns the new dataset id and its sentence.",
+      "description": "Change one thing about a dataset without asking again: places, groups, source, unit, price basis or years. Pass `set` with the new values or `clear` with the paths to return to unstated. Pass `role` alone to list the choices that have data. A different measure is a new question for search. Returns the new dataset id and its sentence.",
       "annotations": {
         "idempotentHint": true
       },
@@ -676,11 +680,6 @@
               "pattern": "^(roles|open_roles|facets)\\.[A-Za-z0-9_]+$"
             }
           },
-          "text": {
-            "type": "string",
-            "maxLength": 200,
-            "description": "The change in words."
-          },
           "role": {
             "type": "string",
             "description": "provider, recipient, place, source, unit, method, or a constraint slot's property id. Lists the choices with data."
@@ -713,11 +712,6 @@
                   "clear"
                 ]
               }
-            ]
-          },
-          {
-            "required": [
-              "text"
             ]
           },
           {

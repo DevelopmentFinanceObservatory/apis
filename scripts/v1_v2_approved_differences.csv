@@ -56,7 +56,7 @@ breadth_has_no_home,row,BreadthDim.count BreadthDim.label Coverage.dimensions Re
 ordering_is_rank_order,row,CandidateSet.ordering,part,candidates,candidates,,,,Candidates come in rank order with no ordering member.
 catalogue_place_in_next,row,GraphRef.ref GraphRef.label,answer,-,-,,,catalogue_place,A declined catalogue answer drops scope.place and names the place's read in next.
 declined_place_dropped,row,GraphRef.ref GraphRef.label,answer,-,-,,,declined_place,A declined answer drops scope.place: the question names no data to show.
-source_token_is_served_provenance,row,ProvenanceRef.ref ProvenanceRef.label ResolutionTrace.resolved_sources,part,definite,definite,,,served_provenance,The source token names the served facet's provenance; the upstream source is route 14's read.
+source_token_is_served_provenance,row,ProvenanceRef.ref ProvenanceRef.label ResolutionTrace.resolved_sources,part,definite,definite,,,served_provenance,"Where the question names no source, the part's source tokens name the served facet's provenance alone; the upstream source is route 14's read."
 source_token_is_served_provenance_panel,surface,why_panel,part,definite,definite,node:provenance/,node:provenance/,,The Why panel's source node is the served facet's provenance.
 concept_label_has_no_member,row,ResolvedSpec.concept_label,part,definite,definite,,,,The concept label has no member beyond the question and the tokens.
 scope_active_on_digest,row,ScopeChoice.active,part,definite,definite,,,,The active scope choice is compared on the ai_digest surface by axis and label.

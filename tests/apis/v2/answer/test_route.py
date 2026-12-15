@@ -616,20 +616,25 @@ def test_skip_cache_from_the_publish_principal_runs_uncached():
 
 
 @pytest.mark.parametrize(
-    "body",
+    ("body", "pointer"),
     [
-        {"parts": [{"text": "aid"}], "route": True},
-        {"question": "q", "parts": [{"text": "aid"}]},
-        {"question": "x" * 2001},
-        {"parts": []},
+        ({"parts": [{"text": "aid"}], "route": True}, "/route"),
+        ({"question": "q", "parts": [{"text": "aid"}]}, ""),
+        ({"question": "x" * 2001}, "/question"),
+        ({"parts": []}, "/parts"),
+        ({"parts": [{"text": "aid", "steps": [{}]}]}, "/parts/0/steps/0/verb"),
+        ({"base": "spec_" + "a" * 32, "text": "only Kenya"}, "/text"),
     ],
-    ids=["route-on-parts", "two-kinds", "long-question", "no-parts"],
+    ids=["route-on-parts", "two-kinds", "long-question", "no-parts", "empty-step", "base-text"],
 )
-def test_a_body_outside_the_schema_answers_request_invalid(body):
+@pytest.mark.parametrize("sse", [False, True], ids=["buffered", "stream"])
+def test_a_body_outside_the_schema_answers_request_invalid_before_any_count(body, pointer, sse):
+    ledger = Ledger()
     with _recorded({}):
-        reply = asyncio.run(call(_app(_services(Definitions(), Ledger())), body))
+        reply = asyncio.run(call(_app(_services(Definitions(), ledger)), body, sse=sse))
     assert reply.status == 400
-    assert reply.json()["code"] == "request_invalid"
+    assert (reply.json()["code"], reply.json()["pointer"]) == ("request_invalid", pointer)
+    assert ledger.counted == []
 
 
 def test_a_parts_body_counts_its_parts_before_the_run():
@@ -676,10 +681,10 @@ def test_a_full_instance_refuses_a_stream_with_capacity_exhausted():
     assert reply.json()["code"] == "capacity_exhausted"
 
 
-def test_a_text_edit_of_an_unregistered_base_answers_dataset_unknown_before_any_read():
+def test_an_unregistered_base_answers_dataset_unknown_before_any_read():
     from tests.apis.v2.options_support import StoredDatasets
 
-    body = {"base": "spec_" + "a" * 32, "text": "only Kenya"}
+    body = {"base": "spec_" + "a" * 32}
     app = build_v2_app(
         [RouteGroup.SEARCH],
         datasets=StoredDatasets({}).runtime(),

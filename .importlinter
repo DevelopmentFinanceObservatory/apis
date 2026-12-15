@@ -739,13 +739,13 @@ ignore_imports =
     dfo_apis.search.reading.matches.source_scan -> dfo_apis.search.reading.model_reads.exclusion_read
 
 [importlinter:contract:search-reading-model_reads-layers]
-name = Search reading.model_reads: exclusion_read, extract on top, edit_read, extracted, quantity_read, studio_router at the bottom
+name = Search reading.model_reads: exclusion_read, extract on top, extracted, quantity_read, studio_router at the bottom
 type = layers
 containers = dfo_apis.search.reading.model_reads
 exhaustive = True
 layers =
     exclusion_read | extract
-    edit_read | extracted | quantity_read | studio_router
+    extracted | quantity_read | studio_router
 
 [importlinter:contract:search-reading-words-layers]
 name = Search reading.words: negation, time_bind, unit_text on top, entity_text, extracted_date, function_words, normalise, role_text, unit_lexicon, written_phrase at the bottom

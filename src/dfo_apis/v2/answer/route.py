@@ -21,7 +21,7 @@ after a client disconnects. Each instance counts its open streams (`OpenStreams`
 v1's streams and from the version request's open waits.
 
 Before any work the route takes one token from the caller's per-minute bucket of the request's
-metered class (`answer`, or `read-heavy` for a base with no text), counts the request's parts
+metered class (`answer`, or `read-heavy` for a base), counts the request's parts
 in the caller's daily `answer` count, and refuses `skip_cache` from a caller without the
 Datasets publish principal with `403 forbidden`. A question's parts past its first are
 counted when the answer has them. Every response has the bucket's `X-RateLimit-*` headers.
@@ -139,7 +139,7 @@ async def answer_events(
     if isinstance(request, BaseRequest):
         with spending(spend):
             projected = await base_answer(
-                request, deps=deps, store=store(), release=release, as_of=as_of, spend=spend
+                request, deps=deps, store=store(), release=release, as_of=as_of
             )
     else:
         question = body["question"] if "question" in body else question_text(body["parts"])
@@ -407,10 +407,44 @@ def _check_schema(body: object) -> Mapping[str, Any]:
     """
     error = jsonschema.exceptions.best_match(_request_validator().iter_errors(body))
     if error is not None:
-        pointer = "".join(f"/{step}" for step in error.absolute_path)
-        raise ProblemError("request_invalid", detail=error.message, pointer=pointer)
+        error = _branch_error(error)
+        raise ProblemError("request_invalid", detail=error.message, pointer=_pointer(error))
     assert isinstance(body, Mapping)
     return body
+
+
+def _branch_error(error: jsonschema.ValidationError) -> jsonschema.ValidationError:
+    """The error inside the one `oneOf` branch whose required members the object has, such
+    as the `base` branch for a body with `base`, so the pointer names the member that fails
+    there. An object that has the required members of no branch or of several keeps the
+    `oneOf` error."""
+    if error.validator != "oneOf" or not isinstance(error.instance, Mapping):
+        return error
+    branches = [
+        index
+        for index, branch in enumerate(error.validator_value)
+        if branch.get("required") and error.instance.keys() >= set(branch["required"])
+    ]
+    if len(branches) != 1:
+        return error
+    inside = [e for e in error.context or () if e.relative_schema_path[0] == branches[0]]
+    if not inside:
+        return error
+    best = jsonschema.exceptions.best_match(inside)
+    return error if best is None else _branch_error(best)
+
+
+def _pointer(error: jsonschema.ValidationError) -> str:
+    """The JSON pointer of the member `error` refuses: a missing required member or an
+    unexpected one by name, any other by the path to it."""
+    path = [str(step) for step in error.absolute_path]
+    if isinstance(error.instance, Mapping):
+        if error.validator == "required":
+            path += [k for k in error.validator_value if k not in error.instance][:1]
+        elif error.validator == "additionalProperties" and isinstance(error.schema, Mapping):
+            known = error.schema.get("properties", {})
+            path += sorted(k for k in error.instance if k not in known)[:1]
+    return "".join(f"/{step}" for step in path)
 
 
 def _headers(window_headers: Mapping[str, str]) -> dict[str, str]:
@@ -531,11 +565,7 @@ def answer_router(
         body: object = Depends(checked_body),
     ) -> Response:
         caller = services.callers.caller_of(request)
-        metered = (
-            READ_HEAVY_CLASS
-            if isinstance(body, Mapping) and "base" in body and "text" not in body
-            else ANSWER_CLASS
-        )
+        metered = READ_HEAVY_CLASS if isinstance(body, Mapping) and "base" in body else ANSWER_CLASS
         try:
             window = services.buckets.take(caller, metered)
         except ProblemError as refused:

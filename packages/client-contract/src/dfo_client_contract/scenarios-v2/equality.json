@@ -1,7 +1,7 @@
 {
- "approved_list_sha256": "05aa69ba42dcbb244fe41f08acdcb0a17b33e3316aed820e3ba5037d14e631ff",
+ "approved_list_sha256": "b9c0b5c2f482d7f7e5396cb8235172e527a9c0ffb82580cf6ca1259f68427350",
  "consumer": "contract",
- "contract_sha256": "1599c8141f536179c35ee9995b4248f24b996f5ac5de8e032b6a398066ed887c",
+ "contract_sha256": "d5b77e334cea630923f3f43241b7576ae00224bc1b36a23cd6e421bf8f9e8c8f",
  "differences": {
   "answer-candidates-choose-fetch.exchanges_0_response_json.json": [
    {
@@ -1742,7 +1742,7 @@
   "rows_are_download_rows": "coverage.rows is the download's row count where the read states one, which can differ from the observation count.",
   "scope_active_on_digest": "The active scope choice is compared on the ai_digest surface by axis and label.",
   "source_alternative_without_edit": "A shape-changing source alternative carries no edit.",
-  "source_token_is_served_provenance": "The source token names the served facet's provenance; the upstream source is route 14's read.",
+  "source_token_is_served_provenance": "Where the question names no source, the part's source tokens name the served facet's provenance alone; the upstream source is route 14's read.",
   "time_text_not_echoed": "The parsed time text is not echoed.",
   "tokens_per_part": "Tokens are per part, each part's heading and byline a stretch of the v1 sentence plan, and a no_data part names its elected reading; the folded sentence is answer.sentence."
  },
@@ -3686,14 +3686,36 @@
   },
   {
    "blocked": "",
-   "class": "g",
+   "class": "A",
    "comparator": "id",
    "map": "",
    "member": "ParsedSource.polarity",
    "read_by": "ai",
-   "v1_paths": "",
-   "v2_home": "tokens (source) origin `excluded`",
+   "v1_paths": "parts[].restatement.sources[polarity=exclude].ref",
+   "v2_home": "tokens (source) origin `excluded`: an excluded source's node is its ref; an included source's is under ParsedSource.ref",
    "v2_path": "parts[].tokens[kind=source,origin=excluded].node"
+  },
+  {
+   "blocked": "",
+   "class": "A",
+   "comparator": "id",
+   "map": "",
+   "member": "ParsedSource.ref",
+   "read_by": "ai",
+   "v1_paths": "parts[].restatement.sources[polarity=include].ref",
+   "v2_home": "tokens (source) origin `asked`: an included source's node is its ref; an excluded source's is under ParsedSource.polarity",
+   "v2_path": "parts[].tokens[kind=source,origin=asked].node"
+  },
+  {
+   "blocked": "",
+   "class": "A",
+   "comparator": "value",
+   "map": "",
+   "member": "ParsedSource.text",
+   "read_by": "ai",
+   "v1_paths": "parts[].restatement.sources[].text",
+   "v2_home": "tokens (source) origin `asked` or `excluded`: the words",
+   "v2_path": "parts[].tokens[kind=source,origin=asked].text | parts[].tokens[kind=source,origin=excluded].text"
   },
   {
    "blocked": "",

@@ -262,12 +262,10 @@ def test_every_v2_part_member_reaches_the_parsed_part() -> None:
     assert [(o.verb, o.target_year) for o in part.operations] == [("forecast", 2050)]
 
 
-@pytest.mark.parametrize(
-    ("body", "text"),
-    [({"base": "spec_abc"}, None), ({"base": "spec_abc", "text": "only Kenya"}, "only Kenya")],
-)
-def test_a_base_body_is_returned_for_route_4(body: dict[str, Any], text: str | None) -> None:
-    assert to_resolve_request(body) == BaseRequest(base="spec_abc", text=text, skip_cache=False)
+def test_a_base_body_is_returned_for_route_4() -> None:
+    assert to_resolve_request({"base": "spec_abc"}) == BaseRequest(
+        base="spec_abc", skip_cache=False
+    )
 
 
 def test_the_field_tables_name_every_engine_field() -> None:

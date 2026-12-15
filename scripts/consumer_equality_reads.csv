@@ -98,7 +98,9 @@ ai,ParsedPart.sources,parts[].entry.form.sources
 ai,ParsedPart.time_text,parts[].entry.form.time_text
 ai,ParsedPart.unit_text,parts[].entry.form.unit_text
 ai,ParsedPart.variable_text,parts[].entry.form.variable_text
-ai,ParsedSource.polarity,
+ai,ParsedSource.polarity,parts[].restatement.sources[].polarity
+ai,ParsedSource.ref,parts[].restatement.sources[].ref
+ai,ParsedSource.text,parts[].restatement.sources[].text
 ai,Part.asked,
 ai,Part.candidates,
 ai,Part.departures,

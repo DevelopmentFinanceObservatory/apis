@@ -1,19 +1,20 @@
-"""Route 4's answer for a body that names a stored definition: `{"base"}` with or without
-`text` (`request_map.BaseRequest`).
+"""Route 4's answer for a body that names a stored definition: `{"base"}`
+(`request_map.BaseRequest`).
 
-A base alone is the dataset's described part (`described.described_part`, without option
-coverage), projected as a one-part answer with no `edit`. It calls no model and reserves no
-spend, and route 7 shares its cached parts. A base with text is a text edit of that part
-(`text_edit.text_edit_answer`), one model call. A base that cannot be described is a one-part
-`unsupported` answer, with or without text, refused before any model call
-(`text_edit.description_unavailable`).
+The answer is the dataset's described part (`described.described_part`, without option
+coverage), projected as a one-part answer. It calls no model and reserves no spend, and route 7
+shares its cached parts. A base that cannot be described is a one-part `unsupported` answer
+(`description_unavailable`).
 """
 
 from __future__ import annotations
 
+from collections.abc import Mapping
 from dataclasses import replace
 from datetime import date
+from typing import Any
 
+from dfo_apis.search.runtime.errors import EngineInputError
 from dfo_apis.stores.database.store import DatasetStore
 from dfo_apis.v2.answer.described import (
     DefinitionWithheld,
@@ -22,11 +23,12 @@ from dfo_apis.v2.answer.described import (
 )
 from dfo_apis.v2.answer.projection import Projected, project_named, projection_context
 from dfo_apis.v2.answer.request_map import BaseRequest
-from dfo_apis.v2.answer.text_edit import description_unavailable, refused_answer, text_edit_answer
+from dfo_apis.v2.contract import code_rules, document
 from dfo_apis.v2.known import DatasetMoved
-from dfo_apis.v2.limits.spend import RequestSpend
 from dfo_apis.v2.problems import ProblemError
 from search.engine.deps import SearchDeps
+
+_ANSWER_PATH = "/v2/search/resolve"
 
 
 async def base_answer(
@@ -36,21 +38,19 @@ async def base_answer(
     store: DatasetStore,
     release: str,
     as_of: date,
-    spend: RequestSpend,
 ) -> Projected:
     """The one-part answer for `request` and the definition rows it needs: the described
-    dataset for a base alone, the edited dataset for a base with `text`.
+    dataset.
 
-    Call inside `bound_search_deps` and the request's `spending(spend)` scope. `store` has
-    the stored definitions.
+    Call inside `bound_search_deps`. `store` has the stored definitions.
 
     A base the id map holds under an old id is answered for the id the map gives, so the
     answer names the new id.
 
     Raises:
         ProblemError: `dataset_unknown` when the registry does not record the base or has
-            no readable definition of it, `identity_quarantined` when its definition is
-            quarantined, and for a text edit the problems of `text_edit_answer`.
+            no readable definition of it, and `identity_quarantined` when its definition is
+            quarantined.
     """
     try:
         try:
@@ -66,20 +66,62 @@ async def base_answer(
         ) from exc
     except NotDescribed as exc:
         return refused_answer(
-            question=request.text or request.base,
+            question=request.base,
             release=release,
             as_of=as_of,
             refusal=description_unavailable(exc),
         )
-    if request.text is None:
-        context = projection_context(release=release, as_of=as_of)
-        return project_named(described.resolution, context=context)
-    return await text_edit_answer(
-        request,
-        described,
-        described.definition,
-        deps=deps,
-        release=release,
-        as_of=as_of,
-        spend=spend,
+    context = projection_context(release=release, as_of=as_of)
+    return project_named(described.resolution, context=context)
+
+
+def refused_answer(
+    *, question: str, release: str, as_of: date, refusal: Mapping[str, Any]
+) -> Projected:
+    """The one-part `unsupported` answer whose part has `refusal`."""
+    part = {"index": 0, "status": "unsupported", "refusal": dict(refusal)}
+    answer = {
+        "release": release,
+        "question": question,
+        "as_of": as_of.isoformat(),
+        "status": "unsupported",
+        "parts": [part],
+    }
+    return Projected(answer=answer, parts=({},), outside={})
+
+
+def description_unavailable(exc: NotDescribed) -> dict[str, Any]:
+    """The refusal of a base `describe` cannot state: the engine's code for an identity
+    it refuses outright, when route 4 lists that code as a refusal, else
+    `description_unavailable`, naming the routes that serve the dataset."""
+    cause = exc.cause
+    if (
+        exc.kind == "engine"
+        and isinstance(cause, EngineInputError)
+        and cause.code in _route_refusal_codes()
+    ):
+        return _refusal(cause.code, str(cause))
+    what = {
+        "derived": "a derived dataset",
+        "party_totals": "a dataset of party totals",
+        "identity_version": "a dataset hashed under identity version 2",
+        "engine": "a dataset the engine cannot read again",
+    }[exc.kind]
+    refusal = _refusal(
+        "description_unavailable",
+        f"{exc.dataset_id} is {what}, which this route cannot describe. "
+        "Read it from its dataset and versions routes.",
     )
+    refusal["next"] = [
+        {"tool": "get_data", "method": "GET", "href": f"/v2/datasets/{exc.dataset_id}"},
+        {"method": "GET", "href": f"/v2/datasets/{exc.dataset_id}/versions"},
+    ]
+    return refusal
+
+
+def _route_refusal_codes() -> frozenset[str]:
+    return frozenset(document()["paths"][_ANSWER_PATH]["post"]["x-refusal-codes"])
+
+
+def _refusal(code: str, detail: str) -> dict[str, Any]:
+    return {"code": code, "action": code_rules()[code].action, "detail": detail}

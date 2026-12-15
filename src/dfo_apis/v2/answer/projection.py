@@ -225,10 +225,14 @@ def _named_definition(definition: Mapping[str, Any]) -> tuple[str, dict[str, Any
 
 
 def _route(route: Mapping[str, Any] | None, context: ProjectionContext) -> dict | None:
-    """The Studio offer, its mode set from the probability by the context's thresholds."""
-    probability = (route or {}).get("probability")
-    if probability is None:
+    """The Studio offer, its mode set from the probability by the context's thresholds. A
+    route with no probability, which the first parse sets when it reads the question as
+    requiring analysis, keeps the engine's mode."""
+    if route is None:
         return None
+    probability = route.get("probability")
+    if probability is None:
+        return {"mode": route["mode"]}
     if probability >= context.route_auto:
         return {"mode": "auto", "probability": probability}
     if probability >= context.route_offer:
@@ -348,6 +352,11 @@ def _part(
         tokens += _parsed_tokens(p, tokens)
     if status == "no_data":
         tokens += _asked_unit(p, nd, tokens)
+    tokens += _source_tokens(p, plan)
+    tokens += [
+        {"kind": "code", "text": code["code"]}
+        for code in (res.get("stat_vars") or {}).get("source_codes") or []
+    ]
     if tokens or status == "no_data":
         out["tokens"] = tokens
     _put(out, "steps", [_step(o) for o in p.get("operations") or []])
@@ -402,9 +411,8 @@ def _tokens(
     res: Mapping[str, Any],
 ) -> list[dict[str, Any]]:
     """The sentence's tokens, then the entities, facets and measure the part resolved that
-    the sentence leaves out, the sources the words excluded and the publisher series codes.
-    A group's token reads the group's published total, and the source token of a report by
-    the provider has the origin `provider_reported`."""
+    the sentence leaves out. A group's token reads the group's published total, and the
+    source token of a report by the provider has the origin `provider_reported`."""
     totals = {g["ref"]: g["total"] for g in _groups(res) if g.get("ref") and g.get("total")}
     by_axis = res.get("facets") or {}
     reported = any(f.get("account") == "provider" for f in by_axis.values())
@@ -446,16 +454,38 @@ def _tokens(
         for ref in refs
     }
     out += _unstated(res, named, reported)
-    labels = {
-        s.get("ref"): s.get("text") for s in (p.get("restatement") or {}).get("sources") or []
-    }
+    return out
+
+
+def _source_tokens(
+    p: Mapping[str, Any], plan: Sequence[Mapping[str, Any]] | None
+) -> list[dict[str, Any]]:
+    """A token for each source the part's parse names: origin `asked` for a source it
+    includes, `excluded` for one it excludes, its node the reference the words name and its
+    text the words, else the reference. Where a token of the sentence holds the words, the
+    token sits in that token's segment, else past the sentence with no segment. Each
+    provenance a declared composite reads as a component table that the exclusions remove,
+    and that no excluded source token names, gets an `excluded` token of its own. The token
+    of the served facet's provenance comes from `_tokens`, beside these."""
+    parse = p.get("restatement") or (p.get("entry") or {}).get("form") or {}
+    said: dict[str, str] = {}
+    for tok in plan or []:
+        said.setdefault((tok.get("text") or "").strip().casefold(), tok.get("segment") or "heading")
+    out: list[dict[str, Any]] = []
+    for data in parse.get("sources") or []:
+        mention = SourceMention.model_validate(data)
+        text = mention.text or mention.ref
+        origin = "excluded" if mention.polarity == "exclude" else "asked"
+        token = _compact({"kind": "source", "text": text, "node": mention.ref, "origin": origin})
+        if any(t | token == t for t in out):
+            continue
+        segment = said.get(mention.text.strip().casefold()) if mention.text else None
+        out.append(token | _compact({"segment": segment}))
+    excluded = {t.get("node") for t in out if t["origin"] == "excluded"}
     out += [
-        {"kind": "source", "text": labels.get(ref) or ref, "node": ref, "origin": "excluded"}
+        {"kind": "source", "text": ref, "node": ref, "origin": "excluded"}
         for ref in p.get("excluded_sources") or []
-    ]
-    out += [
-        {"kind": "code", "text": code["code"]}
-        for code in (res.get("stat_vars") or {}).get("source_codes") or []
+        if ref not in excluded
     ]
     return out
 
@@ -516,10 +546,10 @@ def _unstated(res: Mapping[str, Any], named: set[str], reported: bool) -> list[d
 
 
 def _parsed_tokens(p: Mapping[str, Any], tokens: Sequence[Mapping[str, Any]]) -> list[dict]:
-    """A token past the sentence, with no segment, for each entity and source the question
-    named, on a part that elected no reading: the resolved names beside the ones DFO could
-    not resolve, which have no node. A name a token of `tokens` already holds, by its node
-    or by its kind and words, and a source the words excluded have their tokens already."""
+    """A token past the sentence, with no segment, for each entity the question named, on a
+    part that elected no reading: the resolved names beside the ones DFO could not resolve,
+    which have no node. A name a token of `tokens` already holds, by its node or by its kind
+    and words, has its token already; `_source_tokens` gives each source its token."""
     form = (p.get("entry") or {}).get("form") or {}
     named = {t["node"] for t in tokens if t.get("node")}
     worded = {(t["kind"], t.get("text")) for t in tokens if t["kind"] != "text"}
@@ -537,13 +567,6 @@ def _parsed_tokens(p: Mapping[str, Any], tokens: Sequence[Mapping[str, Any]]) ->
             continue
         node = row.get("node")
         out.append(_compact({"kind": kind, "text": row["text"], "node": node, "origin": "asked"}))
-    for data in form.get("sources") or []:
-        row = request_map._v2_source(SourceMention.model_validate(data))
-        text = row.get("text") or row.get("node")
-        if row.get("exclude") or row.get("node") in named or ("source", text) in worded:
-            continue
-        node = row.get("node")
-        out.append(_compact({"kind": "source", "text": text, "node": node, "origin": "asked"}))
     return out
 
 

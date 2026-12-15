@@ -211,7 +211,6 @@ _RECORDED_SCHEMA_NAMES = (
     "QuantityOutput",
     "StatedWordsOutput",
     "ExclusionRead",
-    "EditRead",
 )
 
 
@@ -219,10 +218,10 @@ def _schema_and_stage(
     schema_name: str,
 ) -> tuple[
     type[BaseModel],
-    Literal["extract", "bind", "quantity", "stated_words", "exclusion_read", "edit_read"],
+    Literal["extract", "bind", "quantity", "stated_words", "exclusion_read"],
 ]:
-    """Map `Extraction`, `_UniversalBindOutput`, `QuantityOutput`, `StatedWordsOutput`,
-    `ExclusionRead` and `EditRead` to a schema and stage.
+    """Map `Extraction`, `_UniversalBindOutput`, `QuantityOutput`, `StatedWordsOutput`
+    and `ExclusionRead` to a schema and stage.
 
     Unknown names raise `HarvestError`.
     """
@@ -246,10 +245,6 @@ def _schema_and_stage(
         from dfo_apis.search.reading.model_reads.exclusion_read import ExclusionRead
 
         return ExclusionRead, "exclusion_read"
-    if schema_name == "EditRead":
-        from dfo_apis.search.reading.model_reads.edit_read import EditRead
-
-        return EditRead, "edit_read"
     raise HarvestError(
         f"no schema registered for schema_name={schema_name!r}; add it to "
         f"_schema_and_stage in {Path(__file__).name} before harvesting"

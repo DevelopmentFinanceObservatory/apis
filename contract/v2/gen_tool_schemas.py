@@ -110,14 +110,12 @@ def search() -> dict:
 def refine() -> dict:
     edit = schema("Edit")["properties"]
     options = "/v2/datasets/{id}/options"
-    text = branch("AnswerRequest", "base")["properties"]["text"]
     # The tool names the dataset `dataset`, the route names it `base`.
     return closed(
         {
             "dataset": described(dataset_id(), "The dataset id to change."),
             "set": edit["set"],
             "clear": edit["clear"],
-            "text": described(text, "The change in words."),
             "role": described(
                 parameter(options, "get", "role"),
                 "provider, recipient, place, source, unit, method, or a constraint slot's property id. "
@@ -136,7 +134,6 @@ def refine() -> dict:
         required=["dataset"],
         oneOf=[
             {"anyOf": [{"required": ["set"]}, {"required": ["clear"]}]},
-            {"required": ["text"]},
             {"required": ["role"]},
         ],
         dependentRequired={"page_size": ["role"], "page_token": ["role"]},
