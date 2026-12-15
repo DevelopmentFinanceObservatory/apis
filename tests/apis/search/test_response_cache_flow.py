@@ -1805,12 +1805,18 @@ def test_a_failed_second_sample_leaves_the_reading_unjudged():
     assert asyncio.run(run()) == ("failed", None, False)
 
 
-def test_an_unstreamed_response_publishes_layer2_at_done_and_layer1_once_its_samples_agreed():
-    """A request without trailing events publishes layer 2, keyed on the reading, at `done`,
-    before its second sample has answered, so a reworded request waits only for `done`.
-    `resolve_events` observes `done` once its consumer took the `response` and stored the
-    definition rows it names, so a follower never replays an answer whose rows are not yet
-    stored. Layer 1 publishes once the samples agreed."""
+@pytest.mark.parametrize("rows", [False, True], ids=["rows-off", "rows-on"])
+def test_an_unstreamed_response_publishes_layer2_before_its_samples_agree(rows, monkeypatch):
+    """A request without trailing events publishes layer 2, keyed on the reading, before its
+    second sample has answered, so a reworded request is served early. It publishes at
+    `response`, or at `done` when it stores definition rows: `resolve_events` observes `done`
+    once its consumer took the `response` and stored the rows it names, so a follower never
+    replays an answer whose rows are not yet stored. Layer 1 publishes once the samples
+    agreed."""
+    if rows:
+        monkeypatch.setenv("DFO_V2_DEFINITION_ROWS", "true")
+    else:
+        monkeypatch.delenv("DFO_V2_DEFINITION_ROWS", raising=False)
     base = _base_response()
 
     async def run() -> tuple[bool, bool, bool, bool, bool]:
@@ -1847,7 +1853,7 @@ def test_an_unstreamed_response_publishes_layer2_at_done_and_layer1_once_its_sam
             await _new_scope_hits_layer1(cache, query),
         )
 
-    assert asyncio.run(run()) == (False, True, True, True, True)
+    assert asyncio.run(run()) == (not rows, True, True, True, True)
 
 
 @pytest.mark.parametrize("cached", [False, True], ids=["no-cache", "no-layer-1-lease"])
