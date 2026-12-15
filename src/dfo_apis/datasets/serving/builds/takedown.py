@@ -29,14 +29,10 @@ takedown`).
    (`publication.publish_version`). Whether a version is kept or permanent plays no part. The walk visits versions
    withdrawn before too, so a run cut short is finished by the next.
 3. The objects (`reconcile_withdrawn`). For every version the walk reached, each object under
-   its `{cv}/` prefix, and each object its row's `files` names, is deleted from the working
-   and the pinned bucket. Every object a build or a file job writes for a version is named
-   under that prefix (`files.attempt_prefix`), and a keep's pinned copy keeps its working name.
-   A version kept from a frame v1 pinned (`dfo_apis.maintenance.pin_migration`) names that
-   frame's pinned object, outside the prefix, so the withdrawn rows go from both ledgers. Once
-   such an object is deleted, its v1 `artifact_location` row goes too, so the reconciliation
-   sweep does not report it missing. A listing or delete that fails is listed in
-   `failed_deletes`, keeps its location row, and a second run deletes what is left.
+   its `{cv}/` prefix is deleted from the working and the pinned bucket. Every object a build
+   or a file job writes for a version is named under that prefix (`files.attempt_prefix`), and
+   a keep's pinned copy keeps its working name. A listing or delete that fails is listed in
+   `failed_deletes`, and a second run deletes what is left.
 
 Every writer of a version's objects uploads before it records them, and records them in a
 transaction that takes the version's row lock and reads its withdrawal there
@@ -70,7 +66,7 @@ from dfo_apis.datasets.serving.operations.jobs import fail_live_file_jobs
 from dfo_apis.stores.artifacts.named import NamedDeletes
 from dfo_apis.stores.artifacts.store import Tier
 from dfo_apis.stores.database import v2_versions
-from dfo_apis.stores.database.store import DatasetStore, Transaction
+from dfo_apis.stores.database.store import DatasetStore
 
 logger = logging.getLogger(__name__)
 
@@ -190,52 +186,30 @@ def reconcile_withdrawn(
     versions: Sequence[str] | None = None,
 ) -> Reconciled:
     """List each object under the `{cv}/` prefix of every withdrawn version in each of
-    `buckets`, and each object its version row's `files` names there, and delete it when
-    `delete` is set, with the `artifact_location` row of a named object once its delete
-    succeeds. `versions` names the versions to look at, every `cv_` with a withdrawal row
-    when `None`. A version whose row is gone has its prefix covered. A listing or delete that
-    fails is logged and listed in `failed`.
+    `buckets`, and delete it when `delete` is set. `versions` names the versions to look at,
+    every `cv_` with a withdrawal row when `None`. It reads no version row, so a version whose
+    row is gone is covered. A listing or delete that fails is logged and listed in `failed`.
 
     `delete=False` is the `recover` task's check: the maintenance identity can list both buckets
     and delete in neither, so it reports what a rerun of `admin takedown` deletes."""
-    with store.transaction() as tx:
-        if versions is None:
+    if versions is None:
+        with store.transaction() as tx:
             versions = v2_versions.withdrawn_version_ids(tx)
-        named = {version_id: _named_outside_prefix(tx, version_id) for version_id in versions}
     outcome = Reconciled()
     for version_id in versions:
         for tier, bucket in buckets.items():
             prefix = f"{version_id}/"
             try:
-                names = set(bucket.names(prefix))
-                for object_name in named[version_id]:
-                    names.update(n for n in bucket.names(object_name) if n == object_name)
+                names = bucket.names(prefix)
             except GoogleAPICallError:
                 logger.exception("listing %s objects of %s failed", tier.value, version_id)
                 outcome.failed.append(f"{tier.value}:{prefix}")
                 continue
             for name in sorted(names):
                 outcome.found.append(f"{tier.value}:{name}")
-                deleted = delete and _delete(bucket, tier, name, into=outcome)
-                if deleted and name in named[version_id]:
-                    with store.transaction() as tx:
-                        v2_versions.delete_artifact_location(tx, tier=tier.value, object_name=name)
+                if delete:
+                    _delete(bucket, tier, name, into=outcome)
     return outcome
-
-
-def _named_outside_prefix(tx: Transaction, version_id: str) -> list[str]:
-    """The object names the version row's `files` records outside its `{cv}/` prefix, sorted:
-    none for a version with no row."""
-    version = v2_versions.get_version(tx, version_id)
-    if version is None:
-        return []
-    return sorted(
-        {
-            recorded.object_name
-            for recorded in version.files.values()
-            if not recorded.object_name.startswith(f"{version_id}/")
-        }
-    )
 
 
 def unwithdrawn_revocations(store: DatasetStore) -> list[v2_versions.PinnedPair]:
@@ -281,17 +255,13 @@ def _check(store: DatasetStore, *, version_id: str, replaced_by: str | None) -> 
     return True
 
 
-def _delete(bucket: NamedDeletes, tier: Tier, name: str, *, into: Reconciled) -> bool:
-    """Delete the object `name` from `bucket`, and return whether the bucket no longer has
-    it: `False` only when the delete failed."""
+def _delete(bucket: NamedDeletes, tier: Tier, name: str, *, into: Reconciled) -> None:
     try:
         if bucket.delete(name):
             into.deleted.append(f"{tier.value}:{name}")
     except GoogleAPICallError:
         logger.exception("deleting %s object %s failed", tier.value, name)
         into.failed.append(f"{tier.value}:{name}")
-        return False
-    return True
 
 
 __all__ = [

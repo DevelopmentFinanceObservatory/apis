@@ -31,10 +31,9 @@ Search memo rows across versions. Only the count is logged. The daily
 withdraws the v2 version and every version derived from it, recursively, with `replaced_by` on
 the named version alone, marks stale each dataset whose latest version it withdrew, and deletes
 the versions' objects from both buckets (`dfo_apis.datasets.serving.builds.takedown`), every
-object under each version's `{cv}/` prefix and every object its row's `files` names. It ends the versions' unkept `hold` rows. For a
+object under each version's `{cv}/` prefix. It ends the versions' unkept `hold` rows. For a
 version `admin migrate-pins` kept from a frame v1 pinned, it also writes the v1 revocation of
-the old pair, in the transaction that writes the withdrawal, and deletes the pinned frame the
-version's `files` names with its `artifact_location` row. It
+the old pair, in the transaction that writes the withdrawal. It
 writes one `datasets_version_taken_down` line listing the versions it withdrew, those withdrawn
 before, the datasets it marked stale and the v1 pairs it revoked, with the count of objects
 deleted, and exits 1 when a
@@ -108,8 +107,8 @@ left alone. It reads the worker queue from `DFO_TASKS_QUEUE`, `DFO_WORKER_URL` a
 `DFO_WORKER_INVOKER_SERVICE_ACCOUNT`, and the background queue from the optional
 `DFO_TASKS_BACKGROUND_QUEUE`. It writes one `datasets_recovered` line with the finished,
 expired and failed keeps, the dispatched, failed and undispatched jobs, and the restarted and
-inserted file jobs. It then lists each withdrawn version's `{cv}/` prefix, and each object its
-row's `files` names, in both buckets (`takedown.reconcile_withdrawn`) and deletes nothing, since its identity has no delete rights: an
+inserted file jobs. It then lists each withdrawn version's `{cv}/` prefix in both buckets
+(`takedown.reconcile_withdrawn`) and deletes nothing, since its identity has no delete rights: an
 upload or copy that was in flight when a takedown committed lands there after the takedown
 deleted the prefix. Each object it finds goes on one `datasets_withdrawn_objects_found` `ERROR`
 line with its version, and a rerun of `admin takedown` for that version deletes it, with or
