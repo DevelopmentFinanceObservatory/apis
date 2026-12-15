@@ -39,8 +39,7 @@ _WRITTEN_FROM: Mapping[FileFormat, FileFormat] = {
 
 def can_make(files: Mapping[FileFormat, object], file_format: FileFormat) -> bool:
     """Whether a version that records `files` can make `file_format`: it records the file, or
-    the file it is written from. A version kept from a frame v1 pinned records the Parquet
-    alone, so it makes the Parquet alone. Route 10 lists a link for each format a version can
+    the file it is written from. Route 10 lists a link for each format a version can
     make, route 11 answers `404 not_found` for any other, and the `recover` task writes a file
     job for no other (`can_make_sql`)."""
     return file_format in files or _WRITTEN_FROM[file_format] in files

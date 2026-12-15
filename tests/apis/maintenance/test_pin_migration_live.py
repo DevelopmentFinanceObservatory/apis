@@ -8,6 +8,7 @@ from __future__ import annotations
 import hashlib
 import os
 from collections.abc import Collection, Iterator, Sequence
+from dataclasses import replace
 from datetime import UTC, datetime
 from pathlib import Path
 
@@ -51,7 +52,7 @@ from tests.apis.stores.database.live_database import (
     live_database,  # noqa: F401 (fixture)
 )
 from tests.apis.v2.support import schema_errors
-from tests.apis.v2.test_versions_live import _built, _Rig, _rig, _sql
+from tests.apis.v2.test_versions_live import _built, _Rig, _rig, _run_file_jobs, _sql
 
 pytestmark = [
     pytest.mark.live,
@@ -152,6 +153,7 @@ def _migrate(
         store,
         snapshots=LiveSnapshotReader(store=store, facts_stamp=NO_FACTS),
         pinned=rig.files.pinned,
+        pinned_writes=rig.files.pinned,
         copies=DirectoryCopies(rig.files.objects, rig.files.pinned.root),
         missing_components=lambda ids: [i for i in ids if i in gone],
         dry_run=dry_run,
@@ -197,12 +199,23 @@ def test_a_pin_becomes_a_kept_version_with_its_holds_and_a_map_row(store, tmp_pa
     assert version.dataset_id == target
     assert version.kept_at is not None and version.expires_at is None
     assert version.release is None
+    assert {f: r.object_name for f, r in version.files.items()} == {
+        "parquet": f"{kept}/kept/canonical.parquet",
+        "csv": f"{kept}/kept/data.csv",
+    }
+    for recorded in version.files.values():
+        data = (rig.files.pinned.root / recorded.object_name).read_bytes()
+        assert hashlib.sha256(data).hexdigest() == recorded.sha256
+    assert _sql(
+        "SELECT kind, state FROM datasets.operation WHERE fingerprint LIKE %s ORDER BY 1",
+        kept + ":%",
+    ) == [("bundle", "pending"), ("xlsx", "pending")]
+    # The v1 pinned object and its location row stay with v1.
     digest = _sql(
         "SELECT artifact_digest FROM datasets.artifact_reference WHERE content_version = %s",
         old,
     )[0][0]
-    assert version.files["parquet"].object_name == digest
-    assert set(version.files) == {"parquet"}
+    assert (rig.files.pinned.root / digest).is_file()
     assert {(h.holder_kind, h.holder_id) for h in holds} == {
         ("component", _COMPONENT),
         ("pin", _PRINCIPAL),
@@ -228,7 +241,7 @@ def test_the_old_id_answers_308_on_route_10_to_the_kept_version(store, tmp_path:
         "StoredVersionFacts", facts
     )
     assert "release" not in facts
-    assert set(facts["files"]) == {"parquet"}
+    assert set(facts["files"]) == {"parquet", "csv", "xlsx", "bundle"}
     assert facts["series_total"] == len(facts["series"]) > 0
 
 
@@ -294,35 +307,35 @@ def test_a_pin_it_cannot_keep_is_counted_and_skipped_with_nothing_written(
     assert _state() == before
 
 
-def test_recover_inserts_no_file_job_for_a_migrated_version(store, tmp_path: Path):
+def _with_copies(rig: _Rig) -> None:
+    """Give the rig's builds and file jobs the copies to the pinned bucket a worker has."""
+    services = replace(
+        rig.runtime.build_services, copies=DirectoryCopies(rig.files.objects, rig.files.pinned.root)
+    )
+    object.__setattr__(rig.runtime, "build_services", services)
+
+
+def test_a_migrated_version_serves_every_format_once_its_file_jobs_ran(store, tmp_path: Path):
     rig = _rig(store, tmp_path)
-    _, kept = _pin(store, rig, target=_other_dataset(rig))
-    _migrate(store, rig)
-
-    inserted = LiveJobStore(store=store).insert_missing_file_jobs(limit=100)
-
-    assert inserted == []
-    assert _sql(
-        "SELECT count(*) FROM datasets.operation WHERE fingerprint LIKE %s", kept + ":%"
-    ) == [(0,)]
-
-
-@pytest.mark.parametrize("query", ["", "?format=csv", "?format=xlsx", "?format=bundle"])
-def test_route_11_refuses_a_format_a_migrated_version_cannot_make(
-    store, tmp_path: Path, query: str
-):
-    rig = _rig(store, tmp_path)
+    _with_copies(rig)
     target = _other_dataset(rig)
     _, kept = _pin(store, rig, target=target)
     _migrate(store, rig)
     path = f"/v2/datasets/{target}/versions/{kept}/data"
+    for query in ("", "?format=csv", "?format=parquet"):
+        assert rig.client.get(path + query).status_code == 302
 
-    refused = rig.client.get(path + query)
+    _run_file_jobs(rig, kept)
 
-    assert refused.status_code == 404, refused.text
-    assert refused.json()["code"] == "not_found"
-    assert refused.json()["detail"].endswith("Its files: parquet.")
-    assert rig.client.get(path + "?format=parquet").status_code == 302
+    for query in ("?format=xlsx", "?format=bundle"):
+        served = rig.client.get(path + query)
+        assert served.status_code == 302, served.text
+    with store.transaction() as tx:
+        version = v2.get_version(tx, kept)
+    assert version is not None and set(version.files) == {"parquet", "csv", "xlsx", "bundle"}
+    for recorded in version.files.values():
+        assert recorded.object_name.startswith(f"{kept}/")
+        assert (rig.files.pinned.root / recorded.object_name).is_file()
 
 
 def test_the_expiry_passes_leave_a_migrated_version_while_v1_references_its_frame(
@@ -361,7 +374,7 @@ class _Listing:
         return self._names
 
 
-def test_the_reconciliation_sweep_counts_a_v2_version_as_a_reference(store, tmp_path: Path):
+def test_the_v1_pinned_object_is_unreferenced_once_its_v1_references_go(store, tmp_path: Path):
     rig = _rig(store, tmp_path)
     old, kept = _pin(store, rig, target=_other_dataset(rig))
     _migrate(store, rig)
@@ -380,10 +393,12 @@ def test_the_reconciliation_sweep_counts_a_v2_version_as_a_reference(store, tmp_
             now=datetime.now(UTC),
         ).unreferenced_pinned_digests
 
-    assert unreferenced() == frozenset()
-    with store.transaction() as tx:
-        v2.insert_withdrawal(tx, version_id=kept, withdrawn_by="test", reason="test")
+    # The kept version names its own objects under `{cv}/`, so the v1 object is v1's alone.
     assert unreferenced() == {digest}
+    with store.transaction() as tx:
+        version = v2.get_version(tx, kept)
+    assert version is not None
+    assert all(r.object_name.startswith(f"{kept}/") for r in version.files.values())
 
 
 def test_a_takedown_of_a_migrated_version_revokes_its_old_pair(store, tmp_path: Path):
@@ -392,10 +407,25 @@ def test_a_takedown_of_a_migrated_version_revokes_its_old_pair(store, tmp_path: 
     _migrate(store, rig)
     buckets = {Tier.working: rig.files.objects, Tier.pinned: rig.files.pinned}
 
+    with store.transaction() as tx:
+        version = v2.get_version(tx, kept)
+    assert version is not None
+    digest = _sql(
+        "SELECT DISTINCT artifact_digest FROM datasets.artifact_reference "
+        "WHERE content_version = %s",
+        old,
+    )[0][0]
+
     outcome = take_down(store, buckets, version_id=kept, reason="licence", withdrawn_by="test")
 
     assert outcome.withdrawn == [kept]
     assert outcome.revoked == [v2.PinnedPair(_OLD, old, kept)]
+    assert outcome.deleted == sorted(f"pinned:{r.object_name}" for r in version.files.values())
+    assert rig.files.pinned.names(f"{kept}/") == []
+    assert (rig.files.pinned.root / digest).is_file()
+    assert _sql(
+        "SELECT count(*) FROM datasets.artifact_location WHERE object_name = %s", digest
+    ) == [(1,)]
     assert _sql("SELECT subject_id, content_version, reason FROM datasets.version_revocation") == [
         (_OLD, old, "licence")
     ]
@@ -447,7 +477,13 @@ def test_recover_names_a_revoked_pair_whose_kept_version_is_not_withdrawn(
     assert [(line["event"], line["versions"], line["pairs"]) for line in reported] == [
         ("datasets_revoked_pins_unwithdrawn", [kept], [f"{_OLD}@{old}"])
     ]
-    take_down(store, {}, version_id=kept, reason="licence", withdrawn_by="test")
+    take_down(
+        store,
+        {Tier.working: rig.files.objects, Tier.pinned: rig.files.pinned},
+        version_id=kept,
+        reason="licence",
+        withdrawn_by="test",
+    )
     assert recover() == (0, [])
 
 
@@ -477,6 +513,7 @@ def test_a_pin_that_raises_is_counted_as_an_error_and_the_run_goes_on(
         store,
         snapshots=snapshots,
         pinned=rig.files.pinned,
+        pinned_writes=rig.files.pinned,
         copies=DirectoryCopies(rig.files.objects, rig.files.pinned.root),
         missing_components=lambda ids: [],
     )

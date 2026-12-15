@@ -76,19 +76,20 @@ that.
 
 `admin migrate-pins [--dry-run]` runs by hand, once, when Presentation switches to v2 ids,
 after `admin load-id-map` and with identity version 2 on. It keeps each version record with live `pin` or `presentation_draft` references as a v2
-version, with no byte moved (`dfo_apis.maintenance.pin_migration`): in one transaction per pin
-it writes the version row over the pinned canonical frame, kept in place, a `hold` row for the
+version (`dfo_apis.maintenance.pin_migration`): it writes the canonical Parquet and the CSV of
+the pinned rows to the pinned bucket under `{cv}/kept/`, then in one transaction per pin the
+version row kept in place with a file job for its xlsx and its bundle, a `hold` row for the
 principal or component that made each pin, and an id map row of kind `pinned_cv` from the old
 `cv_` to the kept one, which `/v2` answers with a `308`. The kept `cv_` is the one a v2 build of
 the same rows mints, and the pinned rows must hash to the old `cv_`. A pin it cannot keep that
 way writes nothing and goes on one `datasets_pin_unmigrated` `WARNING` line with its outcome and
-evidence. It writes one `datasets_pins_migrated` line with the count of each outcome, and exits
-1 when a keep failed. `--dry-run` writes nothing and counts the same outcomes. A rerun writes
-nothing for a pin already migrated. A v1 release of a pin after the run ends no `hold` row,
-which is why it runs at the switch, when Presentation stops writing v1 pins. While a live v1
-reference names the old pair's canonical frame, `age-operations` does not mark the kept
-version for deletion, and while a version row with no withdrawal names the pinned object,
-`sweep` does not report its digest as unreferenced. It reads the two bucket settings, the
+evidence, and a pin whose migration raises is logged and counted as `error` while the run goes
+on. It writes one `datasets_pins_migrated` line with the count of each outcome, and exits 1
+when a keep failed or a pin raised. `--dry-run` writes nothing and counts the same outcomes. A
+rerun writes nothing for a pin already migrated. A Presentation component's v1 release of a pin
+after the run ends its `hold` row on the kept version too. While a live v1 reference names the
+old pair's canonical frame, `age-operations` does not mark the kept version for deletion. It
+reads the two bucket settings, the
 runtime database settings and Presentation's database settings.
 
 `recover` finishes the keeps of v2 versions (`dfo_apis.datasets.serving.builds.keeping`): each
