@@ -25,6 +25,7 @@ type HolderKind = Literal["component", "page", "share", "version", "pin"]
 type KnownBy = Literal["release", "refresh_date", "age"]
 type MappingKind = Literal["spec_v1", "ops", "pinned_cv"]
 type MappingSupport = Literal["single", "bytes_equal", "rows_equal"]
+type HeldReason = Literal["no_family", "placement_error", "merge_unverified", "pinned_variable"]
 
 
 @dataclass(frozen=True)
@@ -601,6 +602,23 @@ def get_id_mapping(tx: Transaction, old_id: str) -> IdMapping | None:
         (old_id,),
     )
     return None if row is None else IdMapping(**cast("dict[str, Any]", row))
+
+
+def insert_held_id(tx: Transaction, old_id: str, reason: HeldReason) -> bool:
+    """Record that the importer held `old_id` for `reason`. Return whether this call wrote it.
+    An old id has one reason, and an existing row stays as it was."""
+    row = tx.fetch_one(
+        "INSERT INTO datasets.held_id (old_id, reason) VALUES (%s, %s) "
+        "ON CONFLICT (old_id) DO NOTHING RETURNING old_id",
+        (old_id, reason),
+    )
+    return row is not None
+
+
+def get_held_reason(tx: Transaction, old_id: str) -> HeldReason | None:
+    """The reason the importer held `old_id` for, or `None` when it holds no record of it."""
+    row = tx.fetch_one("SELECT reason FROM datasets.held_id WHERE old_id = %s", (old_id,))
+    return None if row is None else cast("HeldReason", row["reason"])
 
 
 _LIVE_HOLD = (

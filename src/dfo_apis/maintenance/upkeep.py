@@ -53,8 +53,11 @@ from dfo_apis.stores.database.answer_memo import delete_expired_memos, purge
 from dfo_apis.stores.database.provider import close_shared_pool, shared_pool
 from dfo_apis.stores.database.store import DatasetStore, LiveDatasetStore, Transaction
 from dfo_apis.stores.database.v2_versions import (
+    HeldReason,
     IdMapping,
+    get_held_reason,
     get_id_mapping,
+    insert_held_id,
     insert_id_mapping,
     registered_identity_version,
 )
@@ -422,20 +425,23 @@ class IdMapLoad(NamedTuple):
     """What one id-map load did.
 
     `loaded` mappings it wrote, `already_present` mappings the map had as given and
-    `targets_registered` target definitions it registered. `conflicting` mappings it refused:
-    the map has another target or support, the old id's definition does not import to the
-    target, or the registry has other bytes under the target or quarantined it.
-    `source_missing` `spec_` ids the registry has no version 1 definition for, and `ops_` ids
-    whose target the registry does not record at identity version 2. `skipped_held` and
-    `skipped_ambiguous` old ids the reduction dropped for a `held` reference or for naming
-    more than one target."""
+    `targets_registered` target definitions it registered. `held_loaded` held records it wrote
+    to `datasets.held_id`, and `held_already_present` ones that table had with the same reason.
+    `conflicting` mappings and held records it refused: the map has another target or support,
+    the old id's definition does not import to the target, the registry has other bytes under
+    the target or quarantined it, the old id is held where it would map or mapped where it
+    would be held, or it is held for another reason. `source_missing` `spec_` ids the registry
+    has no version 1 definition for, and `ops_` ids whose target the registry does not record
+    at identity version 2. `skipped_ambiguous` old ids the reduction dropped for naming more
+    than one target."""
 
     loaded: int
     already_present: int
     targets_registered: int
+    held_loaded: int
+    held_already_present: int
     conflicting: int
     source_missing: int
-    skipped_held: int
     skipped_ambiguous: int
 
 
@@ -543,10 +549,27 @@ def _load_ops(tx: Transaction, old_id: str, target: MappedId) -> tuple[str, bool
 
 
 def _write_mapping(tx: Transaction, mapping: IdMapping) -> str:
+    if get_held_reason(tx, mapping.old_id) is not None:
+        raise _Refused("conflicting")
     if insert_id_mapping(tx, mapping):
         return "loaded"
     if get_id_mapping(tx, mapping.old_id) == mapping:
         return "already_present"
+    raise _Refused("conflicting")
+
+
+def _load_held(tx: Transaction, old_id: str, reason: HeldReason) -> str:
+    """Record inside `tx` that the importer held `old_id` for `reason`, and return the outcome.
+
+    Raises:
+        _Refused: `conflicting` when the id map has `old_id` or it is held for another reason.
+    """
+    if get_id_mapping(tx, old_id) is not None:
+        raise _Refused("conflicting")
+    if insert_held_id(tx, old_id, reason):
+        return "held_loaded"
+    if get_held_reason(tx, old_id) == reason:
+        return "held_already_present"
     raise _Refused("conflicting")
 
 
@@ -557,10 +580,22 @@ def load_id_map(store: DatasetStore, rehearsal: Rehearsal) -> IdMapLoad:
     hashes to the mapping's target, register the target (`registry.store_v2_definition`) and
     write the mapping with kind `spec_v1`; for an `ops_` id, write the mapping with kind `ops`
     once the registry records its target at identity version 2. A refused mapping writes nothing, so a redirect
-    always reaches a stored dataset. Every write inserts when absent, so a second load writes
-    nothing. A target the registry has other bytes under is quarantined
-    (`LiveSpecRegistry.register_definition`)."""
-    counts = dict.fromkeys(("loaded", "already_present", "conflicting", "source_missing"), 0)
+    always reaches a stored dataset. Each held old id of the reduction is then written to
+    `datasets.held_id` with its reason, in one transaction per id, which route 5's import form
+    answers. An old id is mapped or held, never both. Every write
+    inserts when absent, so a second load writes nothing. A target the registry has other bytes
+    under is quarantined (`LiveSpecRegistry.register_definition`)."""
+    counts = dict.fromkeys(
+        (
+            "loaded",
+            "already_present",
+            "held_loaded",
+            "held_already_present",
+            "conflicting",
+            "source_missing",
+        ),
+        0,
+    )
     registered = 0
     registry = LiveSpecRegistry(store=store)
     for old_id, target in sorted(rehearsal.reduction.mapped.items()):
@@ -579,13 +614,20 @@ def load_id_map(store: DatasetStore, rehearsal: Rehearsal) -> IdMapLoad:
             continue
         counts[outcome] += 1
         registered += stored_now
+    for old_id, reason in sorted(rehearsal.reduction.held.items()):
+        try:
+            with store.transaction() as tx:
+                counts[_load_held(tx, old_id, reason)] += 1
+        except _Refused as refused:
+            counts[refused.outcome] += 1
     return IdMapLoad(
         loaded=counts["loaded"],
         already_present=counts["already_present"],
         targets_registered=registered,
+        held_loaded=counts["held_loaded"],
+        held_already_present=counts["held_already_present"],
         conflicting=counts["conflicting"],
         source_missing=counts["source_missing"],
-        skipped_held=len(rehearsal.reduction.held),
         skipped_ambiguous=len(rehearsal.reduction.ambiguous),
     )
 

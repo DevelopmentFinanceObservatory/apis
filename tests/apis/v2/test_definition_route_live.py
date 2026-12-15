@@ -9,7 +9,7 @@ from collections.abc import Iterator
 from pathlib import Path
 
 import pytest
-from dfo_spec_kit.identity import mint_spec_id
+from dfo_spec_kit.identity import mint_spec_id, spec_id_from_value
 from fastapi.testclient import TestClient
 
 from dfo_apis.stores.database import v2_versions as v2
@@ -216,6 +216,45 @@ def test_an_import_the_importer_holds_answers_its_reason(client: TestClient, def
     ]
 
 
+def test_an_import_of_a_held_version_1_id_answers_its_recorded_reason(
+    client: TestClient, store: LiveDatasetStore
+):
+    with store.transaction() as tx:
+        assert v2.insert_held_id(tx, spec_id_from_value(_V1_FLOW), "merge_unverified")
+
+    _problem(client.post("/v2/datasets", json={"import": _V1_FLOW}), 422, "merge_unverified")
+
+    assert _sql("SELECT count(*) FROM datasets.spec_registry WHERE identity_version = '2'") == [
+        (0,)
+    ]
+
+
+def test_an_import_of_a_mapped_version_1_id_answers_the_dataset_it_maps_to(
+    client: TestClient, store: LiveDatasetStore
+):
+    stored = client.post("/v2/datasets", json={"definition": _V2_DEFINITION})
+    assert stored.status_code == 201, stored.text
+    dataset_id = stored.json()["id"]
+    with store.transaction() as tx:
+        assert v2.insert_id_mapping(
+            tx,
+            v2.IdMapping(
+                old_id=spec_id_from_value(_V1_FLOW),
+                new_id=dataset_id,
+                kind="spec_v1",
+                support="single",
+            ),
+        )
+
+    response = client.post("/v2/datasets", json={"import": _V1_FLOW})
+
+    assert response.status_code == 200, response.text
+    assert response.json() == stored.json()
+    assert _sql("SELECT count(*) FROM datasets.spec_registry WHERE identity_version = '2'") == [
+        (1,)
+    ]
+
+
 @pytest.mark.parametrize(
     ("body", "pointer"),
     [
@@ -352,7 +391,7 @@ def test_startup_names_a_missing_taxonomy_file_with_identity_version_2_on(
     app = build_v2_app([RouteGroup.DATASETS], datasets=rig.runtime)
 
     with (
-        pytest.raises(RuntimeError, match=r"taxonomy file .*cutover\.json is missing"),
+        pytest.raises(RuntimeError, match=r"taxonomy file .*cutover\.json\.gz is missing"),
         TestClient(app),
     ):
         pass

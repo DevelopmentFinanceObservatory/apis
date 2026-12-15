@@ -136,6 +136,7 @@ x-problem-registry:
   no_family: { status: 422, action: stop }
   placement_error: { status: 422, action: stop }
   pinned_variable: { status: 422, action: stop }
+  merge_unverified: { status: 422, action: stop }
   edit_conflict: { status: 412, action: fix }
   payload_too_large: { status: 413, action: fix }
   too_many_rows: { status: 422, action: fix }
@@ -464,7 +465,7 @@ paths:
         content:
           application/json:
             schema: { $ref: "#/components/schemas/DatasetCreateRequest" }
-      x-problem-codes: [request_invalid, payload_too_large, unauthenticated, invalid_api_key, rate_limited, allowance_exhausted, dataset_unknown, dataset_not_carried_over, identity_quarantined, no_family, placement_error, pinned_variable, edit_changes_shape, rollup_not_summable, open_role_unavailable, requested_option_unavailable, conflicting_requested_options, member_not_resolvable, unit_request_unsupported, facet_not_available, default_facet_undefined, facet_binding_unsupported, scope_too_broad, population_empty, excluded_by_registry, recipe_not_declared, rate_coverage_gap, internal_error, service_unavailable, invalid_role_ref, role_incompatible, role_signature_incompatible, breakdown_label_ambiguous, composed_unit_sum_unsupported, cross_frame_facet_mismatch, cross_frame_unit_mismatch, cross_frame_unit_unbound, derived_input_ordinal, derived_input_unusable, facet_heterogeneous, filter_predicate_type_mismatch, filter_unit_conversion_unsupported, mixed_time_grain, operation_uncovered, place_levels_mixed, role_ambiguous, rolling_grain_unsupported, several_members, share_of_grain_mismatch, share_of_key_unknown, stat_var_unresolved, unit_heterogeneous]
+      x-problem-codes: [request_invalid, payload_too_large, unauthenticated, invalid_api_key, rate_limited, allowance_exhausted, dataset_unknown, dataset_not_carried_over, identity_quarantined, no_family, placement_error, merge_unverified, pinned_variable, edit_changes_shape, rollup_not_summable, open_role_unavailable, requested_option_unavailable, conflicting_requested_options, member_not_resolvable, unit_request_unsupported, facet_not_available, default_facet_undefined, facet_binding_unsupported, scope_too_broad, population_empty, excluded_by_registry, recipe_not_declared, rate_coverage_gap, internal_error, service_unavailable, invalid_role_ref, role_incompatible, role_signature_incompatible, breakdown_label_ambiguous, composed_unit_sum_unsupported, cross_frame_facet_mismatch, cross_frame_unit_mismatch, cross_frame_unit_unbound, derived_input_ordinal, derived_input_unusable, facet_heterogeneous, filter_predicate_type_mismatch, filter_unit_conversion_unsupported, mixed_time_grain, operation_uncovered, place_levels_mixed, role_ambiguous, rolling_grain_unsupported, several_members, share_of_grain_mismatch, share_of_key_unknown, stat_var_unresolved, unit_heterogeneous]
       responses:
         "200":
           description: Already stored.
@@ -4069,7 +4070,7 @@ components:
         - type: object
           additionalProperties: false
           required: [import]
-          description: Import an identity version 1 definition, from an old SDK or a saved JSON, through the importer and the cutover taxonomy snapshot, and store the identity version 2 definition it imports to. The same definition always gets the id it got, or would have got, at cutover. A definition the importer holds answers 422 with its reason as the code. no_family names a shape with no family in the snapshot, pinned_variable a definition pinned to one variable, and placement_error a definition the importer cannot place.
+          description: Import an identity version 1 definition, from an old SDK or a saved JSON, through the importer and the cutover taxonomy snapshot, and store the identity version 2 definition it imports to. The same definition always gets the id it got, or would have got, at cutover. Its version 1 id is looked up first. One the id map has answers 200 with the dataset it maps to, and one the importer gave a held record answers 422 with the recorded reason as the code. A definition the importer holds answers 422 with its reason as the code. no_family names a shape with no family in the snapshot, pinned_variable a definition pinned to one variable, placement_error a definition the importer cannot place, and merge_unverified a recorded merge of version 1 ids whose rows were never shown equal.
           properties:
             import: { $ref: "#/components/schemas/DefinitionV1" }
 
