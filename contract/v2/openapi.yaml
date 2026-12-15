@@ -1839,6 +1839,10 @@ components:
           type: string
         dataset:
           $ref: '#/components/schemas/DatasetRef'
+        guides: &part_guides
+          type: array
+          description: The ids of the answer's guides that apply to the part's dataset, most specific first. Each is among the answer's guides. Absent when the request asked for no guides or none applies.
+          items: { type: string }
         sentence: &id003
           type: string
         tokens: &id004
@@ -1948,6 +1952,7 @@ components:
         dataset:
           $ref: '#/components/schemas/DatasetRef'
           description: The reading DFO elected, which the part's sentence and tokens state and which holds no data at the scope asked. Absent when no reading was elected.
+        guides: *part_guides
         sentence: *id003
         tokens: *id004
         names: *id017
@@ -2098,6 +2103,9 @@ components:
             about:
               type: string
               description: The binding the name states, as `axis:property`.
+            member_of:
+              $ref: "#/components/schemas/NodeId"
+              description: The group whose members the part reads in its place, on the name of each member, where the part expands a named group ("the 7 Group of Seven members"). Absent on a member of a set the question named one by one, and on a group read as the total its dataset publishes.
         - type: object
           additionalProperties: false
           required: [kind, text, exact]
@@ -2204,6 +2212,25 @@ components:
           items: { type: string }
           x-provisional: true
           x-note: 'One item per run of years: "2024 (projected)" for a run left out, "2025 (partial, served)" for a run the read drew, and "1992 to 2023 (latest year of 675 series)" for the series whose own latest year falls before the year a latest answer heads with.'
+        held_back_runs:
+          type: array
+          description: The runs of years held_back states in words, one per run, in the same order. The phrase for the series whose own latest year falls before a latest answer's year is no run and has no entry.
+          items:
+            type: object
+            additionalProperties: false
+            required: [start_year, end_year, partial, served, source]
+            properties:
+              start_year: { type: integer }
+              end_year: { type: integer }
+              partial:
+                type: boolean
+                description: true for years the source has reported only in part, false for projected years after the newest actual year.
+              served:
+                type: boolean
+                description: true when the request's window opted in and these years are in the answer.
+              source:
+                $ref: "#/components/schemas/NodeId"
+                description: The provenance that marks or continues these years.
         gaps_known: { type: boolean }
 
     Candidate:
