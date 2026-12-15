@@ -6,6 +6,7 @@ directories (`DirectoryObjects`, `DirectoryCopies`), so a child killed mid-keep
 from __future__ import annotations
 
 import dataclasses
+import functools
 import hashlib
 import io
 import os
@@ -28,6 +29,7 @@ from dfo_apis.datasets.admission.allowance import (
     LiveAllowanceLedger,
 )
 from dfo_apis.datasets.admission.principals import Principal
+from dfo_apis.datasets.admission.retention_admission import spend_keep_units
 from dfo_apis.datasets.doors.stored.files import build_files_door
 from dfo_apis.datasets.doors.stored.observations import build_observations_door
 from dfo_apis.datasets.doors.stored.pin import build_pin_door
@@ -49,7 +51,7 @@ from dfo_apis.stores.artifacts.store import Tier
 from dfo_apis.stores.database import v2_versions as v2
 from dfo_apis.stores.database.errors import PoolTimeoutError
 from dfo_apis.stores.database.pool import ConnectionPool
-from dfo_apis.stores.database.store import LiveDatasetStore
+from dfo_apis.stores.database.store import LiveDatasetStore, Transaction
 from dfo_apis.stores.dataset_records.snapshot import (
     StoredArtifactLocation,
     StoredVersion,
@@ -1022,7 +1024,7 @@ def test_a_new_holder_of_a_kept_version_spends_nothing_and_a_refused_keep_gives_
         )
     spent: list[str] = []
 
-    def spend() -> Callable[[], None]:
+    def spend(tx: Transaction) -> Callable[[], None]:
         spent.append("unit")
         return spent.clear
 
@@ -1033,40 +1035,63 @@ def test_a_new_holder_of_a_kept_version_spends_nothing_and_a_refused_keep_gives_
     assert spent == []
 
 
-class _FailsOnTransaction:
-    """A dataset store whose `fail_on`th transaction raises, and which otherwise runs `store`."""
-
-    def __init__(self, store: LiveDatasetStore, *, fail_on: int) -> None:
-        self._store = store
-        self._fail_on = fail_on
-        self._calls = 0
-
-    def transaction(self):
-        self._calls += 1
-        if self._calls == self._fail_on:
-            raise OSError("connection lost")
-        return self._store.transaction()
+def _keep_spend(store: LiveDatasetStore) -> Callable[[Transaction], Callable[[], None]]:
+    """The pin door's `spend` for a granted caller, over a limit ledger on `store`."""
+    return functools.partial(
+        spend_keep_units, _ledger(store), caller=None, clock=lambda: datetime.now(UTC)
+    )
 
 
-def test_a_keep_whose_store_fails_before_its_hold_gives_its_units_back_and_a_retry_spends_once(
-    store, working, copies
-):
+def test_a_keep_retried_during_its_copy_pays_once(store, working, copies, monkeypatch):
     _publish(store, working)
-    held: list[str] = []
+    paid: list[int] = []
 
-    def spend() -> Callable[[], None]:
-        held.append("unit")
-        return held.pop
+    def spend(tx: Transaction) -> Callable[[], None]:
+        paid.append(1)
+        return paid.pop
 
-    # The first transaction is the `_copies` check, the second the keep's own.
-    failing = _FailsOnTransaction(store, fail_on=2)
+    copy = copies.copy
+
+    def retry_then_copy(object_name: str, *, size: int, sha256: str) -> bool:
+        monkeypatch.setattr(copies, "copy", copy)
+        retry = keeping.keep(store, copies, version_id=_VERSION, holder=_HOLDER, spend=spend)
+        assert (retry.placed, retry.copied) == (False, 2)
+        return copy(object_name, size=size, sha256=sha256)
+
+    monkeypatch.setattr(copies, "copy", retry_then_copy)
+    first = keeping.keep(store, copies, version_id=_VERSION, holder=_HOLDER, spend=spend)
+
+    # The first call placed the hold and paid; the retry copied every file.
+    assert (first.placed, first.copied) == (True, 0)
+    assert paid == [1]
+    assert _read(store)[0].kept_at is not None
+
+
+def test_a_keep_whose_copy_finds_its_version_gone_gives_its_units_back(store, working, copies):
+    published = _publish(store, working)
+    (working.root / published.files["csv"].object_name).unlink()
+
+    with pytest.raises(VersionExpired):
+        keeping.keep(store, copies, version_id=_VERSION, holder=_HOLDER, spend=_keep_spend(store))
+
+    assert (_read(store)[1], _spent(store)) == ([], {})
+
+
+def test_a_keep_s_units_roll_back_with_its_hold_and_a_retry_spends_once(store, working, copies):
+    _publish(store, working)
+    spend = _keep_spend(store)
+
+    def spend_then_fail(tx: Transaction) -> Callable[[], None]:
+        spend(tx)
+        raise OSError("connection lost")
+
     with pytest.raises(OSError, match="connection lost"):
-        keeping.keep(failing, copies, version_id=_VERSION, holder=_HOLDER, spend=spend)
-    assert held == []
-    assert _read(store)[1] == []
+        keeping.keep(store, copies, version_id=_VERSION, holder=_HOLDER, spend=spend_then_fail)
+    assert (_read(store)[1], _spent(store)) == ([], {})
 
     keeping.keep(store, copies, version_id=_VERSION, holder=_HOLDER, spend=spend)
-    assert held == ["unit"]
+    keeping.keep(store, copies, version_id=_VERSION, holder=_HOLDER, spend=spend)
+    assert _spent(store) == {("all", "pin_budget"): 1}
 
 
 def test_a_pin_door_pin_of_an_expired_v2_version_refuses_artifact_expired(
