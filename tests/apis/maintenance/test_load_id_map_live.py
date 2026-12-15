@@ -245,31 +245,43 @@ def test_a_source_the_registry_lacks_is_refused(
 
 
 @_live
-@pytest.mark.parametrize("registered", [True, False], ids=["target-registered", "target-missing"])
+@pytest.mark.parametrize("target", ["registered", "missing", "quarantined"])
 def test_an_ops_id_maps_with_kind_ops_once_its_target_is_registered(
     store,
     tmp_path: Path,
     monkeypatch: pytest.MonkeyPatch,
     request: pytest.FixtureRequest,
-    registered: bool,
+    target: str,
 ):
     rig = _rig(store, tmp_path)
     _enable_v2_identity(monkeypatch, request)
     dataset_id, canonical = prepare_definition(
         _V2_DEFINITION, rules=identity_runtime.enabled_rules()
     )
-    if registered:
+    if target != "missing":
         with store.transaction() as tx:
             stored = store_v2_definition(
                 tx, dataset_id=dataset_id, canonical=canonical, schema_version=SCHEMA_VERSION
             )
         assert stored is V2Stored.NEW
+    if target == "quarantined":
+        _sql(
+            "INSERT INTO datasets.identity_quarantine (id_kind, subject_id, held_bytes, "
+            "incoming_bytes) VALUES ('spec', %s, %s, %s)",
+            dataset_id,
+            b"held",
+            b"incoming",
+        )
     rehearsal = upkeep.read_rehearsal(*_rehearsal(tmp_path, source=_OPS, target=dataset_id))
 
     outcome = upkeep.load_id_map(store, rehearsal)
 
-    if not registered:
+    if target == "missing":
         assert (outcome.source_missing, outcome.loaded) == (1, 0)
+        assert _mappings() == []
+        return
+    if target == "quarantined":
+        assert (outcome.conflicting, outcome.loaded) == (1, 0)
         assert _mappings() == []
         return
     assert (outcome.loaded, outcome.targets_registered, outcome.source_missing) == (1, 0, 0)
