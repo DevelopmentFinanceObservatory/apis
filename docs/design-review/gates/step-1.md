@@ -1,5 +1,7 @@
 # Step 1 · Durable answer memo
 
+**15 December 2026 · [One-CPU value comparison](../experiments/memo-redesign/value/direct/gain/README.md).** The ordinary memo saved 74% of recorded model calls on serial repeats after local cache reset. It added 89 calls on warm bursts. The separate reader added 26 there. Keep the current CPU limit and leave the memo off pending reliability work. The gate remains failed.
+
 **15 December 2026 · [Offline comparison at equal CPU capacity](../experiments/memo-redesign/value/direct/capacity/README.md).** The existing engine measured 123.111 ms pooled lookup p95 on two CPUs. The separate reader measured 18.005 ms, or 29.814 ms including worker checks. One split run exceeded 30 ms including those checks. Write faults persisted. The live gate remains failed.
 
 **15 December 2026 · [Offline CPU crossover](../experiments/memo-redesign/value/direct/affinity/README.md).** Giving the reader another logical CPU brought busy lookup p95 to 13.773 and 15.800 ms. Including worker checks gave 21.700 and 20.432 ms. Write faults persisted. The memo remains off and the live gate is unchanged.

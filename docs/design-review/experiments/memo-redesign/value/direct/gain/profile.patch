@@ -1,0 +1,110 @@
+--- engine.py
++++ engine.py
+@@ -286 +286 @@
+-    seed = [await one(i) for i in range(size // 2)]
++    seed = [await one(i) for i in range(6)]
+@@ -346,2 +346,8 @@
+-            if cmd == "reset":
+-                reset(True)
++            if cmd == "empty":
++                for k in cases:
++                    purge(store._store, question=dm.normalise_query(requests[k]["input"]["query"]), dataset=None)
++                with store._store.transaction() as tx:
++                    assert not tx.fetch_all("SELECT 1 FROM datasets.memo LIMIT 1")
++                reset(os.environ["MODE"] != "off")
++            elif cmd == "reset":
++                reset(os.environ["MODE"] != "off")
+--- front.py
++++ front.py
+@@ -163 +163 @@
+-                    and phase == "new"
++                    and phase != "control"
+@@ -197,0 +198,4 @@
++            "tokens": work.get("tokens", 0),
++            "unknown": work.get("unknown", 0),
++            "reading_hits": work.get("reading_hits", 0),
++            "reading_errors": work.get("reading_errors", 0),
+@@ -201,14 +205,2 @@
+-    hot = []
+-    for i in range(count):
+-        r = await serve(i, True, "qualify")
+-        if r["hit"]:
+-            hot.append(i)
+-    print("eligible", hot, flush=True)
+-    chosen = [1, 3, 4, 7, 12, 14, 15, 17]
+-    assert set(chosen) <= set(hot), hot
+-    hot = chosen
+-    assert len(hot) >= 3 and any(map(stream, hot)) and not all(map(stream, hot))
+-    await engine("reset")
+-    results = [await serve(i, direct, "quiet") for i in hot * 3]
+-    await engine("reset")
+-    todo = iter(range(count, len(bodies)))
++    assert all(identity(body, stream(i)) in recipes for i, body in enumerate(bodies))
++    results = []
+@@ -216,5 +208,2 @@
+-    async def load():
+-        for i in todo:
+-            # Keep each completed result visible before requesting more work.
+-            row = await serve(i, direct, "new")
+-            results.append(row)
++    def usage():
++        return int(Path("/sys/fs/cgroup/cpu.stat").read_text().split("usage_usec ")[1].split()[0])
+@@ -222,11 +211,23 @@
+-    tasks = [asyncio.create_task(load()) for _ in range(5)]
+-    launch = now()
+-    for j, i in enumerate(itertools.islice(itertools.cycle(hot), 48)):
+-        due = launch + 0.125 * (j + 1)
+-        await asyncio.sleep(max(0, due - now()))
+-        busy = sum(not task.done() for task in tasks)
+-        started = now()
+-        row = await serve(i, direct, "repeat")
+-        row.update(scheduled_ms=round(1000 * (started - due) + row["ms"], 3), active=busy)
+-        results.append(row)
+-    await asyncio.gather(*tasks)
++    for width in map(int, os.environ["ORDERED_WIDTHS"].split(",")):
++        await engine("empty")
++        memo = dm.Memo(db)
++        for phase in ("first", "warm", "reset"):
++            if phase == "reset":
++                await engine("reset")
++                memo = dm.Memo(db)
++            batch = []
++            start_cpu = usage()
++            start = now()
++            for base in range(0, len(bodies), width):
++                batch.extend(await asyncio.gather(*(serve(i,direct,phase) for i in range(base,base+width))))
++            wall = now() - start
++            cpu = (usage() - start_cpu)/1e6
++            print("batch",width,phase,round(wall,4),round(cpu,4),Path("/sys/fs/cgroup/memory.current").read_text().strip(), flush=True)
++            for row in batch:
++                row["width"] = width
++                assert not row["unknown"]
++                if phase == "first":
++                    assert not row["hit"] and row["worker"] != "hit" and not row["reading_hits"]
++                if os.environ["MODE"]=="off":
++                    assert row["worker"] is None and not row["hit"]
++            results.extend(batch)
+@@ -235,12 +235,0 @@
+-    assert (await serve(hot[0], True, "check"))["hit"]
+-    await engine("purge", hot[0])
+-    after = await serve(hot[0], True, "purged")
+-    print("control", after, flush=True)
+-    assert after["front"] == "miss" and not after["hit"] and after["worker"] == "miss"
+-    after = await serve(hot[1], True, "rotate")
+-    print("control", after, flush=True)
+-    assert after["front"] == "hit" and not after["hit"] and after["worker"] == "miss"
+-    after = await serve(hot[2], True, "changed")
+-    print("control", after, flush=True)
+-    assert after["front"] is None and not after["hit"] and after["worker"] == "miss"
+-    print("purge and generation checks passed", flush=True)
+@@ -247,0 +237,2 @@
++    await engine("empty")
++    print("empty verified", flush=True)
+--- run.sh
++++ run.sh
+@@ -4 +4 @@
+-[[ "$MODE" == direct || "$MODE" == control ]]
++[[ "$MODE" == direct || "$MODE" == control || "$MODE" == off ]]
+@@ -16 +16 @@
+-    -e ENGINE="$ENGINE" -e READER="$READER" -e MODE="$MODE" -e DFO_BUILD_COMMIT=unknown -e PYTHONHASHSEED=0 -e PYTHONPATH=/shared:/source:/packages/dfo-data-tools/src \
++    -e ORDERED_WIDTHS="$ORDERED_WIDTHS" -e ENGINE="$ENGINE" -e READER="$READER" -e MODE="$MODE" -e DFO_BUILD_COMMIT=unknown -e PYTHONHASHSEED=0 -e PYTHONPATH=/shared:/source:/packages/dfo-data-tools/src \
