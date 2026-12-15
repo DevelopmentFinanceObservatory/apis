@@ -188,11 +188,12 @@ def _arms(annotation: object) -> list[object]:
 
 
 def _closed_values(annotation: object) -> set[str] | None:
-    """The values of a `Literal` or bool annotation as the map spells them; None for any
-    other type."""
+    """The values of a `Literal` or bool annotation as the map spells them, with `-` for an
+    optional one; None for any other type."""
     values: set[str] = set()
     for arm in _arms(annotation):
         if arm is type(None):
+            values.add("-")
             continue
         if arm is bool:
             values |= {"true", "false"}
@@ -228,7 +229,9 @@ def test_every_map_keys_the_values_of_its_v1_member() -> None:
         found = [_closed_values(a) for a in annotations]
         if any(v is None for v in found):
             continue
-        assert set(parse_map(row["map"])) == set().union(*found), row["member"]
+        keys = set(parse_map(row["map"]))
+        # A map keys an optional member's absence (`-`) where it relates that absence.
+        assert keys == set().union(*found) - ({"-"} - keys), row["member"]
 
 
 _MAP_ROW = {
@@ -262,3 +265,15 @@ def test_a_dash_maps_a_v1_value_to_nothing_at_the_v2_path() -> None:
     v1 = {"parts": [{"spec": {"resolved": {"coverage": {"has_data": False}}}}]}
     assert outcome(row, v1, {"parts": [{}]})[0] == "equal"
     assert outcome(row, v1, {"parts": [{"status": "definite"}]})[0] == "different"
+
+
+@pytest.mark.parametrize(
+    ("status", "expected"),
+    [(None, "not_evidenced"), ("definite", "different")],
+)
+def test_a_dash_key_maps_an_absent_v1_member_to_nothing_at_the_v2_path(
+    status: str | None, expected: str
+) -> None:
+    row = _MAP_ROW | {"map": "false=- true=definite -=-"}
+    v2 = {"parts": [{"status": status} if status else {}]}
+    assert outcome(row, {"parts": [{"spec": {"resolved": {}}}]}, v2)[0] == expected

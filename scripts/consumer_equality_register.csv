@@ -27,7 +27,8 @@
 #               v1 route: keeps being read from a v1 route that does not depend on the answer
 #               derived: a number or text v2 turns into a flag; not compared, and v2_home
 #               names the test that holds the cases
-#   read_by     the consumers whose code reads it
+#   read_by     the consumers whose code reads it; empty for a member no consumer reads
+#               yet that the replay compares at its v2 home
 #   v1_paths    the v1 envelope paths those consumers read, `[]` a list and `{}` a map;
 #               `[k!=v]` keeps the items whose member is not v (absent reads as empty)
 #   map         keyed rows: the one `v1 member=v2 member` pair that keys the leaves.
@@ -35,11 +36,14 @@
 #               by `/`, `-` for no value at v2_path, booleans as `true` and `false`. Each v1
 #               value at the row's paths needs a key (a v1 value with none is different) and
 #               one of its v2 values at v2_path, or nothing there for `-`. A v1 member that is
-#               a `Literal` or a bool has exactly its values as keys
+#               a `Literal` or a bool has exactly its values as keys, and `-` as a key when it
+#               may be null: an absent v1 member then needs nothing at v2_path, and a v2 value
+#               there is different
 #
 # Outcomes per pair: equal; different (the v1 side holds the member and the v2 home is empty
-# or differs); not_evidenced (the v1 side holds nothing at the row's envelope paths; stream
-# event paths read no envelope).
+# or differs, or a map row's `-` key finds a v2 value where v1 holds none); not_evidenced
+# (the v1 side holds nothing at the row's envelope paths; stream event paths read no
+# envelope).
 # Rows with no v2_path or a blocked row count `v1_present`, the pairs whose v1 side holds it.
 member,class,v2_home,v2_path,comparator,blocked,read_by,v1_paths,map
 Alternative.label,A,refusal.alternatives[].label,parts[].refusal.alternatives[].node,id,,sdk-typescript website,event:error:alternatives[].label,
@@ -124,6 +128,11 @@ FacetOptions.options,R,route 7 GET /v2/datasets/{id}/options: items,route 7,id,,
 FacetOptions.truncated,R,route 7 GET /v2/datasets/{id}/options: `page_token`,route 7,id,,ai sdk-python sdk-typescript,parts[].spec.resolved.facet_options[].truncated,
 GraphRef.label,A,names[].label (or the field the ref sits in),parts[].names[].node,id,,ai sdk-python sdk-typescript website,scope.place.label,
 GraphRef.ref,A,names[].node (or the field the ref sits in),parts[].names[].node,id,,ai sdk-python sdk-typescript website,scope.place.ref,
+HeldBack.end_year,A,coverage.held_back_runs[].end_year,parts[].coverage.held_back_runs[].end_year,sequence,,,parts[].spec.resolved.coverage.held_back[].end_year,
+HeldBack.kind,A,coverage.held_back_runs[].partial,parts[].coverage.held_back_runs[].partial,map,,,parts[].spec.resolved.coverage.held_back[].kind,partial=true projected=false
+HeldBack.served,A,coverage.held_back_runs[].served,parts[].coverage.held_back_runs[].served,sequence,,,parts[].spec.resolved.coverage.held_back[].served,
+HeldBack.source,A,coverage.held_back_runs[].source,parts[].coverage.held_back_runs[].source,sequence,,,parts[].spec.resolved.coverage.held_back[].source,
+HeldBack.start_year,A,coverage.held_back_runs[].start_year,parts[].coverage.held_back_runs[].start_year,sequence,,,parts[].spec.resolved.coverage.held_back[].start_year,
 Headline.missing_year,A,coverage.gaps_known; coverage.held_back,parts[].coverage.held_back,value,,website,event:observations:headline.missing_year,
 Headline.named_window,A,tokens (period),parts[].tokens[kind=period].text,text,,website,event:observations:headline.named_window,
 Headline.observations,A,coverage.rows,parts[].coverage.rows,value,,website,event:observations:headline.observations,
@@ -291,7 +300,7 @@ ResolvedQualifier.disposition,A,departures[].code,parts[].departures[code=measur
 ResolvedQualifier.text,A,departures[].asked,parts[].departures[].asked,value,,ai sdk-python sdk-typescript website,parts[].no_data.unbound_qualifiers[].text,
 ResolvedSpec.alternative_measures,A,parts[].alternatives[relation=measure],parts[].alternatives[relation=measure].dataset.id,sequence,,ai website,parts[].spec.resolved.alternative_measures[].definition,
 ResolvedSpec.concept_label,A,parts[].names (kind measure).label,parts[].question | parts[].names[].label,value,,ai,parts[].spec.resolved.concept_label,
-ResolvedSpec.confidence,A,"parts[].warnings and candidates[].warnings, code `loose_match`; tests/apis/v2/answer/test_projection.py::test_loose_match_follows_the_weak_score_grade holds the grades",,,derived,ai,parts[].spec.resolved.confidence,
+ResolvedSpec.confidence,A,"parts[].warnings, code `loose_match`: stated for a medium or low grade, and absent for a high grade and for a Spec that states no grade, such as one same_shape._merge_group builds",parts[].warnings[code=loose_match].code,map,,ai,parts[].spec.resolved.confidence,high=- medium=loose_match low=loose_match -=-
 ResolvedSpec.coverage,A,parts[].coverage,parts[].coverage.rows,value,,ai sdk-python sdk-typescript website,parts[].spec.resolved.coverage,
 ResolvedSpec.download,A,parts[].coverage,parts[].coverage.rows,value,,website,parts[].spec.resolved.download,
 ResolvedSpec.entities,A,parts[].names (place and role names),parts[].names[].node,id,,ai sdk-python sdk-typescript website,parts[].spec.resolved.entities,
@@ -310,9 +319,9 @@ ResolvedSpec.related_group,A,parts[].alternatives[relation=related].reason,parts
 ResolvedSpec.related_measures,A,parts[].alternatives[relation=related],parts[].alternatives[relation=related].label,sequence,,website,parts[].spec.resolved.related_measures[].stat_var.label,
 ResolvedSpec.rendered_sentence,A,parts[].sentence; candidates[].sentence,parts[].sentence,text,,ai sdk-python sdk-typescript website,parts[].spec.resolved.rendered_sentence,
 ResolvedSpec.scope_choices,A,parts[].alternatives[relation=scope],parts[].alternatives[relation=scope].label,value,,ai,parts[].spec.resolved.scope_choices,
-ResolvedSpec.sentence_plan,A,parts[].tokens,parts[].tokens[segment!=].text,text,,ai sdk-python sdk-typescript website,parts[].spec.resolved.sentence_plan,
+ResolvedSpec.sentence_plan,A,"parts[].tokens of the Spec's segments; the part's departure and assumption tokens follow them",parts[].tokens[segment=heading].text | parts[].tokens[segment=byline].text | parts[].tokens[segment=coverage].text,text,,ai sdk-python sdk-typescript website,parts[].spec.resolved.sentence_plan,
 ResolvedSpec.shape,A,parts[].names (kind measure); route 6 GET /v2/datasets/{id}: definition.shape,parts[].names[kind=measure].node,id,,ai website,parts[].spec.resolved.shape,
-ResolvedSpec.skills,A,answer.guides,guides,value,,ai,parts[].spec.resolved.skills,
+ResolvedSpec.skills,A,parts[].guides,parts[].guides,sequence,,ai,parts[].spec.resolved.skills,
 ResolvedSpec.slots,A,"route 6 GET /v2/datasets/{id}: definition.shape.slots; a slot the sentence names: parts[].names (slot).node, compared on the SentenceToken.entity_refs row",,,step 4 route 6,ai website,parts[].spec.resolved.slots[].binding.value parts[].spec.resolved.slots[].binding.set_ref,
 ResolvedSpec.stat_vars,A,parts[].coverage.series; parts[].members,parts[].coverage.series,value,,ai sdk-python sdk-typescript website,parts[].spec.resolved.stat_vars,
 ResolvedSpec.trace,A,container,,,,sdk-python website,parts[].spec.resolved.trace,
@@ -420,7 +429,7 @@ Warning.code,A,warnings[].code,parts[].warnings[].code,value,,ai sdk-python sdk-
 Warning.message,A,warnings[].detail,parts[].warnings[].detail,text,,ai sdk-python sdk-typescript website,parts[].warnings[].message,
 Warning.params,A,warnings[].params,parts[].warnings[].params,value,,sdk-typescript website,parts[].warnings[].params,
 Warning.severity,A,warnings[].severity,parts[].warnings[].severity,value,,ai sdk-python sdk-typescript,parts[].warnings[].severity,
-Warning.spec_id,A,parts[].candidates[].warnings (a warning about one candidate sits on it),parts[].dataset.id | parts[].candidates[].dataset.id,id,,ai sdk-python sdk-typescript website,parts[].warnings[].spec_id,
+Warning.spec_id,A,parts[].warnings[].dataset; a warning about one candidate sits on it: parts[].candidates[].warnings[].dataset,parts[].warnings[].dataset.id | parts[].candidates[].warnings[].dataset.id,id,,ai sdk-python sdk-typescript website,parts[].warnings[].spec_id,
 stream.anchor_ref,R,"route 7 GET /v2/datasets/{id}/options role=place, item.parent",route 7,id,,website,event:place_options,
 stream.code,A,`error` event: code,,,,website,event:error,
 stream.detail,A,`error` event: detail,,,,website,event:error,

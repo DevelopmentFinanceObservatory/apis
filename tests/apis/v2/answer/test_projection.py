@@ -621,6 +621,25 @@ def test_loose_match_follows_the_weak_score_grade(
     assert schema_errors(answer) == []
 
 
+def test_a_warning_about_a_dataset_names_it() -> None:
+    """v1's spec_id on a warning is the v2 warning's dataset; a warning about no dataset
+    names none."""
+    _, response = _definite_wire()
+    wire = response.model_dump(mode="json", exclude_none=True)
+    spec_id = wire["parts"][0]["spec"]["spec_id"]
+    params = {"shown": 20, "total": 31, "order": "ranked"}
+    wire["parts"][0]["warnings"] = [
+        {"code": "observations_series_truncated", "severity": "warn", "message": "m"}
+        | {"params": params, "spec_id": spec_id},
+        {"code": "retrieval_score_weak", "severity": "info", "message": "m"},
+    ]
+    answer = project(Resolution.model_validate(wire), context=CONTEXT)
+    datasets = {w["code"]: w.get("dataset") for w in answer["parts"][0]["warnings"]}
+    assert datasets["observations_series_truncated"] == answer["parts"][0]["dataset"]
+    assert datasets["retrieval_score_weak"] is None
+    assert schema_errors(answer) == []
+
+
 def test_the_preview_is_the_latest_embedded_reading() -> None:
     _, response = _definite_wire()
     observations = {
@@ -662,11 +681,14 @@ def test_a_dropped_scope_entry_is_a_departure_asked_and_not_served() -> None:
         for dropped in scope.dropped_entries if scope else []:
             (choice,) = [c for c in scope.choices if c.axis == dropped.entry.axis]
             labels = {o.option_id: o.label for o in choice.options}
+            asked = {"id": dropped.entry.option_id}
+            if dropped.entry.option_id in labels:
+                asked["label"] = labels[dropped.entry.option_id]
             departure = {
                 "code": dropped.code,
                 "about": f"{dropped.entry.axis}:",
-                "asked": labels.get(dropped.entry.option_id, dropped.entry.option_id),
-                "served": labels[choice.active],
+                "asked": asked,
+                "served": {"id": choice.active, "label": labels[choice.active]},
             }
             assert departure in part["departures"]
             checked += 1

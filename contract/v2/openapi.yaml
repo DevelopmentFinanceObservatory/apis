@@ -2164,6 +2164,29 @@ components:
         edit:
           $ref: "#/components/schemas/Edit"
           description: The edit that clears the departure. Absent where no edit of the definition clears it, such as modelled values, an operation DFO does not run or a closest match, which a new question changes.
+      allOf:
+        - if:
+            properties:
+              code:
+                enum: [stated_choice_not_applied, carried_choice_not_applied]
+            required: [code]
+          then:
+            description: asked is the scope option the part left out and served the option its axis holds instead.
+            properties:
+              asked: { $ref: "#/components/schemas/ScopeOptionRef" }
+              served: { $ref: "#/components/schemas/ScopeOptionRef" }
+
+    ScopeOptionRef:
+      type: object
+      additionalProperties: false
+      required: [id]
+      description: A scope option, by its id and, where the part's choice lists it, its label.
+      properties:
+        id:
+          type: string
+          maxLength: 128
+          pattern: "^(sector|region|measure_basis|provider|donor|recipient):[A-Za-z0-9_+]+$"
+        label: { type: string }
 
     AnswerStep:
       type: object
@@ -2298,6 +2321,9 @@ components:
         params:
           type: object
           description: The values a warning names, such as the version and expires_at of not_kept, or the label of the matched measure of loose_match. Under x-warning-codes.
+        dataset:
+          $ref: "#/components/schemas/DatasetRef"
+          description: The dataset the warning is about, where it is about one, such as the dataset whose series observations_series_truncated cuts.
       allOf:
         - if:
             properties:
@@ -2551,7 +2577,7 @@ components:
               required: [kind, text, start, end]
               properties:
                 kind: { type: string, const: text }
-                text: { type: string, minLength: 1, maxLength: 256, description: The words, as written. }
+                text: { type: string, minLength: 1, maxLength: 256, description: "The words, as written." }
                 start: { type: integer, minimum: 0 }
                 end: { type: integer, minimum: 0 }
             - type: object

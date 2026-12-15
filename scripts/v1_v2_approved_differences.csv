@@ -31,8 +31,10 @@
 #               at answer scope) must pass:
 #               contained (every v1 text is inside a v2 text at the row's v2 path),
 #               in_detail (every v1 text is inside the part's refusal detail), spec_sentence
-#               (the v2 part's sentence is the join of its tokens, and every v1 text equals
-#               the join of its heading, byline and coverage tokens), capped (v1
+#               (the v2 part's sentence is the join of its tokens, every v1 text equals the
+#               join of its heading, byline and coverage tokens, and the departure and
+#               assumption tokens after them state exactly the v1 part's departures and
+#               assumptions), capped (v1
 #               lists more than a scope axis's cap and v2 lists v1's first values up to the
 #               cap, in order), axis_capped
 #               (each varying open axis lists v1's values up to the contract's cap, in order),
@@ -43,9 +45,10 @@
 #               years (each v1 data date range bound's first four characters are the v2
 #               coverage year), tokens (token by token over each v2 part's tokens, a text
 #               token is a stretch of one v1 sentence plan and any other token is a v1
-#               plan token, a no_data part's plan being its elected reading's; each v1
-#               heading slot is a token or a name of its v2 part, or inside a text token of
-#               a part naming no dataset),
+#               plan token, a no_data part's plan being its elected reading's, and a
+#               definite part's departure and assumption tokens state exactly its v1 part's
+#               departures and assumptions; each v1 heading slot is a token or a name of its
+#               v2 part, or inside a text token of a part naming no dataset),
 #               catalogue_place (v1 is a catalogue answer, v2 declines it as
 #               catalogue_question and names each v1 place's read in next), declined_place
 #               (v1 declines as requires_analysis or out_of_scope and v2 refuses with that
@@ -70,7 +73,9 @@
 #               partial_cut (a part is partial exactly when v1 timed out or a reading was
 #               cut), answer_status (the answer status is its parts' status, a name's
 #               readings answering candidates where v1 answers no_data), problem_code (v1
-#               answers a problem and v2 answers one unsupported part refused with its code)
+#               answers a problem and v2 answers one unsupported part refused with its code),
+#               own_echo (every v1 text is v1's query_echo.raw_query, and v2's question is
+#               that raw query for a free-text question, else the v1 parts' texts joined)
 #               surface: a key relation (`KEY_RELATIONS` in the script) that gives, from one
 #               v1 part and its v2 part, the concrete keys each side alone may offer:
 #               readings (where every candidate is v1's answer to its reading: v1's
@@ -96,7 +101,7 @@ partial_is_a_cut_reading,row,Diagnostics.timed_out,answer,*,*,,,partial_cut,"A p
 status_of_readings,row,Resolution.status,answer,*,*,,,answer_status,"An answer's status is its parts' status, a name's readings answering candidates where v1 answers no_data."
 elected_count_in_detail,row,NoData.message,part,no_data,no_data,,,contained,"The refusal detail holds the v1 message, after the count of readings DFO elected and before the closing sentence when no dataset serves."
 entity_terms_in_detail,row,NoData.entity_terms,part,no_data,no_data,,,in_detail,"The unresolved terms are named in the refusal detail, the register's home for them."
-tokens_per_part,row,SentenceToken.text,answer,*,*,,,tokens,"Tokens are per part, each part's heading and byline a stretch of the v1 sentence plan, and a no_data part names its elected reading; the folded sentence is answer.sentence."
+tokens_per_part,row,SentenceToken.text,answer,*,*,,,tokens,"Tokens are per part, each part's heading and byline a stretch of the v1 sentence plan, a definite part closing with its own departures and assumptions, which a folded v1 plan states once, and a no_data part names its elected reading; the folded sentence is answer.sentence."
 places_is_the_largest_role_count,row,BreadthDim.count BreadthDim.label Coverage.dimensions,part,definite,definite,,,role_count_places,"coverage.places is the largest headline role count; the breadth dimensions, counted per role, are route 7's."
 ordering_is_rank_order,row,CandidateSet.ordering,part,candidates,candidates,,,in_v1_order,Candidates come in rank order with no ordering member.
 catalogue_place_in_next,row,GraphRef.ref GraphRef.label,answer,-,-,,,catalogue_place,A declined catalogue answer drops scope.place and names the place's read in next.
@@ -123,7 +128,8 @@ role_currency_as_ask,row,NoData.unit_alternatives UnitAlternative.currency UnitA
 coverage_dates_are_years,row,DateRange.start DateRange.end ResolvedStatVars.data_date_range,part,definite,definite,,,years,Coverage from and to are calendar years: the years of a monthly or quarterly series' first and last periods.
 slot_node_in_panel,surface,why_panel,part,definite,definite,,node:,slot_nodes,"A slot token holds the bound value as its node; v1 serves bound slots by route 6, so its answer holds none."
 problem_is_the_part_refusal,row,code,answer,-,unsupported:facet_binding_unsupported,,,problem_code,"v2 answers the request with one unsupported part refused with the code of v1's whole-request problem."
-part_sentence_closes_with_its_clauses,row,ResolvedSpec.rendered_sentence,part,definite,definite,,,spec_sentence,"A definite part's sentence is its Spec's sentence, its heading, byline and coverage tokens, followed by the part's departures and assumptions."
+part_sentence_closes_with_its_clauses,row,ResolvedSpec.rendered_sentence,part,definite,definite,,,spec_sentence,"A definite part's sentence is its Spec's sentence, its heading, byline and coverage tokens, followed by the part's own departures and assumptions."
 component_flags_as_warnings,surface,digest,part,*,*,,warning:sums_components warning:splices_components,component_warnings,"A variable summed or spliced from components is a stat_vars flag in v1 and a warning of the same code in v2."
 served_years_without_window,surface,digest,part,definite,definite,,served:,served_years,"v1 states served years only for a window the question asks; v2 states the years of every exact coverage."
 open_range_is_asked,surface,digest,part,definite,definite,,asked:,open_range_asked,"A range asked open at one end is the years asked when every served year lies inside it; v1 reads only a closed range as asked."
+resubmit_echoes_its_own_question,row,DatasetResubmitInput.raw_query,answer,*,*,,,own_echo,"Each side echoes its own posted question: v1's resubmit requests carry v1's raw query, and route 4 states the question its body asked, a parts body's texts joined."

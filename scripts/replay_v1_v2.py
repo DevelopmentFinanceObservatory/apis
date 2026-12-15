@@ -69,6 +69,7 @@ APPROVED = Path(__file__).resolve().parent / "v1_v2_approved_differences.csv"
 if str(REPO_ROOT) not in sys.path:
     sys.path.insert(0, str(REPO_ROOT))
 
+from dfo_apis.search.render.parts.assumptions import CLAUSE_LEAD, CLAUSE_SEPARATOR  # noqa: E402
 from dfo_apis.search.runtime.clients.spend import unmetered  # noqa: E402
 from scripts import consumer_equality as eq  # noqa: E402
 from search.eval.bank import CASE_SECONDS, Bank, BankError, canonical  # noqa: E402
@@ -231,20 +232,45 @@ def _contained(row: Mapping[str, str], v1: Mapping[str, Any], v2: Mapping[str, A
 _SPEC_SEGMENTS = frozenset({"heading", "byline", "coverage"})
 """The segments of a part's sentence that its Spec's own sentence states."""
 
+_CLAUSE_RANK = {"departure": 1, "assumption": 2}
+"""The clause segments that close a definite part's sentence, in their order."""
+
+
+def _clauses(v1_part: Mapping[str, Any], v2_part: Mapping[str, Any]) -> bool:
+    """The v2 part's tokens are its Spec's segments, then its departure tokens, then its
+    assumption tokens, and the clause tokens state exactly the v1 part's departures and
+    assumptions (`envelope.part_sentence_plan`): each distinct departure text after a space,
+    then a space, `Assumed: `, the distinct assumption texts joined by `; ` and a period."""
+    tokens = v2_part.get("tokens") or []
+    ranks = [_CLAUSE_RANK.get(t.get("segment") or "", 0) for t in tokens]
+    if ranks != sorted(ranks):
+        return False
+
+    def stated(segment: str) -> str:
+        return "".join(t.get("text") or "" for t in tokens if t.get("segment") == segment)
+
+    departures = dict.fromkeys(d.get("text") or "" for d in v1_part.get("departures") or [])
+    assumed = list(dict.fromkeys(a.get("text") or "" for a in v1_part.get("assumptions") or []))
+    clause = f" {CLAUSE_LEAD}{CLAUSE_SEPARATOR.join(assumed)}." if assumed else ""
+    return stated("departure") == "".join(f" {text}" for text in departures) and (
+        stated("assumption") == clause
+    )
+
 
 def _spec_sentence(row: Mapping[str, str], v1: Mapping[str, Any], v2: Mapping[str, Any]) -> bool:
-    """The v2 part's sentence is the join of its tokens, and every v1 text at the row's paths
-    equals the join of its heading, byline and coverage tokens: the part's sentence is its
-    Spec's sentence followed by the part's departures and assumptions."""
-    parts = v2.get("parts") or []
-    if len(parts) != 1 or not parts[0].get("tokens"):
+    """The v2 part's sentence is the join of its tokens, every v1 text at the row's paths
+    equals the join of its heading, byline and coverage tokens, and the clause tokens after
+    them state exactly the v1 part's departures and assumptions (`_clauses`): the part's
+    sentence is its Spec's sentence followed by the part's departures and assumptions."""
+    parts, v1_parts = v2.get("parts") or [], v1.get("parts") or []
+    if len(parts) != 1 or len(v1_parts) != 1 or not parts[0].get("tokens"):
         return False
     tokens = parts[0]["tokens"]
     if parts[0].get("sentence") != "".join(t.get("text") or "" for t in tokens):
         return False
     spec = "".join(t.get("text") or "" for t in tokens if t.get("segment") in _SPEC_SEGMENTS)
     texts = _texts(v1, eq.envelope_paths(row))
-    return bool(texts) and all(text == spec for text in texts)
+    return bool(texts) and all(text == spec for text in texts) and _clauses(v1_parts[0], parts[0])
 
 
 def _in_detail(row: Mapping[str, str], v1: Mapping[str, Any], v2: Mapping[str, Any]) -> bool:
@@ -294,14 +320,22 @@ def _tokens(row: Mapping[str, str], v1: Mapping[str, Any], v2: Mapping[str, Any]
     text or a name label of the v2 part it belongs to; a part with no dataset may state it
     inside a text token. A part's leading token compares its first character
     case-insensitively, since v2 starts each part's sentence with a capital that v1 lowers
-    mid-sentence."""
+    mid-sentence. A definite part paired with a definite v1 part closes with its own
+    departures and assumptions (`_clauses`), which a folded v1 envelope plan states once
+    across the parts it folds, so its clause tokens are judged by that relation alone."""
     plans = _plans(v1)
     known = {_squeezed(t.get("text") or "") for plan in plans for t in plan}
     stretches = [_unquoted("".join(t.get("text") or "" for t in plan)) for plan in plans]
-    parts = v2.get("parts") or []
-    for part in parts:
+    parts, v1_parts = v2.get("parts") or [], v1.get("parts") or []
+    for index, part in enumerate(parts):
+        own = v1_parts[index] if len(v1_parts) == len(parts) else None
+        closed = own is not None and _both_definite(own, part)
+        if closed and not _clauses(own, part):
+            return False
         leading = True
         for token in part.get("tokens") or []:
+            if closed and token.get("segment") in _CLAUSE_RANK:
+                continue
             text = _squeezed(token.get("text") or "")
             if not text:
                 continue
@@ -322,6 +356,10 @@ def _tokens(row: Mapping[str, str], v1: Mapping[str, Any], v2: Mapping[str, Any]
         if not any(_states(part, slot) for part in owners):
             return False
     return True
+
+
+def _both_definite(v1_part: Mapping[str, Any], v2_part: Mapping[str, Any]) -> bool:
+    return v1_part.get("status") == "definite" and v2_part.get("status") == "definite"
 
 
 def _initial_cases(text: str) -> set[str]:
@@ -916,6 +954,26 @@ def _problem_code(row: Mapping[str, str], v1: Mapping[str, Any], v2: Mapping[str
     )
 
 
+def _own_echo(row: Mapping[str, str], v1: Mapping[str, Any], v2: Mapping[str, Any]) -> bool:
+    """Each side echoes its own posted question: every v1 text at the row's paths is v1's
+    `query_echo.raw_query`, and v2's question is v1's raw query for a free-text question,
+    else the v1 parts' texts joined as route 4 joins a parts body's texts
+    (`request_map.question_text`), since a parts body posts no raw query."""
+    from dfo_apis.v2.answer.request_map import PART_TEXT_SEPARATOR
+
+    echo = v1.get("query_echo") or {}
+    texts = _texts(v1, eq.envelope_paths(row))
+    if not texts or any(text != echo.get("raw_query") for text in texts):
+        return False
+    if echo.get("entry_path") == "parsed":
+        asked = PART_TEXT_SEPARATOR.join(
+            p.get("variable_text") or "" for p in v1.get("parts") or []
+        )
+    else:
+        asked = echo.get("raw_query")
+    return v2.get("question") == asked
+
+
 CHECKS: dict[str, Callable[[Mapping[str, str], Mapping[str, Any], Mapping[str, Any]], bool]] = {
     "contained": _contained,
     "in_detail": _in_detail,
@@ -943,6 +1001,7 @@ CHECKS: dict[str, Callable[[Mapping[str, str], Mapping[str, Any], Mapping[str, A
     "partial_cut": _partial_cut,
     "answer_status": _answer_status,
     "problem_code": _problem_code,
+    "own_echo": _own_echo,
 }
 """The checks a row entry can name: on the one-part pair a row differs on (the whole pair
 for an answer-level row), whether the difference is the one the entry approves."""

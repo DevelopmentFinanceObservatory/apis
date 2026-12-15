@@ -756,8 +756,9 @@ def _unbound_departures(nd: Mapping[str, Any]) -> list[dict]:
 def _dropped_departures(res: Mapping[str, Any]) -> list[dict]:
     """A departure per scope entry the part left out (`scope_choices.dropped_entries`), coded
     as v1 codes it: `stated_choice_not_applied` for an option the request's words stated,
-    `carried_choice_not_applied` for one an earlier part carried. `asked` is the option's
-    label and `served` the label of the option the axis holds instead."""
+    `carried_choice_not_applied` for one an earlier part carried. `asked` is the option
+    left out and `served` the option the axis holds instead, each `{id, label}`, the label
+    absent where the axis's choice lists no such option."""
     scope = res.get("scope_choices") or {}
     choices = {c.get("axis"): c for c in scope.get("choices") or []}
     out = []
@@ -768,12 +769,15 @@ def _dropped_departures(res: Mapping[str, Any]) -> list[dict]:
             continue
         choice = choices.get(axis) or {}
         labels = {o.get("option_id"): o.get("label") for o in choice.get("options") or []}
+
+        def option(option_id: str, labels: Mapping[str, Any] = labels) -> dict[str, Any]:
+            return _compact({"id": option_id, "label": labels.get(option_id)})
+
         active = choice.get("active")
         out.append(
             _compact(
                 {"code": item.get("code") or "carried_choice_not_applied", "about": f"{axis}:"}
-                | {"asked": labels.get(option_id) or option_id}
-                | {"served": (labels.get(active) or active) if active else None}
+                | {"asked": option(option_id), "served": option(active) if active else None}
             )
         )
     return out
@@ -1039,9 +1043,12 @@ def _kind(entity_type: str | None) -> str | None:
 
 
 def _warning(w: Mapping[str, Any]) -> dict[str, Any]:
+    """A warning, naming the dataset it is about where the engine names one."""
+    spec_id = w.get("spec_id")
     return _compact(
         {"code": w.get("code"), "severity": w.get("severity") or "info"}
         | {"detail": w.get("message"), "params": w.get("params")}
+        | {"dataset": dataset_ref(spec_id) if spec_id else None}
     )
 
 

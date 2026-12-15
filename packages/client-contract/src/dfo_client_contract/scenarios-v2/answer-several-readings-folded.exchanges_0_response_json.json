@@ -245,9 +245,14 @@
    "departures": [
     {
      "about": "sector:",
-     "asked": "sector:110",
+     "asked": {
+      "id": "sector:110"
+     },
      "code": "stated_choice_not_applied",
-     "served": "education (CRS 110) + health (CRS 120) + population policy, programme, and reproductive health (CRS 130)"
+     "served": {
+      "id": "sector:110+120+130",
+      "label": "education (CRS 110) + health (CRS 120) + population policy, programme, and reproductive health (CRS 130)"
+     }
     }
    ],
    "index": 0,
@@ -697,9 +702,14 @@
    "departures": [
     {
      "about": "sector:",
-     "asked": "sector:110",
+     "asked": {
+      "id": "sector:110"
+     },
      "code": "stated_choice_not_applied",
-     "served": "education (CRS 110) + health (CRS 120) + population policy, programme, and reproductive health (CRS 130)"
+     "served": {
+      "id": "sector:110+120+130",
+      "label": "education (CRS 110) + health (CRS 120) + population policy, programme, and reproductive health (CRS 130)"
+     }
     }
    ],
    "index": 1,

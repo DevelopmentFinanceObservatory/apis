@@ -141,20 +141,66 @@ def _axis(values: list[str], shown: list[str]) -> tuple[dict, dict]:
     return v1, {"parts": [{"open_axes": [axis]}]}
 
 
-def _spec_sentence(spec: str) -> tuple[dict, dict]:
+def _spec_sentence(
+    spec: str, *, departure: str = "Shown as members.", clause_first: bool = False
+) -> tuple[dict, dict]:
     """A definite part whose Spec states `spec` and whose v2 sentence states "GDP of Kenya."
-    closed by a departure and an assumptions clause."""
+    closed by a departure and an assumptions clause; the v1 part departs with `departure`
+    and assumes every donor, twice. `clause_first` puts the assumptions before the
+    departure."""
+    closing = [
+        {"kind": "text", "text": " Shown as members.", "segment": "departure"},
+        {"kind": "text", "text": " Assumed: every donor.", "segment": "assumption"},
+    ]
     tokens = [
         {"kind": "text", "text": "GDP of ", "segment": "heading"},
         {"kind": "place", "text": "Kenya", "segment": "heading"},
         {"kind": "text", "text": ".", "segment": "heading"},
-        {"kind": "text", "text": " Shown as members.", "segment": "departure"},
-        {"kind": "text", "text": " Assumed: every donor.", "segment": "assumption"},
+        *(closing[::-1] if clause_first else closing),
     ]
-    v1_part = {"status": "definite", "spec": {"resolved": {"rendered_sentence": spec}}}
+    v1_part = {
+        "status": "definite",
+        "spec": {"resolved": {"rendered_sentence": spec}},
+        "departures": [{"text": departure}],
+        "assumptions": [{"text": "every donor"}, {"text": "every donor"}],
+    }
     sentence = "".join(t["text"] for t in tokens)
     v2_part = {"index": 0, "status": "definite", "sentence": sentence, "tokens": tokens}
     return {"kind": "resolution", "parts": [v1_part]}, {"parts": [v2_part]}
+
+
+def _folded(stated: str) -> tuple[dict, dict]:
+    """Two definite parts on one Spec, the second folded into the first: v1's envelope plan
+    states the heading and the first part's departure once, and each v2 part closes with a
+    departure, the second's asking for `stated` disbursements."""
+    heading = [_text("Aid to Kenya.", None)]
+    gross = "You asked for gross disbursements."
+    plan = [*heading, _text(" ", 0, "departure"), _text(gross, 0, "departure")]
+
+    def part(departure: str) -> dict:
+        return {"status": "definite", "departures": [{"text": departure}]}
+
+    def tokens(departure: str) -> dict:
+        closing = {"kind": "text", "segment": "departure", "text": f" {departure}"}
+        heading = {"kind": "text", "segment": "heading", "text": "Aid to Kenya."}
+        return {"status": "definite", "dataset": {"id": "d"}, "tokens": [heading, closing]}
+
+    net = "You asked for net disbursements."
+    v1 = {"sentence_plan": plan, "parts": [part(gross), part(net)]}
+    return v1, {"parts": [tokens(gross), tokens(f"You asked for {stated} disbursements.")]}
+
+
+def _echoed(
+    question: str, *, raw_query: str | None = None, parsed: bool = True
+) -> tuple[dict, dict]:
+    """A v1 answer to the parsed parts "aid" and "ODA", or to the free text "aid to Kenya",
+    whose source requests echo `raw_query` (the posted raw query when None), beside a v2
+    answer stating `question`."""
+    posted = "parsed: aid; ODA" if parsed else "aid to Kenya"
+    echo = {"entry_path": "parsed" if parsed else "raw_text", "raw_query": posted}
+    sources = [{"request": {"raw_query": raw_query or posted}}]
+    parts = [{"status": "definite", "variable_text": t, "sources": sources} for t in ("aid", "ODA")]
+    return {"query_echo": echo, "parts": parts}, {"question": question, "parts": []}
 
 
 def _terms(detail: str) -> tuple[dict, dict]:
@@ -299,6 +345,30 @@ def _heading_slot(*, in_tokens: bool) -> tuple[dict, dict]:
         ("in_detail", "NoData.entity_terms", _terms("No place matches."), False),
         ("spec_sentence", "ResolvedSpec.rendered_sentence", _spec_sentence("GDP of Kenya."), True),
         ("spec_sentence", "ResolvedSpec.rendered_sentence", _spec_sentence("GDP of Ghana."), False),
+        (
+            "spec_sentence",
+            "ResolvedSpec.rendered_sentence",
+            _spec_sentence("GDP of Kenya.", departure="Shown as a total."),
+            False,
+        ),
+        (
+            "spec_sentence",
+            "ResolvedSpec.rendered_sentence",
+            _spec_sentence("GDP of Kenya.", clause_first=True),
+            False,
+        ),
+        ("tokens", "SentenceToken.text", _folded("net"), True),
+        ("tokens", "SentenceToken.text", _folded("gross"), False),
+        ("own_echo", "DatasetResubmitInput.raw_query", _echoed("aid; ODA"), True),
+        ("own_echo", "DatasetResubmitInput.raw_query", _echoed("aid"), False),
+        (
+            "own_echo",
+            "DatasetResubmitInput.raw_query",
+            _echoed("aid; ODA", raw_query="parsed: aid"),
+            False,
+        ),
+        ("own_echo", "DatasetResubmitInput.raw_query", _echoed("aid to Kenya", parsed=False), True),
+        ("own_echo", "DatasetResubmitInput.raw_query", _echoed("aid; ODA", parsed=False), False),
         ("tokens", "SentenceToken.text", _two_parts(_REFUSED_IN_ITS_OWN_WORDS), True),
         ("tokens", "SentenceToken.text", _two_parts(_REFUSED_WITH_A_CUT_PERIOD), False),
         (
@@ -355,6 +425,15 @@ def _heading_slot(*, in_tokens: bool) -> tuple[dict, dict]:
         "term-missing",
         "spec-sentence-heads-the-part",
         "spec-sentence-another-heading",
+        "spec-sentence-another-departure",
+        "spec-sentence-clauses-out-of-order",
+        "tokens-folded-part-states-its-own-departure",
+        "tokens-folded-part-states-another-departure",
+        "echo-parsed-part-texts",
+        "echo-parsed-first-text",
+        "echo-request-another-raw-query",
+        "echo-free-text-question",
+        "echo-free-text-another-question",
         "tokens-refused-part-in-its-words",
         "tokens-refused-part-cuts-a-period",
         "tokens-leading-capital",
@@ -1203,9 +1282,10 @@ def _perturbed(value: object) -> object:
 
 def test_every_compared_row_fails_the_pair_when_its_v2_value_changes():
     """For each compared register row, the first recorded scenario pair on which the row is
-    equal, with every v2 leaf at the row's path changed (a row whose v1 member is a whole
-    object, which compares only that its home is filled, has its home dropped), is
-    unapproved. The rows no scenario holds equal are listed in `UNPOPULATED`."""
+    equal with a value at its v2 path, with every v2 leaf at the row's path changed (a row
+    whose v1 member is a whole object, which compares only that its home is filled, has its
+    home dropped), is unapproved. The rows no scenario holds equal are listed in
+    `UNPOPULATED`."""
     import copy
 
     from scripts import consumer_equality as eq
@@ -1217,7 +1297,16 @@ def test_every_compared_row_fails_the_pair_when_its_v2_value_changes():
     passed: list[str] = []
     for row in compared_rows():
         paths = [p.strip() for p in row["v2_path"].split("|")]
-        pair = next((p for p in pairs if eq.outcome(row, p[1], p[2])[0] == "equal"), None)
+        # A pair equal with nothing at the v2 path (a map's `-`) has no v2 value to change.
+        pair = next(
+            (
+                p
+                for p in pairs
+                if eq.outcome(row, p[1], p[2])[0] == "equal"
+                and any(_ for path in paths for _ in eq.walk(p[2], path))
+            ),
+            None,
+        )
         if pair is None:
             unpopulated.append(row["member"])
             continue

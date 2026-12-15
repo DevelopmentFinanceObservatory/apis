@@ -23,6 +23,7 @@ from typing import Any
 from unittest.mock import patch
 
 import pytest
+from pydantic import ValidationError
 
 from dfo_apis.datasets.admission.principals import Grant, Principals
 from dfo_apis.search.models.doors.request import ParsedInput, ResolveRequest
@@ -41,6 +42,7 @@ from dfo_apis.v2.limits.ledger import (
     Window,
 )
 from dfo_apis.v2.mount import RouteGroup, build_v2_app
+from dfo_apis.v2.problems import ProblemError
 from dfo_data_tools.indexes.skills_index.types import SkillsIndex
 from dfo_data_tools.platform.generation.fake import FakeGeneration
 from dfo_data_tools.platform.runtime.config import CallerSettings
@@ -669,6 +671,70 @@ def test_a_body_outside_the_schema_answers_request_invalid_before_any_count(body
     assert (reply.json()["code"], reply.json()["pointer"]) == ("request_invalid", pointer)
     assert ledger.counted == []
     assert ledger.daily == {}
+
+
+def _entry(**changed: object) -> dict:
+    """A carried entry at every length limit of v1's scope `Entry`, with `changed` set."""
+    return {
+        "axis": "sector",
+        "option_id": "sector:" + "1" * 121,
+        "provenance": "carried",
+        "concept": "c" * 64,
+        "origin": {"kind": "choice", "choice_id": "x" * 256},
+    } | changed
+
+
+_TEXT_ORIGIN = {"kind": "text", "text": "w" * 256, "start": 0, "end": 256}
+
+
+@pytest.mark.parametrize(
+    ("context", "accepted"),
+    [
+        ({"user_message": "m" * 4000, "carried_entries": [_entry()] * 16}, True),
+        ({"carried_entries": [_entry(origin=_TEXT_ORIGIN, concept="")]}, True),
+        ({"user_message": "m" * 4001}, False),
+        ({"user_message": ""}, False),
+        ({"carried_entries": [_entry()] * 17}, False),
+        ({"carried_entries": [_entry(option_id="sector:" + "1" * 122)]}, False),
+        ({"carried_entries": [_entry(concept="c" * 65)]}, False),
+        ({"carried_entries": [_entry(origin={"kind": "choice", "choice_id": "x" * 257})]}, False),
+        ({"carried_entries": [_entry(origin=_TEXT_ORIGIN | {"text": "w" * 257})]}, False),
+        ({"carried_entries": [_entry(origin=_TEXT_ORIGIN | {"start": -1})]}, False),
+        ({"carried_entries": [_entry(provenance="explicit")]}, False),
+        ({"carried_entries": [_entry(axis="region")]}, False),
+    ],
+    ids=[
+        "at-every-limit",
+        "text-origin-empty-concept",
+        "long-message",
+        "empty-message",
+        "seventeen-entries",
+        "long-option",
+        "long-concept",
+        "long-choice",
+        "long-origin-text",
+        "negative-offset",
+        "explicit",
+        "option-off-its-axis",
+    ],
+)
+def test_route_4_takes_the_context_the_v1_parsed_door_takes(context: dict, accepted: bool):
+    """A parts body's context passes route 4's schema and request mapping exactly when the
+    v1 parsed door takes the same members."""
+    v1 = {"kind": "parsed", "parts": [{"variable_text": "aid"}], **context}
+    try:
+        ParsedInput.model_validate(v1)
+    except ValidationError:
+        assert not accepted
+    else:
+        assert accepted
+    body = {"parts": [{"text": "aid"}], "context": context}
+    try:
+        route.mapped_request(route._check_schema(body))
+    except ProblemError as refused:
+        assert not accepted, refused.detail
+    else:
+        assert accepted
 
 
 def test_a_parts_body_context_reaches_the_engine_as_v1_states_it():

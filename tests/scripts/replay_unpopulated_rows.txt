@@ -66,6 +66,7 @@ Resolution.skills
 ResolvedFacet.selection
 ResolvedQualifier.disposition
 ResolvedQualifier.text
+ResolvedSpec.confidence
 ResolvedSpec.skills
 ResolvedSpec.unresolved_slots
 ResolvedStatVars.splices_components

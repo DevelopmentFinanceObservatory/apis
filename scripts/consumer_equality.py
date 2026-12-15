@@ -159,8 +159,10 @@ def _v1_ids(leaves: Sequence[tuple[Any, str, Any]]) -> tuple[list[str], list[str
 
 
 def _text_of(value: Any) -> str | None:
+    """A string, or an object's text, else its label: an empty text is the object's text."""
     if isinstance(value, Mapping):
-        found = value.get("text") or value.get("label")
+        text = value.get("text")
+        found = text if isinstance(text, str) else value.get("label")
         return found if isinstance(found, str) else None
     return value if isinstance(value, str) else None
 
@@ -229,7 +231,9 @@ def _compare(
     v2_values = [v for v in _flat(v2_leaves) if v not in (None, "", [], {})]
     if comparator == "map":
         if not v1_values:
-            return "not_evidenced", False
+            # A `-` key maps an absent v1 member to nothing at the v2 path.
+            absent = table is not None and "-" in table
+            return ("different" if absent and v2_values else "not_evidenced"), False
         mapped = _mapped(table or {}, v1_values, {_map_key(v) for v in v2_values})
         return ("equal" if mapped else "different"), False
     if comparator == "value" and not v2_values and all(v is False for v in v1_values):
@@ -243,7 +247,7 @@ def _compare(
     if comparator in ("value", "text") and any(isinstance(v, Mapping) for v in v1_values):
         # The v1 member is a whole object, whose own members have rows of their own: the row
         # says only that its home is filled.
-        if comparator == "value" or not all(_text_of(v) for v in v1_values):
+        if comparator == "value" or any(_text_of(v) is None for v in v1_values):
             return "equal", False
         v1_values = [_text_of(v) for v in v1_values]
         v2_values = [_text_of(v) if isinstance(v, Mapping) else v for v in v2_values]

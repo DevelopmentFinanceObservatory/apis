@@ -1,7 +1,7 @@
 {
- "approved_list_sha256": "c2ae568e5a36533e045f782e8593b6d89d7e6ac36e5deff6818116863a5dd7a4",
+ "approved_list_sha256": "61b5de84d3ec338e3b4f2ad11ca03b12668c968b7d4aadc8f943aab5f3d55b92",
  "consumer": "contract",
- "contract_sha256": "d0723acd59fe9c3a7a9a79cebb58b96b611bc7a80412dae60aba207ac061e87b",
+ "contract_sha256": "ef9ebf6d5faf664a3da581090326987d36cf1ba8d196bd9312cebec7c876571c",
  "differences": {
   "answer-candidates-choose-fetch.exchanges_0_response_json.json": [
    {
@@ -1458,7 +1458,7 @@
   "open_axis_values_at_the_cap": "An open axis lists its first values up to the contract's cap and states the distinct count.",
   "ordering_is_rank_order": "Candidates come in rank order with no ordering member.",
   "parse_group_named_where_kept": "A parse-side group the resolution keeps is named by its total, its node or its members; one it dropped is named by nothing.",
-  "part_sentence_closes_with_its_clauses": "A definite part's sentence is its Spec's sentence, its heading, byline and coverage tokens, followed by the part's departures and assumptions.",
+  "part_sentence_closes_with_its_clauses": "A definite part's sentence is its Spec's sentence, its heading, byline and coverage tokens, followed by the part's own departures and assumptions.",
   "places_is_the_largest_role_count": "coverage.places is the largest headline role count; the breadth dimensions, counted per role, are route 7's.",
   "rows_are_download_rows": "coverage.rows is the download's row count where the read states one, which can differ from the observation count.",
   "scope_active_on_digest": "The active scope choice is the active scope alternative on its axis, by label.",
@@ -1469,7 +1469,7 @@
   "source_token_is_served_provenance": "Where the question names no source, the part's source tokens name the served facet's provenance alone; the upstream source is route 14's read.",
   "source_token_is_served_provenance_panel": "The Why panel's source node is the served facet's provenance.",
   "time_text_stated_where_v1_states": "The parsed time text is in the part's tokens where v1's sentence states it.",
-  "tokens_per_part": "Tokens are per part, each part's heading and byline a stretch of the v1 sentence plan, and a no_data part names its elected reading; the folded sentence is answer.sentence."
+  "tokens_per_part": "Tokens are per part, each part's heading and byline a stretch of the v1 sentence plan, a definite part closing with its own departures and assumptions, which a folded v1 plan states once, and a no_data part names its elected reading; the folded sentence is answer.sentence."
  },
  "format": 3,
  "may_differ": {
@@ -4695,15 +4695,15 @@
    "v2_path": "parts[].question | parts[].names[].label"
   },
   {
-   "blocked": "derived",
+   "blocked": "",
    "class": "A",
-   "comparator": "",
-   "map": "",
+   "comparator": "map",
+   "map": "high=- medium=loose_match low=loose_match -=-",
    "member": "ResolvedSpec.confidence",
    "read_by": "ai",
    "v1_paths": "parts[].spec.resolved.confidence",
-   "v2_home": "parts[].warnings and candidates[].warnings, code `loose_match`; tests/apis/v2/answer/test_projection.py::test_loose_match_follows_the_weak_score_grade holds the grades",
-   "v2_path": ""
+   "v2_home": "parts[].warnings, code `loose_match`: stated for a medium or low grade, and absent for a high grade and for a Spec that states no grade, such as one same_shape._merge_group builds",
+   "v2_path": "parts[].warnings[code=loose_match].code"
   },
   {
    "blocked": "",
@@ -4911,8 +4911,8 @@
    "member": "ResolvedSpec.sentence_plan",
    "read_by": "ai sdk-python sdk-typescript website",
    "v1_paths": "parts[].spec.resolved.sentence_plan",
-   "v2_home": "parts[].tokens",
-   "v2_path": "parts[].tokens[segment!=].text"
+   "v2_home": "parts[].tokens of the Spec's segments; the part's departure and assumption tokens follow them",
+   "v2_path": "parts[].tokens[segment=heading].text | parts[].tokens[segment=byline].text | parts[].tokens[segment=coverage].text"
   },
   {
    "blocked": "",
@@ -4928,13 +4928,13 @@
   {
    "blocked": "",
    "class": "A",
-   "comparator": "value",
+   "comparator": "sequence",
    "map": "",
    "member": "ResolvedSpec.skills",
    "read_by": "ai",
    "v1_paths": "parts[].spec.resolved.skills",
-   "v2_home": "answer.guides",
-   "v2_path": "guides"
+   "v2_home": "parts[].guides",
+   "v2_path": "parts[].guides"
   },
   {
    "blocked": "step 4 route 6",
@@ -6121,8 +6121,8 @@
    "member": "Warning.spec_id",
    "read_by": "ai sdk-python sdk-typescript website",
    "v1_paths": "parts[].warnings[].spec_id",
-   "v2_home": "parts[].candidates[].warnings (a warning about one candidate sits on it)",
-   "v2_path": "parts[].dataset.id | parts[].candidates[].dataset.id"
+   "v2_home": "parts[].warnings[].dataset; a warning about one candidate sits on it: parts[].candidates[].warnings[].dataset",
+   "v2_path": "parts[].warnings[].dataset.id | parts[].candidates[].warnings[].dataset.id"
   },
   {
    "blocked": "",
