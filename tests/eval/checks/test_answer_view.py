@@ -1,4 +1,4 @@
-"""Every literal path the checks read goes through ``answer_view``."""
+"""Every direct ``read_path`` call with a literal path goes through ``answer_view``."""
 
 from __future__ import annotations
 

@@ -3,8 +3,11 @@
 Each function reads one dotted path under ``node``, where ``at`` is ``node``'s schema path,
 and keeps the three outcomes of ``base.read_path``: the value, ``None`` when the body omits
 the member or a parent, and ``Unverifiable`` when the response schema declares no such path.
-Checks read the response only through these functions and ``read_path`` for a path chosen at
-run time.
+Every direct ``read_path`` call a check makes with a literal path goes through these
+functions; ``read_path`` itself is called directly only for a path chosen at run time. Checks
+also read the response through the typed readers ``SpecView.read``, ``Answer.read`` and
+``Answer.identity`` and through ``base.py``'s ``kind``, ``parts`` and ``status``, which this
+module does not cover.
 """
 
 from __future__ import annotations
