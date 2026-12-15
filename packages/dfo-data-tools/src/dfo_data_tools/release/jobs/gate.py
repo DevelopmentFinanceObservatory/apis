@@ -61,6 +61,7 @@ from dfo_data_tools.release.format import (
     DFO,
     PART_SCHEMAS,
     PLATFORM,
+    SOURCE_REVISIONS_PART,
     LoadedRelease,
     StagedPart,
     join_part_files,
@@ -76,6 +77,7 @@ from dfo_data_tools.release.serving.views import (
     ViewRefused,
     coverage_index,
     declared_role_axes,
+    parse_source_revisions,
     read_document,
     staged_code_indexes,
 )
@@ -134,6 +136,7 @@ class GateCode(StrEnum):
     COVERAGE_VIEW_REFUSED = "coverage_view_refused"
     CODE_INDEX_UNLOADABLE = "code_index_unloadable"
     ENTITIES_REFUSED = "entities_refused"
+    SOURCE_REVISIONS_REFUSED = "source_revisions_refused"
     ORIGIN_VIEW_REFUSED = "origin_view_refused"
     RELEASE_FAMILY_BLIND_SPOT = "release_family_blind_spot"
     RELEASE_FAMILY_SHARED_WITH_BASE = "release_family_shared_with_base"
@@ -516,8 +519,10 @@ def check_views(parts: PlatformParts, *, staged: Sequence[StagedPart]) -> tuple[
     `dfo_data_tools.release.serving.views` and `dfo_data_tools.release.serving.origin`, as a serving process builds them from the
     published release, and names each view that does not build: `coverage_view_refused` for
     the `CoverageIndex`, `code_index_unloadable` for the code and measure indexes,
-    `origin_view_refused` for the `ReleaseOrigin`, and `entities_refused` for entity records
-    that do not parse or whose resolver pack does not build (`dfo_data_tools.indexes.entity_resolution.shared.check_pack`).
+    `origin_view_refused` for the `ReleaseOrigin`, `entities_refused` for entity records
+    that do not parse or whose resolver pack does not build (`dfo_data_tools.indexes.entity_resolution.shared.check_pack`),
+    and `source_revisions_refused` for a staged `source_revisions` part the serving reader
+    (`parse_source_revisions`) refuses. A release without the part passes.
 
     The coverage view takes its role axes from the staged `declarations` file and the rows it
     leaves out from the staged code index, without any where that does not load. The build
@@ -564,6 +569,12 @@ def _views(
         check_pack(ReleaseEntities(records=records, digest=entities.ref.sha256))
     except (EntityRefused, PackRefused) as refusal:
         findings.append(GateFinding(GateCode.ENTITIES_REFUSED, str(refusal)))
+    try:
+        revisions = next((part for part in staged if part.ref.name == SOURCE_REVISIONS_PART), None)
+        if revisions is not None:
+            parse_source_revisions(revisions.path.read_bytes())
+    except ViewRefused as refusal:
+        findings.append(GateFinding(GateCode.SOURCE_REVISIONS_REFUSED, str(refusal)))
     try:
         origin = origin_view(series=parts.series, edges=parts.edges, nodes=parts.nodes)
     except ViewRefused as refusal:

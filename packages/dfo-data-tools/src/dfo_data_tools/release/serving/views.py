@@ -377,8 +377,12 @@ def release_source_revisions(loaded: LoadedRelease) -> Mapping[str, str] | None:
     built without the part. Raises `ViewRefused` for a part that is not an object of string
     revisions under `revisions`."""
     data = loaded.blobs.get(SOURCE_REVISIONS_PART)
-    if data is None:
-        return None
+    return None if data is None else parse_source_revisions(data)
+
+
+def parse_source_revisions(data: bytes) -> dict[str, str]:
+    """The `revisions` of a `source_revisions` part's bytes. Raises `ViewRefused` for bytes that
+    are not an object of string revisions under `revisions`."""
     try:
         revisions = json.loads(data)["revisions"]
     except (json.JSONDecodeError, KeyError, TypeError) as exc:
@@ -432,6 +436,7 @@ __all__ = [
     "entities_view_build",
     "imported_data_digest",
     "mint_view_inputs",
+    "parse_source_revisions",
     "read_document",
     "release_code_indexes",
     "release_coverage_index",
