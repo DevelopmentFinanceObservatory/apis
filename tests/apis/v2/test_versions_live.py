@@ -262,6 +262,22 @@ def test_route_8_runs_the_request_checks(store, tmp_path, headers, body, code):
     assert response.json()["code"] == code
 
 
+@pytest.mark.parametrize(
+    ("method", "query", "pointer"),
+    [("POST", "?rebuild=bad", "/rebuild"), ("GET", "?page_size=501", "/page_size")],
+    ids=["route-8-rebuild", "route-9-page-size"],
+)
+def test_a_query_parameter_the_route_refuses_is_named_by_the_pointer(
+    store, tmp_path, method, query, pointer
+):
+    rig = _rig(store, tmp_path)
+    response = rig.client.request(
+        method, f"/v2/datasets/{rig.dataset}/versions{query}", content="{}", headers=_JSON
+    )
+    assert response.status_code == 400, response.text
+    assert (response.json()["code"], response.json()["pointer"]) == ("request_invalid", pointer)
+
+
 def test_an_unregistered_dataset_answers_dataset_unknown_naming_the_definition_post(
     store, tmp_path
 ):
