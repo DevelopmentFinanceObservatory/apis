@@ -284,6 +284,34 @@ def test_a_build_of_an_expired_version_records_its_new_files(store, jobs, object
     assert rebuilt.facts == expired.facts
 
 
+def test_an_expired_version_rebuilt_under_new_labels_carries_them_in_files_and_facts(
+    store, jobs, objects
+):
+    dataset = register_definition(build_deps(store))
+    first = _build(store, jobs, objects, _claimed(jobs, dataset))
+    assert first.result_version is not None
+    _sql(
+        "UPDATE datasets.v2_version SET expires_at = now() - interval '1 day', "
+        "built_at = now() - interval '31 days' WHERE id = %s",
+        first.result_version,
+    )
+
+    second = _build(
+        store,
+        jobs,
+        objects,
+        _claimed(jobs, dataset),
+        labels={"country/KEN": "Kenya renamed", "OECD_DAC2A": "Another name"},
+    )
+
+    assert second.result_version == first.result_version
+    version = _version(store, first.result_version)
+    assert b"Kenya renamed" in (objects.root / version.files["csv"].object_name).read_bytes()
+    series = version.facts["series"]
+    assert isinstance(series, list)
+    assert series[0]["label"] == "Kenya renamed"
+
+
 def test_a_rebuild_leaves_the_latest_version_and_its_check_as_they_were(store, jobs, objects):
     dataset = register_definition(build_deps(store))
     first = _build(store, jobs, objects, _claimed(jobs, dataset))
