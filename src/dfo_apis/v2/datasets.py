@@ -110,6 +110,7 @@ from dfo_apis.v2.problems import ProblemError
 from dfo_apis.v2.rates import RateClass
 from dfo_apis.v2.runtime import DatasetsRuntime, RuntimeCell
 from dfo_apis.v2.versions import (
+    available_version,
     data_href,
     decode_page_token,
     encode_page_token,
@@ -193,17 +194,22 @@ def _version_response(
     requested: Version | None,
     headers: dict[str, str],
 ) -> Response:
-    """The `200` or `201` with the live facts, or the `303` to the data link with `format`."""
+    """The `200` or `201` with the live facts, or the `303` to the data link with `format`.
+    The version is read again through `available_version` in the transaction that reads its
+    facts, so a version withdrawn since the caller read it answers its `410`."""
     location = version_href(version.dataset_id, version.version_id)
-    if file_format is not None:
-        return Response(
-            status_code=303,
-            headers={
-                "Location": data_href(version.dataset_id, version.version_id, file_format),
-                "Cache-Control": CacheClass.NO_STORE.cache_control,
-            },
-        )
     with runtime.store.transaction() as tx:
+        version = available_version(
+            tx, dataset_id=version.dataset_id, version_id=version.version_id
+        )
+        if file_format is not None:
+            return Response(
+                status_code=303,
+                headers={
+                    "Location": data_href(version.dataset_id, version.version_id, file_format),
+                    "Cache-Control": CacheClass.NO_STORE.cache_control,
+                },
+            )
         body = live_facts(version, later=later_files(tx, version))
         if requested is not None:
             body.update(rebuild_changes(tx, requested, built=version))
