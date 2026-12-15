@@ -121,20 +121,35 @@ def test_a_kept_version_with_no_live_hold_past_its_expiry_fails_the_gate(store, 
 
 
 @pytest.mark.parametrize(
-    ("pinned", "principals", "gate_class"),
+    ("pinned", "principals", "aged", "gate_class"),
     [
-        (True, None, GateClass.PINNED_IN_APIS),
-        (False, None, GateClass.UNRESOLVED),
-        (False, (), GateClass.UNRESOLVED),
+        (True, None, False, GateClass.PINNED_IN_APIS),
+        (False, None, False, GateClass.UNRESOLVED),
+        (False, (), False, GateClass.UNRESOLVED),
+        (False, None, True, GateClass.UNRESOLVED),
+        (False, (), True, GateClass.UNRESOLVED),
     ],
-    ids=["pin-left-for-migrate-pins", "pin-lost-in-apis", "reference-alone"],
+    ids=[
+        "pin-left-for-migrate-pins",
+        "pin-lost-in-apis",
+        "reference-alone",
+        "pin-aged-out",
+        "reference-aged-out",
+    ],
 )
 def test_an_inventory_pair_the_backfill_never_saw_fails_the_gate(
-    store, tmp_path: Path, pinned, principals, gate_class
+    store, tmp_path: Path, pinned, principals, aged, gate_class
 ):
+    """A pin or a live reference cites its pair whatever its v1 locations: with none servable
+    and no map row, the pair fails, where the export alone would exclude it as `aged_out`."""
     rig = _rig(store, tmp_path)
     kwargs = {} if principals is None else {"principals": principals}
     old, _ = _pin(store, rig, target=_other_dataset(rig), pinned=pinned, **kwargs)
+    if aged:
+        _sql(
+            "UPDATE datasets.artifact_location SET tier = 'working', bucket = 'working', "
+            "stored_at = now() - interval '31 days'"
+        )
 
     gate = _gate(store, rig, references=[(_OLD, old)])
 

@@ -1,15 +1,16 @@
-"""`datasets-maintenance admin backfill-cited-frames` (`dfo_apis.maintenance.cited_frames`): a
-cited frame whose pinned copy apis lost becomes a kept v2 version from `ai`'s copy, over a
-migrated Postgres clone. The pin is made as `test_pin_migration_live` makes it; `ai`'s copy is
-the same rows in `ai`'s Parquet layout, with a trace envelope in its key-value metadata.
-Buckets are directories."""
+"""`datasets-maintenance admin backfill-cited-frames` (`dfo_apis.maintenance.cited_frames`) over
+a migrated Postgres clone: each cited pair is classed as the gate classes it, takes the action
+its class calls for, and ends in the class `admin cited-frames-gate` gives it. The pin is made as
+`test_pin_migration_live` makes it; `ai`'s copy is the same rows in `ai`'s Parquet layout, with a
+trace envelope in its key-value metadata. Buckets are directories."""
 
 from __future__ import annotations
 
 import hashlib
 import io
 import os
-from collections.abc import Collection, Iterator
+from collections.abc import Callable, Collection, Iterator
+from dataclasses import dataclass
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
 
@@ -17,17 +18,11 @@ import pyarrow.parquet as pq
 import pytest
 from dfo_frame_grammar import frame_sha256
 
-from dfo_apis.datasets.serving.builds import frame_record, keeping
+from dfo_apis.datasets.serving.builds import keeping
 from dfo_apis.datasets.serving.builds.keeping import Holder
 from dfo_apis.datasets.serving.builds.takedown import take_down
-from dfo_apis.maintenance import cited_frames
-from dfo_apis.maintenance.cited_frames import (
-    CitedFrameBackfill,
-    InventoryUnreadable,
-    Outcome,
-    backfill_cited_frames,
-)
-from dfo_apis.maintenance.cited_gate import GateClass
+from dfo_apis.maintenance import cited_frames, cited_gate
+from dfo_apis.maintenance.cited_frames import CitedFrameBackfill, backfill_cited_frames
 from dfo_apis.maintenance.conversation_export import ConversationExport, ExportedPair, Role
 from dfo_apis.stores.artifacts.store import Tier
 from dfo_apis.stores.database import pinned_map
@@ -134,8 +129,9 @@ def _export(*pairs: tuple[str, str, frozenset[Role]]) -> ConversationExport:
 _SERVED = frozenset({Role.SERVED, Role.MEMBER})
 
 
-def _counts(backfill: CitedFrameBackfill) -> dict[str, int]:
-    return {outcome.value: n for outcome, n in backfill.outcomes.items() if n}
+def _done(backfill: CitedFrameBackfill) -> list[tuple[str, str]]:
+    """Each pair's action and final class, in inventory order."""
+    return [(pair.action.value, pair.judged.gate_class.value) for pair in backfill.pairs]
 
 
 def _files(root: Path) -> dict[str, bytes]:
@@ -151,7 +147,7 @@ def test_a_cited_frame_apis_lost_becomes_a_kept_version_from_ais_copy(store, tmp
 
     backfill = _backfill(store, rig, ai)
 
-    assert _counts(backfill) == {"backfilled": 1}
+    assert _done(backfill) == [("backfilled", "kept")]
     assert backfill.holds_placed == 2
     with store.transaction() as tx:
         version = v2.get_version(tx, kept)
@@ -193,7 +189,7 @@ def test_a_rerun_and_a_dry_run_write_nothing(store, tmp_path: Path):
     ai = _ai_copy(rig, old)
     before = (_state(), _files(rig.files.pinned.root))
 
-    assert _counts(_backfill(store, rig, ai, dry_run=True)) == {"backfilled": 1}
+    assert _done(_backfill(store, rig, ai, dry_run=True)) == [("backfilled", "unresolved")]
     assert (_state(), _files(rig.files.pinned.root)) == before
 
     _backfill(store, rig, ai)
@@ -201,9 +197,9 @@ def test_a_rerun_and_a_dry_run_write_nothing(store, tmp_path: Path):
     assert kept != before
 
     rerun = _backfill(store, rig, ai)
-    assert _counts(rerun) == {"already_kept": 1}
+    assert _done(rerun) == [("none", "kept")]
     assert rerun.holds_placed == 0
-    assert _counts(_backfill(store, rig, ai, dry_run=True)) == {"already_kept": 1}
+    assert _done(_backfill(store, rig, ai, dry_run=True)) == [("none", "kept")]
     assert (_state(), _files(rig.files.pinned.root)) == kept
 
 
@@ -215,21 +211,21 @@ def test_a_pin_migrate_pins_kept_is_already_kept_with_no_ai_object_read(store, t
 
     backfill = _backfill(store, rig, DirectoryObjects(tmp_path / "empty-ai"))
 
-    assert _counts(backfill) == {"already_kept": 1}
+    assert _done(backfill) == [("none", "kept")]
     assert _state() == migrated
 
 
 @pytest.mark.parametrize(
-    ("pinned", "ai_rows", "outcome"),
+    ("pinned", "ai_rows", "done"),
     [
-        (False, None, Outcome.OBJECTS_MISSING),
-        (False, 1, Outcome.ROWS_UNPROVEN),
-        (True, 0, Outcome.PINNED_IN_APIS),
+        (False, None, ("objects_missing", "unresolved")),
+        (False, 1, ("rows_unproven", "unresolved")),
+        (True, 0, ("none", "pinned_in_apis")),
     ],
     ids=["ai-object-missing", "rows-unproven", "pinned-in-apis"],
 )
-def test_a_frame_it_cannot_or_need_not_keep_is_counted_and_skipped_with_nothing_written(
-    store, tmp_path: Path, pinned, ai_rows, outcome
+def test_a_frame_it_cannot_keep_or_leaves_to_migrate_pins_fails_with_nothing_written(
+    store, tmp_path: Path, pinned, ai_rows, done
 ):
     rig = _rig(store, tmp_path)
     old, _ = _pin(store, rig, target=_other_dataset(rig), pinned=pinned)
@@ -242,8 +238,8 @@ def test_a_frame_it_cannot_or_need_not_keep_is_counted_and_skipped_with_nothing_
 
     backfill = _backfill(store, rig, ai)
 
-    assert _counts(backfill) == {outcome.value: 1}
-    assert [(s.content_version, s.outcome) for s in backfill.skipped] == [(old, outcome)]
+    assert _done(backfill) == [done]
+    assert backfill.failed == 1
     assert (_state(), _files(rig.files.pinned.root)) == before
 
 
@@ -262,7 +258,7 @@ def test_a_run_stopped_after_its_write_is_finished_by_the_next(store, tmp_path: 
     _sql("DELETE FROM datasets.hold WHERE version_id = %s", kept)
     _sql("DELETE FROM datasets.v2_version WHERE id = %s", kept)
 
-    assert _counts(_backfill(store, rig, ai)) == {"backfilled": 1}
+    assert _done(_backfill(store, rig, ai)) == [("backfilled", "kept")]
 
     with store.transaction() as tx:
         again = v2.get_version(tx, kept)
@@ -292,20 +288,22 @@ def test_a_frame_whose_backfill_raises_is_counted_as_an_error_and_the_run_goes_o
 
     backfill = _backfill(store, rig, ai)
 
-    assert _counts(backfill) == {"error": 1, "backfilled": 1}
-    assert backfill.failed == 1
-    assert [(s.subject_id, s.outcome) for s in backfill.skipped] == [
-        (broken.subject_id, Outcome.ERROR)
+    assert [
+        (p.judged.spec_id, p.action.value, p.judged.gate_class.value) for p in backfill.pairs
+    ] == [
+        (broken.subject_id, "error", "unresolved"),
+        (_OLD, "backfilled", "kept"),
     ]
+    assert backfill.failed == 1
     with store.transaction() as tx:
         assert v2.get_version(tx, kept) is not None
 
 
-def test_a_second_dataset_with_the_same_rows_is_unresolved_until_its_own_version_is_kept(
+def test_a_second_dataset_with_the_same_rows_fails_until_its_own_version_is_kept(
     store, tmp_path: Path
 ):
     """`_OLD`'s pin is kept, and `_OLD_B` pins the same rows under another dataset with the same
-    holders: its pair is not kept by `_OLD`'s version, so it stays unresolved."""
+    holders: its pair is not kept by `_OLD`'s version, so it fails as `pinned_in_apis`."""
     rig = _rig(store, tmp_path)
     old, _ = _pin(store, rig, target=_other_dataset(rig))
     _migrate(store, rig)
@@ -313,19 +311,21 @@ def test_a_second_dataset_with_the_same_rows_is_unresolved_until_its_own_version
 
     backfill = _backfill(store, rig, DirectoryObjects(tmp_path / "empty-ai"))
 
-    assert _counts(backfill) == {"already_kept": 1, "pinned_in_apis": 1}
-    assert backfill.unresolved == 1
-    assert [(s.subject_id, s.content_version, s.outcome) for s in backfill.skipped] == [
-        (_OLD_B, old, Outcome.PINNED_IN_APIS)
+    assert [(p.judged.spec_id, p.judged.content_version) for p in backfill.pairs] == [
+        (_OLD, old),
+        (_OLD_B, old),
     ]
+    assert _done(backfill) == [("none", "kept"), ("none", "pinned_in_apis")]
+    assert backfill.failed == 1
 
     _migrate(store, rig)
-    assert _counts(_backfill(store, rig, DirectoryObjects(tmp_path / "empty-ai"))) == {
-        "already_kept": 2
-    }
+    assert _done(_backfill(store, rig, DirectoryObjects(tmp_path / "empty-ai"))) == [
+        ("none", "kept"),
+        ("none", "kept"),
+    ]
 
 
-def test_the_inventory_fails_on_a_referenced_pair_no_pin_reaches(store, tmp_path: Path):
+def test_a_referenced_pair_with_no_record_fails_beside_the_pairs_that_pass(store, tmp_path: Path):
     rig = _rig(store, tmp_path)
     old, _ = _pin(store, rig, target=_other_dataset(rig))
     _migrate(store, rig)
@@ -340,22 +340,31 @@ def test_the_inventory_fails_on_a_referenced_pair_no_pin_reaches(store, tmp_path
 
     backfill = _backfill(store, rig, DirectoryObjects(tmp_path / "empty-ai"), inventory=inventory)
 
-    assert _counts(backfill) == {
-        "already_kept": 1,
-        "v2_version": 1,
-        "derived_frame": 1,
-        "unreached": 1,
-    }
-    assert backfill.unresolved == 1
-    assert [(s.subject_id, s.content_version, s.outcome) for s in backfill.skipped] == [
-        (*unpinned, Outcome.UNREACHED)
+    assert _done(backfill) == [
+        ("none", "kept"),
+        ("none", "v2_version"),
+        ("none", "derived_frame"),
+        ("no_manifest_facts", "unresolved"),
     ]
+    assert backfill.failed == 1
+    assert (backfill.pairs[-1].judged.spec_id, backfill.pairs[-1].judged.content_version) == (
+        unpinned
+    )
 
 
-@pytest.mark.parametrize("skip", [Outcome.HOLDER_GONE, Outcome.DATASET_UNMAPPED])
-def test_a_referenced_pair_whose_pin_was_skipped_is_judged_by_the_inventory(
-    store, tmp_path: Path, skip
+@pytest.mark.parametrize(
+    ("skip", "done"),
+    [
+        ("holder_gone", ("imported", "imported")),
+        ("dataset_unmapped", ("none", "dataset_unmapped")),
+    ],
+)
+def test_a_referenced_pair_whose_pin_holds_it_for_no_one_is_judged_as_a_reference(
+    store, tmp_path: Path, skip, done
 ):
+    """The pin's component is gone, or its dataset unmapped, while a live reference names the
+    pair: the pair with a holder gone is imported from apis' pinned copy, and the unmapped one
+    is excluded."""
     rig = _rig(store, tmp_path)
     old, _ = _pin(
         store,
@@ -363,42 +372,42 @@ def test_a_referenced_pair_whose_pin_was_skipped_is_judged_by_the_inventory(
         target=_other_dataset(rig),
         principals=(("presentation_draft", f"presentation:{_COMPONENT}"),),
     )
-    if skip is Outcome.DATASET_UNMAPPED:
+    if skip == "dataset_unmapped":
         _sql("DELETE FROM datasets.id_map WHERE old_id = %s", _OLD)
 
     backfill = _backfill(
         store,
         rig,
         DirectoryObjects(tmp_path / "empty-ai"),
-        gone=[_COMPONENT] if skip is Outcome.HOLDER_GONE else [],
+        gone=[_COMPONENT] if skip == "holder_gone" else [],
         inventory=[(_OLD, old)],
     )
 
-    assert _counts(backfill) == {skip.value: 1, "unreached": 1}
-    assert backfill.unresolved == 1
-    assert [(s.content_version, s.outcome) for s in backfill.skipped] == [
-        (old, skip),
-        (old, Outcome.UNREACHED),
-    ]
+    assert _done(backfill) == [done]
+    assert backfill.failed == 0
 
 
-def test_an_inventory_pair_whose_keyed_read_fails_stops_the_run_naming_it(
+def test_a_pair_whose_judgement_raises_is_an_error_and_the_run_goes_on(
     store, tmp_path: Path, monkeypatch
 ):
-    for setting in ("DFO_V2_KEEPING", "DFO_V2_MOUNT_DATASETS"):
-        monkeypatch.delenv(setting, raising=False)
     rig = _rig(store, tmp_path)
     pair = ("spec_" + "4" * 32, "cv_" + "4" * 32)
+    derived = ("ops_" + "5" * 32, "ocv_" + "5" * 32)
+    judge = cited_gate._judge
 
-    def failing(*_args, **_kwargs):
-        raise DatasetStoreConnectionError("connection lost")
+    def failing(store, spec_id, old_id, *args, **kwargs):
+        if (spec_id, old_id) == pair:
+            raise DatasetStoreConnectionError("connection lost")
+        return judge(store, spec_id, old_id, *args, **kwargs)
 
-    monkeypatch.setattr(frame_record, "read_v2_frame", failing)
+    monkeypatch.setattr(cited_gate, "_judge", failing)
 
-    with pytest.raises(InventoryUnreadable) as refused:
-        _backfill(store, rig, DirectoryObjects(tmp_path / "empty-ai"), inventory=[pair])
+    backfill = _backfill(
+        store, rig, DirectoryObjects(tmp_path / "empty-ai"), inventory=[pair, derived]
+    )
 
-    assert (refused.value.spec_id, refused.value.content_version) == pair
+    assert _done(backfill) == [("none", "error"), ("none", "derived_frame")]
+    assert backfill.failed == 1
 
 
 def _gate_classes(store, rig: _Rig, export: ConversationExport) -> dict[str, int]:
@@ -422,8 +431,8 @@ def test_a_conversation_only_pair_is_imported_then_a_component_write_keeps_it(
 
     backfill = _backfill(store, rig, ai, export=export)
 
-    assert _counts(backfill) == {"imported": 1}
-    assert backfill.unresolved == 0
+    assert _done(backfill) == [("imported", "imported")]
+    assert backfill.failed == 0
     with store.transaction() as tx:
         version = v2.get_version(tx, imported)
         now = v2.database_now(tx)
@@ -448,7 +457,7 @@ def test_a_conversation_only_pair_is_imported_then_a_component_write_keeps_it(
     rows = rig.client.get(f"{redirect.headers['location']}/data?format=json&page_size=2")
     assert rows.status_code == 200, rows.text
     assert _gate_classes(store, rig, export) == {"imported": 1}
-    assert _counts(_backfill(store, rig, ai, export=export)) == {"imported": 1}
+    assert _done(_backfill(store, rig, ai, export=export)) == [("none", "imported")]
 
     kept = keeping.keep(
         store,
@@ -464,19 +473,12 @@ def test_a_conversation_only_pair_is_imported_then_a_component_write_keeps_it(
     for recorded in version.files.values():
         assert (rig.files.pinned.root / recorded.object_name).is_file()
     assert _gate_classes(store, rig, export) == {"kept": 1}
-    assert _counts(_backfill(store, rig, ai, export=export)) == {"already_kept": 1}
+    assert _done(_backfill(store, rig, ai, export=export)) == [("none", "kept")]
 
 
-@pytest.mark.parametrize(
-    ("case", "outcome"),
-    [
-        ("aged_out", Outcome.AGED_OUT),
-        ("requested_only", Outcome.REQUESTED_ONLY),
-        ("never_served", Outcome.NEVER_SERVED),
-    ],
-)
-def test_a_conversation_pair_the_api_cannot_serve_is_excluded_and_counted(
-    store, tmp_path: Path, case, outcome
+@pytest.mark.parametrize("case", ["aged_out", "requested_only", "never_served"])
+def test_a_conversation_pair_the_api_cannot_serve_is_excluded_with_nothing_written(
+    store, tmp_path: Path, case
 ):
     rig = _rig(store, tmp_path)
     old, _ = _pin(store, rig, target=_other_dataset(rig), principals=(), pinned=False)
@@ -497,11 +499,10 @@ def test_a_conversation_pair_the_api_cannot_serve_is_excluded_and_counted(
 
     backfill = _backfill(store, rig, ai, export=export)
 
-    assert _counts(backfill) == {outcome.value: 1}
-    assert backfill.unresolved == 0
-    assert [(s.content_version, s.outcome) for s in backfill.skipped] == [(pair[1], outcome)]
+    assert _done(backfill) == [("none", case)]
+    assert backfill.failed == 0
     assert (_state(), _files(rig.files.objects.root)) == before
-    assert _gate_classes(store, rig, export) == {GateClass(outcome.value).value: 1}
+    assert _gate_classes(store, rig, export) == {case: 1}
 
 
 def _imported(store, rig: _Rig, tmp_path: Path) -> tuple[DirectoryObjects, ConversationExport, str]:
@@ -511,7 +512,7 @@ def _imported(store, rig: _Rig, tmp_path: Path) -> tuple[DirectoryObjects, Conve
     old, imported = _pin(store, rig, target=target, principals=(), pinned=False)
     ai = _ai_copy(rig, old)
     export = _export((_OLD, old, _SERVED))
-    assert _counts(_backfill(store, rig, ai, export=export)) == {"imported": 1}
+    assert _done(_backfill(store, rig, ai, export=export)) == [("imported", "imported")]
     return ai, export, imported
 
 
@@ -553,7 +554,9 @@ def test_an_imported_version_past_its_expiry_is_imported_again_by_a_rerun(
     assert _gate_classes(store, rig, export) == {"expired": 1}
     inventory = [export.pairs[0].pair] if referenced else []
 
-    assert _counts(_backfill(store, rig, ai, export=export, inventory=inventory)) == {"imported": 1}
+    assert _done(_backfill(store, rig, ai, export=export, inventory=inventory)) == [
+        ("imported", "imported")
+    ]
 
     again, now = _version(store, imported)
     assert again.files == version.files and again.kept_at is None
@@ -585,8 +588,8 @@ def test_an_expired_import_a_keep_is_copying_is_left_alone(store, tmp_path: Path
 
     backfill = _backfill(store, rig, ai, export=export)
 
-    assert _counts(backfill) == {"keep_in_flight": 1}
-    assert backfill.unresolved == 1
+    assert _done(backfill) == [("keep_in_flight", "expired")]
+    assert backfill.failed == 1
     assert (_state(), _files(rig.files.objects.root)) == before
 
 
@@ -607,7 +610,7 @@ def test_a_rerun_that_finds_days_old_objects_caps_the_expiry_at_their_lifecycle(
         raise keeping.DatasetUnregistered(version.dataset_id)
 
     monkeypatch.setattr(keeping, "store_in_place", unregistered)
-    assert _counts(_backfill(store, rig, ai, export=export)) == {"keep_failed": 1}
+    assert _done(_backfill(store, rig, ai, export=export)) == [("keep_failed", "unresolved")]
     monkeypatch.setattr(keeping, "store_in_place", real)
     placed = _files(rig.files.objects.root)
     _sql(
@@ -616,7 +619,7 @@ def test_a_rerun_that_finds_days_old_objects_caps_the_expiry_at_their_lifecycle(
         imported,
     )
 
-    assert _counts(_backfill(store, rig, ai, export=export)) == {"imported": 1}
+    assert _done(_backfill(store, rig, ai, export=export)) == [("imported", "imported")]
 
     version, now = _version(store, imported)
     assert _files(rig.files.objects.root) == placed
@@ -635,7 +638,8 @@ def test_a_kept_version_with_no_live_hold_past_its_expiry_fails_the_backfill_as_
     store, tmp_path: Path, referenced
 ):
     """A component kept the imported version, then released it, and its expiry passed: the
-    gate fails the pair as `kept_expired`, and so does the backfill, writing nothing."""
+    gate fails the pair as `kept_expired`, and the backfill takes no action and fails it too,
+    since a kept version is never stored again unkept."""
     rig = _rig(store, tmp_path)
     ai, export, imported = _imported(store, rig, tmp_path)
     keeping.keep(
@@ -654,9 +658,8 @@ def test_a_kept_version_with_no_live_hold_past_its_expiry_fails_the_backfill_as_
 
     backfill = _backfill(store, rig, ai, export=export, inventory=inventory)
 
-    assert _counts(backfill) == {"kept_expired": 1}
-    assert backfill.unresolved == 1
-    assert [s.outcome for s in backfill.skipped] == [Outcome.KEPT_EXPIRED]
+    assert _done(backfill) == [("none", "kept_expired")]
+    assert backfill.failed == 1
     assert (_state(), _files(rig.files.objects.root)) == before
     assert _gate_classes(store, rig, export) == {"kept_expired": 1}
 
@@ -687,7 +690,7 @@ def test_a_rerun_places_again_the_working_object_an_unexpired_import_lost(store,
     lost.unlink()
     assert _gate_classes(store, rig, export) == {"objects_missing": 1}
 
-    assert _counts(_backfill(store, rig, ai, export=export)) == {"imported": 1}
+    assert _done(_backfill(store, rig, ai, export=export)) == [("placed_again", "imported")]
 
     again, _ = _version(store, imported)
     assert hashlib.sha256(lost.read_bytes()).hexdigest() == version.files["csv"].sha256
@@ -699,8 +702,9 @@ def test_a_takedown_between_registration_and_import_answers_withdrawn(
     store, tmp_path: Path, monkeypatch
 ):
     """The imported row expired, so the rerun places its files again. The takedown lands after
-    the names are registered and before they are written: the create meets a tombstone and the
-    pair is `withdrawn`."""
+    the names are registered and before they are written: the create meets a tombstone, the
+    import is refused as `withdrawn`, and the pair, whose v1 record the takedown revoked, ends
+    excluded as `revoked`, as the gate classes it."""
     rig = _rig(store, tmp_path)
     ai, export, imported = _imported(store, rig, tmp_path)
     _sql(
@@ -718,9 +722,10 @@ def test_a_takedown_between_registration_and_import_answers_withdrawn(
 
     backfill = _backfill(store, rig, ai, export=export)
 
-    assert _counts(backfill) == {"withdrawn": 1}
-    assert backfill.unresolved == 1
+    assert _done(backfill) == [("withdrawn", "revoked")]
+    assert backfill.failed == 0
     assert rig.files.objects.live_names(f"{imported}/") == []
+    assert _gate_classes(store, rig, export) == {"revoked": 1}
 
 
 @pytest.mark.parametrize("case", ["requested", "served", "aged_out"])
@@ -743,15 +748,15 @@ def test_a_pair_a_live_reference_names_is_imported_whatever_the_export_says(
 
     backfill = _backfill(store, rig, ai, inventory=[(_OLD, old)], export=export)
 
-    assert _counts(backfill) == {"imported": 1}
-    assert backfill.unresolved == 0
+    assert _done(backfill) == [("imported", "imported")]
+    assert backfill.failed == 0
     with store.transaction() as tx:
         mapping = pinned_map.get_pinned_mapping(tx, _OLD, old)
     assert mapping is not None and mapping.new_version == imported
     assert _gate_classes(store, rig, export) == {"imported": 1}
 
 
-def test_a_referenced_pair_with_no_v1_record_stays_unreached(store, tmp_path: Path):
+def test_a_referenced_pair_with_no_v1_record_stays_unresolved(store, tmp_path: Path):
     rig = _rig(store, tmp_path)
     old, _ = _pin(store, rig, target=_other_dataset(rig), principals=(), pinned=False)
     pair = (_OLD, "cv_" + "6" * 32)
@@ -761,6 +766,293 @@ def test_a_referenced_pair_with_no_v1_record_stays_unreached(store, tmp_path: Pa
         store, rig, _ai_copy(rig, old), inventory=[pair], export=_export((*pair, _SERVED))
     )
 
-    assert _counts(backfill) == {"unreached": 1}
-    assert backfill.unresolved == 1
+    assert _done(backfill) == [("no_manifest_facts", "unresolved")]
+    assert backfill.failed == 1
     assert _state() == before
+
+
+def test_a_referenced_import_the_next_export_drops_stays_imported(store, tmp_path: Path):
+    """Run 1 imports a pair a live reference and the export both name. Run 2's export no longer
+    lists it, and the reference alone finds it imported, as the gate does."""
+    rig = _rig(store, tmp_path)
+    old, imported = _pin(store, rig, target=_other_dataset(rig), principals=(), pinned=False)
+    ai = _ai_copy(rig, old)
+    inventory = [(_OLD, old)]
+    first = _backfill(store, rig, ai, inventory=inventory, export=_export((_OLD, old, _SERVED)))
+    assert _done(first) == [("imported", "imported")]
+
+    second = _backfill(store, rig, ai, inventory=inventory, export=_export())
+
+    assert _done(second) == [("none", "imported")]
+    assert second.failed == 0
+    from tests.apis.maintenance.test_cited_gate_live import _gate
+
+    gate = _gate(store, rig, references=inventory, export=_export())
+    assert [(j.content_version, j.gate_class.value) for j in gate.judged] == [(old, "imported")]
+    with store.transaction() as tx:
+        mapping = pinned_map.get_pinned_mapping(tx, _OLD, old)
+    assert mapping is not None and mapping.new_version == imported
+
+
+@dataclass(frozen=True)
+class _Inputs:
+    """What a scenario hands the backfill and the gate alike."""
+
+    ai: DirectoryObjects
+    inventory: tuple[tuple[str, str], ...] = ()
+    export: ConversationExport | None = None
+    gone: tuple[str, ...] = ()
+
+
+def _empty_ai(tmp_path: Path) -> DirectoryObjects:
+    return DirectoryObjects(tmp_path / "empty-ai")
+
+
+def _lost_pin(store, rig: _Rig, tmp_path: Path) -> _Inputs:
+    old, _ = _pin(store, rig, target=_other_dataset(rig), pinned=False)
+    return _Inputs(ai=_ai_copy(rig, old))
+
+
+def _migrated_pin(store, rig: _Rig, tmp_path: Path) -> _Inputs:
+    _pin(store, rig, target=_other_dataset(rig))
+    _migrate(store, rig)
+    return _Inputs(ai=_empty_ai(tmp_path))
+
+
+def _ai_object_missing(store, rig: _Rig, tmp_path: Path) -> _Inputs:
+    _pin(store, rig, target=_other_dataset(rig), pinned=False)
+    return _Inputs(ai=_empty_ai(tmp_path))
+
+
+def _rows_unproven(store, rig: _Rig, tmp_path: Path) -> _Inputs:
+    old, _ = _pin(store, rig, target=_other_dataset(rig), pinned=False)
+    return _Inputs(ai=_ai_copy(rig, old, drop_rows=1))
+
+
+def _pinned_in_apis(store, rig: _Rig, tmp_path: Path) -> _Inputs:
+    old, _ = _pin(store, rig, target=_other_dataset(rig))
+    return _Inputs(ai=_ai_copy(rig, old))
+
+
+def _second_dataset(store, rig: _Rig, tmp_path: Path) -> _Inputs:
+    _pin(store, rig, target=_other_dataset(rig))
+    _migrate(store, rig)
+    _pin(store, rig, target=rig.dataset, subject=_OLD_B)
+    return _Inputs(ai=_empty_ai(tmp_path))
+
+
+def _kept_object_gone(store, rig: _Rig, tmp_path: Path) -> _Inputs:
+    _, kept = _pin(store, rig, target=_other_dataset(rig))
+    _migrate(store, rig)
+    (rig.files.pinned.root / f"{kept}/kept/data.csv").unlink()
+    return _Inputs(ai=_empty_ai(tmp_path))
+
+
+def _kept_pin_expired(store, rig: _Rig, tmp_path: Path) -> _Inputs:
+    old, kept = _pin(store, rig, target=_other_dataset(rig))
+    _migrate(store, rig)
+    _sql(
+        "UPDATE datasets.v2_version SET expires_at = now() - interval '1 hour' WHERE id = %s", kept
+    )
+    _sql("UPDATE datasets.hold SET released_at = now() WHERE version_id = %s", kept)
+    return _Inputs(ai=_ai_copy(rig, old))
+
+
+def _inventory_mix(store, rig: _Rig, tmp_path: Path) -> _Inputs:
+    old, _ = _pin(store, rig, target=_other_dataset(rig))
+    _migrate(store, rig)
+    ((built,),) = _sql("SELECT id FROM datasets.v2_version WHERE dataset_id = %s", rig.dataset)
+    return _Inputs(
+        ai=_empty_ai(tmp_path),
+        inventory=(
+            (_OLD, old),
+            (rig.dataset, built),
+            ("ops_" + "5" * 32, "ocv_" + "5" * 32),
+            ("spec_" + "4" * 32, "cv_" + "4" * 32),
+        ),
+    )
+
+
+def _orphan_pin_referenced(store, rig: _Rig, tmp_path: Path) -> _Inputs:
+    old, _ = _pin(
+        store,
+        rig,
+        target=_other_dataset(rig),
+        principals=(("presentation_draft", f"presentation:{_COMPONENT}"),),
+    )
+    return _Inputs(ai=_empty_ai(tmp_path), inventory=((_OLD, old),), gone=(_COMPONENT,))
+
+
+def _orphan_pin_alone(store, rig: _Rig, tmp_path: Path) -> _Inputs:
+    _pin(
+        store,
+        rig,
+        target=_other_dataset(rig),
+        principals=(("presentation_draft", f"presentation:{_COMPONENT}"),),
+    )
+    return _Inputs(ai=_empty_ai(tmp_path), gone=(_COMPONENT,))
+
+
+def _unmapped_referenced(store, rig: _Rig, tmp_path: Path) -> _Inputs:
+    old, _ = _pin(store, rig, target=_other_dataset(rig))
+    _sql("DELETE FROM datasets.id_map WHERE old_id = %s", _OLD)
+    return _Inputs(ai=_empty_ai(tmp_path), inventory=((_OLD, old),))
+
+
+def _exported(roles: frozenset[Role] = _SERVED, *, referenced: bool = False, aged: bool = False):
+    def scenario(store, rig: _Rig, tmp_path: Path) -> _Inputs:
+        old, _ = _pin(store, rig, target=_other_dataset(rig), principals=(), pinned=False)
+        if aged:
+            _sql(
+                "UPDATE datasets.artifact_location SET tier = 'working', bucket = 'working', "
+                "stored_at = now() - interval '31 days'"
+            )
+        return _Inputs(
+            ai=_ai_copy(rig, old),
+            inventory=((_OLD, old),) if referenced else (),
+            export=_export((_OLD, old, roles)),
+        )
+
+    return scenario
+
+
+def _never_served(store, rig: _Rig, tmp_path: Path) -> _Inputs:
+    old, _ = _pin(store, rig, target=_other_dataset(rig), principals=(), pinned=False)
+    return _Inputs(ai=_ai_copy(rig, old), export=_export((_OLD, "cv_" + "6" * 32, _SERVED)))
+
+
+def _referenced_no_record(store, rig: _Rig, tmp_path: Path) -> _Inputs:
+    old, _ = _pin(store, rig, target=_other_dataset(rig), principals=(), pinned=False)
+    pair = (_OLD, "cv_" + "6" * 32)
+    return _Inputs(ai=_ai_copy(rig, old), inventory=(pair,), export=_export((*pair, _SERVED)))
+
+
+def _reference_alone(store, rig: _Rig, tmp_path: Path) -> _Inputs:
+    old, _ = _pin(store, rig, target=_other_dataset(rig), principals=(), pinned=False)
+    return _Inputs(ai=_empty_ai(tmp_path), inventory=((_OLD, old),))
+
+
+def _after_import(change: Callable[[LiveDatasetStore, _Rig, str], None], *, referenced=False):
+    """A scenario over a pair the backfill imported, then `change` applied to its version."""
+
+    def scenario(store, rig: _Rig, tmp_path: Path) -> _Inputs:
+        ai, export, imported = _imported(store, rig, tmp_path)
+        change(store, rig, imported)
+        inventory = (export.pairs[0].pair,) if referenced else ()
+        return _Inputs(ai=ai, inventory=inventory, export=export)
+
+    return scenario
+
+
+def _expire(store, rig: _Rig, imported: str) -> None:
+    _sql(
+        "UPDATE datasets.v2_version SET expires_at = now() - interval '1 hour' WHERE id = %s",
+        imported,
+    )
+    _sql(
+        "UPDATE datasets.version_write SET registered_at = now() - interval '30 days' "
+        "WHERE version_id = %s",
+        imported,
+    )
+
+
+def _expire_while_kept(store, rig: _Rig, imported: str) -> None:
+    _expire(store, rig, imported)
+    with store.transaction() as tx:
+        v2.insert_hold(tx, version_id=imported, holder_kind="component", holder_id=_COMPONENT)
+
+
+def _keep_then_release(store, rig: _Rig, imported: str) -> None:
+    keeping.keep(
+        store,
+        DirectoryCopies(rig.files.objects, rig.files.pinned.root),
+        version_id=imported,
+        holder=Holder(kind="component", id=_COMPONENT),
+    )
+    _sql("UPDATE datasets.hold SET released_at = now() WHERE version_id = %s", imported)
+    _sql(
+        "UPDATE datasets.v2_version SET expires_at = now() - interval '1 hour' WHERE id = %s",
+        imported,
+    )
+
+
+def _lose_csv(store, rig: _Rig, imported: str) -> None:
+    version, _ = _version(store, imported)
+    (rig.files.objects.root / version.files["csv"].object_name).unlink()
+
+
+def _tombstone_csv(store, rig: _Rig, imported: str) -> None:
+    version, _ = _version(store, imported)
+    assert rig.files.objects.tombstone(version.files["csv"].object_name)
+
+
+def _unchanged(store, rig: _Rig, imported: str) -> None:
+    pass
+
+
+def _imported_then_unexported(store, rig: _Rig, tmp_path: Path) -> _Inputs:
+    old, _ = _pin(store, rig, target=_other_dataset(rig), principals=(), pinned=False)
+    ai = _ai_copy(rig, old)
+    inventory = ((_OLD, old),)
+    _backfill(store, rig, ai, inventory=inventory, export=_export((_OLD, old, _SERVED)))
+    return _Inputs(ai=ai, inventory=inventory, export=_export())
+
+
+_SCENARIOS: dict[str, Callable[[LiveDatasetStore, _Rig, Path], _Inputs]] = {
+    "lost-pin": _lost_pin,
+    "migrated-pin": _migrated_pin,
+    "ai-object-missing": _ai_object_missing,
+    "rows-unproven": _rows_unproven,
+    "pinned-in-apis": _pinned_in_apis,
+    "second-dataset": _second_dataset,
+    "kept-object-gone": _kept_object_gone,
+    "kept-pin-expired": _kept_pin_expired,
+    "inventory-mix": _inventory_mix,
+    "orphan-pin-referenced": _orphan_pin_referenced,
+    "orphan-pin-alone": _orphan_pin_alone,
+    "unmapped-referenced": _unmapped_referenced,
+    "conversation-only": _exported(),
+    "requested-only": _exported(frozenset({Role.REQUESTED})),
+    "aged-out": _exported(aged=True),
+    "never-served": _never_served,
+    "referenced-requested": _exported(frozenset({Role.REQUESTED}), referenced=True),
+    "referenced-aged-out": _exported(referenced=True, aged=True),
+    "referenced-no-record": _referenced_no_record,
+    "reference-alone": _reference_alone,
+    "import-expired": _after_import(_expire),
+    "import-expired-referenced": _after_import(_expire, referenced=True),
+    "import-expired-keep-in-flight": _after_import(_expire_while_kept),
+    "import-kept-then-expired": _after_import(_keep_then_release),
+    "import-lost-object": _after_import(_lose_csv),
+    "import-tombstoned-object": _after_import(_tombstone_csv),
+    "import-unchanged": _after_import(_unchanged),
+    "imported-then-unexported": _imported_then_unexported,
+}
+
+
+@pytest.mark.parametrize("scenario", list(_SCENARIOS))
+def test_the_backfill_ends_each_pair_in_the_class_the_gate_gives_it(
+    store, tmp_path: Path, scenario
+):
+    from tests.apis.maintenance.test_cited_gate_live import _gate
+
+    rig = _rig(store, tmp_path)
+    inputs = _SCENARIOS[scenario](store, rig, tmp_path)
+
+    backfill = _backfill(
+        store,
+        rig,
+        inputs.ai,
+        gone=inputs.gone,
+        inventory=inputs.inventory,
+        export=inputs.export,
+    )
+    gate = _gate(
+        store,
+        rig,
+        export=inputs.export or _export(),
+        references=inputs.inventory,
+        gone=inputs.gone,
+    )
+
+    assert [pair.judged for pair in backfill.pairs] == gate.judged

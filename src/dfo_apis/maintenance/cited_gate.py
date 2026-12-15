@@ -2,11 +2,13 @@
 reference or a conversation cites has a servable v2 version, the check a cutover to v2 ids
 waits on. It writes nothing.
 
-The inventory is the union of three sources: the live pins `admin migrate-pins` reads
-(`pin_migration.live_pins`), the pairs live references name (`references.reference_pairs`: card
-heads and live share slots), and `ai`'s conversation export
+The inventory is the union of three sources (`cited_sources`): the live pins `admin migrate-pins`
+reads (`pin_migration.live_pins`), the pairs live references name (`references.reference_pairs`:
+card heads and live share slots), and `ai`'s conversation export
 (`conversation_export.read_conversation_export`). Each pair ends in one `GateClass`, judged from
-the stores alone, so a pair the backfill never took fails like one it could not keep.
+the stores alone (`classify`). `admin backfill-cited-frames` (`cited_frames`) classes each pair by
+the same function before and after it acts, so a pair the backfill never took fails like one it
+could not keep, and the two commands end every pair in the same class.
 
 A pair passes as:
 
@@ -25,21 +27,22 @@ A pair is excluded, by rule, as:
 - `revoked`: its v1 record is revoked.
 - `dataset_unmapped`: its old id has no `spec_v1` mapping and no identity version 2
   registration, so its identity stays v1.
-- `aged_out`: no location of its v1 record is servable today (pinned, or working inside
-  `WORKING_TIER_RETENTION`).
 - `holder_gone`: only pins cite it, and every component that made them is gone.
 - `requested_only`: only the export lists it, and only as the pair a card's write asked for
   while the platform served another.
 - `never_served`: only the export lists it, and apis has no v1 record or v2 version of it.
+- `aged_out`: only the export lists it, and no location of its v1 record is servable today
+  (pinned, or working inside `WORKING_TIER_RETENTION`). A pin or a live reference cites its
+  pair whatever its v1 locations, so such a pair with no map row fails as `unresolved`.
 
 Every other pair fails: `objects_missing` (a kept or imported version whose object has gone,
 a tombstone reading as gone), `kept_expired` (a kept version with no live `hold` past its
 `expires_at`, which the expiry passes mark and delete),
-`mapping_conflict` (a map row whose target has no version row), `withdrawn` (a map row whose
-target is withdrawn while the pair is not revoked), `expired` (a map row whose target is unkept
-and past its expiry), `pinned_in_apis` (no map row, while the pinned bucket has the frame for
-`migrate-pins`), `unresolved` (no map row: the backfill has not kept or imported it, or ended
-it as `rows_unproven`, `keep_failed` or `error`), and `error` (judging the pair raised).
+`mapping_conflict` (a map row whose target has no version row), `withdrawn` (a map row, or the
+pair's own v2 version, withdrawn while the pair is not revoked), `expired` (a map row whose
+target is unkept and past its expiry), `pinned_in_apis` (no map row, while the pinned bucket
+has the frame), `unresolved` (no map row and none of the above), and `error` (judging the pair
+raised).
 """
 
 from __future__ import annotations
@@ -57,11 +60,13 @@ from pydantic import ValidationError
 from dfo_apis.maintenance import pin_migration
 from dfo_apis.maintenance.conversation_export import (
     ConversationExport,
+    ExportedPair,
     ExportRefused,
     Role,
     read_conversation_export,
 )
 from dfo_apis.maintenance.pin_migration import (
+    Pin,
     PinSkipped,
     component_ids,
     live_pins,
@@ -128,7 +133,7 @@ FAILING = frozenset(GateClass) - PASSING - EXCLUDED
 
 
 @dataclass
-class _Sources:
+class Sources:
     """Which sources name a pair: a pin with a live holder, a pin with none, a live reference,
     and the roles the export gives it."""
 
@@ -154,22 +159,33 @@ class Judged:
 
 @dataclass
 class CitedGate:
-    """What one gate run found: the pairs per class and each failing pair."""
+    """What one gate run found: each pair's class, in inventory order."""
 
-    classes: dict[GateClass, int] = field(default_factory=lambda: dict.fromkeys(GateClass, 0))
-    failing: list[Judged] = field(default_factory=list)
+    judged: list[Judged] = field(default_factory=list)
+
+    @property
+    def classes(self) -> dict[GateClass, int]:
+        """The pairs per class, every class listed."""
+        counts = dict.fromkeys(GateClass, 0)
+        for judged in self.judged:
+            counts[judged.gate_class] += 1
+        return counts
+
+    @property
+    def failing(self) -> list[Judged]:
+        return [judged for judged in self.judged if judged.gate_class in FAILING]
 
     @property
     def passed(self) -> int:
-        return sum(self.classes[gate_class] for gate_class in PASSING)
+        return sum(1 for judged in self.judged if judged.gate_class in PASSING)
 
     @property
     def excluded(self) -> int:
-        return sum(self.classes[gate_class] for gate_class in EXCLUDED)
+        return sum(1 for judged in self.judged if judged.gate_class in EXCLUDED)
 
     @property
     def failed(self) -> int:
-        return sum(self.classes[gate_class] for gate_class in FAILING)
+        return len(self.failing)
 
 
 class _Classed(Exception):
@@ -177,6 +193,62 @@ class _Classed(Exception):
         super().__init__(detail)
         self.gate_class = gate_class
         self.detail = detail
+
+
+def cited_sources(
+    pins: Iterable[Pin],
+    *,
+    gone: Collection[str],
+    references: Iterable[FramePair],
+    exported: Iterable[ExportedPair],
+) -> dict[FramePair, Sources]:
+    """The inventory: each pair `pins`, `references` or `exported` names, in that order, with
+    its `Sources`. A pin whose components are all in `gone` holds its pair for no one."""
+    sources: dict[FramePair, Sources] = {}
+    for pin in pins:
+        named = sources.setdefault((pin.subject_id, pin.content_version), Sources())
+        holders, _ = pin_holders(pin, gone=gone)
+        if holders:
+            named.held_pin = True
+        else:
+            named.orphan_pin = True
+    for pair in references:
+        sources.setdefault(pair, Sources()).referenced = True
+    for pair in exported:
+        named = sources.setdefault(pair.pair, Sources())
+        named.roles = named.roles | pair.roles
+    return sources
+
+
+def classify(
+    store: DatasetStore,
+    pair: FramePair,
+    named: Sources,
+    *,
+    snapshots: SnapshotReader,
+    pinned: NamedReads,
+    working: NamedReads,
+) -> Judged:
+    """The class of `pair`, which `named` sources cite, as the module docstring states.
+    `snapshots` reads the v1 records, `pinned` the pinned bucket and `working` the working
+    bucket. A judgement that raises is logged and classed `error`."""
+    spec_id, content_version = pair
+    try:
+        gate_class, detail = _judge(
+            store,
+            spec_id,
+            content_version,
+            named,
+            snapshots=snapshots,
+            pinned=pinned,
+            working=working,
+        )
+    except _Classed as classed:
+        gate_class, detail = classed.gate_class, classed.detail
+    except Exception as exc:
+        logger.exception("judging %s@%s raised", spec_id, content_version)
+        gate_class, detail = GateClass.ERROR, f"{type(exc).__name__}: {exc}"
+    return Judged(spec_id, content_version, gate_class, detail)
 
 
 def cited_frames_gate(
@@ -189,54 +261,31 @@ def cited_frames_gate(
     references: Iterable[FramePair],
     export: ConversationExport,
 ) -> CitedGate:
-    """Class every pair of the inventory, as the module docstring states. `snapshots` reads
-    the v1 records, `pinned` the pinned bucket, `working` the working bucket, `missing_components` names the component ids
-    Presentation has no row of, `references` lists the pairs live references name, and `export`
-    is the verified conversation export. A pair whose judgement raises is logged and classed
-    `error`, and the run goes on."""
-    sources: dict[FramePair, _Sources] = {}
+    """Class every pair of the inventory (`classify`). `snapshots` reads the v1 records,
+    `pinned` the pinned bucket, `working` the working bucket, `missing_components` names the
+    component ids Presentation has no row of, `references` lists the pairs live references
+    name, and `export` is the verified conversation export. A pair whose judgement raises is
+    classed `error`, and the run goes on."""
     pins = live_pins(store)
-    gone = frozenset(missing_components(component_ids(pins)))
-    for pin in pins:
-        named = sources.setdefault((pin.subject_id, pin.content_version), _Sources())
-        holders, _ = pin_holders(pin, gone=gone)
-        if holders:
-            named.held_pin = True
-        else:
-            named.orphan_pin = True
-    for pair in references:
-        sources.setdefault(pair, _Sources()).referenced = True
-    for exported in export.pairs:
-        named = sources.setdefault(exported.pair, _Sources())
-        named.roles = named.roles | exported.roles
-    gate = CitedGate()
-    for (spec_id, content_version), named in sources.items():
-        try:
-            gate_class, detail = _judge(
-                store,
-                spec_id,
-                content_version,
-                named,
-                snapshots=snapshots,
-                pinned=pinned,
-                working=working,
-            )
-        except _Classed as classed:
-            gate_class, detail = classed.gate_class, classed.detail
-        except Exception as exc:
-            logger.exception("judging %s@%s raised", spec_id, content_version)
-            gate_class, detail = GateClass.ERROR, f"{type(exc).__name__}: {exc}"
-        gate.classes[gate_class] += 1
-        if gate_class in FAILING:
-            gate.failing.append(Judged(spec_id, content_version, gate_class, detail))
-    return gate
+    sources = cited_sources(
+        pins,
+        gone=frozenset(missing_components(component_ids(pins))),
+        references=references,
+        exported=export.pairs,
+    )
+    return CitedGate(
+        judged=[
+            classify(store, pair, named, snapshots=snapshots, pinned=pinned, working=working)
+            for pair, named in sources.items()
+        ]
+    )
 
 
 def _judge(
     store: DatasetStore,
     spec_id: str,
     old_id: str,
-    named: _Sources,
+    named: Sources,
     *,
     snapshots: SnapshotReader,
     pinned: NamedReads,
@@ -288,7 +337,7 @@ def _judge(
     if named.orphan_pin and not (named.held_pin or named.referenced or named.roles):
         return GateClass.HOLDER_GONE, "every component that made its pins is gone"
     locations = snapshots.read_artifact_locations(spec_id, old_id)
-    if not any(
+    if named.export_only and not any(
         location.tier == Tier.pinned.value or not working_tier_expired(location.stored_at, now=now)
         for location in locations
     ):
@@ -296,7 +345,7 @@ def _judge(
     try:
         location, _ = pinned_frame(locations, pinned)
     except PinSkipped:
-        return GateClass.UNRESOLVED, "no pinned map row: the backfill has not kept or imported it"
+        return GateClass.UNRESOLVED, "no pinned map row, and the pinned bucket has no frame of it"
     return (
         GateClass.PINNED_IN_APIS,
         f"gs://{pinned.bucket}/{location.object_name} has its frame and it has no map row",
@@ -467,8 +516,12 @@ __all__ = [
     "FAILING",
     "PASSING",
     "CitedGate",
+    "FramePair",
     "GateClass",
     "Judged",
+    "Sources",
     "cited_frames_gate",
     "cited_frames_gate_command",
+    "cited_sources",
+    "classify",
 ]
