@@ -86,3 +86,24 @@ def test_worker_surface_falsy_value_composes_the_ordinary_app(
     paths = _route_paths(app)
     assert "/internal/datasets/operations/{operation_id}/run" not in paths
     assert any(path.startswith("/api/search") for path in paths)
+
+
+def test_the_worker_runs_pass_jobs_through_the_slot_pass_it_closes(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    from dfo_apis.datasets.doors.worker import app as worker_app
+    from dfo_apis.datasets.doors.worker.v2_jobs import JOB_RUNNERS
+    from dfo_apis.presentation.shares.slot_pass import LiveSlotPass
+
+    built: dict[str, object] = {}
+    monkeypatch.setattr(worker_app, "build_worker_app", lambda **kwargs: built.update(kwargs))
+    monkeypatch.setenv("DFO_WORKER_SURFACE", "1")
+
+    dfo_apis_app.create_app()
+
+    runners = built["job_runners"]
+    assert isinstance(runners, dict)
+    slot_pass = runners.pop("pass")
+    assert isinstance(slot_pass, LiveSlotPass)
+    assert runners == dict(JOB_RUNNERS)
+    assert built["on_close"] == slot_pass.close

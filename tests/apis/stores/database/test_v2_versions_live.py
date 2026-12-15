@@ -143,28 +143,72 @@ def test_the_head_follows_the_latest_observation(store):
         (2, _observed(9, release_read_at=_T0 - timedelta(days=1)), False),
         (3, _observed(0, release_read_at=newer_release), True),
         (3, _observed(-1, release_read_at=newest_release), True),
+        (2, _observed(5), False),
     ]
     with store.transaction() as tx:
         _dataset(tx)
         for n in (1, 2, 3):
             v2.insert_version(tx, _version(n, read_at=_T0))
         moves = [
-            v2.observe_head(tx, dataset_id=_DATASET, version_id=_cv(n), observation=observation)
-            for n, observation, _ in steps
+            v2.observe_head(
+                tx,
+                dataset_id=_DATASET,
+                version_id=_cv(n),
+                observation=observation,
+                sources=_sources(step),
+            )
+            for step, (n, observation, _) in enumerate(steps)
         ]
         head = v2.get_dataset(tx, _DATASET)
+        assert head is not None
+        head_sources = v2.head_sources(tx, head)
         unknown = v2.observe_head(
-            tx, dataset_id=_OTHER, version_id=_cv(1), observation=_observed(10)
+            tx, dataset_id=_OTHER, version_id=_cv(1), observation=_observed(10), sources=()
         )
 
     assert moves == [expected for _, _, expected in steps]
-    assert head is not None
     assert (head.latest_version, head.head_release_read_at, head.head_read_at) == (
         _cv(3),
         newest_release,
         _T0 - timedelta(hours=1),
     )
+    # The sources of the last observation that moved the head, which a later older one leaves.
+    assert head.head_sources_read_at == head.head_read_at
+    assert head_sources == list(_sources(8))
     assert unknown is False
+
+
+def _sources(step: int) -> tuple[v2.VersionSource, ...]:
+    return (
+        v2.VersionSource(source="dc/wdi", revision=f"date-{step}", known_by="refresh_date"),
+        v2.VersionSource(source="dfo/crs", revision=f"rev-{step}", known_by="release"),
+    )
+
+
+def test_a_head_a_writer_moved_without_sources_has_none_recorded(store):
+    """A writer that moves the head without recording its sources, such as an image without
+    `head_source`, leaves the sources of an earlier observation, which read as none."""
+    with store.transaction() as tx:
+        _dataset(tx)
+        for n in (1, 2):
+            v2.insert_version(tx, _version(n, read_at=_T0))
+        v2.observe_head(
+            tx,
+            dataset_id=_DATASET,
+            version_id=_cv(1),
+            observation=_observed(1),
+            sources=_sources(1),
+        )
+        tx.execute(
+            "UPDATE datasets.v2_dataset SET latest_version = %s, head_read_at = %s "
+            "WHERE dataset_id = %s",
+            (_cv(2), _T0 + timedelta(hours=2), _DATASET),
+        )
+        head = v2.get_dataset(tx, _DATASET)
+        assert head is not None
+        recorded = v2.head_sources(tx, head)
+
+    assert recorded is None
 
 
 def test_a_version_of_another_dataset_never_becomes_the_head(store):
@@ -173,7 +217,9 @@ def test_a_version_of_another_dataset_never_becomes_the_head(store):
         _dataset(tx, _OTHER)
         v2.insert_version(tx, _version(4, read_at=_T0, dataset_id=_OTHER))
     with pytest.raises(pg8000.exceptions.DatabaseError), store.transaction() as tx:
-        v2.observe_head(tx, dataset_id=_DATASET, version_id=_cv(4), observation=_observed(1))
+        v2.observe_head(
+            tx, dataset_id=_DATASET, version_id=_cv(4), observation=_observed(1), sources=()
+        )
 
 
 def test_a_later_read_publishing_concurrently_becomes_latest(store):
@@ -190,7 +236,7 @@ def test_a_later_read_publishing_concurrently_becomes_latest(store):
             v2.insert_version(tx, _version(2, read_at=_T0 + timedelta(hours=2)))
             moved.append(
                 v2.observe_head(
-                    tx, dataset_id=_DATASET, version_id=_cv(2), observation=_observed(2)
+                    tx, dataset_id=_DATASET, version_id=_cv(2), observation=_observed(2), sources=()
                 )
             )
 
@@ -198,7 +244,7 @@ def test_a_later_read_publishing_concurrently_becomes_latest(store):
         with racing.transaction() as tx:
             v2.insert_version(tx, _version(1, read_at=_T0 + timedelta(hours=1)))
             assert v2.observe_head(
-                tx, dataset_id=_DATASET, version_id=_cv(1), observation=_observed(1)
+                tx, dataset_id=_DATASET, version_id=_cv(1), observation=_observed(1), sources=()
             )
             later = threading.Thread(target=publish_later)
             later.start()
@@ -234,11 +280,9 @@ def _wait_for_lock_wait() -> None:
     raise AssertionError("the later publication never waited on the earlier one's lock")
 
 
-def test_checked_and_stale_marks(store):
+def test_stale_marks(store):
     with store.transaction() as tx:
         _dataset(tx)
-        assert v2.set_checked(tx, _DATASET)
-        assert not v2.set_checked(tx, _OTHER)
         tx.execute(
             "UPDATE datasets.v2_dataset SET stale_at = %s WHERE dataset_id = %s",
             (_T0 + timedelta(hours=2), _DATASET),
@@ -253,7 +297,6 @@ def test_checked_and_stale_marks(store):
     assert after is not None
     assert (kept, still.stale_at) == (False, _T0 + timedelta(hours=2))
     assert (cleared, after.stale_at) == (True, None)
-    assert after.checked_at is not None
 
 
 def test_one_live_hold_per_holder(store):
@@ -363,3 +406,28 @@ def test_id_map_refuses_a_kind_its_ids_do_not_fit(store):
         v2.insert_id_mapping(
             tx, v2.IdMapping(old_id=_cv(1), new_id=_DATASET, kind="pinned_cv", support="single")
         )
+
+
+@pytest.mark.parametrize(
+    "recorded",
+    [("parquet",), ("parquet", "csv"), ("parquet", "csv", "xlsx", "bundle")],
+    ids=["parquet", "parquet-csv", "every-file"],
+)
+def test_can_make_sql_answers_as_can_make(store, recorded: tuple[v2.FileFormat, ...]):
+    files = {kind: {"object": kind, "bytes": 1, "sha256": "0"} for kind in recorded}
+    formats: tuple[v2.FileFormat, ...] = ("parquet", "csv", "xlsx", "bundle")
+    with store.transaction() as tx:
+        made = {
+            kind: tx.fetch_one(
+                f"SELECT {v2.can_make_sql('t.files', 't.format')} AS made "
+                "FROM (SELECT %s::jsonb AS files, %s::text AS format) AS t",
+                (files, kind),
+            )
+            for kind in formats
+        }
+    assert {kind: row and row["made"] for kind, row in made.items()} == {
+        kind: v2.can_make(files, kind) for kind in formats
+    }
+    assert [kind for kind in formats if v2.can_make(files, kind)] == (
+        ["parquet"] if recorded == ("parquet",) else list(formats)
+    )

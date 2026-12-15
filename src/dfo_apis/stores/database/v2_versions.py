@@ -1,4 +1,5 @@
-"""Rows of the v2 dataset, version and retention tables (`1002_v2_versions.sql`).
+"""Rows of the v2 dataset, version and retention tables (`1002_v2_versions.sql`), and the
+head's source revisions (`1006_v2_head_source.sql`).
 
 Every function runs inside a caller's `Transaction`, so one publication transaction can
 insert a version, record its sources and move `latest_version` together. The functions contain
@@ -26,6 +27,33 @@ type KnownBy = Literal["release", "refresh_date", "age"]
 type MappingKind = Literal["spec_v1", "ops", "pinned_cv"]
 type MappingSupport = Literal["single", "bytes_equal", "rows_equal"]
 
+# The recorded file each format is written from. A file job writes the xlsx and the bundle from
+# the version's CSV (`later_files.write_later_file`).
+_WRITTEN_FROM: Mapping[FileFormat, FileFormat] = {
+    "parquet": "parquet",
+    "csv": "csv",
+    "xlsx": "csv",
+    "bundle": "csv",
+}
+
+
+def can_make(files: Mapping[FileFormat, object], file_format: FileFormat) -> bool:
+    """Whether a version that records `files` can make `file_format`: it records the file, or
+    the file it is written from. A version kept from a frame v1 pinned records the Parquet
+    alone, so it makes the Parquet alone. Route 10 lists a link for each format a version can
+    make, route 11 answers `404 not_found` for any other, and the `recover` task writes a file
+    job for no other (`can_make_sql`)."""
+    return file_format in files or _WRITTEN_FROM[file_format] in files
+
+
+def can_make_sql(files: str, file_format: str) -> str:
+    """`can_make` as an SQL condition over the `jsonb` expression `files`, a version's recorded
+    files, and the text expression `file_format`."""
+    written_from = " ".join(
+        f"WHEN '{made}' THEN '{source}'" for made, source in _WRITTEN_FROM.items()
+    )
+    return f"({files} ? {file_format} OR {files} ? (CASE {file_format} {written_from} END))"
+
 
 @dataclass(frozen=True)
 class RecordedFile:
@@ -42,7 +70,10 @@ class Dataset:
     """A v2 dataset row. Its definition is the `spec_registry` row with the same id. Its head
     is `latest_version` with the observation that established it: `head_release_read_at`,
     when the release that build read under read the graph, and `head_read_at`, when the build
-    began reading its sources. The three are `None` until a build moves the head."""
+    began reading its sources. `checked_at` is `head_read_at`. The four are `None` until a
+    build moves the head. `head_sources_read_at` is the `head_read_at` of the observation whose
+    source revisions `head_source` holds (`head_sources`). It differs from `head_read_at` when a
+    writer moved the head without recording them."""
 
     dataset_id: str
     identity_version: str
@@ -53,6 +84,7 @@ class Dataset:
     last_used_at: datetime
     stale_at: datetime | None
     created_at: datetime
+    head_sources_read_at: datetime | None = None
 
 
 @dataclass(frozen=True)
@@ -60,15 +92,17 @@ class Version:
     """A v2 version row. `release_read_at` is when the graph release the build read under was
     read (its manifest's `read_timestamp`), and `read_at` when the build began reading its
     sources. They describe the build that wrote the row. The dataset's head carries its own
-    observation, so they order nothing. `manifest` is the v1 manifest facts the build
-    described (`dfo_apis.stores.dataset_records.snapshot.manifest_facts_document`), from which
+    observation, so they order nothing. `release` is the graph release the build read under,
+    `None` on a version kept from a frame v1 pinned, which no release built. `manifest` is the
+    v1 manifest facts the build described
+    (`dfo_apis.stores.dataset_records.snapshot.manifest_facts_document`), from which
     Presentation's v1 doors load the version, `None` on a version published without one."""
 
     version_id: str
     dataset_id: str
     built_at: datetime
     read_at: datetime
-    release: str
+    release: str | None
     release_read_at: datetime
     facts: Mapping[str, object]
     files: Mapping[FileFormat, RecordedFile]
@@ -139,7 +173,7 @@ class IdMapping:
 
 _DATASET_COLUMNS = (
     "dataset_id, identity_version, latest_version, head_release_read_at, head_read_at, "
-    "checked_at, last_used_at, stale_at, created_at"
+    "checked_at, last_used_at, stale_at, created_at, head_sources_read_at"
 )
 # The columns one build writes. An insert writes them, and the refresh of an expired version
 # rewrites all of them, so a row is always one build's output.
@@ -190,14 +224,22 @@ def get_dataset(tx: Transaction, dataset_id: str) -> Dataset | None:
 
 
 def observe_head(
-    tx: Transaction, *, dataset_id: str, version_id: str, observation: Observation
+    tx: Transaction,
+    *,
+    dataset_id: str,
+    version_id: str,
+    observation: Observation,
+    sources: Sequence[VersionSource],
 ) -> bool:
-    """Record that a build read `observation` and found `version_id`. The dataset's head
-    moves to the version, with the observation, when the dataset has no head, when the
-    observation is later than the head's, or when it equals the head's and names the same
-    version. Return whether it moved. An older observation, such as a slower attempt
-    publishing late, leaves the head as it was. The first statement locks the dataset row
-    until the transaction ends, so concurrent observations of one dataset apply in turn."""
+    """Record that a build read `observation` and the source revisions `sources`, and found
+    `version_id`. The dataset's head moves to the version, with the observation and with
+    `sources` in place of any recorded before (`head_sources`), when the dataset has no head,
+    when the observation is later than the head's, or when it equals the head's and names the
+    same version. Return whether it moved. An older observation, such as a slower attempt
+    publishing late, leaves the head as it was. A move sets the dataset's `checked_at` to the
+    observation's `read_at`, in the same statement, so it is always the head's read time. The
+    first statement locks the dataset row until the transaction ends, so concurrent
+    observations of one dataset apply in turn."""
     row = tx.fetch_one(
         "SELECT latest_version, head_release_read_at, head_read_at FROM datasets.v2_dataset "
         "WHERE dataset_id = %s FOR UPDATE",
@@ -213,20 +255,41 @@ def observe_head(
             return False
     moved = tx.fetch_one(
         "UPDATE datasets.v2_dataset SET latest_version = %s, head_release_read_at = %s, "
-        "head_read_at = %s WHERE dataset_id = %s RETURNING dataset_id",
-        (version_id, observation.release_read_at, observation.read_at, dataset_id),
-    )
-    return moved is not None
-
-
-def set_checked(tx: Transaction, dataset_id: str) -> bool:
-    """Set the dataset's `checked_at` to now. Return whether the dataset exists."""
-    row = tx.fetch_one(
-        "UPDATE datasets.v2_dataset SET checked_at = now() WHERE dataset_id = %s "
+        "head_read_at = %s, head_sources_read_at = %s, checked_at = %s WHERE dataset_id = %s "
         "RETURNING dataset_id",
-        (dataset_id,),
+        (
+            version_id,
+            observation.release_read_at,
+            observation.read_at,
+            observation.read_at,
+            observation.read_at,
+            dataset_id,
+        ),
     )
-    return row is not None
+    if moved is None:
+        return False
+    tx.execute("DELETE FROM datasets.head_source WHERE dataset_id = %s", (dataset_id,))
+    for source in sources:
+        tx.execute(
+            "INSERT INTO datasets.head_source (dataset_id, source, revision, known_by) "
+            "VALUES (%s, %s, %s, %s)",
+            (dataset_id, source.source, source.revision, source.known_by),
+        )
+    return True
+
+
+def head_sources(tx: Transaction, dataset: Dataset) -> list[VersionSource] | None:
+    """The source revisions the observation that established `dataset`'s head read, by
+    source, or `None` when no observation recorded them: the dataset has no head, or a writer
+    that records none moved it (`Dataset.head_sources_read_at`)."""
+    if dataset.head_read_at is None or dataset.head_sources_read_at != dataset.head_read_at:
+        return None
+    rows = tx.fetch_all(
+        "SELECT source, revision, known_by FROM datasets.head_source "
+        "WHERE dataset_id = %s ORDER BY source",
+        (dataset.dataset_id,),
+    )
+    return [VersionSource(**cast("dict[str, Any]", row)) for row in rows]
 
 
 def clear_stale(tx: Transaction, *, dataset_id: str, read_at: datetime) -> bool:
@@ -466,7 +529,7 @@ def _version(row: Mapping[str, object]) -> Version:
         dataset_id=cast(str, row["dataset_id"]),
         built_at=cast(datetime, row["built_at"]),
         read_at=cast(datetime, row["read_at"]),
-        release=cast(str, row["release"]),
+        release=cast("str | None", row["release"]),
         release_read_at=cast(datetime, row["release_read_at"]),
         facts=cast("Mapping[str, object]", row["facts"]),
         files={
@@ -516,6 +579,17 @@ def release_hold(
     return row is not None
 
 
+def has_live_share_holds(tx: Transaction, dataset_id: str) -> bool:
+    """Whether a version of `dataset_id` has a live `hold` row of kind `share`."""
+    row = tx.fetch_one(
+        "SELECT EXISTS (SELECT 1 FROM datasets.hold h "
+        "JOIN datasets.v2_version v ON v.id = h.version_id WHERE v.dataset_id = %s "
+        "AND h.holder_kind = 'share' AND h.released_at IS NULL) AS held",
+        (dataset_id,),
+    )
+    return row is not None and bool(row["held"])
+
+
 def live_holds(tx: Transaction, version_id: str) -> list[Hold]:
     """The version's live holds, oldest first."""
     rows = tx.fetch_all(
@@ -552,6 +626,65 @@ def insert_withdrawal(
         (version_id, withdrawn_by, reason, replaced_by),
     )
     return row is not None
+
+
+class PinnedPair(NamedTuple):
+    """A v1 version record an id map row of kind `pinned_cv` maps to the v2 version
+    `version_id`."""
+
+    subject_id: str
+    content_version: str
+    version_id: str
+
+
+def revoke_pinned_pairs(tx: Transaction, version_id: str, *, reason: str) -> list[PinnedPair]:
+    """Write the v1 revocation (`datasets.version_revocation`) of every version record whose
+    `content_version` an id map row of kind `pinned_cv` maps to `version_id`, and return the
+    pairs this call revoked. A pair revoked before keeps its row."""
+    rows = tx.fetch_all(
+        "INSERT INTO datasets.version_revocation (subject_id, content_version, reason, "
+        "revoked_at) SELECT r.subject_id, r.content_version, %s, now() "
+        "FROM datasets.version_record r JOIN datasets.id_map m ON m.old_id = r.content_version "
+        "WHERE m.new_id = %s AND m.kind = 'pinned_cv' "
+        "ON CONFLICT (subject_id, content_version) DO NOTHING "
+        "RETURNING subject_id, content_version",
+        (reason, version_id),
+    )
+    return sorted(
+        PinnedPair(cast(str, row["subject_id"]), cast(str, row["content_version"]), version_id)
+        for row in rows
+    )
+
+
+def delete_artifact_location(tx: Transaction, *, tier: str, object_name: str) -> int:
+    """Delete the v1 `artifact_location` rows of `tier` that name `object_name`, the object a
+    takedown deleted, and return how many."""
+    rows = tx.fetch_all(
+        "DELETE FROM datasets.artifact_location WHERE tier = %s AND object_name = %s "
+        "RETURNING artifact_digest",
+        (tier, object_name),
+    )
+    return len(rows)
+
+
+def revoked_unwithdrawn(tx: Transaction) -> list[PinnedPair]:
+    """Every revoked v1 pair whose `content_version` an id map row of kind `pinned_cv` maps to
+    a v2 version with no withdrawal, by version: v1 no longer serves the pair, and v2 still
+    serves its kept version."""
+    rows = tx.fetch_all(
+        "SELECT r.subject_id, r.content_version, m.new_id FROM datasets.version_revocation r "
+        "JOIN datasets.id_map m ON m.old_id = r.content_version AND m.kind = 'pinned_cv' "
+        "WHERE NOT EXISTS (SELECT 1 FROM datasets.withdrawal w WHERE w.version_id = m.new_id) "
+        "ORDER BY m.new_id, r.subject_id, r.content_version"
+    )
+    return [
+        PinnedPair(
+            cast(str, row["subject_id"]),
+            cast(str, row["content_version"]),
+            cast(str, row["new_id"]),
+        )
+        for row in rows
+    ]
 
 
 def get_withdrawal(tx: Transaction, version_id: str) -> Withdrawal | None:
@@ -689,18 +822,32 @@ def touch_dataset(tx: Transaction, dataset_id: str, *, throttle: timedelta) -> b
 
 _WITHDRAWN = "EXISTS (SELECT 1 FROM datasets.withdrawal w WHERE w.version_id = v.id)"
 
+# A version kept from a frame v1 pinned, as `v`, whose old pair's canonical frame a live v1
+# reference still names: an id map row of kind `pinned_cv` maps an old `cv_` to the version,
+# and a live `artifact_reference` row names the digest that pair links under the canonical
+# frame rendering. v1 still serves the pair, so the v2 version stays kept.
+_V1_REFERENCED = (
+    "EXISTS (SELECT 1 FROM datasets.id_map m "
+    "JOIN datasets.version_artifact a ON a.content_version = m.old_id "
+    'AND a.rendering = \'{"format": "frame"}\'::jsonb '
+    "JOIN datasets.artifact_reference r ON r.artifact_digest = a.artifact_digest "
+    "AND r.removed_at IS NULL "
+    "WHERE m.new_id = v.id AND m.kind = 'pinned_cv')"
+)
+
 
 def mark_expired_kept(tx: Transaction, *, limit: int) -> list[str]:
     """Set `delete_marked_at` to now on up to `limit` versions whose pinned objects nothing
-    keeps: kept once, past `expires_at`, with no live hold, no mark and no withdrawal, the
-    earliest expiry first. Return their ids. A cited version has no `expires_at`, so it is never
-    marked, and a withdrawn version's objects are takedown's to delete. Rows another
+    keeps: kept once, past `expires_at`, with no live hold, no mark, no withdrawal and no live
+    v1 reference to the canonical frame of a pair the id map has as theirs (`_V1_REFERENCED`),
+    the earliest expiry first. Return their ids. A cited version has no `expires_at`, so it is
+    never marked, and a withdrawn version's objects are takedown's to delete. Rows another
     transaction has locked are left for the next run."""
     rows = tx.fetch_all(
         "UPDATE datasets.v2_version SET delete_marked_at = now() WHERE id IN ("
         "SELECT v.id FROM datasets.v2_version v "
         "WHERE v.expires_at <= now() AND v.kept_at IS NOT NULL AND v.delete_marked_at IS NULL "
-        f"AND NOT {_LIVE_HOLD} AND NOT {_WITHDRAWN} "
+        f"AND NOT {_LIVE_HOLD} AND NOT {_WITHDRAWN} AND NOT {_V1_REFERENCED} "
         "ORDER BY v.expires_at, v.id LIMIT %s FOR UPDATE SKIP LOCKED) RETURNING id",
         (limit,),
     )
@@ -708,10 +855,11 @@ def mark_expired_kept(tx: Transaction, *, limit: int) -> list[str]:
 
 
 # A marked version whose pinned objects may go: marked at least the given interval ago, not
-# cited and with no live hold. A keep clears the mark (`mark_kept`), so a keep placed after the
-# mark wins.
+# cited, with no live hold and no live v1 reference (`_V1_REFERENCED`). A keep clears the mark
+# (`mark_kept`), so a keep placed after the mark wins.
 _DELETABLE = (
-    f"v.delete_marked_at <= now() - %s::interval AND v.cited_at IS NULL AND NOT {_LIVE_HOLD}"
+    f"v.delete_marked_at <= now() - %s::interval AND v.cited_at IS NULL AND NOT {_LIVE_HOLD} "
+    f"AND NOT {_V1_REFERENCED}"
 )
 
 
@@ -749,12 +897,25 @@ def end_pinned(tx: Transaction, version_id: str) -> bool:
     return row is not None
 
 
+# A stored derived definition whose dataset row stands names the dataset `d` or one of its
+# versions among its `inputs`: a dataset id, or a fixed input `{"dataset", "version"}`. The
+# registry stores each canonical definition under `identity` in `spec_definition`.
+_INPUT_OF_LIVE_DERIVE = (
+    "EXISTS (SELECT 1 FROM datasets.v2_dataset u "
+    "JOIN datasets.spec_definition s ON s.spec_id = u.dataset_id "
+    "CROSS JOIN LATERAL jsonb_each(s.definition -> 'identity' -> 'inputs') AS i(name, value) "
+    "WHERE i.value = to_jsonb(d.dataset_id) OR i.value ->> 'dataset' = d.dataset_id "
+    "OR i.value ->> 'version' IN "
+    "(SELECT v.id FROM datasets.v2_version v WHERE v.dataset_id = d.dataset_id))"
+)
+
 # A dataset whose definition may be deleted, with the dataset row as `d`: unused for the
 # given interval, with no version that keeps it, no id map row naming it or one of its
-# versions, no unexpired definition row in the memo (an answer named it) and no v2 job row. A
-# version keeps it while it is kept, cited, marked (its pinned objects are not deleted yet) or
-# held, unless it is withdrawn: takedown deleted a withdrawn version's objects, and its
-# withdrawal row answers for its `cv_` without the version row.
+# versions, no unexpired definition row in the memo (an answer named it), no v2 job row and no
+# live derived definition taking it as an input (`_INPUT_OF_LIVE_DERIVE`). A version keeps it
+# while it is kept, cited, marked (its pinned objects are not deleted yet) or held, unless it
+# is withdrawn: takedown deleted a withdrawn version's objects, and its withdrawal row answers
+# for its `cv_` without the version row.
 _DEFINITION_UNUSED = (
     "d.last_used_at < now() - %s::interval "
     "AND NOT EXISTS (SELECT 1 FROM datasets.v2_version v WHERE v.dataset_id = d.dataset_id "
@@ -765,7 +926,8 @@ _DEFINITION_UNUSED = (
     "AND NOT EXISTS (SELECT 1 FROM datasets.memo m WHERE m.key_hash = d.dataset_id "
     "AND m.kind = 'definition' AND m.expires_at > now()) "
     "AND NOT EXISTS (SELECT 1 FROM datasets.operation o WHERE o.dataset = d.dataset_id "
-    "AND o.fingerprint IS NOT NULL)"
+    "AND o.fingerprint IS NOT NULL) "
+    f"AND NOT {_INPUT_OF_LIVE_DERIVE}"
 )
 
 

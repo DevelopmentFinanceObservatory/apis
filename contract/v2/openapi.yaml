@@ -737,6 +737,7 @@ paths:
       operationId: getRows
       tags: [versions]
       summary: Route 11. Files by format, or a paged JSON preview
+      description: A format the version cannot make answers 404 not_found, with a detail naming the formats it can. The xlsx and the bundle are written from the csv, so a version with no csv makes neither. A version kept from a pinned frame has its parquet alone, so a request with no format, which asks for the csv, answers 404 not_found too.
       x-route: 11
       x-cache-class:
         - { class: no-store, when: a file (the 302) }
@@ -2182,7 +2183,7 @@ components:
         checked_at:
           type: string
           format: date-time
-          description: When a build last confirmed the latest version. A build of a stale dataset that returns the cv_ it already has sets it and clears the stale mark. The 24-hour and 7-day staleness windows run from it. A rebuild= request leaves it as it is.
+          description: The read time of the latest version's head observation, when the build that established it began reading its sources. A build of a stale dataset that returns the cv_ it already has advances it to that build's read time and clears the stale mark. The 24-hour and 7-day staleness windows run from it. A rebuild= request leaves it as it is.
         expires_at:
           type: string
           format: date-time
@@ -2703,14 +2704,18 @@ components:
           anyOf:
           - const: latest
             type: string
-          - type: integer
+          - maximum: 9999
+            minimum: 1000
+            type: integer
           - $ref: '#/components/schemas/StoredDerivedV2_Latest'
           title: From
         to:
           anyOf:
           - const: latest
             type: string
-          - type: integer
+          - maximum: 9999
+            minimum: 1000
+            type: integer
           - $ref: '#/components/schemas/StoredDerivedV2_Latest'
           title: To
       title: Interval
@@ -2810,6 +2815,7 @@ components:
           title: Order
           type: string
         limit:
+          maximum: 1000
           minimum: 1
           title: Limit
           type: integer
@@ -2817,7 +2823,9 @@ components:
           anyOf:
           - const: latest
             type: string
-          - type: integer
+          - maximum: 9999
+            minimum: 1000
+            type: integer
           - $ref: '#/components/schemas/StoredDerivedV2_Latest'
           - $ref: '#/components/schemas/StoredDerivedV2_Last'
           title: Period
@@ -2856,6 +2864,12 @@ components:
           - share
           - quotient
           title: Operation
+          type: string
+        match:
+          enum:
+          - keyed
+          - pooled
+          title: Match
           type: string
       required:
       - as

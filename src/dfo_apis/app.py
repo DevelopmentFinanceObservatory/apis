@@ -47,6 +47,7 @@ if TYPE_CHECKING:
     from dfo_apis.datasets.doors.computed.analysis import RunningAnalyses
     from dfo_apis.datasets.doors.deps import DepsCell
     from dfo_apis.datasets.runtime.config import DatasetsBuildSettings
+    from dfo_apis.datasets.serving.operations.jobs import Job
 
 logger = logging.getLogger(__name__)
 
@@ -103,6 +104,28 @@ class DatasetsLink:
     cell: DepsCell
     running_analyses: RunningAnalyses
 
+    def dispatch_pass(self, job: Job) -> object:
+        """Create the task of the pass job `job` a share write's settle inserted, on the
+        Datasets surface's task client, and record it through its store
+        (`dispatch.dispatch_job_if_due`). Returns the job as it now stands.
+
+        Raises:
+            DepsNotStarted: The Datasets surface's lifespan has not started.
+            RuntimeError: The Datasets surface does not keep v2 versions (`DFO_V2_KEEPING`
+                was off at its start).
+        """
+        from dfo_apis.datasets.serving.operations.dispatch import dispatch_job_if_due
+        from dfo_apis.datasets.serving.operations.jobs import LiveJobStore
+
+        deps = self.cell.bundle()
+        if deps.keeping is None:
+            raise RuntimeError("the Datasets surface keeps no v2 version")
+        return dispatch_job_if_due(
+            job,
+            job_store=LiveJobStore(store=deps.keeping.store, settings=deps.settings),
+            task_client=deps.task_client,
+        )
+
 
 def datasets_link() -> DatasetsLink:
     """A new `DatasetsLink`, for one app's Datasets surface and the Presentation surface beside
@@ -158,7 +181,9 @@ def build_presentation_surface(
     with its render routes admitting the Datasets live-refresh principal and its share import
     route the share import principal, both from the environment.
     `datasets` is the mounted Datasets surface's link, which live share slots check for newer
-    data through. Without one they serve their cards' frames as stale.
+    data through, and which dispatches the pass job a share write's settle inserts
+    (`DatasetsLink.dispatch_pass`). Without one they serve their cards' frames as stale, and
+    such a pass job waits for the `recover` task.
     Presentation reads no rate tables, so `rate_cache` is taken only to fit the gated-surface
     factory signature."""
     from dfo_apis.datasets.admission.live_refresh import LiveRefreshPrincipal
@@ -184,6 +209,7 @@ def build_presentation_surface(
             if datasets is not None
             else None
         ),
+        dispatch_pass=datasets.dispatch_pass if datasets is not None else None,
     )
 
 
@@ -316,7 +342,8 @@ def _install_readiness(app: FastAPI) -> None:
 
 def create_app() -> FastAPI:
     """Build the service app. `DFO_WORKER_SURFACE` selects the separate worker app with
-    `POST /internal/datasets/operations/{operation_id}/run`. Enabled API surfaces
+    `POST /internal/datasets/operations/{operation_id}/run`, which runs a `pass` job through
+    Presentation's slot pass (`LiveSlotPass`). Enabled API surfaces
     share the platform's RFC 9457 envelope, code registry, and trace id. When Datasets mounts,
     the platform names each request's delivery identity under the caller settings the Datasets
     surface resolves callers under, read once.
@@ -329,8 +356,15 @@ def create_app() -> FastAPI:
     flags = _SurfaceFlags()
     if flags.worker_surface:
         from dfo_apis.datasets.doors.worker.app import build_worker_app
+        from dfo_apis.datasets.doors.worker.v2_jobs import JOB_RUNNERS
+        from dfo_apis.presentation.shares.slot_pass import LiveSlotPass
 
-        app = build_worker_app()
+        # The slot pass draws cards and writes slot checks in Presentation's database, which
+        # the Datasets worker cannot import, so the composed app adds its entry point.
+        slot_pass = LiveSlotPass()
+        app = build_worker_app(
+            job_runners={**JOB_RUNNERS, "pass": slot_pass}, on_close=slot_pass.close
+        )
     else:
         settings: DatasetsBuildSettings | None = None
         link: DatasetsLink | None = None

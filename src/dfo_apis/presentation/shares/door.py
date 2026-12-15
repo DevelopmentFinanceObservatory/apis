@@ -82,6 +82,14 @@ revision absent from this service 404 `not_found`, and a frame that cannot be pi
 `GET /api/presentation/shares/{share_id}` is public and allows any origin. It returns kind,
 mode, title, revision, slots, the website's payload and created_at, and omits the token.
 
+While `DFO_V2_LIVE_SLOT_PASS` is on, a create, replace, snapshot or delete then brings each of
+the share's slots' `hold` rows in line with the share (`slot_pass.settle_slot`): a live slot
+over a v2 frame keeps the version it serves, and every other slot keeps none. A settle that
+fails is logged, and `datasets-maintenance reconcile-slot-holds` settles the slot later. The
+door dispatches the pass job a settle inserts (`SharesDeps.dispatch_pass`). A dispatch that
+fails is logged, and the `recover` task dispatches the job, as it does every such job of a door
+given no dispatch.
+
 `GET /api/presentation/shares/{share_id}/slots/{slot}/data?format=json|csv|xlsx|parquet&bundle=`
 is public and allows any origin. It serves the rows behind the slot's card, JSON by default, on
 the frame `dfo_apis.presentation.shares.slots` chooses. That is a snapshot's recorded frame, or a live
@@ -95,8 +103,9 @@ The reply includes a strong `ETag` over what its body is drawn from: the share, 
 slot, the card revision, the frame served and its freshness, the format, and for a card drawn
 on a newer frame the catalogue release. An `If-None-Match` naming it answers 304 without
 drawing the body while the slot does not need any check: a snapshot, or a live slot whose last check is
-not yet due. A live slot's reply is `no-cache`, so a cache revalidates it, and a snapshot's is
-`public, max-age=300`. A slot number the share has not had, or a slot a
+not yet due. A live slot over a v2 frame, while `DFO_V2_LIVE_SLOT_PASS` is on, serves the
+check the slot pass stored and runs none (`slots.kept_slot_check`). A live slot's reply is
+`no-cache`, so a cache revalidates it, and a snapshot's is `public, max-age=300`. A slot number the share has not had, or a slot a
 replacement left empty, answers 404 `not_found`, and so does a note's slot.
 
 `GET /api/presentation/shares/{share_id}/slots/{slot}` is public and allows any origin. It
@@ -182,6 +191,7 @@ import asyncio
 import contextlib
 import hashlib
 import json
+import logging
 from collections.abc import Callable, Iterable, Mapping
 from contextlib import asynccontextmanager
 from dataclasses import dataclass, field
@@ -219,6 +229,8 @@ from dfo_apis.datasets.admission.retention_admission import (
 )
 from dfo_apis.datasets.runtime.config import DatasetsBuildSettings
 from dfo_apis.datasets.runtime.shutdown import ShutdownBudget
+from dfo_apis.datasets.serving.builds.share_holds import live_slot_pass_enabled
+from dfo_apis.datasets.serving.operations.jobs import Job
 from dfo_apis.datasets.serving.operations.task_create_pool import joining_creates
 from dfo_apis.datasets.wire.refusals.store_errors import DatasetsStoreUnavailable
 from dfo_apis.presentation.config import (
@@ -274,6 +286,7 @@ from dfo_apis.presentation.shares.responses import (
     slot_headers,
     slot_response,
 )
+from dfo_apis.presentation.shares.slot_pass import SlotDeps, settle_slot
 from dfo_apis.presentation.shares.slots import (
     HISTORY_PAGE_DEFAULT,
     HISTORY_PAGE_MAX,
@@ -284,6 +297,7 @@ from dfo_apis.presentation.shares.slots import (
     SlotFormat,
     history_document,
     history_position,
+    kept_slot_check,
     named_frame,
     serve_slot,
     serve_slot_card,
@@ -471,7 +485,14 @@ class SharesDeps:
     # The words a card drawn on a newer frame is described in. `None` describes none.
     vocabulary_source: VocabularySource | None = None
     now: Callable[[], datetime] = field(default=lambda: datetime.now(UTC))
+    # What the slot pass keeps a live slot's versions through. `None` keeps none, and every
+    # live slot runs its check at read time.
+    slot_pass: SlotDeps | None = None
+    # Dispatches the pass job a settle inserts. `None` leaves it to the `recover` task.
+    dispatch_pass: Callable[[Job], object] | None = None
 
+
+logger = logging.getLogger(__name__)
 
 SHARES_DEPS_SLOT: StateSlot[SharesDeps] = StateSlot(
     "presentation_shares_deps", unset_exception=SharesUnavailable
@@ -641,6 +662,7 @@ async def create_share(
             if replayed is None:
                 raise EditConflict from None
             return replayed
+        _settle_slots(share.id, len(share.slots), deps=deps)
         return _created(share, token=token, deps=deps)
 
     return await _run(deps, job)
@@ -681,9 +703,42 @@ async def replace_share(
         share = deps.share_store.replace_share(
             share_id=share_id, revision=current.revision, cards=cards, renderings=renderings
         )
+        _settle_slots(share_id, max(len(current.slots), len(share.slots)), deps=deps)
         return JSONResponse(locations(share, site=deps.site.public_site_url))
 
     return await _run(deps, job)
+
+
+def _settle_slots(share_id: str, slots: int, *, deps: SharesDeps) -> None:
+    """Settle slots 1 to `slots` of share `share_id` (`slot_pass.settle_slot`) while the slot
+    pass runs, and dispatch each pass job a settle inserts through `deps.dispatch_pass`. A failed
+    settle is logged and leaves the slot to `reconcile-slot-holds`, and a failed dispatch is
+    logged and leaves the job to the `recover` task."""
+    if deps.slot_pass is None or not live_slot_pass_enabled():
+        return
+    for slot in range(1, slots + 1):
+        try:
+            job = settle_slot(share_id, slot, deps.slot_pass)
+        except Exception:
+            logger.warning(
+                "Share %s slot %s: settling its holds failed; reconcile-slot-holds settles it",
+                share_id,
+                slot,
+                exc_info=True,
+            )
+            continue
+        if job is None or deps.dispatch_pass is None:
+            continue
+        try:
+            deps.dispatch_pass(job)
+        except Exception:
+            logger.warning(
+                "Share %s slot %s: dispatching pass job %r failed; the recover task dispatches it",
+                share_id,
+                slot,
+                job.id,
+                exc_info=True,
+            )
 
 
 def _holds_token(share_id: str, *, presented: str | None, deps: SharesDeps) -> bool:
@@ -710,6 +765,7 @@ async def delete_share(
         # A concurrent delete by the holder took it down first, so this delete succeeded too.
         with contextlib.suppress(ShareNotFound):
             deps.share_store.delete_share(share_id=share_id)
+        _settle_slots(share_id, len(current.slots), deps=deps)
         return Response(status_code=204)
 
     return await _run(deps, job)
@@ -754,6 +810,7 @@ async def post_share_snapshot(
                 frames=frames,
                 renderings=renderings(current, revision_store=deps.revision_store),
             )
+            _settle_slots(share_id, len(current.slots), deps=deps)
         return JSONResponse(locations(current, site=deps.site.public_site_url))
 
     return await _run(deps, job)
@@ -879,12 +936,16 @@ def _settled_state(
 ) -> SlotState | None:
     """What slot `slot` of `share`, showing `card`, serves now, when a read need not check for
     newer data first: a note's card, a snapshot's frame, or a live slot's last check before it
-    falls due. `None` for a live slot whose check is due or has never run, so the read runs it
+    falls due, or the check of a slot the slot pass keeps (`slots.kept_slot_check`). `None` for
+    a live slot whose check is due or has never run, so the read runs it
     (`slots.serve_on_slot_frame`)."""
     if card.frame is None:
         return SlotState(frame=None, freshness="current", checked_at=None)
     if share.mode == "snapshot":
         return SlotState(frame=card.frame, freshness="current", checked_at=None)
+    kept = kept_slot_check(share=share, slot=slot, card=card, deps=deps)
+    if kept is not None:
+        return SlotState(frame=kept.frame, freshness=kept.freshness, checked_at=kept.checked_at)
     check = deps.share_store.slot_check(share_id=share.id, slot=slot, card=card)
     if check is None or check.next_check_at <= deps.now():
         return None
@@ -1158,6 +1219,7 @@ def build_shares_door(
     frame_store: FrameStore | None = None,
     snapshot_reader: SnapshotReader | None = None,
     newest: NewestFrames | None = None,
+    dispatch_pass: Callable[[Job], object] | None = None,
     vocabulary_source: VocabularySource | None = None,
     allowances: SharedAllowanceLedger | None = None,
     caller: CallerSettings | None = None,
@@ -1173,7 +1235,8 @@ def build_shares_door(
     A frame store built here brings its snapshot reader; with one given, `snapshot_reader` is
     the history's, and left out the history states no retention. `newest` answers live slots'
     newer-data checks; left out, every live slot serves its card's frame as stale.
-    `vocabulary_source` gives the words a slot's card drawn on a newer frame is described in,
+    `dispatch_pass` dispatches the pass job a share write's settle inserts. Left out, the job
+    waits for the `recover` task. `vocabulary_source` gives the words a slot's card drawn on a newer frame is described in,
     and defaults to a `LiveVocabularySource` over the code index.
     `release_registry`, which a live slot draws its card on a newer frame under, defaults to the
     baked release. `caller` defaults to those settings' `caller`, and the public site to
@@ -1181,7 +1244,8 @@ def build_shares_door(
     `share_import`, and with no `principals` refuses every caller. It pins through the frame
     store given, or through a store built here that spends nothing. The share sample route
     admits the principal `principals` grants `verify`, and with no `principals` refuses every
-    caller.
+    caller. A door that builds its frame store keeps live slots' versions through that store's
+    keeping deps (`SharesDeps.slot_pass`), and a door given a frame store keeps none.
     """
     _budget = budget if budget is not None else ShutdownBudget()
     executor = build_door_executor(
@@ -1229,6 +1293,12 @@ def build_shares_door(
             effective_frame_store = frame_store
             import_frame_store = frame_store
             effective_snapshot_reader = snapshot_reader
+            effective_share_store = (
+                share_store
+                if share_store is not None
+                else LiveShareStore(store=cast(LiveDatasetStore, presentation_db))
+            )
+            effective_slot_pass: SlotDeps | None = None
             if effective_frame_store is None:
                 live = build_live_frame_store(
                     settings=PresentationSettings.from_env(), allowances=effective_allowances
@@ -1238,12 +1308,10 @@ def build_shares_door(
                 effective_frame_store = live.frame_store
                 import_frame_store = live.unmetered_frame_store
                 effective_snapshot_reader = live.snapshot_reader
+                if live.keeping is not None:
+                    effective_slot_pass = SlotDeps.over(live.keeping, effective_share_store)
             deps = SharesDeps(
-                share_store=(
-                    share_store
-                    if share_store is not None
-                    else LiveShareStore(store=cast(LiveDatasetStore, presentation_db))
-                ),
+                share_store=effective_share_store,
                 revision_store=(
                     revision_store
                     if revision_store is not None
@@ -1263,6 +1331,8 @@ def build_shares_door(
                 vocabulary_source=(
                     vocabulary_source if vocabulary_source is not None else LiveVocabularySource()
                 ),
+                slot_pass=effective_slot_pass,
+                dispatch_pass=dispatch_pass,
             )
             if now is not None:
                 deps.now = now

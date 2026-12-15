@@ -383,6 +383,7 @@ def build_worker_app(
     job_store: JobStore | None = None,
     job_runners: Mapping[JobKind, JobRunner] = JOB_RUNNERS,
     build_services: BuildServices | None = None,
+    on_close: Callable[[], None] | None = None,
 ) -> FastAPI:
     """Builds the worker app, resolving omitted dependencies in its lifespan.
 
@@ -411,7 +412,8 @@ def build_worker_app(
     defaults to a `LiveJobStore` on the lifespan's store, and `build_services` to that store,
     the working bucket of the lifespan's artefact store (`LiveArtifactStore.named_objects`) for
     writes, both buckets for reads, the copies to the pinned bucket, and the dispatch of file
-    jobs on the retry queue's client when the lifespan builds one.
+    jobs on the retry queue's client when the lifespan builds one. `on_close` runs as the
+    lifespan closes what it opened, for what a runner of `job_runners` opened itself.
     """
     _settings = settings if settings is not None else DatasetsBuildSettings.from_env()
     _settings.one_holder_fold_max_rows()
@@ -455,6 +457,8 @@ def build_worker_app(
             live_retry_client: LiveTaskClient | None = None
 
             def _close_live() -> None:
+                if on_close is not None:
+                    on_close()
                 if graph is not None:
                     graph.close()
                 if sdmx is not None:

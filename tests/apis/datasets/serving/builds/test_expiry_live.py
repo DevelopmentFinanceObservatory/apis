@@ -18,6 +18,9 @@ from dfo_apis.stores.database import v2_versions as v2
 from dfo_apis.stores.database.definition_rows import DefinitionRow, write_definition_rows
 from dfo_apis.stores.database.pool import ConnectionPool
 from dfo_apis.stores.database.store import LiveDatasetStore
+from dfo_apis.stores.specs import runtime as identity_runtime
+from dfo_apis.stores.specs.registry import store_v2_definition
+from dfo_apis.stores.specs.v2 import prepare_definition
 from dfo_apis.v2.known import Registered, resolve_dataset
 from dfo_apis.v2.problems import ProblemError
 from tests.apis.datasets.serving.builds._support import DirectoryCopies, DirectoryObjects
@@ -36,6 +39,7 @@ from tests.apis.stores.database.live_database import (
     connect_live_as,
     live_database,  # noqa: F401 (fixture)
 )
+from tests.apis.v2.test_versions_live import _enable_v2_identity
 
 pytestmark = [
     pytest.mark.live,
@@ -344,6 +348,39 @@ def test_an_unused_definition_goes_with_its_versions_and_a_kept_one_stays(store)
     assert _sql("SELECT version_id FROM datasets.withdrawal") == [(_cv(2, 0),)]
     assert _sql("SELECT key_hash FROM datasets.memo") == [(answered,)]
     assert expiry.delete_unused_definitions(store) == expiry.DefinitionsDeleted(0, 0, 0)
+
+
+def test_an_input_of_a_live_derived_definition_stays_until_the_derived_one_goes(
+    store, monkeypatch, request
+):
+    _enable_v2_identity(monkeypatch, request)
+    named = _define(store, 1, last_used="14 months")
+    fixed = _define(store, 2, last_used="14 months")
+    derived, canonical = prepare_definition(
+        {
+            "identity_version": 2,
+            "inputs": {"a": named, "b": {"dataset": fixed, "version": _cv(2, 0)}},
+            "steps": [{"as": "top", "op": "rank", "input": "a", "by": "value"}],
+        },
+        rules=identity_runtime.enabled_rules(),
+    )
+    with store.transaction() as tx:
+        store_v2_definition(tx, dataset_id=derived, canonical=canonical, schema_version=1)
+
+    live = expiry.delete_unused_definitions(store)
+    left_live = _left()
+    _sql(
+        "UPDATE datasets.v2_dataset SET last_used_at = now() - interval '13 months' "
+        "WHERE dataset_id = %s",
+        derived,
+    )
+    # The derived definition goes first, and its inputs are listed again after it.
+    unused = expiry.delete_unused_definitions(store)
+
+    assert live.definitions == 0
+    assert left_live == {named: 1, fixed: 1, derived: 0}
+    assert unused == expiry.DefinitionsDeleted(definitions=3, versions=2, definition_rows=0)
+    assert _left() == {}
 
 
 def test_a_deleted_definition_answers_dataset_unknown(store):

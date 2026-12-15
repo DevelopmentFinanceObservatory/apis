@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import contextlib
 import json
+import traceback
 from collections.abc import Callable
 from datetime import timedelta
 from functools import partial
@@ -25,14 +26,19 @@ from dfo_apis.datasets.serving.builds.expiry import (
     delete_unused_definitions,
     mark_expired,
 )
-from dfo_apis.datasets.serving.builds.keeping import recover_keeps
+from dfo_apis.datasets.serving.builds.keeping import KeepingDeps, recover_keeps
+from dfo_apis.datasets.serving.builds.share_holds import (
+    holders_to_repair,
+    live_slot_pass_enabled,
+)
 from dfo_apis.datasets.serving.builds.takedown import (
     TakedownRefused,
     reconcile_withdrawn,
     take_down,
+    unwithdrawn_revocations,
 )
-from dfo_apis.datasets.serving.operations.dispatch import recover_jobs
-from dfo_apis.datasets.serving.operations.jobs import LiveJobStore
+from dfo_apis.datasets.serving.operations.dispatch import RECOVER_JOBS_BATCH, recover_jobs
+from dfo_apis.datasets.serving.operations.jobs import KEEP_RETRY_AFTER, LiveJobStore
 from dfo_apis.datasets.serving.operations.move_facts_sweep import FILE_READ_RETENTION
 from dfo_apis.datasets.serving.operations.store import (
     Clock,
@@ -51,8 +57,13 @@ from dfo_apis.datasets.versions.storage.head_store import (
 )
 from dfo_apis.datasets.wire.refusals.store_errors import DatasetsStoreUnavailable
 from dfo_apis.maintenance.reconciliation import sweep
+from dfo_apis.presentation.shares.slot_pass import SlotDeps, repair_slot
+from dfo_apis.presentation.store.provider import close_shared_pool as close_presentation_pool
+from dfo_apis.presentation.store.provider import shared_pool as presentation_shared_pool
+from dfo_apis.presentation.store.shares import LiveShareStore
 from dfo_apis.search.models.terms.vocab import SCHEMA_VERSION
 from dfo_apis.stores.artifacts.inventory import LiveArtifactInventory
+from dfo_apis.stores.artifacts.named import NamedCopies
 from dfo_apis.stores.artifacts.store import ArtifactStore, LiveArtifactStore, Tier
 from dfo_apis.stores.database.answer_memo import delete_expired_memos, purge
 from dfo_apis.stores.database.provider import close_shared_pool, shared_pool
@@ -158,15 +169,21 @@ def run_recover(
     """Finish the keeps of v2 versions whose `hold` rows have waited `KEEP_RETRY_AFTER` with no
     `kept_at` (`keeping.recover_keeps`), then restart the failed file jobs that may run again,
     insert the file jobs a live version lacks, and recover the v2 jobs whose lease lapsed or
-    whose dispatch was lost (`dispatch.recover_jobs`), emit both counts on one line, then check both
-    buckets for objects under a withdrawn version (`takedown.reconcile_withdrawn` in check
-    mode). Return how many keeps failed again, plus how many jobs were left undispatched, plus
-    how many objects and failed listings the check found. v1 operations are left to the reads
-    that poll them and to `age-operations`.
+    whose dispatch was lost (`dispatch.recover_jobs`). While `DFO_V2_LIVE_SLOT_PASS` is on, it
+    then repairs each live share slot a stopped switch left with more than one `hold` row
+    (`repair_slots`). It emits the counts on one line, then checks both buckets for objects
+    under a withdrawn version (`takedown.reconcile_withdrawn` in check mode), then checks for
+    v1 revocations of pairs whose kept v2 version has no withdrawal
+    (`takedown.unwithdrawn_revocations`). Return how many keeps failed again, plus how many
+    jobs were left undispatched, plus how many slot repairs failed, plus how many objects and
+    failed listings the first check found, plus how many versions the second found. v1
+    operations are left to the reads that poll them and to `age-operations`.
 
-    The maintenance identity can list both buckets and delete in neither, so the check deletes
-    nothing: it writes one `datasets_withdrawn_objects_found` `ERROR` line naming each object
-    and its version, and a rerun of `admin takedown` for each version deletes them."""
+    The maintenance identity can list both buckets and delete in neither, so the first check
+    deletes nothing: it writes one `datasets_withdrawn_objects_found` `ERROR` line naming each
+    object and its version, and a rerun of `admin takedown` for each version deletes them. The
+    second writes one `datasets_revoked_pins_unwithdrawn` `ERROR` line naming each version and
+    its revoked pairs, and an `admin takedown` of each version withdraws it."""
     assert isinstance(artifact_store, LiveArtifactStore)
     recovered = recover_keeps(
         store, artifact_store.named_copies(source=Tier.working, target=Tier.pinned)
@@ -174,6 +191,11 @@ def run_recover(
     jobs = recover_jobs(
         job_store=job_store if job_store is not None else LiveJobStore(store=store),
         task_client=task_client,
+    )
+    slots = (
+        repair_slots(store, artifact_store.named_copies(source=Tier.working, target=Tier.pinned))
+        if live_slot_pass_enabled()
+        else SlotRepairs(repaired=0, ended=0, failed=0)
     )
     emit(
         "datasets_recovered",
@@ -185,6 +207,9 @@ def run_recover(
         undispatched_jobs=jobs.undispatched,
         retried_file_jobs=jobs.retried,
         inserted_file_jobs=jobs.inserted,
+        repaired_slots=slots.repaired,
+        ended_slot_holds=slots.ended,
+        failed_slot_repairs=slots.failed,
     )
     late = reconcile_withdrawn(
         store, {tier: artifact_store.named_objects(tier) for tier in Tier}, delete=False
@@ -201,7 +226,66 @@ def run_recover(
                 "version whose row is gone has only its objects deleted"
             ),
         )
-    return recovered.failed + jobs.undispatched + len(late.found) + len(late.failed)
+    unpaired = unwithdrawn_revocations(store)
+    if unpaired:
+        emit(
+            "datasets_revoked_pins_unwithdrawn",
+            severity="ERROR",
+            versions=sorted({pair.version_id for pair in unpaired}),
+            pairs=[f"{pair.subject_id}@{pair.content_version}" for pair in unpaired],
+            action=(
+                "run `admin takedown` for each version, so v2 withdraws the version kept from "
+                "each pair v1 revoked"
+            ),
+        )
+    return (
+        recovered.failed
+        + jobs.undispatched
+        + slots.failed
+        + len(late.found)
+        + len(late.failed)
+        + len({pair.version_id for pair in unpaired})
+    )
+
+
+class SlotRepairs(NamedTuple):
+    """What `repair_slots` did: holders repaired, `hold` rows ended, and repairs that raised."""
+
+    repaired: int
+    ended: int
+    failed: int
+
+
+def repair_slots(store: DatasetStore, copies: NamedCopies) -> SlotRepairs:
+    """Repair up to `RECOVER_JOBS_BATCH` holders with more than one live `hold` row of kind
+    `share` on one dataset, the oldest placed `KEEP_RETRY_AFTER` ago, where the dataset has no
+    live pass job (`share_holds.holders_to_repair`), each by `slot_pass.repair_slot`. It opens
+    the Presentation pool only when one is found. A repair that raises is logged and counted."""
+    with store.transaction() as tx:
+        holders = holders_to_repair(tx, older_than=KEEP_RETRY_AFTER, limit=RECOVER_JOBS_BATCH)
+    if not holders:
+        return SlotRepairs(repaired=0, ended=0, failed=0)
+    presentation = LiveDatasetStore(connections=presentation_shared_pool())
+    try:
+        deps = SlotDeps.over(
+            KeepingDeps(store=store, copies=copies, objects={}),
+            LiveShareStore(store=presentation),
+        )
+        ended = failed = 0
+        for holder_id in holders:
+            try:
+                ended += repair_slot(holder_id, deps)
+            except Exception as exc:
+                failed += 1
+                emit(
+                    "datasets_slot_repair_failed",
+                    severity="ERROR",
+                    holder=holder_id,
+                    error=repr(exc),
+                )
+    finally:
+        close_presentation_pool()
+    return SlotRepairs(repaired=len(holders) - failed, ended=ended, failed=failed)
 
 
 def recover_command() -> int:
@@ -338,7 +422,8 @@ def run_v2_retention(*, store: DatasetStore) -> int:
     the unused definitions and the expired memo definition rows
     (`expiry.delete_unused_definitions`), and emit one `datasets_v2_retention` line with the
     counts. A database without the v2 tables is skipped. Return 1 when a step failed, after
-    one `datasets_maintenance_failed` line naming it, else 0."""
+    one `datasets_maintenance_failed` line at ERROR naming the step, with the exception's type,
+    message and traceback, else 0."""
     step = "mark_expired"
     try:
         with store.transaction() as tx:
@@ -354,7 +439,9 @@ def run_v2_retention(*, store: DatasetStore) -> int:
             severity="ERROR",
             task="age-operations",
             step=step,
-            error=type(exc).__name__,
+            error=str(exc),
+            error_type=type(exc).__name__,
+            stack_trace=traceback.format_exc(),
         )
         return 1
     emit(
@@ -448,6 +535,7 @@ def takedown_command(*, version: str, reason: str, replaced_by: str | None, by: 
         withdrawn=outcome.withdrawn,
         already_withdrawn=outcome.already,
         stale_datasets=outcome.stale,
+        revoked_pairs=[f"{pair.subject_id}@{pair.content_version}" for pair in outcome.revoked],
         deleted_objects=len(outcome.deleted),
         failed_deletes=outcome.failed_deletes,
         not_covered=(
