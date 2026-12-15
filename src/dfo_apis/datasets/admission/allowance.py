@@ -51,9 +51,11 @@ which says the object stands and not who paid it, so a pin landing first leaves 
 
 A limit-reached spend reads the claims inside its transaction, whose skipped upsert keeps the
 day's row locked, so no refund can land between the failed spend and the verdict. A unit on a
-`held` or `copying` claim of that day may come back, whether its lease runs or not, so it raises
+`held` or `copying` claim of that day may come back, whether its lease runs or not, and so may
+one charged that day to a live `hold` row on a version with no `kept_at` (a keep that has not
+finished, whose hold refunds its charge when it ends unkept). Either raises
 `AllowanceExhausted` with `held_for` set: `RUNNING_CLAIM_RETRY_SECONDS` while a claim's lease
-runs, else `SWEEP_INTERVAL_SECONDS`. A stale claim keeps its unit until a retry takes it over or the sweep
+runs or such a hold is live, else `SWEEP_INTERVAL_SECONDS`. A stale claim keeps its unit until a retry takes it over or the sweep
 settles it. Spends and refunds lock rows in one order (`_in_lock_order`), and a claim's
 row before any of its units.
 
@@ -439,9 +441,17 @@ class LiveAllowanceLedger:
                 raise _LimitReached(spend, now=now, held_for=self._held_for(tx, spend, now))
 
     def _held_for(self, tx: Transaction, spend: Spend, now: datetime) -> int | None:
-        """The shortest wait on a claim with a unit of `spend` for `now`'s UTC day, or `None`
-        when none does."""
+        """The shortest wait on a claim, or a live `hold` row of an unfinished keep, with a unit
+        of `spend` for `now`'s UTC day, or `None` when none has one."""
         midnight = datetime.combine(utc_day(now), time(), UTC)
+        unkept = tx.fetch_one(
+            "SELECT 1 FROM datasets.hold h JOIN datasets.v2_version v ON v.id = h.version_id "
+            "WHERE h.charge ->> CAST(%s AS text) = %s AND h.charged_at >= %s "
+            "AND h.charged_at < %s AND h.released_at IS NULL AND v.kept_at IS NULL LIMIT 1",
+            (spend.kind.value, spend.key, midnight, midnight + timedelta(days=1)),
+        )
+        if unkept is not None:
+            return RUNNING_CLAIM_RETRY_SECONDS
         rows = tx.fetch_all(
             "SELECT expires_at FROM datasets.copy_claim "
             "WHERE spends ->> CAST(%s AS text) = %s AND spent_at >= %s AND spent_at < %s "

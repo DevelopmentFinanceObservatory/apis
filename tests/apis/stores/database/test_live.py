@@ -26,6 +26,7 @@ import pg8000.exceptions
 import pytest
 
 from dfo_apis.datasets.admission.allowance import (
+    RUNNING_CLAIM_RETRY_SECONDS,
     SWEEP_INTERVAL_SECONDS,
     AllowanceExhausted,
     AllowanceKind,
@@ -4060,6 +4061,46 @@ def test_a_freed_claim_keeps_its_units_for_the_retry_that_takes_it_under_real_po
     assert _unit_count(live_store, spend) == 1
     ledger.settle_copy(copying, landed=False, expires_at=_CLAIM_LEASE)
     assert _unit_count(live_store, spend) == 1
+
+
+def test_a_unit_an_unfinished_keep_charged_reads_as_held_until_it_is_kept_under_real_postgres(
+    live_store,
+):
+    ledger, _, spend = _claim_rig(live_store, limit=1)
+    dataset, version = f"spec_{uuid4().hex}", f"cv_{uuid4().hex}"
+    with live_store.transaction() as tx:
+        tx.execute(
+            "INSERT INTO datasets.spec_registry "
+            "(spec_id, identity_version, identity_bytes, identity_digest) "
+            "VALUES (%s, 'spec2', %s, '')",
+            (dataset, b"{}"),
+        )
+        tx.execute(
+            "INSERT INTO datasets.v2_dataset (dataset_id, identity_version) VALUES (%s, 'spec2')",
+            (dataset,),
+        )
+        tx.execute(
+            "INSERT INTO datasets.v2_version (id, dataset_id, built_at, read_at, release, "
+            "release_read_at, facts, files) "
+            "VALUES (%s, %s, now(), now(), 'rel', now(), '{}', '{}')",
+            (version, dataset),
+        )
+        charged_at = ledger.spend_units_in(tx, [spend], clock=lambda: _CLAIMED_AT)
+        tx.execute(
+            "INSERT INTO datasets.hold (version_id, holder_kind, holder_id, charge, charged_at) "
+            "VALUES (%s, 'pin', 'someone', %s, %s)",
+            (version, {spend.kind.value: spend.key}, charged_at),
+        )
+    caller = Caller(kind="address", key=spend.key)
+
+    with pytest.raises(AllowanceExhausted) as unkept:
+        ledger.spend(caller, spend.kind, _AFTER_LEASE)
+    with live_store.transaction() as tx:
+        tx.execute("UPDATE datasets.v2_version SET kept_at = now() WHERE id = %s", (version,))
+    with pytest.raises(AllowanceExhausted) as kept:
+        ledger.spend(caller, spend.kind, _AFTER_LEASE)
+
+    assert (unkept.value.held_for, kept.value.held_for) == (RUNNING_CLAIM_RETRY_SECONDS, None)
 
 
 def test_a_stale_claims_unit_reads_as_held_until_the_sweep_settles_it_under_real_postgres(
