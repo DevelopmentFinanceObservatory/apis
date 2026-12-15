@@ -8,6 +8,7 @@ from __future__ import annotations
 
 import asyncio
 import json
+import time
 from typing import Any
 
 import pytest
@@ -234,20 +235,53 @@ def test_a_base_with_an_old_id_the_map_holds_answers_the_new_ids_part_without_a_
     assert part["dataset"]["id"] == ANY_DONOR_TO_GUATEMALA.spec_id
 
 
+@pytest.mark.parametrize("path", ["", "/options?role=provider"], ids=["route-6", "route-7"])
 @pytest.mark.parametrize(
     "old_id",
     [GERMANY_TO_GUATEMALA.spec_id, "ops_" + "0" * 32],
     ids=["spec-v1", "ops"],
 )
-def test_route_7_keeps_its_308_for_an_old_id_the_map_holds(rig: Rig, old_id: str):
+def test_routes_6_and_7_keep_their_308_for_an_old_id_the_map_holds(
+    rig: Rig, old_id: str, path: str
+):
     rig.datasets.id_map[old_id] = ANY_DONOR_TO_GUATEMALA.spec_id
-    with rig.v2() as v2:
-        moved = v2.get(
-            f"/v2/datasets/{old_id}/options",
-            params={"role": "provider"},
-            follow_redirects=False,
-        )
+    with rig.v2(groups=(RouteGroup.SEARCH, RouteGroup.DATASETS)) as v2:
+        moved = v2.get(f"/v2/datasets/{old_id}{path}", follow_redirects=False)
     assert moved.status_code == 308
-    assert moved.headers["location"].startswith(
-        f"/v2/datasets/{ANY_DONOR_TO_GUATEMALA.spec_id}/options?"
-    )
+    assert moved.headers["location"] == f"/v2/datasets/{ANY_DONOR_TO_GUATEMALA.spec_id}{path}"
+
+
+def test_route_6_answers_not_found_for_an_unmapped_id_outside_the_grammar(rig: Rig):
+    with rig.v2(groups=(RouteGroup.SEARCH, RouteGroup.DATASETS)) as v2:
+        refused = v2.get(f"/v2/datasets/ops_{'0' * 32}")
+    assert (refused.status_code, refused.json()["code"]) == (404, "not_found")
+
+
+def test_a_describe_past_the_hard_deadline_ends_the_base_answer_there(
+    rig: Rig, monkeypatch: pytest.MonkeyPatch
+):
+    """The describe runs under route 4's one budget and ends at its hard deadline."""
+    from dfo_apis.v2.answer import described as described_module
+    from tests.apis.v2.answer.test_route import short_budget
+
+    built = short_budget(monkeypatch, soft=0.2, hard=0.5)
+    budgets: list[object] = []
+
+    async def slow(definition, *, context, option_coverage=False, budget=None):
+        budgets.append(budget)
+        await asyncio.sleep(30)
+        raise AssertionError("the describe outlived its deadline")
+
+    monkeypatch.setattr(described_module, "describe_resolution", slow)
+
+    async def run() -> tuple[Reply, float]:
+        started = time.monotonic()
+        reply = await call(_app(rig, Definitions(), Ledger()), _base(GERMANY_TO_GUATEMALA.spec_id))
+        await _drained()
+        return reply, time.monotonic() - started
+
+    reply, took = asyncio.run(run())
+    assert (reply.status, reply.json()["code"]) == (503, "service_unavailable")
+    assert took < 1.5
+    assert budgets == built
+    assert len(built) == 1

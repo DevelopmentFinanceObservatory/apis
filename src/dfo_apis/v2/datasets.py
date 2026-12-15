@@ -38,10 +38,11 @@
   alone, so a `POST` answers `405` with `Allow: GET`.
 
 Routes 10 and 11 answer a withdrawn, replaced or expired version with its `410`
-(`versions.available_version`). A dataset id outside the `spec_` grammar answers
-`404 not_found` on every route. A token of another query answers `400 request_invalid`. An old
-id the id map has answers `308` to the same path on its identity version 2 dataset on every
-route, with the query kept (`known.DatasetMoved`).
+(`versions.available_version`). A token of another query answers `400 request_invalid`. An
+old id the id map has answers `308` to the same path on its identity version 2 dataset, with
+the query kept (`known.DatasetMoved`): on route 6 whatever its spelling, an `ops_` id
+included, since route 6 reads the map first, and on routes 8 to 11 for a `spec_` id. Any
+other dataset id outside the `spec_` grammar answers `404 not_found`.
 """
 
 from __future__ import annotations
@@ -187,12 +188,15 @@ def datasets_router(
     @router.get("/v2/datasets/{dataset_id}")
     def get_dataset(dataset_id: str, request: Request) -> Response:
         runtime = cell.get()
-        _check_dataset_id(dataset_id)
         with runtime.store.transaction() as tx:
+            # The id map first, so a mapped old id answers 308 whatever its spelling.
             try:
                 known = known_definition(tx, dataset_id)
             except DefinitionQuarantined:
                 raise quarantined(dataset_id) from None
+            except ProblemError:
+                _check_dataset_id(dataset_id)
+                raise
             body = dataset_body(tx, known)
         response = cached_response(request, _dumps(body), CacheClass.SHORT)
         if body["latest_version"] is not None:

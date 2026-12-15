@@ -30,6 +30,7 @@ from dfo_apis.v2.contract import code_rules, document
 from dfo_apis.v2.known import DatasetMoved
 from dfo_apis.v2.naming import Named
 from dfo_apis.v2.problems import ProblemError
+from search.engine.core import RequestBudget
 from search.engine.deps import SearchDeps
 
 _ANSWER_PATH = "/v2/search/resolve"
@@ -43,11 +44,13 @@ async def base_answer(
     release: str,
     as_of: date,
     named: Named,
+    budget: RequestBudget,
 ) -> Projected:
     """The one-part answer for `request`: the described dataset. `named` keeps the base's
     stored definition and every id the projection mints.
 
-    Call inside `bound_search_deps`. `store` has the stored definitions.
+    Call inside `bound_search_deps`. `store` has the stored definitions. The describe runs
+    under `budget`, the request's one budget, which route 4 builds and enforces.
 
     A base the id map holds under an old id is answered for the id the map gives, so the
     answer names the new id.
@@ -65,7 +68,7 @@ async def base_answer(
         await asyncio.to_thread(stored_dataset, store, request.base)
     try:
         described = await described_part(
-            request.base, coverage=False, deps=deps, store=store, named=named
+            request.base, coverage=False, deps=deps, store=store, named=named, budget=budget
         )
     except DefinitionWithheld as exc:
         raise ProblemError(

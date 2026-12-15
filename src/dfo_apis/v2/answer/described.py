@@ -40,6 +40,7 @@ from dfo_apis.v2.known import (
 from dfo_apis.v2.naming import Named
 from dfo_apis.v2.problems import ProblemError
 from dfo_data_tools.platform.generation.stamp import ttu_from_stamp_key
+from search.engine.core import RequestBudget
 from search.engine.deps import SearchDeps
 from search.engine.response_cache_keys import is_storable
 
@@ -142,6 +143,7 @@ async def described_part(
     store: DatasetStore,
     parts: DescribedParts = PARTS,
     named: Named | None = None,
+    budget: RequestBudget | None = None,
 ) -> DescribedPart:
     """The described part of the stored dataset `dataset_id`, from `parts` when kept there.
 
@@ -149,7 +151,8 @@ async def described_part(
     definition is read in a short transaction on `store` that closes before the engine runs,
     so the run keeps no pool connection, and before `parts`, so a moved or quarantined id
     never answers from it. `named` keeps the stored definition, which route 4 writes as the
-    dataset's definition row before it names the id, a refusal's links included.
+    dataset's definition row before it names the id, a refusal's links included. A describe
+    runs under `budget`, the caller's request budget, or its own when omitted.
 
     Raises:
         DatasetMoved: the id map has `dataset_id`.
@@ -168,7 +171,9 @@ async def described_part(
         return kept
     try:
         definition = base_definition(stored)
-        resolution = await describe_resolution(definition, context=deps, option_coverage=coverage)
+        resolution = await describe_resolution(
+            definition, context=deps, option_coverage=coverage, budget=budget
+        )
     except (NotDescribable, IdentityError, EngineInputError) as exc:
         raise NotDescribed(dataset_id, _not_described_kind(stored), exc) from exc
     described = DescribedPart(

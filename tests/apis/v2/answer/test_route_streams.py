@@ -85,7 +85,7 @@ def test_a_request_cancelled_before_its_first_event_gives_its_stream_slot_back()
     gate = asyncio.Event()
     waiting = asyncio.Event()
 
-    async def held(body: object, **_: object):
+    async def held(body: object, *_: object, **__: object):
         waiting.set()
         await gate.wait()
         yield route.AnswerEvent("accepted", {"release": RELEASE, "trace_id": None})

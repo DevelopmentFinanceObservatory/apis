@@ -1,19 +1,24 @@
 """Route 4, `POST /v2/search/resolve`: the answer, buffered or as the five-event stream.
 
-`answer_events` is the one sequence both transports drain. It maps the body, sends `accepted`,
-runs the engine buffered with its observations under the request budget and the caller's spend
-scope, reads each ambiguous name's readings (`expand.expand_candidates`), projects the answer
-once (`projection.project_named`), and sends `interpretation`. Then it sends each part in
-order, the same object as `result.parts[i]`, and last `result`, the answer and the buffered
-body.
+`answer_events` is the one sequence both transports drain. It sends `accepted` and builds the
+request's one budget (`request_budget`), whose absolute deadlines bound whichever leg runs: the
+describe of a `base`, or for a question or parts the engine run, buffered with its
+observations under the caller's spend scope, and the readings of each ambiguous name
+(`expand.expand_candidates`), which stop at the soft deadline. Every leg ends at the hard
+deadline. It projects the answer once (`projection.project_named`) and sends
+`interpretation`, then each part in order, the same object as `result.parts[i]`, and last
+`result`, the answer and the buffered body.
+
+One event leaves before the run ends: when the engine offers a question to Studio before its
+fan-out (`resolve_async`'s `on_offer`), `interpretation` is sent at once with the offer's
+route and each part's question as the engine reads it, and is not sent again.
 
 Every event leaves through `emitted`, the one emit function. It walks the event's data for
 every dataset id it names (part datasets, candidates, alternatives, edit bases, refusal and
 base links), takes each one's definition row from the request's `naming.Named` map, which the
 projection and the described base fill, and writes the rows the request has not yet written
-before the event leaves. An id missing from the map is logged and fails the answer, `503
-upstream_unavailable` in service and `500 internal_error` under `AnswerServices.strict_names`,
-which tests set; no event naming it is sent. The engine writes the durable answer
+before the event leaves. An id missing from the map is logged and fails the answer with `500
+internal_error`; no event naming it is sent. The engine writes the durable answer
 memo itself when its run completes, before projection: a timed-out run is never memoised, and
 the memo stores the answer before its names are read, so a partial reading is never memoised
 either.
@@ -29,15 +34,18 @@ after a client disconnects. Each instance counts its open streams (`OpenStreams`
 v1's streams and from the version request's open waits.
 
 Before any work the route takes one token from the caller's per-minute bucket of the request's
-metered class (`answer`, or `read-heavy` for a base), counts the request's parts
-in the caller's daily `answer` count, and refuses `skip_cache` from a caller without the
-Datasets publish principal with `403 forbidden`. A question's parts past its first are
+metered class (`answer`, or `read-heavy` for a base), refuses `skip_cache` from a caller
+without the Datasets publish principal with `403 forbidden`, maps the body to the engine's
+request (`mapped_request`, `400 request_invalid` with a pointer for a body the engine's
+request models refuse), and only then counts the request's parts in the caller's daily
+`answer` count. A question's parts past its first are
 counted when the answer has them. Every response has the bucket's `X-RateLimit-*` headers.
 """
 
 from __future__ import annotations
 
 import asyncio
+import contextlib
 import functools
 import json
 import logging
@@ -46,7 +54,7 @@ import time
 from collections.abc import AsyncGenerator, AsyncIterator, Callable, Mapping
 from contextlib import aclosing
 from dataclasses import dataclass, field
-from datetime import UTC, date, datetime
+from datetime import UTC, datetime
 from typing import Any
 
 import jsonschema
@@ -61,7 +69,13 @@ from dfo_apis.search.runtime.errors import EngineInfraError, EngineInputError
 from dfo_apis.stores.database.store import DatasetStore
 from dfo_apis.v2.answer.base import base_answer
 from dfo_apis.v2.answer.expand import expand_candidates
-from dfo_apis.v2.answer.projection import Projected, project_named, projection_context
+from dfo_apis.v2.answer.projection import (
+    Projected,
+    ProjectionContext,
+    project_named,
+    project_route,
+    projection_context,
+)
 from dfo_apis.v2.answer.request_map import (
     BaseRequest,
     RequestInvalid,
@@ -82,8 +96,15 @@ from dfo_data_tools.indexes.binding.release import bound_release_or_none
 from dfo_data_tools.platform.runtime.config import CallerSettings
 from dfo_data_tools.platform.runtime.request_deadline import request_deadline
 from dfo_data_tools.platform.telemetry.trace import get_trace_id
-from search.engine.core import ResolveRecord, request_budget, resolve_async, resolve_line
+from search.engine.core import (
+    RequestBudget,
+    ResolveRecord,
+    request_budget,
+    resolve_async,
+    resolve_line,
+)
 from search.engine.deps import SearchDeps, SearchDepsCell, pipeline_deps
+from search.engine.events import InterpretationEvent, RouteEvent
 
 logger = logging.getLogger(__name__)
 
@@ -118,6 +139,7 @@ def dumps(data: object) -> str:
 
 async def answer_events(
     body: Mapping[str, Any],
+    request: ResolveRequest | BaseRequest,
     *,
     caller: V2Caller,
     deps: SearchDeps,
@@ -126,63 +148,113 @@ async def answer_events(
     release: str,
     store: Callable[[], DatasetStore],
     user_agent: str | None = None,
-    strict_names: bool = False,
 ) -> AsyncGenerator[AnswerEvent]:
     """The answer to `body`, a route 4 body that passed the contract's `AnswerRequest`
-    schema, as its events (module docstring). A `base` body reads its stored definition
-    from the dataset store `store` returns. The definition rows go to `definitions`, and
-    `strict_names` makes an id missing from the request's map an `internal_error`.
+    schema, mapped to `request` (`mapped_request`), as its events (module docstring). A
+    `base` body reads its stored definition from the dataset store `store` returns. The
+    definition rows go to `definitions`.
 
     Raises:
         ProblemError: the failure the buffered response answers with, and the stream's
             `error` event after `accepted`.
         Exception: an unexpected failure, which the route answers `internal_error`.
     """
-    try:
-        request = to_resolve_request(body)
-    except RequestInvalid as exc:
-        raise ProblemError("request_invalid", detail=str(exc), pointer=exc.pointer) from exc
     as_of = datetime.now(UTC).date()
     named = Named()
-    emit = functools.partial(
-        emitted, named=named, definitions=definitions, strict_names=strict_names
-    )
+    emit = functools.partial(emitted, named=named, definitions=definitions)
     yield await emit("accepted", {"release": release, "trace_id": get_trace_id()})
     spend = RequestSpend(ledger=ledger, caller=caller)
     if isinstance(request, BaseRequest):
+        budget = request_budget(kind="dataset_resubmit")
         with spending(spend):
-            projected = await base_answer(
-                request, deps=deps, store=store(), release=release, as_of=as_of, named=named
-            )
+            async with _within(budget):
+                projected = await base_answer(
+                    request,
+                    deps=deps,
+                    store=store(),
+                    release=release,
+                    as_of=as_of,
+                    named=named,
+                    budget=budget,
+                )
+        early = None
     else:
+        budget = request_budget(kind=request.input.kind)
         question = body["question"] if "question" in body else question_text(body["parts"])
-        projected = await _engine_answer(
-            request,
-            deps=deps,
-            spend=spend,
-            release=release,
-            as_of=as_of,
-            question=question,
-            user_agent=user_agent,
-            named=named,
+        context = projection_context(release=release, as_of=as_of, question=question)
+        offer = _EarlyOffer(context)
+        run = asyncio.ensure_future(
+            _engine_answer(
+                request,
+                deps=deps,
+                spend=spend,
+                budget=budget,
+                context=context,
+                user_agent=user_agent,
+                named=named,
+                on_offer=offer.offered,
+            )
         )
+        try:
+            await asyncio.wait({run, offer.interpretation}, return_when=asyncio.FIRST_COMPLETED)
+            early = offer.interpretation.result() if offer.interpretation.done() else None
+            if early is not None:
+                yield await emit("interpretation", early)
+            projected = await run
+        finally:
+            if not run.done():
+                run.cancel()
+                with contextlib.suppress(asyncio.CancelledError):
+                    await run
         if "question" in body and len(projected.answer["parts"]) > 1:
             # The route counted a question's first part before the run.
             more = len(projected.answer["parts"]) - 1
             await asyncio.to_thread(ledger.count_parts, caller, more)
     answer = projected.answer
-    interpretation: dict[str, Any] = {
-        "parts": [
-            {"index": part["index"], "question": part.get("question", answer["question"])}
-            for part in answer["parts"]
-        ]
-    }
-    if "route" in answer:
-        interpretation["route"] = answer["route"]
-    yield await emit("interpretation", interpretation)
+    if early is None:
+        interpretation: dict[str, Any] = {
+            "parts": [
+                {"index": part["index"], "question": part.get("question", answer["question"])}
+                for part in answer["parts"]
+            ]
+        }
+        if "route" in answer:
+            interpretation["route"] = answer["route"]
+        yield await emit("interpretation", interpretation)
     for part in answer["parts"]:
         yield await emit("part", part)
     yield await emit("result", answer)
+
+
+class _EarlyOffer:
+    """The `interpretation` event of a question the engine offers to Studio before its
+    fan-out: the offer's route, projected as the answer projects it, and each part's
+    question as the engine's interpretation reads it. `interpretation` resolves on the
+    first offer whose route the projection keeps."""
+
+    def __init__(self, context: ProjectionContext) -> None:
+        self._context = context
+        self.interpretation: asyncio.Future[dict[str, Any]] = (
+            asyncio.get_running_loop().create_future()
+        )
+
+    def offered(self, offer: RouteEvent, read: InterpretationEvent) -> None:
+        if self.interpretation.done():
+            return
+        route = project_route({"mode": offer.mode, "probability": offer.probability}, self._context)
+        if route is None:
+            return
+        parts = [{"index": i, "question": text} for i, text in enumerate(read.variables)]
+        self.interpretation.set_result({"parts": parts, "route": route})
+
+
+@contextlib.asynccontextmanager
+async def _within(budget: RequestBudget) -> AsyncGenerator[None]:
+    """End the work inside at the budget's hard deadline with `TimeoutError`, every graph
+    and SDMX read it makes bounded by the same deadline (`request_deadline`)."""
+    with request_deadline(budget.hard):
+        async with asyncio.timeout(budget.hard - time.monotonic()):
+            yield
 
 
 async def emitted(
@@ -191,15 +263,13 @@ async def emitted(
     *,
     named: Named,
     definitions: DatasetStore,
-    strict_names: bool,
 ) -> AnswerEvent:
     """The event `kind` with `data`, once the definition row of every dataset id `data` names
     is stored: the rows `named` has not yet written go to `definitions` in one statement.
 
     Raises:
-        ProblemError: `upstream_unavailable` when the rows cannot be written or, without
-            `strict_names`, when `data` names an id missing from `named`, which is
-            `internal_error` with it.
+        ProblemError: `upstream_unavailable` when the rows cannot be written, and
+            `internal_error`, logged, when `data` names an id missing from `named`.
     """
     try:
         rows = named.unwritten(data)
@@ -207,8 +277,9 @@ async def emitted(
         logger.error(
             "route 4's %s event names %s with no definition", kind, sorted(exc.dataset_ids)
         )
-        code = "internal_error" if strict_names else "upstream_unavailable"
-        raise ProblemError(code, detail="The answer names a dataset it cannot store.") from exc
+        raise ProblemError(
+            "internal_error", detail="The answer names a dataset it cannot store."
+        ) from exc
     if rows:
         await asyncio.to_thread(write_named, definitions, rows)
         named.wrote(rows)
@@ -220,14 +291,16 @@ async def _engine_answer(
     *,
     deps: SearchDeps,
     spend: RequestSpend,
-    release: str,
-    as_of: date,
-    question: str,
+    budget: RequestBudget,
+    context: ProjectionContext,
     user_agent: str | None,
     named: Named,
+    on_offer: Callable[[RouteEvent, InterpretationEvent], None],
 ) -> Projected:
     """Run the engine buffered with observations, read the ambiguous names, and project,
-    putting every id the projection mints into `named`.
+    putting every id the projection mints into `named`. The run and the readings share
+    `budget`: the readings stop at its soft deadline and both end at its hard one.
+    `on_offer` gets the engine's Studio offer while the run goes on (`resolve_async`).
 
     A refusal of the ledger raises here even where code between this call and the model
     caught it, since a model call never runs without its reservation.
@@ -235,25 +308,26 @@ async def _engine_answer(
     options = request.response_options
     skip_cache = options is not None and options.skip_cache
     bound = pipeline_deps(deps, uncached=skip_cache)
-    budget = request_budget(kind=request.input.kind)
     record = ResolveRecord()
 
     async def run(parsed: ParsedInput) -> ResolveResponse:
         return await resolve_async(ResolveRequest(input=parsed, response_options=options), **bound)
 
     with spending(spend):
-        async with resolve_line(
-            request, record, caller=user_agent, transport="v2", served_code=_served_code
+        async with (
+            resolve_line(
+                request, record, caller=user_agent, transport="v2", served_code=_served_code
+            ),
+            _within(budget),
         ):
-            with request_deadline(budget.hard):
-                async with asyncio.timeout(budget.hard - time.monotonic()):
-                    response = await resolve_async(request, budget=budget, record=record, **bound)
-                    if spend.refusal is not None:
-                        raise spend.refusal
-                    expanded = await expand_candidates(response, run=run, deadline=budget.soft)
-                    if spend.refusal is not None:
-                        raise spend.refusal
-    context = projection_context(release=release, as_of=as_of, question=question)
+            response = await resolve_async(
+                request, budget=budget, record=record, on_offer=on_offer, **bound
+            )
+            if spend.refusal is not None:
+                raise spend.refusal
+            expanded = await expand_candidates(response, run=run, deadline=budget.soft)
+            if spend.refusal is not None:
+                raise spend.refusal
     return project_named(expanded, context=context, named=named)
 
 
@@ -403,8 +477,6 @@ class AnswerServices:
     `definitions` returns the store the definition rows go to. Omitted, the rows go to the
     dataset store the route reads a `base` body from, the Datasets runtime's store, which the
     `/v2` app's lifespan builds once over a borrow of the shared pool and releases.
-    `strict_names` answers an event naming an id missing from the request's definitions with
-    `500 internal_error`, as tests run, where the service answers `503 upstream_unavailable`.
     """
 
     callers: AnswerCallers
@@ -413,7 +485,6 @@ class AnswerServices:
     release_id: Callable[[], str | None] = _bound_release_id
     buckets: MinuteBuckets = field(default_factory=MinuteBuckets)
     streams: OpenStreams = field(default_factory=OpenStreams)
-    strict_names: bool = False
 
 
 def _accepts_sse(request: Request) -> bool:
@@ -452,6 +523,19 @@ def _check_schema(body: object) -> Mapping[str, Any]:
         raise ProblemError("request_invalid", detail=error.message, pointer=_pointer(error))
     assert isinstance(body, Mapping)
     return body
+
+
+def mapped_request(body: Mapping[str, Any]) -> ResolveRequest | BaseRequest:
+    """The engine request `body`, a body that passed the schema, asks (`to_resolve_request`).
+
+    Raises:
+        ProblemError: `request_invalid`, with the pointer of the member the engine's request
+            models refuse.
+    """
+    try:
+        return to_resolve_request(body)
+    except RequestInvalid as exc:
+        raise ProblemError("request_invalid", detail=str(exc), pointer=exc.pointer) from exc
 
 
 def _branch_error(error: jsonschema.ValidationError) -> jsonschema.ValidationError:
@@ -575,6 +659,7 @@ def answer_router(
 
     async def bound_events(
         body: Mapping[str, Any],
+        mapped: ResolveRequest | BaseRequest,
         caller: V2Caller,
         ledger: SpendLedger,
         definitions: DatasetStore,
@@ -586,6 +671,7 @@ def answer_router(
                 raise ProblemError("service_unavailable", detail="No graph release is bound.")
             events = answer_events(
                 body,
+                mapped,
                 caller=caller,
                 deps=deps,
                 definitions=definitions,
@@ -593,7 +679,6 @@ def answer_router(
                 release=release,
                 store=store,
                 user_agent=user_agent,
-                strict_names=services.strict_names,
             )
             async with aclosing(events):
                 async for event in events:
@@ -621,6 +706,7 @@ def answer_router(
                     detail="skip_cache is open to first-party callers only.",
                     pointer="/skip_cache",
                 )
+            mapped = mapped_request(checked)
             definitions = definitions_store()
             ledger = services.ledger()
             if metered == ANSWER_CLASS:
@@ -630,7 +716,7 @@ def answer_router(
             return _problem(refused, headers)
         user_agent = request.headers.get("user-agent")
         if not _accepts_sse(request):
-            run = _Run(bound_events(checked, caller, ledger, definitions, user_agent))
+            run = _Run(bound_events(checked, mapped, caller, ledger, definitions, user_agent))
             return await _buffered(run, headers)
         if not services.streams.try_open():
             return _problem(
@@ -639,7 +725,7 @@ def answer_router(
             )
         slot: _Slot | None = _Slot(services.streams)
         try:
-            run = _Run(bound_events(checked, caller, ledger, definitions, user_agent))
+            run = _Run(bound_events(checked, mapped, caller, ledger, definitions, user_agent))
             first = await run.next()
             if isinstance(first, _Failed):
                 return _problem(first.problem, headers)

@@ -15,7 +15,7 @@ from dfo_apis.search.models.doors.request import (
 )
 from dfo_apis.search.models.doors.response import Part, Resolution
 from dfo_apis.v2.answer.identity_entry import identity_entry
-from search.engine.core import resolve_async
+from search.engine.core import RequestBudget, resolve_async
 from search.engine.deps import SearchDeps, pipeline_deps
 
 
@@ -37,21 +37,26 @@ async def describe(definition: Mapping[str, Any], *, context: SearchDeps) -> Par
 
 
 async def describe_resolution(
-    definition: Mapping[str, Any], *, context: SearchDeps, option_coverage: bool = False
+    definition: Mapping[str, Any],
+    *,
+    context: SearchDeps,
+    option_coverage: bool = False,
+    budget: RequestBudget | None = None,
 ) -> Resolution:
     """The whole buffered resolution `describe` takes its one part from, with the
     diagnostics that say whether a read behind it was cut.
 
     `option_coverage` sets `include_option_coverage`, so the part's slot, entity and facet
     options carry what the coverage probes found: each slot option's rows and parent, and
-    each option's coverage. Raises as `describe` does.
+    each option's coverage. `budget` is the caller's request budget, whose deadlines the run
+    keeps; without one the run starts its own. Raises as `describe` does.
     """
     options = ResolveOptions(include_option_coverage=True) if option_coverage else None
     request = ResolveRequest(
         input=DatasetResubmitInput(entries=[identity_entry(definition)]),
         response_options=options,
     )
-    response = await resolve_async(request, **pipeline_deps(context))
+    response = await resolve_async(request, budget=budget, **pipeline_deps(context))
     if not isinstance(response, Resolution):
         raise TypeError(f"An identity entry resolved to a {response.kind} answer")
     return response

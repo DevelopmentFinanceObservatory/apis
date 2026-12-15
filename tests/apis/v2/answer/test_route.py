@@ -14,6 +14,7 @@ from __future__ import annotations
 import asyncio
 import json
 import re
+import time
 from collections.abc import Iterator, Mapping, Sequence
 from contextlib import contextmanager, nullcontext
 from datetime import date
@@ -44,6 +45,7 @@ from dfo_apis.v2.limits.ledger import (
 from dfo_apis.v2.mount import RouteGroup, build_v2_app
 from dfo_data_tools.platform.generation.fake import FakeGeneration
 from dfo_data_tools.platform.runtime.config import CallerSettings
+from search.engine.core import RequestBudget
 from search.engine.deps import SearchDepsCell, search_deps
 from tests.apis.search.support._harness import EMPTY_SDMX, member_walk_reader
 from tests.apis.search.test_durable_memo import Rows
@@ -142,10 +144,8 @@ class SpendingLLM:
 
 
 def _services(definitions: Definitions, ledger: Ledger, **kwargs: Any) -> AnswerServices:
-    """Route 4's services over the doubles, an id missing from the request's definitions an
-    `internal_error` unless `strict_names=False`."""
+    """Route 4's services over the doubles."""
     principals = Principals(header=PRINCIPAL_HEADER, secrets=((PUBLISH, Grant.publish),))
-    kwargs.setdefault("strict_names", True)
     return AnswerServices(
         callers=AnswerCallers(principals=principals, caller=CallerSettings()),
         ledger=lambda: ledger,  # type: ignore[arg-type,return-value]
@@ -667,6 +667,33 @@ def test_a_body_outside_the_schema_answers_request_invalid_before_any_count(body
     assert ledger.counted == []
 
 
+@pytest.mark.parametrize(
+    ("body", "pointer"),
+    [
+        (
+            {"parts": [{"text": "aid", "steps": [{"verb": "rank", "phrase": "x" * 201}]}]},
+            "/parts/0/steps/0/phrase",
+        ),
+        (
+            {"parts": [{"text": "aid", "open_roles": ["provider", "recipient", "provider"]}]},
+            "/parts/0/open_roles",
+        ),
+    ],
+    ids=["long-step-phrase", "three-open-roles"],
+)
+@pytest.mark.parametrize("sse", [False, True], ids=["buffered", "stream"])
+def test_a_schema_valid_body_the_engine_refuses_answers_request_invalid_before_any_count(
+    body, pointer, sse
+):
+    assert not list(route._request_validator().iter_errors(body))
+    ledger = Ledger()
+    with _recorded({}):
+        reply = asyncio.run(call(_app(_services(Definitions(), ledger)), body, sse=sse))
+    assert reply.status == 400
+    assert (reply.json()["code"], reply.json()["pointer"]) == ("request_invalid", pointer)
+    assert ledger.counted == []
+
+
 def test_a_parts_body_counts_its_parts_before_the_run():
     ledger = Ledger()
     response = _PANEL["crs-040"]
@@ -749,15 +776,8 @@ def test_a_definite_offline_answer_names_no_id_without_a_row():
     assert written
 
 
-@pytest.mark.parametrize(
-    ("strict", "status", "code"),
-    [
-        pytest.param(True, 500, "internal_error", id="tests"),
-        pytest.param(False, 503, "upstream_unavailable", id="service"),
-    ],
-)
 def test_an_answer_naming_an_id_outside_its_definitions_sends_no_part_naming_it(
-    monkeypatch, caplog, strict: bool, status: int, code: str
+    monkeypatch, caplog
 ):
     """A step after the projection that adds an id fails at the emit, on both transports,
     and no event names the id."""
@@ -775,14 +795,12 @@ def test_an_answer_naming_an_id_outside_its_definitions_sends_no_part_naming_it(
     monkeypatch.setattr(projection, "project", leaky)
     definitions = Definitions()
     with _recorded({"main": _PANEL["crs-001"]}):
-        buffered, streamed = _both(
-            _app(_services(definitions, Ledger(), strict_names=strict)), {"question": "q"}
-        )
+        buffered, streamed = _both(_app(_services(definitions, Ledger())), {"question": "q"})
 
-    assert (buffered.status, buffered.json()["code"]) == (status, code)
+    assert (buffered.status, buffered.json()["code"]) == (500, "internal_error")
     events = streamed.events()
     assert [kind for kind, _ in events] == ["accepted", "interpretation", "error"]
-    assert (events[-1][1]["status"], events[-1][1]["code"]) == (status, code)
+    assert (events[-1][1]["status"], events[-1][1]["code"]) == (500, "internal_error")
     assert stray not in streamed.body.decode()
     assert stray not in definitions.written
     assert any(stray in record.getMessage() for record in caplog.records)
@@ -799,3 +817,130 @@ def test_an_id_in_the_words_of_a_question_names_no_dataset():
     projected = projection.project_named(response, context=CONTEXT)
     assert projected.answer["question"] == words
     assert words not in projected.named.rows_of(projected.answer)
+
+
+# ---------------------------------------------------------------- one deadline
+
+
+def short_budget(monkeypatch, *, soft: float, hard: float) -> list[RequestBudget]:
+    """Make route 4's budget `soft` and `hard` seconds from when it is built; the list has
+    each budget built."""
+    built: list[RequestBudget] = []
+
+    def budget(*, kind: str) -> RequestBudget:
+        now = time.monotonic()
+        built.append(RequestBudget(start_ms=int(now * 1000), soft=now + soft, hard=now + hard))
+        return built[-1]
+
+    monkeypatch.setattr(route, "request_budget", budget)
+    return built
+
+
+def test_readings_past_the_soft_deadline_are_cut_inside_the_requests_one_budget(monkeypatch):
+    """The run and the readings of its ambiguous name share the route's one budget: readings
+    still going at its soft deadline are cancelled, and the part stays `no_data`."""
+    built = short_budget(monkeypatch, soft=0.3, hard=1.0)
+    congo = _offline("ent-congo-ambiguous")
+    assert congo is not None
+    budgets: list[object] = []
+    cancelled: list[str] = []
+
+    async def engine(request: ResolveRequest, **kwargs: object) -> ResolveResponse:
+        if isinstance(request.input, ParsedInput):
+            try:
+                await asyncio.sleep(30)
+            except asyncio.CancelledError:
+                cancelled.append(request.input.parts[0].variable_text or "")
+                raise
+        budgets.append(kwargs.get("budget"))
+        return congo
+
+    async def run() -> tuple[Reply, float]:
+        started = time.monotonic()
+        reply = await call(_app(_services(Definitions(), Ledger())), {"question": "aid to Congo"})
+        return reply, time.monotonic() - started
+
+    with patch.object(route, "resolve_async", engine):
+        reply, took = asyncio.run(run())
+    assert reply.status == 200
+    (part,) = reply.json()["parts"]
+    assert part["status"] == "no_data"
+    assert cancelled
+    assert budgets == built
+    assert len(built) == 1
+    assert 0.3 <= took < 1.0
+
+
+def test_an_engine_run_past_the_hard_deadline_ends_the_answer_there(monkeypatch):
+    short_budget(monkeypatch, soft=0.2, hard=0.5)
+
+    async def engine(request: ResolveRequest, **_: object) -> ResolveResponse:
+        await asyncio.sleep(30)
+        raise AssertionError("the run outlived its deadline")
+
+    async def run() -> tuple[Reply, float]:
+        started = time.monotonic()
+        reply = await call(_app(_services(Definitions(), Ledger())), {"question": "q"})
+        await _drained()
+        return reply, time.monotonic() - started
+
+    with patch.object(route, "resolve_async", engine):
+        reply, took = asyncio.run(run())
+    assert (reply.status, reply.json()["code"]) == (503, "service_unavailable")
+    assert took < 1.5
+
+
+# ---------------------------------------------------------------- the early offer
+
+
+def test_an_offer_sends_interpretation_with_its_route_before_the_run_ends(monkeypatch):
+    """The real engine offers the question to Studio after its extract step. With the run's
+    response, its observations and frames, withheld, the stream has already sent
+    `interpretation` with the route; the finished stream sends it once."""
+    from dfo_apis.search.reading.model_reads import studio_router
+    from search.engine import core
+    from search.engine.events import ResponseEvent
+    from tests.apis.search.reading.model_reads.test_studio_router import _QUERY, RouterAsk
+    from tests.fixtures import FakeLLM
+
+    studio_router.clear_memo()
+    monkeypatch.setattr(studio_router, "LANE", studio_router.router_lane())
+    monkeypatch.setattr(studio_router, "ask", RouterAsk(0.5))
+    real = core.resolve_events
+    held = asyncio.Event()
+
+    async def withheld(*args: Any, **kwargs: Any):
+        async for event in real(*args, **kwargs):
+            if isinstance(event, ResponseEvent):
+                await held.wait()
+            yield event
+
+    monkeypatch.setattr(core, "resolve_events", withheld)
+    body = {"question": _QUERY, "route": True}
+
+    async def run() -> tuple[Reply, Reply]:
+        app = _app(_services(Definitions(), Ledger()), _cell(llm=FakeLLM()))
+        early = await asyncio.wait_for(
+            call(app, body, sse=True, leave_after="interpretation"), timeout=30
+        )
+        assert any(not task.done() for task in route._RUNS)
+        held.set()
+        await _drained()
+        whole = await call(app, body, sse=True)
+        await _drained()
+        return early, whole
+
+    with _pinned_date():
+        early, whole = asyncio.run(run())
+    studio_router.clear_memo()
+
+    kinds = [kind for kind, _ in early.events()]
+    assert kinds == ["accepted", "interpretation"]
+    interpretation = early.events()[1][1]
+    assert interpretation["route"] == {"mode": "offer", "probability": 0.5}
+    assert interpretation["parts"]
+    _assert_contract(early)
+    events = whole.events()
+    assert [kind for kind, _ in events].count("interpretation") == 1
+    assert events[-1][0] == "result"
+    assert events[-1][1]["route"] == interpretation["route"]

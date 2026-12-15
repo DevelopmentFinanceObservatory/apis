@@ -115,7 +115,13 @@ from search.engine.envelope import (
     now_ms,
     with_step_timing,
 )
-from search.engine.events import DoneEvent, Event, ResponseEvent
+from search.engine.events import (
+    DoneEvent,
+    Event,
+    InterpretationEvent,
+    ResponseEvent,
+    RouteEvent,
+)
 from search.engine.options.population_memo import OptionsPopulationMemo
 from search.engine.parser_replay import ReplayRecord
 from search.engine.region.index_reads import scheduling_index_reads
@@ -1106,6 +1112,7 @@ async def resolve_async(
     record: ResolveRecord | None = None,
     binder: Binder | None = None,
     definition_rows: DefinitionWriter | None = None,
+    on_offer: Callable[[RouteEvent, InterpretationEvent], None] | None = None,
 ) -> ResolveResponse:
     """Drain ``resolve_events`` into one buffered response.
 
@@ -1116,6 +1123,10 @@ async def resolve_async(
     ``budget``, ``record``, ``binder`` and ``extract_llm`` reach ``resolve_events``.
     ``definition_rows`` stores the definition rows of the ids each event names before the
     event is read (``definition_rows.definitions_first``), so before the response returns.
+    ``on_offer`` is called once with a raw-text request's Studio offer (``RouteEvent``) and
+    the interpretation that follows it, both sent before the fan-out, so a caller can act on
+    the offer while the run goes on. A run that sends no offer, a cache hit's included, never
+    calls it.
 
     Returns a ``ResolveResponse``: a ``Resolution`` includes one part per requested
     variable.
@@ -1146,11 +1157,18 @@ async def resolve_async(
     )
     if definition_rows is not None:
         events = definitions_first(events, definition_rows)
+    offer: RouteEvent | None = None
     async for event in events:
         if isinstance(event, ResponseEvent):
             response = event.response
         elif isinstance(event, DoneEvent):
             timed_out = event.timed_out
+        elif isinstance(event, RouteEvent):
+            offer = event
+        elif isinstance(event, InterpretationEvent) and offer is not None:
+            if on_offer is not None:
+                on_offer(offer, event)
+            offer = None
     assert response is not None, "resolve_events must yield exactly one response event"
     diagnostics = response.diagnostics.model_copy(update={"timed_out": timed_out})
     return response.model_copy(update={"diagnostics": diagnostics})

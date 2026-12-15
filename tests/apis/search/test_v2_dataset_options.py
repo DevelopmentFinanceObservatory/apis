@@ -218,9 +218,11 @@ def rig(monkeypatch: pytest.MonkeyPatch) -> Rig:
     describes: list[bool] = []
     real = described_module.describe_resolution
 
-    async def counted(definition, *, context, option_coverage=False):
+    async def counted(definition, *, context, option_coverage=False, budget=None):
         describes.append(option_coverage)
-        return await real(definition, context=context, option_coverage=option_coverage)
+        return await real(
+            definition, context=context, option_coverage=option_coverage, budget=budget
+        )
 
     monkeypatch.setattr(described_module, "describe_resolution", counted)
     return Rig(graph, materialise_graph, cell, generation, llm, datasets, describes)
@@ -308,8 +310,10 @@ def _with_entity_coverage(resolution):
 def test_each_role_class_lists_its_options(rig: Rig, monkeypatch: pytest.MonkeyPatch):
     counted = described_module.describe_resolution
 
-    async def covered(definition, *, context, option_coverage=False):
-        resolution = await counted(definition, context=context, option_coverage=option_coverage)
+    async def covered(definition, *, context, option_coverage=False, budget=None):
+        resolution = await counted(
+            definition, context=context, option_coverage=option_coverage, budget=budget
+        )
         return _with_entity_coverage(resolution)
 
     monkeypatch.setattr(described_module, "describe_resolution", covered)
@@ -386,8 +390,10 @@ def test_a_repeat_naming_the_etag_answers_304(rig: Rig):
 def test_a_part_built_from_a_cut_read_answers_no_store_and_is_not_kept(rig, monkeypatch):
     counted = described_module.describe_resolution
 
-    async def timed_out(definition, *, context, option_coverage=False):
-        resolution = await counted(definition, context=context, option_coverage=option_coverage)
+    async def timed_out(definition, *, context, option_coverage=False, budget=None):
+        resolution = await counted(
+            definition, context=context, option_coverage=option_coverage, budget=budget
+        )
         diagnostics = resolution.diagnostics.model_copy(update={"timed_out": True})
         return resolution.model_copy(update={"diagnostics": diagnostics})
 

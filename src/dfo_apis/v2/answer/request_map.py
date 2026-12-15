@@ -169,8 +169,26 @@ def _validated[M: (RawTextInput, ParsedPart)](
         return model.model_validate(data)
     except ValidationError as exc:
         error = exc.errors()[0]
-        location = "".join(f"/{step}" for step in error["loc"])
+        steps = (_BODY_MEMBER.get(step, step) for step in error["loc"])
+        location = "".join(f"/{step}" for step in steps if step is not None)
         raise RequestInvalid(error["msg"], pointer=f"{pointer}{location}") from exc
+
+
+_BODY_MEMBER: Mapping[str | int, str | None] = {
+    "variable_text": "text",
+    "operations": "steps",
+    "target_year": "period",
+    "time_text": "time",
+    "unit_text": "unit",
+    "source_code": "code",
+    "dcid": "node",
+    "ref": "node",
+    "role_text": "role",
+    "query": None,
+}
+"""The body member each engine field a refusal locates is stated by (`PART_FIELDS`,
+`ENTITY_FIELDS`), so the pointer names the member the caller sent. `None` is the field the
+pointer's own member is, a question's `query`."""
 
 
 def _parsed_part(part: Mapping[str, Any], *, pointer: str) -> ParsedPart:

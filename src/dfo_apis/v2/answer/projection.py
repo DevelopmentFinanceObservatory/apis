@@ -113,7 +113,7 @@ def project(response: ResolveResponse | Expanded, *, context: ProjectionContext)
     )
     answer: dict[str, Any] = {"release": context.release, "question": question}
     answer["as_of"] = context.as_of.isoformat()
-    _put(answer, "route", _route(wire.get("route"), context))
+    _put(answer, "route", project_route(wire.get("route"), context))
     _put(answer, "warnings", _warnings((wire.get("diagnostics") or {}).get("warnings"), None))
     match wire.get("kind"):
         case "declined":
@@ -170,7 +170,7 @@ def _named_definition(definition: Mapping[str, Any]) -> tuple[str, dict[str, Any
 # ---------------------------------------------------------------- answer level
 
 
-def _route(route: Mapping[str, Any] | None, context: ProjectionContext) -> dict | None:
+def project_route(route: Mapping[str, Any] | None, context: ProjectionContext) -> dict | None:
     """The Studio offer, its mode set from the probability by the context's thresholds. A
     route with no probability, which the first parse sets when it reads the question as
     requiring analysis, keeps the engine's mode."""
