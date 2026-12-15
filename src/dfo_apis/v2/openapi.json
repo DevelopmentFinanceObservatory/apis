@@ -5118,7 +5118,8 @@
       "type": "string"
      },
      "phrase": {
-      "type": "string"
+      "type": "string",
+      "maxLength": 200
      },
      "over": {},
      "period": {}
@@ -5847,6 +5848,8 @@
      },
      "open_roles": {
       "type": "array",
+      "maxItems": 2,
+      "uniqueItems": true,
       "description": "The roles the part asks for member by member, one series each. A role named in neither entities nor open_roles reads as the total over that role.",
       "items": {
        "type": "string",

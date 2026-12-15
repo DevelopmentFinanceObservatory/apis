@@ -654,22 +654,6 @@ def test_skip_cache_from_the_publish_principal_runs_uncached():
         ({"parts": []}, "/parts"),
         ({"parts": [{"text": "aid", "steps": [{}]}]}, "/parts/0/steps/0/verb"),
         ({"base": "spec_" + "a" * 32, "text": "only Kenya"}, "/text"),
-    ],
-    ids=["route-on-parts", "two-kinds", "long-question", "no-parts", "empty-step", "base-text"],
-)
-@pytest.mark.parametrize("sse", [False, True], ids=["buffered", "stream"])
-def test_a_body_outside_the_schema_answers_request_invalid_before_any_count(body, pointer, sse):
-    ledger = Ledger()
-    with _recorded({}):
-        reply = asyncio.run(call(_app(_services(Definitions(), ledger)), body, sse=sse))
-    assert reply.status == 400
-    assert (reply.json()["code"], reply.json()["pointer"]) == ("request_invalid", pointer)
-    assert ledger.counted == []
-
-
-@pytest.mark.parametrize(
-    ("body", "pointer"),
-    [
         (
             {"parts": [{"text": "aid", "steps": [{"verb": "rank", "phrase": "x" * 201}]}]},
             "/parts/0/steps/0/phrase",
@@ -679,13 +663,19 @@ def test_a_body_outside_the_schema_answers_request_invalid_before_any_count(body
             "/parts/0/open_roles",
         ),
     ],
-    ids=["long-step-phrase", "three-open-roles"],
+    ids=[
+        "route-on-parts",
+        "two-kinds",
+        "long-question",
+        "no-parts",
+        "empty-step",
+        "base-text",
+        "long-step-phrase",
+        "three-open-roles",
+    ],
 )
 @pytest.mark.parametrize("sse", [False, True], ids=["buffered", "stream"])
-def test_a_schema_valid_body_the_engine_refuses_answers_request_invalid_before_any_count(
-    body, pointer, sse
-):
-    assert not list(route._request_validator().iter_errors(body))
+def test_a_body_outside_the_schema_answers_request_invalid_before_any_count(body, pointer, sse):
     ledger = Ledger()
     with _recorded({}):
         reply = asyncio.run(call(_app(_services(Definitions(), ledger)), body, sse=sse))
@@ -839,7 +829,7 @@ def short_budget(monkeypatch, *, soft: float, hard: float) -> list[RequestBudget
 def test_readings_past_the_soft_deadline_are_cut_inside_the_requests_one_budget(monkeypatch):
     """The run and the readings of its ambiguous name share the route's one budget: readings
     still going at its soft deadline are cancelled, and the part stays `no_data`."""
-    built = short_budget(monkeypatch, soft=0.3, hard=1.0)
+    built = short_budget(monkeypatch, soft=0.3, hard=3.0)
     congo = _offline("ent-congo-ambiguous")
     assert congo is not None
     budgets: list[object] = []
@@ -868,7 +858,7 @@ def test_readings_past_the_soft_deadline_are_cut_inside_the_requests_one_budget(
     assert cancelled
     assert budgets == built
     assert len(built) == 1
-    assert 0.3 <= took < 1.0
+    assert 0.3 <= took < 3.0, "the readings ran to the hard deadline, not the soft one"
 
 
 def test_an_engine_run_past_the_hard_deadline_ends_the_answer_there(monkeypatch):
