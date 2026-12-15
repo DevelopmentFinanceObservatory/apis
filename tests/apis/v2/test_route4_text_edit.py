@@ -30,7 +30,9 @@ from dfo_apis.v2.search import bound_search_deps
 from tests.apis.search.test_v2_dataset_options import (
     _FRA,
     _GTM,
+    ANY_DONOR_TO_GUATEMALA,
     GERMANY_TO_GUATEMALA,
+    OPEN_DONOR_TO_GUATEMALA,
     VERSION_2,
     Rig,
     _no_kept_parts,  # noqa: F401  (autouse fixture: clears the shared described parts)
@@ -174,13 +176,23 @@ def test_a_text_longer_than_200_characters_answers_400_before_any_read(rig: Rig)
     assert llm.calls == []
 
 
-def test_a_change_the_base_has_answers_the_base_part_with_no_edit(rig: Rig):
-    _with_llm(rig, {"roles": [{"role": "provider", "change": "only", "names": ["Germany"]}]})
-    reply = asyncio.run(call(_app(rig, Definitions(), Ledger()), _body("only Germany")))
+@pytest.mark.parametrize(
+    ("change", "base"),
+    [
+        pytest.param("only", GERMANY_TO_GUATEMALA, id="only-the-bound-member"),
+        pytest.param("add", ANY_DONOR_TO_GUATEMALA, id="add-on-every-provider"),
+        pytest.param("add", OPEN_DONOR_TO_GUATEMALA, id="add-on-an-open-provider"),
+    ],
+)
+def test_a_change_the_base_has_answers_the_base_part_with_no_edit(rig: Rig, change, base):
+    _with_llm(rig, {"roles": [{"role": "provider", "change": change, "names": ["Germany"]}]})
+    reply = asyncio.run(
+        call(_app(rig, Definitions(), Ledger()), _body(f"{change} Germany", base.spec_id))
+    )
 
     assert reply.status == 200, reply.body
     (part,) = reply.json()["parts"]
-    assert part["dataset"]["id"] == GERMANY_TO_GUATEMALA.spec_id
+    assert part["dataset"]["id"] == base.spec_id
     assert "edit" not in part
 
 

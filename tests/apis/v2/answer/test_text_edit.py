@@ -3,13 +3,21 @@
 
 from __future__ import annotations
 
+import asyncio
+from types import SimpleNamespace
 from typing import Any
 
 import pytest
 
 from dfo_apis.datasets.identities.edit import apply_edit
 from dfo_apis.search.reading.model_reads.edit_read import EditRead, RoleEdit, UnitEdit, WindowEdit
-from dfo_apis.v2.answer.text_edit import TextEditRefusal, edit_of, states_no_change
+from dfo_apis.v2.answer.text_edit import (
+    TextEditRefusal,
+    edit_of,
+    resolve_names,
+    states_no_change,
+)
+from dfo_data_tools.indexes.entity_resolution.types import Ambiguous, Entity
 
 DEU, FRA, KEN, UGA, TZA = (f"country/{c}" for c in ("DEU", "FRA", "KEN", "UGA", "TZA"))
 NAMES = {"Germany": DEU, "France": FRA, "Kenya": KEN, "Uganda": UGA, "Tanzania": TZA}
@@ -155,6 +163,12 @@ def test_all_years_on_a_base_of_all_years_is_no_change():
             {"currency": "USD", "prices": "current"},
             id="current-drops-base-year",
         ),
+        pytest.param(
+            UnitEdit(currency=None, prices=None, base_year=2021),
+            {"currency": "USD", "prices": "current"},
+            {"currency": "USD", "prices": "constant", "base_year": 2021},
+            id="base-year-states-constant-prices",
+        ),
     ],
 )
 def test_a_unit_merges_over_the_bases_unit(unit, base_unit, expected):
@@ -199,9 +213,24 @@ def test_a_read_no_edit_states_is_refused_and_nothing_applies(read, code):
     assert refused.value.code == code
 
 
-def test_a_change_the_base_already_has_is_no_change():
-    read = _read(roles=[_role("provider", "only", "Germany")])
-    assert edit_of(read, _base(), NAMES) == ({}, [])
+@pytest.mark.parametrize(
+    ("change", "base"),
+    [
+        pytest.param(_role("provider", "only", "Germany"), _base(), id="only-the-bound-member"),
+        pytest.param(
+            _role("recipient", "add", "Germany"),
+            _base(roles={"provider": [FRA]}),
+            id="add-on-an-unbound-role",
+        ),
+        pytest.param(
+            _role("recipient", "add", "Germany"),
+            _base(roles={"provider": [FRA]}, open_roles=["recipient"]),
+            id="add-on-an-open-role",
+        ),
+    ],
+)
+def test_a_change_the_base_already_has_is_no_change(change, base):
+    assert edit_of(_read(roles=[change]), base, NAMES) == ({}, [])
 
 
 @pytest.mark.parametrize(
@@ -214,3 +243,30 @@ def test_a_change_the_base_already_has_is_no_change():
 )
 def test_a_read_with_every_member_empty_states_no_change(read, empty):
     assert states_no_change(read) is empty
+
+
+def test_the_alternatives_of_an_ambiguous_name_keep_the_source_the_text_names():
+    congos = (
+        Entity(dcid="country/COG", name="Congo", kind="country", graph_types=("Country",)),
+        Entity(dcid="country/COD", name="DR Congo", kind="country", graph_types=("Country",)),
+    )
+
+    async def resolve(names):
+        return [Ambiguous(candidates=congos) for _ in names]
+
+    deps = SimpleNamespace(resolver=SimpleNamespace(resolve=resolve))
+    read = _read(roles=[_role("recipient", "only", "Congo")], source="dc/s/dac2a")
+    with pytest.raises(TextEditRefusal) as refused:
+        asyncio.run(
+            resolve_names(
+                read,
+                SimpleNamespace(),  # a part with no options: every candidate is offered
+                deps=deps,
+                base_id="spec_" + "a" * 32,
+                base=_base(),
+                sources=SOURCES,
+            )
+        )
+    assert [a["edit"]["set"] for a in refused.value.alternatives] == [
+        {"roles": {"recipient": [c.dcid]}, "facets": {"provenance": "dc/s/dac2a"}} for c in congos
+    ]

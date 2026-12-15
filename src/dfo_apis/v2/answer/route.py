@@ -44,14 +44,14 @@ from typing import Any
 import jsonschema
 from fastapi import APIRouter, Depends, Request, Response
 from starlette.responses import StreamingResponse
+from starlette.types import Receive, Scope, Send
 
 from dfo_apis.datasets.admission.principals import Grant, Principals
 from dfo_apis.search.models.doors.request import ParsedInput, ResolveRequest
 from dfo_apis.search.models.doors.response import ResolveResponse
 from dfo_apis.search.runtime.errors import EngineInfraError, EngineInputError
 from dfo_apis.stores.database.definition_rows import DefinitionRow
-from dfo_apis.stores.database.provider import shared_pool
-from dfo_apis.stores.database.store import DatasetStore, LiveDatasetStore
+from dfo_apis.stores.database.store import DatasetStore
 from dfo_apis.v2.answer.base import base_answer
 from dfo_apis.v2.answer.expand import expand_candidates
 from dfo_apis.v2.answer.projection import Projected, project_named, projection_context
@@ -282,7 +282,8 @@ class _Run:
 
 
 class OpenStreams:
-    """The answer streams open in this process, at most `instance_limit`."""
+    """The answer streams open in this process, at most `instance_limit`. A stream holds its
+    slot from `try_open` until `close`; route 4 closes through `_Slot`, which closes once."""
 
     def __init__(self, instance_limit: int = OPEN_STREAMS_PER_INSTANCE) -> None:
         self.instance_limit = instance_limit
@@ -299,6 +300,34 @@ class OpenStreams:
     def close(self) -> None:
         with self._lock:
             self.open -= 1
+
+
+class _Slot:
+    """One open stream's slot in `streams`, given back by the first `release`."""
+
+    def __init__(self, streams: OpenStreams) -> None:
+        self._streams = streams
+        self._held = True
+
+    def release(self) -> None:
+        if self._held:
+            self._held = False
+            self._streams.close()
+
+
+class _AnswerStream(StreamingResponse):
+    """The answer stream, which gives its slot back however the response ends: its frames
+    finished, the client gone before the first frame, or the send cancelled."""
+
+    def __init__(self, frames: AsyncIterator[str], *, slot: _Slot, headers: Mapping[str, str]):
+        super().__init__(frames, media_type="text/event-stream", headers=headers)
+        self._slot = slot
+
+    async def __call__(self, scope: Scope, receive: Receive, send: Send) -> None:
+        try:
+            await super().__call__(scope, receive, send)
+        finally:
+            self._slot.release()
 
 
 @dataclass(frozen=True, slots=True)
@@ -324,11 +353,6 @@ class AnswerCallers:
         return Grant.publish in self.principals.parse(request).grants
 
 
-def live_definitions() -> DatasetStore:
-    """The Datasets store over the process's shared pool, which the definition rows go to."""
-    return LiveDatasetStore(connections=shared_pool())
-
-
 def _bound_release_id() -> str | None:
     release = bound_release_or_none()
     return release.release_id if release is not None else None
@@ -336,11 +360,16 @@ def _bound_release_id() -> str | None:
 
 @dataclass(frozen=True, kw_only=True)
 class AnswerServices:
-    """What route 4 reads besides Search's dependencies. Each instance keeps one."""
+    """What route 4 reads besides Search's dependencies. Each instance keeps one.
+
+    `definitions` returns the store the definition rows go to. Omitted, the rows go to the
+    dataset store the route reads a `base` body from, the Datasets runtime's store, which the
+    `/v2` app's lifespan builds once over a borrow of the shared pool and releases.
+    """
 
     callers: AnswerCallers
     ledger: Callable[[], SpendLedger] = live_ledger
-    definitions: Callable[[], DatasetStore] = live_definitions
+    definitions: Callable[[], DatasetStore] | None = None
     release_id: Callable[[], str | None] = _bound_release_id
     buckets: MinuteBuckets = field(default_factory=MinuteBuckets)
     streams: OpenStreams = field(default_factory=OpenStreams)
@@ -424,25 +453,34 @@ def _frame(event: AnswerEvent) -> str:
     return f"event: {event.kind}\ndata: {dumps(event.data)}\n\n"
 
 
-async def _frames(first: AnswerEvent, run: _Run, streams: OpenStreams) -> AsyncIterator[str]:
+async def _frames(first: AnswerEvent, run: _Run) -> AsyncIterator[str]:
     """The stream's frames, from `first` to `result` or `error`, with a comment every
     `KEEPALIVE_S` seconds. Leaving early closes the stream and leaves the run going."""
-    try:
-        yield _frame(first)
-        while True:
-            try:
-                item = await run.next(timeout=KEEPALIVE_S)
-            except TimeoutError:
-                yield ": keepalive\n\n"
-                continue
-            if isinstance(item, _Failed):
-                yield _error_frame(item.problem)
-                return
-            yield _frame(item)
-            if item.kind == "result":
-                return
-    finally:
-        streams.close()
+    yield _frame(first)
+    while True:
+        try:
+            item = await run.next(timeout=KEEPALIVE_S)
+        except TimeoutError:
+            yield ": keepalive\n\n"
+            continue
+        if isinstance(item, _Failed):
+            yield _error_frame(item.problem)
+            return
+        yield _frame(item)
+        if item.kind == "result":
+            return
+
+
+async def _buffered(run: _Run, headers: Mapping[str, str]) -> Response:
+    """The buffered response: the `result` event's data, or the failure's problem."""
+    while True:
+        item = await run.next()
+        if isinstance(item, _Failed):
+            return _problem(item.problem, headers)
+        if item.kind == "result":
+            return Response(
+                dumps(item.data).encode(), media_type="application/json", headers=headers
+            )
 
 
 def answer_router(
@@ -453,12 +491,19 @@ def answer_router(
     allowed_origins: frozenset[str],
 ) -> APIRouter:
     """Route 4 over the Search dependencies in `cell`, reading the stored definition a
-    `base` body names from the dataset store `store` returns."""
+    `base` body names from the dataset store `store` returns. The definition rows go to
+    `services.definitions`, or to `store` when it is omitted; a store that is not available
+    answers its problem before any work."""
     router = APIRouter()
     checked_body = json_body(allowed_origins=allowed_origins)
+    definitions_store = services.definitions or store
 
     async def bound_events(
-        body: Mapping[str, Any], caller: V2Caller, ledger: SpendLedger, user_agent: str | None
+        body: Mapping[str, Any],
+        caller: V2Caller,
+        ledger: SpendLedger,
+        definitions: DatasetStore,
+        user_agent: str | None,
     ) -> AsyncGenerator[AnswerEvent]:
         async with bound_search_deps(cell) as deps:
             release = services.release_id()
@@ -468,7 +513,7 @@ def answer_router(
                 body,
                 caller=caller,
                 deps=deps,
-                definitions=services.definitions(),
+                definitions=definitions,
                 ledger=ledger,
                 release=release,
                 store=store,
@@ -504,39 +549,37 @@ def answer_router(
                     detail="skip_cache is open to first-party callers only.",
                     pointer="/skip_cache",
                 )
+            definitions = definitions_store()
             ledger = services.ledger()
             if metered == ANSWER_CLASS:
                 parts = len(checked["parts"]) if "parts" in checked else 1
                 await asyncio.to_thread(ledger.count_parts, caller, parts)
         except ProblemError as refused:
             return _problem(refused, headers)
-        sse = _accepts_sse(request)
-        if sse and not services.streams.try_open():
+        user_agent = request.headers.get("user-agent")
+        if not _accepts_sse(request):
+            run = _Run(bound_events(checked, caller, ledger, definitions, user_agent))
+            return await _buffered(run, headers)
+        if not services.streams.try_open():
             return _problem(
                 ProblemError("capacity_exhausted", detail="Too many answers are streaming."),
                 headers,
             )
-        run = _Run(bound_events(checked, caller, ledger, request.headers.get("user-agent")))
-        first = await run.next()
-        if isinstance(first, _Failed):
-            if sse:
-                services.streams.close()
-            return _problem(first.problem, headers)
-        if sse:
-            return StreamingResponse(
-                _frames(first, run, services.streams),
-                media_type="text/event-stream",
+        slot: _Slot | None = _Slot(services.streams)
+        try:
+            run = _Run(bound_events(checked, caller, ledger, definitions, user_agent))
+            first = await run.next()
+            if isinstance(first, _Failed):
+                return _problem(first.problem, headers)
+            stream = _AnswerStream(
+                _frames(first, run),
+                slot=slot,
                 headers=headers | {"X-Accel-Buffering": "no"},
             )
-        while True:
-            item = await run.next()
-            if isinstance(item, _Failed):
-                return _problem(item.problem, headers)
-            if item.kind == "result":
-                return Response(
-                    dumps(item.data).encode(),
-                    media_type="application/json",
-                    headers=headers,
-                )
+            slot = None  # the response gives it back
+            return stream
+        finally:
+            if slot is not None:
+                slot.release()
 
     return router

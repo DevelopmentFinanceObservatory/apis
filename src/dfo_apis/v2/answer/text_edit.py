@@ -253,8 +253,10 @@ def edit_of(
     and `sources` lists the source ids the read may choose.
 
     `only` replaces a role's members, `add` and `remove` write its full list from the base's
-    members, `each` lists the role member by member, and `all` returns it to unstated. A
-    role bound where the base lists it open leaves `open_roles` (`clear` names it). The
+    members, `each` lists the role member by member, and `all` returns it to unstated. `add`
+    on a role the base leaves unbound or open changes nothing, since that role already
+    includes every member. A role bound where the base lists it open leaves `open_roles`
+    (`clear` names it). The
     window replaces the base's, the unit merges over the base's unit, and the source binds
     the provenance facet.
 
@@ -316,16 +318,18 @@ def _apply_role(
     role = change.role
     ids = list(dict.fromkeys(resolved[name] for name in change.names))
     match change.change:
-        case "only" | "add":
-            members = ids if change.change == "only" else [*roles.get(role, [])]
-            members += [ref for ref in ids if ref not in members]
-            if not members:
+        case "only":
+            if not ids:
                 raise TextEditRefusal(
                     "requested_option_unavailable", f"The text names no {role} to keep."
                 )
-            roles[role] = members
+            roles[role] = ids
             if role in opened:
                 opened.remove(role)
+        case "add":
+            # A role the base leaves unbound or open already includes every member.
+            if role in roles:
+                roles[role] += [ref for ref in ids if ref not in roles[role]]
         case "remove":
             members = roles.get(role, [])
             if missing := [n for n in change.names if resolved[n] not in members]:
@@ -373,7 +377,9 @@ def _unit_over(base: Mapping[str, Any], unit: Any) -> dict[str, Any]:
             merged.pop("base_year", None)
     if unit.base_year is not None:
         merged["base_year"] = unit.base_year
-        merged.setdefault("prices", "constant")
+        if unit.prices is None:
+            # A base year states constant prices, whatever prices the base had.
+            merged["prices"] = "constant"
     return merged
 
 
@@ -394,13 +400,20 @@ def edit_body(base_id: str, edit_set: Mapping[str, Any], clear: Sequence[str]) -
 
 
 async def resolve_names(
-    read: EditRead, part: Part, *, deps: SearchDeps, base_id: str, base: Mapping[str, Any]
+    read: EditRead,
+    part: Part,
+    *,
+    deps: SearchDeps,
+    base_id: str,
+    base: Mapping[str, Any],
+    sources: Sequence[str] = (),
 ) -> dict[str, str]:
     """Each name the read writes, mapped to its node id.
 
     A name the resolver reads as one entity, or as a group with a node, is that node. An
     ambiguous name takes the one candidate among the role's options on `part`, when exactly
-    one is.
+    one is. `sources` lists the source ids the read may choose (`edit_of`), which the
+    alternatives of an ambiguous name read too.
 
     Raises:
         TextEditRefusal: `requested_option_unavailable` for a name that resolves to no
@@ -439,7 +452,9 @@ async def resolve_names(
         if len(ambiguous) == 1:
             for candidate in candidates:
                 try:
-                    edit_set, clear = edit_of(read, base, resolved | {name: candidate.dcid})
+                    edit_set, clear = edit_of(
+                        read, base, resolved | {name: candidate.dcid}, sources=sources
+                    )
                 except TextEditRefusal:
                     continue
                 edit = edit_body(base_id, edit_set, clear)
@@ -537,8 +552,10 @@ async def _edited_answer(
     part = described.part
     if read.other:
         edit_of(read, base, {})  # raises the shape refusal before any name is resolved
-    resolved = await resolve_names(read, part, deps=deps, base_id=base_id, base=base)
     sources = [item["id"] for item in role_items(part, "source", base_id=base_id)[:SOURCES_LISTED]]
+    resolved = await resolve_names(
+        read, part, deps=deps, base_id=base_id, base=base, sources=sources
+    )
     edit_set, clear = edit_of(read, base, resolved, sources=sources)
     if not edit_set and not clear:
         return base_projected
