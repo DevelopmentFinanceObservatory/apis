@@ -22,9 +22,11 @@ A kept version's files are read from the pinned bucket under the names `files` r
 (`file_location`), and an unkept version's from the working bucket.
 
 `DFO_V2_KEEPING` (`keeping_enabled`, default off) sends Presentation's v1 pin and share doors
-through `keep` and `release` for a v2 version (`dfo_apis.presentation.frames.pins`), and its
-frame loads read a v2 version from its row and files (`dfo_apis.presentation.frames.locate`).
-Presentation reads it when it builds its frame stores and again on each pin and load.
+through `keep` for a v2 version (`dfo_apis.presentation.frames.pins`), read on each pin. Once any
+v2 version exists (`dfo_apis.stores.database.v2_state.v2_state_exists`), Presentation's frame
+loads read a v2 version from its row and files (`dfo_apis.presentation.frames.locate`) and its
+releases of a v2 version go through `release`, with the setting on or off, so a v2 frame stays
+readable and its holds end after the setting is turned off.
 """
 
 from __future__ import annotations

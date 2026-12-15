@@ -33,6 +33,7 @@ from dfo_apis.presentation.app import presentation_surface
 from dfo_apis.presentation.frames.frame_store import LiveFrameStore
 from dfo_apis.presentation.store.card_pins import pin_card_frames
 from dfo_apis.stores.artifacts.store import Tier
+from dfo_apis.stores.database import v2_state
 from dfo_apis.stores.database import v2_versions as v2
 from dfo_apis.stores.database.pool import ConnectionPool
 from dfo_apis.stores.database.store import LiveDatasetStore
@@ -155,6 +156,12 @@ def _pinned_bytes(copies: DirectoryCopies, version: v2.Version) -> dict[str, byt
         assert tier == Tier.pinned
         found[format_] = (roots[tier] / name).read_bytes()
     return found
+
+
+def test_v2_state_exists_once_a_version_row_does(store, working):
+    assert not v2_state.any_v2_version(store)
+    _publish(store, working)
+    assert v2_state.any_v2_version(store)
 
 
 def test_a_keep_copies_every_file_to_pinned_and_reads_resolve_there(store, working, copies):
@@ -510,14 +517,11 @@ def test_a_card_on_a_v2_version_loads_through_the_v1_door_as_v1_loads_it(
     )
     frames = _frame_store(store, copies)
 
-    # With the setting off the load reads the v1 records, as it does today.
+    # The setting gates new holds alone: once a v2 version exists a load reads it, on or off.
     monkeypatch.delenv("DFO_V2_KEEPING", raising=False)
-    with pytest.raises(AssertionError, match="v1 artefact store"):
-        frames.load(frame_ref=frame_ref)
-
-    monkeypatch.setenv("DFO_V2_KEEPING", "true")
     loaded = frames.load(frame_ref=frame_ref)
     expected = v1_frames.load(frame_ref=frame_ref)
+    monkeypatch.setenv("DFO_V2_KEEPING", "true")
 
     columns = cast("list[str]", loaded.frame["columns"])
     loaded_rows = [dict(zip(columns, row, strict=True)) for row in loaded.frame["rows"]]
@@ -550,6 +554,15 @@ def test_a_card_on_a_v2_version_loads_through_the_v1_door_as_v1_loads_it(
     (working.root / version.files["parquet"].object_name).unlink()
     reloaded = _frame_store(store, copies).load(frame_ref=frame_ref)
     assert reloaded.frame == loaded.frame
+
+    # With the setting switched off the kept version still loads, and its hold still ends.
+    monkeypatch.delenv("DFO_V2_KEEPING")
+    switched_off = _frame_store(store, copies)
+    assert switched_off.load(frame_ref=frame_ref).frame == loaded.frame
+    switched_off.release_pin(frame_ref=frame_ref, component_id=component_id)
+    released, holds = _read_version(store, version.version_id)
+    assert holds == []
+    assert released.released_at is not None and released.expires_at is not None
 
 
 @pytest.mark.parametrize("replaced", [False, True])
