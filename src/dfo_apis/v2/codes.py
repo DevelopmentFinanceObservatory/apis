@@ -7,7 +7,7 @@ writes itself. `v2_code` gives such a code its `/v2` code: a code of the table, 
 takes its v2 code, and a code only `/v2` registers, such as `version_replaced`, stays. A retired
 code the build core still raises (`RETIRED_BUILD_CODES`) takes the v2 code of its condition: a
 size ceiling `too_many_rows`, a file reshape or disabled capability `request_invalid`, and a
-definition whose roles the graph no longer declares `role_signature_incompatible`. Any other
+definition whose roles the graph does not declare `role_signature_incompatible`. Any other
 code answers `internal_error` and logs the code at ERROR, so a gap in the table shows in the
 logs.
 
