@@ -449,7 +449,7 @@ paths:
     post:
       operationId: postDataset
       tags: [datasets]
-      summary: Route 5. Store a definition, apply a set edit, derive, or import a version 1 definition
+      summary: Route 5. Store a definition, apply an edit, derive, or import a version 1 definition
       x-route: 5
       x-cache-class: no-store
       x-caller: any
@@ -2424,15 +2424,31 @@ components:
       type: object
       additionalProperties: false
       required: [relation, axis, label]
-      description: An option on a scope axis, such as unit, provider level or source. At most 6 an axis [A]. The active option of every axis is listed with active true, and an option that cannot serve has available false and its reason. The sources of a part are scope alternatives on the source axis. The way back to the default source is the edit of the part's source departure (I-25).
+      description: An option on a scope axis, such as unit, provider level or source. At most 6 an axis [A] on the unit and source axes. A rule axis (sector, region, measure_basis, provider, donor, recipient) lists every option it offers. The active option of every axis is listed with active true, and an option that cannot serve has available false and its reason. An available option that is not active has its edit. The sources of a part are scope alternatives on the source axis. The way back to the default source is the edit of the part's source departure (I-25).
       properties:
         relation: { const: scope }
         axis: { type: string }
         label: { type: string }
+        id:
+          type: string
+          maxLength: 128
+          pattern: "^(sector|region|measure_basis|provider|donor|recipient):[A-Za-z0-9_+]+$"
+          description: The option's id on a rule axis, the same on every part. A carried entry's option_id and an edit's options name it.
         node: { $ref: "#/components/schemas/NodeId" }
         active: { type: boolean }
+        settled_by:
+          type: string
+          enum: [asked, carried, assumed, held]
+          description: On the active option of a rule axis, what settled it. asked is the question's words or a switch, carried an entry carried from an earlier turn, assumed the axis's default rule, and held the option a described dataset has.
+        concept:
+          type: string
+          description: On the active option of a rule axis settled by an entry made for a concept, such as health, that concept.
         available: { type: boolean }
         reason: { type: string }
+        params:
+          type: object
+          description: The reason's parameters, such as why for provider_not_offered (constant_prices) or entry and cause for conflicts_with.
+          additionalProperties: { type: string }
         years:
           type: array
           description: The years a partial option covers, as closed spans of first and last year. Absent when the option serves every year the part asks for or none.
@@ -2468,7 +2484,7 @@ components:
 
     AlternativeList:
       type: array
-      description: The other things DFO could serve. Candidates mean DFO did not choose. Alternatives mean DFO chose, or found nothing. The caps per relation are measure 3 [A], related 5, nearest 3 [A], alternate 1 and scope 6 an axis [A]. alternatives_truncated is true where a cap cut the list.
+      description: The other things DFO could serve. Candidates mean DFO did not choose. Alternatives mean DFO chose, or found nothing. The caps per relation are measure 3 [A], related 5, nearest 3 [A], alternate 1 and scope 6 an axis [A] on the unit and source axes. A rule axis is not capped. alternatives_truncated is true where a cap cut the list.
       items: { $ref: "#/components/schemas/Alternative" }
       allOf:
         - contains: { properties: { relation: { const: measure } }, required: [relation] }
@@ -2488,12 +2504,22 @@ components:
       type: object
       additionalProperties: false
       required: [base]
-      description: An edit of a stored dataset, the body of POST /v2/datasets with base. set merges roles and facets by key and replaces window, unit and open_roles whole. clear returns the roles, open roles or facet axes it names to unstated. Either member may be absent, and an edit with neither answers 400 request_invalid.
+      description: An edit of a stored dataset, the body of POST /v2/datasets with base. options switches scope options on, compiling the base's scope with every axis it does not name kept on the option the base has, with no model call. set and clear then apply to the result. set merges roles and facets by key and replaces window, unit and open_roles whole. clear returns the roles, open roles or facet axes it names to unstated. Any member may be absent, and an edit with none answers 400 request_invalid. An option the base's axes do not offer, or one that cannot serve, answers 422 requested_option_unavailable, and two that conflict 422 conflicting_requested_options.
       properties:
         base: { $ref: "#/components/schemas/DatasetOrOldId" }
+        options:
+          type: array
+          minItems: 1
+          maxItems: 6
+          description: Scope option ids to switch on, at most one an axis, such as provider:inclusive or measure_basis:gross. A scope alternative's id names one.
+          items:
+            type: string
+            maxLength: 128
+            pattern: "^(sector|region|measure_basis|provider|donor|recipient):[A-Za-z0-9_+]+$"
         set: { $ref: "#/components/schemas/DefinitionSet" }
         clear: { $ref: "#/components/schemas/EditClear" }
       anyOf:
+        - required: [options]
         - required: [set]
         - required: [clear]
 
@@ -2552,7 +2578,7 @@ components:
     CarriedEntry:
       type: object
       additionalProperties: false
-      required: [axis, option_id, provenance, origin]
+      required: [axis, option_id, provenance]
       properties:
         axis:
           type: string
@@ -2571,7 +2597,7 @@ components:
           maxLength: 64
           description: The concept the entry was made for, such as health, so it attaches only to a part asking for that concept. Absent when the axis has no concept.
         origin:
-          description: Where the entry was read or switched.
+          description: Where the entry was read or switched. Optional, since a carried entry is weighed by axis, option and concept alone.
           oneOf:
             - type: object
               additionalProperties: false

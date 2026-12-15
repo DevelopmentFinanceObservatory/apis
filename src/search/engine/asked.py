@@ -214,7 +214,7 @@ def stated_scope_rows(scope: PartScope | None) -> tuple[Entry, ...]:
         if (
             dropped.code == STATED_CHOICE_NOT_APPLIED
             and entry.provenance == "explicit"
-            and entry.origin.kind == "text"
+            and entry.read_from_text
             and entry not in rows
         ):
             rows.append(entry)

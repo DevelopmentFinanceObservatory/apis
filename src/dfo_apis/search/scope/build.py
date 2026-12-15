@@ -318,7 +318,7 @@ def _dropped(
     `cause`."""
     if _held_by_choice(entry, compiled):
         return None
-    if entry.axis == "provider" and entry.provenance == "explicit" and entry.origin.kind == "text":
+    if entry.axis == "provider" and entry.provenance == "explicit" and entry.read_from_text:
         active = next((c.active for c in compiled.choices if c.axis == entry.axis), None)
         judged = unserved_provider_cause(
             entry, compiled.identity, active=active, cause=cause, facts=facts

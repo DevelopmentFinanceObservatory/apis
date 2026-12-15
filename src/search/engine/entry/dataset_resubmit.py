@@ -102,7 +102,7 @@ from __future__ import annotations
 import asyncio
 import dataclasses
 import logging
-from collections.abc import AsyncGenerator, Callable
+from collections.abc import AsyncGenerator, Callable, Sequence
 from contextlib import aclosing
 
 from dfo_apis.search.families.identity_edit import composite_table_identity
@@ -336,22 +336,32 @@ def _described_entry(entry: DescribeEntry, *, coverage: CoverageSnapshot) -> _Se
 
 
 def _described_scope(identity: BaseIdentity, *, coverage: CoverageSnapshot) -> PartScope:
-    """The scope of the stored definition `identity`, with the basis record it reads
-    (`basis.identity_basis_record`): each axis active on the option the definition holds,
-    compiled to the definition itself (`scope.build.build_part_scope` with `as_stored`), so a
-    dataset minted under an option other than its axis's first preference describes with that
-    option active. The part's facts are the definition's dataset alone: a describe posts no
+    """The scope of the stored definition `identity` as stored (`stored_scope` with no
+    entry)."""
+    built = stored_scope(identity, coverage=coverage)
+    assert isinstance(built, PartScope), "a describe posts no entry to refuse"
+    return built
+
+
+def stored_scope(
+    identity: BaseIdentity, *, coverage: CoverageSnapshot, entries: Sequence[Entry] = ()
+) -> PartScope | Refusal:
+    """The scope of the stored definition `identity` under `entries`, with the basis record
+    it reads (`basis.identity_basis_record`), or the refusal of an entry. Every axis no entry
+    settles stays on the option the definition holds and the scope compiles to the
+    definition with the entries' options applied (`scope.build.build_part_scope` with
+    `as_stored`), so a dataset minted under an option other than its axis's first preference
+    describes with that option active, and a switch of one axis keeps every other. The
+    part's facts are the definition's dataset alone: a stored definition carries no
     operation, group or excluded source."""
     basis = identity_basis_record(identity, get_index(), ())
-    built = build_part_scope(
+    return build_part_scope(
         base=identity,
-        entries=(),
+        entries=entries,
         records={} if basis is None else {"measure_basis": basis},
         facts=_part_scope_facts(identity, coverage),
         as_stored=True,
     )
-    assert isinstance(built, PartScope), "a describe posts no entry to refuse"
-    return built
 
 
 def _excluded_sources(entry: ResubmitIdentityEntry | None) -> frozenset[str]:

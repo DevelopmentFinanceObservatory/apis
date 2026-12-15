@@ -68,9 +68,9 @@ class _Transaction:
                 return None
             return {"old_id": key, "new_id": new_id, "kind": "spec_v1", "support": "single"}
         if "FROM datasets.v2_dataset" in sql:
-            # A registered identity version 2 dataset has its dataset row, with no version built.
+            # Every stored identity version 2 dataset has its dataset row, with no version built.
             found = self._store.stored.get(key)
-            if found is None or found.identity_version != "2":
+            if key not in self._store.datasets and (found is None or found.identity_version != "2"):
                 return None
             return {
                 "dataset_id": key,
@@ -90,6 +90,12 @@ class _Transaction:
         if "FROM datasets.memo" in sql:
             row = self._store.rows.get(key)
             return None if row is None else {"payload": json.dumps(row)}
+        if "INSERT INTO datasets.v2_dataset" in sql:
+            # A stored definition's dataset row, which route 5 writes beside the registry's.
+            if key in self._store.datasets:
+                return None
+            self._store.datasets.add(key)
+            return {"dataset_id": key}
         if "INSERT INTO datasets.spec_registry" in sql:
             if key in self._store.stored or key in self._store.registered:
                 return None
@@ -137,8 +143,8 @@ class _Transaction:
 
 class StoredDatasets:
     """A dataset store holding `stored`, counting its transactions. `rows` holds the
-    definition rows written to it, by id. `id_map` maps old ids to their identity version 2
-    ids."""
+    definition rows written to it, by id, and `datasets` the ids of the dataset rows: each
+    stored identity version 2 dataset's and each route 5 wrote. `id_map` maps old ids to their identity version 2 ids."""
 
     def __init__(
         self, stored: Mapping[str, StoredDefinition], *, quarantined: set[str] | None = None
@@ -148,6 +154,7 @@ class StoredDatasets:
         self.rows: dict[str, dict[str, Any]] = {}
         self.registered: dict[str, dict[str, Any]] = {}
         self.id_map: dict[str, str] = {}
+        self.datasets = {k for k, s in self.stored.items() if s.identity_version == "2"}
         self.transactions = 0
 
     @contextmanager

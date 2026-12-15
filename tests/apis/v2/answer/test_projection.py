@@ -6,6 +6,7 @@ drift between the projection and the contract fails here.
 
 from __future__ import annotations
 
+import dataclasses
 import gzip
 import json
 from functools import cache
@@ -25,6 +26,7 @@ from dfo_apis.search.models.doors.response import (
     ResolveResponse,
     StudioRoute,
 )
+from dfo_apis.search.models.spec.scope import Entry
 from dfo_apis.search.models.terms.vocab import DeclinedReason, NoDataGate, NoDataReason
 from dfo_apis.search.runtime.errors import EngineInputError
 from dfo_apis.stores.specs.identity import recompute_identity
@@ -924,6 +926,75 @@ def test_a_partial_scope_option_states_the_years_it_covers() -> None:
     ]
     assert scope["years"] == [[2010, 2014], [2018, 2020]]
     assert scope["available"] is True
+
+
+@pytest.mark.parametrize("described", [False, True])
+def test_a_rule_axis_lists_every_option_with_its_id_settlement_and_ready_edit(
+    described: bool,
+) -> None:
+    """Every option of a scope rule's axis is listed past the per-axis cap, under its option
+    id. The active option states what settled it and the concept of a carried entry, which
+    may omit its origin, and an option that cannot serve states its reason's parameters. An
+    available option no set or clear states is switched on by its id on route 5."""
+    (response,) = _scenario("answer-definite-fetch")
+    wire = response.model_dump(mode="json", exclude_none=True)
+    spec = wire["parts"][0]["spec"]
+    scope = spec["resolved"]["scope_choices"]
+    (basis,) = [c for c in scope["choices"] if c["axis"] == "measure_basis"]
+    template = basis["options"][1]
+    basis["options"] += [
+        template | {"option_id": f"measure_basis:extra{i}", "label": f"extra {i}"}
+        for i in range(ALTERNATIVE_CAPS["scope"])
+    ]
+    basis["options"][2]["availability"] = {
+        "status": "unavailable",
+        "code": "basis_not_published",
+        "detail": {"dataset": "provenance/OECDDAC2A"},
+    }
+    (provider,) = [c for c in scope["choices"] if c["axis"] == "provider"]
+    provider["provenance"] = "carried"
+    scope["entries"].append(
+        {
+            "axis": "provider",
+            "option_id": provider["active"],
+            "provenance": "carried",
+            "concept": "health",
+        }
+    )
+    context = dataclasses.replace(CONTEXT, described=described)
+    answer = project(Resolution.model_validate(wire), context=context)
+    assert schema_errors(answer) == []
+    (part,) = answer["parts"]
+    listed = {
+        a["id"]: a
+        for a in part["alternatives"]
+        if a["relation"] == "scope" and a["axis"] == "measure_basis"
+    }
+    assert list(listed) == [basis["active"]] + [
+        o["option_id"] for o in basis["options"] if o["option_id"] != basis["active"]
+    ]
+    assert part["alternatives_truncated"] is False
+    active = listed[basis["active"]]
+    assert active["settled_by"] == ("held" if described else "assumed")
+    unavailable = listed[basis["options"][2]["option_id"]]
+    assert unavailable["params"] == {"dataset": "provenance/OECDDAC2A"}
+    assert "edit" not in unavailable
+    extra = listed["measure_basis:extra0"]
+    assert extra["edit"] == {"base": spec["spec_id"], "options": ["measure_basis:extra0"]}
+    assert "settled_by" not in extra
+    (carried,) = [
+        a
+        for a in part["alternatives"]
+        if a["relation"] == "scope" and a["axis"] == "provider" and a.get("active")
+    ]
+    assert (carried["settled_by"], carried["concept"]) == ("carried", "health")
+
+
+def test_an_explicit_scope_entry_states_its_origin() -> None:
+    entry = {"axis": "provider", "option_id": "provider:inclusive", "provenance": "explicit"}
+    with pytest.raises(ValidationError, match="explicit scope entry states its origin"):
+        Entry.model_validate(entry)
+    assert Entry.model_validate(entry | {"provenance": "carried"}).origin is None
 
 
 @pytest.mark.parametrize("posted", ["with_request", "alone"])

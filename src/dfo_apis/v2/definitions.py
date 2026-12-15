@@ -38,17 +38,22 @@ a definition the daily delete removed is stored again with `201`, and one alread
 under, answers `409 identity_quarantined` and quarantines the collision. A registry or store
 that does not answer gives a retryable `503 service_unavailable`.
 
-The edit form, `{"base": "spec_...", "set": {...}, "clear": [...]}`, applies `set` and `clear`
-to the base's canonical definition (`edits.apply_edit`), then stores the result as a new
-definition is stored, so an edit and a posted definition with the same result answer the same
-id and status. The base resolves as route 6 resolves a dataset id (`known.known_definition`): an
-old id the id map has is replaced by its identity version 2 id, an unknown base answers `404
-dataset_unknown` (`404 not_found` for an unmapped `ops_` id), and a quarantined one `409
-identity_quarantined`. A base with no identity version 2 base definition, a version 1 or a
-derived dataset, answers `400 request_invalid` at `/base`. A set shape whose measure differs
-from the base's answers `422 edit_changes_shape` (`edits.changes_shape`). An edited definition
-the canonicaliser refuses answers `400 request_invalid` at `/set`, or at `/clear` for an edit
-with no `set`.
+The edit form, `{"base": "spec_...", "options": [...], "set": {...}, "clear": [...]}`, has at
+least one of `options`, `set` and `clear`. The base resolves as route 6 resolves a dataset id
+(`known.known_definition`): an old id the id map has is replaced by its identity version 2 id,
+an unknown base answers `404 dataset_unknown` (`404 not_found` for an unmapped `ops_` id), and
+a quarantined one `409 identity_quarantined`. `options` are scope option ids, applied first by
+compiling the base's scope with them switched on and every other axis kept
+(`scope_edit.options_definition`), with no model call, so a base at either identity version
+edits to an identity version 2 dataset. `set` and `clear` then apply to that result, or, with
+no `options`, to the base's canonical definition (`edits.apply_edit`). The result stores as a
+new definition is stored, so an edit and a posted definition with the same result answer the
+same id and status. A derived base answers `400 request_invalid` at `/base`, as does a version
+1 base an edit with no `options` names, since only the scope compiler reads its definition. A
+set shape whose measure differs from the base's answers `422 edit_changes_shape`
+(`edits.changes_shape`). An edited definition the canonicaliser refuses answers
+`400 request_invalid` at `/set`, or at `/clear` for an edit with no `set`, or at `/options`
+for an edit with neither.
 
 The derive form, `{"derive": {"inputs": {...}, "steps": [...]}}`, runs the derive checks
 (`derive.derive_definition`): bounds, input existence with each old input id replaced by the
@@ -75,6 +80,7 @@ from dfo_apis.stores.database.v2_versions import get_held_reason, get_id_mapping
 from dfo_apis.stores.specs.registry import V2Stored
 from dfo_apis.stores.specs.runtime import enabled_rules
 from dfo_apis.stores.specs.v2 import canonicalize, prepare_definition
+from dfo_apis.v2.answer.identity_entry import NotDescribable, describe_entry
 from dfo_apis.v2.builds import serving_release, store_definition
 from dfo_apis.v2.checks import json_body
 from dfo_apis.v2.contract import document
@@ -82,17 +88,19 @@ from dfo_apis.v2.datasets import dataset_body, served_definition, stored_definit
 from dfo_apis.v2.derive import check_restored, derive_definition
 from dfo_apis.v2.edits import apply_edit, changes_shape
 from dfo_apis.v2.jobs import json_response
-from dfo_apis.v2.known import DatasetMoved, registered_dataset
+from dfo_apis.v2.known import DatasetMoved, KnownDefinition, dataset_unknown, registered_dataset
 from dfo_apis.v2.limits.ledger import WRITE_CLASS
 from dfo_apis.v2.problems import ProblemError
 from dfo_apis.v2.runtime import DatasetsRuntime, RuntimeCell
+from dfo_apis.v2.scope_edit import checked_options, options_definition
+from dfo_data_tools.indexes.series_coverage.shared import get_coverage_service
 
 _SPEC_ID = r"^spec_[0-9a-f]{32}$"
 _OPS_ID = r"^ops_[0-9a-f]{32}$"
 _NEW = frozenset({"definition"})
 _RESTORE = frozenset({"id", "definition"})
 _IMPORT = frozenset({"import"})
-_EDIT = frozenset({"base", "set", "clear"})
+_EDIT = frozenset({"base", "options", "set", "clear"})
 
 
 def definitions_router(cell: RuntimeCell) -> APIRouter:
@@ -237,23 +245,39 @@ def _v1_validator() -> jsonschema.protocols.Validator:
 
 
 def _edited(runtime: DatasetsRuntime, body: Mapping[str, Any]) -> tuple[str, bytes]:
-    """The id and canonical bytes of the edit `body` applied to its base's definition.
+    """The id and canonical bytes of the edit `body`: its base's definition with its `options`
+    applied (`scope_edit.options_definition`), then its `set` and `clear` (`edits.apply_edit`).
 
     Raises:
-        ProblemError: `400 request_invalid` for an edit of the wrong form or a base with no
-            identity version 2 base definition, `422 edit_changes_shape` for a set shape of
-            another measure, and as `_base_definition` and `_canonical` raise.
+        ProblemError: `400 request_invalid` for an edit of the wrong form, an edit with no
+            change, or a base it cannot edit, `422 edit_changes_shape` for a set shape of
+            another measure, each code `options_definition` refuses with, and as
+            `_edit_base` and `_canonical` raise.
     """
     if extra := sorted(frozenset(body) - _EDIT):
         raise ProblemError(
-            "request_invalid", detail="An edit has base, set and clear.", pointer=f"/{extra[0]}"
+            "request_invalid",
+            detail="An edit has base, options, set and clear.",
+            pointer=f"/{extra[0]}",
+        )
+    if "options" not in body and "set" not in body and "clear" not in body:
+        raise ProblemError(
+            "request_invalid", detail="An edit has options, set, clear or some of them.", pointer=""
         )
     base_id = body["base"]
     if not isinstance(base_id, str) or not (
         re.fullmatch(_SPEC_ID, base_id) or re.fullmatch(_OPS_ID, base_id)
     ):
         raise ProblemError("request_invalid", detail="The base is a dataset id.", pointer="/base")
-    dataset_id, base = _base_definition(runtime, base_id)
+    options = checked_options(body["options"]) if "options" in body else None
+    known = _edit_base(runtime, base_id)
+    dataset_id = known.dataset.id
+    if options is None:
+        base = _base_definition(known)
+    else:
+        base = _options_definition(runtime, known, options)
+    if "set" not in body and "clear" not in body:
+        return _canonical(base, supplied_id=None, pointer="/options")
     edited = apply_edit(base, body)
     changes = body.get("set", {})
     if "shape" in changes and changes_shape(base, changes["shape"], rules=enabled_rules()):
@@ -266,32 +290,66 @@ def _edited(runtime: DatasetsRuntime, body: Mapping[str, Any]) -> tuple[str, byt
     return _canonical(edited, supplied_id=None, pointer="/set" if "set" in body else "/clear")
 
 
-def _base_definition(runtime: DatasetsRuntime, base_id: str) -> tuple[str, dict[str, Any]]:
-    """The identity version 2 id and canonical base definition of the edit base `base_id`,
-    resolved as route 6 resolves a dataset id, with an old id the id map has replaced by its
-    identity version 2 id.
+def _edit_base(runtime: DatasetsRuntime, base_id: str) -> KnownDefinition:
+    """The edit base `base_id`, resolved as route 6 resolves a dataset id, with an old id the
+    id map has replaced by its identity version 2 id.
 
     Raises:
         ProblemError: `404 not_found` for an `ops_` id the id map does not have, `404
-            dataset_unknown` for an unknown id, `409 identity_quarantined` for a quarantined
-            one, and `400 request_invalid` at `/base` for a version 1 or derived dataset.
+            dataset_unknown` for an unknown id, and `409 identity_quarantined` for a
+            quarantined one.
     """
     with runtime.store.transaction() as tx:
         if re.fullmatch(_OPS_ID, base_id) and get_id_mapping(tx, base_id) is None:
             raise ProblemError("not_found", detail=f"No dataset {base_id}.")
         try:
-            known = served_definition(tx, base_id)
+            return served_definition(tx, base_id)
         except DatasetMoved as moved:
-            known = served_definition(tx, moved.new_id)
+            return served_definition(tx, moved.new_id)
+
+
+def _base_definition(known: KnownDefinition) -> dict[str, Any]:
+    """The canonical identity version 2 base definition of the edit base `known`.
+
+    Raises:
+        ProblemError: `400 request_invalid` at `/base` for a version 1 or derived dataset.
+    """
     definition = stored_definition(known)
-    dataset_id = known.dataset.id
     if definition is None or "inputs" in definition or "steps" in definition:
         raise ProblemError(
             "request_invalid",
-            detail=f"{dataset_id} has no identity version 2 base definition to edit.",
+            detail=f"{known.dataset.id} has no identity version 2 base definition to edit.",
             pointer="/base",
         )
-    return dataset_id, definition
+    return definition
+
+
+def _options_definition(
+    runtime: DatasetsRuntime, known: KnownDefinition, options: list[str]
+) -> dict[str, Any]:
+    """The identity version 2 public definition of the edit base `known`, at either identity
+    version, with the scope `options` switched on (`scope_edit.options_definition`), compiled
+    under the bound release's coverage.
+
+    Raises:
+        ProblemError: `404 dataset_unknown` for a base whose definition this process does not
+            read, `400 request_invalid` at `/base` for a derived base, and each code
+            `options_definition` refuses with.
+    """
+    dataset_id = known.dataset.id
+    if known.stored is None:
+        raise dataset_unknown(dataset_id)
+    try:
+        base = describe_entry(known.stored).identity
+    except NotDescribable:
+        raise ProblemError(
+            "request_invalid",
+            detail="A derived dataset has no scope, roles, window, unit or facets to edit.",
+            pointer="/base",
+        ) from None
+    with runtime.request_scope():
+        coverage = get_coverage_service().snapshot()
+        return options_definition(base, options, base_id=dataset_id, coverage=coverage)
 
 
 def _current_id(runtime: DatasetsRuntime, dataset_id: str) -> str:

@@ -150,7 +150,7 @@ def compile(
     explicit_axes = {entry.axis for _, entry in explicit}
     fixed: dict[ScopeAxis, _Settled] = {}
     for i, entry in explicit:
-        if entry.origin.kind == "text" and (
+        if entry.read_from_text and (
             refusal := _admit_explicit(i, entry, fixed, tables, conflicts)
         ):
             return refusal
@@ -178,9 +178,7 @@ def compile(
         fixed[entry.axis] = _Settled(entry.option_id, "carried", i)
 
     for i, entry in explicit:
-        if entry.origin.kind == "choice" and (
-            refusal := _admit_explicit(i, entry, fixed, tables, conflicts)
-        ):
+        if entry.switched and (refusal := _admit_explicit(i, entry, fixed, tables, conflicts)):
             return refusal
 
     active: dict[ScopeAxis, _Settled] = {}
