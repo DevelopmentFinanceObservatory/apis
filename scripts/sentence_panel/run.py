@@ -54,6 +54,7 @@ from typing import Any
 import httpx
 import yaml
 
+from dfo_apis.search.runtime.clients.spend import unmetered
 from search.eval.apis_auth import apis_auth
 
 QUERIES_DIR = Path(__file__).resolve().parent / "queries"
@@ -450,6 +451,7 @@ async def run(args: argparse.Namespace) -> int:
     return 0
 
 
+@unmetered()
 def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     parser.add_argument(

@@ -472,11 +472,13 @@ async def ask(
     None, on `lane`'s breaker and slots, the binder's when None, within `ceiling` seconds
     where that is shorter than `Settings.jev_ceiling_s`.
 
-    Under a spend scope (`spend.active_scope`) a call the breaker admits first reserves two
-    attempts of every chunk, since `_send` retries once, and settles to the usage the
-    chunks report and the reserved share of each attempt a retry followed, whose usage no
-    response reports; a chunk whose response reports no usage keeps its share of the
-    reservation (`_settlement`). A call that ends, by any failure or by cancellation,
+    The call runs under the request's spend scope (`spend.active_scope`), and raises
+    `NoSpendScope` unsent outside one. Jev takes no output-token cap, so its price row is flat
+    per call. Under a metered scope a call the breaker admits first reserves two attempts of
+    every chunk, since `_send` retries once, and settles to the usage the chunks report and
+    the reserved share of each attempt a retry followed, whose usage no response reports; a
+    chunk whose response reports no usage keeps the share of both its attempts
+    (`_settlement`). A call that ends, by any failure or by cancellation,
     before any chunk was sent releases its reservation, and one that fails after keeps it,
     since its cost is unknown.
 
@@ -516,7 +518,7 @@ async def ask(
         response = _merge(responses, started=started)
         if scope is not None and hold is not None:
             settled = True
-            settlement = _settlement(state, chunks, responses, attempts, hold=hold)
+            settlement = _settlement(responses, attempts)
             if settlement is not None:
                 await scope.settle(hold, **settlement)
         if not questions.keys() <= response.nouls.keys() | response.choices.keys():
@@ -544,8 +546,8 @@ async def _reserve(
     *,
     model: str,
 ) -> spend.SpendHold:
-    """Reserve two attempts of every chunk, with input bounded by the request bodies' length
-    and the model's output-token limit for every question."""
+    """Reserve two attempts of every chunk, with input bounded by the request bodies' length.
+    The client sends no output-token cap."""
     body_bytes = sum(_body_bytes(state, chunk) for chunk in chunks)
     questions = sum(len(chunk) for chunk in chunks)
     return await scope.reserve(
@@ -553,6 +555,7 @@ async def _reserve(
         input_tokens=2 * body_bytes,
         outputs=2 * questions,
         calls=2 * len(chunks),
+        capped=False,
     )
 
 
@@ -561,36 +564,33 @@ def _body_bytes(state: JSONContent, chunk: dict[str, JevQuestion]) -> int:
 
 
 def _settlement(
-    state: JSONContent,
-    chunks: list[dict[str, JevQuestion]],
-    responses: list[SystemOneResponse],
-    attempts: list[_Attempt],
-    *,
-    hold: spend.SpendHold,
+    responses: list[SystemOneResponse], attempts: list[_Attempt]
 ) -> dict[str, int] | None:
-    """The tokens and calls to settle `hold` to: each chunk's reported usage plus one
-    attempt's reserved share for each request before its last, a failed attempt the SDK
-    retried, which the response does not count; and the reserved two attempts of a chunk
-    whose response reports no usage, which keeps that share. `None` when no response
-    reports usage, so the whole reservation stands."""
-    input_tokens = output_tokens = calls = 0
+    """The tokens and calls to settle a call's reservation to: each chunk's reported usage,
+    one unmeasured attempt for each request before its last, a failed attempt the SDK retried,
+    which the response does not count, and two unmeasured attempts for a chunk whose response
+    reports no usage, which keep their reserved share. `None` when no response reports usage,
+    so the whole reservation stands."""
+    input_tokens = output_tokens = calls = unmeasured = 0
     reported = False
-    for chunk, response, attempt in zip(chunks, responses, attempts, strict=True):
-        body = _body_bytes(state, chunk)
+    for response, attempt in zip(responses, attempts, strict=True):
         usage = response.usage
         if usage.input_tokens is None or usage.output_tokens is None:
-            input_tokens += 2 * body
-            output_tokens += 2 * len(chunk) * hold.max_output_tokens
-            calls += 2
+            unmeasured += 2
             continue
         reported = True
-        retried = max(attempt.requests - 1, 0)
-        input_tokens += usage.input_tokens + retried * body
-        output_tokens += usage.output_tokens + retried * len(chunk) * hold.max_output_tokens
-        calls += 1 + retried
+        input_tokens += usage.input_tokens
+        output_tokens += usage.output_tokens
+        calls += 1
+        unmeasured += max(attempt.requests - 1, 0)
     if not reported:
         return None
-    return {"input_tokens": input_tokens, "output_tokens": output_tokens, "calls": calls}
+    return {
+        "input_tokens": input_tokens,
+        "output_tokens": output_tokens,
+        "calls": calls,
+        "unmeasured": unmeasured,
+    }
 
 
 def _merge(responses: list[SystemOneResponse], *, started: float) -> JevResponse:

@@ -16,6 +16,11 @@ The dataset is looked up read-only (`known.known_definition`): an id the id map 
 id neither the registry nor a definition row an answer stored records `404 dataset_unknown`.
 A GET registers nothing.
 
+Every read is admitted as `read-heavy` before any work (`admission.Admission.admit`): one token
+from the caller's per-minute bucket and one more in its daily count, `429` past either. A page
+in the `no-store` class has the bucket's `X-RateLimit-*` headers, and a page in the `short`
+class none, since the edge can serve it to every caller.
+
 A role the dataset does not take answers `400 request_invalid`, its detail listing the roles
 it takes. A page has at most `page_size` items, and `page_token` names the next page of the
 same role. A page is in the `short` cache class with an `ETag`, or `no-store` when a read behind the part
@@ -38,6 +43,8 @@ from dfo_apis.v2.answer import edits
 from dfo_apis.v2.answer.described import PARTS, DescribedParts, NotDescribed, described_part
 from dfo_apis.v2.answer.named import named_dataset
 from dfo_apis.v2.caching import CacheClass, cached_response
+from dfo_apis.v2.limits.admission import Admission
+from dfo_apis.v2.limits.ledger import READ_HEAVY_CLASS
 from dfo_apis.v2.problems import ProblemError
 from dfo_apis.v2.search import bound_search_deps
 from dfo_apis.v2.versions import decode_page_token, encode_page_token
@@ -60,10 +67,12 @@ def options_router(
     search: SearchDepsCell,
     *,
     store: Callable[[], DatasetStore],
+    admission: Admission,
     parts: DescribedParts = PARTS,
 ) -> APIRouter:
     """Route 7, reading Search's dependencies from `search`, stored definitions from the
-    dataset store `store` returns, and described parts through `parts`."""
+    dataset store `store` returns, and described parts through `parts`, each read admitted
+    by `admission`."""
     router = APIRouter()
 
     @router.get("/v2/datasets/{dataset_id}/options")
@@ -74,6 +83,7 @@ def options_router(
         page_size: Annotated[int, Query(ge=1, le=PAGE_SIZE_MAX)] = PAGE_SIZE_DEFAULT,
         page_token: Annotated[str | None, Query()] = None,
     ) -> Response:
+        admitted = await admission.admit(request, READ_HEAVY_CLASS)
         offset = 0 if page_token is None else _offset(page_token, role)
         async with bound_search_deps(search) as deps:
             try:
@@ -97,6 +107,8 @@ def options_router(
             query = request.url.include_query_params(page_token=token)
             headers["Link"] = f'<{query.path}?{query.query}>; rel="next"'
         cache = CacheClass.NO_STORE if described.cut else CacheClass.SHORT
+        if cache is CacheClass.NO_STORE:
+            headers |= admitted.window.headers()
         response = cached_response(request, _dumps(page), cache)
         response.headers.update(headers)
         return response

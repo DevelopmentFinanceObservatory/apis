@@ -2,13 +2,17 @@
 
 Spend is counted in integer micro-USD. A price per million tokens in US dollars is the price
 per token in micro-USD, so a call's cost is its tokens times the prices, plus the per-call
-price, rounded up to a whole micro-USD.
+fee, rounded up to a whole micro-USD.
 
-The most a call can cost is priced from its bounded input and the model's output-token limit.
-Every Gemini generate_content call is sent with that limit as its `max_output_tokens`, which
-covers thinking and answer together, so its reservation bounds it
-(`dfo_apis.search.runtime.clients.llm`). The Gemini Decisions API bills no output tokens, so its
-row's limit is 0. Jev's limit is per question, since its answers are choices.
+A row bounds a call's cost one of two ways. A `TokenPrice` row prices the call's bounded input
+and the model's output-token limit, which the client sends with the call, so the provider stops
+the answer there: every Gemini generate_content call is sent with that limit as its
+`max_output_tokens`, which covers thinking and answer together
+(`dfo_apis.search.runtime.clients.llm`). A client that sends no cap can use a `TokenPrice` row
+only when the row bills no output, as the Gemini Decisions API's does. A `FlatPrice` row
+reserves a fixed amount per call, for a model whose output no client can cap. Both settle a call
+to its reported tokens at the row's prices, and a settlement above the reservation is recorded
+as it is and logged as an overshoot (`dfo_apis.v2.limits.spend`).
 """
 
 from __future__ import annotations
@@ -25,8 +29,10 @@ MICROS_PER_USD = 1_000_000
 
 
 @dataclass(frozen=True, slots=True, kw_only=True)
-class ModelPrice:
-    """One model's prices and output-token limit (module docstring).
+class TokenPrice:
+    """A model's prices and the output-token limit its client sends with every call (module
+    docstring). A row with no output price bills no output, so a client without a cap can use
+    it.
 
     `assumed` marks a row whose prices are not the provider's published list prices for the
     model, so they need replacing before the ceiling is relied on.
@@ -38,10 +44,48 @@ class ModelPrice:
     max_output_tokens: int
     assumed: bool
 
+    @property
+    def bills_output(self) -> bool:
+        return self.output_usd_per_million > 0
+
+
+@dataclass(frozen=True, slots=True, kw_only=True)
+class FlatPrice:
+    """A model reserved at `reserve_usd` per call, and settled at its reported tokens at the
+    per-token prices plus `call_usd` (module docstring). `assumed` as on `TokenPrice`."""
+
+    reserve_usd: Decimal
+    input_usd_per_million: Decimal
+    output_usd_per_million: Decimal
+    call_usd: Decimal = Decimal(0)
+    assumed: bool
+
+
+type ModelPrice = TokenPrice | FlatPrice
+
+_JEV_INPUT_USD_PER_MILLION = Decimal("0.10")
+_JEV_OUTPUT_USD_PER_MILLION = Decimal("0.40")
+_JEV_CALL_USD = Decimal("0.0001")
+# The p99.9 Jev request below at Jev's per-token prices, plus the per-call fee:
+# 94,684 x 0.10 + 21,812 x 0.40 micro-USD + 100 micro-USD = US$0.0182932.
+_JEV_RESERVE_USD = (
+    94_684 * _JEV_INPUT_USD_PER_MILLION + 21_812 * _JEV_OUTPUT_USD_PER_MILLION
+) / MICROS_PER_USD + _JEV_CALL_USD
+
+
+def _jev_price() -> FlatPrice:
+    return FlatPrice(
+        reserve_usd=_JEV_RESERVE_USD,
+        input_usd_per_million=_JEV_INPUT_USD_PER_MILLION,
+        output_usd_per_million=_JEV_OUTPUT_USD_PER_MILLION,
+        call_usd=_JEV_CALL_USD,
+        assumed=True,
+    )
+
 
 # Every row is assumed. The Gemini rows take the list prices of Gemini 2.5 Flash-Lite (US$0.10
 # input and US$0.40 output per million tokens). Jev, TypeSafe's System One model, is priced per
-# token like the others, with a per-call price on top.
+# token like the others, with a per-call fee on top.
 PRICES: dict[str, ModelPrice] = {
     # `SearchSettings.engine_model`. The bank's largest finished answers in candidate tokens,
     # over 3,386 calls, by stage: bind 2,044, extract 249, exclusion_read 155, stated_words
@@ -50,36 +94,34 @@ PRICES: dict[str, ModelPrice] = {
     # times the largest finished answer, leaving room for thinking tokens, which the bank does
     # not record. Recording `thoughts_token_count` in the bank would confirm that the cap cuts
     # no answer the model finishes.
-    "gemini-3.5-flash-lite": ModelPrice(
+    "gemini-3.5-flash-lite": TokenPrice(
         input_usd_per_million=Decimal("0.10"),
         output_usd_per_million=Decimal("0.40"),
         max_output_tokens=16_384,
         assumed=True,
     ),
-    # `SearchSettings.move_decision_model`. The Decisions API bills input tokens only. The
-    # bank's 15 decision calls carry no usage.
-    "gemini-decision-1": ModelPrice(
+    # `SearchSettings.move_decision_model`. The Decisions API bills input tokens only, so the
+    # row has no output price and its client sends no cap. The bank's 15 decision calls carry
+    # no usage.
+    "gemini-decision-1": TokenPrice(
         input_usd_per_million=Decimal("0.10"),
-        output_usd_per_million=Decimal("0.40"),
+        output_usd_per_million=Decimal(0),
         max_output_tokens=0,
         assumed=True,
     ),
-    # `SearchSettings.jev_model`. `max_output_tokens` is per question: answers are choices.
-    # The bank holds no Jev call.
-    "jev-1.13.0": ModelPrice(
-        input_usd_per_million=Decimal("0.10"),
-        output_usd_per_million=Decimal("0.40"),
-        call_usd=Decimal("0.0001"),
-        max_output_tokens=16,
-        assumed=True,
-    ),
-    "jev-1.14.0": ModelPrice(
-        input_usd_per_million=Decimal("0.10"),
-        output_usd_per_million=Decimal("0.40"),
-        call_usd=Decimal("0.0001"),
-        max_output_tokens=16,
-        assumed=True,
-    ),
+    # `SearchSettings.jev_model`. Jev takes no output-token cap, so each call reserves a flat
+    # US$0.0182932: the p99.9 of the Jev tokens one search request used, at Jev's per-token
+    # prices plus the fee. The figures are per-request sums over the 6,043 requests with Jev
+    # usage in 25 recorded e2e runs, so the row over-reserves a single call:
+    #
+    #   Jev tokens per request   p50     p99      p99.9    max
+    #   input                    8,189   60,357   94,684   97,907
+    #   output                   1,824   13,480   21,812   22,694
+    #
+    # The next measurement is per call, from the Jev tokens and chunks each `binder_part` log
+    # line records.
+    "jev-1.13.0": _jev_price(),
+    "jev-1.14.0": _jev_price(),
 }
 
 
@@ -122,8 +164,11 @@ def cost_micros(price: ModelPrice, *, input_tokens: int, output_tokens: int, cal
 
 
 def max_cost_micros(price: ModelPrice, *, input_tokens: int, calls: int = 1) -> int:
-    """The most `calls` calls can cost in micro-USD, each with at most `input_tokens` of input
-    and the model's output-token limit."""
+    """The most `calls` calls can cost in micro-USD: for a `TokenPrice` row, each with at most
+    `input_tokens` of input and the model's output-token limit; for a `FlatPrice` row, its
+    reservation per call."""
+    if isinstance(price, FlatPrice):
+        return calls * math.ceil(price.reserve_usd * MICROS_PER_USD)
     return cost_micros(
         price,
         input_tokens=calls * input_tokens,

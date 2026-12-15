@@ -28,6 +28,8 @@ from dfo_apis.stores.specs.reader import StoredDefinition
 from dfo_apis.v2 import contract
 from dfo_apis.v2.answer.described import PARTS, described_part
 from dfo_apis.v2.answer.identity_entry import base_definition, stored_identity_entry
+from dfo_apis.v2.answer.route import AnswerCallers, AnswerServices
+from dfo_apis.v2.limits.ledger import CountExhausted, Window
 from dfo_apis.v2.mount import RouteGroup, build_v2_app
 from dfo_apis.v2.search import bound_search_deps
 from dfo_data_tools.platform.generation.fake import FakeGeneration
@@ -47,6 +49,7 @@ from tests.apis.search.test_served_slot_options import (
     _ROWS,
     _index_member_nodes,
 )
+from tests.apis.v2.answer.test_route import Ledger
 from tests.apis.v2.options_support import FailingLLM, StoredDatasets, stored_definition
 from tests.data_tools.materialise._rate_table_support import CONVERTIBLE_STAT_VAR_ARCS
 from tests.data_tools.materialise.conftest import FakeGraphReader
@@ -152,6 +155,7 @@ class Rig:
     llm: FailingLLM
     datasets: StoredDatasets
     describes: list[bool]
+    ledger: Ledger = dataclasses.field(default_factory=Ledger)
 
     def v1(self) -> TestClient:
         return TestClient(
@@ -166,7 +170,13 @@ class Rig:
         )
 
     def v2(self, groups: tuple[RouteGroup, ...] = (RouteGroup.SEARCH,)) -> TestClient:
-        app = build_v2_app(groups, datasets=self.datasets.runtime(), search_deps=self.cell)
+        services = AnswerServices(callers=AnswerCallers.from_env(), ledger=lambda: self.ledger)
+        app = build_v2_app(
+            groups,
+            datasets=self.datasets.runtime(),
+            search_deps=self.cell,
+            search_answers=services,  # type: ignore[arg-type]
+        )
         return TestClient(app, raise_server_exceptions=True)
 
 
@@ -352,6 +362,35 @@ def test_a_role_the_dataset_does_not_take_answers_400_listing_the_roles_it_takes
     assert (problem["code"], problem["pointer"]) == ("request_invalid", "/role")
     for role in ("provider", "source", "method", _PURPOSE, _MODALITY, "nettingBasis"):
         assert role in problem["detail"]
+
+
+def test_every_read_is_admitted_as_read_heavy_by_the_minute_and_by_the_day(rig: Rig):
+    """Each read takes a token from the caller's `read-heavy` bucket and adds one to its daily
+    `read-heavy` count; past the minute's tokens the read answers `429 rate_limited`, and past
+    the day's count `429 allowance_exhausted`, each before any describe."""
+    minute = contract.document()["x-limits"]["anonymous"]["read-heavy"]["minute"]
+    with rig.v2() as v2:
+        replies = [_options(v2, GERMANY_TO_GUATEMALA, _PURPOSE) for _ in range(minute + 1)]
+    assert [r.status_code for r in replies[:minute]] == [200] * minute
+    assert rig.ledger.daily == {"read-heavy": minute}
+    assert (replies[-1].status_code, replies[-1].json()["code"]) == (429, "rate_limited")
+    assert replies[-1].headers["X-RateLimit-Remaining"] == "0"
+    assert "X-RateLimit-Limit" not in replies[0].headers
+
+    exhausted = CountExhausted(
+        metered_class="read-heavy", window=Window(limit=3_000, used=3_000, reset_seconds=60)
+    )
+
+    def refuse(*_: object, **__: object) -> None:
+        raise exhausted
+
+    rig.ledger.count = refuse  # type: ignore[method-assign]
+    describes = len(rig.describes)
+    with rig.v2() as v2:
+        refused = _options(v2, GERMANY_TO_GUATEMALA, _PURPOSE)
+    assert (refused.status_code, refused.json()["code"]) == (429, "allowance_exhausted")
+    assert refused.headers["X-RateLimit-Limit"] == "3000"
+    assert len(rig.describes) == describes
 
 
 def test_pages_follow_their_token_and_refuse_another_roles(rig: Rig):

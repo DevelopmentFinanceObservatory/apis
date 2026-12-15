@@ -4,6 +4,7 @@ over an injected `ask` that makes no network call."""
 from __future__ import annotations
 
 import asyncio
+import contextvars
 import dataclasses
 import json
 import logging
@@ -72,7 +73,7 @@ from dfo_apis.search.runtime.clients import llm_clients
 from dfo_apis.search.runtime.clients.jev_client import JevError
 from dfo_apis.search.runtime.clients.jev_split import RequestTooLarge
 from dfo_apis.search.runtime.clients.llm_clients import sum_usage
-from dfo_apis.search.runtime.clients.spend import SPEND_SCOPE
+from dfo_apis.search.runtime.clients.spend import SPEND_SCOPE, UNMETERED
 from dfo_apis.search.runtime.degraded_reads import note_degraded_read, recording_degraded_reads
 from dfo_apis.search.runtime.errors import LLMInfraError
 from search.engine import core
@@ -1411,10 +1412,22 @@ def test_a_failed_jev_shadow_call_leaves_the_served_part_whole():
     assert reads == []
 
 
-def test_a_shadow_call_runs_outside_the_request_spend_scope():
-    """The Jev shadow call sees no spend scope, so it reserves nothing against the caller,
-    while the served Gemini call keeps the request's."""
-    scope = object()
+class _ServiceScope:
+    """A request spend scope double whose `for_service` scope is `service`."""
+
+    def __init__(self) -> None:
+        self.service = object()
+
+    def for_service(self) -> object:
+        return self.service
+
+
+@pytest.mark.parametrize("request_scope", ["metered", "unmetered", "none"])
+def test_a_shadow_call_reserves_as_the_service_and_never_clears_the_scope(request_scope):
+    """The Jev shadow call runs in the request scope's `for_service` scope, the first-party
+    tier's, while the served Gemini call keeps the request's. An `UNMETERED` request's shadow
+    is unmetered too, and a request with no scope runs no shadow call."""
+    scope = {"metered": _ServiceScope(), "unmetered": UNMETERED, "none": None}[request_scope]
     seen: dict[str, object] = {}
 
     async def ask(state, questions, *, settings):
@@ -1423,7 +1436,7 @@ def test_a_shadow_call_runs_outside_the_request_spend_scope():
 
     class _ScopedGemini(_GeminiDouble):
         async def read_quantity(self, request, *, llm):
-            seen["served"] = SPEND_SCOPE.get()
+            seen["served"] = SPEND_SCOPE.get(None)
             return await super().read_quantity(request, llm=llm)
 
     binder = ShadowBinder(
@@ -1434,17 +1447,27 @@ def test_a_shadow_call_runs_outside_the_request_spend_scope():
     )
 
     async def run():
-        token = SPEND_SCOPE.set(scope)
+        token = SPEND_SCOPE.set(scope) if scope is not None else None  # type: ignore[arg-type]
         try:
-            await binder.read_quantity(_QUANTITY, llm=None)
+            answer = await binder.read_quantity(_QUANTITY, llm=None)
             for _ in range(5):
                 await asyncio.sleep(0)
+            return answer
         finally:
-            SPEND_SCOPE.reset(token)
+            if token is not None:
+                SPEND_SCOPE.reset(token)
 
-    asyncio.run(run())
+    answer = contextvars.Context().run(asyncio.run, run())
 
-    assert seen == {"served": scope, "shadow": None}
+    assert answer == (_GEMINI_QUANTITY, _GEMINI_USAGE)
+    assert seen["served"] is scope
+    if request_scope == "metered":
+        assert isinstance(scope, _ServiceScope)
+        assert seen["shadow"] is scope.service
+    elif request_scope == "unmetered":
+        assert seen["shadow"] is UNMETERED
+    else:
+        assert "shadow" not in seen
 
 
 class _TwiceGemini(_GeminiDouble):

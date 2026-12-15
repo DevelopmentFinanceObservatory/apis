@@ -5,7 +5,8 @@ the call can cost (`dfo_apis.v2.limits.prices.max_cost_micros`) to the caller's 
 tier's row for the UTC day and, for an anonymous caller, the anonymous row for the clock hour.
 One statement adds to every row only while each total stays within its ceiling, so concurrent
 reservations never overrun one. With `parts` the same statement adds an answer's parts to the
-caller's daily `answer` count. After the call `SpendLedger.settle` corrects the rows once, to
+caller's daily `answer` count, so the count and the reservation are written together or not at
+all. After the call `SpendLedger.settle` corrects the rows once, to
 the actual cost, in the day and hour the reservation names, so a call that spans midnight is
 corrected in the day it reserved. A call whose outcome is unknown is never settled and keeps
 its full reservation. A retry reserves again.
@@ -27,8 +28,8 @@ and then runs within 50 ms more: Postgres counts a statement's lock wait inside 
 timeout, so `STATEMENT_TIMEOUT` is the two together. The store borrows a pooled connection
 within 250 ms (`spend.SPEND_BORROW_TIMEOUT_S`). A reservation the store cannot write
 raises `LedgerUnavailable`, `503 model_unavailable`, since a model call never runs without its
-reservation. A count without a model call (`count_parts`) that the store cannot write is
-skipped, and the request is served. A correction the store cannot write is skipped too, which
+reservation. A count without a model call (`count`), an answer's parts or a `read-heavy` read,
+that the store cannot write is skipped, and the request is served. A correction the store cannot write is skipped too, which
 keeps the full reservation.
 
 The ledger is synchronous over a `DatasetStore`. Async callers run it in a worker thread.
@@ -59,6 +60,7 @@ LOCK_TIMEOUT = "500ms"
 STATEMENT_TIMEOUT = "550ms"
 SPEND_CLASS = "spend"
 ANSWER_CLASS = "answer"
+READ_HEAVY_CLASS = "read-heavy"
 
 
 class Share(StrEnum):
@@ -319,20 +321,26 @@ class SpendLedger:
         except _StoreFailed:
             return
 
-    def count_parts(
-        self, caller: V2Caller, parts: int, *, now: datetime | None = None
+    def count(
+        self,
+        caller: V2Caller,
+        amount: int,
+        *,
+        metered_class: str = ANSWER_CLASS,
+        now: datetime | None = None,
     ) -> Window | None:
-        """Add an answer's `parts` to the caller's daily `answer` count, for an answer that
-        calls no model. Returns the count's window when the tier has a daily limit, and `None`
-        when it has none or the store could not write the count, which skips it.
+        """Add `amount` to the caller's daily count of `metered_class`, for a request that calls
+        no model: an answer's parts, or one `read-heavy` read. Returns the count's window when
+        the tier has a daily limit, and `None` when it has none or the store could not write
+        the count, which skips it.
 
         Raises:
             CountExhausted: the count would pass the tier's daily limit.
         """
         now = now or datetime.now(UTC)
-        add = self._count_add(caller, parts, utc_day(now))
+        add = self._count_add(caller, amount, utc_day(now), metered_class=metered_class)
         try:
-            self._add([add], f"counting parts of {caller.key!r}")
+            self._add([add], f"counting {metered_class} of {caller.key!r}")
         except _Refused as refused:
             raise self._refusal(refused, now) from None
         except _StoreFailed:
@@ -341,13 +349,15 @@ class SpendLedger:
             return None
         return self._read_window(add, now)
 
-    def _count_add(self, caller: V2Caller, parts: int, day: date) -> _Add:
+    def _count_add(
+        self, caller: V2Caller, amount: int, day: date, *, metered_class: str = ANSWER_CLASS
+    ) -> _Add:
         return _Add(
             caller_key=caller.key,
-            metered_class=ANSWER_CLASS,
+            metered_class=metered_class,
             day=day,
-            count=parts,
-            count_limit=daily_limit(caller.tier, ANSWER_CLASS),
+            count=amount,
+            count_limit=daily_limit(caller.tier, metered_class),
         )
 
     def _read_window(self, add: _Add, now: datetime) -> Window | None:
@@ -458,6 +468,9 @@ def _read_row(tx: Transaction, add: _Add) -> Mapping[str, object] | None:
 
 
 __all__ = [
+    "ANSWER_CLASS",
+    "READ_HEAVY_CLASS",
+    "SPEND_CLASS",
     "CountExhausted",
     "LedgerUnavailable",
     "Reservation",

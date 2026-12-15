@@ -88,6 +88,7 @@ def test_a_base_alone_calls_no_model_reserves_no_spend_and_meters_read_heavy(rig
     assert rig.llm.calls == []
     assert ledger.reserved == 0
     assert ledger.counted == []
+    assert ledger.daily == {"read-heavy": 1}
     limit = document()["x-limits"]["anonymous"]["read-heavy"]["minute"]
     assert reply.headers["x-ratelimit-limit"] == str(limit)
 

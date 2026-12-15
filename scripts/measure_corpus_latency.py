@@ -37,6 +37,7 @@ from pathlib import Path
 from typing import TYPE_CHECKING
 
 from dfo_apis.search.models.doors.request import ResolveRequest
+from dfo_apis.search.runtime.clients.spend import unmetered
 from dfo_data_tools.indexes.entity_resolution.shared import acquire_shared, release_shared
 from search.eval.cases import Case, load_cases
 from search.eval.runner import build_request
@@ -237,6 +238,7 @@ def render_report(artifact: dict) -> str:
     return "\n".join(lines)
 
 
+@unmetered()
 def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument(

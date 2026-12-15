@@ -45,6 +45,7 @@ from dfo_apis.search.binding.bind import _MEASURING_BIND_SYSTEM_PROMPT  # noqa: 
 from dfo_apis.search.reading.model_reads.extract import _EXTRACTION_SYSTEM_PROMPT  # noqa: E402
 from dfo_apis.search.runtime import config  # noqa: E402
 from dfo_apis.search.runtime.clients.llm import LLM  # noqa: E402
+from dfo_apis.search.runtime.clients.spend import unmetered  # noqa: E402
 from dfo_apis.search.runtime.config import settings  # noqa: E402
 from promptlab import report, rungs_gen  # noqa: E402
 from promptlab.bindmenu import BindMenuError, truncate_menu  # noqa: E402
@@ -736,6 +737,7 @@ def build_parser() -> argparse.ArgumentParser:
     return parser
 
 
+@unmetered()
 def main(argv: Sequence[str] | None = None) -> int:
     parser = build_parser()
     args = parser.parse_args(argv)

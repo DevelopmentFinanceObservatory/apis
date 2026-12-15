@@ -33,13 +33,16 @@ The run is a task outside the request, so it writes its definition rows and the 
 after a client disconnects. Each instance counts its open streams (`OpenStreams`), apart from
 v1's streams and from the version request's open waits.
 
-Before any work the route takes one token from the caller's per-minute bucket of the request's
-metered class (`answer`, or `read-heavy` for a base), refuses `skip_cache` from a caller
-without the Datasets publish principal with `403 forbidden`, maps the body to the engine's
-request (`mapped_request`, `400 request_invalid` with a pointer for a body the engine's
-request models refuse), and only then counts the request's parts in the caller's daily
-`answer` count. A question's parts past its first are
-counted when the answer has them. Every response has the bucket's `X-RateLimit-*` headers.
+Before any work the route admits the request (`admission.Admission.admit`) as its metered
+class: `answer` for a question or parts, `read-heavy` for a base, which also adds one to the
+caller's daily `read-heavy` count. It then refuses `skip_cache` from a caller without the
+Datasets publish principal with `403 forbidden`, and maps the body to the engine's request
+(`mapped_request`, `400 request_invalid` with a pointer for a body the engine's request models
+refuse). The parts an answer asks are counted in the caller's daily `answer` count by the
+answer's first reservation, in the same statement (`RequestSpend`). Parts no reservation
+counted, those of an answer that made no model call and a question's parts past its first,
+are counted once the run ends, before the first `part` event. Every response has the bucket's
+`X-RateLimit-*` headers.
 """
 
 from __future__ import annotations
@@ -86,7 +89,8 @@ from dfo_apis.v2.caching import CacheClass
 from dfo_apis.v2.callers import V2Caller, v2_caller
 from dfo_apis.v2.checks import json_body
 from dfo_apis.v2.contract import code_rules, document
-from dfo_apis.v2.limits.ledger import ANSWER_CLASS, SpendLedger
+from dfo_apis.v2.limits.admission import Admission
+from dfo_apis.v2.limits.ledger import ANSWER_CLASS, READ_HEAVY_CLASS, SpendLedger
 from dfo_apis.v2.limits.minute import MinuteBuckets
 from dfo_apis.v2.limits.spend import RequestSpend, live_ledger, spending
 from dfo_apis.v2.naming import Named, UnnamedDataset, write_named
@@ -109,7 +113,6 @@ from search.engine.events import InterpretationEvent, RouteEvent
 logger = logging.getLogger(__name__)
 
 PATH = "/v2/search/resolve"
-READ_HEAVY_CLASS = "read-heavy"
 KEEPALIVE_S = 15.0
 OPEN_STREAMS_PER_INSTANCE = 50
 """Open streams an instance serves at once, the version request's figure for open waits
@@ -163,7 +166,7 @@ async def answer_events(
     named = Named()
     emit = functools.partial(emitted, named=named, definitions=definitions)
     yield await emit("accepted", {"release": release, "trace_id": get_trace_id()})
-    spend = RequestSpend(ledger=ledger, caller=caller)
+    spend = RequestSpend(ledger=ledger, caller=caller, parts=_asked_parts(body))
     if isinstance(request, BaseRequest):
         budget = request_budget(kind="dataset_resubmit")
         with spending(spend):
@@ -207,9 +210,8 @@ async def answer_events(
                 with contextlib.suppress(asyncio.CancelledError):
                     await run
         if "question" in body and len(projected.answer["parts"]) > 1:
-            # The route counted a question's first part before the run.
-            more = len(projected.answer["parts"]) - 1
-            await asyncio.to_thread(ledger.count_parts, caller, more)
+            spend.add_parts(len(projected.answer["parts"]) - 1)
+        await spend.count_pending()
     answer = projected.answer
     if early is None:
         interpretation: dict[str, Any] = {
@@ -224,6 +226,14 @@ async def answer_events(
     for part in answer["parts"]:
         yield await emit("part", part)
     yield await emit("result", answer)
+
+
+def _asked_parts(body: Mapping[str, Any]) -> int:
+    """The parts a body asks before the engine reads it: none for a `base`, which is a
+    `read-heavy` read, one for a question, and one per part of a `parts` body."""
+    if "base" in body:
+        return 0
+    return len(body["parts"]) if "parts" in body else 1
 
 
 class _EarlyOffer:
@@ -486,6 +496,11 @@ class AnswerServices:
     buckets: MinuteBuckets = field(default_factory=MinuteBuckets)
     streams: OpenStreams = field(default_factory=OpenStreams)
 
+    @property
+    def admission(self) -> Admission:
+        """The search group's admission over these callers, buckets and ledger."""
+        return Admission(caller_of=self.callers.caller_of, buckets=self.buckets, ledger=self.ledger)
+
 
 def _accepts_sse(request: Request) -> bool:
     """Whether `Accept` names `text/event-stream` with a nonzero `q`."""
@@ -691,13 +706,13 @@ def answer_router(
         # function's local `checked_body`.
         body: object = Depends(checked_body),
     ) -> Response:
-        caller = services.callers.caller_of(request)
         metered = READ_HEAVY_CLASS if isinstance(body, Mapping) and "base" in body else ANSWER_CLASS
         try:
-            window = services.buckets.take(caller, metered)
+            admitted = await services.admission.admit(request, metered)
         except ProblemError as refused:
             return _problem(refused, _headers({}))
-        headers = _headers(window.headers())
+        caller = admitted.caller
+        headers = _headers(admitted.window.headers())
         try:
             checked = _check_schema(body)
             if checked.get("skip_cache") and not services.callers.first_party(request):
@@ -709,9 +724,6 @@ def answer_router(
             mapped = mapped_request(checked)
             definitions = definitions_store()
             ledger = services.ledger()
-            if metered == ANSWER_CLASS:
-                parts = len(checked["parts"]) if "parts" in checked else 1
-                await asyncio.to_thread(ledger.count_parts, caller, parts)
         except ProblemError as refused:
             return _problem(refused, headers)
         user_agent = request.headers.get("user-agent")

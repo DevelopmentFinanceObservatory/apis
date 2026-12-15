@@ -56,7 +56,7 @@ class SpentAnonymousShare:
     def settle(self, reservation: Reservation, actual_cost_micros: int) -> None:
         pass
 
-    def count_parts(self, caller: V2Caller, parts: int, **_: object) -> None:
+    def count(self, caller: V2Caller, amount: int, **_: object) -> None:
         pass
 
 

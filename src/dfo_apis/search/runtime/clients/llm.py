@@ -591,9 +591,10 @@ class LLM:
         """One live generate_content call: the model's text, empty when it sent none, and
         its usage. `parse` reads the text against the request's schema.
 
-        Under a spend scope (`spend.active_scope`) the call first reserves its maximum cost,
-        is sent with the reservation's output-token limit as its `max_output_tokens`, and
-        settles to its prompt, answer and thinking tokens. The limit is set on a copy of
+        The call runs under the request's spend scope (`spend.active_scope`), and raises
+        `NoSpendScope` unsent outside one. Under a metered scope the call first reserves its
+        maximum cost, is sent with the reservation's output-token limit as its
+        `max_output_tokens`, and settles to its prompt, answer and thinking tokens. The limit is set on a copy of
         `config` here, after the memo key was taken from it. A call that fails once sent
         keeps its reservation, and so do an answer the limit cut short, which raises
         `LLMInfraError`, and an answer whose reply reports no usage. A refused reservation is marked on the call's
@@ -604,13 +605,14 @@ class LLM:
         if scope is not None:
             try:
                 hold = await scope.reserve(
-                    model=self._model, input_tokens=_input_bound(prompt, config)
+                    model=self._model, input_tokens=_input_bound(prompt, config), capped=True
                 )
             except BaseException:
                 if (timing := CALL_TIMING.get()) is not None:
                     timing.spend_refused = True
                 raise
-            config = config.model_copy(update={"max_output_tokens": hold.max_output_tokens})
+            if hold.max_output_tokens is not None:
+                config = config.model_copy(update={"max_output_tokens": hold.max_output_tokens})
         try:
             response = await client.aio.models.generate_content(
                 model=self._model,
@@ -620,7 +622,10 @@ class LLM:
         except Exception as exc:
             raise LLMInfraError(f"Gemini API error: {exc}") from exc
         if scope is not None and hold is not None:
-            if gemini_finish_reason(response) == "MAX_TOKENS":
+            if (
+                hold.max_output_tokens is not None
+                and gemini_finish_reason(response) == "MAX_TOKENS"
+            ):
                 raise LLMInfraError(
                     f"Gemini API error: the answer passed {hold.max_output_tokens} output tokens"
                 )
@@ -683,13 +688,25 @@ def _input_bound(prompt: str, config: GenerateContentConfig) -> int:
     return len(system.encode()) + len(prompt.encode()) + schema_bytes
 
 
+def _unmetered_only() -> None:
+    """Refuse a replay call outside an `UNMETERED` request, before it is sent.
+
+    Raises:
+        NoSpendScope: no scope was set.
+        RuntimeError: the request is metered, and a replay call reserves nothing.
+    """
+    if spend.active_scope() is not None:
+        raise RuntimeError("a parser replay call ran in a metered request")
+
+
 class _ReplayLLM(LLM):
     """An extraction client of a parser replay (`search.engine.parser_replay`): no memo,
     no extraction store, and one `ReplayRecord` entry per provider call. Only `_fetch_text`
     differs from `LLM`, so the request's second samples, reseeding and parsing stay the
     service's. `reseeded` changes only `_seed`, so a call under another seed than
-    `_base_seed` is the second sample. Its `_fetch_text` reserves no spend under a spend
-    scope: a parser replay is a dev comparison and stays outside the `/v2` spend ceiling."""
+    `_base_seed` is the second sample. Its `_fetch_text` reserves no spend: a parser replay
+    is a dev comparison of the v1 route, so it runs only `UNMETERED` and refuses any other
+    scope unsent (`_unmetered_only`)."""
 
     def __init__(self, *, model: str, recorder: ReplayRecord, stream: bool) -> None:
         super().__init__(model=model)
@@ -735,6 +752,7 @@ class ReplayGeminiLLM(_ReplayLLM):
     async def _fetch_text(
         self, *, prompt: str, config: GenerateContentConfig
     ) -> tuple[str, dict | None]:
+        _unmetered_only()
         client = self._client()
         system = str(config.system_instruction or "")
         schema = config.response_schema
@@ -864,6 +882,7 @@ class MistralLLM(_ReplayLLM):
     async def _fetch_text(
         self, *, prompt: str, config: GenerateContentConfig
     ) -> tuple[str, dict | None]:
+        _unmetered_only()
         system = str(config.system_instruction or "") + self._instruction
         payload = self.payload(prompt=prompt, system=system, seed=config.seed)
         started = time.perf_counter()

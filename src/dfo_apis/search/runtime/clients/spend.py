@@ -1,32 +1,49 @@
 """The spend scope of one request, through which its model calls reserve their cost before
 they are sent.
 
-A request that pays for its model calls sets a `SpendScope` in `SPEND_SCOPE` for the length of
-the request. The `/v2` answer route sets it (`dfo_apis.v2.limits.spend`). With a scope set,
-`LLM._fetch_text`, `jev_client.ask` and the Gemini decision binder's `decide` reserve the most
-a call can cost before sending it and settle the reservation to the call's usage afterwards.
-`LLM._fetch_text` sends its call within the output-token limit the reservation priced. A call whose outcome or usage is unknown, because
-it failed after it was sent or its reply reported no usage, keeps its reservation. A call that
-was never sent settles to nothing. With no scope set the clients reserve nothing and send what
-they always sent.
+Every request that can call a model runs under a scope set in `SPEND_SCOPE` at its entry:
+a `SpendScope` that makes its reservations, which the `/v2` answer route sets
+(`dfo_apis.v2.limits.spend`), or `UNMETERED`, which the v1 Search routes, the eval harness, the
+catalogue job and the scripts set (`unmetered`). The variable has no default, so a model call
+made outside both raises `NoSpendScope` before it is sent: a path that loses the context cannot
+call a model for free.
+
+Under a `SpendScope`, `LLM._fetch_text`, `jev_client.ask` and the Gemini decision binder's
+`decide` reserve the most a call can cost before sending it and settle the reservation to the
+call's usage afterwards. A client states whether it sends an output-token cap with the call
+(`capped`). A price row billed per output token admits only a client that does
+(`dfo_apis.v2.limits.prices`). `LLM._fetch_text` sends its call within the output-token limit
+the reservation priced. A call whose outcome or usage is unknown, because it failed after it
+was sent or its reply reported no usage, keeps its reservation. A call that was never sent
+settles to nothing. Under `UNMETERED` the clients reserve nothing and send what they always
+sent.
+
+A comparison call that no answer waits on, such as a shadow binder's, reserves through
+`service_scope`: the request scope's `for_service`, the first-party tier's, so its cost is the
+service's and a refusal of it never becomes the request's.
 
 The scope's implementation sits above Search, so this module has only its interface.
 """
 
 from __future__ import annotations
 
+from collections.abc import Generator
+from contextlib import contextmanager
 from contextvars import ContextVar
 from dataclasses import dataclass
-from typing import Protocol
+from enum import Enum
+from typing import Literal, Protocol
 
 
 @dataclass(frozen=True, slots=True, kw_only=True)
 class SpendHold:
-    """A reservation made for one call of `model`: the output tokens per output that the
-    reservation priced, and the scope's record of the reservation."""
+    """A reservation made for calls of `model`: the output tokens per output the reservation
+    priced, `None` for a row priced per call, which bounds no output; what one call of the
+    reservation reserved, `per_call_micros`; and the scope's record of the reservation."""
 
     model: str
-    max_output_tokens: int
+    max_output_tokens: int | None
+    per_call_micros: int
     reservation: object
 
 
@@ -34,27 +51,93 @@ class SpendScope(Protocol):
     """Reservations and settlements of one request's model calls."""
 
     async def reserve(
-        self, *, model: str, input_tokens: int, outputs: int = 1, calls: int = 1
+        self,
+        *,
+        model: str,
+        input_tokens: int,
+        outputs: int = 1,
+        calls: int = 1,
+        capped: bool,
     ) -> SpendHold:
         """Reserve the most `calls` calls of `model` can cost: `input_tokens` of input over
-        them all, and the model's output-token limit `outputs` times. A refusal raises, and
-        the call is not sent."""
+        them all, and the model's output-token limit `outputs` times, or the row's per-call
+        bound. `capped` says the client sends the reservation's output-token limit with the
+        call. A refusal raises, and the call is not sent."""
         ...
 
     async def settle(
-        self, hold: SpendHold, *, input_tokens: int, output_tokens: int, calls: int
+        self,
+        hold: SpendHold,
+        *,
+        input_tokens: int,
+        output_tokens: int,
+        calls: int,
+        unmeasured: int = 0,
     ) -> None:
-        """Correct `hold` to what the calls cost, once. Zero tokens and zero calls release
-        it."""
+        """Correct `hold` to what the calls cost, once: `calls` calls with the tokens they
+        report, and `unmeasured` more whose usage no reply reports, which keep their reserved
+        share. Zero tokens and zero calls release it."""
+        ...
+
+    def for_service(self) -> SpendScope:
+        """The scope of calls the service makes for itself beside this request, reserved in
+        the first-party tier."""
         ...
 
 
-SPEND_SCOPE: ContextVar[SpendScope | None] = ContextVar("spend_scope", default=None)
+class Unmetered(Enum):
+    """The scope of a request whose model calls reserve nothing."""
+
+    UNMETERED = "unmetered"
+
+
+UNMETERED: Literal[Unmetered.UNMETERED] = Unmetered.UNMETERED
+
+SPEND_SCOPE: ContextVar[SpendScope | Unmetered] = ContextVar("spend_scope")
+
+
+class NoSpendScope(RuntimeError):
+    """A model call ran outside every spend scope, so it is not sent."""
+
+    def __init__(self) -> None:
+        super().__init__(
+            "a model call ran outside any spend scope; set a SpendScope or UNMETERED at the "
+            "request's entry"
+        )
 
 
 def active_scope() -> SpendScope | None:
-    """The request's spend scope, or `None` when the request reserves nothing."""
-    return SPEND_SCOPE.get()
+    """The request's spend scope, or `None` when the request is `UNMETERED`.
+
+    Raises:
+        NoSpendScope: no scope was set.
+    """
+    try:
+        scope = SPEND_SCOPE.get()
+    except LookupError:
+        raise NoSpendScope from None
+    return None if scope is UNMETERED else scope
+
+
+def service_scope() -> SpendScope | Unmetered:
+    """The scope a comparison call beside the request reserves in: `for_service` of the
+    request's scope, or `UNMETERED` when the request is.
+
+    Raises:
+        NoSpendScope: no scope was set.
+    """
+    scope = active_scope()
+    return UNMETERED if scope is None else scope.for_service()
+
+
+@contextmanager
+def unmetered() -> Generator[None]:
+    """Run the code inside, and the tasks it starts, `UNMETERED`."""
+    token = SPEND_SCOPE.set(UNMETERED)
+    try:
+        yield
+    finally:
+        SPEND_SCOPE.reset(token)
 
 
 async def release(scope: SpendScope, hold: SpendHold) -> None:

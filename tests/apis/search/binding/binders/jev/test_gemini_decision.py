@@ -4,6 +4,7 @@ injected HTTP transport that makes no network call."""
 from __future__ import annotations
 
 import asyncio
+import contextvars
 import json
 import time
 from datetime import date
@@ -16,6 +17,7 @@ from dfo_apis.search.binding.binders.gemini import decision as gemini_decision
 from dfo_apis.search.binding.binders.gemini.decision import DecisionFailure, decide
 from dfo_apis.search.binding.binders.jev.request import move_questions
 from dfo_apis.search.runtime.budgets import deadline as deadline_module
+from dfo_apis.search.runtime.clients.spend import NoSpendScope
 from dfo_apis.v2.callers import Tier, V2Caller
 from dfo_apis.v2.limits.ledger import Reservation, Share, SpendExhausted, SpendLedger, Window
 from dfo_apis.v2.limits.prices import PRICES, cost_micros
@@ -80,6 +82,15 @@ def _answers(answers: dict[str, float], tokens: int = 2000) -> httpx.Response:
 def _decide(search_settings):
     settings = search_settings(move_decision_model="gemini-decision-1")
     return asyncio.run(decide(_STATE, _QUESTIONS, settings=settings))
+
+
+def test_a_call_outside_every_spend_scope_raises_before_it_is_sent(
+    monkeypatch: pytest.MonkeyPatch, search_settings
+) -> None:
+    sent = _install(monkeypatch, lambda _request: _answers(_ALL))
+    with pytest.raises(NoSpendScope):
+        contextvars.Context().run(_decide, search_settings)
+    assert sent == []
 
 
 def test_the_request_asks_each_noul_over_one_shared_input(
@@ -278,7 +289,7 @@ class _SpendLedger:
         self.events = events
         self.refusal = refusal
 
-    def reserve(self, caller: V2Caller, max_cost_micros: int) -> Reservation:
+    def reserve(self, caller: V2Caller, max_cost_micros: int, *, parts: int = 0) -> Reservation:
         if self.refusal is not None:
             raise self.refusal
         self.events.append(("reserve", max_cost_micros))

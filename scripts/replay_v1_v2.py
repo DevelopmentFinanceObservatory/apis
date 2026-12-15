@@ -64,6 +64,7 @@ APPROVED = Path(__file__).resolve().parent / "v1_v2_approved_differences.csv"
 if str(REPO_ROOT) not in sys.path:
     sys.path.insert(0, str(REPO_ROOT))
 
+from dfo_apis.search.runtime.clients.spend import unmetered  # noqa: E402
 from scripts import consumer_equality as eq  # noqa: E402
 from search.eval.bank import CASE_SECONDS, Bank, BankError  # noqa: E402
 
@@ -1772,6 +1773,7 @@ def failures(
     return out
 
 
+@unmetered()
 def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     parser.add_argument(

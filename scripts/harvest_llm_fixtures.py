@@ -792,6 +792,7 @@ def main() -> None:
     import argparse
 
     from dfo_apis.search.runtime.clients.llm import LLM
+    from dfo_apis.search.runtime.clients.spend import unmetered
 
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument(
@@ -840,15 +841,17 @@ def main() -> None:
             )
 
         try:
-            result = asyncio.run(
-                harvest(
-                    existing=existing,
-                    llm=live_llm,
-                    collect_pass=collect_pass,
-                    write_bank=_write_bank,
-                    max_passes=args.max_passes,
+            # The harvest's live calls are a dev run's, metered by no request.
+            with unmetered():
+                result = asyncio.run(
+                    harvest(
+                        existing=existing,
+                        llm=live_llm,
+                        collect_pass=collect_pass,
+                        write_bank=_write_bank,
+                        max_passes=args.max_passes,
+                    )
                 )
-            )
         except HarvestError as exc:
             print(f"HARVEST FAILED: {exc}", file=sys.stderr)
             sys.exit(1)

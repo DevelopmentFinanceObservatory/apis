@@ -96,6 +96,7 @@ from dfo_apis.search.retrieval.units.conversion_catalogue import (
 from dfo_apis.search.runtime.budgets.deadline import await_bounded
 from dfo_apis.search.runtime.clients.llm import LLM
 from dfo_apis.search.runtime.clients.llm_clients import SupportsLLM, build_memo
+from dfo_apis.search.runtime.clients.spend import unmetered
 from dfo_apis.search.runtime.config import SEARCH_UNIMPLEMENTED_DOORS, settings
 from dfo_apis.search.runtime.degraded_reads import note_degraded_read
 from dfo_apis.search.runtime.durable_memo import Memo
@@ -1426,9 +1427,11 @@ def _request_scope(
     variable_breadth: VariableBreadthReader | None,
 ) -> Generator[None]:
     """Bind the origin catalogue's and the conversion catalogue's loaded snapshots, the
-    served graph release, and the process's whole-variable breadth reader, for one request."""
+    served graph release, and the process's whole-variable breadth reader, for one request,
+    and run it `UNMETERED`: a v1 request reserves no model spend."""
     conversion = conversion_catalogue.snapshot() if conversion_catalogue is not None else None
     with (
+        unmetered(),
         bound_catalogue(catalogue.snapshot()),
         bound_served_release(release),
         bound_conversion_catalogue(conversion),

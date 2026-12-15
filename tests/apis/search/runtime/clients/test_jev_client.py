@@ -5,6 +5,7 @@ requests under one deadline and the concurrency semaphore, and the recorded wire
 from __future__ import annotations
 
 import asyncio
+import contextvars
 import json
 import time
 from collections.abc import Awaitable, Callable
@@ -32,9 +33,10 @@ from dfo_apis.search.runtime.clients.jev_client import (
 )
 from dfo_apis.search.runtime.clients.jev_split import split_questions
 from dfo_apis.search.runtime.clients.loop_local import LoopLocal
+from dfo_apis.search.runtime.clients.spend import NoSpendScope
 from dfo_apis.v2.callers import Tier, V2Caller
 from dfo_apis.v2.limits.ledger import Reservation, Share, SpendLedger
-from dfo_apis.v2.limits.prices import PRICES, cost_micros
+from dfo_apis.v2.limits.prices import PRICES, cost_micros, max_cost_micros
 from dfo_apis.v2.limits.spend import RequestSpend, spending
 
 pytestmark = pytest.mark.usefixtures(
@@ -696,6 +698,13 @@ def test_a_call_cut_by_a_caller_s_shorter_ceiling_leaves_the_breaker_closed(jev:
     assert len(jev.requests) == BREAKER_FAILURES + 1
 
 
+def test_a_call_outside_every_spend_scope_raises_before_it_is_sent(jev: _Jev) -> None:
+    jev.serve(_answers_async)
+    with pytest.raises(NoSpendScope):
+        contextvars.Context().run(jev.ask)
+    assert jev.requests == []
+
+
 def _ask_spending(jev: _Jev, scope: RequestSpend) -> JevResponse:
     async def run() -> JevResponse:
         with spending(scope):
@@ -714,7 +723,7 @@ class _SpendLedger:
     def __init__(self, events: list) -> None:
         self.events = events
 
-    def reserve(self, caller: V2Caller, max_cost_micros: int) -> Reservation:
+    def reserve(self, caller: V2Caller, max_cost_micros: int, *, parts: int = 0) -> Reservation:
         self.events.append(("reserve", max_cost_micros))
         return Reservation(
             share=Share.OTHER, day=date(2026, 12, 14), hour=None, amount_micros=max_cost_micros
@@ -731,26 +740,19 @@ _SIGNED_IN = V2Caller(tier=Tier.SIGNED_IN, key="user:" + "b" * 32)
 def test_a_scoped_call_reserves_two_attempts_and_settles_every_attempt_sent(
     jev: _Jev, statuses: tuple[int, ...]
 ) -> None:
-    """The answering attempt settles to its reported usage, and an attempt the SDK retried,
-    whose usage no response reports, keeps its reserved share."""
+    """Jev's row is flat, so the call reserves two attempts at the row's per-call bound. The
+    answering attempt settles to its reported usage, and an attempt the SDK retried, whose
+    usage no response reports, keeps its reserved share."""
     events: list = []
     jev.serve(_script(*statuses, headers=_NOW))
     _ask_spending(jev, scope := _scope(events))
 
     price = PRICES[jev.settings.jev_model]
-    body = len(json.dumps({"state": _STATE, "questions": _QUESTIONS}))
-    reserved = cost_micros(
-        price, input_tokens=2 * body, output_tokens=2 * price.max_output_tokens, calls=2
-    )
+    per_call = max_cost_micros(price, input_tokens=0)
     retried = len(statuses)
-    settled = cost_micros(
-        price,
-        input_tokens=10 + retried * body,
-        output_tokens=2 + retried * price.max_output_tokens,
-        calls=1 + retried,
-    )
+    settled = cost_micros(price, input_tokens=10, output_tokens=2) + retried * per_call
     assert len(jev.requests) == 1 + retried
-    assert events == [("reserve", reserved), ("settle", settled)]
+    assert events == [("reserve", 2 * per_call), ("settle", settled)]
     assert (scope.spent_micros, scope.open_micros) == (settled, 0)
 
 
@@ -863,14 +865,9 @@ def test_a_split_scoped_call_keeps_a_share_only_for_the_chunk_that_retried(jev: 
     asyncio.run(run())
 
     price = PRICES[jev.settings.jev_model]
-    (retried,) = [chunk for chunk in chunks if "m|0" in chunk]
-    body = len(json.dumps({"state": _STATE, "questions": retried}))
     settled = cost_micros(
-        price,
-        input_tokens=10 * len(chunks) + body,
-        output_tokens=2 * len(chunks) + len(retried) * price.max_output_tokens,
-        calls=len(chunks) + 1,
-    )
+        price, input_tokens=10 * len(chunks), output_tokens=2 * len(chunks), calls=len(chunks)
+    ) + max_cost_micros(price, input_tokens=0)
     assert len(chunks) > 1
     assert len(jev.requests) == len(chunks) + 1
     assert events[1] == ("settle", settled)

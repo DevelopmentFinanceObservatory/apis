@@ -118,9 +118,11 @@ async def decide(
     (``send_request_headers.started``), so a stall while the connection opens leaves it
     unsent.
 
-    Under a spend scope (`spend.active_scope`) a call with time to be sent first reserves
-    the most it can cost, priced from the request body's length, which bounds its input tokens,
-    and settles to the input tokens the reply bills. A call never sent releases its
+    The call runs under the request's spend scope (`spend.active_scope`), and raises
+    `NoSpendScope` unsent outside one. Under a metered scope a call with time to be sent first
+    reserves the most it can cost, priced from the request body's length, which bounds its
+    input tokens, and settles to the input tokens the reply bills. The API bills no output, so
+    the call sends no output-token cap. A call never sent releases its
     reservation, by any failure or by cancellation; one sent that fails, or whose reply
     states no input tokens, keeps it.
 
@@ -140,7 +142,9 @@ async def decide(
     hold = None
     if scope is not None:
         hold = await scope.reserve(
-            model=settings.move_decision_model, input_tokens=len(json.dumps(body).encode())
+            model=settings.move_decision_model,
+            input_tokens=len(json.dumps(body).encode()),
+            capped=False,
         )
     client = _CLIENTS.get(lambda: httpx.AsyncClient(timeout=CEILING_S))
     sent = False

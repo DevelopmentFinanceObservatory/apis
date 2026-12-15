@@ -109,24 +109,37 @@ class Definitions:
 
 
 class Ledger:
-    """A `SpendLedger` double that grants every reservation, or refuses with `refusal`."""
+    """A `SpendLedger` double that grants every reservation, or refuses with `refusal`. It
+    records the parts each reservation counts in `reserved_parts`, the answer counts made
+    without one in `counted`, and the other daily counts by class in `daily`."""
 
     def __init__(self, refusal: Exception | None = None) -> None:
         self.refusal = refusal
         self.reserved = 0
+        self.reserved_parts: list[int] = []
         self.counted: list[int] = []
+        self.daily: dict[str, int] = {}
 
-    def reserve(self, caller: V2Caller, max_cost_micros: int, **_: object) -> Reservation:
+    def reserve(
+        self, caller: V2Caller, max_cost_micros: int, *, parts: int = 0, **_: object
+    ) -> Reservation:
         if self.refusal is not None:
             raise self.refusal
         self.reserved += 1
+        if parts:
+            self.reserved_parts.append(parts)
         return Reservation(share=Share.OTHER, day=date(2026, 12, 14), hour=None, amount_micros=1)
 
     def settle(self, reservation: Reservation, actual_cost_micros: int) -> None:
         pass
 
-    def count_parts(self, caller: V2Caller, parts: int, **_: object) -> None:
-        self.counted.append(parts)
+    def count(
+        self, caller: V2Caller, amount: int, *, metered_class: str = "answer", **_: object
+    ) -> None:
+        if metered_class == "answer":
+            self.counted.append(amount)
+        else:
+            self.daily[metered_class] = self.daily.get(metered_class, 0) + amount
 
 
 class SpendingLLM:
@@ -139,7 +152,9 @@ class SpendingLLM:
     async def generate_structured(self, *, prompt: str, system: str, schema):
         scope = active_scope()
         if scope is not None:
-            await scope.reserve(model="gemini-3.5-flash-lite", input_tokens=len(prompt))
+            await scope.reserve(
+                model="gemini-3.5-flash-lite", input_tokens=len(prompt), capped=True
+            )
         return await self.inner.generate_structured(prompt=prompt, system=system, schema=schema)
 
 
@@ -418,7 +433,9 @@ def test_the_offline_engine_answers_the_same_on_both_transports():
     _assert_stream_equals_buffer(buffered, streamed)
     _assert_contract(streamed)
     assert ledger.reserved > 0
-    assert ledger.counted == [1, 1]
+    # Each transport's answer counts its one part with its first reservation, and no more.
+    assert ledger.reserved_parts == [1, 1]
+    assert ledger.counted == []
 
 
 def _two_parts_apart() -> tuple[Resolution, set[str], set[str]]:
@@ -537,12 +554,16 @@ def test_a_client_that_leaves_mid_run_still_gets_its_rows_and_memo_written():
     ids=["share-spent", "ledger-fault"],
 )
 def test_a_refused_reservation_answers_model_unavailable(refusal, retry_after):
+    """A reservation the ledger refuses, or a store fault, writes no count: the answer's count
+    goes with its first reservation, so neither is written without the other."""
     definitions = Definitions()
+    ledger = Ledger(refusal=refusal)
     with _pinned_date():
         buffered, streamed = _both(
-            _app(_services(definitions, Ledger(refusal=refusal)), _cell(llm=_SpendingBank())),
+            _app(_services(definitions, ledger), _cell(llm=_SpendingBank())),
             {"question": _query("agricultural-land-kenya")},
         )
+    assert (ledger.reserved_parts, ledger.counted) == ([], [])
     assert buffered.status == 503
     assert buffered.json()["code"] == "model_unavailable"
     assert buffered.headers["retry-after"] == retry_after
@@ -603,7 +624,7 @@ def test_a_refusal_that_a_reading_of_an_ambiguous_name_swallows_still_answers_50
         if isinstance(request.input, ParsedInput):
             scope = active_scope()
             assert scope is not None
-            await scope.reserve(model="gemini-3.5-flash-lite", input_tokens=10)
+            await scope.reserve(model="gemini-3.5-flash-lite", input_tokens=10, capped=True)
         return congo
 
     definitions = Definitions()
@@ -684,7 +705,7 @@ def test_a_body_outside_the_schema_answers_request_invalid_before_any_count(body
     assert ledger.counted == []
 
 
-def test_a_parts_body_counts_its_parts_before_the_run():
+def test_a_parts_body_with_no_model_call_counts_its_parts_when_emitted():
     ledger = Ledger()
     response = _PANEL["crs-040"]
     body = {"parts": [{"text": "aid to Kenya"}, {"text": "aid to Ghana"}]}
@@ -695,11 +716,12 @@ def test_a_parts_body_counts_its_parts_before_the_run():
     assert reply.json()["question"] == "aid to Kenya; aid to Ghana"
 
 
-def test_a_question_counts_its_parts_past_the_first_when_the_answer_has_them():
+def test_a_question_with_no_model_call_counts_every_part_of_its_answer_once():
     ledger = Ledger()
     with _recorded({"main": _PANEL["weo-044"]}):
         asyncio.run(call(_app(_services(Definitions(), ledger)), {"question": "q"}))
-    assert ledger.counted == [1, 2]
+    assert ledger.reserved_parts == []
+    assert ledger.counted == [3]
 
 
 def test_the_minute_bucket_refuses_rate_limited_with_its_headers():

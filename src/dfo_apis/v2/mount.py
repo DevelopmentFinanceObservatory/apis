@@ -27,7 +27,6 @@ from dfo_apis.v2.jobs import jobs_router
 from dfo_apis.v2.known import install_moved_handler
 from dfo_apis.v2.limits.prices import check_priced
 from dfo_apis.v2.limits.spend import close_live_ledger
-from dfo_apis.v2.options import options_router
 from dfo_apis.v2.problems import ProblemError, include_routes, install_problem_handlers
 from dfo_apis.v2.runtime import DatasetsRuntime, RuntimeCell, RuntimeNotStarted, open_live_runtime
 from dfo_apis.v2.search import search_router
@@ -142,7 +141,6 @@ def build_v2_app(
                 search_deps, store=store, answers=search_answers, allowed_origins=origins
             ),
         )
-        include_routes(app, options_router(search_deps, store=store))
     app.state.route_groups = frozenset(groups)
     return app
 

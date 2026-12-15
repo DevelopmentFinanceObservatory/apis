@@ -3,7 +3,8 @@
 The group's routes read Search's dependencies from the `SearchDepsCell` the Search surface's
 lifespan fills, and bind each request through `bound_search_deps`: the surface's request scope,
 a fresh generation stamp, and the same `SearchDeps` the v1 Search routes read. The group serves
-route 4, `POST /v2/search/resolve`.
+route 4, `POST /v2/search/resolve`, and route 7, `GET /v2/datasets/{id}/options`, both admitted
+by the one `Admission` of route 4's services.
 """
 
 from __future__ import annotations
@@ -47,11 +48,18 @@ def search_router(
     allowed_origins: frozenset[str] = frozenset(),
 ) -> APIRouter:
     """The search group's routes, reading Search's dependencies from `cell`: route 4
-    (`dfo_apis.v2.answer.route`). `store` returns the dataset store a `base` body's stored
-    definition is read from, `answers` is what route 4 reads besides them, its callers read
-    from the environment when omitted, and `allowed_origins` the first-party allow-list its
-    `Origin` check reads."""
+    (`dfo_apis.v2.answer.route`) and route 7 (`dfo_apis.v2.options`). `store` returns the
+    dataset store a `base` body's and an options read's stored definition is read from,
+    `answers` is what route 4 reads besides them and the admission both routes take, its
+    callers read from the environment when omitted, and `allowed_origins` the first-party
+    allow-list route 4's `Origin` check reads."""
     from dfo_apis.v2.answer.route import AnswerCallers, AnswerServices, answer_router
+    from dfo_apis.v2.options import options_router
 
     services = answers or AnswerServices(callers=AnswerCallers.from_env())
-    return answer_router(cell, services, store=store, allowed_origins=allowed_origins)
+    router = APIRouter()
+    router.include_router(
+        answer_router(cell, services, store=store, allowed_origins=allowed_origins)
+    )
+    router.include_router(options_router(cell, store=store, admission=services.admission))
+    return router

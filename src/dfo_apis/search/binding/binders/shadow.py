@@ -9,7 +9,10 @@ reaches the model, and takes the detached Gemini client (`clients.llm.detached`)
 connections are separate, so it never takes a served call's connection. At most
 `Settings.jev_shadow_max_inflight` shadow calls run per event loop. A sampled call made
 while that many run goes unshadowed. A shadow call's tokens stay out of the answer's usage, and a read it
-swallows stays out of the served part's degraded reads (`degraded_reads`).
+swallows stays out of the served part's degraded reads (`degraded_reads`). A shadow call
+reserves its cost in the first-party tier through the request scope's `for_service`, at its
+model's price row, so a `/v2` answer's comparison never spends the caller's share and never
+runs unreserved; under an `UNMETERED` request it is unmetered too.
 
 The served path never awaits the shadow task, so the shadow does not add any wait to the answer: a
 shadow request still running when Gemini answers goes on alone, a Jev request bounded by
@@ -50,7 +53,7 @@ from dfo_apis.search.binding.binders.part_log import Call, elapsed_ms, log_binde
 from dfo_apis.search.runtime.clients.llm import detached
 from dfo_apis.search.runtime.clients.llm_clients import unrecorded_llm_usage
 from dfo_apis.search.runtime.clients.loop_local import LoopLocal
-from dfo_apis.search.runtime.clients.spend import SPEND_SCOPE
+from dfo_apis.search.runtime.clients.spend import SPEND_SCOPE, NoSpendScope, service_scope
 from dfo_apis.search.runtime.config import settings
 from dfo_apis.search.runtime.degraded_reads import recording_degraded_reads
 from dfo_apis.search.runtime.durable_memo import active_request
@@ -237,15 +240,22 @@ async def _control[R](call: Awaitable[tuple[R, dict | None]]) -> tuple[R, _Spent
     return answer, spent
 
 
-async def _isolated[T](call: Awaitable[T]) -> T:
+async def _isolated[T](call: Coroutine[Any, Any, T]) -> T:
     """`call` with its model usage and its swallowed reads kept out of the request's
     records, which the task's copy of the request context still points at: a comparison
     call's tokens are not the answer's, and its failed read leaves the served part whole.
-    It runs outside the request's spend scope, since no answer waits on it: it reserves
-    nothing against the caller, and a refusal cannot become the request's."""
+    It reserves in the service's scope (`spend.service_scope`), the first-party tier's, since
+    no answer waits on it: its cost is not the caller's, and a refusal of it fails the
+    comparison alone and never becomes the request's. A request with no scope raises
+    `NoSpendScope` before the call starts."""
+    try:
+        scope = service_scope()
+    except NoSpendScope:
+        call.close()
+        raise
     # A comparison model's revision is not an input to the served answer.
     token = active_request.set(None)
-    spend_token = SPEND_SCOPE.set(None)
+    spend_token = SPEND_SCOPE.set(scope)
     try:
         with unrecorded_llm_usage(), recording_degraded_reads(detached=True):
             return await call
