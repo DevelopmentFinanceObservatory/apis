@@ -32,7 +32,7 @@ from dfo_apis.v2.whole_edit import StoredWhole, stored_base, stored_whole, whole
 from dfo_data_tools.indexes.series_coverage.schema import ABSENT_ENTITY, FacetMetadata, RoleNames
 from dfo_data_tools.indexes.series_coverage.shared import CoverageSnapshot
 from search.engine import core as search_core
-from search.engine.entry.dataset_resubmit import _compiled_scope
+from search.engine.entry.dataset_resubmit import _compiled_scope, read_stored_scope
 from search.engine.region import whole_totals
 from search.scope import side
 from search.scope.whole import WholeRefusal
@@ -333,6 +333,30 @@ def test_a_composite_whole_of_a_latest_part_reads_one_year(monkeypatch: pytest.M
     assert window.kind == "range" and window.start_year == window.end_year
 
 
+def test_a_stored_latest_composite_describes_to_itself_and_an_edit_onto_one_elects_its_year(
+    monkeypatch: pytest.MonkeyPatch,
+):
+    """An options edit switching a stored `latest` part onto the inclusive composite compiles
+    to the one year its tables both cover, since the mint refuses a composite's `latest`.
+    A stored `latest` composite compiled with its held entries alone, as a describe or an
+    edit naming no option compiles it, is itself and elects no year."""
+    case = _crs(axis="provider", latest=True)(monkeypatch)
+    part, _ = _version_1(case)
+    base = part.compiled.identity
+
+    edited = read_stored_scope(base, coverage=case.coverage).compile([switch("provider:inclusive")])
+
+    assert isinstance(edited, PartScope)
+    window = edited.compiled.identity.requested_window
+    assert window.kind == "range" and window.start_year == window.end_year
+    composite = edited.compiled.identity.model_copy(
+        update={"requested_window": IdentityWindowLatest()}
+    )
+    described = read_stored_scope(composite, coverage=case.coverage).compile()
+    assert isinstance(described, PartScope)
+    assert described.compiled.identity == composite
+
+
 _BASE_ID = "spec_" + "a" * 32
 
 
@@ -393,6 +417,53 @@ def test_options_the_base_identity_cannot_take_are_refused_as_unavailable():
         "requested_option_unavailable",
         "option_not_applicable",
         "/options",
+    )
+
+
+@pytest.mark.parametrize(
+    ("module", "form"),
+    [
+        pytest.param(
+            definitions,
+            lambda runtime, known: definitions._options_definition(
+                runtime, known, ["provider:bilateral"]
+            ),
+            id="options",
+        ),
+        pytest.param(
+            whole_edit,
+            lambda runtime, known: whole_edit.whole_definition(
+                runtime, known, WholeRequest(axis="provider")
+            ),
+            id="whole",
+        ),
+    ],
+)
+def test_a_stored_scope_the_base_identity_cannot_take_is_refused_as_unavailable(
+    monkeypatch: pytest.MonkeyPatch, module, form
+):
+    """A `ScopeTableError` raised while reading the base's stored scope, where its identity
+    cannot take an option a record of it holds, answers every form that reads the scope
+    with `422 requested_option_unavailable`, cause `option_not_applicable`, and no 500."""
+
+    def unread(*_args, **_kwargs):
+        raise ScopeTableError("the identity's source binds a set")
+
+    monkeypatch.setattr(
+        module, "stored_base", lambda known: provider_fixture._dac2a_identity("Gross")
+    )
+    monkeypatch.setattr(module, "read_stored_scope", unread)
+    monkeypatch.setattr(
+        module, "get_coverage_service", lambda: SimpleNamespace(snapshot=lambda: None)
+    )
+    runtime = SimpleNamespace(request_scope=nullcontext)
+
+    with pytest.raises(ProblemError) as refused:
+        form(runtime, _known(None))
+
+    assert (refused.value.code, refused.value.cause) == (
+        "requested_option_unavailable",
+        "option_not_applicable",
     )
 
 

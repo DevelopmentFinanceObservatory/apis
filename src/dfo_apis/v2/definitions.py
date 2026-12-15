@@ -92,6 +92,7 @@ from dfo_apis.datasets.identities.import_v1 import (
     import_digest,
     import_publishable,
 )
+from dfo_apis.search.scope.edits import ScopeTableError
 from dfo_apis.stores.database.v2_versions import (
     HeldId,
     HeldReason,
@@ -114,7 +115,12 @@ from dfo_apis.v2.known import DatasetMoved, KnownDefinition, dataset_unknown, re
 from dfo_apis.v2.limits.ledger import WRITE_CLASS
 from dfo_apis.v2.problems import ProblemError
 from dfo_apis.v2.runtime import DatasetsRuntime, RuntimeCell
-from dfo_apis.v2.scope_edit import checked_options, options_definition, public_v2
+from dfo_apis.v2.scope_edit import (
+    checked_options,
+    not_applicable,
+    options_definition,
+    public_v2,
+)
 from dfo_apis.v2.whole_edit import checked_whole, stored_base, unreadable_base, whole_definition
 from dfo_data_tools.indexes.series_coverage.shared import get_coverage_service
 from search.engine.entry.dataset_resubmit import read_stored_scope
@@ -404,12 +410,17 @@ def _options_definition(
     under the bound release's coverage.
 
     Raises:
-        ProblemError: as `whole_edit.stored_base` raises for the base, and each code
-            `options_definition` refuses with.
+        ProblemError: as `whole_edit.stored_base` raises for the base, each code
+            `options_definition` refuses with, and `scope_edit.not_applicable` where reading
+            the base's stored scope finds an option a record of it holds that its identity
+            cannot take.
     """
     base = stored_base(known)
     with runtime.request_scope():
-        stored = read_stored_scope(base, coverage=get_coverage_service().snapshot())
+        try:
+            stored = read_stored_scope(base, coverage=get_coverage_service().snapshot())
+        except ScopeTableError as exc:
+            raise not_applicable(known.dataset.id, exc) from None
         return options_definition(stored, options, base_id=known.dataset.id)
 
 

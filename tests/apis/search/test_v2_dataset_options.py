@@ -26,6 +26,7 @@ from dfo_apis.stores.specs import runtime
 from dfo_apis.stores.specs.reader import StoredDefinition
 from dfo_apis.stores.specs.v2 import prepare_definition
 from dfo_apis.v2 import contract
+from dfo_apis.v2.answer import described
 from dfo_apis.v2.answer.described import PARTS, described_part
 from dfo_apis.v2.answer.identity_entry import base_definition
 from dfo_apis.v2.answer.route import AnswerCallers, AnswerServices
@@ -540,6 +541,20 @@ def test_parts_are_kept_per_generation_and_a_coverage_part_serves_an_ask_without
         assert v2.portal.call(ask, False).coverage is False
         assert v2.portal.call(ask, True).coverage is True
     assert rig.describes == [True, True, False, True]
+
+
+def test_a_part_kept_under_one_release_is_described_again_under_another_of_one_generation(
+    rig: Rig, monkeypatch: pytest.MonkeyPatch
+):
+    """Two releases of one generation stamp that serve different views, such as a coverage
+    rebuild, share no described part: each option's availability reads the bound release."""
+    with rig.v2() as v2:
+        _page(_options(v2, GERMANY_TO_GUATEMALA, _PURPOSE))
+        _page(_options(v2, GERMANY_TO_GUATEMALA, _PURPOSE))
+        assert rig.describes == [True]
+        monkeypatch.setattr(described, "served_content_key", lambda: "another-release")
+        _page(_options(v2, GERMANY_TO_GUATEMALA, _PURPOSE))
+    assert rig.describes == [True, True]
 
 
 def test_the_route_is_absent_without_the_search_group(rig: Rig):

@@ -9,7 +9,9 @@ give each constraint-slot option its rows and parent and each entity option its 
 `answer` it asks for the reads a route 4 answer shows, observations and skills.
 
 Parts are cached per instance in `DescribedParts`, keyed by the generation stamp the request
-binds, the dataset id, its definition's digest and the coverage and answer flags, so a visitor
+binds, the content key of the release it binds (`served_content_key`), whose code index and
+coverage decide each option's availability, the dataset id, its definition's digest and the
+coverage and answer flags, so a visitor
 who opens several pickers on one dataset costs one describe. An entry built with coverage or
 answer reads also serves an ask without them. A part built from a cut read
 (`DescribedPart.cut`) is returned and never cached. The lookup runs before the cache, so a
@@ -41,6 +43,7 @@ from dfo_apis.v2.known import (
 )
 from dfo_apis.v2.naming import Named
 from dfo_apis.v2.problems import ProblemError
+from dfo_data_tools.indexes.binding.release import served_content_key
 from dfo_data_tools.platform.generation.stamp import ttu_from_stamp_key
 from search.engine.core import RequestBudget
 from search.engine.deps import SearchDeps
@@ -99,7 +102,7 @@ class NotDescribed(Exception):
         self.cause = cause
 
 
-type _Key = tuple[str, str, str, bool, bool]
+type _Key = tuple[str, str, str, str, bool, bool]
 
 _SERVING_FLAGS = ((True, True), (True, False), (False, True), (False, False))
 """The coverage and answer flags of the entries `DescribedParts.lookup` tries, fullest first."""
@@ -116,11 +119,17 @@ class DescribedParts:
         self._lock = threading.Lock()
 
     def lookup(
-        self, stamp: str, stored: StoredDefinition, *, coverage: bool, answer: bool = False
+        self,
+        stamp: str,
+        stored: StoredDefinition,
+        *,
+        release: str,
+        coverage: bool,
+        answer: bool = False,
     ) -> DescribedPart | None:
-        """The kept part for the ask, an entry with coverage or answer reads serving an ask
-        without them."""
-        key = (stamp, stored.spec_id, stored.identity_digest)
+        """The kept part for the ask under `stamp` and the release content key `release`, an
+        entry with coverage or answer reads serving an ask without them."""
+        key = (stamp, release, stored.spec_id, stored.identity_digest)
         with self._lock:
             for flags in _SERVING_FLAGS:
                 if (
@@ -131,12 +140,21 @@ class DescribedParts:
                     return found
         return None
 
-    def keep(self, stamp: str, stored: StoredDefinition, described: DescribedPart) -> None:
-        """Keep `described`, the part of `stored`, under `stamp`, unless a read behind it was
-        cut."""
+    def keep(
+        self, stamp: str, stored: StoredDefinition, described: DescribedPart, *, release: str
+    ) -> None:
+        """Keep `described`, the part of `stored`, under `stamp` and the release content key
+        `release`, unless a read behind it was cut."""
         if described.cut:
             return
-        key = (stamp, stored.spec_id, stored.identity_digest, described.coverage, described.answer)
+        key = (
+            stamp,
+            release,
+            stored.spec_id,
+            stored.identity_digest,
+            described.coverage,
+            described.answer,
+        )
         with self._lock:
             self._entries[key] = described
 
@@ -162,7 +180,7 @@ async def described_part(
 ) -> DescribedPart:
     """The described part of the stored dataset `dataset_id`, from `parts` when kept there.
 
-    Call inside `bound_search_deps`, whose generation stamp keys the entry. The stored
+    Call inside `bound_search_deps`, whose generation stamp and bound release key the entry. The stored
     definition is read in a short transaction on `store` that closes before the engine runs,
     so the run keeps no pool connection, and before `parts`, so a moved or quarantined id
     never answers from it. `named` keeps the stored definition, which route 4 writes as the
@@ -184,7 +202,8 @@ async def described_part(
     if named is not None:
         named.put_stored(stored)
     stamp = deps.generation.stamp().key
-    kept = parts.lookup(stamp, stored, coverage=coverage, answer=answer)
+    release = served_content_key()
+    kept = parts.lookup(stamp, stored, release=release, coverage=coverage, answer=answer)
     if kept is not None:
         return kept
     try:
@@ -202,7 +221,7 @@ async def described_part(
         cut=_cut(resolution),
         definition=definition,
     )
-    parts.keep(stamp, stored, described)
+    parts.keep(stamp, stored, described, release=release)
     return described
 
 

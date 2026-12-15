@@ -126,7 +126,10 @@ def build_part_scope(
     the options a stored `base` holds (`PartTables.held`), which compile ranks below every
     entry and above defaults (`compile.HeldEntry`): a stored dataset compiled with its held
     entries alone compiles to itself, and one that conflicts with an entry moves as a
-    default does. `prepared` are the part's tables read once over `base`, `records`, `facts`
+    default does. A stored dataset elects no year while its source stays the one it holds,
+    so a stored `latest` composite compiles to itself, and elects one only where its
+    entries switch it onto another source, such as a composite, whose mint refuses a
+    `latest` window. `prepared` are the part's tables read once over `base`, `records`, `facts`
     and `rules` (`part_tables`), read here when None. The scope's id is the base identity's
     spec_id. The server does not keep any ledger, so the scope's is []."""
     rules = scope_rules.AXIS_RULES if rules is None else rules
@@ -156,7 +159,11 @@ def build_part_scope(
         if refuse:
             return compiled
         popped.append((compiling.pop(compiled.entry), compiled.cause))
-    served = elect_latest_window(compiled.identity, facts)
+    served = (
+        compiled.identity
+        if held and compiled.identity.facets == base.facets
+        else elect_latest_window(compiled.identity, facts)
+    )
     if served is not compiled.identity:
         compiled = dataclasses.replace(compiled, identity=served, spec_id=identity_spec_id(served))
     left = [entry for entry, _ in popped]
