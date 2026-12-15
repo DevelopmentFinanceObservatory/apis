@@ -479,17 +479,28 @@ def test_a_rebuild_of_an_expired_once_kept_version_reads_and_keeps_its_new_files
     assert _pinned_bytes(copies, kept) == _FILES
 
 
-def test_a_rebuild_during_the_copy_leaves_the_keep_to_recover_the_new_files(store, working, copies):
-    _publish(store, working)
+@pytest.mark.parametrize(
+    "old_objects",
+    [
+        pytest.param("kept", id="the-copy-finishes"),
+        # The copy then finds its source gone, which ends no hold of the rebuilt row.
+        pytest.param("deleted", id="the-old-source-is-gone"),
+    ],
+)
+def test_a_rebuild_during_the_copy_leaves_the_keep_to_recover_the_new_files(
+    store, working, copies, old_objects
+):
+    old = _publish(store, working)
     rebuilt: dict[str, v2.RecordedFile] = {}
 
+    def rebuild() -> None:
+        rebuilt.update(_rebuild(store, working))
+        if old_objects == "deleted":
+            for recorded in old.files.values():
+                assert working.delete(recorded.object_name)
+
     with pytest.raises(keeping.KeepUnfinished):
-        keeping.keep(
-            store,
-            _HookedCopies(copies, lambda: rebuilt.update(_rebuild(store, working))),
-            version_id=_VERSION,
-            holder=_HOLDER,
-        )
+        keeping.keep(store, _HookedCopies(copies, rebuild), version_id=_VERSION, holder=_HOLDER)
     unkept, holds = _read(store)
     assert unkept.kept_at is None and len(holds) == 1
 

@@ -64,6 +64,10 @@ class NamedReads(Protocol):
     @property
     def bucket(self) -> str: ...
 
+    def exists(self, object_name: str) -> bool:
+        """Whether the bucket has an object under `object_name`."""
+        ...
+
     def read(self, object_name: str) -> bytes:
         """The bytes of the object `object_name`.
 

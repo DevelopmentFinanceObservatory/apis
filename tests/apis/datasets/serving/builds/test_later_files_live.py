@@ -584,3 +584,102 @@ def test_a_crash_after_the_version_commit_and_before_dispatch_ends_with_both_fil
     assert {"xlsx", "bundle"} <= version.files.keys()
     for kind in FILE_KINDS:
         assert objects.sha256(version.files[kind].object_name) == version.files[kind].sha256
+
+
+def _built_again(
+    store, jobs: LiveJobStore, services: BuildServices, dataset: str, *, labels: dict[str, str]
+) -> str:
+    """Build and publish the dataset again through a worker job, reading `labels`, and return
+    the `cv_`."""
+    job, _ = jobs.create_or_join(
+        kind="build",
+        dataset=dataset,
+        mode="latest",
+        build_rule="r1",
+        estimate=Estimate(rows=2, requests=1),
+        inline=False,
+    )
+    claimed = jobs.claim(job.id, submission_count=job.submission_count)
+    assert claimed is not None
+    run_build_job(
+        job=claimed, job_store=jobs, deps=build_deps(store, labels=labels), services=services
+    )
+    final = jobs.get(job.id)
+    assert final is not None and final.result_version is not None, final
+    return final.result_version
+
+
+def _xlsx_jobs(dataset: str) -> list[tuple[str, str]]:
+    return [
+        (row[0], row[1])
+        for row in _sql(
+            "SELECT id, state FROM datasets.operation WHERE dataset = %s AND kind = 'xlsx' "
+            "ORDER BY created_at, id",
+            dataset,
+        )
+    ]
+
+
+def test_a_refresh_while_an_xlsx_renders_fails_its_job_and_the_new_job_writes_from_the_new_csv(
+    store, jobs, objects, services, monkeypatch
+):
+    dataset, version_id = _published(store, jobs, services)
+    old_job = _file_jobs(dataset, version_id)["xlsx"][0]
+    renamed = {**LABELS, "country/KEN": "Kenya renamed"}
+    record = v2_jobs.record_later_file
+
+    def refreshed_first(*args, **kwargs):
+        _sql(
+            "UPDATE datasets.v2_version SET expires_at = now() - interval '1 day', "
+            "built_at = now() - interval '31 days' WHERE id = %s",
+            version_id,
+        )
+        assert _built_again(store, jobs, services, dataset, labels=renamed) == version_id
+        return record(*args, **kwargs)
+
+    monkeypatch.setattr(v2_jobs, "record_later_file", refreshed_first)
+    old = _run_file(jobs, store, services, old_job)
+    monkeypatch.undo()
+
+    assert (old.status, old.problem and old.problem["code"]) == ("failed", "version_expired")
+    assert "xlsx" not in _version(store, version_id).files
+    (first, _), (new_job, new_state) = _xlsx_jobs(dataset)
+    assert (first, new_state) == (old_job, "pending")
+    assert _run_file(jobs, store, services, new_job).status == "succeeded"
+    version = _version(store, version_id)
+    prefix = attempt_prefix(version_id=version_id, job_id=new_job, attempt=1)
+    assert version.files["xlsx"].object_name == prefix + XLSX_FILE
+    csv_text = (objects.root / version.files["csv"].object_name).read_text()
+    assert "Kenya renamed" in csv_text
+    sheet = openpyxl.load_workbook(objects.root / version.files["xlsx"].object_name)["data"]
+    header = [cell.value for cell in next(sheet.iter_rows())]
+    labels = [row[header.index("recipient_label")].value for row in sheet.iter_rows(min_row=2)]
+    assert labels == ["Kenya renamed", "Kenya renamed"]
+
+
+def test_a_file_job_records_nothing_on_a_row_another_build_rewrote_without_failing_it(
+    store, jobs, objects, services, monkeypatch
+):
+    # An image that rewrites the build columns and fails no file job, such as one rolled back
+    # past the rewrite's job failure, leaves the old attempt live.
+    dataset, version_id = _published(store, jobs, services)
+    record = v2_jobs.record_later_file
+
+    def rewritten_first(*args, **kwargs):
+        _sql(
+            "UPDATE datasets.v2_version SET files = jsonb_set(files, '{parquet,object}', "
+            "to_jsonb(%s::text)) WHERE id = %s",
+            f"{version_id}/job_other.1/canonical.parquet",
+            version_id,
+        )
+        return record(*args, **kwargs)
+
+    monkeypatch.setattr(v2_jobs, "record_later_file", rewritten_first)
+
+    final = _run_file(jobs, store, services, _file_jobs(dataset, version_id)["xlsx"][0])
+
+    assert (final.status, final.problem and final.problem["code"]) == (
+        "failed",
+        "version_expired",
+    )
+    assert "xlsx" not in _version(store, version_id).files

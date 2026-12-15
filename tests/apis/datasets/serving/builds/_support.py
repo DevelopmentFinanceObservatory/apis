@@ -205,6 +205,9 @@ class DirectoryObjects:
     def sha256(self, object_name: str) -> str:
         return hashlib.sha256((self.root / object_name).read_bytes()).hexdigest()
 
+    def exists(self, object_name: str) -> bool:
+        return (self.root / object_name).is_file()
+
     def read(self, object_name: str) -> bytes:
         path = self.root / object_name
         if not path.is_file():
