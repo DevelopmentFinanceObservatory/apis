@@ -653,7 +653,7 @@ paths:
       operationId: listVersions
       tags: [versions]
       summary: Route 9. Versions newest first
-      description: Every item has kept, permanent and expires_at, as fresh as the short class makes them. since= lists later versions, and version= returns that one item. A permanent version has permanent true, kept true and no expires_at.
+      description: Every item has kept and permanent, and an item that is not kept has expires_at, as fresh as the short class makes them. since= lists later versions, and version= returns that one item. A permanent version has permanent true, kept true and no expires_at.
       x-route: 9
       x-cache-class: short
       x-caller: any
@@ -720,7 +720,7 @@ paths:
           headers:
             Cache-Control: { $ref: "#/components/headers/CacheStored" }
             x-dfo-commit: { $ref: "#/components/headers/DfoCommit" }
-            ETag: { $ref: "#/components/headers/ETagStrong" }
+            ETag: { $ref: "#/components/headers/VersionETag" }
           content:
             application/json:
               schema: { $ref: "#/components/schemas/StoredVersionFacts" }
@@ -1395,9 +1395,9 @@ components:
     DfoCommit:
       description: The commit of the build that answered. Every origin response has it.
       schema: { type: string }
-    ETagStrong:
-      description: Strong ETag.
-      schema: { type: string, pattern: '^"' }
+    VersionETag:
+      description: The facts' entity tag. It is strong on an uncompressed body, and a gzip body carries the same tag weakened (W/"..."). If-None-Match takes either form.
+      schema: { type: string, pattern: '^(W/)?"' }
     ComponentETag:
       description: A strong validator computed from the representation, the quoted hex digest of the response body for that format. Anything that changes the body changes it, a fallback note included. A page read with expand=items has a separate ETag, the digest of the expanded body. Every component read returns it, an owner's read of an unpublished component included, so no-store component responses have it too. A 412 edit_conflict gives the current one. If-Match takes the ETag of the plain JSON representation, read without expand.
       schema: { type: string, pattern: '^"[0-9a-f]+"$' }
