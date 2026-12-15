@@ -653,6 +653,25 @@ class TestGenerationLifespanWiring:
         "search.sdmx",
     )
 
+    def test_a_bad_cache_layers_value_stops_startup(self, monkeypatch):
+        monkeypatch.setenv("DFO_SEARCH_CACHE_LAYERS", "Reduced")
+        import search.engine.app as app_module
+
+        monkeypatch.setattr(app_module, "LiveSdmxClient", LiveSdmxClient)
+        lifespan = search_surface(
+            llm=FakeLLM(),
+            skills_index=object(),  # type: ignore[arg-type], startup stops before it is read
+            generation=FakeGeneration(token="gen-a"),
+        ).lifespan
+        assert lifespan is not None
+
+        async def _body() -> None:
+            async with lifespan(FastAPI()):
+                pass
+
+        with pytest.raises(ValueError, match="DFO_SEARCH_CACHE_LAYERS"):
+            asyncio.run(_body())
+
     @pytest.mark.parametrize("layers", ["all", "reduced"])
     def test_injected_generation_reaches_every_lifespan_built_cache_and_registers_it(
         self, monkeypatch, layers

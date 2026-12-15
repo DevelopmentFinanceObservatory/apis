@@ -939,9 +939,9 @@ def _register(
 
 
 def _build_response_cache(
-    registrations: ExitStack, generation: GenerationProvider
+    registrations: ExitStack, generation: GenerationProvider, *, reduced_layers: bool
 ) -> ResponseCache:
-    cache = ResponseCache()
+    cache = ResponseCache(reduced_layers=reduced_layers)
     logger.info(
         "ResponseCache built (enabled=%s max_bytes=%d max_entry_bytes=%d "
         "known_max_age_s=%.0f unknown_max_age_s=%.0f)",
@@ -1043,6 +1043,9 @@ async def _open_search_deps(
     reverse registration order. Exit generation registrations first so refresh callbacks cannot
     reach closed caches. Injected instances are neither registered nor released.
     """
+    # Read once, first, so the part memo and layer 2 follow one value and a bad one stops startup.
+    reduced_layers = reduced_cache_layers()
+
     # The Gemini key check runs beside the rest of startup and is awaited before the app
     # serves. A startup step that fails first cancels it. The done callback reads its outcome
     # so that a failed check left unawaited logs nothing.
@@ -1156,7 +1159,9 @@ async def _open_search_deps(
     )
 
     if response_cache is None:
-        response_cache = _build_response_cache(registrations, generation)
+        response_cache = _build_response_cache(
+            registrations, generation, reduced_layers=reduced_layers
+        )
         if memo_enabled():
             from dfo_apis.stores.database.answer_memo import AnswerMemo
             from search.engine.memo_keys import engine_digest
@@ -1165,10 +1170,12 @@ async def _open_search_deps(
             store = AnswerMemo()
             owned.push_async_callback(store.aclose)
             response_cache.durable = Memo(store)
+    else:
+        response_cache.reduced_layers = reduced_layers
 
     definition_rows = _definition_rows(owned)
 
-    if part_memo is None and not reduced_cache_layers():
+    if part_memo is None and not reduced_layers:
         part_memo = _build_part_memo(registrations, generation)
 
     if options_response_cache is None:

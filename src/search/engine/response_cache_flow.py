@@ -68,7 +68,7 @@ from dfo_apis.search.runtime.clients.llm_clients import (
 )
 from dfo_apis.search.runtime.degraded_reads import DegradedReads
 from dfo_apis.search.runtime.durable_memo import MemoRequest
-from dfo_apis.search.runtime.response_cache import Lease, ResponseCache, reduced_cache_layers
+from dfo_apis.search.runtime.response_cache import Lease, ResponseCache
 from dfo_apis.search.scope.state import ScopeIntake
 from dfo_data_tools.indexes.binding.catalogue import current_catalogue
 from dfo_data_tools.indexes.code_index.model.shared import get_index, get_measure_index
@@ -596,15 +596,17 @@ class CacheScope:
         lookup
         never waits on a layer-1 lease. The first miss owns the layer-2 lease (`_acquire`).
         A binder that reads the query's text looks up nothing here (`CacheScope`), nor does
-        any request under reduced cache layers (`response_cache.reduced_cache_layers`).
+        any request under reduced cache layers (`ResponseCache.reduced_layers`).
 
         Hits record the leader's health verdict. `observe` can then cache the
         request's literal query at layer 1 using that verdict. Layer-2 hits
         never republish the layer-2 key.
         """
-        if not self._local or self._reads_query_text or reduced_cache_layers():
+        if not self._local or self._reads_query_text:
             return None
-        assert self._scope is not None
+        assert self._cache is not None and self._scope is not None
+        if self._cache.reduced_layers:
+            return None
         if self.durable is not None:
             # Extraction may have detected a revision change. Never join
             # a layer-2 flight that began under the previous model.

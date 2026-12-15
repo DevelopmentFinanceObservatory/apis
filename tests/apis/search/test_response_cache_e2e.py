@@ -578,6 +578,29 @@ def test_reduced_cache_layers_skip_the_extraction_keyed_layer2(monkeypatch, laye
     assert r2.parts == r1.parts
 
 
+def test_a_cache_keeps_the_cache_layers_it_was_built_under(monkeypatch):
+    """The setting is read once, when the cache is built: a cache built under `reduced`
+    keeps skipping the extraction-keyed layer 2 after the environment says `all`."""
+    monkeypatch.setenv("DFO_SEARCH_CACHE_LAYERS", "reduced")
+    cache = ResponseCache()
+    monkeypatch.setenv("DFO_SEARCH_CACHE_LAYERS", "all")
+    built: list[str] = []
+    real_layer2_key = response_cache_flow.layer2_key
+    monkeypatch.setattr(
+        response_cache_flow,
+        "layer2_key",
+        lambda **kwargs: built.append(key := real_layer2_key(**kwargs)) or key,
+    )
+    _run(make_request(QUERY_A), llm=CountingLLM(FakeLLM()), cache=cache)
+    assert built == []
+
+
+def test_a_cache_layers_value_outside_all_and_reduced_is_refused(monkeypatch):
+    monkeypatch.setenv("DFO_SEARCH_CACHE_LAYERS", "Reduced")
+    with pytest.raises(ValueError, match="DFO_SEARCH_CACHE_LAYERS"):
+        ResponseCache()
+
+
 def _streamed_kinds_and_response(request: ResolveRequest, *, cache: ResponseCache):
     """Stream `request` over a transport with no trailing events; its event kinds and the
     response event's response."""
