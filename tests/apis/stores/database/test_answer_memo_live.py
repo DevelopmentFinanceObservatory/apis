@@ -16,6 +16,7 @@ from dfo_apis.stores.database.answer_memo import (
 )
 from dfo_apis.stores.database.pool import ConnectionPool
 from dfo_apis.stores.database.store import LiveDatasetStore
+from dfo_data_tools.platform.memo import MemoRow
 from tests.apis.stores.database.live_database import (
     SERVER_DSN,
     connect_live,
@@ -289,5 +290,56 @@ def test_memo_commit_lost_reply_discards_connection_without_retry(store, monkeyp
             assert await memo.get((DATED,)) == b"saved"
             assert len(commits) == 2
             assert commits[0] is not commits[1]
+
+    asyncio.run(run())
+
+
+def test_batch_uses_one_commit_preserves_metadata_and_fences_old_generation(store, monkeypatch):
+    commits = []
+    commit = pg8000.legacy.Connection.commit
+
+    def count(conn):
+        commits.append(conn)
+        return commit(conn)
+
+    answer = MemoRow(key="a", kind="answer", payload=b"\x00\xff", datasets=("spec_a", "spec_b"))
+    reading = MemoRow(key="b", kind="extraction", payload=b"", datasets=())
+    keys = (answer.key, reading.key)
+
+    async def run():
+        async with aclosing(AnswerMemo()) as memo:
+            _, generation = await memo.candidates(keys)
+            monkeypatch.setattr(pg8000.legacy.Connection, "commit", count)
+            await memo.put_many((answer, reading), question="one", generation=generation)
+            assert len(commits) == 1
+            assert await memo.candidates(keys) == ([answer.payload, reading.payload], generation)
+            with store.transaction() as tx:
+                assert tx.fetch_all(
+                    "SELECT kind, datasets FROM datasets.memo ORDER BY key_hash"
+                ) == [
+                    {"kind": "answer", "datasets": ["spec_a", "spec_b"]},
+                    {"kind": "extraction", "datasets": []},
+                ]
+            assert purge(store, question=None, dataset="spec_b") == 2
+            await memo.put_many((reading, answer), question="one", generation=generation)
+            rows, current = await memo.candidates(keys)
+            assert not rows and current > generation
+
+    asyncio.run(run())
+
+
+def test_overlapping_batches_keep_the_same_first_fill_for_both_rows(store):
+    async def run():
+        async with aclosing(AnswerMemo()) as memo:
+
+            async def publish(value, keys):
+                rows = tuple(
+                    MemoRow(key=key, kind="extraction", payload=value, datasets=()) for key in keys
+                )
+                await memo.put_many(rows, question="one", generation=0)
+
+            await asyncio.gather(publish(b"x", ("a", "b")), publish(b"y", ("b", "a")))
+            rows, _ = await memo.candidates(("a", "b"))
+            assert rows in ([b"x", b"x"], [b"y", b"y"])
 
     asyncio.run(run())

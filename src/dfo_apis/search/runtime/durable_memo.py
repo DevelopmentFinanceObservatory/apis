@@ -13,7 +13,7 @@ from contextvars import ContextVar
 from dataclasses import asdict, dataclass, field
 from datetime import date
 from time import monotonic
-from typing import Literal, Protocol
+from typing import Literal, Protocol, runtime_checkable
 
 import rfc8785
 from pydantic import BaseModel
@@ -21,7 +21,7 @@ from pydantic import BaseModel
 from dfo_data_tools.indexes.binding.release import bound_release_or_none
 from dfo_data_tools.indexes.skills_index.types import SkillsIndex
 from dfo_data_tools.platform.generation.stamp import UNKNOWN_KEY
-from dfo_data_tools.platform.memo import memo_deadline, normalise_query
+from dfo_data_tools.platform.memo import MemoRow, memo_deadline, normalise_query
 from dfo_data_tools.platform.telemetry.request_metrics import current_metrics
 
 _log = logging.getLogger(__name__)
@@ -43,6 +43,13 @@ class Store(Protocol):
         datasets: tuple[str, ...],
         kind: Literal["answer", "extraction"] = "answer",
         generation: int | None = None,
+    ) -> None: ...
+
+
+@runtime_checkable
+class BatchStore(Protocol):
+    async def put_many(
+        self, rows: tuple[MemoRow, ...], *, question: str, generation: int | None
     ) -> None: ...
 
 
@@ -243,53 +250,57 @@ class MemoRequest:
         day = self.today if self.dated or self.read_day else None
         deadline = min(memo_deadline.get(), monotonic() + self.memo.timeout)
         token = memo_deadline.set(deadline)
-        pending_store_calls = 0
         try:
-
-            async def write(reading: str | None, payload: bytes) -> None:
-                nonlocal pending_store_calls
-                # UN has no serving revision. Match its daily freshness boundary
-                # for answers while retaining independent extraction readings.
-                as_of = (
-                    self.today if reading is None and self.scope.get("un_system_enabled") else day
-                )
-                key = self._key(reading, as_of)
-                data = _Header(key=key).model_dump_json().encode() + b"\n" + payload
-                if monotonic() >= deadline:
-                    raise TimeoutError
-                # Only failed or interrupted store calls justify shared backoff.
-                pending_store_calls += 1
-                await self.memo.store.put(
-                    key,
-                    data,
-                    question=self.query,
-                    datasets=datasets,
-                    generation=self.generation,
-                    kind="answer" if reading is None else "extraction",
-                )
-                pending_store_calls -= 1
-
             remaining = deadline - monotonic()
             if remaining <= 0:
                 raise TimeoutError
-            async with asyncio.timeout(remaining), asyncio.TaskGroup() as tasks:
-                # A busy index executor can exhaust the local budget even
-                # while the database is healthy. Keep other lookups enabled.
+            async with asyncio.timeout(remaining):
                 datasets = (
                     await asyncio.to_thread(_answer_datasets, answer) if answer is not None else ()
                 )
+                if not self.can_share:
+                    return
+
+                def row(reading: str | None, payload: bytes) -> MemoRow:
+                    # UN has no serving revision. Scope only the answer to today.
+                    as_of = (
+                        self.today
+                        if reading is None and self.scope.get("un_system_enabled")
+                        else day
+                    )
+                    key = self._key(reading, as_of)
+                    data = _Header(key=key).model_dump_json().encode() + b"\n" + payload
+                    return MemoRow(
+                        key, data, datasets, "answer" if reading is None else "extraction"
+                    )
+
+                rows = [row(None, answer)] if answer is not None else []
+                rows.extend(row(key, value) for key, value in self.pending.items())
                 if monotonic() >= deadline:
                     raise TimeoutError
-                if self.failed:
-                    return
-                if answer is not None:
-                    tasks.create_task(write(None, answer))
-                for key, payload in self.pending.items():
-                    tasks.create_task(write(key, payload))
+                store = self.memo.store
+                if isinstance(store, BatchStore):
+                    await store.put_many(
+                        tuple(rows), question=self.query, generation=self.generation
+                    )
+                else:
+                    # The offline replay and injected stores implement single puts.
+                    async with asyncio.TaskGroup() as tasks:
+                        for item in rows:
+                            tasks.create_task(
+                                store.put(
+                                    item.key,
+                                    item.payload,
+                                    question=self.query,
+                                    datasets=item.datasets,
+                                    generation=self.generation,
+                                    kind=item.kind,
+                                )
+                            )
         except Exception:
+            # Publication can fail under contention while generation reads still
+            # succeed. Only a failed read should isolate the local caches.
             self.memo.failures += 1
-            if pending_store_calls and not self.memo.offline:
-                self.memo.back_off()
             _report(memo_write="fault")
             _log.warning("Memo write failed, serving the computed answer")
         finally:

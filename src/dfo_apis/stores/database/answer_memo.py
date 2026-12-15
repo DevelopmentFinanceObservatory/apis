@@ -17,7 +17,7 @@ from typing import Literal
 
 from dfo_apis.stores.database.provider import close_shared_pool, shared_pool
 from dfo_apis.stores.database.store import DatasetStore, LiveDatasetStore, Transaction
-from dfo_data_tools.platform.memo import memo_deadline
+from dfo_data_tools.platform.memo import MemoRow, memo_deadline
 
 # Also bound time spent waiting for a worker, a connection and the network.
 _REQUEST_SECONDS = 0.1
@@ -156,30 +156,44 @@ class AnswerMemo:
     ) -> None:
         """Keep the first complete result for a key. Pass the normalised question."""
 
+        await self.put_many(
+            (MemoRow(key=key, payload=payload, datasets=datasets, kind=kind),),
+            question=question,
+            generation=generation,
+        )
+
+    async def put_many(
+        self, rows: tuple[MemoRow, ...], *, question: str, generation: int | None
+    ) -> None:
+        """Publish one resolve's rows under one purge fence and commit deadline."""
+        if not rows:
+            return
+
         def write(tx: Transaction) -> None:
-            # The pinned model names are part of the key. Use its digest for
-            # the required versions_hash column shared with older deployments.
+            # Scalar bytea parameters avoid encoding binary payloads as array text.
+            # Only the number of placeholder groups varies with the request.
+            values = ", ".join(["(%s::text, %s::text, %s::bytea, %s::text[])"] * len(rows))
+            params: list[object] = [_question_hash(question)]
+            for row in rows:
+                params.extend((row.key, row.kind, row.payload, list(row.datasets)))
+            params.extend((generation, generation))
+            # Lock overlapping keys in a stable order. The key digest already
+            # covers model pins and supplies the legacy versions_hash column.
             tx.execute(
                 f"""
                 INSERT INTO datasets.memo (key_hash, kind, payload, question_hash, datasets, versions_hash)
-                SELECT %s, %s, %s, %s, %s::text[], %s FROM datasets.memo_purges
+                SELECT r.key_hash, r.kind, r.payload, %s, r.datasets, r.key_hash
+                  FROM datasets.memo_purges
+                  CROSS JOIN (VALUES {values}) AS r(key_hash, kind, payload, datasets)
                  WHERE %s::bigint IS NULL OR {_GENERATION} = %s
+                 ORDER BY r.key_hash
                 ON CONFLICT (key_hash) DO UPDATE
                    SET versions_hash = excluded.versions_hash, kind = excluded.kind, payload = excluded.payload,
                        question_hash = excluded.question_hash, datasets = excluded.datasets,
                        created_at = excluded.created_at, expires_at = excluded.expires_at
                  WHERE memo.expires_at <= excluded.created_at
                 """,
-                (
-                    key,
-                    kind,
-                    payload,
-                    _question_hash(question),
-                    list(datasets),
-                    key,
-                    generation,
-                    generation,
-                ),
+                params,
             )
 
         await self._run(write)
