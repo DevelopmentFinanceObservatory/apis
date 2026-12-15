@@ -33,7 +33,7 @@ from dfo_apis.stores.database.store import DatasetStore
 from dfo_apis.v2.callers import Tier
 
 OPEN_WAITS_PER_CALLER = 3
-# Open waits one instance holds. Provisional until the concurrency sweep sets the figure: at 50,
+# Open waits one instance allows. Provisional until the concurrency sweep sets the figure: at 50,
 # the waits read about 200 job rows a second through the instance's 12 pooled connections.
 OPEN_WAITS_PER_INSTANCE = 50
 SIGNED_URL_TTL = timedelta(minutes=5)
