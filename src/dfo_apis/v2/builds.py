@@ -2,10 +2,10 @@
 
 `request_version` runs, in order:
 
-1. An old id the id map has answers `308` to its identity version 2 dataset
-   (`known.registered_dataset`). Otherwise the dataset must be registered (`spec_registry`).
-   On a miss, a version 2 definition row an answer stored (`stores.database.definition_rows`)
-   is promoted (`promote_definition`, `stored_dataset`). Without one the request answers
+1. The dataset id resolves (`known.resolve_dataset`): an old id the id map has answers `308`
+   to its identity version 2 dataset, a registered dataset is built, and a dataset known by
+   the version 2 definition row an answer stored is promoted first (`promote_definition`,
+   `stored_dataset`), the one promotion any route makes. Any other id answers
    `404 dataset_unknown` with `next` naming `POST /v2/datasets`. For `rebuild=cv_...` the
    named version must have a row of this dataset, else `404 dataset_unknown`, and a withdrawn
    or replaced one answers its `410`.
@@ -53,8 +53,6 @@ from dataclasses import dataclass
 from datetime import datetime, timedelta
 from typing import Literal
 
-from dfo_spec_kit.identity import IdentityError
-
 from dfo_apis.datasets.admission.admission import sync_estimate, within_sync_budget
 from dfo_apis.datasets.doors.minting.definition import classify_definition_exception
 from dfo_apis.datasets.doors.worker.v2_jobs import (
@@ -75,7 +73,7 @@ from dfo_apis.datasets.serving.operations.dispatch import (
 from dfo_apis.datasets.serving.operations.jobs import CallerQueueFull, Job, rebuild_mode
 from dfo_apis.datasets.serving.operations.store import OperationBacklogFull
 from dfo_apis.search.models.terms.vocab import SCHEMA_VERSION
-from dfo_apis.stores.database import definition_rows, v2_versions
+from dfo_apis.stores.database import v2_versions
 from dfo_apis.stores.database.errors import PoolTimeoutError
 from dfo_apis.stores.database.v2_versions import Observation, Version, VersionSource
 from dfo_apis.stores.specs.errors import (
@@ -85,11 +83,9 @@ from dfo_apis.stores.specs.errors import (
     SpecRegistryUnavailable,
 )
 from dfo_apis.stores.specs.registry import LiveSpecRegistry, store_v2_definition
-from dfo_apis.stores.specs.runtime import enabled_rules, mint_version
-from dfo_apis.stores.specs.v2 import prepare_definition
 from dfo_apis.v2.callers import V2Caller
 from dfo_apis.v2.codes import DEFINITION_POST, stored_problem
-from dfo_apis.v2.known import KnownDataset, dataset_unknown, registered_dataset
+from dfo_apis.v2.known import Defined, Registered, resolve_dataset
 from dfo_apis.v2.problems import ProblemError
 from dfo_apis.v2.runtime import DatasetsRuntime
 from dfo_apis.v2.versions import version_problem, withdrawal_problem
@@ -304,59 +300,46 @@ def _admitted_job(
         )
 
 
-def promote_definition(runtime: DatasetsRuntime, dataset_id: str) -> bool:
-    """Register the version 2 definition row of `dataset_id` and write its dataset row, in one
-    transaction (`registry.store_v2_definition`). Return whether the dataset is registered
-    afterwards.
-
-    A deployment with identity version 2 off reads no row and promotes nothing, and so do a
-    row of another identity version and a row that does not hash to `dataset_id`. The registry
-    write and the dataset row each insert when absent, so two concurrent promotions both
-    succeed and write one row of each.
+def promote_definition(runtime: DatasetsRuntime, defined: Defined) -> Registered:
+    """Register the canonical definition of `defined` and write its dataset row, in one
+    transaction (`registry.store_v2_definition`), and return the registered dataset. The
+    registry write and the dataset row each insert when absent, so two concurrent promotions
+    both succeed and write one row of each.
 
     Raises:
         ProblemError: `409 identity_quarantined` for a quarantined id or one the registry holds
             other bytes at, and a retryable `503 service_unavailable` when the registry or the
             store does not answer.
     """
-    if mint_version() != 2:
-        return False
     try:
-        return _promote(runtime, dataset_id)
+        _promote(runtime, defined)
     except (IdentityQuarantined, IdentityCollision):
-        raise quarantined(dataset_id) from None
+        raise quarantined(defined.id) from None
     except (SpecRegistryUnavailable, SpecRegistryStoreError, PoolTimeoutError):
-        raise ProblemError(
-            "service_unavailable",
-            detail="The dataset registry did not answer.",
-            retry_after=CAPACITY_RETRY_AFTER_SECONDS,
-        ) from None
+        raise _registry_unavailable() from None
+    return Registered(id=defined.id, identity_version="2")
 
 
-def _promote(runtime: DatasetsRuntime, dataset_id: str) -> bool:
-    with runtime.store.transaction() as tx:
-        row = definition_rows.read_definition_row(tx, dataset_id)
-    if row is None or row.identity_version != 2:
-        return False
-    try:
-        _, canonical = prepare_definition(
-            row.definition, rules=enabled_rules(), supplied_id=dataset_id
-        )
-    except IdentityError as exc:
-        logger.warning("definition row of %s does not promote: %s", dataset_id, exc.category)
-        return False
+def _registry_unavailable() -> ProblemError:
+    return ProblemError(
+        "service_unavailable",
+        detail="The dataset registry did not answer.",
+        retry_after=CAPACITY_RETRY_AFTER_SECONDS,
+    )
+
+
+def _promote(runtime: DatasetsRuntime, defined: Defined) -> None:
     with runtime.store.transaction() as tx:
         stored = store_v2_definition(
-            tx, dataset_id=dataset_id, canonical=canonical, schema_version=SCHEMA_VERSION
+            tx, dataset_id=defined.id, canonical=defined.canonical, schema_version=SCHEMA_VERSION
         )
     if not stored:
         # Quarantines the collision and raises it.
         LiveSpecRegistry(store=runtime.store).register_definition(
-            identity_definition=json.loads(canonical),
+            identity_definition=json.loads(defined.canonical),
             schema_version=SCHEMA_VERSION,
-            supplied_spec_id=dataset_id,
+            supplied_spec_id=defined.id,
         )
-    return stored
 
 
 def quarantined(dataset_id: str) -> ProblemError:
@@ -367,22 +350,23 @@ def quarantined(dataset_id: str) -> ProblemError:
     )
 
 
-def stored_dataset(runtime: DatasetsRuntime, dataset_id: str) -> KnownDataset:
-    """The registered dataset `dataset_id`, promoting its version 2 definition row
+def stored_dataset(runtime: DatasetsRuntime, dataset_id: str) -> Registered:
+    """The registered dataset `dataset_id`, promoting the dataset its definition row defines
     (`promote_definition`) when the registry does not record it.
 
     Raises:
-        ProblemError: `dataset_unknown` when neither the registry nor a promotable definition
-            row has the dataset.
+        ProblemError: `dataset_unknown` when neither the registry nor a definition row has the
+            dataset, and a retryable `503 service_unavailable` when the store does not answer.
         DatasetMoved: the id map has `dataset_id`.
     """
-    with runtime.store.transaction() as tx:
-        found = registered_dataset(tx, dataset_id)
-    if found is not None:
-        return found
-    if not promote_definition(runtime, dataset_id):
-        raise dataset_unknown(dataset_id)
-    return KnownDataset(id=dataset_id, identity_version="2")
+    try:
+        with runtime.store.transaction() as tx:
+            found = resolve_dataset(tx, dataset_id)
+    except PoolTimeoutError:
+        raise _registry_unavailable() from None
+    if isinstance(found, Defined):
+        return promote_definition(runtime, found)
+    return found
 
 
 def _stored_state(

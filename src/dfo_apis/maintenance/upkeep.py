@@ -374,7 +374,8 @@ class IdMapLoad(NamedTuple):
     `targets_registered` target definitions it registered. `conflicting` mappings it refused:
     the map has another target or support, the old id's definition does not import to the
     target, or the registry has other bytes under the target or quarantined it.
-    `source_missing` old ids the registry has no version 1 definition for. `skipped_held` and
+    `source_missing` `spec_` ids the registry has no version 1 definition for, and `ops_` ids
+    whose target the registry does not record at identity version 2. `skipped_held` and
     `skipped_ambiguous` old ids the reduction dropped for a `held` reference or for naming
     more than one target."""
 
@@ -441,6 +442,8 @@ def _load_one(
     Raises:
         _Refused: the mapping is refused, as `IdMapLoad` describes.
     """
+    if old_id.startswith("ops_"):
+        return _load_ops(tx, old_id, target)
     mapping = IdMapping(old_id=old_id, new_id=target.new_id, kind="spec_v1", support=target.support)
     _, sources = read_stored_definitions(tx, [old_id])
     source = sources.get(old_id)
@@ -463,19 +466,39 @@ def _load_one(
             raise _Refused("conflicting", collided=canonical)
     except (Held, identity.IdentityError, IdentityQuarantined):
         raise _Refused("conflicting") from None
+    return _write_mapping(tx, mapping), absent
+
+
+def _load_ops(tx: Transaction, old_id: str, target: MappedId) -> tuple[str, bool]:
+    """Write the `ops` mapping of the op-spec id `old_id`, inside `tx`. An op-spec recipe has no
+    version 1 definition to import, so the target must already be registered at identity
+    version 2, and the load registers nothing.
+
+    Raises:
+        _Refused: `source_missing` when the registry does not record the target at identity
+            version 2, and `conflicting` when the map has `old_id` elsewhere.
+    """
+    if registered_identity_version(tx, target.new_id) != "2":
+        raise _Refused("source_missing")
+    mapping = IdMapping(old_id=old_id, new_id=target.new_id, kind="ops", support=target.support)
+    return _write_mapping(tx, mapping), False
+
+
+def _write_mapping(tx: Transaction, mapping: IdMapping) -> str:
     if insert_id_mapping(tx, mapping):
-        return "loaded", absent
-    if get_id_mapping(tx, old_id) == mapping:
-        return "already_present", absent
+        return "loaded"
+    if get_id_mapping(tx, mapping.old_id) == mapping:
+        return "already_present"
     raise _Refused("conflicting")
 
 
 def load_id_map(store: DatasetStore, rehearsal: Rehearsal) -> IdMapLoad:
-    """For each mapping of `rehearsal`, in one transaction per mapping: read the old id's
-    version 1 definition from the registry, import it as the rehearsal did
+    """For each mapping of `rehearsal`, in one transaction per mapping: for a `spec_` id, read
+    its version 1 definition from the registry, import it as the rehearsal did
     (`import_v1.import_base` over the rehearsal's taxonomy and aliases), refuse it unless it
     hashes to the mapping's target, register the target (`registry.store_v2_definition`) and
-    write the mapping with kind `spec_v1`. A refused mapping writes nothing, so a redirect
+    write the mapping with kind `spec_v1`; for an `ops_` id, write the mapping with kind `ops`
+    once the registry records its target at identity version 2. A refused mapping writes nothing, so a redirect
     always reaches a stored dataset. Every write inserts when absent, so a second load writes
     nothing. A target the registry has other bytes under is quarantined
     (`LiveSpecRegistry.register_definition`)."""

@@ -2,7 +2,7 @@
 
 A rehearsal (`scripts/identity_pilot.py`) gives every persisted v1 reference one outcome under
 its key: `{"status": "publishable", "support", "candidate"}` or `{"status": "held", "reason"}`.
-`reduce_outcomes` reduces those outcomes to the mappings of bare v1 `spec_` ids:
+`reduce_outcomes` reduces those outcomes to the mappings of bare v1 `spec_` and `ops_` ids:
 
 - A reference made with a rendering option (`party_totals`, `without_party_totals` or
   `groupby`) is skipped, since a bare id names none.

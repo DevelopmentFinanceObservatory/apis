@@ -5,14 +5,16 @@
   the canonical public definition of an identity version 2 dataset, its latest version as a
   route 9 item, or `null` when it has none or the latest is withdrawn, `checked_at` once a
   build confirmed it, and the link to its versions, with `Cache-Tag` naming the latest
-  version. A quarantined id answers `409 identity_quarantined`. A dataset known only through a definition row an answer stored is promoted first,
-  as route 8 promotes it (`builds.stored_dataset`).
+  version. A quarantined id answers `409 identity_quarantined`. A dataset known only by the
+  definition row an answer stored (`known.Defined`) is served from that row with
+  `latest_version` `null`, and the route writes nothing: route 8 promotes it.
 - Route 8, `POST /v2/datasets/{id}/versions`, runs the request checks (`checks.json_body`), takes
   the body `{}`, and answers the stored latest version (`200`), a version built inside the wait
   (`201`) or the job (`202`), as `builds.request_version` decides. `format=` turns a `200` or
   `201` into a `303` to the data link. `Prefer: wait=N` waits up to N seconds (25 without it,
   at most 60). A failed job answers its problem.
-- Route 9, `GET /v2/datasets/{id}/versions`, lists versions newest first in the `short` class:
+- Route 9, `GET /v2/datasets/{id}/versions`, lists versions newest first in the `short` class,
+  an empty page for a dataset known only by its definition row:
   `since=` lists later ones, `version=` that one, paged by `page_size` and `page_token`. A
   token is bound to the dataset and the `since` that issued it. A withdrawn or replaced version
   is left out, and `version=` of one answers `404 not_found`, since nothing more is published
@@ -35,11 +37,18 @@
   on the licence deny-list answers `403 licence_not_redistributable` first. It takes `GET`
   alone, so a `POST` answers `405` with `Allow: GET`.
 
-Routes 10 and 11 answer a withdrawn, replaced or expired version with its `410`
-(`versions.available_version`). A dataset id outside the `spec_` grammar answers
-`404 not_found` on every route. A token of another query answers `400 request_invalid`. An old
-id the id map has answers `308` to the same path on its identity version 2 dataset on every
-route, with the query kept (`known.DatasetMoved`).
+Routes 6, 8 and 9 resolve the dataset id (`known.resolve_dataset`). Routes 10 and 11 read the
+version by its own row (`known.resolve_version`) and answer a withdrawn, replaced or expired
+version with its `410`. A token of another query answers `400 request_invalid`.
+
+An old id the id map has moves. On routes 6, 8 and 9 it answers `308` to the same path on its
+identity version 2 dataset, with the query kept (`known.DatasetMoved`). On routes 10 and 11 a
+version with a row under the path's dataset is served there, moved dataset or not; a `cv_` the
+map has as `pinned_cv` answers `308` to the kept version under its own dataset; any other
+version of a moved dataset answers `404 not_found` with `next` naming the new dataset. An `ops_`
+id is an old id alone: mapped, it answers `308` on routes 6, 8 and 9 as above, and an `ocv_`
+under it answers `308` to the new dataset alone. A dataset id outside the `spec_` grammar, or an
+`ops_` id the map does not have, answers `404 not_found` on every route.
 """
 
 from __future__ import annotations
@@ -69,7 +78,7 @@ from dfo_apis.stores.database import v2_versions
 from dfo_apis.stores.database.store import Transaction
 from dfo_apis.stores.database.v2_versions import Version, VersionCursor
 from dfo_apis.stores.specs.reader import read_stored_definitions
-from dfo_apis.v2.builds import Served, quarantined, request_version, stored_dataset
+from dfo_apis.v2.builds import Served, quarantined, request_version
 from dfo_apis.v2.caching import CacheClass, cached_response
 from dfo_apis.v2.callers import v2_caller
 from dfo_apis.v2.checks import json_body
@@ -82,11 +91,17 @@ from dfo_apis.v2.jobs import (
     prefer_wait,
     wait_for_job,
 )
-from dfo_apis.v2.known import KnownDataset, check_moved, known_dataset
+from dfo_apis.v2.known import (
+    Defined,
+    Registered,
+    check_moved,
+    moved_derived_version,
+    resolve_dataset,
+    resolve_version,
+)
 from dfo_apis.v2.problems import ProblemError
 from dfo_apis.v2.runtime import DatasetsRuntime, RuntimeCell
 from dfo_apis.v2.versions import (
-    available_version,
     data_href,
     decode_page_token,
     encode_page_token,
@@ -108,6 +123,8 @@ PAGE_SIZE_MAX = 500
 PAGE_READS_RETRY_AFTER_SECONDS = 1
 
 _SPEC_ID = r"^spec_[0-9a-f]{32}$"
+_OPS_ID = r"^ops_[0-9a-f]{32}$"
+_DERIVED_VERSION_ID = r"^ocv_[0-9a-f]{32}$"
 _VERSION_ID = r"^cv_[0-9a-f]{32}$"
 _EXTENSIONS = {"csv": "csv", "parquet": "parquet", "xlsx": "xlsx", "bundle": "zip"}
 _MEDIA_TYPES = {
@@ -125,9 +142,29 @@ def _dumps(body: object) -> bytes:
     return json.dumps(body, ensure_ascii=False, separators=(",", ":"), default=str).encode()
 
 
-def _check_dataset_id(dataset_id: str) -> None:
-    if not re.fullmatch(_SPEC_ID, dataset_id):
-        raise ProblemError("not_found", detail=f"No dataset {dataset_id}.")
+def _check_dataset_id(
+    runtime: DatasetsRuntime, dataset_id: str, *, version_id: str | None = None
+) -> None:
+    """Pass a `spec_` id. An `ops_` id the id map has moves: a dataset route answers `308` to
+    the same path on its new id, and an `ocv_` of it (`version_id`) `308` to the new dataset
+    alone.
+
+    Raises:
+        DatasetMoved: a mapped `ops_` id on a dataset route.
+        Relocated: an `ocv_` under a mapped `ops_` id.
+        ProblemError: `404 not_found` for any other id.
+    """
+    if re.fullmatch(_SPEC_ID, dataset_id):
+        return
+    if re.fullmatch(_OPS_ID, dataset_id) and (
+        version_id is None or re.fullmatch(_DERIVED_VERSION_ID, version_id)
+    ):
+        with runtime.store.transaction() as tx:
+            if version_id is None:
+                check_moved(tx, dataset_id)
+            elif (moved := moved_derived_version(tx, dataset_id)) is not None:
+                raise moved
+    raise ProblemError("not_found", detail=f"No dataset {dataset_id}.")
 
 
 def _check_version_id(dataset_id: str, version_id: str) -> None:
@@ -180,10 +217,9 @@ def datasets_router(
     @router.get("/v2/datasets/{dataset_id}")
     def get_dataset(dataset_id: str, request: Request) -> Response:
         runtime = cell.get()
-        _check_dataset_id(dataset_id)
-        known = stored_dataset(runtime, dataset_id)
+        _check_dataset_id(runtime, dataset_id)
         with runtime.store.transaction() as tx:
-            body = dataset_body(tx, known)
+            body = dataset_body(tx, resolve_dataset(tx, dataset_id))
         response = cached_response(request, _dumps(body), CacheClass.SHORT)
         if body["latest_version"] is not None:
             response.headers["Cache-Tag"] = body["latest_version"]["version"]
@@ -207,7 +243,7 @@ def datasets_router(
                 detail="A version request sends the body {}. Its options are query parameters.",
                 pointer="",
             )
-        _check_dataset_id(dataset_id)
+        _check_dataset_id(runtime, dataset_id)
         caller = v2_caller(request, principals=runtime.principals, caller=runtime.settings.caller)
         # Read before the request, so a malformed wait starts no build.
         wait = prefer_wait(request, default=DEFAULT_WAIT_SECONDS)
@@ -263,7 +299,7 @@ def datasets_router(
         page_token: Annotated[str | None, Query()] = None,
     ) -> Response:
         runtime = cell.get()
-        _check_dataset_id(dataset_id)
+        _check_dataset_id(runtime, dataset_id)
         after: VersionCursor | None = None
         if page_token is not None:
             decoded = decode_page_token(page_token)
@@ -278,7 +314,9 @@ def datasets_router(
             except (KeyError, TypeError, ValueError):
                 raise _token_invalid() from None
         with runtime.store.transaction() as tx:
-            known_dataset(tx, dataset_id)
+            # A dataset known only by its definition row has no version row, so its page
+            # is empty.
+            resolve_dataset(tx, dataset_id)
             if version is not None:
                 one = v2_versions.get_version(tx, version)
                 if (
@@ -323,11 +361,10 @@ def datasets_router(
         page_token: Annotated[str | None, Query()] = None,
     ) -> Response:
         runtime = cell.get()
-        _check_dataset_id(dataset_id)
+        _check_dataset_id(runtime, dataset_id, version_id=version_id)
         _check_version_id(dataset_id, version_id)
         with runtime.store.transaction() as tx:
-            check_moved(tx, dataset_id)
-            found = available_version(tx, dataset_id=dataset_id, version_id=version_id)
+            found = resolve_version(tx, dataset_id=dataset_id, version_id=version_id)
         offset = 0 if page_token is None else series_offset(page_token, found)
         body = stored_facts(found, series_from=offset)
         response = cached_response(request, _dumps(body), CacheClass.STORED)
@@ -344,11 +381,10 @@ def datasets_router(
         page_token: Annotated[str | None, Query()] = None,
     ) -> Response:
         runtime = cell.get()
-        _check_dataset_id(dataset_id)
+        _check_dataset_id(runtime, dataset_id, version_id=version_id)
         _check_version_id(dataset_id, version_id)
         with runtime.store.transaction() as tx:
-            check_moved(tx, dataset_id)
-            found = available_version(tx, dataset_id=dataset_id, version_id=version_id)
+            found = resolve_version(tx, dataset_id=dataset_id, version_id=version_id)
             if format == "bundle":
                 _check_licences(tx, found)
         if format == "json":
@@ -372,9 +408,11 @@ def datasets_router(
     return router
 
 
-def dataset_body(tx: Transaction, known: KnownDataset) -> dict[str, Any]:
+def dataset_body(tx: Transaction, known: Registered | Defined) -> dict[str, Any]:
     """Route 6's body for `known`. Only an identity version 2 dataset has a `definition`: a
-    version 1 definition has no public form in the contract's schema.
+    version 1 definition has no public form in the contract's schema. A `Defined` dataset's
+    is the canonical definition its row hashes, and it has no dataset row, so no latest
+    version.
 
     Raises:
         ProblemError: `identity_quarantined` for a quarantined id.
@@ -384,7 +422,9 @@ def dataset_body(tx: Transaction, known: KnownDataset) -> dict[str, Any]:
     quarantined_ids, stored = read_stored_definitions(tx, [known.id])
     if quarantined_ids:
         raise quarantined(known.id)
-    if known.identity_version == "2" and known.id in stored:
+    if isinstance(known, Defined):
+        definition = json.loads(known.canonical)
+    elif known.identity_version == "2" and known.id in stored:
         # The registry's identity version 2 bytes are the canonical public definition
         # the id hashes (`runtime.registry_bytes`).
         definition = json.loads(stored[known.id].identity_bytes)
