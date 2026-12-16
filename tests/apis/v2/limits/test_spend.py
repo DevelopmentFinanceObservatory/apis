@@ -1,0 +1,440 @@
+"""The spend seam of `LLM._fetch_text` under a `/v2` spend scope (`dfo_apis.v2.limits.spend`),
+over a provider double and a ledger double, `RequestSpend`'s reservations themselves, and the
+process's live ledger."""
+
+from __future__ import annotations
+
+import asyncio
+import dataclasses
+import time
+from datetime import date
+from types import SimpleNamespace
+
+import pytest
+from pydantic import BaseModel
+
+from dfo_apis.search.runtime.clients.llm import LLM, generate_structured_async
+from dfo_apis.search.runtime.clients.llm_clients import LLMMemo
+from dfo_apis.search.runtime.clients.spend import (
+    UNMETERED,
+    NoSpendScope,
+    SpendHold,
+    Unmetered,
+    service_scope,
+    unmetered,
+)
+from dfo_apis.search.runtime.errors import LLMInfraError
+from dfo_apis.stores.database import provider
+from dfo_apis.v2.callers import Tier, V2Caller
+from dfo_apis.v2.limits import spend as spend_module
+from dfo_apis.v2.limits.ledger import (
+    LedgerUnavailable,
+    Reservation,
+    Share,
+    SpendExhausted,
+    Window,
+)
+from dfo_apis.v2.limits.prices import (
+    PRICES,
+    UnpricedModel,
+    check_priced,
+    cost_micros,
+)
+from dfo_apis.v2.limits.spend import (
+    SERVICE_CALLER,
+    RequestSpend,
+    close_live_ledger,
+    live_ledger,
+    spending,
+)
+from dfo_apis.v2.problems import ProblemError
+
+_MODEL = "gemini-3.5-flash-lite"
+_CALLER = V2Caller(tier=Tier.SIGNED_IN, key="user:" + "b" * 32)
+
+
+class _Answer(BaseModel):
+    value: str
+
+
+class _Ledger:
+    """A `SpendLedger` double: records reservations and settlements in one event list."""
+
+    def __init__(
+        self, events: list, *, refusal: Exception | None = None, delay_s: float = 0.0
+    ) -> None:
+        self.events = events
+        self.refusal = refusal
+        self.delay_s = delay_s
+
+    def reserve(self, caller: V2Caller, max_cost_micros: int, *, parts: int = 0) -> Reservation:
+        time.sleep(self.delay_s)
+        if self.refusal is not None:
+            raise self.refusal
+        self.events.append(("reserve", max_cost_micros))
+        if parts:
+            self.events.append(("parts", parts))
+        return Reservation(
+            share=Share.OTHER, day=date(2026, 12, 14), hour=None, amount_micros=max_cost_micros
+        )
+
+    def settle(self, reservation: Reservation, actual_cost_micros: int) -> None:
+        self.events.append(("settle", actual_cost_micros))
+
+    def count(self, caller: V2Caller, amount: int) -> None:
+        self.events.append(("count", amount))
+
+
+class _Gemini:
+    """A provider double for `client.aio.models.generate_content`."""
+
+    def __init__(
+        self,
+        events: list,
+        *,
+        finish: str = "STOP",
+        error: Exception | None = None,
+        usage: bool = True,
+    ):
+        self.events = events
+        self.finish = finish
+        self.error = error
+        self.usage = usage
+        self.configs: list = []
+        self.aio = SimpleNamespace(models=self)
+
+    async def generate_content(self, *, model: str, contents: str, config):
+        self.events.append(("send", model))
+        self.configs.append(config)
+        if self.error is not None:
+            raise self.error
+        return SimpleNamespace(
+            text='{"value": "x"}',
+            model_version=None,
+            candidates=[SimpleNamespace(finish_reason=SimpleNamespace(name=self.finish))],
+            usage_metadata=SimpleNamespace(
+                prompt_token_count=100,
+                candidates_token_count=20,
+                thoughts_token_count=30,
+                cached_content_token_count=0,
+            )
+            if self.usage
+            else None,
+        )
+
+
+def _llm(monkeypatch: pytest.MonkeyPatch, gemini: _Gemini) -> LLM:
+    llm = LLM(model=_MODEL, api_key="test")
+    monkeypatch.setattr(llm, "_client", lambda: gemini)
+    return llm
+
+
+def _ask(llm: LLM, scope: RequestSpend | Unmetered | None):
+    """`llm`'s answer under `scope`, or with no scope set when it is `None`."""
+
+    async def run():
+        if scope is None:
+            return await llm.generate_structured(prompt="p", system="s", schema=_Answer)
+        if scope is UNMETERED:
+            with unmetered():
+                return await llm.generate_structured(prompt="p", system="s", schema=_Answer)
+        assert isinstance(scope, RequestSpend)
+        with spending(scope):
+            return await llm.generate_structured(prompt="p", system="s", schema=_Answer)
+
+    return asyncio.run(run())
+
+
+def test_a_call_with_no_scope_raises_before_it_is_sent(monkeypatch):
+    events: list = []
+    with pytest.raises(NoSpendScope):
+        _ask(_llm(monkeypatch, _Gemini(events)), None)
+    assert events == []
+
+
+def test_an_unmetered_request_sends_no_output_cap(monkeypatch):
+    events: list = []
+    gemini = _Gemini(events)
+    answer, usage = _ask(_llm(monkeypatch, gemini), UNMETERED)
+
+    assert answer == _Answer(value="x")
+    assert gemini.configs[0].max_output_tokens is None
+    assert events == [("send", _MODEL)]
+    assert usage == {"input_tokens": 100, "output_tokens": 20, "cached_tokens": 0}
+
+
+def test_a_scoped_call_reserves_before_sending_and_settles_with_thinking_tokens(monkeypatch):
+    events: list = []
+    gemini = _Gemini(events)
+    scope = RequestSpend(ledger=_Ledger(events), caller=_CALLER)
+    _ask(_llm(monkeypatch, gemini), scope)
+
+    actual = cost_micros(PRICES[_MODEL], input_tokens=100, output_tokens=20 + 30)
+    assert [name for name, _ in events] == ["reserve", "send", "settle"]
+    assert events[2] == ("settle", actual)
+    assert (scope.spent_micros, scope.open_micros) == (actual, 0)
+    assert scope.reserved_micros == events[0][1] > actual
+
+
+@pytest.mark.parametrize("model", ["gemini-3.5-flash-lite", "gemini-unlisted-row"])
+def test_every_gemini_row_sends_its_limit_as_the_cap_and_reserves_it_in_full(monkeypatch, model):
+    """The call is sent with its row's output-token limit, so a reply can never bill more
+    output than the reservation priced, a row added later included."""
+    if model not in PRICES:
+        monkeypatch.setitem(PRICES, model, dataclasses.replace(PRICES[_MODEL], max_output_tokens=7))
+    events: list = []
+    gemini = _Gemini(events)
+    scope = RequestSpend(ledger=_Ledger(events), caller=_CALLER)
+    llm = LLM(model=model, api_key="test")
+    monkeypatch.setattr(llm, "_client", lambda: gemini)
+    _ask(llm, scope)
+
+    price = PRICES[model]
+    assert gemini.configs[0].max_output_tokens == price.max_output_tokens
+    assert events[0][1] >= cost_micros(price, input_tokens=0, output_tokens=price.max_output_tokens)
+
+
+@pytest.mark.parametrize(
+    ("finish", "error", "usage"),
+    [
+        ("MAX_TOKENS", None, True),
+        ("STOP", RuntimeError("connection reset"), True),
+        ("STOP", None, False),
+    ],
+)
+def test_a_cut_answer_a_failure_after_sending_or_missing_usage_keeps_the_reservation(
+    monkeypatch, finish, error, usage
+):
+    events: list = []
+    scope = RequestSpend(ledger=_Ledger(events), caller=_CALLER)
+    gemini = _Gemini(events, finish=finish, error=error, usage=usage)
+    if error is None and usage is False:
+        _ask(_llm(monkeypatch, gemini), scope)
+    else:
+        with pytest.raises(LLMInfraError):
+            _ask(_llm(monkeypatch, gemini), scope)
+
+    assert [name for name, _ in events] == ["reserve", "send"]
+    assert scope.open_micros == scope.reserved_micros > 0
+
+
+def test_an_unpriced_model_refuses_with_model_unavailable_and_records_it(monkeypatch):
+    events: list = []
+    gemini = _Gemini(events)
+    scope = RequestSpend(ledger=_Ledger(events), caller=_CALLER)
+    llm = LLM(model="gemini-unpriced", api_key="test")
+    monkeypatch.setattr(llm, "_client", lambda: gemini)
+    with pytest.raises(ProblemError) as raised:
+        _ask(llm, scope)
+
+    assert raised.value.code == "model_unavailable"
+    assert scope.refusal is raised.value
+    assert events == []
+
+
+def test_the_startup_check_refuses_a_configured_model_the_table_lacks():
+    check_priced([_MODEL, "jev-1.13.0"])
+    with pytest.raises(UnpricedModel):
+        check_priced([_MODEL, "jev-0", "gemini-unpriced"])
+
+
+def test_followers_of_a_leader_refused_its_spend_lead_under_their_own_scope(monkeypatch):
+    """A memo leader whose scope refuses sends nothing, so a follower on the same key
+    acquires it again and calls the model under its own scope."""
+    refused_events: list = []
+    events: list = []
+    refusal = SpendExhausted(
+        share=Share.ANONYMOUS, hourly=True, window=Window(limit=1, used=1, reset_seconds=60)
+    )
+    gemini = _Gemini(events)
+    llm = LLM(model=_MODEL, api_key="test", memo=LLMMemo(max_bytes=1 << 20, ttl_s=60))
+    monkeypatch.setattr(llm, "_client", lambda: gemini)
+    refused = RequestSpend(
+        ledger=_Ledger(refused_events, refusal=refusal, delay_s=0.2), caller=_CALLER
+    )
+    allowed = RequestSpend(ledger=_Ledger(events), caller=_CALLER)
+
+    async def call(scope: RequestSpend):
+        with spending(scope):
+            return await generate_structured_async(llm, prompt="p", system="s", schema=_Answer)
+
+    async def run():
+        leader = asyncio.create_task(call(refused))
+        await asyncio.sleep(0.05)
+        follower = asyncio.create_task(call(allowed))
+        return await asyncio.gather(leader, follower, return_exceptions=True)
+
+    led, followed = asyncio.run(run())
+
+    assert led is refusal
+    assert followed.answer == _Answer(value="x")
+    assert [name for name, _ in events] == ["reserve", "send", "settle"]
+    assert refused_events == []
+    assert refused.refusal is refusal and allowed.refusal is None
+
+
+def test_the_process_builds_one_live_ledger_and_releases_its_borrow(monkeypatch):
+    monkeypatch.setattr(provider, "pool", object())
+    monkeypatch.setattr(provider, "borrowers", 3)
+    monkeypatch.setattr(spend_module, "_live", None)
+
+    first = live_ledger()
+    assert live_ledger() is first
+    assert provider.borrowers == 4
+    close_live_ledger()
+    close_live_ledger()
+    assert provider.borrowers == 3
+
+
+def test_a_ledger_refusal_stops_the_call_before_the_provider(monkeypatch):
+    events: list = []
+    refusal = SpendExhausted(
+        share=Share.OTHER, hourly=False, window=Window(limit=1, used=1, reset_seconds=60)
+    )
+    scope = RequestSpend(ledger=_Ledger(events, refusal=refusal), caller=_CALLER)
+    with pytest.raises(SpendExhausted) as raised:
+        _ask(_llm(monkeypatch, _Gemini(events)), scope)
+
+    assert raised.value is refusal
+    assert events == []
+
+
+class _Blocked(_Gemini):
+    """A provider double that holds every call until it is cancelled."""
+
+    async def generate_content(self, *, model: str, contents: str, config):
+        self.events.append(("send", model))
+        await asyncio.Event().wait()
+
+
+def test_a_call_cancelled_after_it_was_sent_keeps_its_reservation(monkeypatch):
+    events: list = []
+    scope = RequestSpend(ledger=_Ledger(events), caller=_CALLER)
+    llm = _llm(monkeypatch, _Blocked(events))
+
+    async def run():
+        with spending(scope):
+            task = asyncio.create_task(
+                llm.generate_structured(prompt="p", system="s", schema=_Answer)
+            )
+            while ("send", _MODEL) not in events:
+                await asyncio.sleep(0.01)
+            task.cancel()
+            with pytest.raises(asyncio.CancelledError):
+                await task
+
+    asyncio.run(run())
+    assert [name for name, _ in events] == ["reserve", "send"]
+    assert scope.open_micros == scope.reserved_micros > 0
+
+
+def test_a_call_cancelled_while_reserving_settles_the_reservation_to_nothing():
+    """The reservation's worker thread finishes after the cancellation; the call was never
+    sent, so the reservation it wrote is settled to zero, and the parts it counted stay
+    counted."""
+    events: list = []
+    scope = RequestSpend(ledger=_Ledger(events, delay_s=0.2), caller=_CALLER, parts=2)
+
+    async def run():
+        task = asyncio.create_task(scope.reserve(model=_MODEL, input_tokens=10, capped=True))
+        await asyncio.sleep(0.05)
+        task.cancel()
+        with pytest.raises(asyncio.CancelledError):
+            await task
+
+    asyncio.run(run())
+    assert [name for name, _ in events] == ["reserve", "parts", "settle"]
+    assert events[-1] == ("settle", 0)
+    assert scope.pending_parts == 0
+    assert (scope.reserved_micros, scope.open_micros) == (0, 0)
+
+
+def test_a_client_that_sends_no_cap_cannot_use_a_row_billed_per_output_token():
+    events: list = []
+    scope = RequestSpend(ledger=_Ledger(events), caller=_CALLER)
+
+    async def reserve(model: str) -> SpendHold:
+        return await scope.reserve(model=model, input_tokens=10, capped=False)
+
+    with pytest.raises(ProblemError) as raised:
+        asyncio.run(reserve(_MODEL))
+    assert raised.value.code == "model_unavailable"
+    assert scope.refusal is raised.value
+    assert events == []
+    # A row that bills no output, and a flat row, admit a client without a cap.
+    assert asyncio.run(reserve("gemini-decision-1")).max_output_tokens == 0
+    assert asyncio.run(reserve("jev-1.14.0")).max_output_tokens is None
+
+
+def test_the_first_reservation_counts_the_answers_parts_and_a_failed_one_leaves_them():
+    """The parts go with the first reservation that is written: a reservation the store
+    could not write leaves them for the next, and later reservations count none."""
+    events: list = []
+    ledger = _Ledger(events, refusal=LedgerUnavailable())
+    scope = RequestSpend(ledger=ledger, caller=_CALLER, parts=3)
+
+    async def reserve() -> SpendHold:
+        return await scope.reserve(model=_MODEL, input_tokens=10, capped=True)
+
+    with pytest.raises(LedgerUnavailable):
+        asyncio.run(reserve())
+    assert (events, scope.pending_parts) == ([], 3)
+
+    ledger.refusal = None
+    asyncio.run(reserve())
+    asyncio.run(reserve())
+    asyncio.run(scope.count_pending())
+    assert [event for event in events if event[0] != "reserve"] == [("parts", 3)]
+
+    scope.add_parts(2)
+    asyncio.run(scope.count_pending())
+    assert events[-1] == ("count", 2)
+
+
+def test_a_settlement_past_the_reservation_is_recorded_and_logged_as_an_overshoot(caplog):
+    events: list = []
+    scope = RequestSpend(ledger=_Ledger(events), caller=_CALLER)
+
+    async def run() -> None:
+        hold = await scope.reserve(model="jev-1.14.0", input_tokens=0, capped=False)
+        await scope.settle(hold, input_tokens=200_000, output_tokens=50_000, calls=1)
+
+    with caplog.at_level("WARNING"):
+        asyncio.run(run())
+    reserved = events[0][1]
+    actual = cost_micros(PRICES["jev-1.14.0"], input_tokens=200_000, output_tokens=50_000)
+    assert events[-1] == ("settle", actual)
+    assert scope.overshoot_micros == actual - reserved > 0
+    assert [r.spend_overshoot_micros for r in caplog.records] == [actual - reserved]
+
+
+def test_a_service_call_beside_an_answer_reserves_as_first_party_with_its_own_refusal():
+    granted: list[V2Caller] = []
+
+    class Ledger(_Ledger):
+        def reserve(self, caller: V2Caller, max_cost_micros: int, *, parts: int = 0):
+            if caller.anonymous:
+                raise SpendExhausted(
+                    share=Share.ANONYMOUS,
+                    hourly=False,
+                    window=Window(limit=1, used=1, reset_seconds=60),
+                )
+            granted.append(caller)
+            return super().reserve(caller, max_cost_micros, parts=parts)
+
+    anonymous = V2Caller(tier=Tier.ANONYMOUS, key="addr:x")
+    request = RequestSpend(ledger=Ledger([]), caller=anonymous, parts=1)
+
+    async def run() -> None:
+        with spending(request):
+            service = service_scope()
+        assert isinstance(service, RequestSpend)
+        await service.reserve(model="jev-1.14.0", input_tokens=0, capped=False)
+        with unmetered():
+            assert service_scope() is UNMETERED
+
+    asyncio.run(run())
+    assert granted == [SERVICE_CALLER]
+    assert SERVICE_CALLER.tier is Tier.FIRST_PARTY
+    assert request.refusal is None
+    assert request.pending_parts == 1

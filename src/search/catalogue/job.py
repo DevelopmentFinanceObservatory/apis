@@ -89,6 +89,7 @@ from pydantic_settings import SettingsConfigDict
 
 from dfo_apis.search.models.doors.request import ResolveRequest
 from dfo_apis.search.models.doors.response import ResolveResponse
+from dfo_apis.search.runtime.clients.spend import unmetered
 from dfo_data_tools.datacommons.graph.errors import GraphReadError
 from dfo_data_tools.indexes.binding.catalogue import bound_catalogue
 from dfo_data_tools.indexes.binding.release import (
@@ -778,6 +779,8 @@ def main(
                 bound_served_release(_release_service()),
                 _live_engine() as (resolve, place_names),
                 bound_catalogue(catalogue),
+                # The job's answers are the service's own, metered by no request.
+                unmetered(),
             ):
                 asyncio.run(
                     run(
