@@ -2872,7 +2872,7 @@ components:
 
     DefinitionSet:
       type: object
-      description: The set of an edit. roles and facets merge by key, so a named role or facet axis is replaced whole and every other one stays. window, unit and open_roles are replaced whole. null inside facets is a binding, as in a definition. Removal is clear, beside set. A shape change refuses 422 edit_changes_shape.
+      description: The set of an edit. roles and facets merge by key, so a named role or facet axis is replaced whole and every other one stays. window, unit and open_roles are replaced whole. null inside facets is a binding, as in a definition. Removal is clear, beside set. A set shape whose measure differs from the base's refuses 422 edit_changes_shape; its slots may change.
       additionalProperties: false
       properties:
         shape: { $ref: "#/components/schemas/DefinitionBase/properties/shape" }

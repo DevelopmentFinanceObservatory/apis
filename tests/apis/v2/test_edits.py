@@ -1,0 +1,164 @@
+"""The edit form's pure rules (`dfo_apis.v2.edits`): how `set` and `clear` change a canonical
+base definition, and when a set shape changes the measure."""
+
+from __future__ import annotations
+
+from pathlib import Path
+from typing import Any
+
+import pytest
+
+from dfo_apis.stores.specs.v2 import IdentityRules, Taxonomy
+from dfo_apis.v2.edits import apply_edit, changes_shape
+from dfo_apis.v2.problems import ProblemError
+
+_TAXONOMY = Path(__file__).parents[3] / "contract" / "identity-v2" / "taxonomy.fixture.json"
+_MEASURE = {"measure": "amount", "population_type": "FinancialFlow", "stat_type": "measuredValue"}
+_BASE: dict[str, Any] = {
+    "identity_version": 2,
+    "family": "test-flow",
+    "shape": {**_MEASURE, "slots": {"sector": "Health"}},
+    "roles": {"provider": ["country/FRA"], "recipient": ["country/KEN"]},
+    "open_roles": ["sector_owner"],
+    "window": {"kind": "range", "from": 2000, "to": 2010, "include": ["partial"]},
+    "unit": {"currency": "EUR", "prices": "constant", "base_year": 2020},
+    "facets": {"provenance": "OECD_CRS", "measurement_method": "GrantEquivalent"},
+}
+
+
+def _rules() -> IdentityRules:
+    taxonomy = Taxonomy.model_validate_json(_TAXONOMY.read_bytes())
+    return IdentityRules(baseline=taxonomy, working=taxonomy, aliases={})
+
+
+@pytest.mark.parametrize(
+    ("edit", "changed"),
+    [
+        (
+            {"set": {"roles": {"recipient": ["country/GTM"]}}},
+            {"roles": {"provider": ["country/FRA"], "recipient": ["country/GTM"]}},
+        ),
+        (
+            {"set": {"facets": {"provenance": None}}},
+            {"facets": {"provenance": None, "measurement_method": "GrantEquivalent"}},
+        ),
+        (
+            {"set": {"window": {"kind": "range", "from": 2024}}},
+            {"window": {"kind": "range", "from": 2024}},
+        ),
+        (
+            {"set": {"unit": {"currency": "USD", "prices": "current"}}},
+            {"unit": {"currency": "USD", "prices": "current"}},
+        ),
+        ({"set": {"open_roles": ["provider"]}}, {"open_roles": ["provider"]}),
+        (
+            {"set": {"shape": {**_MEASURE, "slots": {"nettingBasis": "Gross"}}}},
+            {"shape": {**_MEASURE, "slots": {"nettingBasis": "Gross"}}},
+        ),
+        ({"set": {"party_totals": "kept"}}, {"party_totals": "kept"}),
+        ({"set": {}}, {}),
+        ({"clear": ["roles.provider"]}, {"roles": {"recipient": ["country/KEN"]}}),
+        ({"clear": ["roles.provider", "roles.recipient"]}, {"roles": None}),
+        ({"clear": ["open_roles.sector_owner"]}, {"open_roles": None}),
+        (
+            {"clear": ["facets.provenance"]},
+            {"facets": {"measurement_method": "GrantEquivalent"}},
+        ),
+        ({"clear": ["roles.place", "facets.unit"]}, {"unit": None}),
+        (
+            {"set": {"window": {"kind": "all"}}, "clear": ["roles.provider"]},
+            {"window": {"kind": "all"}, "roles": {"recipient": ["country/KEN"]}},
+        ),
+    ],
+    ids=[
+        "roles-merge-by-key",
+        "facets-merge-and-keep-null",
+        "window-replaced-whole",
+        "unit-replaced-whole",
+        "open-roles-replaced-whole",
+        "shape-replaced-whole",
+        "party-totals-replaced",
+        "empty-set",
+        "clear-a-role",
+        "clear-every-role",
+        "clear-the-last-open-role",
+        "clear-a-facet",
+        "clear-the-unit-facet-and-an-unstated-role",
+        "set-and-clear",
+    ],
+)
+def test_set_and_clear_change_only_what_they_name(edit: dict, changed: dict[str, Any]):
+    expected = {**_BASE, **changed}
+    expected = {key: value for key, value in expected.items() if value is not None}
+
+    assert apply_edit(_BASE, edit) == expected
+
+
+def test_setting_one_unit_member_replaces_the_other():
+    """`unit` and `facets.unit` state the one unit facet."""
+    by_node = apply_edit(_BASE, {"set": {"facets": {"unit": "USD"}}})
+    assert "unit" not in by_node
+    assert by_node["facets"]["unit"] == "USD"
+
+    converted = apply_edit(by_node, {"set": {"unit": {"currency": "EUR", "prices": "current"}}})
+    assert "unit" not in converted["facets"]
+    assert converted["unit"] == {"currency": "EUR", "prices": "current"}
+
+    cleared = apply_edit({**_BASE, "facets": {"unit": "USD"}}, {"clear": ["facets.unit"]})
+    assert "facets" not in cleared
+
+
+@pytest.mark.parametrize(
+    ("edit", "pointer"),
+    [
+        ({}, ""),
+        ({"set": []}, "/set"),
+        ({"set": {"family": "other"}}, "/set/family"),
+        ({"set": {"roles": ["country/KEN"]}}, "/set/roles"),
+        ({"clear": []}, "/clear"),
+        ({"clear": ["window"]}, "/clear/0"),
+        ({"clear": ["roles.provider", 5]}, "/clear/1"),
+        ({"set": {"roles": {"provider": []}}, "clear": ["roles.provider"]}, "/clear/0"),
+        ({"set": {"unit": {}}, "clear": ["facets.unit"]}, "/clear/0"),
+        ({"set": {"open_roles": []}, "clear": ["open_roles.provider"]}, "/clear/0"),
+    ],
+    ids=[
+        "neither",
+        "set-not-object",
+        "set-member-unknown",
+        "roles-not-object",
+        "clear-empty",
+        "clear-path-grammar",
+        "clear-path-not-string",
+        "role-set-and-cleared",
+        "unit-set-and-cleared",
+        "open-roles-set-and-cleared",
+    ],
+)
+def test_an_edit_of_the_wrong_form_is_refused_at_its_member(edit: dict, pointer: str):
+    with pytest.raises(ProblemError) as refused:
+        apply_edit(_BASE, edit)
+
+    assert (refused.value.code, refused.value.pointer) == ("request_invalid", pointer)
+
+
+@pytest.mark.parametrize(
+    ("shape", "changes"),
+    [
+        ({**_MEASURE, "slots": {"nettingBasis": "Gross"}}, False),
+        (dict(reversed(_MEASURE.items())), False),
+        ({**_MEASURE, "measurement_qualifier": "Nominal"}, True),
+        ({**_MEASURE, "measure": "count"}, True),
+        ({"variable": "MalariaGrantDisbursements"}, True),
+    ],
+    ids=["slots-only", "same-measure", "qualifier-added", "measure-changed", "pinned-variable"],
+)
+def test_a_set_shape_changes_the_shape_when_its_measure_differs(shape: dict, changes: bool):
+    assert changes_shape(_BASE, shape, rules=_rules()) is changes
+
+
+def test_a_set_shape_the_canonicaliser_refuses_is_invalid_at_the_shape():
+    with pytest.raises(ProblemError) as refused:
+        changes_shape(_BASE, {"measure": 5}, rules=_rules())
+
+    assert (refused.value.code, refused.value.pointer) == ("request_invalid", "/set/shape")

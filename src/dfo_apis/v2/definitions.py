@@ -27,8 +27,19 @@ dataset this call registered answers `201` with `Location`, one the registry alr
 under, answers `409 identity_quarantined` and quarantines the collision. A registry or store
 that does not answer gives a retryable `503 service_unavailable`.
 
-The edit form (`base`, `set`, `clear`) and the `derive` form are not served yet: each answers
-`422 requested_option_unavailable`.
+The edit form, `{"base": "spec_...", "set": {...}, "clear": [...]}`, applies `set` and `clear`
+to the base's canonical definition (`edits.apply_edit`), then stores the result as a new
+definition is stored, so an edit and a posted definition with the same result answer the same
+id and status. The base resolves as route 6 resolves a dataset id (`known.resolve_dataset`): an
+old id the id map has is replaced by its identity version 2 id, an unknown base answers `404
+dataset_unknown` (`404 not_found` for an unmapped `ops_` id), and a quarantined one `409
+identity_quarantined`. A base with no identity version 2 base definition, a version 1 or a
+derived dataset, answers `400 request_invalid` at `/base`. A set shape whose measure differs
+from the base's answers `422 edit_changes_shape` (`edits.changes_shape`). An edited definition
+the canonicaliser refuses answers `400 request_invalid` at `/set`, or at `/clear` for an edit
+with no `set`.
+
+The `derive` form is not served yet: it answers `422 requested_option_unavailable`.
 """
 
 from __future__ import annotations
@@ -40,13 +51,15 @@ from typing import Any
 from dfo_spec_kit.identity import IdentityError, mint_spec_id
 from fastapi import APIRouter, Depends, Request, Response
 
+from dfo_apis.stores.database import v2_versions
 from dfo_apis.stores.specs.registry import V2Stored
 from dfo_apis.stores.specs.runtime import enabled_rules
 from dfo_apis.stores.specs.v2 import canonicalize, prepare_definition
 from dfo_apis.v2.builds import serving_release_read_at, store_definition
 from dfo_apis.v2.callers import v2_caller
 from dfo_apis.v2.checks import json_body
-from dfo_apis.v2.datasets import dataset_body
+from dfo_apis.v2.datasets import dataset_body, stored_definition
+from dfo_apis.v2.edits import apply_edit, changes_shape
 from dfo_apis.v2.jobs import json_response
 from dfo_apis.v2.known import DatasetMoved, registered_dataset, resolve_dataset
 from dfo_apis.v2.problems import ProblemError
@@ -54,9 +67,10 @@ from dfo_apis.v2.rates import RateClass
 from dfo_apis.v2.runtime import DatasetsRuntime, RuntimeCell
 
 _SPEC_ID = r"^spec_[0-9a-f]{32}$"
+_OPS_ID = r"^ops_[0-9a-f]{32}$"
 _NEW = frozenset({"definition"})
 _RESTORE = frozenset({"id", "definition"})
-_UNSERVED = {"base": "edit", "derive": "derive"}
+_EDIT = frozenset({"base", "set", "clear"})
 
 
 def definitions_router(cell: RuntimeCell) -> APIRouter:
@@ -76,10 +90,13 @@ def definitions_router(cell: RuntimeCell) -> APIRouter:
             v2_caller(request, principals=runtime.principals, caller=runtime.settings.caller),
             RateClass.WRITE,
         )
-        definition, supplied_id = _stored_form(body)
-        if supplied_id is not None:
-            supplied_id = _current_id(runtime, supplied_id)
-        dataset_id, canonical = _canonical(definition, supplied_id=supplied_id)
+        if isinstance(body, dict) and "base" in body:
+            dataset_id, canonical = _edited(runtime, body)
+        else:
+            definition, supplied_id = _stored_form(body)
+            if supplied_id is not None:
+                supplied_id = _current_id(runtime, supplied_id)
+            dataset_id, canonical = _canonical(definition, supplied_id=supplied_id)
         stored = store_definition(runtime, dataset_id=dataset_id, canonical=canonical)
         serving = serving_release_read_at(runtime)
         with runtime.store.transaction() as tx:
@@ -100,16 +117,15 @@ def _stored_form(body: object) -> tuple[Mapping[str, Any], str | None]:
 
     Raises:
         ProblemError: `400 request_invalid` for a body of no form, and
-            `422 requested_option_unavailable` for the edit and derive forms.
+            `422 requested_option_unavailable` for the derive form.
     """
     if not isinstance(body, dict):
         raise ProblemError("request_invalid", detail="The body is a JSON object.", pointer="")
-    for key, form in _UNSERVED.items():
-        if key in body:
-            raise ProblemError(
-                "requested_option_unavailable",
-                detail=f"This server does not take the {form} form yet. Post a definition.",
-            )
+    if "derive" in body:
+        raise ProblemError(
+            "requested_option_unavailable",
+            detail="This server does not take the derive form yet. Post a definition.",
+        )
     keys = frozenset(body)
     if keys not in (_NEW, _RESTORE):
         extra = sorted(keys - _RESTORE)
@@ -138,6 +154,63 @@ def _stored_form(body: object) -> tuple[Mapping[str, Any], str | None]:
     return definition, supplied_id
 
 
+def _edited(runtime: DatasetsRuntime, body: Mapping[str, Any]) -> tuple[str, bytes]:
+    """The id and canonical bytes of the edit `body` applied to its base's definition.
+
+    Raises:
+        ProblemError: `400 request_invalid` for an edit of the wrong form or a base with no
+            identity version 2 base definition, `422 edit_changes_shape` for a set shape of
+            another measure, and as `_base_definition` and `_canonical` raise.
+    """
+    if extra := sorted(frozenset(body) - _EDIT):
+        raise ProblemError(
+            "request_invalid", detail="An edit has base, set and clear.", pointer=f"/{extra[0]}"
+        )
+    base_id = body["base"]
+    if not isinstance(base_id, str) or not (
+        re.fullmatch(_SPEC_ID, base_id) or re.fullmatch(_OPS_ID, base_id)
+    ):
+        raise ProblemError("request_invalid", detail="The base is a dataset id.", pointer="/base")
+    dataset_id, base = _base_definition(runtime, base_id)
+    edited = apply_edit(base, body)
+    changes = body.get("set", {})
+    if "shape" in changes and changes_shape(base, changes["shape"], rules=enabled_rules()):
+        raise ProblemError(
+            "edit_changes_shape",
+            detail=f"An edit keeps the measure of {dataset_id}. Post a definition to ask for "
+            "another measure.",
+            pointer="/set/shape",
+        )
+    return _canonical(edited, supplied_id=None, pointer="/set" if "set" in body else "/clear")
+
+
+def _base_definition(runtime: DatasetsRuntime, base_id: str) -> tuple[str, dict[str, Any]]:
+    """The identity version 2 id and canonical base definition of the edit base `base_id`,
+    resolved as route 6 resolves a dataset id, with an old id the id map has replaced by its
+    identity version 2 id.
+
+    Raises:
+        ProblemError: `404 not_found` for an `ops_` id the id map does not have, `404
+            dataset_unknown` for an unknown id, `409 identity_quarantined` for a quarantined
+            one, and `400 request_invalid` at `/base` for a version 1 or derived dataset.
+    """
+    with runtime.store.transaction() as tx:
+        if re.fullmatch(_OPS_ID, base_id) and v2_versions.get_id_mapping(tx, base_id) is None:
+            raise ProblemError("not_found", detail=f"No dataset {base_id}.")
+        try:
+            known = resolve_dataset(tx, base_id)
+        except DatasetMoved as moved:
+            known = resolve_dataset(tx, moved.new_id)
+        definition = stored_definition(tx, known)
+    if definition is None or "inputs" in definition or "steps" in definition:
+        raise ProblemError(
+            "request_invalid",
+            detail=f"{known.id} has no identity version 2 base definition to edit.",
+            pointer="/base",
+        )
+    return known.id, definition
+
+
 def _current_id(runtime: DatasetsRuntime, dataset_id: str) -> str:
     """`dataset_id`, or the identity version 2 id the id map moved it to, by the resolver's
     rule (`known.registered_dataset`): a registered identity version 2 id reads no map row."""
@@ -149,13 +222,15 @@ def _current_id(runtime: DatasetsRuntime, dataset_id: str) -> str:
     return dataset_id
 
 
-def _canonical(definition: Mapping[str, Any], *, supplied_id: str | None) -> tuple[str, bytes]:
+def _canonical(
+    definition: Mapping[str, Any], *, supplied_id: str | None, pointer: str = "/definition"
+) -> tuple[str, bytes]:
     """The id and canonical bytes of `definition`. A new definition (`supplied_id` is `None`)
     runs the family requirement (`v2.prepare_definition`), and a restore checks only that its
     bytes hash to `supplied_id`.
 
     Raises:
-        ProblemError: `400 request_invalid` at `/definition` for a definition the canonicaliser
+        ProblemError: `400 request_invalid` at `pointer` for a definition the canonicaliser
             refuses, and at `/id` for a restore whose bytes hash to another id.
     """
     rules = enabled_rules()
@@ -164,7 +239,7 @@ def _canonical(definition: Mapping[str, Any], *, supplied_id: str | None) -> tup
             return prepare_definition(definition, rules=rules)
         canonical = canonicalize(definition, rules=rules)
     except IdentityError as exc:
-        raise ProblemError("request_invalid", detail=str(exc), pointer="/definition") from None
+        raise ProblemError("request_invalid", detail=str(exc), pointer=pointer) from None
     dataset_id = mint_spec_id(canonical)
     if dataset_id != supplied_id:
         raise ProblemError(
