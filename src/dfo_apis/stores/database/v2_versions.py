@@ -771,30 +771,46 @@ def release_hold(
 
 
 def _end_holds(tx: Transaction, where: str, params: tuple[object, ...]) -> int:
-    """End the live `hold` rows `where` selects, as `h`, and return how many. Each one on a
-    version with no `kept_at` gives back its charge in this transaction and keeps none, since
-    no keep it paid for stood: a `hold` row ends once, under its row lock, so its units come back
-    once, whichever process ends it. A charge on a kept version's `hold` row paid for the copy that
+    """End the live `hold` rows `where` selects, as `h`, and return how many. A charged row on
+    a version with no `kept_at` passes its charge to the oldest live `hold` row of the version
+    this call leaves live and has no charge of its own, which joined the copy the charge paid
+    for (`keeping.keep`), so one copy keeps one charge however its holders come and go. With no
+    such row it gives the charge back in this transaction and keeps none, since no keep it paid
+    for stood: a `hold` row ends once, under its row lock, so its units come back once,
+    whichever process ends it. A charge on a kept version's `hold` row paid for the copy that
     stands and stays recorded."""
     rows = tx.fetch_all(
-        "SELECT h.id, h.charge, h.charged_at, v.kept_at IS NULL AS unkept "
+        "SELECT h.id, h.version_id, h.charge, h.charged_at, v.kept_at IS NULL AS unkept "
         "FROM datasets.hold h JOIN datasets.v2_version v ON v.id = h.version_id "
         f"WHERE h.released_at IS NULL AND {where} ORDER BY h.id FOR UPDATE OF h",
         params,
     )
+    ending = [cast(int, row["id"]) for row in rows]
     for row in rows:
-        refund = bool(row["unkept"]) and row["charge"] is not None
+        unpaid = bool(row["unkept"]) and row["charge"] is not None
         tx.execute(
             "UPDATE datasets.hold SET released_at = now()"
-            + (", charge = NULL, charged_at = NULL" if refund else "")
+            + (", charge = NULL, charged_at = NULL" if unpaid else "")
             + " WHERE id = %s",
             (row["id"],),
         )
-        if refund:
-            charge = cast("Mapping[str, str]", row["charge"])
-            refund_units(
-                tx, [(key, kind) for kind, key in charge.items()], cast(datetime, row["charged_at"])
+        if not unpaid:
+            continue
+        heir = tx.fetch_one(
+            "SELECT id FROM datasets.hold WHERE version_id = %s AND released_at IS NULL "
+            "AND charge IS NULL AND id <> ALL(%s) ORDER BY created_at, id LIMIT 1 FOR UPDATE",
+            (row["version_id"], ending),
+        )
+        if heir is not None:
+            tx.execute(
+                "UPDATE datasets.hold SET charge = %s, charged_at = %s WHERE id = %s",
+                (row["charge"], row["charged_at"], heir["id"]),
             )
+            continue
+        charge = cast("Mapping[str, str]", row["charge"])
+        refund_units(
+            tx, [(key, kind) for kind, key in charge.items()], cast(datetime, row["charged_at"])
+        )
     return len(rows)
 
 
