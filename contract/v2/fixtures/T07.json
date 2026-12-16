@@ -509,24 +509,15 @@
    "refine",
    {
     "dataset": "spec_5b0eb34175d95a52039ced27f24de73c",
-    "text": "break it down by gender marker"
+    "set": {
+     "open_roles": [
+      "gender_marker"
+     ]
+    }
    }
   ]
  ],
  "extra_paths": [
-  [
-   [
-    "refine",
-    {
-     "dataset": "spec_5b0eb34175d95a52039ced27f24de73c",
-     "set": {
-      "open_roles": [
-       "gender_marker"
-      ]
-     }
-    }
-   ]
-  ],
   [
    [
     "refine",

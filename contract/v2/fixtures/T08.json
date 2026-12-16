@@ -423,15 +423,6 @@
  "extra_paths": [
   [
    [
-    "refine",
-    {
-     "dataset": "spec_5b0eb34175d95a52039ced27f24de73c",
-     "text": "as a share of Germany's GNI"
-    }
-   ]
-  ],
-  [
-   [
     "run_steps",
     {
      "inputs": {
