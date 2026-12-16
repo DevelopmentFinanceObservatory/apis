@@ -160,16 +160,16 @@ A push to `dev` that touches `corpus/` syncs the cases to Langfuse, one dataset 
 
 The bucket contains the raw nightly records. If the upload exhausts its retries, dispatch the nightly again from `dev`.
 
-On `dev` the nightly posts every case with `response_options.skip_cache`, so the service answers each case as a first-time query and a cached answer cannot hide a change. The service allows it only for API-key callers and the service accounts listed in its `SEARCH_SKIP_CACHE_SERVICE_ACCOUNTS` setting. On `dev` the nightly authenticates as the nightly account, whose email is the repository secret `EVAL_NIGHTLY_SA`. It holds the eval reader's read and invoker grants and mints ID tokens as itself, and its workload identity binding admits only `eval-nightly.yml` on `dev`, so a pull request job cannot borrow its cache bypass. The `dfo-dev` service must list that account, and only that account. Until it does, the nightly on `dev` crashes with exit 2.
+On `dev` the nightly posts every case with `response_options.skip_cache`, so the service answers each case as a first-time query and a cached answer cannot hide a change. The service allows it only for API-key callers and the service accounts listed in its `SEARCH_SKIP_CACHE_SERVICE_ACCOUNTS` setting. On `dev` the nightly authenticates as the nightly account, whose email is the repository secret `EVAL_NIGHTLY_SA`. It has the eval reader's read and invoker grants and mints ID tokens as itself, and its workload identity binding admits only `eval-nightly.yml` on `dev`, so a pull request job cannot borrow its cache bypass. The `dfo-dev` service must list that account, and only that account. Until it does, the nightly on `dev` crashes with exit 2.
 
-A dispatch from any other branch authenticates as the eval reader (`EVAL_WIF_SA`) and passes `--no-skip-cache`, so its posts read the service's caches. Its summary header says `skip_cache: false`, and it uploads no run record. `scripts/eval_compare_runs.py` refuses to compare it with a `dev` nightly.
+A dispatch from any other branch authenticates as the eval reader (`EVAL_WIF_SA`) and passes `--no-skip-cache`, so its posts read the service's caches. Its summary header shows `skip_cache: false`, and it uploads no run record. `scripts/eval_compare_runs.py` refuses to compare it with a `dev` nightly.
 
 Roll it out in this order:
 
 1. Merge and apply infra#319, which creates the account and lists it in `search_skip_cache_service_accounts`. First confirm the dev service has no `allUsers` or `allAuthenticatedUsers` invoker binding. The engine trusts the token's `email` claim only because Cloud Run IAM checked the token first.
 2. Set the repository secret `EVAL_NIGHTLY_SA` to the `apis_eval_nightly_service_account_email` output.
 3. Merge.
-4. Dispatch the nightly from `dev` and check its summary header says `skip_cache: true`.
+4. Dispatch the nightly from `dev` and check its summary header shows `skip_cache: true`.
 
 Do not set `SEARCH_SKIP_CACHE_SERVICE_ACCOUNTS` on the service by hand: Terraform owns the service's environment and the next apply overwrites it.
 

@@ -653,7 +653,7 @@ def nightly_markdown(
                 issue = issue_label(marker.issue if marker is not None else None)
                 n = state.samples_reaching(check)
                 # Every fixed case is tried at least NIGHTLY_MAX_SAMPLES times, so fewer
-                # readings mean some were lost; the fix stays unconfirmed.
+                # readings mean some were lost. The fix stays unconfirmed.
                 if n < NIGHTLY_MAX_SAMPLES:
                     advice = f"only {n} samples read it, not yet confirmed"
                 else:
