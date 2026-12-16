@@ -703,16 +703,17 @@ async def role_options(
     cache when `deps` has one: the options door's work, which route 7 shares.
     `directional_coverage` is `compute_options`'s, which route 7 sets.
 
+    An identity version 2 `body.identity` is read under its definition plan's scope
+    (`resubmit_request.plan_scoped_reads`), the datasets a build and a describe of it read.
+    The plan follows from the identity, which the cache key holds.
+
     Raises:
-        EngineInputError: a refusal `resolve_options_target` or `compute_options` raises.
+        EngineInputError: a refusal `resolve_options_target` or `compute_options` raises, and
+            `requested_option_unavailable` for a family the working taxonomy does not state
+            (`resubmit_request.posted_definition_plan`).
         EngineInfraError: the materialise graph client is not initialised.
         TimeoutError: the request deadline passed.
     """
-    # An identity version 2 `body.identity` is read under its definition plan's scope
-    # (`resubmit_request.plan_scoped_reads`), the datasets a build and a describe of it read.
-    # The plan follows from the identity, which the cache key holds. A family the working
-    # taxonomy does not state refuses with `requested_option_unavailable`
-    # (`resubmit_request.posted_definition_plan`).
     identity = body.identity
     plan = (
         posted_definition_plan(identity)
@@ -720,10 +721,12 @@ async def role_options(
         else None
     )
     with plan_scoped_reads(plan):
-        return await _list_options(body, deps)
+        return await _role_options(body, deps, directional_coverage=directional_coverage)
 
 
-async def _list_options(body: OptionsRequest, deps: SearchDeps) -> Response:
+async def _role_options(
+    body: OptionsRequest, deps: SearchDeps, *, directional_coverage: bool
+) -> ComputedOptions:
     # The options population is derived through the materialise `GraphReader`.
     materialise_graph = deps.materialise_graph
     if materialise_graph is None:
