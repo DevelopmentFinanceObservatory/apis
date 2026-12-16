@@ -195,6 +195,11 @@ from search.engine.core import (
     resolve_events,
     resolve_line,
 )
+from search.engine.definition_rows import (
+    DefinitionWriter,
+    definition_rows_enabled,
+    definitions_first,
+)
 from search.engine.deps import (
     SEARCH_DEPS_SLOT,
     SearchDeps,
@@ -679,6 +684,8 @@ async def resolve(
         stream = resolve_events(
             body, stream_slot_options=True, budget=budget, record=record, **pipeline_deps
         )
+        if deps.definition_rows is not None:
+            stream = definitions_first(stream, deps.definition_rows)
 
         async def after_accepted() -> AsyncGenerator[Event]:
             async with aclosing(stream):
@@ -709,7 +716,11 @@ async def resolve(
         with request_deadline(budget.hard):
             async with asyncio.timeout(budget.hard - time.monotonic()):
                 result: ResolveResponse = await resolve_async(
-                    body, budget=budget, record=record, **pipeline_deps
+                    body,
+                    budget=budget,
+                    record=record,
+                    definition_rows=deps.definition_rows,
+                    **pipeline_deps,
                 )
             # The degraded-leg flag rides in a header so the body contract stays unchanged.
             degraded = record.done is not None and record.done.degraded_leg
@@ -988,6 +999,19 @@ async def _build_resolver() -> SharedResolver:
         raise
 
 
+def _definition_rows(owned: AsyncExitStack) -> DefinitionWriter | None:
+    """The writer of answers' definition rows while `DFO_V2_DEFINITION_ROWS` is on, closed with
+    `owned`. Independent of the answer memo: the memo is a saving, and `/v2` route 8 reads
+    the rows."""
+    if not definition_rows_enabled():
+        return None
+    from dfo_apis.stores.database.definition_rows import DefinitionRows
+
+    writer = DefinitionRows()
+    owned.push_async_callback(writer.aclose)
+    return writer
+
+
 async def _open_search_deps(
     owned: AsyncExitStack,
     registrations: ExitStack,
@@ -1139,6 +1163,8 @@ async def _open_search_deps(
             store = AnswerMemo()
             owned.push_async_callback(store.aclose)
             response_cache.durable = Memo(store)
+
+    definition_rows = _definition_rows(owned)
 
     if part_memo is None:
         part_memo = _build_part_memo(registrations, generation)
@@ -1306,6 +1332,7 @@ async def _open_search_deps(
         place_options_pool=place_options_pool,
         search_catalogue=search_catalogue,
         variable_breadth=variable_breadth,
+        definition_rows=definition_rows,
     )
 
 

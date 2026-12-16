@@ -149,6 +149,7 @@ def test_unsupported_response_validates_against_schema(response_schema, monkeypa
         generation=None,
         budget=None,
         record=None,
+        definition_rows=None,
     ):
         echo = make_query_echo("price of X in PPP terms", extract_skipped=True)
         diag = make_diagnostics("test-build", [], {}, 0)

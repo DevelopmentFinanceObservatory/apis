@@ -71,6 +71,7 @@ def _scope(
     conversion_catalogue: str | None = "catalogue-a",
     origin_catalogue: str = "build-a",
     un_system_enabled: bool = True,
+    definition_rows: bool = False,
 ) -> dict:
     return scope_document(
         schema_version=schema_version,
@@ -91,6 +92,7 @@ def _scope(
         conversion_catalogue=conversion_catalogue,
         origin_catalogue=origin_catalogue,
         un_system_enabled=un_system_enabled,
+        definition_rows=definition_rows,
     )
 
 
@@ -1052,6 +1054,7 @@ def test_keys_are_stable_across_independently_built_equal_inputs() -> None:
         conversion_catalogue="catalogue-a",
         origin_catalogue="build-a",
         un_system_enabled=True,
+        definition_rows=False,
     )
     scope_reversed = scope_document(
         today="2026-09-20",
@@ -1072,7 +1075,13 @@ def test_keys_are_stable_across_independently_built_equal_inputs() -> None:
         conversion_catalogue="catalogue-a",
         origin_catalogue="build-a",
         un_system_enabled=True,
+        definition_rows=False,
     )
     key_forward = layer1_key(query="gdp kenya", scope=scope_forward)
     key_reversed = layer1_key(query="gdp kenya", scope=scope_reversed)
     assert key_forward == key_reversed
+
+
+def test_a_request_that_stores_no_definition_rows_keys_as_without_the_member() -> None:
+    assert "definition_rows" not in _scope(definition_rows=False)
+    assert _scope(definition_rows=True)["definition_rows"] is True
