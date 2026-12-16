@@ -145,7 +145,7 @@ def test_app_round_trip_without_credentials(
     from tests.apis.search.support._search_app import search_app
     from tests.fixtures import FakeGraph, FakeLLM, make_resolver
 
-    case = next(case for case in load_cases() if case.id == "std-02")
+    case = next(case for case in load_cases() if case.id == "std-01")
     fake = FakeLLM()
 
     async def sample(self, *, config, prompt):
@@ -307,7 +307,7 @@ def test_pilot_replay_requires_opt_in_and_matching_manifest(
 
     monkeypatch.setattr(bank_cli, "run_cases", run_cases)
     with patch.dict(os.environ, SEARCH_GRAPH_BASE="https://graph.invalid"):
-        bank_cli.run(tmp_path, recording=True, case_ids=("std-02",), concurrency=2)
+        bank_cli.run(tmp_path, recording=True, case_ids=("std-01",), concurrency=2)
     with patch.dict(os.environ, clear=True):
         with pytest.raises(BankError, match="scope mismatch"):
             bank_cli.run(tmp_path, recording=False)
@@ -318,7 +318,7 @@ def test_pilot_replay_requires_opt_in_and_matching_manifest(
         path.write_text(json.dumps(manifest))
         with pytest.raises(BankError, match="eligible corpus"):
             bank_cli.run(tmp_path, recording=False)
-    assert groups == [(True, ["std-02"], 2), (False, ["std-02"], 2)]
+    assert groups == [(True, ["std-01"], 2), (False, ["std-01"], 2)]
 
 
 def test_pilot_refuses_missing_and_duplicate_cases() -> None:
@@ -327,7 +327,7 @@ def test_pilot_refuses_missing_and_duplicate_cases() -> None:
     with pytest.raises(BankError, match="unknown or ineligible"):
         case_requests(("nonexistent",))
     with pytest.raises(BankError, match="duplicate"):
-        case_requests(("std-02", "std-02"))
+        case_requests(("std-01", "std-01"))
 
 
 def test_interrupted_recording_reuses_inputs_only_on_same_snapshot(tmp_path: Path) -> None:

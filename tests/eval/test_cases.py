@@ -62,7 +62,7 @@ EXAMPLES = """
   query: aid from Germany to Kenya
   reuse: panel/crs-001
   why: Aid with no netting word reads as gross ODA disbursements from Germany to Kenya.
-  tags: {theme: aid, entity: two_roles, direction: both, phrasing: casual}
+  tags: {theme: aid, entity: two_roles, direction: both, phrasing: casual, door: raw_text}
   expect:
     entities: [{dcid: country/DEU, role: origin}, {dcid: country/KEN, role: destination}]
     window: {kind: all}
@@ -74,7 +74,7 @@ EXAMPLES = """
   query: commitments from Germany to Kenya in 2022
   reuse: panel/crs-036
   why: Commitments are a separate CRS measure from disbursements, and the year narrows the window.
-  tags: {theme: aid, entity: two_roles, time: year, breakdown: commitment_vs_disbursement}
+  tags: {theme: aid, entity: two_roles, time: year, breakdown: commitment_vs_disbursement, door: raw_text}
   expect:
     entities: [{dcid: country/DEU, role: origin}, {dcid: country/KEN, role: destination}]
     window: {kind: range, start: 2022, end: 2022}
@@ -84,7 +84,7 @@ EXAMPLES = """
 - id: dq-crs-061
   query: gender equality aid to Afghanistan
   why: Gender marker is dropped; only purpose codes 15170 and 15180 answer, or the qualifier is refused.
-  tags: {theme: gender, entity: country, direction: destination_only, breakdown: sector}
+  tags: {theme: gender, entity: country, direction: destination_only, breakdown: sector, door: raw_text}
   known_failure: {issue: 0, checks: [measure]}
   expect:
     entities: [{dcid: country/AFG, role: destination}]
@@ -109,7 +109,7 @@ EXAMPLES = """
 - id: co2-emissions-sdg-kenya
   query: CO2 emissions from fuel combustion in Kenya
   why: Only the UN System Data Commons answers, with two indicators that differ by source.
-  tags: {theme: climate, overlap: [sdg_un]}
+  tags: {theme: climate, overlap: [sdg_un], door: raw_text}
   expect:
     entities: [{dcid: country/KEN, role: observationAbout}]
     candidates: {include_families: [un.co2_fuel_combustion, un.co2_manufacturing]}
@@ -136,7 +136,7 @@ EXAMPLES = """
   door: dataset_resubmit
   include_observations: true
   why: Converting 2024 dollars projects the deflator past its last published year, which warns.
-  tags: {theme: debt, unit: currency}
+  tags: {theme: debt, unit: currency, door: dataset_resubmit}
   resubmit:
     variable_text: debt disbursements from the IMF, 2015 to 2024
     shape: {kind: statvar_schema, population_type: FinancialFlow, measured_property: amount, stat_type: measuredValue, measurement_qualifier: Nominal}
@@ -953,8 +953,35 @@ def test_a_family_id_repeated_across_files_is_an_error(tmp_path: Path):
 
 
 def test_tags_take_one_value_or_a_list_from_each_axis(families):
-    tags = {"theme": ["education", "health"], "probe": ["stability"], "profile": "novice"}
+    tags = {
+        "theme": ["education", "health"],
+        "probe": ["stability"],
+        "profile": "novice",
+        "door": "raw_text",
+    }
     assert validate_case(_minimal(tags=tags), families=families).tags == tags
+
+
+def test_a_case_with_no_tags_needs_no_door_tag(families):
+    assert validate_case(_minimal(), families=families).tags == {}
+
+
+@pytest.mark.parametrize(
+    "tags",
+    [
+        {"theme": "aid"},
+        {"theme": "aid", "door": "parsed"},
+        {"theme": "aid", "door": ["raw_text", "parsed"]},
+    ],
+)
+def test_a_tagged_case_names_its_own_door_in_tags(families, tags):
+    assert ("", "value_error") in _errors(_minimal(tags=tags), families)
+
+
+def test_every_corpus_resubmit_case_tags_the_dataset_resubmit_door():
+    resubmits = [case for case in load_cases() if case.door == "dataset_resubmit"]
+    assert resubmits
+    assert {case.tags["door"] for case in resubmits} == {"dataset_resubmit"}
 
 
 @pytest.mark.parametrize(

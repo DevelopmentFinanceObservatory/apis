@@ -281,7 +281,7 @@ def test_a_scripted_regression_exits_1_naming_the_case_and_check(corpus, tmp_pat
     )
     summary = (tmp_path / "summary.md").read_text()
     assert "| `eth-health` | entities | regression |" in summary
-    assert summary.index("Blocking verdicts") < summary.index("Deleted cases")
+    assert summary.index("Findings to review") < summary.index("Deleted cases")
 
 
 def test_matching_apps_exit_0_on_one_sample_a_side(corpus, tmp_path):
