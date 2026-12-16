@@ -16,6 +16,7 @@ from __future__ import annotations
 import json
 import logging
 from dataclasses import dataclass
+from enum import StrEnum
 from typing import Protocol, cast
 
 from dfo_spec_kit import identity
@@ -177,14 +178,24 @@ def _register_in(
     )
 
 
+class V2Stored(StrEnum):
+    """What `store_v2_definition` found: `NEW` when this call inserted the registry row,
+    `EXISTING` when the registry had the same bytes, `COLLIDED` when it had other bytes."""
+
+    NEW = "new"
+    EXISTING = "existing"
+    COLLIDED = "collided"
+
+
 def store_v2_definition(
     tx: Transaction, *, dataset_id: str, canonical: bytes, schema_version: int
-) -> bool:
+) -> V2Stored:
     """Inside `tx`, register the canonical identity version 2 definition `canonical` under
     `dataset_id` and write the dataset's `v2_dataset` row. Each write inserts when absent, so a
-    second call writes nothing. Return `False`, having written nothing, when the registry has
-    other bytes under `dataset_id`: `LiveSpecRegistry.register_definition` of the same
-    definition quarantines that collision and raises it.
+    second call writes nothing and answers `EXISTING`. Answer `COLLIDED`, having written
+    nothing, when the registry has other bytes under `dataset_id`:
+    `LiveSpecRegistry.register_definition` of the same definition quarantines that collision
+    and raises it.
 
     Raises:
         SpecIdMismatch: `canonical` does not hash to `dataset_id`.
@@ -195,11 +206,11 @@ def store_v2_definition(
         raise SpecIdMismatch(supplied=dataset_id, computed=recomputed.spec_id)
     registration = _register_in(tx, recomputed, schema_version=schema_version, trace_id=None)
     if registration.held_bytes != recomputed.identity_bytes:
-        return False
+        return V2Stored.COLLIDED
     if registration.already_quarantined:
         raise IdentityQuarantined(subject_id=dataset_id, id_kind="spec")
     insert_dataset(tx, dataset_id=dataset_id, identity_version="2")
-    return True
+    return V2Stored.NEW if registration.inserted else V2Stored.EXISTING
 
 
 class LiveSpecRegistry:
