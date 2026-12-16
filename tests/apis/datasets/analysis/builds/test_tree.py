@@ -322,11 +322,13 @@ class _Stored(StoredVersions):
         index,
         rows: Mapping[str, int] | None = None,
         manifest: Mapping[str, object] | None = None,
+        inputs: Mapping[str, str] | None = None,
     ) -> None:
         super().__init__(store=None, reads={}, groupby_index=index)  # ty: ignore[invalid-argument-type]
         self.frames = frames
         self.recorded = rows or {}
         self.manifest = manifest
+        self.inputs = inputs or {}
 
     def version(self, version_id: str):
         # A stored version's facts record its rows, which price its read: the frame's, or
@@ -337,6 +339,7 @@ class _Stored(StoredVersions):
             dataset_id=_A.dataset_id,
             version_id=version_id,
             facts={"coverage": {"rows": rows}},
+            inputs=self.inputs,
             manifest=self.manifest,
         )
 
@@ -447,13 +450,13 @@ def test_inputs_recording_more_rows_together_than_the_root_cap_still_compute(cas
     assert computed.evaluation.frame.num_rows > 0
 
 
-@pytest.mark.parametrize("recorded", [None, "profiled", "read_other_versions"])
+@pytest.mark.parametrize("recorded", [None, "profiled", "derived"])
 def test_a_grouped_root_is_priced_as_a_fold(recorded: str | None):
     """Each root read through a groupby folds every recorded row before the first engine
     step, so its read is priced with a fold's bytes a row and a group's bytes for each group
     its version's stored profile bounds (`recorded_fold_groups`), one a row where the
-    records bound none: a version with no manifest, or one whose manifest read other
-    versions. The run's permit holds them."""
+    records bound none: a version with no manifest, or a derived one, which names the versions
+    it read, whatever manifest it carries. The run's permit holds them."""
     rows = 100_000
     definition, frame, index = _summed_by_level_and_slot()
     manifest = (
@@ -462,9 +465,9 @@ def test_a_grouped_root_is_priced_as_a_fold(recorded: str | None):
         else {
             "output_profile": _profile(within=False).to_json(),
             "trace": {"resolved_stat_vars": []},
-            "input_content_versions": ["cv_" + "f" * 32] if recorded != "profiled" else None,
         }
     )
+    inputs = {"a": "cv_" + "f" * 32} if recorded == "derived" else None
     located: list[LocatedRoot] = []
 
     class Recording(_Stored):
@@ -472,7 +475,9 @@ def test_a_grouped_root_is_priced_as_a_fold(recorded: str | None):
             located.append(super().locate(root))
             return located[-1]
 
-    source = Recording({_A.version_id: frame}, index, rows={_A.version_id: rows}, manifest=manifest)
+    source = Recording(
+        {_A.version_id: frame}, index, rows={_A.version_id: rows}, manifest=manifest, inputs=inputs
+    )
     request = derived_request(
         definition, versions={"a": _A, "b": _A}, lines={"a": _SLOTTED, "b": _SLOTTED}
     )

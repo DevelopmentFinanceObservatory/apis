@@ -346,12 +346,14 @@ class StoredVersions:
     def fold_groups(self, version: Version, groupby: Mapping[str, Any], *, rows: int) -> int | None:
         """The most groups `groupby` keeps of `version`'s frame of `rows` rows, from the stored
         output profile and the trace its manifest records (`groupby.recorded_fold_groups`), as
-        v1's stored read bounds them. `None` without the code index, for a version with no
-        manifest, as a derived one has, for one whose manifest read other versions, whose
-        profile counts its own rows, and for one recording no profile or no traced
-        statistical variables."""
+        v1's stored read bounds them. Only a base version's manifest describes the frame read:
+        a derived version names the versions it read (`Version.inputs`, `{}` on every base
+        version) and stores no manifest, and every manifest written is a base build's or a v1
+        base version's kept as it was (`pin_migration.record_basis` refuses a rendering). `None`
+        for a derived version, without the code index, and for a version recording no profile
+        or no traced statistical variables."""
         manifest = version.manifest
-        if self.groupby_index is None or manifest is None or manifest.get("input_content_versions"):
+        if self.groupby_index is None or version.inputs or manifest is None:
             return None
         profile, trace = manifest.get("output_profile"), manifest.get("trace")
         if not isinstance(profile, Mapping) or not isinstance(trace, Mapping):
