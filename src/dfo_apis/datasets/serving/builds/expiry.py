@@ -12,7 +12,7 @@ Pinned objects go in two passes, a day apart at least.
    its row. If the version is marked, not cited, not withdrawn and has no live `hold` row, it
    deletes every object under the version's `{cv}/` prefix in the pinned bucket. It then
    clears the version's `kept_at` and mark, so the row stays as an unkept version's does. A
-   withdrawal voids a mark made before it: each pinned name of a withdrawn version holds a
+   withdrawal voids a mark made before it: each pinned name of a withdrawn version has a
    tombstone, which fails any create-only write still in flight, so the pass leaves it. Every object a build or a
    keep writes for a version is named under that prefix (`files.attempt_prefix`), so the
    copies of an earlier build go too. A version whose listing or delete failed keeps its mark
@@ -29,8 +29,8 @@ go in the second pass unless a keep comes first.
 
 `delete_orphaned_registrations` deletes the object name registrations (`datasets.version_write`)
 of every `cv_` with no version row and no withdrawal of it or of an input, registered more than
-`WORKING_LIFECYCLE_AGE` and a run's deadline ago, once the attempt that registered each name no
-longer holds its job's claim (`write_grants.delete_orphaned`). A build attempt that never
+`WORKING_LIFECYCLE_AGE` and a run's deadline ago, once the attempt that registered each name lacks
+its job's claim (`write_grants.delete_orphaned`). A build attempt that never
 published, and the versions `delete_unused_definitions` deleted, leave them. Until the bucket
 has deleted a finished derived attempt's objects, a takedown of its input still finds its names
 and tombstones them.

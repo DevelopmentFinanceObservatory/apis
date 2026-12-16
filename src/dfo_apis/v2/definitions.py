@@ -42,7 +42,7 @@ from the base's answers `422 edit_changes_shape` (`edits.changes_shape`). An edi
 the canonicaliser refuses answers `400 request_invalid` at `/set`, or at `/clear` for an edit
 with no `set`. An edit whose result is the base itself answers the base with `200`. A base
 stored without a `family` (a restore needs none) whose edited definition the taxonomy has
-families for answers `422 edit_changes_shape` at `/base` naming them, since an edit sets no
+families for answers `422 edit_changes_shape` at `/base` naming them, since an edit does not set a
 family: post the edited definition with one.
 
 The derive form, `{"derive": {"inputs": {...}, "steps": [...]}}`, runs the derive checks
@@ -180,7 +180,7 @@ def _stored_form(body: object) -> tuple[Mapping[str, Any], str | None]:
 
 def _edited(runtime: DatasetsRuntime, body: Mapping[str, Any]) -> tuple[str, bytes]:
     """The id and canonical bytes of the edit `body` applied to its base's definition: the
-    base's own when the edit changes nothing.
+    base's definition unchanged when the edit changes nothing.
 
     Raises:
         ProblemError: `400 request_invalid` for an edit of the wrong form, a base with no

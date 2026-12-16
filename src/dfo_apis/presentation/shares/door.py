@@ -71,9 +71,9 @@ slot over a v2 version the pass keeps (`share_holds.slot_pass_keeps`) for the sl
 (`share_holds.slot_holder`), under the slot's lock, before the share's write commits, and pin
 only the other cards for their components. The create mints the share id for those holders
 (`ShareStore.mint_share_id`) and mints again, up to `MINT_ATTEMPTS` times, while the id is taken.
-A write that then fails settles those slots (`slot_pass.settle_slot`), which ends the holds of a
+A write that then fails settles those slots (`slot_pass.settle_slot`), which ends the `hold` rows of a
 share that does not exist, and `reconcile-slot-holds` settles any it left. A settle ends a
-slot's holds once its share is taken down, becomes a snapshot or drops the card. A snapshot
+slot's `hold` rows once its share is taken down, becomes a snapshot or drops the card. A snapshot
 share, the snapshot conversion, and every share while the setting is off pin each card for its
 component.
 
@@ -644,7 +644,7 @@ def _settled_on_failure[R](
     share_id: str, slots: int, write: Callable[[], R], *, deps: SharesDeps
 ) -> R:
     """Run `write`, and when it raises, settle slots 1 to `slots` of share `share_id` before
-    raising it, so the holds kept for a write that did not commit end."""
+    raising it, so the `hold` rows kept for a write that did not commit end."""
     try:
         return write()
     except Exception:

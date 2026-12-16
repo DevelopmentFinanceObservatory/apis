@@ -35,7 +35,7 @@ _RATE_HEADERS = "v2_rate_headers"
 
 def record_rate_headers(request: Request, headers: Mapping[str, str]) -> None:
     """Record the `X-RateLimit-*` headers of the limit that counted `request`, which every
-    problem answering it carries."""
+    problem answering it includes."""
     setattr(request.state, _RATE_HEADERS, dict(headers))
 
 

@@ -28,12 +28,12 @@ in this order:
    - an `aggregate` by a role at a level over anything but an input that is a base dataset,
      by a role with no code hierarchy whose codes add up to their ancestors (`level_axes` of
      the code index's declarations), or by an `operation` other than `sum`:
-     `rollup_not_summable`;
+     `rollup_not_summable`.
    - a `growth` over a span of periods (a `growth`, or a `rank` over `{"last": n}` with n of 2
      or more, through any `filter`), and a `rank` over a span at any period but `latest`, since
-     it ranks each line by its one whole span: `derived_input_unusable`;
+     it ranks each line by its one whole span: `derived_input_unusable`.
    - an `aggregate` by, a `join` by or a `filter` on a column its input lacks, and a
-     `compare` whose sides have different key columns: `role_ambiguous`;
+     `compare` whose sides have different key columns: `role_ambiguous`.
    - a `share` by a column its input lacks: `share_of_key_unknown`.
 
    A `share` by `by` states how it matches `of` (`match`): `keyed` when `of` has the `by`
