@@ -79,12 +79,7 @@ from dfo_apis.datasets.doors.computed.export_files import restricted_sources
 from dfo_apis.datasets.serving.builds.keeping import file_location
 from dfo_apis.datasets.serving.builds.staleness import ServingRelease, dataset_stale_reason
 from dfo_apis.datasets.serving.operations.dispatch import RECOVER_PERIOD
-from dfo_apis.datasets.serving.operations.jobs import (
-    FILE_KINDS,
-    file_restart_at,
-    insert_file_job,
-    ready_in,
-)
+from dfo_apis.datasets.serving.operations.jobs import FILE_KINDS, file_restart_at, ready_in
 from dfo_apis.stores.artifacts.named import ObjectMissing
 from dfo_apis.stores.database import v2_versions
 from dfo_apis.stores.database.store import Transaction
@@ -435,12 +430,11 @@ def datasets_router(
         except ObjectMissing:
             if format in FILE_KINDS and _read_files_present(runtime, found):
                 # The prepared file's object is lost and the files it is written from are
-                # not: drop its record and queue a file job that writes it again.
+                # not: drop its record, so `recover` starts a file job that writes it again.
                 with runtime.store.transaction() as tx:
-                    if v2_versions.forget_file(
+                    v2_versions.forget_file(
                         tx, version_id=version_id, file_format=format, file=recorded
-                    ):
-                        insert_file_job(tx, dataset=dataset_id, version_id=version_id, kind=format)
+                    )
                 raise _unwritten(runtime, found, format) from None
             raise _expired(found, what=f"{format} file") from None
         return Response(

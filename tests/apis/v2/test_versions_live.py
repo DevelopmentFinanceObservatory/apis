@@ -1695,10 +1695,10 @@ def test_a_prepared_file_whose_object_is_gone_is_prepared_again(store, tmp_path,
 
     assert (gone.status_code, gone.json()["cause"]) == (503, "file_pending")
     assert file_format not in _version(store, cv).files
+    recovered = recover_jobs(job_store=rig.runtime.job_store, task_client=rig.tasks)
+    assert recovered.inserted == 1
     job_id, state = _newest_file_job(cv, file_format)
     assert state == "pending"
-    recovered = recover_jobs(job_store=rig.runtime.job_store, task_client=rig.tasks)
-    assert recovered.inserted == 0
     job = rig.runtime.job_store.claim(job_id, submission_count=0)
     assert job is not None
     v2_jobs.run_file_job(
@@ -1709,18 +1709,6 @@ def test_a_prepared_file_whose_object_is_gone_is_prepared_again(store, tmp_path,
     )
     assert _data(rig, cv, file_format).status_code == 302
     assert _version(store, cv).files[file_format].object_name != recorded.object_name
-
-
-def test_a_done_file_job_with_no_recorded_file_gets_no_new_job_from_recover(store, tmp_path):
-    rig = _rig(store, tmp_path)
-    cv = _built(rig)["id"]
-    _run_file_jobs(rig, cv)
-    _sql("UPDATE datasets.v2_version SET files = files - 'xlsx' WHERE id = %s", cv)
-
-    recovered = recover_jobs(job_store=rig.runtime.job_store, task_client=rig.tasks)
-
-    assert recovered.inserted == 0
-    assert _file_job_count(cv, "xlsx") == 1
 
 
 def test_route_11_writes_no_file_job(store, tmp_path):
