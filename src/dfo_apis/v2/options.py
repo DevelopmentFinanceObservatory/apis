@@ -206,13 +206,13 @@ async def entity_items(
     read behind them was cut.
 
     The items are the options the version 1 options door lists for the dataset's identity
-    (`role_options`) with coverage, less those whose coverage finds no data in the dataset's
+    (`role_options`) with coverage, less those whose coverage does not find data in the dataset's
     window, each with the edit of the dataset that picks it (`_entity_edit`). A place the
     door's peers scope cannot anchor on (`UNANCHORED_PEERS`) lists none, as a cut page, since
     the role is one the dataset takes.
 
     Raises:
-        ProblemError: `request_invalid` at `/role` when the dataset's variables take no
+        ProblemError: `request_invalid` at `/role` when the dataset's variables do not take a
             `role`, listing the roles they take, and the options door's refusal otherwise.
     """
     request = OptionsRequest(
@@ -278,7 +278,7 @@ def role_items(
     (`identity_entry.base_definition`). With no `base`, no item has an `edit`.
 
     A facet or constraint-slot item has no edit form in route 5, so it has no `edit`. A
-    `currency` item and a `base_year` item of `currency` carry the edits that state their unit
+    `currency` item and a `base_year` item of `currency` have the edits that state their unit
     (`currency_items`, `base_year_items`).
 
     Raises:

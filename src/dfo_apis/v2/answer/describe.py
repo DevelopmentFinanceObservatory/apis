@@ -47,11 +47,11 @@ async def describe_resolution(
     diagnostics that say whether a read behind it was cut.
 
     `option_coverage` sets `include_option_coverage`, so the part's slot, entity and facet
-    options carry what the coverage probes found: each slot option's rows and parent, and
+    options show what the coverage probes found: each slot option's rows and parent, and
     each option's coverage. `answer` sets `include_observations` and `include_skills`, the
     reads a route 4 answer shows: the part's preview and the departures its observations
     raise, and the answer's `guides`. `budget` is the caller's request budget, whose
-    deadlines the run keeps; without one the run starts its own. Raises as `describe` does.
+    deadlines the run keeps. Without one the run starts a budget. Raises as `describe` does.
     """
     options = (
         ResolveOptions(

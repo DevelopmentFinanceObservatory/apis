@@ -473,7 +473,7 @@ async def ask(
     where that is shorter than `Settings.jev_ceiling_s`.
 
     The call runs under the request's spend scope (`spend.active_scope`), and raises
-    `NoSpendScope` unsent outside one. Jev takes no output-token cap, so its price row is flat
+    `NoSpendScope` unsent outside one. Jev has no output-token cap, so its price row is flat
     per call. Under a metered scope a call the breaker admits first reserves two attempts of
     every chunk, since `_send` retries once, and settles to the usage the chunks report and
     the reserved share of each attempt a retry followed, whose usage no response reports; a
@@ -547,7 +547,7 @@ async def _reserve(
     model: str,
 ) -> spend.SpendHold:
     """Reserve two attempts of every chunk, with input bounded by the request bodies' length.
-    The client sends no output-token cap."""
+    The client does not send an output-token cap."""
     body_bytes = sum(_body_bytes(state, chunk) for chunk in chunks)
     questions = sum(len(chunk) for chunk in chunks)
     return await scope.reserve(

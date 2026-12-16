@@ -8,7 +8,7 @@ A row bounds a call's cost one of two ways. A `TokenPrice` row prices the call's
 and the model's output-token limit, which the client sends with the call, so the provider stops
 the answer there. Every Gemini generate_content call is sent with that limit as its
 `max_output_tokens`, which covers thinking and answer together
-(`dfo_apis.search.runtime.clients.llm`). A client that sends no cap can use a `TokenPrice` row
+(`dfo_apis.search.runtime.clients.llm`). A client that does not send a cap can use a `TokenPrice` row
 only when the row bills no output, as the Gemini Decisions API's does. A `FlatPrice` row
 reserves a fixed amount per call, for a model whose output no client can cap. Both settle a call
 to its reported tokens at the row's prices, and a settlement above the reservation is recorded
@@ -89,7 +89,7 @@ def _jev_price() -> FlatPrice:
 PRICES: dict[str, ModelPrice] = {
     # `SearchSettings.engine_model`. The bank's largest finished answers in candidate tokens,
     # over 3,386 calls, by stage: bind 2,044, extract 249, exclusion_read 155, stated_words
-    # 112, quantity 35. One more bind answer looped to 65,519 tokens, the model's own limit;
+    # 112, quantity 35. One more bind answer looped to 65,519 tokens, the model's limit;
     # the cap cuts such an answer, which fails as `LLMInfraError`. The cap of 16,384 is eight
     # times the largest finished answer, leaving room for thinking tokens, which the bank does
     # not record.
@@ -100,7 +100,7 @@ PRICES: dict[str, ModelPrice] = {
         assumed=True,
     ),
     # `SearchSettings.move_decision_model`. The Decisions API bills input tokens only, so the
-    # row has no output price and its client sends no cap. The bank's 15 decision calls carry
+    # row has no output price and its client does not send a cap. The bank's 15 decision calls have
     # no usage.
     "gemini-decision-1": TokenPrice(
         input_usd_per_million=Decimal("0.10"),
@@ -108,9 +108,9 @@ PRICES: dict[str, ModelPrice] = {
         max_output_tokens=0,
         assumed=True,
     ),
-    # `SearchSettings.jev_model`. Jev takes no output-token cap, so each call reserves a flat
+    # `SearchSettings.jev_model`. Jev has no output-token cap, so each call reserves a flat
     # US$0.0182932: the p99.9 of the Jev tokens one search request used, at Jev's per-token
-    # prices plus the fee. The figures are per-request sums over the 6,043 requests with Jev
+    # prices plus the fee. The numbers are per-request sums over the 6,043 requests with Jev
     # usage in 25 recorded e2e runs, so the row over-reserves a single call:
     #
     #   Jev tokens per request   p50     p99      p99.9    max

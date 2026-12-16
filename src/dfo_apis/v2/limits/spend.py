@@ -6,7 +6,7 @@ for the length of the request with `spending`. Search's model clients find it th
 (`dfo_apis.search.runtime.clients.spend`) and reserve the maximum cost of every call through it,
 priced from `PRICES`. The first reservation adds the parts not yet counted to the caller's
 daily `answer` count in the same statement, so a count and its reservation are written together
-or not at all. Parts no reservation counted, in an answer that made no model call or parts the
+or not at all. Parts no reservation counted, in an answer that did not make a model call or parts the
 answer has past those its body asked, are counted when the answer is emitted (`count_pending`).
 
 A reservation runs in a worker thread that a cancellation does not stop. A call cancelled before
@@ -14,12 +14,12 @@ it was sent waits for its reservation to finish and settles it to nothing. The p
 stay counted. A call sent whose outcome is unknown keeps its reservation.
 
 `for_service` is the scope of comparison calls the service makes beside the answer: the same
-ledger, the first-party tier, and refusals of its own.
+ledger, the first-party tier, and the scope's refusals.
 
 The ledger is synchronous, so every reservation and settlement runs in a worker thread. The
 ledger's store borrows a pooled connection within `SPEND_BORROW_TIMEOUT_S`, so a wait for the
 pool fails as `LedgerUnavailable` within the ledger's bound and the call is not sent. The
-process builds one live ledger (`live_ledger`), which holds one borrow of the shared pool until
+process builds one live ledger (`live_ledger`), which keeps one borrow of the shared pool until
 `close_live_ledger` releases it.
 """
 
@@ -135,7 +135,7 @@ class RequestSpend:
 
         Raises:
             ProblemError: `model_unavailable` when the price table has no row for `model`, or
-                its row bills output per token and the client sends no cap.
+                its row bills output per token and the client does not send a cap.
             SpendExhausted, CountExhausted, LedgerUnavailable: the ledger refused.
             CancelledError: the call was cancelled. A reservation the ledger made is settled
                 to nothing.
@@ -247,7 +247,7 @@ class RequestSpend:
 
 
 class UnboundedCall(LookupError):
-    """A client that sends no output-token cap called a model whose row bills output per
+    """A client that does not send an output-token cap called a model whose row bills output per
     token, so no reservation bounds the call."""
 
     def __init__(self, model: str) -> None:
