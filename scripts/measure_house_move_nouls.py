@@ -593,7 +593,11 @@ def main() -> None:
     gemini_parser = commands.add_parser("gemini-report")
     gemini_parser.add_argument("--out", required=True)
     args = parser.parse_args()
-    {"run": run, "report": report, "gemini-report": gemini_report}[args.command](args)
+    from dfo_apis.search.runtime.clients.spend import unmetered
+
+    # A measurement run's model calls are a dev run's, metered by no request.
+    with unmetered():
+        {"run": run, "report": report, "gemini-report": gemini_report}[args.command](args)
 
 
 if __name__ == "__main__":

@@ -1,0 +1,398 @@
+{
+ "as_of": "2026-12-14",
+ "parts": [
+  {
+   "alternatives": [
+    {
+     "dataset": {
+      "href": "/v2/datasets/spec_6a275ffe4c22b60bf44d5cbb54e60538",
+      "id": "spec_6a275ffe4c22b60bf44d5cbb54e60538"
+     },
+     "label": "Gross domestic product growth rate",
+     "reason": "Economic Activity With Activity Source = Gross Domestic Production",
+     "relation": "related"
+    },
+    {
+     "active": true,
+     "available": true,
+     "axis": "source",
+     "label": "World Development Indicators",
+     "node": "dc/base/WorldDevelopmentIndicators",
+     "relation": "scope"
+    }
+   ],
+   "alternatives_truncated": false,
+   "coverage": {
+    "from": 2015,
+    "kind": "exact",
+    "rows": 19,
+    "rows_exact": true,
+    "series": 19,
+    "to": 2015
+   },
+   "dataset": {
+    "href": "/v2/datasets/spec_66fdfe785d6a2bc455d49daaf76d6f89",
+    "id": "spec_66fdfe785d6a2bc455d49daaf76d6f89"
+   },
+   "departures": [
+    {
+     "about": "where:",
+     "asked": "G20",
+     "code": "group_read_as_members",
+     "detail": "You asked for G20. This shows its members, each on its own.",
+     "edit": {
+      "base": "spec_66fdfe785d6a2bc455d49daaf76d6f89",
+      "clear": [
+       "roles.place"
+      ]
+     }
+    }
+   ],
+   "index": 0,
+   "licence": {
+    "label": "Creative Commons Attribution License",
+    "url": "https://datacatalog.worldbank.org/search/dataset/0037712"
+   },
+   "members": {
+    "count": 1,
+    "digest": "73519eeb75639bdae33042fc844830cd46becc08e4f9122dfcd0886e9875f657",
+    "exact": false,
+    "served": 1
+   },
+   "names": [
+    {
+     "kind": "measure",
+     "label": "GDP",
+     "node": "amount",
+     "role": "asked"
+    },
+    {
+     "about": "where:",
+     "kind": "place",
+     "label": "the 19 Group of Twenty members",
+     "role": "asked"
+    },
+    {
+     "about": "when:",
+     "kind": "period",
+     "label": "in 2015",
+     "role": "asked"
+    },
+    {
+     "about": "unit:",
+     "kind": "unit",
+     "label": "Current US dollars",
+     "node": "USDollar",
+     "role": "asked"
+    },
+    {
+     "kind": "source",
+     "label": "World Development Indicators",
+     "node": "dc/base/WorldDevelopmentIndicators",
+     "role": "served"
+    },
+    {
+     "kind": "place",
+     "label": "Group of Twenty",
+     "node": "groups/G20",
+     "role": "asked"
+    },
+    {
+     "kind": "place",
+     "label": "Argentina",
+     "member_of": "groups/G20",
+     "node": "country/ARG",
+     "role": "asked"
+    },
+    {
+     "kind": "place",
+     "label": "Australia",
+     "member_of": "groups/G20",
+     "node": "country/AUS",
+     "role": "asked"
+    },
+    {
+     "kind": "place",
+     "label": "Brazil",
+     "member_of": "groups/G20",
+     "node": "country/BRA",
+     "role": "asked"
+    },
+    {
+     "kind": "place",
+     "label": "Canada",
+     "member_of": "groups/G20",
+     "node": "country/CAN",
+     "role": "asked"
+    },
+    {
+     "kind": "place",
+     "label": "China",
+     "member_of": "groups/G20",
+     "node": "country/CHN",
+     "role": "asked"
+    },
+    {
+     "kind": "place",
+     "label": "Germany",
+     "member_of": "groups/G20",
+     "node": "country/DEU",
+     "role": "asked"
+    },
+    {
+     "kind": "place",
+     "label": "France",
+     "member_of": "groups/G20",
+     "node": "country/FRA",
+     "role": "asked"
+    },
+    {
+     "kind": "place",
+     "label": "United Kingdom",
+     "member_of": "groups/G20",
+     "node": "country/GBR",
+     "role": "asked"
+    },
+    {
+     "kind": "place",
+     "label": "Indonesia",
+     "member_of": "groups/G20",
+     "node": "country/IDN",
+     "role": "asked"
+    },
+    {
+     "kind": "place",
+     "label": "India",
+     "member_of": "groups/G20",
+     "node": "country/IND",
+     "role": "asked"
+    },
+    {
+     "kind": "place",
+     "label": "Italy",
+     "member_of": "groups/G20",
+     "node": "country/ITA",
+     "role": "asked"
+    },
+    {
+     "kind": "place",
+     "label": "Japan",
+     "member_of": "groups/G20",
+     "node": "country/JPN",
+     "role": "asked"
+    },
+    {
+     "kind": "place",
+     "label": "South Korea",
+     "member_of": "groups/G20",
+     "node": "country/KOR",
+     "role": "asked"
+    },
+    {
+     "kind": "place",
+     "label": "Mexico",
+     "member_of": "groups/G20",
+     "node": "country/MEX",
+     "role": "asked"
+    },
+    {
+     "kind": "place",
+     "label": "Russia",
+     "member_of": "groups/G20",
+     "node": "country/RUS",
+     "role": "asked"
+    },
+    {
+     "kind": "place",
+     "label": "Saudi Arabia",
+     "member_of": "groups/G20",
+     "node": "country/SAU",
+     "role": "asked"
+    },
+    {
+     "kind": "place",
+     "label": "Turkey",
+     "member_of": "groups/G20",
+     "node": "country/TUR",
+     "role": "asked"
+    },
+    {
+     "kind": "place",
+     "label": "United States",
+     "member_of": "groups/G20",
+     "node": "country/USA",
+     "role": "asked"
+    },
+    {
+     "kind": "place",
+     "label": "South Africa",
+     "member_of": "groups/G20",
+     "node": "country/ZAF",
+     "role": "asked"
+    }
+   ],
+   "sentence": "GDP in the 19 Group of Twenty members in 2015. Current US dollars · World Development Indicators. You asked for G20. This shows its members, each on its own.",
+   "status": "definite",
+   "tokens": [
+    {
+     "kind": "measure",
+     "node": "amount",
+     "origin": "asked",
+     "segment": "heading",
+     "text": "GDP"
+    },
+    {
+     "kind": "text",
+     "segment": "heading",
+     "text": " in "
+    },
+    {
+     "about": "where:",
+     "kind": "place",
+     "origin": "asked",
+     "segment": "heading",
+     "text": "the 19 Group of Twenty members"
+    },
+    {
+     "kind": "text",
+     "segment": "heading",
+     "text": " "
+    },
+    {
+     "about": "when:",
+     "kind": "period",
+     "origin": "asked",
+     "segment": "heading",
+     "text": "in 2015"
+    },
+    {
+     "kind": "text",
+     "segment": "heading",
+     "text": "."
+    },
+    {
+     "kind": "text",
+     "segment": "byline",
+     "text": " "
+    },
+    {
+     "about": "unit:",
+     "kind": "unit",
+     "node": "USDollar",
+     "origin": "asked",
+     "segment": "byline",
+     "text": "Current US dollars"
+    },
+    {
+     "kind": "text",
+     "segment": "byline",
+     "text": " · "
+    },
+    {
+     "kind": "source",
+     "node": "dc/base/WorldDevelopmentIndicators",
+     "origin": "asked",
+     "segment": "byline",
+     "text": "World Development Indicators"
+    },
+    {
+     "kind": "text",
+     "segment": "byline",
+     "text": "."
+    },
+    {
+     "kind": "text",
+     "segment": "departure",
+     "text": " You asked for G20. This shows its members, each on its own."
+    }
+   ]
+  },
+  {
+   "index": 1,
+   "names": [
+    {
+     "kind": "place",
+     "label": "Germany",
+     "role": "asked"
+    },
+    {
+     "kind": "place",
+     "label": "India",
+     "role": "asked"
+    }
+   ],
+   "question": "official development assistance",
+   "refusal": {
+    "action": "fix",
+    "alternatives": [
+     {
+      "ask": {
+       "parts": [
+        {
+         "entities": [
+          {
+           "role": "provider",
+           "text": "Germany"
+          },
+          {
+           "role": "recipient",
+           "text": "India"
+          }
+         ],
+         "text": "official development assistance",
+         "time": "2015"
+        }
+       ]
+      },
+      "label": "Germany to India",
+      "relation": "edit"
+     },
+     {
+      "ask": {
+       "parts": [
+        {
+         "entities": [
+          {
+           "role": "recipient",
+           "text": "Germany"
+          },
+          {
+           "role": "provider",
+           "text": "India"
+          }
+         ],
+         "text": "official development assistance",
+         "time": "2015"
+        }
+       ]
+      },
+      "label": "India to Germany",
+      "relation": "edit"
+     }
+    ],
+    "code": "role_not_resolved",
+    "detail": "Could not tell who is giving and who is receiving among \"Germany\" and \"India\". Put \"from\" or \"to\" before a name. No other dataset serves this."
+   },
+   "sentence": "Could not tell who is giving and who is receiving among \"Germany\" and \"India\". Put \"from\" or \"to\" before a name.",
+   "status": "no_data",
+   "tokens": [
+    {
+     "kind": "text",
+     "segment": "heading",
+     "text": "Could not tell who is giving and who is receiving among \"Germany\" and \"India\". Put \"from\" or \"to\" before a name."
+    }
+   ],
+   "warnings": [
+    {
+     "code": "retrieval_score_weak",
+     "detail": "the chosen reading's match to the query is weak; treat it with less confidence than a strong match.",
+     "severity": "info"
+    }
+   ]
+  }
+ ],
+ "question": "GDP of the G20 in 2015, and Germany India ODA",
+ "release": "5d3c1f0e9a8b7c6d5e4f3a2b1c0d9e8f7a6b5c4d3e2f1a0b9c8d7e6f5a4b3c2d",
+ "sentence": "Answered 1 of 2 parts. GDP in the 19 Group of Twenty members in 2015. Current US dollars · World Development Indicators. You asked for G20. This shows its members, each on its own. Could not tell who is giving and who is receiving among \"Germany\" and \"India\". Put \"from\" or \"to\" before a name.",
+ "status": "mixed"
+}

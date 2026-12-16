@@ -1,0 +1,766 @@
+{
+ "as_of": "2026-12-14",
+ "parts": [
+  {
+   "alternatives": [
+    {
+     "dataset": {
+      "href": "/v2/datasets/spec_6a275ffe4c22b60bf44d5cbb54e60538",
+      "id": "spec_6a275ffe4c22b60bf44d5cbb54e60538"
+     },
+     "label": "Gross domestic product growth rate",
+     "reason": "Economic Activity With Activity Source = Gross Domestic Production",
+     "relation": "related"
+    },
+    {
+     "active": true,
+     "available": true,
+     "axis": "source",
+     "label": "World Development Indicators",
+     "node": "dc/base/WorldDevelopmentIndicators",
+     "relation": "scope"
+    }
+   ],
+   "alternatives_truncated": false,
+   "coverage": {
+    "from": 2015,
+    "kind": "exact",
+    "rows": 19,
+    "rows_exact": true,
+    "series": 19,
+    "to": 2015
+   },
+   "dataset": {
+    "href": "/v2/datasets/spec_66fdfe785d6a2bc455d49daaf76d6f89",
+    "id": "spec_66fdfe785d6a2bc455d49daaf76d6f89"
+   },
+   "departures": [
+    {
+     "about": "where:",
+     "asked": "G20",
+     "code": "group_read_as_members",
+     "detail": "You asked for G20. This shows its members, each on its own.",
+     "edit": {
+      "base": "spec_66fdfe785d6a2bc455d49daaf76d6f89",
+      "clear": [
+       "roles.place"
+      ]
+     }
+    }
+   ],
+   "index": 0,
+   "licence": {
+    "label": "Creative Commons Attribution License",
+    "url": "https://datacatalog.worldbank.org/search/dataset/0037712"
+   },
+   "members": {
+    "count": 1,
+    "digest": "73519eeb75639bdae33042fc844830cd46becc08e4f9122dfcd0886e9875f657",
+    "exact": true,
+    "served": 1
+   },
+   "names": [
+    {
+     "kind": "measure",
+     "label": "GDP",
+     "node": "amount",
+     "role": "asked"
+    },
+    {
+     "about": "where:",
+     "kind": "place",
+     "label": "the 19 Group of Twenty members",
+     "role": "asked"
+    },
+    {
+     "about": "when:",
+     "kind": "period",
+     "label": "in 2015",
+     "role": "asked"
+    },
+    {
+     "about": "unit:",
+     "kind": "unit",
+     "label": "Current US dollars",
+     "node": "USDollar",
+     "role": "asked"
+    },
+    {
+     "kind": "source",
+     "label": "World Development Indicators",
+     "node": "dc/base/WorldDevelopmentIndicators",
+     "role": "served"
+    },
+    {
+     "kind": "place",
+     "label": "Group of Twenty",
+     "node": "groups/G20",
+     "role": "asked"
+    },
+    {
+     "kind": "place",
+     "label": "Argentina",
+     "member_of": "groups/G20",
+     "node": "country/ARG",
+     "role": "asked"
+    },
+    {
+     "kind": "place",
+     "label": "Australia",
+     "member_of": "groups/G20",
+     "node": "country/AUS",
+     "role": "asked"
+    },
+    {
+     "kind": "place",
+     "label": "Brazil",
+     "member_of": "groups/G20",
+     "node": "country/BRA",
+     "role": "asked"
+    },
+    {
+     "kind": "place",
+     "label": "Canada",
+     "member_of": "groups/G20",
+     "node": "country/CAN",
+     "role": "asked"
+    },
+    {
+     "kind": "place",
+     "label": "People's Republic of China",
+     "member_of": "groups/G20",
+     "node": "country/CHN",
+     "role": "asked"
+    },
+    {
+     "kind": "place",
+     "label": "Germany",
+     "member_of": "groups/G20",
+     "node": "country/DEU",
+     "role": "asked"
+    },
+    {
+     "kind": "place",
+     "label": "France",
+     "member_of": "groups/G20",
+     "node": "country/FRA",
+     "role": "asked"
+    },
+    {
+     "kind": "place",
+     "label": "United Kingdom",
+     "member_of": "groups/G20",
+     "node": "country/GBR",
+     "role": "asked"
+    },
+    {
+     "kind": "place",
+     "label": "Indonesia",
+     "member_of": "groups/G20",
+     "node": "country/IDN",
+     "role": "asked"
+    },
+    {
+     "kind": "place",
+     "label": "India",
+     "member_of": "groups/G20",
+     "node": "country/IND",
+     "role": "asked"
+    },
+    {
+     "kind": "place",
+     "label": "Italy",
+     "member_of": "groups/G20",
+     "node": "country/ITA",
+     "role": "asked"
+    },
+    {
+     "kind": "place",
+     "label": "Japan",
+     "member_of": "groups/G20",
+     "node": "country/JPN",
+     "role": "asked"
+    },
+    {
+     "kind": "place",
+     "label": "South Korea",
+     "member_of": "groups/G20",
+     "node": "country/KOR",
+     "role": "asked"
+    },
+    {
+     "kind": "place",
+     "label": "Mexico",
+     "member_of": "groups/G20",
+     "node": "country/MEX",
+     "role": "asked"
+    },
+    {
+     "kind": "place",
+     "label": "Russia",
+     "member_of": "groups/G20",
+     "node": "country/RUS",
+     "role": "asked"
+    },
+    {
+     "kind": "place",
+     "label": "Saudi Arabia",
+     "member_of": "groups/G20",
+     "node": "country/SAU",
+     "role": "asked"
+    },
+    {
+     "kind": "place",
+     "label": "Turkey",
+     "member_of": "groups/G20",
+     "node": "country/TUR",
+     "role": "asked"
+    },
+    {
+     "kind": "place",
+     "label": "United States of America",
+     "member_of": "groups/G20",
+     "node": "country/USA",
+     "role": "asked"
+    },
+    {
+     "kind": "place",
+     "label": "South Africa",
+     "member_of": "groups/G20",
+     "node": "country/ZAF",
+     "role": "asked"
+    }
+   ],
+   "question": "GDP",
+   "sentence": "GDP in the 19 Group of Twenty members in 2015. Current US dollars · World Development Indicators. You asked for G20. This shows its members, each on its own.",
+   "status": "definite",
+   "tokens": [
+    {
+     "kind": "measure",
+     "node": "amount",
+     "origin": "asked",
+     "segment": "heading",
+     "text": "GDP"
+    },
+    {
+     "kind": "text",
+     "segment": "heading",
+     "text": " in "
+    },
+    {
+     "about": "where:",
+     "kind": "place",
+     "origin": "asked",
+     "segment": "heading",
+     "text": "the 19 Group of Twenty members"
+    },
+    {
+     "kind": "text",
+     "segment": "heading",
+     "text": " "
+    },
+    {
+     "about": "when:",
+     "kind": "period",
+     "origin": "asked",
+     "segment": "heading",
+     "text": "in 2015"
+    },
+    {
+     "kind": "text",
+     "segment": "heading",
+     "text": "."
+    },
+    {
+     "kind": "text",
+     "segment": "byline",
+     "text": " "
+    },
+    {
+     "about": "unit:",
+     "kind": "unit",
+     "node": "USDollar",
+     "origin": "asked",
+     "segment": "byline",
+     "text": "Current US dollars"
+    },
+    {
+     "kind": "text",
+     "segment": "byline",
+     "text": " · "
+    },
+    {
+     "kind": "source",
+     "node": "dc/base/WorldDevelopmentIndicators",
+     "origin": "asked",
+     "segment": "byline",
+     "text": "World Development Indicators"
+    },
+    {
+     "kind": "text",
+     "segment": "byline",
+     "text": "."
+    },
+    {
+     "kind": "text",
+     "segment": "departure",
+     "text": " You asked for G20. This shows its members, each on its own."
+    }
+   ]
+  },
+  {
+   "alternatives": [
+    {
+     "active": true,
+     "available": true,
+     "axis": "unit",
+     "label": "Current US dollars",
+     "params": {
+      "unit": {
+       "currency": "USD",
+       "noun": "US dollars",
+       "prices": "current"
+      }
+     },
+     "relation": "scope",
+     "settled_by": "assumed"
+    },
+    {
+     "active": false,
+     "available": true,
+     "axis": "unit",
+     "edit": {
+      "base": "spec_feb9e6a7dec891771bb823ff24ceca86",
+      "set": {
+       "unit": {
+        "base_year": 2024,
+        "currency": "USD",
+        "prices": "constant"
+       }
+      }
+     },
+     "label": "Constant 2024 US dollars",
+     "params": {
+      "unit": {
+       "base_year": 2024,
+       "currency": "USD",
+       "noun": "US dollars",
+       "prices": "constant"
+      }
+     },
+     "relation": "scope"
+    },
+    {
+     "active": false,
+     "available": true,
+     "axis": "unit",
+     "edit": {
+      "base": "spec_feb9e6a7dec891771bb823ff24ceca86",
+      "set": {
+       "unit": {
+        "currency": "INR",
+        "prices": "current"
+       }
+      }
+     },
+     "label": "Current Indian rupees",
+     "params": {
+      "unit": {
+       "currency": "INR",
+       "noun": "Indian rupees",
+       "prices": "current"
+      }
+     },
+     "relation": "scope"
+    },
+    {
+     "active": false,
+     "available": true,
+     "axis": "unit",
+     "edit": {
+      "base": "spec_feb9e6a7dec891771bb823ff24ceca86",
+      "set": {
+       "unit": {
+        "base_year": 2024,
+        "currency": "INR",
+        "prices": "constant"
+       }
+      }
+     },
+     "label": "Constant 2024 Indian rupees",
+     "params": {
+      "unit": {
+       "base_year": 2024,
+       "currency": "INR",
+       "noun": "Indian rupees",
+       "prices": "constant"
+      }
+     },
+     "relation": "scope"
+    },
+    {
+     "active": false,
+     "available": true,
+     "axis": "unit",
+     "edit": {
+      "base": "spec_feb9e6a7dec891771bb823ff24ceca86",
+      "set": {
+       "unit": {
+        "currency": "EUR",
+        "prices": "current"
+       }
+      }
+     },
+     "label": "Current euros",
+     "params": {
+      "unit": {
+       "currency": "EUR",
+       "noun": "euros",
+       "prices": "current"
+      }
+     },
+     "relation": "scope"
+    },
+    {
+     "active": false,
+     "available": true,
+     "axis": "unit",
+     "edit": {
+      "base": "spec_feb9e6a7dec891771bb823ff24ceca86",
+      "set": {
+       "unit": {
+        "base_year": 2024,
+        "currency": "EUR",
+        "prices": "constant"
+       }
+      }
+     },
+     "label": "Constant 2024 euros",
+     "params": {
+      "unit": {
+       "base_year": 2024,
+       "currency": "EUR",
+       "noun": "euros",
+       "prices": "constant"
+      }
+     },
+     "relation": "scope"
+    },
+    {
+     "active": true,
+     "available": true,
+     "axis": "measure_basis",
+     "id": "measure_basis:net",
+     "label": "net disbursements, current USD",
+     "relation": "scope",
+     "settled_by": "assumed"
+    },
+    {
+     "active": false,
+     "available": true,
+     "axis": "measure_basis",
+     "edit": {
+      "base": "spec_feb9e6a7dec891771bb823ff24ceca86",
+      "options": [
+       "measure_basis:gross"
+      ]
+     },
+     "id": "measure_basis:gross",
+     "label": "gross disbursements, current USD",
+     "relation": "scope"
+    },
+    {
+     "active": false,
+     "available": false,
+     "axis": "measure_basis",
+     "id": "measure_basis:grant_equivalent",
+     "label": "grant equivalents, current USD",
+     "params": {
+      "dataset": "provenance/OECDDAC2A"
+     },
+     "reason": "basis_not_published",
+     "relation": "scope"
+    },
+    {
+     "active": false,
+     "available": false,
+     "axis": "measure_basis",
+     "id": "measure_basis:commitments",
+     "label": "commitments, current USD",
+     "params": {
+      "dataset": "provenance/OECDDAC2A"
+     },
+     "reason": "basis_not_published",
+     "relation": "scope"
+    },
+    {
+     "active": true,
+     "available": true,
+     "axis": "provider",
+     "id": "provider:bilateral",
+     "label": "bilateral flows to countries and regions, without core contributions to multilateral agencies",
+     "relation": "scope",
+     "settled_by": "assumed"
+    },
+    {
+     "active": false,
+     "available": true,
+     "axis": "provider",
+     "edit": {
+      "base": "spec_feb9e6a7dec891771bb823ff24ceca86",
+      "options": [
+       "provider:inclusive"
+      ]
+     },
+     "id": "provider:inclusive",
+     "label": "net bilateral plus imputed multilateral as published, by convention",
+     "relation": "scope"
+    },
+    {
+     "active": false,
+     "available": false,
+     "axis": "provider",
+     "id": "provider:contributions",
+     "label": "total ODA, including core contributions to multilateral agencies",
+     "params": {
+      "why": "destination_bilateral"
+     },
+     "reason": "provider_not_offered",
+     "relation": "scope"
+    },
+    {
+     "active": true,
+     "available": true,
+     "axis": "source",
+     "label": "OECD DAC2a",
+     "node": "provenance/OECDDAC2A",
+     "relation": "scope"
+    },
+    {
+     "active": false,
+     "available": true,
+     "axis": "source",
+     "label": "OECD Creditor Reporting System (CRS)",
+     "node": "provenance/OECDCreditorReportingSystem",
+     "relation": "scope"
+    },
+    {
+     "active": false,
+     "available": false,
+     "axis": "source",
+     "label": "OECD DAC1",
+     "node": "provenance/OECDDAC1",
+     "reason": "role_not_published",
+     "relation": "scope"
+    },
+    {
+     "active": false,
+     "available": false,
+     "axis": "source",
+     "label": "OECD DAC2b",
+     "node": "provenance/OECDDAC2B",
+     "reason": "no_counterpart",
+     "relation": "scope"
+    },
+    {
+     "active": false,
+     "available": false,
+     "axis": "source",
+     "caveats": [
+      "overlapping_reporters"
+     ],
+     "label": "IATI",
+     "node": "dataset/InternationalAidTransparencyInitiative",
+     "reason": "no_data",
+     "relation": "scope"
+    }
+   ],
+   "alternatives_truncated": false,
+   "coverage": {
+    "from": 2015,
+    "kind": "exact",
+    "places": 1,
+    "rows": 1,
+    "rows_exact": false,
+    "series": 1,
+    "to": 2015
+   },
+   "dataset": {
+    "href": "/v2/datasets/spec_feb9e6a7dec891771bb823ff24ceca86",
+    "id": "spec_feb9e6a7dec891771bb823ff24ceca86"
+   },
+   "index": 1,
+   "licence": {
+    "label": "OECD Terms and Conditions",
+    "url": "https://www.oecd.org/en/about/terms-conditions.html"
+   },
+   "members": {
+    "count": 1,
+    "digest": "c2d373442ac21a31377df76cd343f156c72a530649757c399c6661cbf56c9a71",
+    "exact": true,
+    "served": 1
+   },
+   "names": [
+    {
+     "about": "origin:",
+     "kind": "provider",
+     "label": "Germany",
+     "node": "country/DEU",
+     "role": "asked"
+    },
+    {
+     "kind": "measure",
+     "label": "net disbursements (bilateral flows)",
+     "node": "amount",
+     "role": "asked"
+    },
+    {
+     "about": "where:",
+     "kind": "recipient",
+     "label": "India",
+     "node": "country/IND",
+     "role": "asked"
+    },
+    {
+     "about": "how:dac2aAidType",
+     "kind": "slot",
+     "label": "official development assistance",
+     "node": "DAC2aAidType206",
+     "role": "asked"
+    },
+    {
+     "about": "when:",
+     "kind": "period",
+     "label": "in 2015",
+     "role": "asked"
+    },
+    {
+     "about": "unit:",
+     "kind": "unit",
+     "label": "Current US dollars",
+     "node": "CurrencyUSD",
+     "role": "asked"
+    },
+    {
+     "kind": "source",
+     "label": "OECD DAC2a",
+     "node": "provenance/ONEDAC2aBilateral",
+     "role": "provider_reported"
+    }
+   ],
+   "question": "official development assistance",
+   "sentence": "Germany's net disbursements (bilateral flows) to India for official development assistance in 2015. Current US dollars · OECD DAC2a.",
+   "status": "definite",
+   "tokens": [
+    {
+     "about": "origin:",
+     "kind": "provider",
+     "node": "country/DEU",
+     "origin": "asked",
+     "segment": "heading",
+     "text": "Germany"
+    },
+    {
+     "kind": "text",
+     "segment": "heading",
+     "text": "'s "
+    },
+    {
+     "kind": "measure",
+     "node": "amount",
+     "origin": "asked",
+     "segment": "heading",
+     "text": "net disbursements (bilateral flows)"
+    },
+    {
+     "kind": "text",
+     "segment": "heading",
+     "text": " to "
+    },
+    {
+     "about": "where:",
+     "kind": "recipient",
+     "node": "country/IND",
+     "origin": "asked",
+     "segment": "heading",
+     "text": "India"
+    },
+    {
+     "kind": "text",
+     "segment": "heading",
+     "text": " for "
+    },
+    {
+     "about": "how:dac2aAidType",
+     "kind": "slot",
+     "node": "DAC2aAidType206",
+     "origin": "asked",
+     "segment": "heading",
+     "text": "official development assistance"
+    },
+    {
+     "kind": "text",
+     "segment": "heading",
+     "text": " "
+    },
+    {
+     "about": "when:",
+     "kind": "period",
+     "origin": "asked",
+     "segment": "heading",
+     "text": "in 2015"
+    },
+    {
+     "kind": "text",
+     "segment": "heading",
+     "text": "."
+    },
+    {
+     "kind": "text",
+     "segment": "byline",
+     "text": " "
+    },
+    {
+     "about": "unit:",
+     "kind": "unit",
+     "node": "CurrencyUSD",
+     "origin": "asked",
+     "segment": "byline",
+     "text": "Current US dollars"
+    },
+    {
+     "kind": "text",
+     "segment": "byline",
+     "text": " · "
+    },
+    {
+     "kind": "source",
+     "node": "provenance/ONEDAC2aBilateral",
+     "origin": "provider_reported",
+     "segment": "byline",
+     "text": "OECD DAC2a"
+    },
+    {
+     "kind": "text",
+     "segment": "byline",
+     "text": "."
+    }
+   ],
+   "warnings": [
+    {
+     "code": "retrieval_score_weak",
+     "detail": "the chosen reading's match to the query is weak; treat it with less confidence than a strong match.",
+     "severity": "info"
+    },
+    {
+     "code": "sums_components",
+     "severity": "info"
+    }
+   ]
+  }
+ ],
+ "question": "GDP official development assistance",
+ "release": "5d3c1f0e9a8b7c6d5e4f3a2b1c0d9e8f7a6b5c4d3e2f1a0b9c8d7e6f5a4b3c2d",
+ "sentence": "GDP in the 19 Group of Twenty members in 2015. Current US dollars · World Development Indicators. You asked for G20. This shows its members, each on its own. Germany's net disbursements (bilateral flows) to India for official development assistance in 2015. Current US dollars · OECD DAC2a.",
+ "status": "definite"
+}
