@@ -7,9 +7,13 @@
    (`Superseded`), so the files it wrote are orphans. The lock makes a claim of the next
    attempt wait for this transaction and then find the job terminal.
 2. The withdrawal check. It locks the rows of the input versions the job recorded, `FOR
-   SHARE` (`v2_versions.lock_input_versions`), then refuses a `cv_` with a `withdrawal` row and
-   a version whose input has one (`Refused`, the job failed with `410 version_withdrawn` or
-   `410 version_replaced`, whose `next` reads the replacing version). A base version has no
+   SHARE` (`v2_versions.lock_input_versions`), then refuses a `cv_` and a version whose input
+   is withdrawn, a withdrawal of any version in the input lineage counting
+   (`v2_versions.get_withdrawal`), so a version derived from an input a takedown walk has not
+   reached yet is refused too (`Refused`, the job failed with `410 version_withdrawn` or `410
+   version_replaced`, whose `next` reads the replacing version). A withdrawal of a version
+   further up the lineage that commits after the check finds this version's row when the walk
+   reaches its input, whose row lock waits for this transaction. A base version has no
    inputs. A `latest` build refused for the `cv_` it builds read the sources as they stand and found
    the withdrawn bytes, so it observes the head as step 6 does when the `cv_` has a row in the
    dataset, and when the head moved it counts as the dataset's check: `checked_at` becomes the

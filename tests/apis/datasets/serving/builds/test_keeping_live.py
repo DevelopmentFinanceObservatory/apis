@@ -263,20 +263,43 @@ def test_a_keep_of_a_gone_version_answers_version_expired_and_acknowledges_no_ho
     )
 
 
+@pytest.mark.parametrize("withdrawn", ["version", "lineage"])
 def test_a_keep_of_a_withdrawn_version_raises_version_withdrawn_and_leaves_no_hold(
-    store, working, copies
+    store, working, copies, withdrawn: str
 ):
     _publish(store, working)
+    root = "cv_" + "3" * 32
     with store.transaction() as tx:
-        v2.insert_withdrawal(
-            tx, version_id=_VERSION, withdrawn_by="operator", reason="bad", replaced_by=_REPLACEMENT
-        )
+        if withdrawn == "version":
+            v2.insert_withdrawal(
+                tx,
+                version_id=_VERSION,
+                withdrawn_by="operator",
+                reason="bad",
+                replaced_by=_REPLACEMENT,
+            )
+        else:
+            # The version reads `middle`, which reads `root`. `root` is withdrawn, and the
+            # takedown walk has reached neither of the others.
+            middle = "cv_" + "4" * 32
+            tx.execute(
+                "INSERT INTO datasets.v2_version (id, dataset_id, built_at, read_at, release, "
+                "release_read_at, facts, files, inputs, expires_at) SELECT %s, dataset_id, "
+                "built_at, read_at, release, release_read_at, facts, '{}', %s::jsonb, "
+                "expires_at FROM datasets.v2_version WHERE id = %s",
+                (middle, f'{{"y": "{root}"}}', _VERSION),
+            )
+            tx.execute(
+                "UPDATE datasets.v2_version SET inputs = %s::jsonb WHERE id = %s",
+                (f'{{"x": "{middle}"}}', _VERSION),
+            )
+            v2.insert_withdrawal(tx, version_id=root, withdrawn_by="operator", reason="bad")
 
     with pytest.raises(keeping.VersionWithdrawn) as raised:
         keeping.keep(store, copies, version_id=_VERSION, holder=_HOLDER)
 
     version, holds = _read(store)
-    assert raised.value.replaced_by == _REPLACEMENT
+    assert raised.value.replaced_by == (_REPLACEMENT if withdrawn == "version" else None)
     assert (version.kept_at, holds, copies.copied) == (None, [], [])
 
 
