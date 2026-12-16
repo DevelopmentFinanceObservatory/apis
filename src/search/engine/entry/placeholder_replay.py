@@ -343,5 +343,5 @@ class _BaseYearRead(Exception):
 
 def _no_base_year() -> int:
     """The base year of a unit text that refuses, which the unit binder never reads: a
-    refusal returns before completion (`unit.bind._complete`)."""
+    refusal returns before completion (`unit_text.complete`)."""
     raise _BaseYearRead
