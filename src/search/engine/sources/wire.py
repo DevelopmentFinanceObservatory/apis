@@ -77,8 +77,7 @@ from dfo_data_tools.platform.vocabulary.roles import (
 )
 from search.engine.asked import QuestionInputs, note_left_out, part_asked
 from search.engine.envelope import now_ms, with_step_timing
-
-from .mint import GreyedSource, MintedSource, mint_sources, with_offers
+from search.engine.sources.mint import GreyedSource, MintedSource, mint_sources, with_offers
 
 if TYPE_CHECKING:
     from search.engine.region.result import RegionResult
