@@ -104,12 +104,16 @@ def _kept_unheld(store: LiveDatasetStore) -> str:
 
 
 def _migration_past_floor(store: LiveDatasetStore) -> str:
+    """A migration numbered one after the floor's newest approved one."""
+    floor = int(rollback_preflight.FLOOR_LAST_MIGRATION.split("_", 1)[0])
+    name = f"{floor + 1}_after_the_floor.sql"
     with store.transaction() as tx:
         tx.execute(
             "INSERT INTO datasets.dataset_store_schema_migrations (version, content_sha256) "
-            "VALUES ('1018_after_the_floor.sql', 'ab')"
+            "VALUES (%s, 'ab')",
+            (name,),
         )
-    return "1018_after_the_floor.sql"
+    return name
 
 
 def _active_job(store: LiveDatasetStore) -> str:
@@ -187,5 +191,6 @@ def test_the_command_exits_1_naming_each_refusal_and_writes_nothing(
     ]
     assert lines[0]["sample"] == [held]
     assert lines[-1]["refused"] == ["version_held_or_kept", "v2_jobs_active"]
+    assert lines[-1]["floor_commit"] == rollback_preflight.FLOOR_COMMIT
     with store.transaction() as tx:
         assert v2.live_holds(tx, held)

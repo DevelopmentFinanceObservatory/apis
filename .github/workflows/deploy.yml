@@ -1241,10 +1241,11 @@ jobs:
       # start again. After a rollback they stay paused until the roll forward
       # (deploy/README.md). After a v2 deploy that stopped between the
       # migration step and the maintenance job's move, they stay paused until
-      # a deploy moves the job.
+      # a deploy moves the job. Terraform sets each schedule's paused state, so
+      # an infra apply before then would resume them; the warning says so.
       - name: Name the maintenance schedules left paused
         if: always() && steps.quiesce.outputs.paused != '' && steps.resume.outcome != 'success'
         env:
           PAUSED: ${{ steps.quiesce.outputs.paused }}
         run: |
-          echo "::warning::These maintenance schedules stay paused: $PAUSED. See deploy/README.md."
+          echo "::warning::These maintenance schedules stay paused: $PAUSED. Apply no infra change to this environment until a roll forward or a resume by hand starts them again: Terraform sets each schedule's paused state and would resume them. See deploy/README.md."

@@ -174,7 +174,7 @@ On `dev` a `slow`, `forbidden` or `unavailable` probe still moves traffic, while
 
 Automatic deploys and ordinary manual runs use `up`. They stop if any applied file is missing, including the newest file. Check the rollback floors below first.
 
-Prepare the rollback through a reviewed change on the environment branch (`dev` or `main`). Keep this workflow, the `verify-rollback` command and the reviewed checksums. If the branch already checks the answer contract, retain `memo_keys.py` and bump the version for any changed contract. Keep applied migrations in the tree whenever possible. If the target image lacks a reviewed migration, the automatic run will stop at the migration check. Dispatch **Deploy dev** or **Deploy prod** from that branch with **rollback** selected and confirm the target commit.
+Dispatch the environment's caller (**Deploy dev**, **Deploy v2** or **Deploy prod**) from its branch tip with **rollback** selected and `target_sha` the commit to roll back to, an ancestor of the tip. The run takes its workflow, scripts and preflight from the tip and builds the target. The target image must carry the `verify-rollback` command and the reviewed checksums of every migration the store has crossed since it. If the target image lacks a reviewed migration, the run stops at the migration check.
 
 Both migration jobs run a read-only check for that execution. Each image file must already have a matching recorded SHA-256. Each omitted migration must have run strictly after all image files and match the exact bookkeeping table, filename and raw SQL digest in `_ROLLBACK_SAFE`. Review the SQL and older application's compatibility before adding a digest. Only Datasets' additive `1000_memo.sql` currently qualifies. A pending file, missing hash, ambiguous order or unreviewed migration stops deployment. Fix forward if verification fails.
 
@@ -183,6 +183,8 @@ The check leaves the schema in place. It cannot infer runtime compatibility from
 ### Rollback floor for the datasets v2 tables
 
 The datasets v2 changes deploy as one train, with the merge of #830 (`088ef3576741a3dee67f9a0a72af031bc49f63e3`) first. That image is the rollback floor. It has no migration after `1001_reference_gate_registry.sql` and approves `1002` through `1017` in `_ROLLBACK_SAFE`. A rollback below it is not supported.
+
+Step 5's migrations `1018` and `1019` get their approvals in a separate release on `v2`, one release ahead of step 5. Once that approvals release has deployed, it is the floor. `FLOOR_COMMIT` and `FLOOR_LAST_MIGRATION` in `dfo_apis.stores.database.rollback_preflight` name the floor and the newest migration it approves, and move together.
 
 #### Point of no return
 
@@ -197,22 +199,20 @@ dfo-ai stores conversation references in its own database, which no check here r
 | Code | Refuses while |
 | --- | --- |
 | `version_held_or_kept` | a v2 version has a live `hold` row or a `kept_at` (`v2_versions.HELD_OR_KEPT`) |
-| `migration_past_floor` | a migration numbered after `1017_v2_version_write.sql` has applied |
+| `migration_past_floor` | a migration numbered after `FLOOR_LAST_MIGRATION` has applied |
 | `v2_jobs_active` | a v2 job is queued or running, which the floor reads as a v1 operation |
 | `pins_migrated` | a `datasets.pinned_version_map` row or a v2 version with no `release` stands, which `admin migrate-pins` or `admin backfill-cited-frames` writes |
 
-Each refusal is a `datasets_rollback_refused` line with the code, the count and up to ten ids. A `datasets_rollback_preflight` line lists the refused codes, and the execution exits 1 when any is refused. The floor's `verify-rollback` still runs after it and checks every crossed migration's precondition.
+Each refusal is a `datasets_rollback_refused` line with the code, the count and up to ten ids. A `datasets_rollback_preflight` line names the floor and lists the refused codes, and the execution exits 1 when any is refused. The floor's `verify-rollback` still runs after it and checks every crossed migration's precondition.
 
 #### Rollback route
 
-The rollback runs from the newer commit, so its workflow, scripts and preflight are the reviewed ones. On v2 it is a dispatch of **Deploy v2** from `v2` with **rollback** selected and `target_sha` the floor commit:
+The rollback runs from the newer commit, so its workflow, scripts and preflight are the reviewed ones. Every rollback is a dispatch of the environment's caller from its branch tip (`deploy-v2.yml` from `v2`, `deploy-dev.yml` from `dev`, `deploy-prod.yml` from `main`), with **rollback** selected and `target_sha` the floor commit. On v2, before step 5's approvals release:
 
 ```sh
 gh workflow run deploy-v2.yml -R DevelopmentFinanceObservatory/apis --ref v2 \
   -f rollback=true -f target_sha=088ef3576741a3dee67f9a0a72af031bc49f63e3
 ```
-
-On dev and production a rollback is a dispatch of **Deploy dev** or **Deploy prod** with **rollback** selected, from a reviewed change on the environment branch (see [Verify a database rollback](#verify-a-database-rollback)), and runs the same checks.
 
 The run fails before the build when a database is not `RUNNABLE` or the preflight refuses. It pauses the maintenance schedules before the preflight, builds the floor image, runs the floor's `verify-rollback` on both stores, moves the worker, the apis service and the scheduled jobs to the floor image, verifies the datasets store again and runs the floor's `settle` and backfills. The maintenance schedules stay paused, since the floor image has no `recover` task, and the run's last step names them.
 
@@ -224,6 +224,7 @@ The run fails before the build when a database is not `RUNNABLE` or the prefligh
 1. Give every withdrawal its `datasets.withdrawal_purge` row, which `1017` guards. A purge row comes only from `admin takedown`, once the tombstones stand, or from `recover`, for a withdrawal whose names are all tombstones. Never write a purge row by SQL.
 1. Dispatch the rollback. A `v2_jobs_active` refusal means `recover` added a job after the drain: let it end and dispatch again.
 1. Disable `deploy-v2.yml` once the run ends, so no push to `v2` deploys over the rollback (see [Keeping a manual rollback](#keeping-a-manual-rollback)).
+1. Apply no infra change to the environment until the roll forward, or until the paused schedules are resumed by hand. Terraform sets each schedule's paused state, so an apply resumes them, `recover` among them, which the floor image lacks.
 1. Record the run, the preflight's output, and the apis service, the worker and the maintenance job each running the floor image.
 
 To roll forward, enable `deploy-v2.yml` and dispatch it with `target_sha` the `v2` tip and **rollback** cleared, then resume the schedules the rollback paused with `gcloud scheduler jobs resume`. A forward deploy resumes only the schedules it paused itself.

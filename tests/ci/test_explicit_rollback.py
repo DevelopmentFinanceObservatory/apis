@@ -15,6 +15,8 @@ def test_dispatch_defaults_to_strict_migrations(environment):
     option = workflow[True]["workflow_dispatch"]["inputs"]["rollback"]
     assert option["type"] == "boolean"
     assert option["default"] is False
+    target = workflow[True]["workflow_dispatch"]["inputs"]["target_sha"]
+    assert (target["type"], target["default"]) == ("string", "")
 
 
 @pytest.mark.parametrize(

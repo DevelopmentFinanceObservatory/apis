@@ -7,7 +7,8 @@ name: Deploy production
 #
 # A push deploys the pushed commit when its image inputs differ from what the
 # service is serving. A dispatch always deploys the dispatched commit, for
-# example to re-run the migration jobs or roll back.
+# example to re-run the migration jobs, or with rollback selected the ancestor
+# its target_sha names, with the dispatched commit's steps and scripts.
 
 on:
   push:
@@ -18,6 +19,10 @@ on:
         description: Run the rollback preflight, then verify both stores against reviewed rollback checksums without applying migrations
         type: boolean
         default: false
+      target_sha:
+        description: On a rollback, the full commit to roll back to, an ancestor of the dispatched commit. Empty deploys the dispatched commit.
+        type: string
+        default: ""
 
 permissions:
   contents: read
@@ -41,5 +46,6 @@ jobs:
     with:
       environment: production
       rollback: ${{ github.event_name == 'workflow_dispatch' && inputs.rollback }}
+      target_sha: ${{ inputs.target_sha || '' }}
     # deploy.yml reads WIF_PROVIDER and WIF_SA from its own environment.
     secrets: inherit # zizmor: ignore[secrets-inherit] the callee is this repository's deploy.yml

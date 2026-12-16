@@ -1,7 +1,7 @@
 """`python -m dfo_apis.stores.database.rollback_preflight`: refuse a rollback to the datasets v2
 floor image while the store has a state that image cannot take back.
 
-The floor is the merge of #830 (`088ef3576`). Its `verify-rollback` approves migrations up to
+The floor is `FLOOR_COMMIT`, whose `verify-rollback` approves migrations up to
 `FLOOR_LAST_MIGRATION` and cannot gain checks. This command runs on the image that serves
 before the rollback instead. It runs as an execution of the datasets migration job, which logs
 in as the migrator, since the runtime role cannot read the migration bookkeeping table. It
@@ -42,8 +42,15 @@ type RefusalCode = Literal[
     "version_held_or_kept", "migration_past_floor", "v2_jobs_active", "pins_migrated"
 ]
 
+FLOOR_COMMIT = "088ef3576741a3dee67f9a0a72af031bc49f63e3"
+"""The rollback floor of the datasets v2 tables: the merge of #830."""
+
 FLOOR_LAST_MIGRATION = "1017_v2_version_write.sql"
-"""The newest migration the floor image's `verify-rollback` approves."""
+"""The newest migration `FLOOR_COMMIT`'s `verify-rollback` approves.
+
+The two move together. The release that approves step 5's migrations `1018` and `1019` ships one
+release ahead of them, and once it has deployed it becomes the floor: `FLOOR_COMMIT` names it,
+and `FLOOR_LAST_MIGRATION` the newest migration it approves."""
 
 SAMPLE = 10
 """The most ids one refusal line names."""
@@ -148,6 +155,7 @@ def main(argv: Sequence[str] | None = None) -> int:
     emit(
         "datasets_rollback_preflight",
         severity="ERROR" if refusals else "INFO",
+        floor_commit=FLOOR_COMMIT,
         floor_last_migration=FLOOR_LAST_MIGRATION,
         refused=[refusal.code for refusal in refusals],
     )

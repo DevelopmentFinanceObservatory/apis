@@ -33,6 +33,10 @@ on:
         description: Run the rollback preflight, then verify both stores against reviewed rollback checksums without applying migrations
         type: boolean
         default: false
+      target_sha:
+        description: On a rollback, the full commit to roll back to, an ancestor of the dispatched commit. Empty deploys the dispatched commit.
+        type: string
+        default: ""
 
 permissions:
   contents: read
@@ -50,7 +54,7 @@ concurrency:
   # itself when it runs rather than trusting the commit that triggered it,
   # so a queued workflow_run still reconciles the service to dev's actual
   # tip at that time; a queued dispatch deploys exactly the commit it was
-  # dispatched from.
+  # dispatched from, or the rollback target_sha it names.
   group: deploy-dev
   cancel-in-progress: false
   queue: max
@@ -72,5 +76,6 @@ jobs:
     with:
       environment: dev
       rollback: ${{ github.event_name == 'workflow_dispatch' && inputs.rollback }}
+      target_sha: ${{ inputs.target_sha || '' }}
     # deploy.yml reads WIF_PROVIDER and WIF_SA from its own environment.
     secrets: inherit # zizmor: ignore[secrets-inherit] the callee is this repository's deploy.yml

@@ -82,6 +82,7 @@ def test_each_caller_names_its_environment(caller: str, environment: str):
     assert job["with"] == {
         "environment": environment,
         "rollback": "${{ github.event_name == 'workflow_dispatch' && inputs.rollback }}",
+        "target_sha": "${{ inputs.target_sha || '' }}",
     }
     assert job["permissions"] == _CALLER_PERMISSIONS
     assert job["secrets"] == "inherit"
