@@ -98,7 +98,7 @@ def quickstart(r: Replay) -> str | None:
     url = f"{r.base}/v2/datasets/{sid}/versions?format=csv"
     code, text, _ = curl(["-L", "-H", "Content-Type: application/json", "-d", "{}", url])
     r.check(
-        code == 200 and "301250000" in text and text.startswith("period,provider"),
+        code == 200 and "301250000" in text and text.startswith("stat_var,financingProvider"),
         f"curl -L -d '{{}}' -> {code}, the CSV with 301250000",
     )
     code, text, _ = curl(
@@ -186,11 +186,6 @@ def journey_b(r: Replay) -> str | None:
     r.check(
         e.status_code == 201 and e.json()["id"] == IDS["ke_ug"] and "Location" in e.headers,
         "set edit -> 201 Created, Location spec_c13e...",
-    )
-    t = r.call("POST", "/v2/search/resolve", json={"base": sid, "text": "only Kenya"})
-    r.check(
-        t.status_code == 200 and "edit" in t.json()["parts"][0],
-        "text edit -> 200, one part whose edit holds the set",
     )
     bad = r.call(
         "POST", "/v2/datasets", json={"base": sid, "set": {"open_roles": ["gender_marker"]}}

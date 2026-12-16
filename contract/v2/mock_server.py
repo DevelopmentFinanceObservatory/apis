@@ -359,10 +359,10 @@ def frame_rows(entry: dict) -> list[dict]:
 def csv_text(entry: dict) -> str:
     if entry.get("csv"):
         return entry["csv"]
-    lines = ["period,series,unit,value,source"]
+    lines = ["series,time_period,value,unit,provenance"]
     for row in frame_rows(entry):
         label = '"' + row["series"].replace('"', '""') + '"'
-        lines.append(f"{row['period']},{label},{entry['unit']},{row['value']},{entry['source']}")
+        lines.append(f"{label},{row['period']},{row['value']},{entry['unit']},{entry['source']}")
     return "\n".join(lines) + "\n"
 
 
@@ -386,8 +386,8 @@ def file_bytes(world: World, vid: str, entry: dict, fmt: str) -> bytes:
 
         table = pa.table(
             {
-                "period": [r["period"] for r in rows],
                 "series": [r["series"] for r in rows],
+                "time_period": [r["period"] for r in rows],
                 "value": [float(r["value"]) for r in rows],
             }
         )
@@ -399,9 +399,9 @@ def file_bytes(world: World, vid: str, entry: dict, fmt: str) -> bytes:
 
         book = Workbook()
         sheet = book.active
-        sheet.append(["period", "series", "unit", "value", "source"])
+        sheet.append(["series", "time_period", "value", "unit", "provenance"])
         for r in rows:
-            sheet.append([r["period"], r["series"], entry["unit"], r["value"], entry["source"]])
+            sheet.append([r["series"], r["period"], r["value"], entry["unit"], entry["source"]])
         buf = io.BytesIO()
         book.save(buf)
         data = buf.getvalue()
@@ -677,18 +677,30 @@ def post_answers(ctx: Ctx) -> Response:
             return dataset_unknown(ctx, data["base"])
         if limited := rate_limit(ctx):
             return limited
-        for entry in ctx.world.fixture.get("text_edits", []):
-            if entry["base"] == data["base"] and matches(entry, data["text"]):
-                return answer_response(
-                    ctx,
+        ds = ctx.world.dataset(data["base"])
+        return answer_response(
+            ctx,
+            {
+                "release": RELEASE,
+                "question": ds["sentence"],
+                "status": "definite",
+                "parts": [
                     {
-                        "release": RELEASE,
-                        "question": data["text"],
-                        **copy.deepcopy(entry["answer"]),
-                    },
-                    route=bool(data.get("route")),
-                )
-        return ctx.miss(f"no text edit of {data['base']} matches {data['text']!r}")
+                        "index": 0,
+                        "status": "definite",
+                        "question": ds["sentence"],
+                        "dataset": {
+                            "id": data["base"],
+                            "href": f"/v2/datasets/{data['base']}",
+                        },
+                        "sentence": ds["sentence"],
+                    }
+                ],
+                "guides": ["dfo"],
+                "as_of": "2026-12-12",
+            },
+            route=False,
+        )
     if limited := rate_limit(ctx):
         return limited
     if "question" in data:
@@ -727,7 +739,7 @@ def post_answers(ctx: Ctx) -> Response:
                 "href": f"/v2/datasets/{parts[0]['dataset']['id']}/versions",
             }
         ]
-    return answer_response(ctx, body, route=bool(data.get("route")))
+    return answer_response(ctx, body, route=False)
 
 
 # ------------------------------------------------------------------ datasets
@@ -776,13 +788,27 @@ def get_dataset(ctx: Ctx, id: str) -> Response:
     return ctx.json(dataset_body(ctx, id), cache="short")
 
 
+OPTION_ROLES = ("provider", "recipient", "place", "source", "unit", "method")
+
+
 def get_options(ctx: Ctx, id: str) -> Response:
     if bad := check_spec(ctx, id):
         return bad
     role = ctx.query.get("role")
     if not role:
         return ctx.problem("request_invalid", "role is required.", pointer="/role")
-    items = ctx.world.dataset(id).get("options", {}).get(role, [])
+    ds = ctx.world.dataset(id)
+    if "derive" in ds:
+        return ctx.problem("not_found", "This dataset kind lists no options yet.", pointer="/id")
+    options = ds.get("options", {})
+    valid = sorted({*OPTION_ROLES, *options})
+    if role not in valid:
+        return ctx.problem(
+            "request_invalid",
+            f"role {role!r} is not one this dataset takes. Use one of: {', '.join(valid)}.",
+            pointer="/role",
+        )
+    items = options.get(role, [])
     size = int(ctx.query.get("page_size", 50))
     start = int(ctx.query.get("page_token") or 0)
     page: dict = {"items": items[start : start + size]}
