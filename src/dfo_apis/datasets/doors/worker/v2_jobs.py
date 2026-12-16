@@ -31,13 +31,13 @@ its pass job too.
 
 A derived dataset's build (`analysis.builds.build.build_derived`) first checks its cost: each
 attempt recomputes the cost of its whole tree (`tree_estimate`, from the inputs a
-`rebuild:cv_...` job's named version recorded) and checks it against the limits that hold for
+`rebuild:cv_...` job's named version recorded) and checks it against the limits that apply to
 every caller, starting no input build when it fails them. Over the contract's ceiling
 (`ceiling_problem`) fails the job with `422 too_many_rows`. An inline attempt, one route 8
-started in its own process (`run_build_job`'s `inline`), past the synchronous budget or with a
+started in its process (`run_build_job`'s `inline`), past the synchronous budget or with a
 row of its tree uncounted fails it with a retryable `503 service_unavailable`
 (`OVER_SYNC_BUDGET`), so each caller comes back through route 8 and is admitted, or refused,
-under its own tier. A job holds no tier: callers of different tiers share it, and each is
+under its tier. A job has no tier: callers of different tiers share it, and each is
 checked against the tier limits at route 8 alone. A job resumed while it waits
 on an input's job (`waiting_on`) reads that job first: a failed one fails the job with its
 problem, a live one defers the job again, and any other outcome lets the attempt go on. The
@@ -60,7 +60,7 @@ before it computes. A `rebuild:cv_...` job reads the inputs, the latest period a
 
 `tree_estimate` is the cost route 8 admits a build by, in rows and source requests: a base
 dataset's estimate (`admission.sync_estimate`), or for a derived dataset the sum over its
-inputs, through nested derived inputs. A followed input counts its own `tree_estimate`. A fixed
+inputs, through nested derived inputs. A followed input counts its `tree_estimate`. A fixed
 input counts the rows its stored facts record (`facts["coverage"]["rows"]`) and no requests,
 or, once expired, the larger of those rows and its dataset's `tree_estimate`, with that
 estimate's requests, since the build rebuilds it. A fixed input with no row, or whose unexpired
@@ -329,7 +329,7 @@ def run_build_job(
 ) -> None:
     """Builds and publishes the version a claimed `build` job asks for, as the module
     docstring describes, then hands the jobs that wait on it to `BuildServices.dispatch` once
-    it has finished (`_dispatch_waiters`). `inline` says route 8 runs the attempt in its own
+    it has finished (`_dispatch_waiters`). `inline` says route 8 runs the attempt in its
     process, where a derived build past the synchronous budget does not run."""
     try:
         _run_build(job=job, job_store=job_store, deps=deps, services=services, inline=inline)
@@ -349,7 +349,7 @@ def _run_build(
         if recorded is None or recorded.dataset_id != job.dataset:
             job_store.fail(job.id, attempt=job.attempt_count, problem=VERSION_GONE)
             return
-        # Publication repairs the files of an unexpired row only; an expired one is refreshed.
+        # Publication repairs the files of an unexpired row only. An expired one is refreshed.
         repairable = recorded.expires_at is None or recorded.expires_at > read_at
     progress = JobProgress(job=job, job_store=job_store)
     try:
@@ -568,7 +568,7 @@ def _estimated_inputs(
 def _waited_job_settled(job: Job, *, job_store: JobStore, services: BuildServices) -> bool:
     """Whether the attempt of `job`, resumed while it waits on `job.waiting_on`, goes on. A
     failed waited job fails `job` with its problem and a live one defers `job` again, and
-    both answer `False`; a succeeded or absent one answers `True`."""
+    both answer `False`. A succeeded or absent one answers `True`."""
     assert job.waiting_on is not None
     waited = job_store.get(job.waiting_on)
     if waited is None or waited.status == "succeeded":
@@ -583,7 +583,7 @@ def _waited_job_settled(job: Job, *, job_store: JobStore, services: BuildService
 def _defer(job: Job, input_job: str, *, job_store: JobStore, services: BuildServices) -> None:
     """Put `job` back on the queue waiting on `input_job` (`LiveJobStore.defer`), and
     dispatch it at once when `input_job` finished before the deferral committed, since that
-    finish found no waiter."""
+    finish did not find a waiter."""
     logger.info(
         "Datasets job %r: input job %r is building; the job goes back on the queue",
         job.id,

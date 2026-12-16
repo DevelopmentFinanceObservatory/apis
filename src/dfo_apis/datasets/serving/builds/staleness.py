@@ -17,7 +17,7 @@ A head is stale, checked in this order, when:
    activation: no build has established it, or a writer that records neither moved it
    (`Dataset.head_sources_read_at`, `Dataset.observed_activation`).
 3. The serving release was activated after the release the head was built under: the release
-   pointer named it later (`Release.activation` against `Dataset.head_activation`), so a hold
+   pointer named it later (`Release.activation` against `Dataset.head_activation`), so a move
    back to an older release counts as a move. And a source the head read as known by the release, a DFO
    source, has another revision in it (`dfo_data_tools.release.serving.service.Release.source_revision`),
    the revision of the provenances that source reads. An instance serving an older release

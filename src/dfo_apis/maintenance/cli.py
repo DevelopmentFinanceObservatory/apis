@@ -38,7 +38,7 @@ version it withdrew, ends the versions' unkept `hold` rows, and, for a version `
 migrate-pins` kept from a frame v1 pinned, writes the v1 revocation of the old pair
 (`dfo_apis.datasets.serving.builds.takedown`). Each transaction first takes the lock every
 writer takes to register the object names it writes, so no name is registered for a version
-after its withdrawal commits. A run cut short leaves the versions it reached withdrawn; a
+after its withdrawal commits. A run cut short leaves the versions it reached withdrawn. A
 rerun, or `recover`, withdraws the rest. It then writes a tombstone, a zero-byte object marked
 `dfo-withdrawn`, under every name registered for each version and every name a listing of its
 `{cv}/` prefix finds, in both buckets, over the object where there is one, so an upload still
@@ -153,7 +153,7 @@ hand after `admin backfill-cited-frames`, before the cutover (`dfo_apis.maintena
 It writes nothing. It refuses the export as the backfill does, then classes every pair of live
 pins, live references and the export: `kept`, `imported` or `v2_version` pass; `derived_frame`,
 `revoked`, `dataset_unmapped` and `holder_gone` are excluded by rule, and so are
-`requested_only`, `never_served` and `aged_out` when only the export lists the pair; any other
+`requested_only`, `never_served` and `aged_out` when only the export lists the pair. Any other
 class fails. It writes one `datasets_cited_frame_failing` `WARNING`
 line per failing pair, then one `datasets_cited_frames_gate` line with the count of each class
 and the passed, excluded and failed totals. It exits 1 when an input cannot be read, or when any
@@ -198,7 +198,7 @@ version on it was withdrawn more than `upkeep.UNPURGED_ERROR_AFTER` (24 hours) a
 purged in the last `takedown.RELIST_AFTER_PURGE` (24 hours): an object there that is not a
 tombstone was written by a writer that registered nothing, an instance of an image older than
 the write grants, and goes on one `datasets_withdrawn_objects_found` `ERROR` line with its
-version and any listing that failed; a rerun of `admin takedown` for that version tombstones
+version and any listing that failed. A rerun of `admin takedown` for that version tombstones
 it, with or without its version row. Last, it reads each v1 revocation of a pair `admin
 migrate-pins` kept as a v2 version that has no withdrawal, and names each such version and its
 pairs on one `datasets_revoked_pins_unwithdrawn` `ERROR` line: an `admin takedown` of the
@@ -228,7 +228,7 @@ v2 definition unused for 12 months and a day that nothing keeps, with the expire
 rows of the memo, and deletes the object name registrations (`datasets.version_write`) of every
 `cv_` with no version row and no withdrawal of it or an input, registered more than the working
 bucket's 30-day lifecycle age (`expiry.WORKING_LIFECYCLE_AGE`) and a run's deadline ago, once the
-attempt that registered each name no longer holds its job's claim. It writes one `datasets_v2_retention` line with the
+attempt that registered each name lacks its job's claim. It writes one `datasets_v2_retention` line with the
 marked versions, deleted definitions, deleted versions, deleted definition rows and deleted
 registrations. A failed step writes a `datasets_maintenance_failed` line naming
 it and leaves the exit status as the operation steps set it. It reads

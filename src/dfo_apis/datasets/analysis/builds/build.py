@@ -23,7 +23,7 @@ The build registers the names of its files under its `cv_` with its input versio
 (`write_grants.register`), which refuses a withdrawn `cv_` or input before anything is
 uploaded and lets an input's takedown find the names, then writes the canonical Parquet and the
 CSV (`files.write_version_files`), states facts
-from the frame (`derived_facts`), each estimate continuation folded into the series it continues
+from the frame (`derived_facts`), each estimate continuation folded into the entry it continues
 by the continuations the base versions under its inputs recorded (`input_continuations`), as a
 base build's facts fold them, records the sources its inputs' versions recorded, and
 publishes (`publication.publish_version`), which locks the input versions and refuses a version
