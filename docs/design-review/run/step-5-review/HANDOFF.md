@@ -17,12 +17,14 @@ The CI flakes seen on this stack are `test_response_cache_sse_bundle`, `test_poo
 
 The integration branch is `cc/step-5-ai-ingress`, at b9a82118d, pushed. Every finished slice is merged into it. It passes ruff, passes ty on harness, data-mcp, common, testkit and evals, and keeps all 24 lint-imports contracts.
 
-These were running when this note was written. Their work was uncommitted in local worktrees under `~/repos/dfo-ai-worktrees/`:
+Merged since the first version of this note: the failure triage (every failing cluster passed at the `v2` merge-base, so step 5 caused them; six clusters restated on /v2) and the regenerated fixtures (ai, website and SDK carry `contract_sha256` 34a3b1c8…). The ingress tip is 9474a44c9.
 
-- `cc/step-5-ai-triage` (T1). It sorts the known failures into those that also fail at the `v2` merge-base be2532203f49 and those step 5 caused, then fixes the step 5 ones. Most of the 348 known failures are `test_draft.py::test_every_legacy_plan_projects_to_a_program` (288).
-- `cc/step-5-ai-clean` (C1). It fixes one merge regression, `test_apply_unit::test_a_headline_moved_with_a_facet_unbound_fetches_the_year_it_draws_alone`. It also deletes paths that are dead on v2: the family-moved stop, the member-digest overlap, the drift identity comparison, the v1 statistics reader, the summed stat-var counts, `summaries._held_periods` / `_data_through`, `digest.card_runs` and the period-note wording in the model-facing text.
-- `cc/step-5-ai-evref2` (R3). It changes the evals planner-entry recorder and replay to digest answers with `recorded_answer_digest`, which reads route 6 and route 7 as Studio does. It then re-records the six cases that refuse, and clears `MALAWI_PIN_UNMOVED`, `_V1_RECORDINGS`, `_V1_WINDOW_COPY`, `DONOR_DROPPED` and the `test_rank_roles` v1 read.
-- Fixture regeneration (F1), from apis `cc/step-5-int`, into the website, the SDK and the ai `contract-v2` copy.
+These were running when this note was updated. Their work was uncommitted in local worktrees under `~/repos/dfo-ai-worktrees/`:
+
+- `cc/step-5-ai-clean` (C1): dead v1 paths on v2, and the period-note wording in model-facing text.
+- `cc/step-5-ai-evref2` (R3): the evals planner-entry recorder and replay digest answers with `recorded_answer_digest`, as Studio does, then re-record. This clears the remaining recording marks, `test_rank_roles` and 79 payload and pinned-read failures in `test_draft.py`.
+- `cc/step-5-ai-chart` (W1): a Studio window change becomes a route 5 window copy, then a stored read (D-A27). Chart parity is re-pinned and re-recorded.
+- `cc/step-5-ai-legacy` (L1): legacy stored plans and `test_old_planner_state` go through conversion at load with recorded imports, as production does (D-A26).
 
 If a worktree is gone, restart that item from its description here and in `plan.md`.
 
