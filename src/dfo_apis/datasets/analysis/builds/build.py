@@ -89,6 +89,7 @@ from dfo_apis.datasets.analysis.runner.requests import (
     ResolvedRoot,
     SpecRoot,
 )
+from dfo_apis.datasets.frames.groupby import recorded_fold_groups
 from dfo_apis.datasets.render.reshape import RenderReads, entity_roles, reshape_frame
 from dfo_apis.datasets.runtime.config import stored_render_bytes
 from dfo_apis.datasets.serving.builds.build import (
@@ -150,6 +151,7 @@ from dfo_data_tools.materialise.output.formats import (
     frame_entity_columns,
     read_canonical_frame,
 )
+from dfo_data_tools.materialise.output.profile import OutputProfile
 from dfo_data_tools.materialise.output.reshape import Table as ReshapeTable
 from dfo_data_tools.materialise.vocabulary.continued_series import (
     ContinuedSeries,
@@ -327,14 +329,43 @@ class StoredVersions:
 
         A root with a `groupby` is read summed (`read`, `grouped_frame`), which folds every
         row before the first engine step, so its read is priced as a stored frame's render
-        that folds them all, one group a row (`config.stored_render_bytes`)."""
+        that folds them all (`config.stored_render_bytes`), keeping the groups its version's
+        records bound (`fold_groups`), one a row where they bound none."""
         version = self.version(str(root.source))
         rows = self.rows(version)
         located = replace(LocatedRoot.of(root), rows=rows)
-        if root.rendering.get("groupby") is None:
+        groupby = root.rendering.get("groupby")
+        if groupby is None:
             return located
+        groups = self.fold_groups(version, groupby, rows=rows)
         return replace(
-            located, read_bytes=stored_render_bytes(rows, folds=True, fold_max_rows=rows)
+            located,
+            read_bytes=stored_render_bytes(rows, folds=True, fold_max_rows=rows, groups=groups),
+        )
+
+    def fold_groups(self, version: Version, groupby: Mapping[str, Any], *, rows: int) -> int | None:
+        """The most groups `groupby` keeps of `version`'s frame of `rows` rows, from the stored
+        output profile and the trace its manifest records (`groupby.recorded_fold_groups`), as
+        v1's stored read bounds them. `None` without the code index, for a version with no
+        manifest, as a derived one has, for one whose manifest read other versions, whose
+        profile counts its own rows, and for one recording no profile or no traced
+        statistical variables."""
+        manifest = version.manifest
+        if self.groupby_index is None or manifest is None or manifest.get("input_content_versions"):
+            return None
+        profile, trace = manifest.get("output_profile"), manifest.get("trace")
+        if not isinstance(profile, Mapping) or not isinstance(trace, Mapping):
+            return None
+        resolved = trace.get("resolved_stat_vars")
+        if not isinstance(resolved, list):
+            return None
+        return recorded_fold_groups(
+            by=groupby["by"],
+            levels=groupby.get("levels"),
+            rows=rows,
+            profile=OutputProfile.from_json(profile),
+            resolved_stat_var_refs=[entry["ref"] for entry in resolved],
+            index=self.groupby_index,
         )
 
     def stored_frame(self, version: Version) -> Frame:
