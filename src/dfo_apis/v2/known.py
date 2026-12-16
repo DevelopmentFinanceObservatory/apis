@@ -22,7 +22,7 @@ A version is addressed by its row, since a cited version URL must keep answering
 Without one, an old `cv_` the pinned map (`datasets.pinned_version_map`) maps under the path's
 dataset, as the v1 pair's dataset or as the dataset it moved to, answers `308` to the kept
 version under that version's dataset (`Relocated`). Two v1 datasets with the same rows share
-an old `cv_`, and each path follows its own pair. A version of a moved dataset with no mapping
+an old `cv_`, and each path follows its pair. A version of a moved dataset with no mapping
 answers `404 not_found` with `next` naming the dataset it moved to. An `ocv_` under a
 mapped `ops_` answers `308` to that dataset alone, since no version succeeds it
 (`moved_derived_version`). `install_moved_handler` answers `DatasetMoved` and `Relocated` on

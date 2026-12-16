@@ -177,7 +177,7 @@ def codebook(frame_chunks: Iterator[Frame], fields: Mapping[str, Mapping[str, st
 
 
 def read_codebook(data: bytes) -> Codebook:
-    """The codebook `codes.json`'s bytes `data` hold (`codebook`)."""
+    """The codebook `codes.json`'s bytes `data` contain (`codebook`)."""
     document = json.loads(data)
     return Codebook(
         codes=tuple(CodeEntry(**entry) for entry in document["codes"]),
