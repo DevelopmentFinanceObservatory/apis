@@ -1,24 +1,28 @@
 """`datasets-maintenance admin load-id-map` (`dfo_apis.maintenance.upkeep`): reading a rehearsal,
 and loading its bare-id mappings into `datasets.id_map` with each target stored first, over a
-migrated Postgres clone."""
+migrated Postgres clone. `admin prove-ops --map` (`dfo_apis.maintenance.prove_ops`), which
+alone writes an `ops` mapping, in the run that proved it."""
 
 from __future__ import annotations
 
 import hashlib
 import json
 import os
-from collections.abc import Callable, Iterator
+from collections.abc import Callable, Generator, Iterator
+from contextlib import contextmanager
 from pathlib import Path
 from typing import Any, NamedTuple
 
 import pytest
 
+from dfo_analysis_engine.spec.recipe import derived_nodes, rolling_places
 from dfo_apis.datasets.analysis.builds import ops_proof as ops_proof_module
 from dfo_apis.datasets.analysis.builds.build import StoredVersions, input_lines
 from dfo_apis.datasets.analysis.builds.ops_proof import (
     PROOF_CHECKS,
     OpsProver,
-    recipes_identity,
+    Redirect,
+    write_redirects,
 )
 from dfo_apis.datasets.analysis.builds.tree import InputVersion, derived_request
 from dfo_apis.datasets.analysis.recipes.forms import FROZEN_MARK
@@ -26,12 +30,13 @@ from dfo_apis.datasets.analysis.runner.answers import evaluation_recipe
 from dfo_apis.datasets.analysis.runner.computing import compute_analysis
 from dfo_apis.datasets.analysis.runner.requests import AnalysisBounds
 from dfo_apis.datasets.identities.import_v1 import Reference
+from dfo_apis.maintenance import prove_ops as prove_ops_module
 from dfo_apis.maintenance import upkeep
 from dfo_apis.maintenance.cli import main
 from dfo_apis.maintenance.prove_ops import prove_ops
 from dfo_apis.search.models.terms.vocab import SCHEMA_VERSION
-from dfo_apis.stores.database import ops_proofs
 from dfo_apis.stores.database import v2_versions as v2
+from dfo_apis.stores.database.ops_proofs import OpsProof
 from dfo_apis.stores.database.pool import ConnectionPool
 from dfo_apis.stores.database.store import LiveDatasetStore
 from dfo_apis.stores.specs import runtime as identity_runtime
@@ -185,117 +190,6 @@ def test_the_command_refuses_an_unreadable_rehearsal_before_opening_the_database
     assert main(["admin", "load-id-map", str(report), str(snapshot)]) == 1
 
 
-@pytest.mark.parametrize("stamp", [None, "1"], ids=["unstamped", "older"])
-def test_a_report_of_other_proof_checks_mapping_an_ops_id_is_refused_before_any_write(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, stamp: str | None
-):
-    report, snapshot = _rehearsal(tmp_path, source=_OPS)
-    document = json.loads(report.read_text())
-    del document["proof_checks"]
-    if stamp is not None:
-        document["proof_checks"] = stamp
-    report.write_text(json.dumps(document))
-    monkeypatch.setattr(upkeep, "shared_pool", lambda: pytest.fail("opened the database"))
-    lines: list[tuple[str, dict]] = []
-    monkeypatch.setattr(upkeep, "emit", lambda event, **fields: lines.append((event, fields)))
-
-    with pytest.raises(upkeep.ProofChecksStale):
-        upkeep.read_rehearsal(report, snapshot)
-    assert main(["admin", "load-id-map", str(report), str(snapshot)]) == 1
-
-    [(event, fields)] = lines
-    assert (event, fields["refusal"]) == ("datasets_maintenance_failed", "proof_checks_stale")
-    assert "admin prove-ops" in fields["error"]
-
-
-@pytest.mark.parametrize(
-    ("changed", "status", "severity"),
-    [((), 0, "INFO"), ((_OPS,), 1, "ERROR")],
-    ids=["unchanged", "recipes_changed"],
-)
-def test_an_ops_id_whose_recipes_changed_fails_the_command_and_is_named(
-    tmp_path: Path,
-    monkeypatch: pytest.MonkeyPatch,
-    changed: tuple[str, ...],
-    status: int,
-    severity: str,
-):
-    report, snapshot = _rehearsal(tmp_path)
-    loaded = upkeep.IdMapLoad(
-        loaded=1,
-        already_present=0,
-        targets_registered=0,
-        conflicting=0,
-        source_missing=0,
-        unproven=0,
-        skipped_held=1,
-        skipped_ambiguous=1,
-        skipped_recipes_changed=changed,
-    )
-    monkeypatch.setattr(upkeep, "mint_version", lambda: 2)
-    monkeypatch.setattr(upkeep, "shared_pool", object)
-    monkeypatch.setattr(upkeep, "close_shared_pool", lambda: None)
-    monkeypatch.setattr(upkeep, "LiveDatasetStore", lambda connections: None)
-    monkeypatch.setattr(upkeep, "load_id_map", lambda store, rehearsal: loaded)
-    lines: list[tuple[str, dict]] = []
-    monkeypatch.setattr(upkeep, "emit", lambda event, **fields: lines.append((event, fields)))
-
-    assert main(["admin", "load-id-map", str(report), str(snapshot)]) == status
-
-    [(event, fields)] = lines
-    assert event == "datasets_id_map_loaded"
-    assert (fields["severity"], fields["skipped_recipes_changed"]) == (severity, changed)
-
-
-@pytest.mark.parametrize(
-    ("stated", "status"),
-    [(None, 1), ("graph-release-earlier", 1), ("graph-release-served", 0)],
-    ids=["unstated", "other", "served"],
-)
-def test_a_report_proved_on_another_graph_release_is_refused_before_any_write(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, stated: str | None, status: int
-):
-    report, snapshot = _rehearsal(tmp_path, source=_OPS)
-    document = json.loads(report.read_text())
-    if stated is not None:
-        document["graph_release"] = stated
-    report.write_text(json.dumps(document))
-    monkeypatch.setattr(upkeep, "mint_version", lambda: 2)
-    monkeypatch.setattr(upkeep, "_served_release", lambda: "graph-release-served")
-    loads: list[upkeep.Rehearsal] = []
-
-    def load(store: object, rehearsal: upkeep.Rehearsal) -> upkeep.IdMapLoad:
-        loads.append(rehearsal)
-        return upkeep.IdMapLoad(0, 0, 0, 0, 0, 0, 0, 0)
-
-    monkeypatch.setattr(upkeep, "shared_pool", object)
-    monkeypatch.setattr(upkeep, "close_shared_pool", lambda: None)
-    monkeypatch.setattr(upkeep, "LiveDatasetStore", lambda connections: None)
-    monkeypatch.setattr(upkeep, "load_id_map", load)
-    lines: list[tuple[str, dict]] = []
-    monkeypatch.setattr(upkeep, "emit", lambda event, **fields: lines.append((event, fields)))
-
-    assert main(["admin", "load-id-map", str(report), str(snapshot)]) == status
-
-    [(event, fields)] = lines
-    if status:
-        assert (event, fields["refusal"]) == ("datasets_maintenance_failed", "proof_release_stale")
-        assert "admin prove-ops" in fields["error"]
-        assert loads == []
-    else:
-        assert event == "datasets_id_map_loaded"
-        assert len(loads) == 1
-
-
-def test_a_report_mapping_no_ops_id_needs_no_proof_checks(tmp_path: Path):
-    report, snapshot = _rehearsal(tmp_path)
-    document = json.loads(report.read_text())
-    del document["proof_checks"]
-    report.write_text(json.dumps(document))
-
-    assert upkeep.read_rehearsal(report, snapshot).reduction.mapped
-
-
 @pytest.fixture
 def store() -> Iterator[LiveDatasetStore]:
     runtime = os.environ.get("DATASET_STORE_RUNTIME_DB_USER")
@@ -428,10 +322,6 @@ def test_an_ops_id_the_report_calls_publishable_with_no_proof_is_refused(
             b"incoming",
         )
     report, snapshot = _rehearsal(tmp_path, source=_OPS, target=dataset_id)
-    document = json.loads(report.read_text())
-    # The report names the recipes `_OPS` has: none.
-    document["references"]["mapped"]["recipes"] = recipes_identity([])
-    report.write_text(json.dumps(document))
 
     outcome = upkeep.load_id_map(store, upkeep.read_rehearsal(report, snapshot))
 
@@ -584,38 +474,135 @@ def _store_recipe(proved: _Proved, *, content_version: str, body: dict[str, Any]
     )
 
 
+def _rerun(proved: _Proved) -> OpsProver:
+    """A later run of `proved.prover`: the same store, source, release and rules, nothing
+    proven yet."""
+    return OpsProver(
+        store=proved.prover.store,
+        source=proved.prover.source,
+        release=proved.prover.release,
+        rules=proved.prover.rules,
+    )
+
+
+def _counted_rows_checks(monkeypatch: pytest.MonkeyPatch) -> list[str]:
+    """The `ops_` id of each rows check (`ops_proof.rows_digests`) run from now on."""
+    compared: list[str] = []
+    rows = ops_proof_module.rows_digests
+
+    def counted(pair: Any, *args: Any, **kwargs: Any) -> Any:
+        compared.append(pair.spec_id)
+        return rows(pair, *args, **kwargs)
+
+    monkeypatch.setattr(ops_proof_module, "rows_digests", counted)
+    return compared
+
+
 @_live
-def test_a_recipe_the_runner_wrote_is_proven_loaded_and_its_ops_id_answers_308(
+def test_a_proven_ops_id_gets_its_redirect_in_the_run_that_proved_it(
     store, tmp_path: Path, monkeypatch: pytest.MonkeyPatch, request: pytest.FixtureRequest
 ):
     proved = _proved(store, tmp_path, monkeypatch, request)
     rig, ops_id, derived_id = proved.rig, proved.ops_id, proved.derived_id
-    reference = Reference(key="recipe", spec_id=ops_id, definition=None)
-    outcomes = prove_ops(proved.prover, [reference])
 
-    with store.transaction() as tx:
-        recipes = recipes_identity(ops_proofs.recipes_of(tx, [ops_id]))
-    assert outcomes == {
-        "recipe": {
-            "status": "publishable",
-            "support": "rows_equal",
-            "candidate": derived_id,
-            "recipes": recipes,
-        }
-    }
+    outcomes = proved.prover.prove([ops_id])
+
+    assert [outcome.dataset_id for outcome in outcomes] == [derived_id]
     [(target, input_versions)] = _sql(
         "SELECT dataset_id, input_versions FROM datasets.ops_proof WHERE normal_form_hash = %s",
         proved.normal_form_hash,
     )
     assert (target, input_versions) == (derived_id, {"in0": proved.head})
+    assert _mappings() == []
 
-    loaded = upkeep.load_id_map(store, upkeep.read_rehearsal(*_ops_rehearsal(tmp_path, outcomes)))
-
-    assert (loaded.loaded, loaded.unproven) == (1, 0)
+    assert write_redirects(store, outcomes) == {ops_id: Redirect.LOADED}
     assert _mappings() == [(ops_id, derived_id, "ops", "rows_equal")]
     moved = rig.client.get(f"/v2/datasets/{ops_id}")
     assert moved.status_code == 308, moved.text
     assert moved.headers["location"] == f"/v2/datasets/{derived_id}"
+    assert write_redirects(store, outcomes) == {ops_id: Redirect.ALREADY_PRESENT}
+
+
+@_live
+def test_rolling_recipe_proves_against_a_later_head(
+    store,
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    request: pytest.FixtureRequest,
+    capsys: pytest.CaptureFixture[str],
+):
+    proved = _proved(store, tmp_path, monkeypatch, request)
+    # The recipe was recorded when 2015 was the latest period; the head now holds 2016.
+    body = json.loads(json.dumps(proved.body))
+    governed = [
+        (holder, key)
+        for node in derived_nodes(body["tree"])
+        for holder, key, _ in rolling_places(node["op_spec"]["parameters"])
+    ]
+    assert governed
+    for holder, key in governed:
+        holder[key] = "2015"
+    _sql(
+        "UPDATE datasets.frame_recipe SET recipe = %s::jsonb WHERE subject_id = %s",
+        json.dumps(body),
+        proved.ops_id,
+    )
+    snapshot = tmp_path / "snapshot.json"
+    snapshot.write_text(
+        json.dumps(
+            {
+                "release": _RELEASE,
+                "references": [{"key": "recipe", "spec_id": proved.ops_id, "definition": None}],
+            }
+        )
+    )
+
+    @contextmanager
+    def live_prover(store: object, settings: object) -> Generator[OpsProver]:
+        yield proved.prover
+
+    monkeypatch.setattr(prove_ops_module, "_live_prover", live_prover)
+    monkeypatch.setattr(prove_ops_module, "MaintenanceSettings", lambda: None)
+    monkeypatch.setattr(prove_ops_module, "mint_version", lambda: 2)
+    monkeypatch.setattr(prove_ops_module, "shared_pool", object)
+    monkeypatch.setattr(prove_ops_module, "close_shared_pool", lambda: None)
+    monkeypatch.setattr(prove_ops_module, "LiveDatasetStore", lambda connections: store)
+
+    assert main(["admin", "prove-ops", str(snapshot), "--map"]) == 0
+
+    # The report is the first line; the run's log lines follow it.
+    report = json.loads(capsys.readouterr().out.splitlines()[0])
+    assert report["references"] == {
+        "recipe": {"status": "publishable", "support": "rows_equal", "candidate": proved.derived_id}
+    }
+    assert report["redirects"] == {proved.ops_id: "loaded"}
+    assert _mappings() == [(proved.ops_id, proved.derived_id, "ops", "rows_equal")]
+
+
+@_live
+def test_load_id_map_writes_no_ops_mapping_from_a_stored_row(
+    store, tmp_path: Path, monkeypatch: pytest.MonkeyPatch, request: pytest.FixtureRequest
+):
+    proved = _proved(store, tmp_path, monkeypatch, request)
+    reference = Reference(key="recipe", spec_id=proved.ops_id, definition=None)
+    # A run without `--map` stores the proof row and writes no redirect.
+    outcomes = prove_ops(proved.prover, [reference])
+    assert outcomes["recipe"]["status"] == "publishable"
+    assert _sql("SELECT count(*) FROM datasets.ops_proof") == [(1,)]
+    rehearsal = upkeep.read_rehearsal(*_ops_rehearsal(tmp_path, outcomes))
+
+    refused = upkeep.load_id_map(store, rehearsal)
+
+    assert (refused.loaded, refused.unproven, refused.already_present) == (0, 1, 0)
+    assert _mappings() == []
+
+    assert write_redirects(store, _rerun(proved).prove([proved.ops_id])) == {
+        proved.ops_id: Redirect.LOADED
+    }
+    counted = upkeep.load_id_map(store, rehearsal)
+
+    assert (counted.loaded, counted.unproven, counted.already_present) == (0, 0, 1)
+    assert _mappings() == [(proved.ops_id, proved.derived_id, "ops", "rows_equal")]
 
 
 @_live
@@ -623,9 +610,7 @@ def test_a_frozen_recipe_of_a_proven_normal_form_keeps_its_ops_id_unmapped(
     store, tmp_path: Path, monkeypatch: pytest.MonkeyPatch, request: pytest.FixtureRequest
 ):
     proved = _proved(store, tmp_path, monkeypatch, request)
-    reference = Reference(key="sibling", spec_id=proved.ops_id, definition=None)
-    outcomes = prove_ops(proved.prover, [reference])
-    assert outcomes["sibling"]["status"] == "publishable"
+    assert proved.prover.prove([proved.ops_id])[0].dataset_id == proved.derived_id
     # A second frame of the id, its recipe accepted as never replaying, shares the proven
     # normal form.
     _store_recipe(
@@ -633,53 +618,28 @@ def test_a_frozen_recipe_of_a_proven_normal_form_keeps_its_ops_id_unmapped(
         content_version="ocv_" + "9" * 32,
         body={**proved.body, FROZEN_MARK: "never replays"},
     )
-    rerun = OpsProver(
-        store=store,
-        source=proved.prover.source,
-        release=proved.prover.release,
-        rules=proved.prover.rules,
-    )
 
-    assert prove_ops(rerun, [reference]) == {
-        "sibling": {"status": "held", "reason": "not_replayable"}
-    }
-    # A report naming the recipes as they now are reaches the load's own eligibility check.
-    with store.transaction() as tx:
-        current = recipes_identity(ops_proofs.recipes_of(tx, [proved.ops_id]))
-    outcomes = {"sibling": {**outcomes["sibling"], "recipes": current}}
-    loaded = upkeep.load_id_map(store, upkeep.read_rehearsal(*_ops_rehearsal(tmp_path, outcomes)))
+    outcomes = _rerun(proved).prove([proved.ops_id])
 
-    assert (loaded.loaded, loaded.unproven) == (0, 1)
+    assert [outcome.unproven.reason for outcome in outcomes if outcome.unproven] == [
+        "not_replayable"
+    ]
+    assert write_redirects(store, outcomes) == {}
     assert _mappings() == []
 
 
 @_live
-def test_a_proof_whose_dataset_row_is_gone_maps_nothing_until_proven_again(
+def test_a_proof_whose_dataset_row_is_gone_is_proven_again_and_mapped(
     store, tmp_path: Path, monkeypatch: pytest.MonkeyPatch, request: pytest.FixtureRequest
 ):
     proved = _proved(store, tmp_path, monkeypatch, request)
-    reference = Reference(key="recipe", spec_id=proved.ops_id, definition=None)
-    outcomes = prove_ops(proved.prover, [reference])
-    assert outcomes["recipe"]["status"] == "publishable"
-    # The daily delete removes the unused definition's dataset row; its proof stays.
+    assert proved.prover.prove([proved.ops_id])[0].dataset_id == proved.derived_id
+    # The daily delete removes the unused definition's dataset row; its proof row stays.
     _sql("DELETE FROM datasets.v2_dataset WHERE dataset_id = %s", proved.derived_id)
-    rehearsal = upkeep.read_rehearsal(*_ops_rehearsal(tmp_path, outcomes))
 
-    refused = upkeep.load_id_map(store, rehearsal)
+    outcomes = _rerun(proved).prove([proved.ops_id])
 
-    assert (refused.loaded, refused.unproven) == (0, 1)
-    assert _mappings() == []
-
-    rerun = OpsProver(
-        store=store,
-        source=proved.prover.source,
-        release=proved.prover.release,
-        rules=proved.prover.rules,
-    )
-    assert prove_ops(rerun, [reference]) == outcomes
-    loaded = upkeep.load_id_map(store, rehearsal)
-
-    assert loaded.loaded == 1
+    assert write_redirects(store, outcomes) == {proved.ops_id: Redirect.LOADED}
     assert proved.rig.client.get(f"/v2/datasets/{proved.ops_id}").status_code == 308
 
 
@@ -773,15 +733,12 @@ def test_a_recipe_over_the_analysis_ceiling_is_unproven_and_the_batch_goes_on(
         ],
     )
 
-    with store.transaction() as tx:
-        recipes = recipes_identity(ops_proofs.recipes_of(tx, [proved.ops_id]))
     assert outcomes == {
         "wide": {"status": "held", "reason": "over_ceiling"},
         "recipe": {
             "status": "publishable",
             "support": "rows_equal",
             "candidate": proved.derived_id,
-            "recipes": recipes,
         },
     }
 
@@ -822,51 +779,67 @@ def test_a_stored_proof_of_a_recipe_this_runs_checks_hold_maps_nothing(
 
 
 @_live
-def test_a_recipe_recorded_after_prove_ops_keeps_its_ops_id_unmapped(
+def test_a_recipe_recorded_after_the_proof_keeps_its_ops_id_unmapped(
     store, tmp_path: Path, monkeypatch: pytest.MonkeyPatch, request: pytest.FixtureRequest
 ):
     proved = _proved(store, tmp_path, monkeypatch, request)
-    reference = Reference(key="recipe", spec_id=proved.ops_id, definition=None)
-    outcomes = prove_ops(proved.prover, [reference])
-    assert outcomes["recipe"]["status"] == "publishable"
-    # Another frame of the id is recorded after the proof run, under the proven normal form.
+    outcomes = proved.prover.prove([proved.ops_id])
+    assert outcomes[0].dataset_id == proved.derived_id
+    # Another frame of the id is recorded after the proof, under the proven normal form.
     _store_recipe(proved, content_version="ocv_" + "8" * 32, body=proved.body)
 
-    loaded = upkeep.load_id_map(store, upkeep.read_rehearsal(*_ops_rehearsal(tmp_path, outcomes)))
-
-    assert (loaded.loaded, loaded.unproven) == (0, 0)
-    assert loaded.skipped_recipes_changed == (proved.ops_id,)
+    assert write_redirects(store, outcomes) == {proved.ops_id: Redirect.RECIPES_CHANGED}
     assert _mappings() == []
     assert proved.rig.client.get(f"/v2/datasets/{proved.ops_id}").status_code != 308
 
 
 @_live
-def test_a_proof_stored_on_another_release_is_not_reused(
+def test_a_stored_proof_is_not_evidence_for_a_later_run(
     store, tmp_path: Path, monkeypatch: pytest.MonkeyPatch, request: pytest.FixtureRequest
 ):
     proved = _proved(store, tmp_path, monkeypatch, request)
     reference = Reference(key="recipe", spec_id=proved.ops_id, definition=None)
     assert prove_ops(proved.prover, [reference])["recipe"]["status"] == "publishable"
-    # The stored proof was made on an earlier graph release.
-    _sql(
-        "UPDATE datasets.ops_proof SET release = %s WHERE normal_form_hash = %s",
-        "earlier-release",
-        proved.normal_form_hash,
-    )
-    compared: list[str] = []
-    rows = ops_proof_module.rows_digests
+    compared = _counted_rows_checks(monkeypatch)
 
-    def counted(pair: Any, *args: Any, **kwargs: Any) -> Any:
-        compared.append(pair.spec_id)
-        return rows(pair, *args, **kwargs)
-
-    monkeypatch.setattr(ops_proof_module, "rows_digests", counted)
-    rerun = OpsProver(
-        store=store,
-        source=proved.prover.source,
-        release=proved.prover.release,
-        rules=proved.prover.rules,
-    )
-
-    assert prove_ops(rerun, [reference])["recipe"]["status"] == "publishable"
+    # The heads, the release and the recipes are as the stored proof row records them.
+    assert prove_ops(_rerun(proved), [reference])["recipe"]["status"] == "publishable"
     assert compared == [proved.ops_id]
+
+
+@_live
+def test_head_moved_within_a_release_runs_the_rows_check_again(
+    store, tmp_path: Path, monkeypatch: pytest.MonkeyPatch, request: pytest.FixtureRequest
+):
+    proved = _proved(store, tmp_path, monkeypatch, request)
+    compared = _counted_rows_checks(monkeypatch)
+    prover = proved.prover
+    assert prover.prove([proved.ops_id])[0].dataset_id == proved.derived_id
+    assert prover.prove([proved.ops_id])[0].dataset_id == proved.derived_id
+    assert compared == [proved.ops_id]
+    # A rebuild on the same graph release moves the base's head to a new version of it.
+    moved = "cv_" + "7" * 32
+    _sql(
+        "INSERT INTO datasets.v2_version (id, dataset_id, built_at, read_at, release, "
+        "release_read_at, facts, files, window_end, resolved_periods, inputs, manifest) "
+        "SELECT %s, dataset_id, built_at + interval '1 second', read_at, release, "
+        "release_read_at, facts, files, window_end, resolved_periods, inputs, manifest "
+        "FROM datasets.v2_version WHERE id = %s",
+        moved,
+        proved.head,
+    )
+    _sql(
+        "UPDATE datasets.v2_dataset SET latest_version = %s "
+        "WHERE dataset_id = (SELECT dataset_id FROM datasets.v2_version WHERE id = %s)",
+        moved,
+        moved,
+    )
+
+    assert prover.prove([proved.ops_id])[0].dataset_id == proved.derived_id
+
+    assert compared == [proved.ops_id, proved.ops_id]
+    assert sorted(
+        proof.input_versions["in0"]
+        for proof in prover.proven.values()
+        if isinstance(proof, OpsProof)
+    ) == sorted([proved.head, moved])

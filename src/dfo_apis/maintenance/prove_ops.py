@@ -1,8 +1,9 @@
-"""`datasets-maintenance admin prove-ops SNAPSHOT [--dry-run]`: prove the legacy `ops_`
-recipes an identity rehearsal's snapshot references (`analysis.builds.ops_proof`).
+"""`datasets-maintenance admin prove-ops SNAPSHOT [--dry-run | --map]`: prove the legacy `ops_`
+recipes an identity rehearsal's snapshot references (`analysis.builds.ops_proof`), and with
+`--map` write the `ops` redirect of each proven id in the same run.
 
 The snapshot is the one `scripts/identity_pilot.py` rehearses. Its `ops_` references made with
-no rendering option are the bare ids `admin load-id-map` maps.
+no rendering option are the bare ids a redirect names.
 """
 
 from __future__ import annotations
@@ -11,7 +12,9 @@ import hashlib
 import json
 import logging
 import sys
-from collections.abc import Sequence
+from collections import Counter
+from collections.abc import Generator, Sequence
+from contextlib import contextmanager
 from pathlib import Path
 
 from pydantic import TypeAdapter, ValidationError
@@ -20,9 +23,13 @@ from dfo_apis.datasets.analysis.builds.build import StoredVersions
 from dfo_apis.datasets.analysis.builds.ops_decompile import classify
 from dfo_apis.datasets.analysis.builds.ops_proof import (
     PROOF_CHECKS,
+    WRITTEN,
+    OpsOutcome,
     OpsProver,
+    Redirect,
     rehearsal_outcome,
     stored_bodies,
+    write_redirects,
 )
 from dfo_apis.datasets.analysis.recipes.replay_verdict import replay_verdict
 from dfo_apis.datasets.identities.import_v1 import Reference
@@ -82,24 +89,58 @@ def count_ops(store: DatasetStore, references: Sequence[Reference]) -> dict[str,
 def prove_ops(prover: OpsProver, references: Sequence[Reference]) -> dict[str, dict[str, str]]:
     """The outcome of each of `references` in the rehearsal's form, by its key, proving the
     recipes of the `ops_` ids they name (`OpsProver.prove`)."""
-    outcomes = {
-        outcome.ops_id: rehearsal_outcome(outcome)
-        for outcome in prover.prove(reference.spec_id for reference in references)
-    }
-    return {reference.key: outcomes[reference.spec_id] for reference in references}
+    return by_reference(references, prover.prove(reference.spec_id for reference in references))
 
 
-def prove_ops_command(*, snapshot: Path, dry_run: bool) -> int:
+def by_reference(
+    references: Sequence[Reference], outcomes: Sequence[OpsOutcome]
+) -> dict[str, dict[str, str]]:
+    """Each of `references`' outcome among `outcomes` in the rehearsal's form, by its key."""
+    by_id = {outcome.ops_id: rehearsal_outcome(outcome) for outcome in outcomes}
+    return {reference.key: by_id[reference.spec_id] for reference in references}
+
+
+@contextmanager
+def _live_prover(store: DatasetStore, settings: MaintenanceSettings) -> Generator[OpsProver]:
+    """The prover over `store` and the datasets buckets `settings` names, on the graph release
+    the process serves, bound for the length of the block."""
+    artifacts = LiveArtifactStore(
+        buckets={
+            Tier.working: settings.artifact_bucket_working,
+            Tier.pinned: settings.artifact_bucket_pinned,
+        },
+        inventory=LiveArtifactInventory(store=store),
+    )
+    with bound_served_release(get_release_service()):
+        yield OpsProver(
+            store=store,
+            source=StoredVersions(
+                store=store,
+                reads={tier: artifacts.named_objects(tier) for tier in Tier},
+                groupby_index=get_index(),
+            ),
+            release=current_release().release_id,
+            rules=enabled_rules(),
+        )
+
+
+def prove_ops_command(*, snapshot: Path, dry_run: bool, map_redirects: bool = False) -> int:
     """Prove the snapshot's `ops_` references on the graph release the process serves. Prints
     the outcomes as a rehearsal report (`{"release", "snapshot_sha256", "graph_release",
     "proof_checks", "references"}`, `release` being the snapshot's, `proof_checks` the version
     of the checks run, `ops_proof.PROOF_CHECKS`), whose entries `scripts/identity_pilot.py`
     merges into its report, and writes one `datasets_ops_proved` line with the count of each
-    outcome. `--dry-run` runs check 1 alone, writes nothing, and writes the counts on one
-    `datasets_ops_counted` line. A recipe the runner or the grouping refuses is an unproven
-    outcome (`ops_proof.ProofReason`). Exits 1 for a snapshot it cannot read, identity version 2
-    off, or any other failure of the run, with one `datasets_maintenance_failed` line and no
-    report."""
+    outcome. A recipe the runner or the grouping refuses is an unproven outcome
+    (`ops_proof.ProofReason`).
+
+    `--map` also writes the `ops` redirect of each proven `ops_` id in this run
+    (`ops_proof.write_redirects`), adds what each write did to the report (`redirects`, by
+    `ops_` id) and the counts to the line, and exits 1 when any proven id is left without its
+    redirect (`recipes_changed`, `unproven` or `conflicting`). `--dry-run` runs check 1 alone,
+    writes nothing, and writes the counts on one `datasets_ops_counted` line.
+
+    Exits 1 for a snapshot it cannot read, identity version 2 off, or any other failure of the
+    run, with one `datasets_maintenance_failed` line and no report."""
     try:
         data = snapshot.read_bytes()
         rehearsed, references = ops_references(data)
@@ -110,30 +151,17 @@ def prove_ops_command(*, snapshot: Path, dry_run: bool) -> int:
         emit("datasets_maintenance_failed", severity="ERROR", task="prove-ops", error=str(exc))
         return 1
     store = LiveDatasetStore(connections=shared_pool())
+    redirects: dict[str, Redirect] = {}
     try:
         if dry_run:
             emit("datasets_ops_counted", severity="INFO", **count_ops(store, references))
             return 0
-        artifacts = LiveArtifactStore(
-            buckets={
-                Tier.working: settings.artifact_bucket_working,
-                Tier.pinned: settings.artifact_bucket_pinned,
-            },
-            inventory=LiveArtifactInventory(store=store),
-        )
-        with bound_served_release(get_release_service()):
-            release = current_release().release_id
-            prover = OpsProver(
-                store=store,
-                source=StoredVersions(
-                    store=store,
-                    reads={tier: artifacts.named_objects(tier) for tier in Tier},
-                    groupby_index=get_index(),
-                ),
-                release=release,
-                rules=enabled_rules(),
-            )
-            outcomes = prove_ops(prover, references)
+        with _live_prover(store, settings) as prover:
+            proved = prover.prove(reference.spec_id for reference in references)
+            release = prover.release
+            if map_redirects:
+                redirects = write_redirects(store, proved)
+        outcomes = by_reference(references, proved)
     except Exception as exc:
         logger.exception("proving the ops_ references failed")
         emit(
@@ -145,25 +173,26 @@ def prove_ops_command(*, snapshot: Path, dry_run: bool) -> int:
         return 1
     finally:
         close_shared_pool()
-    sys.stdout.write(
-        json.dumps(
-            {
-                "release": rehearsed,
-                "graph_release": release,
-                "proof_checks": PROOF_CHECKS,
-                "snapshot_sha256": hashlib.sha256(data).hexdigest(),
-                "references": outcomes,
-            },
-            sort_keys=True,
-        )
-        + "\n"
-    )
+    report: dict[str, object] = {
+        "release": rehearsed,
+        "graph_release": release,
+        "proof_checks": PROOF_CHECKS,
+        "snapshot_sha256": hashlib.sha256(data).hexdigest(),
+        "references": outcomes,
+    }
+    if map_redirects:
+        report["redirects"] = {ops_id: str(written) for ops_id, written in redirects.items()}
+    sys.stdout.write(json.dumps(report, sort_keys=True) + "\n")
     counts: dict[str, int] = {}
     for outcome in outcomes.values():
         key = outcome["status"] if outcome["status"] == "publishable" else outcome["reason"]
         counts[key] = counts.get(key, 0) + 1
-    emit("datasets_ops_proved", severity="INFO", references=len(outcomes), outcomes=counts)
-    return 0
+    unwritten = [written for written in redirects.values() if written not in WRITTEN]
+    fields: dict[str, object] = {"references": len(outcomes), "outcomes": counts}
+    if map_redirects:
+        fields["redirects"] = dict(sorted(Counter(map(str, redirects.values())).items()))
+    emit("datasets_ops_proved", severity="ERROR" if unwritten else "INFO", **fields)
+    return 1 if unwritten else 0
 
 
-__all__ = ["count_ops", "ops_references", "prove_ops", "prove_ops_command"]
+__all__ = ["by_reference", "count_ops", "ops_references", "prove_ops", "prove_ops_command"]
