@@ -28,12 +28,12 @@ in this order:
    - an `aggregate` by a role at a level over anything but an input that is a base dataset,
      by a role with no code hierarchy whose codes add up to their ancestors (`level_axes` of
      the code index's declarations), or by an `operation` other than `sum`:
-     `rollup_not_summable`;
+     `rollup_not_summable`.
    - a `growth` over a span of periods (a `growth`, or a `rank` over `{"last": n}` with n of 2
-     or more, through any `filter`), or a period counted from the latest period over one:
-     `derived_input_unusable`;
+     or more, through any `filter`), and a `rank` over a span at any period but `latest`, since
+     it ranks each line by its one whole span: `derived_input_unusable`.
    - an `aggregate` by, a `join` by or a `filter` on a column its input lacks, and a
-     `compare` whose sides have different key columns: `role_ambiguous`;
+     `compare` whose sides have different key columns: `role_ambiguous`.
    - a `share` by a column its input lacks: `share_of_key_unknown`.
 
    A `share` by `by` states how it matches `of` (`match`): `keyed` when `of` has the `by`
@@ -427,16 +427,26 @@ def _check_lines(
 
 
 def _check_periods(step: Mapping[str, Any], source: Lines, *, at: str) -> None:
-    """Refuse a `growth` over a span of periods, a period counted from the latest period over
-    one, and a `growth` whose `from` is not before its `to`."""
-    if source.kind == "span" and (step["op"] == "growth" or line_rules.relative_periods(step)):
+    """Refuse a `growth` over a span of periods, a `rank` over one at any period but `latest`,
+    and a `growth` whose `from` is not before its `to`. A `rank` over a span ranks each line by
+    its one whole span, which `latest`, the default, names."""
+    if source.kind == "span" and step["op"] == "growth":
         raise ProblemError(
             "derived_input_unusable",
             detail=(
-                f"{step['input']} labels each line with one span of periods, so a "
-                f"{step['op']} over it has no period to read."
+                f"{step['input']} labels each line with one span of periods, so a growth "
+                "over it has no period to read."
             ),
             pointer=f"{at}/input",
+        )
+    if source.kind == "span" and step["period"] != "latest":
+        raise ProblemError(
+            "derived_input_unusable",
+            detail=(
+                f"{step['input']} labels each line with one span of periods, so a rank over "
+                "it ranks each whole span and states no period."
+            ),
+            pointer=f"{at}/period",
         )
     if step["op"] != "growth":
         return
