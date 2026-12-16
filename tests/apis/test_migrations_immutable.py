@@ -177,6 +177,11 @@ _DATASET_STORE = {
     "1008_v2_pass_jobs.sql": "023d851b52fbe06794f4538a94cfe8945e19ab627db5b1ce93033279c04d4d95",
     "1009_v2_job_waits.sql": "a78b6c5e84744ea1b8008d460c8ff43aba4b364d6e90d140972bf01035019fc9",
     "1010_v2_dataset_backfill.sql": "b3b413137e2892b7abb8ded862d0cd19331bd37ff723e5c42dab85812127a0b7",
+    "1011_v2_pinned_version_map.sql": "b2f4a38bbbfd644bf5e7fd7a7c618747eeb8cc6938c276053a08cddf4970b7d3",
+    "1012_v2_withdrawal_purge.sql": "12ec4b1f582ba7a6293c0258716b216623482c57b57d15fd0b032742a1cca9a0",
+    "1013_v2_hold_charge.sql": "e5fd5c5f87641c45b3cc1a585637160223b694e0545648e0c34d631ca056e057",
+    "1014_v2_ops_proof.sql": "8918cee6dd636e57a835ec7403ccb16535d53f649b6b72fa146bbd89f72872b6",
+    "1015_v2_head_activation.sql": "a33efa7ed9bcafd29afc5372efa14529f9c68089723a760c6a5dc52eb8332bc3",
 }
 
 _PRESENTATION_STORE = {

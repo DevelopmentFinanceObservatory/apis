@@ -436,6 +436,11 @@ def test_apply_pending_applies_every_real_migration_in_order():
         "1008_v2_pass_jobs.sql",
         "1009_v2_job_waits.sql",
         "1010_v2_dataset_backfill.sql",
+        "1011_v2_pinned_version_map.sql",
+        "1012_v2_withdrawal_purge.sql",
+        "1013_v2_hold_charge.sql",
+        "1014_v2_ops_proof.sql",
+        "1015_v2_head_activation.sql",
     ]
     statements = [sql for sql, _params in conn.executed]
     assert any("CREATE TABLE datasets.version_record" in sql for sql in statements)
