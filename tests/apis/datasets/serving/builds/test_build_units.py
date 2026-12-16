@@ -210,6 +210,8 @@ def _job() -> Job:
         result_version=None,
         created_at=_T0,
         updated_at=_T0,
+        deferrals=0,
+        waiting_on=None,
         read_at=_T0,
     )
 

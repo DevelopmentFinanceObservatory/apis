@@ -175,6 +175,7 @@ _DATASET_STORE = {
         "866fb4afb6e0dfd81b7d0cd1f4b8205f789bbe7c305cfbd32feafffbc1fc9481"
     ),
     "1008_v2_pass_jobs.sql": "023d851b52fbe06794f4538a94cfe8945e19ab627db5b1ce93033279c04d4d95",
+    "1009_v2_job_waits.sql": "a78b6c5e84744ea1b8008d460c8ff43aba4b364d6e90d140972bf01035019fc9",
 }
 
 _PRESENTATION_STORE = {

@@ -34,9 +34,10 @@ dataset's latest version while its head is fresh (`staleness.dataset_stale_reaso
 version has not expired, else the version a build of it returns. Each input build is the
 input's `build` job (`LiveJobStore.create_or_join`): a new one runs here, inside the
 derived job's slot. When the input's job is live in another caller's hands, the derived job
-goes back on the queue (`LiveJobStore.defer`) and frees its slot, and the re-dispatch of a
-queued job runs it again later, when the input's latest version is read afresh. A failed input
-build fails the derived job with the input's problem. The job records the input versions (`LiveJobStore.record_inputs`)
+goes back on the queue waiting on that job (`LiveJobStore.defer`), using no attempt, and frees
+its slot. The input job's finish dispatches it (`_dispatch_waiters`), and its next attempt reads
+the input's latest version afresh. The `recover` task's re-dispatch of a queued job stays the
+fallback. A failed input build fails the derived job with the input's problem. The job records the input versions (`LiveJobStore.record_inputs`)
 before it computes. A `rebuild:cv_...` job reads the inputs, the latest period and the
 `growth` starts the named version recorded. `build_estimate` is the estimate route 8 admits a
 build by: a base dataset's, or for a derived dataset the sum over every base dataset its
@@ -211,7 +212,17 @@ def run_build_job(
     *, job: Job, job_store: JobStore, deps: DefinitionDeps, services: BuildServices
 ) -> None:
     """Builds and publishes the version a claimed `build` job asks for, as the module
-    docstring describes."""
+    docstring describes, then hands the jobs that wait on it to `BuildServices.dispatch` once
+    it has finished (`_dispatch_waiters`)."""
+    try:
+        _run_build(job=job, job_store=job_store, deps=deps, services=services)
+    finally:
+        _dispatch_waiters(job.id, job_store=job_store, services=services)
+
+
+def _run_build(
+    *, job: Job, job_store: JobStore, deps: DefinitionDeps, services: BuildServices
+) -> None:
     recorded: v2_versions.Version | None = None
     if job.mode.startswith(REBUILD_MODE_PREFIX):
         with services.store.transaction() as tx:
@@ -340,7 +351,12 @@ def _derived_outcome(
             job.id,
             building.input_job,
         )
-        job_store.defer(job.id, attempt=job.attempt_count)
+        deferred = job_store.defer(job.id, attempt=job.attempt_count, waiting_on=building.input_job)
+        waited = job_store.get(building.input_job)
+        if deferred is not None and (waited is None or waited.status in ("succeeded", "failed")):
+            # The input's job finished before the deferral committed, so its finish did not find a
+            # waiter: the deferred job dispatches itself.
+            _dispatch(deferred, services=services)
         return None
     inputs = {name: version.version_id for name, version in versions.items()}
     if job_store.record_inputs(job.id, attempt=job.attempt_count, inputs=inputs) is None:
@@ -544,6 +560,47 @@ def build_estimate(dataset_id: str, *, deps: DefinitionDeps) -> Estimate:
             rows += inner.rows
             requests += inner.requests
     return Estimate(rows=rows, requests=requests)
+
+
+def _dispatch_waiters(job_id: str, *, job_store: JobStore, services: BuildServices) -> None:
+    """Hand each job that waits on the job `job_id` (`LiveJobStore.waiters`) to
+    `BuildServices.dispatch` once that job has succeeded or failed. A job still live, such as
+    one that deferred itself or lost its attempt, leaves its waiters as they are. A failed read
+    is logged and leaves the waiters to the `recover` task."""
+    if services.dispatch is None:
+        return
+    try:
+        finished = job_store.get(job_id)
+        waiters = (
+            []
+            if finished is None or finished.status not in ("succeeded", "failed")
+            else job_store.waiters(job_id)
+        )
+    except Exception:
+        logger.warning(
+            "Datasets job %r: reading the jobs that wait on it failed; the recover task "
+            "dispatches them",
+            job_id,
+            exc_info=True,
+        )
+        return
+    for waiter in waiters:
+        _dispatch(waiter, services=services)
+
+
+def _dispatch(job: Job, *, services: BuildServices) -> None:
+    """Hand `job` to `BuildServices.dispatch`. A failure is logged and leaves the job to the
+    `recover` task."""
+    if services.dispatch is None:
+        return
+    try:
+        services.dispatch(job)
+    except Exception:
+        logger.warning(
+            "Datasets job %r: dispatching the waiting job failed; the recover task dispatches it",
+            job.id,
+            exc_info=True,
+        )
 
 
 def _dispatch_left(published: Published, *, services: BuildServices) -> None:

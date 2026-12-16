@@ -13,9 +13,12 @@ from datetime import timedelta
 import pytest
 from fastapi.testclient import TestClient
 
+from dfo_apis.datasets.doors.worker.v2_jobs import run_build_job
 from dfo_apis.datasets.serving.builds.build import release_read_time
 from dfo_apis.datasets.serving.builds.staleness import ServingRelease
 from dfo_apis.datasets.serving.builds.version_id import derived_version_id
+from dfo_apis.datasets.serving.operations.dispatch import dispatch_job_if_due
+from dfo_apis.datasets.serving.operations.jobs import JOB_MAX_ATTEMPTS
 from dfo_apis.stores.database.pool import ConnectionPool
 from dfo_apis.stores.database.store import LiveDatasetStore
 from dfo_apis.v2.mount import RouteGroup, build_v2_app
@@ -312,6 +315,80 @@ def test_a_derived_job_frees_its_slot_while_another_callers_input_build_runs(rig
     )
     assert (state, submissions, claimed) == ("pending", 1, None)
     assert rig.runtime.job_store.get(input_job.id).state == "pending"
+
+
+def _queued(rig, dataset_id: str, caller: str):
+    """A worker build of `dataset_id` that `caller` queued."""
+    job, inserted = rig.runtime.job_store.create_or_join(
+        kind="build",
+        dataset=dataset_id,
+        mode="latest",
+        build_rule=rig.runtime.build_rule,
+        estimate=Estimate(rows=1, requests=1),
+        inline=False,
+        caller=caller,
+    )
+    assert inserted and job.state == "pending"
+    return job
+
+
+def _deliver(rig, job_id: str):
+    """Claim the queued job as the worker's delivery would, run it, and return the job."""
+    job = rig.runtime.job_store.get(job_id)
+    claimed = rig.runtime.job_store.claim(job_id, submission_count=job.submission_count)
+    assert claimed is not None
+    run_build_job(
+        job=claimed,
+        job_store=rig.runtime.job_store,
+        deps=rig.deps,
+        services=rig.runtime.build_services,
+    )
+    return rig.runtime.job_store.get(job_id)
+
+
+def test_a_derived_job_deferred_past_the_attempt_cap_still_retries_a_lapse_and_builds(rig):
+    base = _base(rig)
+    following = _derived(rig, {"inputs": {"aid": base}, "steps": [_rank("aid")]})
+    input_job = _queued(rig, base, "user:" + "b" * 32)
+    derived_job = _queued(rig, following, "user:" + "c" * 32)
+    for _ in range(JOB_MAX_ATTEMPTS + 1):
+        deferred = _deliver(rig, derived_job.id)
+        assert (deferred.state, deferred.waiting_on) == ("pending", input_job.id)
+    assert _deliver(rig, input_job.id).status == "succeeded"
+    # The next attempt runs and stops: its lease lapses.
+    queued = rig.runtime.job_store.get(derived_job.id)
+    assert rig.runtime.job_store.claim(derived_job.id, submission_count=queued.submission_count)
+    _sql(
+        "UPDATE datasets.operation SET claimed_at = now() - interval '1 hour' WHERE id = %s",
+        derived_job.id,
+    )
+
+    final = rig.run_worker(derived_job.id)
+
+    assert final.status == "succeeded", final.problem
+    assert (final.attempt_count, final.deferrals) == (JOB_MAX_ATTEMPTS + 3, JOB_MAX_ATTEMPTS + 1)
+
+
+def test_the_input_jobs_finish_dispatches_the_derived_job_waiting_on_it(rig):
+    services = dataclasses.replace(
+        rig.runtime.build_services,
+        dispatch=lambda job: dispatch_job_if_due(
+            job, job_store=rig.runtime.job_store, task_client=rig.tasks
+        ),
+    )
+    rig.runtime = dataclasses.replace(rig.runtime, build_services=services)
+    base = _base(rig)
+    following = _derived(rig, {"inputs": {"aid": base}, "steps": [_rank("aid")]})
+    input_job = _queued(rig, base, "user:" + "b" * 32)
+    derived_job = _queued(rig, following, "user:" + "c" * 32)
+    deferred = _deliver(rig, derived_job.id)
+    assert (deferred.state, deferred.dispatched_at) == ("pending", None)
+
+    assert _deliver(rig, input_job.id).status == "succeeded"
+
+    assert (derived_job.id, deferred.submission_count) in rig.tasks.enqueued
+    assert rig.runtime.job_store.get(derived_job.id).dispatched_at is not None
+    assert _deliver(rig, derived_job.id).status == "succeeded"
 
 
 def _wait_until(check, seconds: float = 10.0) -> None:

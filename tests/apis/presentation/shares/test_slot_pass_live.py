@@ -416,8 +416,9 @@ def test_a_card_that_cannot_draw_on_c_stays_stale_on_its_frame_and_the_job_succe
 def _verify_rollback_without_1008(tmp_path: Path) -> list[str]:
     image = tmp_path / "image"
     image.mkdir(parents=True)
+    # The image before 1008 has none of the migrations after it either.
     for path in MIGRATIONS_DIR.glob("*.sql"):
-        if path.name != "1008_v2_pass_jobs.sql":
+        if path.name < "1008_v2_pass_jobs.sql":
             shutil.copy(path, image / path.name)
     return verify_rollback(connect=connect_live, migrations_dir=image, substitutions={})
 
