@@ -345,8 +345,14 @@ def test_a_file_download_inside_the_margin_queues_its_renewal() -> None:
         0
     ].artifact_digest
 
+    # The files door takes the surface's `Deps`: the read's stores and clocks, with no v2 files
+    # bound, since the root is a v1 version.
+    door_deps = SimpleNamespace(
+        **{field.name: getattr(deps, field.name) for field in dataclasses.fields(deps)},
+        v2_files=None,
+    )
     link = files.resolve_link(
-        id=root["spec_id"], content_version=root["content_version"], digest=digest, deps=deps
+        id=root["spec_id"], content_version=root["content_version"], digest=digest, deps=door_deps
     )
 
     assert link is not None
