@@ -961,7 +961,7 @@ def test_an_elected_candidate_the_national_currency_binding_cannot_serve_refuses
 ):
     """An elected candidate whose plan a national-currency pin cannot serve
     (`phase_shared.code_unit_unservable`) answers `facet_binding_unsupported`, as the
-    definite door does (`phase_shared.national_currency_refusal`)."""
+    definite door does (`refusals.national_currency_refusal`)."""
 
     def _unservable(_state, _plan):
         return FacetBindingUnsupportedError(

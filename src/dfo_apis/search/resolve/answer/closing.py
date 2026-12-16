@@ -6,8 +6,8 @@ from typing import TYPE_CHECKING
 
 from dfo_apis.search.models.spec.spec import Spec
 from dfo_apis.search.resolve.answer.composite_answer import ComponentReads
-from dfo_apis.search.resolve.answer.phase_shared import national_currency_refusal
 from dfo_apis.search.resolve.answer.reading import ReadingDecision
+from dfo_apis.search.resolve.answer.refusals import national_currency_refusal
 from dfo_apis.search.resolve.facets.scope_decision import (
     ScopeDecision,
     decide_after_read,
@@ -62,7 +62,7 @@ def failed_closed(
     """The refusal of an answer that cannot stand, describing `candidate` where the
     candidates door answers (`ResolveState.no_data(candidate=)`). It is the answer to
     `refusal` where its national-currency filtering refused
-    (`phase_shared.national_currency_refusal`), else no_data `facet_not_available` for a
+    (`refusals.national_currency_refusal`), else no_data `facet_not_available` for a
     definite answer read as a composite that no scope states. The refused answer contributes nothing: the part's warnings, departure
     facts, re-election warning and judgement are restored to `mark`, taken where its
     producer's answer became specific, before the elected answer is grounded or the

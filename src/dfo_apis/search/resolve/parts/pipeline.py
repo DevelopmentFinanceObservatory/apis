@@ -64,8 +64,9 @@ from dfo_apis.search.resolve.answer.candidates.phase_place_materialise import (
 )
 from dfo_apis.search.resolve.answer.composite_answer import CompositeRelaunch, settled_composite
 from dfo_apis.search.resolve.answer.phase_answer import _phase_outcome
-from dfo_apis.search.resolve.answer.phase_shared import _unsupported, settle_unjudged_refusal
+from dfo_apis.search.resolve.answer.phase_shared import settle_unjudged_refusal
 from dfo_apis.search.resolve.answer.reading import noting_refusals_once
+from dfo_apis.search.resolve.answer.refusals import _unsupported
 from dfo_apis.search.resolve.answer.withheld import elected_series, with_withheld_warning
 from dfo_apis.search.resolve.election.phase_election import (
     _phase_settle,

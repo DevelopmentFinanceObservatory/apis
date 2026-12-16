@@ -69,15 +69,17 @@ from dfo_apis.search.resolve.answer.definite_answer import (
 )
 from dfo_apis.search.resolve.answer.phase_shared import (
     UNIT_CONVERSION_REFUSALS,
-    _unsupported,
     code_unit_unservable,
-    national_currency_refusal,
     unit_conversion_refusal,
     withdraw_typed_unit,
 )
 from dfo_apis.search.resolve.answer.reading import (
     named_entity_data,
     roles_read,
+)
+from dfo_apis.search.resolve.answer.refusals import (
+    _unsupported,
+    national_currency_refusal,
 )
 from dfo_apis.search.resolve.election.requirements import answer_terms, refusal_terms, settle_answer
 from dfo_apis.search.resolve.facets.arcs import (

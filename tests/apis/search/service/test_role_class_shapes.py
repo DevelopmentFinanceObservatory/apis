@@ -1688,7 +1688,7 @@ def test_a_parsed_unsupported_definition_keeps_the_open_axes_the_part_asks_for(
 ):
     """No election confirms an open axis on an unsupported part, so its definition keeps
     the axes the part asks for, as the resubmit door's keeps the posted ones."""
-    from dfo_apis.search.resolve.answer.phase_shared import _unsupported_definition
+    from dfo_apis.search.resolve.answer.refusals import _unsupported_definition
 
     shape = debt_shape(TOTAL)
     roles = dataclasses.replace(

@@ -121,13 +121,15 @@ from dfo_apis.search.resolve.answer.phase_shared import (
     _elected_flagged_match,
     _role_incompatible_no_data,
     _role_not_resolved_no_data,
-    _unsupported,
 )
 from dfo_apis.search.resolve.answer.reading import (
     ElectedReads,
     ElectionFacts,
     ReadBinding,
     ReadingDecision,
+)
+from dfo_apis.search.resolve.answer.refusals import (
+    _unsupported,
 )
 from dfo_apis.search.resolve.election.alternate_guard import (
     AlternateJudge,
