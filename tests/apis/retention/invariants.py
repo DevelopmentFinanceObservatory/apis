@@ -4,8 +4,8 @@ once the schedule and `recover` have run.
 
 Each violation is a string that starts with its code, `inv<N>` and a qualifier where one
 invariant has two readings, so a schedule's expected failures name the invariant they break.
-Invariants 9 (charges), 10 (slots) and 12 (gate soundness) are not read here: 10 is read by
-the slot schedules, 9 and 12 by no schedule yet.
+Invariant 10 (slots) is read by `slot_violations` over the slot pass world, after each slot
+schedule. Invariants 9 (charges) and 12 (gate soundness) are read by no schedule yet.
 """
 
 from __future__ import annotations
@@ -17,6 +17,7 @@ from dfo_apis.stores.database.pool import ConnectionPool
 from dfo_apis.stores.database.store import LiveDatasetStore
 from dfo_apis.stores.dataset_records.snapshot import NO_FACTS, LiveSnapshotReader
 from tests.apis.datasets.serving.builds._support import DirectoryObjects
+from tests.apis.presentation.shares.test_slot_pass_live import World as SlotWorld
 from tests.apis.retention.stepping import Actor
 from tests.apis.retention.worlds import World
 from tests.apis.stores.database import live_database as live
@@ -200,3 +201,38 @@ def _v1_refuses(subject: str, content_version: str) -> bool:
     finally:
         pool.close_all()
     return state is None or state.revocation is not None
+
+
+def slot_violations(world: SlotWorld, holder: str) -> list[str]:
+    """Invariant 10 for the live slot `holder` of the slot pass world: its stored check (else
+    its card's frame), its newest `served_frame` entry and its one live `hold` row name one
+    version, and that version was not withdrawn before the entry that put the slot on it."""
+    share_id, _, slot = holder.rpartition(":")
+    card = world.shares.read_share(share_id=share_id).slots[int(slot) - 1].card
+    assert card is not None and card.frame is not None
+    check = world.check(holder)
+    on = (check.frame if check is not None else card.frame).content_version
+    with world.presentation.transaction() as tx:
+        newest = tx.fetch_one(
+            "SELECT frame_content_version, first_served_at FROM presentation.served_frame "
+            "WHERE share_id = %s AND slot = %s ORDER BY first_served_at DESC, id DESC LIMIT 1",
+            (share_id, int(slot)),
+        )
+    with world.store.transaction() as tx:
+        withdrawal = tx.fetch_one(
+            "SELECT withdrawn_at FROM datasets.withdrawal WHERE version_id = %s", (on,)
+        )
+    held = world.holds()[holder]
+    violations = []
+    if newest is None or newest["frame_content_version"] != on:
+        shown = None if newest is None else newest["frame_content_version"]
+        violations.append(f"inv10-history: {holder} checks {on}, newest entry shows {shown}")
+    if held != [on]:
+        violations.append(f"inv10-hold: {holder} checks {on}, holds {held}")
+    if (
+        withdrawal is not None
+        and newest is not None
+        and withdrawal["withdrawn_at"] < newest["first_served_at"]
+    ):
+        violations.append(f"inv10-withdrawn: {holder} moved onto {on} after its withdrawal")
+    return violations

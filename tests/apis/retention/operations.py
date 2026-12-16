@@ -9,14 +9,16 @@ reported by the schedule as the operation failing.
 from __future__ import annotations
 
 import hashlib
-from collections.abc import Callable, Generator
+from collections.abc import Callable, Generator, Mapping
 from contextlib import contextmanager
-from dataclasses import dataclass
+from dataclasses import dataclass, field, replace
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
+from types import SimpleNamespace
+from typing import Any
 
 from dfo_apis.datasets.serving.builds import expiry, keeping
-from dfo_apis.datasets.serving.builds.keeping import Holder
+from dfo_apis.datasets.serving.builds.keeping import Holder, KeepingDeps
 from dfo_apis.datasets.serving.builds.publication import Refused
 from dfo_apis.datasets.serving.builds.takedown import (
     TakedownRefused,
@@ -26,12 +28,16 @@ from dfo_apis.datasets.serving.builds.takedown import (
 from dfo_apis.datasets.serving.operations.jobs import LiveJobStore
 from dfo_apis.maintenance.cited_frames import backfill_cited_frames
 from dfo_apis.maintenance.pin_migration import migrate_pins
+from dfo_apis.presentation.shares import door as door_module
+from dfo_apis.presentation.shares.slot_pass import PassDeps, settle_slot, switch_slot
+from dfo_apis.presentation.store.shares import SlotCheck
 from dfo_apis.stores.artifacts.named import ObjectNameTaken
 from dfo_apis.stores.artifacts.store import Tier
 from dfo_apis.stores.database.pool import ConnectionPool
 from dfo_apis.stores.database.store import LiveDatasetStore
 from dfo_apis.stores.database.v2_versions import RecordedFile
 from dfo_apis.stores.dataset_records.snapshot import NO_FACTS, LiveSnapshotReader
+from dfo_data_tools.assembler.core.ports import FrameRef, FrameUnavailable
 from tests.apis.datasets.serving.builds._support import (
     DirectoryCopies,
     DirectoryObjects,
@@ -39,6 +45,9 @@ from tests.apis.datasets.serving.builds._support import (
     publish_registered,
 )
 from tests.apis.datasets.serving.builds.test_build_live import _built, _claimed
+from tests.apis.presentation.shares.test_slot_pass_live import _B as SLOT_B
+from tests.apis.presentation.shares.test_slot_pass_live import _C as SLOT_C
+from tests.apis.presentation.shares.test_slot_pass_live import World as SlotWorld
 from tests.apis.retention.stepping import Actor, SteppedBucket, SteppedCopies, SteppedStore
 from tests.apis.retention.worlds import PUBLISHED, World
 from tests.apis.stores.database import live_database as live
@@ -290,5 +299,167 @@ OPERATIONS: dict[str, Operation] = {
         Operation("backfill", _backfill, frozenset({"cited_kept_expired"})),
         Operation("publication", _publication, _ALL),
         Operation("recover", _recover, _ALL),
+    )
+}
+
+
+# The slot operations: a slot switch and a share replace, run over the slot pass world of
+# `test_slot_pass_live` (one dataset with versions O, A and B, a live one-card share whose
+# slot the pass keeps), with the dataset store each one keeps and fences through stepped.
+# A settle, a takedown of B and a publication of C run beside them.
+
+
+class _SlotLocks:
+    """The slot pass's lock store, noting while the actor holds a slot's lock, so a schedule
+    never parks it there before an operation that takes the same lock."""
+
+    def __init__(self, inner: Any, env: SlotEnv) -> None:
+        self._inner = inner
+        self._env = env
+
+    @contextmanager
+    def transaction(self, **kwargs: Any) -> Generator[Any]:
+        with self._inner.transaction(**kwargs) as tx:
+            self._env.slot_locked += 1
+            try:
+                yield tx
+            finally:
+                self._env.slot_locked -= 1
+
+    def __getattr__(self, name: str) -> Any:
+        return getattr(self._inner, name)
+
+
+class _SlotPins:
+    """The door's slot pins over a keeping store: keeps the frame's version for the slot's
+    holder, refusing as `presentation.frames.pins` does."""
+
+    def __init__(self, keeping_deps: KeepingDeps) -> None:
+        self._keeping = keeping_deps
+
+    def pin(
+        self,
+        *,
+        frame_ref: FrameRef,
+        component_id: str,
+        caller: object = None,
+        holder: Holder | None = None,
+    ) -> bool:
+        assert holder is not None
+        try:
+            kept = keeping.keep(
+                self._keeping.store,
+                self._keeping.copies,
+                version_id=frame_ref.content_version,
+                holder=holder,
+            )
+        except keeping.VersionWithdrawn as exc:
+            raise FrameUnavailable(reason="revoked", detail=str(exc)) from exc
+        except (keeping.VersionExpired, keeping.VersionUnknown) as exc:
+            raise FrameUnavailable(reason="expired", detail=str(exc)) from exc
+        return kept.placed
+
+
+@dataclass
+class SlotEnv:
+    """What one actor runs a slot operation over: the slot world, the slot's share id, and
+    pass deps whose keeping store is stepped by `actor`."""
+
+    world: SlotWorld
+    share_id: str
+    actor: Actor
+    deps: PassDeps = field(init=False)
+    slot_locked: int = 0
+
+    def __post_init__(self) -> None:
+        base = self.world.deps
+        stepped = SteppedStore(base.slots.keeping.store, self.actor)
+        keeping_deps = replace(base.slots.keeping, store=stepped)
+        slots = replace(base.slots, keeping=keeping_deps, locks=_SlotLocks(base.slots.locks, self))
+        self.deps = replace(base, slots=slots)
+
+    @property
+    def shares_deps(self) -> Any:
+        """The fields of `SharesDeps` the door's kept write and settle read."""
+        return SimpleNamespace(
+            slot_pass=self.deps.slots,
+            slot_pins=_SlotPins(self.deps.slots.keeping),
+            share_store=self.world.shares,
+            dispatch_pass=None,
+        )
+
+
+def _slot_switch(env: SlotEnv) -> object:
+    return switch_slot(env.share_id, 1, SLOT_B, env.deps)
+
+
+def _share_replace(env: SlotEnv) -> object:
+    """Replace the share with the card it shows, as the shares door's `replace_share` does
+    while the slot pass keeps the slot: keep under the slot's lock, write, then settle."""
+    shares, deps = env.world.shares, env.shares_deps
+    current = shares.read_share(share_id=env.share_id)
+    card = current.slots[0].card
+    assert card is not None
+
+    def write(held: Mapping[int, FrameRef]) -> object:
+        now = datetime.now(UTC)
+        return shares.replace_share(
+            share_id=env.share_id,
+            revision=current.revision,
+            cards=[card],
+            renderings={},
+            held={
+                slot: SlotCheck(frame=frame, freshness="stale", checked_at=now, next_check_at=now)
+                for slot, frame in held.items()
+            },
+        )
+
+    try:
+        replaced = door_module._kept_write(
+            env.share_id, {1: card}, write, current=current, caller=None, deps=deps
+        )
+    except FrameUnavailable as refused:
+        door_module._settle_slots(env.share_id, 1, deps=deps)
+        return Refusal(refused)
+    door_module._settle_slots(env.share_id, 1, deps=deps)
+    return replaced
+
+
+def _slot_settle(env: SlotEnv) -> object:
+    return settle_slot(env.share_id, 1, env.deps.slots)
+
+
+def _slot_takedown(env: SlotEnv) -> object:
+    pinned = DirectoryObjects(env.world.copies.target.root, tier="pinned")
+    return take_down(
+        env.deps.slots.keeping.store,
+        {Tier.working: env.world.working, Tier.pinned: pinned},
+        version_id=SLOT_B,
+        reason="licence withdrawn",
+        withdrawn_by="harness",
+    )
+
+
+def _slot_publication(env: SlotEnv) -> object:
+    return env.world.publish(SLOT_C, minutes=3)
+
+
+@dataclass(frozen=True)
+class SlotOperation:
+    """A slot registry entry: the operation, and whether it takes the slot's lock."""
+
+    name: str
+    run: Callable[[SlotEnv], object]
+    locks_slot: bool
+
+
+SLOT_OPERATIONS: dict[str, SlotOperation] = {
+    op.name: op
+    for op in (
+        SlotOperation("switch", _slot_switch, locks_slot=True),
+        SlotOperation("replace", _share_replace, locks_slot=True),
+        SlotOperation("settle", _slot_settle, locks_slot=True),
+        SlotOperation("takedown", _slot_takedown, locks_slot=False),
+        SlotOperation("publication", _slot_publication, locks_slot=False),
     )
 }
