@@ -29,7 +29,7 @@ from dfo_apis.datasets.serving.builds.share_holds import slot_holder
 from dfo_apis.datasets.serving.operations.dispatch import claim_and_dispatch_job
 from dfo_apis.datasets.serving.operations.jobs import Job, LiveJobStore, insert_pass_job
 from dfo_apis.datasets.serving.operations.task_client import FakeTaskClient
-from dfo_apis.maintenance import upkeep
+from dfo_apis.maintenance import slot_holds, upkeep
 from dfo_apis.maintenance.slot_holds import Reconciled, run_reconcile_slot_holds
 from dfo_apis.presentation.shares.door import SHARES_DEPS_SLOT
 from dfo_apis.presentation.shares.slot_pass import (
@@ -380,6 +380,72 @@ def test_a_late_b_writes_no_pass_and_a_pass_to_it_by_hand_moves_no_slot(world):
         assert switch_slot(share_id, int(slot), _B, world.deps) is Switch.MOVED
     assert world.run(by_hand).completed
     _all_on(world, _A)
+
+
+@pytest.mark.parametrize("pause", ["after-head-read", "after-keep"])
+def test_a_b_switch_paused_while_the_head_returns_to_a_leaves_the_slot_on_a(
+    world, monkeypatch, pause
+):
+    """A switch to B paused while the head returns to A ends with the slot on A and one hold:
+    paused after its head read, A's pass finds no slot off A and completes first; paused after
+    its keep, A's pass waits on the slot's lock."""
+    [holder] = world.live_slots(1)
+    pass_a = world.publish(_A, minutes=1).pass_job
+    assert pass_a is not None and world.run(pass_a).completed
+    pass_b = world.publish(_B, minutes=2).pass_job
+    assert pass_b is not None
+    paused, go = threading.Event(), threading.Event()
+    runs: list[PassRun] = []
+    switching = threading.Thread(target=lambda: runs.append(world.run(pass_b)))
+
+    def pause_here() -> None:
+        if threading.current_thread() is switching:
+            paused.set()
+            assert go.wait(timeout=10)
+
+    if pause == "after-head-read":
+        real_read = slot_pass._read_slot
+        reads = 0
+
+        def read_slot(*args, **kwargs):
+            nonlocal reads
+            if threading.current_thread() is switching:
+                # The switch's second read follows its head read under the slot's lock.
+                reads += 1
+                if reads == 2:
+                    pause_here()
+            return real_read(*args, **kwargs)
+
+        monkeypatch.setattr(slot_pass, "_read_slot", read_slot)
+    else:
+        real_keep = slot_pass.keeping.keep
+
+        def keep(*args, **kwargs):
+            kept = real_keep(*args, **kwargs)
+            pause_here()
+            return kept
+
+        monkeypatch.setattr(slot_pass.keeping, "keep", keep)
+
+    switching.start()
+    assert paused.wait(timeout=10)
+    pass_a_again = world.publish(_A, minutes=3).pass_job
+    assert pass_a_again is not None
+    if pause == "after-head-read":
+        assert world.run(pass_a_again).completed
+        go.set()
+    else:
+        passing = threading.Thread(target=lambda: runs.append(world.run(pass_a_again)))
+        passing.start()
+        _waits_on_a_row_lock(passing)
+        go.set()
+        passing.join(timeout=10)
+    switching.join(timeout=10)
+
+    assert not switching.is_alive()
+    assert runs[0].completed and runs[0].outcomes[Switch.MOVED] == 1
+    assert world.holds() == {holder: [_A]}
+    assert world.checks() == {holder: (_A, "current")}
 
 
 def _waits_on_a_row_lock(settling: threading.Thread) -> None:
@@ -760,6 +826,65 @@ def test_reconcile_settles_every_slot_and_builds_a_stale_dataset_only_shares_rea
 
     assert off.builds == 0
     assert world.holds() == {holder: [] for holder in world.holders}
+
+
+def _stale_share_only_datasets(world: World, heads: dict[str, int]) -> None:
+    """A stale dataset per id in `heads`, whose head a live `share` hold keeps, observed the
+    given number of minutes after `_T0`."""
+    for index, (dataset_id, minutes) in enumerate(heads.items()):
+        version_id = f"cv_{index:032x}"
+        _insert_version(world.store, dataset_id=dataset_id, version_id=version_id)
+        with world.store.transaction() as tx:
+            tx.execute(
+                "UPDATE datasets.v2_dataset SET latest_version = %s, head_read_at = %s, "
+                "head_release_read_at = %s, stale_at = now() WHERE dataset_id = %s",
+                (version_id, _T0 + timedelta(minutes=minutes), _T0, dataset_id),
+            )
+            tx.execute(
+                "INSERT INTO datasets.hold (version_id, holder_kind, holder_id) "
+                "VALUES (%s, 'share', %s)",
+                (version_id, f"shr_{index}:1"),
+            )
+
+
+@pytest.mark.parametrize("capacity", [3, 1], ids=["room-for-all", "room-for-one"])
+def test_reconcile_builds_the_oldest_stale_heads_first_and_dispatches_each_as_it_inserts_it(
+    world, monkeypatch, capacity
+):
+    # Datasets in id order have the newest heads, so an id-order visit starves the oldest.
+    heads = {"spec_a": 30, "spec_b": 20, "spec_c": 10}
+    _stale_share_only_datasets(world, heads)
+    # The slots settle elsewhere; these holds have no share behind them.
+    monkeypatch.setattr(slot_holds, "_slots", lambda store, presentation: [])
+    with world.store.transaction() as tx:
+        row = tx.fetch_one(
+            "SELECT count(*) AS n FROM datasets.operation "
+            "WHERE state IN ('pending', 'running') AND (kind IS NULL OR kind = 'build')"
+        )
+    assert row is not None
+    jobs = LiveJobStore(store=world.store, backlog_max=row["n"] + capacity, deadline_seconds=3_600)
+    built_at_dispatch: list[list[str]] = []
+
+    def on_enqueue(operation_id: str, submission_count: int) -> None:
+        with world.store.transaction() as tx:
+            rows = tx.fetch_all(
+                "SELECT dataset FROM datasets.operation WHERE kind = 'build' AND dataset <> %s "
+                "ORDER BY created_at, id",
+                (_DATASET,),
+            )
+        built_at_dispatch.append([row["dataset"] for row in rows])
+
+    done = run_reconcile_slot_holds(
+        store=world.store,
+        copies=world.copies,
+        task_client=FakeTaskClient(on_enqueue=on_enqueue),
+        presentation=world.presentation,
+        job_store=jobs,
+    )
+
+    oldest_first = ["spec_c", "spec_b", "spec_a"][:capacity]
+    assert built_at_dispatch == [oldest_first[: index + 1] for index in range(capacity)]
+    assert (done.builds, done.failed) == (capacity, 0 if capacity == len(heads) else 1)
 
 
 def test_a_share_write_settles_its_slots_holds_while_the_setting_is_on(reads, monkeypatch):

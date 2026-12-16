@@ -19,7 +19,11 @@ transaction. No transaction spans the two stores.
 3. A failed draw writes the check `stale` on the frame it had, due at once, logs the refusal
    code, and stops. The old `hold` row stays and `target` gets none.
 4. It keeps `target` for the slot (`keeping.keep`, with no spend: the card's component pin paid
-   for the card's frame, and the pass has no caller to bill).
+   for the card's frame, and the pass has no caller to bill), then reads `latest_version` again.
+   When the head has moved off `target` it ends the slot's `hold` row on `target` and stops. A
+   head move that commits before the keep is seen by this read, and one that commits after it
+   inserts a pass whose batch reads the slot's `hold` row on `target`, so no slot ends on a
+   superseded head once its successor's pass completes.
 5. One Presentation transaction locks the share row, requires the share live and the slot to
    show the card read, writes the check `current` on `target` while it is on the frame read,
    and records the frame in `served_frame` (`ShareStore.switch_slot_check`). When it writes
@@ -167,7 +171,8 @@ class Switch(StrEnum):
     """The card cannot be drawn on the target, or the target cannot be kept. The slot keeps
     its frame and `hold` row."""
     MOVED = "moved"
-    """The target is not the dataset's head."""
+    """The target is not the dataset's head, read before the keep or after it. The slot keeps
+    its frame, and a `hold` row the switch placed on the target has ended."""
     GONE = "gone"
     """The slot is no live slot over a frame: its share was taken down or made a snapshot,
     or the slot is empty or shows a note."""
@@ -311,6 +316,13 @@ def _draw_failure(card: ShareCard, target: FrameRef, deps: PassDeps) -> Exceptio
     return None
 
 
+def _is_head(store: DatasetStore, *, dataset_id: str, version_id: str) -> bool:
+    """Whether `version_id` is the head of `dataset_id`, read in a separate transaction."""
+    with store.transaction() as tx:
+        dataset = v2_versions.get_dataset(tx, dataset_id)
+    return dataset is not None and dataset.latest_version == version_id
+
+
 def switch_slot(share_id: str, slot: int, target: str, deps: PassDeps) -> Switch:
     """Move slot `slot` of share `share_id` to the version `target` of its card's dataset, by
     the steps of the module docstring.
@@ -375,6 +387,9 @@ def switch_slot(share_id: str, slot: int, target: str, deps: PassDeps) -> Switch
                     exc_info=True,
                 )
                 return Switch.FAILED
+            if not _is_head(store, dataset_id=read.frame.spec_id, version_id=target):
+                keeping.release(store, version_id=target, holder=holder)
+                return Switch.MOVED
             record = read_stored_revision(
                 component_id=read.card.component_id,
                 revision=read.card.revision,
