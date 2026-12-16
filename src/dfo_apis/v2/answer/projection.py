@@ -413,7 +413,7 @@ def _tokens(
     """The sentence's tokens, in order, each in its segment. Their texts concatenate to the
     part's sentence. A group's token reads the group's published total, the source token
     of a report by the provider has the origin `provider_reported`, the measure token is
-    `assumed` unless `measure_asked` (`words_named_measure`), and a token holding a total
+    `assumed` unless `measure_asked` (`words_named_measure`), and a token that reads a total
     of a side the question named nothing on (`unnamed`, `_unnamed_wholes`) is `assumed`."""
     totals = _totals(res)
     by_axis = res.get("facets") or {}
@@ -535,7 +535,7 @@ def _sentence_names(
     """A name for each token of the sentence other than its text, its label the token's words
     and its role the token's origin, except that the served source has the role `served`
     (`provider_reported` for a report by the provider). A token whose words name a set of
-    entities ("Ghana and Kenya") holds the set's first member, and that member's name is
+    entities ("Ghana and Kenya") has the set's first member, and that member's name is
     labelled by the entity, as each later member's is (`_unstated`). The names `_unstated`
     gives follow. The name of a group's published total states the group as `total_of`
     (`_total_of`)."""
@@ -577,7 +577,7 @@ def _sentence_names(
 def _unnamed_wholes(p: Mapping[str, Any]) -> frozenset[str]:
     """The totals the part binds on each side it reads whole that the question named nothing
     on (`AskedQuestion.whole_sides`): DFO chose them, so their tokens and names are
-    `assumed` ("No donor was named, so this shows official donors (DAC)")."""
+    `assumed` (a question that names no provider shows the official providers (DAC))."""
     question = (p.get("asked") or {}).get("question") or {}
     return frozenset(
         ref for side in question.get("whole_sides") or [] for ref in side.get("entities") or []
