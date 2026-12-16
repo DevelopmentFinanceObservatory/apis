@@ -11,11 +11,13 @@ Each new pinned copy, the frame's or a root's, is admitted by
 copy skipped because its frame is pinned already spends nothing.
 
 With `DFO_V2_KEEPING` on (`keeping.keeping_enabled`), a frame ref v1 does not record whose
-version is a row of `datasets.v2_version` for its `spec_id` is kept instead (`keeping.keep`), with the component as
-its holder. A keep that copies the version's files, a new component's keep of a version with no
-`kept_at`, spends what a new pinned copy spends (`retention_admission.spend_keep_units`) and
-refuses as `copy_to_pinned` does, and a repeat by the same component, or a keep of a version kept
-already, spends nothing. A keep writes no presentation reference. A version
+version is a row of `datasets.v2_version` for its `spec_id` is kept instead (`keeping.keep`), with
+the `holder` the pin names as its holder: the component by default, or a live share's slot
+(`share_holds.slot_holder`) when the shares door pins a slot the slot pass keeps. A v1 pin is
+always the component's reference. A keep that copies the version's files, a new holder's keep of
+a version with no `kept_at`, spends what a new pinned copy spends
+(`retention_admission.spend_keep_units`) and refuses as `copy_to_pinned` does, and a repeat by the
+same holder, or a keep of a version kept already, spends nothing. A keep writes no presentation reference. A version
 past its expiry, or whose objects have gone, refuses `expired`, and a keep that did not finish
 refuses `io`, which a retry or the `recover` task finishes. With the setting off, or for any
 other version, every pin takes the v1 path above.
@@ -89,10 +91,18 @@ the reference table (e.g. `LivePresentationStore
 a `component_id` without duplicating the literal."""
 
 
-def pin(deps, *, frame_ref: FrameRef, component_id: str, caller: Caller | None = None) -> bool:
+def pin(
+    deps,
+    *,
+    frame_ref: FrameRef,
+    component_id: str,
+    caller: Caller | None = None,
+    holder: Holder | None = None,
+) -> bool:
     """Pin `frame_ref` for `component_id`, and, for a derived frame, each root version its
     recipe names, through every derived root down to the datasets. Returns whether any
-    reference was created or reactivated.
+    reference was created or reactivated. A v2 version is kept for `holder`, the component
+    when `None`.
 
     Each frame or root not pinned yet is copied through
     `retention_admission.copy_to_pinned`, spending the pin budget and, for an open `caller`,
@@ -123,10 +133,13 @@ def pin(deps, *, frame_ref: FrameRef, component_id: str, caller: Caller | None =
         AllowanceExhausted: `caller`'s `pin` limit is spent.
     """
     roots = root_closure(deps, frame_ref)
-    changed = pin_frame(deps, frame_ref, component_id=component_id, caller=caller)
+    changed = pin_frame(deps, frame_ref, component_id=component_id, caller=caller, holder=holder)
     for root in roots:
         try:
-            changed = pin_frame(deps, root, component_id=component_id, caller=caller) or changed
+            changed = (
+                pin_frame(deps, root, component_id=component_id, caller=caller, holder=holder)
+                or changed
+            )
         except FrameUnavailable as exc:
             if exc.reason in TRANSIENT_FRAME_REASONS:
                 raise
@@ -230,7 +243,17 @@ def recipe_roots(deps, frame_ref: FrameRef) -> list[FrameRef]:
     return roots
 
 
-def pin_frame(deps, frame_ref: FrameRef, *, component_id: str, caller: Caller | None) -> bool:
+def pin_frame(
+    deps,
+    frame_ref: FrameRef,
+    *,
+    component_id: str,
+    caller: Caller | None,
+    holder: Holder | None = None,
+) -> bool:
+    """Pin one frame for `component_id`: keep a v2 version for `holder` (the component when
+    `None`) under `DFO_V2_KEEPING`, else copy it to pinned and record the component's
+    reference."""
     # The read and the write-time recheck honour revocations under the same ids.
     revoked_under = locate.revoked_ids(deps, frame_ref.spec_id)
     if keeping.keeping_enabled():
@@ -238,7 +261,13 @@ def pin_frame(deps, frame_ref: FrameRef, *, component_id: str, caller: Caller | 
         found = locate.resolve(deps, frame_ref, revoked_under=revoked_under, now=now)
         if isinstance(found, frame_record.V2Frame):
             kept: KeepingDeps = deps.keeping
-            return _keep(kept, frame_ref, component_id=component_id, deps=deps, caller=caller)
+            return _keep(
+                kept,
+                frame_ref,
+                holder=holder or Holder(kind="component", id=component_id),
+                deps=deps,
+                caller=caller,
+            )
         canonical = locate.drawable_frame(found, now=now)
     else:
         _, canonical = locate.v1_location(deps, frame_ref, revoked_under=revoked_under)
@@ -378,9 +407,9 @@ def _release_migrated(deps, frame_ref: FrameRef, *, component_id: str) -> None:
 
 
 def _keep(
-    kept: KeepingDeps, frame_ref: FrameRef, *, component_id: str, deps, caller: Caller | None
+    kept: KeepingDeps, frame_ref: FrameRef, *, holder: Holder, deps, caller: Caller | None
 ) -> bool:
-    """Keep the frame's v2 version for the component, spending for a keep that copies as
+    """Keep the frame's v2 version for `holder`, spending for a keep that copies as
     `copy_to_pinned` spends in `deps.allowances`, and return whether this call wrote its `hold`
     row."""
     try:
@@ -388,7 +417,7 @@ def _keep(
             kept.store,
             kept.copies,
             version_id=frame_ref.content_version,
-            holder=Holder(kind="component", id=component_id),
+            holder=holder,
             spend=functools.partial(
                 spend_keep_units, deps.allowances, caller=caller, clock=deps.now
             ),
