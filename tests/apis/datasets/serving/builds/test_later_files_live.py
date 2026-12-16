@@ -61,6 +61,7 @@ from tests.apis.datasets.serving.builds._support import (
     LABELS,
     DirectoryCopies,
     DirectoryObjects,
+    assert_expiry_within_working_objects,
     build_deps,
     register_definition,
 )
@@ -249,8 +250,12 @@ def test_publication_leaves_one_pending_file_job_per_file_outside_the_caps(store
 
 
 def test_the_worker_writes_each_file_and_records_it(store, jobs, objects, services):
+    """Each file job writes its file and records it. A file recorded after publication was
+    registered later than the build's names, so the version's expiry stands and stays within
+    the working objects' lifecycle."""
     dataset, version_id = _published(store, jobs, services)
     rows = _file_jobs(dataset, version_id)
+    published = _version(store, version_id).expires_at
 
     finals = {kind: _run_file(jobs, store, services, rows[kind][0]) for kind in FILE_KINDS}
 
@@ -259,6 +264,8 @@ def test_the_worker_writes_each_file_and_records_it(store, jobs, objects, servic
         "bundle": "succeeded",
     }
     version = _version(store, version_id)
+    assert version.expires_at == published
+    assert_expiry_within_working_objects(store, version_id)
     for kind, name in (("xlsx", XLSX_FILE), ("bundle", BUNDLE_FILE)):
         recorded = version.files[kind]
         prefix = attempt_prefix(version_id=version_id, job_id=rows[kind][0], attempt=1)

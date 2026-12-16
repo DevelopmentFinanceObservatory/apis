@@ -18,6 +18,7 @@ import httpx
 from dfo_apis.datasets.identities.adapter import build_identity_document
 from dfo_apis.datasets.identities.shape import resolve_shape
 from dfo_apis.datasets.serving.builds.publication import (
+    WORKING_OBJECT_LIFETIME,
     BuiltVersion,
     Publication,
     publish_version,
@@ -311,6 +312,24 @@ class DirectoryCopies:
         if len(data) != size or hashlib.sha256(data).hexdigest() != sha256:
             raise CopyDiffers(bucket="pinned", object_name=object_name)
         return True
+
+
+def assert_expiry_within_working_objects(store: DatasetStore, version_id: str) -> None:
+    """Assert the unkept version's `expires_at` is at most `WORKING_OBJECT_LIFETIME` after the
+    earliest working-tier registration of any name its `files` record, so no read outlives an
+    object the working bucket's lifecycle deletes."""
+    with store.transaction() as tx:
+        row = tx.fetch_one(
+            "SELECT v.expires_at, min(w.registered_at) AS registered "
+            "FROM datasets.v2_version v JOIN datasets.version_write w "
+            "ON w.version_id = v.id AND w.tier = 'working' "
+            "AND w.object_name IN (SELECT f ->> 'object' FROM jsonb_each(v.files) AS e(k, f)) "
+            "WHERE v.id = %s GROUP BY v.expires_at",
+            (version_id,),
+        )
+    assert row is not None, f"{version_id} has no working registration of its files"
+    assert row["expires_at"] is not None
+    assert row["expires_at"] <= row["registered"] + WORKING_OBJECT_LIFETIME
 
 
 def publish_registered(store: DatasetStore, *, built: BuiltVersion, **kwargs) -> Publication:

@@ -99,6 +99,38 @@ def test_a_kept_pin_whose_object_has_gone_fails_the_gate_naming_the_object(store
     assert f"{kept}/kept/data.csv" in failing.detail
 
 
+@pytest.mark.parametrize("withdrawn", ["own", "input"])
+def test_a_kept_pair_whose_version_or_an_input_is_withdrawn_fails_the_gate(
+    store, tmp_path: Path, withdrawn
+):
+    """A withdrawal of the kept version, or of a version in its input lineage, makes its reads
+    answer `410` while the v1 record is not revoked: the pair fails as `withdrawn`."""
+    rig = _rig(store, tmp_path)
+    old, kept = _pin(store, rig, target=_other_dataset(rig))
+    _migrate(store, rig)
+    taken = kept
+    if withdrawn == "input":
+        response = rig.post()
+        assert response.status_code in (200, 201), response.text
+        taken = response.json()["id"]
+        _sql(
+            "UPDATE datasets.v2_version SET inputs = jsonb_build_object('aid', %s::text) "
+            "WHERE id = %s",
+            taken,
+            kept,
+        )
+    assert _classes(_gate(store, rig)) == {"kept": 1}
+    _sql(
+        "INSERT INTO datasets.withdrawal (version_id, withdrawn_by, reason, withdrawn_at) "
+        "VALUES (%s, 'test', 'licence', now())",
+        taken,
+    )
+
+    gate = _gate(store, rig)
+
+    assert [(j.content_version, j.gate_class) for j in gate.failing] == [(old, GateClass.WITHDRAWN)]
+
+
 def test_a_kept_version_with_no_live_hold_fails_the_gate(store, tmp_path: Path):
     """Its holds ended and its expiry passed, so the expiry passes mark it and delete its
     objects. A live hold passes it. With its expiry ahead and no live hold, it is kept for

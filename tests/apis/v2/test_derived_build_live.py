@@ -29,7 +29,10 @@ from dfo_data_tools.indexes.binding.release import bound_release, current_releas
 from dfo_data_tools.indexes.series_coverage.coverage_types import Estimate
 from dfo_data_tools.materialise.run import dependencies
 from dfo_data_tools.release.format import SOURCE_REVISIONS_PART
-from tests.apis.datasets.serving.builds._support import build_deps
+from tests.apis.datasets.serving.builds._support import (
+    assert_expiry_within_working_objects,
+    build_deps,
+)
 from tests.apis.stores.database.live_database import (
     SERVER_DSN,
     connect_live,
@@ -132,6 +135,8 @@ def test_a_derived_build_builds_its_input_first_and_publishes_with_its_inputs(ri
         resolved_periods=resolved,
     )
     assert facts["coverage"]["rows"] == 1
+    for version_id in (facts["id"], input_cv):
+        assert_expiry_within_working_objects(rig.store, version_id)
     # The derived job built its input inside its own slot, as the input's own job.
     assert sorted(
         _sql("SELECT dataset, state FROM datasets.operation WHERE kind = 'build'")

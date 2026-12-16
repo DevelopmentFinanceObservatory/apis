@@ -37,6 +37,7 @@ from dfo_data_tools.materialise.output.formats import read_canonical_frame
 from tests.apis.datasets.serving.builds._support import (
     DirectoryCopies,
     DirectoryObjects,
+    assert_expiry_within_working_objects,
     grant_for,
 )
 from tests.apis.maintenance.test_pin_migration_live import (
@@ -475,19 +476,23 @@ def test_a_share_slot_holding_its_version_needs_no_cited_frames_hold(
         assert ("pin", "cited-frames") in holds
 
 
-def test_an_unkept_version_whose_prepared_xlsx_has_gone_is_kept_and_passes(store, tmp_path: Path):
-    """A live reference draws a v2 build whose recorded xlsx lost its working object. A read
-    of the frame needs only the Parquet, the CSV and the codebook, so the keep copies those,
-    drops the xlsx from the version's `files` and writes its file job again, and the gate
-    passes the pair."""
+@pytest.mark.parametrize("kind", ["xlsx", "bundle"])
+def test_an_unkept_version_whose_prepared_file_has_gone_is_kept_and_passes(
+    store, tmp_path: Path, kind
+):
+    """A live reference draws a v2 build whose recorded xlsx or bundle lost its working object.
+    A read of the frame needs only the Parquet, the CSV and the codebook, so the keep copies
+    those, drops the lost file from the version's `files` and writes its file job again, and
+    the gate passes the pair."""
     rig = _rig(store, tmp_path)
     response = rig.post()
     assert response.status_code in (200, 201), response.text
     built = response.json()["id"]
     _sql(
-        "UPDATE datasets.v2_version SET files = files || jsonb_build_object('xlsx', "
+        "UPDATE datasets.v2_version SET files = files || jsonb_build_object(%s::text, "
         "jsonb_build_object('object', %s::text, 'bytes', 1, 'sha256', %s::text)) WHERE id = %s",
-        f"{built}/x.1/data.xlsx",
+        kind,
+        f"{built}/x.1/lost.{kind}",
         "0" * 64,
         built,
     )
@@ -500,9 +505,9 @@ def test_an_unkept_version_whose_prepared_xlsx_has_gone_is_kept_and_passes(store
     with store.transaction() as tx:
         version = v2.get_version(tx, built)
     assert version is not None and version.kept_at is not None
-    assert "xlsx" not in version.files
+    assert kind not in version.files
     assert _sql("SELECT kind, state FROM datasets.operation WHERE kind IN ('xlsx', 'bundle')") == [
-        ("xlsx", "pending")
+        (kind, "pending")
     ]
     assert _gate_classes(store, rig, _export(), references=[pair]) == {"kept": 1}
 
@@ -887,8 +892,9 @@ def test_an_imported_version_whose_working_object_is_gone_fails_the_gate(
 
 
 def test_a_rerun_places_again_the_working_object_an_unexpired_import_lost(store, tmp_path: Path):
-    """The row is unexpired but one of its working objects has gone: the rerun writes it back
-    with the recorded bytes and keeps the version, and the gate passes the pair."""
+    """The row is unexpired but one of its working objects has gone: the import writes it back
+    with the recorded bytes and keeps the row's expiry, which the names' first registration
+    already bounds. The backfill then keeps the version, and the gate passes the pair."""
     rig = _rig(store, tmp_path)
     ai, export, imported = _imported(store, rig, tmp_path)
     version, _ = _version(store, imported)
@@ -896,11 +902,24 @@ def test_a_rerun_places_again_the_working_object_an_unexpired_import_lost(store,
     lost.unlink()
     assert _gate_classes(store, rig, export) == {"objects_missing": 1}
 
-    assert _done(_backfill(store, rig, ai, export=export)) == [("placed_again", "kept")]
+    action, _, _ = cited_frames._import(
+        store,
+        (_OLD, export.pairs[0].content_version),
+        snapshots=LiveSnapshotReader(store=store, facts_stamp=NO_FACTS),
+        pinned=rig.files.pinned,
+        working=rig.files.objects,
+        working_writes=rig.files.objects,
+        ai_frames=ai,
+        dry_run=False,
+    )
 
+    assert action is cited_frames.Action.PLACED_AGAIN
     again, _ = _version(store, imported)
     assert hashlib.sha256(lost.read_bytes()).hexdigest() == version.files["csv"].sha256
-    assert again.files == version.files and again.kept_at is not None
+    assert again.files == version.files and again.kept_at is None
+    assert again.expires_at == version.expires_at
+    assert_expiry_within_working_objects(store, imported)
+    assert _done(_backfill(store, rig, ai, export=export)) == [("kept", "kept")]
     assert _gate_classes(store, rig, export) == {"kept": 1}
 
 
