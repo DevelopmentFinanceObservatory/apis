@@ -8,7 +8,7 @@ so no attempt overwrites another's bytes. `record_later_file` then adds it to th
 attempt that finishes late records nothing and its object is an orphan. The same transaction
 takes the version row only while it records the canonical Parquet the job read
 (`v2_versions.lock_built`): a build that rewrote the row since fails the job with
-`jobs.FILES_REPLACED`, and the build's own file job writes the file from the new CSV.
+`jobs.FILES_REPLACED`, and the build's file job writes the file from the new CSV.
 
 A withdrawn version does not get a file. `write_later_file` registers the object's name
 (`write_grants.register`), which reads the withdrawal of the version and its inputs, before it
@@ -139,7 +139,7 @@ _PLAIN = Rendering()
 # time.
 _WORKBOOK_CHUNK_ROWS = 8_192
 
-# The bytes of the CSV the bundle holds in memory at once as it streams it into its member.
+# The bytes of the CSV the bundle keeps in memory at once as it streams it into its member.
 _CSV_CHUNK_BYTES = 1 << 20
 
 
@@ -560,7 +560,7 @@ def write_later_file(
 def _withdrawal_problem(
     tx: Transaction, withdrawal: v2_versions.Withdrawal, *, version_id: str
 ) -> Mapping[str, object]:
-    """The `410` a file job of `version_id` fails with for `withdrawal`, the version's own or
+    """The `410` a file job of `version_id` fails with for `withdrawal`, the version's or
     an input's."""
     subject = (
         version_id if withdrawal.version_id == version_id else f"input {withdrawal.version_id}"

@@ -53,9 +53,9 @@ A limit-reached spend reads the claims inside its transaction, whose skipped ups
 day's row locked, so no refund can land between the failed spend and the verdict. A unit on a
 `held` or `copying` claim of that day may come back, whether its lease runs or not, and so may
 one charged that day to a live `hold` row on a version with no `kept_at` (a keep that has not
-finished, whose hold refunds its charge when it ends unkept). Either raises
+finished, whose `hold` refunds its charge when it ends unkept). Either raises
 `AllowanceExhausted` with `held_for` set: `RUNNING_CLAIM_RETRY_SECONDS` while a claim's lease
-runs or such a hold is live, else `SWEEP_INTERVAL_SECONDS`. A stale claim keeps its unit until a retry takes it over or the sweep
+runs or such a `hold` is live, else `SWEEP_INTERVAL_SECONDS`. A stale claim keeps its unit until a retry takes it over or the sweep
 settles it. Spends and refunds lock rows in one order (`_in_lock_order`), and a claim's
 row before any of its units.
 

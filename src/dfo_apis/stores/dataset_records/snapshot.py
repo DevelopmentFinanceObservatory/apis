@@ -649,7 +649,7 @@ class LiveSnapshotReader:
 
     @property
     def store(self) -> DatasetStore:
-        """The dataset store this reader reads, which also holds `datasets.v2_version`."""
+        """The dataset store this reader reads, which also contains `datasets.v2_version`."""
         return self._store
 
     def with_facts_stamp(self, facts_stamp: str) -> LiveSnapshotReader:

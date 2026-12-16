@@ -83,7 +83,7 @@ already, spends nothing, as a Presentation pin's keep does (`dfo_apis.presentati
 A keep writes no artefact reference and walks no serving frame, since it copies every file the
 version records. The body's digest must be the SHA-256 of the version's `parquet` or `csv` file, else
 the pin refuses `ArtifactNotFound`, checked against the row the keep locks, so a build that
-rewrites the version between the check and the hold is checked again. A withdrawn version refuses `SnapshotRevoked`, a version past
+rewrites the version between the check and the `hold` is checked again. A withdrawn version refuses `SnapshotRevoked`, a version past
 its expiry or whose objects have gone refuses `ArtifactExpired`, and a keep whose copy did not
 finish refuses the retryable `CopyClaimUnsettled`, which a retry or the `recover` task finishes.
 `pinned_at` is when the holder's live `hold` row was written, so a repeat pin answers the same
@@ -380,7 +380,7 @@ def keep_v2_version(
 
     The digest is checked against the row the keep locks: `keeping.keep` takes the row checked
     here as `built`, and when a build rewrote the version in between, the rewritten row is read
-    and checked again, so the hold and the copy are of the files whose digest the pin named.
+    and checked again, so the `hold` and the copy are of the files whose digest the pin named.
 
     Raises:
         PinBudgetExhausted, OpenPinBudgetExhausted, AllowanceExhausted, PinUnitHeld: As

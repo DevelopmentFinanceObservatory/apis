@@ -30,7 +30,7 @@ A v2 job (`operations.jobs`) recovers through `claim_and_dispatch_job`, which a 
 join run on the job they found. A `running` job whose lease lapsed, inline or worker, is settled
 (`LiveJobStore.settle_lapsed`) and, unless that fails it, moves to a new submission whose task
 goes to the worker queue. A settle that fails the job dispatches the jobs that wait on it
-(`dispatch_waiters`), as the job's own runner would have on its finish. A `queued` job whose
+(`dispatch_waiters`), as the job's runner would have on its finish. A `queued` job whose
 create was lost is claimed for one caller (`LiveJobStore.claim_dispatch_retry`) and dispatched
 again under the same name. The `recover` maintenance task runs the same recovery over every v2
 job due one (`recover_jobs`), so a job nobody reads is recovered too.
@@ -46,7 +46,7 @@ and answered, or deleted) moves the job to a new submission that is dispatched, 
 that fails leaves the job for the next run. A read or a join then never re-dispatches a
 dispatched job, so it never pushes a waiting task to the back of its queue. `recover_jobs` then
 lists the jobs waiting in a queue apart from the lapsed leases and lost creates, each list under
-its own limit, so a long queue never holds back the other recoveries. The lookup needs
+a separate limit, so a long queue never delays the other recoveries. The lookup needs
 `cloudtasks.tasks.get` on both queues for the identity that runs `recover`, and a run whose every
 lookup fails reports it (`RecoveredJobs.lookups_all_failed`).
 It also owns the file jobs no publication left live: it restarts the newest failed job of a file

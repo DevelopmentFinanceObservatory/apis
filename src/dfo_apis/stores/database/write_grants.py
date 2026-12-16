@@ -15,10 +15,10 @@ service. The store refuses a name or tier the grant does not list (`WriteGrant.r
 A registration outlives its writer while the version or an input of it is withdrawn, or the
 version has a row. `orphaned_versions` and `delete_orphaned` remove the rest: the names of a
 `cv_` with no version row and no withdrawal of it or of an input, registered more than the
-caller's age ago, once the attempt that registered each name no longer holds its job's claim.
+caller's age ago, once the attempt that registered each name lacks its job's claim.
 The caller passes an age past which the bucket has deleted the objects under those names, so
 a takedown of an input still finds the names of a finished derived attempt while its objects
-can still hold the input's data.
+can still contain the input's data.
 
 Every function runs inside a caller's `Transaction`.
 """
@@ -142,8 +142,8 @@ def registered_writes(tx: Transaction, version_id: str) -> list[RegisteredWrite]
 
 # A registration, as `w`, no writer needs: its version has no row, neither it nor an input of it
 # is withdrawn, it was registered more than the statement's interval ago, and the attempt that
-# registered it does not hold its job's claim. A build attempt's names sit under
-# `{cv}/{job_id}.{attempt}/` (`files.attempt_prefix`), and the attempt holds the claim while the
+# registered it lacks its job's claim. A build attempt's names sit under
+# `{cv}/{job_id}.{attempt}/` (`files.attempt_prefix`), and the attempt has the claim while the
 # job row is `running` at that attempt, lapsed lease or not, until the job store settles it. Any
 # other name, such as a kept file under `{cv}/kept/`, has no attempt and needs a version row to
 # be written.
