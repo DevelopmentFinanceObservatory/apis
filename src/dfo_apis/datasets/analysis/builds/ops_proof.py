@@ -68,7 +68,6 @@ from dfo_frame_grammar.grammar import TIME_PERIOD_COLUMN
 from dfo_spec_kit.identity import IdentityError
 
 from dfo_analysis_engine.refusal import AnalysisRefused
-from dfo_analysis_engine.spec.op_spec import ParameterInvalid
 from dfo_analysis_engine.spec.recipe import (
     derived_nodes,
     normal_form,
@@ -158,7 +157,8 @@ class ProofReason(StrEnum):
 
 class Redirect(StrEnum):
     """What `admin prove-ops --map` did for one proven `ops_` id: what `write_redirects`
-    wrote, or `held` for an id the rehearsal leaves unmapped, which it does not write."""
+    wrote, or, for an id the rehearsal leaves unmapped, which it does not write, `held`, and
+    `held_mapped` when the map already has an `ops` redirect of it."""
 
     LOADED = "loaded"
     ALREADY_PRESENT = "already_present"
@@ -166,10 +166,16 @@ class Redirect(StrEnum):
     UNPROVEN = "unproven"
     CONFLICTING = "conflicting"
     HELD = "held"
+    HELD_MAPPED = "held_mapped"
 
 
-REFUSED = frozenset({Redirect.RECIPES_CHANGED, Redirect.UNPROVEN, Redirect.CONFLICTING})
-"""The `Redirect` outcomes of a write refused for a proven `ops_` id the rehearsal maps."""
+REFUSED = frozenset(
+    {Redirect.RECIPES_CHANGED, Redirect.UNPROVEN, Redirect.CONFLICTING, Redirect.HELD_MAPPED}
+)
+"""The `Redirect` outcomes after which `admin prove-ops --map` exits 1: a write refused for a
+proven `ops_` id the rehearsal maps, or an id the rehearsal leaves unmapped that an earlier
+run's redirect still names (`held_mapped`), which stays, since a redirect is kept as written,
+for an operator to judge."""
 
 
 # The runner's and the grouping's refusals of one recipe, with the reason each leaves it
@@ -188,11 +194,6 @@ _REFUSALS: dict[type[Exception], ProofReason] = {
     OverCeilingError: ProofReason.OVER_CEILING,
 }
 _REFUSED = tuple(_REFUSALS)
-
-
-class RollingUnreadable(Exception):
-    """A rolling entry of a legacy recipe that `live_recipe` cannot read, raised from the
-    engine's `ParameterInvalid`."""
 
 
 class _TargetMoved(Exception):
@@ -292,11 +293,8 @@ def live_recipe(body: Mapping[str, Any], inputs: Inputs) -> dict[str, Any]:
     period of the data it reads (`op_spec.latest_fills`). A root's frame pair and pinned file
     name the legacy read, so both are left out too. Two bodies of one normal form, eligible both
     (`ineligible`), give one live recipe over one `inputs`, whether a literal was stored or
-    already left out.
-
-    Raises:
-        RollingUnreadable: A rolling entry the engine does not parse (`rolling_places`).
-    """
+    already left out. `ineligible` has refused a body whose rolling entries the engine does
+    not parse (`replay_verdict`), so `rolling_places` reads every entry here."""
     to = {old: mapped.dataset_id for old, mapped in inputs.roots.items()}
     roots = []
     for record in body["roots"]:
@@ -305,12 +303,9 @@ def live_recipe(body: Mapping[str, Any], inputs: Inputs) -> dict[str, Any]:
         kept["dataset"] = {"spec_id": dataset_id, "content_version": inputs.heads[dataset_id]}
         roots.append(kept)
     tree = _repointed_node(body["tree"], to)
-    try:
-        for node in derived_nodes(tree):
-            for holder, key, _ in list(rolling_places(node["op_spec"]["parameters"])):
-                holder.pop(key, None)
-    except ParameterInvalid as exc:
-        raise RollingUnreadable(str(exc)) from exc
+    for node in derived_nodes(tree):
+        for holder, key, _ in list(rolling_places(node["op_spec"]["parameters"])):
+            holder.pop(key, None)
     return {**body, "tree": tree, "roots": roots}
 
 
@@ -453,8 +448,6 @@ class OpsProver:
             )
         except InputUnreadable:
             return Unproven(ProofReason.INPUT_UNREADABLE, at=at)
-        except RollingUnreadable:
-            return Unproven(HeldReason.ROLLING_ENTRY, at=at)
         except AnalysisRefused:
             return Unproven(ProofReason.RUN_REFUSED, at=at)
         except _REFUSED as exc:
@@ -671,7 +664,6 @@ __all__ = [
     "OpsProver",
     "ProofReason",
     "Redirect",
-    "RollingUnreadable",
     "Unproven",
     "ineligible",
     "live_recipe",

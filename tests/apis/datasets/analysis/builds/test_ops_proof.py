@@ -296,6 +296,17 @@ def _anchored_at(content_version: str):
     return change
 
 
+def _unparsed_rolling_entry() -> StoredRecipe:
+    """A recipe whose top rank's overlay has a window entry anchored where no rolling reference
+    may be, which no normal form is computed for, so its row keeps the hash it was stored
+    under."""
+    recipe = _sibling(lambda body: None)
+    body = json.loads(json.dumps(recipe.body))
+    rolling = body["tree"]["op_spec"]["parameters"]["rolling"]
+    rolling["window_end"] = {"anchor": "earliest", "offset": 0, "rule": "half1"}
+    return replace(recipe, body=body)
+
+
 def _rehashed() -> StoredRecipe:
     """A recipe whose row names another normal form than its body's, as a body rewritten
     without its column would."""
@@ -312,8 +323,15 @@ def _rehashed() -> StoredRecipe:
         (lambda: _sibling(_two_versions), HeldReason.SEVERAL_VERSIONS),
         (lambda: _sibling(_anchored_at(_OTHER_CV)), HeldReason.SEVERAL_VERSIONS),
         (_rehashed, ProofReason.NORMAL_FORM_MISMATCH),
+        (_unparsed_rolling_entry, ProofReason.NOT_REPLAYABLE),
     ],
-    ids=["frozen", "two-versions", "anchor-at-another-version", "normal-form-mismatch"],
+    ids=[
+        "frozen",
+        "two-versions",
+        "anchor-at-another-version",
+        "normal-form-mismatch",
+        "unparsed-rolling-entry",
+    ],
 )
 def test_a_recipe_its_normal_form_does_not_describe_is_ineligible(recipe, reason):
     assert ineligible(_sibling(lambda body: None)) is None
@@ -383,25 +401,3 @@ def test_recipes_of_one_normal_form_share_one_live_recipe_or_are_held(first, sec
         assert json.dumps(live_recipe(one.body, _INPUTS), sort_keys=True) == json.dumps(
             live_recipe(other.body, _INPUTS), sort_keys=True
         )
-
-
-def test_a_rolling_entry_the_engine_does_not_parse_leaves_its_recipe_unproven():
-    body = _legacy_recipe()
-    body["tree"]["op_spec"]["parameters"]["rolling"]["window_end"] = {
-        "anchor": "earliest",
-        "offset": 0,
-        "rule": "half1",
-    }
-    prover = OpsProver(
-        store=cast(Any, None), source=cast(Any, None), release="rel", rules=cast(Any, None)
-    )
-    recipe = StoredRecipe(
-        subject_id=_PAIR.spec_id,
-        content_version=_PAIR.content_version,
-        normal_form_hash="rnf_" + "1" * 32,
-        body=body,
-    )
-
-    proof = prover._rows_proof(recipe, Proven(definition=_proven_definition()), _INPUTS, at="x")
-
-    assert proof == Unproven(HeldReason.ROLLING_ENTRY, at="x")

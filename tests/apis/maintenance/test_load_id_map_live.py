@@ -590,6 +590,7 @@ def test_rolling_recipe_proves_against_a_later_head(
     proved = _proved(store, tmp_path, monkeypatch, request)
     body = json.loads(json.dumps(proved.body))
     governed = _governed(body)
+    assert governed
     # The runner filled the literals from the head's latest period, 2016.
     assert [holder[key] for holder, key, _ in governed] == [
         str(2016 + offset) for _, _, offset in governed
@@ -669,7 +670,9 @@ def test_a_recipe_that_leaves_a_rolling_literal_out_is_proven_beside_the_batch(
     )
     # The stored form a `latest` run fills: the governed literals left out.
     body = json.loads(json.dumps(proved.body))
-    for holder, key, _ in _governed(body):
+    governed = _governed(body)
+    assert governed
+    for holder, key, _ in governed:
         del holder[key]
     _restore(proved, body)
 
@@ -887,7 +890,7 @@ def test_a_recipe_over_the_analysis_ceiling_is_unproven_and_the_batch_goes_on(
 
 
 @_live
-def test_a_stored_proof_of_a_recipe_this_runs_checks_hold_maps_nothing(
+def test_a_population_bound_to_a_selection_is_held_and_maps_nothing(
     store, tmp_path: Path, monkeypatch: pytest.MonkeyPatch, request: pytest.FixtureRequest
 ):
     proved = _proved(store, tmp_path, monkeypatch, request)
@@ -987,3 +990,52 @@ def test_head_moved_within_a_release_runs_the_rows_check_again(
         for proof in prover.proven.values()
         if isinstance(proof, OpsProof)
     ) == sorted([proved.head, moved])
+
+
+@_live
+def test_a_recipe_whose_stored_normal_form_its_body_does_not_give_maps_nothing(
+    store, tmp_path: Path, monkeypatch: pytest.MonkeyPatch, request: pytest.FixtureRequest
+):
+    proved = _proved(store, tmp_path, monkeypatch, request)
+    reference = Reference(key="recipe", spec_id=proved.ops_id, definition=None)
+    assert prove_ops(proved.prover, [reference])["recipe"]["status"] == "publishable"
+    # The body changes in its normal form, and the row keeps the hash whose proof is stored.
+    body = json.loads(json.dumps(proved.body))
+    overlay = body["tree"]["op_spec"]["parameters"]["rolling"]
+    [population] = overlay["population"]
+    overlay["population"] = [{**population, "bindings": {"observationAbout": ["country/KEN"]}}]
+    _restore(proved, body)
+    outcomes = _rerun(proved).prove([proved.ops_id])
+
+    assert [str(outcome.unproven.reason) for outcome in outcomes if outcome.unproven] == [
+        "normal_form_mismatch"
+    ]
+    assert write_redirects(store, outcomes) == {}
+    assert _mappings() == []
+
+
+@_live
+def test_a_redirect_an_earlier_run_wrote_for_an_id_now_held_fails_the_run(
+    store,
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    request: pytest.FixtureRequest,
+    capsys: pytest.CaptureFixture[str],
+):
+    proved = _proved(store, tmp_path, monkeypatch, request)
+    bare = {"key": "bare", "spec_id": proved.ops_id, "definition": None}
+    status, report = _prove_ops_command(
+        monkeypatch, capsys, store, proved.prover, _snapshot(tmp_path, [bare])
+    )
+    assert (status, report["redirects"]) == (0, {proved.ops_id: "loaded"})
+    mapped = _mappings()
+    # The next snapshot also references the id with an option the run proves nothing for.
+    optioned = {**bare, "key": "optioned", "options": {"columns": ["value"]}}
+    snapshot = _snapshot(tmp_path, [bare, optioned])
+
+    status, report = _prove_ops_command(monkeypatch, capsys, store, _rerun(proved), snapshot)
+
+    assert status == 1
+    assert report["redirects"] == {proved.ops_id: "held_mapped"}
+    assert report["held_mapped"] == {proved.ops_id: proved.derived_id}
+    assert _mappings() == mapped == [(proved.ops_id, proved.derived_id, "ops", "rows_equal")]

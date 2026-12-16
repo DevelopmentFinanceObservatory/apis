@@ -39,6 +39,7 @@ from dfo_apis.stores.artifacts.inventory import LiveArtifactInventory
 from dfo_apis.stores.artifacts.store import LiveArtifactStore, Tier
 from dfo_apis.stores.database.provider import close_shared_pool, shared_pool
 from dfo_apis.stores.database.store import DatasetStore, LiveDatasetStore
+from dfo_apis.stores.database.v2_versions import get_id_mapping
 from dfo_apis.stores.specs.runtime import enabled_rules, mint_version
 from dfo_data_tools.indexes.binding.release import bound_served_release, current_release
 from dfo_data_tools.indexes.code_index.model.shared import get_index
@@ -87,6 +88,17 @@ def redirectable(
         {reference.key: outcomes.get(reference.key, _UNPROVEN_OPTIONS) for reference in references},
     )
     return frozenset(reduction.mapped)
+
+
+def held_redirects(store: DatasetStore, ops_ids: Sequence[str]) -> dict[str, str]:
+    """The target of each of `ops_ids` the map already redirects with kind `ops`."""
+    targets: dict[str, str] = {}
+    with store.transaction() as tx:
+        for ops_id in ops_ids:
+            mapping = get_id_mapping(tx, ops_id)
+            if mapping is not None and mapping.kind == "ops":
+                targets[ops_id] = mapping.new_id
+    return targets
 
 
 def count_ops(store: DatasetStore, references: Sequence[Reference]) -> dict[str, object]:
@@ -152,7 +164,9 @@ def prove_ops_command(*, snapshot: Path, dry_run: bool, map_redirects: bool = Fa
 
     `--map` also writes the `ops` redirect of each proven `ops_` id the rehearsal maps
     (`redirectable`) in this run (`ops_proof.write_redirects`), names `held` each proven id
-    the rehearsal leaves unmapped, adds what each write did to the report (`redirects`, by
+    the rehearsal leaves unmapped, or `held_mapped` when an earlier run's redirect of it
+    stands, which the run leaves as it is and names with its target in the report
+    (`held_mapped`, by `ops_` id), adds what each write did to the report (`redirects`, by
     `ops_` id) and the counts to the line, and exits 1 when a write is refused
     (`ops_proof.REFUSED`). `--dry-run` runs check 1 alone,
     writes nothing, and writes the counts on one `datasets_ops_counted` line.
@@ -171,6 +185,7 @@ def prove_ops_command(*, snapshot: Path, dry_run: bool, map_redirects: bool = Fa
         return 1
     store = LiveDatasetStore(connections=shared_pool())
     redirects: dict[str, Redirect] = {}
+    held_mapped: dict[str, str] = {}
     try:
         if dry_run:
             emit("datasets_ops_counted", severity="INFO", **count_ops(store, references))
@@ -184,9 +199,16 @@ def prove_ops_command(*, snapshot: Path, dry_run: bool, map_redirects: bool = Fa
                 redirects = write_redirects(
                     store, [outcome for outcome in proved if outcome.ops_id in mapped]
                 )
-                for outcome in proved:
-                    if outcome.dataset_id is not None and outcome.ops_id not in mapped:
-                        redirects[outcome.ops_id] = Redirect.HELD
+                held = [
+                    outcome.ops_id
+                    for outcome in proved
+                    if outcome.dataset_id is not None and outcome.ops_id not in mapped
+                ]
+                held_mapped = held_redirects(store, held)
+                for ops_id in held:
+                    redirects[ops_id] = (
+                        Redirect.HELD_MAPPED if ops_id in held_mapped else Redirect.HELD
+                    )
     except Exception as exc:
         logger.exception("proving the ops_ references failed")
         emit(
@@ -207,6 +229,7 @@ def prove_ops_command(*, snapshot: Path, dry_run: bool, map_redirects: bool = Fa
     }
     if map_redirects:
         report["redirects"] = {ops_id: str(written) for ops_id, written in redirects.items()}
+        report["held_mapped"] = held_mapped
     sys.stdout.write(json.dumps(report, sort_keys=True) + "\n")
     counts: dict[str, int] = {}
     for outcome in outcomes.values():
@@ -223,6 +246,7 @@ def prove_ops_command(*, snapshot: Path, dry_run: bool, map_redirects: bool = Fa
 __all__ = [
     "by_reference",
     "count_ops",
+    "held_redirects",
     "ops_references",
     "prove_ops",
     "prove_ops_command",
