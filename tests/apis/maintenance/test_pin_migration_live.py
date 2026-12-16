@@ -553,6 +553,40 @@ def test_a_takedown_of_a_migrated_version_revokes_its_old_pair(store, tmp_path: 
     assert (rerun.already, rerun.revoked) == ([kept], [])
 
 
+def test_a_takedown_after_the_keep_and_before_the_map_row_revokes_the_pair(
+    store, tmp_path: Path, monkeypatch
+):
+    """The keep of a built version finishes, a takedown of the version commits, and only then
+    does the migration write the pinned map row. The row is written with the v1 revocation of
+    its pair, as the takedown would have written it, and the pin is `withdrawn`."""
+    rig = _rig(store, tmp_path)
+    old, kept = _pin(store, rig, target=rig.dataset)
+    buckets = {Tier.working: rig.files.objects, Tier.pinned: rig.files.pinned}
+    keep = pin_migration.keeping.keep
+    calls: list[str] = []
+
+    def taken_down_after(*args, **kwargs):
+        kept_built = keep(*args, **kwargs)
+        calls.append(kwargs["holder"].kind)
+        # The pin has two holders, so the second keep is the last.
+        if len(calls) == 2:
+            take_down(store, buckets, version_id=kept, reason="licence", withdrawn_by="test")
+        return kept_built
+
+    monkeypatch.setattr(pin_migration.keeping, "keep", taken_down_after)
+
+    migration = _migrate(store, rig)
+
+    assert _counts(migration) == {"withdrawn": 1}
+    assert migration.failed == 0
+    with store.transaction() as tx:
+        mapping = pinned_map.get_pinned_mapping(tx, _OLD, old)
+    assert mapping is not None and mapping.new_version == kept
+    assert _sql("SELECT subject_id, content_version, reason FROM datasets.version_revocation") == [
+        (_OLD, old, "licence")
+    ]
+
+
 def test_a_takedown_between_registration_and_placement_answers_withdrawn(
     store, tmp_path: Path, monkeypatch
 ):

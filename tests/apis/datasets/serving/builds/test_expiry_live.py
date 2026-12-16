@@ -270,7 +270,7 @@ def test_the_retention_sweep_deletes_the_registrations_no_writer_needs(store, wo
     running = _claimed(jobs, _DATASET)
     ended = _claimed(jobs, _DATASET, build_rule="r2")
     jobs.fail(ended.id, attempt=ended.attempt_count, problem=_FAILED)
-    orphan, writing, withdrawn, derived, young, aged = (_cv(9, n) for n in range(6))
+    orphan, writing, withdrawn, derived, young, aged, pinned = (_cv(9, n) for n in range(7))
     registered = [
         (orphan, ended, (f"{orphan}/kept/data.csv",), ()),
         (writing, running, (), ()),
@@ -285,6 +285,8 @@ def test_the_retention_sweep_deletes_the_registrations_no_writer_needs(store, wo
         for version_id, job, extra, inputs in registered:
             names = attempt_names(version_id=version_id, job_id=job.id, attempt=job.attempt_count)
             assert write_grants.register(tx, version_id, "working", [*names, *extra], inputs)
+        # A kept file's name in the pinned bucket, which has no age rule.
+        assert write_grants.register(tx, pinned, "pinned", [f"{pinned}/kept/data.csv"])
     young_names = attempt_names(version_id=young, job_id=ended.id, attempt=ended.attempt_count)
     _sql(
         "INSERT INTO datasets.withdrawal (version_id, withdrawn_by, reason) "
@@ -309,7 +311,8 @@ def test_the_retention_sweep_deletes_the_registrations_no_writer_needs(store, wo
     assert upkeep.run_v2_retention(store=store) == 0
 
     assert _sql("SELECT DISTINCT version_id FROM datasets.version_write ORDER BY 1") == [
-        (version_id,) for version_id in sorted([writing, withdrawn, derived, young, _VERSION])
+        (version_id,)
+        for version_id in sorted([writing, withdrawn, derived, young, pinned, _VERSION])
     ]
 
     buckets = {Tier.working: working, Tier.pinned: copies.target}
@@ -509,6 +512,78 @@ def test_an_input_of_a_live_derived_definition_stays_until_the_derived_one_goes(
     assert left_live == {named: 1, fixed: 1, derived: 0}
     assert unused == expiry.DefinitionsDeleted(definitions=3, versions=2, definition_rows=0)
     assert _left() == {}
+
+
+def _derive_from(store: LiveDatasetStore, version_id: str, *, of: str) -> str:
+    """Store a derived definition with the fixed input `version_id` of the dataset `of`, insert
+    its version `cv_` derived from that input, and return the version's id."""
+    dataset_id, canonical = prepare_definition(
+        {
+            "identity_version": 2,
+            "inputs": {"a": {"dataset": of, "version": version_id}},
+            "steps": [{"as": "top", "op": "rank", "input": "a", "by": "value"}],
+        },
+        rules=identity_runtime.enabled_rules(),
+    )
+    derived = "cv_" + dataset_id[-32:]
+    now = datetime.now(UTC)
+    with store.transaction() as tx:
+        store_v2_definition(tx, dataset_id=dataset_id, canonical=canonical, schema_version=1)
+        v2.insert_version(
+            tx,
+            v2.Version(
+                version_id=derived,
+                dataset_id=dataset_id,
+                built_at=now,
+                read_at=now,
+                release="0" * 64,
+                release_read_at=now,
+                facts={},
+                files={},
+                inputs={"a": version_id},
+                expires_at=now - timedelta(days=370),
+            ),
+        )
+    return derived
+
+
+def test_the_daily_delete_keeps_every_row_a_live_derived_version_reads_its_withdrawal_through(
+    store, monkeypatch, request
+):
+    """A version is withdrawn when a version in its input lineage is, read through the rows of
+    the versions between (`v2_versions.get_withdrawal`). The daily delete leaves each of those
+    rows while a derived version below it stands."""
+    _enable_v2_identity(monkeypatch, request)
+    root = _define(store, 1, last_used="14 months")
+    middle = _derive_from(store, _cv(1, 0), of=root)
+    with store.transaction() as tx:
+        middle_dataset = v2.get_version(tx, middle)
+    assert middle_dataset is not None
+    top = _derive_from(store, middle, of=middle_dataset.dataset_id)
+    _sql(
+        "INSERT INTO datasets.withdrawal (version_id, withdrawn_by, reason) "
+        "VALUES (%s, 'ops', 'licence')",
+        _cv(1, 0),
+    )
+    _sql(
+        "UPDATE datasets.v2_dataset SET last_used_at = now() - interval '14 months' "
+        "WHERE dataset_id IN (%s, %s)",
+        root,
+        middle_dataset.dataset_id,
+    )
+
+    deleted = expiry.delete_unused_definitions(store)
+
+    assert deleted.definitions == 0
+    with store.transaction() as tx:
+        assert v2.get_version(tx, middle) is not None
+        withdrawal = v2.get_withdrawal(tx, top)
+    assert withdrawal is not None
+    assert (withdrawal.version_id, withdrawal.reason, withdrawal.replaced_by) == (
+        top,
+        f"input {_cv(1, 0)} is withdrawn",
+        None,
+    )
 
 
 def test_a_deleted_definition_answers_dataset_unknown(store):

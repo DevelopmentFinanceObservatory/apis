@@ -34,6 +34,7 @@ from dfo_apis.stores.database.pool import ConnectionPool
 from dfo_apis.stores.database.store import LiveDatasetStore
 from dfo_apis.stores.database.v2_versions import RecordedFile
 from dfo_apis.stores.database.write_grants import WriteGrant
+from dfo_apis.v2.versions import version_problem
 from tests.apis.datasets.serving.builds._support import (
     DirectoryCopies,
     DirectoryObjects,
@@ -892,6 +893,34 @@ def test_a_takedown_killed_between_two_versions_is_completed_by_recover(
     monkeypatch.setattr(v2, "release_unkept_holds", release)
 
     assert [row[0] for row in _withdrawals()] == [_BASE]
+    # From the commit of the named version's withdrawal, the versions the walk has not reached
+    # read as withdrawn, and a build over one of them is refused.
+    with store.transaction() as tx:
+        problems = [
+            version_problem(
+                tx, dataset_id=derived_dataset, version_id=v, version=v2.get_version(tx, v)
+            )
+            for v in (_DERIVED, _TWICE_DERIVED)
+        ]
+        listed = v2.list_versions(tx, derived_dataset, limit=10)
+    assert [(p.code, p.detail) for p in problems if p is not None] == [
+        ("version_withdrawn", f"Version {_DERIVED} was withdrawn."),
+        ("version_withdrawn", f"Version {_TWICE_DERIVED} was withdrawn."),
+    ]
+    assert listed == []
+    grandchild = publish_version(
+        store,
+        job=_claimed(jobs, derived_dataset),
+        built=_built(
+            derived_dataset,
+            version_id="cv_" + "e" * 32,
+            read_at=datetime.now(UTC),
+            inputs={"y": _DERIVED},
+        ),
+        serving=None,
+    )
+    assert isinstance(grandchild, Refused)
+    assert grandchild.problem["code"] == "version_withdrawn"
 
     failures, lines = recover(buckets)
 

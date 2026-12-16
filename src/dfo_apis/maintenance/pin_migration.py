@@ -716,12 +716,7 @@ def keep_planned(
             return Outcome.MIGRATED, _keep_in_place(
                 store, planned, place_files=place_files, lost=row.files
             )
-        with store.transaction() as tx:
-            if not pinned_map.insert_pinned_mapping(tx, mapping) and (
-                pinned_map.get_pinned_mapping(tx, mapping.old_dataset, mapping.old_version)
-                != mapping
-            ):
-                raise keeping.MappingConflict(mapping)
+        _map_kept(store, mapping)
     except keeping.VersionWithdrawn:
         raise PinSkipped(Outcome.WITHDRAWN, f"{version.version_id} is withdrawn") from None
     except keeping.MappingConflict:
@@ -739,6 +734,34 @@ def keep_planned(
         logger.warning("the keep of %s failed", version.version_id, exc_info=True)
         raise PinSkipped(Outcome.KEEP_FAILED, f"{type(exc).__name__}: {exc}") from None
     return Outcome.MIGRATED, placed
+
+
+def _map_kept(store: DatasetStore, mapping: PinnedMapping) -> None:
+    """Write the pinned map row of a version the keep finished, under the version's write lock
+    (`write_grants.lock_version_writes`), which takedown holds while it writes the withdrawal
+    and revokes the pairs the map maps to the version. A withdrawal that committed first,
+    of the version or of a version in its input lineage (`v2_versions.get_withdrawal`), is
+    read here, and the row is written with the v1 revocation of its pair
+    (`pinned_map.revoke_pinned_pairs`), so v1 stops serving it as the takedown would have.
+    A takedown that comes later finds the row.
+
+    Raises:
+        keeping.MappingConflict: the map has the pair under another version.
+        keeping.VersionWithdrawn: the version is withdrawn; the row and its revocation are
+            written.
+    """
+    version_id = mapping.new_version
+    with store.transaction() as tx:
+        write_grants.lock_version_writes(tx, [version_id])
+        if not pinned_map.insert_pinned_mapping(tx, mapping) and (
+            pinned_map.get_pinned_mapping(tx, mapping.old_dataset, mapping.old_version) != mapping
+        ):
+            raise keeping.MappingConflict(mapping)
+        withdrawal = v2_versions.get_withdrawal(tx, version_id)
+        if withdrawal is not None:
+            pinned_map.revoke_pinned_pairs(tx, version_id, reason=withdrawal.reason)
+    if withdrawal is not None:
+        raise keeping.VersionWithdrawn(version_id, withdrawal.replaced_by, reason=withdrawal.reason)
 
 
 def _keep_in_place(
