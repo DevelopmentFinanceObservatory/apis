@@ -188,11 +188,11 @@ _SOURCE_KEY = "source"
 _NIGHTLY_CONCURRENCY = 8
 # Seconds after this module was imported, at the start of the nightly's process, past which
 # no case starts its extra samples. The job's timeout is 60 minutes, and a timed-out job
-# keeps no summary, record, push or fingerprint. An extension started just before the
-# cutoff can take about 5 minutes (its samples post together, each up to three 90-second
-# attempts), the Langfuse push up to 6, and the job's setup a few before this process
-# starts. The cutoff gates extensions only: a first round slow enough
-# to overrun on its own still times out. A case cut off is judged on its first round.
+# loses its summary, record, push and fingerprint. An extension started in the last
+# moments before the cutoff can take about 5 minutes (its samples post together, each up
+# to three 90-second attempts), the Langfuse push up to 6, and the job's setup a few before
+# this process starts. The cutoff gates extensions only: a first round that overruns
+# without any extra samples still times out. A case cut off is judged on its first round.
 NIGHTLY_EXTENSION_CUTOFF_S: Final = 35 * 60
 _PROCESS_STARTED: Final = time.monotonic()
 _SCHEMA_TIMEOUT_S = 30.0
@@ -511,7 +511,7 @@ def nightly(
         ctx: What the checks read beside the response.
         skip_cache: Whether every post sets ``response_options.skip_cache``.
         extension_deadline: The ``time.monotonic()`` reading past which no case starts its
-            extra samples; None for ``NIGHTLY_EXTENSION_CUTOFF_S`` after this process
+            extra samples. None means ``NIGHTLY_EXTENSION_CUTOFF_S`` after this process
             started.
 
     Returns:
