@@ -428,14 +428,6 @@ def datasets_router(
                 filename=f"{version_id}.{_EXTENSIONS[format]}",
             )
         except ObjectMissing:
-            if format in FILE_KINDS and _read_files_present(runtime, found):
-                # The prepared file's object is lost and the files it is written from are
-                # not: drop its record, so `recover` starts a file job that writes it again.
-                with runtime.store.transaction() as tx:
-                    v2_versions.forget_file(
-                        tx, version_id=version_id, file_format=format, file=recorded
-                    )
-                raise _unwritten(runtime, found, format) from None
             raise _expired(found, what=f"{format} file") from None
         return Response(
             status_code=302,
@@ -540,27 +532,6 @@ def _cannot_make(version: Version, file_format: FileFormat) -> ProblemError:
         detail=f"{version.version_id} has no {file_format} file and cannot make one. Its "
         f"files: {', '.join(made)}.",
     )
-
-
-def _read_files_present(runtime: DatasetsRuntime, version: Version) -> bool:
-    """Whether the objects of `version`'s Parquet and CSV files, the files a prepared file is
-    written from, are in the bucket."""
-    for file_format in ("parquet", "csv"):
-        recorded = version.files.get(file_format)
-        if recorded is None:
-            return False
-        tier, object_name = file_location(version, file_format)
-        try:
-            runtime.files.signed_url(
-                tier,
-                object_name,
-                sha256=recorded.sha256,
-                content_type=_MEDIA_TYPES[file_format],
-                filename=f"{version.version_id}.{_EXTENSIONS[file_format]}",
-            )
-        except ObjectMissing:
-            return False
-    return True
 
 
 def _unwritten(runtime: DatasetsRuntime, version: Version, file_format: FileFormat) -> ProblemError:
