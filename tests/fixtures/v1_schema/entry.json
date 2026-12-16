@@ -1,0 +1,140 @@
+{
+  "$defs": {
+    "ChoiceOrigin": {
+      "additionalProperties": false,
+      "description": "The scope choice an entry was switched on.",
+      "properties": {
+        "choice_id": {
+          "description": "the ScopeChoice.id the switch was made on",
+          "maxLength": 256,
+          "minLength": 1,
+          "title": "Choice Id",
+          "type": "string"
+        },
+        "kind": {
+          "const": "choice",
+          "default": "choice",
+          "title": "Kind",
+          "type": "string"
+        }
+      },
+      "required": [
+        "choice_id"
+      ],
+      "title": "ChoiceOrigin",
+      "type": "object"
+    },
+    "TextOrigin": {
+      "additionalProperties": false,
+      "description": "The words an explicit entry was read from, and where they lie in the text the part's\nscope was read from: the user's message on a request of one part, or the part's own\nvariable text on a request of several, with its whitespace collapsed. Words that text\ndoes not hold have an empty span at its start.",
+      "properties": {
+        "end": {
+          "description": "the offset past the last character in the text read",
+          "minimum": 0,
+          "title": "End",
+          "type": "integer"
+        },
+        "kind": {
+          "const": "text",
+          "default": "text",
+          "title": "Kind",
+          "type": "string"
+        },
+        "start": {
+          "description": "the offset of the first character in the text read",
+          "minimum": 0,
+          "title": "Start",
+          "type": "integer"
+        },
+        "text": {
+          "description": "the words, as written",
+          "maxLength": 256,
+          "minLength": 1,
+          "title": "Text",
+          "type": "string"
+        }
+      },
+      "required": [
+        "text",
+        "start",
+        "end"
+      ],
+      "title": "TextOrigin",
+      "type": "object"
+    }
+  },
+  "additionalProperties": false,
+  "description": "One explicit or carried scope entry: an option the user asked for on one axis.",
+  "properties": {
+    "axis": {
+      "description": "the axis the entry settles",
+      "enum": [
+        "sector",
+        "region",
+        "measure_basis",
+        "provider",
+        "donor",
+        "recipient"
+      ],
+      "title": "Axis",
+      "type": "string"
+    },
+    "concept": {
+      "anyOf": [
+        {
+          "maxLength": 64,
+          "type": "string"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null,
+      "description": "the concept the entry was made for ('health'), so a carried entry attaches only to a part asking for that concept; None when the axis has no concept",
+      "title": "Concept"
+    },
+    "option_id": {
+      "description": "the option asked for; its prefix is `axis`",
+      "maxLength": 128,
+      "pattern": "^(sector|region|measure_basis|provider|donor|recipient):[A-Za-z0-9_+]+$",
+      "title": "Option Id",
+      "type": "string"
+    },
+    "origin": {
+      "description": "where the entry was read or switched",
+      "discriminator": {
+        "mapping": {
+          "choice": "#/$defs/ChoiceOrigin",
+          "text": "#/$defs/TextOrigin"
+        },
+        "propertyName": "kind"
+      },
+      "oneOf": [
+        {
+          "$ref": "#/$defs/TextOrigin"
+        },
+        {
+          "$ref": "#/$defs/ChoiceOrigin"
+        }
+      ],
+      "title": "Origin"
+    },
+    "provenance": {
+      "description": "explicit: the request's own words or a switch; carried: a choice the conversation settled on an earlier part, attached by axis and concept",
+      "enum": [
+        "explicit",
+        "carried"
+      ],
+      "title": "Provenance",
+      "type": "string"
+    }
+  },
+  "required": [
+    "axis",
+    "option_id",
+    "provenance",
+    "origin"
+  ],
+  "title": "Entry",
+  "type": "object"
+}

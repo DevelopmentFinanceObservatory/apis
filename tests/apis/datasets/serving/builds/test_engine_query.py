@@ -22,6 +22,8 @@ from dfo_apis.stores.specs import runtime
 from dfo_apis.stores.specs.reader import StoredDefinition
 from dfo_apis.stores.specs.v2 import prepare_definition, project_v1
 from dfo_data_tools.datacommons.graph.wire.facets import Facet
+from dfo_data_tools.indexes.code_index.model.composites import DECLARED_COMPOSITES
+from dfo_data_tools.indexes.code_index.model.declarations import CRS, CRS_INCLUSIVE
 from dfo_data_tools.materialise.facets.candidates import ElectedDataset
 from dfo_data_tools.materialise.run.request import MaterialisationRequest
 from dfo_data_tools.materialise.vocabulary.window import RequestedWindow
@@ -241,4 +243,42 @@ def test_a_family_the_taxonomy_no_longer_states_refuses_the_build():
         pytest.raises(DefinitionNotBuildable) as refusal,
     ):
         legacy_build_definition(stored)
+    assert not_buildable_problem(refusal.value)["code"] == "requested_option_unavailable"
+
+
+def test_the_crs_inclusive_composite_builds_from_both_component_datasets():
+    """The shipped CRS-inclusive composite over the packaged taxonomy: its family is the
+    CRS's, and its imputed component reads ONE's imputed multilateral table, which the family
+    lists among its composite sources, not its datasets. A third dataset stays refused."""
+    rules = runtime.load_rules(Path(runtime.__file__).with_name("taxonomy"))
+    definition = {
+        "facets": {"provenance": CRS_INCLUSIVE},
+        "family": f"{CRS}@FinancialFlow|amount|measuredValue|Nominal|",
+        "identity_version": 2,
+        "roles": {"provider": ["country/DEU"]},
+        "shape": {
+            "measure": "amount",
+            "measurement_qualifier": "Nominal",
+            "population_type": "FinancialFlow",
+            "stat_type": "measuredValue",
+        },
+        "window": {"kind": "all"},
+    }
+    imputed = next(
+        r.dataset for r in DECLARED_COMPOSITES[CRS_INCLUSIVE].components if r.dataset != CRS
+    )
+    with patch.object(runtime, "runtime_rules", return_value=rules):
+        spec_id, canonical = prepare_definition(definition, rules=rules)
+        stored = StoredDefinition(
+            spec_id=spec_id,
+            schema_version=1,
+            identity=runtime.registry_projection(json.loads(canonical), "2"),
+            identity_bytes=canonical,
+            identity_digest="sha256:test",
+            identity_version="2",
+        )
+        requests = [_request(CRS), _request(imputed)]
+        assert scope_to_family(stored, requests) == requests
+        with pytest.raises(DefinitionNotBuildable) as refusal:
+            scope_to_family(stored, [_request(CRS), _request("provenance/OECDDAC2A")])
     assert not_buildable_problem(refusal.value)["code"] == "requested_option_unavailable"
