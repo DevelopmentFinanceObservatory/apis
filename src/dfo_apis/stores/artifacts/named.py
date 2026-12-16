@@ -5,6 +5,7 @@ A v2 build writes its files under names that include the job id and the attempt 
 version row records the names. `NamedObjects` is that write: `create` opens a sink for one
 new object, uploads it on a clean exit with `if_generation_match=0`, and raises
 `ObjectNameTaken` when the name already has an object. A block that raises uploads nothing.
+`GcsNamedObjects.read` returns one object's bytes, for a read that renders from a recorded file.
 `GcsNamedObjects` writes through the artefact store's GCS client to one bucket
 (`LiveArtifactStore.named_objects`). Nothing here reads or writes the artefact inventory.
 """
@@ -81,6 +82,10 @@ class GcsNamedObjects:
             writer.close()
         except PreconditionFailed as exc:
             raise ObjectNameTaken(bucket=self._bucket, object_name=object_name) from exc
+
+    def read(self, object_name: str) -> bytes:
+        """The bytes of the object `object_name`."""
+        return self._client.bucket(self._bucket).blob(object_name).download_as_bytes()
 
 
 __all__ = ["GcsNamedObjects", "NamedObjects", "ObjectNameTaken", "ObjectSink"]

@@ -1,9 +1,351 @@
-"""The datasets and versions route group: routes 5, 6 and 8 to 11, mounted by
-`DFO_V2_MOUNT_DATASETS`."""
+"""The datasets and versions route group: routes 8 to 11, mounted by `DFO_V2_MOUNT_DATASETS`.
 
-from fastapi import APIRouter
+- Route 8, `POST /v2/datasets/{id}/versions`, runs the request checks (`checks.json_body`), takes
+  the body `{}`, and answers the stored latest version (`200`), a version built inside the wait
+  (`201`) or the job (`202`), as `builds.request_version` decides. `format=` turns a `200` or
+  `201` into a `303` to the data link. `Prefer: wait=N` waits up to N seconds (25 without it,
+  at most 60). A failed job answers its problem.
+- Route 9, `GET /v2/datasets/{id}/versions`, lists versions newest first in the `short` class:
+  `since=` lists later ones, `version=` that one, paged by `page_size` and `page_token`.
+- Route 10, `GET /v2/datasets/{id}/versions/{cv}`, serves the stored facts in the `stored`
+  class with `Cache-Tag: cv_...`. `page_token` pages `series` past the first
+  `SERIES_PAGE_SIZE` entries, and a token of another version answers `400 request_invalid`.
+- Route 11, `GET /v2/datasets/{id}/versions/{cv}/data`, answers a stored file by `302` to a
+  storage URL signed for 5 minutes (`no-store`), and `format=json` by a page of rows read from
+  the stored Parquet in the `short` class. A format the version has not stored answers
+  `503 service_unavailable` with cause `file_pending`. It takes `GET` alone, so a `POST` answers
+  `405` with `Allow: GET`.
+
+Routes 10 and 11 answer a withdrawn, replaced or expired version with its `410`
+(`versions.available_version`).
+"""
+
+from __future__ import annotations
+
+import asyncio
+import io
+import json
+import re
+from datetime import datetime
+from typing import Annotated, Any, Literal
+
+import pyarrow.parquet as pq
+from fastapi import APIRouter, Depends, Query, Request, Response
+
+from dfo_apis.stores.database import v2_versions
+from dfo_apis.stores.database.v2_versions import Version, VersionCursor
+from dfo_apis.v2.builds import Served, dataset_unknown, request_version
+from dfo_apis.v2.caching import CacheClass, cached_response
+from dfo_apis.v2.callers import v2_caller
+from dfo_apis.v2.checks import json_body
+from dfo_apis.v2.jobs import (
+    job_body,
+    job_href,
+    job_problem,
+    job_retry_after,
+    json_response,
+    prefer_wait,
+    wait_for_job,
+)
+from dfo_apis.v2.problems import ProblemError, problem_response
+from dfo_apis.v2.runtime import DatasetsRuntime, RuntimeCell
+from dfo_apis.v2.versions import (
+    available_version,
+    data_href,
+    decode_page_token,
+    encode_page_token,
+    live_facts,
+    rebuild_changes,
+    series_offset,
+    stored_facts,
+    version_href,
+    version_ref,
+)
+
+DEFAULT_WAIT_SECONDS = 25
+FILE_PENDING_RETRY_AFTER_SECONDS = 30
+PAGE_SIZE_DEFAULT = 50
+PAGE_SIZE_MAX = 500
+
+_SPEC_ID = r"^spec_[0-9a-f]{32}$"
+_VERSION_ID = r"^cv_[0-9a-f]{32}$"
+_MEDIA_TYPES = {
+    "csv": "text/csv",
+    "parquet": "application/vnd.apache.parquet",
+    "xlsx": "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+    "bundle": "application/zip",
+}
+
+FileFormat = Literal["csv", "parquet", "xlsx", "bundle"]
+DataFormat = Literal["csv", "parquet", "xlsx", "bundle", "json"]
 
 
-def datasets_router() -> APIRouter:
-    """The group's routes. It declares none yet."""
-    return APIRouter()
+def _dumps(body: object) -> bytes:
+    return json.dumps(body, ensure_ascii=False, separators=(",", ":"), default=str).encode()
+
+
+def _check_dataset_id(dataset_id: str) -> None:
+    if not re.fullmatch(_SPEC_ID, dataset_id):
+        raise dataset_unknown(dataset_id)
+
+
+def _check_version_id(dataset_id: str, version_id: str) -> None:
+    if not re.fullmatch(_VERSION_ID, version_id):
+        raise ProblemError("not_found", detail=f"No version {version_id} of {dataset_id}.")
+
+
+def _version_response(
+    runtime: DatasetsRuntime,
+    version: Version,
+    *,
+    status_code: int,
+    file_format: FileFormat | None,
+    requested: Version | None,
+    headers: dict[str, str],
+) -> Response:
+    """The `200` or `201` with the live facts, or the `303` to the data link with `format`."""
+    location = version_href(version.dataset_id, version.version_id)
+    if file_format is not None:
+        return Response(
+            status_code=303,
+            headers={
+                "Location": data_href(version.dataset_id, version.version_id, file_format),
+                "Cache-Control": CacheClass.NO_STORE.cache_control,
+            },
+        )
+    body = live_facts(version)
+    if requested is not None:
+        with runtime.store.transaction() as tx:
+            body.update(rebuild_changes(tx, requested, built=version))
+    headers["Content-Location" if status_code == 200 else "Location"] = location
+    return json_response(body, status_code=status_code, headers=headers)
+
+
+def _stored_version(runtime: DatasetsRuntime, version_id: str) -> Version | None:
+    with runtime.store.transaction() as tx:
+        return v2_versions.get_version(tx, version_id)
+
+
+def datasets_router(
+    cell: RuntimeCell | None = None, *, allowed_origins: frozenset[str] = frozenset()
+) -> APIRouter:
+    """Routes 8 to 11, reading the runtime in `cell`. `allowed_origins` is the first-party
+    allow-list route 8's `Origin` check reads. Without a cell the group declares no route."""
+    router = APIRouter()
+    if cell is None:
+        return router
+    checked_body = json_body(allowed_origins=allowed_origins)
+
+    @router.post("/v2/datasets/{dataset_id}/versions")
+    async def post_version(
+        dataset_id: str,
+        request: Request,
+        format: Annotated[FileFormat | None, Query()] = None,
+        priority: Annotated[Literal["background"] | None, Query()] = None,
+        rebuild: Annotated[str | None, Query(pattern=_VERSION_ID)] = None,
+        # A default, not `Annotated`: the module's postponed annotations cannot name this
+        # function's local `checked_body`.
+        body: object = Depends(checked_body),
+    ) -> Response:
+        runtime = cell.get()
+        if body != {}:
+            raise ProblemError(
+                "request_invalid",
+                detail="A version request sends the body {}. Its options are query parameters.",
+                pointer="",
+            )
+        _check_dataset_id(dataset_id)
+        caller = v2_caller(request, principals=runtime.principals, caller=runtime.settings.caller)
+        outcome = await request_version(
+            runtime,
+            dataset_id=dataset_id,
+            caller=caller,
+            priority="background" if priority else "foreground",
+            rebuild=rebuild,
+        )
+        if isinstance(outcome, Served):
+            return await asyncio.to_thread(
+                _version_response,
+                runtime,
+                outcome.version,
+                status_code=200,
+                file_format=format,
+                requested=None,
+                headers={},
+            )
+        job = outcome.job
+        wait = prefer_wait(request, default=DEFAULT_WAIT_SECONDS)
+        headers: dict[str, str] = {}
+        if priority is None:
+            with runtime.waits.holding(caller.key) as admitted:
+                if admitted:
+                    job = await wait_for_job(runtime, job, seconds=wait)
+                    headers["Preference-Applied"] = f"wait={wait}"
+        if job.status == "succeeded" and job.result_version is not None:
+            built = await asyncio.to_thread(_stored_version, runtime, job.result_version)
+            if built is not None:
+                return await asyncio.to_thread(
+                    _version_response,
+                    runtime,
+                    built,
+                    status_code=201,
+                    file_format=format,
+                    requested=outcome.requested,
+                    headers=headers,
+                )
+        if job.status == "failed":
+            problem = job_problem(job.problem)
+            return problem_response(
+                problem["code"],
+                detail=problem.get("detail"),
+                cause=problem.get("cause"),
+            )
+        body_out = await asyncio.to_thread(job_body, runtime, job)
+        headers |= {"Location": job_href(job.id), "Retry-After": str(job_retry_after(job))}
+        return json_response(body_out, status_code=202, headers=headers)
+
+    @router.get("/v2/datasets/{dataset_id}/versions")
+    def list_versions(
+        dataset_id: str,
+        request: Request,
+        since: Annotated[str | None, Query(pattern=_VERSION_ID)] = None,
+        version: Annotated[str | None, Query(pattern=_VERSION_ID)] = None,
+        page_size: Annotated[int, Query(ge=1, le=PAGE_SIZE_MAX)] = PAGE_SIZE_DEFAULT,
+        page_token: Annotated[str | None, Query()] = None,
+    ) -> Response:
+        runtime = cell.get()
+        _check_dataset_id(dataset_id)
+        after: VersionCursor | None = None
+        if page_token is not None:
+            decoded = decode_page_token(page_token)
+            try:
+                after = VersionCursor(datetime.fromisoformat(decoded["b"]), str(decoded["v"]))
+            except (KeyError, TypeError, ValueError):
+                raise ProblemError(
+                    "request_invalid", detail="The page_token is not one this route issued."
+                ) from None
+        with runtime.store.transaction() as tx:
+            if v2_versions.registered_identity_version(tx, dataset_id) is None:
+                raise dataset_unknown(dataset_id)
+            if version is not None:
+                one = v2_versions.get_version(tx, version)
+                if one is None or one.dataset_id != dataset_id:
+                    raise ProblemError("not_found", detail=f"No version {version} of {dataset_id}.")
+                items, more = [one], False
+            else:
+                floor: VersionCursor | None = None
+                if since is not None:
+                    anchor = v2_versions.get_version(tx, since)
+                    if anchor is None or anchor.dataset_id != dataset_id:
+                        raise ProblemError(
+                            "not_found", detail=f"No version {since} of {dataset_id}."
+                        )
+                    floor = VersionCursor(anchor.built_at, anchor.version_id)
+                found = v2_versions.list_versions(
+                    tx, dataset_id, limit=page_size + 1, after=after, since=floor
+                )
+                items, more = found[:page_size], len(found) > page_size
+        page: dict[str, Any] = {"items": [version_ref(item) for item in items]}
+        headers: dict[str, str] = {}
+        if more:
+            last = items[-1]
+            token = encode_page_token({"b": last.built_at.isoformat(), "v": last.version_id})
+            page["next_page_token"] = token
+            query = request.url.include_query_params(page_token=token)
+            headers["Link"] = f'<{query.path}?{query.query}>; rel="next"'
+        response = cached_response(request, _dumps(page), CacheClass.SHORT)
+        response.headers.update(headers)
+        return response
+
+    @router.get("/v2/datasets/{dataset_id}/versions/{version_id}")
+    def get_version(
+        dataset_id: str,
+        version_id: str,
+        request: Request,
+        page_token: Annotated[str | None, Query()] = None,
+    ) -> Response:
+        runtime = cell.get()
+        _check_dataset_id(dataset_id)
+        _check_version_id(dataset_id, version_id)
+        with runtime.store.transaction() as tx:
+            found = available_version(tx, dataset_id=dataset_id, version_id=version_id)
+        offset = 0 if page_token is None else series_offset(page_token, found)
+        body = stored_facts(found, series_from=offset)
+        response = cached_response(request, _dumps(body), CacheClass.STORED)
+        response.headers["Cache-Tag"] = version_id
+        return response
+
+    @router.get("/v2/datasets/{dataset_id}/versions/{version_id}/data")
+    def get_data(
+        dataset_id: str,
+        version_id: str,
+        request: Request,
+        format: Annotated[DataFormat, Query()] = "csv",
+        page_size: Annotated[int, Query(ge=1, le=PAGE_SIZE_MAX)] = PAGE_SIZE_DEFAULT,
+        page_token: Annotated[str | None, Query()] = None,
+    ) -> Response:
+        runtime = cell.get()
+        _check_dataset_id(dataset_id)
+        _check_version_id(dataset_id, version_id)
+        with runtime.store.transaction() as tx:
+            found = available_version(tx, dataset_id=dataset_id, version_id=version_id)
+        if format == "json":
+            return _json_rows(runtime, request, found, page_size=page_size, page_token=page_token)
+        recorded = found.files.get(format)
+        if recorded is None:
+            raise ProblemError(
+                "service_unavailable",
+                detail=f"The {format} file of {version_id} is not written yet.",
+                cause="file_pending",
+                retry_after=FILE_PENDING_RETRY_AFTER_SECONDS,
+            )
+        url = runtime.files.signed_url(
+            recorded.object_name,
+            sha256=recorded.sha256,
+            content_type=_MEDIA_TYPES[format],
+            filename=f"{version_id}.{format}",
+        )
+        return Response(
+            status_code=302,
+            headers={"Location": url, "Cache-Control": CacheClass.NO_STORE.cache_control},
+        )
+
+    return router
+
+
+def _json_rows(
+    runtime: DatasetsRuntime,
+    request: Request,
+    version: Version,
+    *,
+    page_size: int,
+    page_token: str | None,
+) -> Response:
+    """A page of the version's rows, read from its stored Parquet."""
+    offset = 0
+    if page_token is not None:
+        decoded = decode_page_token(page_token)
+        if not isinstance(decoded, int) or decoded < 0:
+            raise ProblemError(
+                "request_invalid", detail="The page_token is not one this route issued."
+            )
+        offset = decoded
+    recorded = version.files.get("parquet")
+    if recorded is None:
+        raise ProblemError(
+            "service_unavailable",
+            detail=f"The rows of {version.version_id} are not written yet.",
+            cause="file_pending",
+            retry_after=FILE_PENDING_RETRY_AFTER_SECONDS,
+        )
+    table = pq.read_table(io.BytesIO(runtime.files.read(recorded.object_name)))
+    rows = table.slice(offset, page_size).to_pylist()
+    page: dict[str, Any] = {"items": rows}
+    if offset + page_size < table.num_rows:
+        page["next_page_token"] = encode_page_token(offset + page_size)
+    response = cached_response(request, _dumps(page), CacheClass.SHORT)
+    response.headers["Cache-Tag"] = version.version_id
+    return response
+
+
+__all__ = ["DEFAULT_WAIT_SECONDS", "PAGE_SIZE_MAX", "datasets_router"]

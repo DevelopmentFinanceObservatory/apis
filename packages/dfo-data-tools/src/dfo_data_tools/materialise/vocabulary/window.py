@@ -25,6 +25,10 @@ class RequestedWindow:
 
     `include` is the identity window's opt-in: the kinds of incomplete rows the read serves,
     `"partial"` and `"projected"`. Empty serves neither.
+
+    `pinned_year` is, for a `latest` window, the year the read serves in place of the year
+    the coverage index elects (`served_rows.family_latest_year`): the year a recorded
+    version served, which a rebuild of it reads again. None elects as usual.
     """
 
     kind: Literal["all", "latest", "range"]
@@ -32,6 +36,7 @@ class RequestedWindow:
     end_year: int | None = None
     end_unstated: bool = False
     include: frozenset[str] = frozenset()
+    pinned_year: int | None = None
 
 
 def current_year() -> int:

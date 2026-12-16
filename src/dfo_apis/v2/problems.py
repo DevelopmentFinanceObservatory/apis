@@ -56,7 +56,7 @@ class ProblemError(Exception):
         self.headers = headers
 
 
-def problem_response(
+def problem_body(
     code: str,
     *,
     detail: str | None = None,
@@ -64,9 +64,9 @@ def problem_response(
     pointer: str | None = None,
     cause: str | None = None,
     next_requests: Sequence[Mapping[str, Any]] | None = None,
-    headers: Mapping[str, str] | None = None,
-) -> Response:
-    """The `application/problem+json` response for `code`.
+) -> dict[str, Any]:
+    """The problem object for `code`, with its status and action from the registry, as a
+    response body or a failed job's `problem` has it. A retryable problem has `retry_after`.
 
     Raises:
         KeyError: the contract registers no code `code`.
@@ -81,11 +81,8 @@ def problem_response(
         body["detail"] = detail
     body["code"] = code
     body["action"] = rule.action
-    out = {"Cache-Control": CacheClass.NO_STORE.cache_control, **(headers or {})}
     if rule.action == "retry":
-        wait = DEFAULT_RETRY_AFTER_SECONDS if retry_after is None else retry_after
-        body["retry_after"] = wait
-        out["Retry-After"] = str(wait)
+        body["retry_after"] = DEFAULT_RETRY_AFTER_SECONDS if retry_after is None else retry_after
     if cause is not None:
         body["cause"] = cause
     if pointer is not None:
@@ -93,9 +90,39 @@ def problem_response(
     if next_requests:
         body["next"] = [dict(request) for request in next_requests]
     body["trace_id"] = get_trace_id()
+    return body
+
+
+def problem_response(
+    code: str,
+    *,
+    detail: str | None = None,
+    retry_after: int | None = None,
+    pointer: str | None = None,
+    cause: str | None = None,
+    next_requests: Sequence[Mapping[str, Any]] | None = None,
+    headers: Mapping[str, str] | None = None,
+) -> Response:
+    """The `application/problem+json` response for `code` (`problem_body`), `no-store`, with
+    `Retry-After` on a retryable problem.
+
+    Raises:
+        KeyError: the contract registers no code `code`.
+    """
+    body = problem_body(
+        code,
+        detail=detail,
+        retry_after=retry_after,
+        pointer=pointer,
+        cause=cause,
+        next_requests=next_requests,
+    )
+    out = {"Cache-Control": CacheClass.NO_STORE.cache_control, **(headers or {})}
+    if "retry_after" in body:
+        out["Retry-After"] = str(body["retry_after"])
     return Response(
         json.dumps(body, ensure_ascii=False).encode(),
-        status_code=rule.status,
+        status_code=body["status"],
         media_type=PROBLEM_JSON,
         headers=out,
     )
