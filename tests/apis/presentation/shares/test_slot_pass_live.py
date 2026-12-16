@@ -19,6 +19,7 @@ from urllib.parse import urlsplit
 
 import pytest
 
+import dfo_apis.presentation.shares.door as door_module
 import dfo_apis.presentation.shares.slot_pass as slot_pass
 from dfo_apis.app import DatasetsLink
 from dfo_apis.datasets.doors.computed.analysis import RunningAnalyses
@@ -466,6 +467,68 @@ def test_a_b_switch_paused_while_the_head_returns_to_a_leaves_the_slot_on_a(
     assert world.checks() == {holder: (_A, "current")}
 
 
+def test_a_publication_after_the_keep_and_before_the_write_leaves_the_slot_on_its_hold(
+    world, monkeypatch
+):
+    """C published after the switch to B kept B and read the head, and before its
+    Presentation write: the switch returns `MOVED`, and the slot stays on A, held, with no
+    hold on B."""
+    [holder] = world.live_slots(1)
+    pass_a = world.publish(_A, minutes=1).pass_job
+    assert pass_a is not None and world.run(pass_a).completed
+    assert world.publish(_B, minutes=2).pass_job is not None
+    real = slot_pass.read_stored_revision
+    published: list[Published] = []
+
+    def publish_first(**kwargs):
+        # The switch reads the card's stored revision for its write once B is kept.
+        if not published:
+            published.append(world.publish(_C, minutes=3))
+        return real(**kwargs)
+
+    monkeypatch.setattr(slot_pass, "read_stored_revision", publish_first)
+    share_id, _, slot = holder.rpartition(":")
+
+    assert switch_slot(share_id, int(slot), _B, world.deps) is Switch.MOVED
+    assert len(published) == 1
+    assert world.holds() == {holder: [_A]}
+    assert world.checks() == {holder: (_A, "current")}
+
+
+def test_a_publication_racing_the_switchs_write_waits_for_it_and_its_pass_moves_the_slot(
+    world, monkeypatch
+):
+    """C published while the switch to B writes the slot's check waits until the write
+    commits, so C's pass, inserted after it, moves the slot on to C."""
+    [holder] = world.live_slots(1)
+    pass_a = world.publish(_A, minutes=1).pass_job
+    assert pass_a is not None and world.run(pass_a).completed
+    assert world.publish(_B, minutes=2).pass_job is not None
+    real = world.shares.switch_slot_check
+    published: list[Published] = []
+    publishing = threading.Thread(target=lambda: published.append(world.publish(_C, minutes=3)))
+    waited: list[bool] = []
+
+    def write_while_publishing(**kwargs):
+        if not waited:
+            publishing.start()
+            _waits_on_a_row_lock(publishing)
+            waited.append(publishing.is_alive())
+        return real(**kwargs)
+
+    monkeypatch.setattr(world.shares, "switch_slot_check", write_while_publishing)
+    share_id, _, slot = holder.rpartition(":")
+
+    assert switch_slot(share_id, int(slot), _B, world.deps) is Switch.SWITCHED
+    publishing.join(timeout=10)
+
+    assert waited == [True]
+    [outcome] = published
+    assert outcome.pass_job is not None
+    assert world.run(outcome.pass_job).completed
+    _all_on(world, _C)
+
+
 def _waits_on_a_row_lock(settling: threading.Thread) -> None:
     """Returns once `settling` has ended or a session of the test's database waits on a lock,
     and fails the test when neither happens within ten seconds."""
@@ -620,8 +683,9 @@ _RECORDED = ("claim_slot_check", "record_slot_check", "record_served", "slot_che
 @pytest.fixture
 def reads(release_registry: FakeReleaseRegistry, monkeypatch) -> Iterator[Door]:
     """The shares door with the slot pass's deps over the dataset store clone, and a v2
-    version of another dataset in it."""
-    datasets = ConnectionPool(connect=connect_live, size=2)
+    version of another dataset in it. The pool has room for a write's slot locks, its keep and
+    a racing settle."""
+    datasets = ConnectionPool(connect=connect_live, size=3)
     try:
         store = LiveDatasetStore(connections=datasets)
         _insert_version(store, dataset_id="spec_" + "e" * 32, version_id="cv_" + "e" * 32)
@@ -1249,3 +1313,342 @@ def test_a_replace_keeps_a_new_slot_for_the_slot_alone(reads, slot_pins, monkeyp
         ("share", f"{share['id']}:1", _O),
         ("share", f"{share['id']}:2", _O),
     ]
+
+
+def test_a_replace_keeps_an_unchanged_slot_on_the_frame_it_serves_after_its_card_expired(
+    reads, slot_pins, monkeypatch
+):
+    """A live slot moved from its card's version O to A, and O then expired: a replace that
+    keeps the card in that slot and adds a card on a frame the pass does not keep answers 200,
+    and the slot keeps A."""
+    deps = getattr(reads.client.app.state, SHARES_DEPS_SLOT.name)
+    store = deps.slot_pass.keeping.store
+    monkeypatch.setenv("DFO_V2_LIVE_SLOT_PASS", "1")
+    first = reads.card()
+    second = reads.card(
+        {
+            "type": "line_chart",
+            "frame_ref": {"spec_id": MOVED.spec_id, "content_version": MOVED.content_version},
+            "select": {"stat_var": "dcid:MalariaGrantDisbursements", "recipient": "country/ETH"},
+            "title": "Malaria grants to Ethiopia, moved",
+        }
+    )
+    share = reads.share(first, latest=True)
+    _insert_version(store, dataset_id=_DATASET, version_id=_A)
+    with store.transaction() as tx:
+        tx.execute(
+            "UPDATE datasets.v2_dataset SET latest_version = %s WHERE dataset_id = %s",
+            (_A, _DATASET),
+        )
+    holder = slot_holder(share["id"], 1)
+    keeping.keep(store, deps.slot_pass.keeping.copies, version_id=_A, holder=holder)
+    card = deps.share_store.read_share(share_id=share["id"]).slots[0].card
+    now = datetime.now(UTC)
+    deps.share_store.set_slot_check(
+        share_id=share["id"],
+        slot=1,
+        card=card,
+        read=STORED,
+        check=SlotCheck(
+            frame=FrameRef(spec_id=_DATASET, content_version=_A),
+            freshness="current",
+            checked_at=now,
+            next_check_at=now,
+        ),
+    )
+    keeping.release(store, version_id=_O, holder=holder)
+    with store.transaction() as tx:
+        tx.execute(
+            "UPDATE datasets.v2_version SET kept_at = NULL, expires_at = now() - interval '1 s' "
+            "WHERE id = %s",
+            (_O,),
+        )
+
+    resp = reads.client.put(
+        f"/api/presentation/shares/{share['id']}",
+        json={"cards": [{"component_id": c, "revision": 1} for c in (first, second)]},
+        headers={"x-dfo-write-token": share["write_token"]},
+    )
+
+    assert resp.status_code == 200, resp.json()
+    assert _all_holds(store) == [("share", f"{share['id']}:1", _A)]
+
+
+def test_a_settle_racing_a_create_leaves_the_new_share_its_hold(reads, slot_pins, monkeypatch):
+    """A settle of a slot whose share the create has kept for and not yet written, as
+    `reconcile-slot-holds` runs it, waits for the write and leaves the slot its hold."""
+    deps = getattr(reads.client.app.state, SHARES_DEPS_SLOT.name)
+    monkeypatch.setenv("DFO_V2_LIVE_SLOT_PASS", "1")
+    card = reads.card()
+    real = deps.share_store.create_share
+    settling: list[threading.Thread] = []
+
+    def create_after_a_settle(**kwargs):
+        share_id = kwargs["share_id"]
+        thread = threading.Thread(target=lambda: settle_slot(share_id, 1, deps.slot_pass))
+        settling.append(thread)
+        thread.start()
+        _waits_on_a_row_lock(thread)
+        written = real(**kwargs)
+        at_commit.extend(_all_holds(deps.slot_pass.keeping.store))
+        return written
+
+    at_commit: list[tuple[str, str, str]] = []
+    monkeypatch.setattr(deps.share_store, "create_share", create_after_a_settle)
+
+    share = reads.share(card, latest=True)
+    [thread] = settling
+    thread.join(timeout=10)
+
+    assert not thread.is_alive()
+    assert at_commit == [("share", f"{share['id']}:1", _O)]
+    assert _all_holds(deps.slot_pass.keeping.store) == at_commit
+
+
+def test_a_switch_racing_a_rollback_reconcile_leaves_the_slots_version_held(world, monkeypatch):
+    """With the setting off, a reconcile pins the slot's frame for its component and settles
+    the slot, while a worker still running the pass switches the slot from A to B: the
+    version the slot's check names ends held, by the slot or by the card's component."""
+    [holder] = world.live_slots(1)
+    pass_a = world.publish(_A, minutes=1).pass_job
+    assert pass_a is not None and world.run(pass_a).completed
+    assert world.publish(_B, minutes=2).pass_job is not None
+    share_id, _, slot = holder.rpartition(":")
+    monkeypatch.delenv("DFO_V2_LIVE_SLOT_PASS")
+    switching = threading.Thread(target=lambda: switch_slot(share_id, int(slot), _B, world.deps))
+
+    class _PinThenSwitch(_KeepingPins):
+        def pin(self, **kwargs) -> bool:
+            pinned = super().pin(**kwargs)
+            if switching.ident is None:
+                switching.start()
+                _waits_on_a_row_lock(switching)
+            return pinned
+
+    # A reconcile that releases the slot's lock between the pin and the settle settles through
+    # `settle_slot`, after the switch has run.
+    real_settle = slot_pass.settle_slot
+
+    def settle_after_the_switch(*args, **kwargs):
+        switching.join(timeout=10)
+        return real_settle(*args, **kwargs)
+
+    monkeypatch.setattr(slot_holds, "settle_slot", settle_after_the_switch, raising=False)
+    pins = _PinThenSwitch(world)
+
+    done = run_reconcile_slot_holds(
+        store=world.store,
+        copies=world.copies,
+        task_client=FakeTaskClient(),
+        presentation=world.presentation,
+        pins=lambda: pins,
+        job_store=world.jobs,
+    )
+    switching.join(timeout=10)
+
+    assert done.failed == 0 and not switching.is_alive()
+    check = world.check(holder)
+    assert check is not None
+    held = set(world.holds()[holder]) | {
+        version
+        for component, version in _component_holds(world)
+        if component == world.component(holder)
+    }
+    assert check.frame.content_version in held
+
+
+def test_a_hold_committed_below_the_batch_after_its_read_is_still_switched(world, monkeypatch):
+    """A slot's `hold` row whose id is below the batch's last but that commits after the pass
+    read the batch, so the settle's rewind leaves the cursor where it was, is switched before
+    the pass completes."""
+    world.live_slots(1)
+    pass_a = world.publish(_A, minutes=1).pass_job
+    assert pass_a is not None
+    card = world.card("Malaria grants, committed late")
+    late = world.shares.create_share(
+        kind="card",
+        mode="live",
+        title=None,
+        write_token_sha256=None,
+        cards=[card],
+        renderings={(card.component_id, 1): _frame(STORED).rendering},
+    )
+    late_holder = slot_holder(late.id, 1).id
+    pending = connect_live()
+    cursor = pending.cursor()
+    cursor.execute(
+        "INSERT INTO datasets.hold (version_id, holder_kind, holder_id) "
+        "VALUES (%s, 'share', %s) RETURNING id",
+        (_O, late_holder),
+    )
+    ((late_hold,),) = cursor.fetchall()
+    above = world.card("Malaria grants, settled after")
+    after = world.shares.create_share(
+        kind="card",
+        mode="live",
+        title=None,
+        write_token_sha256=None,
+        cards=[above],
+        renderings={(above.component_id, 1): _frame(STORED).rendering},
+    )
+    joined = settle_slot(after.id, 1, world.deps.slots)
+    assert joined is not None and joined.id == pass_a.id
+    world.holders.extend([slot_holder(after.id, 1).id, late_holder])
+    real = slot_pass.switch_slot
+    switched: list[str] = []
+
+    def commit_at_the_first_switch(share_id, slot, target, deps):
+        # The first switch runs once the pass has read its first batch.
+        if not switched:
+            pending.commit()
+            with world.store.transaction() as tx:
+                insert_pass_job(tx, dataset=_DATASET, version_id=_A, rewind_to=late_hold - 1)
+        switched.append(share_id)
+        return real(share_id, slot, target, deps)
+
+    monkeypatch.setattr(slot_pass, "switch_slot", commit_at_the_first_switch)
+    try:
+        assert run_pass_job(
+            job=world.jobs.claim(pass_a.id, submission_count=pass_a.submission_count),
+            job_store=world.jobs,
+            deps=PassDeps(**{**world.deps.__dict__, "batch": 10}),
+        ).completed
+    finally:
+        pending.close()
+
+    _all_on(world, _A)
+
+
+def _slot_moved_to_a(reads: Door) -> tuple[dict, str, str]:
+    """A live share on a card over O whose slot the pass moved to A, the dataset's head: the
+    slot's check names A and its one hold is on A. Returns the share and its two cards'
+    component ids, the second on a frame the pass does not keep."""
+    deps = getattr(reads.client.app.state, SHARES_DEPS_SLOT.name)
+    store = deps.slot_pass.keeping.store
+    first = reads.card()
+    second = reads.card(
+        {
+            "type": "line_chart",
+            "frame_ref": {"spec_id": MOVED.spec_id, "content_version": MOVED.content_version},
+            "select": {"stat_var": "dcid:MalariaGrantDisbursements", "recipient": "country/ETH"},
+            "title": "Malaria grants to Ethiopia, moved",
+        }
+    )
+    share = reads.share(first, latest=True)
+    _insert_version(store, dataset_id=_DATASET, version_id=_A)
+    with store.transaction() as tx:
+        tx.execute(
+            "UPDATE datasets.v2_dataset SET latest_version = %s WHERE dataset_id = %s",
+            (_A, _DATASET),
+        )
+    holder = slot_holder(share["id"], 1)
+    keeping.keep(store, deps.slot_pass.keeping.copies, version_id=_A, holder=holder)
+    card = deps.share_store.read_share(share_id=share["id"]).slots[0].card
+    now = datetime.now(UTC)
+    deps.share_store.set_slot_check(
+        share_id=share["id"],
+        slot=1,
+        card=card,
+        read=STORED,
+        check=SlotCheck(
+            frame=FrameRef(spec_id=_DATASET, content_version=_A),
+            freshness="current",
+            checked_at=now,
+            next_check_at=now,
+        ),
+    )
+    keeping.release(store, version_id=_O, holder=holder)
+    return share, first, second
+
+
+def test_a_replace_keeps_the_cards_frame_when_the_frame_the_slot_serves_has_expired(
+    reads, slot_pins, monkeypatch
+):
+    deps = getattr(reads.client.app.state, SHARES_DEPS_SLOT.name)
+    store = deps.slot_pass.keeping.store
+    monkeypatch.setenv("DFO_V2_LIVE_SLOT_PASS", "1")
+    share, first, second = _slot_moved_to_a(reads)
+    keeping.release(store, version_id=_A, holder=slot_holder(share["id"], 1))
+    with store.transaction() as tx:
+        tx.execute(
+            "UPDATE datasets.v2_version SET kept_at = NULL, expires_at = now() - interval '1 s' "
+            "WHERE id = %s",
+            (_A,),
+        )
+
+    resp = reads.client.put(
+        f"/api/presentation/shares/{share['id']}",
+        json={"cards": [{"component_id": c, "revision": 1} for c in (first, second)]},
+        headers={"x-dfo-write-token": share["write_token"]},
+    )
+
+    assert resp.status_code == 200, resp.json()
+    assert ("share", f"{share['id']}:1", _O) in _all_holds(store)
+
+
+def test_a_replace_keeps_the_frame_a_switch_moved_the_slot_to_before_it_took_the_lock(
+    reads, slot_pins, monkeypatch
+):
+    """The slot pass moves the slot from O to A after the replace read the share and before
+    it takes the slot's lock: the replace keeps A, the frame the slot then serves."""
+    deps = getattr(reads.client.app.state, SHARES_DEPS_SLOT.name)
+    store = deps.slot_pass.keeping.store
+    monkeypatch.setenv("DFO_V2_LIVE_SLOT_PASS", "1")
+    first, second = (
+        reads.card(),
+        reads.card(
+            {
+                "type": "line_chart",
+                "frame_ref": {"spec_id": MOVED.spec_id, "content_version": MOVED.content_version},
+                "select": {
+                    "stat_var": "dcid:MalariaGrantDisbursements",
+                    "recipient": "country/ETH",
+                },
+                "title": "Malaria grants to Ethiopia, moved",
+            }
+        ),
+    )
+    share = reads.share(first, latest=True)
+    holder = slot_holder(share["id"], 1)
+    _insert_version(store, dataset_id=_DATASET, version_id=_A)
+    card = deps.share_store.read_share(share_id=share["id"]).slots[0].card
+    pinned: list[str] = []
+    real_pin = slot_pins.pin
+
+    def recording_pin(**kwargs):
+        if kwargs.get("holder") == holder:
+            pinned.append(kwargs["frame_ref"].content_version)
+        return real_pin(**kwargs)
+
+    monkeypatch.setattr(slot_pins, "pin", recording_pin)
+    real_lock = door_module.lock_slot
+
+    def switch_then_lock(tx, holder_id):
+        if not pinned and holder_id == holder.id:
+            keeping.keep(store, deps.slot_pass.keeping.copies, version_id=_A, holder=holder)
+            now = datetime.now(UTC)
+            deps.share_store.set_slot_check(
+                share_id=share["id"],
+                slot=1,
+                card=card,
+                read=STORED,
+                check=SlotCheck(
+                    frame=FrameRef(spec_id=_DATASET, content_version=_A),
+                    freshness="current",
+                    checked_at=now,
+                    next_check_at=now,
+                ),
+            )
+            keeping.release(store, version_id=_O, holder=holder)
+        return real_lock(tx, holder_id)
+
+    monkeypatch.setattr(door_module, "lock_slot", switch_then_lock)
+
+    resp = reads.client.put(
+        f"/api/presentation/shares/{share['id']}",
+        json={"cards": [{"component_id": c, "revision": 1} for c in (first, second)]},
+        headers={"x-dfo-write-token": share["write_token"]},
+    )
+
+    assert resp.status_code == 200, resp.json()
+    assert pinned == [_A]
