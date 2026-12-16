@@ -205,7 +205,7 @@ class InputMissing(Exception):
         self.input_id = input_id
 
 
-# An input id that needs no row of its own: the id map has it, so the dataset or version the
+# An input id that does not need a row here: the id map has it, so the dataset or version the
 # map names stays while the map row does (the definition delete keeps a dataset the map names),
 # or the registry has it at identity version 1, which the definition delete never removes.
 _KEPT_ELSEWHERE = (
