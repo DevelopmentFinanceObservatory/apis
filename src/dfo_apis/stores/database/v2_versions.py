@@ -3,11 +3,12 @@
 Every function runs inside a caller's `Transaction`, so one publication transaction can
 insert a version, record its sources and move `latest_version` together. The functions apply
 only the rules the SQL states. A version row is written once, and only an expired one is
-rewritten, whole, from a later build. The dataset's head moves only to an observation read no
-earlier than the one that established it (`observe_head`). A holder has one live `hold` row on
-a version. A kept version has no `expires_at` while a `hold` row on it is live and gets one
-when the last ends, and a withdrawal is kept for good. Timestamps the functions write come from
-the database clock, read by `database_now` where a caller passes them.
+rewritten, whole, from a later build, as an unkept version. The dataset's head moves only to an
+observation read no earlier than the one that established it (`observe_head`). A holder has one
+live `hold` row on a version. A kept version has no `expires_at` while a `hold` row on it is
+live and gets one when the last ends, and a withdrawal is kept for good. Timestamps the
+functions write come from the database clock, read by `database_now` where a caller passes
+them.
 """
 
 from __future__ import annotations
@@ -313,13 +314,16 @@ def lock_version(tx: Transaction, version_id: str) -> LockedVersion:
 def refresh_expired_version(tx: Transaction, version: Version) -> bool:
     """Rewrite a version that expired at or before `version.built_at` with every column the
     new build wrote (`_BUILD_COLUMNS`): its files, facts, release, reads, window, periods,
-    inputs, manifest, `built_at` and `expires_at`. Return whether it did. An unexpired version
-    and a kept or cited one, which has no `expires_at`, stay as they were. The caller replaces
-    the version's sources with the same build's (`record_version_sources`)."""
+    inputs, manifest, `built_at` and `expires_at`, and clear its `kept_at`, `released_at` and
+    `delete_marked_at`, since the new files are unkept working objects. Return whether it did.
+    An unexpired version and a kept or cited one, which has no `expires_at`, stay as they were.
+    The caller replaces the version's sources with the same build's
+    (`record_version_sources`)."""
     values = _build_values(version)
     row = tx.fetch_one(
         f"UPDATE datasets.v2_version SET ({_BUILD_COLUMNS}) = "
-        f"ROW({', '.join(['%s'] * len(values))}) "
+        f"ROW({', '.join(['%s'] * len(values))}), "
+        "kept_at = NULL, released_at = NULL, delete_marked_at = NULL "
         "WHERE id = %s AND expires_at IS NOT NULL AND expires_at <= %s RETURNING id",
         (*values, version.version_id, version.built_at),
     )

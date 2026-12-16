@@ -54,6 +54,7 @@ from dfo_apis.datasets.runtime.generation import (
 )
 from dfo_apis.datasets.runtime.profile_breadth import open_profile_breadth
 from dfo_apis.datasets.runtime.shutdown import ShutdownBudget
+from dfo_apis.datasets.serving.builds.keeping import KeepingDeps, keeping_enabled
 from dfo_apis.datasets.serving.operations.store import LiveOperationStore, OperationStore
 from dfo_apis.datasets.serving.operations.task_client import (
     TaskClient,
@@ -164,6 +165,10 @@ class Deps:
     # Keys analysis runs and reads their stored answers (`dfo_apis.datasets.doors.computed.analysis`), apart
     # from the analysis executor, so a stored answer does not take any analysis thread.
     analysis_key_executor: DoorExecutor
+    # What the pin door keeps a v2 version with while `DFO_V2_KEEPING` is on
+    # (`dfo_apis.datasets.doors.stored.pin`). None when the setting was off at start-up, or the
+    # store or artefact store is not live.
+    keeping: KeepingDeps | None = None
 
     @property
     def code_index(self) -> CodeIndex:
@@ -271,6 +276,7 @@ class DepsOverrides:
     artifact_store: ArtifactStore | None = None
     task_client: TaskClient | None = None
     task_creates: TaskCreates | None = None
+    keeping: KeepingDeps | None = None
     now: Clock = utc_now
 
     def needs_store(self) -> bool:
@@ -475,6 +481,19 @@ async def open_deps(
         # Registered last, so the drain runs before any client or the pool closes.
         stack.push_async_callback(_drain)
 
+        keeping = overrides.keeping
+        if (
+            keeping is None
+            and keeping_enabled()
+            and store is not None
+            and isinstance(artifact_store, LiveArtifactStore)
+        ):
+            keeping = KeepingDeps(
+                store=store,
+                copies=artifact_store.named_copies(source=Tier.working, target=Tier.pinned),
+                objects={tier: artifact_store.named_objects(tier) for tier in Tier},
+            )
+
         yield Deps(
             settings=settings,
             registry=_given_or(overrides.registry, lambda: LiveSpecRegistry(store=_store())),
@@ -528,6 +547,7 @@ async def open_deps(
             work_executor=work_executor,
             analysis_executor=analysis_executor,
             analysis_key_executor=analysis_key_executor,
+            keeping=keeping,
         )
 
 

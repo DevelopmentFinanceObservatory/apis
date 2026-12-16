@@ -17,15 +17,23 @@ keep commits first, takedown finds the version kept and deletes its objects from
 
 A process that dies between the steps leaves a `hold` row on a version with no `kept_at`. The
 `recover` task (`recover_keeps`) finishes such a keep once its oldest `hold` row is
-`KEEP_RETRY_AFTER` old. A source object that has gone answers `VersionExpired`, and the `hold`
-rows waiting on that version end, so no keep of it is ever acknowledged. Any other copy failure
-leaves the `hold` row for the `recover` task (`KeepUnfinished`). The `recover` task leaves a
-withdrawn version alone, so it copies nothing of it.
+`KEEP_RETRY_AFTER` old. A source object that has gone, or a source or pinned object whose bytes
+differ from what `files` records (`CopyDiffers`, logged at ERROR), answers `VersionExpired`, and
+the `hold` rows waiting on that version end, so no keep of it is ever acknowledged. Any other copy
+failure leaves the `hold` row for the `recover` task (`KeepUnfinished`). The `recover` task leaves
+a withdrawn version alone, so it copies nothing of it. The last transaction marks the version
+kept only while its row still records the files this keep copied: a rebuild that gave the
+expired row new files during the copy answers `KeepUnfinished`, and the `recover` task copies the
+new ones. A keep whose holder released it during the copy leaves the version kept with no live
+`hold` row, so the same transaction starts its expiry as `release` does.
 
 `release` ends a holder's `hold` row. When the last live `hold` row of a kept version ends, the version's
 `released_at` is set, its `expires_at` is `VERSION_LIFETIME` on unless it is cited, and its
 dataset's `last_used_at` is set (`v2_versions.end_keep`). A withdrawn version's `hold` rows end
-and nothing else changes.
+and nothing else changes. A `pin` `hold` row, which the datasets pin
+door places for a principal (`dfo_apis.datasets.doors.stored.pin`), is permanent until takedown
+or the pin migration, as the v1 pin reference it stands for is: no door releases it, so a
+version with one does not get an `expires_at` when its other `hold` rows end.
 
 A kept version's files are read from the pinned bucket under the names `files` records
 (`file_location`), and an unkept version's from the working bucket.
@@ -51,7 +59,12 @@ from pydantic_settings import BaseSettings, SettingsConfigDict
 
 from dfo_apis.datasets.serving.builds.publication import VERSION_LIFETIME
 from dfo_apis.datasets.serving.operations.jobs import KEEP_RETRY_AFTER
-from dfo_apis.stores.artifacts.named import NamedCopies, NamedReads, SourceObjectMissing
+from dfo_apis.stores.artifacts.named import (
+    CopyDiffers,
+    NamedCopies,
+    NamedReads,
+    SourceObjectMissing,
+)
 from dfo_apis.stores.artifacts.store import Tier
 from dfo_apis.stores.database import v2_versions
 from dfo_apis.stores.database.store import DatasetStore
@@ -81,7 +94,8 @@ def keeping_enabled() -> bool:
 
 
 class Holder(NamedTuple):
-    """What keeps a version: a component, page, share or kept derived version, by id."""
+    """What keeps a version: a component, page, share, principal's pin or kept derived
+    version, by id. A `pin` `hold` row is permanent until takedown or the pin migration."""
 
     kind: HolderKind
     id: str
@@ -256,31 +270,45 @@ def file_location(version: Version, format_: FileFormat) -> tuple[Tier, str]:
 
 def _finish(store: DatasetStore, copies: NamedCopies, version: Version) -> int:
     """Copy the version's files to the pinned bucket and set `kept_at`. Return how many objects
-    this call copied. A missing source ends the version's live `hold` rows and raises
-    `VersionExpired`. A withdrawal found under the last lock ends the version's unkept `hold`
-    rows and raises `VersionWithdrawn`. Any other failure raises `KeepUnfinished`."""
+    this call copied. A missing source, or an object whose bytes differ from `files`, ends the
+    version's live `hold` rows and raises `VersionExpired`. A withdrawal found under the last lock
+    ends the version's unkept `hold` rows and raises `VersionWithdrawn`. A row whose `files`
+    changed during the copy, and any other failure, raise `KeepUnfinished`. With no live `hold`
+    row left, the version's expiry starts (`v2_versions.end_keep`)."""
     copied = 0
     try:
         for recorded in version.files.values():
             copied += copies.copy(recorded.object_name, size=recorded.bytes, sha256=recorded.sha256)
-    except SourceObjectMissing as exc:
+    except (SourceObjectMissing, CopyDiffers) as exc:
+        if isinstance(exc, CopyDiffers):
+            logger.error(
+                "the keep of version %s found gs://%s/%s holding other bytes than its files "
+                "record; its holds end",
+                version.version_id,
+                exc.bucket,
+                exc.object_name,
+            )
+            detail = f"its object {exc.object_name!r} differs from its recorded size or SHA-256"
+        else:
+            detail = f"its object {exc.object_name!r} has gone"
         with store.transaction() as tx:
             if v2_versions.lock_version(tx, version.version_id).row is not None:
                 v2_versions.release_unkept_holds(tx, version.version_id)
-        raise VersionExpired(
-            version.version_id, detail=f"its object {exc.object_name!r} has gone"
-        ) from exc
+        raise VersionExpired(version.version_id, detail=detail) from exc
     except Exception as exc:
         raise KeepUnfinished(version.version_id) from exc
     with store.transaction() as tx:
-        withdrawal = v2_versions.lock_version(tx, version.version_id).withdrawal
-        if withdrawal is None:
-            v2_versions.mark_kept(tx, version.version_id)
-        else:
+        current, withdrawal = v2_versions.lock_version(tx, version.version_id)
+        if withdrawal is not None:
             v2_versions.release_unkept_holds(tx, version.version_id)
+        elif current is not None and current.files == version.files:
+            v2_versions.mark_kept(tx, version.version_id)
+            v2_versions.end_keep(tx, version.version_id, lifetime=VERSION_LIFETIME)
+            return copied
     if withdrawal is not None:
         raise VersionWithdrawn(version.version_id, withdrawal.replaced_by, reason=withdrawal.reason)
-    return copied
+    # A rebuild gave the expired row other files during the copy.
+    raise KeepUnfinished(version.version_id)
 
 
 __all__ = [

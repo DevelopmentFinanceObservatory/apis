@@ -381,6 +381,7 @@ layers =
 ignore_imports =
     # Annotation-only: these modules import the target under TYPE_CHECKING, for type hints alone.
     dfo_apis.datasets.serving.operations.renewal -> dfo_apis.datasets.serving.reads.definition_deps
+    dfo_apis.datasets.serving.reads.move_facts_refill -> dfo_apis.datasets.doors.deps
 
 [importlinter:contract:datasets-versions-layers]
 name = Datasets versions: version storage above the manifest records it writes
