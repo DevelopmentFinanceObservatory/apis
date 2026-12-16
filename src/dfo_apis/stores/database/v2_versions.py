@@ -981,7 +981,7 @@ def mark_expired_kept(tx: Transaction, *, limit: int) -> list[str]:
 # A marked version whose pinned objects may go: marked at least the given interval ago, not
 # cited, not withdrawn, with no live `hold` and no live v1 reference (`_V1_REFERENCED`). A keep
 # clears the mark (`mark_kept`), so a keep placed after the mark wins. A withdrawal voids a mark
-# made before it: the pinned names of a withdrawn version hold its tombstones, and a delete would
+# made before it: the pinned names of a withdrawn version have its tombstones, and a delete would
 # let a create-only write still in flight land under the withdrawn `cv_`.
 _DELETABLE = (
     f"v.delete_marked_at <= now() - %s::interval AND v.cited_at IS NULL AND NOT {_LIVE_HOLD} "
