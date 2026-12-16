@@ -23,6 +23,7 @@ from enum import StrEnum
 from typing import TYPE_CHECKING
 
 from fastapi import FastAPI
+from fastapi.routing import APIRoute
 from starlette.middleware import Middleware
 from starlette.types import ASGIApp, Receive, Scope, Send
 
@@ -170,6 +171,16 @@ def _dataset_store(cell: RuntimeCell) -> DatasetStore:
         raise ProblemError(
             "service_unavailable", detail="The dataset store is not available on this service."
         ) from None
+
+
+def public_read_paths(app: FastAPI) -> tuple[str, ...]:
+    """The path of every `GET` route of `app`, the `/v2` app: the reads any origin may make,
+    which the composed app's CORS layer answers with `Access-Control-Allow-Origin: *`."""
+    return tuple(
+        route.path
+        for route in app.state.offered_routes
+        if isinstance(route, APIRoute) and "GET" in route.methods
+    )
 
 
 def _check_identity_rules() -> None:

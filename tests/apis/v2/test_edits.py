@@ -8,6 +8,7 @@ import copy
 import json
 from pathlib import Path
 from typing import Any
+from unicodedata import normalize
 
 import pytest
 from dfo_spec_kit.identity import mint_spec_id
@@ -15,6 +16,7 @@ from dfo_spec_kit.identity import mint_spec_id
 from dfo_apis.stores.specs.v2 import IdentityRules, Taxonomy, prepare_definition
 from dfo_apis.v2.edits import apply_edit, changes_shape, edited_definition, public_base
 from dfo_apis.v2.problems import ProblemError
+from tests.apis.v2.support import schema_errors
 
 _CONTRACT = Path(__file__).parents[3] / "contract"
 _TAXONOMY = _CONTRACT / "identity-v2" / "taxonomy.fixture.json"
@@ -116,6 +118,30 @@ def test_setting_one_unit_member_replaces_the_other():
 
 
 @pytest.mark.parametrize(
+    "role", ["dc/sector-owner", "foo-bar", "lead.agency", "Agence_fran\u00e7aise"]
+)
+def test_a_clear_names_any_role_a_definition_can_bind(role: str):
+    base = {**_BASE, "roles": {**_BASE["roles"], role: ["country/FRA"]}, "open_roles": [role]}
+
+    clear = [f"roles.{role}", f"open_roles.{role}"]
+
+    cleared = apply_edit(base, {"clear": clear})
+
+    assert cleared["roles"] == _BASE["roles"]
+    assert "open_roles" not in cleared
+    assert not schema_errors("EditClear", clear)
+
+
+def test_a_clear_matches_a_role_in_its_canonical_form():
+    composed = "Agence_fran\u00e7aise"
+    decomposed = normalize("NFD", composed)
+    assert decomposed != composed
+    base = {**_BASE, "roles": {**_BASE["roles"], composed: ["country/FRA"]}}
+
+    assert apply_edit(base, {"clear": [f"roles.{decomposed}"]})["roles"] == _BASE["roles"]
+
+
+@pytest.mark.parametrize(
     ("edit", "pointer"),
     [
         ({}, ""),
@@ -124,6 +150,10 @@ def test_setting_one_unit_member_replaces_the_other():
         ({"set": {"roles": ["country/KEN"]}}, "/set/roles"),
         ({"clear": []}, "/clear"),
         ({"clear": ["window"]}, "/clear/0"),
+        ({"clear": ["roles.a b"]}, "/clear/0"),
+        ({"clear": ["roles.dc:sector"]}, "/clear/0"),
+        ({"clear": ["roles."]}, "/clear/0"),
+        ({"clear": ["facets.measurement-method"]}, "/clear/0"),
         ({"clear": ["roles.provider", 5]}, "/clear/1"),
         ({"set": {"roles": {"provider": []}}, "clear": ["roles.provider"]}, "/clear/0"),
         ({"set": {"unit": {}}, "clear": ["facets.unit"]}, "/clear/0"),
@@ -136,6 +166,10 @@ def test_setting_one_unit_member_replaces_the_other():
         "roles-not-object",
         "clear-empty",
         "clear-path-grammar",
+        "clear-role-with-space",
+        "clear-role-with-colon",
+        "clear-role-empty",
+        "clear-facet-axis-hyphen",
         "clear-path-not-string",
         "role-set-and-cleared",
         "unit-set-and-cleared",

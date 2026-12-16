@@ -13,7 +13,8 @@ from datetime import timedelta
 import pytest
 from fastapi.testclient import TestClient
 
-from dfo_apis.datasets.doors.worker.v2_jobs import run_build_job
+from dfo_apis.datasets.doors.worker import v2_jobs
+from dfo_apis.datasets.doors.worker.v2_jobs import run_build_job, tree_estimate
 from dfo_apis.datasets.serving.builds.build import release_read_time
 from dfo_apis.datasets.serving.builds.staleness import ServingRelease
 from dfo_apis.datasets.serving.builds.version_id import derived_version_id
@@ -21,7 +22,9 @@ from dfo_apis.datasets.serving.operations.dispatch import dispatch_job_if_due
 from dfo_apis.datasets.serving.operations.jobs import JOB_MAX_ATTEMPTS
 from dfo_apis.stores.database.pool import ConnectionPool
 from dfo_apis.stores.database.store import LiveDatasetStore
+from dfo_apis.v2 import builds
 from dfo_apis.v2.mount import RouteGroup, build_v2_app
+from dfo_data_tools.datacommons.graph.errors import GraphCapExceededError, GraphReadError
 from dfo_data_tools.indexes.binding.release import bound_release, current_release
 from dfo_data_tools.indexes.series_coverage.coverage_types import Estimate
 from dfo_data_tools.materialise.run import dependencies
@@ -36,6 +39,7 @@ from tests.apis.stores.database.live_database import (
 from tests.apis.v2.support import schema_errors
 from tests.apis.v2.test_versions_live import (
     _JSON,
+    _NO_WAIT,
     _enable_v2_identity,
     _imported,
     _rig,
@@ -43,6 +47,9 @@ from tests.apis.v2.test_versions_live import (
     _store_definition,
 )
 from tests.data_tools.release.support import release_with
+
+# Route 8's inline start, kept before `_held_inline` replaces it.
+_START_INLINE = builds._start_inline
 
 pytestmark = [
     pytest.mark.live,
@@ -136,6 +143,75 @@ def test_a_derived_build_builds_its_input_first_and_publishes_with_its_inputs(ri
     assert again.json()["id"] == facts["id"]
 
 
+def test_a_rank_of_a_growth_ranks_each_members_whole_span(rig):
+    base = _base(rig)
+    grown = {"as": "grown", "op": "growth", "input": "aid"}
+    derived = _derived(rig, {"inputs": {"aid": base}, "steps": [grown, _rank("grown")]})
+
+    created = _build(rig, derived)
+
+    assert created.status_code == 201, created.text
+    facts = created.json()
+    assert not schema_errors("VersionFacts", facts), schema_errors("VersionFacts", facts)
+    # The base holds 1,000 in 2015 and 2,000 in 2016, and the growth starts at 2015.
+    assert facts["coverage"]["rows"] == 1
+    assert [(row["period"], row["value"]) for row in facts["preview"]] == [("2015/2016", 1000.0)]
+    assert facts["resolved_periods"]["period"] == "2016"
+
+
+def test_a_growth_to_a_year_records_the_start_it_chose_and_rebuilds_from_it(rig):
+    base = _base(rig)
+    grown = {"as": "grown", "op": "growth", "input": "aid", "period": {"to": 2016}}
+    derived = _derived(rig, {"inputs": {"aid": base}, "steps": [grown]})
+
+    created = _build(rig, derived)
+
+    assert created.status_code == 201, created.text
+    facts = created.json()
+    assert not schema_errors("VersionFacts", facts), schema_errors("VersionFacts", facts)
+    assert [(row["period"], row["value"]) for row in facts["preview"]] == [("2015/2016", 1000.0)]
+    assert facts["resolved_periods"] == {"from": {"grown": "2015"}}
+    [(inputs, resolved)] = _sql(
+        "SELECT inputs, resolved_periods FROM datasets.v2_version WHERE id = %s", facts["id"]
+    )
+    assert resolved == {"from": {"grown": "2015"}}
+    assert facts["id"] == derived_version_id(
+        dataset_id=derived,
+        rows_sha256=facts["rows_sha256"],
+        inputs=inputs,
+        resolved_periods=resolved,
+    )
+
+    rebuilt = _build(rig, derived, f"?rebuild={facts['id']}")
+
+    assert rebuilt.status_code == 201, rebuilt.text
+    assert rebuilt.json()["id"] == facts["id"]
+
+
+def test_a_rebuild_of_a_derived_version_rebuilds_its_expired_recorded_input(rig):
+    base = _base(rig)
+    derived = _derived(rig, {"inputs": {"aid": base}, "steps": [_rank("aid")]})
+    facts = _build(rig, derived).json()
+    input_cv = facts["inputs"]["aid"]
+    [(parquet,)] = _sql(
+        "UPDATE datasets.v2_version SET expires_at = now() - interval '1 day', "
+        "built_at = now() - interval '31 days' WHERE id = %s RETURNING files #>> '{parquet,object}'",
+        input_cv,
+    )
+    (rig.files.objects.root / parquet).unlink()
+
+    rebuilt = _build(rig, derived, f"?rebuild={facts['id']}")
+
+    assert rebuilt.status_code == 201, rebuilt.text
+    assert rebuilt.json()["id"] == facts["id"]
+    [(refreshed,)] = _sql(
+        "SELECT files #>> '{parquet,object}' FROM datasets.v2_version "
+        "WHERE id = %s AND expires_at > now()",
+        input_cv,
+    )
+    assert refreshed != parquet
+
+
 _STALE_MARK = "UPDATE datasets.v2_dataset SET stale_at = now() WHERE dataset_id = %s"
 
 
@@ -162,11 +238,17 @@ def _known_by_release(monkeypatch: pytest.MonkeyPatch) -> None:
 
 
 def _later_release():
-    """A release that read the graph a day after the bound one and gives the rig's source
-    another revision."""
-    later = release_read_time(current_release()) + timedelta(days=1)
+    """A release that read the graph a day after the bound one, named by a later pointer, and
+    gives the rig's source another revision."""
+    bound = current_release()
+    assert bound.activation is not None
+    later = release_read_time(bound) + timedelta(days=1)
     document = json.dumps({"revisions": {"OECD_DAC2A": "sha256:dac2a-later"}}).encode()
-    return release_with(read_timestamp=later.isoformat(), blobs={SOURCE_REVISIONS_PART: document})
+    return release_with(
+        read_timestamp=later.isoformat(),
+        blobs={SOURCE_REVISIONS_PART: document},
+        activation=bound.activation + 1,
+    )
 
 
 def _with_years(rig, years: tuple[int, ...]) -> None:
@@ -244,11 +326,22 @@ def test_a_takedown_after_a_derived_build_withdraws_the_derived_version(rig):
     base = _base(rig)
     following = _derived(rig, {"inputs": {"aid": base}, "steps": [_rank("aid")]})
     derived_cv = _build(rig, following).json()["id"]
+    base_cv = _latest(rig, base)
+    registered = _sql(
+        "SELECT tier, object_name, inputs FROM datasets.version_write WHERE version_id = %s "
+        "ORDER BY object_name",
+        derived_cv,
+    )
+    files = _sql("SELECT files FROM datasets.v2_version WHERE id = %s", derived_cv)[0][0]
 
-    outcome = _take_down(rig, _latest(rig, base))
+    outcome = _take_down(rig, base_cv)
 
     assert derived_cv in outcome.withdrawn
     assert rig.client.get(f"/v2/datasets/{following}/versions/{derived_cv}").status_code == 410
+    # The derived attempt registered its names under its own cv_, naming its input.
+    assert registered == [
+        ("working", name, [base_cv]) for name in sorted(file["object"] for file in files.values())
+    ]
 
 
 def test_a_derived_build_after_its_input_is_taken_down_publishes_nothing(rig):
@@ -267,20 +360,17 @@ def test_a_derived_build_after_its_input_is_taken_down_publishes_nothing(rig):
 
 
 def test_a_derived_build_over_the_ceiling_in_sum_is_refused(rig, monkeypatch: pytest.MonkeyPatch):
-    from dfo_apis.datasets.doors.worker.v2_jobs import build_estimate
-    from dfo_apis.v2 import builds
-
     base = _base(rig)
     compare = {"as": "c", "op": "compare", "input": "a", "of": "b", "operation": "sum"}
     derived = _derived(rig, {"inputs": {"a": base, "b": base}, "steps": [compare]})
-    one = build_estimate(base, deps=rig.deps)
+    one = tree_estimate(base, deps=rig.deps, store=rig.store).estimate
     assert one.rows > 0
-    monkeypatch.setattr(builds, "CEILING_ROWS", one.rows)
+    monkeypatch.setattr(v2_jobs, "CEILING_ROWS", one.rows)
 
     refused = _build(rig, derived)
 
     assert refused.json()["code"] == "too_many_rows", refused.text
-    assert build_estimate(derived, deps=rig.deps).rows == 2 * one.rows
+    assert tree_estimate(derived, deps=rig.deps, store=rig.store).estimate.rows == 2 * one.rows
     assert _build(rig, base).status_code == 201
 
 
@@ -344,6 +434,44 @@ def _deliver(rig, job_id: str):
         services=rig.runtime.build_services,
     )
     return rig.runtime.job_store.get(job_id)
+
+
+class _FailingLookup:
+    """An `EnrichmentLookup` whose graph read fails, past its byte cap or upstream."""
+
+    def __init__(self, error: Exception) -> None:
+        self.error = error
+
+    def lookup(self, refs, *, deadline=None):
+        raise self.error
+
+
+@pytest.mark.parametrize(
+    "error",
+    [
+        pytest.param(GraphReadError("the graph answered 503"), id="upstream"),
+        pytest.param(
+            GraphCapExceededError("too big", cap_kind="bytes", observed=10, cap=1),
+            id="past-the-cap",
+        ),
+    ],
+)
+def test_a_derived_build_whose_label_read_fails_fails_for_a_retry_and_publishes_nothing(
+    rig, monkeypatch: pytest.MonkeyPatch, error
+):
+    base = _base(rig)
+    assert _build(rig, base).status_code == 201
+    following = _derived(rig, {"inputs": {"aid": base}, "steps": [_rank("aid")]})
+    job = _queued(rig, following, "user:" + "c" * 32)
+    monkeypatch.setattr(rig.deps, "enrichment", _FailingLookup(error))
+
+    final = _deliver(rig, job.id)
+
+    assert final.problem is not None
+    assert (final.status, final.problem["action"]) == ("failed", "retry")
+    assert _sql("SELECT count(*) FROM datasets.v2_version WHERE dataset_id = %s", following) == [
+        (0,)
+    ]
 
 
 def test_a_derived_job_deferred_past_the_attempt_cap_still_retries_a_lapse_and_builds(rig):
@@ -414,7 +542,7 @@ def test_a_release_flip_during_a_derived_build_publishes_it_stale_and_the_next_r
     def flipped(store, **kwargs):
         # The release flips after the build read its input and before it publishes: the
         # publishing process now serves the later release.
-        serving = ServingRelease(read_at=release_read_time(later), revision=later.source_revision)
+        serving = ServingRelease.of(later)
         return publish(store, **{**kwargs, "serving": serving})
 
     monkeypatch.setattr(derived_build, "publish_version", flipped)
@@ -434,3 +562,354 @@ def test_a_release_flip_during_a_derived_build_publishes_it_stale_and_the_next_r
     assert second != first
     assert rebuilt.json()["inputs"] == {"aid": second}
     assert rebuilt.json()["id"] != built.json()["id"]
+
+
+# Admission by the whole tree's cost
+
+
+_SIGNED_IN = {"x-dfo-caller-principal": "caller-secret", "x-dfo-caller": "user:" + "a" * 32}
+
+
+def _with_budget(rig, rows: int) -> None:
+    """Serve route 8 with a synchronous budget of `rows` rows."""
+    settings = rig.runtime.settings.model_copy(update={"sync_budget_rows": rows})
+    rig.runtime = dataclasses.replace(rig.runtime, settings=settings)
+    app = build_v2_app([RouteGroup.DATASETS, RouteGroup.JOBS], datasets=rig.runtime)
+    rig.client = TestClient(app, follow_redirects=False)
+
+
+def _stored_rows(version_id: str, rows: int | None) -> None:
+    """Record `rows` as the version's stored row count, or none."""
+    if rows is None:
+        _sql(
+            "UPDATE datasets.v2_version SET facts = facts #- '{coverage,rows}' WHERE id = %s",
+            version_id,
+        )
+    else:
+        _sql(
+            "UPDATE datasets.v2_version SET facts = jsonb_set(facts, '{coverage,rows}', %s::jsonb) "
+            "WHERE id = %s",
+            json.dumps(rows),
+            version_id,
+        )
+
+
+def _fixed_derive(rig, *versions: tuple[str, str], follow: str | None = None) -> str:
+    """A derived dataset over the fixed inputs `versions`, each a (dataset, version), and the
+    followed dataset `follow`, compared in sum."""
+    inputs: dict = {f"f{n}": {"dataset": d, "version": v} for n, (d, v) in enumerate(versions)}
+    if follow is not None:
+        inputs["g"] = follow
+    names = sorted(inputs)
+    steps = [_rank(names[0])]
+    if len(names) > 1:
+        steps = [
+            {"as": "c", "op": "compare", "input": names[0], "of": names[1], "operation": "sum"}
+        ]
+    return _derived(rig, {"inputs": inputs, "steps": steps})
+
+
+def _operations() -> list[tuple]:
+    return sorted(_sql("SELECT dataset, state FROM datasets.operation WHERE kind = 'build'"))
+
+
+@pytest.mark.parametrize(
+    ("limit", "rows", "headers", "status", "code"),
+    [
+        pytest.param("CEILING_ROWS", 200, _SIGNED_IN, 201, None, id="ceiling-last-allowed"),
+        pytest.param("CEILING_ROWS", 201, _SIGNED_IN, 422, "too_many_rows", id="ceiling-refused"),
+        pytest.param("ANONYMOUS_ROWS", 200, {}, 201, None, id="anonymous-last-allowed"),
+        pytest.param("ANONYMOUS_ROWS", 201, {}, 401, "unauthenticated", id="anonymous-refused"),
+    ],
+)
+def test_a_fixed_only_derive_is_admitted_by_its_stored_rows_at_each_tier(
+    rig, monkeypatch: pytest.MonkeyPatch, limit, rows, headers, status, code
+):
+    base = _base(rig)
+    assert _build(rig, base).status_code == 201
+    first = _latest(rig, base)
+    _stored_rows(first, rows)
+    fixed = _fixed_derive(rig, (base, first))
+    monkeypatch.setattr(v2_jobs, limit, 200)
+
+    response = rig.client.post(
+        f"/v2/datasets/{fixed}/versions", content="{}", headers={**_JSON, **headers}
+    )
+
+    assert response.status_code == status, response.text
+    if code is not None:
+        assert response.json()["code"] == code
+        assert (fixed, "done") not in _operations()
+
+
+def test_a_rebuild_is_admitted_by_the_input_versions_its_version_recorded(
+    rig, monkeypatch: pytest.MonkeyPatch
+):
+    """The recorded input sits over the anonymous cap while the followed dataset's current
+    estimate sits under it: route 8 counts what the worker's recheck counts."""
+    base = _base(rig)
+    assert _build(rig, base).status_code == 201
+    first = _latest(rig, base)
+    following = _derived(rig, {"inputs": {"aid": base}, "steps": [_rank("aid")]})
+    built = _build(rig, following)
+    assert built.status_code == 201, built.text
+    assert built.json()["inputs"] == {"aid": first}
+    _stored_rows(first, 201)
+    monkeypatch.setattr(v2_jobs, "ANONYMOUS_ROWS", 200)
+    monkeypatch.setattr(v2_jobs, "sync_estimate", lambda *a, **k: Estimate(rows=50, requests=1))
+    before = _operations()
+
+    refused = _build(rig, following, f"?rebuild={built.json()['id']}")
+
+    assert (refused.status_code, refused.json()["code"]) == (401, "unauthenticated"), refused.text
+    assert _operations() == before
+
+
+def _held_inline(rig, monkeypatch: pytest.MonkeyPatch) -> list:
+    """Route 8's inline jobs, held unstarted until the test starts them (`_start_inline`)."""
+    held: list = []
+    monkeypatch.setattr(builds, "_start_inline", lambda runtime, job: held.append(job))
+    return held
+
+
+def _run_held(rig, job) -> None:
+    """Start the held inline `job` as route 8 would, and wait for it to end."""
+    _START_INLINE(rig.runtime, job)
+    deadline = time.monotonic() + 30
+    while rig.runtime.job_store.get(job.id).status not in ("succeeded", "failed"):
+        assert time.monotonic() < deadline
+        time.sleep(0.05)
+
+
+def test_a_signed_in_caller_joining_an_anonymous_callers_job_gets_its_result(
+    rig, monkeypatch: pytest.MonkeyPatch
+):
+    """The job holds no tier: its recheck applies the ceiling alone, while an anonymous caller
+    over the cap is refused at route 8."""
+    base = _base(rig)
+    assert _build(rig, base).status_code == 201
+    first = _latest(rig, base)
+    _stored_rows(first, 150)
+    fixed = _fixed_derive(rig, (base, first))
+    monkeypatch.setattr(v2_jobs, "ANONYMOUS_ROWS", 200)
+    held = _held_inline(rig, monkeypatch)
+    started = rig.client.post(f"/v2/datasets/{fixed}/versions", content="{}", headers=_NO_WAIT)
+    assert started.status_code == 202, started.text
+    # The input grows past the anonymous cap before the attempt runs.
+    _stored_rows(first, 250)
+
+    refused = rig.client.post(f"/v2/datasets/{fixed}/versions", content="{}", headers=_NO_WAIT)
+    joined = rig.client.post(
+        f"/v2/datasets/{fixed}/versions", content="{}", headers={**_NO_WAIT, **_SIGNED_IN}
+    )
+    [job] = held
+    _run_held(rig, job)
+
+    assert (refused.status_code, refused.json()["code"]) == (401, "unauthenticated")
+    assert joined.json()["id"] == started.json()["id"] == job.id
+    assert rig.runtime.job_store.get(job.id).status == "succeeded"
+
+
+def test_an_inline_attempt_grown_past_the_sync_budget_fails_for_a_retry(
+    rig, monkeypatch: pytest.MonkeyPatch
+):
+    base = _base(rig)
+    assert _build(rig, base).status_code == 201
+    first = _latest(rig, base)
+    _stored_rows(first, 150)
+    fixed = _fixed_derive(rig, (base, first))
+    _with_budget(rig, 200)
+    held = _held_inline(rig, monkeypatch)
+    started = rig.client.post(
+        f"/v2/datasets/{fixed}/versions", content="{}", headers={**_NO_WAIT, **_SIGNED_IN}
+    )
+    assert started.status_code == 202, started.text
+    _stored_rows(first, 250)
+
+    [job] = held
+    _run_held(rig, job)
+    again = rig.client.post(
+        f"/v2/datasets/{fixed}/versions", content="{}", headers={**_NO_WAIT, **_SIGNED_IN}
+    )
+
+    problem = rig.runtime.job_store.get(job.id).problem
+    assert (problem["status"], problem["code"], problem["action"]) == (
+        503,
+        "service_unavailable",
+        "retry",
+    )
+    # The caller's retry is admitted again and goes to the worker.
+    assert again.status_code == 202, again.text
+    assert again.json()["id"] != job.id
+    assert again.json()["status"] == "queued"
+
+
+@pytest.mark.parametrize(
+    ("rows", "prefer", "status"),
+    [(200, {}, 201), (201, {"Prefer": "wait=0"}, 202)],
+    ids=["inline", "queued"],
+)
+def test_a_fixed_only_derive_past_the_sync_budget_is_queued_not_inline(rig, rows, prefer, status):
+    base = _base(rig)
+    assert _build(rig, base).status_code == 201
+    first = _latest(rig, base)
+    _stored_rows(first, rows)
+    fixed = _fixed_derive(rig, (base, first))
+    _with_budget(rig, 200)
+
+    response = rig.client.post(
+        f"/v2/datasets/{fixed}/versions", content="{}", headers={**_JSON, **_SIGNED_IN, **prefer}
+    )
+
+    assert response.status_code == status, response.text
+    # An inline build has run; a queued one waits for the worker, unclaimed.
+    [(state,)] = _sql(
+        "SELECT state FROM datasets.operation WHERE kind = 'build' AND dataset = %s", fixed
+    )
+    assert state == ("done" if status == 201 else "pending")
+
+
+def test_wide_and_mixed_inputs_sum_and_an_expired_input_counts_its_rebuild(
+    rig, monkeypatch: pytest.MonkeyPatch
+):
+    base = _base(rig)
+    assert _build(rig, base).status_code == 201
+    first = _latest(rig, base)
+    _stored_rows(first, 70)
+    monkeypatch.setattr(v2_jobs, "sync_estimate", lambda *a, **k: Estimate(rows=50, requests=3))
+
+    def cost(dataset_id: str):
+        return tree_estimate(dataset_id, deps=rig.deps, store=rig.store)
+
+    wide = _fixed_derive(rig, (base, first), (base, first))
+    mixed = _fixed_derive(rig, (base, first), follow=base)
+    assert cost(wide).estimate == Estimate(rows=140, requests=0)
+    assert cost(mixed).estimate == Estimate(rows=120, requests=3)
+    _sql(
+        "UPDATE datasets.v2_version SET expires_at = now() - interval '1 day' WHERE id = %s", first
+    )
+    # Expired, the input counts the larger of its stored rows and its rebuild's estimate.
+    assert cost(mixed).estimate == Estimate(rows=120, requests=6)
+    _stored_rows(first, 10)
+    assert cost(mixed).estimate == Estimate(rows=100, requests=6)
+
+
+def test_a_fixed_input_without_a_row_count_is_never_built_inline(rig):
+    base = _base(rig)
+    assert _build(rig, base).status_code == 201
+    first = _latest(rig, base)
+    _stored_rows(first, None)
+    fixed = _fixed_derive(rig, (base, first))
+    assert tree_estimate(fixed, deps=rig.deps, store=rig.store).uncounted
+
+    queued = rig.client.post(
+        f"/v2/datasets/{fixed}/versions", content="{}", headers={**_NO_WAIT, **_SIGNED_IN}
+    )
+    anonymous = _build(rig, fixed)
+
+    assert queued.status_code == 202, queued.text
+    assert queued.json()["status"] == "queued"
+    assert anonymous.status_code == 202, anonymous.text
+    assert anonymous.json()["id"] == queued.json()["id"]
+
+
+def test_an_input_expiring_past_the_limit_after_admission_fails_the_job_and_builds_no_input(
+    rig, monkeypatch: pytest.MonkeyPatch
+):
+    base = _base(rig)
+    assert _build(rig, base).status_code == 201
+    first = _latest(rig, base)
+    fixed = _fixed_derive(rig, (base, first))
+    _with_budget(rig, 1)
+    accepted = rig.client.post(
+        f"/v2/datasets/{fixed}/versions", content="{}", headers={**_NO_WAIT, **_SIGNED_IN}
+    )
+    assert accepted.status_code == 202, accepted.text
+    # The input expires, and its rebuild would read past the ceiling.
+    _sql(
+        "UPDATE datasets.v2_version SET expires_at = now() - interval '1 day' WHERE id = %s", first
+    )
+    monkeypatch.setattr(
+        v2_jobs,
+        "sync_estimate",
+        lambda *a, **k: Estimate(rows=v2_jobs.CEILING_ROWS + 1, requests=1),
+    )
+
+    final = rig.run_worker(accepted.json()["id"])
+
+    assert final.status == "failed"
+    assert final.problem["code"] == "too_many_rows"
+    assert _operations() == sorted([(base, "done"), (fixed, "failed")])
+
+
+@pytest.mark.parametrize("order", ["fails-after-defer", "fails-before-defer"])
+def test_a_derived_job_woken_by_a_failed_input_fails_with_its_problem_and_builds_no_second(
+    rig, monkeypatch: pytest.MonkeyPatch, order
+):
+    base = _base(rig)
+    following = _derived(rig, {"inputs": {"aid": base}, "steps": [_rank("aid")]})
+    input_job = _queued(rig, base, "user:" + "b" * 32)
+    derived_job = _queued(rig, following, "user:" + "c" * 32)
+    problem = {"status": 422, "code": "too_many_rows", "action": "fix", "detail": "Input big."}
+
+    def fail_input() -> None:
+        queued = rig.runtime.job_store.get(input_job.id)
+        claimed = rig.runtime.job_store.claim(
+            input_job.id, submission_count=queued.submission_count
+        )
+        rig.runtime.job_store.fail(input_job.id, attempt=claimed.attempt_count, problem=problem)
+
+    if order == "fails-before-defer":
+        defer = rig.runtime.job_store.defer
+
+        def failing_first(*args, **kwargs):
+            fail_input()
+            return defer(*args, **kwargs)
+
+        monkeypatch.setattr(rig.runtime.job_store, "defer", failing_first)
+        deferred = _deliver(rig, derived_job.id)
+        monkeypatch.setattr(rig.runtime.job_store, "defer", defer)
+    else:
+        deferred = _deliver(rig, derived_job.id)
+        fail_input()
+    assert (deferred.state, deferred.waiting_on) == ("pending", input_job.id)
+
+    final = _deliver(rig, derived_job.id)
+
+    assert final.status == "failed"
+    assert (final.problem["code"], final.problem["detail"]) == ("too_many_rows", "Input big.")
+    assert _sql("SELECT count(*) FROM datasets.operation WHERE dataset = %s", base) == [(1,)]
+
+
+def test_a_withdrawn_fixed_input_answers_its_410(rig):
+    base = _base(rig)
+    assert _build(rig, base).status_code == 201
+    first = _latest(rig, base)
+    fixed = _fixed_derive(rig, (base, first))
+    _take_down(rig, first)
+
+    built = _build(rig, fixed)
+
+    assert built.status_code == 410, built.text
+    assert built.json()["code"] == "version_withdrawn"
+
+
+def test_a_fixed_input_withdrawn_while_the_build_reads_it_answers_its_410(
+    rig, monkeypatch: pytest.MonkeyPatch
+):
+    base = _base(rig)
+    assert _build(rig, base).status_code == 201
+    first = _latest(rig, base)
+    fixed = _fixed_derive(rig, (base, first))
+    build_derived = v2_jobs.build_derived
+
+    def taken_down_first(**kwargs):
+        _take_down(rig, first)
+        return build_derived(**kwargs)
+
+    monkeypatch.setattr(v2_jobs, "build_derived", taken_down_first)
+
+    built = _build(rig, fixed)
+
+    assert built.status_code == 410, built.text
+    assert built.json()["code"] == "version_withdrawn"

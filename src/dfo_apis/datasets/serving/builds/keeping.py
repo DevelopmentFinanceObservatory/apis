@@ -2,19 +2,27 @@
 
 `keep` runs in three steps. A first transaction locks the version row, refuses a withdrawn or
 replaced version (`VersionWithdrawn`) and a version past its `expires_at` (`VersionExpired`),
-and inserts the holder's `hold` row. Then every object the
-version's `files` names is copied from the working bucket to the pinned bucket under the same
-name, create-only (`NamedCopies.copy`), so a repeat finds each copy and moves no bytes. A last
+and inserts the holder's `hold` row. Then the names the version's `files` record are
+registered in the pinned tier (`write_grants.register`), under the advisory locks of the
+version and its inputs, and every object is copied from the working bucket to the pinned bucket
+under the same name, create-only (`NamedCopies.copy`), so a repeat finds each copy and moves no
+bytes. A registration that meets a withdrawal of the version or an input, or a copy whose name a
+takedown's tombstone took, ends the version's unkept `hold` rows and raises `VersionWithdrawn`. A last
 transaction sets `kept_at`, clears `delete_marked_at`, so a keep placed between the two passes
 of the pinned delete wins (`expiry`), and, while a `hold` row is live, clears `expires_at` and
 `released_at` (`v2_versions.mark_kept`). The keep is acknowledged only when `keep` returns, after the objects
 are in the pinned bucket and `kept_at` is set. A version kept before skips the copy.
 The first transaction pays for the keep through its caller's `spend` (the pin budgets, through
 `retention_admission.spend_keep_units`) when it inserts the holder's `hold` row on a version with
-no `kept_at`. The `hold_live` unique index admits one live row per holder and version, so one
-call pays and the charge commits with the row: a retry by the same holder, and a keep of a
-version kept already, pay nothing. The paying call gives the payment back when its copy finds
-the version gone (`VersionExpired`) or withdrawn (`VersionWithdrawn`).
+no `kept_at`, and records what it spent on that row as its charge (`v2_versions.charge_hold`).
+The `hold_live` unique index admits one live row per holder and version, so one call pays and
+the charge commits with the row: a retry by the same holder, and a keep of a version kept
+already, pay nothing. The charge stands once the version is kept. Every transaction that ends a
+`hold` row on a version still unkept refunds the row's charge as it ends it
+(`v2_versions.release_unkept_holds`, `v2_versions.release_hold`): a copy that finds the version
+gone or withdrawn, the `recover` task, takedown and a holder's `release`. A refund so depends on
+no process staying alive between the spend and the outcome, and a `hold` row ends once, so its units
+come back once.
 
 Each transaction reads the version's withdrawal under its row lock (`v2_versions.lock_version`),
 the lock takedown takes while it writes the withdrawal. A last transaction that finds one
@@ -28,11 +36,14 @@ A process that dies between the steps leaves a `hold` row on a version with no `
 differ from what `files` records (`CopyDiffers`, logged at ERROR), answers `VersionExpired`, and
 the `hold` rows waiting on that version end, so no keep of it is ever acknowledged. Any other copy
 failure leaves the `hold` row for the `recover` task (`KeepUnfinished`). The `recover` task leaves
-a withdrawn version alone, so it copies nothing of it. The last transaction marks the version
-kept only while its row still records the files this keep copied: a rebuild that gave the
-expired row new files during the copy answers `KeepUnfinished`, and the `recover` task copies the
-new ones. A keep whose holder released it during the copy leaves the version kept with no live
-`hold` row, so the same transaction starts its expiry as `release` does.
+a withdrawn version alone, so it copies nothing of it. Both outcomes of the copy take the row
+only while it records the canonical Parquet the keep read (`v2_versions.lock_built`). A
+rebuild that gave the row new files during the copy answers `KeepUnfinished` and ends no `hold`
+row, whether the copy finished or found an object gone, and the `recover` task copies the new
+ones. The last transaction also marks the version kept only while its `files` are the ones this
+keep copied, so a file recorded during the copy is copied by the next keep. A keep whose holder released it during the copy leaves the version kept with no live
+`hold` row, so the same transaction starts its expiry as `release` does. That release refunded
+the holder's charge, so the copy stands unpaid.
 
 `release` ends a holder's `hold` row. When the last live `hold` row of a kept version ends, the version's
 `released_at` is set, its `expires_at` is `VERSION_LIFETIME` on unless it is cited, and its
@@ -48,16 +59,28 @@ A kept version's files are read from the pinned bucket under the names `files` r
 `keep_in_place` keeps a version whose objects are in the pinned bucket already, under the
 names its `files` record, so no object is copied: in one transaction it writes the dataset row
 when absent, the version row with `kept_at` set and no `expires_at`, a `hold` row for each
-holder, when given the id map row from the old id, and, with the version row, a `pending` file
-job for its xlsx and its bundle (`jobs.insert_file_jobs`), as a publication does, which the
-`recover` task dispatches. A rerun writes nothing. It refuses a
-withdrawn `cv_`, and a `cv_` whose row records other files or no `kept_at`, which `keep` keeps.
-`datasets-maintenance admin migrate-pins` keeps today's pins through it
-(`dfo_apis.maintenance.pin_migration`).
+holder, when given the pinned map row from the v1 pair (`pinned_map`), and, with the version
+row, a `pending` file job for its xlsx and its bundle (`jobs.insert_file_jobs`), as a
+publication does, which the `recover` task dispatches. A rerun writes nothing. It refuses a
+withdrawn `cv_`. A row of the `cv_` that records other files or no `kept_at` is kept by
+`keep`, and `keep_in_place` refuses it, unless the row is past `expires_at` or the caller found
+an object of its `files` gone. Then the proven files replace the row's build
+(`v2_versions.replace_build`, compared against the files read under the lock), its source
+rows go, its live file jobs fail with `jobs.FILES_REPLACED` and fresh ones are written, and the
+`hold` rows and the map row follow as for a new row. `datasets-maintenance admin migrate-pins`
+keeps today's pins through it (`dfo_apis.maintenance.pin_migration`).
+
+`store_in_place` stores a version whose objects are in the working bucket already, unkept,
+with `expires_at` `VERSION_LIFETIME` on, capped at `IMPORTED_OBJECT_LIFETIME` after the
+earliest registration of their names, so the row expires before the bucket's lifecycle deletes
+an object of it, its file jobs and the pinned map row from the v1 pair,
+so a v1 pair a conversation alone cites maps to a v2 version that a later `keep` keeps.
+`datasets-maintenance admin backfill-cited-frames` imports such pairs through it
+(`dfo_apis.maintenance.cited_frames`).
 
 `DFO_V2_KEEPING` (`keeping_enabled`, default off) sends Presentation's v1 pin and share doors
-through `keep` for a v2 version (`dfo_apis.presentation.frames.pins`), read on each pin. Once any
-v2 version exists (`dfo_apis.stores.database.v2_state.v2_state_exists`), Presentation's frame
+through `keep` for a v2 version (`dfo_apis.presentation.frames.pins`), read on each pin. On a
+v1 miss (`dfo_apis.datasets.serving.builds.frame_record.resolve_frame`), Presentation's frame
 loads read a v2 version from its row and files (`dfo_apis.presentation.frames.locate`) and its
 releases of a v2 version go through `release`, with the setting on or off, so a v2 frame stays
 readable and its `hold` rows end after the setting is turned off.
@@ -68,30 +91,50 @@ from __future__ import annotations
 import logging
 from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass, replace
-from datetime import timedelta
+from datetime import datetime, timedelta
 from typing import NamedTuple
 
 from pydantic import field_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
-from dfo_apis.datasets.serving.builds.publication import VERSION_LIFETIME
-from dfo_apis.datasets.serving.operations.jobs import KEEP_RETRY_AFTER, insert_file_jobs
+from dfo_apis.datasets.serving.builds.expiry import WORKING_LIFECYCLE_AGE
+from dfo_apis.datasets.serving.builds.publication import VERSION_LIFETIME, fenced_withdrawal
+from dfo_apis.datasets.serving.operations.jobs import (
+    FILES_REPLACED,
+    KEEP_RETRY_AFTER,
+    fail_live_file_jobs,
+    insert_file_jobs,
+)
+from dfo_apis.datasets.serving.operations.lease import RUN_DEADLINE_SECONDS
 from dfo_apis.stores.artifacts.named import (
     CopyDiffers,
     NamedCopies,
     NamedReads,
+    ObjectNameTaken,
     SourceObjectMissing,
 )
 from dfo_apis.stores.artifacts.store import Tier
-from dfo_apis.stores.database import v2_versions
+from dfo_apis.stores.database import pinned_map, v2_versions, write_grants
+from dfo_apis.stores.database.pinned_map import PinnedMapping
 from dfo_apis.stores.database.store import DatasetStore, Transaction
-from dfo_apis.stores.database.v2_versions import FileFormat, HolderKind, IdMapping, Version
+from dfo_apis.stores.database.v2_versions import (
+    FileFormat,
+    HoldCharge,
+    HolderKind,
+    RecordedFile,
+    Version,
+)
 from dfo_data_tools.platform.runtime.flags import lenient_bool
 
 logger = logging.getLogger(__name__)
 
 # The most versions one `recover` run finishes.
 RECOVER_BATCH = 100
+
+# How long after a working-tier name's registration a version stored unkept from the object
+# under it may serve: the working bucket's lifecycle age less one run's deadline, the margin
+# `expiry.delete_orphaned_registrations` keeps past the same age.
+IMPORTED_OBJECT_LIFETIME = WORKING_LIFECYCLE_AGE - timedelta(seconds=RUN_DEADLINE_SECONDS)
 
 
 class _KeepingSettings(BaseSettings):
@@ -157,6 +200,16 @@ class DatasetUnregistered(LookupError):
         self.dataset_id = dataset_id
 
 
+class VersionRebuilt(Exception):
+    """A build rewrote the version's build columns after the caller read the row it passed to
+    `keep` as `built`: its `build_token` is another. No `hold` row is placed and nothing is
+    copied, so the caller can check the rewritten row and keep again."""
+
+    def __init__(self, version_id: str) -> None:
+        super().__init__(f"version {version_id!r} was rebuilt since it was read")
+        self.version_id = version_id
+
+
 class VersionStoredOtherwise(Exception):
     """The `cv_` has a row recording other files, or no `kept_at`. `keep` keeps that row from
     its objects."""
@@ -167,10 +220,13 @@ class VersionStoredOtherwise(Exception):
 
 
 class MappingConflict(Exception):
-    """The id map has the old id with another target or support."""
+    """The pinned map has the v1 pair with another target or support."""
 
-    def __init__(self, mapping: IdMapping) -> None:
-        super().__init__(f"the id map has {mapping.old_id!r} with another target or support")
+    def __init__(self, mapping: PinnedMapping) -> None:
+        super().__init__(
+            f"the pinned map has {mapping.old_dataset}@{mapping.old_version} "
+            "with another target or support"
+        )
         self.mapping = mapping
 
 
@@ -208,12 +264,14 @@ class Kept:
 @dataclass(frozen=True)
 class KeptInPlace:
     """What one `keep_in_place` call wrote: the version row or not, how many `hold` rows, the
-    id map row or not, and how many file jobs."""
+    pinned map row or not, how many file jobs, and whether it replaced an existing row's
+    build."""
 
     written: bool
     placed: int
     mapped: bool
     file_jobs: int = 0
+    replaced: bool = False
 
 
 @dataclass(frozen=True)
@@ -239,27 +297,40 @@ def keep(
     *,
     version_id: str,
     holder: Holder,
-    spend: Callable[[Transaction], Callable[[], None]] | None = None,
+    spend: Callable[[Transaction], HoldCharge | None] | None = None,
+    built: Version | None = None,
 ) -> Kept:
     """Keep `version_id` for `holder`, by the steps the module docstring states, and return
     once the keep is acknowledged.
 
+    `built` is the row the caller read and checked, when it checked one: the first
+    transaction locks the row through `v2_versions.lock_built` with its `build_token`, so a keep
+    whose row a build rewrote since places no `hold` row and copies nothing.
+
     `spend` pays for the keep in the first transaction, when that transaction inserts the
-    holder's `hold` row on a version with no `kept_at`, and returns the function that gives the
-    payment back. The payment commits with the `hold` row, and a refusal or store failure of
-    that transaction rolls both back. The payment comes back only when the copy then finds the
-    version gone or withdrawn, and stays when the keep finishes or is left unfinished for the
-    `recover` task.
+    holder's `hold` row on a version with no `kept_at`, and returns the charge, which the same
+    transaction records on the row. The payment commits with the `hold` row, and a refusal or
+    store failure of that transaction rolls both back. The charge is refunded by whichever
+    transaction ends the row while the version is unkept, and stands once the version is
+    kept.
 
     Raises:
         VersionUnknown: No v2 version row has the id.
+        VersionRebuilt: `built` is given and a build rewrote the row since.
         VersionWithdrawn: The version is withdrawn or replaced, before or during the copy.
         VersionExpired: The version is past `expires_at`, or an object it names has gone.
         KeepUnfinished: A copy failed otherwise. The `hold` row stays for the `recover` task.
         Exception: Whatever `spend` raises, nothing kept, or a store failure of the keep.
     """
     with store.transaction() as tx:
-        version, withdrawal = v2_versions.lock_version(tx, version_id)
+        locked = (
+            v2_versions.lock_version(tx, version_id)
+            if built is None
+            else v2_versions.lock_built(tx, version_id, built.build_token)
+        )
+        if isinstance(locked, v2_versions.Moved):
+            raise VersionRebuilt(version_id)
+        version, withdrawal = locked
         if version is None:
             raise VersionUnknown(version_id)
         if withdrawal is not None:
@@ -273,13 +344,16 @@ def keep(
         if version.kept_at is not None:
             v2_versions.mark_kept(tx, version_id)
             return Kept(version_id=version_id, placed=placed, copied=0)
-        refund = spend(tx) if spend is not None and placed else None
-    try:
-        copied = _finish(store, copies, version)
-    except (VersionExpired, VersionWithdrawn):
-        if refund is not None:
-            refund()
-        raise
+        charge = spend(tx) if spend is not None and placed else None
+        if charge is not None:
+            v2_versions.charge_hold(
+                tx,
+                version_id=version_id,
+                holder_kind=holder.kind,
+                holder_id=holder.id,
+                charge=charge,
+            )
+    copied = _finish(store, copies, version)
     return Kept(version_id=version_id, placed=placed, copied=copied)
 
 
@@ -288,7 +362,8 @@ def keep_in_place(
     *,
     version: Version,
     holders: Sequence[Holder],
-    mapping: IdMapping | None = None,
+    mapping: PinnedMapping | None = None,
+    lost: Mapping[FileFormat, RecordedFile] | None = None,
 ) -> KeptInPlace:
     """Keep `version`, whose objects are in the pinned bucket under the names its `files`
     record, for every one of `holders`, and write `mapping`, in one transaction. No object is
@@ -298,12 +373,17 @@ def keep_in_place(
     `cv_`, kept with the same files, takes the `hold` rows it lacks. Every write inserts when
     absent, so a rerun writes nothing.
 
+    A row of the same `cv_` with other files or no `kept_at` takes `version`'s build when it is
+    past `expires_at` by the database clock, or when its `files` are still `lost`, the files in
+    which the caller found an object gone (`_replace_lost`).
+
     Raises:
         ValueError: `holders` is empty, since a kept version with no `hold` would never expire.
         VersionWithdrawn: The `cv_` is withdrawn or replaced.
-        VersionStoredOtherwise: The `cv_` has a row recording other files, or no `kept_at`.
+        VersionStoredOtherwise: The `cv_` has an unexpired row recording other files, or no
+            `kept_at`, and its files are not `lost`.
         DatasetUnregistered: `spec_registry` does not record `version.dataset_id`.
-        MappingConflict: The id map has `mapping.old_id` with another target or support.
+        MappingConflict: The pinned map has the v1 pair with another target or support.
     """
     if not holders:
         raise ValueError(f"keeping {version.version_id!r} in place names no holder")
@@ -313,7 +393,7 @@ def keep_in_place(
             raise VersionWithdrawn(
                 version.version_id, withdrawal.replaced_by, reason=withdrawal.reason
             )
-        written = False
+        written = replaced = False
         file_jobs = 0
         if row is None:
             identity_version = v2_versions.registered_identity_version(tx, version.dataset_id)
@@ -337,26 +417,185 @@ def keep_in_place(
             if not written:
                 row = v2_versions.lock_version(tx, version.version_id).row
         if not written and (row is None or row.kept_at is None or row.files != version.files):
-            raise VersionStoredOtherwise(version.version_id)
+            if row is None or not _replace_lost(tx, row, version, lost=lost):
+                raise VersionStoredOtherwise(version.version_id)
+            replaced = True
+            file_jobs = len(
+                insert_file_jobs(tx, dataset=version.dataset_id, version_id=version.version_id)
+            )
         placed = 0
         for holder in holders:
             placed += v2_versions.insert_hold(
                 tx, version_id=version.version_id, holder_kind=holder.kind, holder_id=holder.id
             )
         v2_versions.mark_kept(tx, version.version_id)
-        mapped = mapping is not None and v2_versions.insert_id_mapping(tx, mapping)
+        mapped = mapping is not None and pinned_map.insert_pinned_mapping(tx, mapping)
         if (
             mapping is not None
             and not mapped
-            and v2_versions.get_id_mapping(tx, mapping.old_id) != mapping
+            and pinned_map.get_pinned_mapping(tx, mapping.old_dataset, mapping.old_version)
+            != mapping
         ):
             raise MappingConflict(mapping)
-    return KeptInPlace(written=written, placed=placed, mapped=mapped, file_jobs=file_jobs)
+    return KeptInPlace(
+        written=written, placed=placed, mapped=mapped, file_jobs=file_jobs, replaced=replaced
+    )
+
+
+@dataclass(frozen=True)
+class StoredInPlace:
+    """What one `store_in_place` call wrote: the version row or not, the pinned map row or
+    not, and how many file jobs."""
+
+    written: bool
+    mapped: bool
+    file_jobs: int = 0
+
+
+def store_in_place(
+    store: DatasetStore, *, version: Version, mapping: PinnedMapping
+) -> StoredInPlace:
+    """Store `version`, whose objects are in the working bucket under the names its `files`
+    record, unkept, and write `mapping`, in one transaction. No object is copied or read. The
+    dataset row is written when absent, and the version row as given with no `kept_at` and
+    `expires_at` `VERSION_LIFETIME` on by the database clock, with a `pending` file job for
+    each prepared file (`jobs.insert_file_jobs`), so a later `keep` copies it to the pinned
+    bucket as it copies a build. The working bucket's lifecycle deletes an object
+    `expiry.WORKING_LIFECYCLE_AGE` after its creation, so `expires_at` is at most
+    `IMPORTED_OBJECT_LIFETIME` after the earliest registration of those names in the working
+    tier (`write_grants.earliest_registration`), which no object under them predates. An
+    unkept row of the same `cv_` past its `expires_at`, with no live `hold`, takes `version`'s
+    build and a fresh `expires_at` the same way (`_replace_lost`). An unexpired row of the same
+    `cv_`, kept or not, takes only the map row. Every write inserts when absent, so a rerun
+    writes nothing.
+
+    Raises:
+        VersionWithdrawn: The `cv_` is withdrawn or replaced.
+        VersionExpired: The `cv_` has an unkept row past its `expires_at` with a live `hold`,
+            a name of `version.files` has no working-tier registration, or the objects under
+            them are too old to give an `expires_at` after the database clock.
+        DatasetUnregistered: `spec_registry` does not record `version.dataset_id`.
+        MappingConflict: The pinned map has the v1 pair with another target or support.
+    """
+    names = [recorded.object_name for recorded in version.files.values()]
+    with store.transaction() as tx:
+        row, withdrawal = v2_versions.lock_version(tx, version.version_id)
+        if withdrawal is not None:
+            raise VersionWithdrawn(
+                version.version_id, withdrawal.replaced_by, reason=withdrawal.reason
+            )
+        now = v2_versions.database_now(tx)
+        written = False
+        file_jobs = 0
+        if row is None or _unkept_and_expired(row, now=now):
+            expires_at = _stored_expiry(tx, version, names, now=now)
+            stored = replace(
+                version,
+                kept_at=None,
+                expires_at=expires_at,
+                released_at=None,
+                delete_marked_at=None,
+            )
+        if row is None:
+            identity_version = v2_versions.registered_identity_version(tx, version.dataset_id)
+            if identity_version is None:
+                raise DatasetUnregistered(version.dataset_id)
+            v2_versions.insert_dataset(
+                tx, dataset_id=version.dataset_id, identity_version=identity_version
+            )
+            written = v2_versions.insert_version(tx, stored)
+            if written:
+                file_jobs = len(
+                    insert_file_jobs(tx, dataset=version.dataset_id, version_id=version.version_id)
+                )
+            else:
+                row = v2_versions.lock_version(tx, version.version_id).row
+        if not written and row is not None and _unkept_and_expired(row, now=now):
+            if v2_versions.live_holds(tx, version.version_id) or not _replace_lost(
+                tx, row, stored, lost=None
+            ):
+                raise VersionExpired(version.version_id, detail="its unkept row is past expires_at")
+            v2_versions.set_unkept_expiry(tx, version.version_id, expires_at)
+            written = True
+            file_jobs = len(
+                insert_file_jobs(tx, dataset=version.dataset_id, version_id=version.version_id)
+            )
+        mapped = pinned_map.insert_pinned_mapping(tx, mapping)
+        if (
+            not mapped
+            and pinned_map.get_pinned_mapping(tx, mapping.old_dataset, mapping.old_version)
+            != mapping
+        ):
+            raise MappingConflict(mapping)
+    return StoredInPlace(written=written, mapped=mapped, file_jobs=file_jobs)
+
+
+def _unkept_and_expired(row: Version, *, now: datetime) -> bool:
+    return row.kept_at is None and row.expires_at is not None and row.expires_at <= now
+
+
+def _stored_expiry(
+    tx: Transaction, version: Version, names: Sequence[str], *, now: datetime
+) -> datetime:
+    """The `expires_at` of `version` stored unkept from working objects under `names`: one
+    `VERSION_LIFETIME` on from `now`, capped at `IMPORTED_OBJECT_LIFETIME` after the earliest
+    registration of the names.
+
+    Raises:
+        VersionExpired: A name has no registration, or the cap is not after `now`.
+    """
+    registered = write_grants.earliest_registration(tx, version.version_id, "working", names)
+    if registered is None:
+        raise VersionExpired(
+            version.version_id, detail="a working object of its files has no registration"
+        )
+    expires_at = min(now + VERSION_LIFETIME, registered + IMPORTED_OBJECT_LIFETIME)
+    if expires_at <= now:
+        raise VersionExpired(
+            version.version_id,
+            detail=f"its working objects, registered at {registered.isoformat()}, are due for "
+            "deletion",
+        )
+    return expires_at
+
+
+def _replace_lost(
+    tx: Transaction,
+    row: Version,
+    version: Version,
+    *,
+    lost: Mapping[FileFormat, RecordedFile] | None,
+) -> bool:
+    """Write `version`'s build onto the locked `row` of the same `cv_` when the row is past
+    `expires_at` or its `files` are still `lost`, compared and set in one statement
+    (`v2_versions.replace_build`). Its source rows go, since no release built the proven
+    files, and its live file jobs, which read the replaced CSV, fail with
+    `jobs.FILES_REPLACED`. A kept row's objects that its new `files` omit are logged at
+    ERROR. Return whether it did."""
+    now = v2_versions.database_now(tx)
+    expired = row.expires_at is not None and row.expires_at <= now
+    if not expired and (lost is None or row.files != lost):
+        return False
+    if not v2_versions.replace_build(tx, version, expected=row.files, expired=True):
+        return False
+    v2_versions.record_version_sources(tx, version.version_id, [])
+    fail_live_file_jobs(tx, version_id=version.version_id, problem=FILES_REPLACED)
+    if row.kept_at is not None:
+        names = {recorded.object_name for recorded in version.files.values()}
+        for recorded in row.files.values():
+            if recorded.object_name not in names:
+                logger.error(
+                    "keeping %s in place leaves %s in the pinned bucket with no row naming it",
+                    row.version_id,
+                    recorded.object_name,
+                )
+    return True
 
 
 def release(store: DatasetStore, *, version_id: str, holder: Holder) -> bool:
     """End `holder`'s `hold` row on `version_id`, and when it was the kept version's last live
     one, start the version's expiry (`v2_versions.end_keep`) unless the version is withdrawn.
+    A row ended on a version not yet kept refunds its charge (`v2_versions.release_hold`).
     Return whether the holder had a live `hold` row."""
     with store.transaction() as tx:
         version, withdrawal = v2_versions.lock_version(tx, version_id)
@@ -417,13 +656,39 @@ def _finish(store: DatasetStore, copies: NamedCopies, version: Version) -> int:
     """Copy the version's files to the pinned bucket and set `kept_at`. Return how many objects
     this call copied. A missing source, or an object whose bytes differ from `files`, ends the
     version's live `hold` rows and raises `VersionExpired`. A withdrawal found under the last lock
-    ends the version's unkept `hold` rows and raises `VersionWithdrawn`. A row whose `files`
-    changed during the copy, and any other failure, raise `KeepUnfinished`. With no live `hold`
-    row left, the version's expiry starts (`v2_versions.end_keep`)."""
+    ends the version's unkept `hold` rows and raises `VersionWithdrawn`. A row whose build
+    another build replaced during the copy (`v2_versions.lock_built`) ends nothing and raises
+    `KeepUnfinished`, as do a row whose `files` changed otherwise and any other failure. With
+    no live `hold` row left, the version's expiry starts (`v2_versions.end_keep`). The names are
+    registered in the pinned tier first: a withdrawal of the version or an input, met there or
+    as a tombstone under a name, ends the version's unkept `hold` rows and raises
+    `VersionWithdrawn`."""
+    inputs = sorted(set(version.inputs.values()))
+    with store.transaction() as tx:
+        grant = write_grants.register(
+            tx,
+            version.version_id,
+            "pinned",
+            [recorded.object_name for recorded in version.files.values()],
+            inputs=inputs,
+        )
+        if isinstance(grant, v2_versions.Withdrawal):
+            v2_versions.release_unkept_holds(tx, version.version_id)
+    if isinstance(grant, v2_versions.Withdrawal):
+        raise _withdrawn(version.version_id, grant)
     copied = 0
     try:
         for recorded in version.files.values():
-            copied += copies.copy(recorded.object_name, size=recorded.bytes, sha256=recorded.sha256)
+            copied += copies.copy(
+                recorded.object_name, grant=grant, size=recorded.bytes, sha256=recorded.sha256
+            )
+    except ObjectNameTaken as exc:
+        withdrawal = fenced_withdrawal(store, version.version_id, inputs=inputs)
+        if withdrawal is None:
+            raise KeepUnfinished(version.version_id) from exc
+        with store.transaction() as tx:
+            v2_versions.release_unkept_holds(tx, version.version_id)
+        raise _withdrawn(version.version_id, withdrawal) from exc
     except (SourceObjectMissing, CopyDiffers) as exc:
         if isinstance(exc, CopyDiffers):
             logger.error(
@@ -437,16 +702,25 @@ def _finish(store: DatasetStore, copies: NamedCopies, version: Version) -> int:
         else:
             detail = f"its object {exc.object_name!r} has gone"
         with store.transaction() as tx:
-            if v2_versions.lock_version(tx, version.version_id).row is not None:
+            locked = v2_versions.lock_built(tx, version.version_id, version.build_token)
+            moved = isinstance(locked, v2_versions.Moved)
+            if not moved and locked.row is not None:
                 v2_versions.release_unkept_holds(tx, version.version_id)
+        if moved:
+            raise KeepUnfinished(version.version_id) from exc
         raise VersionExpired(version.version_id, detail=detail) from exc
     except Exception as exc:
         raise KeepUnfinished(version.version_id) from exc
     with store.transaction() as tx:
-        current, withdrawal = v2_versions.lock_version(tx, version.version_id)
+        locked = v2_versions.lock_built(tx, version.version_id, version.build_token)
+        withdrawal = locked.withdrawal
         if withdrawal is not None:
             v2_versions.release_unkept_holds(tx, version.version_id)
-        elif current is not None and current.files == version.files:
+        elif (
+            not isinstance(locked, v2_versions.Moved)
+            and locked.row is not None
+            and locked.row.files == version.files
+        ):
             v2_versions.mark_kept(tx, version.version_id)
             v2_versions.end_keep(tx, version.version_id, lifetime=VERSION_LIFETIME)
             return copied
@@ -456,7 +730,17 @@ def _finish(store: DatasetStore, copies: NamedCopies, version: Version) -> int:
     raise KeepUnfinished(version.version_id)
 
 
+def _withdrawn(version_id: str, withdrawal: v2_versions.Withdrawal) -> VersionWithdrawn:
+    """`VersionWithdrawn` for `version_id` under `withdrawal`, the version's or an input's. Only the
+    version's names a replacement."""
+    own = withdrawal.version_id == version_id
+    return VersionWithdrawn(
+        version_id, withdrawal.replaced_by if own else None, reason=withdrawal.reason
+    )
+
+
 __all__ = [
+    "IMPORTED_OBJECT_LIFETIME",
     "RECOVER_BATCH",
     "DatasetUnregistered",
     "Holder",
@@ -466,7 +750,9 @@ __all__ = [
     "KeptInPlace",
     "MappingConflict",
     "RecoveredKeeps",
+    "StoredInPlace",
     "VersionExpired",
+    "VersionRebuilt",
     "VersionStoredOtherwise",
     "VersionUnknown",
     "VersionWithdrawn",
@@ -477,4 +763,5 @@ __all__ = [
     "keeping_enabled",
     "recover_keeps",
     "release",
+    "store_in_place",
 ]

@@ -12,10 +12,19 @@ from pathlib import Path
 import pytest
 
 from dfo_apis.datasets.serving.builds import expiry, keeping
+from dfo_apis.datasets.serving.builds.files import attempt_names
 from dfo_apis.datasets.serving.builds.keeping import Holder, VersionExpired
+from dfo_apis.datasets.serving.builds.takedown import reconcile_withdrawn, take_down
+from dfo_apis.datasets.serving.operations.jobs import LiveJobStore
 from dfo_apis.maintenance import upkeep
+from dfo_apis.stores.artifacts.store import Tier
 from dfo_apis.stores.database import v2_versions as v2
-from dfo_apis.stores.database.definition_rows import DefinitionRow, write_definition_rows
+from dfo_apis.stores.database import write_grants
+from dfo_apis.stores.database.definition_rows import (
+    DefinitionRow,
+    confirm_definitions,
+    write_definition_rows,
+)
 from dfo_apis.stores.database.pool import ConnectionPool
 from dfo_apis.stores.database.store import LiveDatasetStore
 from dfo_apis.stores.specs import runtime as identity_runtime
@@ -24,6 +33,7 @@ from dfo_apis.stores.specs.v2 import prepare_definition
 from dfo_apis.v2.known import KnownDataset, known_definition
 from dfo_apis.v2.problems import ProblemError
 from tests.apis.datasets.serving.builds._support import DirectoryCopies, DirectoryObjects
+from tests.apis.datasets.serving.builds.test_build_live import _claimed
 from tests.apis.datasets.serving.builds.test_keeping_live import (
     _DATASET,
     _HOLDER,
@@ -142,6 +152,25 @@ def test_a_mark_then_a_delete_a_day_later_removes_the_pinned_objects(store, work
     assert expiry.delete_marked(store, copies.target) == expiry.PinnedDeletes()
 
 
+def test_a_takedown_after_the_mark_voids_it_and_the_delete_leaves_the_tombstones(
+    store, working, copies
+):
+    _kept_and_released(store, working, copies)
+    assert expiry.mark_expired(store) == 1
+    pinned = _pinned(copies)
+    buckets = {Tier.working: working, Tier.pinned: copies.target}
+    take_down(store, buckets, version_id=_VERSION, reason="licence", withdrawn_by="ops")
+    _age_mark()
+
+    outcome = expiry.delete_marked(store, copies.target)
+    recheck = reconcile_withdrawn(store, buckets, tombstone=False, verified_by="recover")
+
+    assert outcome == expiry.PinnedDeletes()
+    assert _pinned(copies) == pinned
+    assert all(copies.target.is_tombstone(name) for name in pinned)
+    assert (recheck.late, recheck.found, recheck.unpurged) == ([], [], [])
+
+
 def test_a_keep_between_the_passes_clears_the_mark_and_the_delete_leaves_it(store, working, copies):
     _kept_and_released(store, working, copies)
     assert expiry.mark_expired(store) == 1
@@ -204,6 +233,28 @@ def test_the_mark_skips_a_version_something_keeps(store, working, copies):
     assert _sql("SELECT delete_marked_at FROM datasets.v2_version") == [(None,)]
 
 
+def test_the_mark_skips_a_version_whose_hold_is_being_inserted(store, working, copies):
+    _kept_and_released(store, working, copies)
+    inserting = connect_live()
+    try:
+        cursor = inserting.cursor()
+        # An uncommitted hold, which this transaction's foreign key check holds `KEY SHARE` on
+        # the version for, and which the mark's snapshot cannot see.
+        cursor.execute(
+            "INSERT INTO datasets.hold (version_id, holder_kind, holder_id) "
+            "VALUES (%s, 'component', 'cmp_new')",
+            (_VERSION,),
+        )
+        with store.transaction() as tx:
+            marked = v2.mark_expired_kept(tx, limit=10)
+        inserting.commit()
+    finally:
+        inserting.close()
+
+    assert marked == []
+    assert _sql("SELECT delete_marked_at FROM datasets.v2_version") == [(None,)]
+
+
 def test_the_mark_skips_an_unexpired_or_never_kept_version(store, working):
     _publish(store, working)
     unexpired = expiry.mark_expired(store)
@@ -213,10 +264,67 @@ def test_the_mark_skips_an_unexpired_or_never_kept_version(store, working):
     assert (unexpired, never_kept) == (0, 0)
 
 
+def test_the_retention_sweep_deletes_the_registrations_no_writer_needs(store, working, copies):
+    _publish(store, working)
+    jobs = LiveJobStore(store=store, backlog_max=20, deadline_seconds=3_600)
+    running = _claimed(jobs, _DATASET)
+    ended = _claimed(jobs, _DATASET, build_rule="r2")
+    jobs.fail(ended.id, attempt=ended.attempt_count, problem=_FAILED)
+    orphan, writing, withdrawn, derived, young, aged = (_cv(9, n) for n in range(6))
+    registered = [
+        (orphan, ended, (f"{orphan}/kept/data.csv",), ()),
+        (writing, running, (), ()),
+        (withdrawn, ended, (), ()),
+        (derived, ended, (), (withdrawn,)),
+        (_VERSION, ended, (), ()),
+        # Finished, unpublished derived attempts of the published version.
+        (young, ended, (), (_VERSION,)),
+        (aged, ended, (), (_VERSION,)),
+    ]
+    with store.transaction() as tx:
+        for version_id, job, extra, inputs in registered:
+            names = attempt_names(version_id=version_id, job_id=job.id, attempt=job.attempt_count)
+            assert write_grants.register(tx, version_id, "working", [*names, *extra], inputs)
+    young_names = attempt_names(version_id=young, job_id=ended.id, attempt=ended.attempt_count)
+    _sql(
+        "INSERT INTO datasets.withdrawal (version_id, withdrawn_by, reason) "
+        "VALUES (%s, 'ops', 'licence')",
+        withdrawn,
+    )
+    # Every registration but the young attempt's is past the working bucket's lifecycle age.
+    past = expiry.WORKING_LIFECYCLE_AGE + timedelta(hours=1)
+    _sql(
+        "UPDATE datasets.version_write SET registered_at = now() - %s::interval "
+        "WHERE version_id <> %s",
+        past,
+        young,
+    )
+    _sql(
+        "UPDATE datasets.version_write SET registered_at = now() - %s::interval "
+        "WHERE version_id = %s",
+        expiry.WORKING_LIFECYCLE_AGE - timedelta(days=1),
+        young,
+    )
+
+    assert upkeep.run_v2_retention(store=store) == 0
+
+    assert _sql("SELECT DISTINCT version_id FROM datasets.version_write ORDER BY 1") == [
+        (version_id,) for version_id in sorted([writing, withdrawn, derived, young, _VERSION])
+    ]
+
+    buckets = {Tier.working: working, Tier.pinned: copies.target}
+    take_down(store, buckets, version_id=_VERSION, reason="licence", withdrawn_by="ops")
+
+    assert all(working.is_tombstone(name) for name in young_names)
+
+
 # Definitions
 
 
 _T_OLD = "13 months"
+
+
+_FAILED = {"code": "internal_error", "action": "retry", "detail": "The build failed."}
 
 
 def _cv(dataset: int, n: int) -> str:
@@ -317,9 +425,15 @@ def test_an_unused_definition_goes_with_its_versions_and_a_kept_one_stays(store)
             tx, {answered: DefinitionRow(identity_version=2, definition={"a": 1})}
         )
         tx.execute(
-            "INSERT INTO datasets.id_map (old_id, new_id, kind, support) VALUES "
-            "(%s, %s, 'spec_v1', 'single'), (%s, %s, 'pinned_cv', 'single')",
-            (_spec(99), mapped, "cv_" + "9" * 32, _cv(10, 0)),
+            "INSERT INTO datasets.id_map (old_id, new_id, kind, support) "
+            "VALUES (%s, %s, 'spec_v1', 'single')",
+            (_spec(99), mapped),
+        )
+        tx.execute(
+            "INSERT INTO datasets.pinned_version_map "
+            "(old_dataset, old_version, dataset_id, new_version, support) "
+            "VALUES (%s, %s, %s, %s, 'rows_equal')",
+            (_spec(98), "cv_" + "9" * 32, pinned_map, _cv(10, 0)),
         )
         tx.execute(
             "INSERT INTO datasets.memo (key_hash, kind, payload, datasets, versions_hash, "
@@ -367,6 +481,19 @@ def test_an_input_of_a_live_derived_definition_stays_until_the_derived_one_goes(
     with store.transaction() as tx:
         store_v2_definition(tx, dataset_id=derived, canonical=canonical, schema_version=1)
 
+    # Storing the derived definition is a use of its inputs.
+    renewed = _sql(
+        "SELECT count(*) FROM datasets.v2_dataset WHERE dataset_id IN (%s, %s) "
+        "AND last_used_at > now() - interval '1 minute'",
+        named,
+        fixed,
+    )
+    _sql(
+        "UPDATE datasets.v2_dataset SET last_used_at = now() - interval '14 months' "
+        "WHERE dataset_id IN (%s, %s)",
+        named,
+        fixed,
+    )
     live = expiry.delete_unused_definitions(store)
     left_live = _left()
     _sql(
@@ -377,6 +504,7 @@ def test_an_input_of_a_live_derived_definition_stays_until_the_derived_one_goes(
     # The derived definition goes first, and its inputs are listed again after it.
     unused = expiry.delete_unused_definitions(store)
 
+    assert renewed == [(2,)]
     assert live.definitions == 0
     assert left_live == {named: 1, fixed: 1, derived: 0}
     assert unused == expiry.DefinitionsDeleted(definitions=3, versions=2, definition_rows=0)
@@ -411,6 +539,35 @@ def test_a_version_request_moves_last_used_at_once_a_day(store):
     assert used is not None and again is not None
     assert again.last_used_at == used.last_used_at
     assert datetime.now(UTC) - used.last_used_at < timedelta(minutes=1)
+
+
+def test_an_answer_naming_an_aged_definition_keeps_it_another_year(store):
+    """An answer naming a registered dataset it did not mint is a use: the confirm moves the
+    dataset's `last_used_at` to now, so the daily delete leaves it and route 8 still knows it.
+    A second answer within the day writes nothing."""
+    named = _define(store, 1, last_used="14 months")
+    unnamed = _define(store, 2, last_used="14 months")
+    with store.transaction() as tx:
+        assert confirm_definitions(tx, [named]) == {named}
+        used = v2.get_dataset(tx, named)
+    with store.transaction() as tx:
+        confirm_definitions(tx, [named])
+        again = v2.get_dataset(tx, named)
+
+    deleted = expiry.delete_unused_definitions(store)
+
+    assert used is not None and again is not None
+    assert datetime.now(UTC) - used.last_used_at < timedelta(minutes=1)
+    assert again.last_used_at == used.last_used_at
+    assert deleted.definitions == 1
+    assert set(_left()) == {named}
+    with store.transaction() as tx:
+        kept = known_definition(tx, named)
+    assert kept.dataset == KnownDataset(id=named, identity_version="2")
+    assert kept.registered
+    with pytest.raises(ProblemError) as raised, store.transaction() as tx:
+        known_definition(tx, unnamed)
+    assert raised.value.code == "dataset_unknown"
 
 
 def test_a_release_keeps_a_definition_another_year(store, working, copies):

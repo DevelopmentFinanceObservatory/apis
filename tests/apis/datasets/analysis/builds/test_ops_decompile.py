@@ -1,0 +1,529 @@
+"""The decompiler of legacy `ops_` recipes (`ops_decompile`): the inverse of the derived
+build's compiler on its image, the parameters it holds, and check 1 of the proof."""
+
+from __future__ import annotations
+
+import copy
+import json
+from collections.abc import Callable, Mapping, Sequence
+from dataclasses import dataclass, field
+from pathlib import Path
+from typing import Any
+
+import pytest
+from dfo_frame_grammar import Frame
+
+from dfo_analysis_engine.spec.frame_ref import FrameRef
+from dfo_apis.datasets.analysis.builds.lines import Lines
+from dfo_apis.datasets.analysis.builds.ops_decompile import (
+    Held,
+    HeldReason,
+    MappedRoot,
+    Proven,
+    classify,
+    compiled_recipe,
+    decompile,
+    structural_proof,
+)
+from dfo_apis.datasets.analysis.builds.tree import InputVersion, derived_request
+from dfo_apis.datasets.analysis.recipes.replay_verdict import (
+    Frozen,
+    FrozenReason,
+    Replayable,
+    Settleable,
+)
+from dfo_apis.datasets.analysis.recipes.root_options import mint_options
+from dfo_apis.datasets.analysis.runner.computing import compute_analysis
+from dfo_apis.datasets.analysis.runner.planning import recipe_body
+from dfo_apis.datasets.analysis.runner.requests import (
+    DatasetRoot,
+    LocatedRoot,
+    ResolvedRoot,
+    SpecRoot,
+)
+from dfo_apis.stores.specs.v2 import IdentityRules, Taxonomy, prepare_definition
+from tests.apis.datasets._frame_chunks import frame_of_rows
+
+EMPTY = Taxonomy(families=())
+RULES = IdentityRules(baseline=EMPTY, working=EMPTY, aliases={})
+A = "spec_" + "a" * 32
+B = "spec_" + "b" * 32
+# The version 2 datasets the legacy roots `A` and `B` map to.
+A2 = "spec_" + "d" * 32
+B2 = "spec_" + "e" * 32
+SECTORS = Lines(
+    keys=frozenset({"recipient", "sector"}),
+    columns=frozenset({"provider"}),
+    slots=frozenset({"sector"}),
+    base=True,
+)
+ROOT_MAP = {
+    A: MappedRoot(dataset_id=A2, lines=SECTORS),
+    B: MappedRoot(dataset_id=B2, lines=SECTORS),
+}
+CONTRACT = Path(__file__).resolve().parents[5] / "contract" / "identity-v2"
+
+
+def _canonical(definition: Mapping[str, Any]) -> dict[str, Any]:
+    return json.loads(prepare_definition(definition, rules=RULES)[1])
+
+
+def _definition(*steps: dict[str, Any], inputs: Mapping[str, str] | None = None) -> dict:
+    return {"identity_version": 2, "inputs": dict(inputs or {"in0": A}), "steps": list(steps)}
+
+
+def _compiled(definition: Mapping[str, Any], lines: Lines = SECTORS) -> dict[str, Any]:
+    return compiled_recipe(
+        definition,
+        versions={
+            name: InputVersion(dataset_id=dataset, version_id="cv_" + "c" * 32)
+            for name, dataset in definition["inputs"].items()
+        },
+        lines=dict.fromkeys(definition["inputs"], lines),
+    )
+
+
+def _renamed(definition: Mapping[str, Any]) -> dict[str, Any]:
+    """`definition` with its inputs and steps named as the decompiler names them, for a vector
+    whose steps are already in the decompiler's order: inputs by first read, steps in order."""
+    names: dict[str, str] = {}
+    for step in definition["steps"]:
+        for side in ("input", "of"):
+            if (name := step.get(side)) in definition["inputs"] and name not in names:
+                names[name] = f"in{len(names)}"
+    steps = []
+    for index, step in enumerate(definition["steps"]):
+        renamed = {**step, "as": f"step{index}"}
+        for side in ("input", "of"):
+            if side in step:
+                renamed[side] = names.get(step[side], step[side])
+        names[step["as"]] = renamed["as"]
+        steps.append(renamed)
+    inputs = {names[name]: dataset for name, dataset in definition["inputs"].items()}
+    return {**definition, "inputs": inputs, "steps": steps}
+
+
+def _contract_derives() -> list[dict[str, Any]]:
+    vectors = json.loads((CONTRACT / "vectors.json").read_bytes())
+    derived = [vector for vector in vectors if "steps" in vector["definition"]]
+    assert derived
+    return [_renamed(vector["definition"]) for vector in derived]
+
+
+_TWO = {"in0": A, "in1": B}
+_ROUND_TRIPS = [
+    *_contract_derives(),
+    _definition({"as": "step0", "op": "aggregate", "input": "in0", "by": ["recipient", "sector"]}),
+    _definition(
+        {"as": "step0", "op": "aggregate", "input": "in0", "by": "provider", "operation": "max"}
+    ),
+    _definition(
+        {"as": "step0", "op": "aggregate", "input": "in0", "by": [{"role": "sector", "level": 2}]}
+    ),
+    _definition({"as": "step0", "op": "rank", "input": "in0", "by": "value"}),
+    _definition(
+        {"as": "step0", "op": "rank", "input": "in0", "by": "value", "period": {"last": 3}}
+    ),
+    _definition(
+        {"as": "step0", "op": "rank", "input": "in0", "by": "value", "period": {"latest": -2}}
+    ),
+    _definition(
+        {
+            "as": "step0",
+            "op": "rank",
+            "input": "in0",
+            "by": "value",
+            "order": "asc",
+            "limit": 3,
+            "period": 2020,
+        }
+    ),
+    _definition(
+        {
+            "as": "step0",
+            "op": "growth",
+            "input": "in0",
+            "operation": "relative",
+            "period": {"from": {"latest": -4}, "to": {"latest": -1}},
+        }
+    ),
+    _definition(
+        {"as": "step0", "op": "growth", "input": "in0", "period": {"from": 2015, "to": 2020}}
+    ),
+    _definition({"as": "step0", "op": "share", "input": "in0", "of": "in1"}, inputs=_TWO),
+    _definition(
+        {
+            "as": "step0",
+            "op": "share",
+            "input": "in0",
+            "of": "in1",
+            "by": "recipient",
+            "match": "keyed",
+        },
+        inputs=_TWO,
+    ),
+    _definition(
+        {
+            "as": "step0",
+            "op": "share",
+            "input": "in0",
+            "of": "in1",
+            "by": "sector",
+            "match": "pooled",
+            "operation": "quotient",
+        },
+        inputs=_TWO,
+    ),
+    _definition({"as": "step0", "op": "compare", "input": "in0", "of": "in1"}, inputs=_TWO),
+    _definition(
+        {"as": "step0", "op": "compare", "input": "in0", "of": "in1", "operation": "sum"},
+        inputs=_TWO,
+    ),
+    _definition(
+        {"as": "step0", "op": "join", "input": "in0", "of": "in1", "by": "recipient"}, inputs=_TWO
+    ),
+    _definition(
+        {
+            "as": "step0",
+            "op": "filter",
+            "input": "in0",
+            "where": {"column": "sector", "in": ["b", "a"]},
+        }
+    ),
+    _definition(
+        {
+            "as": "step0",
+            "op": "filter",
+            "input": "in0",
+            "where": {"column": "period", "comparison": ">=", "value": 2015},
+        }
+    ),
+    _definition(
+        {
+            "as": "step0",
+            "op": "filter",
+            "input": "in0",
+            "where": {"column": "value", "comparison": "!=", "value": 2.5},
+        }
+    ),
+    # A step two later steps read, which the compiled tree computes under each.
+    _definition(
+        {"as": "step0", "op": "aggregate", "input": "in0", "by": "recipient"},
+        {
+            "as": "step1",
+            "op": "filter",
+            "input": "step0",
+            "where": {"column": "value", "comparison": ">", "value": 0},
+        },
+        {
+            "as": "step2",
+            "op": "share",
+            "input": "step1",
+            "of": "step0",
+            "by": "recipient",
+            "match": "keyed",
+        },
+        {"as": "step3", "op": "rank", "input": "step2", "by": "value", "limit": 5},
+    ),
+]
+
+
+@pytest.mark.parametrize("definition", _ROUND_TRIPS)
+def test_decompile_inverts_the_compiler_on_every_derive_vector(definition):
+    canonical = _canonical(definition)
+
+    assert decompile(_compiled(canonical)) == canonical
+
+
+def _moved(dataset: str) -> str:
+    """The version 2 dataset the legacy `dataset` maps to in these tests."""
+    return "spec_" + dataset.removeprefix("spec_")[::-1]
+
+
+@pytest.mark.parametrize("definition", _ROUND_TRIPS)
+def test_check_1_proves_a_compiled_tree_against_its_mapped_datasets(definition):
+    canonical = _canonical(definition)
+    datasets = canonical["inputs"].values()
+    root_map = {
+        dataset: MappedRoot(dataset_id=_moved(dataset), lines=SECTORS) for dataset in datasets
+    }
+    mapped = {name: _moved(dataset) for name, dataset in canonical["inputs"].items()}
+
+    outcome = structural_proof(_compiled(canonical), root_map, rules=RULES)
+
+    assert outcome == Proven(definition=_canonical({**canonical, "inputs": mapped}))
+
+
+def _params(recipe: dict) -> dict:
+    return recipe["tree"]["op_spec"]["parameters"]
+
+
+def _set(path: Callable[[dict], dict], key: str, value: object) -> Callable[[dict], None]:
+    def change(recipe: dict) -> None:
+        path(recipe)[key] = value
+
+    return change
+
+
+def _root_options(**options: object) -> Callable[[dict], None]:
+    def change(recipe: dict) -> None:
+        recipe["roots"][0]["options"] = {**recipe["roots"][0]["options"], **options}
+
+    return change
+
+
+def _predicate(**fields: object) -> Callable[[dict], None]:
+    def change(recipe: dict) -> None:
+        _params(recipe)["predicates"][0].update(fields)
+
+    return change
+
+
+_AGGREGATE = _definition({"as": "step0", "op": "aggregate", "input": "in0", "by": "recipient"})
+_LATEST_RANK = _definition({"as": "step0", "op": "rank", "input": "in0", "by": "value"})
+_COMPARE = _definition({"as": "step0", "op": "compare", "input": "in0", "of": "in1"}, inputs=_TWO)
+_JOIN = _definition(
+    {"as": "step0", "op": "join", "input": "in0", "of": "in1", "by": "recipient"}, inputs=_TWO
+)
+_FILTER = _definition(
+    {"as": "step0", "op": "filter", "input": "in0", "where": {"column": "sector", "in": ["a"]}}
+)
+_PLACE_LEVEL = {"kind": "place_level", "column": "observationAbout", "level": "Country"}
+
+
+@pytest.mark.parametrize(
+    ("definition", "change", "reason"),
+    [
+        (_AGGREGATE, _set(_params, "unit", {"pin": "USD"}), HeldReason.UNIT_PIN),
+        (_COMPARE, _set(_params, "left_entity", {"destination": "x"}), HeldReason.ENTITY_PIN),
+        (_AGGREGATE, _set(_params, "group_by", ["destination"]), HeldReason.PARAMETER),
+        (_AGGREGATE, _set(_params, "aggregation", "count"), HeldReason.PARAMETER),
+        (_LATEST_RANK, _set(_params, "partition_by", ["origin"]), HeldReason.PARAMETER),
+        (_LATEST_RANK, _set(_params, "per_period", True), HeldReason.PARAMETER),
+        (_AGGREGATE, _set(_params, "strict", True), HeldReason.PARAMETER),
+        (
+            _FILTER,
+            lambda recipe: _params(recipe)["predicates"].append(_PLACE_LEVEL),
+            HeldReason.SEVERAL_PREDICATES,
+        ),
+        (_FILTER, _set(_params, "predicates", [_PLACE_LEVEL]), HeldReason.PLACE_LEVEL),
+        (_FILTER, _predicate(kind="contains"), HeldReason.PREDICATE_KIND),
+        (
+            _FILTER,
+            _predicate(rolling={"anchor": "latest", "offset": 0, "rule": "half1"}),
+            HeldReason.ROLLING_ENTRY,
+        ),
+        (
+            _LATEST_RANK,
+            lambda recipe: _params(recipe)["rolling"]["window_end"].update(rule="other"),
+            HeldReason.ROLLING_ENTRY,
+        ),
+        (
+            _LATEST_RANK,
+            lambda recipe: _params(recipe)["rolling"].update(predicates=[]),
+            HeldReason.ROLLING_ENTRY,
+        ),
+        (
+            _JOIN,
+            _set(_params, "join_keys", ["destination", "origin"]),
+            HeldReason.SEVERAL_JOIN_KEYS,
+        ),
+        (_JOIN, _set(_params, "right_keys", {"destination": "origin"}), HeldReason.PARAMETER),
+        (
+            _LATEST_RANK,
+            lambda recipe: _params(recipe).update(
+                rolling=None, window_start="2020-Q1", window_end="2020-Q1"
+            ),
+            HeldReason.PERIOD,
+        ),
+        (_AGGREGATE, _root_options(without_party_totals=True), HeldReason.ROOT_RENDERING),
+        (_AGGREGATE, _root_options(format="csv"), HeldReason.ROOT_RENDERING),
+        (
+            _AGGREGATE,
+            _root_options(groupby={"by": ["sector", "time_period"], "op": "mean"}),
+            HeldReason.ROOT_RENDERING,
+        ),
+        (
+            _AGGREGATE,
+            _root_options(
+                groupby={"by": ["sector", "time_period"], "op": "sum", "codes": {"sector": ["a"]}}
+            ),
+            HeldReason.ROOT_RENDERING,
+        ),
+        (
+            _AGGREGATE,
+            _root_options(
+                groupby={"by": ["sector", "time_period"], "op": "sum", "levels": {"sector": 1}}
+            ),
+            HeldReason.ROOT_LEVELS,
+        ),
+    ],
+)
+def test_each_parameter_outside_the_compilers_image_is_held(definition, change, reason):
+    recipe = _compiled(_canonical(definition))
+    assert not isinstance(decompile(recipe), Held)
+    change(recipe)
+
+    outcome = decompile(recipe)
+
+    assert isinstance(outcome, Held)
+    assert outcome.reason is reason
+    assert isinstance(structural_proof(recipe, ROOT_MAP, rules=RULES), Held)
+
+
+@pytest.mark.parametrize(
+    ("definition", "change"),
+    [
+        (_LATEST_RANK, _set(_params, "rank_by", ["destination"])),
+        (
+            _definition({"as": "step0", "op": "growth", "input": "in0", "period": {"from": 2015}}),
+            _set(_params, "entity_by", ["destination"]),
+        ),
+        (_COMPARE, _set(_params, "on", {"destination": "destination"})),
+        (
+            _definition(
+                {
+                    "as": "step0",
+                    "op": "share",
+                    "input": "in0",
+                    "of": "in1",
+                    "by": "sector",
+                    "match": "keyed",
+                },
+                inputs=_TWO,
+            ),
+            _set(_params, "denominator_by", {"stat_var_sector": "sector"}),
+        ),
+        (_AGGREGATE, _root_options(groupby={"by": ["time_period"], "op": "sum"})),
+    ],
+)
+def test_a_compiled_tree_altered_by_one_argument_fails_check_1(definition, change):
+    recipe = _compiled(_canonical(definition))
+    assert isinstance(structural_proof(recipe, ROOT_MAP, rules=RULES), Proven)
+    change(recipe)
+
+    outcome = structural_proof(recipe, ROOT_MAP, rules=RULES)
+
+    assert outcome == Held(reason=HeldReason.STRUCTURE_DIFFERS, at="tree")
+
+
+def test_a_root_with_no_mapped_dataset_is_held():
+    recipe = _compiled(_canonical(_COMPARE))
+
+    outcome = structural_proof(recipe, {A: ROOT_MAP[A]}, rules=RULES)
+
+    assert outcome == Held(reason=HeldReason.ROOT_UNMAPPED, at="roots.1")
+
+
+_COLUMNS = ("stat_var", "recipient", "time_period", "value", "unit")
+_BY_RECIPIENT = Lines(keys=frozenset({"recipient"}), base=True)
+
+
+@dataclass
+class _Frames:
+    """`RootSource` over frames by dataset, recording each root's options as the route
+    records a read root's (`mint_options`, its `enrichment` resolved to no columns)."""
+
+    frames: Mapping[str, Frame]
+    reads: list[str] = field(default_factory=list)
+
+    @property
+    def code_index(self) -> None:
+        return None
+
+    def resolve(self, root: SpecRoot | DatasetRoot, **_: object) -> ResolvedRoot:
+        assert isinstance(root, DatasetRoot)
+        pair = FrameRef(spec_id=root.spec_id, content_version=root.content_version)
+        options = {k: v for k, v in mint_options(root.rendering).items() if k != "enrichment"}
+        record = {
+            "schema_version": 1,
+            "frame": pair.model_dump(),
+            "dataset": pair.model_dump(),
+            "options": options,
+        }
+        return ResolvedRoot(frame=pair, dataset=pair, record=record, rendering={}, source=None)
+
+    def locate(self, root: ResolvedRoot) -> LocatedRoot:
+        return LocatedRoot.of(root)
+
+    def read(self, root: LocatedRoot) -> Frame:
+        return self.frames[root.dataset.spec_id]
+
+    def recipe(self, **_: object) -> None:
+        return None
+
+
+def _frame(rows: Sequence[tuple[str, str, float]]) -> Frame:
+    return frame_of_rows(
+        _COLUMNS, [("dcid:SV", recipient, year, value, "USD") for recipient, year, value in rows]
+    )
+
+
+def test_a_recipe_the_runner_records_decompiles_and_proves():
+    definition = _canonical(
+        _definition(
+            {"as": "step0", "op": "compare", "input": "in0", "of": "in1"},
+            {
+                "as": "step1",
+                "op": "rank",
+                "input": "step0",
+                "by": "value",
+                "limit": 1,
+                "period": {"last": 2},
+            },
+            inputs=_TWO,
+        )
+    )
+    frames = {
+        A: _frame(
+            [
+                ("country/KEN", "2019", 4.0),
+                ("country/KEN", "2020", 10.0),
+                ("country/UGA", "2019", 1.0),
+                ("country/UGA", "2020", 30.0),
+            ]
+        ),
+        B: _frame(
+            [
+                ("country/KEN", "2019", 1.0),
+                ("country/KEN", "2020", 3.0),
+                ("country/UGA", "2019", 1.0),
+                ("country/UGA", "2020", 5.0),
+            ]
+        ),
+    }
+    request = derived_request(
+        definition,
+        versions={
+            name: InputVersion(dataset_id=dataset, version_id="cv_" + "c" * 32)
+            for name, dataset in definition["inputs"].items()
+        },
+        lines=dict.fromkeys(definition["inputs"], _BY_RECIPIENT),
+    )
+    computed = compute_analysis(request, source=_Frames(frames))
+    recipe = recipe_body(computed.evaluation, computed.roots)
+    assert "population" in _params(dict(recipe))["rolling"]
+    root_map = {
+        A: MappedRoot(dataset_id=A2, lines=_BY_RECIPIENT, columns=("recipient",)),
+        B: MappedRoot(dataset_id=B2, lines=_BY_RECIPIENT, columns=("recipient",)),
+    }
+
+    assert decompile(recipe) == definition
+    assert structural_proof(recipe, root_map, rules=RULES) == Proven(
+        definition=_canonical({**definition, "inputs": {"in0": A2, "in1": B2}})
+    )
+
+
+def test_classify_counts_referenced_replayable_and_decompiling_recipes():
+    proven = _compiled(_canonical(_AGGREGATE))
+    held = copy.deepcopy(proven)
+    _params(held)["unit"] = {"pin": "USD"}
+    replayable = Replayable(roots=())
+
+    counts = classify(
+        [proven, held, proven, proven],
+        [replayable, replayable, Settleable(), Frozen(reason=FrozenReason.BODY_UNREADABLE)],
+    )
+
+    assert (counts.referenced, counts.replayable, counts.decompiles) == (4, 2, 1)
+    assert counts.held == {HeldReason.UNIT_PIN: 1}

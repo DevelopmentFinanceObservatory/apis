@@ -6,11 +6,15 @@
    (`known.registered_dataset`). Otherwise the dataset must be registered (`spec_registry`),
    and an identity version 2 one must have its dataset row (`known.dataset_stands`).
    On a miss, a definition row an answer stored (`stores.database.definition_rows`) is
-   promoted (`promote_definition`, `stored_dataset`), the one promotion any route makes.
+   promoted (`promote_definition`, `stored_dataset`), the one promotion any route makes. A
+   promotion whose derived definition names an input the store does not have answers
+   `404 dataset_unknown`.
    Without one the request answers
    `404 dataset_unknown` with `next` naming `POST /v2/datasets`. For `rebuild=cv_...` the
-   named version must have a row of this dataset, else `404 dataset_unknown`, and a withdrawn
-   or replaced one answers its `410`.
+   named version is read first, and a withdrawn or replaced one answers its `410`. The
+   rebuild runs under the dataset its row records, which the path names or the id map moved
+   to the path's dataset, so the `next` of an expired version under a moved dataset rebuilds it
+   after the `308`. A named version with no row of either answers `404 dataset_unknown`.
 2. The dataset's `last_used_at` moves to now when it is a day or more old
    (`v2_versions.touch_dataset`, `expiry.LAST_USED_THROTTLE`), whether the request is served or
    builds, in a separate transaction, so a request answered with a `410` records it too and a
@@ -22,30 +26,44 @@
    dataset builds: a takedown marks stale every dataset whose latest version it withdraws, and
    a build of the same bytes is refused, observes the head, clears the mark and answers that
    `410` (`builds.publication.publish_version`), so each stale mark costs one build.
-3. The estimate of the dataset's definition (`v2_jobs.build_estimate`), read under the
-   request scope's release and catalogue as the build reads it (`v2_jobs.resolve_build_requests`):
-   a base dataset's `admission.sync_estimate`, a derived dataset's the sum over every base
-   dataset its followed inputs reach.
-   A version 2 definition the build core cannot read answers `422 requested_option_unavailable`
-   (`engine_query.DefinitionNotBuildable`). Over `CEILING_ROWS` or `CEILING_REQUESTS` answers
-   `422 too_many_rows` for every caller. Then an anonymous caller over `ANONYMOUS_ROWS` or
-   `ANONYMOUS_REQUESTS`, or asking `priority=background`, answers `401 unauthenticated`. Both
-   checks come before the request joins a job.
-4. Under the synchronous budget (`within_sync_budget`) and in the foreground, the build runs
-   inline when this instance has a slot for the caller (`InlineSlots`). An anonymous caller that
-   finds none joins the key's live job (`LiveJobStore.live_job`), and answers
-   `503 capacity_exhausted` when there is none. Any other caller's build goes to the worker.
+3. The cost of the dataset's whole tree (`v2_jobs.tree_estimate`), read under the request
+   scope's release and catalogue as the build reads it (`v2_jobs.resolve_build_requests`): a
+   base dataset's `admission.sync_estimate`, a derived dataset's the sum over its followed and
+   fixed inputs, or for a rebuild over the input versions the named version recorded, as the
+   worker's recheck counts them. A version 2 definition the build core cannot read answers
+   `422 requested_option_unavailable` (`engine_query.DefinitionNotBuildable`). The limits of
+   the caller's tier (`v2_jobs.limit_problem`) refuse it next: over `CEILING_ROWS` or
+   `CEILING_REQUESTS` `422 too_many_rows` for every caller, then an anonymous caller over
+   `ANONYMOUS_ROWS` or `ANONYMOUS_REQUESTS` `401 unauthenticated`. An anonymous caller asking
+   `priority=background` answers `401 unauthenticated`. Every check comes before the request
+   joins a job.
+4. Under the synchronous budget (`within_sync_budget`), with every row of the tree counted, and
+   in the foreground, the build runs inline when this instance has a slot for the caller
+   (`InlineSlots`). A base definition that leaves party totals out then answers the
+   `422 too_many_rows` its build would fail with when the cut's price passes the caller's class
+   cap (`build.build_charge`) in the ledger of the process the build runs in: this process's
+   for an inline build, and for any other a one-holder ledger of the worker's
+   `single_holder_bytes`, read from the settings. Any other signed-in or first-party caller's build goes to the worker. An
+   anonymous caller never inserts a worker job: with no slot, or past the budget, it joins the
+   key's live job (`LiveJobStore.join_live`), raising a queued background build to the
+   foreground as any join does, and with none answers `503 capacity_exhausted` when the build
+   fits the budget and `401 unauthenticated` when it does not.
 5. The job of the join key (`LiveJobStore.create_or_join`): the dataset, the mode (`latest`, or
    `rebuild:` the named `cv_`) and the build-rule revision. A request that would insert a worker
    job answers `429 rate_limited` once the caller has `CALLER_QUEUED_MAX` queued jobs, and one
-   that joins a live job is never refused by that cap. A new inline job starts its build in
+   that joins a live job is never refused by that cap. A job stores no tier: callers of every
+   tier share it, and the worker's recheck checks it against the limits of every caller alone. A new
+   inline job starts its build in
    a thread, under a copy of the request's context with the release and catalogue bound, as the
    worker binds them (`doors.worker.v2_jobs.run_build_job`, which writes progress under
-   `JobProgress.writing`). A new worker job is dispatched, and so is a queued background build
+   `JobProgress.writing`). The thread's reads and work stop at a deadline
+   `RUN_DEADLINE_SECONDS` after it starts, the bound a worker run has, so a stalled read
+   ends and frees the slot. A new worker job is dispatched, and so is a queued background build
    a foreground request raised to the default queue. Any other joined job goes through its
    recovery.
 
-The route then waits on the job (`jobs.wait_for_job`) unless the request has
+The route then waits on the job (`jobs.wait_for_job`), to a deadline taken before step 1, unless
+the request has
 `priority=background` or no room is left for the wait (`runtime.OpenWaits`): the caller already has
 `OPEN_WAITS_PER_CALLER` open waits, or the instance `OPEN_WAITS_PER_INSTANCE`.
 """
@@ -57,21 +75,30 @@ import contextvars
 import json
 import logging
 import threading
-from dataclasses import dataclass
+import time
+from dataclasses import dataclass, replace
 from typing import Literal
 
 from dfo_spec_kit.identity import IDENTITY_VERSION as SPEC1
 from dfo_spec_kit.identity import IdentityError
 
 from dfo_apis.datasets.admission.admission import within_sync_budget
+from dfo_apis.datasets.admission.ledger import ByteLedger
+from dfo_apis.datasets.analysis.builds.build import derived_definition
 from dfo_apis.datasets.doors.minting.definition import classify_definition_exception
 from dfo_apis.datasets.doors.worker.v2_jobs import (
-    build_estimate,
+    ANONYMOUS_REQUESTS,
+    ANONYMOUS_ROWS,
+    CEILING_REQUESTS,
+    CEILING_ROWS,
+    TreeEstimate,
     job_problem,
+    limit_problem,
     not_buildable_problem,
     run_build_job,
+    tree_estimate,
 )
-from dfo_apis.datasets.serving.builds.build import release_read_time
+from dfo_apis.datasets.serving.builds.build import build_charge
 from dfo_apis.datasets.serving.builds.engine_query import (
     DefinitionNotBuildable,
 )
@@ -82,6 +109,7 @@ from dfo_apis.datasets.serving.operations.dispatch import (
     dispatch_job_if_due,
 )
 from dfo_apis.datasets.serving.operations.jobs import CallerQueueFull, Job, rebuild_mode
+from dfo_apis.datasets.serving.operations.lease import RUN_DEADLINE_SECONDS
 from dfo_apis.datasets.serving.operations.store import OperationBacklogFull
 from dfo_apis.search.models.terms.vocab import SCHEMA_VERSION
 from dfo_apis.stores.database import definition_rows, v2_versions
@@ -95,13 +123,18 @@ from dfo_apis.stores.specs.errors import (
     SpecRegistryStoreError,
     SpecRegistryUnavailable,
 )
-from dfo_apis.stores.specs.registry import LiveSpecRegistry, V2Stored, store_v2_definition
+from dfo_apis.stores.specs.registry import (
+    InputMissing,
+    LiveSpecRegistry,
+    V2Stored,
+    store_v2_definition,
+)
 from dfo_apis.stores.specs.runtime import enabled_rules, mint_version
 from dfo_apis.stores.specs.v2 import prepare_definition
 from dfo_apis.v2.callers import V2Caller
 from dfo_apis.v2.codes import DEFINITION_POST, stored_problem
 from dfo_apis.v2.known import KnownDataset, dataset_stands, dataset_unknown, registered_dataset
-from dfo_apis.v2.problems import ProblemError
+from dfo_apis.v2.problems import DEFAULT_RETRY_AFTER_SECONDS, ProblemError
 from dfo_apis.v2.runtime import DatasetsRuntime
 from dfo_apis.v2.versions import version_problem, withdrawal_problem
 from dfo_data_tools.indexes.binding.release import current_release
@@ -110,10 +143,6 @@ from dfo_data_tools.platform.wire.codes import bound_registry_endpoint
 
 logger = logging.getLogger(__name__)
 
-CEILING_ROWS = 2_000_000
-CEILING_REQUESTS = 800
-ANONYMOUS_ROWS = 100_000
-ANONYMOUS_REQUESTS = 40
 CAPACITY_RETRY_AFTER_SECONDS = 3
 
 type Priority = Literal["foreground", "background"]
@@ -148,52 +177,71 @@ def refusal_problem(exc: BaseException) -> ProblemError:
     return stored_problem(job_problem(spec))
 
 
-def _estimate(runtime: DatasetsRuntime, dataset_id: str) -> Estimate:
-    """The estimate of the dataset's definition, read as the build reads it
-    (`v2_jobs.build_estimate`): a derived dataset's sums every base dataset its followed inputs
-    reach. Runs under the request scope."""
-    return build_estimate(dataset_id, deps=runtime.definition_deps())
+def _estimate(runtime: DatasetsRuntime, dataset_id: str, recorded: Version | None) -> TreeEstimate:
+    """The cost of the dataset's whole tree, read as the build reads it
+    (`v2_jobs.tree_estimate`), for a rebuild of `recorded` over the inputs it recorded. Runs
+    under the request scope."""
+    return tree_estimate(
+        dataset_id, deps=runtime.definition_deps(), store=runtime.store, recorded=recorded
+    )
 
 
 def admit(estimate: Estimate, *, caller: V2Caller, priority: Priority) -> None:
-    """The contract ceilings, the anonymous cap and the anonymous background refusal, in that
-    order. The anonymous cap's `401` names `POST /v2/datasets` as its `next`, where a caller
-    stores a narrower definition."""
-    if estimate.rows > CEILING_ROWS or estimate.requests > CEILING_REQUESTS:
-        raise ProblemError(
-            "too_many_rows",
-            detail=(
-                f"The build needs about {estimate.rows} rows and {estimate.requests} source "
-                f"requests, over the {CEILING_ROWS:,} rows or {CEILING_REQUESTS} requests any "
-                "build may read. Ask for fewer places, years or members."
-            ),
-        )
-    if caller.anonymous and (
-        estimate.rows > ANONYMOUS_ROWS or estimate.requests > ANONYMOUS_REQUESTS
-    ):
-        raise ProblemError(
-            "unauthenticated",
-            detail=(
-                f"A build over {ANONYMOUS_ROWS:,} rows or {ANONYMOUS_REQUESTS} source requests "
-                "needs a signed-in caller. Sign in, or post a narrower definition."
-            ),
-            next_requests=[DEFINITION_POST],
-        )
+    """The limits of the caller's tier (`v2_jobs.limit_problem`), then the anonymous
+    background refusal."""
+    if (refused := limit_problem(estimate, tier=caller.tier.value)) is not None:
+        raise stored_problem(refused)
     if caller.anonymous and priority == "background":
         raise ProblemError("unauthenticated", detail="A background build needs a signed-in caller.")
 
 
+def _refuse_cut_over_cap(
+    runtime: DatasetsRuntime, dataset_id: str, *, rows: int, inline: bool
+) -> None:
+    """Price a base definition's build as the build reserves it (`build.build_charge`), against
+    this process's ledger for an `inline` build and the worker's one-holder ledger otherwise,
+    so a cut of party totals past the caller's class cap is refused before any job exists.
+    Runs under the request scope.
+
+    Raises:
+        ProblemError: the `422 too_many_rows` of a cut past the cap (`refusal_problem`).
+    """
+    deps = runtime.definition_deps()
+    stored = deps.spec_reader.read_definition(dataset_id)
+    if stored is None or derived_definition(stored) is not None:
+        return
+    ledger = (
+        deps.materialise_ledger
+        if inline
+        else ByteLedger.single(runtime.settings.single_holder_bytes)
+    )
+    try:
+        build_charge(stored, rows=rows, deps=deps, ledger=ledger)
+    except Exception as exc:
+        raise refusal_problem(exc) from exc
+
+
 def _start_inline(runtime: DatasetsRuntime, job: Job) -> None:
     """Run the inline job's build in a thread under a copy of the current context, which the
-    caller has bound to the request scope. The thread frees the slot it was given."""
+    caller has bound to the request scope. Its reads (`DefinitionDeps.deadline`) and its work
+    (`DefinitionDeps.work_deadline`) stop at a deadline `RUN_DEADLINE_SECONDS` after the thread
+    starts. The thread frees the slot it was given."""
     context = contextvars.copy_context()
 
     def build() -> None:
+        deadline = time.monotonic() + RUN_DEADLINE_SECONDS
         try:
             run_build_job(
+                inline=True,
                 job=job,
                 job_store=runtime.job_store,
-                deps=runtime.definition_deps(),
+                # The attempt's recheck reads the synchronous budget route 8 admitted it by.
+                deps=replace(
+                    runtime.definition_deps(),
+                    settings=runtime.settings,
+                    deadline=deadline,
+                    work_deadline=deadline,
+                ),
                 services=runtime.build_services,
             )
         except Exception:
@@ -209,43 +257,30 @@ def _job_for(
     *,
     dataset_id: str,
     mode: str,
-    estimate: Estimate,
+    cost: TreeEstimate,
     caller: V2Caller,
     priority: Priority,
 ) -> Job:
     """Create or join the job of the key, start or dispatch a new one, and recover a joined
     one. Runs under the request scope, in a worker thread."""
-    budget = within_sync_budget(
-        estimate,
+    budget = not cost.uncounted and within_sync_budget(
+        cost.estimate,
         sync_budget_rows=runtime.settings.sync_budget_rows,
         sync_budget_requests=runtime.settings.sync_budget_requests,
     )
-    inline = budget and priority == "foreground"
-    slot = False
-    if inline:
-        slot = runtime.slots.try_acquire(caller.tier)
-        if not slot and caller.anonymous:
-            live = runtime.job_store.live_job(
-                kind="build", dataset=dataset_id, mode=mode, build_rule=runtime.build_rule
-            )
-            if live is not None:
-                return claim_and_dispatch_job(
-                    live, job_store=runtime.job_store, task_client=runtime.task_client
-                )
-            raise ProblemError(
-                "capacity_exhausted",
-                detail="Every build slot open to anonymous callers is busy.",
-                retry_after=CAPACITY_RETRY_AFTER_SECONDS,
-            )
-        inline = slot
+    slot = budget and priority == "foreground" and runtime.slots.try_acquire(caller.tier)
+    inline = slot
     try:
+        _refuse_cut_over_cap(runtime, dataset_id, rows=cost.estimate.rows, inline=inline)
+        if caller.anonymous and not inline:
+            return _joined_only(runtime, dataset_id=dataset_id, mode=mode, budget=budget)
         try:
             job, inserted = runtime.job_store.create_or_join(
                 kind="build",
                 dataset=dataset_id,
                 mode=mode,
                 build_rule=runtime.build_rule,
-                estimate=estimate,
+                estimate=cost.estimate,
                 inline=inline,
                 priority=priority,
                 caller=caller.key,
@@ -266,16 +301,45 @@ def _job_for(
             _start_inline(runtime, job)
             slot = False
             return job
-        if inserted:
-            return dispatch_job_if_due(
-                job, job_store=runtime.job_store, task_client=runtime.task_client
-            )
-        return claim_and_dispatch_job(
-            job, job_store=runtime.job_store, task_client=runtime.task_client
-        )
+        return _dispatched(runtime, job, written=inserted)
     finally:
         if slot:
             runtime.slots.release()
+
+
+def _joined_only(runtime: DatasetsRuntime, *, dataset_id: str, mode: str, budget: bool) -> Job:
+    """The anonymous caller's join of the key's live job, raised to the foreground as any
+    foreground join raises it (`LiveJobStore.join_live`). An anonymous caller inserts no worker
+    job, so with no live job it is refused: `503 capacity_exhausted` for a build that fits the
+    synchronous budget, which a free slot would run, and `401 unauthenticated` for one past it,
+    which only the worker runs."""
+    joined = runtime.job_store.join_live(
+        kind="build", dataset=dataset_id, mode=mode, build_rule=runtime.build_rule
+    )
+    if joined is not None:
+        job, raised = joined
+        return _dispatched(runtime, job, written=raised)
+    if budget:
+        raise ProblemError(
+            "capacity_exhausted",
+            detail="Every build slot open to anonymous callers is busy.",
+            retry_after=CAPACITY_RETRY_AFTER_SECONDS,
+        )
+    raise ProblemError(
+        "unauthenticated",
+        detail="A build past the synchronous budget runs on the worker and needs a signed-in "
+        "caller. Sign in, or post a narrower definition.",
+        next_requests=[DEFINITION_POST],
+    )
+
+
+def _dispatched(runtime: DatasetsRuntime, job: Job, *, written: bool) -> Job:
+    """Dispatch the worker job this call inserted or raised, and recover one it joined."""
+    if written:
+        return dispatch_job_if_due(
+            job, job_store=runtime.job_store, task_client=runtime.task_client
+        )
+    return claim_and_dispatch_job(job, job_store=runtime.job_store, task_client=runtime.task_client)
 
 
 def _admitted_job(
@@ -283,22 +347,23 @@ def _admitted_job(
     *,
     dataset_id: str,
     mode: str,
+    recorded: Version | None,
     caller: V2Caller,
     priority: Priority,
 ) -> Job:
     with runtime.request_scope():
         try:
-            estimate = _estimate(runtime, dataset_id)
+            cost = _estimate(runtime, dataset_id, recorded)
+            admit(cost.estimate, caller=caller, priority=priority)
         except ProblemError:
             raise
         except Exception as exc:
             raise refusal_problem(exc) from exc
-        admit(estimate, caller=caller, priority=priority)
         return _job_for(
             runtime,
             dataset_id=dataset_id,
             mode=mode,
-            estimate=estimate,
+            cost=cost,
             caller=caller,
             priority=priority,
         )
@@ -318,8 +383,9 @@ def promote_definition(store: DatasetStore, dataset_id: str) -> str | None:
 
     Raises:
         ProblemError: `409 identity_quarantined` for a quarantined id or one the registry has
-            other bytes at, and a retryable `503 service_unavailable` when the registry or the
-            store does not answer.
+            other bytes at, a retryable `503 service_unavailable` when the registry or the
+            store does not answer, and `404 dataset_unknown` naming the input when a version 2
+            definition is derived and an input is not stored.
     """
     try:
         with store.transaction() as tx:
@@ -341,7 +407,15 @@ def promote_definition(store: DatasetStore, dataset_id: str) -> str | None:
     except IdentityError as exc:
         logger.warning("definition row of %s does not promote: %s", dataset_id, exc.category)
         return None
-    store_definition(store, dataset_id=dataset_id, canonical=canonical)
+    try:
+        store_definition(store, dataset_id=dataset_id, canonical=canonical)
+    except InputMissing as missing:
+        raise ProblemError(
+            "dataset_unknown",
+            detail=f"Input {missing.name} of {dataset_id} names {missing.input_id}, which is not "
+            "stored.",
+            next_requests=[DEFINITION_POST],
+        ) from None
     return "2"
 
 
@@ -366,9 +440,12 @@ def store_definition(store: DatasetStore, *, dataset_id: str, canonical: bytes) 
 
     Raises:
         ProblemError: `409 identity_quarantined` for a quarantined id or one the registry stores
-            other bytes at, a retryable `503 service_unavailable` when the registry or the
-            store does not answer, and `500 internal_error` when `canonical` does not hash to
+            other bytes at, a retryable `503 service_unavailable` with the wait a pool timeout
+            answers (`problems.DEFAULT_RETRY_AFTER_SECONDS`) when the registry or the store
+            does not answer, and `500 internal_error` when `canonical` does not hash to
             `dataset_id`.
+        InputMissing: the definition is derived and an input is not stored, which route 5
+            answers at the input's pointer.
     """
     try:
         with store.transaction() as tx:
@@ -397,7 +474,7 @@ def _registry_unavailable() -> ProblemError:
     return ProblemError(
         "service_unavailable",
         detail="The dataset registry did not answer.",
-        retry_after=CAPACITY_RETRY_AFTER_SECONDS,
+        retry_after=DEFAULT_RETRY_AFTER_SECONDS,
     )
 
 
@@ -443,31 +520,21 @@ def _stored_state(
     transaction first, so the use is recorded even for a request answered with a `410` or
     `404`. The serving release is read before the store transaction opens, so no release
     binding runs while the transaction has a connection checked out."""
+    if rebuild is not None:
+        return _named_version(runtime, dataset_id=dataset_id, version_id=rebuild)
     stored_dataset(runtime.store, dataset_id)
     with runtime.store.transaction() as tx:
         v2_versions.touch_dataset(tx, dataset_id, throttle=LAST_USED_THROTTLE)
     serving = serving_release(runtime)
     with runtime.store.transaction() as tx:
-        if rebuild is not None:
-            withdrawal = v2_versions.get_withdrawal(tx, rebuild)
-            if withdrawal is not None:
-                raise withdrawal_problem(tx, withdrawal)
-            named = v2_versions.get_version(tx, rebuild)
-            if named is None or named.dataset_id != dataset_id:
-                raise ProblemError(
-                    "dataset_unknown",
-                    detail=f"Version {rebuild} of {dataset_id} is no longer stored.",
-                    next_requests=[DEFINITION_POST],
-                )
-            return named
-        dataset = v2_versions.get_dataset(tx, dataset_id)
-        if dataset is None or dataset.latest_version is None:
+        head = v2_versions.get_head(tx, dataset_id)
+        if head is None or head.dataset.latest_version is None:
             return None
-        latest = v2_versions.get_version(tx, dataset.latest_version)
+        latest = v2_versions.get_version(tx, head.dataset.latest_version)
         if latest is None:
             return None
         if (
-            dataset_stale_reason(tx, dataset, serving=serving, now=v2_versions.database_now(tx))
+            dataset_stale_reason(tx, head, serving=serving, now=v2_versions.database_now(tx))
             is not None
         ):
             return None
@@ -481,6 +548,41 @@ def _stored_state(
         raise problem
 
 
+def _named_version(runtime: DatasetsRuntime, *, dataset_id: str, version_id: str) -> Version:
+    """The version a rebuild of `version_id` requested under `dataset_id` builds, read before
+    the dataset resolves, so a dataset the id map moved does not hide the version: its row
+    when its dataset is `dataset_id` or the map moved its dataset to `dataset_id`. The row's
+    dataset's use is recorded.
+
+    Raises:
+        ProblemError: the `410` of a withdrawn or replaced version, and `404 dataset_unknown`
+            when the version has no row under either dataset.
+        DatasetMoved: as `stored_dataset`, for a version with no such row under a moved id.
+    """
+    with runtime.store.transaction() as tx:
+        withdrawal = v2_versions.get_withdrawal(tx, version_id)
+        if withdrawal is not None:
+            raise withdrawal_problem(tx, withdrawal)
+        named = v2_versions.get_version(tx, version_id)
+        moved = (
+            None
+            if named is None or named.dataset_id == dataset_id
+            else v2_versions.get_id_mapping(tx, named.dataset_id)
+        )
+    if named is not None and (
+        named.dataset_id == dataset_id or (moved is not None and moved.new_id == dataset_id)
+    ):
+        with runtime.store.transaction() as tx:
+            v2_versions.touch_dataset(tx, named.dataset_id, throttle=LAST_USED_THROTTLE)
+        return named
+    stored_dataset(runtime.store, dataset_id)
+    raise ProblemError(
+        "dataset_unknown",
+        detail=f"Version {version_id} of {dataset_id} is no longer stored.",
+        next_requests=[DEFINITION_POST],
+    )
+
+
 def serving_release(runtime: DatasetsRuntime) -> ServingRelease:
     """The request scope's bound release, the one an inline build of this request reads under,
     as the time it read the graph and the revision it gives a source (`Release.source_revision`).
@@ -488,7 +590,7 @@ def serving_release(runtime: DatasetsRuntime) -> ServingRelease:
     transaction has a connection checked out. The revision reads the release object alone."""
     with runtime.request_scope():
         release = current_release()
-        return ServingRelease(read_at=release_read_time(release), revision=release.source_revision)
+        return ServingRelease.of(release)
 
 
 async def request_version(
@@ -507,8 +609,10 @@ async def request_version(
     job = await asyncio.to_thread(
         _admitted_job,
         runtime,
-        dataset_id=dataset_id,
+        # A rebuild builds under the dataset the named version's row records.
+        dataset_id=dataset_id if state is None else state.dataset_id,
         mode=mode,
+        recorded=state,
         caller=caller,
         priority=priority,
     )
