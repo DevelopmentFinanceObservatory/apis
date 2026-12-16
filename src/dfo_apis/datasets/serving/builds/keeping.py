@@ -20,8 +20,7 @@ the charge commits with the row: a retry by the same holder, and a keep of a ver
 already, pay nothing. A keep of a version another holder's live `hold` row has paid for and not
 yet kept joins that copy and pays nothing, so one copy has one charge owner however many holders
 keep it at once; the version row lock orders their first transactions. The charge stands once the version is kept. Every transaction that ends a
-`hold` row on a version still unkept passes the row's charge to the oldest live `hold` row
-that joined the copy, or refunds it when none is left, as it ends the row
+`hold` row on a version still unkept refunds the row's charge as it ends it
 (`v2_versions.release_unkept_holds`, `v2_versions.release_hold`): a copy that finds the version
 gone or withdrawn, the `recover` task, takedown and a holder's `release`. A refund so depends on
 no process staying alive between the spend and the outcome, and a `hold` row ends once, so its units

@@ -1365,36 +1365,6 @@ def test_a_second_holder_keeping_during_the_copy_joins_it_and_pays_nothing(
     assert _spent(store) == {("all", "pin_budget"): 1}
 
 
-def test_a_payer_releasing_during_the_copy_moves_its_charge_to_the_joiner(
-    store, working, copies, monkeypatch
-):
-    """The holder that paid for a copy releases while the copy runs, after a second holder
-    joined it and its own copy failed: the charge moves to the joiner, so the version the
-    payer's copy then keeps is paid for once."""
-    _publish(store, working)
-    spend = _keep_spend(store)
-    joiner = Holder(kind="share", id="Joiner01:1")
-    copy = copies.copy
-
-    def join_release_then_copy(
-        object_name: str, *, grant: WriteGrant, size: int, sha256: str
-    ) -> bool:
-        monkeypatch.setattr(copies, "copy", copy)
-        with pytest.raises(keeping.KeepUnfinished):
-            keeping.keep(
-                store, _HookedCopies(copies, _fail), version_id=_VERSION, holder=joiner, spend=spend
-            )
-        assert keeping.release(store, version_id=_VERSION, holder=_HOLDER)
-        return copy(object_name, grant=grant, size=size, sha256=sha256)
-
-    monkeypatch.setattr(copies, "copy", join_release_then_copy)
-    keeping.keep(store, copies, version_id=_VERSION, holder=_HOLDER, spend=spend)
-
-    assert _read(store)[0].kept_at is not None
-    assert _charges(store) == [("ended", None), ("live", _CHARGE)]
-    assert _spent(store) == {("all", "pin_budget"): 1}
-
-
 def test_a_payer_releasing_during_the_copy_beside_a_free_hold_gets_its_units_back(
     store, working, copies, monkeypatch
 ):
