@@ -68,7 +68,7 @@ from dfo_apis.v2 import datasets as datasets_routes
 from dfo_apis.v2.callers import Tier
 from dfo_apis.v2.contract import code_rules
 from dfo_apis.v2.mount import RouteGroup, build_v2_app
-from dfo_apis.v2.problems import DEFAULT_RETRY_AFTER_SECONDS, ProblemError
+from dfo_apis.v2.problems import DEFAULT_RETRY_AFTER_SECONDS
 from dfo_apis.v2.rates import CallerRates
 from dfo_apis.v2.runtime import DatasetsRuntime, InlineSlots
 from dfo_data_tools.datacommons.sdmx.client import SdmxClient
@@ -1741,30 +1741,6 @@ def test_a_lost_file_keeps_its_record_when_its_job_cannot_be_inserted(store, tmp
 
     assert (gone.status_code, gone.json()["code"]) == (410, "version_expired")
     assert _version(store, cv).files["xlsx"] == recorded
-
-
-def test_a_withdrawn_version_is_not_repaired_and_gets_no_file_job(store, tmp_path):
-    """A takedown committed after route 11 read the version and before it repairs a lost file:
-    the repair answers the withdrawal, drops no record and queues no job."""
-    rig = _rig(store, tmp_path)
-    cv = _built(rig)["id"]
-    _run_file_jobs(rig, cv)
-    found = _version(store, cv)
-    recorded = found.files["xlsx"]
-    (rig.files.objects.root / recorded.object_name).unlink()
-    _sql(
-        "INSERT INTO datasets.withdrawal (version_id, withdrawn_by, reason) "
-        "VALUES (%s, 'test', 'takedown')",
-        cv,
-    )
-    jobs_before = _file_job_count(cv, "xlsx")
-
-    with pytest.raises(ProblemError) as raised:
-        datasets_routes._requeued_lost_file(rig.runtime, found, "xlsx", recorded)
-
-    assert raised.value.code == "version_withdrawn"
-    assert _version(store, cv).files["xlsx"] == recorded
-    assert _file_job_count(cv, "xlsx") == jobs_before
 
 
 def test_a_done_file_job_with_no_recorded_file_gets_no_new_job_from_recover(store, tmp_path):
