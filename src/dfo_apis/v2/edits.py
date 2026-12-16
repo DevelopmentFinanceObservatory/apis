@@ -26,6 +26,7 @@ from __future__ import annotations
 
 import json
 import re
+import unicodedata
 from collections.abc import Mapping
 from typing import Any
 
@@ -138,13 +139,21 @@ def _checked_clear(paths: object, changes: Mapping[str, Any]) -> list[tuple[str,
         set_too = (
             "open_roles" in changes
             if member == "open_roles"
-            else name in changes.get(member, {})
+            else name in _set_names(changes.get(member, {}), member)
             or ((member, name) == ("facets", "unit") and "unit" in changes)
         )
         if set_too:
             raise _invalid(f"The edit both sets and clears {path}.", pointer=pointer)
         cleared.append(named)
     return cleared
+
+
+def _set_names(members: Mapping[str, Any], member: str) -> set[str]:
+    """The names a set's `roles` or `facets` object holds, a role in its NFC form as a clear
+    path names it."""
+    if member == "roles":
+        return {unicodedata.normalize("NFC", name) for name in members}
+    return set(members)
 
 
 def _clear_path(path: object) -> tuple[str, str] | None:
