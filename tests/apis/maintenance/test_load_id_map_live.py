@@ -641,3 +641,38 @@ def test_a_recipe_over_the_analysis_ceiling_is_unproven_and_the_batch_goes_on(
             "candidate": proved.derived_id,
         },
     }
+
+
+@_live
+def test_a_stored_proof_of_a_recipe_this_runs_checks_hold_maps_nothing(
+    store, tmp_path: Path, monkeypatch: pytest.MonkeyPatch, request: pytest.FixtureRequest
+):
+    proved = _proved(store, tmp_path, monkeypatch, request)
+    reference = Reference(key="recipe", spec_id=proved.ops_id, definition=None)
+    assert prove_ops(proved.prover, [reference])["recipe"]["status"] == "publishable"
+    # The stored recipe's rank counts its latest period over Kenya alone, as a card's selection
+    # binds it, under the normal form its proof was stored for: a proof stored under checks
+    # that left the population out.
+    body = json.loads(json.dumps(proved.body))
+    overlay = body["tree"]["op_spec"]["parameters"]["rolling"]
+    [population] = overlay["population"]
+    overlay["population"] = [{**population, "bindings": {"observationAbout": ["country/KEN"]}}]
+    _sql(
+        "UPDATE datasets.frame_recipe SET recipe = %s::jsonb WHERE subject_id = %s",
+        json.dumps(body),
+        proved.ops_id,
+    )
+    rerun = OpsProver(
+        store=store,
+        source=proved.prover.source,
+        release=proved.prover.release,
+        rules=proved.prover.rules,
+    )
+
+    outcomes = prove_ops(rerun, [reference])
+
+    assert outcomes == {"recipe": {"status": "held", "reason": "population"}}
+    loaded = upkeep.load_id_map(store, upkeep.read_rehearsal(*_ops_rehearsal(tmp_path, outcomes)))
+    assert (loaded.loaded, loaded.skipped_held) == (0, 1)
+    assert _mappings() == []
+    assert proved.rig.client.get(f"/v2/datasets/{proved.ops_id}").status_code != 308

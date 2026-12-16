@@ -32,7 +32,10 @@ reason, whatever proof its normal form has. `admin load-id-map` checks every rec
 
 `prove_ops` runs both checks over the stored recipes of a set of `ops_` ids and stores a proof
 per normal form, registering the proven definition first, since a proof names a registered
-dataset. A stored proof whose dataset row the daily delete removed is proven again, which
+dataset. Check 1 runs on every run, so a proof stored under other checks counts only for a
+recipe that passes this run's; one that does not is unproven with its reason, its outcome is
+`held`, and `admin load-id-map`, which maps only what the outcomes call `publishable`, writes
+no redirect for it. A stored proof whose dataset row the daily delete removed is proven again, which
 registers the definition and writes the row back when the proof names the dataset proven
 now. A stored proof naming another dataset stands, and the recipe is unproven as
 `proof_target_moved` with nothing registered, so an operator sees it. The run builds nothing and publishes
@@ -321,20 +324,20 @@ class OpsProver:
         return OpsOutcome(ops_id=ops_id, dataset_id=targets.pop())
 
     def recipe_proof(self, recipe: StoredRecipe) -> OpsProof | Unproven:
-        """Why `recipe` is unproven when it is ineligible (`ineligible`), else the stored proof
-        of its normal form whose dataset row stands, or one written now, or why none."""
+        """Why `recipe` is unproven when it is ineligible (`ineligible`), else its normal
+        form's proof, once check 1 passes on it now: the stored proof when it names the dataset
+        proven now and that dataset's row stands, or one written now, or why none."""
         if (refused := ineligible(recipe)) is not None:
             return refused
         key = recipe.normal_form_hash
         if key not in self.proven:
-            with self.store.transaction() as tx:
-                stored = ops_proofs.get_proof(tx, key)
-                if stored is not None and v2_versions.get_dataset(tx, stored.dataset_id) is None:
-                    stored = None
-            self.proven[key] = stored if stored is not None else self._proved(recipe)
+            self.proven[key] = self._proved(recipe)
         return self.proven[key]
 
     def _proved(self, recipe: StoredRecipe) -> OpsProof | Unproven:
+        """Check 1 over `recipe` now, so a proof stored under other checks is reused only
+        when this run's checks pass; then the stored proof (`_reusable`), or check 2 and a
+        proof written now."""
         at = f"{recipe.subject_id}@{recipe.content_version}"
         inputs = self.inputs(recipe.body)
         if isinstance(inputs, Unproven):
@@ -342,10 +345,27 @@ class OpsProver:
         structure = structural_proof(recipe.body, inputs.roots, rules=self.rules)
         if isinstance(structure, Held):
             return Unproven(structure.reason, at=structure.at)
+        if (stored := self._reusable(recipe, structure)) is not None:
+            return stored
         proof = self._rows_proof(recipe, structure, inputs, at=at)
         if isinstance(proof, Unproven):
             return proof
         return self._stored(proof, structure, at=at)
+
+    def _reusable(self, recipe: StoredRecipe, structure: Proven) -> OpsProof | None:
+        """The stored proof of `recipe`'s normal form when it names the dataset `structure`
+        proves and that dataset's row stands, else `None`."""
+        try:
+            dataset_id, _ = prepare_definition(structure.definition, rules=self.rules)
+        except IdentityError:
+            return None
+        with self.store.transaction() as tx:
+            stored = ops_proofs.get_proof(tx, recipe.normal_form_hash)
+            if stored is None or stored.dataset_id != dataset_id:
+                return None
+            if v2_versions.get_dataset(tx, dataset_id) is None:
+                return None
+        return stored
 
     def _rows_proof(
         self, recipe: StoredRecipe, structure: Proven, inputs: Inputs, *, at: str
