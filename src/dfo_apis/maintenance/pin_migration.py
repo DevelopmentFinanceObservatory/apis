@@ -667,12 +667,12 @@ def keep_planned(
     and a dry run judges it the same way.
 
     Raises:
-        PinSkipped: the kept `cv_` is withdrawn, itself or through its input lineage, with the
-            map row and the v1 revocation of the pair written unless `dry_run` or the map
-            already has the pair under another version, which writes nothing and leaves that
-            version's mapping to govern the pair; the pinned map has the pair elsewhere; an
-            object under a kept file's name has other bytes; or the keep of a built version
-            failed.
+        PinSkipped: the kept `cv_` is withdrawn, itself or through its input lineage, and the
+            map row and the v1 revocation of the pair are written unless `dry_run` is set or
+            the map already has the pair under another version, which writes nothing and
+            leaves that version's mapping to govern the pair. The pinned map has the pair
+            elsewhere. An object under a kept file's name has other bytes. The keep of a built
+            version failed.
     """
     version, mapping = planned.version, planned.mapping
     with store.transaction() as tx:
@@ -760,7 +760,7 @@ def _map_kept(store: DatasetStore, mapping: PinnedMapping) -> None:
 
     Raises:
         keeping.MappingConflict: the map has the pair under another version.
-        keeping.VersionWithdrawn: the version is withdrawn; the row and its revocation are
+        keeping.VersionWithdrawn: the version is withdrawn, and the row and its revocation are
             written.
     """
     version_id = mapping.new_version
