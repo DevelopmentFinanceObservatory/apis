@@ -1302,7 +1302,7 @@ class LiveJobStore:
         more than `retry_after` old, whose task create was lost, keeps its submission, so the
         create repeats the task's name. With `unclaimed_after`, one dispatched more than that
         long ago and never claimed moves to a new submission with no recorded dispatch, so its
-        next task takes a new name; `dispatch.recover_jobs` passes it only once it found the
+        next task takes a new name. `dispatch.recover_jobs` passes it only once it found the
         task gone from its queue. Returns the row when this call claimed it, else `None`."""
         lost = f"(dispatched_at IS NULL AND updated_at < {now_minus(retry_after.total_seconds())})"
         unclaimed = (

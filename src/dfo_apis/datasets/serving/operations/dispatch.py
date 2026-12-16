@@ -43,7 +43,7 @@ is what recovers a lost task. It asks the queue first (`TaskClient.exists`). A t
 or a lookup that fails, leaves the job on its submission. The lookup moves only the job's
 `updated_at` (`LiveJobStore.note_lookup`), which puts it behind the others in
 `LiveJobStore.unclaimed_jobs`, so successive runs reach every waiting job however few lookups
-each makes; the operation deadline keeps counting from `dispatched_at`. A task gone (delivered
+each makes. The operation deadline keeps counting from `dispatched_at`. A task gone (delivered
 and answered, or deleted) moves the job to a new submission that is dispatched, so the old
 task's delivery finds itself superseded. The lookup needs
 `cloudtasks.tasks.get` on both queues for the identity that runs `recover`. A queue that denies a
@@ -55,7 +55,7 @@ later run, and the run fails only when every lookup it made failed
 Every Cloud Tasks call a recovery makes waits at most what is left of its caller's budget
 (`CallBudget`): a read's `timeout`, or `RECOVER_JOBS_BUDGET` for a `recover` run, shared by the
 lookups, the re-dispatches and the fan-out to the jobs waiting on a failed one. Once less than
-`RECOVER_CALL_FLOOR_SECONDS` is left no further call starts.
+`RECOVER_CALL_FLOOR_SECONDS` is left the run stops starting calls.
 
 `recover_jobs` works in order of need under one overall budget (`RECOVER_JOBS_BUDGET`): lapsed
 leases and lost creates, then the jobs waiting in a queue, each list under its own limit so a
@@ -64,9 +64,10 @@ first two steps leave `RECOVER_FILE_JOBS_SHARE` of the budget unspent, so a long
 starves the file jobs. It
 restarts the newest failed job of a file when `jobs.recover_retries` allows, and inserts one for
 a file of a live version that has no file job or whose newest job failed with action `retry` at
-the attempt cap at least `jobs.FILE_RESTART_BACKOFF` ago, then dispatches both. Once less than `RECOVER_CALL_FLOOR_SECONDS` of the budget is left the run starts no
-further call and reports itself cut short (`RecoveredJobs.cut_short`); what it left is due again
-at the next run. The run also reports itself cut short when the lapsed leases, lost creates and
+the attempt cap at least `jobs.FILE_RESTART_BACKOFF` ago, then dispatches both. Once less than
+`RECOVER_CALL_FLOOR_SECONDS` of the budget is left, the run stops starting calls and reports
+itself cut short (`RecoveredJobs.cut_short`). What it left is due again at the next run. The
+run also reports itself cut short when the lapsed leases, lost creates and
 lookups reach the file jobs' share, at three quarters of the budget, whether or not file jobs
 then use the rest.
 
@@ -419,7 +420,7 @@ def _recover_unclaimed(
 
 def _note_lookup(job: Job, *, job_store: LiveJobStore) -> None:
     """Records the lookup of `job`'s task (`LiveJobStore.note_lookup`). A store that cannot
-    answer is logged; the job then stays ahead of the others for the next run."""
+    answer is logged. The job then stays ahead of the others for the next run."""
     try:
         job_store.note_lookup(job.id, submission_count=job.submission_count)
     except DatasetsStoreUnavailable:
@@ -552,12 +553,13 @@ def recover_jobs(
     queue (`LiveJobStore.unclaimed_jobs`, least recently asked first), each looked up
     (`TaskClient.exists`) and recorded (`LiveJobStore.note_lookup`), left on its submission
     while its task is there or the lookup fails, and re-dispatched on a new submission once the
-    task is gone; then up to `limit` failed file jobs restarted
+    task is gone, then up to `limit` failed file jobs restarted
     (`LiveJobStore.retry_failed_file_jobs`) and up to `limit` missing or replaced ones inserted
     (`LiveJobStore.insert_missing_file_jobs`), each dispatched. The first two steps leave
     `RECOVER_FILE_JOBS_SHARE` of the budget to the third. A queue that denies a lookup is asked
-    nothing more in the run. Each task create and lookup waits at most the budget left. Once less than `RECOVER_CALL_FLOOR_SECONDS` is left no further call
-    starts, the run returns with `cut_short`, and a file job restarted but not dispatched is
+    nothing more in the run. Each task create and lookup waits at most the budget left. Once
+    less than `RECOVER_CALL_FLOOR_SECONDS` is left the run stops starting calls, returns with
+    `cut_short`, and a file job restarted but not dispatched is
     counted as skipped and is a lost create for the next run. A job left as it was, or another
     caller recovered first, counts in none of the job totals."""
     calls = CallBudget(
