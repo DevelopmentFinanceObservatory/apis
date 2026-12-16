@@ -17,14 +17,13 @@ The CI flakes seen on this stack are `test_response_cache_sse_bundle`, `test_poo
 
 The integration branch is `cc/step-5-ai-ingress`, at b9a82118d, pushed. Every finished slice is merged into it. It passes ruff, passes ty on harness, data-mcp, common, testkit and evals, and keeps all 24 lint-imports contracts.
 
-Merged since the first version of this note: the failure triage (every failing cluster passed at the `v2` merge-base, so step 5 caused them; six clusters restated on /v2) and the regenerated fixtures (ai, website and SDK carry `contract_sha256` 34a3b1c8…). The ingress tip is 9474a44c9.
+Merged since the first version of this note: the failure triage (every failing cluster passed at the `v2` merge-base, so step 5 caused them; six clusters restated on /v2) and the regenerated fixtures (ai, website and SDK carry `contract_sha256` 34a3b1c8…). The dead-path cleanup (C1, C2) is merged too. The ingress tip is 8ed26984f.
 
 These were running when this note was updated. Their work was uncommitted in local worktrees under `~/repos/dfo-ai-worktrees/`:
 
-- `cc/step-5-ai-clean` (C1): dead v1 paths on v2, and the period-note wording in model-facing text.
 - `cc/step-5-ai-evref2` (R3): the evals planner-entry recorder and replay digest answers with `recorded_answer_digest`, as Studio does, then re-record. This clears the remaining recording marks, `test_rank_roles` and 79 payload and pinned-read failures in `test_draft.py`.
 - `cc/step-5-ai-chart` (W1): a Studio window change becomes a route 5 window copy, then a stored read (D-A27). Chart parity is re-pinned and re-recorded.
-- `cc/step-5-ai-legacy` (L1): legacy stored plans and `test_old_planner_state` go through conversion at load with recorded imports, as production does (D-A26).
+- `cc/step-5-ai-legacy` (L1): the legacy-plan test becomes a conversion test, and `test_old_planner_state` runs through conversion at load (D-A28). It also fixes `convert._abandoned`, which closed a turn without its blocks.
 
 If a worktree is gone, restart that item from its description here and in `plan.md`.
 
