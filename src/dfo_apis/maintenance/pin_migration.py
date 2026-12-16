@@ -27,7 +27,7 @@ facts, its `built_at`, `read_at` and `release_read_at` the record's `prepared_at
 `release` `None`, since no graph release built it. The first build whose rows mint the same
 `cv_` completes the row with its release, files, facts and sources
 (`publication.publish_version`). A v2 version of the same `cv_` built already keeps its
-files through `keeping.keep`, and the map row follows the keep. A built version past its
+files through `keeping.keep`. The pair's map row precedes every keep (`map_pair`). A built version past its
 expiry, or whose objects have gone, takes the proven files in place of its build
 (`keeping.keep_in_place`), so it does not block the pin.
 
@@ -54,9 +54,8 @@ canonical frame missing from the pinned bucket or with other bytes than its dige
 pinned frame1 document with no canonical frame (`backfill-frame1` converts it), rows that do
 not mint the old `cv_` or do not read as a canonical frame, a map row of the pair naming
 another target, an object under a kept file's name with other bytes, and a keep of a built
-version that failed. A pin of a withdrawn kept `cv_`, withdrawn itself or through its input
-lineage, is counted and skipped as `withdrawn` with no `hold` row and no keep, and a run that is
-not a dry run writes the pair's map row and its v1 revocation, so v1 stops serving the pair. A
+version that failed. A pin of a withdrawn kept `cv_` is counted and skipped as `withdrawn` with
+no `hold` row and no keep, and a run that is not a dry run writes the pair's map row and its v1 revocation, so v1 stops serving the pair. A
 holder that is gone beside a live one does not get a
 `hold` row and is counted in `holders_gone`. A pin whose migration raises anything else is
 logged with its traceback and counted as `error`, and the run goes on to the next pin; a
@@ -659,7 +658,10 @@ def keep_planned(
     place_files: Callable[[WriteGrant], None] | None = None,
 ) -> tuple[Outcome, int]:
     """Keep `planned`, or with `dry_run` only judge it, and return the pin's outcome and how
-    many `hold` rows the keep placed. A version kept in place gets its files in the pinned
+    many `hold` rows the keep placed. The pinned map row of the pair is written first
+    (`map_pair`), before any registration, hold or object of the keep, so a takedown that
+    commits at any point of the keep finds the row and revokes the pair, and one that
+    committed before is read there. A version kept in place gets its files in the pinned
     bucket from `place_files` before its rows, through the grant the registration of their
     names gives (`write_grants.register`). A built version of the same `cv_` is kept from
     its files through `keeping.keep`. A built version past its expiry, or one whose objects the
@@ -667,10 +669,10 @@ def keep_planned(
     and a dry run judges it the same way.
 
     Raises:
-        PinSkipped: the kept `cv_` is withdrawn, itself or through its input lineage, and the
-            map row and the v1 revocation of the pair are written unless `dry_run` is set or
-            the map already has the pair under another version, which writes nothing and
-            leaves that version's mapping to govern the pair. The pinned map has the pair
+        PinSkipped: the kept `cv_` is withdrawn, and the map row and the v1 revocation of the
+            pair are written unless `dry_run` is set or the map already has the pair under
+            another version, which writes nothing and leaves that version's mapping to govern
+            the pair. The pinned map has the pair
             elsewhere. An object under a kept file's name has other bytes. The keep of a built
             version failed.
     """
@@ -687,10 +689,9 @@ def keep_planned(
     if withdrawal is not None:
         if not dry_run:
             # The pair maps to a withdrawn version, so v1 stops serving it: the map row and its
-            # revocation are written as for a keep the takedown overtook (`_map_kept`), and a
-            # walk that reaches the version later finds the row.
+            # revocation are written together (`map_pair`).
             with suppress(keeping.MappingConflict, keeping.VersionWithdrawn):
-                _map_kept(store, mapping)
+                map_pair(store, mapping)
         raise PinSkipped(Outcome.WITHDRAWN, f"{version.version_id} is withdrawn")
     if mapped is not None and mapped != mapping:
         raise PinSkipped(
@@ -713,6 +714,7 @@ def keep_planned(
         or (row.kept_at is not None and row.files == version.files)
     )
     try:
+        map_pair(store, mapping)
         if in_place:
             return Outcome.MIGRATED, _keep_in_place(store, planned, place_files=place_files)
         assert row is not None
@@ -729,7 +731,6 @@ def keep_planned(
             return Outcome.MIGRATED, _keep_in_place(
                 store, planned, place_files=place_files, lost=row.files
             )
-        _map_kept(store, mapping)
     except keeping.VersionWithdrawn:
         raise PinSkipped(Outcome.WITHDRAWN, f"{version.version_id} is withdrawn") from None
     except keeping.MappingConflict:
@@ -749,14 +750,15 @@ def keep_planned(
     return Outcome.MIGRATED, placed
 
 
-def _map_kept(store: DatasetStore, mapping: PinnedMapping) -> None:
-    """Write the pinned map row of a version the keep finished, under the version's write lock
-    (`write_grants.lock_version_writes`), which takedown holds while it writes the withdrawal
-    and revokes the pairs the map maps to the version. A withdrawal that committed first,
-    of the version or of a version in its input lineage (`v2_versions.get_withdrawal`), is
-    read here, and the row is written with the v1 revocation of its pair
-    (`pinned_map.revoke_pinned_pairs`), so v1 stops serving it as the takedown would have.
-    A takedown that comes later finds the row.
+def map_pair(store: DatasetStore, mapping: PinnedMapping) -> None:
+    """Write the pinned map row of the pair, in one transaction that takes the retention lock
+    shared (`v2_versions.lock_retention`), the version's write lock
+    (`write_grants.lock_version_writes`) and its row lock (`v2_versions.lock_version`), and
+    reads the version's withdrawal under them. Takedown takes the retention lock exclusive and
+    revokes every pair the map maps to a version in its closure, so of the two transactions the
+    second to commit writes the v1 revocation of the pair: a takedown that comes later finds
+    the row, and a withdrawal that committed first is read here, and the row is written with
+    the revocation (`pinned_map.revoke_pinned_pairs`).
 
     Raises:
         keeping.MappingConflict: the map has the pair under another version.
@@ -765,12 +767,13 @@ def _map_kept(store: DatasetStore, mapping: PinnedMapping) -> None:
     """
     version_id = mapping.new_version
     with store.transaction() as tx:
+        v2_versions.lock_retention(tx)
         write_grants.lock_version_writes(tx, [version_id])
+        withdrawal = v2_versions.lock_version(tx, version_id).withdrawal
         if not pinned_map.insert_pinned_mapping(tx, mapping) and (
             pinned_map.get_pinned_mapping(tx, mapping.old_dataset, mapping.old_version) != mapping
         ):
             raise keeping.MappingConflict(mapping)
-        withdrawal = v2_versions.get_withdrawal(tx, version_id)
         if withdrawal is not None:
             pinned_map.revoke_pinned_pairs(tx, version_id, reason=withdrawal.reason)
     if withdrawal is not None:
@@ -899,6 +902,7 @@ __all__ = [
     "keep_planned",
     "kept_files",
     "live_pins",
+    "map_pair",
     "migrate_pins",
     "migrate_pins_command",
     "pin_basis",
