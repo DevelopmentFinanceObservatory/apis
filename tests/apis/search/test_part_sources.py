@@ -78,21 +78,23 @@ from dfo_apis.search.reading.model_reads.exclusion_read import (
 )
 from dfo_apis.search.reading.model_reads.extract import Extraction
 from dfo_apis.search.reading.model_reads.extracted import ExtractedEntity
-from dfo_apis.search.resolve import option_coverage, phase_election
+from dfo_apis.search.resolve.answer import asked as asked_module
+from dfo_apis.search.resolve.answer.asked import measure_id, noting_left_out_once
+from dfo_apis.search.resolve.election import phase_election
+from dfo_apis.search.resolve.options import coverage as option_coverage
+from dfo_apis.search.resolve.parts import enrichment
 from dfo_apis.search.resolve.parts.sources import mint as mint_module
 from dfo_apis.search.resolve.parts.sources import wire as wire_module
 from dfo_apis.search.resolve.parts.sources.mint import GreyedSource, MintedSource, SourceOffer
 from dfo_apis.search.resolve.parts.sources.wire import with_sources
-from dfo_apis.search.resolve.result import RegionResult
+from dfo_apis.search.resolve.records.envelope import make_query_echo
+from dfo_apis.search.resolve.records.events import FacetOptionsEvent, ResponseEvent, serialize_sse
+from dfo_apis.search.resolve.records.result import RegionResult
 from dfo_apis.search.runtime.config import settings as search_settings
 from dfo_apis.search.runtime.errors import EngineInputError
 from dfo_data_tools.indexes.code_index.model.shared import get_index
 from search.engine import core as search_core
-from search.engine import enrichment
-from search.engine.asked import measure_id, noting_left_out_once
 from search.engine.entry import raw_text
-from search.engine.envelope import make_query_echo
-from search.engine.events import FacetOptionsEvent, ResponseEvent, serialize_sse
 from tests.apis.search.support._fake_coverage import patch_coverage
 from tests.apis.search.support._fake_sdmx import FakeSdmxClient
 from tests.apis.search.support._harness import make_request, offline_events, offline_resolve
@@ -2359,7 +2361,10 @@ def test_a_placeholder_entry_logs_the_warnings_it_leaves_out_once_per_request(
         warnings=warnings,
     )
 
-    with caplog.at_level(logging.WARNING, logger="search.engine.asked"), noting_left_out_once():
+    with (
+        caplog.at_level(logging.WARNING, logger="dfo_apis.search.resolve.answer.asked"),
+        noting_left_out_once(),
+    ):
         entries = [wire_module.with_entry(part, None).entry for _ in range(2)]
 
     for entry in entries:
@@ -2368,5 +2373,5 @@ def test_a_placeholder_entry_logs_the_warnings_it_leaves_out_once_per_request(
     assert [
         (log.record, log.field, log.left_out)
         for log in caplog.records
-        if log.name == "search.engine.asked"
+        if log.name == asked_module.__name__
     ] == [("placeholder entry", "warnings", 40 - MAX_PLACEHOLDER_WARNINGS)]

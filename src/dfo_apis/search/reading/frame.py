@@ -68,7 +68,7 @@ from dfo_data_tools.platform.vocabulary.roles import (
 
 if TYPE_CHECKING:
     # The region package imports this module through `events`.
-    from dfo_apis.search.resolve.place_set import PlaceSet
+    from dfo_apis.search.resolve.places.place_set import PlaceSet
 
 type StatedBy = Literal["caller", "extraction", "reader", "model", "default"]
 """Who stated a frame field: the caller, the extraction model, a code reader over the

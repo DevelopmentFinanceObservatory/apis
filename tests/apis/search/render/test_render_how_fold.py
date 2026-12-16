@@ -565,7 +565,7 @@ def test_keep_how_properties_prevents_the_fold():
     """keep_how_properties names a how-slot property dcid that must render even
     when used_sv_name would otherwise fold it away -- the guard
     assemble.assemble_candidates uses to keep two candidates distinct (see
-    tests/apis/search/test_assemble_candidates_sentences.py)."""
+    tests/apis/search/resolve/parts/test_assemble_candidates_sentences.py)."""
     how_slot = Slot(
         key=_slot_key("how", "activitySource", "Activity Source", "activity source"),
         binding=BindingValue(

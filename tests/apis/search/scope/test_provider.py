@@ -60,14 +60,17 @@ from dfo_apis.search.models.terms.identity import (
 )
 from dfo_apis.search.render.facts.departure_fact import DepartureFact
 from dfo_apis.search.render.parts.departures import departure_text
-from dfo_apis.search.resolve import pipeline
-from dfo_apis.search.resolve.result import RegionResult
-from dfo_apis.search.resolve.scope_decision import (
+from dfo_apis.search.resolve.answer.asked import excluded_datasets_of
+from dfo_apis.search.resolve.facets.scope_decision import (
     ScopeDecision,
     carries_withheld,
     decide_scope,
     stated_scope_warnings,
 )
+from dfo_apis.search.resolve.parts import pipeline
+from dfo_apis.search.resolve.parts.assemble import ScopeNotServedError, with_scope_choices
+from dfo_apis.search.resolve.records.events import DoneEvent, ResponseEvent
+from dfo_apis.search.resolve.records.result import RegionResult
 from dfo_apis.search.retrieval.units import departures
 from dfo_apis.search.runtime.response_cache import ResponseCache
 from dfo_apis.search.scope.axes import provider, provider_options
@@ -107,10 +110,7 @@ from dfo_data_tools.indexes.code_index.model.scope_conventions import (
 )
 from dfo_data_tools.indexes.code_index.model.shared import get_index, get_measure_index
 from dfo_data_tools.indexes.series_coverage.schema import ABSENT_ENTITY, FacetMetadata, RoleNames
-from search.engine.asked import excluded_datasets_of
-from search.engine.assemble import ScopeNotServedError, with_scope_choices
 from search.engine.entry import dataset_resubmit
-from search.engine.events import DoneEvent, ResponseEvent
 from tests.apis.search.scope import test_basis as basis
 from tests.apis.search.scope._axes import carried, explicit, switch
 from tests.apis.search.scope.test_basis import _crs_member, _graph, _PickingLLM
@@ -2013,7 +2013,7 @@ def test_a_part_whose_scope_compiles_another_identity_fails_closed(
     )
     cache = ResponseCache()
 
-    with caplog.at_level(logging.ERROR, logger="dfo_apis.search.resolve.result"):
+    with caplog.at_level(logging.ERROR, logger="dfo_apis.search.resolve.records.result"):
         events = offline_events(
             request,
             graph=_dac1_lines_graph(texts if door == "fresh" else ()),

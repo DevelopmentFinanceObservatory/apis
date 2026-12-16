@@ -5,7 +5,7 @@ body a full search response), judges every reading each response shows (a defini
 Spec, each Spec of a candidates part) as assembly judges it, and compares the result with
 hand labels. A query is predicted positive when any of its readings raises the fact.
 
-Each reading runs `search.engine.closest_match.spec_closest_match_fact` on its part's
+Each reading runs `dfo_apis.search.resolve.readings.closest_match.spec_closest_match_fact` on its part's
 `variable_text`, the measure noun its heading shows (`heading_for`), and the inputs
 `closest_match.reading_inputs` builds from the Spec. A response carries no Spec's members,
 so they come from a members snapshot, which maps a `spec_id` to the `members` the Datasets
@@ -42,9 +42,13 @@ from dfo_apis.search.models.terms.grammar import GraphRef
 from dfo_apis.search.models.terms.statvar import SentenceFacts
 from dfo_apis.search.render.facts.words import content_words
 from dfo_apis.search.render.heading import heading_for
+from dfo_apis.search.resolve.readings.closest_match import (
+    bound_code_names,
+    reading_inputs,
+    spec_closest_match_fact,
+)
 from dfo_data_tools.indexes.binding.release import bound_served_release
 from dfo_data_tools.release.serving.service import get_release_service
-from search.engine.closest_match import bound_code_names, reading_inputs, spec_closest_match_fact
 from search.eval.apis_auth import apis_auth
 
 _DCID_PREFIX = "dcid:"

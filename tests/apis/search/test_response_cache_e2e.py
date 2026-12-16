@@ -29,6 +29,7 @@ from dfo_apis.search.reading.model_reads.extract import ExtractedDate, Extractio
 from dfo_apis.search.reading.model_reads.extracted import ExtractedEntity
 from dfo_apis.search.reading.model_reads.quantity_read import QuantityOutput
 from dfo_apis.search.reading.words.time_bind import TIME_TEXT_NOT_PARSED
+from dfo_apis.search.resolve.records.events import DoneEvent, ResponseEvent
 from dfo_apis.search.runtime.clients import jev_client
 from dfo_apis.search.runtime.clients.llm import LLM
 from dfo_apis.search.runtime.degraded_reads import fail_open_reads, note_degraded_read
@@ -47,7 +48,6 @@ from dfo_data_tools.platform.generation.provider import (
 )
 from search.engine import response_cache_flow
 from search.engine.core import ResolveRecord, resolve_async, resolve_events
-from search.engine.events import DoneEvent, ResponseEvent
 from search.engine.response_cache_keys import layer2_key
 from tests.apis.datasets._graph_doubles import FakeMintGraphReader
 from tests.apis.search.support._binders import FakeAsk, elected_reply
@@ -365,7 +365,7 @@ class _QuantityReadFailsLLM(FakeLLM):
 
 
 def _lose_withheld_re_read(monkeypatch) -> FakeLLM:
-    from dfo_apis.search.resolve import pipeline
+    from dfo_apis.search.resolve.parts import pipeline
 
     async def _lost_re_read(result, graph, *, deadline):
         note_degraded_read("withheld re-read")
@@ -408,7 +408,7 @@ def test_a_first_answer_that_swallowed_a_read_is_not_stored(monkeypatch, lose):
 def _cut_withheld_re_read(monkeypatch) -> list[str]:
     """Run the withheld re-read as a read its own fail-open budget cuts. Returns the list it
     notes each cut in."""
-    from dfo_apis.search.resolve import pipeline
+    from dfo_apis.search.resolve.parts import pipeline
 
     fired: list[str] = []
 

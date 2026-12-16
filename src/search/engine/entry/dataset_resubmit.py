@@ -139,32 +139,49 @@ from dfo_apis.search.models.terms.vocab import (
     ScopeAxis,
 )
 from dfo_apis.search.reading.matches.entity_checks import check_entity_count
-from dfo_apis.search.resolve.composite_answer import (
+from dfo_apis.search.resolve.answer.asked import (
+    carried_asked,
+    posted_stated_scope,
+    refuse_inconsistent_populations,
+    refuse_unworded_readings,
+    restated_response_warnings,
+    restated_warnings,
+    restored_question,
+)
+from dfo_apis.search.resolve.answer.composite_answer import (
     ComponentReads,
     CompositeRelaunch,
     settled_composite,
 )
-from dfo_apis.search.resolve.options.population_memo import OptionsPopulationMemo
-from dfo_apis.search.resolve.parts.sources.wire import keeps_origin, listed_sources
-from dfo_apis.search.resolve.place_options import PlaceOptionsPool
-from dfo_apis.search.resolve.promote_relaunch import bind_relaunches
-from dfo_apis.search.resolve.resubmit import resolve_spec_resubmit
-from dfo_apis.search.resolve.resubmit_request import confirmed_named_sets, served_posted_identity
-from dfo_apis.search.resolve.result import (
-    RegionResult,
-    any_degraded,
-    unserved_scope_refusal,
-    with_runnable_operations,
-)
-from dfo_apis.search.resolve.scope_decision import (
+from dfo_apis.search.resolve.facets.scope_decision import (
     bilateral_withheld_warning,
     carries_withheld,
     scope_facts,
     stated_scope_warnings,
 )
-from dfo_apis.search.resolve.sentence_events import answer_events, response_sentence_events
-from dfo_apis.search.resolve.state import EngineOptions
-from dfo_apis.search.resolve.whole_totals import stating_wholes
+from dfo_apis.search.resolve.grounding.resubmit_request import (
+    confirmed_named_sets,
+    served_posted_identity,
+)
+from dfo_apis.search.resolve.grounding.state import EngineOptions
+from dfo_apis.search.resolve.options.place_options import PlaceOptionsPool
+from dfo_apis.search.resolve.options.population_memo import OptionsPopulationMemo
+from dfo_apis.search.resolve.parts.conjoin import assemble_region
+from dfo_apis.search.resolve.parts.enrichment import _launch_trailing_tasks, _stream_slot_options
+from dfo_apis.search.resolve.parts.sources.wire import keeps_origin, listed_sources
+from dfo_apis.search.resolve.places.wholes.whole import WholeRefusal, derive_whole, whole_error
+from dfo_apis.search.resolve.places.wholes.whole_totals import stating_wholes
+from dfo_apis.search.resolve.records.envelope import _terminal_events, now_ms
+from dfo_apis.search.resolve.records.events import DoneEvent, DoneTelemetry, Event, LateDepartures
+from dfo_apis.search.resolve.records.result import (
+    RegionResult,
+    any_degraded,
+    unserved_scope_refusal,
+    with_runnable_operations,
+)
+from dfo_apis.search.resolve.records.sentence_events import answer_events, response_sentence_events
+from dfo_apis.search.resolve.resubmit.flow import resolve_spec_resubmit
+from dfo_apis.search.resolve.resubmit.relaunch import bind_relaunches
 from dfo_apis.search.retrieval.clients.graph import EngineGraphClient
 from dfo_apis.search.retrieval.clients.sdmx import EngineSdmxClient
 from dfo_apis.search.retrieval.units.departures import warning_key
@@ -192,18 +209,7 @@ from dfo_data_tools.materialise.reads.graph import GraphReader
 from dfo_data_tools.platform.runtime.build import build_commit
 from dfo_data_tools.platform.telemetry.trace import get_trace_id
 from dfo_data_tools.platform.wire.named import cut
-from search.engine.asked import (
-    carried_asked,
-    posted_stated_scope,
-    refuse_inconsistent_populations,
-    refuse_unworded_readings,
-    restated_response_warnings,
-    restated_warnings,
-    restored_question,
-)
 from search.engine.codes import CODE_CATALOG
-from search.engine.conjoin import assemble_region
-from search.engine.enrichment import _launch_trailing_tasks, _stream_slot_options
 from search.engine.entry.dataset_entries import (
     check_candidates_ceiling,
     resolve_candidates_entry,
@@ -220,10 +226,7 @@ from search.engine.entry.placeholder_replay import (
     replays_form,
     within_budget,
 )
-from search.engine.envelope import _terminal_events, now_ms
-from search.engine.events import DoneEvent, DoneTelemetry, Event, LateDepartures
 from search.engine.response_cache_flow import PartMemoScope
-from search.scope.whole import WholeRefusal, derive_whole, whole_error
 
 logger = logging.getLogger(__name__)
 

@@ -75,9 +75,12 @@ from dfo_apis.search.models.terms.identity import (
 )
 from dfo_apis.search.reading.model_reads.quantity_read import QuantityOutput
 from dfo_apis.search.render.plan import render_sentence_plan
-from dfo_apis.search.resolve import candidate_collapse, candidate_grounding, pipeline
-from dfo_apis.search.resolve.result import RegionResult
-from dfo_apis.search.resolve.state import ResolveState
+from dfo_apis.search.resolve.answer.candidates import collapse as candidate_collapse
+from dfo_apis.search.resolve.answer.candidates.build import grounding as candidate_grounding
+from dfo_apis.search.resolve.grounding.state import ResolveState
+from dfo_apis.search.resolve.parts import pipeline
+from dfo_apis.search.resolve.parts.assemble import with_scope_choices
+from dfo_apis.search.resolve.records.result import RegionResult
 from dfo_apis.search.retrieval.units.conversion import with_unit_conversion
 from dfo_apis.search.retrieval.units.conversion_catalogue import (
     ConversionCatalogue,
@@ -102,7 +105,6 @@ from dfo_data_tools.indexes.code_index.model.shared import get_index
 from dfo_data_tools.indexes.origin_catalogue.tables.origins import BASE
 from dfo_data_tools.indexes.series_coverage.schema import ABSENT_ENTITY, FacetMetadata, RoleNames
 from dfo_data_tools.materialise.rates.rate_tables import RateTableCache
-from search.engine.assemble import with_scope_choices
 from tests.apis.search.support._binders import (
     FakeAsk,
     FixedBinder,

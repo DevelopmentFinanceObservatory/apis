@@ -40,11 +40,11 @@ from dfo_apis.search.reading.matches.quantity import (
 from dfo_apis.search.reading.model_reads.extracted import DateRequest
 from dfo_apis.search.reading.model_reads.quantity_read import QuantityOutput
 from dfo_apis.search.reading.words.role_text import DoorRole
-from dfo_apis.search.resolve import value_labels
-from dfo_apis.search.resolve.phase_rank_bind import _stray_requirements
-from dfo_apis.search.resolve.place_set import PlaceNode, PlaceSet
-from dfo_apis.search.resolve.requirements import judge
-from dfo_apis.search.resolve.value_labels import _worded_values, named_values
+from dfo_apis.search.resolve.election.rank_bind.phase import _stray_requirements
+from dfo_apis.search.resolve.election.requirements import judge
+from dfo_apis.search.resolve.places.place_set import PlaceNode, PlaceSet
+from dfo_apis.search.resolve.readings import value_labels
+from dfo_apis.search.resolve.readings.value_labels import _worded_values, named_values
 from dfo_apis.search.runtime.errors import LLMOutputRefused
 from dfo_data_tools.indexes.code_index.model import shared as code_index_shared
 from dfo_data_tools.indexes.code_index.model.query import CodeIndex
@@ -604,7 +604,7 @@ def test_bind_ask_triggers_no_data_in_resolve_variable():
     """When bind_universal returns ask, resolve_variable returns no_data(variable_not_resolved)."""
     import asyncio
 
-    from dfo_apis.search.resolve.pipeline import resolve_variable
+    from dfo_apis.search.resolve.parts.pipeline import resolve_variable
     from tests.fixtures import FakeGraph, make_resolver
 
     class _AskLLM:
@@ -679,7 +679,7 @@ _USAGE = {"input_tokens": 7, "output_tokens": 3, "cached_tokens": 0}
 
 
 def _resolve_population(llm, *, query_text=None, dropped_qualifier_phrases=()):
-    from dfo_apis.search.resolve.pipeline import resolve_variable
+    from dfo_apis.search.resolve.parts.pipeline import resolve_variable
     from tests.fixtures import FakeGraph, make_resolver
 
     graph = FakeGraph(
@@ -728,7 +728,7 @@ def test_a_bind_answer_naming_no_reading_refuses_variable_not_resolved(llm):
 def test_a_bind_answer_the_schema_refuses_carries_its_usage_and_names_its_detail(caplog):
     """A binding that names no value refuses the part with the call's usage, warns
     `degenerate_binding_detected`, and logs the variable and the refusal's detail."""
-    with caplog.at_level(logging.INFO, logger="dfo_apis.search.resolve.phase_rank_bind"):
+    with caplog.at_level(logging.INFO, logger="dfo_apis.search.resolve.election.rank_bind.phase"):
         result = _resolve_population(_SchemaRefusedLLM())
 
     assert (result.status, result.no_data_reason) == ("no_data", "variable_not_resolved")

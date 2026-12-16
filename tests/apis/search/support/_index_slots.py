@@ -24,7 +24,7 @@ from dfo_apis.search.reading.matches.qualifier_match import (
     TextReading,
     read_by_vocabulary,
 )
-from dfo_apis.search.resolve.phase_rank_bind import (
+from dfo_apis.search.resolve.election.rank_bind.phase import (
     _match_query_qualifiers,
     _QueryQualifiers,
     _read_sources,

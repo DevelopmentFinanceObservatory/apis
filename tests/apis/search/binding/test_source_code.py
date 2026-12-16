@@ -81,10 +81,13 @@ from dfo_apis.search.reading.matches.quantity import NamedDenominator, check_den
 from dfo_apis.search.reading.model_reads.extract import Extraction
 from dfo_apis.search.reading.model_reads.extracted import ExtractedEntity
 from dfo_apis.search.reading.model_reads.quantity_read import QuantityOutput
-from dfo_apis.search.resolve import phase_place_materialise, phase_rank_bind, pipeline
-from dfo_apis.search.resolve.pipeline import resolve_variable
-from dfo_apis.search.resolve.place_roles import PlaceAssignment
-from dfo_apis.search.resolve.state import ResolveState
+from dfo_apis.search.resolve.answer.candidates import phase_place_materialise
+from dfo_apis.search.resolve.election.rank_bind import phase as phase_rank_bind
+from dfo_apis.search.resolve.grounding.state import ResolveState
+from dfo_apis.search.resolve.parts import pipeline
+from dfo_apis.search.resolve.parts.pipeline import resolve_variable
+from dfo_apis.search.resolve.places.place_roles import PlaceAssignment
+from dfo_apis.search.resolve.records.spec.spec_build import build_shape_model
 from dfo_apis.search.retrieval.graph_reads import interpret
 from dfo_apis.search.retrieval.graph_reads.derive import derive_shapes
 from dfo_apis.search.retrieval.materialise.results import NoDataDraft
@@ -113,7 +116,6 @@ from search.engine import fanout
 from search.engine.core import resolve_async
 from search.engine.entry import parsed as parsed_entry
 from search.engine.entry import raw_text as raw_text_entry
-from search.engine.spec_build import build_shape_model
 from tests.apis.datasets._graph_doubles import FakeMintGraphReader
 from tests.apis.datasets._member_bounds import mint_bounds
 from tests.apis.search.support._binders import FakeAsk, RatingBinder
@@ -2764,7 +2766,7 @@ def test_a_code_pinning_a_unit_refuses_another_unit_or_no_place_in_it(
     """A stated unit naming another currency than the code's pin refuses, naming the
     code's unit, and never converts. A code whose places hold no facet in its pinned unit
     refuses as no data in that unit. A pinned part never reads the default base year."""
-    import dfo_apis.search.resolve.phase_place_materialise as phase
+    import dfo_apis.search.resolve.answer.candidates.phase_place_materialise as phase
 
     def _unread(*args, **kwargs):
         raise AssertionError("a pinned part read the default base year")
@@ -2910,7 +2912,7 @@ def test_a_national_currency_refusal_states_only_the_conditions_its_plan_fails(
     other, so a scope-defaulted read of one variable never reads "reads 1 variables". The
     detail is the one place the conditions are stated. `held` are the members holding a
     facet in the read."""
-    from dfo_apis.search.resolve.facets import national_currency_unservable
+    from dfo_apis.search.resolve.facets.filters import national_currency_unservable
     from dfo_apis.search.retrieval.plans.facet_policy import NO_DECLARED_POLICIES
     from dfo_apis.search.retrieval.plans.plan_kinds import PairPlan
     from dfo_apis.search.retrieval.plans.plan_series import PlanSeries

@@ -52,28 +52,28 @@ from dfo_apis.search.models.terms.identity import (
 from dfo_apis.search.models.terms.statvar import (
     StatVar,
 )
-from dfo_apis.search.resolve.composite_answer import ComponentReads
-from dfo_apis.search.resolve.facet_probe import facet_pins, facet_probe, merge_facet_probes
-from dfo_apis.search.resolve.option_coverage import _facet_options, _maybe_build_facet_options
+from dfo_apis.search.resolve.answer.composite_answer import ComponentReads
+from dfo_apis.search.resolve.facets.facet_refusals import facet_refusal
+from dfo_apis.search.resolve.facets.un_system import NO_LABELS
+from dfo_apis.search.resolve.options.coverage import _facet_options, _maybe_build_facet_options
+from dfo_apis.search.resolve.options.relaunch import _relaunch_slot_options
+from dfo_apis.search.resolve.parts.conjoin import BINDING_FOLDED, combine_regions
+from dfo_apis.search.resolve.parts.enrichment import _reconcile_after_collapse
+from dfo_apis.search.resolve.parts.same_shape import collapse_same_shape
 from dfo_apis.search.resolve.parts.sources import wire
-from dfo_apis.search.resolve.relaunch import _relaunch_slot_options
-from dfo_apis.search.resolve.result import RegionResult
-from dfo_apis.search.resolve.un_system import NO_LABELS
+from dfo_apis.search.resolve.records.envelope import now_ms
+from dfo_apis.search.resolve.records.events import FacetOptionsEvent, ResponseEvent
+from dfo_apis.search.resolve.records.facet_probe import facet_pins, facet_probe, merge_facet_probes
+from dfo_apis.search.resolve.records.result import RegionResult
+from dfo_apis.search.resolve.records.spec.spec_build import NamedGroup, build_spec
 from dfo_apis.search.runtime.budgets.concurrency import scoped_concurrency
 from dfo_apis.search.runtime.errors import GraphInfraError
 from dfo_data_tools.indexes.binding.catalogue import current_catalogue
 from dfo_data_tools.platform.vocabulary.roles import (
     RoleAxis,
 )
-from search.engine.conjoin import BINDING_FOLDED, combine_regions
-from search.engine.enrichment import _reconcile_after_collapse
 from search.engine.entry.multi import _stream_combined_regions
 from search.engine.entry.params import EntryParams
-from search.engine.envelope import now_ms
-from search.engine.events import FacetOptionsEvent, ResponseEvent
-from search.engine.facet_refusals import facet_refusal
-from search.engine.same_shape import collapse_same_shape
-from search.engine.spec_build import NamedGroup, build_spec
 from tests.apis.search.support._builders import conjoin_spec as _spec
 from tests.apis.search.support._builders import constraint_value_slot as _value_slot
 from tests.apis.search.support._builders import gref as _gr

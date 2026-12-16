@@ -15,8 +15,8 @@ from dfo_apis.search.binding.stated_words_read import StatedWordsOutput
 from dfo_apis.search.models.spec.coverage import CoverageExact
 from dfo_apis.search.models.terms.grammar import BindingSet, BindingValue
 from dfo_apis.search.reading.model_reads.quantity_read import QuantityOutput
-from dfo_apis.search.resolve.pipeline import resolve_variable
-from dfo_apis.search.resolve.result import RegionResult
+from dfo_apis.search.resolve.parts.pipeline import resolve_variable
+from dfo_apis.search.resolve.records.result import RegionResult
 from tests.apis.search.support._binders import elected_reply
 from tests.apis.search.support._fake_coverage import empty_coverage_snapshot
 from tests.apis.search.support._fake_sdmx import FakeSdmxClient

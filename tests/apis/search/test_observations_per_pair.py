@@ -9,7 +9,7 @@ from unittest.mock import patch
 
 import pytest
 
-import dfo_apis.search.resolve.observations.fetch as region_fetch
+import dfo_apis.search.resolve.grounding.observations.fetch as region_fetch
 from dfo_apis.search.families.series.member_facts import ArcsMemberFacts
 from dfo_apis.search.models.terms.grammar import (
     TimeWindow,

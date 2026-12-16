@@ -144,7 +144,8 @@ def render(grids: Sequence[Grid]) -> str:
 
 
 def main() -> None:
-    from tests.apis.search import test_answer_invariants, test_read_plan_grid
+    from tests.apis.search.resolve.grounding.observations import test_read_plan_grid
+    from tests.apis.search.resolve.records import test_answer_invariants
 
     grids = [test_answer_invariants.GRID, *test_read_plan_grid.GRIDS]
     _CELLS_PATH.write_text(render(grids))

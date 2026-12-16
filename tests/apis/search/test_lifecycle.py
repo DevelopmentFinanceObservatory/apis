@@ -20,6 +20,9 @@ import dfo_data_tools.indexes.skills_index.shared as skills_shared_module
 import search as search_package
 from dfo_apis.search.models.doors.request import RawTextInput, ResolveRequest
 from dfo_apis.search.models.doors.response import Resolution
+from dfo_apis.search.resolve.parts.assemble import build_unsupported_part
+from dfo_apis.search.resolve.records.envelope import make_diagnostics, make_query_echo
+from dfo_apis.search.resolve.records.spec.spec_build import build_unsupported_definition
 from dfo_apis.search.retrieval.clients.graph_client import LiveGraphClient
 from dfo_apis.search.retrieval.clients.sdmx import LiveSdmxClient
 from dfo_apis.search.runtime.config import settings
@@ -28,10 +31,7 @@ from dfo_data_tools.indexes.entity_resolution.shared import release_shared
 from dfo_data_tools.materialise.rates.rate_tables import RateTableCache
 from dfo_data_tools.platform.generation.fake import FakeGeneration
 from search.engine.app import create_app, search_surface
-from search.engine.assemble import build_unsupported_part
 from search.engine.core import resolve, resolve_async
-from search.engine.envelope import make_diagnostics, make_query_echo
-from search.engine.spec_build import build_unsupported_definition
 from tests.apis.search.binding.test_llm_transport import install_scripted_models
 from tests.apis.search.support._fake_sdmx import FakeSdmxClient
 from tests.apis.search.support._harness import EMPTY_SDMX
@@ -867,7 +867,7 @@ class TestGenerationRefreshBeforeCacheLookup:
         def _fake_resolve_options_target(*_args, **_kwargs):
             # Short-circuits before any real population derivation. This
             # test is only about call ORDER, not about building a valid
-            # options target (tests/apis/search/test_options_response_cache.py
+            # options target (tests/apis/search/resolve/options/test_options_response_cache.py
             # and test_options_surface.py already cover that pipeline).
             order.append("resolve_options_target")
             raise RuntimeError("stand-in: this test asserts call order, never a real response")

@@ -3,7 +3,7 @@
 `Declarations` has what `dfo_data_tools.release.parts.dfo` and `dfo_data_tools.release.parts.platform` pass on: the
 code-index declarations `dfo_data_tools.indexes.code_index.exchange.export` takes as arguments, the quantities and concepts
 among them, `ROLE_AXES` and the authored rows. `declarations_json` serialises them with the
-tables read by `dfo_data_tools.indexes.code_index.exchange.export`, `dfo_data_tools.datacommons.graph.visible_arcs` and `search.scope` from their
+tables read by `dfo_data_tools.indexes.code_index.exchange.export`, `dfo_data_tools.datacommons.graph.visible_arcs` and `dfo_apis.search.scope` from their
 modules (the synonym tables, short names, composites, measure value texts, slot plain names, the
 scope conventions and `IMPORT_ADDED_CONSTRAINT_PROPERTIES`), so the declarations hash moves when
 any input of the DFO layer does.
@@ -101,7 +101,7 @@ _MODULE_TABLES: Final[tuple[tuple[ModuleType, str], ...]] = (
 `dfo_data_tools.indexes.code_index.model.composites` serves (`COMPOSITES`), the totals `search` binds on an open flow side (`CONTAINING_TOTALS`), the datasets that read the
 DAC's developing countries as every recipient they hold (`DAC_RECIPIENT_LIST_DATASETS`), the
 graph type `dfo_data_tools.indexes.code_index.model.multilaterals` reads a multilateral by, and the
-`dfo_data_tools.indexes.code_index.model.scope_conventions` tables `search.scope` reads. Every name is
+`dfo_data_tools.indexes.code_index.model.scope_conventions` tables `dfo_apis.search.scope` reads. Every name is
 unique across modules, since `declarations_json` keys each table by its name alone."""
 
 

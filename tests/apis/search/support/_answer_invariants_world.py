@@ -40,20 +40,32 @@ from dfo_apis.search.models.terms.grammar import TimeWindow
 from dfo_apis.search.models.terms.identity import BaseIdentity
 from dfo_apis.search.reading.model_reads.extracted import DateRequest
 from dfo_apis.search.reading.model_reads.quantity_read import QuantityOutput
-from dfo_apis.search.resolve import (
-    grounding,
+from dfo_apis.search.resolve.answer import (
     phase_answer,
-    phase_place_materialise,
-    pipeline,
-    promote_ground,
-    resubmit_promote,
 )
-from dfo_apis.search.resolve.pipeline import resolve_variable
+from dfo_apis.search.resolve.answer.candidates import (
+    phase_place_materialise,
+)
+from dfo_apis.search.resolve.grounding import (
+    ground as grounding,
+)
+from dfo_apis.search.resolve.grounding.state import EngineOptions
+from dfo_apis.search.resolve.parts import (
+    pipeline,
+)
+from dfo_apis.search.resolve.parts.conjoin import assemble_region
+from dfo_apis.search.resolve.parts.pipeline import resolve_variable
+from dfo_apis.search.resolve.records.events import SentenceEvent
+from dfo_apis.search.resolve.records.result import RegionResult
 from dfo_apis.search.resolve.resubmit import (
+    ground as promote_ground,
+)
+from dfo_apis.search.resolve.resubmit import (
+    promote as resubmit_promote,
+)
+from dfo_apis.search.resolve.resubmit.flow import (
     resolve_spec_resubmit,
 )
-from dfo_apis.search.resolve.result import RegionResult
-from dfo_apis.search.resolve.state import EngineOptions
 from dfo_apis.search.runtime.errors import EngineInputError
 from dfo_apis.search.scope.sources import SourceScope
 from dfo_data_tools.datacommons.graph.errors import GraphReadError
@@ -69,8 +81,6 @@ from dfo_data_tools.indexes.statvar_members.cache import shared_enumerator
 from dfo_data_tools.materialise.rates.rate_tables import RateTableCache
 from dfo_data_tools.materialise.rates.recipe_bodies import RECIPE_BODIES
 from dfo_data_tools.platform.runtime import executor as platform_executor
-from search.engine.conjoin import assemble_region
-from search.engine.events import SentenceEvent
 from tests.apis.search.support._binders import elected_reply
 from tests.apis.search.support._facet_option_builds import wrap_facet_option_builds
 from tests.apis.search.support._fake_coverage import FakeCoverageService, build_coverage_index

@@ -7,7 +7,7 @@ import pytest
 
 from dfo_apis.search.families.series.member_facts import ArcsMemberFacts
 from dfo_apis.search.models.terms.identity import IdentityBindingValue
-from dfo_apis.search.resolve.resubmit_request import posted_facet_filter
+from dfo_apis.search.resolve.grounding.resubmit_request import posted_facet_filter
 from dfo_data_tools.datacommons.graph.wire.facets import Facet
 from dfo_data_tools.datacommons.sdmx.results import SdmxObservation
 from dfo_data_tools.indexes.origin_catalogue.serving.catalogue import ProvenanceRow, SourceRef

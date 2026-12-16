@@ -17,7 +17,7 @@ from fastapi.testclient import TestClient
 import dfo_apis.search.models.terms.vocab
 from dfo_apis.search.models.doors.response import Resolution
 from dfo_apis.search.reading.model_reads.extract import Extraction, ExtractionResult
-from dfo_apis.search.resolve.result import RegionResult
+from dfo_apis.search.resolve.records.result import RegionResult
 from dfo_apis.search.runtime.clients.llm import LLM
 from dfo_apis.search.runtime.config import settings
 from dfo_apis.search.runtime.extraction_store import MemoryExtractionStore

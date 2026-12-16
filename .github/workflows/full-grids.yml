@@ -95,8 +95,8 @@ jobs:
         shell: bash
         run: >-
           uv run pytest -q -n auto
-          tests/apis/search/test_answer_invariants.py
-          tests/apis/search/test_read_plan_grid.py
+          tests/apis/search/resolve/records/test_answer_invariants.py
+          tests/apis/search/resolve/grounding/observations/test_read_plan_grid.py
           | tee "$RUNNER_TEMP/pytest.log"
 
       - name: Open or update the failure issue

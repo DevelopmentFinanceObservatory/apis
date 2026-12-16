@@ -25,7 +25,7 @@ from types import BuiltinFunctionType, FunctionType, MethodType, ModuleType
 import cachetools
 
 import dfo_apis.search.runtime.config as config  # module-attribute access for runtime-resolved values
-from dfo_apis.search.resolve.result import RegionResult
+from dfo_apis.search.resolve.records.result import RegionResult
 from dfo_apis.search.runtime.budgets.heap_weight import heap_bytes
 from dfo_data_tools.indexes.code_index.model.query import CodeIndex
 from dfo_data_tools.indexes.code_index.model.types import MeasureIndex

@@ -11,8 +11,8 @@ from dfo_apis.search.models.terms.role_kinds import (
     entity_kind_of,
     role_kinds,
 )
-from dfo_apis.search.resolve.place_roles import PlaceAssignment, set_choices
-from dfo_apis.search.resolve.place_set import PlaceNode, PlaceSet
+from dfo_apis.search.resolve.places.place_roles import PlaceAssignment, set_choices
+from dfo_apis.search.resolve.places.place_set import PlaceNode, PlaceSet
 from dfo_data_tools.indexes.code_index.model.query import CodeIndex
 from dfo_data_tools.indexes.code_index.model.shared import get_index
 from dfo_data_tools.indexes.code_index.model.types import IndexStamp, PartyRow

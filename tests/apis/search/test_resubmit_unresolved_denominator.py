@@ -8,7 +8,7 @@ from __future__ import annotations
 import pytest
 
 from dfo_apis.search.models.doors.request import ResubmitIdentityPayload
-from dfo_apis.search.resolve.resubmit import resolve_spec_resubmit
+from dfo_apis.search.resolve.resubmit.flow import resolve_spec_resubmit
 from tests.apis.search.support._base_identity import make_identity, subject_entity
 from tests.apis.search.support._fake_coverage import empty_coverage_snapshot
 from tests.apis.search.support._fake_sdmx import FakeSdmxClient
@@ -98,7 +98,7 @@ class TestUnresolvedDenominatorShapeDraftFlag:
     meas_denom_unresolved=True for an unresolved-denominator five-tuple."""
 
     def test_shape_draft_carries_meas_denom_unresolved(self, monkeypatch):
-        import dfo_apis.search.resolve.promote_shape as promote_shape
+        import dfo_apis.search.resolve.resubmit.steps.shape as promote_shape
 
         captured: dict[str, object] = {}
         real_shape_draft_from = promote_shape.shape_draft_from

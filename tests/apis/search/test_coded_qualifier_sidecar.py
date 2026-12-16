@@ -28,14 +28,14 @@ from dfo_apis.search.reading.model_reads.extract import (
     ExtractionResult,
     extract,
 )
-from dfo_apis.search.resolve.phase_election import _phase_settle
-from dfo_apis.search.resolve.phase_rank_bind import (
+from dfo_apis.search.resolve.election.phase_election import _phase_settle
+from dfo_apis.search.resolve.election.rank_bind.phase import (
     _admit_qualifier_matches,
     _admit_qualifier_ties,
     _force_qualifier_bindings,
     _resolve_query_qualifiers,
 )
-from dfo_apis.search.resolve.state import ResolveState, shape_vocabulary
+from dfo_apis.search.resolve.grounding.state import ResolveState, shape_vocabulary
 from dfo_apis.search.retrieval.clients.graph import EngineGraphClient
 from dfo_apis.search.retrieval.clients.sdmx import EngineSdmxClient
 from dfo_apis.search.runtime.clients.llm_clients import SupportsLLM
