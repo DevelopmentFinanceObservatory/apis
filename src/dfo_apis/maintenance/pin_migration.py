@@ -52,9 +52,12 @@ revoked version, an old id with no `spec_v1` mapping and no identity version 2 r
 a pin whose holders are all gone (no `presentation.component` row) or that has none, a
 canonical frame missing from the pinned bucket or with other bytes than its digest, a
 pinned frame1 document with no canonical frame (`backfill-frame1` converts it), rows that do
-not mint the old `cv_` or do not read as a canonical frame, a withdrawn kept `cv_`, a map row
-of the pair naming another target, an object under a kept file's name with other bytes, and a
-keep of a built version that failed. A holder that is gone beside a live one does not get a
+not mint the old `cv_` or do not read as a canonical frame, a map row of the pair naming
+another target, an object under a kept file's name with other bytes, and a keep of a built
+version that failed. A pin of a withdrawn kept `cv_`, withdrawn itself or through its input
+lineage, is counted and skipped as `withdrawn` with no `hold` row and no keep, and a run that is
+not a dry run writes the pair's map row and its v1 revocation, so v1 stops serving the pair. A
+holder that is gone beside a live one does not get a
 `hold` row and is counted in `holders_gone`. A pin whose migration raises anything else is
 logged with its traceback and counted as `error`, and the run goes on to the next pin; a
 rerun takes it again. A map row naming another target, a failed keep and an error are
@@ -173,7 +176,8 @@ class Outcome(StrEnum):
 
 
 SKIPPED = frozenset(Outcome) - {Outcome.MIGRATED, Outcome.ALREADY_MIGRATED}
-"""The outcomes that leave a pin on the v1 path, with nothing written."""
+"""The outcomes that leave a pin on the v1 path, with nothing kept. Each writes nothing but
+`WITHDRAWN`, whose pair gets its map row and v1 revocation outside a dry run."""
 
 FAILED = frozenset({Outcome.MAPPING_CONFLICT, Outcome.KEEP_FAILED, Outcome.ERROR})
 """The outcomes a run counts as failures: a map row naming another target is an
@@ -664,9 +668,11 @@ def keep_planned(
 
     Raises:
         PinSkipped: the kept `cv_` is withdrawn, itself or through its input lineage, with the
-            map row and the v1 revocation of the pair written unless `dry_run`, the pinned map
-            has the pair elsewhere, an object under a kept file's name has other bytes, or the
-            keep of a built version failed.
+            map row and the v1 revocation of the pair written unless `dry_run` or the map
+            already has the pair under another version, which writes nothing and leaves that
+            version's mapping to govern the pair; the pinned map has the pair elsewhere; an
+            object under a kept file's name has other bytes; or the keep of a built version
+            failed.
     """
     version, mapping = planned.version, planned.mapping
     with store.transaction() as tx:
