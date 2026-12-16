@@ -428,6 +428,26 @@ class TestCacheKeyMovesWithTheOpenedRole:
         assert len(keys) == 3
 
 
+class TestCacheKeyMovesWithDirectionalCoverage:
+    def test_route_7_coverage_keys_apart_from_the_version_1_door(self):
+        """Route 7's flow-axis options carry coverage the version 1 door's do not, so the
+        door never reads a route 7 entry."""
+        keys = {
+            options_response_cache_key(
+                _peers_request(KENYA_DCID, include_coverage=True),
+                _peers_target(),
+                build_commit="commit-x",
+                coverage=empty_coverage_snapshot(),
+                catalogue=FakeCatalogue(),
+                read=_READ,
+                directional_coverage=directional,
+            )
+            for directional in (False, True)
+        }
+
+        assert len(keys) == 2
+
+
 # ---------------------------------------------------------------------------
 # A repeat is served with no graph calls.
 # ---------------------------------------------------------------------------

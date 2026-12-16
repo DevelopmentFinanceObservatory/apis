@@ -812,7 +812,7 @@ def _directional_options_set(
     graph: EngineGraphClient,
     axis: RoleAxis,
     coverage_snapshot: CoverageSnapshot,
-    include_coverage: bool = False,
+    with_years: bool = False,
 ) -> OptionsSet:
     """Group coverage by `axis`, filtered by opposite-axis entities and the requested window.
 
@@ -820,7 +820,7 @@ def _directional_options_set(
     probe is needed. Sort members before labelling for deterministic output.
     omit dcids without labels. Each item includes the party kind the code index lists for it in
     the datasets of the population's statistical variables (`dfo_data_tools.materialise.reads.enrichment.read_party_kinds`), none
-    for a party whose kind differs between them. With `include_coverage` each item's coverage
+    for a party whose kind differs between them. With `with_years` each item's coverage
     is the first and last year of its rows within the window. No network cap applies to this
     local lookup, so the set is never truncated.
     """
@@ -849,7 +849,7 @@ def _directional_options_set(
         SlotOption(
             value=SlotValue(ref=GraphRef(ref=dcid, label=label), value_kind="entity"),
             party_kind=kinds.get((axis, dcid)),
-            coverage=_years_coverage(years[dcid]) if include_coverage else None,
+            coverage=_years_coverage(years[dcid]) if with_years else None,
         )
         for dcid in members
         if (label := labels.get(dcid)) is not None
@@ -896,6 +896,7 @@ def compute_options(
     materialise_graph: GraphReader | None = None,
     materialise_sdmx: MaterialiseSdmxClient | None = None,
     coverage: CoverageSnapshot,
+    directional_coverage: bool = False,
 ) -> ComputedOptions:
     """Build the requested role's options, their warnings and whether a read failed.
 
@@ -906,7 +907,9 @@ def compute_options(
     branches. Warnings report coverage-probe failures and UN System Data
     Commons reads that could not serve (`un_system_unavailable`). The target's
     provenance pin scopes every read (`resubmit_request.pinned_provenance_scope`), so a
-    base pin answers at a place a DFO table also contains.
+    base pin answers at a place a DFO table also contains. `directional_coverage` gives each
+    flow-axis option the years its rows cover; route 7 sets it, and the version 1 doors,
+    whose flow-axis options carry no coverage, leave it unset.
     """
     # A provenance pin scopes every read before DFO precedence, as resubmit reads it.
     with (
@@ -930,7 +933,7 @@ def compute_options(
                 graph=graph,
                 axis=cast(RoleAxis, req.for_.role),
                 coverage_snapshot=coverage,
-                include_coverage=bool(req.include_coverage),
+                with_years=directional_coverage,
             )
             probe_warning = None
 

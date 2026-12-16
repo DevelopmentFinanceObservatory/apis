@@ -221,7 +221,7 @@ async def entity_items(
         **{"for": OptionsFor(role=ENGINE_ROLES[role])},
     )
     try:
-        computed = await role_options(request, deps)
+        computed = await role_options(request, deps, directional_coverage=True)
     except EngineInputError as exc:
         if exc.code in UNANCHORED_PEERS:
             logger.info(
