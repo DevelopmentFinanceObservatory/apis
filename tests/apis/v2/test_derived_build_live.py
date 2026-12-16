@@ -309,6 +309,104 @@ def test_a_stale_input_makes_its_follower_stale_until_route_8_builds_it(rig):
     assert _stale(rig, following) is False
 
 
+def _chain(rig, base: str, aliases: int, depth: int = 3) -> str:
+    """A derive `depth` levels over `base` whose every level names the level below under
+    `aliases` input names."""
+    dataset_id = base
+    for _ in range(depth):
+        inputs = {f"in{n}": dataset_id for n in range(aliases)}
+        dataset_id = _derived(rig, {"inputs": inputs, "steps": [_rank("in0")]})
+    return dataset_id
+
+
+def _statements(monkeypatch: pytest.MonkeyPatch) -> list[str]:
+    """Every SQL statement a live transaction runs from now on."""
+    from dfo_apis.stores.database import store as store_module
+
+    ran: list[str] = []
+    cls = store_module._LiveTransaction
+    execute, fetch_all = cls.execute, cls.fetch_all
+
+    def counted_execute(self, sql, params=()):
+        ran.append(sql)
+        return execute(self, sql, params)
+
+    def counted_fetch_all(self, sql, params=()):
+        ran.append(sql)
+        return fetch_all(self, sql, params)
+
+    monkeypatch.setattr(cls, "execute", counted_execute)
+    monkeypatch.setattr(cls, "fetch_all", counted_fetch_all)
+    return ran
+
+
+def test_a_stored_derive_reads_each_dataset_once_whatever_its_aliases(
+    rig, monkeypatch: pytest.MonkeyPatch
+):
+    """Depth three, each level naming the one below under one input name or under eight: a
+    stored-version read and route 6 run the same statements for both."""
+    # Eight aliases count the base's rows and requests 512 times.
+    for limit in ("ANONYMOUS_ROWS", "ANONYMOUS_REQUESTS", "CEILING_ROWS", "CEILING_REQUESTS"):
+        monkeypatch.setattr(v2_jobs, limit, 10**9)
+    for module in (builds, v2_jobs):
+        monkeypatch.setattr(module, "within_sync_budget", lambda *a, **k: True)
+    base = _base(rig)
+    single, eight = _chain(rig, base, 1), _chain(rig, base, 8)
+    for dataset_id in (single, eight):
+        built = _build(rig, dataset_id)
+        deadline = time.monotonic() + 120
+        while built.status_code == 202 and time.monotonic() < deadline:
+            time.sleep(0.5)
+            built = _build(rig, dataset_id)
+        assert built.status_code in (200, 201), built.text
+    ran = _statements(monkeypatch)
+    counts = {}
+    for dataset_id in (single, eight):
+        ran.clear()
+        assert _build(rig, dataset_id).status_code == 200
+        assert _stale(rig, dataset_id) is False
+        counts[dataset_id] = len(ran)
+
+    assert counts[eight] == counts[single]
+
+
+@pytest.mark.parametrize(
+    "steps",
+    [
+        pytest.param([_rank("aid")], id="evaluation"),
+        pytest.param(
+            [{"as": "grown", "op": "growth", "input": "aid", "period": {"to": 2016}}],
+            id="growth-start",
+        ),
+    ],
+)
+def test_a_derived_build_over_its_memory_price_is_refused_before_it_reads_an_input(
+    rig, monkeypatch: pytest.MonkeyPatch, steps
+):
+    """The analysis price of the input reads and the evaluation passes the class cap of the
+    process's ledger: the build is refused, and no input's Parquet is read."""
+    from dfo_apis.datasets.admission.ledger import ByteLedger
+    from dfo_apis.datasets.analysis.builds import build as derived_build
+
+    base = _base(rig)
+    assert _build(rig, base).status_code == 201
+    derived = _derived(rig, {"inputs": {"aid": base}, "steps": steps})
+    monkeypatch.setattr(rig.deps, "materialise_ledger", ByteLedger.single(1024))
+    reads: list[str] = []
+    read = derived_build.read_version_frame
+
+    def counted(version, **kwargs):
+        reads.append(version.version_id)
+        return read(version, **kwargs)
+
+    monkeypatch.setattr(derived_build, "read_version_frame", counted)
+
+    refused = _build(rig, derived)
+
+    assert (refused.status_code, refused.json()["code"]) == (422, "too_many_rows"), refused.text
+    assert reads == []
+
+
 def _take_down(rig, version_id: str):
     from dfo_apis.datasets.serving.builds.takedown import take_down
     from dfo_apis.stores.artifacts.store import Tier

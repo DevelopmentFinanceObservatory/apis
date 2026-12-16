@@ -13,8 +13,10 @@
 - Route 8, `POST /v2/datasets/{id}/versions`, runs the request checks (`checks.json_body`), takes
   the body `{}`, and answers the stored latest version (`200`), a version built inside the wait
   (`201`) or the job (`202`), as `builds.request_version` decides. `format=` turns a `200` or
-  `201` into a `303` to the data link. `Prefer: wait=N` waits up to N seconds (25 without it,
-  at most 60). A failed job answers its problem. Before any of that past the dataset id and
+  `201` into a `303` to the data link. `Prefer: wait=N` answers within N seconds (25 without
+  it, at most 60), counting admission, the job's dispatch and the wait: a dispatch still
+  running at the deadline runs on, and the route answers the job with no
+  `Preference-Applied`. A failed job answers its problem. Before any of that past the dataset id and
   the caller, it takes a token of the caller's per-minute `build` rate (`rates.CallerRates.meter`)
   or answers `429 rate_limited` with `Retry-After`, and every response from there on has the
   count's `X-RateLimit-*` headers.
@@ -268,7 +270,7 @@ def datasets_router(
         caller = v2_caller(request, principals=runtime.principals, caller=runtime.settings.caller)
         count = runtime.rates.meter(request, caller, RateClass.BUILD)
         # Read before the request, so a malformed wait starts no build. The wait's deadline
-        # counts admission, the build's start and every poll.
+        # counts admission, the build's start, its dispatch and every poll.
         wait = prefer_wait(request, default=DEFAULT_WAIT_SECONDS)
         deadline = wait_deadline(wait)
         outcome = await request_version(
@@ -277,6 +279,7 @@ def datasets_router(
             caller=caller,
             priority="background" if priority else "foreground",
             rebuild=rebuild,
+            deadline=None if priority else deadline,
         )
         if isinstance(outcome, Served):
             return await asyncio.to_thread(
@@ -290,7 +293,7 @@ def datasets_router(
             )
         job = outcome.job
         headers = count.headers
-        if priority is None:
+        if priority is None and outcome.settled:
             with runtime.waits.holding(caller.key) as admitted:
                 if admitted:
                     job = await wait_for_job(runtime, job, deadline=deadline)

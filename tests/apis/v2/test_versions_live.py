@@ -65,6 +65,7 @@ from dfo_apis.stores.specs.registry import InputMissing
 from dfo_apis.stores.specs.v2 import prepare_definition
 from dfo_apis.v2 import builds
 from dfo_apis.v2 import datasets as datasets_routes
+from dfo_apis.v2 import jobs as jobs_routes
 from dfo_apis.v2.callers import Tier
 from dfo_apis.v2.contract import code_rules
 from dfo_apis.v2.mount import RouteGroup, build_v2_app
@@ -787,6 +788,63 @@ def test_a_full_instance_answers_both_waits_at_once(store, tmp_path):
     assert read.json()["status"] == "queued"
     assert "preference-applied" not in accepted.headers
     assert "preference-applied" not in read.headers
+
+
+def _slowed(monkeypatch: pytest.MonkeyPatch, owner: object, name: str, seconds: float) -> None:
+    """Make `owner.name` take `seconds` longer, as a slow store or Cloud Tasks call would."""
+    original = getattr(owner, name)
+
+    def slow(*args, **kwargs):
+        time.sleep(seconds)
+        return original(*args, **kwargs)
+
+    monkeypatch.setattr(owner, name, slow)
+
+
+def test_a_job_read_whose_recovery_outlasts_the_wait_answers_the_pending_job_within_it(
+    store, tmp_path, monkeypatch: pytest.MonkeyPatch
+):
+    rig = _rig(store, tmp_path, sync_budget_rows=1)
+    job = rig.post(headers={**_SIGNED_IN, "Prefer": "wait=0"}).json()
+    _slowed(monkeypatch, jobs_routes, "claim_and_dispatch_job", 1.3)
+
+    # One event loop for the request, as a served instance has, so the answer is not held
+    # until the recovery's thread ends.
+    with rig.client:
+        started = time.monotonic()
+        read = rig.client.get(f"/v2/jobs/{job['id']}", headers={"Prefer": "wait=1"})
+        elapsed = time.monotonic() - started
+
+    assert read.status_code == 200, read.text
+    assert read.json()["status"] == "queued"
+    # The answer leaves at the one-second deadline, not when the 1.3 s call ends.
+    assert elapsed < 1.2
+    assert "preference-applied" not in read.headers
+
+
+def test_a_build_request_whose_dispatch_outlasts_the_wait_answers_the_pending_job_within_it(
+    store, tmp_path, monkeypatch: pytest.MonkeyPatch
+):
+    rig = _rig(store, tmp_path, sync_budget_rows=1)
+    _slowed(monkeypatch, rig.tasks, "enqueue", 1.3)
+
+    with rig.client:
+        started = time.monotonic()
+        accepted = rig.post(headers={**_SIGNED_IN, "Prefer": "wait=1"})
+        elapsed = time.monotonic() - started
+
+    assert accepted.status_code == 202, accepted.text
+    job = accepted.json()
+    assert job["status"] == "queued"
+    # The answer leaves at the one-second deadline, not when the 1.3 s call ends.
+    assert elapsed < 1.2
+    assert "preference-applied" not in accepted.headers
+    # The dispatch finishes after the answer.
+    deadline = time.monotonic() + 5
+    while not rig.tasks.enqueued:
+        assert time.monotonic() < deadline
+        time.sleep(0.05)
+    assert rig.tasks.enqueued == [(job["id"], 0)]
 
 
 def test_two_concurrent_requests_join_one_job(store, tmp_path):
