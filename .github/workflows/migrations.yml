@@ -307,19 +307,33 @@ jobs:
                 )
                 FROM pg_tables
                 WHERE schemaname = 'datasets'
-                  AND tablename NOT IN ('dataset_store_schema_migrations', '_privilege_probe', 'withdrawal');")
+                  AND tablename NOT IN ('dataset_store_schema_migrations', '_privilege_probe', 'withdrawal', 'withdrawal_purge', 'ops_proof', 'version_write');")
           echo "runtime role has SELECT/INSERT/UPDATE/DELETE on every granted table: $TABLE_DML"
           [ "$TABLE_DML" = "t" ] || [ -z "$TABLE_DML" ] || { echo "runtime role missing a DML privilege on a datasets table"; exit 1; }
 
-          # datasets.withdrawal keeps every row as written (1002): the runtime
-          # role inserts and reads it and may neither update nor delete.
-          WITHDRAWAL_PRIVS=$(psql -h localhost -U dataset_store_migrator -d datasets -t -A -v ON_ERROR_STOP=1 \
-            -c "SELECT has_table_privilege('runtime-placeholder@ci.dev', 'datasets.withdrawal', 'SELECT')
-                  AND has_table_privilege('runtime-placeholder@ci.dev', 'datasets.withdrawal', 'INSERT')
-                  AND NOT has_table_privilege('runtime-placeholder@ci.dev', 'datasets.withdrawal', 'UPDATE')
-                  AND NOT has_table_privilege('runtime-placeholder@ci.dev', 'datasets.withdrawal', 'DELETE');")
-          echo "runtime role reads and inserts withdrawals and cannot change them: $WITHDRAWAL_PRIVS"
-          [ "$WITHDRAWAL_PRIVS" = "t" ] || { echo "runtime role privileges on datasets.withdrawal differ from 1002"; exit 1; }
+          # Append-only tables keep every row as written: datasets.withdrawal
+          # (1002), datasets.withdrawal_purge (1012) and datasets.ops_proof
+          # (1014). The runtime role inserts and reads each and may neither
+          # update nor delete.
+          for TABLE in withdrawal withdrawal_purge ops_proof; do
+            APPEND_ONLY=$(psql -h localhost -U dataset_store_migrator -d datasets -t -A -v ON_ERROR_STOP=1 \
+              -c "SELECT has_table_privilege('runtime-placeholder@ci.dev', 'datasets.$TABLE', 'SELECT')
+                    AND has_table_privilege('runtime-placeholder@ci.dev', 'datasets.$TABLE', 'INSERT')
+                    AND NOT has_table_privilege('runtime-placeholder@ci.dev', 'datasets.$TABLE', 'UPDATE')
+                    AND NOT has_table_privilege('runtime-placeholder@ci.dev', 'datasets.$TABLE', 'DELETE');")
+            echo "runtime role reads and inserts datasets.$TABLE and cannot change it: $APPEND_ONLY"
+            [ "$APPEND_ONLY" = "t" ] || { echo "runtime role privileges on datasets.$TABLE differ from its migration"; exit 1; }
+          done
+
+          # datasets.version_write (1017): the runtime role registers, reads and
+          # removes a version's write registrations and may not update one.
+          VERSION_WRITE_PRIVS=$(psql -h localhost -U dataset_store_migrator -d datasets -t -A -v ON_ERROR_STOP=1 \
+            -c "SELECT has_table_privilege('runtime-placeholder@ci.dev', 'datasets.version_write', 'SELECT')
+                  AND has_table_privilege('runtime-placeholder@ci.dev', 'datasets.version_write', 'INSERT')
+                  AND has_table_privilege('runtime-placeholder@ci.dev', 'datasets.version_write', 'DELETE')
+                  AND NOT has_table_privilege('runtime-placeholder@ci.dev', 'datasets.version_write', 'UPDATE');")
+          echo "runtime role reads, inserts and deletes write registrations and cannot update them: $VERSION_WRITE_PRIVS"
+          [ "$VERSION_WRITE_PRIVS" = "t" ] || { echo "runtime role privileges on datasets.version_write differ from 1017"; exit 1; }
 
           SEQUENCE_PRIVS=$(psql -h localhost -U dataset_store_migrator -d datasets -t -A -v ON_ERROR_STOP=1 \
             -c "SELECT bool_and(
@@ -420,8 +434,8 @@ jobs:
     # a queued and a running job of every kind (scripts/seed_landing_rows.py,
     # which fails when it misses one). The base tree's `migrate
     # verify-rollback` must refuse exactly when a precondition requires it,
-    # accept once the jobs are drained, and its v1 operation live tests must
-    # pass against the result. Each pull request proves its own base and head
+    # before and after the jobs are drained, and its v1 operation live tests
+    # must pass against the result. Each pull request proves its own base and head
     # pair.
     if: >-
       github.event_name == 'pull_request' &&
@@ -544,9 +558,23 @@ jobs:
           LIVE=$(uv run python scripts/seed_landing_rows.py live-jobs)
           [ "$LIVE" = "0" ] || { echo "$LIVE v2 jobs still live after the drain"; exit 1; }
 
+      # Draining clears the jobs, and a precondition that selects seeded
+      # rows still holds, so the base gives exactly the refusal its approvals
+      # require, or accepts when none is expected.
       - name: Verify rollback with the base
         working-directory: base
-        run: uv run python -m dfo_apis.stores.database.migrate verify-rollback
+        run: |
+          EXPECTED=$(uv run python ../head/scripts/expected_rollback_refusal.py)
+          echo "expected refusal: ${EXPECTED:-none}"
+          if uv run python -m dfo_apis.stores.database.migrate verify-rollback 2> verify_stderr.txt; then
+            cat verify_stderr.txt
+            [ -z "$EXPECTED" ] || { echo "the base accepted a rollback its approvals refuse"; exit 1; }
+          else
+            cat verify_stderr.txt
+            if [ -z "$EXPECTED" ] || ! grep -qxF "$EXPECTED" verify_stderr.txt; then
+              echo "the base's refusal differs from the one its approvals require"; exit 1
+            fi
+          fi
 
       # Each live test clones the seeded database, so the base's v1 statements
       # run beside the head's rows.
