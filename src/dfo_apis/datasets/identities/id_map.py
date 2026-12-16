@@ -28,10 +28,13 @@ SUPPORTS: frozenset[str] = frozenset({"single", "bytes_equal", "rows_equal"})
 
 @dataclass(frozen=True, slots=True)
 class MappedId:
-    """The identity version 2 id a bare v1 id maps to, and the support the rehearsal gave it."""
+    """The identity version 2 id a bare v1 id maps to, the support the rehearsal gave it, and,
+    for an `ops_` id, the identity of the stored recipes its proof covered (`recipes`,
+    `ops_proof.recipes_identity`), `None` when the outcome states none."""
 
     new_id: str
     support: Support
+    recipes: str | None = None
 
 
 def _rendered(reference: Reference) -> bool:
@@ -63,7 +66,7 @@ def reduce_outcomes(
         KeyError: `outcomes` has no outcome for a reference without rendering options.
         ValueError: a publishable outcome names a support outside `SUPPORTS`.
     """
-    targets: dict[str, set[tuple[str, Support]]] = {}
+    targets: dict[str, set[tuple[str, Support, str | None]]] = {}
     held: set[str] = set()
     for reference in references:
         if _rendered(reference):
@@ -75,14 +78,19 @@ def reduce_outcomes(
         support = outcome["support"]
         if support not in SUPPORTS:
             raise ValueError(f"reference {reference.key!r} has an unknown support {support!r}")
+        recipes = outcome.get("recipes")
         targets.setdefault(reference.spec_id, set()).add(
-            (str(outcome["candidate"]), cast(Support, support))
+            (
+                str(outcome["candidate"]),
+                cast(Support, support),
+                None if recipes is None else str(recipes),
+            )
         )
     mapped = {
-        old: MappedId(new_id=new_id, support=support)
+        old: MappedId(new_id=new_id, support=support, recipes=recipes)
         for old, found in targets.items()
         if len(found) == 1 and old not in held
-        for new_id, support in found
+        for new_id, support, recipes in found
     }
     ambiguous = {old for old, found in targets.items() if len(found) > 1 and old not in held}
     return Reduction(mapped=mapped, held=frozenset(held), ambiguous=frozenset(ambiguous))

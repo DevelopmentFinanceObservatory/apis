@@ -1045,7 +1045,10 @@ def main(argv: Sequence[str] | None = None) -> int:
     ).set_defaults(run=delete_expired_pinned_command)
     load_id_map = admin_tasks.add_parser(
         "load-id-map",
-        help="load an identity rehearsal's publishable bare-id mappings into the id map",
+        help="load an identity rehearsal's publishable bare-id mappings into the id map; "
+        "refuses a report proved on another graph release or under other proof checks, and "
+        "exits 1 for an ops_ id whose recipes changed after prove-ops, which a fresh "
+        "prove-ops run settles",
     )
     load_id_map.add_argument("report", type=Path, metavar="pilot-report.json")
     load_id_map.add_argument("snapshot", type=Path, metavar="snapshot.json")
