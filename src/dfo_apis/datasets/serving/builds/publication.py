@@ -9,7 +9,15 @@
 2. The withdrawal check. It locks the rows of the input versions the job recorded, `FOR
    SHARE` (`v2_versions.lock_input_versions`), then refuses a `cv_` with a `withdrawal` row and
    a version whose input has one (`Refused`, the job failed with `410 version_withdrawn` or
-   `410 version_replaced`). A base version has no inputs.
+   `410 version_replaced`, whose `next` reads the replacing version). A base version has no
+   inputs. A `latest` build refused for the `cv_` it builds read the sources as they stand and found
+   the withdrawn bytes, so it observes the head as step 6 does when the `cv_` has a row in the
+   dataset, and when the head moved it counts as the dataset's check: `checked_at` becomes the
+   build's `read_at` and the stale mark is cleared when it was set at or before it, so a takedown's
+   stale mark costs one build and route 8 then answers the `410` without building again. A
+   newer head, or a `cv_` whose row is gone, leaves the head, `checked_at` and the stale mark. A build checks
+   the `cv_` it builds the same way before it uploads anything (`refuse_withdrawn`), so that one
+   build writes no objects. This check stays for a takedown that commits in between.
 3. The dataset row. It refuses a dataset whose definition `spec_registry` does not have
    (`DatasetNotRegistered`, which rolls the transaction back), and inserts the dataset row
    when there is none.
@@ -133,10 +141,20 @@ def publish_version(
         fenced = fence_job(tx, job_id=job.id, attempt=job.attempt_count)
         if fenced is None:
             return Superseded(version_id=built.version_id)
-        problem = _withdrawn(tx, version_id=built.version_id, inputs=built.inputs)
+        observation = v2_versions.Observation(
+            release_read_at=built.release_read_at, read_at=built.read_at
+        )
+        problem, own = _withdrawn(tx, built=built)
         if problem is not None:
-            fail_job(tx, job_id=job.id, attempt=job.attempt_count, problem=problem)
-            return Refused(version_id=built.version_id, problem=problem)
+            return _refuse(
+                tx,
+                job=job,
+                dataset_id=built.dataset_id,
+                version_id=built.version_id,
+                observation=observation,
+                problem=problem,
+                own=own,
+            )
         identity_version = v2_versions.registered_identity_version(tx, built.dataset_id)
         if identity_version is None:
             raise DatasetNotRegistered(built.dataset_id)
@@ -146,9 +164,15 @@ def publish_version(
         now = v2_versions.database_now(tx)
         written = _write_version(tx, built=built, now=now)
         if isinstance(written, v2_versions.Withdrawal):
-            problem = _withdrawal_problem(written, subject=built.version_id)
-            fail_job(tx, job_id=job.id, attempt=job.attempt_count, problem=problem)
-            return Refused(version_id=built.version_id, problem=problem)
+            return _refuse(
+                tx,
+                job=job,
+                dataset_id=built.dataset_id,
+                version_id=built.version_id,
+                observation=observation,
+                problem=_withdrawal_problem(tx, written, subject=built.version_id),
+                own=True,
+            )
         inserted, refreshed = written
         if inserted or refreshed:
             v2_versions.record_version_sources(tx, built.version_id, built.sources)
@@ -156,9 +180,7 @@ def publish_version(
             tx,
             dataset_id=built.dataset_id,
             version_id=built.version_id,
-            observation=v2_versions.Observation(
-                release_read_at=built.release_read_at, read_at=built.read_at
-            ),
+            observation=observation,
         )
         if observed:
             v2_versions.clear_stale(tx, dataset_id=built.dataset_id, read_at=built.read_at)
@@ -180,37 +202,104 @@ def publish_version(
         )
 
 
-def _withdrawn(
-    tx: Transaction, *, version_id: str, inputs: Mapping[str, str]
-) -> Mapping[str, object] | None:
+def refuse_withdrawn(
+    store: DatasetStore,
+    *,
+    job: Job,
+    dataset_id: str,
+    version_id: str,
+    observation: v2_versions.Observation,
+) -> Refused | Superseded:
+    """Refuse the withdrawn `version_id` for the attempt of `job` that computed it under
+    `observation`, as `publish_version` would, before the build uploads its files. Withdrawal
+    rows are kept for good, so the caller's earlier read of the row remains valid."""
+    with store.transaction() as tx:
+        withdrawal = v2_versions.get_withdrawal(tx, version_id)
+        assert withdrawal is not None, f"{version_id} has no withdrawal row"
+        if fence_job(tx, job_id=job.id, attempt=job.attempt_count) is None:
+            return Superseded(version_id=version_id)
+        return _refuse(
+            tx,
+            job=job,
+            dataset_id=dataset_id,
+            version_id=version_id,
+            observation=observation,
+            problem=_withdrawal_problem(tx, withdrawal, subject=version_id),
+            own=True,
+        )
+
+
+def _refuse(
+    tx: Transaction,
+    *,
+    job: Job,
+    dataset_id: str,
+    version_id: str,
+    observation: v2_versions.Observation,
+    problem: Mapping[str, object],
+    own: bool,
+) -> Refused:
+    """Fail the job with `problem`. A `latest` build refused for the `cv_` it builds observes the
+    head, and counts as the dataset's check when the head moved (`observe_head` sets
+    `checked_at`), as the module docstring's step 2 describes. The head can only name a version row of its dataset, so a `cv_` with no
+    such row observes nothing."""
+    if own and job.mode == "latest":
+        version = v2_versions.get_version(tx, version_id)
+        if (
+            version is not None
+            and version.dataset_id == dataset_id
+            and v2_versions.observe_head(
+                tx, dataset_id=dataset_id, version_id=version_id, observation=observation
+            )
+        ):
+            v2_versions.clear_stale(tx, dataset_id=dataset_id, read_at=observation.read_at)
+    fail_job(tx, job_id=job.id, attempt=job.attempt_count, problem=problem)
+    return Refused(version_id=version_id, problem=problem)
+
+
+def _withdrawn(tx: Transaction, *, built: BuiltVersion) -> tuple[Mapping[str, object] | None, bool]:
     """The problem the version's withdrawal or an input's answers, after locking the input
-    version rows, or `None` when neither is withdrawn."""
-    input_ids = sorted(set(inputs.values()))
+    version rows, or `None` when neither is withdrawn, and whether the version's `cv_` is
+    the withdrawn one."""
+    input_ids = sorted(set(built.inputs.values()))
     v2_versions.lock_input_versions(tx, input_ids)
-    own = v2_versions.get_withdrawal(tx, version_id)
+    own = v2_versions.get_withdrawal(tx, built.version_id)
     if own is not None:
-        return _withdrawal_problem(own, subject=version_id)
+        return _withdrawal_problem(tx, own, subject=built.version_id), True
     for withdrawal in v2_versions.withdrawals_of(tx, input_ids):
-        return _withdrawal_problem(withdrawal, subject=f"input {withdrawal.version_id}")
-    return None
+        return _withdrawal_problem(tx, withdrawal, subject=f"input {withdrawal.version_id}"), False
+    return None, False
 
 
 def _withdrawal_problem(
-    withdrawal: v2_versions.Withdrawal, *, subject: str
+    tx: Transaction, withdrawal: v2_versions.Withdrawal, *, subject: str
 ) -> Mapping[str, object]:
-    if withdrawal.replaced_by is not None:
+    """The stored `410` of `withdrawal`. A replaced version's `next` reads the replacing
+    version (route 10) under the replacement's dataset, read from its row while it is
+    readable (`v2_versions.readable_replacement`), as route 10's `410` does."""
+    if withdrawal.replaced_by is None:
         return {
             "status": 410,
-            "code": "version_replaced",
-            "action": "fix",
-            "detail": f"Version {subject} was replaced by {withdrawal.replaced_by}.",
+            "code": "version_withdrawn",
+            "action": "stop",
+            "detail": f"Version {subject} was withdrawn.",
         }
-    return {
+    problem: dict[str, object] = {
         "status": 410,
-        "code": "version_withdrawn",
-        "action": "stop",
-        "detail": f"Version {subject} was withdrawn.",
+        "code": "version_replaced",
+        "action": "fix",
+        "detail": f"Version {subject} was replaced by {withdrawal.replaced_by}.",
     }
+    replacement = v2_versions.readable_replacement(tx, withdrawal.replaced_by)
+    if replacement is not None:
+        problem["next"] = [
+            {
+                "tool": "get_data",
+                "method": "GET",
+                "href": f"/v2/datasets/{replacement.dataset_id}/versions/{replacement.version_id}",
+            }
+        ]
+    return problem
 
 
 def _write_version(
@@ -255,4 +344,5 @@ __all__ = [
     "Refused",
     "Superseded",
     "publish_version",
+    "refuse_withdrawn",
 ]

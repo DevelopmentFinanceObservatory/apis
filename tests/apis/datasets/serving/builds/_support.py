@@ -160,9 +160,9 @@ def register_definition(deps: DefinitionDeps, *, window: Mapping[str, object] | 
 
 
 class DirectoryObjects:
-    """`NamedObjects` kept as files under `root`: an object lands by a hard link from a
-    temporary file, which fails when the name exists, so a write is create-only and a process
-    killed mid-write leaves no object."""
+    """`NamedObjects`, `NamedReads` and `NamedDeletes` kept as files under `root`: an object
+    lands by a hard link from a temporary file, which fails when the name exists, so a write is
+    create-only and a process killed mid-write leaves no object."""
 
     def __init__(self, root: Path) -> None:
         self.root = root
@@ -186,12 +186,21 @@ class DirectoryObjects:
         finally:
             temporary.unlink(missing_ok=True)
 
-    def names(self) -> list[str]:
+    def names(self, prefix: str = "") -> list[str]:
         return sorted(
-            str(path.relative_to(self.root))
+            name
             for path in self.root.rglob("*")
-            if path.is_file() and ".part-" not in path.name
+            if path.is_file()
+            and ".part-" not in path.name
+            and (name := str(path.relative_to(self.root))).startswith(prefix)
         )
+
+    def delete(self, object_name: str) -> bool:
+        path = self.root / object_name
+        if not path.is_file():
+            return False
+        path.unlink()
+        return True
 
     def sha256(self, object_name: str) -> str:
         return hashlib.sha256((self.root / object_name).read_bytes()).hexdigest()

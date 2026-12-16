@@ -297,7 +297,9 @@ def test_a_build_of_an_expired_version_records_its_new_files(store, jobs, object
     assert rebuilt.expires_at == rebuilt.built_at + VERSION_LIFETIME
     # The rebuild's manifest replaces the expired row's.
     assert rebuilt.manifest is not None and rebuilt.manifest["prepared_at"]
+    # The rebuild's read replaces the expired row's.
     assert rebuilt.read_at == second_job.claimed_at
+    assert rebuilt.read_at > expired.read_at
     assert rebuilt.facts == expired.facts
 
 
@@ -399,11 +401,15 @@ def test_a_withdrawn_cv_is_never_published(store, jobs, objects, caplog, replace
             replaced_by=replaced_by,
         )
 
+    uploaded = objects.names()
+
     with caplog.at_level(logging.WARNING, logger=build_module.__name__):
         again = _build(store, jobs, objects, _claimed(jobs, dataset))
 
     assert again.status == "failed"
     assert _build_warnings(caplog) == []
+    # The build refused the cv_ before it uploaded the withdrawn bytes again.
+    assert objects.names() == uploaded
     assert again.problem is not None and again.problem["code"] == code
     assert again.problem["status"] == 410
     assert _sql("SELECT count(*) FROM datasets.v2_version") == [(0,)]

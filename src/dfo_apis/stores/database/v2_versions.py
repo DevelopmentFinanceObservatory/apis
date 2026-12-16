@@ -343,6 +343,34 @@ def lock_input_versions(tx: Transaction, version_ids: Sequence[str]) -> list[str
     return [cast(str, row["id"]) for row in rows]
 
 
+def derived_versions(tx: Transaction, version_id: str) -> list[str]:
+    """The ids of the versions whose `inputs` name `version_id`, sorted."""
+    rows = tx.fetch_all(
+        "SELECT id FROM datasets.v2_version v "
+        "WHERE EXISTS (SELECT 1 FROM jsonb_each_text(v.inputs) i WHERE i.value = %s) "
+        "ORDER BY id",
+        (version_id,),
+    )
+    return [cast(str, row["id"]) for row in rows]
+
+
+def mark_stale_where_latest(tx: Transaction, version_id: str) -> list[str]:
+    """Mark stale now, keeping an earlier mark, every dataset whose `latest_version` is
+    `version_id`, and return their ids, sorted."""
+    rows = tx.fetch_all(
+        "UPDATE datasets.v2_dataset SET stale_at = COALESCE(stale_at, now()) "
+        "WHERE latest_version = %s RETURNING dataset_id",
+        (version_id,),
+    )
+    return sorted(cast(str, row["dataset_id"]) for row in rows)
+
+
+def withdrawn_version_ids(tx: Transaction) -> list[str]:
+    """The `cv_` of every withdrawal, sorted. A withdrawal outlives its version row."""
+    rows = tx.fetch_all("SELECT version_id FROM datasets.withdrawal ORDER BY version_id")
+    return [cast(str, row["version_id"]) for row in rows]
+
+
 def withdrawals_of(tx: Transaction, version_ids: Sequence[str]) -> list[Withdrawal]:
     """The withdrawals recorded for any of `version_ids`, by `cv_`."""
     if not version_ids:
@@ -358,6 +386,19 @@ def withdrawals_of(tx: Transaction, version_ids: Sequence[str]) -> list[Withdraw
 def get_version(tx: Transaction, version_id: str) -> Version | None:
     row = tx.fetch_one(
         f"SELECT {_VERSION_COLUMNS} FROM datasets.v2_version WHERE id = %s", (version_id,)
+    )
+    return None if row is None else _version(row)
+
+
+def readable_replacement(tx: Transaction, version_id: str) -> Version | None:
+    """The row of `version_id`, a replacing version, while a reader can follow a replaced
+    version's `next` to it: stored, with no withdrawal record and not expired on the database
+    clock. `None` otherwise, so the `410` of the replaced version leaves `next` out."""
+    row = tx.fetch_one(
+        f"SELECT {_VERSION_COLUMNS} FROM datasets.v2_version WHERE id = %s "
+        "AND (expires_at IS NULL OR expires_at > now()) "
+        "AND NOT EXISTS (SELECT 1 FROM datasets.withdrawal w WHERE w.version_id = v2_version.id)",
+        (version_id,),
     )
     return None if row is None else _version(row)
 
