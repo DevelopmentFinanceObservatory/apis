@@ -39,14 +39,17 @@ answer. The buffered body is the `result` event's data, or the problem with its 
 
 The run is a task outside the request, so it writes its definition rows and the memo
 after a client disconnects. Each instance bounds two things apart from v1's streams and the
-version request's open waits: the answers whose work runs (`ActiveAnswers`), buffered and
-streamed alike, each holding its permit until its run and any step it left running end, a run
-whose client has gone included; and the open answer streams (`OpenStreams`), each holding its
-slot until its socket closes.
+version request's open waits. One is the answers whose work runs (`ActiveAnswers`), buffered
+and streamed alike. Each holds its permit until its run ends, a run whose client has gone
+included, and until every worker thread the run started has ended, one cut at a deadline
+included (`executor.holding_threads`). The other is the open answer streams (`OpenStreams`),
+each holding its slot until its socket closes.
 
 Before any work the route admits the request (`admission.Admission.admit`) as its metered
 class: `answer` for a question or parts, `read-heavy` for a base. Admission takes the
-per-minute token before the body is parsed. A base adds one to the caller's daily `read-heavy`
+per-minute token before the body is parsed. The route then takes its place in the instance, a
+work permit and, for a stream, a socket slot, so a `503 capacity_exhausted` charges no daily
+count. A base adds one to the caller's daily `read-heavy`
 count once its body passes the schema, so a malformed body is not counted. It then
 refuses `skip_cache` from a caller without the Datasets publish principal with `403
 forbidden`, and maps the body to the engine's request
@@ -62,13 +65,13 @@ from __future__ import annotations
 
 import asyncio
 import contextlib
-import contextvars
 import functools
 import json
 import logging
 import threading
 import time
-from collections.abc import AsyncGenerator, AsyncIterator, Callable, Coroutine, Mapping
+from collections.abc import AsyncGenerator, AsyncIterator, Callable, Coroutine, Mapping, Sequence
+from concurrent import futures
 from contextlib import aclosing
 from dataclasses import dataclass, field
 from datetime import UTC, datetime
@@ -111,6 +114,7 @@ from dfo_apis.v2.problems import ProblemError, problem_body, problem_response
 from dfo_apis.v2.search import bound_search_deps
 from dfo_data_tools.indexes.binding.release import bound_release_or_none
 from dfo_data_tools.platform.runtime.config import CallerSettings
+from dfo_data_tools.platform.runtime.executor import holding_threads
 from dfo_data_tools.platform.runtime.request_deadline import request_deadline
 from dfo_data_tools.platform.telemetry.trace import get_trace_id
 from search.engine.core import (
@@ -202,7 +206,7 @@ async def answer_events(
     else:
         question = body["question"] if "question" in body else question_text(body["parts"])
         context = projection_context(release=release, as_of=as_of, question=question)
-        read = _EarlyInterpretation(context)
+        read = _EarlyInterpretation(context, question=question)
         run = asyncio.ensure_future(
             _engine_answer(
                 request,
@@ -233,10 +237,9 @@ async def answer_events(
     await withhold_quarantined(answer, store=definitions)
     if early is None:
         interpretation: dict[str, Any] = {
-            "parts": [
-                {"index": part["index"], "question": part.get("question", answer["question"])}
-                for part in answer["parts"]
-            ]
+            "parts": _interpretation_parts(
+                [part.get("question") for part in answer["parts"]], answer["question"]
+            )
         }
         if "route" in answer:
             interpretation["route"] = answer["route"]
@@ -254,13 +257,22 @@ def _asked_parts(body: Mapping[str, Any]) -> int:
     return len(body["parts"]) if "parts" in body else 1
 
 
+def _interpretation_parts(texts: Sequence[str | None], question: str) -> list[dict[str, Any]]:
+    """The `interpretation` event's parts: each part's question is the text the part answers,
+    the engine's `variable_text` that the projection puts on `result.parts[i]`, or `question`,
+    the answer's question, for a part with none."""
+    return [{"index": i, "question": text or question} for i, text in enumerate(texts)]
+
+
 class _EarlyInterpretation:
     """The `interpretation` event the engine's reading gives before its fan-out: each part's
-    question as the engine reads it, and the route of the Studio offer that preceded it,
-    projected as the answer projects it. `interpretation` resolves on the first reading."""
+    question from the text the part will answer (`InterpretationEvent.part_texts`), as the
+    answer's parts state it, and the route of the Studio offer that preceded it, projected as
+    the answer projects it. `interpretation` resolves on the first reading."""
 
-    def __init__(self, context: ProjectionContext) -> None:
+    def __init__(self, context: ProjectionContext, *, question: str) -> None:
         self._context = context
+        self._question = question
         self.interpretation: asyncio.Future[dict[str, Any]] = (
             asyncio.get_running_loop().create_future()
         )
@@ -268,8 +280,9 @@ class _EarlyInterpretation:
     def read(self, reading: InterpretationEvent, offer: RouteEvent | None) -> None:
         if self.interpretation.done():
             return
-        parts = [{"index": i, "question": text} for i, text in enumerate(reading.variables)]
-        interpretation: dict[str, Any] = {"parts": parts}
+        interpretation: dict[str, Any] = {
+            "parts": _interpretation_parts(reading.part_texts, self._question)
+        }
         if offer is not None:
             route = project_route(
                 {"mode": offer.mode, "probability": offer.probability}, self._context
@@ -282,20 +295,15 @@ class _EarlyInterpretation:
 async def _by_deadline[T](work: Coroutine[Any, Any, T], deadline: float) -> T:
     """What `work` returns, or `TimeoutError` at `deadline`, a `time.monotonic` instant.
 
-    Work due after `deadline` is never started. Work still going at it, such as a worker
-    thread, which cannot be stopped, runs to its end in a task the answer's permit holds
-    (`_Permit.hold`), so the instance counts it until then.
+    Work due after `deadline` is never started. A worker thread still going at it cannot be
+    stopped and runs to its end, and the answer's permit holds it until then (`_Permit`).
     """
     remaining = deadline - time.monotonic()
     if remaining <= 0:
         work.close()
         raise TimeoutError
-    task = asyncio.ensure_future(work)
-    permit = _PERMIT.get()
-    if permit is not None:
-        permit.hold(task)
     async with asyncio.timeout(remaining):
-        return await asyncio.shield(task)
+        return await work
 
 
 @contextlib.asynccontextmanager
@@ -334,7 +342,9 @@ async def emitted(
             "internal_error", detail="The answer names a dataset it cannot store."
         ) from exc
     if rows:
-        await _by_deadline(asyncio.to_thread(write_named, definitions, rows), deadline)
+        # The write's statement runs under the deadline too (`write_definition_rows`).
+        with request_deadline(deadline):
+            await _by_deadline(asyncio.to_thread(write_named, definitions, rows), deadline)
         named.wrote(rows)
     return AnswerEvent(kind, data)
 
@@ -420,8 +430,9 @@ _RUNS: set[asyncio.Task[None]] = set()
 
 class ActiveAnswers:
     """The answers whose work runs in this process, at most `instance_limit`, buffered and
-    streamed alike. An answer holds its permit (`_Permit`) from `try_acquire` until its run
-    and every step the run left running have ended, a run whose client has gone included."""
+    streamed alike. An answer holds its permit (`_Permit`) from `try_acquire`, before any
+    count is charged, until the route has answered and its run and every worker thread the
+    run started have ended, a run whose client has gone included."""
 
     def __init__(self, instance_limit: int = ACTIVE_ANSWERS_PER_INSTANCE) -> None:
         self.instance_limit = instance_limit
@@ -442,32 +453,35 @@ class ActiveAnswers:
 
 
 class _Permit:
-    """One answer's permit in `ActiveAnswers`, given back once every task it holds has
-    ended. Route 4 has its run hold it as soon as it is acquired."""
+    """One answer's permit in `ActiveAnswers`. It has one claim for the route, dropped once
+    the route has answered (`drop`), and one for each task or worker thread it holds
+    (`hold`), and is given back when the last claim ends. A hold after that, from work the
+    run left behind that outlives every claim, is not counted."""
 
     def __init__(self, answers: ActiveAnswers) -> None:
         self._answers = answers
-        self._work = 0
+        self._claims = 1
+        self._lock = threading.Lock()
 
-    def hold(self, task: asyncio.Future[Any]) -> None:
-        """Keep the permit until `task` ends, with the answer's other held tasks."""
-        self._work += 1
-        task.add_done_callback(self._ended)
+    def hold(self, work: asyncio.Future[Any] | futures.Future[Any]) -> None:
+        """Keep the permit until `work`, a task or a worker thread's future, ends. Callable
+        from any thread."""
+        with self._lock:
+            if self._claims == 0:
+                return
+            self._claims += 1
+        work.add_done_callback(self._ended)
 
-    def _ended(self, task: asyncio.Future[Any]) -> None:
-        if not task.cancelled():
-            # Retrieved so a step cut at the deadline that later fails is not logged as an
-            # exception nobody read; the answer has already failed at the deadline.
-            task.exception()
-        self._work -= 1
-        if self._work == 0:
-            self._answers._release()
+    def _ended(self, _work: object) -> None:
+        self.drop()
 
-
-_PERMIT: contextvars.ContextVar[_Permit | None] = contextvars.ContextVar(
-    "route_4_permit", default=None
-)
-"""The permit of the answer whose run is the current task, for `_by_deadline`."""
+    def drop(self) -> None:
+        """End one claim, giving the permit back after the last."""
+        with self._lock:
+            self._claims -= 1
+            if self._claims:
+                return
+        self._answers._release()
 
 
 class _Run:
@@ -482,11 +496,11 @@ class _Run:
         self.task = task
 
     async def _produce(self, events: AsyncGenerator[AnswerEvent], permit: _Permit) -> None:
-        _PERMIT.set(permit)
         try:
-            async with aclosing(events):
-                async for event in events:
-                    self._queue.put_nowait(event)
+            with holding_threads(permit.hold):
+                async with aclosing(events):
+                    async for event in events:
+                        self._queue.put_nowait(event)
         except Exception as exc:
             problem = problem_of(exc)
             if problem.code == "internal_error":
@@ -813,44 +827,43 @@ def answer_router(
             return _problem(refused, _headers({}))
         caller = admitted.caller
         headers = _headers(admitted.window.headers())
-        try:
-            checked = _check_schema(body)
-            await services.admission.count_daily_request(caller, metered)
-            if checked.get("skip_cache") and not services.callers.first_party(request):
-                raise ProblemError(
-                    "forbidden",
-                    detail="skip_cache is open to first-party callers only.",
-                    pointer="/skip_cache",
+        streamed = _accepts_sse(request)
+        # Capacity first, so a refusal at capacity charges no daily count.
+        slot: _Slot | None = None
+        if streamed:
+            if not services.streams.try_open():
+                return _problem(
+                    ProblemError("capacity_exhausted", detail="Too many answers are streaming."),
+                    headers,
                 )
-            mapped = mapped_request(checked)
-            definitions = definitions_store()
-            ledger = services.ledger()
-        except ProblemError as refused:
-            return _problem(refused, headers)
-        user_agent = request.headers.get("user-agent")
-
-        def started() -> _Run | None:
-            """The answer's run, holding a permit, or `None` when the instance is full."""
-            permit = services.answers.try_acquire()
-            if permit is None:
-                return None
-            events = bound_events(checked, mapped, caller, ledger, definitions, user_agent)
-            return _Run(events, permit)
-
-        full = ProblemError("capacity_exhausted", detail="Too many answers are running.")
-        if not _accepts_sse(request):
-            run = started()
-            return _problem(full, headers) if run is None else await _buffered(run, headers)
-        if not services.streams.try_open():
-            return _problem(
-                ProblemError("capacity_exhausted", detail="Too many answers are streaming."),
-                headers,
-            )
-        slot: _Slot | None = _Slot(services.streams)
+            slot = _Slot(services.streams)
+        permit = services.answers.try_acquire()
         try:
-            run = started()
-            if run is None:
-                return _problem(full, headers)
+            if permit is None:
+                return _problem(
+                    ProblemError("capacity_exhausted", detail="Too many answers are running."),
+                    headers,
+                )
+            try:
+                checked = _check_schema(body)
+                await services.admission.count_daily_request(caller, metered)
+                if checked.get("skip_cache") and not services.callers.first_party(request):
+                    raise ProblemError(
+                        "forbidden",
+                        detail="skip_cache is open to first-party callers only.",
+                        pointer="/skip_cache",
+                    )
+                mapped = mapped_request(checked)
+                definitions = definitions_store()
+                ledger = services.ledger()
+            except ProblemError as refused:
+                return _problem(refused, headers)
+            user_agent = request.headers.get("user-agent")
+            events = bound_events(checked, mapped, caller, ledger, definitions, user_agent)
+            run = _Run(events, permit)
+            if not streamed:
+                return await _buffered(run, headers)
+            assert slot is not None
             first = await run.next()
             if isinstance(first, _Failed):
                 return _problem(first.problem, headers)
@@ -862,6 +875,8 @@ def answer_router(
             slot = None  # the response gives it back
             return stream
         finally:
+            if permit is not None:
+                permit.drop()
             if slot is not None:
                 slot.release()
 

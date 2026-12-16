@@ -11,8 +11,9 @@ event names an id without its row.
 
 `quarantined_named` reads the quarantine for the ids an answer names, and route 4 replaces a
 part that names one with a refusal (`base.withhold_quarantined`) before any event leaves.
-`write_named` writes the rows in one statement. A store fault answers `503
-upstream_unavailable`. A route that later needs a registry row promotes the definition row
+`write_named` writes the rows in one statement, under the bound request deadline
+(`definition_rows.write_definition_rows`). A store fault answers `503 upstream_unavailable`. A
+route that later needs a registry row promotes the definition row
 (`builds.stored_dataset`), which recomputes the identity and applies the quarantine.
 """
 
@@ -25,7 +26,11 @@ from typing import Any
 
 from dfo_spec_kit.identity import IDENTITY_VERSION as SPEC1
 
-from dfo_apis.stores.database.definition_rows import DefinitionRow, write_definition_rows
+from dfo_apis.stores.database.definition_rows import (
+    DeadlinePassed,
+    DefinitionRow,
+    write_definition_rows,
+)
 from dfo_apis.stores.database.store import DatasetStore
 from dfo_apis.stores.specs.reader import StoredDefinition, refused_ids
 from dfo_apis.v2.problems import ProblemError
@@ -140,12 +145,15 @@ def write_named(store: DatasetStore, rows: Mapping[str, DefinitionRow]) -> None:
 
     Raises:
         ProblemError: `upstream_unavailable` when the rows cannot be written.
+        DeadlinePassed: the bound request deadline passed before the write started.
     """
     if not rows:
         return
     try:
         with store.transaction() as tx:
             write_definition_rows(tx, rows)
+    except DeadlinePassed:
+        raise
     except Exception as exc:
         # Any failure of the one statement is a store fault.
         raise ProblemError(

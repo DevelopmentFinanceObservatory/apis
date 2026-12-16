@@ -90,6 +90,13 @@ class InterpretationEvent(BaseModel):
     expected_results: int = Field(
         description="== len(variables) after the SEARCH_MAX_VARIABLES clamp"
     )
+    part_texts: list[str] = Field(
+        exclude=True,
+        description=(
+            "the text each part answers, in order, which the part's `variable_text` echoes;"
+            " `variables` may add qualifier phrases to it. Not sent on any wire."
+        ),
+    )
 
 
 class FrameEvent(BaseModel):
