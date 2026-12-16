@@ -63,7 +63,8 @@ from dfo_apis.search.models.spec.options import (
 from dfo_apis.search.models.spec.spec import (
     Spec,
 )
-from dfo_apis.search.models.spec.spec_id import identity_spec_id
+from dfo_apis.search.models.spec.spec_id import collecting_definitions, identity_spec_id
+from dfo_apis.search.models.terms.dataset_ref import dataset_refs
 from dfo_apis.search.models.terms.identity import (
     BaseIdentity,
     IdentityBindingSet,
@@ -1683,6 +1684,22 @@ def test_a_place_edit_of_a_latest_answer_is_served_the_latest_year_of_the_new_pl
         start_year=2023, end_year=2023
     )
     assert edited.asked is not None and edited.asked.window == "latest"
+
+
+def test_every_offer_id_a_switch_posts_is_named_and_minted_with_its_definition():
+    """The spec_ids the origin of a source row lists are named through `DatasetRef` fields, so
+    the definition-row writer stores each before the answer goes out, and the run minted a
+    definition for each."""
+    with collecting_definitions() as minted:
+        first = asked_part("ODA", IN_2024, (TO_KENYA,), DAC2A_NET_ODA, IATI_DISBURSEMENTS)
+    switch = _row(first, IATI).request
+    assert switch is not None
+    (entry,) = switch.entries
+    assert isinstance(entry, ResubmitIdentityEntry) and entry.origin is not None
+    offers = set(entry.origin.offers)
+    assert offers
+    assert offers <= dataset_refs(first)
+    assert offers <= minted.keys()
 
 
 def test_a_click_mints_its_origin_once(monkeypatch: pytest.MonkeyPatch):
