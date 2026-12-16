@@ -1707,9 +1707,9 @@ def test_a_place_edit_of_a_latest_answer_is_served_the_latest_year_of_the_new_pl
     assert edited.asked is not None and edited.asked.window == "latest"
 
 
-def test_every_offer_id_a_switch_posts_is_minted_and_so_named_with_its_definition():
-    """The spec_ids the origin of a source row lists are `OfferedRef`s the run minted, so the
-    definition-row writer stores each before the answer goes out."""
+def test_every_offer_id_a_switch_posts_is_minted_and_carried_as_an_offered_ref():
+    """The spec_ids the origin of a source row lists are `OfferedRef`s the first run minted
+    with their definitions."""
     with collecting_definitions() as minted:
         first = asked_part("ODA", IN_2024, (TO_KENYA,), DAC2A_NET_ODA, IATI_DISBURSEMENTS)
     switch = _row(first, IATI).request
@@ -1780,6 +1780,50 @@ def test_with_definition_rows_on_a_click_keeps_every_offer_that_has_a_row(
     assert switched.origin == entry.origin
     if failure is None:
         assert minted == [switched.origin]
+
+
+class _Written(_Rows):
+    """A writer that starts knowing nothing and keeps every id written to it."""
+
+    def __init__(self) -> None:
+        super().__init__()
+        self.written: set[str] = set()
+
+    async def write(self, rows: Any) -> None:
+        self.written |= set(rows)
+        await super().write(rows)
+
+
+def test_with_definition_rows_on_the_offers_a_listing_puts_on_the_wire_are_written():
+    """Each offer the listing adds to a click's origin is named by the answer, so its row is
+    written in the run; dropping the offered ids from the writer's naming fails this."""
+    switch, entry, _ = _switch_of_a_first_answer()
+    assert entry.origin is not None
+    recorder = _Written()
+
+    (switched,) = _definite(_respond(switch, recorder))
+
+    listed = set(entry.origin.offers) - {switched.spec.spec_id}
+    assert listed
+    assert listed <= recorder.written
+
+
+def test_with_definition_rows_on_a_posted_identitys_own_id_in_offers_is_not_written():
+    """A client posts the spec_id of the origin's identity among its offers. The run hashes
+    that identity (`keeps_origin`) but its listing does not offer it, so the answer names it
+    nowhere and the writer is never asked to write or renew it."""
+    _, entry, _ = _switch_of_a_first_answer()
+    assert entry.origin is not None
+    own = identity_spec_id(entry.origin.identity)
+    posted = entry.origin.model_copy(update={"offers": [*entry.origin.offers, own]})
+    request = DatasetResubmitInput(entries=[entry.model_copy(update={"origin": posted})])
+    recorder = _Written()
+
+    (switched,) = _definite(_respond(request, recorder))
+
+    assert switched.origin is not None and own in switched.origin.offers
+    assert own not in recorder.written
+    assert own not in recorder.known
 
 
 def test_with_definition_rows_on_a_posted_offer_this_run_did_not_mint_is_carried_as_posted():

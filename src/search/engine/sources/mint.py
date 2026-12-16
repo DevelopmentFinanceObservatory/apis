@@ -45,7 +45,7 @@ from dfo_apis.search.models.doors.request import (
 from dfo_apis.search.models.parts.departure import (
     role_ref,
 )
-from dfo_apis.search.models.spec.spec_id import identity_spec_id
+from dfo_apis.search.models.spec.spec_id import identity_spec_id, note_offers
 from dfo_apis.search.models.terms.entity import (
     EntityGroup,
 )
@@ -241,9 +241,11 @@ def with_offers(origin: PartOrigin, rows: Sequence[MintedSource]) -> PartOrigin:
     """Add the `spec_id` from each row to `origin.offers`, skipping the origin's row and
     rows without an ID. Append prior offers and cap the result at `MAX_ORIGIN_OFFERS` so a
     posted row keeps its origin (`wire.keeps_origin`). An earlier offer can survive a
-    `mint_failed` row because the failed row has no ID."""
+    `mint_failed` row because the failed row has no ID. The ids it adds are noted for the run
+    (`spec_id.note_offers`), which names only those offers."""
     own = identity_spec_id(origin.identity)
     minted = [row.spec_id for row in rows if row.spec_id is not None and row.spec_id != own]
+    note_offers(minted)
     offers = list(dict.fromkeys([*minted, *origin.offers]))[:MAX_ORIGIN_OFFERS]
     return origin if offers == origin.offers else origin.model_copy(update={"offers": offers})
 
