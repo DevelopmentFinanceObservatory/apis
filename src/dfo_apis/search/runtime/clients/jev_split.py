@@ -20,6 +20,11 @@ from typesafe_sdk import JSONContent
 # input tokens ran 0.235 to 0.378 per character (p50 0.26). 0.3 errs towards more chunks.
 TOKENS_PER_CHAR = 0.3
 SPLIT_BUDGET = 24_000
+JEV_REQUEST_TOKENS = 65_536
+"""Jev's documented per-request context, "64k" tokens, read as 65,536: the most input one
+request can bill. Jev refuses a longer request with `400 max_tokens_exceeded`, and the client
+never sends the long-context header that raises the limit (docs.typesafe.ai/models, "Context
+length"). A metered call reserves this much input for every request it sends."""
 
 
 def estimate_tokens(obj: object) -> int:

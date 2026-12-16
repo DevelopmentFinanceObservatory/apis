@@ -17,15 +17,14 @@ its identity version 2 import edit to one dataset.
 
 from __future__ import annotations
 
-import re
 from collections.abc import Sequence
 from typing import Any
 
 from dfo_spec_kit.identity import IdentityError
+from pydantic import TypeAdapter, ValidationError
 
-from dfo_apis.search.models.spec.scope import ChoiceOrigin, Entry, PartScope
+from dfo_apis.search.models.spec.scope import ChoiceOrigin, Entry, OptionId, PartScope
 from dfo_apis.search.models.terms.identity import BaseIdentity
-from dfo_apis.search.models.terms.vocab import SCOPE_OPTION_ID_PATTERN
 from dfo_apis.search.scope.edits import ScopeTableError
 from dfo_apis.search.scope.vocabulary import option_axis
 from dfo_apis.stores.specs.runtime import enabled_rules
@@ -37,7 +36,8 @@ from search.engine.entry.dataset_resubmit import StoredScope
 MAX_OPTIONS = 6
 """Options one edit names: at most one per scope axis."""
 
-_OPTION_ID = re.compile(SCOPE_OPTION_ID_PATTERN)
+_OPTION_ID = TypeAdapter(OptionId)
+"""The check `Entry.option_id` applies, its pattern and its length bound."""
 
 
 def checked_options(options: object) -> list[str]:
@@ -53,12 +53,14 @@ def checked_options(options: object) -> list[str]:
             pointer="/options",
         )
     for index, option in enumerate(options):
-        if not isinstance(option, str) or _OPTION_ID.fullmatch(option) is None:
+        try:
+            _OPTION_ID.validate_python(option, strict=True)
+        except ValidationError:
             raise ProblemError(
                 "request_invalid",
-                detail="An option id is <axis>:<value>, such as provider:inclusive.",
+                detail="An option id is <axis>:<value> of at most 128 characters, such as provider:inclusive.",
                 pointer=f"/options/{index}",
-            )
+            ) from None
     return list(options)
 
 

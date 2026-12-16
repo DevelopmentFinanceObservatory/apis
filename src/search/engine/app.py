@@ -240,6 +240,7 @@ from search.engine.parser_replay import (
     replay_extraction_llm,
 )
 from search.engine.region.place_options import PlaceOptionsPool
+from search.engine.region.resubmit_request import plan_scoped_reads, posted_definition_plan
 from search.engine.resolve_trace import drain_resolve_traces
 from search.engine.response_cache_memo import PartMemo
 from search.engine.sources.mint import warm_target_rows
@@ -704,6 +705,22 @@ async def role_options(body: OptionsRequest, deps: SearchDeps) -> ComputedOption
         EngineInfraError: the materialise graph client is not initialised.
         TimeoutError: the request deadline passed.
     """
+    # An identity version 2 `body.identity` is read under its definition plan's scope
+    # (`resubmit_request.plan_scoped_reads`), the datasets a build and a describe of it read.
+    # The plan follows from the identity, which the cache key holds. A family the working
+    # taxonomy does not state refuses with `requested_option_unavailable`
+    # (`resubmit_request.posted_definition_plan`).
+    identity = body.identity
+    plan = (
+        posted_definition_plan(identity)
+        if identity is not None and identity.identity_version == 2
+        else None
+    )
+    with plan_scoped_reads(plan):
+        return await _list_options(body, deps)
+
+
+async def _list_options(body: OptionsRequest, deps: SearchDeps) -> Response:
     # The options population is derived through the materialise `GraphReader`.
     materialise_graph = deps.materialise_graph
     if materialise_graph is None:

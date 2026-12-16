@@ -6,6 +6,7 @@ from __future__ import annotations
 
 import asyncio
 import dataclasses
+import threading
 import time
 from datetime import date
 from types import SimpleNamespace
@@ -14,7 +15,7 @@ import pytest
 from pydantic import BaseModel
 
 from dfo_apis.search.runtime.clients.llm import LLM, generate_structured_async
-from dfo_apis.search.runtime.clients.llm_clients import LLMMemo
+from dfo_apis.search.runtime.clients.llm_clients import CALL_TIMING, LLMMemo
 from dfo_apis.search.runtime.clients.spend import (
     UNMETERED,
     NoSpendScope,
@@ -28,6 +29,7 @@ from dfo_apis.stores.database import provider
 from dfo_apis.v2.callers import Tier, V2Caller
 from dfo_apis.v2.limits import spend as spend_module
 from dfo_apis.v2.limits.ledger import (
+    CountExhausted,
     LedgerUnavailable,
     Reservation,
     Share,
@@ -95,17 +97,26 @@ class _Gemini:
         finish: str = "STOP",
         error: Exception | None = None,
         usage: bool = True,
+        sent: bool = True,
+        delay_s: float = 0.0,
     ):
         self.events = events
         self.finish = finish
         self.error = error
         self.usage = usage
+        self.sent = sent
+        self.delay_s = delay_s
         self.configs: list = []
         self.aio = SimpleNamespace(models=self)
 
     async def generate_content(self, *, model: str, contents: str, config):
+        """Records the call, and reports its headers sent as the transport's trace does,
+        unless `sent` is False: a call that fails while it connects."""
         self.events.append(("send", model))
         self.configs.append(config)
+        if self.sent:
+            await _headers_sent()
+        await asyncio.sleep(self.delay_s)
         if self.error is not None:
             raise self.error
         return SimpleNamespace(
@@ -121,6 +132,12 @@ class _Gemini:
             if self.usage
             else None,
         )
+
+
+async def _headers_sent() -> None:
+    """Report a request's headers sent, as httpcore's trace does through the transport."""
+    if (timing := CALL_TIMING.get()) is not None:
+        await timing.trace("http11.send_request_headers.started", {})
 
 
 def _llm(monkeypatch: pytest.MonkeyPatch, gemini: _Gemini) -> LLM:
@@ -218,6 +235,17 @@ def test_a_cut_answer_a_failure_after_sending_or_missing_usage_keeps_the_reserva
     assert scope.open_micros == scope.reserved_micros > 0
 
 
+def test_a_call_that_fails_before_its_headers_are_sent_releases_its_reservation(monkeypatch):
+    events: list = []
+    scope = RequestSpend(ledger=_Ledger(events), caller=_CALLER)
+    gemini = _Gemini(events, error=ConnectionRefusedError("refused"), sent=False)
+    with pytest.raises(LLMInfraError):
+        _ask(_llm(monkeypatch, gemini), scope)
+
+    assert events[1:] == [("send", _MODEL), ("settle", 0)]
+    assert (scope.open_micros, scope.spent_micros) == (0, 0)
+
+
 def test_an_unpriced_model_refuses_with_model_unavailable_and_records_it(monkeypatch):
     events: list = []
     gemini = _Gemini(events)
@@ -304,13 +332,16 @@ class _Blocked(_Gemini):
 
     async def generate_content(self, *, model: str, contents: str, config):
         self.events.append(("send", model))
+        if self.sent:
+            await _headers_sent()
         await asyncio.Event().wait()
 
 
-def test_a_call_cancelled_after_it_was_sent_keeps_its_reservation(monkeypatch):
+@pytest.mark.parametrize("sent", [True, False], ids=["sent", "connecting"])
+def test_a_call_cancelled_keeps_its_reservation_only_once_sent(monkeypatch, sent):
     events: list = []
     scope = RequestSpend(ledger=_Ledger(events), caller=_CALLER)
-    llm = _llm(monkeypatch, _Blocked(events))
+    llm = _llm(monkeypatch, _Blocked(events, sent=sent))
 
     async def run():
         with spending(scope):
@@ -324,8 +355,12 @@ def test_a_call_cancelled_after_it_was_sent_keeps_its_reservation(monkeypatch):
                 await task
 
     asyncio.run(run())
-    assert [name for name, _ in events] == ["reserve", "send"]
-    assert scope.open_micros == scope.reserved_micros > 0
+    if sent:
+        assert [name for name, _ in events] == ["reserve", "send"]
+        assert scope.open_micros == scope.reserved_micros > 0
+    else:
+        assert events[1:] == [("send", _MODEL), ("settle", 0)]
+        assert scope.open_micros == 0
 
 
 def test_a_call_cancelled_while_reserving_settles_the_reservation_to_nothing():
@@ -361,9 +396,9 @@ def test_a_client_that_sends_no_cap_cannot_use_a_row_billed_per_output_token():
     assert raised.value.code == "model_unavailable"
     assert scope.refusal is raised.value
     assert events == []
-    # A row that bills no output, and a flat row, admit a client without a cap.
+    # A row that bills no output admits a client without a cap.
     assert asyncio.run(reserve("gemini-decision-1")).max_output_tokens == 0
-    assert asyncio.run(reserve("jev-1.14.0")).max_output_tokens is None
+    assert asyncio.run(reserve("jev-1.14.0")).max_output_tokens == 0
 
 
 def test_the_first_reservation_counts_the_answers_parts_and_a_failed_one_leaves_them():
@@ -391,7 +426,7 @@ def test_the_first_reservation_counts_the_answers_parts_and_a_failed_one_leaves_
     assert events[-1] == ("count", 2)
 
 
-def test_a_settlement_past_the_reservation_is_recorded_and_logged_as_an_overshoot(caplog):
+def test_a_settlement_past_the_reservation_is_logged_as_an_overshoot(caplog):
     events: list = []
     scope = RequestSpend(ledger=_Ledger(events), caller=_CALLER)
 
@@ -399,7 +434,7 @@ def test_a_settlement_past_the_reservation_is_recorded_and_logged_as_an_overshoo
         hold = await scope.reserve(model="jev-1.14.0", input_tokens=0, capped=False)
         await scope.settle(hold, input_tokens=200_000, output_tokens=50_000, calls=1)
 
-    with caplog.at_level("WARNING"):
+    with caplog.at_level("ERROR"):
         asyncio.run(run())
     reserved = events[0][1]
     actual = cost_micros(PRICES["jev-1.14.0"], input_tokens=200_000, output_tokens=50_000)
@@ -438,3 +473,93 @@ def test_a_service_call_beside_an_answer_reserves_as_first_party_with_its_own_re
     assert SERVICE_CALLER.tier is Tier.FIRST_PARTY
     assert request.refusal is None
     assert request.pending_parts == 1
+
+
+class _HeldLedger(_Ledger):
+    """A ledger double whose first reservation is held open until `release` is set, then
+    refused with `refusal`."""
+
+    def __init__(self, events: list, *, refusal: Exception) -> None:
+        super().__init__(events)
+        self.held_refusal = refusal
+        self.release = threading.Event()
+        self.writes = 0
+
+    def reserve(self, caller: V2Caller, max_cost_micros: int, *, parts: int = 0) -> Reservation:
+        self.writes += 1
+        if self.writes == 1:
+            self.events.append(("held", parts))
+            self.release.wait(timeout=5)
+            raise self.held_refusal
+        return super().reserve(caller, max_cost_micros, parts=parts)
+
+
+def test_a_sibling_waits_for_the_admission_and_is_refused_with_it(monkeypatch):
+    """The first reservation's count write is held open. A sibling call made meanwhile does
+    not write or reach its send hook, and the admission's refusal refuses both."""
+    events: list = []
+    refusal = CountExhausted(
+        metered_class="answer", window=Window(limit=6, used=6, reset_seconds=60)
+    )
+    ledger = _HeldLedger(events, refusal=refusal)
+    scope = RequestSpend(ledger=ledger, caller=_CALLER, parts=2)
+    llm = _llm(monkeypatch, _Gemini(events))
+
+    async def call():
+        return await llm.generate_structured(prompt="p", system="s", schema=_Answer)
+
+    async def run():
+        with spending(scope):
+            first = asyncio.create_task(call())
+            while not events:
+                await asyncio.sleep(0.01)
+            second = asyncio.create_task(call())
+            await asyncio.sleep(0.2)
+            ledger.release.set()
+            return await asyncio.gather(first, second, return_exceptions=True)
+
+    first, second = asyncio.run(run())
+
+    assert first is refusal and second is refusal
+    assert events == [("held", 2)]
+    assert ledger.writes == 1
+    assert (scope.refusal, scope.pending_parts) == (refusal, 2)
+
+
+def test_siblings_go_on_to_their_own_reservations_once_the_request_is_admitted():
+    events: list = []
+    scope = RequestSpend(ledger=_Ledger(events, delay_s=0.1), caller=_CALLER, parts=2)
+
+    async def run():
+        return await asyncio.gather(
+            *(scope.reserve(model=_MODEL, input_tokens=10, capped=True) for _ in range(3))
+        )
+
+    asyncio.run(run())
+    assert [name for name, _ in events] == ["reserve", "parts", "reserve", "reserve"]
+
+
+def test_a_metered_and_an_unmetered_flight_do_not_share_a_call(monkeypatch):
+    """A v1 call, unmetered and sent with no cap, and a v2 call, metered and sent with its
+    row's cap, ask the same prompt at once: each is sent with its own configuration."""
+    events: list = []
+    gemini = _Gemini(events, delay_s=0.1)
+    llm = LLM(model=_MODEL, api_key="test", memo=LLMMemo(max_bytes=1 << 20, ttl_s=60))
+    monkeypatch.setattr(llm, "_client", lambda: gemini)
+    scope = RequestSpend(ledger=_Ledger(events), caller=_CALLER)
+
+    async def v1():
+        with unmetered():
+            return await generate_structured_async(llm, prompt="p", system="s", schema=_Answer)
+
+    async def v2():
+        with spending(scope):
+            return await generate_structured_async(llm, prompt="p", system="s", schema=_Answer)
+
+    async def run():
+        return await asyncio.gather(v1(), v2())
+
+    asyncio.run(run())
+    caps = sorted(config.max_output_tokens or 0 for config in gemini.configs)
+    assert caps == [0, PRICES[_MODEL].max_output_tokens]
+    assert [name for name, _ in events].count("settle") == 1

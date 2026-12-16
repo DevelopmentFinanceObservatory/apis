@@ -16,6 +16,7 @@ from dfo_spec_kit.identity import mint_spec_id
 from dfo_apis.stores.specs.v2 import IdentityRules, Taxonomy, prepare_definition
 from dfo_apis.v2.edits import apply_edit, changes_shape, edited_definition, public_base
 from dfo_apis.v2.problems import ProblemError
+from dfo_apis.v2.scope_edit import checked_options
 from tests.apis.v2.support import schema_errors
 
 _CONTRACT = Path(__file__).parents[3] / "contract"
@@ -281,3 +282,20 @@ def test_an_edit_route_5_cannot_store_is_refused_at_its_member(edit, code, point
         edited_definition(_BASE, edit, base_id="spec_base", rules=_rules())
 
     assert (refused.value.code, refused.value.pointer) == (code, pointer)
+
+
+@pytest.mark.parametrize(
+    ("options", "pointer"),
+    [
+        ([], "/options"),
+        (["provider:inclusive"] * 7, "/options"),
+        (["provider:inclusive", "provider:" + "a" * 200], "/options/1"),
+        (["provider inclusive"], "/options/0"),
+    ],
+    ids=["empty", "too-many", "overlong-id", "malformed-id"],
+)
+def test_options_the_edit_form_cannot_hold_are_a_request_invalid(options: list, pointer: str):
+    with pytest.raises(ProblemError) as refused:
+        checked_options(options)
+
+    assert (refused.value.code, refused.value.pointer) == ("request_invalid", pointer)

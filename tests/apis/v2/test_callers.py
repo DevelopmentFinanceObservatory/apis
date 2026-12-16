@@ -49,6 +49,14 @@ def _request(headers: dict[str, str]) -> Request:
             Tier.ANONYMOUS,
         ),
         ({"x-forwarded-for": "203.0.113.9"}, Tier.ANONYMOUS),
+        (
+            {
+                "x-dfo-caller-principal": "caller-secret",
+                "x-dfo-caller": "user:" + "a" * 32,
+                "x-dfo-end-caller": "ip:" + "c" * 32,
+            },
+            Tier.SIGNED_IN,
+        ),
     ],
 )
 def test_only_a_vouched_account_is_signed_in(headers: dict[str, str], tier: Tier) -> None:
@@ -56,6 +64,24 @@ def test_only_a_vouched_account_is_signed_in(headers: dict[str, str], tier: Tier
     assert caller.tier is tier
     if tier is not Tier.FIRST_PARTY and "x-dfo-caller" in headers:
         assert caller.key == headers["x-dfo-caller"]
+
+
+_STUDIO = {"x-dfo-caller-principal": "caller-secret", "x-dfo-caller": "conversation:" + "b" * 32}
+
+
+@pytest.mark.parametrize(
+    ("end_caller", "tier"),
+    [("user:" + "a" * 32, Tier.SIGNED_IN), ("ip:" + "c" * 32, Tier.ANONYMOUS)],
+    ids=["account", "visitor"],
+)
+def test_a_studio_conversation_counts_under_the_caller_it_serves(
+    end_caller: str, tier: Tier
+) -> None:
+    """A signed-in visitor's Studio turn spends the account's allowance, and a guest's
+    the visitor's, never one keyed by the conversation."""
+    request = _request({**_STUDIO, "x-dfo-end-caller": end_caller})
+    caller = v2_caller(request, principals=_PRINCIPALS, caller=_SETTINGS)
+    assert (caller.tier, caller.key) == (tier, end_caller)
 
 
 @pytest.mark.parametrize(
@@ -71,6 +97,8 @@ def test_only_a_vouched_account_is_signed_in(headers: dict[str, str], tier: Tier
             400,
             "request_invalid",
         ),
+        ({**_STUDIO, "x-dfo-end-caller": "conversation:" + "b" * 32}, 400, "request_invalid"),
+        ({**_STUDIO, "x-dfo-end-caller": "user:edge"}, 400, "request_invalid"),
     ],
 )
 def test_a_bad_caller_principal_or_vouched_caller_is_refused(
