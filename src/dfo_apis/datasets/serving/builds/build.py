@@ -10,8 +10,9 @@ frame runs in `_build_version`: it materialises the definition, cuts the group t
 definition that leaves party totals out (`without_party_totals`), mints the `cv_` from the
 dataset id and the canonical rows (`version_id.base_version_id`), stops at a withdrawn `cv_`
 before it uploads anything, reads the graph fields of every node the frame names once
-(`facts.read_entity_fields`), which the CSV's enrichment columns and the facts both read,
-writes the attempt's files (`files.write_version_files`), takes the preview rows, describes
+(`_read_labels`), which the CSV's enrichment columns, the codebook and the facts all read, and
+whose failure fails the attempt retryable, writes the attempt's files
+(`files.write_version_files`), takes the preview rows, describes
 the build as v1 describes a version (`facts.describe_build`) and computes the version's facts
 (`facts.version_facts`). It returns a `BuiltVersion`, which has no frame, so the frame is
 freed before the reservation's bytes go back to the ledger. Publication then runs on that
@@ -77,10 +78,10 @@ from dfo_apis.datasets.render.bundle import native_price_basis
 from dfo_apis.datasets.runtime.config import container_memory_limit
 from dfo_apis.datasets.serving.builds.engine_query import legacy_build_definition
 from dfo_apis.datasets.serving.builds.facts import (
+    EntityFields,
     describe_build,
     frame_refs,
     preview_rows,
-    read_entity_fields,
     version_facts,
 )
 from dfo_apis.datasets.serving.builds.files import CsvEnrichment, write_version_files
@@ -109,6 +110,7 @@ from dfo_apis.stores.database.store import DatasetStore
 from dfo_apis.stores.database.v2_versions import FileFormat, RecordedFile, VersionSource
 from dfo_apis.stores.dataset_records.snapshot import manifest_facts_document
 from dfo_apis.stores.specs.reader import StoredDefinition
+from dfo_data_tools.datacommons.graph.errors import GraphCapExceededError, GraphReadError
 from dfo_data_tools.indexes.binding.catalogue import CatalogueNotBound, current_catalogue
 from dfo_data_tools.indexes.binding.release import current_release
 from dfo_data_tools.indexes.code_index.model.types import PartyRow
@@ -397,11 +399,7 @@ def _build_version(
         if v2_versions.get_withdrawal(tx, version_id) is not None:
             return _Withdrawn(version_id=version_id, sources=sources)
     left_out_refs = _left_out_refs(left_out or ())
-    fields = read_entity_fields(
-        deps.enrichment,
-        [*frame_refs(result.frame_chunks), *left_out_refs],
-        deadline=deps.deadline,
-    )
+    fields = _read_labels(deps, [*frame_refs(result.frame_chunks), *left_out_refs])
     files = write_version_files(
         result.frame_chunks,
         version_id=version_id,
@@ -437,7 +435,7 @@ def _build_version(
         span=figures.span,
         preview=preview,
         fields=fields,
-        files=files,
+        files={file_format: files[file_format] for file_format in ("parquet", "csv")},
         release=release.release_id,
         sources=sources,
         dependencies=dependencies,
@@ -465,6 +463,20 @@ def _build_version(
         inputs=_recorded_inputs(job),
         manifest=manifest_facts_document(described.facts),
     )
+
+
+def _read_labels(deps: DefinitionDeps, refs: Sequence[str]) -> EntityFields:
+    """The graph fields of `refs` (`EnrichmentLookup.lookup`), which the CSV, the codebook and
+    the facts read. A failed read, one past its byte cap included, raises `GraphReadError`, so
+    the attempt fails retryable (`upstream_error`) and no version records codes labelled with
+    themselves."""
+    requested = list(dict.fromkeys(refs))
+    if not requested:
+        return {}
+    try:
+        return deps.enrichment.lookup(requested, deadline=deps.deadline)
+    except GraphCapExceededError as exc:
+        raise GraphReadError(f"the label read of {len(requested)} refs: {exc}") from exc
 
 
 def leave_party_totals_out(

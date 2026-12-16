@@ -520,12 +520,20 @@ def fail_job(
 def insert_file_jobs(
     tx: Transaction, *, dataset: str, version_id: str, at: datetime | None = None
 ) -> list[Job]:
-    """Inserts a `pending` file job for each of `FILE_KINDS` of `version_id`, inside the
-    publication transaction, and returns every live file job of the version: the ones this
-    call inserted and any a concurrent or earlier publication left live. `at` replaces the
-    database clock in tests."""
+    """Inserts a `pending` file job for each of `FILE_KINDS` the row of `version_id` can make
+    (`v2_versions.can_make`), inside the publication transaction, and returns every live file
+    job of those kinds: the ones this call inserted and any a concurrent or earlier publication
+    left live. A version kept from a pinned frame records no codebook, so it does not get a bundle job
+    until a build completes its row. `at` replaces the database clock in tests."""
+    row = tx.fetch_one(
+        "SELECT ARRAY(SELECT kind FROM unnest(%s::text[]) AS k(kind) "
+        f"WHERE {can_make_sql('v.files', 'k.kind')}) AS kinds "
+        "FROM datasets.v2_version AS v WHERE v.id = %s",
+        (list(FILE_KINDS), version_id),
+    )
+    makeable = set(cast("list[str]", row["kinds"])) if row is not None else set()
     jobs: list[Job] = []
-    for kind in FILE_KINDS:
+    for kind in (kind for kind in FILE_KINDS if kind in makeable):
         found = insert_file_job(tx, dataset=dataset, version_id=version_id, kind=kind, at=at)
         if found is not None:
             jobs.append(found)

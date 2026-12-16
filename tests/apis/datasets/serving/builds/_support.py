@@ -101,7 +101,7 @@ def graph(labels: Mapping[str, str] = LABELS) -> FakeMintGraphReader:
                 "measuredProperty": ("amount",),
             },
             "OECD_DAC2A": {"lastDataRefreshDate": (REFRESH_DATE,)},
-            # The label read of a v2 build (`facts.read_entity_fields`) reads `name` arcs.
+            # The label read of a v2 build (`build._read_labels`) reads `name` arcs.
             "country/KEN": {
                 "typeOf": ("Place",),
                 "name": (labels["country/KEN"],),
@@ -220,6 +220,14 @@ class DirectoryObjects:
         if not path.is_file():
             raise ObjectMissing(bucket=self.bucket, object_name=object_name)
         return path.read_bytes()
+
+    @contextmanager
+    def open_reader(self, object_name: str) -> Generator[BinaryIO]:
+        path = self.root / object_name
+        if not path.is_file():
+            raise ObjectMissing(bucket=self.bucket, object_name=object_name)
+        with path.open("rb") as reader:
+            yield reader
 
 
 class DirectoryCopies:

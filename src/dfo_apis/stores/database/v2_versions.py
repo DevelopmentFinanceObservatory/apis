@@ -23,37 +23,43 @@ from typing import Any, Literal, NamedTuple, cast
 
 from dfo_apis.stores.database.store import Transaction
 
-type FileFormat = Literal["parquet", "csv", "xlsx", "bundle"]
+type FileFormat = Literal["parquet", "csv", "codes", "xlsx", "bundle"]
 type HolderKind = Literal["component", "page", "share", "version", "pin"]
 type KnownBy = Literal["release", "refresh_date", "age"]
 type MappingKind = Literal["spec_v1", "ops"]
 type MappingSupport = Literal["single", "bytes_equal", "rows_equal"]
 
-# The recorded file each format is written from. A file job writes the xlsx and the bundle from
-# the version's CSV (`later_files.write_later_file`).
-_WRITTEN_FROM: Mapping[FileFormat, FileFormat] = {
-    "parquet": "parquet",
-    "csv": "csv",
-    "xlsx": "csv",
-    "bundle": "csv",
+# The recorded files each format is written from. A build writes the canonical Parquet, the CSV
+# and the codebook (`files.write_version_files`). A file job writes the xlsx from the CSV and the
+# bundle from the CSV and the codebook (`later_files.write_later_file`).
+_WRITTEN_FROM: Mapping[FileFormat, tuple[FileFormat, ...]] = {
+    "parquet": ("parquet",),
+    "csv": ("csv",),
+    "codes": ("codes",),
+    "xlsx": ("csv",),
+    "bundle": ("csv", "codes"),
 }
+
+INTERNAL_FORMATS: frozenset[FileFormat] = frozenset({"codes"})
+"""The recorded files no route serves or lists: the codebook a bundle reads."""
 
 
 def can_make(files: Mapping[FileFormat, object], file_format: FileFormat) -> bool:
     """Whether a version that records `files` can make `file_format`: it records the file, or
-    the file it is written from. Route 10 lists a link for each format a version can
-    make, route 11 answers `404 not_found` for any other, and the `recover` task writes a file
-    job for no other (`can_make_sql`)."""
-    return file_format in files or _WRITTEN_FROM[file_format] in files
+    every file it is written from. Route 10 lists a link for each served format a version can
+    make, route 11 answers `404 not_found` for any other, and the publication and the `recover`
+    task write a file job for no other (`can_make_sql`)."""
+    return file_format in files or all(made in files for made in _WRITTEN_FROM[file_format])
 
 
 def can_make_sql(files: str, file_format: str) -> str:
     """`can_make` as an SQL condition over the `jsonb` expression `files`, a version's recorded
     files, and the text expression `file_format`."""
     written_from = " ".join(
-        f"WHEN '{made}' THEN '{source}'" for made, source in _WRITTEN_FROM.items()
+        f"WHEN '{made}' THEN ARRAY[{', '.join(f"'{source}'" for source in sources)}]"
+        for made, sources in _WRITTEN_FROM.items()
     )
-    return f"({files} ? {file_format} OR {files} ? (CASE {file_format} {written_from} END))"
+    return f"({files} ? {file_format} OR {files} ?& (CASE {file_format} {written_from} END))"
 
 
 @dataclass(frozen=True)

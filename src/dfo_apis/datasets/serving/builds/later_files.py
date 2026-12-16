@@ -24,17 +24,21 @@ the characters a workbook cannot contain (openpyxl's `ILLEGAL_CHARACTERS_RE`: th
 characters but tab, line feed and carriage return), as the file contract asks
 (`workbook_chunks`). The writer is v1's (`formats.write_excel`), which then sanitises formula
 triggers and fixes the workbook's timestamps, and so does not find a character to refuse. A version of
-more than `XLSX_MAX_ROWS` rows has no xlsx: the job fails with `422 too_many_rows` before any
-render.
+more than `XLSX_MAX_ROWS` rows has no xlsx: the job fails with `422 too_many_rows`, whose `next`
+is the version's Parquet file, before anything is downloaded (`too_many_rows`).
 
 The bundle is a zip of the CSV under `data/`, the documents v1's pure renderers write from
 plain arguments (`bundle.assemble_bundle`: `README.md`, `SOURCES.md`, `CITATION.cff`,
 `datapackage.json` and `data/codes.csv`, every code the rows use with its label), the
 definition (`definition.json`) and the request that reproduces the version (`request.json`).
-Its inputs are the version's facts, its stored definition and the canonical Parquet. A role
-code's label is the one the CSV records. Every other code's label, and every role code's kind,
-comes from a graph read (`BundleInputs.lookup`). Every member has a fixed timestamp and the
-bundle's `prepared_at` is the version's `built_at`, so the same inputs give the same bytes.
+It reads stored inputs only: the version's facts, its stored definition, the codebook the build
+wrote (`files.codebook`), which gives every code's label and kind and the scan the column and
+coverage text come from, the column names in the canonical Parquet's footer, read by range,
+typed as the CSV writer types them (`csv_table_schema`), and the CSV, streamed into its member in
+chunks. It reads no graph and decodes no Parquet rows. Each
+source the facts cite is one entry, keyed by its stored ref, else its name. Every member is
+deflated and has a fixed timestamp, and the bundle's `prepared_at` is the version's
+`built_at`, so the bytes are a function of the version's row and its recorded files.
 
 A version kept before its file is recorded gets the file in the pinned bucket too:
 `record_later_file` copies it there before the transaction that records it, and when the
@@ -49,9 +53,10 @@ import hashlib
 import io
 import json
 import zipfile
-from collections.abc import Callable, Iterator, Mapping, Sequence
+from collections.abc import Iterator, Mapping, Sequence
+from contextlib import AbstractContextManager
 from dataclasses import dataclass
-from typing import BinaryIO
+from typing import BinaryIO, Protocol
 
 import pyarrow as pa
 import pyarrow.compute as pc
@@ -61,8 +66,11 @@ from dfo_frame_grammar.grammar import ComposedUnit, UnitRequest
 from openpyxl.cell.cell import ILLEGAL_CHARACTERS_RE
 
 from dfo_apis.datasets.render.reshape import ZIP_FIXED_DATE_TIME
-from dfo_apis.datasets.serving.builds.facts import role_columns
-from dfo_apis.datasets.serving.builds.files import attempt_prefix
+from dfo_apis.datasets.serving.builds.files import (
+    attempt_prefix,
+    csv_column_types,
+    read_codebook,
+)
 from dfo_apis.datasets.serving.builds.publication import job_withdrawal_problem
 from dfo_apis.datasets.serving.operations.jobs import (
     FILES_REPLACED,
@@ -75,7 +83,7 @@ from dfo_apis.datasets.serving.operations.jobs import (
 from dfo_apis.stores.artifacts.named import NamedCopies, NamedObjects
 from dfo_apis.stores.database import v2_versions
 from dfo_apis.stores.database.store import DatasetStore
-from dfo_apis.stores.database.v2_versions import RecordedFile, Version
+from dfo_apis.stores.database.v2_versions import FileFormat, RecordedFile, Version
 from dfo_apis.stores.specs.reader import StoredDefinition
 from dfo_data_tools.materialise.download.bundle import (
     ArtifactEntry,
@@ -87,12 +95,7 @@ from dfo_data_tools.materialise.download.bundle import (
     SourceProvenance,
     assemble_bundle,
 )
-from dfo_data_tools.materialise.download.bundle_columns import (
-    TableScan,
-    bundle_codes,
-    column_docs,
-    summary_line,
-)
+from dfo_data_tools.materialise.download.bundle_columns import column_docs, summary_line
 from dfo_data_tools.materialise.download.bundle_naming import sources_slug
 from dfo_data_tools.materialise.output.formats import (
     EXCEL_MAX_ROWS,
@@ -126,14 +129,14 @@ PUBLIC_V2_PATH = "/v2"
 DEFINITION_MEMBER = "definition.json"
 REQUEST_MEMBER = "request.json"
 
-_LABEL_SUFFIX = "_label"
 _PLAIN = Rendering()
 
 # The rows one `write_excel` chunk contains, so `workbook_chunks` builds Python rows a chunk at a
 # time.
 _WORKBOOK_CHUNK_ROWS = 8_192
 
-type Lookup = Callable[[Sequence[str]], Mapping[str, Mapping[str, str]]]
+# The bytes of the CSV the bundle keeps in memory at once as it streams it into its member.
+_CSV_CHUNK_BYTES = 1 << 20
 
 
 class FileRefused(Exception):
@@ -144,15 +147,36 @@ class FileRefused(Exception):
         self.problem = problem
 
 
-def too_many_rows(rows: int) -> Mapping[str, object]:
-    """The problem of an xlsx refused for its `rows`."""
+def too_many_rows(version: Version, *, rows: int) -> Mapping[str, object]:
+    """The problem of `version`'s xlsx, refused for its `rows`, with the request for its
+    Parquet file as `next`."""
     return {
         "status": 422,
         "code": "too_many_rows",
         "action": "fix",
         "detail": f"The version has {rows} rows and an xlsx sheet holds at most "
         f"{XLSX_MAX_ROWS}. Download the CSV or the Parquet file.",
+        "next": [
+            {
+                "tool": "get_data",
+                "method": "GET",
+                "href": f"/v2/datasets/{version.dataset_id}/versions/{version.version_id}"
+                "/data?format=parquet",
+            }
+        ],
     }
+
+
+class StoredFiles(Protocol):
+    """A version's recorded files, read from the bucket each is in."""
+
+    def read(self, file_format: FileFormat) -> bytes:
+        """The whole file."""
+        ...
+
+    def open(self, file_format: FileFormat) -> AbstractContextManager[BinaryIO]:
+        """A seekable reader of the file, which downloads the byte ranges its reads ask for."""
+        ...
 
 
 def xlsx_refused(refused: ExcelLimitError) -> Mapping[str, object]:
@@ -168,13 +192,11 @@ def xlsx_refused(refused: ExcelLimitError) -> Mapping[str, object]:
 
 @dataclass(frozen=True)
 class BundleInputs:
-    """What a bundle reads beside the version's files: its stored definition, the public
-    site origin its links start with, and the graph label read (`EnrichmentLookup.lookup`
-    with the run's deadline) for codes the CSV does not label."""
+    """What a bundle reads beside the version's files: its stored definition and the public
+    site origin its links start with."""
 
     definition: StoredDefinition
     site_url: str
-    lookup: Lookup
 
 
 def _unsanitised(cell: str | None) -> str | None:
@@ -221,15 +243,15 @@ def enriched_table(parquet: bytes, csv_bytes: bytes) -> ArrowRows:
     return ArrowRows(columns=(*columns, *enrichment), table=table)
 
 
-def parquet_rows(parquet: bytes) -> int:
+def parquet_rows(parquet: BinaryIO) -> int:
     """The rows of a canonical Parquet file, read from its footer."""
-    return pq.ParquetFile(io.BytesIO(parquet)).metadata.num_rows
+    return pq.ParquetFile(parquet).metadata.num_rows
 
 
 def write_xlsx(parquet: bytes, csv_bytes: bytes, *, sink: BinaryIO) -> WrittenArtifact:
     """Write the xlsx of the version whose stored files are `parquet` and `csv_bytes`, every
     text stripped of the characters a workbook cannot contain (`workbook_chunks`). The caller
-    checks the rows first (`parquet_rows`, `XLSX_MAX_ROWS`)."""
+    checks the rows first (`XLSX_MAX_ROWS`)."""
     return write_excel(
         workbook_chunks(enriched_table(parquet, csv_bytes)), rendering=_PLAIN, sink=sink
     )
@@ -293,38 +315,25 @@ def _without_illegal(text: str) -> str:
 
 
 def _sources(facts: Mapping[str, object]) -> tuple[SourceProvenance, ...]:
-    """Each source the version's facts cite, with its licence and page."""
+    """Each source the version's facts cite, with its licence and page, keyed by the ref the
+    citation stores, else by its name, so two publishers are two sources."""
     cited = facts.get("citation")
     sources: list[SourceProvenance] = []
     for entry in cited if isinstance(cited, list) else ():
         if not isinstance(entry, Mapping) or not isinstance(entry.get("source"), str):
             continue
+        ref = entry.get("ref")
         licence = entry.get("licence")
         url = entry.get("url")
         sources.append(
             SourceProvenance(
-                ref=None,
+                ref=ref if isinstance(ref, str) and ref else entry["source"],
                 name=entry["source"],
                 url=url if isinstance(url, str) else None,
                 licence=Licence(label=licence if isinstance(licence, str) else None),
             )
         )
     return tuple(sources)
-
-
-def _role_labels(table: ArrowRows, roles: Sequence[str]) -> dict[str, str]:
-    """Each role cell's label as the CSV records it, in `<role>_label`."""
-    labels: dict[str, str] = {}
-    for role in roles:
-        label_column = role + _LABEL_SUFFIX
-        if label_column not in table.columns:
-            continue
-        pairs = table.table.select([role, label_column]).group_by([role, label_column])
-        for row in pairs.aggregate([]).to_pylist():
-            code, label = row[role], row[label_column]
-            if isinstance(code, str) and isinstance(label, str) and label:
-                labels.setdefault(code, label)
-    return labels
 
 
 def reproducing_request(version: Version) -> dict[str, object]:
@@ -361,86 +370,122 @@ class _Hashing:
         return "sha256:" + self._hash.hexdigest()
 
 
+def _member_info(path: str) -> zipfile.ZipInfo:
+    """A member's entry: deflated, which a `ZipInfo` does not default to, at the fixed time."""
+    info = zipfile.ZipInfo(path, date_time=ZIP_FIXED_DATE_TIME)
+    info.compress_type = zipfile.ZIP_DEFLATED
+    return info
+
+
 def _member(zf: zipfile.ZipFile, path: str, data: bytes) -> None:
-    zf.writestr(zipfile.ZipInfo(path, date_time=ZIP_FIXED_DATE_TIME), data)
+    zf.writestr(_member_info(path), data)
+
+
+def _csv_header(reader: BinaryIO) -> tuple[list[str], bytes]:
+    """The column names of the CSV `reader` starts at, and the bytes read to find them."""
+    read = b""
+    while b"\n" not in read:
+        chunk = reader.read(_CSV_CHUNK_BYTES)
+        if not chunk:
+            break
+        read += chunk
+    header_line = read.split(b"\n", 1)[0].decode("utf-8")
+    return next(csv.reader([header_line]), []), read
+
+
+def csv_table_schema(parquet: BinaryIO, header: Sequence[str]) -> dict[str, object]:
+    """The Table Schema of the version's CSV, whose column names are `header`: the canonical
+    Parquet's columns, named by the schema its footer records, then the CSV's enrichment
+    columns, each typed as the CSV writer types it (`files.csv_column_types`), so no row is
+    read.
+
+    Raises:
+        ValueError: The CSV's columns are not the Parquet's followed by their enrichment
+            columns.
+    """
+    columns = list(pq.ParquetFile(parquet).schema_arrow.names)
+    types = csv_column_types(columns)
+    if list(header) != list(types):
+        raise ValueError("the CSV's columns are not the canonical Parquet's and their enrichment")
+    empty = pa.schema([(name, pa.string()) for name in header]).empty_table()
+    return table_schema_for(
+        ArrowRows(columns=tuple(header), table=empty), rendering=Rendering(column_types=types)
+    )
 
 
 def write_bundle(
     version: Version,
     *,
-    parquet: bytes,
-    csv_bytes: bytes,
+    files: StoredFiles,
     inputs: BundleInputs,
     sink: BinaryIO,
 ) -> WrittenArtifact:
-    """Write the bundle of `version`, whose stored files are `parquet` and `csv_bytes`, as the
-    module docstring describes."""
-    frame = read_canonical_frame(parquet)
-    roles = role_columns(frame.columns)
-    scan = TableScan(role_columns=roles)
-    for _ in scan.observe((frame,)):
-        pass
-    table = enriched_table(parquet, csv_bytes)
-    csv_labels = _role_labels(table, roles)
-
-    def labelled(refs: Sequence[str]) -> Mapping[str, Mapping[str, str]]:
-        read = inputs.lookup(refs)
-        return {
-            ref: {**read.get(ref, {}), **({"label": csv_labels[ref]} if ref in csv_labels else {})}
-            for ref in refs
-        }
-
-    codes = bundle_codes((scan,), known_labels={}, lookup=labelled).entries
+    """Write the bundle of `version` from its stored `files`, as the module docstring
+    describes."""
+    codebook = read_codebook(files.read("codes"))
+    scan, codes = codebook.scan, codebook.codes
     sources = _sources(version.facts)
     slug = sources_slug([source.name for source in sources])
     sentence = version.facts.get("sentence")
     title = sentence if isinstance(sentence, str) and sentence else version.dataset_id
     csv_file = version.files["csv"]
-    member = MemberProvenance(
-        spec_id=version.dataset_id,
-        title=title,
-        artifact=ArtifactEntry(
-            path=f"data/{slug}.csv",
-            bytes=csv_file.bytes,
-            digest="sha256:" + csv_file.sha256,
-            media_type="text/csv",
-            table_schema=table_schema_for(table, rendering=_PLAIN),
-        ),
-        sources=sources,
-        columns=column_docs(scan, code_system_names={}),
-    )
     site = inputs.site_url.rstrip("/")
     request = reproducing_request(version)
-    documents = assemble_bundle(
-        spec={"spec_id": version.dataset_id},
-        members=(member,),
-        reproducing_call=ReproducingCall(
-            path=f"{PUBLIC_V2_PATH}/datasets/{version.dataset_id}/versions",
-            options={"rebuild": version.version_id},
-            method="POST",
-        ),
-        context=BundleContext(
-            heading=title,
-            summary=summary_line((scan,), codes=codes),
-            slug=slug,
-            version=version.version_id,
-            prepared_at=version.built_at,
-            site_url=site,
-            links=BundleLinks(
-                version=f"{site}{PUBLIC_V2_PATH}/datasets/{version.dataset_id}/versions/"
-                f"{version.version_id}",
-                latest=f"{site}{PUBLIC_V2_PATH}/datasets/{version.dataset_id}/versions",
-            ),
-        ),
-        codes=codes,
-    )
     hashing = _Hashing(sink)
-    with zipfile.ZipFile(hashing, "w", compression=zipfile.ZIP_DEFLATED) as zf:
-        _member(zf, member.artifact.path, csv_bytes)
-        for path, body in sorted(documents.items()):
-            _member(zf, path, body)
-        _member(zf, DEFINITION_MEMBER, inputs.definition.identity_bytes)
-        _member(zf, REQUEST_MEMBER, (json.dumps(request, indent=2, sort_keys=True) + "\n").encode())
+    with files.open("csv") as csv_reader:
+        header, head = _csv_header(csv_reader)
+        with files.open("parquet") as parquet_reader:
+            table_schema = csv_table_schema(parquet_reader, header)
+        member = MemberProvenance(
+            spec_id=version.dataset_id,
+            title=title,
+            artifact=ArtifactEntry(
+                path=f"data/{slug}.csv",
+                bytes=csv_file.bytes,
+                digest="sha256:" + csv_file.sha256,
+                media_type="text/csv",
+                table_schema=table_schema,
+            ),
+            sources=sources,
+            columns=column_docs(scan, code_system_names={}),
+        )
+        documents = assemble_bundle(
+            spec={"spec_id": version.dataset_id},
+            members=(member,),
+            reproducing_call=ReproducingCall(
+                path=f"{PUBLIC_V2_PATH}/datasets/{version.dataset_id}/versions",
+                options={"rebuild": version.version_id},
+                method="POST",
+            ),
+            context=BundleContext(
+                heading=title,
+                summary=summary_line((scan,), codes=codes),
+                slug=slug,
+                version=version.version_id,
+                prepared_at=version.built_at,
+                site_url=site,
+                links=BundleLinks(
+                    version=f"{site}{PUBLIC_V2_PATH}/datasets/{version.dataset_id}/versions/"
+                    f"{version.version_id}",
+                    latest=f"{site}{PUBLIC_V2_PATH}/datasets/{version.dataset_id}/versions",
+                ),
+            ),
+            codes=codes,
+        )
+        with zipfile.ZipFile(hashing, "w", compression=zipfile.ZIP_DEFLATED) as zf:
+            info = _member_info(member.artifact.path)
+            # The recorded size tells the writer whether the member needs ZIP64 sizes.
+            info.file_size = csv_file.bytes
+            with zf.open(info, "w") as data:
+                data.write(head)
+                while chunk := csv_reader.read(_CSV_CHUNK_BYTES):
+                    data.write(chunk)
+            for path, body in sorted(documents.items()):
+                _member(zf, path, body)
+            _member(zf, DEFINITION_MEMBER, inputs.definition.identity_bytes)
+            _member(
+                zf, REQUEST_MEMBER, (json.dumps(request, indent=2, sort_keys=True) + "\n").encode()
+            )
     return WrittenArtifact(
         media_type=MEDIA_TYPES["bundle"], digest=hashing.digest, size_bytes=hashing.size
     )
@@ -452,20 +497,19 @@ def write_later_file(
     *,
     store: DatasetStore,
     job: Job,
-    parquet: bytes,
-    csv_bytes: bytes,
+    files: StoredFiles,
     objects: NamedObjects,
     inputs: BundleInputs | None,
 ) -> RecordedFile:
-    """Write `version`'s `kind` file create-only under the attempt's prefix and return its
-    object name, size and SHA-256. A bundle needs `inputs`.
+    """Write `version`'s `kind` file from its stored `files`, create-only under the attempt's
+    prefix, and return its object name, size and SHA-256. A bundle needs `inputs`. The caller
+    checks an xlsx's rows first (`xlsx_rows`).
 
     Raises:
         FileRefused: A withdrawn version, read from `store` before the object is created, with
             the `410` its jobs fail with (`publication.job_withdrawal_problem`).
-        FileRefused: An xlsx of more than `XLSX_MAX_ROWS` rows, refused from the Parquet
-            footer before any object is created, or one the writer refuses for a column or
-            cell past Excel's limits (`xlsx_refused`), which stores no object.
+        FileRefused: An xlsx the writer refuses for a column or cell past Excel's limits
+            (`xlsx_refused`), which stores no object.
     """
     with store.transaction() as tx:
         withdrawal = v2_versions.get_withdrawal(tx, version.version_id)
@@ -473,9 +517,7 @@ def write_later_file(
             raise FileRefused(job_withdrawal_problem(tx, withdrawal, subject=version.version_id))
     prefix = attempt_prefix(version_id=version.version_id, job_id=job.id, attempt=job.attempt_count)
     if kind == "xlsx":
-        rows = parquet_rows(parquet)
-        if rows > XLSX_MAX_ROWS:
-            raise FileRefused(too_many_rows(rows))
+        parquet, csv_bytes = files.read("parquet"), files.read("csv")
         name = prefix + XLSX_FILE
         try:
             with objects.create(name, content_type=MEDIA_TYPES["xlsx"]) as sink:
@@ -489,14 +531,24 @@ def write_later_file(
         with objects.create(name, content_type=MEDIA_TYPES["bundle"]) as sink:
             written = write_bundle(
                 version,
-                parquet=parquet,
-                csv_bytes=csv_bytes,
+                files=files,
                 inputs=inputs,
                 sink=sink,  # ty: ignore[invalid-argument-type]
             )
     return RecordedFile(
         object_name=name, bytes=written.size_bytes, sha256=written.digest.removeprefix("sha256:")
     )
+
+
+def xlsx_rows(version: Version, files: StoredFiles) -> int:
+    """The rows of `version`: the count its facts record (`facts["coverage"]["rows"]`), else
+    the one the canonical Parquet's footer records, read by range."""
+    coverage = version.facts.get("coverage")
+    rows = coverage.get("rows") if isinstance(coverage, Mapping) else None
+    if type(rows) is int:
+        return rows
+    with files.open("parquet") as parquet:
+        return parquet_rows(parquet)
 
 
 def record_later_file(
@@ -560,7 +612,9 @@ __all__ = [
     "XLSX_MAX_ROWS",
     "BundleInputs",
     "FileRefused",
+    "StoredFiles",
     "WorkbookRows",
+    "csv_table_schema",
     "enriched_table",
     "parquet_rows",
     "record_later_file",
@@ -571,4 +625,5 @@ __all__ = [
     "write_later_file",
     "write_xlsx",
     "xlsx_refused",
+    "xlsx_rows",
 ]

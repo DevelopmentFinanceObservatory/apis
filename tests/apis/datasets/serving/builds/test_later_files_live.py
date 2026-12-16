@@ -16,6 +16,7 @@ import sys
 import threading
 import zipfile
 from collections.abc import Iterator
+from contextlib import contextmanager
 from dataclasses import replace
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
@@ -44,13 +45,17 @@ from dfo_apis.datasets.serving.operations.jobs import (
     LiveJobStore,
     file_fingerprint,
     insert_file_job,
+    insert_file_jobs,
+    insert_missing_file_jobs,
 )
 from dfo_apis.datasets.serving.operations.task_client import FakeTaskClient
+from dfo_apis.datasets.serving.reads.definition_deps import DefinitionDeps
 from dfo_apis.datasets.wire.refusals.mint import MintBackpressure
 from dfo_apis.stores.artifacts.store import Tier
 from dfo_apis.stores.database import v2_versions as v2
 from dfo_apis.stores.database.pool import ConnectionPool
 from dfo_apis.stores.database.store import LiveDatasetStore
+from dfo_data_tools.datacommons.graph.errors import GraphCapExceededError, GraphReadError
 from dfo_data_tools.indexes.series_coverage.coverage_types import Estimate
 from tests.apis.datasets.serving.builds._support import (
     LABELS,
@@ -183,12 +188,24 @@ def _file_jobs(dataset: str, version_id: str) -> dict[str, tuple[str, str, str |
     return {row[0]: (row[1], row[2], row[3], row[4]) for row in rows}
 
 
-def _run_file(jobs: LiveJobStore, store, services: BuildServices, job_id: str) -> Job:
+def _run_file(
+    jobs: LiveJobStore,
+    store,
+    services: BuildServices,
+    job_id: str,
+    *,
+    deps: DefinitionDeps | None = None,
+) -> Job:
     job = jobs.get(job_id)
     assert job is not None
     claimed = jobs.claim(job_id, submission_count=job.submission_count)
     assert claimed is not None
-    run_file_job(job=claimed, job_store=jobs, deps=build_deps(store), services=services)
+    run_file_job(
+        job=claimed,
+        job_store=jobs,
+        deps=build_deps(store) if deps is None else deps,
+        services=services,
+    )
     final = jobs.get(job_id)
     assert final is not None
     return final
@@ -385,17 +402,45 @@ def test_a_file_job_of_a_withdrawn_version_fails_before_it_reads(
     assert (objects.names(), copies.target.names()) == ([], [])
 
 
-def test_an_xlsx_over_the_row_ceiling_fails_with_too_many_rows(
-    store, jobs, objects, services, monkeypatch
+_PARQUET_NEXT = {"tool": "get_data", "method": "GET"}
+
+
+@pytest.mark.parametrize(
+    "over",
+    [
+        pytest.param("rows", id="rows-past-the-sheet"),
+        # The charge, three times the stored Parquet and CSV bytes, is past the class cap.
+        pytest.param("charge", id="charge-past-the-cap"),
+    ],
+)
+def test_an_xlsx_over_the_ceiling_fails_with_too_many_rows_before_any_download(
+    store, jobs, objects, services, monkeypatch, over
 ):
     dataset, version_id = _published(store, jobs, services)
-    monkeypatch.setattr(later_files, "XLSX_MAX_ROWS", 1)
+    deps = build_deps(store)
+    if over == "rows":
+        monkeypatch.setattr(later_files, "XLSX_MAX_ROWS", 1)
+    else:
+        version = _version(store, version_id)
+        stored = version.files["parquet"].bytes + version.files["csv"].bytes
+        deps = replace(deps, materialise_ledger=ByteLedger.single(3 * stored - 1))
+        deps = replace(
+            deps, settings=deps.settings.model_copy(update={"materialise_build_charge_bytes": 1})
+        )
+    monkeypatch.setattr(v2_jobs, "_read", lambda *a: pytest.fail("the xlsx read a file"))
+    monkeypatch.setattr(v2_jobs, "_open", lambda *a: pytest.fail("the xlsx opened a file"))
 
-    final = _run_file(jobs, store, services, _file_jobs(dataset, version_id)["xlsx"][0])
+    final = _run_file(jobs, store, services, _file_jobs(dataset, version_id)["xlsx"][0], deps=deps)
 
     assert final.status == "failed"
     assert final.problem is not None
     assert (final.problem["status"], final.problem["code"]) == (422, "too_many_rows")
+    assert final.problem["next"] == [
+        {
+            **_PARQUET_NEXT,
+            "href": f"/v2/datasets/{dataset}/versions/{version_id}/data?format=parquet",
+        }
+    ]
     assert "xlsx" not in _version(store, version_id).files
     assert not [name for name in objects.names() if name.endswith(XLSX_FILE)]
 
@@ -683,3 +728,200 @@ def test_a_file_job_records_nothing_on_a_row_another_build_rewrote_without_faili
         "version_expired",
     )
     assert "xlsx" not in _version(store, version_id).files
+
+
+def _bundle_again(
+    store, jobs: LiveJobStore, services: BuildServices, dataset: str, version_id: str, deps
+) -> v2.Version:
+    """Drop the version's recorded bundle and write it again through a fresh file job read
+    under `deps`, and return the row."""
+    _sql("UPDATE datasets.v2_version SET files = files - 'bundle' WHERE id = %s", version_id)
+    _sql(
+        "UPDATE datasets.operation SET state = 'failed' WHERE fingerprint = %s",
+        f"{version_id}:bundle",
+    )
+    with store.transaction() as tx:
+        job = insert_file_job(tx, dataset=dataset, version_id=version_id, kind="bundle")
+    assert job is not None
+    assert _run_file(jobs, store, services, job.id, deps=deps).status == "succeeded"
+    return _version(store, version_id)
+
+
+class _RenamingLookup:
+    """An `EnrichmentLookup` whose graph names every node `Renamed` and types it an
+    organisation."""
+
+    def lookup(self, refs, *, deadline=None):
+        return {ref: {"label": "Renamed", "type": "Organization"} for ref in refs}
+
+
+def test_a_bundle_s_bytes_are_the_same_under_another_graph(store, jobs, objects, services):
+    dataset, version_id = _published(store, jobs, services)
+    _run_file(jobs, store, services, _file_jobs(dataset, version_id)["bundle"][0])
+    first = _version(store, version_id).files["bundle"]
+    # The worker's graph now names every node otherwise and types each an organisation: a
+    # bundle read from it would label and kind its codes otherwise.
+    other = replace(build_deps(store), enrichment=_RenamingLookup())
+
+    again = _bundle_again(store, jobs, services, dataset, version_id, other).files["bundle"]
+
+    assert again.object_name != first.object_name
+    assert again.sha256 == first.sha256
+    with zipfile.ZipFile(objects.root / again.object_name) as bundle:
+        codes = bundle.read("data/codes.csv").decode()
+    assert "Renamed" not in codes and "organisation" not in codes
+
+
+def test_two_publishers_are_both_in_the_bundle_s_sources(store, jobs, objects, services):
+    dataset, version_id = _published(store, jobs, services)
+    cited = [
+        {"source": "OECD DAC2a", "licence": "CC BY 4.0", "url": "https://oecd.example/dac2a"},
+        {"source": "World Bank WDI", "licence": "CC BY 4.0", "url": "https://wb.example/wdi"},
+    ]
+    _sql(
+        "UPDATE datasets.v2_version SET facts = jsonb_set(facts, '{citation}', %s::jsonb) "
+        "WHERE id = %s",
+        json.dumps(cited),
+        version_id,
+    )
+
+    final = _run_file(jobs, store, services, _file_jobs(dataset, version_id)["bundle"][0])
+
+    assert final.status == "succeeded", final.problem
+    with zipfile.ZipFile(
+        objects.root / _version(store, version_id).files["bundle"].object_name
+    ) as bundle:
+        sources = bundle.read("SOURCES.md").decode()
+    assert "OECD DAC2a" in sources and "World Bank WDI" in sources
+
+
+def test_the_bundle_deflates_its_members(store, jobs, objects, services):
+    dataset, version_id = _published(store, jobs, services)
+
+    _run_file(jobs, store, services, _file_jobs(dataset, version_id)["bundle"][0])
+
+    with zipfile.ZipFile(
+        objects.root / _version(store, version_id).files["bundle"].object_name
+    ) as bundle:
+        kinds = {info.filename: info.compress_type for info in bundle.infolist()}
+    assert set(kinds.values()) == {zipfile.ZIP_DEFLATED}, kinds
+
+
+def test_the_bundle_reads_the_parquet_footer_and_streams_the_csv(
+    store, jobs, objects, services, monkeypatch
+):
+    dataset, version_id = _published(store, jobs, services)
+    version = _version(store, version_id)
+    whole: list[str] = []
+    read = v2_jobs._read
+    monkeypatch.setattr(
+        v2_jobs,
+        "_read",
+        lambda s, v, file_format: whole.append(file_format) or read(s, v, file_format),
+    )
+    # Every pyarrow path that decodes a Parquet file's rows.
+    for name in ("read", "read_row_group", "read_row_groups", "iter_batches"):
+        monkeypatch.setattr(
+            pq.ParquetFile, name, lambda *a, _n=name, **k: pytest.fail(f"ParquetFile.{_n}")
+        )
+    monkeypatch.setattr(pq, "read_table", lambda *a, **k: pytest.fail("read_table"))
+    opened: dict[str, list[int]] = {}
+    open_reader = v2_jobs._open
+
+    @contextmanager
+    def counted(s, v, file_format):
+        with open_reader(s, v, file_format) as reader:
+            sizes = opened.setdefault(file_format, [])
+            real_read = reader.read
+
+            def recorded(size=-1):
+                data = real_read(size)
+                sizes.append(len(data))
+                return data
+
+            reader.read = recorded
+            yield reader
+
+    monkeypatch.setattr(v2_jobs, "_open", counted)
+
+    final = _run_file(jobs, store, services, _file_jobs(dataset, version_id)["bundle"][0])
+
+    assert final.status == "succeeded", final.problem
+    assert whole == ["codes"]
+    assert opened["parquet"]
+    assert sum(opened["csv"]) == version.files["csv"].bytes
+    assert max(opened["csv"]) <= later_files._CSV_CHUNK_BYTES
+
+
+def test_a_version_without_a_codebook_has_no_bundle_job_until_a_build_completes_it(
+    store, jobs, objects, services
+):
+    dataset, version_id = _published(store, jobs, services)
+    # The row as `admin migrate-pins` keeps it: the Parquet and the CSV, no codebook and no
+    # source rows.
+    _sql("DELETE FROM datasets.operation WHERE dataset = %s AND kind <> 'build'", dataset)
+    _sql(
+        "UPDATE datasets.v2_version SET files = files - 'codes', "
+        "expires_at = now() - interval '1 day', built_at = now() - interval '31 days' "
+        "WHERE id = %s",
+        version_id,
+    )
+    _sql("DELETE FROM datasets.version_source WHERE version_id = %s", version_id)
+    with store.transaction() as tx:
+        inserted = insert_file_jobs(tx, dataset=dataset, version_id=version_id)
+        missing = insert_missing_file_jobs(tx, limit=10)
+    assert [job.kind for job in inserted] == ["xlsx"]
+    assert missing == []
+
+    assert _built_again(store, jobs, services, dataset, labels=LABELS) == version_id
+
+    assert set(_file_jobs(dataset, version_id)) == {"xlsx", "bundle"}
+    assert "codes" in _version(store, version_id).files
+    assert (
+        _sql("SELECT count(*) FROM datasets.version_source WHERE version_id = %s", version_id)[0][0]
+        > 0
+    )
+
+
+class _FailingLookup:
+    """An `EnrichmentLookup` whose graph read fails, past its byte cap or upstream."""
+
+    def __init__(self, error: Exception) -> None:
+        self.error = error
+
+    def lookup(self, refs, *, deadline=None):
+        raise self.error
+
+
+@pytest.mark.parametrize(
+    "error",
+    [
+        pytest.param(GraphReadError("the graph answered 503"), id="upstream"),
+        pytest.param(
+            GraphCapExceededError("too big", cap_kind="bytes", observed=10, cap=1),
+            id="past-the-cap",
+        ),
+    ],
+)
+def test_a_build_whose_label_read_fails_fails_for_a_retry_and_publishes_nothing(
+    store, jobs, objects, services, error
+):
+    dataset = register_definition(build_deps(store))
+    job, _ = jobs.create_or_join(
+        kind="build",
+        dataset=dataset,
+        mode="latest",
+        build_rule="r1",
+        estimate=Estimate(rows=2, requests=1),
+        inline=False,
+    )
+    claimed = jobs.claim(job.id, submission_count=job.submission_count)
+    assert claimed is not None
+    deps = replace(build_deps(store), enrichment=_FailingLookup(error))
+
+    run_build_job(job=claimed, job_store=jobs, deps=deps, services=services)
+
+    final = jobs.get(job.id)
+    assert final is not None and final.problem is not None
+    assert (final.status, final.problem["action"]) == ("failed", "retry")
+    assert _sql("SELECT count(*) FROM datasets.v2_version WHERE dataset_id = %s", dataset) == [(0,)]
