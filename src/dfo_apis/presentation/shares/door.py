@@ -68,8 +68,9 @@ keep's outcomes: a version past its expiry, or whose objects have gone, refuses
 While the live slot pass runs (`share_holds.live_slot_pass_enabled`) and the door has its deps
 (`SharesDeps.slot_pass` and `SharesDeps.slot_pins`), a live share's create and replace keep each
 slot over a v2 version the pass keeps (`share_holds.slot_pass_keeps`) for the slot's holder
-(`share_holds.slot_holder`), under the slot's lock, before the share's write commits, and pin
-only the other cards for their components. The create mints the share id for those holders
+(`share_holds.slot_holder`), under the slots' locks, held until the share's write commits, and pin
+only the other cards for their components. A replace keeps a slot that shows the card it showed
+before on the frame the slot serves, its check's, which may be newer than the card's. The create mints the share id for those holders
 (`ShareStore.mint_share_id`) and mints again, up to `MINT_ATTEMPTS` times, while the id is taken.
 A write that then fails settles those slots (`slot_pass.settle_slot`), which ends the `hold` rows of a
 share that does not exist, and `reconcile-slot-holds` settles any it left. A settle ends a
@@ -620,24 +621,52 @@ def _pass_kept_slots(cards: Sequence[ShareCard], *, deps: SharesDeps) -> dict[in
     }
 
 
-def _keep_slots(
-    share_id: str, kept: Mapping[int, ShareCard], *, caller: Caller, deps: SharesDeps
-) -> None:
-    """Keep the frame of each slot in `kept` for the slot's holder in share `share_id`, under the
-    slot's lock, each keep that copies spending `caller`'s units."""
+def _served_frames(
+    current: ShareRecord, kept: Mapping[int, ShareCard], *, deps: SharesDeps
+) -> dict[int, FrameRef]:
+    """The frame each slot of `kept` serves now where `current` shows the same card in it: its
+    check's frame, as `slot_pass.settle_slot` keeps it, else the card's frame."""
+    served: dict[int, FrameRef] = {}
+    for slot, card in kept.items():
+        if slot > len(current.slots) or current.slots[slot - 1].card != card:
+            continue
+        check = deps.share_store.slot_check(share_id=current.id, slot=slot, card=card)
+        if check is not None:
+            served[slot] = check.frame
+    return served
+
+
+def _kept_write[R](
+    share_id: str,
+    kept: Mapping[int, ShareCard],
+    write: Callable[[], R],
+    *,
+    served: Mapping[int, FrameRef],
+    caller: Caller,
+    deps: SharesDeps,
+) -> R:
+    """Keep the frame of each slot in `kept` for the slot's holder in share `share_id`, each
+    keep that copies spending `caller`'s units, then run `write`, all under the locks of those
+    slots, taken in slot order in one transaction that commits after `write` returns. A settle
+    of one of the slots (`slot_pass.settle_slot`) therefore reads the share `write` committed,
+    or the share as it was when `write` fails, and never ends a `hold` row kept for a write that
+    then commits. A slot in `served` keeps the frame it serves, which may be newer than its
+    card's."""
     slot_pass, slot_pins = deps.slot_pass, deps.slot_pins
     assert slot_pass is not None and slot_pins is not None
-    for slot, card in kept.items():
-        assert card.frame is not None
-        holder = slot_holder(share_id, slot)
-        with slot_pass.locks.transaction() as lock_tx:
-            lock_slot(lock_tx, holder.id)
+    with slot_pass.locks.transaction() as lock_tx:
+        for slot in sorted(kept):
+            lock_slot(lock_tx, slot_holder(share_id, slot).id)
+        for slot, card in kept.items():
+            frame = served.get(slot, card.frame)
+            assert frame is not None
             slot_pins.pin(
-                frame_ref=card.frame,
+                frame_ref=frame,
                 component_id=card.component_id,
                 caller=caller,
-                holder=holder,
+                holder=slot_holder(share_id, slot),
             )
+        return write()
 
 
 def _settled_on_failure[R](
@@ -678,8 +707,14 @@ def _created_share(
         share_id = deps.share_store.mint_share_id()
 
         def write(share_id: str = share_id) -> ShareRecord:
-            _keep_slots(share_id, kept, caller=caller, deps=deps)
-            return create(share_id)
+            return _kept_write(
+                share_id,
+                kept,
+                lambda: create(share_id),
+                served={},
+                caller=caller,
+                deps=deps,
+            )
 
         try:
             return _settled_on_failure(share_id, len(cards), write, deps=deps)
@@ -834,12 +869,16 @@ async def replace_share(
             deps=deps,
         )
 
-        def write() -> ShareRecord:
-            if kept:
-                _keep_slots(share_id, kept, caller=caller, deps=deps)
+        def replace() -> ShareRecord:
             return deps.share_store.replace_share(
                 share_id=share_id, revision=current.revision, cards=cards, renderings=renderings
             )
+
+        def write() -> ShareRecord:
+            if not kept:
+                return replace()
+            served = _served_frames(current, kept, deps=deps)
+            return _kept_write(share_id, kept, replace, served=served, caller=caller, deps=deps)
 
         slots = max(len(current.slots), len(cards))
         share = _settled_on_failure(share_id, slots, write, deps=deps) if kept else write()
