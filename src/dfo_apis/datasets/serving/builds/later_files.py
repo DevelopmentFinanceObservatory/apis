@@ -559,7 +559,7 @@ def write_later_file(
 def _withdrawal_problem(
     tx: Transaction, withdrawal: v2_versions.Withdrawal, *, version_id: str
 ) -> Mapping[str, object]:
-    """The `410` a file job of `version_id` fails with for `withdrawal`, the version's own or
+    """The `410` a file job of `version_id` fails with for `withdrawal`, the version's or
     an input's."""
     subject = (
         version_id if withdrawal.version_id == version_id else f"input {withdrawal.version_id}"

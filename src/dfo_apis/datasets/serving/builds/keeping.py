@@ -599,8 +599,8 @@ def _finish(store: DatasetStore, copies: NamedCopies, version: Version) -> int:
 
 
 def _withdrawn(version_id: str, withdrawal: v2_versions.Withdrawal) -> VersionWithdrawn:
-    """`VersionWithdrawn` for `version_id` under `withdrawal`, its own or an input's. Only its
-    own names a replacement."""
+    """`VersionWithdrawn` for `version_id` under `withdrawal`, the version's or an input's. Only the
+    version's names a replacement."""
     own = withdrawal.version_id == version_id
     return VersionWithdrawn(
         version_id, withdrawal.replaced_by if own else None, reason=withdrawal.reason
