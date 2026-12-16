@@ -1,0 +1,748 @@
+"""Keeping a v2 version (`keeping.keep`, `release`, `recover_keeps`) and Presentation's pin of
+a v2 version under `DFO_V2_KEEPING`, against a migrated Postgres clone. Buckets are
+directories (`DirectoryObjects`, `DirectoryCopies`), so a child killed mid-keep
+(`_keep_crash_child`) leaves the objects it copied."""
+
+from __future__ import annotations
+
+import hashlib
+import io
+import os
+import signal
+import subprocess
+import sys
+from collections.abc import Iterator
+from datetime import UTC, datetime, timedelta
+from pathlib import Path
+from typing import cast
+
+import pyarrow.parquet as pq
+import pytest
+from fastapi.testclient import TestClient
+from httpx import Response
+
+from dfo_apis.datasets.doors.worker.v2_jobs import run_build_job
+from dfo_apis.datasets.render.renditions import CANONICAL_FRAME_RENDERING
+from dfo_apis.datasets.serving.builds import keeping
+from dfo_apis.datasets.serving.builds.build import BuildServices
+from dfo_apis.datasets.serving.builds.keeping import Holder, KeepingDeps, VersionExpired
+from dfo_apis.datasets.serving.operations.jobs import LiveJobStore
+from dfo_apis.datasets.versions.manifests.manifest import stored_manifest
+from dfo_apis.maintenance import references
+from dfo_apis.presentation.app import presentation_surface
+from dfo_apis.presentation.frames.frame_store import LiveFrameStore
+from dfo_apis.presentation.store.card_pins import pin_card_frames
+from dfo_apis.stores.artifacts.store import Tier
+from dfo_apis.stores.database import v2_state
+from dfo_apis.stores.database import v2_versions as v2
+from dfo_apis.stores.database.pool import ConnectionPool
+from dfo_apis.stores.database.store import LiveDatasetStore
+from dfo_apis.stores.dataset_records.snapshot import (
+    StoredArtifactLocation,
+    StoredVersion,
+    VersionState,
+    manifest_facts_from_document,
+)
+from dfo_data_tools.assembler.catalogue import load_release
+from dfo_data_tools.assembler.core.ports import FrameRef, FrameUnavailable
+from dfo_data_tools.assembler.testing.fakes import FakeReleaseRegistry, FakeRevisionStore
+from dfo_data_tools.indexes.series_coverage.coverage_types import Estimate
+from dfo_data_tools.materialise.output.formats import CANONICAL_FRAME_MEDIA_TYPE
+from dfo_data_tools.platform.web.app import create_app
+from tests.apis.datasets.doors.minting.test_mint_statvar_set import _STAT_VAR_REF
+from tests.apis.datasets.serving.builds._support import (
+    DirectoryCopies,
+    DirectoryObjects,
+    NoV1Artifacts,
+    build_deps,
+    register_definition,
+)
+from tests.apis.presentation.frames.test_frame_store import FakeReferenceWriter
+from tests.apis.stores.database.live_database import (
+    SERVER_DSN,
+    connect_live,
+    connect_live_as,
+    database_name,
+    live_database,  # noqa: F401 (fixture)
+)
+from tests.spec_kit_bundle import require_catalogue_dir
+
+pytestmark = [
+    pytest.mark.live,
+    pytest.mark.usefixtures("live_database"),
+    pytest.mark.skipif(not SERVER_DSN, reason="set DFO_DATASET_STORE_LIVE_DSN to run live tests"),
+]
+
+_RUNTIME = os.environ.get("DATASET_STORE_RUNTIME_DB_USER")
+_REPO = Path(__file__).resolve().parents[5]
+_DATASET = "spec_" + "d" * 32
+_VERSION = "cv_" + "a" * 32
+_FILES = {"parquet": b"PAR1 rows PAR1", "csv": b"recipient,value\ncountry/KEN,1\n"}
+_HOLDER = Holder(kind="component", id="cmp_a")
+
+
+@pytest.fixture
+def store() -> Iterator[LiveDatasetStore]:
+    pool = ConnectionPool(connect=connect_live_as(_RUNTIME) if _RUNTIME else connect_live, size=2)
+    try:
+        yield LiveDatasetStore(connections=pool)
+    finally:
+        pool.close_all()
+
+
+@pytest.fixture
+def working(tmp_path: Path) -> DirectoryObjects:
+    return DirectoryObjects(tmp_path / "working")
+
+
+@pytest.fixture
+def copies(working: DirectoryObjects, tmp_path: Path) -> DirectoryCopies:
+    return DirectoryCopies(working, tmp_path / "pinned")
+
+
+def _publish(
+    store: LiveDatasetStore, working: DirectoryObjects, *, expires_at: datetime | None = None
+) -> v2.Version:
+    """Write the version's two files to the working bucket and its dataset and version rows."""
+    files: dict[v2.FileFormat, v2.RecordedFile] = {}
+    for format_, data in _FILES.items():
+        name = f"{_VERSION}/job_1.1/{format_}"
+        with working.create(name, content_type="") as sink:
+            sink.write(data)
+        files[format_] = v2.RecordedFile(
+            object_name=name, bytes=len(data), sha256=hashlib.sha256(data).hexdigest()
+        )
+    now = datetime.now(UTC)
+    version = v2.Version(
+        version_id=_VERSION,
+        dataset_id=_DATASET,
+        built_at=now,
+        read_at=now,
+        release="0" * 64,
+        release_read_at=now,
+        facts={},
+        files=files,
+        expires_at=expires_at if expires_at is not None else now + timedelta(days=30),
+    )
+    with store.transaction() as tx:
+        tx.execute(
+            "INSERT INTO datasets.spec_registry "
+            "(spec_id, identity_version, identity_bytes, identity_digest) "
+            "VALUES (%s, 'spec2', %s, '')",
+            (_DATASET, b"{}"),
+        )
+        assert v2.insert_dataset(tx, dataset_id=_DATASET, identity_version="spec2")
+        assert v2.insert_version(tx, version)
+    return version
+
+
+def _read(store: LiveDatasetStore) -> tuple[v2.Version, list[v2.Hold]]:
+    return _read_version(store, _VERSION)
+
+
+def _read_version(store: LiveDatasetStore, version_id: str) -> tuple[v2.Version, list[v2.Hold]]:
+    with store.transaction() as tx:
+        version = v2.get_version(tx, version_id)
+        holds = v2.live_holds(tx, version_id)
+    assert version is not None
+    return version, holds
+
+
+def _pinned_bytes(copies: DirectoryCopies, version: v2.Version) -> dict[str, bytes]:
+    """Each file of the version read where `file_location` resolves it."""
+    roots = {Tier.pinned: copies.target.root, Tier.working: copies.source.root}
+    found = {}
+    for format_ in version.files:
+        tier, name = keeping.file_location(version, format_)
+        assert tier == Tier.pinned
+        found[format_] = (roots[tier] / name).read_bytes()
+    return found
+
+
+def test_v2_state_exists_once_a_version_row_does(store, working):
+    assert not v2_state.any_v2_version(store)
+    _publish(store, working)
+    assert v2_state.any_v2_version(store)
+
+
+def test_a_keep_copies_every_file_to_pinned_and_reads_resolve_there(store, working, copies):
+    _publish(store, working)
+
+    kept = keeping.keep(store, copies, version_id=_VERSION, holder=_HOLDER)
+
+    version, holds = _read(store)
+    assert (kept.placed, kept.copied) == (True, 2)
+    assert version.kept_at is not None
+    assert (version.expires_at, version.released_at) == (None, None)
+    assert [(h.holder_kind, h.holder_id) for h in holds] == [("component", "cmp_a")]
+    assert _pinned_bytes(copies, version) == _FILES
+    # The working bucket's lifecycle rule no longer matters to a kept version.
+    for path in copies.source.root.rglob("*"):
+        if path.is_file():
+            path.unlink()
+    assert _pinned_bytes(copies, version) == _FILES
+
+
+def test_a_repeat_keep_is_free_and_idempotent(store, working, copies):
+    _publish(store, working)
+    keeping.keep(store, copies, version_id=_VERSION, holder=_HOLDER)
+    first, _ = _read(store)
+
+    again = keeping.keep(store, copies, version_id=_VERSION, holder=_HOLDER)
+    other = keeping.keep(
+        store, copies, version_id=_VERSION, holder=Holder(kind="component", id="cmp_b")
+    )
+
+    version, holds = _read(store)
+    assert (again.placed, again.copied) == (False, 0)
+    assert (other.placed, other.copied) == (True, 0)
+    assert version.kept_at == first.kept_at
+    assert len(copies.copied) == 2
+    assert sorted(h.holder_id for h in holds) == ["cmp_a", "cmp_b"]
+
+
+@pytest.mark.parametrize("gone", ["expired", "object_missing"])
+def test_a_keep_of_a_gone_version_answers_version_expired_and_acknowledges_no_hold(
+    store, working, copies, gone
+):
+    if gone == "expired":
+        _publish(store, working, expires_at=datetime.now(UTC) - timedelta(minutes=1))
+    else:
+        published = _publish(store, working)
+        (working.root / published.files["csv"].object_name).unlink()
+
+    with pytest.raises(VersionExpired) as raised:
+        keeping.keep(store, copies, version_id=_VERSION, holder=_HOLDER)
+
+    version, holds = _read(store)
+    assert raised.value.version_id == _VERSION
+    assert version.kept_at is None
+    assert version.expires_at is not None
+    assert holds == []
+    # Nothing is left for the `recover` task to retry.
+    assert keeping.recover_keeps(store, copies, older_than=timedelta(0)) == (
+        keeping.RecoveredKeeps(finished=0, expired=0, failed=0)
+    )
+
+
+def test_a_keep_whose_copy_fails_leaves_its_hold_for_recover(store, working, copies):
+    published = _publish(store, working)
+    pinned = copies.target.root / published.files["parquet"].object_name
+    pinned.parent.mkdir(parents=True)
+    pinned.write_bytes(b"other bytes")
+
+    with pytest.raises(keeping.KeepUnfinished):
+        keeping.keep(store, copies, version_id=_VERSION, holder=_HOLDER)
+    version, holds = _read(store)
+    assert version.kept_at is None
+    assert len(holds) == 1
+
+    pinned.unlink()
+    recovered = keeping.recover_keeps(store, copies, older_than=timedelta(0))
+
+    version, _ = _read(store)
+    assert recovered == keeping.RecoveredKeeps(finished=1, expired=0, failed=0)
+    assert version.kept_at is not None
+    assert _pinned_bytes(copies, version) == _FILES
+
+
+def test_an_interrupted_copy_is_finished_by_recover(store, working, copies):
+    published = _publish(store, working)
+    child = subprocess.run(
+        [
+            sys.executable,
+            "-m",
+            "tests.apis.datasets.serving.builds._keep_crash_child",
+            database_name(),
+            str(working.root),
+            str(copies.target.root),
+            _VERSION,
+        ],
+        cwd=_REPO,
+        env={"SEARCH_GRAPH_BASE": "https://graph.offline.invalid", **os.environ},
+        capture_output=True,
+        text=True,
+        timeout=120,
+        check=False,
+    )
+    assert child.returncode == -signal.SIGKILL, child.stderr[-4_000:]
+
+    version, holds = _read(store)
+    landed = copies.target.names()
+    assert version.kept_at is None
+    assert [h.holder_id for h in holds] == ["cmp_crashed"]
+    assert len(landed) == 1
+
+    # A hold younger than `KEEP_RETRY_AFTER` waits for its keep.
+    assert keeping.recover_keeps(store, copies).finished == 0
+    recovered = keeping.recover_keeps(store, copies, older_than=timedelta(0))
+
+    version, _ = _read(store)
+    assert recovered == keeping.RecoveredKeeps(finished=1, expired=0, failed=0)
+    assert version.kept_at is not None
+    assert version.expires_at is None
+    # The object that landed before the crash is found, not copied again.
+    assert copies.copied == [
+        f.object_name for f in published.files.values() if f.object_name not in landed
+    ]
+    assert _pinned_bytes(copies, version) == _FILES
+
+
+def test_the_last_release_starts_the_expiry_and_a_new_keep_stops_it(store, working, copies):
+    _publish(store, working)
+    other = Holder(kind="component", id="cmp_b")
+    keeping.keep(store, copies, version_id=_VERSION, holder=_HOLDER)
+    keeping.keep(store, copies, version_id=_VERSION, holder=other)
+
+    assert keeping.release(store, version_id=_VERSION, holder=_HOLDER)
+    held, _ = _read(store)
+    assert keeping.release(store, version_id=_VERSION, holder=other)
+    released, holds = _read(store)
+    assert not keeping.release(store, version_id=_VERSION, holder=other)
+
+    assert (held.expires_at, held.released_at) == (None, None)
+    assert holds == []
+    assert released.released_at is not None and released.expires_at is not None
+    assert released.expires_at - released.released_at == timedelta(days=30)
+    with store.transaction() as tx:
+        dataset = v2.get_dataset(tx, _DATASET)
+    assert dataset is not None and dataset.last_used_at == released.released_at
+
+    again = keeping.keep(store, copies, version_id=_VERSION, holder=_HOLDER)
+    rekept, _ = _read(store)
+    assert (again.placed, again.copied) == (True, 0)
+    assert (rekept.expires_at, rekept.released_at) == (None, None)
+
+
+def _withdraw(store: LiveDatasetStore) -> None:
+    with store.transaction() as tx:
+        v2.insert_withdrawal(tx, version_id=_VERSION, withdrawn_by="ops", reason="takedown")
+
+
+def test_a_withdrawal_during_the_copy_leaves_the_keep_unrecorded(
+    store, working, copies, monkeypatch
+):
+    _publish(store, working)
+    copy = copies.copy
+
+    def withdrawn_first(object_name: str, *, size: int, sha256: str) -> bool:
+        with store.transaction() as tx:
+            withdrawn = v2.get_withdrawal(tx, _VERSION) is not None
+        if not withdrawn:
+            _withdraw(store)
+        return copy(object_name, size=size, sha256=sha256)
+
+    monkeypatch.setattr(copies, "copy", withdrawn_first)
+
+    with pytest.raises(keeping.VersionWithdrawn):
+        keeping.keep(store, copies, version_id=_VERSION, holder=_HOLDER)
+
+    version, holds = _read(store)
+    assert (version.kept_at, holds) == (None, [])
+    assert version.expires_at is not None
+    assert keeping.recover_keeps(store, copies, older_than=timedelta(0)) == (
+        keeping.RecoveredKeeps(finished=0, expired=0, failed=0)
+    )
+
+
+def test_recover_copies_nothing_of_a_withdrawn_version_and_a_release_starts_no_expiry(
+    store, working, copies
+):
+    _publish(store, working)
+    with store.transaction() as tx:
+        v2.insert_hold(tx, version_id=_VERSION, holder_kind="component", holder_id="cmp_crashed")
+    _withdraw(store)
+
+    recovered = keeping.recover_keeps(store, copies, older_than=timedelta(0))
+
+    assert recovered == keeping.RecoveredKeeps(finished=0, expired=0, failed=0)
+    assert (copies.copied, copies.target.names()) == ([], [])
+
+    other = "cv_" + "c" * 32
+    with store.transaction() as tx:
+        tx.execute(
+            "INSERT INTO datasets.v2_version (id, dataset_id, built_at, read_at, release, "
+            "release_read_at, facts, files) SELECT %s, dataset_id, built_at, read_at, release, "
+            "release_read_at, facts, files FROM datasets.v2_version WHERE id = %s",
+            (other, _VERSION),
+        )
+    keeping.keep(store, copies, version_id=other, holder=_HOLDER)
+    with store.transaction() as tx:
+        v2.insert_withdrawal(tx, version_id=other, withdrawn_by="ops", reason="takedown")
+
+    assert keeping.release(store, version_id=other, holder=_HOLDER)
+    released, holds = _read_version(store, other)
+    assert holds == []
+    assert (released.released_at, released.expires_at) == (None, None)
+
+
+def _keeping(store: LiveDatasetStore, copies: DirectoryCopies) -> KeepingDeps:
+    return KeepingDeps(
+        store=store,
+        copies=copies,
+        objects={Tier.working: copies.source, Tier.pinned: copies.target},
+    )
+
+
+def _frame_store(store: LiveDatasetStore, copies: DirectoryCopies) -> LiveFrameStore:
+    """A frame store whose v1 readers and writers fail any call, so a pin that reached the v1
+    path fails."""
+    no_v1 = NoV1Artifacts()
+    return LiveFrameStore(
+        snapshots=no_v1,  # ty: ignore[invalid-argument-type]
+        artifacts=no_v1,  # ty: ignore[invalid-argument-type]
+        graph=None,
+        reference_writer=no_v1,  # ty: ignore[invalid-argument-type]
+        allowances=None,
+        keeping=_keeping(store, copies),
+    )
+
+
+def test_a_v1_pin_of_a_v2_version_keeps_it_while_the_setting_is_on(
+    store, working, copies, monkeypatch
+):
+    _publish(store, working)
+    frames = _frame_store(store, copies)
+    frame_ref = FrameRef(spec_id=_DATASET, content_version=_VERSION)
+
+    monkeypatch.delenv("DFO_V2_KEEPING", raising=False)
+    with pytest.raises(AssertionError, match="v1 artefact store"):
+        frames.pin(frame_ref=frame_ref, component_id="cmp_a")
+    assert _read(store)[1] == []
+
+    monkeypatch.setenv("DFO_V2_KEEPING", "true")
+    assert frames.pin(frame_ref=frame_ref, component_id="cmp_a")
+    assert not frames.pin(frame_ref=frame_ref, component_id="cmp_a")
+    version, holds = _read(store)
+    assert version.kept_at is not None
+    assert [(h.holder_kind, h.holder_id) for h in holds] == [("component", "cmp_a")]
+
+    frames.release_pin(frame_ref=frame_ref, component_id="cmp_a")
+    assert _read(store)[1] == []
+
+
+def test_a_v1_pin_of_an_expired_v2_version_refuses_expired(store, working, copies, monkeypatch):
+    _publish(store, working, expires_at=datetime.now(UTC) - timedelta(minutes=1))
+    monkeypatch.setenv("DFO_V2_KEEPING", "true")
+
+    with pytest.raises(FrameUnavailable) as raised:
+        _frame_store(store, copies).pin(
+            frame_ref=FrameRef(spec_id=_DATASET, content_version=_VERSION),
+            component_id="cmp_a",
+        )
+
+    assert raised.value.reason == "expired"
+    assert _read(store)[1] == []
+
+
+# -- Presentation's v1 doors over a v2 version under `DFO_V2_KEEPING` -------------------------
+
+
+def _built(store: LiveDatasetStore, working: DirectoryObjects) -> v2.Version:
+    """A v2 version a worker build published from the fake feed, its files in `working`."""
+    deps = build_deps(store)
+    dataset = register_definition(deps)
+    jobs = LiveJobStore(store=store, backlog_max=20, deadline_seconds=3_600)
+    job, _ = jobs.create_or_join(
+        kind="build",
+        dataset=dataset,
+        mode="latest",
+        build_rule="r1",
+        estimate=Estimate(rows=2, requests=1),
+        inline=False,
+    )
+    claimed = jobs.claim(job.id, submission_count=job.submission_count)
+    assert claimed is not None
+    run_build_job(
+        job=claimed,
+        job_store=jobs,
+        deps=deps,
+        services=BuildServices(store=store, objects=working),
+    )
+    final = jobs.get(job.id)
+    assert final is not None and final.result_version is not None, final
+    with store.transaction() as tx:
+        version = v2.get_version(tx, final.result_version)
+    assert version is not None
+    return version
+
+
+def _ref(version: v2.Version) -> FrameRef:
+    return FrameRef(spec_id=version.dataset_id, content_version=version.version_id)
+
+
+def _stored(version: v2.Version) -> StoredVersion:
+    assert version.manifest is not None
+    return StoredVersion(
+        subject_id=version.dataset_id,
+        subject_kind="spec",
+        content_version=version.version_id,
+        schema_version=1,
+        facts=manifest_facts_from_document(
+            version.manifest, subject_id=version.dataset_id, content_version=version.version_id
+        ),
+    )
+
+
+class _V1Snapshot:
+    """The v1 record of the same build: its version record holding the manifest facts the
+    build stored, and its canonical Parquet linked under it by digest."""
+
+    def __init__(self, version: v2.Version, data: bytes) -> None:
+        self.version = _stored(version)
+        self.data = data
+        self.digest = "sha256:" + hashlib.sha256(data).hexdigest()
+
+    def read_version_state(self, subject_id, content_version, *, revoked_under=()):
+        location = StoredArtifactLocation(
+            artifact_digest=self.digest,
+            rendering_key="frame",
+            rendering=dict(CANONICAL_FRAME_RENDERING),
+            media_type=CANONICAL_FRAME_MEDIA_TYPE,
+            size_bytes=len(self.data),
+            created_at=datetime.now(UTC),
+            stored_at=datetime.now(UTC),
+            # Pinned already, so a v1 pin of it copies nothing.
+            tier=Tier.pinned.value,
+            bucket="pinned",
+            object_name=self.digest,
+        )
+        return VersionState(version=self.version, revocation=None, locations=[location])
+
+    def get(self, *, artifact_digest: str, tier: Tier) -> bytes:
+        assert artifact_digest == self.digest
+        return self.data
+
+
+def _cells(rows: list[dict]) -> list[tuple[str, str, str, float]]:
+    return sorted(
+        (row["stat_var"], row["recipient"], row["time_period"], float(row["value"])) for row in rows
+    )
+
+
+def _presentation(frames: LiveFrameStore, revisions: FakeRevisionStore | None = None) -> TestClient:
+    surface = presentation_surface(
+        frame_store=frames,
+        revision_store=revisions if revisions is not None else FakeRevisionStore(),
+        release_registry=FakeReleaseRegistry(
+            release=load_release(catalogue_dir=require_catalogue_dir())
+        ),
+    )
+    return TestClient(create_app([surface]), raise_server_exceptions=False)
+
+
+def _create_card(client: TestClient, frame_ref: FrameRef, component: str = "cmp") -> Response:
+    return client.post(
+        "/api/presentation/components",
+        json={
+            "intent": {
+                "type": "stat_card",
+                "frame_ref": {
+                    "spec_id": frame_ref.spec_id,
+                    "content_version": frame_ref.content_version,
+                },
+                "select": {"stat_var": _STAT_VAR_REF, "recipient": "country/KEN"},
+            }
+        },
+    )
+
+
+def test_the_stored_manifest_validates_as_v1_s_manifest(store, working):
+    version = _built(store, working)
+
+    manifest = stored_manifest(_stored(version))
+
+    assert manifest.content_version == version.version_id
+    assert manifest.coverage.rows == 2
+    assert [source.ref for source in manifest.citation.sources] == ["OECD_DAC2A"]
+    # The manifest sits outside the facts route 10 serves.
+    assert "manifest" not in version.facts
+
+
+def _without_generated_at(payload: dict) -> dict:
+    provenance = {k: v for k, v in payload["provenance"].items() if k != "generated_at"}
+    return {"provenance": provenance, "component": payload["component"]}
+
+
+def test_a_card_on_a_v2_version_loads_through_the_v1_door_as_v1_loads_it(
+    store, working, copies, monkeypatch
+):
+    version = _built(store, working)
+    frame_ref = _ref(version)
+    parquet = (working.root / version.files["parquet"].object_name).read_bytes()
+    v1 = _V1Snapshot(version, parquet)
+    v1_frames = LiveFrameStore(
+        snapshots=v1,  # ty: ignore[invalid-argument-type]
+        artifacts=v1,  # ty: ignore[invalid-argument-type]
+        graph=None,
+        reference_writer=FakeReferenceWriter(),
+        allowances=None,
+    )
+    frames = _frame_store(store, copies)
+
+    # The setting gates new holds alone: once a v2 version exists a load reads it, on or off.
+    monkeypatch.delenv("DFO_V2_KEEPING", raising=False)
+    loaded = frames.load(frame_ref=frame_ref)
+    expected = v1_frames.load(frame_ref=frame_ref)
+    monkeypatch.setenv("DFO_V2_KEEPING", "true")
+
+    columns = cast("list[str]", loaded.frame["columns"])
+    loaded_rows = [dict(zip(columns, row, strict=True)) for row in loaded.frame["rows"]]
+    assert _cells(loaded_rows) == _cells(pq.read_table(io.BytesIO(parquet)).to_pylist())
+    assert loaded.frame == expected.frame
+    assert loaded.manifest == expected.manifest
+    assert loaded.manifest["citation"] == stored_manifest(_stored(version)).citation.model_dump(
+        mode="json"
+    )
+
+    revisions = FakeRevisionStore()
+    created = _create_card(_presentation(frames, revisions), frame_ref)
+    created_v1 = _create_card(_presentation(v1_frames), frame_ref)
+    assert created.status_code == created_v1.status_code == 201, created.text
+    card = created.json()["resolved_payload"]
+    assert _without_generated_at(card) == _without_generated_at(
+        created_v1.json()["resolved_payload"]
+    )
+    assert [source["ref"] for source in card["provenance"]["sources"]] == ["OECD_DAC2A"]
+
+    # A share including the card pins its frame, which keeps the version for the card, so it
+    # loads once the working object has gone.
+    component_id = created.json()["component_id"]
+    assert pin_card_frames(
+        component_id=component_id, revision=1, revision_store=revisions, frame_store=frames
+    )
+    kept, holds = _read_version(store, version.version_id)
+    assert kept.kept_at is not None
+    assert [(h.holder_kind, h.holder_id) for h in holds] == [("component", component_id)]
+    (working.root / version.files["parquet"].object_name).unlink()
+    reloaded = _frame_store(store, copies).load(frame_ref=frame_ref)
+    assert reloaded.frame == loaded.frame
+
+    # With the setting switched off the kept version still loads, and its hold still ends.
+    monkeypatch.delenv("DFO_V2_KEEPING")
+    switched_off = _frame_store(store, copies)
+    assert switched_off.load(frame_ref=frame_ref).frame == loaded.frame
+    switched_off.release_pin(frame_ref=frame_ref, component_id=component_id)
+    released, holds = _read_version(store, version.version_id)
+    assert holds == []
+    assert released.released_at is not None and released.expires_at is not None
+
+
+@pytest.mark.parametrize("replaced", [False, True])
+def test_a_load_of_a_withdrawn_v2_version_refuses_revoked(
+    store, working, copies, monkeypatch, replaced
+):
+    monkeypatch.setenv("DFO_V2_KEEPING", "true")
+    version = _built(store, working)
+    with store.transaction() as tx:
+        v2.insert_withdrawal(
+            tx,
+            version_id=version.version_id,
+            withdrawn_by="operator",
+            reason="bad rows",
+            replaced_by="cv_" + "f" * 32 if replaced else None,
+        )
+
+    with pytest.raises(FrameUnavailable) as raised:
+        _frame_store(store, copies).load(frame_ref=_ref(version))
+
+    assert raised.value.reason == "revoked"
+
+
+def test_a_load_of_an_expired_unkept_v2_version_refuses_expired(
+    store, working, copies, monkeypatch
+):
+    monkeypatch.setenv("DFO_V2_KEEPING", "true")
+    version = _built(store, working)
+    with store.transaction() as tx:
+        tx.execute(
+            "UPDATE datasets.v2_version SET expires_at = now() - interval '1 minute' WHERE id = %s",
+            (version.version_id,),
+        )
+
+    with pytest.raises(FrameUnavailable) as raised:
+        _frame_store(store, copies).load(frame_ref=_ref(version))
+
+    assert raised.value.reason == "expired"
+
+
+# -- `list-frame-references` over a v2 version, with `DFO_V2_KEEPING` unset ----------------------
+
+
+def _disposition(store, working, copies, version) -> references.FrameReferenceDisposition:
+    """The pair's disposition, with each bucket's objects the directories under its name."""
+    roots = {"working-bucket": working.root, "pinned-bucket": copies.target.root}
+    return references.frame_disposition(
+        store,
+        spec_id=version.dataset_id,
+        content_version=version.version_id,
+        now=datetime.now(UTC),
+        object_held=lambda bucket, name: (roots[bucket] / name).is_file(),
+    )
+
+
+@pytest.fixture
+def buckets(monkeypatch):
+    monkeypatch.delenv("DFO_V2_KEEPING", raising=False)
+    monkeypatch.setenv("DATASETS_ARTIFACT_BUCKET_WORKING", "working-bucket")
+    monkeypatch.setenv("DATASETS_ARTIFACT_BUCKET_PINNED", "pinned-bucket")
+
+
+def test_a_card_on_a_kept_v2_version_is_served_once_its_working_object_has_gone(
+    store, working, copies, buckets
+):
+    version = _built(store, working)
+    assert (
+        _disposition(store, working, copies, version) is references.FrameReferenceDisposition.SERVED
+    )
+    keeping.keep(store, copies, version_id=version.version_id, holder=_HOLDER)
+    (working.root / version.files["parquet"].object_name).unlink()
+
+    assert (
+        _disposition(store, working, copies, version) is references.FrameReferenceDisposition.SERVED
+    )
+
+
+def test_a_card_on_an_unkept_v2_version_whose_object_has_gone_is_expired(
+    store, working, copies, buckets
+):
+    version = _built(store, working)
+    (working.root / version.files["parquet"].object_name).unlink()
+
+    assert (
+        _disposition(store, working, copies, version)
+        is references.FrameReferenceDisposition.ARTIFACT_EXPIRED
+    )
+
+
+def test_a_card_on_a_withdrawn_v2_version_is_listed_as_a_v1_revoked_pair_is(
+    store, working, copies, buckets
+):
+    version = _built(store, working)
+    with store.transaction() as tx:
+        v2.insert_withdrawal(
+            tx,
+            version_id=version.version_id,
+            withdrawn_by="operator",
+            reason="bad",
+            replaced_by=None,
+        )
+
+    assert (
+        _disposition(store, working, copies, version)
+        is references.FrameReferenceDisposition.ARTIFACT_MISSING
+    )
+
+
+def test_a_card_on_an_expired_unkept_v2_version_is_expired(store, working, copies, buckets):
+    version = _built(store, working)
+    with store.transaction() as tx:
+        tx.execute(
+            "UPDATE datasets.v2_version SET expires_at = now() - interval '1 minute' WHERE id = %s",
+            (version.version_id,),
+        )
+
+    assert (
+        _disposition(store, working, copies, version)
+        is references.FrameReferenceDisposition.ARTIFACT_EXPIRED
+    )

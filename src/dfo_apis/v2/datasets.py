@@ -32,6 +32,7 @@ from typing import Annotated, Any, Literal
 import pyarrow.parquet as pq
 from fastapi import APIRouter, Depends, Query, Request, Response
 
+from dfo_apis.datasets.serving.builds.keeping import file_location
 from dfo_apis.stores.database import v2_versions
 from dfo_apis.stores.database.v2_versions import Version, VersionCursor
 from dfo_apis.v2.builds import Served, dataset_unknown, request_version
@@ -299,8 +300,10 @@ def datasets_router(
                 cause="file_pending",
                 retry_after=FILE_PENDING_RETRY_AFTER_SECONDS,
             )
+        tier, object_name = file_location(found, format)
         url = runtime.files.signed_url(
-            recorded.object_name,
+            tier,
+            object_name,
             sha256=recorded.sha256,
             content_type=_MEDIA_TYPES[format],
             filename=f"{version_id}.{format}",
@@ -338,7 +341,8 @@ def _json_rows(
             cause="file_pending",
             retry_after=FILE_PENDING_RETRY_AFTER_SECONDS,
         )
-    table = pq.read_table(io.BytesIO(runtime.files.read(recorded.object_name)))
+    tier, object_name = file_location(version, "parquet")
+    table = pq.read_table(io.BytesIO(runtime.files.read(tier, object_name)))
     rows = table.slice(offset, page_size).to_pylist()
     page: dict[str, Any] = {"items": rows}
     if offset + page_size < table.num_rows:

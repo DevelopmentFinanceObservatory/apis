@@ -14,13 +14,13 @@
    (`DatasetNotRegistered`, which rolls the transaction back), and inserts the dataset row
    when there is none.
 4. The version row. A new `cv_` is inserted with everything the build wrote: files, facts,
-   release, reads, window, periods and inputs, `built_at` now by the database clock and
-   `expires_at` `VERSION_LIFETIME` later. A `cv_` that exists and has expired is rewritten
-   whole from this build (`v2_versions.refresh_expired_version`). An unexpired one stays as
-   it was. So publishing is idempotent on the `cv_`, and a row is one build's output. An
-   existing row is locked before the rewrite, and the lock returns its withdrawal
-   (`v2_versions.lock_version`), so a takedown that committed while publication waited on the
-   lock refuses the version as step 2 does.
+   release, reads, window, periods, inputs and the v1 manifest facts, `built_at` now by the
+   database clock and `expires_at` `VERSION_LIFETIME` later. A `cv_` that exists and has
+   expired is rewritten whole from this build (`v2_versions.refresh_expired_version`). An
+   unexpired one stays as it was. So publishing is idempotent on the `cv_`, and a row is one
+   build's output. An existing row is locked before the rewrite, and the lock returns its
+   withdrawal (`v2_versions.lock_version`), so a takedown that committed while publication
+   waited on the lock refuses the version as step 2 does.
 5. `version_source`: when the row was inserted or rewritten, the source revisions this build
    read, in place of any recorded before.
 6. The head (`v2_versions.observe_head`): the dataset's `latest_version` moves to the `cv_`
@@ -56,7 +56,9 @@ class BuiltVersion:
     """What a v2 build hands to publication. `read_at` is when the build began reading its
     sources under `release`, the bound graph release's id, and `release_read_at` when that
     release read the graph (its manifest's `read_timestamp`). `window_end` and
-    `resolved_periods` are what a later `rebuild=cv_` reads under."""
+    `resolved_periods` are what a later `rebuild=cv_` reads under. `manifest` is the v1
+    manifest facts the build described (`snapshot.manifest_facts_document`), which
+    Presentation's v1 doors load the version from, and sits outside the `cv_` and `facts`."""
 
     dataset_id: str
     version_id: str
@@ -69,6 +71,7 @@ class BuiltVersion:
     window_end: Mapping[str, object] | None = None
     resolved_periods: Mapping[str, object] | None = None
     inputs: Mapping[str, str] = field(default_factory=dict)
+    manifest: Mapping[str, object] | None = None
 
 
 @dataclass(frozen=True)
@@ -227,6 +230,7 @@ def _write_version(
         window_end=built.window_end,
         resolved_periods=built.resolved_periods,
         inputs=built.inputs,
+        manifest=built.manifest,
         expires_at=now + VERSION_LIFETIME,
     )
     if v2_versions.insert_version(tx, version):

@@ -14,6 +14,7 @@ from __future__ import annotations
 
 import json
 from dataclasses import asdict, replace
+from datetime import UTC, datetime
 
 import pytest
 
@@ -37,7 +38,13 @@ from dfo_apis.datasets.versions.manifests.manifest import (
 )
 from dfo_apis.datasets.wire.models.manifest import ArtifactEntryModel, Manifest, WarningModel
 from dfo_apis.datasets.wire.records.versions import VersionRecord
-from dfo_apis.stores.dataset_records.snapshot import FrameLineage, ManifestFacts, StoredVersion
+from dfo_apis.stores.dataset_records.snapshot import (
+    FrameLineage,
+    ManifestFacts,
+    StoredVersion,
+    manifest_facts_document,
+    manifest_facts_from_document,
+)
 from dfo_data_tools.indexes.binding.release import bound_release, current_release
 from dfo_data_tools.indexes.code_index.model.query import CodeIndex
 from dfo_data_tools.indexes.code_index.model.types import IndexStamp
@@ -135,6 +142,20 @@ def test_a_dataset_version_assembles_the_wire_its_body_rendered(name: str) -> No
     document = version_document(stored)
     for key in ("citation", "coverage", "warnings"):
         assert document[key] == expected["presentation_manifest"][key]
+
+
+@pytest.mark.parametrize("name", _MANIFEST_CASES)
+def test_a_v2_version_s_manifest_document_reads_back_the_facts_v1_stores(name: str) -> None:
+    """A v2 version row stores a dataset version's facts as one JSON document
+    (`manifest_facts_document`), which reads back as the facts the v1 columns hold."""
+    facts = _stored(name).facts
+    assert isinstance(facts, ManifestFacts)
+    facts = replace(facts, incomplete_after_built_at=datetime(2026, 11, 2, 8, tzinfo=UTC))
+
+    stored = json.loads(json.dumps(manifest_facts_document(facts)))
+    read = manifest_facts_from_document(stored, subject_id="spec_x", content_version="cv_x")
+
+    assert read == facts
 
 
 @pytest.mark.parametrize("name", _FRAME_CASES)

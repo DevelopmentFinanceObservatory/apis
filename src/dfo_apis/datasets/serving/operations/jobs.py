@@ -95,6 +95,10 @@ OOM_REPEAT_WINDOW = timedelta(hours=24)
 # How long a dispatched job may wait unclaimed before a read re-dispatches it.
 QUEUED_REDISPATCH_AFTER = timedelta(minutes=10)
 
+# How long a `hold` row may wait for its version's `kept_at` before the `recover` task
+# finishes the keep (`dfo_apis.datasets.serving.builds.keeping.recover_keeps`).
+KEEP_RETRY_AFTER = timedelta(minutes=10)
+
 # Queued jobs one caller may have.
 CALLER_QUEUED_MAX = 4
 
@@ -803,6 +807,30 @@ class LiveJobStore:
                 clock,
             ),
         )
+
+    def recoverable_jobs(self, *, retry_after: timedelta, limit: int) -> list[Job]:
+        """Up to `limit` jobs, oldest update first, that `dispatch.claim_and_dispatch_job`
+        recovers: a `running` job whose lease lapsed, a queued job with no recorded dispatch
+        whose `updated_at` is more than `retry_after` old, and a queued job dispatched more than
+        `QUEUED_REDISPATCH_AFTER` ago. v1 operations are never listed."""
+        lost = f"(dispatched_at IS NULL AND updated_at < {now_minus(retry_after.total_seconds())})"
+        unclaimed = (
+            f"(dispatched_at IS NOT NULL "
+            f"AND dispatched_at < {now_minus(QUEUED_REDISPATCH_AFTER.total_seconds())})"
+        )
+        clock = self._clock()
+
+        def _run() -> list[Job]:
+            with self._store.transaction() as tx:
+                rows = tx.fetch_all(
+                    f"SELECT {_COLUMNS}, {_NOW} AS read_at FROM datasets.operation, {_CLOCK} "
+                    f"WHERE {_V2} AND ({_LAPSED} OR (state = 'pending' AND ({lost} OR {unclaimed}))) "
+                    "ORDER BY updated_at, id LIMIT %s",
+                    (clock, limit),
+                )
+            return [_job_from_row(row) for row in rows]
+
+        return _guarded("listing the v2 jobs to recover", _run)
 
     def queued_jobs(self, caller: str) -> int:
         """How many queued jobs `caller` has, the count `CALLER_QUEUED_MAX` caps."""

@@ -243,6 +243,64 @@ def version_fact_values(facts: VersionFacts) -> tuple[object, ...]:
     )
 
 
+# The fact columns `version_fact_values` gives as a timestamp. Every other column it gives as
+# JSON text, an integer, a string or a boolean.
+_TIMESTAMP_FACT_COLUMNS = frozenset({"prepared_at", "incomplete_after_built_at"})
+# The fact columns `version_fact_values` gives as JSON text.
+_JSON_FACT_COLUMNS = frozenset(
+    {
+        "definition",
+        "coverage",
+        "citation",
+        "trace",
+        "warnings",
+        "output_profile",
+        "series_conversions",
+        "input_content_versions",
+        "composed_stat_vars",
+        "continuations",
+        "incomplete_after",
+        "missing_year",
+    }
+)
+
+
+def manifest_facts_document(facts: ManifestFacts) -> dict[str, object]:
+    """`facts` as one JSON object keyed by `VERSION_FACT_COLUMNS`, each member the value
+    `version_fact_values` stores in that column, a JSON column parsed and a timestamp in ISO
+    8601. A v2 version row stores it (`datasets.v2_version.manifest`), and
+    `manifest_facts_from_document` reads it back as `LiveSnapshotReader` reads the columns."""
+    document: dict[str, object] = {}
+    for column, value in zip(VERSION_FACT_COLUMNS, version_fact_values(facts), strict=True):
+        if column in _TIMESTAMP_FACT_COLUMNS and value is not None:
+            document[column] = cast(datetime, value).isoformat()
+        elif column in _JSON_FACT_COLUMNS and value is not None:
+            document[column] = json.loads(cast(str, value))
+        else:
+            document[column] = value
+    return document
+
+
+def manifest_facts_from_document(
+    document: Mapping[str, object], *, subject_id: str, content_version: str
+) -> ManifestFacts:
+    """The facts `manifest_facts_document` encoded as `document`.
+
+    Raises:
+        VersionFactsMissing: `document` names no `prepared_at`.
+    """
+    row: dict[str, object] = {}
+    for column in VERSION_FACT_COLUMNS:
+        value = document.get(column)
+        if column in _TIMESTAMP_FACT_COLUMNS and value is not None:
+            value = datetime.fromisoformat(cast(str, value))
+        row[column] = value
+    facts = _version_facts(row, subject_id=subject_id, content_version=content_version)
+    if not isinstance(facts, ManifestFacts):
+        raise VersionFactsMissing(subject_id=subject_id, content_version=content_version)
+    return facts
+
+
 class VersionFactsMissing(Exception):
     """A version row with neither a dataset version's facts nor a published frame's
     lineage: one whose `immutable_body` names neither `prepared_at` nor

@@ -57,7 +57,12 @@ daily pin budget, of the open callers' budget and of the caller's `pin` limit
 A spent budget refuses 503 `service_unavailable`, retryable, and a spent limit 429
 `allowance_exhausted`, each with `Retry-After` naming the next UTC midnight. A copy made before
 the refusal, or before any later failure of the write, keeps its units, since the pinned bytes
-stay and a retry finds them pinned.
+stay and a retry finds them pinned. With `DFO_V2_KEEPING` on, a frame whose version is a v2
+version is kept instead (`dfo_apis.datasets.serving.builds.keeping.keep`, through
+`dfo_apis.presentation.frames.pins`), which spends no budget or limit. Its refusals are the
+keep's outcomes: a version past its expiry, or whose objects have gone, refuses
+`frame_unavailable` with cause `expired`, and a keep that did not finish refuses retryable 503
+`service_unavailable`, which a retry or the `recover` task finishes.
 
 `PUT /api/presentation/shares/{share_id}/import` stores a website share under its id, for
 the website's share migration job (`dfo_apis.presentation.store.share_import`). It admits one caller, the
