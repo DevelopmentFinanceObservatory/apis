@@ -125,6 +125,9 @@ class _Transaction:
         ids = [p for p in params if isinstance(p, str) and p.startswith("spec_")]
         if "identity_quarantine" in sql:
             return [{"subject_id": i} for i in ids if i in self._store.quarantined]
+        if "JOIN datasets.withdrawal" in sql:
+            # No version is withdrawn, itself or through its inputs.
+            return []
         found = [self._store.stored[i] for i in ids if i in self._store.stored]
         if "FROM datasets.spec_registry" in sql:
             return [
