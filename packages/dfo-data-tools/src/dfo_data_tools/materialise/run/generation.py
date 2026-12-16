@@ -1022,7 +1022,7 @@ def _chunk_time_period(
     """The `TIME_PERIOD` filter of a `latest` chunk's one read. A chunk whose members repeat
     recorded reads (`request_batch_key` keeps them apart from the rest) asks for every
     member's recorded periods (`recorded_periods`) alone, so upstream returns nothing else,
-    whichever `period` the group found; each member then keeps its own
+    whichever `period` the group found. Each member then keeps its own
     (`columnar.family_rows`). Any other chunk reads `period` when the group found one, else
     as its first member's window does."""
     windows = [member_requests[i].window for i in chunk.member_indices]

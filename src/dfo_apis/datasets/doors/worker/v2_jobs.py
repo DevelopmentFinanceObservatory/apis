@@ -342,7 +342,7 @@ def _input_named_for(
     input name to the version `recorded` names, and a `rebuild:cv_...` job is the input
     bound to that `cv_`. Otherwise the derived `definition` binds them: a `rebuild:cv_...`
     job is the fixed input on its dataset and that version, any other job the input that
-    follows its dataset. Matching the version tells apart two inputs fixing versions of one
+    follows its dataset. The version match separates two inputs that fix versions of one
     dataset. None when no input matches."""
     version = (
         waited.mode.removeprefix(REBUILD_MODE_PREFIX)
