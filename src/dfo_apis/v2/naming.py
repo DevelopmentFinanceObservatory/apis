@@ -9,6 +9,8 @@ dataset id (`named_ids`), takes each one's row from the map (`Named.unwritten`) 
 rows before the event leaves. An id missing from the map raises `UnnamedDataset`, so no
 event names an id without its row.
 
+`quarantined_named` reads the quarantine for the ids an answer names, and route 4 replaces a
+part that names one with a refusal (`base.withhold_quarantined`) before any event leaves.
 `write_named` writes the rows in one statement. A store fault answers `503
 upstream_unavailable`. A route that later needs a registry row promotes the definition row
 (`builds.stored_dataset`), which recomputes the identity and applies the quarantine.
@@ -25,7 +27,7 @@ from dfo_spec_kit.identity import IDENTITY_VERSION as SPEC1
 
 from dfo_apis.stores.database.definition_rows import DefinitionRow, write_definition_rows
 from dfo_apis.stores.database.store import DatasetStore
-from dfo_apis.stores.specs.reader import StoredDefinition
+from dfo_apis.stores.specs.reader import StoredDefinition, refused_ids
 from dfo_apis.v2.problems import ProblemError
 
 DATASET_ID = re.compile(r"spec_[0-9a-f]{32}(?![0-9a-f])")
@@ -107,6 +109,28 @@ class Named:
     def wrote(self, rows: Mapping[str, DefinitionRow]) -> None:
         """Record that `rows` are stored."""
         self._written.update(rows)
+
+
+def quarantined_named(store: DatasetStore, node: object) -> set[str]:
+    """The dataset ids `node` names (`named_ids`) that route 6 refuses as quarantined, read
+    in one transaction on `store` (`stores.specs.reader.refused_ids`, the rule
+    `known.known_definition` applies).
+
+    Synchronous. Async callers run it in a worker thread.
+
+    Raises:
+        ProblemError: `upstream_unavailable` when the quarantine cannot be read.
+    """
+    ids = sorted(named_ids(node))
+    if not ids:
+        return set()
+    try:
+        with store.transaction() as tx:
+            return refused_ids(tx, ids)
+    except Exception as exc:
+        raise ProblemError(
+            "upstream_unavailable", detail="The dataset definitions could not be checked."
+        ) from exc
 
 
 def write_named(store: DatasetStore, rows: Mapping[str, DefinitionRow]) -> None:

@@ -342,6 +342,30 @@ def test_every_id_the_answer_names_has_its_row_written_before_its_part(case):
     assert sent == named
 
 
+@pytest.mark.parametrize("case", ["crs-001", "weo-044"])
+def test_a_quarantined_id_appears_in_no_event_buffered_or_streamed(case):
+    with _recorded({"main": _PANEL[case]}):
+        _, fresh = _both(_app(_services(Definitions(), Ledger())), {"question": "q"})
+    ids = sorted(set(SPEC_ID.findall(json.dumps(fresh.events()[-1][1]))))
+    assert ids
+    held = ids[0]
+    definitions = Definitions(quarantined=[held])
+    with _recorded({"main": _PANEL[case]}):
+        buffered, streamed = _both(_app(_services(definitions, Ledger())), {"question": "q"})
+    for kind, data in streamed.events():
+        assert held not in json.dumps(data), kind
+    assert held not in buffered.body.decode()
+    assert held not in definitions.written
+    _assert_stream_equals_buffer(buffered, streamed)
+    _assert_contract(streamed)
+    refusals = [
+        part["refusal"] for part in buffered.json()["parts"] if part["status"] == "unsupported"
+    ]
+    assert refusals
+    assert {r["code"] for r in refusals} == {"identity_quarantined"}
+    assert {r["action"] for r in refusals} == {contract.code_rules()["identity_quarantined"].action}
+
+
 def test_a_mixed_answer_streams_both_parts_and_ends_with_result():
     response = _PANEL["weo-008"]
     with _recorded({"main": response}):

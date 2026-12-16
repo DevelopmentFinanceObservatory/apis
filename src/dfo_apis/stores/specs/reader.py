@@ -126,6 +126,15 @@ def read_stored_definitions(
     return quarantined_ids, result
 
 
+def refused_ids(tx: Transaction, spec_ids: Sequence[str]) -> set[str]:
+    """The ids among `spec_ids` whose read refuses inside `tx`: each one that is quarantined
+    or bound by an alias to a quarantined served id (`_quarantined`). It is the test
+    `read_stored_definitions` applies to one id, so every door applies one rule."""
+    if not spec_ids or not _quarantined(tx, spec_ids):
+        return set()
+    return {spec_id for spec_id in spec_ids if _quarantined(tx, [spec_id])}
+
+
 def _quarantined(tx: Transaction, spec_ids: Sequence[str]) -> set[str]:
     """The quarantined ids among `spec_ids` and the served ids `datasets.spec_alias` binds to
     them, read in one statement. A read under a posted id refuses when any of them is

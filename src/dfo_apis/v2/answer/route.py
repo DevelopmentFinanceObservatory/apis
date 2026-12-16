@@ -13,6 +13,10 @@ One event leaves before the run ends: when the engine offers a question to Studi
 fan-out (`resolve_async`'s `on_offer`), `interpretation` is sent at once with the offer's
 route and each part's question as the engine reads it, and is not sent again.
 
+Before the interpretation or any part leaves, a part that names a quarantined dataset id, which
+route 6 refuses, becomes an `unsupported` part with the `identity_quarantined` refusal
+(`base.withhold_quarantined`), so no event names the id.
+
 Every event leaves through `emitted`, the one emit function. It walks the event's data for
 every dataset id it names (part datasets, candidates, alternatives, edit bases, refusal and
 base links), takes each one's definition row from the request's `naming.Named` map, which the
@@ -72,7 +76,7 @@ from dfo_apis.search.models.doors.request import ParsedInput, ResolveRequest
 from dfo_apis.search.models.doors.response import ResolveResponse
 from dfo_apis.search.runtime.errors import EngineInfraError, EngineInputError
 from dfo_apis.stores.database.store import DatasetStore
-from dfo_apis.v2.answer.base import base_answer, project_checked
+from dfo_apis.v2.answer.base import base_answer, project_checked, withhold_quarantined
 from dfo_apis.v2.answer.expand import expand_candidates
 from dfo_apis.v2.answer.projection import (
     Projected,
@@ -214,6 +218,7 @@ async def answer_events(
             spend.add_parts(len(projected.answer["parts"]) - 1)
         await spend.count_pending()
     answer = projected.answer
+    await withhold_quarantined(answer, store=definitions)
     if early is None:
         interpretation: dict[str, Any] = {
             "parts": [

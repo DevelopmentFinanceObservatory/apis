@@ -18,9 +18,10 @@ from dfo_apis.v2.limits.ledger import Reservation, Share
 class Definitions:
     """A Datasets store double for route 4's definition rows: each transaction records the
     rows its one statement writes, by id, and the transaction numbered `fail_on` (from 0)
-    fails as a store fault."""
+    fails as a store fault. `quarantined` are the ids the identity quarantine holds."""
 
-    def __init__(self, fail_on: int | None = None) -> None:
+    def __init__(self, fail_on: int | None = None, quarantined: Sequence[str] = ()) -> None:
+        self.quarantined = set(quarantined)
         self.calls: list[list[str]] = []
         self.rows: dict[str, dict[str, Any]] = {}
         self.fail_on = fail_on
@@ -28,6 +29,10 @@ class Definitions:
     @contextmanager
     def transaction(self) -> Iterator[Definitions]:
         yield self
+
+    def fetch_all(self, sql: str, params: Sequence[object]) -> list[dict[str, Any]]:
+        assert "datasets.identity_quarantine" in sql
+        return [{"subject_id": i} for i in sorted(self.quarantined & {str(p) for p in params})]
 
     def execute(self, sql: str, params: Sequence[object]) -> None:
         assert "INSERT INTO datasets.memo" in sql
