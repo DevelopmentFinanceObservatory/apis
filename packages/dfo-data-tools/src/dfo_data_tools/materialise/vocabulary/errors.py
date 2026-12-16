@@ -246,9 +246,9 @@ class UpstreamVersionChangedError(MaterialisationError):
 
 class PinnedPeriodGoneError(UpstreamVersionChangedError):
     """503 `upstream_version_changed`. Raised when a rebuild of a recorded version pins a
-    period (`RequestedWindow.pinned_period`) that upstream no longer holds, or holds
+    period (`RequestedWindow.pinned_period`) that upstream lacks, or holds
     beside another. A retry reads the same upstream, so the refusal is final for that
-    version: the caller asks for the dataset's current data instead."""
+    version: the caller asks for the dataset's current data."""
 
 
 class MaterialisationUsageError(ValueError):

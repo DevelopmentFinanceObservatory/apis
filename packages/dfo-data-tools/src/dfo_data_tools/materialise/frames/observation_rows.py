@@ -108,10 +108,10 @@ def stream_observation_batches(
     Variables with no UN dcid stream through `sdmx` with every argument
     passed on, `time_period` as `LATEST` or a list of exact periods. A UN read takes
     `LATEST` alone and returns every period for a list, which its caller filters, unless
-    `exact_periods` says the list names the periods wanted (a rebuild's pinned period): the
+    `exact_periods` marks the list as the periods wanted (a rebuild's pinned period): the
     read then keeps only the observations at them, so the row cap counts the rows asked for.
-    A subject
-    place list too long for one request's URL budget is read in slices (`dfo_data_tools.datacommons.sdmx.query.place_slices`) one after another, every
+    A subject place list too long for one request's URL budget is read in slices
+    (`dfo_data_tools.datacommons.sdmx.query.place_slices`) one after another, every
     slice under the first slice's roles and the rows of all of them counted
     against one `max_rows`. UN variables are read by `un_observation_batches` from
     `graph.un_observation_reader()`, which is `None` unless `graph` is or wraps

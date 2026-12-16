@@ -294,11 +294,11 @@ version (`period_gone_problem`)."""
 
 
 def period_gone_problem(problem: Mapping[str, object], *, dataset_id: str) -> Mapping[str, object]:
-    """The problem a rebuild of `dataset_id` stores when upstream no longer reproduces its
+    """The problem a rebuild of `dataset_id` stores when upstream fails to reproduce its
     recorded version (`PinnedPeriodGoneError`): `410 version_replaced`, which the `/v2` code
-    registry renders with action `fix` and no `Retry-After`, caused by
+    registry renders with action `fix` and without `Retry-After`, caused by
     `upstream_version_changed`, with a `next` naming the dataset's plain version request,
-    which reads current data. `problem`'s detail stays; its retry wait does not."""
+    which reads current data. `problem`'s detail stays and its retry wait goes."""
     kept = {key: value for key, value in problem.items() if key != "retry_after"}
     return {
         **kept,

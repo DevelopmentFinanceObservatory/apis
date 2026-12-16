@@ -752,11 +752,11 @@ def collect_surviving_batches(
 
 
 def require_pinned_period(request: MaterialisationRequest, served: pa.Table) -> None:
-    """Refuses a `latest` member that no longer reproduces the recorded version's rows.
+    """Refuses a `latest` member that fails to reproduce the recorded version's rows.
     A window that pins a period (`RequestedWindow.pinned_period`) needs rows at that period
-    and no other, a member the probe or the election leaves with nothing to read included. A
-    window that marks the `StatVar` unserved (`RequestedWindow.pinned_unserved`) needs no row.
-    Either way a later period, or rows the version lacked, would not be the same version.
+    alone, a member the probe or the election leaves with nothing to read included. A
+    window that marks the `StatVar` unserved (`RequestedWindow.pinned_unserved`) needs zero rows.
+    Either way a later period, or rows the version lacked, would make a different version.
     Raises `PinnedPeriodGoneError`."""
     window = request.window
     if window.kind != "latest":
@@ -1014,7 +1014,7 @@ def _chunk_time_period(
 ) -> Literal["LATEST"] | list[str] | None:
     """The `TIME_PERIOD` filter of a `latest` chunk's one read. A chunk whose members pin a
     period (`request_batch_key` keeps pinned and unpinned members apart) asks for those
-    periods alone, so upstream returns no later one, whichever `period` the group found;
+    periods alone, so upstream returns nothing later, whichever `period` the group found;
     each member then keeps its own (`columnar.family_rows`). Any other chunk reads `period`
     when the group found one, else as its first member's window does."""
     windows = [member_requests[i].window for i in chunk.member_indices]
