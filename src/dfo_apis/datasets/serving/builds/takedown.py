@@ -4,17 +4,17 @@ takedown`), completing a takedown cut short, and proving a version's objects are
 
 `take_down` runs in two parts.
 
-1. The walk, one transaction per version, so each holds that version's locks alone and none
-   can join a lock cycle with a publication, which locks its inputs in id order and then its
-   own row. Each transaction takes the version's write lock (`write_grants.lock_version_writes`),
+1. The walk, one transaction per version, so each keeps that version's locks alone and none
+   can join a lock cycle with a publication, which locks its inputs in id order and then
+   its row. Each transaction takes the version's write lock (`write_grants.lock_version_writes`),
    the advisory lock every writer takes to register the names it writes, then its row lock
    (`v2_versions.lock_version`), and inserts the `withdrawal` row. A registration that
-   committed first is one the second part finds; one that comes second reads the withdrawal
+   committed first is one the second part finds. One that comes second reads the withdrawal
    and registers nothing. So the names a withdrawn version can ever have are closed when its
    withdrawal commits.
 
-   The named version's transaction holds the decision: when the insert wrote nothing, the run
-   goes on only when the stored `replaced_by` equals its own, and refuses (`TakedownRefused`)
+   The named version's transaction decides: when the insert wrote nothing, the run
+   goes on only when the stored `replaced_by` equals the run's, and refuses (`TakedownRefused`)
    naming the stored one otherwise. A concurrent run waits on the locks or the unique key and
    compares against the committed row. The run that inserts the row checks the replacement,
    locked `FOR SHARE`: it must have a version row, no withdrawal, and not be derived from the
@@ -28,7 +28,7 @@ takedown`), completing a takedown cut short, and proving a version's objects are
    (`pinned_map.revoke_pinned_pairs`), ends every live `hold` row of a version with no
    `kept_at`, so no keep of it finishes, and fails every live file job of the version with the
    `410` a build of it fails with (`jobs.fail_live_file_jobs`). It then reads the versions
-   whose `inputs` name it, which the walk visits next, each in its own transaction. Under READ
+   whose `inputs` name it, which the walk visits next, each in a separate transaction. Under READ
    COMMITTED a derived publication that took `FOR SHARE` on the input first has committed and
    is found, and one that comes later waits and reads the withdrawal. `latest_version` stays:
    route 8 builds a stale dataset again, and a build of the same bytes is refused and clears
@@ -62,7 +62,7 @@ this walk.
 `recover` checks: it writes the purge row of a withdrawal whose names are all tombstones, and
 lists again each version purged in the last `RELIST_AFTER_PURGE`. A writer of an image older
 than the write grants registers nothing, so a live object found under a purged version is
-reported as late; the relisting detects it and prevents nothing.
+reported as late. The relisting detects it and prevents nothing.
 """
 
 from __future__ import annotations
@@ -99,7 +99,7 @@ class TakedownRefused(ValueError):
 @dataclass
 class Reconciled:
     """What `reconcile_withdrawn` found, each object as `tier:name`. `tombstoned` the
-    tombstones it wrote and `overwritten` those that replaced an object; `found` each object
+    tombstones it wrote and `overwritten` those that replaced an object, and `found` each object
     that was not a tombstone under a version with no purge row, after any write; `late` each
     such object under a purged version; `failed` each listing (`tier:{cv}/`), read or write
     that failed. `purged` names the versions it wrote a purge row for and `unpurged` those it
@@ -121,7 +121,7 @@ class Takedown:
     `tombstoned` the tombstones it wrote as `tier:name`, `soft_deleted` the pinned objects a
     tombstone replaced, whose old generation the operator removes, and `failed` each listing,
     read or write that failed. `withdrawing` lists the versions the walk reached that have no
-    purge row; the rest are `purged`."""
+    purge row. The rest are `purged`."""
 
     version_id: str
     replaced_by: str | None = None
@@ -218,7 +218,7 @@ def _withdraw_version(
     reason: str,
     withdrawn_by: str,
 ) -> list[str]:
-    """Withdraw one version in `tx`, holding its locks alone, record into `outcome`, and
+    """Withdraw one version in `tx`, keeping its locks alone, record into `outcome`, and
     return the versions derived from it."""
     # The lock every writer takes to register a name, then the row lock, in that order.
     write_grants.lock_version_writes(tx, [version_id])
@@ -285,7 +285,7 @@ def _decide(
 
 def complete_withdrawals(store: DatasetStore) -> list[Completed]:
     """Withdraw every version with a row derived from a withdrawn version that has no
-    withdrawal (`withdrawals.withdrawn_inputs`), each in its own transaction as the walk does,
+    withdrawal (`withdrawals.withdrawn_inputs`), each in a separate transaction as the walk does,
     with `withdrawn_by` `recover` and a reason naming the input, until none is left. Return
     the withdrawals it wrote. It writes no tombstone: `admin takedown` of each version does."""
     completed: list[Completed] = []

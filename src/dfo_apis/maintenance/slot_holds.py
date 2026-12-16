@@ -20,7 +20,7 @@ left.
 
 With the setting off every settle ends the slot's `hold` rows, so a run after the setting goes
 off leaves none. Before it does, each slot a live share shows with a frame pins the version
-the slot holds of that frame (its check's frame, else its card's) for the card's component
+the slot has of that frame (its check's frame, else its card's) for the card's component
 (`pins.pin` with the component holder), under the slot's lock, so the card keeps its frame as
 it does when a share is written with the setting off. A pin that fails counts as a failure and
 leaves the slot's `hold` rows as they were, for the next run.
@@ -130,7 +130,7 @@ def _live_frames(presentation: DatasetStore) -> dict[tuple[str, int], LiveShareF
 
 
 def _pin_for_component(frame: LiveShareFrame, *, deps: SlotDeps, pins: ComponentPins) -> None:
-    """Pin, for the card's component, each version of `frame` the slot holds: its check's
+    """Pin, for the card's component, each version of `frame` the slot has: its check's
     frame and its card's. Runs under the slot's lock, released before the settle takes it."""
     holder = slot_holder(frame.share_id, frame.slot)
     card = FrameRef(spec_id=frame.spec_id, content_version=frame.content_version)
@@ -176,7 +176,7 @@ def run_reconcile_slot_holds(
     """Settle every slot, then build the stale datasets live shares keep, by the steps of the
     module docstring. `copies` copies a kept version to the pinned bucket, `presentation`
     is Presentation's database, and `pins` pins a slot's frame for its card's component while
-    the setting is off; `None` is for a run with the setting on.
+    the setting is off. `None` is for a run with the setting on.
 
     Raises:
         ValueError: the setting is off and `pins` is `None`.
