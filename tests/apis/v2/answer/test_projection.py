@@ -46,6 +46,7 @@ from dfo_apis.v2.answer.projection import (
     project_named,
     refusal_code,
 )
+from dfo_apis.v2.contract import code_rules
 from dfo_apis.v2.problems import ProblemError
 from dfo_apis.v2.scope_edit import public_v2
 from dfo_data_tools.indexes.code_index.model.shared import get_index
@@ -284,6 +285,43 @@ def test_a_gate_beside_another_reason_leaves_the_reason_the_code() -> None:
     }
     (part,) = project(Resolution.model_validate(wire), context=CONTEXT)["parts"]
     assert part["refusal"]["code"] == "no_matching_slice"
+
+
+@pytest.mark.parametrize(
+    ("reason", "gate"),
+    [
+        *((reason, None) for reason in get_args(NoDataReason) if reason != "no_observations"),
+        *(("no_observations", gate) for gate in (None, *get_args(NoDataGate))),
+    ],
+)
+def test_a_no_data_refusal_carries_the_registry_action_of_its_code(
+    reason: str, gate: str | None
+) -> None:
+    """A refusal never names an action of its own: with or without alternatives, the action
+    is the one the contract's code registry prescribes for the code."""
+    response = _offline("agricultural-land-kenya")
+    assert isinstance(response, Resolution)
+    wire = response.model_dump(mode="json", exclude_none=True)
+    no_data = wire["parts"][0]["no_data"]
+    no_data["reason"] = reason
+    if gate is None:
+        no_data.pop("gate", None)
+        no_data.pop("flagged_match", None)
+    else:
+        no_data["gate"] = gate
+        if gate == "only_alternate_has_data":
+            no_data["alternate_match"] = no_data.pop("flagged_match")
+    (part,) = project(Resolution.model_validate(wire), context=CONTEXT)["parts"]
+    refusal = part["refusal"]
+    assert refusal["action"] == code_rules()[refusal["code"]].action
+
+
+@pytest.mark.parametrize("reason", get_args(DeclinedReason))
+def test_a_declined_answer_carries_the_registry_action_of_its_reason(reason: str) -> None:
+    (response,) = _scenario("answer-declined")
+    declined = response.model_copy(update={"reason": reason, "rendered_sentence": None})
+    refusal = project(declined, context=CONTEXT)["refusal"]
+    assert (refusal["code"], refusal["action"]) == (reason, code_rules()[reason].action)
 
 
 def test_a_reading_with_data_is_the_parts_alternative_and_the_refusals_next() -> None:
