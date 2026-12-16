@@ -1,0 +1,131 @@
+{
+  "format_version": 1,
+  "base": [
+    {
+      "name": "base-zero-digest",
+      "description": "The digest of no rows in particular, under one dataset.",
+      "dataset": "spec_dddddddddddddddddddddddddddddddd",
+      "rows_sha256": "0000000000000000000000000000000000000000000000000000000000000000",
+      "preimage": "{\"dataset\":\"spec_dddddddddddddddddddddddddddddddd\",\"identity_version\":\"cv3\",\"rows_sha256\":\"0000000000000000000000000000000000000000000000000000000000000000\"}",
+      "id": "cv_11408f0fcbebb17f7978d3d7c92c3da0"
+    },
+    {
+      "name": "base-same-rows-other-dataset",
+      "description": "The same rows under another dataset have another id.",
+      "dataset": "spec_eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee",
+      "rows_sha256": "0000000000000000000000000000000000000000000000000000000000000000",
+      "preimage": "{\"dataset\":\"spec_eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee\",\"identity_version\":\"cv3\",\"rows_sha256\":\"0000000000000000000000000000000000000000000000000000000000000000\"}",
+      "id": "cv_533849273353bcb487b0eaac2ef16464"
+    },
+    {
+      "name": "base-other-rows",
+      "description": "Other rows of the first dataset.",
+      "dataset": "spec_dddddddddddddddddddddddddddddddd",
+      "rows_sha256": "bc51e9e65d79e1c90ba544ab2eae1044ccdf8c1af7a559ba375cba4276f7d99e",
+      "preimage": "{\"dataset\":\"spec_dddddddddddddddddddddddddddddddd\",\"identity_version\":\"cv3\",\"rows_sha256\":\"bc51e9e65d79e1c90ba544ab2eae1044ccdf8c1af7a559ba375cba4276f7d99e\"}",
+      "id": "cv_8b645c87be9516e56952dfc9ea9051b2"
+    }
+  ],
+  "derived": [
+    {
+      "name": "derived-no-relative-period",
+      "description": "A tree with no relative period hashes resolved_periods as null.",
+      "dataset": "spec_dddddddddddddddddddddddddddddddd",
+      "rows_sha256": "bc51e9e65d79e1c90ba544ab2eae1044ccdf8c1af7a559ba375cba4276f7d99e",
+      "inputs": {
+        "aid": "cv_11111111111111111111111111111111",
+        "total": "cv_22222222222222222222222222222222"
+      },
+      "resolved_periods": null,
+      "preimage": "{\"dataset\":\"spec_dddddddddddddddddddddddddddddddd\",\"identity_version\":\"cv3\",\"inputs\":{\"aid\":\"cv_11111111111111111111111111111111\",\"total\":\"cv_22222222222222222222222222222222\"},\"resolved_periods\":null,\"rows_sha256\":\"bc51e9e65d79e1c90ba544ab2eae1044ccdf8c1af7a559ba375cba4276f7d99e\"}",
+      "id": "cv_f5d50fa9154ae8fcf9f44653d6226a86"
+    },
+    {
+      "name": "derived-other-inputs",
+      "description": "The rows of derived-no-relative-period from another version of one input.",
+      "dataset": "spec_dddddddddddddddddddddddddddddddd",
+      "rows_sha256": "bc51e9e65d79e1c90ba544ab2eae1044ccdf8c1af7a559ba375cba4276f7d99e",
+      "inputs": {
+        "aid": "cv_11111111111111111111111111111111",
+        "total": "cv_33333333333333333333333333333333"
+      },
+      "resolved_periods": null,
+      "preimage": "{\"dataset\":\"spec_dddddddddddddddddddddddddddddddd\",\"identity_version\":\"cv3\",\"inputs\":{\"aid\":\"cv_11111111111111111111111111111111\",\"total\":\"cv_33333333333333333333333333333333\"},\"resolved_periods\":null,\"rows_sha256\":\"bc51e9e65d79e1c90ba544ab2eae1044ccdf8c1af7a559ba375cba4276f7d99e\"}",
+      "id": "cv_249302a9cfe98cd3565266485986f3ce"
+    },
+    {
+      "name": "derived-half1",
+      "description": "A tree whose relative periods resolved to 2023 under half1.",
+      "dataset": "spec_dddddddddddddddddddddddddddddddd",
+      "rows_sha256": "bc51e9e65d79e1c90ba544ab2eae1044ccdf8c1af7a559ba375cba4276f7d99e",
+      "inputs": {
+        "aid": "cv_11111111111111111111111111111111",
+        "total": "cv_22222222222222222222222222222222"
+      },
+      "resolved_periods": {
+        "period": "2023",
+        "rule": "half1"
+      },
+      "preimage": "{\"dataset\":\"spec_dddddddddddddddddddddddddddddddd\",\"identity_version\":\"cv3\",\"inputs\":{\"aid\":\"cv_11111111111111111111111111111111\",\"total\":\"cv_22222222222222222222222222222222\"},\"resolved_periods\":{\"period\":\"2023\",\"rule\":\"half1\"},\"rows_sha256\":\"bc51e9e65d79e1c90ba544ab2eae1044ccdf8c1af7a559ba375cba4276f7d99e\"}",
+      "id": "cv_d35dc936050a4961b3da9d548cc3bc4f"
+    },
+    {
+      "name": "derived-other-period",
+      "description": "derived-half1's rows and inputs under another resolved period.",
+      "dataset": "spec_dddddddddddddddddddddddddddddddd",
+      "rows_sha256": "bc51e9e65d79e1c90ba544ab2eae1044ccdf8c1af7a559ba375cba4276f7d99e",
+      "inputs": {
+        "aid": "cv_11111111111111111111111111111111",
+        "total": "cv_22222222222222222222222222222222"
+      },
+      "resolved_periods": {
+        "period": "2022",
+        "rule": "half1"
+      },
+      "preimage": "{\"dataset\":\"spec_dddddddddddddddddddddddddddddddd\",\"identity_version\":\"cv3\",\"inputs\":{\"aid\":\"cv_11111111111111111111111111111111\",\"total\":\"cv_22222222222222222222222222222222\"},\"resolved_periods\":{\"period\":\"2022\",\"rule\":\"half1\"},\"rows_sha256\":\"bc51e9e65d79e1c90ba544ab2eae1044ccdf8c1af7a559ba375cba4276f7d99e\"}",
+      "id": "cv_98b821b9a53f0bbdf0b99a10d04afd10"
+    },
+    {
+      "name": "derived-left-out-not-hashed",
+      "description": "derived-half1 with the series left out listed, which the id does not hash.",
+      "dataset": "spec_dddddddddddddddddddddddddddddddd",
+      "rows_sha256": "bc51e9e65d79e1c90ba544ab2eae1044ccdf8c1af7a559ba375cba4276f7d99e",
+      "inputs": {
+        "aid": "cv_11111111111111111111111111111111",
+        "total": "cv_22222222222222222222222222222222"
+      },
+      "resolved_periods": {
+        "period": "2023",
+        "rule": "half1",
+        "left_out": [
+          {
+            "input": "aid",
+            "series": "country/KEN",
+            "label": "Kenya"
+          }
+        ]
+      },
+      "preimage": "{\"dataset\":\"spec_dddddddddddddddddddddddddddddddd\",\"identity_version\":\"cv3\",\"inputs\":{\"aid\":\"cv_11111111111111111111111111111111\",\"total\":\"cv_22222222222222222222222222222222\"},\"resolved_periods\":{\"period\":\"2023\",\"rule\":\"half1\"},\"rows_sha256\":\"bc51e9e65d79e1c90ba544ab2eae1044ccdf8c1af7a559ba375cba4276f7d99e\"}",
+      "id": "cv_d35dc936050a4961b3da9d548cc3bc4f"
+    },
+    {
+      "name": "derived-growth-from",
+      "description": "derived-half1 with a growth that states no from, started at 2015.",
+      "dataset": "spec_dddddddddddddddddddddddddddddddd",
+      "rows_sha256": "bc51e9e65d79e1c90ba544ab2eae1044ccdf8c1af7a559ba375cba4276f7d99e",
+      "inputs": {
+        "aid": "cv_11111111111111111111111111111111",
+        "total": "cv_22222222222222222222222222222222"
+      },
+      "resolved_periods": {
+        "period": "2023",
+        "rule": "half1",
+        "from": {
+          "grown": "2015"
+        }
+      },
+      "preimage": "{\"dataset\":\"spec_dddddddddddddddddddddddddddddddd\",\"identity_version\":\"cv3\",\"inputs\":{\"aid\":\"cv_11111111111111111111111111111111\",\"total\":\"cv_22222222222222222222222222222222\"},\"resolved_periods\":{\"from\":{\"grown\":\"2015\"},\"period\":\"2023\",\"rule\":\"half1\"},\"rows_sha256\":\"bc51e9e65d79e1c90ba544ab2eae1044ccdf8c1af7a559ba375cba4276f7d99e\"}",
+      "id": "cv_1ac4e669790d0c6fe623d77b3b2b5304"
+    }
+  ]
+}

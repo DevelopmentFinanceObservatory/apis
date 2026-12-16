@@ -219,9 +219,9 @@ def live_facts(version: Version, *, later: Mapping[FileKind, Job]) -> dict[str, 
 
 def version_ref(version: Version, *, stale: bool | None) -> dict[str, Any]:
     """One item of route 9, and route 6's `latest_version`. `stale` is whether the version is
-    the dataset's head and that head is stale (`staleness.stale_reason`), and is left out when
-    `None`: route 6 sets it, route 9 does not. A version with no expiry leaves `expires_at`
-    out, as route 8 does."""
+    the dataset's head and that head is stale (`staleness.dataset_stale_reason`), and is left
+    out when `None`: route 6 sets it, route 9 does not. A version with no expiry leaves
+    `expires_at` out, as route 8 does."""
     return {
         "version": version.version_id,
         "built_at": wire_time(version.built_at),
@@ -232,16 +232,22 @@ def version_ref(version: Version, *, stale: bool | None) -> dict[str, Any]:
     }
 
 
-def withdrawal_problem(tx: Transaction, withdrawal: v2_versions.Withdrawal) -> ProblemError:
-    """The `410` of a withdrawn version, as the module docstring describes."""
+def withdrawal_problem(
+    tx: Transaction, withdrawal: v2_versions.Withdrawal, *, pointer: str | None = None
+) -> ProblemError:
+    """The `410` of a withdrawn version, as the module docstring describes, at `pointer`
+    when a request member named the version."""
     if withdrawal.replaced_by is None:
         return ProblemError(
-            "version_withdrawn", detail=f"Version {withdrawal.version_id} was withdrawn."
+            "version_withdrawn",
+            detail=f"Version {withdrawal.version_id} was withdrawn.",
+            pointer=pointer,
         )
     replacement = v2_versions.readable_replacement(tx, withdrawal.replaced_by)
     return ProblemError(
         "version_replaced",
         detail=f"Version {withdrawal.version_id} was replaced by {withdrawal.replaced_by}.",
+        pointer=pointer,
         next_requests=None
         if replacement is None
         else [

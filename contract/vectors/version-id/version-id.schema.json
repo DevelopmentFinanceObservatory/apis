@@ -1,0 +1,161 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "Version id vectors",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "format_version",
+    "base",
+    "derived"
+  ],
+  "properties": {
+    "format_version": {
+      "const": 1
+    },
+    "base": {
+      "type": "array",
+      "minItems": 1,
+      "items": {
+        "$ref": "#/$defs/base"
+      }
+    },
+    "derived": {
+      "type": "array",
+      "minItems": 1,
+      "items": {
+        "$ref": "#/$defs/derived"
+      }
+    }
+  },
+  "$defs": {
+    "datasetId": {
+      "type": "string",
+      "pattern": "^spec_[0-9a-f]{32}$"
+    },
+    "versionId": {
+      "type": "string",
+      "pattern": "^cv_[0-9a-f]{32}$"
+    },
+    "digest": {
+      "type": "string",
+      "pattern": "^[0-9a-f]{64}$"
+    },
+    "base": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "name",
+        "description",
+        "dataset",
+        "rows_sha256",
+        "preimage",
+        "id"
+      ],
+      "properties": {
+        "name": {
+          "$ref": "#/$defs/name"
+        },
+        "description": {
+          "$ref": "#/$defs/description"
+        },
+        "dataset": {
+          "$ref": "#/$defs/datasetId"
+        },
+        "rows_sha256": {
+          "$ref": "#/$defs/digest"
+        },
+        "preimage": {
+          "$ref": "#/$defs/preimage"
+        },
+        "id": {
+          "$ref": "#/$defs/versionId"
+        }
+      }
+    },
+    "derived": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "name",
+        "description",
+        "dataset",
+        "rows_sha256",
+        "inputs",
+        "resolved_periods",
+        "preimage",
+        "id"
+      ],
+      "properties": {
+        "name": {
+          "$ref": "#/$defs/name"
+        },
+        "description": {
+          "$ref": "#/$defs/description"
+        },
+        "dataset": {
+          "$ref": "#/$defs/datasetId"
+        },
+        "rows_sha256": {
+          "$ref": "#/$defs/digest"
+        },
+        "inputs": {
+          "type": "object",
+          "minProperties": 1,
+          "additionalProperties": {
+            "$ref": "#/$defs/versionId"
+          }
+        },
+        "resolved_periods": {
+          "oneOf": [
+            {
+              "type": "null"
+            },
+            {
+              "type": "object",
+              "required": [
+                "period",
+                "rule"
+              ],
+              "properties": {
+                "period": {
+                  "type": "string"
+                },
+                "rule": {
+                  "type": "string"
+                },
+                "from": {
+                  "type": "object",
+                  "additionalProperties": {
+                    "type": "string"
+                  }
+                },
+                "left_out": {
+                  "type": "array"
+                }
+              },
+              "additionalProperties": false
+            }
+          ]
+        },
+        "preimage": {
+          "$ref": "#/$defs/preimage"
+        },
+        "id": {
+          "$ref": "#/$defs/versionId"
+        }
+      }
+    },
+    "name": {
+      "type": "string",
+      "pattern": "^[a-z0-9]+(-[a-z0-9]+)*$"
+    },
+    "description": {
+      "type": "string",
+      "minLength": 1
+    },
+    "preimage": {
+      "type": "string",
+      "minLength": 1
+    }
+  }
+}

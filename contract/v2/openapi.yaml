@@ -2703,14 +2703,18 @@ components:
           anyOf:
           - const: latest
             type: string
-          - type: integer
+          - maximum: 9999
+            minimum: 1000
+            type: integer
           - $ref: '#/components/schemas/StoredDerivedV2_Latest'
           title: From
         to:
           anyOf:
           - const: latest
             type: string
-          - type: integer
+          - maximum: 9999
+            minimum: 1000
+            type: integer
           - $ref: '#/components/schemas/StoredDerivedV2_Latest'
           title: To
       title: Interval
@@ -2810,6 +2814,7 @@ components:
           title: Order
           type: string
         limit:
+          maximum: 1000
           minimum: 1
           title: Limit
           type: integer
@@ -2817,7 +2822,9 @@ components:
           anyOf:
           - const: latest
             type: string
-          - type: integer
+          - maximum: 9999
+            minimum: 1000
+            type: integer
           - $ref: '#/components/schemas/StoredDerivedV2_Latest'
           - $ref: '#/components/schemas/StoredDerivedV2_Last'
           title: Period
@@ -2856,6 +2863,12 @@ components:
           - share
           - quotient
           title: Operation
+          type: string
+        match:
+          enum:
+          - keyed
+          - pooled
+          title: Match
           type: string
       required:
       - as

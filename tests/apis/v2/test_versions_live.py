@@ -313,7 +313,7 @@ def _built(rig: _Rig) -> dict:
 
 def _estimate(monkeypatch: pytest.MonkeyPatch, rows: int, requests: int = 1) -> None:
     monkeypatch.setattr(
-        builds, "sync_estimate", lambda *a, **k: Estimate(rows=rows, requests=requests)
+        v2_jobs, "sync_estimate", lambda *a, **k: Estimate(rows=rows, requests=requests)
     )
 
 
