@@ -10,7 +10,7 @@ from dfo_apis.search.eval.assertable_warnings import (
     doors_not_registered,
     warning_violations,
 )
-from dfo_apis.search.eval.cases import Case, validate_case
+from dfo_apis.search.eval.corpus.cases import Case, validate_case
 from dfo_apis.search.models.terms.vocab import EntryPath
 from dfo_apis.search.service.codes import WARNING_CODES
 

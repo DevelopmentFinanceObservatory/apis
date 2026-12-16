@@ -5,8 +5,8 @@ import asyncio
 import httpx
 import pytest
 
-from dfo_apis.search.eval.bank import Bank, BankError
 from dfo_apis.search.eval.bank_cli import post_cases
+from dfo_apis.search.eval.run.bank import Bank, BankError
 
 
 def test_capability_refusal_is_an_answer_but_service_outage_is_not(tmp_path):

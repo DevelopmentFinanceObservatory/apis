@@ -7,7 +7,7 @@ from unittest.mock import patch
 import httpx
 import pytest
 
-from dfo_apis.search.eval.bank import CASE_SECONDS, READ_SECONDS, Bank, BankError, data_reads
+from dfo_apis.search.eval.run.bank import CASE_SECONDS, READ_SECONDS, Bank, BankError, data_reads
 from dfo_apis.search.resolve.parts import pipeline
 from dfo_data_tools.datacommons.graph.client import GraphClient
 from dfo_data_tools.datacommons.graph.errors import GraphReadError
@@ -88,7 +88,7 @@ def test_trickling_capture_cannot_cross_the_request_deadline(tmp_path):
     response = httpx.Response(200, stream=Slow())
     with (
         request_deadline(10),
-        patch("dfo_apis.search.eval.bank.time.monotonic", side_effect=lambda: now[0]),
+        patch("dfo_apis.search.eval.run.bank.time.monotonic", side_effect=lambda: now[0]),
         pytest.raises(BankError, match="capture deadline"),
     ):
         bank.upstream(httpx.Request("GET", "https://graph.invalid"), lambda: response)

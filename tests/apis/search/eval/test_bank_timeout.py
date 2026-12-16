@@ -6,8 +6,8 @@ from unittest.mock import patch
 
 import pytest
 
-from dfo_apis.search.eval.bank import Bank, BankError
-from dfo_apis.search.eval.bank_model import finish_samples
+from dfo_apis.search.eval.run.bank import Bank, BankError
+from dfo_apis.search.eval.run.bank_model import finish_samples
 from dfo_apis.search.runtime.clients.llm import Sampled, SecondSamples
 
 

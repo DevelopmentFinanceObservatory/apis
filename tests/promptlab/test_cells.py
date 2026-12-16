@@ -9,7 +9,7 @@ from unittest.mock import patch
 
 import pytest
 
-from dfo_apis.search.eval.cases import Case, load_cases, validate_case
+from dfo_apis.search.eval.corpus.cases import Case, load_cases, validate_case
 from dfo_apis.search.models.doors.request import DatasetResubmitInput, RawTextInput
 from dfo_apis.search.reading.model_reads.extract import Extraction
 from dfo_apis.search.runtime.clients.llm import LLM

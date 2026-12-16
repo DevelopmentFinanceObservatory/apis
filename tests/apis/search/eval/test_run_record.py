@@ -4,9 +4,9 @@ from __future__ import annotations
 
 import pytest
 
-from dfo_apis.search.eval.cases import expectation_hash, validate_case
-from dfo_apis.search.eval.corpus_dataset import CorpusCase
-from dfo_apis.search.eval.run_record import answerability, case_tags
+from dfo_apis.search.eval.corpus.cases import expectation_hash, validate_case
+from dfo_apis.search.eval.corpus.corpus_dataset import CorpusCase
+from dfo_apis.search.eval.run.run_record import answerability, case_tags
 
 
 def _corpus_case(**fields: object) -> CorpusCase:

@@ -16,8 +16,8 @@ from collections.abc import Collection, Iterable, Iterator
 from dataclasses import dataclass
 from typing import Any
 
-from dfo_apis.search.eval.cases import Case, _expanded_expect, ineligibility
-from dfo_apis.search.eval.run_record import answerability
+from dfo_apis.search.eval.corpus.cases import Case, _expanded_expect, ineligibility
+from dfo_apis.search.eval.run.run_record import answerability
 
 CORE_COVERAGE = 2
 """Eligible core cases each item needs, where the corpus holds that many."""

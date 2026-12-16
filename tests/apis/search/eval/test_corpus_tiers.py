@@ -6,8 +6,8 @@ A pull request runs the core cases and the cases it changes, so a path or a trac
 with no core case for it shows only on the nightly.
 """
 
-from dfo_apis.search.eval.cases import ineligibility, load_cases
 from dfo_apis.search.eval.checks.base import CHECKS
+from dfo_apis.search.eval.corpus.cases import ineligibility, load_cases
 from dfo_apis.search.eval.coverage import coverage_gaps
 
 

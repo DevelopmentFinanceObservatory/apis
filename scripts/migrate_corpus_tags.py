@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Move eval case tags onto the closed vocabulary `dfo_apis.search.eval.cases.Tags` validates.
+"""Move eval case tags onto the closed vocabulary `dfo_apis.search.eval.corpus.cases.Tags` validates.
 
 The script edits each file's text in place, so comments, quoting and the inline or block
 style of every `tags` mapping survive; it never loads and dumps YAML. It touches only the

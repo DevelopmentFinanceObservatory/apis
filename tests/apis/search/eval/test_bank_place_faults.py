@@ -4,7 +4,7 @@ from unittest.mock import patch
 
 import pytest
 
-from dfo_apis.search.eval.bank import Bank, BankError, data_reads
+from dfo_apis.search.eval.run.bank import Bank, BankError, data_reads
 from dfo_data_tools.datacommons.graph.client import GraphClient
 from dfo_data_tools.datacommons.graph.errors import GraphDeadlineExceededError
 from dfo_data_tools.materialise.reads import default_presence

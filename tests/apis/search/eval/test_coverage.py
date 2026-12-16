@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from typing import Any
 
-from dfo_apis.search.eval.cases import CHECK_NAMES, Case, validate_case
+from dfo_apis.search.eval.corpus.cases import CHECK_NAMES, Case, validate_case
 from dfo_apis.search.eval.coverage import coverage_gaps, coverage_items, redundant_core
 
 

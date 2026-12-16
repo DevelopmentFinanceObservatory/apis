@@ -9,7 +9,7 @@ import pytest
 from pydantic_evals import Case, Dataset
 from pydantic_evals.evaluators import Evaluator, EvaluatorContext
 
-from dfo_apis.search.eval.evaluate import evaluate_or_raise
+from dfo_apis.search.eval.run.evaluate import evaluate_or_raise
 
 
 def dataset(*names: str) -> Dataset[str, str, None]:

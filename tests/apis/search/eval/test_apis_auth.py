@@ -12,8 +12,8 @@ import time
 import httpx
 import pytest
 
-from dfo_apis.search.eval import apis_auth as module
-from dfo_apis.search.eval.apis_auth import TOKEN_HEADER, ApisAuth, ApisAuthError
+from dfo_apis.search.eval.run import apis_auth as module
+from dfo_apis.search.eval.run.apis_auth import TOKEN_HEADER, ApisAuth, ApisAuthError
 from dfo_data_tools.platform.cloud_run_auth import (
     REFRESH_MARGIN_S,
     CloudRunAuthError,

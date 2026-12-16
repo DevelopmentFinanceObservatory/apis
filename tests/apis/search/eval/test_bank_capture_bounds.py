@@ -8,7 +8,7 @@ from unittest.mock import Mock, patch
 import httpx
 import pytest
 
-from dfo_apis.search.eval.bank import Bank, BankError, data_reads
+from dfo_apis.search.eval.run.bank import Bank, BankError, data_reads
 from dfo_data_tools.datacommons.graph.client import GraphClient
 from dfo_data_tools.materialise.reads import default_presence
 from dfo_data_tools.platform.generation.fake import FakeGeneration

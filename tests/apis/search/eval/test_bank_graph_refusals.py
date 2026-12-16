@@ -6,8 +6,8 @@ from unittest.mock import patch
 import httpx
 import pytest
 
-from dfo_apis.search.eval.bank import Bank, BankError, data_reads
 from dfo_apis.search.eval.bank_cli import offline
+from dfo_apis.search.eval.run.bank import Bank, BankError, data_reads
 from dfo_data_tools.datacommons.graph.client import GraphClient
 
 _PAGE = "<title>403</title>403 Forbidden"

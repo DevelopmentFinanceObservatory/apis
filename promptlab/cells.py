@@ -19,8 +19,8 @@ from typing import Any, get_args
 from pydantic import ValidationError
 
 from dfo_apis.search.binding.bind import UNRESOLVED_DENOMINATOR, bind_schema, menu_denominator
-from dfo_apis.search.eval.cases import Case, ShapeKey
-from dfo_apis.search.eval.runner import build_request
+from dfo_apis.search.eval.corpus.cases import Case, ShapeKey
+from dfo_apis.search.eval.run.runner import build_request
 from dfo_apis.search.models.doors.request import ResolveRequest
 from dfo_apis.search.reading.model_reads.extract import (
     Extraction,

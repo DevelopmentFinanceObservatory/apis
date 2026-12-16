@@ -25,7 +25,7 @@ from typing import Final, Protocol
 from dfo_evals.records import MANIFEST_FILE, RESULTS_FILE, iter_runs
 from google.api_core.exceptions import PreconditionFailed
 
-from dfo_apis.search.eval.corpus_dataset import SUITE
+from dfo_apis.search.eval.corpus.corpus_dataset import SUITE
 
 # The generation precondition that matches only when no object of the name exists.
 _ABSENT: Final = 0

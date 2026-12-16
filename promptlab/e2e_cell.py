@@ -18,9 +18,9 @@ from collections.abc import Mapping, Sequence
 from typing import Any, Protocol
 from unittest.mock import patch
 
-from dfo_apis.search.eval.cases import CHECK_NAMES, Case
 from dfo_apis.search.eval.checks.base import ScoreContext, Verdict, WireSchema, score_results
-from dfo_apis.search.eval.graph import GraphClient
+from dfo_apis.search.eval.corpus.cases import CHECK_NAMES, Case
+from dfo_apis.search.eval.run.graph import GraphClient
 from dfo_apis.search.models.doors.request import ResolveRequest
 from dfo_apis.search.models.doors.response import RESOLVE_RESPONSE_ADAPTER, ResolveResponse
 from dfo_apis.search.retrieval.clients.graph import EngineGraphClient

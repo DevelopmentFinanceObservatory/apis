@@ -6,8 +6,8 @@ from unittest.mock import patch
 
 import httpx
 
-from dfo_apis.search.eval.bank import Bank, data_reads
 from dfo_apis.search.eval.bank_cli import offline
+from dfo_apis.search.eval.run.bank import Bank, data_reads
 from dfo_data_tools.datacommons.graph.client import GraphClient
 from dfo_data_tools.materialise.reads.place_scope import ChecksKey, graph_places
 

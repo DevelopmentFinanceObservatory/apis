@@ -12,7 +12,7 @@ It warns, without failing, on core cases other core cases already cover three ti
 passes half the job's timeout. `tests/apis/search/eval/test_corpus_tiers.py` fails on a coverage gap.
 `--corpus-dir` points it at another corpus.
 
-`schema` prints the JSON schema of one case file, generated from `dfo_apis.search.eval.cases.Case`.
+`schema` prints the JSON schema of one case file, generated from `dfo_apis.search.eval.corpus.cases.Case`.
 
 Requires the eval extra (`uv sync --extra eval`). `just corpus-check` and
 `just corpus-schema` wrap the two commands.
@@ -28,7 +28,7 @@ from pathlib import Path
 import yaml
 
 from dfo_apis.search.eval.assertable_warnings import check_cases_assertable_warnings
-from dfo_apis.search.eval.cases import (
+from dfo_apis.search.eval.corpus.cases import (
     CorpusError,
     corpus_schema,
     ineligibility,

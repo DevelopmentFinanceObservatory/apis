@@ -16,7 +16,7 @@ from dfo_apis.search.eval.checks.base import (
     Verdict,
     WireSchema,
 )
-from dfo_apis.search.eval.checks.materialisation import _clipped
+from dfo_apis.search.eval.checks.per_case.materialisation import _clipped
 from dfo_apis.search.eval.gate import Observation, Outcome, judge
 from dfo_apis.search.models.terms.grammar import TimeWindow
 from dfo_data_tools.datacommons.graph.wire.facets import Facet

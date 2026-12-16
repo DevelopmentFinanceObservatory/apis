@@ -10,9 +10,9 @@ from unittest.mock import patch
 import httpx
 import pytest
 
-from dfo_apis.search.eval.bank import Bank, BankError, data_reads, neutral, read_key
 from dfo_apis.search.eval.bank_cli import fixed_day, offline, staged_inputs
-from dfo_apis.search.eval.bank_model import BankModel, model_key, stage_versions
+from dfo_apis.search.eval.run.bank import Bank, BankError, data_reads, neutral, read_key
+from dfo_apis.search.eval.run.bank_model import BankModel, model_key, stage_versions
 from dfo_apis.search.reading.model_reads.extract import (
     EXTRACT_VERSION,
     Extraction,
@@ -138,7 +138,7 @@ def test_app_round_trip_without_credentials(
     from unittest.mock import AsyncMock, Mock
 
     from dfo_apis.search.eval.bank_cli import run_cases
-    from dfo_apis.search.eval.cases import load_cases
+    from dfo_apis.search.eval.corpus.cases import load_cases
     from dfo_data_tools.indexes.skills_index.shared import SharedSkillsIndex
     from dfo_data_tools.indexes.skills_index.types import SkillsIndex
     from tests.apis.search.support._fake_sdmx import FakeSdmxClient
@@ -173,7 +173,7 @@ def test_app_round_trip_without_credentials(
         application.router.lifespan_context = lambda _: nullcontext()
         return application
 
-    monkeypatch.setattr("dfo_apis.search.eval.cases.load_cases", lambda: [case])
+    monkeypatch.setattr("dfo_apis.search.eval.corpus.cases.load_cases", lambda: [case])
     monkeypatch.setattr("dfo_apis.search.service.surface.app.create_app", app)
     bank = Bank(tmp_path / "reads.gz", recording=True)
     with patch.object(LLM, "_fetch_text", sample):

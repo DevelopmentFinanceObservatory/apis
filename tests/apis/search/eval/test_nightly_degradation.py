@@ -6,7 +6,7 @@ from dataclasses import replace
 from dfo_evals.records import read_run
 
 from dfo_apis.search.eval import sync
-from dfo_apis.search.eval.corpus_dataset import SUITE
+from dfo_apis.search.eval.corpus.corpus_dataset import SUITE
 from scripts import nightly_trend
 from tests.apis.search.eval.test_sync import (
     ETHIOPIA,

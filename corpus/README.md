@@ -1,6 +1,6 @@
 # Eval corpus
 
-The cases the Search eval sends to the engine, and what a correct answer to each looks like. `src/dfo_apis/search/eval/cases.py` defines the format as one pydantic model, `Case`. `just corpus-schema` prints its JSON schema.
+The cases the Search eval sends to the engine, and what a correct answer to each looks like. `src/dfo_apis/search/eval/corpus/cases.py` defines the format as one pydantic model, `Case`. `just corpus-schema` prints its JSON schema.
 
 ## Layout
 
@@ -149,7 +149,7 @@ Tags describe a case for reports and never change what it asserts. Each key is o
 | `feature`     | `skills`                                                                                                                                                                                                                              |
 | `profile`     | `expert`, `informed`, `novice`: who asks                                                                                                                                                                                              |
 
-`climate` tags climate finance; `climate_energy` tags the wider set of energy, emissions and pollution questions. A case with tags must tag `door` with its `door` field's value, so coverage counts every tagged case for its door; the load fails on one that does not. To add a value, add it to its axis's `Literal` in `src/dfo_apis/search/eval/cases.py` and to this table.
+`climate` tags climate finance; `climate_energy` tags the wider set of energy, emissions and pollution questions. A case with tags must tag `door` with its `door` field's value, so coverage counts every tagged case for its door; the load fails on one that does not. To add a value, add it to its axis's `Literal` in `src/dfo_apis/search/eval/corpus/cases.py` and to this table.
 
 A run record tags each case with its case file (`corpus/dac.yaml`), then `axis:value` for each tag, `intent:<id>`, and `answerability:<kind>` for each kind of answer the case accepts: `answer` (definite, mixed or catalogue), `candidates`, `no_data`, or `decline` (unsupported, declined or a problem document). The results page reports pass rates by each of these tags.
 
@@ -167,4 +167,4 @@ A pull request that breaks a full case it does not change passes the gate and sh
 
 ## Expectation hash
 
-`dfo_apis.search.eval.cases.expectation_hash` is the sha256 of the case's query, door, door payload, `include_observations`, `repeat` where set, and `expect` as authored, with families expanded. Editing `why`, `tags`, `intent`, `intent_delta`, `slice`, `activation`, `tier`, `reuse` or `known_failure` leaves it unchanged. Editing a family changes it for every case that names the family. The paired gate treats a case whose hash differs from the base corpus as new. A case that drops a check from its `known_failure` also runs on a pull request: the gate judges the dropped checks as new and compares its other checks with base.
+`dfo_apis.search.eval.corpus.cases.expectation_hash` is the sha256 of the case's query, door, door payload, `include_observations`, `repeat` where set, and `expect` as authored, with families expanded. Editing `why`, `tags`, `intent`, `intent_delta`, `slice`, `activation`, `tier`, `reuse` or `known_failure` leaves it unchanged. Editing a family changes it for every case that names the family. The paired gate treats a case whose hash differs from the base corpus as new. A case that drops a check from its `known_failure` also runs on a pull request: the gate judges the dropped checks as new and compares its other checks with base.

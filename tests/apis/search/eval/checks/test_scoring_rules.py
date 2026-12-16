@@ -10,8 +10,8 @@ import pytest
 from pydantic import ValidationError
 
 from dfo_apis.search.eval.assertable_warnings import warning_violations
-from dfo_apis.search.eval.cases import asserted_checks
 from dfo_apis.search.eval.checks.base import CHECKS, ScoreContext, Verdict, WireSchema
+from dfo_apis.search.eval.corpus.cases import asserted_checks
 from tests.apis.search.eval.checks.conftest import make_case, panel, panel_members, response_schema
 
 PASS, FAIL, NA = Verdict.PASS, Verdict.FAIL, Verdict.NA

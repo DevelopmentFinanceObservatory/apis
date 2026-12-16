@@ -10,7 +10,7 @@ from pathlib import Path
 import pytest
 
 import scripts.eval_corpus as m
-from dfo_apis.search.eval.cases import CHECK_NAMES
+from dfo_apis.search.eval.corpus.cases import CHECK_NAMES
 
 CASES = """
 - id: population-kenya

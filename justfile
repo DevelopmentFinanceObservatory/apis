@@ -461,7 +461,7 @@ local-stack CMD:
 corpus-check *ARGS:
     uv run {{SYNC_ARGS}} python scripts/eval_corpus.py check {{ARGS}}
 
-# Print the JSON schema of a case file, generated from dfo_apis.search.eval.cases.Case
+# Print the JSON schema of a case file, generated from dfo_apis.search.eval.corpus.cases.Case
 corpus-schema:
     uv run {{SYNC_ARGS}} python scripts/eval_corpus.py schema
 
