@@ -186,10 +186,8 @@ class HoldCharge:
 
 @dataclass(frozen=True)
 class Hold:
-    """A `hold` row. `charge` is the charge it carries: the units a keep spent, until the
-    row ends on a version with no `kept_at`, when they pass to the oldest live hold on the
-    version that joined the copy they paid for or, with none, are refunded. A joining hold
-    carries an empty charge, and a hold whose keep had nothing to pay with carries none."""
+    """A `hold` row. `charge` is the charge it still has: the units its keep spent, until
+    the row ends on a version with no `kept_at` and they are refunded."""
 
     hold_id: int
     version_id: str
@@ -760,9 +758,9 @@ def charge_hold(
 def release_hold(
     tx: Transaction, *, version_id: str, holder_kind: HolderKind, holder_id: str
 ) -> bool:
-    """End the holder's live `hold` on the version. On a version with no `kept_at` its charge
-    passes to the oldest live hold that joined its copy, or is refunded with none (`_end_holds`). Return
-    whether there was one. The caller locks the version row first (`lock_version`)."""
+    """End the holder's live `hold` on the version, refunding its charge when the version has
+    no `kept_at` (`_end_holds`). Return whether there was one. The caller locks the version row
+    first (`lock_version`)."""
     return bool(
         _end_holds(
             tx,
