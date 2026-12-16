@@ -779,8 +779,8 @@ def read_activated_pointer(
     """The pointer of `format_version` with its activation, or `None` when no release of that
     format is published. The activation is the pointer object's storage epoch
     (`read_uri_bytes_and_epoch`): the pointer is written conditionally, so it rises on every
-    move, a hold to an older release included, and a replica that read an earlier pointer has a
-    lower one. The pointer document carries no such field."""
+    move, a move back to an older release included, and a replica that read an earlier pointer has a
+    lower one. The pointer document has no such field."""
     read = read_uri_bytes_and_epoch(pointer_uri(root_uri, format_version=format_version))
     if read is None:
         return None

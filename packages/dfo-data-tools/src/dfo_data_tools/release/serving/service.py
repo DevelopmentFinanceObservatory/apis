@@ -731,9 +731,9 @@ class ReleaseService:
         return release, reuse
 
     def _reactivated(self, served: Release, activation: int) -> Release:
-        """`served` under the later `activation` of a pointer that names it again: a hold back
+        """`served` under the later `activation` of a pointer that names it again: a move back
         to it, or a replica that missed the moves between. It shares the mapped parts, views
-        and computed keys, and holds the files for its own lifetime."""
+        and computed keys, and keeps the files for its lifetime."""
         release = dataclasses.replace(served, activation=activation)
         vars(release).update(
             {name: value for name, value in vars(served).items() if name in _COMPUTED}
