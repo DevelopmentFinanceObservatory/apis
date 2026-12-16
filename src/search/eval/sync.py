@@ -12,7 +12,7 @@ any other error.
 ``python -m search.eval.sync --nightly URL`` loads the app's schema and the served graph
 release, syncs the datasets, then runs every eligible case on the app at URL as the corpus
 dataset (``search.eval.corpus_dataset``): one post per case, or ``repeat`` posts for a case
-that sets it. ``--tier core`` runs only the core cases; the sync and the push still read
+that sets it. ``--tier core`` runs only the core cases. The sync and the push still read
 every case, since the sync archives an item whose case it is not given. It scores each case's modal answer with the gate's checks and the derived
 ``answer`` check. Unlike the gate, which fails ``task_outcome`` and marks every other check
 n/a, it scores a case with a post that failed on infrastructure on the error body
@@ -350,10 +350,10 @@ class NightlyRun:
 def run_usage(states: Sequence[NightlyCase]) -> dict[str, int]:
     """The run's posts and the LLM tokens its responses reported, summed over every sample.
 
-    Each count in a response's ``diagnostics.llm_usage`` is summed under its own key, with
+    Each count in a response's ``diagnostics.llm_usage`` is summed under its key, with
     ``posts`` counting the posts of every sample that returned an answer, retries included.
-    Both are lower bounds on what the run cost: a sample lost to infrastructure keeps no
-    count of its posts, a retried post's earlier responses are not kept, and the service
+    Both are lower bounds on what the run cost: a sample lost to infrastructure does not
+    keep a count of its posts, a retried post's earlier responses are not kept, and the service
     leaves its second samples and thinking tokens out of ``llm_usage``.
     """
     usage: dict[str, int] = {"posts": 0}
@@ -805,7 +805,7 @@ def _nightly_with(
                     unreachable = (
                         f"the dataset sync failed, so the run was not pushed ({_describe(exc)})"
                     )
-        # Only the tier's cases run; the sync and the push read every case.
+        # Only the tier's cases run. The sync and the push read every case.
         run = _run_nightly(cases_in_tier(by_file, args.tier), args.nightly, schema, release)
     except _InfraError as exc:
         print(f"eval infrastructure error: {exc}", file=sys.stderr)

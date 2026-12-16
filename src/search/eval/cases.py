@@ -70,7 +70,7 @@ from dfo_apis.search.models.terms.vocab import (
 DEFAULT_CORPUS_DIR = Path(__file__).resolve().parents[3] / "corpus"
 
 # A case's tier. Core cases run on every eval of a pull request and on the scheduled
-# core run; the scheduled full run takes every eligible case.
+# core run. The scheduled full run takes every eligible case.
 type Tier = Literal["core", "full"]
 CORE_TIER: Tier = "core"
 FULL_TIER: Tier = "full"
