@@ -24,6 +24,9 @@ import dfo_apis.v2.definitions as definitions_module
 import search.engine.core as search_core
 from dfo_apis.search.models.spec.spec import Spec
 from dfo_apis.v2 import contract
+from dfo_apis.v2.callers import Tier, V2Caller
+from dfo_apis.v2.limits.admission import Admitted
+from dfo_apis.v2.limits.ledger import Window
 from dfo_apis.v2.mount import RouteGroup, build_v2_app
 from search.engine.app import search_documents
 from search.engine.deps import SearchDepsCell, search_deps
@@ -51,8 +54,13 @@ _EDIT = jsonschema.Draft202012Validator(
 
 
 class _Admitted:
-    async def admit(self, request: object, kind: object) -> None:
-        return None
+    """An admission that admits every request, with a full per-minute window."""
+
+    async def admit(self, request: object, kind: object) -> Admitted:
+        return Admitted(
+            caller=V2Caller(tier=Tier.ANONYMOUS, key="unresolved"),
+            window=Window(limit=20, used=1, reset_seconds=3),
+        )
 
 
 def _app(store: StoredDatasets, graph: FakeGraph, llm: FailingLLM) -> Any:

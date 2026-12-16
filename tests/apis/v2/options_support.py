@@ -83,6 +83,9 @@ class _Transaction:
                 "stale_at": None,
                 "created_at": _CREATED,
                 "head_sources_read_at": None,
+                # The head's recorded sources, which `v2_versions.get_head` reads beside the
+                # row: none with no build.
+                **({"sources": []} if "AS sources" in sql else {}),
             }
         if any(
             f"FROM datasets.{table}" in sql
