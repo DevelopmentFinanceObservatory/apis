@@ -91,7 +91,6 @@ from dfo_apis.datasets.analysis.runner.requests import (
 )
 from dfo_apis.datasets.frames.groupby import recorded_fold_groups
 from dfo_apis.datasets.render.reshape import RenderReads, entity_roles, reshape_frame
-from dfo_apis.datasets.runtime.config import stored_render_bytes
 from dfo_apis.datasets.serving.builds.build import (
     BuildServices,
     JobProgress,
@@ -329,7 +328,7 @@ class StoredVersions:
 
         A root with a `groupby` is read summed (`read`, `grouped_frame`), which folds every
         row before the first engine step, so its read is priced as a stored frame's render
-        that folds them all (`config.stored_render_bytes`), keeping the groups its version's
+        that folds them all (`pricing.grouped_read_bytes`), keeping the groups its version's
         records bound (`fold_groups`), one a row where they bound none."""
         version = self.version(str(root.source))
         rows = self.rows(version)
@@ -340,7 +339,7 @@ class StoredVersions:
         groups = self.fold_groups(version, groupby, rows=rows)
         return replace(
             located,
-            read_bytes=stored_render_bytes(rows, folds=True, fold_max_rows=rows, groups=groups),
+            read_bytes=pricing.grouped_read_bytes(rows, groups=groups),
         )
 
     def fold_groups(self, version: Version, groupby: Mapping[str, Any], *, rows: int) -> int | None:
