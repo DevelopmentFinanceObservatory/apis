@@ -14,7 +14,9 @@ the cases whose status moved, where a case's status is ``pass`` or ``fail`` on i
 sample, or ``unstable`` when its ``stability`` check failed, such as pass -> unstable.
 
 It refuses, exiting 2 with the reason, when the records are not of the nightly's sampling
-policy, when they bypassed the app's caches differently, when the graph releases the
+policy, when they ran different tiers (``tier``, full when a record names none, since a
+core run takes a subset of the full run's cases), when they bypassed the app's caches
+differently, when the graph releases the
 manifests name differ or are missing, when the
 revisions differ or either is ``unknown`` (flips across a deploy are not noise) unless
 ``--allow-revision-change`` is passed, when the eval commits (the eval code that scored each
@@ -50,6 +52,7 @@ from dfo_evals.records import (
     task_raised,
 )
 
+from search.eval.cases import FULL_TIER
 from search.eval.corpus_dataset import SUITE
 from search.eval.run_record import (
     DIRTY_SUFFIX,
@@ -60,6 +63,9 @@ from search.eval.run_record import (
     UNKNOWN_REVISION,
 )
 from search.eval.sampling import NIGHTLY_SAMPLING, SAMPLING_KEY, STABILITY_CHECK
+
+# The manifest key naming the nightly's tier (``search.eval.sync``).
+TIER_KEY: Final = "tier"
 
 _GS_PREFIX: Final = "gs://"
 _FIRST_TRIAL: Final = 1
@@ -157,6 +163,13 @@ def check_comparable(
                 f"run {name} ({run.manifest.run_id}) was sampled as {sampling!r}, not by the "
                 f"nightly's policy ({NIGHTLY_SAMPLING!r}), so its trial 1 is no first sample"
             )
+    tier_a = a.manifest.environment.get(TIER_KEY, FULL_TIER)
+    tier_b = b.manifest.environment.get(TIER_KEY, FULL_TIER)
+    if tier_a != tier_b:
+        raise RefusedError(
+            f"run A is a {tier_a} run and run B a {tier_b} run, so they took different cases; "
+            "compare two runs of one tier"
+        )
     cache_a = a.manifest.environment.get(SKIP_CACHE_KEY)
     cache_b = b.manifest.environment.get(SKIP_CACHE_KEY)
     if cache_a is None or cache_a != cache_b:

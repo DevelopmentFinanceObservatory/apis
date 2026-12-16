@@ -402,8 +402,8 @@ jobs:
         uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: ${{ runner.temp }}/nightly-trend.json
-          key: nightly-trend-${{ steps.tier.outputs.tier }}-v1-${{ github.run_id }}-${{ github.run_attempt }}
-          restore-keys: nightly-trend-${{ steps.tier.outputs.tier }}-v1-
+          key: nightly-trend-${{ steps.tier.outputs.tier }}-v2-${{ github.run_id }}-${{ github.run_attempt }}
+          restore-keys: nightly-trend-${{ steps.tier.outputs.tier }}-v2-
 
       - name: Compare nightly pass rates
         id: trend
@@ -434,7 +434,7 @@ jobs:
         uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: ${{ runner.temp }}/nightly-trend.json
-          key: nightly-trend-${{ steps.tier.outputs.tier }}-v1-${{ github.run_id }}-${{ github.run_attempt }}
+          key: nightly-trend-${{ steps.tier.outputs.tier }}-v2-${{ github.run_id }}-${{ github.run_attempt }}
 
       # Only a run that judged (0 or 1) stands for its fingerprint. Each run saves
       # under its own key, and the restore step reads the newest.

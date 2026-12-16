@@ -778,5 +778,5 @@ def test_the_eval_and_its_trend_take_the_tier_the_run_picked():
     assert '--schedule "$TIER"' in compare["run"]
     # One trend history per tier: the two take different cases.
     restore, save = _step("Restore recent nightly verdicts"), _step("Save recent nightly verdicts")
-    assert restore["with"]["restore-keys"] == f"nightly-trend-{tier}-v1-"
-    assert save["with"]["key"].startswith(f"nightly-trend-{tier}-v1-")
+    assert restore["with"]["restore-keys"] == f"nightly-trend-{tier}-v2-"
+    assert save["with"]["key"].startswith(f"nightly-trend-{tier}-v2-")

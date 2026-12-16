@@ -980,7 +980,13 @@ def test_a_core_run_scores_the_core_cases_and_syncs_every_case(tmp_path, monkeyp
     records = tmp_path / "records"
 
     code = m.main(
-        [f"--corpus-dir={corpus}", "--nightly=http://app", f"--records={records}", "--tier=core"]
+        [
+            f"--corpus-dir={corpus}",
+            "--nightly=http://app",
+            f"--records={records}",
+            "--tier=core",
+            f"--summary={tmp_path / 'nightly.md'}",
+        ]
     )
 
     assert code == 0
@@ -989,6 +995,7 @@ def test_a_core_run_scores_the_core_cases_and_syncs_every_case(tmp_path, monkeyp
     record = read_run(path)
     assert [result.case_id for result in record.results] == ["eth"]
     assert record.manifest.environment["tier"] == "core"
+    assert "1 eligible cases (core run)" in (tmp_path / "nightly.md").read_text()
     assert set(pushed["outputs"]) == {("eth", 1)}
     # The sync archives an item whose case it is not given, so it still takes every case.
     kenya = load_case_files(corpus)["ken"]

@@ -13,13 +13,15 @@ any other error.
 release, syncs the datasets, then runs every eligible case on the app at URL as the corpus
 dataset (``search.eval.corpus_dataset``): one post per case, or ``repeat`` posts for a case
 that sets it. ``--tier core`` runs only the core cases. The sync and the push still read
-every case, since the sync archives an item whose case it is not given. Every post sets ``response_options.skip_cache``, so the app answers each case
-as a first-time query, past its answer caches; an app that refuses it, because the identity
+every case, since the sync archives an item whose case it is not given. Every post sets
+``response_options.skip_cache``, so the app answers each case as a first-time query, past
+its answer caches; an app that refuses it, because the identity
 the nightly calls it as is not in its ``SEARCH_SKIP_CACHE_SERVICE_ACCOUNTS``, crashes the
 run (exit 2). ``--no-skip-cache`` leaves the option out, and the manifest records
 ``skip_cache`` false: the nightly workflow passes it off ``dev``, where it runs as the eval
 reader, which the app does not allow to skip its caches. It scores each case's first
-sample with the gate's checks and the derived ``answer`` check. A case whose first round earns more samples (``search.eval.sampling``: a
+sample with the gate's checks and the derived ``answer`` check. A case whose first round
+earns more samples (``search.eval.sampling``: a
 check outside its ``known_failure`` failed or went unreached, or a known failure passed)
 takes more, up to 3 in all, and the gate judges each check on every sample, so a check that
 passed on one sample is unstable rather than failing. Every sample is scored with every

@@ -132,6 +132,11 @@ def test_an_aa_pair_reports_flips_and_moves(tmp_path, capsys):
         ({"environment": {**_NIGHTLY_ENV, SKIP_CACHE_KEY: "false"}}, [], "caches differently"),
         ({"environment": {"url": "http://app", "samples": "1"}}, [], "nightly's policy"),
         ({"digest": "sha256:other"}, [], "dataset digests differ"),
+        (
+            {"environment": {**_NIGHTLY_ENV, "tier": "core"}, "digest": "sha256:core"},
+            ["--allow-corpus-change"],
+            "run A is a full run and run B a core run",
+        ),
         ({"environment": {**_NIGHTLY_ENV, EVAL_COMMIT_KEY: "b" * 40}}, [], "eval commits differ"),
         ({"environment": {**_NIGHTLY_ENV, EVAL_COMMIT_KEY: "unknown"}}, [], "or are unknown"),
         (
