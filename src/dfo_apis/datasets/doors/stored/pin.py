@@ -417,8 +417,6 @@ def keep_v2_version(
                     deps.copies,
                     version_id=content_version,
                     holder=holder,
-                    # With no allowances the keep pays nothing, so it neither pays for a copy
-                    # nor joins one another holder paid for (`keeping.keep`).
                     spend=None
                     if allowances is None
                     else functools.partial(spend_keep_units, allowances, caller=caller, clock=now),

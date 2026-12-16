@@ -1358,28 +1358,26 @@ def _charge(key: str) -> dict[str, str]:
 def test_two_holders_keeping_during_one_copy_each_pay_through_their_own_allowance(
     store, working, copies, monkeypatch
 ):
-    """Two holders keep one unkept version at once, as two creates with one write token do:
-    each is charged once through its own caller's allowance, a third whose caller has no pin
+    """Two holders keep one unkept version at once, as two creates with one write token do,
+    the second's copy failing: each is charged once through its own caller's allowance, a third whose caller has no pin
     left is refused and places no `hold` row, and a release after the version is kept gives
     nothing back."""
     _publish(store, working)
     second = Holder(kind="share", id="Second01:1")
     copy = copies.copy
-    during: list[keeping.Kept] = []
 
     def keep_others_then_copy(
         object_name: str, *, grant: WriteGrant, size: int, sha256: str
     ) -> bool:
         monkeypatch.setattr(copies, "copy", copy)
-        during.append(
+        with pytest.raises(keeping.KeepUnfinished):
             keeping.keep(
                 store,
-                copies,
+                _HookedCopies(copies, _fail),
                 version_id=_VERSION,
                 holder=second,
                 spend=_caller_spend(store, "ip:b"),
             )
-        )
         with pytest.raises(AllowanceExhausted):
             keeping.keep(
                 store,
@@ -1397,7 +1395,6 @@ def test_two_holders_keeping_during_one_copy_each_pay_through_their_own_allowanc
     assert _read(store)[0].kept_at is not None
     assert keeping.release(store, version_id=_VERSION, holder=second)
 
-    assert [kept.placed for kept in during] == [True]
     assert _charges(store) == [("live", _charge("ip:a")), ("ended", _charge("ip:b"))]
     assert _spent(store) == {
         ("all", "pin_budget"): 2,
@@ -1410,7 +1407,7 @@ def test_two_holders_keeping_during_one_copy_each_pay_through_their_own_allowanc
 def test_a_holder_releasing_during_anothers_copy_gets_its_own_units_back(
     store, working, copies, monkeypatch
 ):
-    """A second holder keeps and releases while the first holder's copy runs: the second
+    """A second holder keeps, its copy fails, and it releases while the first holder's copy runs: the second
     caller's units come back and the first caller's charge stands once the version is kept."""
     _publish(store, working)
     second = Holder(kind="share", id="Second01:1")
@@ -1420,9 +1417,14 @@ def test_a_holder_releasing_during_anothers_copy_gets_its_own_units_back(
         object_name: str, *, grant: WriteGrant, size: int, sha256: str
     ) -> bool:
         monkeypatch.setattr(copies, "copy", copy)
-        keeping.keep(
-            store, copies, version_id=_VERSION, holder=second, spend=_caller_spend(store, "ip:b")
-        )
+        with pytest.raises(keeping.KeepUnfinished):
+            keeping.keep(
+                store,
+                _HookedCopies(copies, _fail),
+                version_id=_VERSION,
+                holder=second,
+                spend=_caller_spend(store, "ip:b"),
+            )
         assert keeping.release(store, version_id=_VERSION, holder=second)
         return copy(object_name, grant=grant, size=size, sha256=sha256)
 
@@ -1437,7 +1439,6 @@ def test_a_holder_releasing_during_anothers_copy_gets_its_own_units_back(
         ("all", "pin_budget"): 1,
         ("all", "open_pin_budget"): 1,
         ("ip:a", "pin"): 1,
-        ("ip:b", "pin"): 0,
     }
 
 

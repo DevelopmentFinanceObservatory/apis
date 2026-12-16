@@ -418,8 +418,6 @@ def _keep(
             kept.copies,
             version_id=frame_ref.content_version,
             holder=holder,
-            # A store with no allowances pays nothing, so its keep neither pays for a copy nor
-            # joins one that another holder paid for (`keeping.keep`).
             spend=None
             if deps.allowances is None
             else functools.partial(
