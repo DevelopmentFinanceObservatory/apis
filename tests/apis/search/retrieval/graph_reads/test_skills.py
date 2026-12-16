@@ -43,7 +43,11 @@ from dfo_apis.search.models.terms.statvar import (
     StatVar,
     StatVarSlotValue,
 )
-from dfo_apis.search.resolve.result import RegionResult
+from dfo_apis.search.resolve.parts.assemble import build_no_data_part
+from dfo_apis.search.resolve.parts.conjoin import assemble_region
+from dfo_apis.search.resolve.records.envelope import make_diagnostics, make_response, now_ms
+from dfo_apis.search.resolve.records.result import RegionResult
+from dfo_apis.search.resolve.records.spec.spec_build import build_spec
 from dfo_apis.search.retrieval.graph_reads.skills import project_spec_dcids
 from dfo_data_tools.indexes.skills_index.manifest import build_manifest, content_version
 from dfo_data_tools.indexes.skills_index.types import (
@@ -53,10 +57,6 @@ from dfo_data_tools.indexes.skills_index.types import (
     SkillReach,
     SkillsIndex,
 )
-from search.engine.assemble import build_no_data_part
-from search.engine.conjoin import assemble_region
-from search.engine.envelope import make_diagnostics, make_response, now_ms
-from search.engine.spec_build import build_spec
 from tests.apis.search.support._builders import (
     binding_set_slot,
     gref,

@@ -34,6 +34,7 @@ from dfo_apis.search.models.terms.grammar import (
     GraphRef,
 )
 from dfo_apis.search.reading.model_reads.extract import Extraction
+from dfo_apis.search.resolve.records.events import DoneEvent, Event, ResponseEvent, StepEvent
 from dfo_apis.search.runtime.response_cache import ResponseCache
 from dfo_data_tools.indexes.entity_resolution.pack.membership import MembershipPolicy
 from dfo_data_tools.indexes.entity_resolution.shared import shared_membership_policy
@@ -47,7 +48,6 @@ from dfo_data_tools.indexes.entity_resolution.types import (
 from dfo_data_tools.indexes.entity_resolution.types import Resolution as EntityResolution
 from dfo_data_tools.indexes.skills_index.types import SkillsIndex
 from search.engine.core import SkillsIndexSource, resolve_async, resolve_events
-from search.engine.events import DoneEvent, Event, ResponseEvent, StepEvent
 from tests.apis.search.support._fake_sdmx import FakeSdmxClient
 from tests.apis.search.support._harness import EMPTY_SDMX, make_request, parse_sse
 from tests.apis.search.support._search_app import search_app

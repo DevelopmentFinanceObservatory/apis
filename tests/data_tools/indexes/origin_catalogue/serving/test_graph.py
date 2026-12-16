@@ -17,7 +17,7 @@ import httpx
 import pytest
 
 from dfo_apis.search.models.terms.identity import IdentityBindingValue
-from dfo_apis.search.resolve.resubmit_request import identity_unit_held_reads
+from dfo_apis.search.resolve.grounding.resubmit_request import identity_unit_held_reads
 from dfo_apis.search.retrieval.clients.graph_client import LiveGraphClient
 from dfo_apis.search.retrieval.plans.facet_policy import read_declared_policies
 from dfo_data_tools.datacommons.graph.client import (

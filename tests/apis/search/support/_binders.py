@@ -28,7 +28,7 @@ from dfo_apis.search.binding.binders.jev.request import UNREAD_PREFIX
 from dfo_apis.search.families.values.slot_drafts import (
     SlotBindingDraft,
 )
-from dfo_apis.search.resolve.state import ResolveState
+from dfo_apis.search.resolve.grounding.state import ResolveState
 from dfo_apis.search.runtime.clients.jev_client import JevResponse, JevUsage
 from tests.fixtures import FakeLLM
 

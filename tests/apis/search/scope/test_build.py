@@ -10,7 +10,7 @@ from pydantic import ValidationError
 from dfo_apis.search.models.spec.scope import Entry, PartScope, TextOrigin
 from dfo_apis.search.models.spec.spec_id import identity_spec_id
 from dfo_apis.search.models.terms.vocab import SCOPE_OPTION_ID_PATTERN
-from dfo_apis.search.resolve.scope_decision import stated_scope_warnings
+from dfo_apis.search.resolve.facets.scope_decision import stated_scope_warnings
 from dfo_apis.search.scope import rules as scope_rules
 from dfo_apis.search.scope.build import build_part_scope
 from dfo_apis.search.scope.compile import Refusal

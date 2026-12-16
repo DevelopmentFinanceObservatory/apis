@@ -35,6 +35,8 @@ from dfo_apis.search.models.parts.envelope import (
 )
 from dfo_apis.search.reading.matches.stated_scope import part_scope_intakes
 from dfo_apis.search.reading.model_reads.extracted import ExtractedEntity
+from dfo_apis.search.resolve.records.envelope import _terminal_events, now_ms
+from dfo_apis.search.resolve.records.events import DoneEvent
 from dfo_apis.search.retrieval.units.conversion_catalogue import (
     ConversionCatalogue,
     bound_conversion_catalogue,
@@ -72,8 +74,6 @@ from dfo_data_tools.platform.generation.provider import (
 )
 from dfo_data_tools.platform.telemetry.cloud_logging import JsonFormatter
 from search.engine import response_cache_flow
-from search.engine.envelope import _terminal_events, now_ms
-from search.engine.events import DoneEvent
 from search.engine.response_cache_flow import CacheScope
 from search.engine.response_cache_keys import is_bundle_storable, is_storable, to_entry
 from tests.apis.search.support._binders import KeyedBinder

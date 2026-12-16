@@ -2,8 +2,8 @@
 
 from __future__ import annotations
 
-from dfo_apis.search.resolve.requirements import judge
-from dfo_apis.search.resolve.state import ResolveState
+from dfo_apis.search.resolve.election.requirements import judge
+from dfo_apis.search.resolve.grounding.state import ResolveState
 
 
 def depart_requirements(state: ResolveState) -> None:

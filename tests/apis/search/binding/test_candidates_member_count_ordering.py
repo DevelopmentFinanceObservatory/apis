@@ -14,7 +14,7 @@ from dfo_apis.search.binding.binders.base import Binder
 from dfo_apis.search.binding.stated_words_read import StatedWordsOutput
 from dfo_apis.search.families.values.slot_drafts import SlotBindingDraft
 from dfo_apis.search.reading.model_reads.quantity_read import QuantityOutput
-from dfo_apis.search.resolve.pipeline import resolve_variable
+from dfo_apis.search.resolve.parts.pipeline import resolve_variable
 from dfo_data_tools.indexes.code_index.model.shared import get_index
 from tests.apis.search.support._binders import ReplyBinder, elected_reply
 from tests.apis.search.support._fake_coverage import empty_coverage_snapshot

@@ -55,13 +55,15 @@ from dfo_data_tools.indexes.code_index.model.shared import get_index, per_index
 from dfo_data_tools.indexes.series_coverage.schema import ABSENT_ENTITY, FacetMetadata, RoleNames
 from dfo_data_tools.platform.runtime.lru_memo import LruMemo
 from search.engine import core as search_core
+from tests.apis.search.resolve.parts.test_dac2a_destination_populations import IMPUTED_ONLY
+from tests.apis.search.resolve.parts.test_dac2a_destination_populations import (
+    base_identity as _dac2a_france,
+)
 from tests.apis.search.support._fake_coverage import CoverageRow, patch_coverage
 from tests.apis.search.support._fake_sdmx import FakeSdmxClient
 from tests.apis.search.support._harness import offline_resolve
 from tests.apis.search.test_aid_dataset_bind_e2e import arcs
 from tests.apis.search.test_composite_resubmit_mint import dac2a as _dac2a_resubmits
-from tests.apis.search.test_dac2a_destination_populations import IMPUTED_ONLY
-from tests.apis.search.test_dac2a_destination_populations import base_identity as _dac2a_france
 from tests.apis.search.test_iati_dataset import (
     CRS,
     CRS_DISBURSEMENTS,

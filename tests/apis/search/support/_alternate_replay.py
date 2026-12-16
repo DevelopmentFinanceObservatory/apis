@@ -30,14 +30,20 @@ from dfo_apis.search.binding import bind as bind_module
 from dfo_apis.search.models.doors.response import DefinitePart, ResolveResponse
 from dfo_apis.search.models.parts.warning_codes import ELECTED_SHAPE_NO_DATA
 from dfo_apis.search.models.spec.spec import Spec
-from dfo_apis.search.resolve import (
-    candidate_admission,
-    candidate_collapse,
-    phase_election,
+from dfo_apis.search.resolve.answer.candidates import (
+    admission as candidate_admission,
+)
+from dfo_apis.search.resolve.answer.candidates import (
+    collapse as candidate_collapse,
+)
+from dfo_apis.search.resolve.answer.candidates import (
     phase_place_materialise,
 )
-from dfo_apis.search.resolve.result import RegionResult
-from dfo_apis.search.resolve.state import ResolveState
+from dfo_apis.search.resolve.election import (
+    phase_election,
+)
+from dfo_apis.search.resolve.grounding.state import ResolveState
+from dfo_apis.search.resolve.records.result import RegionResult
 from dfo_apis.search.retrieval.materialise.results import Materialised
 
 type Answer = ResolveResponse | RegionResult

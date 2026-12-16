@@ -20,14 +20,14 @@ from dfo_data_tools.indexes.statvar_members.member_groups import (
     five_tuple_from_identity,
     slot_bindings_from_identity,
 )
-from tests.apis.search.test_standard_resolve import (
+from tests.apis.search.resolve.parts.test_standard_resolve import (
     UN_FEMALE_U5,
     UN_MALE_U5,
     UN_U5,
     resolve_child_mortality_in_chad,
     un_arcs,
 )
-from tests.apis.search.test_un_tables_serving import (
+from tests.apis.search.resolve.parts.test_un_tables_serving import (
     EMP_MEMBERS,
     EMP_SERIES,
     FEMALE,

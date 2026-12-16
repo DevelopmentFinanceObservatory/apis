@@ -46,9 +46,9 @@ from dfo_apis.search.models.terms.identity import (
     IdentityUnitRequest,
 )
 from dfo_apis.search.reading.model_reads.extracted import DateRequest
-from dfo_apis.search.resolve import related_read
-from dfo_apis.search.resolve.resubmit import resolve_spec_resubmit
-from dfo_apis.search.resolve.result import RegionResult
+from dfo_apis.search.resolve.grounding import related_read
+from dfo_apis.search.resolve.records.result import RegionResult
+from dfo_apis.search.resolve.resubmit.flow import resolve_spec_resubmit
 from dfo_apis.search.retrieval.clients.graph import SubjectsPage
 from dfo_apis.search.retrieval.graph_reads import related
 from dfo_apis.search.retrieval.graph_reads.related import (
@@ -67,25 +67,35 @@ from search.engine.core import resolve_async
 from tests.apis.datasets._graph_doubles import FakeMintGraphReader
 from tests.apis.datasets._member_bounds import mint_bounds
 from tests.apis.datasets.identities.test_resolve_definition_members_index import _STAMP
+from tests.apis.search.resolve.grounding.observations.test_facet_unit_gate_multi_statvar import (
+    NODES as _UNIT_GATE_NODES,
+)
+from tests.apis.search.resolve.grounding.observations.test_facet_unit_gate_multi_statvar import (
+    SV_A as _UNIT_GATE_A,
+)
+from tests.apis.search.resolve.grounding.observations.test_facet_unit_gate_multi_statvar import (
+    SV_B as _UNIT_GATE_B,
+)
+from tests.apis.search.resolve.grounding.observations.test_facet_unit_gate_multi_statvar import (
+    SV_C as _UNIT_GATE_ALT,
+)
+from tests.apis.search.resolve.grounding.observations.test_facet_unit_gate_multi_statvar import (
+    SetPlusAltBindLLM,
+    obs_facet,
+)
+from tests.apis.search.resolve.grounding.observations.test_facet_unit_gate_multi_statvar import (
+    resolution as _unit_gate_resolution,
+)
+from tests.apis.search.resolve.parts.test_first_answer_place_scenarios import (
+    EXECUTORS,
+    FREE_CALLS,
+    POOL_MODULES,
+)
 from tests.apis.search.support._base_identity import make_base, subject_entity
 from tests.apis.search.support._fake_coverage import empty_coverage_snapshot
 from tests.apis.search.support._fake_sdmx import FakeSdmxClient
 from tests.apis.search.support._harness import make_request, offline_resolve, walk_options
 from tests.apis.search.support._virtual_clock import VirtualRequests
-from tests.apis.search.test_facet_unit_gate_multi_statvar import NODES as _UNIT_GATE_NODES
-from tests.apis.search.test_facet_unit_gate_multi_statvar import SV_A as _UNIT_GATE_A
-from tests.apis.search.test_facet_unit_gate_multi_statvar import SV_B as _UNIT_GATE_B
-from tests.apis.search.test_facet_unit_gate_multi_statvar import SV_C as _UNIT_GATE_ALT
-from tests.apis.search.test_facet_unit_gate_multi_statvar import (
-    SetPlusAltBindLLM,
-    obs_facet,
-)
-from tests.apis.search.test_facet_unit_gate_multi_statvar import resolution as _unit_gate_resolution
-from tests.apis.search.test_first_answer_place_scenarios import (
-    EXECUTORS,
-    FREE_CALLS,
-    POOL_MODULES,
-)
 from tests.data_tools.materialise.conftest import FakeGraphReader
 from tests.fixtures import PINNED_DATE, FakeGraph, FakeLLM, _load_json
 
@@ -387,7 +397,7 @@ def test_a_series_code_s_unit_pin_leaves_its_related_measures_every_unit(pin):
     from types import MappingProxyType
 
     from dfo_apis.search.binding.source_code import SeriesCodeMembers
-    from dfo_apis.search.resolve import pipeline
+    from dfo_apis.search.resolve.parts import pipeline
     from dfo_apis.search.retrieval.units.conversion_catalogue import (
         ConversionCatalogue,
         bound_conversion_catalogue,

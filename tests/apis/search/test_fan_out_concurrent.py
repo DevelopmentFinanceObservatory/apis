@@ -18,7 +18,7 @@ from dfo_apis.search.reading.model_reads.extract import (
 from dfo_apis.search.reading.model_reads.extracted import (
     ExtractedEntity,
 )
-from dfo_apis.search.resolve.result import RegionResult
+from dfo_apis.search.resolve.records.result import RegionResult
 from dfo_apis.search.runtime.budgets.leg_phase import enter_phase
 from dfo_data_tools.indexes.entity_resolution.types import Resolution
 from search.engine.core import resolve_async

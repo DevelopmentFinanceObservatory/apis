@@ -18,6 +18,11 @@ from dfo_apis.search.retrieval.plans.facet_policy import NO_DECLARED_POLICIES
 from dfo_apis.search.retrieval.plans.read_plan import plan_standard, plan_years
 from dfo_data_tools.datacommons.graph.wire.facets import Facet
 from search.engine.core import resolve_async
+from tests.apis.search.resolve.parts.test_parts_shape import (
+    ETHIOPIA_POP_OBS,
+    mixed_obs_app,
+    post_mixed_sse,
+)
 from tests.apis.search.support._harness import (
     PINNED_DATE,
     materialise_double_from_obs,
@@ -26,7 +31,6 @@ from tests.apis.search.support._harness import (
     sdmx_double,
 )
 from tests.apis.search.support._search_app import search_app
-from tests.apis.search.test_parts_shape import ETHIOPIA_POP_OBS, mixed_obs_app, post_mixed_sse
 from tests.fixtures import FakeGraph, FakeLLM, _load_json, make_resolver
 
 pytestmark = pytest.mark.usefixtures(
@@ -189,7 +193,7 @@ def test_buffered_all_pairs_failure_stamps_facet_metadata_and_omits():
     """Failed preview calls keep coverage at facet metadata (#627).
     The omission names the spec with `observations_probe_failed`.
     """
-    import dfo_apis.search.resolve.observations.fetch as region_fetch
+    import dfo_apis.search.resolve.grounding.observations.fetch as region_fetch
     from dfo_apis.search.models.parts.warning_codes import OBSERVATIONS_PROBE_FAILED
     from dfo_data_tools.materialise.vocabulary.errors import UpstreamResponseError
 

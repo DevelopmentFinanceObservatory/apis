@@ -67,12 +67,14 @@ from dfo_apis.search.models.terms.identity import (
 from dfo_apis.search.models.terms.vocab import (
     EntityRoleKey,
 )
+from dfo_apis.search.resolve.answer.asked import QuestionInputs, note_left_out, part_asked
 from dfo_apis.search.resolve.parts.sources.mint import (
     GreyedSource,
     MintedSource,
     mint_sources,
     with_offers,
 )
+from dfo_apis.search.resolve.records.envelope import now_ms, with_step_timing
 from dfo_apis.search.runtime.budgets.deadline import await_bounded
 from dfo_apis.search.scope.composite import composite_exclusions
 from dfo_data_tools.indexes.code_index.model.composites import provenance_datasets
@@ -81,11 +83,9 @@ from dfo_data_tools.indexes.series_coverage.shared import CoverageSnapshot
 from dfo_data_tools.platform.vocabulary.roles import (
     RoleAxis,
 )
-from search.engine.asked import QuestionInputs, note_left_out, part_asked
-from search.engine.envelope import now_ms, with_step_timing
 
 if TYPE_CHECKING:
-    from dfo_apis.search.resolve.result import RegionResult
+    from dfo_apis.search.resolve.records.result import RegionResult
 
 logger = logging.getLogger(__name__)
 
@@ -449,7 +449,7 @@ def _placeholder_form(region: RegionResult | None, part: NoDataPart) -> _Placeho
     Every other part includes none and is restated as a stub. A part that offers choices
     and has no form loses them on a sibling's click, which is logged."""
     # The sources module is imported by the region package, which the assembly imports.
-    from search.engine.conjoin import asked_form
+    from dfo_apis.search.resolve.parts.conjoin import asked_form
 
     form = None if region is None else asked_form(region)
     reason = part.no_data.reason

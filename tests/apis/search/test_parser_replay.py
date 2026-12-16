@@ -30,6 +30,7 @@ from dfo_apis.search.reading.model_reads.exclusion_read import (
     ExclusionRead,
 )
 from dfo_apis.search.reading.model_reads.extract import Extraction
+from dfo_apis.search.resolve.records.events import DoneEvent, DoneTelemetry, Event, StepEvent
 from dfo_apis.search.runtime import config
 from dfo_apis.search.runtime.clients.llm import (
     LLM,
@@ -59,7 +60,6 @@ from search.engine.core import (
     resolve_line,
 )
 from search.engine.entry import raw_text
-from search.engine.events import DoneEvent, DoneTelemetry, Event, StepEvent
 from search.engine.parser_replay import (
     ARM_MODELS,
     FLASH_LITE_MODEL,

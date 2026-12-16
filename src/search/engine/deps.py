@@ -12,8 +12,8 @@ from typing import Annotated, NamedTuple
 from fastapi import Depends
 
 from dfo_apis.search.resolve.options.options_response_cache import OptionsResponseCache
+from dfo_apis.search.resolve.options.place_options import PlaceOptionsPool
 from dfo_apis.search.resolve.options.population_memo import OptionsPopulationMemo
-from dfo_apis.search.resolve.place_options import PlaceOptionsPool
 from dfo_apis.search.retrieval.clients.graph import EngineGraphClient
 from dfo_apis.search.retrieval.clients.sdmx import EngineSdmxClient
 from dfo_apis.search.runtime.clients.llm_clients import SupportsLLM

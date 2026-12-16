@@ -65,12 +65,12 @@ from dfo_apis.search.reading.model_reads.extracted import (
     ExtractedOperation,
 )
 from dfo_apis.search.reading.model_reads.quantity_read import QuantityOutput
-from dfo_apis.search.resolve import phase_rank_bind as rank_bind_module
-from dfo_apis.search.resolve import pipeline as pipeline_module
-from dfo_apis.search.resolve.decisions import PartyReadingWithdrawn
-from dfo_apis.search.resolve.observations.dispatch import PreviewReader
-from dfo_apis.search.resolve.phase_rank_bind import _phase_prune_and_rank
-from dfo_apis.search.resolve.state import ResolveState
+from dfo_apis.search.resolve.election.rank_bind import phase as rank_bind_module
+from dfo_apis.search.resolve.election.rank_bind.phase import _phase_prune_and_rank
+from dfo_apis.search.resolve.grounding.observations.dispatch import PreviewReader
+from dfo_apis.search.resolve.grounding.state import ResolveState
+from dfo_apis.search.resolve.parts import pipeline as pipeline_module
+from dfo_apis.search.resolve.places.decisions import PartyReadingWithdrawn
 from dfo_apis.search.runtime import degraded_reads as degraded_reads_module
 from dfo_apis.search.runtime.clients.llm_clients import AnyAgreement, FixedAgreement
 from dfo_apis.search.runtime.degraded_reads import DegradedReads, note_unsettled_scope

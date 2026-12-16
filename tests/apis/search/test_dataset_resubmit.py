@@ -55,12 +55,14 @@ from dfo_apis.search.models.terms.identity import (
     BaseIdentity,
 )
 from dfo_apis.search.render.plan import render_sentence
-from dfo_apis.search.resolve import pipeline as _pipeline_mod
-from dfo_apis.search.resolve import relaunch as _relaunch_mod
-from dfo_apis.search.resolve.facet_probe import facet_probe
-from dfo_apis.search.resolve.observations import dispatch as _observations_dispatch_mod
-from dfo_apis.search.resolve.resubmit import resolve_spec_resubmit
-from dfo_apis.search.resolve.result import RegionResult
+from dfo_apis.search.resolve.grounding.observations import dispatch as _observations_dispatch_mod
+from dfo_apis.search.resolve.options import relaunch as _relaunch_mod
+from dfo_apis.search.resolve.parts import pipeline as _pipeline_mod
+from dfo_apis.search.resolve.parts.enrichment import _launch_trailing_tasks
+from dfo_apis.search.resolve.records.events import StepEvent
+from dfo_apis.search.resolve.records.facet_probe import facet_probe
+from dfo_apis.search.resolve.records.result import RegionResult
+from dfo_apis.search.resolve.resubmit.flow import resolve_spec_resubmit
 from dfo_apis.search.runtime.budgets.concurrency import create_owned_task
 from dfo_apis.search.runtime.errors import EngineInputError, GraphInfraError
 from dfo_apis.search.scope import rules as scope_rules
@@ -70,10 +72,8 @@ from dfo_data_tools.indexes.code_index.model.shared import get_index
 from dfo_data_tools.indexes.entity_resolution.shared import shared_membership_policy
 from search.engine.app import DEGRADED_LEG_HEADER
 from search.engine.core import resolve_events
-from search.engine.enrichment import _launch_trailing_tasks
 from search.engine.entry import dataset_resubmit as _dataset_resubmit_mod
 from search.engine.entry.dataset_entries import _build_candidates_region
-from search.engine.events import StepEvent
 from tests.apis.search.support._axis_doubles import (
     TOTAL_POPULATION_INDIA_FAMILY,
     axis_confirming_reader,

@@ -224,7 +224,7 @@ def test_mixed_dataset_resubmit_request_shares_one_semaphore(search_settings):
     A rendezvous distinguishes the shared limit from independent semaphores, which reach 2.
     `max_variables=1` satisfies SearchSettings' invariant. DatasetResubmitInput does not use it.
     """
-    from dfo_apis.search.resolve.result import RegionResult
+    from dfo_apis.search.resolve.records.result import RegionResult
 
     overlap = _Overlap()
 

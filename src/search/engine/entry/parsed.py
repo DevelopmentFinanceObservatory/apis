@@ -40,13 +40,23 @@ from dfo_apis.search.reading.words.role_text import (
     party_for_text,
 )
 from dfo_apis.search.reading.words.time_bind import parse_time_text, time_window_defaulted_warning
-from dfo_apis.search.resolve.composite_answer import ComponentReads
+from dfo_apis.search.resolve.answer.composite_answer import ComponentReads
+from dfo_apis.search.resolve.options.place_options import PlaceOptionsPool, replayed_place_options
 from dfo_apis.search.resolve.options.population_memo import OptionsPopulationMemo
+from dfo_apis.search.resolve.parts.conjoin import assemble_region
+from dfo_apis.search.resolve.parts.enrichment import _stream_slot_options
 from dfo_apis.search.resolve.parts.sources.wire import listed_sources
-from dfo_apis.search.resolve.place_options import PlaceOptionsPool, replayed_place_options
-from dfo_apis.search.resolve.refs import confirm_dcids_present
-from dfo_apis.search.resolve.result import RegionResult, any_degraded, with_entity_words
-from dfo_apis.search.resolve.sentence_events import answer_events
+from dfo_apis.search.resolve.records.envelope import now_ms
+from dfo_apis.search.resolve.records.events import (
+    DoneEvent,
+    DoneTelemetry,
+    Event,
+    InterpretationEvent,
+    LateDepartures,
+)
+from dfo_apis.search.resolve.records.refs import confirm_dcids_present
+from dfo_apis.search.resolve.records.result import RegionResult, any_degraded, with_entity_words
+from dfo_apis.search.resolve.records.sentence_events import answer_events
 from dfo_apis.search.retrieval.clients.graph import EngineGraphClient
 from dfo_apis.search.retrieval.clients.sdmx import EngineSdmxClient
 from dfo_apis.search.retrieval.graph_reads.interpret import PinnedResolved
@@ -72,18 +82,8 @@ from dfo_data_tools.materialise.reads.graph import GraphReader
 from dfo_data_tools.platform.runtime.build import build_commit
 from dfo_data_tools.platform.telemetry.trace import get_trace_id
 from dfo_data_tools.platform.vocabulary.roles import RoleAxis, role_axis_for_text
-from search.engine.conjoin import assemble_region
-from search.engine.enrichment import _stream_slot_options
 from search.engine.entry.multi import _stream_combined_regions
 from search.engine.entry.params import EntryParams
-from search.engine.envelope import now_ms
-from search.engine.events import (
-    DoneEvent,
-    DoneTelemetry,
-    Event,
-    InterpretationEvent,
-    LateDepartures,
-)
 from search.engine.fanout import (
     _FanOutResult,
     _resolve_entities_bounded,

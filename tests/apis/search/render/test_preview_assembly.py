@@ -16,7 +16,7 @@ from dfo_apis.search.render.observations import (
     observations_too_large,
     preview_mode,
 )
-from dfo_apis.search.resolve.observations import fetch
+from dfo_apis.search.resolve.grounding.observations import fetch
 from dfo_data_tools.datacommons.graph.errors import GraphReadError
 from dfo_data_tools.indexes.code_index.model.query import CodeIndex
 from dfo_data_tools.indexes.code_index.model.types import IndexStamp, PartyRow, StatVarRow

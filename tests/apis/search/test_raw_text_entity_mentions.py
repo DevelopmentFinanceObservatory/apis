@@ -20,6 +20,7 @@ from dfo_apis.search.reading.model_reads.extracted import (
     ExtractedEntity,
 )
 from dfo_apis.search.render.parts.assumptions import NameCorrection
+from dfo_apis.search.resolve.records.events import InterpretationEvent
 from dfo_apis.search.runtime.budgets.concurrency import scoped_concurrency
 from dfo_data_tools.indexes.entity_resolution.admission import (
     Admission,
@@ -45,7 +46,6 @@ from search.engine.entry.raw_text import (
     _prepare_extraction,
     _recover_entity_surfaces,
 )
-from search.engine.events import InterpretationEvent
 from tests.apis.search.support._fake_coverage import empty_coverage_snapshot
 from tests.apis.search.support._fake_sdmx import FakeSdmxClient
 from tests.apis.search.test_choice_options import FERTILITY, ShapeZeroLLM, fertility_client

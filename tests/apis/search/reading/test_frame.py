@@ -28,9 +28,15 @@ from dfo_apis.search.reading.frame import Frame, door_frame, with_recall
 from dfo_apis.search.reading.matches.quantity import quantity_requirement
 from dfo_apis.search.reading.model_reads.extract import Extraction
 from dfo_apis.search.reading.model_reads.extracted import DateRequest, ExtractedEntity
+from dfo_apis.search.resolve.records.events import (
+    FrameEvent,
+    InterpretationEvent,
+    ShapeEvent,
+    serialize_sse,
+)
 from dfo_data_tools.indexes.code_index.model.shared import get_index
 from search.engine.core import resolve_events
-from search.engine.events import FrameEvent, InterpretationEvent, ShapeEvent, serialize_sse
+from tests.apis.search.resolve.parts.test_qualifier_suppression_and_provenance import e2e_graph_for
 from tests.apis.search.support._fake_sdmx import FakeSdmxClient
 from tests.apis.search.support._place_set_world import (
     AID,
@@ -41,7 +47,6 @@ from tests.apis.search.support._place_set_world import (
     origin,
 )
 from tests.apis.search.test_operations_e2e import OpenFlowAndSectorBindLLM
-from tests.apis.search.test_qualifier_suppression_and_provenance import e2e_graph_for
 
 pytestmark = pytest.mark.usefixtures(
     "_held_families_read_off_the_loop",
@@ -100,7 +105,7 @@ def _built_frames() -> Iterator[list[Frame]]:
         frames.append(with_recall(*args, **kwargs))
         return frames[-1]
 
-    with patch("dfo_apis.search.resolve.phase_rank_bind.with_recall", recalled):
+    with patch("dfo_apis.search.resolve.election.rank_bind.phase.with_recall", recalled):
         yield frames
 
 

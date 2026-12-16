@@ -25,7 +25,11 @@ from dfo_apis.search.models.terms.grammar import (
 from dfo_apis.search.models.terms.statvar import (
     StatVar,
 )
-from search.engine.spec_build import build_shape_model, build_slot, build_spec
+from dfo_apis.search.resolve.records.spec.spec_build import (
+    build_shape_model,
+    build_slot,
+    build_spec,
+)
 
 
 def _make_query_echo() -> QueryEcho:

@@ -51,13 +51,17 @@ from dfo_apis.search.models.terms.vocab import (
     DataCommonsId,
 )
 from dfo_apis.search.render.facts.departure_fact import DepartureFact
-from dfo_apis.search.resolve import option_coverage, resubmit, withheld
-from dfo_apis.search.resolve.facets import _resolved_facets
-from dfo_apis.search.resolve.observations import dispatch
-from dfo_apis.search.resolve.resubmit_request import _rebind_source_slot
-from dfo_apis.search.resolve.result import RegionResult
-from dfo_apis.search.resolve.un_system import NO_LABELS, un_unavailable_warning
-from dfo_apis.search.resolve.withheld import with_withheld_warning
+from dfo_apis.search.resolve.answer import withheld
+from dfo_apis.search.resolve.answer.withheld import with_withheld_warning
+from dfo_apis.search.resolve.facets.filters import _resolved_facets
+from dfo_apis.search.resolve.facets.un_system import NO_LABELS, un_unavailable_warning
+from dfo_apis.search.resolve.grounding.observations import dispatch
+from dfo_apis.search.resolve.grounding.resubmit_request import _rebind_source_slot
+from dfo_apis.search.resolve.options import coverage as option_coverage
+from dfo_apis.search.resolve.records.events import ResponseEvent
+from dfo_apis.search.resolve.records.result import RegionResult
+from dfo_apis.search.resolve.records.spec.spec_build import build_shape_model
+from dfo_apis.search.resolve.resubmit import flow as resubmit
 from dfo_apis.search.retrieval.clients.sdmx import (
     LiveSdmxClient,
     UpstreamVariableRoutedToSdmx,
@@ -87,8 +91,6 @@ from dfo_data_tools.materialise.reads.provenance_doc import read_source_citation
 from dfo_data_tools.platform.runtime.request_deadline import bounded_deadline
 from dfo_data_tools.platform.single_flight_cache import WaitTimeout
 from search.engine.core import _with_stale_catalogue_warning
-from search.engine.events import ResponseEvent
-from search.engine.spec_build import build_shape_model
 from tests.apis.search.render._helpers import _unbound_source_slot
 from tests.apis.search.support._base_identity import make_identity, subject_entity
 from tests.apis.search.support._builders import conjoin_spec, gref, shape_five_tuple
@@ -1097,9 +1099,9 @@ def test_a_streamed_read_states_the_refused_places_on_done(
     for the role naming every place, and nothing when the list is the one the part
     shipped."""
     from dfo_apis.search.models.parts.departure import Departure
-    from search.engine.conjoin import assemble_region
-    from search.engine.enrichment import late_departures, part_sources
-    from search.engine.events import ObservationsEvent
+    from dfo_apis.search.resolve.parts.conjoin import assemble_region
+    from dfo_apis.search.resolve.parts.enrichment import late_departures, part_sources
+    from dfo_apis.search.resolve.records.events import ObservationsEvent
 
     spec = conjoin_spec(
         shape_five_tuple("Person", "count"),

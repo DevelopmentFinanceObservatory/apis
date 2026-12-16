@@ -181,7 +181,7 @@ CODE_SYNONYMS_WITHIN_VOCABULARY: Mapping[str, frozenset[str]] = {
 
 
 # Names a question uses for a code that no matcher reads, exported as `CodeRow.also_called`.
-# Only the closest-match test reads them (`search.engine.closest_match`): "aid" answered with
+# Only the closest-match test reads them (`dfo_apis.search.resolve.readings.closest_match`): "aid" answered with
 # DAC1's or DAC2a's bound ODA code identifies the measure asked. As a code synonym "aid" would bind
 # ODA for any phrase with the word, and as a declared default's `when_named` it would drive
 # the binding of those aid types. CRS ODA does not need any entry: its default's `when_named` is "aid".

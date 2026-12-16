@@ -31,7 +31,7 @@ SlotBindingDraft.requested_all_phrase, the verbatim DROPPED QUALIFIERS
 phrase that asked for it. Meaningless for any other kind combination. Lets
 engine.bind_repair.apply_declared_defaults tell an open slot the query left
 unaddressed apart from one it explicitly asked to see in full, which a
-declared default must never narrow. resolve/phase_rank_bind.py's _phase_bind
+declared default must never narrow. resolve/election/rank_bind/phase.py's _phase_bind
 verbatim-checks requested_all_phrase before that consumer trusts this value --
 an unverified "requested_all" is untrusted model output, not a fact about the
 query."""

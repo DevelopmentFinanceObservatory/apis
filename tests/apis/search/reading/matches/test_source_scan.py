@@ -75,18 +75,16 @@ from dfo_apis.search.reading.model_reads.extracted import (
     ExtractedEntity,
 )
 from dfo_apis.search.render.facts.departure_fact import PartyReason
-from dfo_apis.search.resolve import phase_election, source_choice
-from dfo_apis.search.resolve.phase_election import _phase_settle
-from dfo_apis.search.resolve.phase_place_materialise import _election_refusal
-from dfo_apis.search.resolve.phase_rank_bind import (
+from dfo_apis.search.resolve.answer.candidates.phase_place_materialise import _election_refusal
+from dfo_apis.search.resolve.election import phase_election, source_choice
+from dfo_apis.search.resolve.election.phase_election import _phase_settle
+from dfo_apis.search.resolve.election.rank_bind.phase import (
     _declined_terminal,
     _phase_prune_and_rank,
     _refusal_before_bind,
     _role_bearing_outranks,
 )
-from dfo_apis.search.resolve.pipeline import _with_pass_facts
-from dfo_apis.search.resolve.result import AmbiguousEntity, RegionResult, RoleNotAdmittedEntity
-from dfo_apis.search.resolve.source_choice import (
+from dfo_apis.search.resolve.election.source_choice import (
     ContestedOrganisation,
     OrganisationEvidence,
     OrganisationReading,
@@ -99,7 +97,23 @@ from dfo_apis.search.resolve.source_choice import (
     read_as_source,
     read_organisations,
 )
-from dfo_apis.search.resolve.state import ResolveState
+from dfo_apis.search.resolve.grounding.state import ResolveState
+from dfo_apis.search.resolve.parts.conjoin import combine_regions
+from dfo_apis.search.resolve.parts.pipeline import _with_pass_facts
+from dfo_apis.search.resolve.records.envelope import now_ms
+from dfo_apis.search.resolve.records.events import (
+    DoneEvent,
+    Event,
+    FrameEvent,
+    ShapeEvent,
+    SlotOptionsEvent,
+    StepEvent,
+)
+from dfo_apis.search.resolve.records.result import (
+    AmbiguousEntity,
+    RegionResult,
+    RoleNotAdmittedEntity,
+)
 from dfo_apis.search.retrieval.clients.graph import DetectedSV, Detection, settled_un
 from dfo_apis.search.retrieval.graph_reads.interpret import Detected
 from dfo_apis.search.runtime import config
@@ -125,34 +139,28 @@ from dfo_data_tools.indexes.origin_catalogue.serving.artifact import load_catalo
 from dfo_data_tools.indexes.origin_catalogue.serving.catalogue import CatalogueSnapshot
 from dfo_data_tools.platform.vocabulary.roles import RoleAxis
 from scripts.stage_origin_catalogue_fixture import stage_fixture
-from search.engine.conjoin import combine_regions
 from search.engine.core import resolve_events
 from search.engine.entry import raw_text
-from search.engine.envelope import now_ms
-from search.engine.events import (
-    DoneEvent,
-    Event,
-    FrameEvent,
-    ShapeEvent,
-    SlotOptionsEvent,
-    StepEvent,
-)
 from search.engine.fanout import _FanOutResult, _run_variables_streaming
 from tests.apis.search.reading.model_reads.test_studio_router import RouterAsk
+from tests.apis.search.resolve.election.rank_bind.test_bind_slot_reserve import (
+    reserve_state as _bare_state,
+)
+from tests.apis.search.resolve.election.rank_bind.test_bind_slot_reserve import shape as _bare_shape
+from tests.apis.search.resolve.parts.test_measure_query_collapse_pipeline import (
+    collapse_state as _election_state,
+)
 from tests.apis.search.support._binders import as_bound, elected_reply
 from tests.apis.search.support._builders import conjoin_spec, shape_five_tuple
 from tests.apis.search.support._conjoin_fixtures import ECON_SHAPE, PERSON_SHAPE, region_result
 from tests.apis.search.support._fake_coverage import empty_coverage_snapshot
 from tests.apis.search.support._fake_sdmx import FakeSdmxClient
 from tests.apis.search.support._harness import EMPTY_SDMX
-from tests.apis.search.test_bind_slot_reserve import reserve_state as _bare_state
-from tests.apis.search.test_bind_slot_reserve import shape as _bare_shape
 from tests.apis.search.test_dispositions import ExtractOnlyLLM, StubResolver
 from tests.apis.search.test_dispositions import extraction as _disposition_extraction
 from tests.apis.search.test_dispositions import raw_text_events as _disposition_events
 from tests.apis.search.test_dispositions import response_of as _disposition_answer
 from tests.apis.search.test_dispositions import shape as _disposition_shape
-from tests.apis.search.test_measure_query_collapse_pipeline import collapse_state as _election_state
 from tests.apis.search.test_raw_text_handle_close_order import params, stub_region
 from tests.apis.search.test_response_cache_flow import make_scope
 from tests.fixtures import FakeGraph, FakeLLM, make_resolver
