@@ -9,6 +9,8 @@ Usage: `python -m tests.apis.datasets.serving.builds._crash_child <database> <bu
 - `after_upload`: claim the job, build, and die once the attempt's files are written.
 - `before_version_row`: claim the job, build, and die inside the publication transaction before
   the version row is written.
+- `before_dispatch`: claim the job, build and publish, and die as the first file job the
+  publication left is dispatched.
 """
 
 from __future__ import annotations
@@ -71,7 +73,7 @@ def main(argv: list[str]) -> None:
         build_module.write_version_files = write_then_die  # ty: ignore[invalid-assignment]
     elif point == "before_version_row":
         publication_module._write_version = _die  # ty: ignore[invalid-assignment]
-    else:
+    elif point != "before_dispatch":
         raise SystemExit(f"unknown point {point!r}")
     claimed = jobs.claim(job_id, submission_count=submission)
     assert claimed is not None
@@ -80,7 +82,9 @@ def main(argv: list[str]) -> None:
             job=claimed,
             job_store=jobs,
             deps=build_deps(store),
-            services=BuildServices(store=store, objects=DirectoryObjects(Path(bucket))),
+            services=BuildServices(
+                store=store, objects=DirectoryObjects(Path(bucket)), dispatch=_die
+            ),
         )
     raise SystemExit("the build finished without reaching its crash point")
 

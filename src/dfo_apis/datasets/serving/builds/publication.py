@@ -42,7 +42,12 @@
    set at or before the build's `read_at`, then a new stale mark when a source the build knew
    by the release has another revision in the release the service now serves
    (`release_revision`).
-8. The job, `succeeded` with the `cv_` as its result (`jobs.complete_job`).
+8. The file jobs, when this publication wrote the version row or refreshed it: one `pending`
+   row per prepared file, xlsx and bundle (`jobs.insert_file_jobs`), which the caller
+   dispatches after the commit (`Published.file_jobs`). Route 8 lists those files as
+   `pending` until the worker records them in `files`. A crash between the commit and the
+   dispatch leaves the rows for the `recover` task (`dispatch.recover_jobs`).
+9. The job, `succeeded` with the `cv_` as its result (`jobs.complete_job`).
 """
 
 from __future__ import annotations
@@ -51,7 +56,13 @@ from collections.abc import Mapping, Sequence
 from dataclasses import dataclass, field
 from datetime import datetime, timedelta
 
-from dfo_apis.datasets.serving.operations.jobs import Job, complete_job, fail_job, fence_job
+from dfo_apis.datasets.serving.operations.jobs import (
+    Job,
+    complete_job,
+    fail_job,
+    fence_job,
+    insert_file_jobs,
+)
 from dfo_apis.stores.database import v2_versions
 from dfo_apis.stores.database.store import DatasetStore, Transaction
 from dfo_apis.stores.database.v2_versions import FileFormat, RecordedFile, VersionSource
@@ -86,7 +97,9 @@ class BuiltVersion:
 class Published:
     """The version a job published. `inserted` says whether this publication wrote its row,
     `refreshed` whether it rewrote an expired row, `latest` whether the version is the
-    dataset's latest afterwards, and `stale` whether the dataset is marked stale afterwards."""
+    dataset's latest afterwards, and `stale` whether the dataset is marked stale afterwards.
+    `file_jobs` are the version's live file jobs when this publication wrote or refreshed the
+    row, for the caller to dispatch, and empty otherwise."""
 
     version_id: str
     inserted: bool
@@ -94,6 +107,7 @@ class Published:
     latest: bool
     stale: bool
     job: Job
+    file_jobs: tuple[Job, ...] = ()
 
 
 @dataclass(frozen=True)
@@ -170,10 +184,15 @@ def publish_version(
                 dataset_id=built.dataset_id,
                 version_id=built.version_id,
                 observation=observation,
-                problem=_withdrawal_problem(tx, written, subject=built.version_id),
+                problem=job_withdrawal_problem(tx, written, subject=built.version_id),
                 own=True,
             )
         inserted, refreshed = written
+        file_jobs = (
+            insert_file_jobs(tx, dataset=built.dataset_id, version_id=built.version_id)
+            if inserted or refreshed
+            else []
+        )
         if inserted or refreshed:
             v2_versions.record_version_sources(tx, built.version_id, built.sources)
         observed = job.mode == "latest" and v2_versions.observe_head(
@@ -199,6 +218,7 @@ def publish_version(
             latest=dataset is not None and dataset.latest_version == built.version_id,
             stale=dataset is not None and dataset.stale_at is not None,
             job=completed,
+            file_jobs=tuple(file_jobs),
         )
 
 
@@ -224,7 +244,7 @@ def refuse_withdrawn(
             dataset_id=dataset_id,
             version_id=version_id,
             observation=observation,
-            problem=_withdrawal_problem(tx, withdrawal, subject=version_id),
+            problem=job_withdrawal_problem(tx, withdrawal, subject=version_id),
             own=True,
         )
 
@@ -265,18 +285,22 @@ def _withdrawn(tx: Transaction, *, built: BuiltVersion) -> tuple[Mapping[str, ob
     v2_versions.lock_input_versions(tx, input_ids)
     own = v2_versions.get_withdrawal(tx, built.version_id)
     if own is not None:
-        return _withdrawal_problem(tx, own, subject=built.version_id), True
+        return job_withdrawal_problem(tx, own, subject=built.version_id), True
     for withdrawal in v2_versions.withdrawals_of(tx, input_ids):
-        return _withdrawal_problem(tx, withdrawal, subject=f"input {withdrawal.version_id}"), False
+        return job_withdrawal_problem(
+            tx, withdrawal, subject=f"input {withdrawal.version_id}"
+        ), False
     return None, False
 
 
-def _withdrawal_problem(
+def job_withdrawal_problem(
     tx: Transaction, withdrawal: v2_versions.Withdrawal, *, subject: str
 ) -> Mapping[str, object]:
-    """The stored `410` of `withdrawal`. A replaced version's `next` reads the replacing
-    version (route 10) under the replacement's dataset, read from its row while it is
-    readable (`v2_versions.readable_replacement`), as route 10's `410` does."""
+    """The `410` a job of a withdrawn version fails with: a build (`publish_version`), a file
+    job (`later_files`) and a file job takedown ends (`takedown.take_down`). A replaced
+    version's `next` reads the replacing version (route 10) under the replacement's
+    dataset, read from its row while it is readable (`v2_versions.readable_replacement`), as
+    route 10's `410` does."""
     if withdrawal.replaced_by is None:
         return {
             "status": 410,
@@ -343,6 +367,7 @@ __all__ = [
     "Published",
     "Refused",
     "Superseded",
+    "job_withdrawal_problem",
     "publish_version",
     "refuse_withdrawn",
 ]

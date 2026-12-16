@@ -112,7 +112,7 @@ completion done, even when it repeats the content version.
 
 `delete_terminal_operations` deletes `done` and `failed` rows whose `updated_at` is older than a
 retention window, in bounded batches, reading only the store and the clock. It never touches a
-`pending` or `running` row. The `datasets-maintenance age-operations` job calls it with the
+`pending` or `running` row, and keeps a `failed` file job while its version row exists. The `datasets-maintenance age-operations` job calls it with the
 advertised `operation_retention_days`, after `fail_abandoned_operations`.
 
 `fail` stores the caller's retryability classification. Deterministic failures are not reset on
@@ -279,10 +279,14 @@ def _resettable_at(
 
 
 def live_at(now: str, untracked_cutoff: str, deadline_cutoff: str) -> str:
-    """Rows the backlog counts at `now`: everything in flight except an abandoned row.
-    `IS NOT TRUE` counts a row whose lease columns are NULL."""
+    """Rows the backlog counts at `now`: everything in flight except an abandoned row and a
+    v2 file job (`jobs.insert_file_jobs`), which prepares a file of a published version and
+    does not take a caller's place. `IS NOT TRUE` counts a row whose lease columns are NULL."""
     abandoned = _abandoned_at(now, untracked_cutoff, deadline_cutoff)
-    return f"(state IN ('pending', 'running') AND {abandoned} IS NOT TRUE)"
+    return (
+        f"(state IN ('pending', 'running') AND {abandoned} IS NOT TRUE "
+        "AND (kind IS NULL OR kind = 'build'))"
+    )
 
 
 # A request identity marker `foreground_waiting` writes into its statement as a literal.
@@ -1376,10 +1380,17 @@ def delete_terminal_operations(
     It reads only `store` and the clock, so a job that runs it does not need any settings. Each batch of
     at most `batch_size` rows commits in its transaction, and the run stops at the first
     short batch. The outer predicate repeats the state and age test, so a row a concurrent
-    resubmit resets to `pending` between the select and the delete stays. Returns the number of
-    rows deleted.
+    resubmit resets to `pending` between the select and the delete stays. A `failed` file job
+    (kind `xlsx` or `bundle`, fingerprint `<cv>:<kind>`) stays while its `datasets.v2_version`
+    row exists, because it is the only record of the file's refusal; once the version row is
+    gone the job is deleted like any other. Returns the number of rows deleted.
     """
-    stale = f"state IN ('done', 'failed') AND updated_at < {_cutoff(older_than.total_seconds())}"
+    stale = (
+        f"state IN ('done', 'failed') AND updated_at < {_cutoff(older_than.total_seconds())} "
+        "AND (state = 'done' OR kind IS NULL OR kind NOT IN ('xlsx', 'bundle') OR NOT EXISTS ("
+        "SELECT 1 FROM datasets.v2_version AS v "
+        "WHERE substr(fingerprint, 1, length(v.id) + 1) = v.id || ':'))"
+    )
     sql = (
         f"DELETE FROM datasets.operation WHERE {stale} AND id IN "
         f"(SELECT id FROM datasets.operation WHERE {stale} LIMIT %s) RETURNING id"

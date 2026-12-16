@@ -55,7 +55,9 @@ CREATE TABLE datasets.operation (
     resume_state TEXT,
     reset_at TEXT,
     kind TEXT,
-    priority TEXT
+    priority TEXT,
+    dataset TEXT,
+    fingerprint TEXT
 );
 -- `maintenance.run_age_operations` deletes aged rows of this table and of the next beside aged
 -- operations, and `_version_record_store` takes them from here with the rest of this schema.
@@ -218,6 +220,7 @@ class FakeOperationDatasetStore:
         self.row_lock_wait = timedelta(0)
         self._conn.execute("ATTACH DATABASE ':memory:' AS datasets")
         self._conn.executescript(_OPERATION_SCHEMA)
+        self._conn.execute("CREATE TABLE datasets.v2_version (id TEXT PRIMARY KEY)")
         self._lock = threading.Lock()
         self.before_backlog_lock: Callable[[sqlite3.Connection], None] | None = None
 

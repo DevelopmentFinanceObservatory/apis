@@ -11,7 +11,7 @@
  },
  "servers": [
   {
-   "url": "https://api.developmentfinance.org"
+   "url": "https://developmentfinance.org"
   }
  ],
  "x-request-checks": {

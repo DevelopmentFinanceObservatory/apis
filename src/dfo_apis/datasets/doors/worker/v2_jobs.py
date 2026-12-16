@@ -22,6 +22,20 @@ synchronous call would answer (`job_problem` of `classify_definition_exception`,
 definition the build core cannot read (`DefinitionNotBuildable`) with its `422`, an
 unclassified failure with `internal_error`. An attempt that lost its job stops at its next
 chunk and writes nothing more.
+A publication that wrote the version row hands its file jobs to `BuildServices.dispatch`.
+
+`run_file_job` prepares the xlsx or the bundle of a published version (`later_files`), with
+the same progress writes, so the lease renews while it renders. Under one ledger reservation
+of the build charge (`pricing.build`), the one a build of the version had, it reads the
+version's stored Parquet and CSV from the bucket `keeping.file_location` names and writes the
+file, then records it (`later_files.record_later_file`). A bundle of a version one of whose sources is on the
+licence deny-list (`export_files.restricted_sources`) fails with `403
+licence_not_redistributable` before anything is read, an xlsx of too many rows with `422
+too_many_rows`, an xlsx the writer refuses with its v1 code (`later_files.xlsx_refused`), a
+version whose row is gone with `404 dataset_unknown`, and a withdrawn version with the `410` a
+build of it fails with (`publication.job_withdrawal_problem`), read when the job starts and
+again before the file is written and when it is recorded. Any other failure
+leaves the lease to lapse, and the recovery runs the file again.
 """
 
 from __future__ import annotations
@@ -30,6 +44,9 @@ import logging
 from collections.abc import Mapping, Sequence
 from typing import Protocol
 
+from dfo_apis.datasets.admission import pricing
+from dfo_apis.datasets.admission.admission import bounded_materialise_slot
+from dfo_apis.datasets.doors.computed.export_files import restricted_sources
 from dfo_apis.datasets.doors.minting.definition import classify_definition_exception
 from dfo_apis.datasets.runtime.timings import phase
 from dfo_apis.datasets.serving.builds.build import (
@@ -44,15 +61,37 @@ from dfo_apis.datasets.serving.builds.engine_query import (
     check_family,
     legacy_build_definition,
 )
-from dfo_apis.datasets.serving.builds.publication import Refused, Superseded
+from dfo_apis.datasets.serving.builds.facts import read_entity_fields
+from dfo_apis.datasets.serving.builds.keeping import file_location
+from dfo_apis.datasets.serving.builds.later_files import (
+    BundleInputs,
+    FileRefused,
+    record_later_file,
+    write_later_file,
+)
+from dfo_apis.datasets.serving.builds.publication import (
+    Published,
+    Refused,
+    Superseded,
+    job_withdrawal_problem,
+)
 from dfo_apis.datasets.serving.heads.heads import SpecNotFound, rehydrate_stored
 from dfo_apis.datasets.serving.heads.kinds.spec_id import resolve_served_definition
-from dfo_apis.datasets.serving.operations.jobs import INTERNAL_ERROR, Job, JobKind, JobStore
+from dfo_apis.datasets.serving.operations.jobs import (
+    INTERNAL_ERROR,
+    FileKind,
+    Job,
+    JobKind,
+    JobStore,
+)
 from dfo_apis.datasets.serving.reads.definition_deps import DefinitionDeps
 from dfo_apis.stores.database import v2_versions
+from dfo_apis.stores.database.store import DatasetStore
+from dfo_apis.stores.database.v2_versions import FileFormat
 from dfo_apis.stores.specs.reader import StoredDefinition
 from dfo_data_tools.materialise.run.request import MaterialisationRequest
 from dfo_data_tools.materialise.vocabulary.progress import MaterialisationCancelled
+from dfo_data_tools.platform.runtime.config import PublicSiteSettings
 from dfo_data_tools.platform.wire.codes import bound_registry_endpoint
 from dfo_data_tools.platform.wire.problem import ProblemSpec, log_problem
 
@@ -66,6 +105,15 @@ VERSION_GONE: Mapping[str, object] = {
     "code": "dataset_unknown",
     "action": "fix",
     "detail": "The version to rebuild is no longer stored.",
+}
+
+
+# The problem a file job of a version whose row or definition is gone fails with.
+FILE_VERSION_GONE: Mapping[str, object] = {
+    "status": 404,
+    "code": "dataset_unknown",
+    "action": "fix",
+    "detail": "The version is no longer stored.",
 }
 
 
@@ -192,6 +240,128 @@ def run_build_job(
             job.attempt_count,
             outcome.version_id,
         )
+        _dispatch_files(outcome, services=services)
+
+
+def _dispatch_files(published: Published, *, services: BuildServices) -> None:
+    """Create the task of each file job the publication left. A failure is logged and leaves
+    the job to the `recover` task."""
+    if services.dispatch is None:
+        return
+    for file_job in published.file_jobs:
+        try:
+            services.dispatch(file_job)
+        except Exception:
+            logger.warning(
+                "Datasets job %r: dispatching file job %r failed; the recover task dispatches it",
+                published.job.id,
+                file_job.id,
+                exc_info=True,
+            )
+
+
+def licence_problem(sources: list[tuple[str, str]]) -> Mapping[str, object]:
+    """The problem of a bundle refused for the deny-listed `sources`, each with its reason."""
+    named = ", ".join(f"{ref} ({reason})" for ref, reason in sources)
+    return {
+        "status": 403,
+        "code": "licence_not_redistributable",
+        "action": "stop",
+        "detail": f"The licence of {named} does not allow redistribution, so this version has "
+        "no bundle.",
+    }
+
+
+def restricted_version_sources(store: DatasetStore, version_id: str) -> list[tuple[str, str]]:
+    """The sources of `version_id` on the licence deny-list, each with its reason."""
+    with store.transaction() as tx:
+        sources = v2_versions.version_sources(tx, version_id)
+    restricted = restricted_sources()
+    return [(s.source, restricted[s.source]) for s in sources if s.source in restricted]
+
+
+def run_file_job(
+    *, job: Job, job_store: JobStore, deps: DefinitionDeps, services: BuildServices
+) -> None:
+    """Prepares and records the file a claimed `xlsx` or `bundle` job asks for, as the
+    module docstring describes."""
+    kind: FileKind = "xlsx" if job.kind == "xlsx" else "bundle"
+    version_id = job.file_version
+    version: v2_versions.Version | None = None
+    withdrawn: Mapping[str, object] | None = None
+    if version_id is not None:
+        with services.store.transaction() as tx:
+            if (withdrawal := v2_versions.get_withdrawal(tx, version_id)) is not None:
+                withdrawn = job_withdrawal_problem(tx, withdrawal, subject=version_id)
+            version = v2_versions.get_version(tx, version_id)
+    if withdrawn is not None:
+        job_store.fail(job.id, attempt=job.attempt_count, problem=withdrawn)
+        return
+    if version is None or version.dataset_id != job.dataset:
+        job_store.fail(job.id, attempt=job.attempt_count, problem=FILE_VERSION_GONE)
+        return
+    if kind == "bundle" and (
+        listed := restricted_version_sources(services.store, version.version_id)
+    ):
+        job_store.fail(job.id, attempt=job.attempt_count, problem=licence_problem(listed))
+        return
+    progress = JobProgress(job=job, job_store=job_store)
+    with (
+        progress.writing(),
+        bounded_materialise_slot(
+            deps.materialise_ledger,
+            charge=pricing.build(deps.settings.materialise_build_charge_bytes),
+            wait_seconds=deps.settings.materialise_wait_seconds,
+            deadline=deps.deadline,
+        ),
+    ):
+        parquet = _read(services, version, "parquet")
+        csv_bytes = _read(services, version, "csv")
+        inputs = None
+        if kind == "bundle":
+            definition = deps.spec_reader.read_definition(version.dataset_id)
+            if definition is None:
+                job_store.fail(job.id, attempt=job.attempt_count, problem=FILE_VERSION_GONE)
+                return
+            inputs = BundleInputs(
+                definition=definition,
+                site_url=services.site_url or PublicSiteSettings().public_site_url,
+                lookup=lambda refs: read_entity_fields(
+                    deps.enrichment, refs, deadline=deps.deadline
+                ),
+            )
+        try:
+            recorded = write_later_file(
+                kind,
+                version,
+                store=services.store,
+                job=job,
+                parquet=parquet,
+                csv_bytes=csv_bytes,
+                objects=services.objects,
+                inputs=inputs,
+            )
+        except FileRefused as refused:
+            job_store.fail(job.id, attempt=job.attempt_count, problem=refused.problem)
+            return
+    if progress.cancelled:
+        logger.warning(
+            "Datasets job %r: attempt %d lost the job to another attempt; its %s is an orphan",
+            job.id,
+            job.attempt_count,
+            kind,
+        )
+        return
+    if record_later_file(services.store, services.copies, job=job, kind=kind, file=recorded):
+        logger.info("Datasets job %r: recorded the %s of %s", job.id, kind, version_id)
+
+
+def _read(services: BuildServices, version: v2_versions.Version, file_format: FileFormat) -> bytes:
+    tier, object_name = file_location(version, file_format)
+    reads = services.reads.get(tier)
+    if reads is None:
+        raise RuntimeError(f"the worker has no reads of the {tier} bucket")
+    return reads.read(object_name)
 
 
 def not_buildable_problem(exc: DefinitionNotBuildable) -> dict[str, object]:
@@ -235,15 +405,22 @@ def _fail(job: Job, *, job_store: JobStore, exc: Exception) -> None:
     job_store.fail(job.id, attempt=job.attempt_count, problem=problem)
 
 
-JOB_RUNNERS: Mapping[JobKind, JobRunner] = {"build": run_build_job}
+JOB_RUNNERS: Mapping[JobKind, JobRunner] = {
+    "build": run_build_job,
+    "xlsx": run_file_job,
+    "bundle": run_file_job,
+}
 
 __all__ = [
+    "FILE_VERSION_GONE",
     "JOB_RUNNERS",
     "REBUILD_MODE_PREFIX",
     "VERSION_GONE",
     "JobRunner",
     "job_problem",
+    "licence_problem",
     "not_buildable_problem",
     "resolve_build_requests",
     "run_build_job",
+    "run_file_job",
 ]

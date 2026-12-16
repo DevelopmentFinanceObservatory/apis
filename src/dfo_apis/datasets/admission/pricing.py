@@ -185,8 +185,9 @@ def _over_cap(*, what: str, held: int, cap: int) -> CapacityOverCeiling:
 
 
 def build(build_charge: int) -> Price:
-    """An inline build, rebuild or refresh: `DATASETS_MATERIALISE_BUILD_CHARGE_BYTES`, which
-    the settings keep within every class's cap."""
+    """An inline build, rebuild or refresh, or a v2 file job's render of a version's xlsx or
+    bundle (`doors.worker.v2_jobs.run_file_job`): `DATASETS_MATERIALISE_BUILD_CHARGE_BYTES`,
+    which the settings keep within every class's cap."""
     return Price(build_charge, PriceKind.build)
 
 
