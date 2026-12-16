@@ -715,13 +715,16 @@ class LiveArtifactStore:
         """Create-only writes under caller-chosen names to `tier`'s bucket, through this
         store's client, with no content-addressed name and no inventory row
         (`named.GcsNamedObjects`)."""
-        return GcsNamedObjects(client=self._client, bucket=self._buckets[tier])
+        return GcsNamedObjects(client=self._client, bucket=self._buckets[tier], tier=tier.value)
 
     def named_copies(self, *, source: Tier, target: Tier) -> GcsNamedCopies:
         """Create-only copies under the same name from `source`'s bucket to `target`'s,
         through this store's client, with no inventory row (`named.GcsNamedCopies`)."""
         return GcsNamedCopies(
-            client=self._client, source=self._buckets[source], target=self._buckets[target]
+            client=self._client,
+            source=self._buckets[source],
+            target=self._buckets[target],
+            target_tier=target.value,
         )
 
     def renewing(self, *, within: timedelta) -> LiveArtifactStore:

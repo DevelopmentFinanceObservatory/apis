@@ -13,7 +13,7 @@ x-request-checks:
   content-type: A POST to routes 4 or 8 or to /v2/mcp sends Content-Type application/json, and a plain version request sends the body {}. Without it the request answers 400 request_invalid. A page on another site cannot send JSON without a preflight and an Origin.
   origin: A request to routes 4 or 8 or to /v2/mcp whose Origin header is present and outside the first-party allow-list answers 403 forbidden. A caller outside a browser sends no Origin and is unaffected.
   body: A request body over 64 KiB answers 413 payload_too_large. A Content-Encoding other than identity and JSON nested deeper than 32 levels answer 400 request_invalid.
-  cors: Access-Control-Allow-Origin is * on public reads, and a first-party allow-list on route 4 and on writes.
+  cors: Access-Control-Allow-Origin is * on every GET, the service and OpenAPI documents (routes 1 and 2) included, and a preflight for a GET answers any origin and allows If-None-Match. Route 4 and the writes answer only the first-party allow-list. Access-Control-Expose-Headers lists X-RateLimit-Limit, X-RateLimit-Remaining and X-RateLimit-Reset beside x-dfo-trace-id, x-dfo-commit and Server-Timing.
   mcp: /v2/mcp takes one JSON-RPC message per POST with Content-Type application/json. A batch or another Content-Type answers 400 request_invalid, and an Origin outside the first-party allow-list 403 forbidden.
 x-input-bounds:
   description: Request checks. Values are [A]. Over a bound answers 400 request_invalid with the pointer.
@@ -388,6 +388,7 @@ paths:
       operationId: postDataset
       tags: [datasets]
       summary: Route 5. Store a definition, apply a set edit, or derive
+      description: An edit whose set shape has another measure than the base's answers 422 edit_changes_shape at /set/shape. An edit of a base stored without a family, as a restore may store one, whose edited definition the taxonomy has families for answers 422 edit_changes_shape at /base, naming the families, since an edit sets no family; post the edited definition with one. A derive step its input's lines rule out answers 422 at its member. A rank over a span of periods, the output of a growth or of a rank whose period is the last n periods with n of 2 or more, through any filter, ranks each line's whole span and takes only period latest, the default; any other period answers 422 derived_input_unusable at the rank's period, and a growth over a span answers it at the growth's input.
       x-route: 5
       x-cache-class: no-store
       x-caller: any
@@ -446,7 +447,7 @@ paths:
     get:
       operationId: getDataset
       tags: [datasets]
-      summary: Route 6. Definition, sentence, members, latest version
+      summary: Route 6. Definition, sentence, latest version
       description: An identity version 1 spec_ id, or an ops_ id, that has a publishable mapping answers 308 to its identity version 2 dataset, for as long as the id map exists, which is for good. An ocv_ id is not mapped.
       x-route: 6
       x-cache-class: short
@@ -540,8 +541,10 @@ paths:
       x-route: 8
       x-cache-class: no-store
       x-caller: any; a signed-in user's token with scope builds over 100,000 rows or 40 source requests
-      x-row-checks: Over 2,000,000 rows or 800 source requests answers 422 too_many_rows for every caller, checked first. Over 100,000 rows or 40 source requests an anonymous caller, a guest included, gets 401 unauthenticated with a next for a narrower request. Both ceilings apply to the summed estimate of the whole derive tree. The token check comes before the request joins a build in flight, so an anonymous caller cannot join a token holder's large build.
-      x-build-slots: One inline slot per instance is kept for signed-in and first-party callers. An anonymous build that finds the other slots busy answers 503 capacity_exhausted. Anonymous callers have no background queue.
+      x-row-checks: Over 2,000,000 rows or 800 source requests answers 422 too_many_rows for every caller, checked first. Over 100,000 rows or 40 source requests an anonymous caller, a guest included, gets 401 unauthenticated with next naming POST /v2/datasets, where it stores a narrower definition. Both ceilings apply to the summed estimate of the whole derive tree. The token check comes before the request joins a build in flight, so an anonymous caller cannot join a token holder's large build.
+      x-build-slots: One inline slot per instance is kept for signed-in and first-party callers. An anonymous caller inserts no worker job, and priority=background answers it 401 unauthenticated. With no inline slot, or past the synchronous budget, it joins the build in flight for the same key. With none to join, a build within the synchronous budget answers 503 capacity_exhausted, and one past it, which only the worker runs, answers 401 unauthenticated with next naming POST /v2/datasets.
+      x-job-limits: A job holds no tier. Every caller is admitted at the door by its own limits before it joins a job, so callers of every tier share one job, and each worker attempt is held to the contract ceilings of 2,000,000 rows or 800 source requests, failing 422 too_many_rows past them.
+      x-withdrawal: A withdrawn latest version answers 410 version_withdrawn, or 410 version_replaced with next reading its successor, while the dataset's head is fresh. A build whose result is a withdrawn version answers the same 410. The version is read again when the answer is written, so a request that waited on a build and wakes after a takedown withdrew the version answers its 410.
       x-cors: first-party allow-list
       x-join: The join key is the request before any input is resolved, the dataset, the mode (latest, or rebuild of a named version) and the build-rule revision. Input versions are outside it. The job resolves them once per attempt and records them on its row, and the publication check reads the recorded ones. Prefer wait, format= and priority are outside the key. An inline build claims the key when it starts, so a second request waits on the same build, and two callers of the same work can get 202 and 201. A finished or failed job is not joined, except that after two out-of-memory attempts the same request gets the same 422 for 24 hours.
       x-freshness: A build of a stale dataset that returns the cv_ the dataset already has sets the dataset's checked_at and clears the stale mark, and changes nothing in the version.
@@ -570,7 +573,7 @@ paths:
         - name: rebuild
           in: query
           required: false
-          description: Rebuild this version. The window end and relative periods resolve as the version recorded them, so unchanged upstream data return the same cv_. Without rebuild they resolve at build time. A version whose row is gone answers 404 dataset_unknown. The next of 410 version_expired is this request. A rebuilt version never becomes the dataset's newest by being built, and the rebuild leaves checked_at and the stale mark as they are. A rebuild that returns another cv_ answers with requested, rows_changed and changed beside the new version's facts.
+          description: Rebuild this version. The window end and relative periods resolve as the version recorded them, so unchanged upstream data return the same cv_. Without rebuild they resolve at build time. A version whose row is gone answers 404 dataset_unknown. The next of 410 version_expired is this request. A rebuilt version never becomes the dataset's newest by being built, and the rebuild leaves checked_at and the stale mark as they are. A rebuild of an expired version that returns the same cv_ rewrites its facts and files together, and built_at is the rebuild's time. A rebuild that returns another cv_ answers with requested, rows_changed and changed beside the new version's facts.
           schema: { $ref: "#/components/schemas/VersionId" }
       requestBody:
         required: true
@@ -578,7 +581,7 @@ paths:
         content:
           application/json:
             schema: { $ref: "#/components/schemas/VersionRequest" }
-      x-problem-codes: [request_invalid, payload_too_large, capacity_exhausted, not_found, dataset_unknown, dataset_not_carried_over, unauthenticated, invalid_api_key, forbidden, too_many_rows, rate_limited, allowance_exhausted, upstream_unavailable, upstream_version_changed, member_not_resolvable, unit_request_unsupported, facet_not_available, default_facet_undefined, facet_binding_unsupported, scope_too_broad, population_empty, excluded_by_registry, recipe_not_declared, rate_coverage_gap, version_withdrawn, version_replaced, internal_error, service_unavailable, compare_no_key_matched, comparison_periods_disjoint, coverage_insufficient, growth_gap_year, join_no_common_key_columns, join_output_collision, non_finite_result, quotient_of_no_key_matched, quotient_of_side_unit_unsupported, quotient_of_zero_denominator, rolling_anchor_unresolved, rolling_populations_differ, share_of_key_unmatched, share_of_zero_denominator, sum_of_no_key_matched, upstream_error, deadline_exceeded, identity_quarantined, rollup_not_summable, invalid_role_ref, role_incompatible, role_signature_incompatible]
+      x-problem-codes: [request_invalid, payload_too_large, capacity_exhausted, not_found, dataset_unknown, dataset_not_carried_over, requested_option_unavailable, unauthenticated, invalid_api_key, forbidden, too_many_rows, rate_limited, allowance_exhausted, upstream_unavailable, upstream_version_changed, member_not_resolvable, unit_request_unsupported, facet_not_available, default_facet_undefined, facet_binding_unsupported, scope_too_broad, population_empty, excluded_by_registry, recipe_not_declared, rate_coverage_gap, version_withdrawn, version_replaced, internal_error, service_unavailable, compare_no_key_matched, comparison_periods_disjoint, coverage_insufficient, growth_gap_year, join_no_common_key_columns, join_output_collision, non_finite_result, quotient_of_no_key_matched, quotient_of_side_unit_unsupported, quotient_of_zero_denominator, rolling_anchor_unresolved, rolling_populations_differ, share_of_key_unmatched, share_of_zero_denominator, sum_of_no_key_matched, upstream_error, deadline_exceeded, identity_quarantined, rollup_not_summable, invalid_role_ref, role_incompatible, role_signature_incompatible]
       responses:
         "200":
           description: A version is stored. Its facts with kept, permanent, expires_at, and each file's state and ready_in.
@@ -650,7 +653,7 @@ paths:
       operationId: listVersions
       tags: [versions]
       summary: Route 9. Versions newest first
-      description: Every item has kept, permanent and expires_at, as fresh as the short class makes them. since= lists later versions, and version= returns that one item. A permanent version has permanent true, kept true and no expires_at.
+      description: Every item has kept and permanent, and an item that is not kept has expires_at, as fresh as the short class makes them. since= lists later versions, and version= returns that one item. A permanent version has permanent true, kept true and no expires_at.
       x-route: 9
       x-cache-class: short
       x-caller: any
@@ -697,6 +700,7 @@ paths:
       operationId: getVersion
       tags: [versions]
       summary: Route 10. Version facts
+      description: files links each format the version can make. A version with no codebook lists no bundle, and no route lists the codebook. A withdrawn version answers 410 version_withdrawn, or 410 version_replaced with next reading its successor, and an expired one 410 version_expired with next its rebuild.
       x-route: 10
       x-cache-class: stored
       x-caller: any
@@ -716,7 +720,7 @@ paths:
           headers:
             Cache-Control: { $ref: "#/components/headers/CacheStored" }
             x-dfo-commit: { $ref: "#/components/headers/DfoCommit" }
-            ETag: { $ref: "#/components/headers/ETagStrong" }
+            ETag: { $ref: "#/components/headers/VersionETag" }
           content:
             application/json:
               schema: { $ref: "#/components/schemas/StoredVersionFacts" }
@@ -737,7 +741,7 @@ paths:
       operationId: getRows
       tags: [versions]
       summary: Route 11. Files by format, or a paged JSON preview
-      description: A format the version cannot make answers 404 not_found, with a detail naming the formats it can. The xlsx and the bundle are written from the csv, so a version with no csv makes neither. A version kept from a pinned frame has its parquet alone, so a request with no format, which asks for the csv, answers 404 not_found too.
+      description: A format the version cannot make answers 404 not_found, with a detail naming the formats it can. The xlsx is written from the csv, and the bundle from the csv and the codebook the build wrote, so a version with no csv makes neither and a version with no codebook makes no bundle. A version kept from a pinned frame has its parquet and its csv and makes an xlsx; it has no codebook, so it has no bundle until a build completes it. An xlsx of a version with too many rows for a sheet answers 422 too_many_rows with next naming GET /v2/datasets/{id}/versions/{cv}/data?format=parquet, tool get_data. A withdrawn version answers 410 version_withdrawn, or 410 version_replaced with next reading its successor, and an expired one 410 version_expired with next its rebuild.
       x-route: 11
       x-cache-class:
         - { class: no-store, when: a file (the 302) }
@@ -1391,9 +1395,9 @@ components:
     DfoCommit:
       description: The commit of the build that answered. Every origin response has it.
       schema: { type: string }
-    ETagStrong:
-      description: Strong ETag.
-      schema: { type: string, pattern: '^"' }
+    VersionETag:
+      description: The facts' entity tag. It is strong on an uncompressed body, and a gzip body carries the same tag weakened (W/"..."). If-None-Match takes either form.
+      schema: { type: string, pattern: '^(W/)?"' }
     ComponentETag:
       description: A strong validator computed from the representation, the quoted hex digest of the response body for that format. Anything that changes the body changes it, a fallback note included. A page read with expand=items has a separate ETag, the digest of the expanded body. Every component read returns it, an owner's read of an unpublished component included, so no-store component responses have it too. A 412 edit_conflict gives the current one. If-Match takes the ETag of the plain JSON representation, read without expand.
       schema: { type: string, pattern: '^"[0-9a-f]+"$' }
@@ -2064,7 +2068,7 @@ components:
       type: object
       additionalProperties: false
       required: [base]
-      description: An edit of a stored dataset, the body of POST /v2/datasets with base. set merges roles and facets by key and replaces window, unit and open_roles whole. clear returns the roles, open roles or facet axes it names to unstated. Either member may be absent, and an edit with neither answers 400 request_invalid.
+      description: An edit of a stored dataset, the body of POST /v2/datasets with base. set merges roles and facets by key and replaces shape, window, unit, open_roles and party_totals whole. clear returns the roles, open roles or facet axes it names to unstated. Either member may be absent, and an edit with neither answers 400 request_invalid. An edit whose result is the base itself answers the base with 200. A set shape of another measure, and a changed edit of a base stored without a family that the taxonomy has families for, answer 422 edit_changes_shape.
       properties:
         base: { $ref: "#/components/schemas/DatasetOrOldId" }
         set: { $ref: "#/components/schemas/DefinitionSet" }
@@ -2076,10 +2080,15 @@ components:
     EditClear:
       type: array
       minItems: 1
-      description: Paths to return to unstated. A path is roles.<role>, open_roles.<role> or facets.<axis>, such as roles.recipient or facets.provenance.
+      description: Paths to return to unstated. A path is roles.<role>, open_roles.<role> or facets.<axis>, such as roles.recipient or facets.provenance. A role is named in the grammar of a definition's role names (DefinitionBase_roleName), so it may hold a slash, a hyphen, a dot or any letter, and is matched in its NFC form. A facet axis is ASCII letters, digits and underscores.
       items:
         type: string
-        pattern: "^(roles|open_roles|facets)\\.[A-Za-z0-9_]+$"
+        anyOf:
+          - pattern: "^facets\\.[A-Za-z0-9_]+$"
+          - pattern: "^(roles|open_roles)\\.[^:\\s\\u0000-\\u001f\\u007f-\\u009f\\u00ad\\u0600-\\u0605\\u061c\\u06dd\\\
+              u070f\\u0890-\\u0891\\u08e2\\u180e\\u200b-\\u200f\\u202a-\\u202e\\u2060-\\u2064\\u2066-\\u206f\\ud800-\\\
+              udfff\\ufeff\\ufff9-\\ufffb\U000110BD\U000110CD\U00013430-\U0001343F\U0001BCA0-\U0001BCA3\U0001D173\
+              -\U0001D17A\U000E0001\U000E0020-\U000E007F]{1,1024}(?![\\s\\S])"
 
     AnswerRequest:
       oneOf:
@@ -2175,7 +2184,6 @@ components:
           x-note: derived is guessed. the contract design shows only base.
         sentence: { type: string }
         definition: { $ref: "#/components/schemas/StoredDefinitionV2" }
-        members: { $ref: "#/components/schemas/Members" }
         latest_version:
           oneOf:
             - $ref: "#/components/schemas/VersionRef"
@@ -3017,6 +3025,7 @@ components:
         series:
           type: array
           maxItems: 500
+          description: One entry per line of the rows, in frame order. An estimate continuation of a line, rows a source states as estimated beside the reported rows they continue, folds into the entry of the line it continues, in a base version and in a derived version whose inputs' base versions recorded the continuation, so series_total and coverage.series count the folded entry once.
           items: { $ref: "#/components/schemas/Series" }
         series_total: { type: integer, minimum: 0 }
         next_page_token:
@@ -3067,8 +3076,14 @@ components:
         resolved_periods:
           type: object
           additionalProperties: false
-          required: [period, rule, left_out]
-          description: What relative periods resolved to. A derived dataset resolves them once for its whole tree by the rule half1, the newest period that at least half of the series of every input hold, and every relative period of the tree counts from it. A rebuild resolves them the same way.
+          description: What relative periods resolved to. A derived dataset resolves them once for its whole tree by the rule half1, the newest period that at least half of the series of every input hold, and every relative period of the tree counts from it. A rebuild resolves them the same way. A version whose tree has no relative period but a growth start the build chose states from alone.
+          dependentRequired:
+            period: [rule, left_out]
+            rule: [period, left_out]
+            left_out: [period, rule]
+          anyOf:
+            - required: [period]
+            - required: [from]
           properties:
             period:
               type: string
@@ -3088,6 +3103,11 @@ components:
                     type: string
                     description: The input name, in a derived version.
                   label: { type: string }
+            from:
+              type: object
+              description: The start each growth that states no from started at, by step name, the oldest period at least half the lines of its input hold. A rebuild starts each such growth there.
+              minProperties: 1
+              additionalProperties: { type: string }
 
     Series:
       type: object

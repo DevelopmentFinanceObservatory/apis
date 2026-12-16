@@ -49,7 +49,12 @@ import pyarrow as pa
 import pyarrow.compute as pc
 
 from dfo_data_tools.platform.publication.reader_formats import RELEASE_FORMAT
-from dfo_data_tools.platform.publication.uri import download_uri_to_path, join_uri, read_uri_bytes
+from dfo_data_tools.platform.publication.uri import (
+    download_uri_to_path,
+    join_uri,
+    read_uri_bytes,
+    read_uri_bytes_and_epoch,
+)
 from dfo_data_tools.platform.runtime.executor import map_in_threads
 from dfo_data_tools.platform.telemetry.cloud_logging import log_event
 
@@ -768,6 +773,21 @@ def read_pointer(root_uri: str, *, format_version: int = FORMAT) -> Pointer | No
     return Pointer.from_json(data)
 
 
+def read_activated_pointer(
+    root_uri: str, *, format_version: int = FORMAT
+) -> tuple[Pointer, int] | None:
+    """The pointer of `format_version` with its activation, or `None` when no release of that
+    format is published. The activation is the pointer object's storage epoch
+    (`read_uri_bytes_and_epoch`): the pointer is written conditionally, so it rises on every
+    move, a move back to an older release included, and a replica that read an earlier pointer has a
+    lower one. The pointer document has no such field."""
+    read = read_uri_bytes_and_epoch(pointer_uri(root_uri, format_version=format_version))
+    if read is None:
+        return None
+    data, activation = read
+    return Pointer.from_json(data), activation
+
+
 def open_release(
     root_uri: str,
     *,
@@ -971,6 +991,7 @@ __all__ = [
     "part_uri",
     "pointer_path",
     "pointer_uri",
+    "read_activated_pointer",
     "read_pointer",
     "write_blob_part",
     "write_part",
