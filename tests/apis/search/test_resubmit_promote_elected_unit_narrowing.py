@@ -56,9 +56,9 @@ from dfo_data_tools.materialise.rates.rate_tables import RateTableCache
 from search.engine.region import promote_ground
 from search.engine.region.convertibility import elected_unit_refs
 from search.engine.region.observations import dispatch as preview_dispatch
-from search.engine.region.promote_relaunch import bind_relaunches, without_relaunches
+from search.engine.region.promote_relaunch import bind_relaunches
 from search.engine.region.resubmit import resolve_spec_resubmit
-from search.engine.region.result import RegionResult
+from search.engine.region.result import RegionResult, without_relaunches
 from search.engine.region.state import EngineOptions
 from tests.apis.search.support._base_identity import make_identity, subject_entity
 from tests.apis.search.support._builders import binding_set_slot as _binding_set_slot

@@ -1,7 +1,8 @@
 """Closest match: an answer that shows a measure other than the one the request named.
 
 `closest_match_fact` raises the departure at any retrieval score. A publisher code
-the words have that stands for the answer (`SourceCode.exact`) clears it.
+the words have that stands for the answer (`SourceCode.exact`) clears it, and so does the
+answer's own dataset id (`spec_closest_match_fact`).
 
 When the request's words for the variable name declared measures
 (`qualifier_match.declared_measures_named`: a label, `also_called` entry or declared acronym,

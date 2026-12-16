@@ -482,6 +482,7 @@ def _offer(origin: PartOrigin, dataset: str, *, home: bool) -> SourceOffer:
     identity = origin.identity if home else BaseIdentity.model_validate(_identity(f"in-{dataset}"))
     return SourceOffer(
         dataset=dataset,
+        identity=identity,
         entry=ResubmitIdentityEntry(variable_text="ODA", identity=identity, origin=origin),
         spec_id=f"s-{dataset}",
         origin=home,
@@ -778,6 +779,44 @@ def test_same_series_rows_project_the_provenance_facet_options(monkeypatch: pyte
         "provenance": {"state": "value", "ref": weo["ref"]}
     }
     assert _row(built, weo["ref"]).measure_label == "current US dollars"
+
+
+def test_a_described_part_lists_its_same_series_publishers_with_their_identities(
+    monkeypatch: pytest.MonkeyPatch,
+):
+    """A described dataset posts no words, so its rows post no request, yet the publishers
+    its Spec lists are its alternatives as for a question: each same_series row carries the
+    stored definition's identity with its provenance pinned, and the answer's own is
+    current."""
+    wdi = {"ref": "dataset/WDI", "label": "World Development Indicators"}
+    weo = {"ref": "dataset/WEO", "label": "World Economic Outlook"}
+    options = [{"value": {"ref": ref, "value_kind": "source"}} for ref in (wdi, weo)]
+    spec = _spec(
+        "s-gdp",
+        facets={"provenance": {"basis": "fallback", "ref": wdi["ref"], "label": wdi["label"]}},
+        facet_options=[
+            {"axis": "provenance", "options": options, "truncated": False, "source": "observed"}
+        ],
+        measure_label="current US dollars",
+    )
+    parts = _parts(_definite_payload("GDP", spec))
+    parts = [parts[0].model_copy(update={"variable_text": None})]
+    monkeypatch.setattr(wire_module, "mint_sources", lambda origin, **_: ())
+
+    (built,) = _with_sources(parts, [None])
+
+    assert _menu(built) == [
+        (wdi["ref"], "same_series", "offered", True),
+        (weo["ref"], "same_series", "offered", False),
+    ]
+    assert all(row.request is None for row in built.sources)
+    stored = cast("DefinitePart", parts[0]).spec.definition.identity
+    for row in built.sources:
+        assert row.identity is not None
+        assert row.identity.model_dump(mode="json", exclude_none=True) == {
+            **stored.model_dump(mode="json", exclude_none=True),
+            "facets": {"provenance": {"state": "value", "ref": row.key}},
+        }
 
 
 def test_a_streamed_provenance_event_carries_each_answering_parts_complete_sources(

@@ -2,8 +2,11 @@
 
 from __future__ import annotations
 
+import dataclasses
 import functools
 from typing import cast
+
+from dfo_spec_kit import identity as identity_core
 
 from dfo_apis.search.families.series.member_facts import ArcsMemberFacts
 from dfo_apis.search.families.shape import is_role_bearing
@@ -30,7 +33,7 @@ from dfo_apis.search.models.parts.warning_codes import (
 from dfo_apis.search.models.spec.spec import (
     Spec,
 )
-from dfo_apis.search.models.spec.spec_id import bound_facet_axes
+from dfo_apis.search.models.spec.spec_id import bound_facet_axes, identity_spec_id
 from dfo_apis.search.models.spec.trace import (
     ResolvedQualifier,
 )
@@ -38,9 +41,11 @@ from dfo_apis.search.models.terms.grammar import (
     TimeWindow,
 )
 from dfo_apis.search.models.terms.identity import (
+    BaseIdentity,
     IdentityFacetValueNationalCurrency,
     IdentityFacetValueRequest,
     IdentityUnitRequest,
+    legacy_read_identity,
 )
 from dfo_apis.search.models.terms.vocab import (
     EntityRoleKey,
@@ -59,7 +64,11 @@ from dfo_apis.search.retrieval.units.conversion import (
 from dfo_apis.search.retrieval.units.conversion_catalogue import current_conversion_catalogue
 from dfo_apis.search.retrieval.units.departures import window_gap_fact
 from dfo_apis.search.retrieval.units.unit_refs import unit_currency, unit_prices
-from dfo_apis.search.runtime.errors import EngineInfraError, EngineInputError
+from dfo_apis.search.runtime.errors import (
+    EngineInfraError,
+    EngineInputError,
+    MintedQueryMismatch,
+)
 from dfo_data_tools.datacommons.graph.wire.facets import Facet
 from dfo_data_tools.indexes.binding.catalogue import unit_lifted_reads
 from dfo_data_tools.indexes.code_index.model.shared import get_index, get_measure_index
@@ -146,6 +155,8 @@ from search.engine.region.scope import (
 from search.engine.region.state import _elected_stat_vars
 from search.engine.region.whole_totals import whole_total_warnings
 from search.engine.spec_build import (
+    AnswerIdentity,
+    answer_identity,
     bind_when_slot,
     build_shape_model,
     build_spec,
@@ -499,12 +510,41 @@ def _converted_by(state: _PromoteState) -> IdentityUnitRequest | None:
     return unit.request
 
 
+def _member_query(definition: BaseIdentity) -> dict:
+    """The spec1 member query `definition` reads (`legacy_read_identity`), in the identity
+    core's normal form, with no empty facet map or open-role list."""
+    document = legacy_read_identity(definition).model_dump(mode="json", exclude_none=True)
+    for member in ("facets", "open_roles"):
+        if not document.get(member):
+            document.pop(member, None)
+    return identity_core.build_projection(document)
+
+
+def minted_answer(answer: AnswerIdentity, minted_as: BaseIdentity) -> AnswerIdentity:
+    """`answer` minted as `minted_as`, the posted identity the promote read the member query
+    of (`ResubmitIdentityPayload.minted_as`), under its spec_id.
+
+    Raises:
+        MintedQueryMismatch: the member query the answer ends with differs from that of
+            `minted_as`, so the answer reads another dataset than the one it would name.
+    """
+    read, posted = _member_query(answer.identity), _member_query(minted_as)
+    spec_id = identity_spec_id(minted_as)
+    if read != posted:
+        members = sorted(
+            key for key in read.keys() | posted.keys() if read.get(key) != posted.get(key)
+        )
+        raise MintedQueryMismatch(spec_id, members=members)
+    return dataclasses.replace(answer, spec_id=spec_id, identity=minted_as)
+
+
 def _ground_and_build_spec(
     state: _PromoteState, mat_result: Materialised, roles: list[tuple[str, EntityRoleKey]]
 ) -> Spec:
     """Ground the answer, derive scope and axis facts, and build the Spec, minted as the
     composite `state.composite` names where it names one, whose `role_scope_defaulted`
-    warning then counts the composite's parties (`CompositeMint.role_scope_warnings`).
+    warning then counts the composite's parties (`CompositeMint.role_scope_warnings`), and
+    as the posted identity the payload is minted as where it names one (`minted_answer`).
 
     Option-coverage probes wait until finalisation confirms a definite result."""
     t0 = _ground_answer_and_models(state, mat_result, roles)
@@ -591,8 +631,43 @@ def _ground_and_build_spec(
     )
     state.unit_request_basis = _unit_request_basis_from_facets(state.inp.identity.facets)
     named_groups = resubmit_named_groups(state.inp, graph=state.graph, deadline=state.deadline)
+    facets = answer_facets(
+        state.narrowed_plan,
+        state.labels,
+        bound_axes=state.bound_facet_axes,
+        request_basis=state.unit_request_basis,
+        unit_request=_converted_by(state),
+        currency_of=functools.partial(unit_currency, state.graph, deadline=state.deadline),
+        prices_of=functools.partial(unit_prices, state.graph, deadline=state.deadline),
+        qualifier=state.shape_draft.meas_qual_dcid,
+        member_facts=_survivor_facts,
+    )
+    requested_window = _requested_window_for_id(state.date_request)
+    minted = (
+        None
+        if state.inp.minted_as is None
+        else minted_answer(
+            answer_identity(
+                shape_model,
+                slots,
+                stat_vars,
+                entities,
+                identity_entities=None,
+                open_roles=mat_result.open_axes,
+                requested_window=requested_window,
+                facet_bindings=state.inp.identity.facets,
+                facets=facets,
+                resolved_sources=source_refs,
+                plan=state.narrowed_plan,
+                pin_scope=None,
+                named_groups=named_groups,
+            ),
+            state.inp.minted_as,
+        )
+    )
     spec = state.spec = build_spec(
         composite=state.composite,
+        answer=minted,
         shape=shape_model,
         slots=slots,
         stat_vars=stat_vars,
@@ -605,22 +680,12 @@ def _ground_and_build_spec(
         coverage_stamp=mat_result.coverage_stamp,
         scope=_scope,
         resolved_sources=source_refs,
-        facets=answer_facets(
-            state.narrowed_plan,
-            state.labels,
-            bound_axes=state.bound_facet_axes,
-            request_basis=state.unit_request_basis,
-            unit_request=_converted_by(state),
-            currency_of=functools.partial(unit_currency, state.graph, deadline=state.deadline),
-            prices_of=functools.partial(unit_prices, state.graph, deadline=state.deadline),
-            qualifier=state.shape_draft.meas_qual_dcid,
-            member_facts=_survivor_facts,
-        ),
+        facets=facets,
         slot_options=slot_options,
         facet_options=facet_options,
         available_at_place=_available_at_place,
         confidence=_confidence,
-        requested_window=_requested_window_for_id(state.date_request),
+        requested_window=requested_window,
         open_roles=mat_result.open_axes,
         inapplicable_slots=inapplicable_slots,
         unresolved_slots=unresolved_slots,

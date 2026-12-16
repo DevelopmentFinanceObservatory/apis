@@ -16,12 +16,22 @@ from unittest.mock import patch
 import pytest
 
 from dfo_apis.search.families.values import walked_members
+from dfo_apis.search.runtime.clients.spend import unmetered
 from dfo_data_tools.indexes.code_index.model import shared as code_index_shared
 from dfo_data_tools.platform.telemetry import trace as _trace_mod
 from search.engine.region import grounding, related_read
 from tests import fixtures
 from tests.apis.search.support._request_log import checked_requests
 from tests.fixtures import PINNED_DATE
+
+
+@pytest.fixture(autouse=True)
+def _unmetered():
+    """Search's tests call the engine and its model clients as a script does, `UNMETERED`
+    (`clients.spend.unmetered`). A test of a spend scope sets its own, and a test of a call
+    outside every scope runs in an empty context."""
+    with unmetered():
+        yield
 
 
 @pytest.fixture
