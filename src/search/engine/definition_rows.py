@@ -12,9 +12,10 @@ definitions the run minted for them in one statement. Free text, such as the que
 answer echoes, names no dataset. An id in an `OfferedRef` field (`PartOrigin.offers`), which a
 client posts and the answer carries back as posted, is named only when this run's source listing
 put it on the wire (`spec_id.note_offers`), which it notes once the listing's result is accepted
-inside its deadline (`spec_id.held_offers`), so a posted id, one the run merely hashed from a
-posted identity, and one a discarded listing minted pass through unchecked and decides the click that posts it
-(`sources.wire.keeps_origin`).
+inside its deadline (`spec_id.held_offers`), or when a cache hit replays an answer carrying it
+(`response_cache_flow.CacheScope.hit_events`). A posted id, one the run merely hashed from a
+posted identity, and one a discarded listing minted pass through unchecked, and each decides
+the click that posts it (`sources.wire.keeps_origin`).
 
 An id the run named without minting it, such as one a cached answer or a posted entry
 contains, passes one batched read (`DefinitionWriter.confirm`): registered, or with an

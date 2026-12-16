@@ -8,10 +8,10 @@ role or axis it names to unstated. One already unstated stays so. A role is name
 grammar of a definition's role names (`stores.specs.v2._role_dcid`), so it may contain a slash,
 a hyphen, a dot or any letter, and is matched in its NFC form, the form a canonical definition
 stores: each role key of `set.roles` is read in that form once, for the merge and for the check
-against `clear`, and two keys of one form are refused. A facet axis is ASCII letters, digits and underscores. `unit` and `facets.unit` state
-the one unit facet (`definition.engine_definition` reads both into it), so setting
-either replaces the other and clearing `facets.unit` clears both. A path both set and cleared
-is refused.
+against `clear`, and two keys of one form are refused. A facet axis is ASCII letters, digits
+and underscores. `unit` and `facets.unit` state the one unit facet
+(`definition.engine_definition` reads both into it), so setting either replaces the other and
+clearing `facets.unit` clears both. A path both set and cleared is refused.
 
 `changes_shape` compares the measure of a set shape with the base's, the shape without its
 `slots`, in canonical form, so a node alias or a spelling the canonicaliser normalises is no
