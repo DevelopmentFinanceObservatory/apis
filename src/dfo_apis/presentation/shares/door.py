@@ -59,10 +59,23 @@ A spent budget refuses 503 `service_unavailable`, retryable, and a spent limit 4
 the refusal, or before any later failure of the write, keeps its units, since the pinned bytes
 stay and a retry finds them pinned. With `DFO_V2_KEEPING` on, a frame whose version is a v2
 version is kept instead (`dfo_apis.datasets.serving.builds.keeping.keep`, through
-`dfo_apis.presentation.frames.pins`), which spends no budget or limit. Its refusals are the
+`dfo_apis.presentation.frames.pins`), which spends as a new pinned copy does only when it copies
+the version's files. Its refusals are the
 keep's outcomes: a version past its expiry, or whose objects have gone, refuses
 `frame_unavailable` with cause `expired`, and a keep that did not finish refuses retryable 503
 `service_unavailable`, which a retry or the `recover` task finishes.
+
+While the live slot pass runs (`share_holds.live_slot_pass_enabled`) and the door has its deps
+(`SharesDeps.slot_pass` and `SharesDeps.slot_pins`), a live share's create and replace keep each
+slot over a v2 version the pass keeps (`share_holds.slot_pass_keeps`) for the slot's holder
+(`share_holds.slot_holder`), under the slot's lock, before the share's write commits, and pin
+only the other cards for their components. The create mints the share id for those holders
+(`ShareStore.mint_share_id`) and mints again, up to `MINT_ATTEMPTS` times, while the id is taken.
+A write that then fails settles those slots (`slot_pass.settle_slot`), which ends the `hold` rows of a
+share that does not exist, and `reconcile-slot-holds` settles any it left. A settle ends a
+slot's `hold` rows once its share is taken down, becomes a snapshot or drops the card. A snapshot
+share, the snapshot conversion, and every share while the setting is off pin each card for its
+component.
 
 `PUT /api/presentation/shares/{share_id}/import` stores a website share under its id, for
 the website's share migration job (`dfo_apis.presentation.store.share_import`). It admits one caller, the
@@ -192,11 +205,11 @@ import contextlib
 import hashlib
 import json
 import logging
-from collections.abc import Callable, Iterable, Mapping
+from collections.abc import Callable, Iterable, Mapping, Sequence
 from contextlib import asynccontextmanager
 from dataclasses import dataclass, field
 from datetime import UTC, datetime
-from typing import Annotated, cast
+from typing import Annotated, Protocol, cast
 
 from fastapi import APIRouter, Body, Depends, FastAPI, Header, Path, Query, Request
 from fastapi.exceptions import RequestValidationError
@@ -229,7 +242,13 @@ from dfo_apis.datasets.admission.retention_admission import (
 )
 from dfo_apis.datasets.runtime.config import DatasetsBuildSettings
 from dfo_apis.datasets.runtime.shutdown import ShutdownBudget
-from dfo_apis.datasets.serving.builds.share_holds import live_slot_pass_enabled
+from dfo_apis.datasets.serving.builds.keeping import Holder
+from dfo_apis.datasets.serving.builds.share_holds import (
+    live_slot_pass_enabled,
+    lock_slot,
+    slot_holder,
+    slot_pass_keeps,
+)
 from dfo_apis.datasets.serving.operations.jobs import Job
 from dfo_apis.datasets.serving.operations.task_create_pool import joining_creates
 from dfo_apis.datasets.wire.refusals.store_errors import DatasetsStoreUnavailable
@@ -319,6 +338,7 @@ from dfo_apis.presentation.store.share_import import (
 )
 from dfo_apis.presentation.store.shares import (
     MAX_SHARE_PAYLOAD_BYTES,
+    MINT_ATTEMPTS,
     LiveShareStore,
     Renderings,
     ShareCard,
@@ -464,6 +484,20 @@ class SharesUnavailable(Exception):
         super().__init__("the shares door cannot take this request right now; retry")
 
 
+class SlotPins(Protocol):
+    """A frame store whose pin keeps a v2 version for a holder other than the component
+    (`dfo_apis.presentation.frames.frame_store.LiveFrameStore.pin`)."""
+
+    def pin(
+        self,
+        *,
+        frame_ref: FrameRef,
+        component_id: str,
+        caller: Caller | None = None,
+        holder: Holder | None = None,
+    ) -> bool | None: ...
+
+
 @dataclass
 class SharesDeps:
     """What the share routes read, set on the app by the door's lifespan."""
@@ -490,6 +524,9 @@ class SharesDeps:
     slot_pass: SlotDeps | None = None
     # Dispatches the pass job a settle inserts. `None` leaves it to the `recover` task.
     dispatch_pass: Callable[[Job], object] | None = None
+    # What a live slot the pass keeps is kept through for the slot's holder before the share
+    # commits. `None` pins every card for its component.
+    slot_pins: SlotPins | None = None
 
 
 logger = logging.getLogger(__name__)
@@ -566,6 +603,91 @@ def _pin(cards: Iterable[ShareCard], *, caller: Caller, deps: SharesDeps) -> Non
         )
 
 
+def _pass_kept_slots(cards: Sequence[ShareCard], *, deps: SharesDeps) -> dict[int, ShareCard]:
+    """The cards of a live share's slots, by slot number from 1, that the slot pass keeps
+    (`share_holds.slot_pass_keeps`), or none while the setting is off or the door lacks the
+    deps."""
+    if deps.slot_pass is None or deps.slot_pins is None or not live_slot_pass_enabled():
+        return {}
+    store = deps.slot_pass.keeping.store
+    return {
+        slot: card
+        for slot, card in enumerate(cards, start=1)
+        if card.frame is not None
+        and slot_pass_keeps(
+            store, dataset_id=card.frame.spec_id, version_id=card.frame.content_version
+        )
+    }
+
+
+def _keep_slots(
+    share_id: str, kept: Mapping[int, ShareCard], *, caller: Caller, deps: SharesDeps
+) -> None:
+    """Keep the frame of each slot in `kept` for the slot's holder in share `share_id`, under the
+    slot's lock, each keep that copies spending `caller`'s units."""
+    slot_pass, slot_pins = deps.slot_pass, deps.slot_pins
+    assert slot_pass is not None and slot_pins is not None
+    for slot, card in kept.items():
+        assert card.frame is not None
+        holder = slot_holder(share_id, slot)
+        with slot_pass.locks.transaction() as lock_tx:
+            lock_slot(lock_tx, holder.id)
+            slot_pins.pin(
+                frame_ref=card.frame,
+                component_id=card.component_id,
+                caller=caller,
+                holder=holder,
+            )
+
+
+def _settled_on_failure[R](
+    share_id: str, slots: int, write: Callable[[], R], *, deps: SharesDeps
+) -> R:
+    """Run `write`, and when it raises, settle slots 1 to `slots` of share `share_id` before
+    raising it, so the `hold` rows kept for a write that did not commit end."""
+    try:
+        return write()
+    except Exception:
+        _settle_slots(share_id, slots, deps=deps)
+        raise
+
+
+def _created_share(
+    cards: Sequence[ShareCard],
+    *,
+    live: bool,
+    caller: Caller,
+    deps: SharesDeps,
+    create: Callable[[str | None], ShareRecord],
+) -> ShareRecord:
+    """Pin `cards` and store the share through `create`, given the share id the door minted
+    or `None`, by the rules of the module docstring.
+
+    Raises:
+        GeneratedIdCollision: Every id minted for a share whose slots are kept was taken.
+    """
+    kept = _pass_kept_slots(cards, deps=deps) if live else {}
+    _pin(
+        (card for slot, card in enumerate(cards, start=1) if slot not in kept),
+        caller=caller,
+        deps=deps,
+    )
+    if not kept:
+        return create(None)
+    for _ in range(MINT_ATTEMPTS):
+        share_id = deps.share_store.mint_share_id()
+
+        def write(share_id: str = share_id) -> ShareRecord:
+            _keep_slots(share_id, kept, caller=caller, deps=deps)
+            return create(share_id)
+
+        try:
+            return _settled_on_failure(share_id, len(cards), write, deps=deps)
+        except ShareIdTaken:
+            continue
+    raise GeneratedIdCollision(subject_kind="share")
+
+
 async def _run[R: Response](deps: SharesDeps, job: Callable[[], R], /) -> R:
     # A live slot's newest frame offers the refill queue of any file whose move facts are
     # unread, which runs before the response.
@@ -639,16 +761,22 @@ async def create_share(
             _require_live_data_cards(cards)
         try:
             with spending(deps.allowances, caller, AllowanceKind.share, deps.now()):
-                _pin(cards, caller=caller, deps=deps)
-                share = deps.share_store.create_share(
-                    kind=body.share_kind,
-                    mode="live" if body.latest else "snapshot",
-                    title=body.title,
-                    write_token_sha256=token_sha256,
-                    cards=cards,
-                    renderings=renderings,
-                    payload=body.payload,
-                    create_request_sha256=request_sha256,
+                share = _created_share(
+                    cards,
+                    live=body.latest,
+                    caller=caller,
+                    deps=deps,
+                    create=lambda share_id: deps.share_store.create_share(
+                        kind=body.share_kind,
+                        mode="live" if body.latest else "snapshot",
+                        title=body.title,
+                        write_token_sha256=token_sha256,
+                        cards=cards,
+                        renderings=renderings,
+                        payload=body.payload,
+                        create_request_sha256=request_sha256,
+                        share_id=share_id,
+                    ),
                 )
         except ShareWriteTokenInUse:
             # A create with the same token committed first, so this one replays it. A collision of
@@ -695,14 +823,26 @@ async def replace_share(
             for slot in current.slots
             if slot.card is not None
         }
+        kept = _pass_kept_slots(cards, deps=deps)
         _pin(
-            (card for card in cards if (card.component_id, card.revision) not in shown),
+            (
+                card
+                for slot, card in enumerate(cards, start=1)
+                if slot not in kept and (card.component_id, card.revision) not in shown
+            ),
             caller=caller,
             deps=deps,
         )
-        share = deps.share_store.replace_share(
-            share_id=share_id, revision=current.revision, cards=cards, renderings=renderings
-        )
+
+        def write() -> ShareRecord:
+            if kept:
+                _keep_slots(share_id, kept, caller=caller, deps=deps)
+            return deps.share_store.replace_share(
+                share_id=share_id, revision=current.revision, cards=cards, renderings=renderings
+            )
+
+        slots = max(len(current.slots), len(cards))
+        share = _settled_on_failure(share_id, slots, write, deps=deps) if kept else write()
         _settle_slots(share_id, max(len(current.slots), len(share.slots)), deps=deps)
         return JSONResponse(locations(share, site=deps.site.public_site_url))
 
@@ -1245,7 +1385,8 @@ def build_shares_door(
     store given, or through a store built here that spends nothing. The share sample route
     admits the principal `principals` grants `verify`, and with no `principals` refuses every
     caller. A door that builds its frame store keeps live slots' versions through that store's
-    keeping deps (`SharesDeps.slot_pass`), and a door given a frame store keeps none.
+    keeping deps (`SharesDeps.slot_pass`) and pins them through that store
+    (`SharesDeps.slot_pins`), and a door given a frame store keeps none.
     """
     _budget = budget if budget is not None else ShutdownBudget()
     executor = build_door_executor(
@@ -1299,6 +1440,7 @@ def build_shares_door(
                 else LiveShareStore(store=cast(LiveDatasetStore, presentation_db))
             )
             effective_slot_pass: SlotDeps | None = None
+            slot_pins: SlotPins | None = None
             if effective_frame_store is None:
                 live = build_live_frame_store(
                     settings=PresentationSettings.from_env(), allowances=effective_allowances
@@ -1310,6 +1452,7 @@ def build_shares_door(
                 effective_snapshot_reader = live.snapshot_reader
                 if live.keeping is not None:
                     effective_slot_pass = SlotDeps.over(live.keeping, effective_share_store)
+                    slot_pins = live.frame_store
             deps = SharesDeps(
                 share_store=effective_share_store,
                 revision_store=(
@@ -1333,6 +1476,7 @@ def build_shares_door(
                 ),
                 slot_pass=effective_slot_pass,
                 dispatch_pass=dispatch_pass,
+                slot_pins=slot_pins,
             )
             if now is not None:
                 deps.now = now

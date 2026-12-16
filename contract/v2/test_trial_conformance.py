@@ -671,7 +671,8 @@ def test_a_real_edit_merges_roles_by_key_and_keeps_germany():
     body = added.json()
     assert body["definition"]["roles"]["provider"] == ["country/DEU"]
     assert body["definition"]["roles"]["recipient"] == ["country/KEN", "country/UGA"]
-    assert "Germany" in {m["label"] for m in body["members"]["items"]}
+    assert "Germany" in body["sentence"]
+    assert "members" not in body
     # an edit that adds a provider keeps the recipient, and Germany stays in the list
     r = run(
         "refine",

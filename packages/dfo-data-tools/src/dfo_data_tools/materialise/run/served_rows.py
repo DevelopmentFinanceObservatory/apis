@@ -878,7 +878,7 @@ def apply_latest_reduction(
     if window.kind != "latest":
         return table
     table = table.filter(columnar.admission_mask(table, admission=admission))
-    table = columnar.latest_rows(table, year=year)
+    table = columnar.latest_rows(table, year=year, pinned=window.pinned_period)
     return table.filter(
         columnar.survivor_mask(table, selections=selections, window=window, admission=admission)
     )

@@ -35,6 +35,7 @@ from dfo_apis.search.models.spec.options import (
     SlotOption,
     SlotOptions,
 )
+from dfo_apis.search.models.terms.dataset_ref import DatasetRef
 from dfo_apis.search.models.terms.grammar import (
     SentenceToken,
     Slot,
@@ -178,7 +179,7 @@ class SentenceEvent(BaseModel):
     variable_index: int = Field(
         description="the index of the part this event describes in the final response's parts list"
     )
-    spec_id: str
+    spec_id: DatasetRef
     sentence_plan: list[SentenceToken]
     slots: list[Slot] = Field(description="the bound slots this sentence renders")
 
@@ -253,7 +254,7 @@ class SlotOptionsEvent(BaseModel):
 
     model_config = ConfigDict(frozen=True)
     kind: Literal["slot_options"] = "slot_options"
-    spec_id: str = Field(
+    spec_id: DatasetRef = Field(
         description=(
             "the Spec this slot belongs to; matches one of `response`'s parts' specs "
             "(a definite part's own spec, or one of a candidates part's "
@@ -287,7 +288,7 @@ class EntityOptionsEvent(BaseModel):
 
     model_config = ConfigDict(frozen=True)
     kind: Literal["entity_options"] = "entity_options"
-    spec_id: str = Field(
+    spec_id: DatasetRef = Field(
         description=(
             "the Spec this entity option set belongs to, the spec of one of "
             "`response`'s parts; join on this field"
@@ -347,7 +348,7 @@ class FacetOptionsEvent(BaseModel):
 
     model_config = ConfigDict(frozen=True)
     kind: Literal["facet_options"] = "facet_options"
-    spec_id: str = Field(
+    spec_id: DatasetRef = Field(
         description=(
             "the Spec this facet option set belongs to; matches one of `response`'s "
             "parts' specs (a definite part's own spec, or one of a candidates part's "
@@ -401,7 +402,7 @@ class PlaceOptionsEvent(BaseModel):
 
     model_config = ConfigDict(frozen=True)
     kind: Literal["place_options"] = "place_options"
-    spec_id: str = Field(
+    spec_id: DatasetRef = Field(
         description=(
             "the Spec this place option set belongs to; matches one of `response`'s "
             "parts' specs (a definite part's own spec, or one of a candidates part's "
@@ -463,7 +464,7 @@ class ObservationsEvent(BaseModel):
 
     model_config = ConfigDict(frozen=True)
     kind: Literal["observations"] = "observations"
-    spec_id: str = Field(
+    spec_id: DatasetRef = Field(
         description=(
             "the Spec this observation payload belongs to; matches one of `response`'s "
             "parts' own definite spec (or, on a resubmit, the resubmitted Spec). "
@@ -518,7 +519,7 @@ class LateDepartures(BaseModel):
         ge=0,
         description="the index in `response.parts` of the definite part these departures replace",
     )
-    spec_id: str = Field(
+    spec_id: DatasetRef = Field(
         description=(
             "the spec_id the part answers with; a part folded into an earlier one shares "
             "that part's spec_id, so `part_index` names the part"

@@ -5,18 +5,23 @@ from __future__ import annotations
 import pytest
 
 from dfo_apis.v2.callers import Tier, V2Caller
-from dfo_apis.v2.limits.ledger import BUILD_CLASS, WRITE_CLASS
-from dfo_apis.v2.limits.minute import MinuteBuckets, RateLimited
+from dfo_apis.v2.limits.ledger import BUILD_CLASS, WRITE_CLASS, Window
+from dfo_apis.v2.limits.minute import MinuteBuckets, RateLimited, minute_limit
 
 _ANONYMOUS = V2Caller(tier=Tier.ANONYMOUS, key="ip:" + "a" * 32)
 _SIGNED_IN = V2Caller(tier=Tier.SIGNED_IN, key="user:" + "b" * 32)
 
 
-class _Clock:
-    def __init__(self) -> None:
-        self.now = 1_000.0
+_SECOND = 10**9
 
-    def __call__(self) -> float:
+
+class _Clock:
+    """A monotonic clock in integer nanoseconds, moved by hand."""
+
+    def __init__(self, origin: int = 1_000 * _SECOND) -> None:
+        self.now = origin
+
+    def __call__(self) -> int:
         return self.now
 
 
@@ -42,9 +47,9 @@ def test_the_contract_rate_admits_a_minute_of_requests_then_refuses_until_a_toke
     assert _refused(buckets, _ANONYMOUS, metered_class).retry_after == retry_after
     buckets.take(_SIGNED_IN, metered_class)
 
-    clock.now += retry_after - 1
+    clock.now += (retry_after - 1) * _SECOND
     _refused(buckets, _ANONYMOUS, metered_class)
-    clock.now += 1
+    clock.now += _SECOND
     buckets.take(_ANONYMOUS, metered_class)
     _refused(buckets, _ANONYMOUS, metered_class)
 
@@ -53,7 +58,7 @@ def test_a_bucket_refills_no_further_than_the_rate() -> None:
     clock = _Clock()
     buckets = MinuteBuckets(clock=clock)
     buckets.take(_ANONYMOUS, BUILD_CLASS)
-    clock.now += 3_600
+    clock.now += 3_600 * _SECOND
 
     for _ in range(10):
         buckets.take(_ANONYMOUS, BUILD_CLASS)
@@ -74,3 +79,49 @@ def test_the_map_keeps_max_buckets_and_evicts_the_least_recently_used() -> None:
     assert len(buckets) == 2
     _refused(buckets, a, BUILD_CLASS)
     buckets.take(b, BUILD_CLASS)
+
+
+@pytest.mark.parametrize("origin", [0, 1_000 * _SECOND, 100_000 * _SECOND, 7 * _SECOND + 1])
+@pytest.mark.parametrize(
+    ("tier", "metered_class"),
+    [(tier, metered_class) for tier in Tier for metered_class in (BUILD_CLASS, WRITE_CLASS)],
+)
+def test_a_full_bucket_admits_exactly_its_rate_at_any_clock_origin(
+    tier: Tier, metered_class: str, origin: int
+) -> None:
+    caller = V2Caller(tier=tier, key="k")
+    limit = minute_limit(caller, metered_class)
+    clock = _Clock(origin)
+    buckets = MinuteBuckets(clock=clock)
+
+    windows = [buckets.take(caller, metered_class) for _ in range(limit)]
+
+    assert [window.remaining for window in windows] == list(range(limit - 1, -1, -1))
+    _refused(buckets, caller, metered_class)
+    # A token is back a refill interval later, in whole nanoseconds, and not one before.
+    back = -(-60 * _SECOND // limit)
+    clock.now += back - 1
+    _refused(buckets, caller, metered_class)
+    clock.now += 1
+    assert buckets.take(caller, metered_class).remaining == 0
+
+
+def test_a_window_gives_the_limit_the_tokens_left_and_the_seconds_to_full() -> None:
+    clock = _Clock()
+    buckets = MinuteBuckets(clock=clock)
+
+    assert buckets.take(_ANONYMOUS, BUILD_CLASS) == Window(limit=10, used=1, reset_seconds=6)
+    assert buckets.take(_ANONYMOUS, BUILD_CLASS) == Window(limit=10, used=2, reset_seconds=12)
+    clock.now += 7 * _SECOND
+    assert buckets.take(_ANONYMOUS, BUILD_CLASS) == Window(limit=10, used=2, reset_seconds=11)
+    for _ in range(8):
+        buckets.take(_ANONYMOUS, BUILD_CLASS)
+
+    refused = _refused(buckets, _ANONYMOUS, BUILD_CLASS)
+
+    assert refused.headers == {
+        "X-RateLimit-Limit": "10",
+        "X-RateLimit-Remaining": "0",
+        "X-RateLimit-Reset": "59",
+    }
+    assert refused.retry_after == 5

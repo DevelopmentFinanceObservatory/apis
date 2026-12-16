@@ -6,6 +6,7 @@ One command runs dfo-apis on your machine with no Google Cloud: Postgres 18 and 
 just local-stack up      # containers, migrations, release and catalogue, dfo-apis
 just local-stack seed    # mint the five readings
 just local-stack smoke   # check them over HTTP
+just local-stack smoke-v2  # check the /v2 data path
 just local-stack down    # stop dfo-apis, remove the containers and runs/local-stack/
 ```
 
@@ -52,6 +53,21 @@ It ends with `analysis_step` in `smoke.py`, which divides the German ODA reading
 
 `breakdown_step` then checks the CRS reading's coded, summable purpose axis. An aggregate by recipient reads the root summed over its four StatVars (`stat_vars_summed`) and totals the fixture's points. An aggregate by recipient and `crsPurpose` keeps `stat_var_crsPurpose`, whose cells are code dcids. A filter naming purpose 72040 by its label, its publisher code and its dcid computes one frame. A filter by `GBS`, which two purposes hold, refuses 422 `breakdown_label_ambiguous` with both as candidates. Last, it ages the summed version's artifact locations past retention through `psql` in the Postgres container, posts the aggregate again for a 200, and checks that the version's stored frame was stored again under the next renewal, `<digest>#r1` on a fresh stack.
 
+## Smoke v2
+
+`smoke-v2` restarts only dfo-apis with `DFO_V2_MOUNT_DATASETS`, `DFO_V2_MOUNT_JOBS`, `DFO_V2_MOUNT_SERVICE`, `DFO_V2_KEEPING`, `DFO_V2_LIVE_SLOT_PASS` and `DFO_V2_DEFINITION_ROWS` set to `1`, runs `smoke_v2.py`, and restarts dfo-apis with the defaults. `DFO_V2_IDENTITY` stays off because it needs taxonomy files that do not ship, and so does `DATASETS_JOB_QUEUE_LOOKUP`. With any of these on, `local_app.py` mounts `/v2` over the Datasets surface and takes an `InProcessTaskClient` (`in_process_tasks.py`), which runs each enqueued file and pass job in the server's process through the worker's job runners, two seconds after the enqueue.
+
+The script checks every `/v2` response against `contract/v2/openapi.yaml` and covers these journeys over the seeded readings:
+
+- Route 6 answers a base dataset with no `members`.
+- Route 8 with `Prefer: wait` builds a version (201) and answers 200 with the same `cv_` on a repeat, and two concurrent requests share one build job.
+- Routes 10 and 11 serve the version. Parquet and csv redirect and hash to the version's facts, xlsx and bundle answer 503 `file_pending` and then redirect, and the bundle holds `README.md` and `data/codes.csv`.
+- A snapshot share of a card keeps the version: a component hold and no `expires_at`.
+- An expired version answers 410 `version_expired`, and `rebuild=` with its `cv_` stores it again with a later `built_at`.
+- `python -m dfo_apis.maintenance.cli admin takedown` withdraws the kept version. Both routes answer 410 `version_withdrawn`, and every object under it is zero bytes with `dfo-withdrawn` metadata.
+
+The takedown is permanent, so run `smoke-v2` once after each `up` and `seed`. The live slot pass and derived datasets (route 5) are not covered.
+
 ## Download links
 
 In production the files routes answer 302 at a V4 URL that `dfo_apis.stores.artifacts.signing.sign_get_url` signs through IAM `signBlob`, which needs Google credentials. With `STORAGE_EMULATOR_HOST` set and `DFO_LOCAL_STACK=1`, `sign_get_url` returns the object's unsigned media link instead, on `STORAGE_EMULATOR_LINK_BASE`, which `local.env` sets to the API's origin, for example `http://127.0.0.1:58083/download/storage/v1/b/dfo-local-working/o/sha256%3A...?alt=media&response-content-type=text%2Fcsv&response-content-disposition=...`. `local_app.py` serves that path: it streams the object from fake-gcs-server under the content type and disposition the link names, as a signed URL's overrides set them. A client that follows redirects only to the API's origin or `storage.googleapis.com` therefore downloads from the local stack unchanged. The rest of the route runs unchanged: the version read, revocation, retention and renewal, and the 302 with `no-store`.
@@ -92,7 +108,7 @@ A caller standing in for the website sends `x-dfo-caller-principal: local-caller
 
 - Search: `local_app.py` leaves it out, because its startup checks the Gemini key with Gemini and reads the live graph. Nothing calls an LLM.
 - Graph and Skills surfaces: not mounted.
-- Operations: the Datasets surface takes a `NullTaskClient` and no worker runs, so a mint too large to answer in the request refuses when it would enqueue.
+- Operations: without the `/v2` settings the Datasets surface takes a `NullTaskClient` and no worker runs, so a mint too large to answer in the request refuses when it would enqueue.
 - Readings outside the fixture: a mint or definition read of any other StatVar or place finds nothing in the doubles.
 - Signed URLs: download links are unsigned, so neither IAM signing nor URL expiry is exercised.
 - Cloud SQL connector and IAM database auth: the stores connect over TCP with passwords.

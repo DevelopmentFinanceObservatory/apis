@@ -677,10 +677,17 @@
           "clear": {
             "type": "array",
             "minItems": 1,
-            "description": "Paths to return to unstated. A path is roles.<role>, open_roles.<role> or facets.<axis>, such as roles.recipient or facets.provenance.",
+            "description": "Paths to return to unstated. A path is roles.<role>, open_roles.<role> or facets.<axis>, such as roles.recipient or facets.provenance. A role is named in the grammar of a definition's role names (DefinitionBase_roleName), so it may hold a slash, a hyphen, a dot or any letter, and is matched in its NFC form. A facet axis is ASCII letters, digits and underscores.",
             "items": {
               "type": "string",
-              "pattern": "^(roles|open_roles|facets)\\.[A-Za-z0-9_]+$"
+              "anyOf": [
+                {
+                  "pattern": "^facets\\.[A-Za-z0-9_]+$"
+                },
+                {
+                  "pattern": "^(roles|open_roles)\\.[^:\\s\\u0000-\\u001f\\u007f-\\u009f\\u00ad\\u0600-\\u0605\\u061c\\u06dd\\u070f\\u0890-\\u0891\\u08e2\\u180e\\u200b-\\u200f\\u202a-\\u202e\\u2060-\\u2064\\u2066-\\u206f\\ud800-\\udfff\\ufeff\\ufff9-\\ufffb𑂽𑃍𓐰-𓐿𛲠-𛲣𝅳-𝅺󠀁󠀠-󠁿]{1,1024}(?![\\s\\S])"
+                }
+              ]
             }
           },
           "role": {
