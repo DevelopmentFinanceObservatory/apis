@@ -303,3 +303,64 @@ def test_a_healthy_poll_writes_nothing(monkeypatch: pytest.MonkeyPatch):
     assert (store.writes, tasks.enqueued, tasks.lookups) == ([], [], [])
     assert job.status == "running"
     assert waited == pytest.approx(60)
+
+
+class _StallingJobStore(_JobStore):
+    """A job store whose `mark_dispatched` waits on a pool for `stall` seconds of the clock,
+    as a statement that queues for a connection does, after `release` real seconds."""
+
+    def __init__(self, job: Job, clock: _Clock, *, stall: float, release: float) -> None:
+        super().__init__(job, clock)
+        self._stall = stall
+        self._release = release
+
+    def mark_dispatched(self, _id: str, *, submission_count: int) -> Job:
+        threading.Event().wait(self._release)
+        self.clock.seconds += self._stall
+        return super().mark_dispatched(_id, submission_count=submission_count)
+
+
+def test_a_recovery_whose_store_stalls_leaves_the_wait_its_deadline(
+    monkeypatch: pytest.MonkeyPatch,
+):
+    """A lease lapses 47 s into a 60 s wait, with an enqueue timeout and the margin left, and
+    the record of the re-dispatch stalls for 20 s. The wait stops waiting for the recovery
+    once the time left less the margin has passed, and answers by its deadline with the row
+    as last read."""
+    clock = _Clock()
+    leased = _job("running", dispatched_at=_AT, claimed_at=_AT, lease_seconds=47)
+    store = _StallingJobStore(leased, clock, stall=20, release=1.0)
+    given: list[float] = []
+
+    async def wait_for(awaitable, *, timeout: float):
+        task = asyncio.ensure_future(awaitable)
+        done, _ = await asyncio.wait({task}, timeout=0.3)
+        if task in done:
+            return task.result()
+        # The real wait lets the clock run to the timeout and gives up.
+        given.append(timeout)
+        clock.seconds += timeout
+        raise TimeoutError
+
+    monkeypatch.setattr(jobs, "time", SimpleNamespace(monotonic=clock.monotonic))
+    monkeypatch.setattr(
+        jobs,
+        "asyncio",
+        SimpleNamespace(sleep=clock.sleep, to_thread=asyncio.to_thread, wait_for=wait_for),
+    )
+    runtime = SimpleNamespace(job_store=store, task_client=FakeTaskClient())
+
+    async def wait() -> tuple[Job, float]:
+        job = await jobs.wait_for_job(
+            runtime,  # ty: ignore[invalid-argument-type]
+            store.get(leased.id),
+            deadline=jobs.wait_deadline(60),
+        )
+        return job, clock.elapsed()
+
+    job, waited = asyncio.run(wait())
+
+    assert waited <= 60
+    assert [name for name, _ in store.writes][:1] == ["settle_lapsed"]
+    assert given == [pytest.approx(60 - 47 - jobs.RECOVERY_MARGIN_SECONDS, abs=jobs.POLL_SECONDS)]
+    assert job.status == "queued"

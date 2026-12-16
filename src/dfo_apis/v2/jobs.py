@@ -21,8 +21,9 @@ waiting on it, share one budget of the enqueue timeout (`task_client.ENQUEUE_TIM
 `dispatch.CallBudget`). A poll reads the row (`wait_for_job`), and when the row is due a recovery
 (`dispatch.recovery_due`, the test the first read applies) and a full enqueue timeout plus
 `RECOVERY_MARGIN_SECONDS` fits before the deadline, it recovers the job once more, under its own
-full budget. A row that falls due later in the wait is left to the client's next request, or to
-the `recover` task when nobody asks. A healthy poll writes nothing, and no poll asks a queue
+full budget, and waits for it at most the time left less the margin, so a recovery whose store
+statements stall never carries the answer past the deadline. A row that falls due later in the
+wait is left to the client's next request, or to the `recover` task when nobody asks. A healthy poll writes nothing, and no poll asks a queue
 whether a task exists. Polls start only before the deadline, and one still reading at it leaves
 the job as last read. A recovery that ends at or past the deadline leaves a zero wait, and the
 route answers without `Preference-Applied`. The wait counts against the open waits of the caller
@@ -60,7 +61,8 @@ JOB_READABLE_FOR = timedelta(days=30)
 POLL_SECONDS = 0.25
 MAX_WAIT_SECONDS = 60
 REBUILD_PREFIX = "rebuild:"
-# What a poll's recovery leaves for its store statements beside its Cloud Tasks budget.
+# What a poll's recovery leaves for its store statements beside its Cloud Tasks budget, and
+# what the wait keeps after the recovery for its last reads.
 RECOVERY_MARGIN_SECONDS = 2.0
 
 _JOB_ID = re.compile(r"job_[0-9A-HJKMNP-TV-Z]{26}")
@@ -184,7 +186,10 @@ async def wait_for_job(runtime: DatasetsRuntime, job: Job, *, deadline: float) -
 
     A row due a recovery (`recovery_due`) is recovered (`claim_and_dispatch_job`) when the
     enqueue timeout plus `RECOVERY_MARGIN_SECONDS` fits before the deadline, at most once a
-    wait. A row that falls due with less left is left to the next request."""
+    wait. The wait gives the recovery the time left less the margin: a recovery whose store
+    statements run past it leaves `job` as last read and its thread ends on its own, so the
+    wait still answers by the deadline. A row that falls due with less left is left to the next
+    request."""
     recovered = False
     while job.status in ("queued", "running"):
         remaining = deadline - time.monotonic()
@@ -209,7 +214,13 @@ async def wait_for_job(runtime: DatasetsRuntime, job: Job, *, deadline: float) -
             and deadline - time.monotonic() >= ENQUEUE_TIMEOUT_SECONDS + RECOVERY_MARGIN_SECONDS
         ):
             recovered = True
-            job = await asyncio.to_thread(_recovered, runtime, job)
+            try:
+                job = await asyncio.wait_for(
+                    asyncio.to_thread(_recovered, runtime, job),
+                    timeout=deadline - time.monotonic() - RECOVERY_MARGIN_SECONDS,
+                )
+            except TimeoutError:
+                continue
     return job
 
 
