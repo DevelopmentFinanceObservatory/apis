@@ -19,16 +19,19 @@ transaction. No transaction spans the two stores.
 3. A failed draw writes the check `stale` on the frame it had, due at once, logs the refusal
    code, and stops. The old `hold` row stays and `target` gets none.
 4. It keeps `target` for the slot (`keeping.keep`, with no spend: the card's component pin paid
-   for the card's frame, and the pass has no caller to bill), then reads `latest_version` again.
-   When the head has moved off `target` it ends the slot's `hold` row on `target` and stops. A
-   head move that commits before the keep is seen by this read, and one that commits after it
-   inserts a pass whose batch reads the slot's `hold` row on `target`, so no slot ends on a
-   superseded head once its successor's pass completes.
-5. One Presentation transaction locks the share row, requires the share live and the slot to
-   show the card read, writes the check `current` on `target` while it is on the frame read,
-   and records the frame in `served_frame` (`ShareStore.switch_slot_check`). When it writes
-   nothing, the slot's `hold` row on `target` ends unless the check names `target`, and the
-   switch starts over once.
+   for the card's frame, and the pass has no caller to bill), and reads the card's stored
+   revision.
+5. A dataset store transaction locks the dataset row `FOR SHARE` and reads `latest_version`
+   again. When the head has moved off `target` the transaction ends, the slot's `hold` row on
+   `target` ends and the switch stops. Otherwise, inside that transaction, one Presentation
+   transaction locks the share row, requires the share live and the slot to show the card
+   read, writes the check `current` on `target` while it is on the frame read, and records the
+   frame in `served_frame` (`ShareStore.switch_slot_check`). The row lock conflicts with the
+   one `v2_versions.observe_head` takes, so a head move commits before this read, which sees
+   it, or after the Presentation write, and then inserts a pass whose batch reads the slot's
+   `hold` row on `target`: no slot is written `current` on a superseded head. When the
+   Presentation transaction writes nothing, the slot's `hold` row on `target` ends unless the
+   check names `target`, and the switch starts over once.
 6. It ends the slot's `hold` rows on every other version.
 
 A check the pass writes is due at once (`next_check_at` = `checked_at`), so a read-time check
@@ -117,7 +120,7 @@ from dfo_apis.presentation.store.shares import (
 )
 from dfo_apis.stores.database import v2_versions
 from dfo_apis.stores.database.provider import close_shared_pool as close_dataset_pool
-from dfo_apis.stores.database.store import DatasetStore, LiveDatasetStore
+from dfo_apis.stores.database.store import DatasetStore, LiveDatasetStore, Transaction
 from dfo_data_tools.assembler.catalogue import BakedReleaseRegistry
 from dfo_data_tools.assembler.core.ports import (
     FrameRef,
@@ -316,11 +319,15 @@ def _draw_failure(card: ShareCard, target: FrameRef, deps: PassDeps) -> Exceptio
     return None
 
 
-def _is_head(store: DatasetStore, *, dataset_id: str, version_id: str) -> bool:
-    """Whether `version_id` is the head of `dataset_id`, read in a separate transaction."""
-    with store.transaction() as tx:
-        dataset = v2_versions.get_dataset(tx, dataset_id)
-    return dataset is not None and dataset.latest_version == version_id
+def _fence_head(tx: Transaction, *, dataset_id: str, version_id: str) -> bool:
+    """Whether `version_id` is the head of `dataset_id`, read with the dataset row locked
+    `FOR SHARE` until `tx` ends. The lock conflicts with the `FOR NO KEY UPDATE` lock
+    `v2_versions.observe_head` takes, so no head move commits while `tx` is open."""
+    row = tx.fetch_one(
+        "SELECT latest_version FROM datasets.v2_dataset WHERE dataset_id = %s FOR SHARE",
+        (dataset_id,),
+    )
+    return row is not None and row["latest_version"] == version_id
 
 
 def switch_slot(share_id: str, slot: int, target: str, deps: PassDeps) -> Switch:
@@ -387,24 +394,31 @@ def switch_slot(share_id: str, slot: int, target: str, deps: PassDeps) -> Switch
                     exc_info=True,
                 )
                 return Switch.FAILED
-            if not _is_head(store, dataset_id=read.frame.spec_id, version_id=target):
-                keeping.release(store, version_id=target, holder=holder)
-                return Switch.MOVED
             record = read_stored_revision(
                 component_id=read.card.component_id,
                 revision=read.card.revision,
                 revision_store=deps.revision_store,
             )
-            if share_store.switch_slot_check(
-                share_id=share_id,
-                slot=slot,
-                card=read.card,
-                read=read.check.frame if read.check is not None else None,
-                check=SlotCheck(
-                    frame=target_frame, freshness="current", checked_at=now, next_check_at=now
-                ),
-                rendering=record.frame_rendering,
-            ):
+            switched: bool | None = None
+            with store.transaction() as fence_tx:
+                if _fence_head(fence_tx, dataset_id=read.frame.spec_id, version_id=target):
+                    switched = share_store.switch_slot_check(
+                        share_id=share_id,
+                        slot=slot,
+                        card=read.card,
+                        read=read.check.frame if read.check is not None else None,
+                        check=SlotCheck(
+                            frame=target_frame,
+                            freshness="current",
+                            checked_at=now,
+                            next_check_at=now,
+                        ),
+                        rendering=record.frame_rendering,
+                    )
+            if switched is None:
+                keeping.release(store, version_id=target, holder=holder)
+                return Switch.MOVED
+            if switched:
                 _end_other_holds(holder, kept=target, deps=deps.slots)
                 return Switch.SWITCHED
             held = share_store.slot_check(share_id=share_id, slot=slot, card=read.card)
