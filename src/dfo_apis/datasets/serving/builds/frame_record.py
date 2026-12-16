@@ -1,0 +1,127 @@
+"""Which store records a frame: the v1 version records or `datasets.v2_version`.
+
+Every reader that serves a frame from either store asks `resolve_frame`: the v1 doors through
+`stored_v2.v1_or_v2`, Presentation's frame loads, pins and releases (`presentation.frames`),
+its retention (`presentation.reads.retention`), and the pin door (`doors.stored.pin`). The
+rule: read the v1 records first, and a hit answers. On a v1 miss, read the `datasets.v2_version`
+row by its primary key, with its withdrawal, in one transaction, and take it when its
+`dataset_id` is one of the ids the reader asked under. Nothing is cached, so a version another
+process publishes is found by the next read.
+
+The keyed read can fail after the v1 read has settled that v1 has no such version. With
+`DFO_V2_KEEPING` or `DFO_V2_MOUNT_DATASETS` on (`v2_serving_enabled`), either of which lets a
+reader be handed a v2 version, the failure raises `V2RecordUnreadable`, which each reader
+answers as its retryable store failure, since the version may exist. With both off, the v1
+miss stands, as it did before any reader looked in `datasets.v2_version`.
+"""
+
+from __future__ import annotations
+
+from collections.abc import Callable, Collection
+from dataclasses import dataclass
+
+from pydantic import field_validator
+from pydantic_settings import BaseSettings, SettingsConfigDict
+
+from dfo_apis.datasets.serving.builds.keeping import keeping_enabled
+from dfo_apis.stores.database import v2_versions
+from dfo_apis.stores.database.errors import PoolTimeoutError
+from dfo_apis.stores.database.store import DatasetStore
+from dfo_apis.stores.dataset_records.snapshot import SnapshotNotFound
+from dfo_data_tools.platform.runtime.flags import lenient_bool
+from dfo_data_tools.platform.wire.store_errors import safe_diagnostics
+
+__all__ = [
+    "V2Frame",
+    "V2RecordUnreadable",
+    "read_v2_frame",
+    "resolve_frame",
+    "v2_serving_enabled",
+]
+
+
+@dataclass(frozen=True)
+class V2Frame:
+    """A frame `datasets.v2_version` records: its version row and its withdrawal, `None` when it
+    has none, read in one transaction."""
+
+    version: v2_versions.Version
+    withdrawal: v2_versions.Withdrawal | None
+
+
+class V2RecordUnreadable(Exception):
+    """The keyed `datasets.v2_version` read after a v1 miss failed while a v2 setting is on.
+    `unavailable` says the store had no connection free in time."""
+
+    def __init__(self, *, version_id: str, unavailable: bool, detail: str) -> None:
+        super().__init__(f"reading v2 version {version_id!r} failed: {detail}")
+        self.version_id = version_id
+        self.unavailable = unavailable
+
+
+class _MountSettings(BaseSettings):
+    model_config = SettingsConfigDict(env_prefix="DFO_")
+
+    v2_mount_datasets: bool = False
+
+    @field_validator("v2_mount_datasets", mode="before")
+    @classmethod
+    def _parse_flag(cls, value: object) -> object:
+        return lenient_bool(truthy=frozenset({"1", "true"}), strip=True)(value)
+
+
+def v2_serving_enabled() -> bool:
+    """Whether `DFO_V2_KEEPING` or `DFO_V2_MOUNT_DATASETS` is on, read on each call. Only `1`
+    and `true` turn either on."""
+    return keeping_enabled() or _MountSettings().v2_mount_datasets
+
+
+def read_v2_frame(
+    store: DatasetStore, *, version_id: str, dataset_ids: Collection[str]
+) -> V2Frame | None:
+    """The `datasets.v2_version` row `version_id`, with its withdrawal, when its `dataset_id` is
+    one of `dataset_ids`, else `None`, read in one transaction. A store failure raises as the
+    store raises it."""
+    with store.transaction() as tx:
+        version = v2_versions.get_version(tx, version_id)
+        if version is None or version.dataset_id not in dataset_ids:
+            return None
+        return V2Frame(version=version, withdrawal=v2_versions.get_withdrawal(tx, version_id))
+
+
+def resolve_frame[T](
+    read_v1: Callable[[], T],
+    store: DatasetStore | None,
+    *,
+    version_id: str,
+    dataset_ids: Collection[str],
+    misses: tuple[type[Exception], ...] = (SnapshotNotFound,),
+) -> T | V2Frame:
+    """`read_v1()`, or the `V2Frame` `read_v2_frame` finds when `read_v1` raises one of `misses`.
+    `dataset_ids` is read only after the miss, so a reader can fill it from the v1 read. With no
+    `store`, or no such row, the v1 miss propagates.
+
+    Raises:
+        Whatever `read_v1` raises other than `misses`.
+        V2RecordUnreadable: The keyed read failed while `v2_serving_enabled`. With both
+            settings off the v1 miss propagates instead.
+    """
+    try:
+        return read_v1()
+    except misses as exc:
+        missing = exc
+    if store is None:
+        raise missing
+    try:
+        found = read_v2_frame(store, version_id=version_id, dataset_ids=dataset_ids)
+    except Exception as exc:
+        if not v2_serving_enabled():
+            raise missing from None
+        raise V2RecordUnreadable(
+            version_id=version_id,
+            unavailable=isinstance(exc, PoolTimeoutError),
+            detail=safe_diagnostics(exc),
+        ) from None
+    if found is None:
+        raise missing
+    return found

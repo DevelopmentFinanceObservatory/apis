@@ -9,6 +9,11 @@ aged out of the working tier states the `held_until` that has passed, so the rep
 stopped loading. A collapse or cut version states its frame's retention and never its base
 version's, since a card loads only its frame.
 
+A frame v1 does not record, read through a live snapshot reader, states its
+`datasets.v2_version` row's retention (`frame_record.resolve_frame`, whatever `DFO_V2_KEEPING`
+says): a withdrawn version has none, a version with no `expires_at`, kept under a live `hold` row
+or cited, states `pinned`, and any other states `held_until` its `expires_at`.
+
 Retention is advisory on a read, a create, a render and a share history: a reply states `None`
 when the version has no record, is revoked, links no stored frame, or the Datasets store cannot
 answer, and answers the card as stored. A revocation under a served id the frame ref does not
@@ -22,11 +27,13 @@ import logging
 
 from dfo_apis.datasets.render.renditions import servable_frame_location, stored_frame_location
 from dfo_apis.datasets.render.retention import RetentionUnreadable
+from dfo_apis.datasets.serving.builds import frame_record
 from dfo_apis.datasets.wire.models.manifest import RetentionModel
 from dfo_apis.stores.artifacts.store import Tier
 from dfo_apis.stores.database.clock import utc_now
 from dfo_apis.stores.dataset_records.snapshot import (
     WORKING_TIER_RETENTION,
+    LiveSnapshotReader,
     SnapshotNotFound,
     SnapshotReader,
     SnapshotRevoked,
@@ -46,17 +53,25 @@ def frame_retention(
     docstring states, or `None` for a door with no snapshot reader.
 
     Raises:
-        RetentionUnreadable: The version has no record, is revoked, or links no stored frame.
+        RetentionUnreadable: The version has no record, is revoked or withdrawn, or links no
+            stored frame.
+        V2RecordUnreadable: The keyed v2 read after a v1 miss failed while a v2 setting is on.
     """
     if snapshot_reader is None:
         return None
     now = utc_now()
+    store = snapshot_reader.store if isinstance(snapshot_reader, LiveSnapshotReader) else None
     try:
-        servable = read_servable_version(
-            snapshot_reader,
-            subject_id=frame_ref.spec_id,
-            content_version=frame_ref.content_version,
-            now=now,
+        found = frame_record.resolve_frame(
+            lambda: read_servable_version(
+                snapshot_reader,
+                subject_id=frame_ref.spec_id,
+                content_version=frame_ref.content_version,
+                now=now,
+            ),
+            store,
+            version_id=frame_ref.content_version,
+            dataset_ids=(frame_ref.spec_id,),
         )
     except (SnapshotNotFound, SnapshotRevoked) as exc:
         raise RetentionUnreadable(
@@ -64,6 +79,9 @@ def frame_retention(
             content_version=frame_ref.content_version,
             reason=str(exc),
         ) from exc
+    if isinstance(found, frame_record.V2Frame):
+        return _v2_retention(frame_ref, found)
+    servable = found
     frame = servable_frame_location(servable.servable, now=now) or stored_frame_location(
         servable.aged_out
     )
@@ -79,6 +97,27 @@ def frame_retention(
         retention = RetentionModel(
             pinned=False, held_until=frame.stored_at + WORKING_TIER_RETENTION
         )
+    return retention.model_dump(mode="json")
+
+
+def _v2_retention(frame_ref: FrameRef, found: frame_record.V2Frame) -> dict[str, object]:
+    """The wire retention of a v2 version, by the rule the module docstring states.
+
+    Raises:
+        RetentionUnreadable: The version is withdrawn.
+    """
+    if found.withdrawal is not None:
+        raise RetentionUnreadable(
+            subject_id=frame_ref.spec_id,
+            content_version=frame_ref.content_version,
+            reason=f"it was withdrawn: {found.withdrawal.reason}",
+        )
+    expires_at = found.version.expires_at
+    retention = (
+        RetentionModel(pinned=True)
+        if expires_at is None
+        else RetentionModel(pinned=False, held_until=expires_at)
+    )
     return retention.model_dump(mode="json")
 
 
