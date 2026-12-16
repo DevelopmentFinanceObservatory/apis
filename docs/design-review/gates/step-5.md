@@ -77,6 +77,12 @@ These run with the gate on the v2 environment:
 - The website renders an excluded source's and an unresolved unit's token text in the part sentence without a label.
 - The website has no share or download panel and no permalink on v2, and holds no Studio turn. `ai`'s scoped `get_data` answers `definition_not_held`, and its v2 search drops the conversation context.
 
+## Owner answers, 16 December 2026
+
+- Slice 4 is the next piece of work. It closes sums, growth, shares and rolling anchors over /v2 versions, including a share over a DAC composite.
+- Planner-entry task sum-net-flows-aid-debt-ghana stays a strict xfail until slice 4.
+- Studio keeps a default's series off every surface the model reads. A unit change on a card a places pick made posts two route 5 edits, and that card has no provider chip.
+
 ## Review fixes, 16 December 2026
 
 The review's fixes are built. ai#501 now reads and edits every dataset through the /v2 routes, and its head is `cc/step-5-ai-int` at 0ceec289b. The apis fixes sit on apis#858 and are merged up through apis#859 to `cc/step-5-int`. No contract change came with them: `contract_sha256` is unchanged, and the served v1 schema changed only in the options door's description.
