@@ -771,15 +771,14 @@ def release_hold(
 
 
 def _end_holds(tx: Transaction, where: str, params: tuple[object, ...]) -> int:
-    """End the live `hold` rows `where` selects, as `h`, and return how many. A row whose
-    charge has units, on a version with no `kept_at`, passes the charge to the oldest live
-    `hold` row of the version this call leaves live whose charge is empty: a row whose keep
-    joined the copy that charge paid for and so paid nothing (`keeping.keep`). One copy so keeps
-    one charge however its paying holders come and go, and a free row, whose keep had nothing
-    to pay with, never takes one. With no such row it gives the charge back in this transaction
-    and keeps none, since no keep it paid for stood: a `hold` row ends once, under its row lock,
-    so its units come back once, whichever process ends it. A charge on a kept version's `hold`
-    row paid for the copy that stands and stays recorded."""
+    """End the live `hold` rows `where` selects, as `h`, and return how many. A charged row on
+    a version with no `kept_at` passes its charge to the oldest live `hold` row of the version
+    this call leaves live and has no charge of its own, which joined the copy the charge paid
+    for (`keeping.keep`), so one copy keeps one charge however its holders come and go. With no
+    such row it gives the charge back in this transaction and keeps none, since no keep it paid
+    for stood: a `hold` row ends once, under its row lock, so its units come back once,
+    whichever process ends it. A charge on a kept version's `hold` row paid for the copy that
+    stands and stays recorded."""
     rows = tx.fetch_all(
         "SELECT h.id, h.version_id, h.charge, h.charged_at, v.kept_at IS NULL AS unkept "
         "FROM datasets.hold h JOIN datasets.v2_version v ON v.id = h.version_id "
@@ -788,29 +787,27 @@ def _end_holds(tx: Transaction, where: str, params: tuple[object, ...]) -> int:
     )
     ending = [cast(int, row["id"]) for row in rows]
     for row in rows:
-        charge = cast("Mapping[str, str] | None", row["charge"])
-        # A joiner's empty charge ends with its row, kept version or not.
-        drops_charge = charge is not None and (bool(row["unkept"]) or not charge)
+        unpaid = bool(row["unkept"]) and row["charge"] is not None
         tx.execute(
             "UPDATE datasets.hold SET released_at = now()"
-            + (", charge = NULL, charged_at = NULL" if drops_charge else "")
+            + (", charge = NULL, charged_at = NULL" if unpaid else "")
             + " WHERE id = %s",
             (row["id"],),
         )
-        if not drops_charge or not charge:
+        if not unpaid:
             continue
         heir = tx.fetch_one(
             "SELECT id FROM datasets.hold WHERE version_id = %s AND released_at IS NULL "
-            "AND charge = '{}'::jsonb AND id <> ALL(%s) ORDER BY created_at, id LIMIT 1 "
-            "FOR UPDATE",
+            "AND charge IS NULL AND id <> ALL(%s) ORDER BY created_at, id LIMIT 1 FOR UPDATE",
             (row["version_id"], ending),
         )
         if heir is not None:
             tx.execute(
                 "UPDATE datasets.hold SET charge = %s, charged_at = %s WHERE id = %s",
-                (charge, row["charged_at"], heir["id"]),
+                (row["charge"], row["charged_at"], heir["id"]),
             )
             continue
+        charge = cast("Mapping[str, str]", row["charge"])
         refund_units(
             tx, [(key, kind) for kind, key in charge.items()], cast(datetime, row["charged_at"])
         )
