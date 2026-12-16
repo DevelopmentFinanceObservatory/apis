@@ -214,7 +214,7 @@ class SearchDepsCell:
 
     The surface's lifespan sets the cell once it has assembled `SearchDeps` and clears it on
     exit (`search.engine.app.search_surface`). The request scope is the one the surface binds
-    around each of its own requests: the origin and conversion catalogues' snapshots, the
+    around each of its requests: the origin and conversion catalogues' snapshots, the
     served graph release and the variable breadth reader.
     """
 
@@ -248,7 +248,7 @@ class SearchDepsCell:
 
     @asynccontextmanager
     async def bound(self) -> AsyncGenerator[SearchDeps]:
-        """Bind one request as the Search surface binds its own: enter the surface's request
+        """Bind one request as the Search surface binds a request: enter the surface's request
         scope, refresh the generation stamp when stale, and yield the bundle.
 
         Raises:

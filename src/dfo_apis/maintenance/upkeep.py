@@ -576,12 +576,12 @@ class IdMapLoad(NamedTuple):
     """What one id-map load did.
 
     `loaded` mappings it wrote, `already_present` mappings the map had as given and
-    `targets_registered` target definitions it registered. `held_loaded` held records it wrote
+    `targets_registered` target definitions it registered. `held_loaded` set-aside records it wrote
     to `datasets.held_id`, new or in place of one made under another taxonomy, and
     `held_already_present` ones that table had with the same reason and taxonomy.
-    `conflicting` mappings and held records it refused: the map has another target or support,
+    `conflicting` mappings and set-aside records it refused: the map has another target or support,
     the old id's definition does not import to the target, the registry has other bytes under
-    the target or quarantined it, the old id is mapped where it would be held, or it is held
+    the target or quarantined it, the old id is mapped where it would be set aside, or it is set aside
     for another reason under the same taxonomy. `source_missing` `spec_` ids the registry
     has no version 1 definition for, and `ops_` ids whose target the registry does not record
     at identity version 2. `skipped_ambiguous` old ids the reduction dropped for naming more
@@ -701,7 +701,7 @@ def _load_ops(tx: Transaction, old_id: str, target: MappedId) -> tuple[str, bool
 
 
 def _write_mapping(tx: Transaction, mapping: IdMapping) -> str:
-    """Write `mapping` inside `tx`, in place of any record of its old id as held, and return
+    """Write `mapping` inside `tx`, in place of any set-aside record of its old id, and return
     the outcome.
 
     Raises:
@@ -716,11 +716,11 @@ def _write_mapping(tx: Transaction, mapping: IdMapping) -> str:
 
 
 def _load_held(tx: Transaction, old_id: str, held: HeldId) -> str:
-    """Record inside `tx` that the importer held `old_id` as `held`, in place of a record made
+    """Record inside `tx` that the importer set `old_id` aside as `held`, in place of a record made
     under another taxonomy, and return the outcome.
 
     Raises:
-        _Refused: `conflicting` when the id map has `old_id`, or it is held for another reason
+        _Refused: `conflicting` when the id map has `old_id`, or it is set aside for another reason
             under the same taxonomy.
     """
     if get_id_mapping(tx, old_id) is not None:
@@ -741,12 +741,12 @@ def load_id_map(store: DatasetStore, rehearsal: Rehearsal) -> IdMapLoad:
     hashes to the mapping's target, register the target (`registry.store_v2_definition`) and
     write the mapping with kind `spec_v1`; for an `ops_` id, write the mapping with kind `ops`
     once the registry records its target at identity version 2. A refused mapping writes
-    nothing, so a redirect always reaches a stored dataset, and a mapping replaces any record
-    of its old id as held. Each held old id of the reduction is then written to
+    nothing, so a redirect always reaches a stored dataset, and a mapping replaces any set-aside
+    record of its old id. Each set-aside old id of the reduction is then written to
     `datasets.held_id` with its reason and the digest of the rehearsal's taxonomy and aliases
     (`import_v1.import_digest`), in one transaction per id, in place of a record made under
-    another taxonomy, which route 5's import form answers. An old id is either mapped or held:
-    a mapping deletes its held record. A second load under the same taxonomy writes nothing.
+    another taxonomy, which route 5's import form answers. An old id is either mapped or set aside:
+    a mapping deletes its set-aside record. A second load under the same taxonomy writes nothing.
     A target the registry has other bytes under is quarantined
     (`LiveSpecRegistry.register_definition`)."""
     counts = dict.fromkeys(
