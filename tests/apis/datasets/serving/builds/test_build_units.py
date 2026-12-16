@@ -42,7 +42,7 @@ from dfo_data_tools.indexes.series_coverage.coverage_types import Estimate
 from dfo_data_tools.materialise.run.dependencies import Dependencies
 from dfo_data_tools.materialise.vocabulary.errors import PinnedPeriodGoneError
 from dfo_data_tools.materialise.vocabulary.progress import MaterialisationCancelled
-from dfo_data_tools.materialise.vocabulary.window import RequestedWindow
+from dfo_data_tools.materialise.vocabulary.window import RecordedRead, RequestedWindow
 from dfo_data_tools.platform.wire.problem import Cause, ProblemSpec
 from tests.apis.datasets._frame_chunks import frame_chunks_of
 from tests.apis.datasets.serving.builds._support import grant_for
@@ -429,13 +429,54 @@ def test_a_derived_job_ends_the_input_period_refusal_with_no_next_naming_the_inp
     assert "'a'" in str(problem["detail"])
 
 
-def test_a_derived_job_resumed_after_a_gone_input_period_ends_the_same_way() -> None:
+@pytest.mark.parametrize(
+    ("inputs", "recorded", "mode", "named"),
+    [
+        pytest.param(
+            {"a": "ds_other", "b": {"dataset": "ds_input", "version": "cv_1"}},
+            None,
+            "rebuild:cv_1",
+            "b",
+            id="fixed",
+        ),
+        pytest.param(
+            {"a": {"dataset": "ds_input", "version": "cv_1"}, "b": "ds_input"},
+            None,
+            "latest",
+            "b",
+            id="follows",
+        ),
+        pytest.param(
+            {
+                "a": {"dataset": "ds_input", "version": "cv_a"},
+                "b": {"dataset": "ds_input", "version": "cv_b"},
+            },
+            None,
+            "rebuild:cv_b",
+            "b",
+            id="two-versions-of-one-dataset",
+        ),
+        pytest.param(
+            {"a": "ds_input", "b": "ds_input"},
+            {"a": "cv_a", "b": "cv_b"},
+            "rebuild:cv_b",
+            "b",
+            id="rebuild-of-a-recorded-version",
+        ),
+    ],
+)
+def test_a_deferred_failure_names_the_alias_of_the_failed_version(
+    inputs, recorded, mode, named
+) -> None:
     """The input's job, which the derived job waited on, failed with the input's own problem
     (`next` naming the input dataset); the resumed derived job stores it with no `next`,
-    naming the input of its definition on that dataset."""
+    naming the input whose version that job built, by dataset and version where two inputs
+    bind one dataset."""
     from dfo_apis.datasets.doors.worker import v2_jobs
 
-    waited = SimpleNamespace(status="failed", dataset="ds_input", problem=_gone_problem("ds_input"))
+    waited = SimpleNamespace(
+        status="failed", dataset="ds_input", mode=mode, problem=_gone_problem("ds_input")
+    )
 
     class _Store(_RecordingJobs):
         def get(self, _job_id):
@@ -446,7 +487,8 @@ def test_a_derived_job_resumed_after_a_gone_input_period_ends_the_same_way() -> 
 
     settled = v2_jobs._waited_job_settled(
         job,  # ty: ignore[invalid-argument-type]
-        definition={"inputs": {"a": "ds_other", "b": {"dataset": "ds_input", "version": "cv_1"}}},
+        definition={"inputs": inputs},
+        recorded=None if recorded is None else SimpleNamespace(inputs=recorded),  # ty: ignore[invalid-argument-type]
         job_store=jobs,  # ty: ignore[invalid-argument-type]
         services=None,  # ty: ignore[invalid-argument-type]
     )
@@ -454,7 +496,7 @@ def test_a_derived_job_resumed_after_a_gone_input_period_ends_the_same_way() -> 
     (problem,) = jobs.problems
     assert settled is False
     assert (problem["code"], "next" in problem) == ("version_replaced", False)
-    assert "'b'" in str(problem["detail"])
+    assert f"'{named}'" in str(problem["detail"])
 
 
 @dataclass(frozen=True)
@@ -492,72 +534,86 @@ class _StatVarRequest:
 
 
 @pytest.mark.parametrize(
-    ("window", "recorded", "pinned"),
+    ("window", "recorded", "read"),
     [
         (
             RequestedWindow("latest"),
             {"stat_var": "dcid:A", "elected": 2025, "served": 2024},
-            (2024, None),
+            RecordedRead(2024),
         ),
         (
             RequestedWindow("latest"),
             {"stat_var": "dcid:A", "elected": None, "served": 2024, "served_period": "2024-01"},
-            (2024, "2024-01"),
+            RecordedRead(2024, ("2024-01",)),
         ),
         (
             RequestedWindow("latest"),
             {"stat_var": "dcid:A", "elected": 2025, "served": None},
-            (2025, None),
+            RecordedRead(2025, served=False),
         ),
         (
             RequestedWindow("latest"),
             {"stat_var": "dcid:B", "elected": 2025, "served": 2025},
-            (None, None),
+            None,
         ),
         (
             RequestedWindow("all"),
             {"stat_var": "dcid:A", "elected": 2025, "served": 2025},
-            (None, None),
+            None,
         ),
     ],
 )
-def test_a_rebuild_pins_the_latest_year_its_statvar_recorded(window, recorded, pinned) -> None:
+def test_a_rebuild_repeats_the_latest_read_its_statvar_recorded(window, recorded, read) -> None:
     (rebuilt,) = under_recorded_periods(
         [_StatVarRequest("dcid:A", window)],  # ty: ignore[invalid-argument-type]
         {"latest_years": [recorded]},
     )
-    assert (rebuilt.window.pinned_year, rebuilt.window.pinned_period) == pinned
+    assert rebuilt.window.recorded == read
 
 
-def test_a_statvar_that_served_nothing_and_elected_no_year_is_marked_unserved() -> None:
-    """A read with no coverage elects no year and, serving nothing, has none to pin. It is
-    still marked, so a rebuild that now reads rows for it refuses."""
+def test_a_statvar_that_served_nothing_and_elected_no_year_expects_no_rows() -> None:
+    """A read with no coverage elects no year and, serving nothing, has none to read. It
+    still expects no row, so a rebuild that now reads rows for it refuses."""
     (rebuilt,) = under_recorded_periods(
         [_StatVarRequest("dcid:A", RequestedWindow("latest"))],  # ty: ignore[invalid-argument-type]
         {"latest_years": [{"stat_var": "dcid:A", "elected": None, "served": None}]},
     )
 
-    window = rebuilt.window
-    assert (window.pinned_year, window.pinned_period, window.pinned_unserved) == (None, None, True)
+    assert rebuilt.window.recorded == RecordedRead(None, served=False)
 
 
-def test_a_statvar_that_served_nothing_pins_the_year_its_group_served() -> None:
-    """The index elected 2018 for a member that served no row, and the group served 2017-12.
-    The member pins 2017, so the rebuild's group year stays the recorded one."""
+@pytest.mark.parametrize(
+    ("periods", "unserved"),
+    [
+        pytest.param(
+            ("2017-12", "2017-12"), RecordedRead(2017, ("2017-12",), served=False), id="one"
+        ),
+        pytest.param(
+            ("2017-11", "2017-12"),
+            RecordedRead(2017, ("2017-11", "2017-12"), served=False),
+            id="two",
+        ),
+        pytest.param(("2017-12", None), RecordedRead(2017, served=False), id="unrecorded"),
+    ],
+)
+def test_a_statvar_that_served_nothing_reads_its_siblings_periods(periods, unserved) -> None:
+    """The index elected 2018 for a member C that served no row, and its siblings served
+    2017. C reads 2017 at the periods they served, so the rebuild's group year stays the
+    recorded one and a row of C at those periods is read. A sibling recorded with no period
+    marks a record from before periods, read by the year alone."""
     window = RequestedWindow("latest")
     recorded = [
-        {"stat_var": "dcid:A", "elected": 2017, "served": 2017, "served_period": "2017-12"},
-        {"stat_var": "dcid:B", "elected": 2018, "served": None},
+        {"stat_var": "dcid:A", "elected": 2017, "served": 2017, "served_period": periods[0]},
+        {"stat_var": "dcid:B", "elected": 2017, "served": 2017, "served_period": periods[1]},
+        {"stat_var": "dcid:C", "elected": 2018, "served": None},
     ]
 
     rebuilt = under_recorded_periods(
-        [_StatVarRequest("dcid:A", window), _StatVarRequest("dcid:B", window)],  # ty: ignore[invalid-argument-type]
+        [_StatVarRequest(f"dcid:{name}", window) for name in "ABC"],  # ty: ignore[invalid-argument-type]
         {"latest_years": recorded},
     )
 
-    assert [
-        (r.window.pinned_year, r.window.pinned_period, r.window.pinned_unserved) for r in rebuilt
-    ] == [(2017, "2017-12", False), (2017, None, True)]
+    assert rebuilt[2].window.recorded == unserved
 
 
 @pytest.mark.parametrize(
