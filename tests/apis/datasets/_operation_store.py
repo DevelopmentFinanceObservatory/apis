@@ -53,7 +53,9 @@ CREATE TABLE datasets.operation (
     submission_attempts INTEGER,
     submission_attempts_of INTEGER,
     resume_state TEXT,
-    reset_at TEXT
+    reset_at TEXT,
+    kind TEXT,
+    priority TEXT
 );
 -- `maintenance.run_age_operations` deletes aged rows of this table and of the next beside aged
 -- operations, and `_version_record_store` takes them from here with the rest of this schema.

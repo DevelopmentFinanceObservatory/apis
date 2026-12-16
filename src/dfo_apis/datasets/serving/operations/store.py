@@ -622,11 +622,12 @@ class OperationStore(Protocol):
         `background_markers`, a mint, an export or a head check, waits for a worker now: its
         current submission has not made a claim, so it waits on no scheduled retry, and its task
         create is recorded, or was started within `ENQUEUE_RECOVERY_SECONDS`, so it is no lost
-        create."""
+        create. A v2 job counts only at `foreground` priority."""
         ...
 
     def get(self, id: str) -> Operation | None:
-        """Returns any operation state, or `None` for an unknown id."""
+        """Returns any v1 operation state, or `None` for an unknown id. A v2 job's row (`kind`
+        set) reads as `None`, so the v1 operations route answers 404 for a `job_` id."""
         ...
 
 
@@ -888,11 +889,11 @@ class LiveOperationStore:
         return now_minus(self._deadline.total_seconds())
 
     def _read(self, tx: Transaction, id: str) -> tuple[Mapping[str, object] | None, datetime]:
-        """The row `id` as one statement reads it, `None` when there is none, and that
+        """The v1 row `id` as one statement reads it, `None` when there is none, and that
         statement's instant on the store's clock."""
         row = tx.fetch_one(
             f"SELECT {_NOW} AS read_at, {_COLUMNS} FROM {_CLOCK} "
-            "LEFT JOIN datasets.operation AS op ON op.id = %s",
+            "LEFT JOIN datasets.operation AS op ON op.id = %s AND op.kind IS NULL",
             (self._clock_param(), id),
         )
         assert row is not None
@@ -1309,7 +1310,7 @@ class LiveOperationStore:
         sql = (
             "SELECT EXISTS (SELECT 1 FROM datasets.operation, "
             f"{_CLOCK} WHERE state = 'pending' AND {live} AND {unclaimed} AND {dispatched}"
-            f"{unmarked}) AS waiting"
+            f" AND (kind IS NULL OR priority = 'foreground'){unmarked}) AS waiting"
         )
 
         def _run() -> bool:
@@ -1324,7 +1325,7 @@ class LiveOperationStore:
             with self._store.transaction() as tx:
                 row = tx.fetch_one(
                     f"SELECT {_NOW} AS read_at, {_COLUMNS} FROM {_CLOCK} "
-                    "JOIN datasets.operation AS op ON op.id = %s",
+                    "JOIN datasets.operation AS op ON op.id = %s AND op.kind IS NULL",
                     (self._clock_param(), id),
                 )
             if row is None:

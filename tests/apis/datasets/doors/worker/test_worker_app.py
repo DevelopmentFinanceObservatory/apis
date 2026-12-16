@@ -6,7 +6,8 @@ from __future__ import annotations
 
 import logging
 import time
-from collections.abc import Callable
+from collections.abc import Callable, Mapping
+from dataclasses import replace
 from datetime import UTC, datetime, timedelta
 from typing import cast, override
 
@@ -29,8 +30,14 @@ from dfo_apis.datasets.doors.worker.runner import (
     OperationTransientFailure,
 )
 from dfo_apis.datasets.runtime.config import DatasetsBuildSettings
+from dfo_apis.datasets.serving.operations.jobs import INTERNAL_ERROR, Job, JobStore
 from dfo_apis.datasets.serving.operations.lease import LEASE_SECONDS
-from dfo_apis.datasets.serving.operations.store import LiveOperationStore, Operation, OperationStore
+from dfo_apis.datasets.serving.operations.store import (
+    LiveOperationStore,
+    Operation,
+    OperationState,
+    OperationStore,
+)
 from dfo_apis.datasets.serving.operations.task_client import FakeTaskClient, RetryTaskClient
 from dfo_apis.datasets.wire.models.publish import MAX_ROWS as _MATERIALISE_RAW_FETCH_GUARD_ROWS
 from dfo_apis.datasets.wire.records.versions import NullVersionRecordWriter
@@ -1314,3 +1321,111 @@ class TestLiveDefinitionDepsConstruction:
             "abc123",
             DATASETS_CAPABILITY_VERSION,
         )
+
+
+def _job(*, state: OperationState = "pending", submission_count: int = 0) -> Job:
+    return Job(
+        id="job_01JF3ZZZZZZZZZZZZZZZZZZZZZ",
+        kind="build",
+        dataset="spec_" + "d" * 32,
+        fingerprint="f" * 64,
+        mode="latest",
+        build_rule="r1",
+        state=state,
+        estimate=Estimate(rows=500_000, requests=12),
+        rows_written=0,
+        memory_fraction=None,
+        attempt_count=0,
+        oom_attempts=0,
+        claimed_at=None,
+        lease_seconds=None,
+        final_delivery=None,
+        submission_count=submission_count,
+        dispatched_at=None,
+        submitted_at=_CONFIRMED_AT,
+        priority="foreground",
+        caller=None,
+        inputs=None,
+        problem=None,
+        result_version=None,
+        created_at=_CONFIRMED_AT,
+        updated_at=_CONFIRMED_AT,
+        read_at=_CONFIRMED_AT,
+    )
+
+
+class _FakeJobStore:
+    """Holds one job. `claim` takes a pending one of the task's submission, and `fail` ends a
+    running one of the claimed attempt."""
+
+    def __init__(self, job: Job) -> None:
+        self.job = job
+        self.failed: list[tuple[str, int, Mapping[str, object]]] = []
+
+    def claim(self, id: str, *, submission_count: int) -> Job | None:
+        job = self.job
+        if id != job.id or job.state != "pending" or job.submission_count != submission_count:
+            return None
+        self.job = replace(job, state="running", attempt_count=job.attempt_count + 1)
+        return self.job
+
+    def fail(self, id: str, *, attempt: int, problem: Mapping[str, object]) -> Job | None:
+        if self.job.state != "running" or attempt != self.job.attempt_count:
+            return None
+        self.failed.append((id, attempt, problem))
+        self.job = replace(self.job, state="failed", problem=problem)
+        return self.job
+
+    def get(self, id: str) -> Job | None:
+        return self.job if id == self.job.id else None
+
+
+class TestV2Jobs:
+    def _post(self, job_store: _FakeJobStore, *, submission_count: int = 0):
+        ran: list[str] = []
+        client = TestClient(
+            build_worker_app(
+                operation_store=_operation_store(),
+                deps=object(),
+                oidc_verifier=FakeOidcVerifier(),
+                worker_url=_WORKER_URL,
+                worker_invoker_service_account=_INVOKER,
+                run_in_thread=lambda **kwargs: ran.append(kwargs["operation"].id),
+                job_store=cast(JobStore, job_store),
+            )
+        )
+        resp = client.post(
+            _run_path(job_store.job.id),
+            json=_task_body(submission_count),
+            headers={"Authorization": "Bearer t"},
+        )
+        assert ran == []
+        return resp
+
+    def test_a_build_job_reaches_the_v2_build_entry_point(self):
+        job_store = _FakeJobStore(_job())
+
+        resp = self._post(job_store)
+
+        assert (resp.status_code, resp.json()) == (200, {"status": "failed"})
+        assert job_store.failed == [(job_store.job.id, 1, INTERNAL_ERROR)]
+
+    @pytest.mark.parametrize(
+        ("job", "submission_count", "status"),
+        [
+            pytest.param(_job(state="failed"), 0, "failed", id="terminal"),
+            pytest.param(_job(submission_count=2), 1, "superseded", id="earlier-submission"),
+        ],
+    )
+    def test_a_job_it_cannot_claim_is_200_and_runs_nothing(self, job, submission_count, status):
+        job_store = _FakeJobStore(job)
+
+        resp = self._post(job_store, submission_count=submission_count)
+
+        assert (resp.status_code, resp.json()) == (200, {"status": status})
+        assert job_store.failed == []
+
+    def test_a_job_inside_a_live_lease_is_409(self):
+        job_store = _FakeJobStore(_job(state="running"))
+
+        assert self._post(job_store).status_code == 409

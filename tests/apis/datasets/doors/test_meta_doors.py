@@ -324,6 +324,30 @@ def test_a_move_facts_sweep_s_id_refuses_operation_not_found() -> None:
 
 
 @_SCOPE_RELEASE
+def test_a_v2_job_s_id_refuses_operation_not_found() -> None:
+    """A succeeded v2 job shares `datasets.operation` and names no v1 subject, so the v1 poll
+    reads it as unknown."""
+    store = FakeOperationDatasetStore()
+    with store.transaction() as tx:
+        tx.execute(
+            "INSERT INTO datasets.operation (id, kind, priority, request_identity, options, "
+            "coverage_stamp, state, estimate_rows, estimate_requests, attempt_count, "
+            "created_at, updated_at, submitted_at) "
+            "VALUES ('job_1', 'build', 'foreground', %s, %s, '', 'done', 1, 1, 1, %s, %s, %s)",
+            ({"dataset": "spec_a"}, {}, _OP_NOW, _OP_NOW, _OP_NOW),
+        )
+    client = make_client(
+        registry=LiveSpecRegistry(store=FakeDatasetStore()),
+        operation_store=LiveOperationStore(store=store, now=lambda: _OP_NOW),
+    )
+
+    resp = client.get("/api/datasets/operations/job_1")
+
+    assert resp.status_code == 404
+    assert resp.json()["code"] == "operation_not_found"
+
+
+@_SCOPE_RELEASE
 def test_pending_operation_reports_progress() -> None:
     client = make_client(
         registry=LiveSpecRegistry(store=FakeDatasetStore()),

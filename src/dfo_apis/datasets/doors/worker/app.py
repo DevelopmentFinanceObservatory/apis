@@ -68,7 +68,7 @@ import asyncio
 import logging
 import threading
 import time
-from collections.abc import Callable
+from collections.abc import Callable, Mapping
 from contextlib import AsyncExitStack, asynccontextmanager
 from datetime import timedelta
 from functools import partial
@@ -89,6 +89,7 @@ from dfo_apis.datasets.doors.worker.runner import (
     operation_kind,
     run_operation,
 )
+from dfo_apis.datasets.doors.worker.v2_jobs import JOB_RUNNERS, JobRunner
 from dfo_apis.datasets.runtime.config import (
     DatasetsBuildSettings,
     DatasetsConfigError,
@@ -98,6 +99,13 @@ from dfo_apis.datasets.runtime.config import (
 )
 from dfo_apis.datasets.runtime.generation import enter_shared_generation, register_place_scope_memo
 from dfo_apis.datasets.runtime.profile_breadth import open_profile_breadth
+from dfo_apis.datasets.serving.operations.jobs import (
+    INTERNAL_ERROR,
+    JOB_ID_PREFIX,
+    JobKind,
+    JobStore,
+    LiveJobStore,
+)
 from dfo_apis.datasets.serving.operations.lease import LEASE_SECONDS, RUN_DEADLINE_SECONDS
 from dfo_apis.datasets.serving.operations.move_facts_sweep import LiveSweptFiles
 from dfo_apis.datasets.serving.operations.store import (
@@ -331,6 +339,8 @@ def build_worker_app(
     run_in_thread: Callable[..., None] = run_operation,
     catalogue: CatalogueService | None = None,
     release: ReleaseService | None = None,
+    job_store: JobStore | None = None,
+    job_runners: Mapping[JobKind, JobRunner] = JOB_RUNNERS,
 ) -> FastAPI:
     """Builds the worker app, resolving omitted dependencies in its lifespan.
 
@@ -351,6 +361,10 @@ def build_worker_app(
     live dependencies first refuses a one-holder ledger that, beside the idle process, passes the
     container's memory limit (`config.refuse_ledger_past_memory`), and logs one
     `datasets_memory_limit_unknown` line where the limit is unknown.
+
+    A task for a `job_` id runs a v2 job: the route claims it through `job_store`
+    (`LiveJobStore.claim`) and runs the entry point `job_runners` names for its kind. `job_store`
+    defaults to a `LiveJobStore` on the lifespan's store.
     """
     _settings = settings if settings is not None else DatasetsBuildSettings.from_env()
     _settings.one_holder_fold_max_rows()
@@ -367,6 +381,7 @@ def build_worker_app(
     )
     _retry_client: RetryTaskClient | None = retry_client
     _operation_store: OperationStore | None = operation_store
+    _job_store: JobStore | None = job_store
     _deps: DefinitionDeps | None = deps
     _deps_for_index: partial[DefinitionDeps] | None = None
     _oidc_verifier: OidcVerifier = (
@@ -380,7 +395,7 @@ def build_worker_app(
 
     @asynccontextmanager
     async def lifespan(_app: FastAPI):
-        nonlocal _operation_store, _deps, _deps_for_index, _worker_url
+        nonlocal _operation_store, _job_store, _deps, _deps_for_index, _worker_url
         nonlocal _worker_invoker_service_account, _retry_client
         async with AsyncExitStack() as stack:
             pool_opened_here = False
@@ -520,6 +535,8 @@ def build_worker_app(
                         pool_opened_here = True
                         store = LiveDatasetStore(connections=connections)
                     _operation_store = LiveOperationStore(store=store, settings=_settings)
+                if _job_store is None and store is not None:
+                    _job_store = LiveJobStore(store=store, settings=_settings)
             except BaseException:
                 _close_live()
                 raise
@@ -659,6 +676,49 @@ def build_worker_app(
     if request_metrics_enabled():
         app.add_middleware(RequestMetricsMiddleware)
 
+    async def _run_job(job_id: str, *, submission_count: int) -> JSONResponse:
+        """Claims a v2 job for this delivery and runs its kind's entry point. A delivery that
+        finds the job terminal or moved to a later submission answers 200, so the task stops.
+        One inside another attempt's lease answers 409. An entry point that raises answers
+        500 and leaves its lease to lapse."""
+        if _job_store is None:
+            return JSONResponse({"detail": "no job store"}, status_code=503)
+        job = _job_store.claim(job_id, submission_count=submission_count)
+        if job is None:
+            current = _job_store.get(job_id)
+            if current is None:
+                return JSONResponse({"detail": "unknown job"}, status_code=404)
+            if current.submission_count != submission_count:
+                return JSONResponse({"status": "superseded"}, status_code=200)
+            if current.state in ("done", "failed"):
+                return JSONResponse({"status": current.status}, status_code=200)
+            return JSONResponse(
+                {"detail": f"job {job_id!r} is claimed by a live attempt"}, status_code=409
+            )
+        runner = job_runners.get(job.kind)
+        if runner is None:
+            logger.error(
+                "Datasets worker: job %r has kind %r, which no entry point runs", job_id, job.kind
+            )
+            _job_store.fail(job_id, attempt=job.attempt_count, problem=INTERNAL_ERROR)
+            return JSONResponse({"status": "failed"}, status_code=200)
+        logger.info(
+            "Datasets worker: claimed job %r (kind=%s, dataset=%r), attempt %d",
+            job_id,
+            job.kind,
+            job.dataset,
+            job.attempt_count,
+        )
+        try:
+            await asyncio.to_thread(runner, job=job, job_store=_job_store)
+        except Exception:
+            logger.exception("Datasets worker: job %r crashed unexpectedly", job_id)
+            return JSONResponse({"detail": "unexpected worker failure"}, status_code=500)
+        final = _job_store.get(job_id)
+        return JSONResponse(
+            {"status": final.status if final is not None else "succeeded"}, status_code=200
+        )
+
     @app.post(RUN_ROUTE_PATH)
     async def run(operation_id: str, request: Request) -> JSONResponse:
         token = _bearer_token(request)
@@ -682,6 +742,8 @@ def build_worker_app(
                 operation_id,
             )
             return JSONResponse({"detail": "missing or invalid submission_count"}, status_code=400)
+        if operation_id.startswith(JOB_ID_PREFIX):
+            return await _run_job(operation_id, submission_count=submission_count)
         retry_count = _cloud_tasks_retry_count(request)
         final_delivery = retry_count >= _max_attempts - 1
         # Protects tests that issue concurrent claims through a thread pool.
