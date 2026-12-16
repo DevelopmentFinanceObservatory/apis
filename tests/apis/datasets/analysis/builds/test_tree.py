@@ -259,7 +259,11 @@ class _Stored(StoredVersions):
         self.frames = frames
 
     def version(self, version_id: str):
-        return SimpleNamespace(dataset_id=_A.dataset_id, version_id=version_id)
+        # A stored version's facts record its rows, which price its read.
+        rows = self.frames[version_id].num_rows
+        return SimpleNamespace(
+            dataset_id=_A.dataset_id, version_id=version_id, facts={"coverage": {"rows": rows}}
+        )
 
     def stored_frame(self, version) -> Frame:
         return self.frames[version.version_id]
