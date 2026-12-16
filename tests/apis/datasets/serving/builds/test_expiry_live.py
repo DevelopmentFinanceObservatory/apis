@@ -586,6 +586,34 @@ def test_the_daily_delete_keeps_every_row_a_live_derived_version_reads_its_withd
     )
 
 
+def test_the_daily_delete_keeps_a_kept_version_withdrawn_only_through_its_lineage(
+    store, monkeypatch, request
+):
+    """A kept version whose input is withdrawn and whose own withdrawal the walk has not
+    written yet keeps its row and its dataset, so the walk still finds it by its row and
+    tombstones its objects."""
+    _enable_v2_identity(monkeypatch, request)
+    root = _define(store, 1, last_used="14 months")
+    derived = _derive_from(store, _cv(1, 0), of=root)
+    _sql("UPDATE datasets.v2_version SET kept_at = now() WHERE id = %s", derived)
+    _sql(
+        "INSERT INTO datasets.withdrawal (version_id, withdrawn_by, reason) "
+        "VALUES (%s, 'ops', 'licence')",
+        _cv(1, 0),
+    )
+    _sql(
+        "UPDATE datasets.v2_dataset SET last_used_at = now() - interval '14 months' "
+        "WHERE dataset_id <> %s",
+        root,
+    )
+
+    expiry.delete_unused_definitions(store)
+
+    with store.transaction() as tx:
+        assert v2.get_version(tx, derived) is not None
+        assert v2.get_withdrawal(tx, derived) is not None
+
+
 def test_a_deleted_definition_answers_dataset_unknown(store):
     dataset_id = _define(store, 1)
     with store.transaction() as tx:
