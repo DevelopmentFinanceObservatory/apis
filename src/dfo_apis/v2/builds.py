@@ -368,8 +368,8 @@ def promote_definition(runtime: DatasetsRuntime, defined: Defined) -> Registered
     one row of each.
 
     Raises:
-        ProblemError: as `store_definition` raises it, the `410` of a fixed input withdrawn
-            itself or through its input lineage (`versions.withdrawal_problem`), and `404
+        ProblemError: as `store_definition` raises it, the `410` of a withdrawn fixed input
+            (`versions.withdrawal_problem`), and `404
             dataset_unknown` naming the input when the definition is derived and an input is
             not stored.
     """
