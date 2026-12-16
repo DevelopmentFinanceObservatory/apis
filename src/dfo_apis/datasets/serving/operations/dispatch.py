@@ -537,8 +537,9 @@ def dispatch_job_if_due(
     return marked if marked is not None else job
 
 
-# The most jobs one `recover_jobs` run recovers, the most it asks a queue about, and the most
-# file jobs it restarts and inserts.
+# The most jobs per queue one `recover_jobs` run lists for its lapsed leases and lost creates and
+# for its lookups, the most lookups it makes across both queues, and the most file jobs it
+# restarts and inserts.
 RECOVER_JOBS_BATCH = 100
 
 # How often the `recover` maintenance task runs: dfo-infra's schedule for it, `*/5 * * * *`,
@@ -569,9 +570,12 @@ class RecoveredJobs:
     counts the queue lookups it made: `failed_lookups` those the queue could not answer, and
     `denied_lookups` those a queue refused (`TaskLookupDenied`), with the queues that refused
     in `denied_queues`. `timed_out_lookups` counts the failed lookups that ran past their
-    timeout, each of which trips its queue, and `unasked` the jobs left unclaimed on a tripped
-    queue that the run therefore did not ask about. `cut_short` says the budget ran out before
-    the run finished."""
+    timeout, each of which trips its queue, and `unasked` the listed jobs left unclaimed on a
+    tripped queue that the run therefore did not ask about, those after the point where it
+    stopped asking included. `failed_listings` names each listing the store could not answer,
+    as `recoverable_jobs:<queue>` or `unclaimed_jobs:<queue>`; that queue's jobs of that class
+    wait for the next run, and the other queue's are recovered. `cut_short` says the budget
+    ran out before the run finished."""
 
     dispatched: int
     failed: int
@@ -585,6 +589,7 @@ class RecoveredJobs:
     denied_queues: tuple[TaskQueue, ...] = ()
     timed_out_lookups: int = 0
     unasked: int = 0
+    failed_listings: tuple[str, ...] = ()
     cut_short: bool = False
 
     @property
@@ -607,23 +612,28 @@ class RecoveredJobs:
         )
 
 
-def _by_queue(list_jobs: Callable[[TaskQueue], list[Job]], *, what: str) -> list[Job]:
+def _by_queue(
+    list_jobs: Callable[[TaskQueue], list[Job]], *, listing: str
+) -> tuple[list[Job], list[str]]:
     """The jobs `list_jobs` lists for each queue, taken in turn, one of each queue's at a time,
     so neither queue's backlog delays the other's jobs and a queue tripped by a failing call
-    leaves the other queue its whole listing. A listing the store cannot answer is logged and
-    leaves that queue's jobs to the next run."""
+    leaves the other queue its whole listing, and the listings the store could not answer, as
+    `<listing>:<queue>`. A failed listing is logged and leaves that queue's jobs to the next
+    run; the other queue's listing still runs."""
     listings: list[list[Job]] = []
+    failed: list[str] = []
     for queue in _QUEUES:
         try:
             listings.append(list_jobs(queue))
         except DatasetsStoreUnavailable:
-            logger.warning(
-                "Listing the %s on the %s queue failed; they are recovered at the next recover run",
-                what,
+            logger.error(
+                "Listing %s on the %s queue failed; they are recovered at the next recover run",
+                listing,
                 queue,
                 exc_info=True,
             )
-    return [job for row in zip_longest(*listings) for job in row if job is not None]
+            failed.append(f"{listing}:{queue}")
+    return [job for row in zip_longest(*listings) for job in row if job is not None], failed
 
 
 _QUEUES: tuple[TaskQueue, ...] = ("default", "background")
@@ -673,6 +683,7 @@ def recover_jobs(
     dispatched = failed = undispatched = skipped = 0
     lookups = failed_lookups = timed_out_lookups = unasked = 0
     denied: list[TaskQueue] = []
+    failed_listings: list[str] = []
     retried: list[Job] = []
     inserted: list[Job] = []
     parts = [lost]
@@ -691,6 +702,7 @@ def recover_jobs(
             denied_queues=tuple(denied),
             timed_out_lookups=timed_out_lookups,
             unasked=unasked,
+            failed_listings=tuple(failed_listings),
             cut_short=any(part.spent for part in parts),
         )
 
@@ -703,10 +715,11 @@ def recover_jobs(
         else:
             undispatched += 1
 
-    recoverable = _by_queue(
+    recoverable, unlisted = _by_queue(
         lambda queue: job_store.recoverable_jobs(retry_after=_RECOVERY, limit=limit, queue=queue),
-        what="v2 jobs to recover",
+        listing="recoverable_jobs",
     )
+    failed_listings.extend(unlisted)
     for job in recoverable:
         if lost.call_timeout() is None:
             break
@@ -718,25 +731,31 @@ def recover_jobs(
 
     asking = run.share(reserved=total * RECOVER_FILE_JOBS_SHARE)
     parts.append(asking)
-    unclaimed = (
-        []
-        if asking.call_timeout() is None
-        else _by_queue(
+    unclaimed: list[Job] = []
+    if asking.call_timeout() is not None:
+        unclaimed, unlisted = _by_queue(
             lambda queue: job_store.unclaimed_jobs(limit=limit, queue=queue),
-            what="unclaimed v2 jobs",
+            listing="unclaimed_jobs",
         )
-    )
-    for job in unclaimed:
+        failed_listings.extend(unlisted)
+
+    def unasked_from(index: int) -> int:
+        """The listed jobs from `index` on whose queue is tripped."""
+        return sum(1 for later in unclaimed[index:] if job_queue(later) in asking.tripped)
+
+    for index, job in enumerate(unclaimed):
         queue = job_queue(job)
         if queue in asking.tripped:
             unasked += 1
             continue
         if lookups >= limit:
+            unasked += unasked_from(index)
             break
         recovered, outcome = _recover_unclaimed(
             job, job_store=job_store, task_client=task_client, budget=asking
         )
         if outcome is None:
+            unasked += unasked_from(index)
             break
         lookups += 1
         match outcome:

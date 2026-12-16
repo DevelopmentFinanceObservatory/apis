@@ -1183,19 +1183,21 @@ def test_the_waiters_of_a_failed_job_are_dispatched_within_the_callers_budget(st
 
 
 @pytest.mark.parametrize(
-    ("waiting", "answered", "timing_out", "run_fails"),
+    ("answered", "timing_out", "counts", "run_fails"),
     [
-        pytest.param(3, 0, False, True, id="none-answers"),
-        pytest.param(3, 1, False, False, id="one-answers"),
-        pytest.param(1, 0, True, False, id="one-times-out"),
+        pytest.param(0, False, (3, 3, 0, 0), True, id="none-answers"),
+        pytest.param(1, False, (3, 2, 0, 0), False, id="one-answers"),
+        pytest.param(0, True, (1, 1, 1, 2), False, id="one-times-out"),
     ],
 )
 def test_a_run_fails_only_when_every_lookup_fails(
-    store, jobs, clock, monkeypatch, tmp_path, waiting, answered, timing_out, run_fails
+    store, jobs, clock, monkeypatch, tmp_path, answered, timing_out, counts, run_fails
 ):
     """Three jobs left unclaimed whose lookups all fail fail the run on one `ERROR` line. Once
-    one lookup answers, the failed ones are warnings and the run passes. A run whose single
-    lookup timed out, with nothing waiting on the other queue, passes with a warning."""
+    one lookup answers, the failed ones are warnings and the run passes. When the first lookup
+    times out, with nothing waiting on the other queue, the queue trips, the other two jobs go
+    unasked, and the run passes with a warning. `counts` are the lookups, failed, timed-out
+    and unasked jobs on the `datasets_recovered` line."""
 
     class _SomeFail(FakeTaskClient):
         def exists(self, **kwargs) -> bool:
@@ -1207,7 +1209,7 @@ def test_a_run_fails_only_when_every_lookup_fails(
             return queued
 
     tasks = _SomeFail()
-    _dispatched_file_jobs(store, jobs, clock, tasks, count=waiting)
+    _dispatched_file_jobs(store, jobs, clock, tasks, count=3)
     clock.advance(QUEUED_REDISPATCH_AFTER.total_seconds() + 1)
 
     failures, lines = _run_recover(store, jobs, tasks, monkeypatch, tmp_path)
@@ -1217,7 +1219,8 @@ def test_a_run_fails_only_when_every_lookup_fails(
         recovered["task_lookups"],
         recovered["failed_task_lookups"],
         recovered["timed_out_task_lookups"],
-    ) == (waiting, waiting - answered, waiting - answered if timing_out else 0)
+        recovered["unasked_jobs"],
+    ) == counts
     reported = [line for line in lines if line["event"] == "datasets_task_lookups_failed"]
     if run_fails:
         assert ([line["severity"] for line in reported], failures) == (["ERROR"], 1)
@@ -1441,6 +1444,7 @@ def test_a_failed_queue_listing_keeps_the_runs_counts_and_its_file_jobs(
     run = recover_jobs(job_store=jobs, task_client=tasks)
 
     assert (run.dispatched, run.lookups, run.denied_queues) == (1, 1, ("default",))
+    assert run.failed_listings == ("unclaimed_jobs:background",)
     assert file_reads == ["retry", "insert"]
 
 
@@ -1590,3 +1594,65 @@ def test_a_tripped_queue_still_settles_its_lapsed_leases(store, clock):
     woken = jobs.get(waiter.id)
     assert woken is not None and woken.dispatched_at is not None
     assert (run.failed, run.undispatched, run.dispatched) == (1, 1, 1)
+
+
+def test_a_failed_listing_fails_the_run_and_leaves_the_other_queue_recovered(
+    store, jobs, clock, monkeypatch, tmp_path
+):
+    """The store cannot list the background queue's lapsed leases and lost creates. The
+    default queue's lapsed lease is still settled and dispatched, and the run fails on an
+    `ERROR` line naming the listing."""
+    tasks = FakeTaskClient()
+    build, _ = _create(jobs, inline=True)
+    _lapse(clock, build)
+    listing = jobs.recoverable_jobs
+
+    def recoverable_jobs(*, retry_after, limit: int, queue=None) -> list[Job]:
+        if queue == "background":
+            raise DatasetsStoreUnavailable("the listing timed out")
+        return listing(retry_after=retry_after, limit=limit, queue=queue)
+
+    monkeypatch.setattr(jobs, "recoverable_jobs", recoverable_jobs)
+
+    failures, lines = _run_recover(store, jobs, tasks, monkeypatch, tmp_path)
+
+    assert tasks.enqueued == [(build.id, 1)]
+    (recovered,) = [line for line in lines if line["event"] == "datasets_recovered"]
+    assert (recovered["dispatched_jobs"], recovered["failed_job_listings"]) == (
+        1,
+        ["recoverable_jobs:background"],
+    )
+    (reported,) = [line for line in lines if line["event"] == "datasets_job_listings_failed"]
+    assert (reported["severity"], reported["failed_job_listings"]) == (
+        "ERROR",
+        ["recoverable_jobs:background"],
+    )
+    assert failures == 1
+
+
+def test_jobs_on_a_tripped_queue_past_the_lookup_limit_count_as_unasked(store, clock):
+    """With a limit of two, each queue lists two jobs. The second lookup, on the background
+    queue, times out and trips it, and the run stops at its lookup limit with the second
+    background job still listed after that point: it counts as unasked."""
+    jobs = LiveJobStore(store=store, now=clock, backlog_max=20, deadline_seconds=_DEADLINE_SECONDS)
+
+    class _BackgroundLookupsTimeOut(FakeTaskClient):
+        def exists(self, **kwargs) -> bool:
+            queued = super().exists(**kwargs)
+            if kwargs["queue"] == "background":
+                raise TaskCallTimedOut(queue="background")
+            return queued
+
+    tasks = _BackgroundLookupsTimeOut()
+    _dispatched_file_jobs(store, jobs, clock, tasks, count=3)
+    for i in range(3):
+        dispatch_job_if_due(
+            _background_build(jobs, mode=rebuild_mode(f"cv_{100 + i:032x}"), caller=f"s-{i}"),
+            job_store=jobs,
+            task_client=tasks,
+        )
+    clock.advance(QUEUED_REDISPATCH_AFTER.total_seconds() + 1)
+
+    run = recover_jobs(job_store=jobs, task_client=tasks, limit=2)
+
+    assert (run.lookups, run.timed_out_lookups, run.unasked) == (2, 1, 1)
