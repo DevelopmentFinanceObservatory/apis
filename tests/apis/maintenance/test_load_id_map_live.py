@@ -247,6 +247,46 @@ def test_an_ops_id_whose_recipes_changed_fails_the_command_and_is_named(
     assert (fields["severity"], fields["skipped_recipes_changed"]) == (severity, changed)
 
 
+@pytest.mark.parametrize(
+    ("stated", "status"),
+    [(None, 1), ("graph-release-earlier", 1), ("graph-release-served", 0)],
+    ids=["unstated", "other", "served"],
+)
+def test_a_report_proved_on_another_graph_release_is_refused_before_any_write(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, stated: str | None, status: int
+):
+    report, snapshot = _rehearsal(tmp_path, source=_OPS)
+    document = json.loads(report.read_text())
+    if stated is not None:
+        document["graph_release"] = stated
+    report.write_text(json.dumps(document))
+    monkeypatch.setattr(upkeep, "mint_version", lambda: 2)
+    monkeypatch.setattr(upkeep, "_served_release", lambda: "graph-release-served")
+    loads: list[upkeep.Rehearsal] = []
+
+    def load(store: object, rehearsal: upkeep.Rehearsal) -> upkeep.IdMapLoad:
+        loads.append(rehearsal)
+        return upkeep.IdMapLoad(0, 0, 0, 0, 0, 0, 0, 0)
+
+    monkeypatch.setattr(upkeep, "shared_pool", object)
+    monkeypatch.setattr(upkeep, "close_shared_pool", lambda: None)
+    monkeypatch.setattr(upkeep, "LiveDatasetStore", lambda connections: None)
+    monkeypatch.setattr(upkeep, "load_id_map", load)
+    lines: list[tuple[str, dict]] = []
+    monkeypatch.setattr(upkeep, "emit", lambda event, **fields: lines.append((event, fields)))
+
+    assert main(["admin", "load-id-map", str(report), str(snapshot)]) == status
+
+    [(event, fields)] = lines
+    if status:
+        assert (event, fields["refusal"]) == ("datasets_maintenance_failed", "proof_release_stale")
+        assert "admin prove-ops" in fields["error"]
+        assert loads == []
+    else:
+        assert event == "datasets_id_map_loaded"
+        assert len(loads) == 1
+
+
 def test_a_report_mapping_no_ops_id_needs_no_proof_checks(tmp_path: Path):
     report, snapshot = _rehearsal(tmp_path)
     document = json.loads(report.read_text())

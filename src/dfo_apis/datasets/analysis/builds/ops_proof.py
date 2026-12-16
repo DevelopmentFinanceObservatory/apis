@@ -337,8 +337,9 @@ class OpsProver:
 
     def recipe_proof(self, recipe: StoredRecipe) -> OpsProof | Unproven:
         """Why `recipe` is unproven when it is ineligible (`ineligible`), else its normal
-        form's proof, once check 1 passes on it now: the stored proof when it names the dataset
-        proven now and that dataset's row stands, or one written now, or why none."""
+        form's proof, once check 1 passes on it now: the stored proof when it was made on this
+        run's graph release, names the dataset proven now and that dataset's row stands, or
+        one written now, or why none."""
         if (refused := ineligible(recipe)) is not None:
             return refused
         key = recipe.normal_form_hash
@@ -348,8 +349,8 @@ class OpsProver:
 
     def _proved(self, recipe: StoredRecipe) -> OpsProof | Unproven:
         """Check 1 over `recipe` now, so a proof stored under other checks is reused only
-        when this run's checks pass and it was made on this run's release; then the stored proof (`_reusable`), or check 2 and a
-        proof written now."""
+        when this run's checks pass and it was made on this run's graph release; then the
+        stored proof (`_reusable`), or check 2 and a proof written now."""
         at = f"{recipe.subject_id}@{recipe.content_version}"
         inputs = self.inputs(recipe.body)
         if isinstance(inputs, Unproven):
