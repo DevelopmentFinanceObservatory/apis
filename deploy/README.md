@@ -179,15 +179,16 @@ The check leaves the schema in place. It cannot infer runtime compatibility from
 
 The datasets v2 changes deploy as one train, with the merge of #830 (`088ef3576741a3dee67f9a0a72af031bc49f63e3`) first. That image is the rollback floor. It has no migration after `1001_reference_gate_registry.sql` and approves `1002` through `1017` in `_ROLLBACK_SAFE`. A rollback below it is not supported.
 
-A rollback to the floor is possible only before the first `admin migrate-pins` or `admin backfill-cited-frames` run. Either command writes kept versions for v1 pins: `v2_version` rows with a NULL `release`, which the floor's approval of `1007` refuses, and `datasets.pinned_version_map` rows, which `1011` and `1016` refuse. Neither can be emptied without losing every kept-frame redirect, so the first run of either command is the point of no return. After it, only a roll forward is supported.
+A rollback to the floor is possible only before the first run of `admin migrate-pins` or `admin backfill-cited-frames` without `--dry-run`. `migrate-pins` writes kept `v2_version` rows with a NULL `release`, which the floor's approval of `1007` refuses, and `datasets.pinned_version_map` rows, which `1011` refuses (`1016` shares its precondition). `backfill-cited-frames` writes `pinned_version_map` rows, and kept versions through the same planner. The map cannot be emptied without losing every kept-frame redirect, so that first run is the point of no return. After it, only a roll forward is supported. A `--dry-run` writes nothing and does not close the window.
 
 Before that point a rollback to the floor runs in this order:
 
-1. Turn the v2 switches off, so no image writes a version, a job or a purge row.
-1. Let every queued or running v2 job end, with the `recover` schedule still running: `recover` settles the jobs whose lease lapsed. The floor treats a v2 job as a v1 operation, so `verify-rollback` refuses `1003`, `1005`, `1008` and `1009` while one is live.
+1. Turn the v2 switches off, so no route writes a version or a job. `recover` still restarts failed file jobs, inserts missing ones and writes purge rows, whatever the switches say.
+1. Let every queued or running v2 job end, with the `recover` schedule still running: `recover` settles the jobs whose lease lapsed. The floor treats a v2 job as a v1 operation, so `verify-rollback` refuses `1003` while any v2 job is queued or running, and `1005`, `1008` and `1009` for the file jobs, pass jobs and deferred jobs among them.
 1. Pause the Cloud Scheduler jobs for `age-operations`, `recover` and `reconcile-slot-holds`, so no scheduled task changes the rows the checks below read.
 1. Give every withdrawal its `datasets.withdrawal_purge` row, which `1017` guards. A purge row comes only from `admin takedown`, once the tombstones stand, or from `recover`, for a withdrawal whose names are all tombstones; run `recover` by hand on the current image while its schedule is paused. Never write a purge row by SQL.
-1. Dispatch **Deploy dev** or **Deploy prod** with **rollback** selected. `verify-rollback` accepts every crossed migration. A refusal naming `1007`, `1011` or `1016` means a pin command has run and the rollback is closed.
+1. Immediately before the dispatch, count the live v2 jobs: `SELECT count(*) FROM datasets.operation WHERE kind IS NOT NULL AND state IN ('pending', 'running')` must return 0. If it does not, run `recover` by hand and check again until it does, since `recover` can add a job after the drain and after the purge step.
+1. Dispatch **Deploy dev** or **Deploy prod** with **rollback** selected. `verify-rollback` accepts every crossed migration. It stops at the first refusal, so a refusal naming `1007` or `1011` means a pin command has run and the rollback is closed.
 
 After the roll forward, resume the three schedules.
 

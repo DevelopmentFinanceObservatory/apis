@@ -1,19 +1,23 @@
 """Seed and drain the rows a landing check needs between the head's `migrate up` and the base's
 checks.
 
-The landing job in `.github/workflows/migrations.yml` migrates one database with the base
-tree, records its tables (`tables`), migrates it with the head tree, and runs `seed` from the
-head tree. `seed` writes one row to every v2 table through the head's own store functions and,
-when the head has v2 jobs (`dfo_apis.datasets.serving.operations.jobs`), one queued and one
-running job of every job kind. It then fails unless every table the head added holds a row and
-every job kind has its live rows, so a head that adds a table or a kind without a seed here
-fails the landing job. `user-pin` prints the principal of the one pin reference `seed` writes under an account's `user:` key, which the job checks after the base's `settle`. `live-jobs` prints how many v2 jobs are queued or running, and `drain`
-fails each of them, the state an operator leaves before rolling back across `1003_v2_jobs.sql`.
-`seed` writes one `datasets.pinned_version_map` row to cover the table. `release-rollback`
-removes it, so the floor's approvals see an empty table, which a real rollback before the first
-pin migration has anyway, and writes a purge row for every withdrawal without one. It is for the
-landing job's throwaway database only: the purge rows it writes assert tombstones nobody checked,
-so an operator gets them from `admin takedown` or `recover`, never from this script.
+The landing job in `.github/workflows/migrations.yml` migrates one database with the base tree,
+records its tables (`tables`), migrates it with the head tree, and runs `seed` from the head tree.
+`seed` writes one row to every v2 table through the head's own store functions and, when the head
+has v2 jobs (`dfo_apis.datasets.serving.operations.jobs`), one queued and one running job of every
+job kind. It then fails unless every table the head added holds a row and every job kind has its
+live rows, so a head that adds a table or a kind without a seed here fails the landing job.
+`user-pin` prints the principal of the one pin reference `seed` writes under an account's `user:`
+key, which the job checks after the base's `settle`. `live-jobs` prints how many v2 jobs are queued
+or running, and `drain` fails each of them, the state an operator leaves before rolling back across
+`1003_v2_jobs.sql`.
+
+`seed` writes one `datasets.pinned_version_map` row to cover the table. `release-rollback` removes
+it, so the floor's approvals see an empty table, which a real rollback before the first
+`migrate-pins` or `backfill-cited-frames` run has anyway, and writes a purge row for every
+withdrawal without one. It is for the landing job's throwaway database only: the purge rows it
+writes assert tombstones nobody checked, so an operator gets them from `admin takedown` or
+`recover`, never from this script.
 
 Connects as `DATASET_STORE_MIGRATOR_DB_USER`, as `python -m dfo_apis.stores.database.migrate`
 does.

@@ -439,7 +439,7 @@ jobs:
     # pair.
     #
     # A second pass then leaves the data a real rollback has before the first
-    # pin migration: an empty pinned map and a purge row for every withdrawal.
+    # `migrate-pins` or `backfill-cited-frames` run: an empty pinned map and a purge row for every withdrawal.
     # The seed writes one map row to cover the table, and
     # `seed_landing_rows.py release-rollback` (CI only) removes it. The base's `verify-rollback`
     # must then accept every crossed migration, and the base's database-only tasks
@@ -613,9 +613,9 @@ jobs:
           uv run pytest -q tests/apis/stores/database/test_live.py -k operation
 
       # The seed's pinned map row and unpurged withdrawal cover their tables.
-      # A rollback before the first pin migration has no map row and a purge
-      # row for every withdrawal, so this step removes the one and completes
-      # the other for the base to accept.
+      # A rollback before the first `migrate-pins` or `backfill-cited-frames`
+      # run has no map row and a purge row for every withdrawal, so this step
+      # removes the one and completes the other for the base to accept.
       - name: Meet the rollback's data preconditions
         working-directory: head
         run: uv run python scripts/seed_landing_rows.py release-rollback
