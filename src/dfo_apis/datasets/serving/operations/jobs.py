@@ -167,9 +167,9 @@ OOM_ATTEMPTS_TO_FAIL = 2
 # How long a key whose job failed out of memory answers that job without a new build.
 OOM_REPEAT_WINDOW = timedelta(hours=24)
 
-# How long a dispatched job waits unclaimed before it is re-dispatched on a new submission, or,
-# with `LiveJobStore.queue_lookup` on, before the `recover` task asks the queue whether its task
-# still exists (`dispatch.recover_jobs`).
+# How long a dispatched job waits unclaimed, since its dispatch or since a lookup last found its
+# task queued, before the `recover` task asks the queue whether its task still exists
+# (`dispatch.recover_jobs`).
 QUEUED_REDISPATCH_AFTER = timedelta(minutes=10)
 
 # How long a `hold` row may wait for its version's `kept_at` before the `recover` task
@@ -239,7 +239,8 @@ _V2 = "kind IS NOT NULL"
 
 _LEASE_END = "claimed_at + make_interval(secs => lease_seconds)"
 _LAPSED = f"(state = 'running' AND {_LEASE_END} < {_NOW})"
-# A dispatch more than `QUEUED_REDISPATCH_AFTER` ago that no delivery claimed, on a queued row.
+# A dispatch, or a lookup that found its task queued, more than `QUEUED_REDISPATCH_AFTER` ago
+# that no delivery claimed, on a queued row.
 _UNCLAIMED = (
     f"(dispatched_at IS NOT NULL "
     f"AND dispatched_at < {now_minus(QUEUED_REDISPATCH_AFTER.total_seconds())})"
@@ -878,7 +879,6 @@ class LiveJobStore:
         settings: DatasetsBuildSettings | None = None,
         kinds: Collection[str] = JOB_KINDS,
         background_queue: bool | None = None,
-        queue_lookup: bool | None = None,
     ) -> None:
         """Uses `backlog_max` and `deadline_seconds`, else the caller's settings, else the
         environment's, the values `LiveOperationStore` reads. `kinds` are the job kinds whose
@@ -887,9 +887,8 @@ class LiveJobStore:
 
         `background_queue` says whether background builds have a separate queue
         (`DFO_TASKS_BACKGROUND_QUEUE`), so that a foreground join moves a raised build to a new
-        submission (`create_or_join`). `queue_lookup` sets the attribute of that name. Each
-        unset one comes from the settings the store reads, and is `True` and `False`
-        respectively when the caller gives both numbers and no settings."""
+        submission (`create_or_join`). Unset, it comes from the settings the store reads, and
+        is `True` when the caller gives both numbers and no settings."""
         _settings = settings
         if _settings is None and (backlog_max is None or deadline_seconds is None):
             _settings = DatasetsBuildSettings.from_env()
@@ -900,8 +899,6 @@ class LiveJobStore:
                 deadline_seconds = _settings.operation_deadline_seconds
             if background_queue is None:
                 background_queue = _settings.tasks_background_queue is not None
-            if queue_lookup is None:
-                queue_lookup = _settings.job_queue_lookup
         assert backlog_max is not None and deadline_seconds is not None
         self._store = store
         self._now = now
@@ -909,11 +906,6 @@ class LiveJobStore:
         self._deadline_seconds = deadline_seconds
         self._kinds = list(kinds)
         self._background_queue = background_queue is not False
-        # Whether a job dispatched and left unclaimed is re-dispatched only once its queue
-        # reports the task gone (`dispatch.recover_jobs`, `DATASETS_JOB_QUEUE_LOOKUP`). Off, a
-        # read, a join or the `recover` task re-dispatches it once it has waited
-        # `QUEUED_REDISPATCH_AFTER`.
-        self.queue_lookup = queue_lookup is True
 
     def _clock(self) -> datetime | None:
         return self._now() if self._now is not None else None
@@ -1307,9 +1299,8 @@ class LiveJobStore:
         more than `retry_after` old, whose task create was lost, keeps its submission, so the
         create repeats the task's name. With `unclaimed_after`, one dispatched more than that
         long ago and never claimed moves to a new submission with no recorded dispatch, so its
-        next task takes a new name (`dispatch.claim_and_dispatch_job`, and with `queue_lookup`
-        on only once the caller found its task gone from the queue, `dispatch.recover_jobs`).
-        Returns the row when this call claimed it, else `None`."""
+        next task takes a new name; `dispatch.recover_jobs` passes it only once it found the
+        task gone from its queue. Returns the row when this call claimed it, else `None`."""
         lost = f"(dispatched_at IS NULL AND updated_at < {now_minus(retry_after.total_seconds())})"
         unclaimed = (
             "FALSE"
@@ -1350,6 +1341,25 @@ class LiveJobStore:
             ),
         )
 
+    def note_task_queued(self, id: str, *, submission_count: int) -> Job | None:
+        """Records that a lookup found the task of this submission still in its queue: sets
+        `dispatched_at` to the statement's instant, so the job leaves `unclaimed_jobs` for
+        `QUEUED_REDISPATCH_AFTER` and the next `recover` run asks about the jobs behind it.
+        `updated_at` stays as it was. Returns `None` when the job left `pending`, moved to
+        another submission or records no dispatch."""
+        return self._one(
+            f"recording the queued task of job {id!r}",
+            lambda tx, clock: _fetch_job(
+                tx,
+                f"UPDATE datasets.operation SET dispatched_at = {_NOW} FROM {_CLOCK} "
+                f"WHERE {_V2} AND id = %s AND submission_count = %s AND state = 'pending' "
+                "AND dispatched_at IS NOT NULL AND kind = ANY(%s) "
+                f"RETURNING {_COLUMNS}, {_NOW} AS read_at",
+                (_STATEMENT_CLOCK, id, submission_count, self._kinds),
+                clock,
+            ),
+        )
+
     def get(self, id: str) -> Job | None:
         """Returns the job in any state, or `None` for an id that names no job."""
         return self._one(
@@ -1380,33 +1390,34 @@ class LiveJobStore:
 
         return _guarded(f"listing the jobs waiting on job {id!r}", _run)
 
-    def recoverable_jobs(
-        self, *, retry_after: timedelta, limit: int, unclaimed: bool = True
-    ) -> list[Job]:
+    def recoverable_jobs(self, *, retry_after: timedelta, limit: int) -> list[Job]:
         """Up to `limit` jobs of the store's kinds, oldest update first, that
-        `dispatch.recover_jobs` recovers: a `running` job whose lease lapsed, a queued job with
-        no recorded dispatch whose `updated_at` is more than `retry_after` old, and, when
-        `unclaimed`, a queued job dispatched more than `QUEUED_REDISPATCH_AFTER` ago
-        (`unclaimed_jobs`). v1 operations are never listed."""
+        `dispatch.recover_jobs` recovers without asking a queue: a `running` job whose lease
+        lapsed, and a queued job with no recorded dispatch whose `updated_at` is more than
+        `retry_after` old. v1 operations are never listed."""
         lost = f"(dispatched_at IS NULL AND updated_at < {now_minus(retry_after.total_seconds())})"
-        due = f"({lost} OR {_UNCLAIMED})" if unclaimed else lost
         return self._list_jobs(
-            f"({_LAPSED} OR (state = 'pending' AND {due}))",
+            f"({_LAPSED} OR (state = 'pending' AND {lost}))",
             limit=limit,
+            order="updated_at",
             action="listing the v2 jobs to recover",
         )
 
     def unclaimed_jobs(self, *, limit: int) -> list[Job]:
-        """Up to `limit` queued jobs of the store's kinds, oldest update first, dispatched more
-        than `QUEUED_REDISPATCH_AFTER` ago and never claimed: the jobs `dispatch.recover_jobs`
-        asks the queue about while `queue_lookup` is on."""
+        """Up to `limit` queued jobs of the store's kinds dispatched, or last found queued
+        (`note_task_queued`), more than `QUEUED_REDISPATCH_AFTER` ago and never claimed: the
+        jobs `dispatch.recover_jobs` asks the queue about. The longest unasked come first, so
+        successive runs rotate through a backlog longer than `limit`."""
         return self._list_jobs(
             f"state = 'pending' AND {_UNCLAIMED}",
             limit=limit,
+            order="dispatched_at",
             action="listing the unclaimed v2 jobs",
         )
 
-    def _list_jobs(self, where: str, *, limit: int, action: str) -> list[Job]:
+    def _list_jobs(
+        self, where: str, *, limit: int, order: Literal["updated_at", "dispatched_at"], action: str
+    ) -> list[Job]:
         clock = self._clock()
 
         def _run() -> list[Job]:
@@ -1414,7 +1425,7 @@ class LiveJobStore:
                 rows = tx.fetch_all(
                     f"SELECT {_COLUMNS}, {_NOW} AS read_at FROM datasets.operation, {_CLOCK} "
                     f"WHERE {_V2} AND kind = ANY(%s) AND {where} "
-                    "ORDER BY updated_at, id LIMIT %s",
+                    f"ORDER BY {order}, id LIMIT %s",
                     (clock, self._kinds, limit),
                 )
             return [_job_from_row(row) for row in rows]
