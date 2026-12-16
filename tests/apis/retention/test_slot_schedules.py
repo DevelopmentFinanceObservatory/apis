@@ -125,10 +125,11 @@ def run_slot_schedule(
     *,
     park_when: Callable[[SlotEnv, list[Step]], bool] | None = None,
     schedule: str = "",
+    before: SlotOutcome | None = None,
 ) -> SlotOutcome:
     """Run slot operation `a` on a thread, parked at the first step `park_when` admits, with
     `b` run to completion there, or after `a` when it never parks; then read invariant 10."""
-    outcome = SlotOutcome(schedule)
+    outcome = SlotOutcome(schedule, steps=list(before.steps) if before is not None else [])
     log = outcome.steps
     share_id = holder.rpartition(":")[0]
     envs: list[SlotEnv] = []
@@ -157,7 +158,7 @@ def run_slot_schedule(
     for record in actor_a.transactions:
         if (wrong := record.out_of_order()) is not None:
             outcome.violations.append(f"lock-order: {a} took {wrong}")
-    outcome.violations += slot_violations(world, holder)
+    outcome.violations += slot_violations(world, holder, log)
     return outcome
 
 
@@ -220,8 +221,9 @@ def test_a_replace_whose_served_frame_is_withdrawn_moves_the_slot_to_its_cards_f
     B and its write), and the replace keeps the card's frame O. The write puts the check on O,
     the history shows O, and the settle leaves the slot's one hold on O."""
     holder = _on_b(world)
+    before = None
     if not paused:
-        run_slot_schedule(world, holder, "takedown", None, schedule="takedown")
+        before = run_slot_schedule(world, holder, "takedown", None, schedule="takedown")
 
     outcome = run_slot_schedule(
         world,
@@ -230,6 +232,7 @@ def test_a_replace_whose_served_frame_is_withdrawn_moves_the_slot_to_its_cards_f
         "takedown" if paused else None,
         park_when=before_the_replace_fence if paused else None,
         schedule="replace",
+        before=before,
     )
 
     assert (outcome.parked is not None) == paused, outcome.trace()
@@ -304,7 +307,7 @@ def test_a_switch_whose_draw_fails_writes_no_check_on_a_withdrawn_frame(world: W
 
     takedown = run_slot_schedule(world, holder, "takedown_served", None, schedule="takedown")
     outcome = run_slot_schedule(
-        world, holder, "switch_failing_draw", None, schedule="switch_failing_draw"
+        world, holder, "switch_failing_draw", None, schedule="switch_failing_draw", before=takedown
     )
 
     assert not takedown.violations, takedown.trace()
@@ -352,7 +355,7 @@ def test_slot_family(world: World, state: str, a: str, b: str, point: str | int)
     schedule = f"{state}/{a}/{b}@{point}"
     if point == "b-first":
         first = run_slot_schedule(world, holder, b, None, schedule=schedule)
-        outcome = run_slot_schedule(world, holder, a, None, schedule=schedule)
+        outcome = run_slot_schedule(world, holder, a, None, schedule=schedule, before=first)
         outcome.violations += first.violations
     elif point == "a-first":
         outcome = run_slot_schedule(world, holder, a, b, schedule=schedule)

@@ -18,7 +18,7 @@ from dfo_apis.stores.database.store import LiveDatasetStore
 from dfo_apis.stores.dataset_records.snapshot import NO_FACTS, LiveSnapshotReader
 from tests.apis.datasets.serving.builds._support import DirectoryObjects
 from tests.apis.presentation.shares.test_slot_pass_live import World as SlotWorld
-from tests.apis.retention.stepping import Actor
+from tests.apis.retention.stepping import Actor, Step
 from tests.apis.retention.worlds import World
 from tests.apis.stores.database import live_database as live
 
@@ -203,11 +203,12 @@ def _v1_refuses(subject: str, content_version: str) -> bool:
     return state is None or state.revocation is not None
 
 
-def slot_violations(world: SlotWorld, holder: str) -> list[str]:
+def slot_violations(world: SlotWorld, holder: str, steps: list[Step]) -> list[str]:
     """Invariant 10 for the live slot `holder` of the slot pass world: its stored check (else
     its card's frame), its newest `served_frame` entry and its one live `hold` row name one
-    version, and that version was not withdrawn before the entry or the check that put the slot
-    on it."""
+    version, and that version was not withdrawn before the entry or the check that put the
+    slot on it. `steps` is the schedule's log, in commit order: a check written after the
+    takedown's withdrawal commit is read from its place there, on no clock."""
     share_id, _, slot = holder.rpartition(":")
     card = world.shares.read_share(share_id=share_id).slots[int(slot) - 1].card
     assert card is not None and card.frame is not None
@@ -231,10 +232,22 @@ def slot_violations(world: SlotWorld, holder: str) -> list[str]:
     if held != [on]:
         violations.append(f"inv10-hold: {holder} checks {on}, holds {held}")
     if withdrawal is not None:
-        withdrawn_at = withdrawal["withdrawn_at"]
-        if newest is not None and withdrawn_at < newest["first_served_at"]:
+        # The entry's time and the withdrawal's are both read on the one Postgres server.
+        if newest is not None and withdrawal["withdrawn_at"] < newest["first_served_at"]:
             violations.append(f"inv10-withdrawn: {holder} moved onto {on} after its withdrawal")
-        checked_at = check.checked_at if check is not None else None
-        if checked_at is not None and withdrawn_at < checked_at:
+        # The takedown's first commit writes the withdrawal; without one in the log, the
+        # version was withdrawn before the schedule began.
+        withdrawn = next(
+            (
+                i
+                for i, step in enumerate(steps)
+                if step.actor.startswith("takedown")
+                and step.kind == "commit"
+                and "retention" in step.detail
+            ),
+            -1,
+        )
+        checked = [i for i, step in enumerate(steps) if step.kind == "check" and step.detail == on]
+        if checked and checked[-1] > withdrawn:
             violations.append(f"inv10-withdrawn: {holder} checked {on} after its withdrawal")
     return violations

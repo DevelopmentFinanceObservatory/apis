@@ -49,7 +49,13 @@ from tests.apis.presentation.shares.test_slot_pass_live import _B as SLOT_B
 from tests.apis.presentation.shares.test_slot_pass_live import _C as SLOT_C
 from tests.apis.presentation.shares.test_slot_pass_live import _DATASET as SLOT_DATASET
 from tests.apis.presentation.shares.test_slot_pass_live import World as SlotWorld
-from tests.apis.retention.stepping import Actor, SteppedBucket, SteppedCopies, SteppedStore
+from tests.apis.retention.stepping import (
+    Actor,
+    Step,
+    SteppedBucket,
+    SteppedCopies,
+    SteppedStore,
+)
 from tests.apis.retention.worlds import PUBLISHED, World
 from tests.apis.stores.database import live_database as live
 from tests.apis.v2.test_versions_live import _sql
@@ -363,6 +369,42 @@ class _SlotPins:
         return kept.placed
 
 
+class _RecordedShares:
+    """The world's share store, appending a `check` step to the actor's log each time a slot
+    pass write stores a check, after it commits, with the version it names. It is no step of
+    the actor's count, so park points stay where they were. Invariant 10 orders these against
+    the takedown's commit by their place in the one log, on no clock."""
+
+    def __init__(self, inner: Any, actor: Actor) -> None:
+        self._inner = inner
+        self._actor = actor
+
+    def _note(self, frame: FrameRef) -> None:
+        actor = self._actor
+        actor.log.append(Step(actor.name, actor.count, "check", frame.content_version, False))
+
+    def set_slot_check(self, *, check: SlotCheck, **kwargs: Any) -> bool:
+        written = self._inner.set_slot_check(check=check, **kwargs)
+        if written:
+            self._note(check.frame)
+        return written
+
+    def switch_slot_check(self, *, check: SlotCheck, **kwargs: Any) -> bool:
+        written = self._inner.switch_slot_check(check=check, **kwargs)
+        if written:
+            self._note(check.frame)
+        return written
+
+    def replace_share(self, *, held: Mapping[int, SlotCheck] | None = None, **kwargs: Any) -> Any:
+        replaced = self._inner.replace_share(held=held, **kwargs)
+        for check in (held or {}).values():
+            self._note(check.frame)
+        return replaced
+
+    def __getattr__(self, name: str) -> Any:
+        return getattr(self._inner, name)
+
+
 @dataclass
 class SlotEnv:
     """What one actor runs a slot operation over: the slot world, the slot's share id, and
@@ -378,7 +420,12 @@ class SlotEnv:
         base = self.world.deps
         stepped = SteppedStore(base.slots.keeping.store, self.actor)
         keeping_deps = replace(base.slots.keeping, store=stepped)
-        slots = replace(base.slots, keeping=keeping_deps, locks=_SlotLocks(base.slots.locks, self))
+        slots = replace(
+            base.slots,
+            keeping=keeping_deps,
+            locks=_SlotLocks(base.slots.locks, self),
+            share_store=_RecordedShares(base.slots.share_store, self.actor),
+        )
         self.deps = replace(base, slots=slots)
 
     @property
@@ -387,7 +434,7 @@ class SlotEnv:
         return SimpleNamespace(
             slot_pass=self.deps.slots,
             slot_pins=_SlotPins(self.deps.slots.keeping),
-            share_store=self.world.shares,
+            share_store=self.deps.slots.share_store,
             dispatch_pass=None,
         )
 
@@ -400,7 +447,7 @@ def _replace(env: SlotEnv, *, new_card: bool) -> object:
     """Replace the share, as the shares door's `replace_share` does while the slot pass keeps
     the slot: keep under the slot's lock, write, then settle. The share keeps the card it
     shows, or with `new_card` shows a new card on O in its place."""
-    shares, deps = env.world.shares, env.shares_deps
+    shares, deps = env.deps.slots.share_store, env.shares_deps
     current = shares.read_share(share_id=env.share_id)
     card = env.world.card("Malaria grants, replaced") if new_card else current.slots[0].card
     assert card is not None
