@@ -306,16 +306,22 @@ def test_a_healthy_poll_writes_nothing(monkeypatch: pytest.MonkeyPatch):
 
 
 class _StallingJobStore(_JobStore):
-    """A job store whose `mark_dispatched` waits on a pool for `stall` seconds of the clock,
-    as a statement that queues for a connection does, after `release` real seconds."""
+    """A job store whose `mark_dispatched` stalls, as a statement that queues for a connection
+    does: it sets `stalled`, blocks until the test sets `release`, then moves the clock on by
+    `stall` seconds. The block gives up after `_GIVE_UP` real seconds, so a wait that blocks on
+    the recovery fails the test instead of hanging it."""
 
-    def __init__(self, job: Job, clock: _Clock, *, stall: float, release: float) -> None:
+    _GIVE_UP = 5.0
+
+    def __init__(self, job: Job, clock: _Clock, *, stall: float) -> None:
         super().__init__(job, clock)
         self._stall = stall
-        self._release = release
+        self.stalled = threading.Event()
+        self.release = threading.Event()
 
     def mark_dispatched(self, _id: str, *, submission_count: int) -> Job:
-        threading.Event().wait(self._release)
+        self.stalled.set()
+        self.release.wait(self._GIVE_UP)
         self.clock.seconds += self._stall
         return super().mark_dispatched(_id, submission_count=submission_count)
 
@@ -326,18 +332,24 @@ def test_a_recovery_whose_store_stalls_leaves_the_wait_its_deadline(
     """A lease lapses 47 s into a 60 s wait, with an enqueue timeout and the margin left, and
     the record of the re-dispatch stalls for 20 s. The wait stops waiting for the recovery
     once the time left less the margin has passed, and answers by its deadline with the row
-    as last read."""
+    as last read.
+
+    Time is the test's clock throughout. The fake `wait_for` returns an awaitable's result
+    once it finishes, and counts as a timeout only an awaitable whose store call has stalled,
+    advancing the clock by the timeout given; the stalled call is released after the wait
+    answers. No outcome depends on how fast a thread runs."""
     clock = _Clock()
     leased = _job("running", dispatched_at=_AT, claimed_at=_AT, lease_seconds=47)
-    store = _StallingJobStore(leased, clock, stall=20, release=1.0)
+    store = _StallingJobStore(leased, clock, stall=20)
     given: list[float] = []
 
     async def wait_for(awaitable, *, timeout: float):
         task = asyncio.ensure_future(awaitable)
-        done, _ = await asyncio.wait({task}, timeout=0.3)
-        if task in done:
+        while not task.done() and not store.stalled.is_set():
+            await asyncio.sleep(0.001)
+        if task.done():
             return task.result()
-        # The real wait lets the clock run to the timeout and gives up.
+        store.stalled.clear()
         given.append(timeout)
         clock.seconds += timeout
         raise TimeoutError
@@ -356,7 +368,9 @@ def test_a_recovery_whose_store_stalls_leaves_the_wait_its_deadline(
             store.get(leased.id),
             deadline=jobs.wait_deadline(60),
         )
-        return job, clock.elapsed()
+        waited = clock.elapsed()
+        store.release.set()
+        return job, waited
 
     job, waited = asyncio.run(wait())
 
