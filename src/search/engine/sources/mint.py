@@ -242,7 +242,9 @@ def with_offers(origin: PartOrigin, rows: Sequence[MintedSource]) -> PartOrigin:
     rows without an ID. Append prior offers and cap the result at `MAX_ORIGIN_OFFERS` so a
     posted row keeps its origin (`wire.keeps_origin`). An earlier offer can survive a
     `mint_failed` row because the failed row has no ID. The ids it adds are noted for the run
-    (`spec_id.note_offers`), which names only those offers."""
+    (`spec_id.note_offers`), which names only those offers. A listing past its deadline can
+    still note ids after the response went out; they are this run's own mints, so naming them
+    is safe either way."""
     own = identity_spec_id(origin.identity)
     minted = [row.spec_id for row in rows if row.spec_id is not None and row.spec_id != own]
     note_offers(minted)
