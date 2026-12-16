@@ -256,8 +256,9 @@ def _withdraw_version(
 def _decide(
     tx: Transaction, outcome: Takedown, *, stored: v2_versions.Withdrawal, inserted: bool
 ) -> None:
-    """Hold the run to the stored withdrawal of the named version: refuse a `replaced_by` other
-    than the stored one, and check the replacement only when this run inserted the row."""
+    """Check the run against the stored withdrawal of the named version: refuse a
+    `replaced_by` other than the stored one, and check the replacement only when this run
+    inserted the row."""
     root, replaced_by = outcome.version_id, outcome.replaced_by
     if not inserted:
         if stored.replaced_by != replaced_by:
