@@ -19,14 +19,15 @@ dataset's head observation to the back, so the next run starts with the datasets
 left.
 
 With the setting off every settle ends the slot's `hold` rows, so a run after the setting goes
-off leaves none. Before it does, each slot a live share shows with a frame pins the version
-the slot has of that frame (its check's frame, else its card's) for the card's component
-(`pins.pin` with the component holder), under the slot's lock, so the card keeps its frame as
-it does when a share is written with the setting off. A pin that fails counts as a failure and
-leaves the slot's `hold` rows as they were, for the next run. The frame store that pins is
-built at the first slot that has a version to pin, so a run that finds none, as every run
-does once the setting has been off for one, reads no Presentation settings and opens no graph
-client.
+off leaves none. Before it does, each slot a live share shows with a frame pins the version the
+slot has of that frame (its check's frame, else its card's), read under the slot's lock, for the
+card's component (`pins.pin` with the component holder), and settles the slot under the same
+lock, so a worker still switching the slot cannot move it between the read and the settle, and
+the card keeps its frame as it does when a share is written with the setting off. A pin that
+fails counts as a failure and leaves the slot's `hold` rows as they were, for the next run. The
+frame store that pins is built at the first slot that has a version to pin, so a run that finds
+none, as every run does once the setting has been off for one, reads no Presentation settings
+and opens no graph client.
 
 It runs once before the setting goes on, once after a roll forward, and daily. It writes one
 `datasets_slot_holds_reconciled` line with the counts, and exits 1 when a settle, a build or a
@@ -62,10 +63,10 @@ from dfo_apis.datasets.wire.version import DATASETS_CAPABILITY_VERSION
 from dfo_apis.maintenance.upkeep import run_over_artifacts
 from dfo_apis.presentation.config import PresentationSettings
 from dfo_apis.presentation.reads.live import LiveFrames, build_live_frame_store
-from dfo_apis.presentation.shares.slot_pass import SlotDeps, settle_slot
+from dfo_apis.presentation.shares.slot_pass import SlotDeps, settle_locked_slot
 from dfo_apis.presentation.store.provider import close_shared_pool as close_presentation_pool
 from dfo_apis.presentation.store.provider import shared_pool as presentation_shared_pool
-from dfo_apis.presentation.store.shares import LiveShareFrame, LiveShareStore, live_share_frames
+from dfo_apis.presentation.store.shares import LiveShareStore, ShareNotFound, live_share_frames
 from dfo_apis.stores.artifacts.named import NamedCopies
 from dfo_apis.stores.artifacts.store import ArtifactStore, LiveArtifactStore, Tier
 from dfo_apis.stores.database import v2_versions
@@ -127,32 +128,45 @@ def _slots(store: DatasetStore, presentation: DatasetStore) -> list[tuple[str, i
         after = page[-1]
 
 
-def _live_frames(presentation: DatasetStore) -> dict[tuple[str, int], LiveShareFrame]:
-    """The frame of every slot a live share shows with one, by share id and slot."""
-    with presentation.transaction() as tx:
-        return {(frame.share_id, frame.slot): frame for frame in live_share_frames(tx)}
-
-
 def _pin_for_component(
-    frame: LiveShareFrame, *, deps: SlotDeps, pins: Callable[[], ComponentPins]
+    share_id: str, slot: int, *, deps: SlotDeps, pins: Callable[[], ComponentPins]
 ) -> None:
-    """Pin, for the card's component, each version of `frame` the slot has: its check's
-    frame and its card's, through the frame store `pins` returns, called only when the slot
-    has one. Runs under the slot's lock, released before the settle takes it."""
-    holder = slot_holder(frame.share_id, frame.slot)
-    card = FrameRef(spec_id=frame.spec_id, content_version=frame.content_version)
-    refs = dict.fromkeys(ref for ref in (frame.checked, card) if ref is not None)
+    """Pin, for the card's component, each version the slot has of the frame its live share
+    shows in it: its check's frame and its card's, read now, through the frame store `pins`
+    returns, called only when the slot has one. The caller holds the slot's lock."""
+    try:
+        share = deps.share_store.read_share(share_id=share_id)
+    except ShareNotFound:
+        return
+    if share.mode != "live" or not 1 <= slot <= len(share.slots):
+        return
+    card = share.slots[slot - 1].card
+    if card is None or card.frame is None:
+        return
+    check = deps.share_store.slot_check(share_id=share_id, slot=slot, card=card)
+    refs = dict.fromkeys(ref for ref in (check and check.frame, card.frame) if ref is not None)
+    with deps.keeping.store.transaction() as tx:
+        held = {hold.version_id for hold in holder_holds(tx, slot_holder(share_id, slot).id)}
+    for ref in refs:
+        if ref.content_version in held:
+            pins().pin(
+                frame_ref=ref,
+                component_id=card.component_id,
+                holder=Holder(kind="component", id=card.component_id),
+            )
+
+
+def _reconcile_slot(
+    share_id: str, slot: int, *, deps: SlotDeps, pins: Callable[[], ComponentPins] | None
+) -> Job | None:
+    """Pin the slot's frame for its component when `pins` is given, then settle the slot
+    (`slot_pass.settle_locked_slot`), under one hold of the slot's lock, so no switch runs
+    between the read, the pin and the settle. Returns the pass job the settle inserted."""
     with deps.locks.transaction() as lock_tx:
-        lock_slot(lock_tx, holder.id)
-        with deps.keeping.store.transaction() as tx:
-            held = {hold.version_id for hold in holder_holds(tx, holder.id)}
-        for ref in refs:
-            if ref.content_version in held:
-                pins().pin(
-                    frame_ref=ref,
-                    component_id=frame.component_id,
-                    holder=Holder(kind="component", id=frame.component_id),
-                )
+        lock_slot(lock_tx, slot_holder(share_id, slot).id)
+        if pins is not None:
+            _pin_for_component(share_id, slot, deps=deps, pins=pins)
+        return settle_locked_slot(share_id, slot, deps)
 
 
 def _stale_held(store: DatasetStore) -> list[str]:
@@ -210,13 +224,9 @@ def run_reconcile_slot_holds(
             failed += 1
 
     passes: set[str] = set()
-    frames = {} if slot_pass else _live_frames(presentation)
     for share_id, slot in _slots(store, presentation):
         try:
-            if (frame := frames.get((share_id, slot))) is not None:
-                assert pins is not None
-                _pin_for_component(frame, deps=deps, pins=pins)
-            inserted = settle_slot(share_id, slot, deps)
+            inserted = _reconcile_slot(share_id, slot, deps=deps, pins=None if slot_pass else pins)
         except Exception as exc:
             failed += 1
             emit(

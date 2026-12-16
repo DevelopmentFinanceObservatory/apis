@@ -1402,3 +1402,55 @@ def test_a_settle_racing_a_create_leaves_the_new_share_its_hold(reads, slot_pins
     assert not thread.is_alive()
     assert at_commit == [("share", f"{share['id']}:1", _O)]
     assert _all_holds(deps.slot_pass.keeping.store) == at_commit
+
+
+def test_a_switch_racing_a_rollback_reconcile_leaves_the_slots_version_held(world, monkeypatch):
+    """With the setting off, a reconcile pins the slot's frame for its component and settles
+    the slot, while a worker still running the pass switches the slot from A to B: the
+    version the slot's check names ends held, by the slot or by the card's component."""
+    [holder] = world.live_slots(1)
+    pass_a = world.publish(_A, minutes=1).pass_job
+    assert pass_a is not None and world.run(pass_a).completed
+    assert world.publish(_B, minutes=2).pass_job is not None
+    share_id, _, slot = holder.rpartition(":")
+    monkeypatch.delenv("DFO_V2_LIVE_SLOT_PASS")
+    switching = threading.Thread(target=lambda: switch_slot(share_id, int(slot), _B, world.deps))
+
+    class _PinThenSwitch(_KeepingPins):
+        def pin(self, **kwargs) -> bool:
+            pinned = super().pin(**kwargs)
+            if switching.ident is None:
+                switching.start()
+                _waits_on_a_row_lock(switching)
+            return pinned
+
+    # A reconcile that releases the slot's lock between the pin and the settle settles through
+    # `settle_slot`, after the switch has run.
+    real_settle = slot_pass.settle_slot
+
+    def settle_after_the_switch(*args, **kwargs):
+        switching.join(timeout=10)
+        return real_settle(*args, **kwargs)
+
+    monkeypatch.setattr(slot_holds, "settle_slot", settle_after_the_switch, raising=False)
+    pins = _PinThenSwitch(world)
+
+    done = run_reconcile_slot_holds(
+        store=world.store,
+        copies=world.copies,
+        task_client=FakeTaskClient(),
+        presentation=world.presentation,
+        pins=lambda: pins,
+        job_store=world.jobs,
+    )
+    switching.join(timeout=10)
+
+    assert done.failed == 0 and not switching.is_alive()
+    check = world.check(holder)
+    assert check is not None
+    held = set(world.holds()[holder]) | {
+        version
+        for component, version in _component_holds(world)
+        if component == world.component(holder)
+    }
+    assert check.frame.content_version in held

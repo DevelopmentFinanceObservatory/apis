@@ -142,6 +142,7 @@ __all__ = [
     "Switch",
     "repair_slot",
     "run_pass_job",
+    "settle_locked_slot",
     "settle_slot",
     "switch_slot",
 ]
@@ -460,50 +461,60 @@ def settle_slot(share_id: str, slot: int, deps: SlotDeps) -> Job | None:
     Raises:
         Whatever a store raises.
     """
+    with deps.locks.transaction() as lock_tx:
+        lock_slot(lock_tx, slot_holder(share_id, slot).id)
+        return settle_locked_slot(share_id, slot, deps)
+
+
+def settle_locked_slot(share_id: str, slot: int, deps: SlotDeps) -> Job | None:
+    """`settle_slot` for a caller that holds the slot's lock (`share_holds.lock_slot`) in a
+    transaction of `deps.locks`, so it can read or pin the slot under the same lock.
+
+    Raises:
+        Whatever a store raises.
+    """
     holder = slot_holder(share_id, slot)
     store = deps.keeping.store
-    with deps.locks.transaction() as lock_tx:
-        lock_slot(lock_tx, holder.id)
-        settled = _settled_version(share_id, slot, deps)
-        if settled is None:
-            _end_other_holds(holder, kept=None, deps=deps)
+    settled = _settled_version(share_id, slot, deps)
+    if settled is None:
+        _end_other_holds(holder, kept=None, deps=deps)
+        return None
+    read, version = settled
+    try:
+        keeping.keep(store, deps.keeping.copies, version_id=version, holder=holder)
+    except _KEEP_REFUSALS:
+        logger.warning(
+            "Share %s slot %s cannot keep %s; its holds stay",
+            share_id,
+            slot,
+            version,
+            exc_info=True,
+        )
+        return None
+    _end_other_holds(holder, kept=version, deps=deps)
+    with store.transaction() as tx:
+        dataset = v2_versions.get_dataset(tx, read.frame.spec_id)
+        if dataset is None or dataset.latest_version is None:
             return None
-        read, version = settled
-        try:
-            keeping.keep(store, deps.keeping.copies, version_id=version, holder=holder)
-        except _KEEP_REFUSALS:
-            logger.warning(
-                "Share %s slot %s cannot keep %s; its holds stay",
-                share_id,
-                slot,
-                version,
-                exc_info=True,
+        if dataset.latest_version != version:
+            kept = min(hold.hold_id for hold in holder_holds(tx, holder.id))
+            return insert_pass_job(
+                tx,
+                dataset=read.frame.spec_id,
+                version_id=dataset.latest_version,
+                rewind_to=kept - 1,
             )
-            return None
-        _end_other_holds(holder, kept=version, deps=deps)
-        with store.transaction() as tx:
-            dataset = v2_versions.get_dataset(tx, read.frame.spec_id)
-            if dataset is None or dataset.latest_version is None:
-                return None
-            if dataset.latest_version != version:
-                kept = min(hold.hold_id for hold in holder_holds(tx, holder.id))
-                return insert_pass_job(
-                    tx,
-                    dataset=read.frame.spec_id,
-                    version_id=dataset.latest_version,
-                    rewind_to=kept - 1,
-                )
-        if read.check is None:
-            now = deps.now()
-            deps.share_store.set_slot_check(
-                share_id=share_id,
-                slot=slot,
-                card=read.card,
-                check=SlotCheck(
-                    frame=read.frame, freshness="current", checked_at=now, next_check_at=now
-                ),
-                read=None,
-            )
+    if read.check is None:
+        now = deps.now()
+        deps.share_store.set_slot_check(
+            share_id=share_id,
+            slot=slot,
+            card=read.card,
+            check=SlotCheck(
+                frame=read.frame, freshness="current", checked_at=now, next_check_at=now
+            ),
+            read=None,
+        )
     return None
 
 
