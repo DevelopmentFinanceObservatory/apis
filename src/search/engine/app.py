@@ -112,6 +112,7 @@ from dfo_data_tools.datacommons.sdmx.client import SdmxClient as MaterialiseSdmx
 from dfo_data_tools.indexes.binding.catalogue import bound_catalogue, current_catalogue
 from dfo_data_tools.indexes.binding.read_identity import reader_identity
 from dfo_data_tools.indexes.binding.release import (
+    ServedRevisions,
     bound_release,
     bound_release_or_none,
     bound_served_release,
@@ -1056,6 +1057,7 @@ async def _open_search_deps(
             functools.partial(
                 acquire_shared_generation,
                 catalogue=catalogue,
+                release=ServedRevisions(release),
                 expected_graph_base=settings().graph_base,
             )
         )

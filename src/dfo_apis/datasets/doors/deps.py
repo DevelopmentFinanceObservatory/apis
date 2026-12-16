@@ -417,7 +417,10 @@ async def open_deps(
         variable_breadth: VariableBreadthReader | None = None
         if graph is None:
             generation = await enter_shared_generation(
-                stack, catalogue=catalogue, graph_base_url=live().graph_base_url
+                stack,
+                catalogue=catalogue,
+                release=overrides.release,
+                graph_base_url=live().graph_base_url,
             )
             register_place_scope_memo(stack, generation, name=PLACE_SCOPE_MEMO_NAME)
             live_graph = build_graph_client(

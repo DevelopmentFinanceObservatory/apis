@@ -33,6 +33,12 @@ class GraphGenerationSettings(BaseSettings):
     # The fixed token skips HTTP and takes precedence over the Cloud Run service.
     generation: str = Field(default="", alias="DFO_GRAPH_GENERATION")
 
+    # Take the token from the bound release's `dc_serving_revision` and clear caches when a
+    # release with another revision is about to serve, so no stamp polls the Admin API.
+    generation_follows_release: bool = Field(
+        default=False, alias="DFO_GRAPH_GENERATION_FOLLOWS_RELEASE"
+    )
+
     @model_validator(mode="after")
     def _check_lifetimes(self) -> Self:
         # Unknown generations must expire no later than known generations.
@@ -56,3 +62,4 @@ GRAPH_CACHE_UNKNOWN_GENERATION_MAX_AGE_SECONDS: int = (
 )
 DFO_GRAPH_GENERATION_SERVICE: str = _settings.generation_service
 DFO_GRAPH_GENERATION: str = _settings.generation
+DFO_GRAPH_GENERATION_FOLLOWS_RELEASE: bool = _settings.generation_follows_release
