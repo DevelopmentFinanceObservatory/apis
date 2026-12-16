@@ -410,13 +410,13 @@
   },
   "EntityOptions.role": {
    "different": 0,
-   "equal": 9,
-   "not_evidenced": 34
+   "equal": 0,
+   "not_evidenced": 43
   },
   "EntityOptions.truncated": {
    "different": 0,
-   "equal": 9,
-   "not_evidenced": 34
+   "equal": 0,
+   "not_evidenced": 43
   },
   "ErrorEvent.code": {
    "v1_present": 0
@@ -1318,8 +1318,8 @@
   },
   "ResolvedSpec.entity_options": {
    "different": 0,
-   "equal": 9,
-   "not_evidenced": 34
+   "equal": 0,
+   "not_evidenced": 43
   },
   "ResolvedSpec.facet_options": {
    "different": 0,
