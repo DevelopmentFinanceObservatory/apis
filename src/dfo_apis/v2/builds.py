@@ -52,7 +52,6 @@ import json
 import logging
 import threading
 from dataclasses import dataclass
-from datetime import datetime
 from typing import Literal
 
 from dfo_apis.datasets.admission.admission import within_sync_budget
@@ -67,7 +66,7 @@ from dfo_apis.datasets.serving.builds.build import release_read_time
 from dfo_apis.datasets.serving.builds.engine_query import (
     DefinitionNotBuildable,
 )
-from dfo_apis.datasets.serving.builds.staleness import dataset_stale_reason
+from dfo_apis.datasets.serving.builds.staleness import ServingRelease, dataset_stale_reason
 from dfo_apis.datasets.serving.operations.dispatch import (
     claim_and_dispatch_job,
     dispatch_job_if_due,
@@ -383,7 +382,7 @@ def _stored_state(
     transaction opens, so no release binding runs while the transaction has a connection
     checked out."""
     stored_dataset(runtime, dataset_id)
-    serving = serving_release_read_at(runtime)
+    serving = serving_release(runtime)
     with runtime.store.transaction() as tx:
         if rebuild is not None:
             withdrawal = v2_versions.get_withdrawal(tx, rebuild)
@@ -404,9 +403,7 @@ def _stored_state(
         if latest is None:
             return None
         if (
-            dataset_stale_reason(
-                tx, dataset, serving_release_read_at=serving, now=v2_versions.database_now(tx)
-            )
+            dataset_stale_reason(tx, dataset, serving=serving, now=v2_versions.database_now(tx))
             is not None
         ):
             return None
@@ -420,12 +417,14 @@ def _stored_state(
         raise problem
 
 
-def serving_release_read_at(runtime: DatasetsRuntime) -> datetime:
-    """When the request scope's bound release, the one an inline build of this request
-    reads under, read the graph. Routes read it before their store transaction opens, so no
-    release binding runs while the transaction has a connection checked out."""
+def serving_release(runtime: DatasetsRuntime) -> ServingRelease:
+    """The request scope's bound release, the one an inline build of this request reads under,
+    as the time it read the graph and the revision it gives a source (`Release.source_revision`).
+    Routes take it before their store transaction opens, so no release binding runs while the
+    transaction has a connection checked out. The revision reads the release object alone."""
     with runtime.request_scope():
-        return release_read_time(current_release())
+        release = current_release()
+        return ServingRelease(read_at=release_read_time(release), revision=release.source_revision)
 
 
 async def request_version(
@@ -464,7 +463,7 @@ __all__ = [
     "quarantined",
     "refusal_problem",
     "request_version",
-    "serving_release_read_at",
+    "serving_release",
     "store_definition",
     "stored_dataset",
 ]

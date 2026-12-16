@@ -6,7 +6,8 @@ Each tick:
 2. Reads the DC service's serving revisions and exits unless each was created after the import
    completed, since the mixer reads the Spanner snapshot from the last ingestion it saw at startup.
 3. Forms the inputs (the success row's execution id, the serving revision, `FORMAT`, the
-   builder code hash and the declarations hash) and exits when they match the last built inputs
+   builder code hash, the declarations hash and, when on, `GRAPH_RELEASE_SOURCE_REVISIONS`)
+   and exits when they match the last built inputs
    while the pointer names the release they built, when they match the last failed inputs, when
    the pointer has an operator override, or when they ended unavailable less than `UNAVAILABLE_BACKOFF_SECONDS` ago,
    in which case it logs the recorded `graph_release_unavailable` line again with `backoff`.
@@ -148,6 +149,7 @@ from dfo_data_tools.release.parts.dfo import (
 from dfo_data_tools.release.parts.platform import (
     PlatformRefusal,
     build_platform_parts,
+    provenance_value_fingerprints,
     stage_platform_parts,
 )
 from dfo_data_tools.release.parts.reads import (
@@ -312,6 +314,10 @@ class JobSettings(WithholdSettings):
         alias="SEARCH_CATALOGUE_JOB_NAME",
     )
     max_part_bytes: int = Field(default=MAX_PART_BYTES, gt=0, alias="GRAPH_RELEASE_MAX_PART_BYTES")
+    source_revisions: bool = Field(False, alias="GRAPH_RELEASE_SOURCE_REVISIONS")
+    """Whether the series read fingerprints every observation's value and the release carries
+    the `source_revisions` part (`dfo_data_tools.release.parts.platform`). Off, the build reads
+    and writes what it did before the setting existed."""
 
 
 def release_declarations(settings: WithholdSettings) -> Declarations:
@@ -325,16 +331,22 @@ def release_declarations(settings: WithholdSettings) -> Declarations:
 
 @dataclass(frozen=True)
 class BuildInputs:
-    """What a release is built from. Equal inputs build an equal release."""
+    """What a release is built from. Equal inputs build an equal release. `source_revisions`
+    is the setting of that name, which `to_json` records only when it is on, so inputs built
+    with it off are recorded as they were before it existed."""
 
     import_execution_id: str
     dc_serving_revision: str
     format: int
     builder_code_hash: str
     declarations_hash: str
+    source_revisions: bool = False
 
     def to_json(self) -> dict[str, object]:
-        return asdict(self)
+        encoded = asdict(self)
+        if not self.source_revisions:
+            del encoded["source_revisions"]
+        return encoded
 
 
 class Database(Protocol):
@@ -566,6 +578,7 @@ def _tick(
         format=FORMAT,
         builder_code_hash=builder_code_hash(),
         declarations_hash=declarations.declarations_hash(),
+        source_revisions=settings.source_revisions,
     )
     root = settings.release_uri
     with _needs(Dependency.BUCKET, *_BUCKET_ERRORS):
@@ -741,7 +754,11 @@ def _build_phases(
         _needs(Dependency.SPANNER, *_SPANNER_ERRORS),
         snapshot_at(database, read_timestamp=read_at) as snapshot,
     ):
-        raw = read_inputs(snapshot, declared=[dataset.id for dataset in declarations.datasets])
+        raw = read_inputs(
+            snapshot,
+            declared=[dataset.id for dataset in declarations.datasets],
+            value_fingerprints=inputs.source_revisions,
+        )
         ingested = read_ingested_imports(snapshot, execution_id=inputs.import_execution_id)
     if raw.import_key != key:
         emit("graph_release_discarded", reason="import_moved", **inputs.to_json())
@@ -754,9 +771,17 @@ def _build_phases(
             try:
                 with phases("platform"):
                     platform = build_platform_parts(raw, authored=declarations.authored)
+                    fingerprints = (
+                        provenance_value_fingerprints(raw.series_summary, platform.facets)
+                        if inputs.source_revisions
+                        else None
+                    )
                     del raw  # the platform parts have everything the build reads from here
                     staged = stage_platform_parts(
-                        platform, staging_dir=staging, execution_id=execution
+                        platform,
+                        staging_dir=staging,
+                        execution_id=execution,
+                        value_fingerprints=fingerprints,
                     )
                 with phases("dfo"):
                     release = dfo_inputs(platform, declarations)

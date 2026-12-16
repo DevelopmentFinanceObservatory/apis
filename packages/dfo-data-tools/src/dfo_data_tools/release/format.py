@@ -199,9 +199,15 @@ PART_SCHEMAS: Final[Mapping[str, PartSchema]] = {
     part.name: part for part in (SERIES, FACETS, EDGES, NODES, IMPORTS)
 }
 
+SOURCE_REVISIONS_PART: Final[str] = "source_revisions"
+"""The platform JSON part with one revision per facet provenance
+(`dfo_data_tools.release.parts.platform.source_revisions_document`). A release built without
+value fingerprints has none."""
+
 JSON_PARTS: Final[Mapping[str, JsonPart]] = {
     part.name: part
     for part in (
+        JsonPart(name=SOURCE_REVISIONS_PART, layer=PLATFORM, suffix=".json"),
         JsonPart(name="declarations", layer=DFO, suffix=".json"),
         JsonPart(name="code_index_blocks", layer=DFO, suffix=".json.gz"),
         JsonPart(name="base_parties", layer=DFO, suffix=".json"),
@@ -947,6 +953,7 @@ __all__ = [
     "PART_SCHEMAS",
     "PLATFORM",
     "SERIES",
+    "SOURCE_REVISIONS_PART",
     "UPGRADES_FROM",
     "JsonPart",
     "LoadedRelease",

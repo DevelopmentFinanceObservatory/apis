@@ -31,19 +31,20 @@
    waited on the lock refuses the version as step 2 does.
 5. `version_source`: when the row was inserted or rewritten, the source revisions this build
    read, in place of any recorded before.
-6. The head (`v2_versions.observe_head`): the dataset's `latest_version` moves to the `cv_`
-   when the build's observation, its release's graph read then the build's read, is later than
-   the one that established the head, or equal to it with the same `cv_`, and `checked_at`
-   becomes the observation's `read_at` in the same statement. So A, then B, then
-   A again returns the head to A, and a slower attempt that read earlier and publishes late
-   leaves it. A `rebuild:cv_...` job observes nothing, so it leaves the head, `checked_at` and
-   the stale mark as they were.
-7. When the observation moved the head: the stale mark cleared when it was
-   set at or before the build's `read_at`, then a new stale mark when a source the build knew
-   by the release has another revision in the release the service now serves
-   (`release_revision`). A derived version, one with inputs, does not take such a mark: its head is
-   judged by its recorded inputs (`staleness.dataset_stale_reason`), so `Published.stale`
-   says whether an input moved or went stale while it built.
+6. The head (`v2_versions.observe_head`): a build's observation is its release's graph read,
+   then the build's read. The dataset's `latest_version` moves to the `cv_`, with the source
+   revisions this build read, when the build's observation is later than the one that
+   established the head, or equal to it with the same `cv_`. In the same statement,
+   `checked_at` becomes the observation's `read_at`. So A, then B, then A again returns the
+   head to A, and a slower attempt that read earlier and publishes late leaves it. A
+   `rebuild:cv_...` job observes nothing, so it leaves the head, `checked_at` and the stale
+   mark as they were.
+7. When the observation moved the head: the stale mark cleared when it was set at or before
+   the build's `read_at`. A new stale mark follows when a source the build knew by the release
+   has another revision in the release the service now serves, and that release read the
+   graph after the build's (`serving`). A derived version, one with inputs, does not take such
+   a mark: its head is judged by its recorded inputs (`staleness.dataset_stale_reason`), so
+   `Published.stale` says whether an input moved or went stale while it built.
 8. The file jobs, when this publication wrote the version row or refreshed it: one `pending`
    row per prepared file, xlsx and bundle (`jobs.insert_file_jobs`), which the caller
    dispatches after the commit (`Published.file_jobs`). Route 8 lists those files as
@@ -58,7 +59,11 @@ from collections.abc import Mapping, Sequence
 from dataclasses import dataclass, field
 from datetime import datetime, timedelta
 
-from dfo_apis.datasets.serving.builds.staleness import dataset_stale_reason
+from dfo_apis.datasets.serving.builds.staleness import (
+    ServingRelease,
+    dataset_stale_reason,
+    release_moved,
+)
 from dfo_apis.datasets.serving.operations.jobs import (
     Job,
     complete_job,
@@ -150,14 +155,11 @@ def publish_version(
     *,
     job: Job,
     built: BuiltVersion,
-    release_revision: str | None,
-    serving_release_read_at: datetime | None,
+    serving: ServingRelease | None,
 ) -> Publication:
     """Publish `built` for the attempt of `job` that built it, as the module docstring
-    describes. `release_revision` is the revision the release the service now serves gives a
-    source known by the release, `None` when the build knew none so, and
-    `serving_release_read_at` when that release read the graph, `None` when the caller knows
-    no serving release."""
+    describes. `serving` is the release the service now serves, `None` when the caller
+    knows none."""
     with store.transaction() as tx:
         fenced = fence_job(tx, job_id=job.id, attempt=job.attempt_count)
         if fenced is None:
@@ -173,6 +175,7 @@ def publish_version(
                 dataset_id=built.dataset_id,
                 version_id=built.version_id,
                 observation=observation,
+                sources=built.sources,
                 problem=problem,
                 own=own,
             )
@@ -191,6 +194,7 @@ def publish_version(
                 dataset_id=built.dataset_id,
                 version_id=built.version_id,
                 observation=observation,
+                sources=built.sources,
                 problem=job_withdrawal_problem(tx, written, subject=built.version_id),
                 own=True,
             )
@@ -207,12 +211,17 @@ def publish_version(
             dataset_id=built.dataset_id,
             version_id=built.version_id,
             observation=observation,
+            sources=built.sources,
         )
         if observed:
             v2_versions.clear_stale(tx, dataset_id=built.dataset_id, read_at=built.read_at)
             # A derived head is judged by its recorded inputs (`staleness`), which `stale`
             # below compares.
-            if not built.inputs and _release_moved(built.sources, release_revision):
+            if not built.inputs and release_moved(
+                built.sources,
+                head_release_read_at=observation.release_read_at,
+                serving=serving,
+            ):
                 v2_versions.mark_stale(tx, built.dataset_id)
         dataset = v2_versions.get_dataset(tx, built.dataset_id)
         # The dataset row was inserted above when there was none.
@@ -227,9 +236,7 @@ def publish_version(
             inserted=inserted,
             refreshed=refreshed,
             latest=dataset.latest_version == built.version_id,
-            stale=_head_stale(
-                tx, dataset, serving_release_read_at=serving_release_read_at, now=now
-            ),
+            stale=_head_stale(tx, dataset, serving=serving, now=now),
             job=completed,
             file_jobs=tuple(file_jobs),
         )
@@ -242,10 +249,12 @@ def refuse_withdrawn(
     dataset_id: str,
     version_id: str,
     observation: v2_versions.Observation,
+    sources: Sequence[VersionSource],
 ) -> Refused | Superseded:
     """Refuse the withdrawn `version_id` for the attempt of `job` that computed it under
-    `observation`, as `publish_version` would, before the build uploads its files. Withdrawal
-    rows are kept for good, so the caller's earlier read of the row remains valid."""
+    `observation`, reading `sources`, as `publish_version` would, before the build uploads its
+    files. Withdrawal rows are kept for good, so the caller's earlier read of the row remains
+    valid."""
     with store.transaction() as tx:
         withdrawal = v2_versions.get_withdrawal(tx, version_id)
         assert withdrawal is not None, f"{version_id} has no withdrawal row"
@@ -257,6 +266,7 @@ def refuse_withdrawn(
             dataset_id=dataset_id,
             version_id=version_id,
             observation=observation,
+            sources=sources,
             problem=job_withdrawal_problem(tx, withdrawal, subject=version_id),
             own=True,
         )
@@ -269,6 +279,7 @@ def _refuse(
     dataset_id: str,
     version_id: str,
     observation: v2_versions.Observation,
+    sources: Sequence[VersionSource],
     problem: Mapping[str, object],
     own: bool,
 ) -> Refused:
@@ -282,7 +293,11 @@ def _refuse(
             version is not None
             and version.dataset_id == dataset_id
             and v2_versions.observe_head(
-                tx, dataset_id=dataset_id, version_id=version_id, observation=observation
+                tx,
+                dataset_id=dataset_id,
+                version_id=version_id,
+                observation=observation,
+                sources=sources,
             )
         ):
             v2_versions.clear_stale(tx, dataset_id=dataset_id, read_at=observation.read_at)
@@ -370,21 +385,14 @@ def _head_stale(
     tx: Transaction,
     dataset: v2_versions.Dataset,
     *,
-    serving_release_read_at: datetime | None,
+    serving: ServingRelease | None,
     now: datetime,
 ) -> bool:
-    """Whether the dataset's head is stale (`staleness.dataset_stale_reason`). A dataset with no
-    head has no sources to read, and the rule finds its head unobserved."""
-    reason = dataset_stale_reason(
-        tx, dataset, serving_release_read_at=serving_release_read_at, now=now
-    )
+    """Whether the dataset's head is stale (`staleness.dataset_stale_reason`), judged on the
+    source revisions its observation read (`v2_versions.head_sources`), or for a derived head on
+    its recorded inputs."""
+    reason = dataset_stale_reason(tx, dataset, serving=serving, now=now)
     return reason is not None
-
-
-def _release_moved(sources: Sequence[VersionSource], release_revision: str | None) -> bool:
-    return release_revision is not None and any(
-        source.known_by == "release" and source.revision != release_revision for source in sources
-    )
 
 
 __all__ = [

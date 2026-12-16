@@ -4,6 +4,7 @@ job, the request the steps make, the derived version id and its publication."""
 from __future__ import annotations
 
 import dataclasses
+import json
 import os
 import time
 from collections.abc import Iterator
@@ -13,6 +14,7 @@ import pytest
 from fastapi.testclient import TestClient
 
 from dfo_apis.datasets.serving.builds.build import release_read_time
+from dfo_apis.datasets.serving.builds.staleness import ServingRelease
 from dfo_apis.datasets.serving.builds.version_id import derived_version_id
 from dfo_apis.stores.database.pool import ConnectionPool
 from dfo_apis.stores.database.store import LiveDatasetStore
@@ -20,6 +22,7 @@ from dfo_apis.v2.mount import RouteGroup, build_v2_app
 from dfo_data_tools.indexes.binding.release import bound_release, current_release
 from dfo_data_tools.indexes.series_coverage.coverage_types import Estimate
 from dfo_data_tools.materialise.run import dependencies
+from dfo_data_tools.release.format import SOURCE_REVISIONS_PART
 from tests.apis.datasets.serving.builds._support import build_deps
 from tests.apis.stores.database.live_database import (
     SERVER_DSN,
@@ -156,8 +159,11 @@ def _known_by_release(monkeypatch: pytest.MonkeyPatch) -> None:
 
 
 def _later_release():
+    """A release that read the graph a day after the bound one and gives the rig's source
+    another revision."""
     later = release_read_time(current_release()) + timedelta(days=1)
-    return release_with(read_timestamp=later.isoformat())
+    document = json.dumps({"revisions": {"OECD_DAC2A": "sha256:dac2a-later"}}).encode()
+    return release_with(read_timestamp=later.isoformat(), blobs={SOURCE_REVISIONS_PART: document})
 
 
 def _with_years(rig, years: tuple[int, ...]) -> None:
@@ -331,7 +337,8 @@ def test_a_release_flip_during_a_derived_build_publishes_it_stale_and_the_next_r
     def flipped(store, **kwargs):
         # The release flips after the build read its input and before it publishes: the
         # publishing process now serves the later release.
-        return publish(store, **{**kwargs, "serving_release_read_at": release_read_time(later)})
+        serving = ServingRelease(read_at=release_read_time(later), revision=later.source_revision)
+        return publish(store, **{**kwargs, "serving": serving})
 
     monkeypatch.setattr(derived_build, "publish_version", flipped)
 

@@ -75,6 +75,7 @@ from dfo_apis.datasets.serving.builds.publication import (
     publish_version,
     refuse_withdrawn,
 )
+from dfo_apis.datasets.serving.builds.staleness import ServingRelease
 from dfo_apis.datasets.serving.builds.version_id import derived_version_id
 from dfo_apis.datasets.serving.operations.jobs import Job
 from dfo_apis.datasets.serving.reads.definition_deps import DefinitionDeps
@@ -403,6 +404,7 @@ def build_derived(
             dataset_id=job.dataset,
             version_id=version_id,
             observation=observation,
+            sources=sources,
         )
     fields = read_entity_fields(deps.enrichment, frame_refs(chunks), deadline=deps.deadline)
     files = write_version_files(
@@ -444,8 +446,7 @@ def build_derived(
         services.store,
         job=job,
         built=built,
-        release_revision=served.imported_data,
-        serving_release_read_at=release_read_time(served),
+        serving=ServingRelease(read_at=release_read_time(served), revision=served.source_revision),
     )
 
 

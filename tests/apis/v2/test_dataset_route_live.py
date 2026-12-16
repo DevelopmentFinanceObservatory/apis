@@ -21,6 +21,8 @@ from dfo_apis.stores.specs import runtime as identity_runtime
 from dfo_apis.stores.specs.v2 import prepare_definition
 from dfo_data_tools.indexes.binding.release import bound_release, current_release
 from dfo_data_tools.materialise.run import dependencies
+from dfo_data_tools.release.format import SOURCE_REVISIONS_PART
+from dfo_data_tools.release.serving.service import Release
 from tests.apis.stores.database.live_database import (
     SERVER_DSN,
     connect_live,
@@ -291,21 +293,45 @@ def test_route_6_serves_a_version_1_dataset_with_its_latest_version(store, tmp_p
 
 
 _STALE_MARK = "UPDATE datasets.v2_dataset SET stale_at = now() WHERE dataset_id = %s"
+# The head's observation and the sources it recorded age together.
 _READ_DAYS_AGO = (
-    "UPDATE datasets.v2_dataset SET head_read_at = now() - make_interval(days => %s) "
-    "WHERE dataset_id = %s"
+    "UPDATE datasets.v2_dataset SET head_read_at = now() - make_interval(days => %s), "
+    "head_sources_read_at = now() - make_interval(days => %s) WHERE dataset_id = %s"
 )
 
 
+_SOURCE = "OECD_DAC2A"
+# The `source_revisions` part of each release a test builds or serves under, by name. `None`
+# is the release the tests bind, which has none, so it gives every source its `imported_data`.
+_REVISIONS: dict[str, dict[str, str] | None] = {
+    "bound": None,
+    "recorded": {_SOURCE: "sha256:dac2a-1", "provenance/Other": "sha256:other-1"},
+    "another-moved": {_SOURCE: "sha256:dac2a-1", "provenance/Other": "sha256:other-2"},
+    "own-moved": {_SOURCE: "sha256:dac2a-2", "provenance/Other": "sha256:other-1"},
+}
+
+
+def _release(name: str, **manifest_changes: object) -> Release:
+    """The bound release with `_REVISIONS[name]` as its `source_revisions` part."""
+    revisions = _REVISIONS[name]
+    if revisions is None:
+        return release_with(**manifest_changes) if manifest_changes else current_release()
+    document = json.dumps({"revisions": revisions}).encode()
+    return release_with(blobs={SOURCE_REVISIONS_PART: document}, **manifest_changes)
+
+
 @pytest.mark.parametrize(
-    ("dfo", "days_ago", "marked", "later_release", "stale"),
+    ("dfo", "days_ago", "marked", "built", "serving", "stale"),
     [
-        pytest.param(False, 0, True, False, True, id="stale-mark"),
-        pytest.param(True, 8, False, False, True, id="past-dfo-window"),
-        pytest.param(False, 2, False, False, True, id="past-base-window"),
-        pytest.param(True, 0, False, True, True, id="older-release"),
-        pytest.param(True, 2, False, False, False, id="fresh-dfo"),
-        pytest.param(False, 0, False, False, False, id="fresh-base"),
+        pytest.param(False, 0, True, "bound", "bound", True, id="stale-mark"),
+        pytest.param(True, 8, False, "bound", "bound", True, id="past-dfo-window"),
+        pytest.param(False, 2, False, "bound", "bound", True, id="past-base-window"),
+        pytest.param(True, 0, False, "bound", "later", False, id="later-release-same-import"),
+        pytest.param(True, 0, False, "bound", "recorded", True, id="release-gains-revisions"),
+        pytest.param(True, 0, False, "recorded", "another-moved", False, id="another-provenance"),
+        pytest.param(True, 0, False, "recorded", "own-moved", True, id="this-provenance"),
+        pytest.param(True, 2, False, "bound", "bound", False, id="fresh-dfo"),
+        pytest.param(False, 0, False, "bound", "bound", False, id="fresh-base"),
     ],
 )
 def test_route_6_reports_stale_exactly_when_route_8_builds(
@@ -315,7 +341,8 @@ def test_route_6_reports_stale_exactly_when_route_8_builds(
     dfo,
     days_ago,
     marked,
-    later_release,
+    built,
+    serving,
     stale,
 ):
     if dfo:
@@ -326,19 +353,26 @@ def test_route_6_reports_stale_exactly_when_route_8_builds(
             lambda *, stat_vars, provenances: current_release().imported_data,
         )
     rig = _rig(store, tmp_path)
-    first = current_release()
-    cv = _built(rig)["id"]
+    first = _release(built)
+    with bound_release(first):
+        cv = _built(rig)["id"]
     known_by = "release" if dfo else "refresh_date"
-    assert _sql("SELECT known_by FROM datasets.version_source WHERE version_id = %s", cv) == [
-        (known_by,)
-    ]
-    _sql(_READ_DAYS_AGO, days_ago, rig.dataset)
+    assert _sql(
+        "SELECT source, known_by FROM datasets.version_source WHERE version_id = %s", cv
+    ) == [(_SOURCE, known_by)]
+    _sql(_READ_DAYS_AGO, days_ago, days_ago, rig.dataset)
     if marked:
         _sql(_STALE_MARK, rig.dataset)
-    later = release_read_time(first) + timedelta(days=1)
-    serving = release_with(read_timestamp=later.isoformat()) if later_release else first
+    # Every served release but the bound one read the graph a day after the build's.
+    later = (release_read_time(first) + timedelta(days=1)).isoformat()
+    if serving == "later":
+        served = _release(built, read_timestamp=later)
+    elif serving == "bound":
+        served = _release(serving)
+    else:
+        served = _release(serving, read_timestamp=later)
 
-    with bound_release(serving):
+    with bound_release(served):
         dataset = rig.client.get(f"/v2/datasets/{rig.dataset}")
         version = rig.post()
 

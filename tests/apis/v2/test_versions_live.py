@@ -824,8 +824,8 @@ def test_a_head_read_past_its_sources_window_builds_again(store, tmp_path):
     _built(rig)
     # The rig's one source is known by its refresh date, fresh for a day after the head's read.
     _sql(
-        "UPDATE datasets.v2_dataset SET head_read_at = now() - interval '8 days' "
-        "WHERE dataset_id = %s",
+        "UPDATE datasets.v2_dataset SET head_read_at = now() - interval '8 days', "
+        "head_sources_read_at = now() - interval '8 days' WHERE dataset_id = %s",
         rig.dataset,
     )
 
@@ -876,14 +876,14 @@ def test_a_release_that_left_the_rows_unchanged_rebuilds_once_then_serves(
 def test_route_8_reads_the_serving_release_before_its_transaction(store, tmp_path, monkeypatch):
     rig = _rig(store, tmp_path)
     _built(rig)
-    read = builds.serving_release_read_at
+    read = builds.serving_release
     in_transaction: list[bool] = []
 
-    def serving_release_read_at(runtime: DatasetsRuntime):
+    def serving_release(runtime: DatasetsRuntime):
         in_transaction.append(getattr(store._local, "in_transaction", False))
         return read(runtime)
 
-    monkeypatch.setattr(builds, "serving_release_read_at", serving_release_read_at)
+    monkeypatch.setattr(builds, "serving_release", serving_release)
 
     assert rig.post().status_code == 200
     assert in_transaction == [False]

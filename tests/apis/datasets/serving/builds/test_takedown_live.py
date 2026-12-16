@@ -93,8 +93,7 @@ def _publish(store, jobs, buckets, dataset: str, version_id: str, **fields) -> P
             files={"csv": RecordedFile(object_name=name, bytes=1, sha256="0")},
             **fields,
         ),
-        release_revision=None,
-        serving_release_read_at=None,
+        serving=None,
     )
     assert isinstance(outcome, Published) and outcome.latest
     return outcome
@@ -345,8 +344,7 @@ def test_a_derived_publication_holding_the_input_lock_first_ends_withdrawn(
                     inputs={"x": _BASE},
                     files={"csv": RecordedFile(object_name=derived_file, bytes=1, sha256="0")},
                 ),
-                release_revision=None,
-                serving_release_read_at=None,
+                serving=None,
             )
         )
     )
@@ -404,8 +402,7 @@ def test_a_derived_publication_after_the_takedown_locked_its_input_is_refused(
                     read_at=datetime.now(UTC),
                     inputs={"x": _BASE},
                 ),
-                release_revision=None,
-                serving_release_read_at=None,
+                serving=None,
             )
         )
     )
@@ -432,8 +429,7 @@ def test_a_refused_latest_build_of_a_withdrawn_cv_counts_as_the_check(store, job
         store,
         job=_claimed(jobs, dataset),
         built=_built(dataset, version_id=_BASE, read_at=datetime.now(UTC)),
-        release_revision=None,
-        serving_release_read_at=None,
+        serving=None,
     )
 
     assert isinstance(outcome, Refused)
@@ -455,8 +451,7 @@ def test_a_replaced_cv_names_its_replacement_as_next(store, jobs, buckets):
         store,
         job=_claimed(jobs, dataset),
         built=_built(dataset, version_id=_BASE, read_at=datetime.now(UTC)),
-        release_revision=None,
-        serving_release_read_at=None,
+        serving=None,
     )
 
     assert isinstance(outcome, Refused)
@@ -509,8 +504,7 @@ def test_a_refresh_waiting_on_a_takedown_that_commits_is_refused(store, jobs, bu
                         )
                     },
                 ),
-                release_revision=None,
-                serving_release_read_at=None,
+                serving=None,
             )
         )
     )
@@ -538,8 +532,7 @@ def test_a_rebuild_of_an_expired_version_records_the_new_release_and_reads(store
         store,
         job=_claimed(jobs, dataset),
         built=_built(dataset, version_id=_BASE, read_at=first_read),
-        release_revision=None,
-        serving_release_read_at=None,
+        serving=None,
     )
     _sql("UPDATE datasets.v2_version SET expires_at = now() - interval '1 day'")
     second_read = datetime.now(UTC)
@@ -554,8 +547,7 @@ def test_a_rebuild_of_an_expired_version_records_the_new_release_and_reads(store
             release="e" * 64,
             release_read_at=second_read - timedelta(minutes=5),
         ),
-        release_revision=None,
-        serving_release_read_at=None,
+        serving=None,
     )
 
     assert isinstance(outcome, Published) and outcome.refreshed
@@ -583,8 +575,7 @@ def test_a_replacement_that_cannot_be_read_leaves_next_out(store, jobs, buckets)
         store,
         job=_claimed(jobs, dataset),
         built=_built(dataset, version_id=_BASE, read_at=datetime.now(UTC)),
-        release_revision=None,
-        serving_release_read_at=None,
+        serving=None,
     )
 
     assert isinstance(outcome, Refused)

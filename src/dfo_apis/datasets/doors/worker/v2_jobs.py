@@ -100,7 +100,7 @@ from dfo_apis.datasets.serving.builds.publication import (
     Superseded,
     job_withdrawal_problem,
 )
-from dfo_apis.datasets.serving.builds.staleness import dataset_stale_reason
+from dfo_apis.datasets.serving.builds.staleness import ServingRelease, dataset_stale_reason
 from dfo_apis.datasets.serving.heads.heads import SpecNotFound, rehydrate_stored
 from dfo_apis.datasets.serving.heads.kinds.spec_id import resolve_served_definition
 from dfo_apis.datasets.serving.operations.jobs import (
@@ -402,7 +402,8 @@ def _followed_version(
     deps: DefinitionDeps,
     services: BuildServices,
 ) -> InputVersion:
-    serving = release_read_time(current_release())
+    release = current_release()
+    serving = ServingRelease(read_at=release_read_time(release), revision=release.source_revision)
     with services.store.transaction() as tx:
         dataset = v2_versions.get_dataset(tx, dataset_id)
         now = v2_versions.database_now(tx)
@@ -416,7 +417,7 @@ def _followed_version(
             and latest is not None
             and (latest.expires_at is None or latest.expires_at > now)
             and v2_versions.get_withdrawal(tx, latest.version_id) is None
-            and dataset_stale_reason(tx, dataset, serving_release_read_at=serving, now=now) is None
+            and dataset_stale_reason(tx, dataset, serving=serving, now=now) is None
         )
     if fresh:
         assert latest is not None
