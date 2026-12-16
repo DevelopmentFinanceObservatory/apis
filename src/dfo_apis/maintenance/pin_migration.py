@@ -653,9 +653,12 @@ def keep_planned(
     copies: NamedCopies,
     dry_run: bool,
     place_files: Callable[[WriteGrant], None] | None = None,
+    objects_missing: bool = False,
 ) -> tuple[Outcome, int]:
     """Keep `planned`, or with `dry_run` only judge it, and return the pin's outcome and how
-    many `hold` rows the keep placed. A version kept in place gets its files in the pinned
+    many `hold` rows the keep placed. A kept version every holder holds is already migrated,
+    unless the caller found an object a read of it needs gone (`objects_missing`): then it is
+    kept in place again, which places its files again. A version kept in place gets its files in the pinned
     bucket from `place_files` before its rows, through the grant the registration of their
     names gives (`write_grants.register`). A built version of the same `cv_` is kept from
     its files through `keeping.keep`. A built version past its expiry, or one whose objects the
@@ -690,6 +693,7 @@ def keep_planned(
         and row.kept_at is not None
         and held.issuperset(planned.holders)
         and mapped is not None
+        and not objects_missing
     ):
         return Outcome.ALREADY_MIGRATED, 0
     if dry_run:

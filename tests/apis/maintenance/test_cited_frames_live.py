@@ -22,6 +22,7 @@ from dfo_apis.datasets.serving.builds import keeping
 from dfo_apis.datasets.serving.builds.keeping import Holder
 from dfo_apis.datasets.serving.builds.share_holds import slot_holder
 from dfo_apis.datasets.serving.builds.takedown import take_down
+from dfo_apis.datasets.serving.operations.jobs import Job
 from dfo_apis.maintenance import cited_frames, cited_gate
 from dfo_apis.maintenance.cited_frames import CitedFrameBackfill, backfill_cited_frames
 from dfo_apis.maintenance.cited_gate import CitingReference
@@ -103,6 +104,7 @@ def _backfill(
     inventory: Collection[tuple[str, str]] = (),
     export: ConversationExport | None = None,
     dry_run: bool = False,
+    dispatch: Callable[[Job], object] | None = None,
 ) -> CitedFrameBackfill:
     return backfill_cited_frames(
         store,
@@ -117,6 +119,7 @@ def _backfill(
         working_writes=rig.files.objects,
         export=export,
         dry_run=dry_run,
+        dispatch=dispatch,
     )
 
 
@@ -482,8 +485,8 @@ def test_an_unkept_version_whose_prepared_file_has_gone_is_kept_and_passes(
 ):
     """A live reference draws a v2 build whose recorded xlsx or bundle lost its working object.
     A read of the frame needs only the Parquet, the CSV and the codebook, so the keep copies
-    those, drops the lost file from the version's `files` and writes its file job again, and
-    the gate passes the pair."""
+    those, drops the lost file from the version's `files` and writes its file job again, which
+    the run dispatches once the keep has committed, and the gate passes the pair."""
     rig = _rig(store, tmp_path)
     response = rig.post()
     assert response.status_code in (200, 201), response.text
@@ -498,10 +501,28 @@ def test_an_unkept_version_whose_prepared_file_has_gone_is_kept_and_passes(
     )
     _sql("DELETE FROM datasets.operation WHERE kind IN ('xlsx', 'bundle')")
     pair = (rig.dataset, built)
+    dispatched: list[tuple[str, str, list[tuple]]] = []
 
-    backfill = _backfill(store, rig, DirectoryObjects(tmp_path / "empty-ai"), inventory=[pair])
+    def dispatch(job: Job) -> None:
+        # A separate connection sees the job and the version's files only after the commit.
+        committed = _sql(
+            "SELECT o.state, v.files ? o.kind FROM datasets.operation o "
+            "JOIN datasets.v2_version v ON v.id = %s WHERE o.id = %s",
+            built,
+            job.id,
+        )
+        dispatched.append((job.kind, job.state, committed))
+
+    backfill = _backfill(
+        store,
+        rig,
+        DirectoryObjects(tmp_path / "empty-ai"),
+        inventory=[pair],
+        dispatch=dispatch,
+    )
 
     assert _done(backfill) == [("kept", "kept")]
+    assert dispatched == [(kind, "pending", [("pending", False)])]
     with store.transaction() as tx:
         version = v2.get_version(tx, built)
     assert version is not None and version.kept_at is not None
@@ -510,6 +531,44 @@ def test_an_unkept_version_whose_prepared_file_has_gone_is_kept_and_passes(
         (kind, "pending")
     ]
     assert _gate_classes(store, rig, _export(), references=[pair]) == {"kept": 1}
+
+
+@pytest.mark.parametrize("slot_cites", [True, False], ids=["pin-and-slot", "pin-alone"])
+def test_a_kept_pin_rebuilt_from_ais_copy_keeps_its_slots_hold_and_takes_no_cited_frames_hold(
+    store, tmp_path: Path, slot_cites
+):
+    """A pin with live holders, and a live share slot when `slot_cites`, cite a kept version
+    every one of their holders holds. The pinned bucket lost its CSV and the v1 frame, so the
+    backfill keeps it again from `ai`'s copy, which places the CSV again, for the holders the
+    gate read on it: the pin's, and the slot's own. A slot that already holds the version needs
+    no `cited-frames` hold, which no door would release."""
+    rig = _rig(store, tmp_path)
+    old, kept = _pin(store, rig, target=_other_dataset(rig))
+    _migrate(store, rig)
+    slot = slot_holder("ShareAaa", 1)
+    if slot_cites:
+        keeping.keep(
+            store,
+            DirectoryCopies(rig.files.objects, rig.files.pinned.root),
+            version_id=kept,
+            holder=slot,
+        )
+    (rig.files.pinned.root / f"{kept}/kept/data.csv").unlink()
+    for (name,) in _sql("SELECT object_name FROM datasets.artifact_location WHERE tier = 'pinned'"):
+        (rig.files.pinned.root / name).unlink(missing_ok=True)
+    ai = _ai_copy(rig, old)
+    citers = [CitingReference((_OLD, old), slot)] if slot_cites else []
+    assert _gate_classes(store, rig, _export(), references=citers) == {"objects_missing": 1}
+
+    backfill = _backfill(store, rig, ai, inventory=citers)
+
+    assert _done(backfill) == [("backfilled", "kept")]
+    assert (rig.files.pinned.root / f"{kept}/kept/data.csv").is_file()
+    with store.transaction() as tx:
+        holds = {(h.holder_kind, h.holder_id) for h in v2.live_holds(tx, kept)}
+    assert holds == {("component", _COMPONENT), ("pin", _PRINCIPAL)} | (
+        {(slot.kind, slot.id)} if slot_cites else set()
+    )
 
 
 def test_a_pair_whose_judgement_raises_is_an_error_and_the_run_goes_on(
@@ -536,7 +595,10 @@ def test_a_pair_whose_judgement_raises_is_an_error_and_the_run_goes_on(
 
 
 def _gate_classes(
-    store, rig: _Rig, export: ConversationExport, references: Collection[tuple[str, str]] = ()
+    store,
+    rig: _Rig,
+    export: ConversationExport,
+    references: Collection[CitingReference | tuple[str, str]] = (),
 ) -> dict[str, int]:
     from tests.apis.maintenance.test_cited_gate_live import _gate
 

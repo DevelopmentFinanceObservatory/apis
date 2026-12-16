@@ -232,12 +232,14 @@ class Sources:
 
 @dataclass(frozen=True)
 class Judged:
-    """One pair's class and the evidence for it."""
+    """One pair's class, the evidence for it, and the holders of the live `hold` rows of the
+    version that judges it."""
 
     spec_id: str
     content_version: str
     gate_class: GateClass
     detail: str
+    holds: frozenset[Holder] = frozenset()
 
 
 @dataclass
@@ -328,8 +330,9 @@ def classify(
     bucket and `ai_frames` `ai`'s frame bucket. A judgement that raises is logged and classed
     `error`."""
     spec_id, content_version = pair
+    holds: frozenset[Holder] = frozenset()
     try:
-        gate_class, detail = _judge(
+        gate_class, detail, holds = _judge(
             store,
             spec_id,
             content_version,
@@ -344,7 +347,7 @@ def classify(
     except Exception as exc:
         logger.exception("judging %s@%s raised", spec_id, content_version)
         gate_class, detail = GateClass.ERROR, f"{type(exc).__name__}: {exc}"
-    return Judged(spec_id, content_version, gate_class, detail)
+    return Judged(spec_id, content_version, gate_class, detail, holds)
 
 
 def cited_frames_gate(
@@ -397,14 +400,15 @@ def _judge(
     pinned: NamedReads,
     working: NamedReads,
     ai_frames: NamedReads,
-) -> tuple[GateClass, str]:
-    """The class of one pair and its evidence.
+) -> tuple[GateClass, str, frozenset[Holder]]:
+    """The class of one pair, its evidence, and the holders of the live `hold` rows of the
+    version that judges it (none when no version does).
 
     Raises:
         _Classed: The class, found before the last step.
     """
     if not spec_id.startswith("spec_"):
-        return GateClass.DERIVED_FRAME, f"{spec_id} is not a dataset spec_ id"
+        return GateClass.DERIVED_FRAME, f"{spec_id} is not a dataset spec_ id", frozenset()
     with store.transaction() as tx:
         now = v2_versions.database_now(tx)
         mapped = pinned_map.get_pinned_mapping(tx, spec_id, old_id)
@@ -416,6 +420,57 @@ def _judge(
         own = v2_versions.get_version(tx, old_id)
         own_withdrawal = None if own is None else v2_versions.get_withdrawal(tx, old_id)
         own_holds = frozenset() if own is None else _live_holders(tx, old_id)
+    if mapped is not None:
+        holds = target_holds
+    elif own is not None and own.dataset_id == spec_id:
+        holds = own_holds
+    else:
+        holds = frozenset()
+    gate_class, detail = _judge_read(
+        spec_id,
+        old_id,
+        named,
+        mapped=mapped,
+        target=target,
+        target_withdrawal=target_withdrawal,
+        target_holds=target_holds,
+        own=own,
+        own_withdrawal=own_withdrawal,
+        own_holds=own_holds,
+        now=now,
+        store=store,
+        snapshots=snapshots,
+        pinned=pinned,
+        working=working,
+        ai_frames=ai_frames,
+    )
+    return gate_class, detail, holds
+
+
+def _judge_read(
+    spec_id: str,
+    old_id: str,
+    named: Sources,
+    *,
+    mapped: pinned_map.PinnedMapping | None,
+    target: v2_versions.Version | None,
+    target_withdrawal: v2_versions.Withdrawal | None,
+    target_holds: frozenset[Holder],
+    own: v2_versions.Version | None,
+    own_withdrawal: v2_versions.Withdrawal | None,
+    own_holds: frozenset[Holder],
+    now: datetime,
+    store: DatasetStore,
+    snapshots: SnapshotReader,
+    pinned: NamedReads,
+    working: NamedReads,
+    ai_frames: NamedReads,
+) -> tuple[GateClass, str]:
+    """The class of one pair and its evidence, from the rows `_judge` read in one transaction.
+
+    Raises:
+        _Classed: The class, found before the last step.
+    """
     if snapshots.read_revocation(spec_id, old_id) is not None:
         return GateClass.REVOKED, "the v1 version is revoked"
     if not named.live:

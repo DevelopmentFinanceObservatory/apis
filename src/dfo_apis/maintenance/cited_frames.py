@@ -29,14 +29,16 @@ unkept v2 version of its own dataset, or a kept version a needed holder does not
 kept from that version's stored objects through `keeping.keep` for each needed holder, which
 copies a working object to the pinned bucket and reads nothing of `ai`'s bucket. The action is
 `kept`. A keep that finds an object gone ends its `hold` rows (`objects_missing`), and a rerun
-takes the pair by the class it then has.
+takes the pair by the class it then has. A keep that finds a prepared xlsx or bundle gone
+writes its file job again (`keeping.Kept.file_jobs`), and the run dispatches it once the keep
+commits, so the worker prepares the file without waiting for the `recover` task.
 
 A pair a pin with a live holder cites and whose class is `unresolved`, `objects_missing`,
 `expired` or `kept_expired` is kept from `ai`'s copy, as `migrate-pins` keeps it, for every
 holder its live citers need. One whose
-class is `pinned_in_apis` is left to `migrate-pins`, which keeps it with no byte moved. A pin
-whose pair's `pinned_version_map` row points to a kept version with a `hold` row for each of its
-holders is left alone before any object is read. A pin `migrate-pins` skips before it reads bytes (an
+class is `pinned_in_apis` is left to `migrate-pins`, which keeps it with no byte moved. A kept
+version whose pinned bucket lost an object a read needs (`objects_missing`) is kept again from
+`ai`'s copy, which places the object again, whatever `hold` rows it has. A pin `migrate-pins` skips before it reads bytes (an
 `ops_` subject, a rendering, no manifest facts, a revoked version, an unmapped dataset, or
 holders all gone) is refused the same way (`pin_migration.pin_basis`). A pin whose canonical
 frame is in apis' pinned bucket with the bytes of its digest is refused as `pinned_in_apis`.
@@ -112,10 +114,17 @@ from google.cloud import storage
 from pydantic import ValidationError
 
 from dfo_apis.datasets.render.renditions import is_canonical_frame_rendering
+from dfo_apis.datasets.runtime.config import DatasetsConfigError
 from dfo_apis.datasets.serving.builds import keeping
 from dfo_apis.datasets.serving.builds.keeping import Holder
 from dfo_apis.datasets.serving.builds.publication import fenced_withdrawal
 from dfo_apis.datasets.serving.builds.version_id import base_version_id
+from dfo_apis.datasets.serving.operations.dispatch import dispatch_job_if_due
+from dfo_apis.datasets.serving.operations.jobs import Job, LiveJobStore
+from dfo_apis.datasets.serving.operations.task_client import (
+    TaskClientSettings,
+    build_live_task_client,
+)
 from dfo_apis.maintenance import pin_migration
 from dfo_apis.maintenance.cited_gate import (
     AI_FRAME_PREFIX,
@@ -311,14 +320,18 @@ def backfill_cited_frames(
     inventory: Iterable[CitingReference | FramePair] = (),
     export: ConversationExport | None = None,
     dry_run: bool = False,
+    dispatch: Callable[[Job], object] | None = None,
 ) -> CitedFrameBackfill:
     """Class each pair of the gate's inventory, act on it, and class it again, as the module
     docstring states. `snapshots` reads the v1 records, `pinned` and `pinned_writes` read and
     write the pinned bucket, `working` and `working_writes` the working bucket, `ai_frames`
     reads `ai`'s frame bucket, `copies` copies a built version's objects for `keep`,
     `missing_components` names the component ids Presentation has no row of, `inventory` lists
-    the pairs live references name, and `export` is the verified conversation export. With
-    `dry_run` nothing is written, and each pair keeps the class it has."""
+    the pairs live references name, and `export` is the verified conversation export.
+    `dispatch` creates the task of each file job a keep wrote again for a prepared file whose
+    object had gone (`keeping.Kept.file_jobs`), after the keep commits; with `None` the
+    `recover` task dispatches them. With `dry_run` nothing is written, and each pair keeps the
+    class it has."""
     pins = live_pins(store)
     gone = frozenset(missing_components(component_ids(pins)))
     held = {(pin.subject_id, pin.content_version): pin for pin in pins}
@@ -336,7 +349,7 @@ def backfill_cited_frames(
         working=working,
         ai_frames=ai_frames,
     )
-    keep_stored = partial(_keep_stored, store, copies=copies, dry_run=dry_run)
+    keep_stored = partial(_keep_stored, store, copies=copies, dry_run=dry_run, dispatch=dispatch)
     backfill = CitedFrameBackfill()
     for pair, named in sources.items():
         judged = classify_pair(pair, named)
@@ -347,7 +360,7 @@ def backfill_cited_frames(
                 backfill.holds_placed += placed
             elif named.held_pin and judged.gate_class in _KEPT_FOR_PINS:
                 basis = pin_basis(store, held[pair], snapshots=snapshots, gone=gone)
-                basis = replace(basis, holders=_holders_of_new(named))
+                basis = replace(basis, holders=_holders_for(named, judged.holds))
                 action, placed = _backfill(
                     store,
                     held[pair],
@@ -358,6 +371,7 @@ def backfill_cited_frames(
                     ai_frames=ai_frames,
                     copies=copies,
                     dry_run=dry_run,
+                    objects_missing=judged.gate_class is GateClass.OBJECTS_MISSING,
                 )
                 backfill.holds_placed += placed
                 if action is Action.BACKFILLED:
@@ -369,7 +383,7 @@ def backfill_cited_frames(
                     record_basis(
                         store, subject_id=spec_id, content_version=old_id, snapshots=snapshots
                     ),
-                    holders=_holders_of_new(named),
+                    holders=_holders_for(named, judged.holds),
                 )
                 action, placed = _backfill(
                     store,
@@ -413,10 +427,12 @@ def backfill_cited_frames(
     return backfill
 
 
-def _holders_of_new(named: Sources) -> tuple[Holder, ...]:
-    """The holders a version kept afresh for `named`'s live citers takes: the version has no
-    `hold` row yet, so no reference's own holder holds it (`Sources.required_holders`)."""
-    return tuple(sorted(named.required_holders(frozenset())))
+def _holders_for(named: Sources, holds: frozenset[Holder]) -> tuple[Holder, ...]:
+    """The holders a version kept from `ai`'s copy takes for `named`'s live citers, given the
+    live `hold` rows `holds` of the version the gate judged it by
+    (`cited_gate.Judged.holds`): a live reference whose own holder already holds it needs no
+    `CITED_FRAMES_HOLDER` (`Sources.required_holders`)."""
+    return tuple(sorted(named.required_holders(holds)))
 
 
 def _keep_stored(
@@ -426,13 +442,14 @@ def _keep_stored(
     *,
     copies: NamedCopies,
     dry_run: bool,
+    dispatch: Callable[[Job], object] | None = None,
     version_id: str | None = None,
 ) -> tuple[Action, str, int]:
     """Keep the version that serves `pair` (`version_id`, else its pinned map row's target,
     else the pair's own version) from its stored objects for each holder its live citers need
     (`Sources.required_holders`, given the version's live `hold` rows) through `keeping.keep`,
-    or with `dry_run` only name it. Return the action, its evidence and how many `hold` rows
-    it placed.
+    or with `dry_run` only name it. Each file job a keep wrote again goes to `dispatch` after
+    that keep commits. Return the action, its evidence and how many `hold` rows it placed.
 
     Raises:
         _Refused: `withdrawn`, `objects_missing` when the keep found an object gone or the
@@ -455,7 +472,11 @@ def _keep_stored(
     placed = 0
     try:
         for holder in holders:
-            placed += keeping.keep(store, copies, version_id=version_id, holder=holder).placed
+            kept = keeping.keep(store, copies, version_id=version_id, holder=holder)
+            placed += kept.placed
+            if dispatch is not None:
+                for job in kept.file_jobs:
+                    dispatch(job)
     except keeping.VersionWithdrawn:
         raise _Refused(Action.WITHDRAWN, f"{version_id} is withdrawn") from None
     except keeping.VersionExpired as exc:
@@ -669,17 +690,18 @@ def _backfill(
     ai_frames: NamedReads,
     copies: NamedCopies,
     dry_run: bool,
+    objects_missing: bool = False,
 ) -> tuple[Action, int]:
     """Keep `pin`'s frame from `ai`'s copy, or with `dry_run` only judge it, and return the
-    action and how many `hold` rows the keep placed.
+    action and how many `hold` rows the keep placed. `objects_missing` says the gate found an
+    object a read of the kept version needs gone, so a version every holder holds is kept
+    again (`pin_migration.keep_planned`).
 
     Raises:
         PinSkipped: an outcome the pin migration's checks give, `keep_failed` for a placed
             object with other bytes among them.
         _Refused: `pinned_in_apis` or `objects_missing`.
     """
-    if _kept_already(store, pin, basis.holders):
-        return Action.NONE, 0
     locations = snapshots.read_artifact_locations(pin.subject_id, pin.content_version)
     try:
         location, _ = pinned_frame(locations, pinned)
@@ -706,24 +728,14 @@ def _backfill(
     planned = planned_keep(pin, basis, frame, rows_sha256=rows_sha256, files=files)
     place = partial(place_kept_files, pinned, pinned_writes, files, encoded)
     outcome, placed = keep_planned(
-        store, planned, copies=copies, dry_run=dry_run, place_files=place
+        store,
+        planned,
+        copies=copies,
+        dry_run=dry_run,
+        place_files=place,
+        objects_missing=objects_missing,
     )
     return _action(outcome), placed
-
-
-def _kept_already(store: DatasetStore, pin: Pin, holders: Collection[Holder]) -> bool:
-    """Whether `pin`'s pair has a `pinned_version_map` row naming a kept version on which every
-    one of `holders` has a live `hold` row."""
-    with store.transaction() as tx:
-        mapped = pinned_map.get_pinned_mapping(tx, pin.subject_id, pin.content_version)
-        if mapped is None:
-            return False
-        row = v2_versions.get_version(tx, mapped.new_version)
-        held = {
-            Holder(kind=hold.holder_kind, id=hold.holder_id)
-            for hold in v2_versions.live_holds(tx, mapped.new_version)
-        }
-    return row is not None and row.kept_at is not None and held.issuperset(holders)
 
 
 def backfill_cited_frames_command(
@@ -752,9 +764,10 @@ def backfill_cited_frames_command(
 
     try:
         settings = MaintenanceSettings()
+        tasks = TaskClientSettings.from_env()
         if mint_version() != 2:
             raise ValueError("identity version 2 is off, so no cited frame has a v2 dataset")
-    except (ValidationError, ValueError) as exc:
+    except (ValidationError, ValueError, DatasetsConfigError) as exc:
         emit(
             "datasets_maintenance_failed",
             severity="ERROR",
@@ -765,6 +778,14 @@ def backfill_cited_frames_command(
     with ExitStack() as stores:
         store = LiveDatasetStore(connections=shared_pool())
         stores.callback(close_shared_pool)
+        task_client = build_live_task_client(
+            queue=tasks.tasks_queue,
+            background_queue=tasks.tasks_background_queue,
+            worker_url=tasks.worker_url,
+            worker_invoker_service_account=tasks.worker_invoker_service_account,
+        )
+        stores.callback(task_client.close)
+        jobs = LiveJobStore(store=store)
         presentation_rows = LiveDatasetStore(connections=presentation_provider.shared_pool())
         presentation = LivePresentationStore(store=presentation_rows)
         stores.callback(presentation_provider.close_shared_pool)
@@ -809,6 +830,9 @@ def backfill_cited_frames_command(
                 working_writes=working,
                 export=export,
                 dry_run=dry_run,
+                dispatch=lambda job: dispatch_job_if_due(
+                    job, job_store=jobs, task_client=task_client
+                ),
             )
         except Exception as exc:
             logger.exception("reading the backfill's inventory failed")
