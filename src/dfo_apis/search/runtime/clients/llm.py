@@ -314,7 +314,7 @@ async def _generate_structured[SchemaT: BaseModel](
     ``llm_timeout_s`` and parse that text as the leader did, with its live time, so a
     refusal reaches them as ``LLMOutputRefused``. A leader whose spend scope refused the
     call's reservation sent nothing, so its followers acquire the key again and one of them
-    leads under its own scope. Other leader failures reach followers as ``LLMInfraError``
+    leads under its scope. Other leader failures reach followers as ``LLMInfraError``
     without another Gemini call.
 
     Every holder releases its lease on success, failure, timeout, or
