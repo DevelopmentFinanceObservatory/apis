@@ -1333,11 +1333,25 @@ _REPLACEMENT = "cv_" + "1" * 32
         pytest.param("missing", "version_replaced", id="replacement-has-no-row"),
         pytest.param("withdrawn", "version_replaced", id="replacement-withdrawn"),
         pytest.param("expired", "version_replaced", id="replacement-expired"),
+        pytest.param("lineage", "version_withdrawn", id="input-lineage-withdrawn"),
     ],
 )
 def test_a_withdrawn_or_replaced_version_answers_its_410(store, tmp_path, replacement, code):
     rig = _rig(store, tmp_path)
     cv = _built(rig)["id"]
+    if replacement == "lineage":
+        # A version whose input's withdrawal committed before the takedown walk reached it.
+        root = "cv_" + "3" * 32
+        _sql(
+            "UPDATE datasets.v2_version SET inputs = %s::jsonb WHERE id = %s",
+            f'{{"x": "{root}"}}',
+            cv,
+        )
+        _sql(
+            "INSERT INTO datasets.withdrawal (version_id, withdrawn_by, reason) "
+            "VALUES (%s, 'test', 'test')",
+            root,
+        )
     if replacement in ("stored", "withdrawn", "expired"):
         # The replacement is a version of another dataset.
         other = register_definition(rig.deps, window={"kind": "latest"})
@@ -1365,13 +1379,19 @@ def test_a_withdrawn_or_replaced_version_answers_its_410(store, tmp_path, replac
             "UPDATE datasets.v2_version SET expires_at = now() - interval '1 second' WHERE id = %s",
             _REPLACEMENT,
         )
-    _sql(
-        "INSERT INTO datasets.withdrawal (version_id, withdrawn_by, reason, replaced_by) "
-        "VALUES (%s, 'test', 'test', %s)",
-        cv,
-        None if replacement is None else _REPLACEMENT,
-    )
+    if replacement != "lineage":
+        _sql(
+            "INSERT INTO datasets.withdrawal (version_id, withdrawn_by, reason, replaced_by) "
+            "VALUES (%s, 'test', 'test', %s)",
+            cv,
+            None if replacement is None else _REPLACEMENT,
+        )
 
+    # Route 6 leaves the withdrawn head out of `latest_version`, and route 9 lists none.
+    dataset = rig.client.get(f"/v2/datasets/{rig.dataset}").json()
+    listed = rig.client.get(f"/v2/datasets/{rig.dataset}/versions").json()
+    assert dataset.get("latest_version") is None
+    assert listed["items"] == []
     for path in ("", "/data?format=csv"):
         response = rig.client.get(f"/v2/datasets/{rig.dataset}/versions/{cv}{path}")
 

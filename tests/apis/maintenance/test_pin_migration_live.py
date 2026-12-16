@@ -291,10 +291,16 @@ def test_a_pin_of_rows_a_build_published_keeps_the_built_version(store, tmp_path
     with store.transaction() as tx:
         version = v2.get_version(tx, kept)
         mapping = pinned_map.get_pinned_mapping(tx, _OLD, old)
+        holds = v2.live_holds(tx, kept)
     assert version is not None and version.kept_at is not None
     assert version.files == built.files
     assert (rig.files.pinned.root / built.files["csv"].object_name).is_file()
     assert mapping is not None and mapping.new_version == kept
+    # Every holder of the migrated pin holds the kept version.
+    assert {(h.holder_kind, h.holder_id) for h in holds} == {
+        ("component", _COMPONENT),
+        ("pin", _PRINCIPAL),
+    }
 
 
 def test_a_rerun_and_a_dry_run_write_nothing(store, tmp_path: Path):
@@ -553,24 +559,39 @@ def test_a_takedown_of_a_migrated_version_revokes_its_old_pair(store, tmp_path: 
     assert (rerun.already, rerun.revoked) == ([kept], [])
 
 
+@pytest.mark.parametrize("withdrawn", ["version", "lineage"])
 def test_a_takedown_after_the_keep_and_before_the_map_row_revokes_the_pair(
-    store, tmp_path: Path, monkeypatch
+    store, tmp_path: Path, monkeypatch, withdrawn: str
 ):
-    """The keep of a built version finishes, a takedown of the version commits, and only then
-    does the migration write the pinned map row. The row is written with the v1 revocation of
-    its pair, as the takedown would have written it, and the pin is `withdrawn`."""
+    """The keep of a built version finishes, a withdrawal of the version, or of a version in
+    its input lineage, commits, and only then does the migration write the pinned map row. The
+    row is written with the v1 revocation of its pair, as the takedown would have written it,
+    and the pin is `withdrawn`."""
     rig = _rig(store, tmp_path)
     old, kept = _pin(store, rig, target=rig.dataset)
     buckets = {Tier.working: rig.files.objects, Tier.pinned: rig.files.pinned}
     keep = pin_migration.keeping.keep
     calls: list[str] = []
+    root = "cv_" + "3" * 32
 
     def taken_down_after(*args, **kwargs):
         kept_built = keep(*args, **kwargs)
         calls.append(kwargs["holder"].kind)
         # The pin has two holders, so the second keep is the last.
-        if len(calls) == 2:
+        if len(calls) == 2 and withdrawn == "version":
             take_down(store, buckets, version_id=kept, reason="licence", withdrawn_by="test")
+        if len(calls) == 2 and withdrawn == "lineage":
+            # The kept version reads an input the walk has not reached it from yet.
+            _sql(
+                "UPDATE datasets.v2_version SET inputs = %s::jsonb WHERE id = %s",
+                f'{{"x": "{root}"}}',
+                kept,
+            )
+            _sql(
+                "INSERT INTO datasets.withdrawal (version_id, withdrawn_by, reason) "
+                "VALUES (%s, 'test', 'licence')",
+                root,
+            )
         return kept_built
 
     monkeypatch.setattr(pin_migration.keeping, "keep", taken_down_after)
@@ -583,7 +604,47 @@ def test_a_takedown_after_the_keep_and_before_the_map_row_revokes_the_pair(
         mapping = pinned_map.get_pinned_mapping(tx, _OLD, old)
     assert mapping is not None and mapping.new_version == kept
     assert _sql("SELECT subject_id, content_version, reason FROM datasets.version_revocation") == [
-        (_OLD, old, "licence")
+        (_OLD, old, "licence" if withdrawn == "version" else f"input {root} is withdrawn")
+    ]
+
+
+@pytest.mark.parametrize("withdrawn", ["version", "lineage"])
+def test_a_pin_of_a_withdrawn_version_revokes_its_old_pair(store, tmp_path: Path, withdrawn: str):
+    """The version a pin maps to is withdrawn before the migration reads it, itself or through
+    an input the takedown walk has not carried to it yet. The migration keeps nothing, writes
+    the map row and the v1 revocation of the pair, so v1 serves no pair built from withdrawn
+    data, and a walk that reaches the version later finds the row."""
+    rig = _rig(store, tmp_path)
+    old, kept = _pin(store, rig, target=rig.dataset)
+    root = "cv_" + "3" * 32
+    if withdrawn == "version":
+        buckets = {Tier.working: rig.files.objects, Tier.pinned: rig.files.pinned}
+        take_down(store, buckets, version_id=kept, reason="licence", withdrawn_by="test")
+    else:
+        _sql(
+            "UPDATE datasets.v2_version SET inputs = %s::jsonb WHERE id = %s",
+            f'{{"x": "{root}"}}',
+            kept,
+        )
+        _sql(
+            "INSERT INTO datasets.withdrawal (version_id, withdrawn_by, reason) "
+            "VALUES (%s, 'test', 'licence')",
+            root,
+        )
+
+    dry = _migrate(store, rig, dry_run=True)
+    dry_revocations = _sql("SELECT count(*) FROM datasets.version_revocation")
+    migration = _migrate(store, rig)
+
+    assert _counts(dry) == _counts(migration) == {"withdrawn": 1}
+    assert dry_revocations == [(0,)]
+    assert migration.failed == 0
+    with store.transaction() as tx:
+        mapping = pinned_map.get_pinned_mapping(tx, _OLD, old)
+        assert v2.live_holds(tx, kept) == []
+    assert mapping is not None and mapping.new_version == kept
+    assert _sql("SELECT subject_id, content_version, reason FROM datasets.version_revocation") == [
+        (_OLD, old, "licence" if withdrawn == "version" else f"input {root} is withdrawn")
     ]
 
 
