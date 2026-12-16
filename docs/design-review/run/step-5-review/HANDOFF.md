@@ -15,23 +15,26 @@ The CI flakes seen on this stack are `test_response_cache_sse_bundle`, `test_poo
 
 ## The ai repository
 
-The integration branch is `cc/step-5-ai-ingress`, at b9a82118d, pushed. Every finished slice is merged into it. It passes ruff, passes ty on harness, data-mcp, common, testkit and evals, and keeps all 24 lint-imports contracts.
+The integration branch is `cc/step-5-ai-ingress`, at 4c0f1c7c4, pushed. Every finished slice is merged into it. It passes ruff, passes ty on harness, data-mcp, common, testkit and evals, and keeps all 24 lint-imports contracts.
 
-Merged since the first version of this note: the failure triage (every failing cluster passed at the `v2` merge-base, so step 5 caused them; six clusters restated on /v2) and the regenerated fixtures (ai, website and SDK carry `contract_sha256` 34a3b1c8…). The dead-path cleanup (C1, C2) is merged too. The ingress tip is 8ed26984f.
+A full ai suite run at b486b602e gave 892 failures and 25,889 passes in under 5 minutes. Since then these are merged: the evals recorder reading route 6 and 7 (all 97 cases re-recorded on the rig), the v1 envelopes behind the equality tests vendored into data-mcp `tests/fixtures-v2/v1` (705 tests pass again), held-back years and the harness database tests restated on /v2 parts, and Studio's window change through route 5 copies (fetch tool and card change).
 
 These were running when this note was updated. Their work was uncommitted in local worktrees under `~/repos/dfo-ai-worktrees/`:
 
-- `cc/step-5-ai-evref2` (R3): the evals planner-entry recorder and replay digest answers with `recorded_answer_digest`, as Studio does, then re-record. This clears the remaining recording marks, `test_rank_roles` and 79 payload and pinned-read failures in `test_draft.py`.
-- `cc/step-5-ai-chart` (W1): a Studio window change becomes a route 5 window copy, then a stored read (D-A27). Chart parity is re-pinned and re-recorded.
-- `cc/step-5-ai-legacy` (L1): the legacy-plan test becomes a conversion test, and `test_old_planner_state` runs through conversion at load (D-A28). It also fixes `convert._abandoned`, which closed a turn without its blocks.
+- `cc/step-5-ai-tdisc` (P1): translation accepts a pin whose definition is on record, such as a route 5 copy, without the fresh search naming it. About 20 eval tasks refuse `pinned_source_not_found` today.
+- `cc/step-5-ai-topen` (P2): an "every country" reading keeps its open side when the draft lowers it; `SourceReadings.get` keeps bound refs; `test_replay` and `test_switch` restated on /v2 ids.
+- `cc/step-5-ai-hby2` (H1): the testkit scripted search serves route 6 definitions, so the Studio orchestrator eval behaves as live.
+- `cc/step-5-ai-routes` (W3): 12 `test_routes` tests restated on window copies; the rig restarted with presentation routes and chart parity re-recorded.
+
+In apis, `cc/step-5-lifeexp` (A3) looks for the root cause of a searched dataset whose version cannot build: route 4 answers life expectancy by place with a dataset that route 2 refuses (422 `requested_option_unavailable`).
 
 If a worktree is gone, restart that item from its description here and in `plan.md`.
 
-The list of known failures sits in the coordinator's scratchpad, which a new session will not have. Rebuild it by running the files that import the changed modules on the ingress tip.
+To rebuild the list of known failures, run the full ai suite once on the ingress tip: `pytest -n 4 services packages evals` takes about 5 minutes.
 
 ### What is left
 
-1. Merge T1, C1 and R3 into the ingress branch and run the full ai suite once on the result. Bump the spec-kit pin to the apis rev with the registry entry. That clears the strict xfail `test_combined::pinned_registry[data-mcp]`.
+1. Merge the running items into the ingress branch and run the full ai suite once on the result. Bump the spec-kit pin to the apis rev with the registry entry. That clears the strict xfail `test_combined::pinned_registry[data-mcp]`.
 2. Run the e2e checks on the local v2 rig, apis `cc/step-5-int`:
    - route 7 currency and base year
    - a provider switch
