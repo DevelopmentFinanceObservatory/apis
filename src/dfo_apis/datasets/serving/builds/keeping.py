@@ -18,7 +18,7 @@ already, pay nothing. The charge stands once the version is kept. Every transact
 `hold` row on a version still unkept refunds the row's charge as it ends it
 (`v2_versions.release_unkept_holds`, `v2_versions.release_hold`): a copy that finds the version
 gone or withdrawn, the `recover` task, takedown and a holder's `release`. A refund so depends on
-no process staying alive between the spend and the outcome, and a hold ends once, so its units
+no process staying alive between the spend and the outcome, and a `hold` row ends once, so its units
 come back once.
 
 Each transaction reads the version's withdrawal under its row lock (`v2_versions.lock_version`),

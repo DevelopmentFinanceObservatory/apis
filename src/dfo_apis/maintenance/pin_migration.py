@@ -305,7 +305,7 @@ def migrate_pins(
     `missing_components` names the component ids Presentation has no row of. With `dry_run`
     nothing is written. Each pin's writes and copies stop `writer_deadline.PIN_KEEP_SECONDS`
     after its migration starts. A copy past it leaves the keep unfinished (`keep_failed`) and a
-    placement past it fails the pin (`error`); a rerun finishes either."""
+    placement past it fails the pin (`error`). A rerun finishes either."""
     pins = live_pins(store)
     gone = frozenset(missing_components(component_ids(pins)))
     migration = PinMigration()
