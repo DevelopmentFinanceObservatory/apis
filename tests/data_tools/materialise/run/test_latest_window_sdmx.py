@@ -573,6 +573,69 @@ def test_a_pinned_period_upstream_no_longer_holds_is_refused_not_replaced(path: 
         _served_latest(path, indexed=indexed, live=held, pinned_year=2017, pinned_period="2017-01")
 
 
+def test_a_pinned_member_the_graph_holds_no_series_of_is_refused():
+    """Neither the graph nor the coverage index holds a facet of the member's series, so its
+    probe finds no candidate and nothing is read. A window that pins a period refuses where an unpinned one serves an
+    empty member."""
+    sdmx, _requests = _recording_sdmx(_CSV_HEADER)
+    graph = FakeGraphReader(facets={})
+    coverage = _coverage_for([(_BARE_B, "country/TGO")])
+    window = RequestedWindow(kind="latest", pinned_year=2017, pinned_period="2017-01")
+
+    with pytest.raises(UpstreamVersionChangedError):
+        materialise_spec(
+            _request(stat_var=_STAT_VAR_A, recipient="country/TGO", window=window),
+            sdmx=sdmx,
+            graph=graph,
+            parties={},
+            materialiser_build="build-123",
+            capability_version="cap-v1",
+            coverage=coverage,
+        )
+
+
+def test_a_pinned_group_member_the_graph_holds_no_series_of_is_refused():
+    """Only member B has a facet in the graph and the index, so A dispatches nothing. A pins a period, so
+    the group refuses where it would drop A."""
+    held = dict.fromkeys(_RECIPIENTS, _JAN_FEB)
+    sdmx, _reads = _held_sdmx({_BARE_A: {}, _BARE_B: held})
+    graph = FakeGraphReader(facets={(_BARE_B, r): [_facet("facet1")] for r in _RECIPIENTS})
+    coverage = build_coverage_index(
+        [(_BARE_B, "facet1", "country/DONOR", r, [2017]) for r in _RECIPIENTS],
+        role_names=dict.fromkeys(
+            (_BARE_A, _BARE_B), RoleNames(donor="donor", recipient="recipient")
+        ),
+        facet_metadata={
+            "facet1": FacetMetadata(
+                provenance_id="OECD_DAC2A", measurement_method="GrantEquivalent", unit="USD"
+            )
+        },
+    )
+    window = RequestedWindow(kind="latest", pinned_year=2017, pinned_period="2017-01")
+
+    with pytest.raises(UpstreamVersionChangedError):
+        result = materialise_group(
+            [
+                MaterialisationRequest(
+                    stat_var=f"dcid:{bare}",
+                    role_bindings={"recipient": list(_RECIPIENTS)},
+                    declared_roles=("recipient",),
+                    facet_bindings=_BOUND_FACETS,
+                    window=window,
+                )
+                for bare in (_BARE_A, _BARE_B)
+            ],
+            sdmx=sdmx,
+            graph=graph,
+            parties={},
+            materialiser_build="build-123",
+            capability_version="cap-v1",
+            coverage=coverage,
+            member_concurrency=1,
+        )
+        list(result.frame_chunks())
+
+
 @_PATHS
 def test_latest_keeps_the_newest_period_for_a_member_that_elects_no_year(path: str):
     """Two of five series reach 2018, counts that elect 2017. An index built before every

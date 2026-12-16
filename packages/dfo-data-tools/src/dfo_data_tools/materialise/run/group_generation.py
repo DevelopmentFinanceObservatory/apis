@@ -694,8 +694,7 @@ class GroupRowStreamer:
         request = self._dcid_requests[index][1]
         table = member.table
         plan = self._dcid_plans[index]
-        if plan.dispatch_ids and not plan.unserved:
-            require_pinned_period(request, table)
+        require_pinned_period(request, table)
         self.observation_counts[request.stat_var] = table.num_rows
         self.conversion_records[request.stat_var] = member.conversion_record
         self.conversion_recipe_ids[request.stat_var] = member.recipe_id

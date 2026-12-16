@@ -547,10 +547,12 @@ def generate_member(
     probe = admitted(probe, request)
     if not probe.candidates:
         validate_empty_member_probe(request, coverage=coverage, graph=graph)
+        no_rows = pa.Table.from_batches([], schema=observation_schema(request.declared_roles))
+        require_pinned_period(request, no_rows)
         empty = _finish_member_table(
             request,
             {},
-            pa.Table.from_batches([], schema=observation_schema(request.declared_roles)),
+            no_rows,
             ceiling=ceiling,
             conversion_plan=None,
             currencies=None,
@@ -648,8 +650,7 @@ def generate_member(
         elected=elected,
     )
     served = columnar.elected_rows(table, year=year, pinned=request.window.pinned_period)
-    if dispatch_ids:
-        require_pinned_period(request, served)
+    require_pinned_period(request, served)
     outcome = _finish_member_table(
         request,
         selections,
@@ -751,8 +752,9 @@ def collect_surviving_batches(
 
 def require_pinned_period(request: MaterialisationRequest, served: pa.Table) -> None:
     """Refuses a `latest` member whose window pins a period (`RequestedWindow.pinned_period`)
-    when no row it read has that period: upstream no longer holds the period the recorded
-    version served, and a later one is not the same version. Raises
+    when no row it read has that period, a member the probe or the election leaves with nothing
+    to read included: the period the recorded version served is gone, and a later one is not
+    the same version. Raises
     `UpstreamVersionChangedError`."""
     pinned = request.window.pinned_period
     if request.window.kind == "latest" and pinned is not None and served.num_rows == 0:
