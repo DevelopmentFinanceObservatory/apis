@@ -1002,8 +1002,15 @@ def test_a_role_member_the_role_rule_refuses_answers_422_at_the_member(
         ({"unit": "USD/constant/2024/donor"}, "unit"),
         ({"measurement_method": {"set": ["GrantEquivalent", "Commitments"]}}, "measurement_method"),
         ({"unit": "USD", "measurement_method": "GrantEquivalent"}, None),
+        # A DFO-layer composite the code index declares, with no graph node.
+        ({"provenance": "provenance/ONEDAC2aBilateral"}, None),
     ],
-    ids=["unit-label-no-node", "one-of-a-set-no-node", "held-unit-and-method"],
+    ids=[
+        "unit-label-no-node",
+        "one-of-a-set-no-node",
+        "held-unit-and-method",
+        "code-index-provenance",
+    ],
 )
 @pytest.mark.parametrize("form", ["edit", "definition"])
 def test_a_facet_value_that_is_no_node_answers_422_at_its_axis(
@@ -1011,7 +1018,8 @@ def test_a_facet_value_that_is_no_node_answers_422_at_its_axis(
 ):
     """A facet value the graph holds no node for, such as a frame's unit label, is refused at
     its axis with no alternatives, in an edit's set and in a posted definition, and stores
-    nothing; facet values that are nodes store."""
+    nothing; facet values that are nodes store, and so does a provenance the code index
+    declares."""
     base = {**_FLOW, "family": "test-flow", "roles": {"recipient": ["country/KEN"]}}
     if form == "edit":
         body = {"base": _stored(client, base), "set": {"facets": facets}}

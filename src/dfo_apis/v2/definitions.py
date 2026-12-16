@@ -138,6 +138,7 @@ from dfo_apis.v2.scope_edit import (
 )
 from dfo_apis.v2.whole_edit import checked_whole, stored_base, unreadable_base, whole_definition
 from dfo_data_tools.datacommons.graph.errors import GraphReadError
+from dfo_data_tools.indexes.code_index.model.query import CodeIndex
 from dfo_data_tools.indexes.series_coverage.shared import get_coverage_service
 from search.engine.entry.dataset_resubmit import read_stored_scope
 
@@ -398,13 +399,22 @@ def _edited(runtime: DatasetsRuntime, body: Mapping[str, Any]) -> tuple[str, byt
     edited = edited_definition(base, body, base_id=dataset_id, rules=enabled_rules())
     changes = body.get("set", {})
     check_graph_refs(
-        runtime, roles=changes.get("roles"), facets=changes.get("facets"), pointer="/set"
+        runtime,
+        roles=changes.get("roles"),
+        facets=changes.get("facets"),
+        pointer="/set",
+        kept=base.get("facets"),
     )
     return edited
 
 
 def check_graph_refs(
-    runtime: DatasetsRuntime, *, roles: object, facets: object, pointer: str
+    runtime: DatasetsRuntime,
+    *,
+    roles: object,
+    facets: object,
+    pointer: str,
+    kept: object = None,
 ) -> None:
     """Refuse the first role member or facet value of `roles` and `facets`, the bindings a
     request states under `pointer` (`/definition` or `/set`), that is no graph node, and the
@@ -413,7 +423,10 @@ def check_graph_refs(
     holds no node for, such as a spoken name, is refused, and so is a node of a kind its flow
     role does not take. A facet value, each of a `set` included, that the graph holds no node
     for, such as a frame's unit label `USD/constant/2024/donor`, is refused: no observation is
-    published under it, so the engine cannot describe the dataset. Refs are read under their
+    published under it, so the engine cannot describe the dataset. A provenance the code index
+    declares (a dataset, a member of one or a composite, such as the DFO layer's
+    `provenance/ONEDAC2aBilateral`, which has no graph node) is held, and so is a value the
+    edit base already binds on that axis, among the facets `kept`. Refs are read under their
     node aliases, as the canonicaliser stores them, in one `typeOf` read of the bound release's
     graph. A party the code index lists and a group the membership policy knows are known
     entities and are not read, as `check_role_kinds` reads neither.
@@ -430,14 +443,14 @@ def check_graph_refs(
         for role, refs in (roles.items() if isinstance(roles, dict) else ())
         if isinstance(refs, list) and all(isinstance(ref, str) for ref in refs)
     }
+    held = kept if isinstance(kept, dict) else {}
     values = {
-        axis: [aliases.get(ref, ref) for ref in refs]
+        axis: [aliases.get(ref, ref) for ref in refs if ref not in _facet_refs(held.get(axis))]
         for axis, binding in (facets.items() if isinstance(facets, dict) else ())
         if (refs := _facet_refs(binding))
     }
     dcids = list(dict.fromkeys(dcid for refs in members.values() for dcid in refs))
-    facet_dcids = [dcid for refs in values.values() for dcid in refs]
-    if not dcids and not facet_dcids:
+    if not dcids and not any(values.values()):
         return
     # Imported where used, as `role_kinds` imports it, so importing the route loads no resolvekit.
     from dfo_data_tools.indexes.entity_resolution.shared import shared_membership_policy
@@ -445,6 +458,15 @@ def check_graph_refs(
     with runtime.request_scope():
         deps = runtime.definition_deps()
         policy = shared_membership_policy()
+        values = {
+            axis: [
+                dcid
+                for dcid in refs
+                if axis != "provenance" or not _declared_provenance(deps.code_index, dcid)
+            ]
+            for axis, refs in values.items()
+        }
+        facet_dcids = [dcid for refs in values.values() for dcid in refs]
         unknown = [
             dcid
             for dcid in dcids
@@ -491,6 +513,16 @@ def check_graph_refs(
                     ),
                     pointer=f"{pointer}/facets/{axis}",
                 )
+
+
+def _declared_provenance(code_index: CodeIndex, ref: str) -> bool:
+    """Whether the code index declares the provenance `ref`: a dataset, a member provenance of
+    one or a composite."""
+    return (
+        ref in code_index.datasets
+        or code_index.dataset_of(ref) != ref
+        or code_index.composite(ref) is not None
+    )
 
 
 def _facet_refs(binding: object) -> list[str]:
