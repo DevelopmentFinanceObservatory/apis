@@ -28,6 +28,7 @@ from dfo_data_tools.materialise.run.request import (
     MaterialisationRequest,
     MaterialisationResult,
 )
+from dfo_data_tools.materialise.vocabulary.errors import UpstreamVersionChangedError
 from dfo_data_tools.materialise.vocabulary.window import RequestedWindow
 from tests.apis.search.support._fake_coverage import build_coverage_index
 from tests.data_tools.materialise.conftest import FakeGraphReader, only_chunk
@@ -340,6 +341,7 @@ def _served_latest(
     build_year: int | None = None,
     undispatched: tuple[str, ...] = (),
     pinned_year: int | None = None,
+    pinned_period: str | None = None,
 ) -> tuple[
     list[tuple[str, str]], list[tuple[str, str | None]], tuple[int | None, int | None, bool] | None
 ]:
@@ -348,7 +350,8 @@ def _served_latest(
     index and SDMX both hold at the first three periods of `live` and read in one chunk
     with A (`group`), or a preview of A (`preview`). The index also dates A at every
     recipient by `undispatched` under a facet of another source, which the request's bound
-    provenance leaves out. `pinned_year` pins the year of every member's window. Returns
+    provenance leaves out. `pinned_year` and `pinned_period` pin the year and the period of
+    every member's window. Returns
     A's `(recipient, period)` rows, the SDMX reads, and the
     year A elected, the year it served and whether it fell back (`LatestYear`), None for a
     preview."""
@@ -389,7 +392,9 @@ def _served_latest(
             role_bindings={"recipient": list(_RECIPIENTS)},
             declared_roles=("recipient",),
             facet_bindings=_BOUND_FACETS,
-            window=RequestedWindow(kind="latest", pinned_year=pinned_year),
+            window=RequestedWindow(
+                kind="latest", pinned_year=pinned_year, pinned_period=pinned_period
+            ),
         )
         for bare in members
     ]
@@ -537,6 +542,35 @@ def test_latest_serves_a_pinned_year_in_place_of_the_year_the_index_elects(path:
     assert reads == _elected_reads(path, "2017")
     assert served == [(recipient, "2017") for recipient in _RECIPIENTS]
     assert year in (None, (2017, 2017, False))
+
+
+_JAN_FEB = ("2017-01", "2017-02")
+
+
+@_PATHS
+def test_latest_asks_upstream_for_the_pinned_period_alone(path: str):
+    """Every series holds January and February 2017, and the window pins January, the period
+    a recorded version served. Every read names January, so the newest period upstream holds
+    never reaches the build."""
+    held = dict.fromkeys(_RECIPIENTS, _JAN_FEB)
+
+    served, reads, _year = _served_latest(
+        path, indexed=held, live=held, pinned_year=2017, pinned_period="2017-01"
+    )
+
+    assert served == [(recipient, "2017-01") for recipient in _RECIPIENTS]
+    assert {period for _variables, period in reads} == {"2017-01"}
+
+
+@pytest.mark.parametrize("path", ["member", "group"])
+def test_a_pinned_period_upstream_no_longer_holds_is_refused_not_replaced(path: str):
+    """Upstream now ends every series in February, and the window pins January. The build
+    refuses where it would serve February."""
+    held = dict.fromkeys(_RECIPIENTS, _JAN_FEB[1:])
+    indexed = dict.fromkeys(_RECIPIENTS, _JAN_FEB)
+
+    with pytest.raises(UpstreamVersionChangedError):
+        _served_latest(path, indexed=indexed, live=held, pinned_year=2017, pinned_period="2017-01")
 
 
 @_PATHS

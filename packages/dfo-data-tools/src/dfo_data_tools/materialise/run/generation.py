@@ -123,6 +123,7 @@ from dfo_data_tools.materialise.vocabulary.errors import (
     MembersNotHeldError,
     MixedGrainError,
     OverCeilingError,
+    UpstreamVersionChangedError,
 )
 from dfo_data_tools.materialise.vocabulary.progress import RowProgress
 from dfo_data_tools.materialise.vocabulary.window import (
@@ -647,6 +648,8 @@ def generate_member(
         elected=elected,
     )
     served = columnar.elected_rows(table, year=year, pinned=request.window.pinned_period)
+    if dispatch_ids:
+        require_pinned_period(request, served)
     outcome = _finish_member_table(
         request,
         selections,
@@ -744,6 +747,19 @@ def collect_surviving_batches(
                 message, detail=detail, ceiling_kind="rows", count=survivor_count, cap=ceiling
             )
     return survivors
+
+
+def require_pinned_period(request: MaterialisationRequest, served: pa.Table) -> None:
+    """Refuses a `latest` member whose window pins a period (`RequestedWindow.pinned_period`)
+    when no row it read has that period: upstream no longer holds the period the recorded
+    version served, and a later one is not the same version. Raises
+    `UpstreamVersionChangedError`."""
+    pinned = request.window.pinned_period
+    if request.window.kind == "latest" and pinned is not None and served.num_rows == 0:
+        raise UpstreamVersionChangedError(
+            f"{request.stat_var} has no observation at {pinned}, the period the recorded "
+            "version served; upstream no longer holds it"
+        )
 
 
 def _finish_member_table(
@@ -845,6 +861,7 @@ def request_batch_key(request: MaterialisationRequest) -> tuple[object, ...]:
         is_un_dcid(bare_stat_var_ref(request.stat_var)),
         *request_scope_key(request),
         request.window.kind == "latest",
+        request.window.pinned_period is not None,
     )
 
 
@@ -969,6 +986,20 @@ class _MemberFetchResult:
     share: ShareRows | None = None
 
 
+def _chunk_time_period(
+    chunk: ShapeChunk, member_requests: Mapping[int, MaterialisationRequest], *, year: int | None
+) -> Literal["LATEST"] | list[str] | None:
+    """The `TIME_PERIOD` filter of a `latest` chunk's one read. A chunk whose members pin a
+    period (`request_batch_key` keeps pinned and unpinned members apart) asks for those
+    periods alone, so upstream returns no later one; each member then keeps its own
+    (`columnar.family_rows`). Any other chunk reads as its first member's window does."""
+    windows = [member_requests[i].window for i in chunk.member_indices]
+    pinned = {w.pinned_period for w in windows if w.pinned_period is not None}
+    if pinned:
+        return sorted(pinned)
+    return time_period_for_window(windows[0], year=year)
+
+
 def generate_chunk(
     chunk: ShapeChunk,
     requests: Sequence[tuple[str, MaterialisationRequest]],
@@ -1046,7 +1077,7 @@ def generate_chunk(
     # always either every member in `chunk` or none of them.
     time_period = (
         ([period] if period is not None else None)
-        or time_period_for_window(member_requests[chunk.member_indices[0]].window, year=year)
+        or _chunk_time_period(chunk, member_requests, year=year)
         if latest_indices
         else None
     )
