@@ -994,6 +994,39 @@ def test_an_engine_run_past_the_hard_deadline_ends_the_answer_there(monkeypatch)
     assert took < 1.5
 
 
+def test_an_answer_whose_engine_run_ends_past_the_hard_deadline_is_not_projected(monkeypatch):
+    """An engine run that returns after the hard deadline without yielding to the loop gets
+    past the run's timeout; the projection is not started, and the answer fails there."""
+    short_budget(monkeypatch, soft=0.05, hard=0.1)
+    projected: list[object] = []
+
+    async def engine(request: ResolveRequest, **_: object) -> ResolveResponse:
+        time.sleep(0.2)
+        return _PANEL["crs-001"]
+
+    async def expand(response: ResolveResponse, **_: object) -> ResolveResponse:
+        return response
+
+    async def project(*args: object, **kwargs: object):
+        projected.append(args)
+        raise AssertionError("projected past the deadline")
+
+    monkeypatch.setattr(route, "expand_candidates", expand)
+    monkeypatch.setattr(route, "project_checked", project)
+    services = _services(Definitions(), Ledger())
+
+    async def run() -> Reply:
+        reply = await call(_app(services), {"question": "q"})
+        await _drained()
+        return reply
+
+    with patch.object(route, "resolve_async", engine):
+        reply = asyncio.run(run())
+    assert (reply.status, reply.json()["code"]) == (503, "service_unavailable")
+    assert projected == []
+    assert services.answers.active == 0
+
+
 # ---------------------------------------------------------------- the early offer
 
 
@@ -1048,3 +1081,46 @@ def test_an_offer_sends_interpretation_with_its_route_before_the_run_ends(monkey
     assert [kind for kind, _ in events].count("interpretation") == 1
     assert events[-1][0] == "result"
     assert events[-1][1]["route"] == interpretation["route"]
+
+
+def test_an_ordinary_question_sends_the_engines_interpretation_before_the_run_ends(monkeypatch):
+    """With no Studio offer, the stream still sends `interpretation` from the engine's reading
+    while the run's response is withheld, with no route, and sends it once."""
+    from search.engine import core
+    from search.engine.events import ResponseEvent
+
+    real = core.resolve_events
+    held = asyncio.Event()
+
+    async def withheld(*args: Any, **kwargs: Any):
+        async for event in real(*args, **kwargs):
+            if isinstance(event, ResponseEvent):
+                await held.wait()
+            yield event
+
+    monkeypatch.setattr(core, "resolve_events", withheld)
+    body = {"question": _query("agricultural-land-kenya")}
+
+    async def run() -> tuple[Reply, Reply]:
+        app = _app(_services(Definitions(), Ledger()), _cell(llm=_SpendingBank()))
+        early = await asyncio.wait_for(
+            call(app, body, sse=True, leave_after="interpretation"), timeout=30
+        )
+        assert any(not task.done() for task in route._RUNS)
+        held.set()
+        await _drained()
+        whole = await call(app, body, sse=True)
+        await _drained()
+        return early, whole
+
+    with _pinned_date():
+        early, whole = asyncio.run(run())
+
+    assert [kind for kind, _ in early.events()] == ["accepted", "interpretation"]
+    interpretation = early.events()[1][1]
+    assert "route" not in interpretation
+    _assert_contract(early)
+    events = whole.events()
+    assert [kind for kind, _ in events].count("interpretation") == 1
+    result = events[-1][1]
+    assert [p["index"] for p in interpretation["parts"]] == [p["index"] for p in result["parts"]]
