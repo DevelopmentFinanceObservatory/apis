@@ -1,0 +1,158 @@
+"""`python -m dfo_apis.stores.database.rollback_preflight`: refuse a rollback to the datasets v2
+floor image while the store has a state that image cannot take back.
+
+The floor is the merge of #830 (`088ef3576`). Its `verify-rollback` approves migrations up to
+`FLOOR_LAST_MIGRATION` and cannot gain checks, so this command runs on the image that serves
+before the rollback, as an execution of the datasets migration job, which logs in as the
+migrator: the runtime role cannot read the migration bookkeeping table. It reads in one
+read-only snapshot and writes nothing. Each refusal has a code:
+
+- `version_held_or_kept`: a v2 version has a live `hold` row or a `kept_at`
+  (`v2_versions.HELD_OR_KEPT`). A consumer may cite it, and the floor predates the readers
+  that open a native v2 reference.
+- `migration_past_floor`: a migration numbered after `FLOOR_LAST_MIGRATION` has applied, which
+  the floor's verifier refuses.
+- `v2_jobs_active`: a v2 job is queued or running, which the floor would treat as a v1
+  operation (the precondition of `1003_v2_jobs.sql`).
+- `pins_migrated`: `admin migrate-pins` or `admin backfill-cited-frames` has run without
+  `--dry-run`: a `pinned_version_map` row, or a version with no `release`, stands (the
+  preconditions of `1011` and `1007`).
+
+It writes one `datasets_rollback_refused` `ERROR` line per refusal, with the matching count
+and up to `SAMPLE` ids, then one `datasets_rollback_preflight` line naming the refused codes.
+It exits 1 when any check refuses or the store cannot be read, and 0 otherwise. A check whose
+tables an unapplied migration would create has nothing to refuse.
+"""
+
+from __future__ import annotations
+
+import sys
+from collections.abc import Sequence
+from dataclasses import dataclass
+from typing import Literal, cast
+
+from dfo_apis.stores.database import connection, migrate
+from dfo_apis.stores.database.errors import DatasetStoreConfigError, DatasetStoreError
+from dfo_apis.stores.database.pool import ConnectionPool
+from dfo_apis.stores.database.store import LiveDatasetStore, Transaction
+from dfo_apis.stores.database.v2_versions import held_or_kept_versions
+from dfo_data_tools.platform.publication.jobs import emit
+
+type RefusalCode = Literal[
+    "version_held_or_kept", "migration_past_floor", "v2_jobs_active", "pins_migrated"
+]
+
+FLOOR_LAST_MIGRATION = "1017_v2_version_write.sql"
+"""The newest migration the floor image's `verify-rollback` approves."""
+
+SAMPLE = 10
+"""The most ids one refusal line names."""
+
+
+@dataclass(frozen=True)
+class Refusal:
+    code: RefusalCode
+    count: int
+    sample: list[str]
+
+
+def _number(migration: str) -> int:
+    return int(migration.split("_", 1)[0])
+
+
+def _rows(tx: Transaction, sql: str) -> tuple[int, list[str]]:
+    rows = tx.fetch_all(
+        f"SELECT id, count(*) OVER () AS total FROM ({sql}) AS found ORDER BY id LIMIT %s",
+        (SAMPLE,),
+    )
+    return (cast(int, rows[0]["total"]) if rows else 0), [cast(str, row["id"]) for row in rows]
+
+
+def rollback_refusals(
+    tx: Transaction, *, bookkeeping_table: str = migrate._BOOKKEEPING_TABLE
+) -> list[Refusal]:
+    """Every check that refuses a rollback to the floor, read in `tx`."""
+    applied = sorted(
+        cast(str, row["version"])
+        for row in tx.fetch_all(f"SELECT version FROM {bookkeeping_table}")
+    )
+    found: list[tuple[RefusalCode, tuple[int, list[str]]]] = []
+    if "1002_v2_versions.sql" in applied:
+        found.append(("version_held_or_kept", held_or_kept_versions(tx, limit=SAMPLE)))
+    past = [name for name in applied if _number(name) > _number(FLOOR_LAST_MIGRATION)]
+    found.append(("migration_past_floor", (len(past), past[:SAMPLE])))
+    if "1003_v2_jobs.sql" in applied:
+        found.append(
+            (
+                "v2_jobs_active",
+                _rows(
+                    tx,
+                    "SELECT id::text AS id FROM datasets.operation "
+                    "WHERE kind IS NOT NULL AND state IN ('pending', 'running')",
+                ),
+            )
+        )
+    if "1002_v2_versions.sql" in applied:
+        pinned = (
+            " UNION ALL SELECT old_version AS id FROM datasets.pinned_version_map"
+            if "1011_v2_pinned_version_map.sql" in applied
+            else ""
+        )
+        found.append(
+            (
+                "pins_migrated",
+                _rows(tx, "SELECT id FROM datasets.v2_version WHERE release IS NULL" + pinned),
+            )
+        )
+    return [Refusal(code, count, sample) for code, (count, sample) in found if count]
+
+
+def preflight(store: LiveDatasetStore) -> list[Refusal]:
+    """`rollback_refusals` over one read-only, repeatable-read transaction of `store`."""
+    with store.transaction() as tx:
+        tx.execute("SET TRANSACTION ISOLATION LEVEL REPEATABLE READ, READ ONLY")
+        return rollback_refusals(tx)
+
+
+def main(argv: Sequence[str] | None = None) -> int:
+    """Run the preflight as the migrator. Exits 1 on a refusal or an unreadable store."""
+    if argv:
+        print(f"ERROR: unexpected arguments {list(argv)}", file=sys.stderr)
+        return 1
+    try:
+        settings = connection.ConnectionSettings.from_env(
+            user_var="DATASET_STORE_MIGRATOR_DB_USER",
+            password_var="DATASET_STORE_MIGRATOR_DB_PASSWORD",
+            enable_iam_auth=False,
+        )
+    except DatasetStoreConfigError as exc:
+        print(f"ERROR: {exc}", file=sys.stderr)
+        return 1
+    connector = connection.build_connector() if settings.instance_connection_name else None
+    pool = ConnectionPool(connect=settings.connect_callable(connector=connector), size=1)
+    try:
+        refusals = preflight(LiveDatasetStore(connections=pool))
+    except DatasetStoreError as exc:
+        print(f"ERROR: {exc}", file=sys.stderr)
+        return 1
+    finally:
+        pool.close_all()
+    for refusal in refusals:
+        emit(
+            "datasets_rollback_refused",
+            severity="ERROR",
+            code=refusal.code,
+            count=refusal.count,
+            sample=refusal.sample,
+        )
+    emit(
+        "datasets_rollback_preflight",
+        severity="ERROR" if refusals else "INFO",
+        floor_last_migration=FLOOR_LAST_MIGRATION,
+        refused=[refusal.code for refusal in refusals],
+    )
+    return 1 if refusals else 0
+
+
+if __name__ == "__main__":
+    sys.exit(main(sys.argv[1:] or None))

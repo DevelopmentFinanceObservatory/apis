@@ -1,0 +1,191 @@
+"""`python -m dfo_apis.stores.database.rollback_preflight` against a migrated Postgres clone."""
+
+from __future__ import annotations
+
+import json
+from collections.abc import Callable, Iterator
+from datetime import UTC, datetime, timedelta
+
+import pytest
+
+from dfo_apis.datasets.serving.operations.jobs import LiveJobStore
+from dfo_apis.stores.database import pinned_map, rollback_preflight
+from dfo_apis.stores.database import v2_versions as v2
+from dfo_apis.stores.database.pool import ConnectionPool
+from dfo_apis.stores.database.store import LiveDatasetStore, Transaction
+from dfo_data_tools.indexes.series_coverage.coverage_types import Estimate
+from tests.apis.stores.database.live_database import (
+    SERVER_DSN,
+    connect_live,
+    live_database,  # noqa: F401 (fixture)
+    live_params,
+)
+
+pytestmark = [
+    pytest.mark.live,
+    pytest.mark.usefixtures("live_database"),
+    pytest.mark.skipif(not SERVER_DSN, reason="set DFO_DATASET_STORE_LIVE_DSN to run live tests"),
+]
+
+_T0 = datetime(2026, 12, 1, tzinfo=UTC)
+_DATASET = "spec_" + "d" * 32
+
+
+@pytest.fixture
+def store() -> Iterator[LiveDatasetStore]:
+    """The migrator's connection, as the migration job runs the preflight."""
+    pool = ConnectionPool(connect=connect_live, size=1)
+    try:
+        yield LiveDatasetStore(connections=pool)
+    finally:
+        pool.close_all()
+
+
+def _cv(n: int) -> str:
+    return f"cv_{n:032x}"
+
+
+def _version(tx: Transaction, n: int, *, release: str | None = "rel-20261201-001") -> None:
+    if v2.get_dataset(tx, _DATASET) is None:
+        tx.execute(
+            "INSERT INTO datasets.spec_registry (spec_id, identity_version, identity_bytes, "
+            "identity_digest) VALUES (%s, 'spec2', %s, '')",
+            (_DATASET, b"{}"),
+        )
+        v2.insert_dataset(tx, dataset_id=_DATASET, identity_version="spec2")
+    assert v2.insert_version(
+        tx,
+        v2.Version(
+            version_id=_cv(n),
+            dataset_id=_DATASET,
+            built_at=_T0,
+            read_at=_T0,
+            release=release,
+            release_read_at=_T0,
+            facts={"rows_sha256": "5e0d"},
+            files={"csv": v2.RecordedFile(object_name=f"working/{n}.csv", bytes=1, sha256="ab")},
+            expires_at=_T0 + timedelta(days=30),
+        ),
+    )
+
+
+def _floor_safe(store: LiveDatasetStore) -> None:
+    """v2 rows the floor takes back: an unkept version whose only hold was released, and a
+    finished job."""
+    with store.transaction() as tx:
+        _version(tx, 1)
+        v2.insert_hold(tx, version_id=_cv(1), holder_kind="component", holder_id="c1")
+        v2.release_hold(tx, version_id=_cv(1), holder_kind="component", holder_id="c1")
+    jobs = LiveJobStore(store=store, backlog_max=100, deadline_seconds=3_600)
+    job, _ = jobs.create_or_join(
+        kind="build",
+        dataset=_DATASET,
+        mode="latest",
+        build_rule="preflight",
+        estimate=Estimate(rows=1, requests=1),
+        inline=False,
+    )
+    with store.transaction() as tx:
+        tx.execute("UPDATE datasets.operation SET state = 'done' WHERE id = %s", (job.id,))
+
+
+def _live_hold(store: LiveDatasetStore) -> str:
+    with store.transaction() as tx:
+        _version(tx, 2)
+        v2.insert_hold(tx, version_id=_cv(2), holder_kind="share", holder_id="s1")
+    return _cv(2)
+
+
+def _kept_unheld(store: LiveDatasetStore) -> str:
+    with store.transaction() as tx:
+        _version(tx, 3)
+        v2.mark_kept(tx, _cv(3))
+    return _cv(3)
+
+
+def _migration_past_floor(store: LiveDatasetStore) -> str:
+    with store.transaction() as tx:
+        tx.execute(
+            "INSERT INTO datasets.dataset_store_schema_migrations (version, content_sha256) "
+            "VALUES ('1018_after_the_floor.sql', 'ab')"
+        )
+    return "1018_after_the_floor.sql"
+
+
+def _active_job(store: LiveDatasetStore) -> str:
+    job, _ = LiveJobStore(store=store, backlog_max=100, deadline_seconds=3_600).create_or_join(
+        kind="build",
+        dataset=_DATASET,
+        mode="latest",
+        build_rule="preflight-active",
+        estimate=Estimate(rows=1, requests=1),
+        inline=False,
+    )
+    return job.id
+
+
+def _pinned_map_row(store: LiveDatasetStore) -> str:
+    with store.transaction() as tx:
+        pinned_map.insert_pinned_mapping(
+            tx, pinned_map.PinnedMapping("spec_" + "a" * 32, "cv_old", _DATASET, _cv(1), "single")
+        )
+    return "cv_old"
+
+
+def _releaseless_version(store: LiveDatasetStore) -> str:
+    with store.transaction() as tx:
+        _version(tx, 4, release=None)
+    return _cv(4)
+
+
+@pytest.mark.parametrize(
+    ("seed", "code"),
+    [
+        pytest.param(_live_hold, "version_held_or_kept", id="live-hold"),
+        pytest.param(_kept_unheld, "version_held_or_kept", id="kept-at"),
+        pytest.param(_migration_past_floor, "migration_past_floor", id="migration"),
+        pytest.param(_active_job, "v2_jobs_active", id="active-job"),
+        pytest.param(_pinned_map_row, "pins_migrated", id="pinned-map"),
+        pytest.param(_releaseless_version, "pins_migrated", id="no-release"),
+    ],
+)
+def test_each_state_the_floor_cannot_take_back_refuses_with_its_code(
+    store: LiveDatasetStore,
+    seed: Callable[[LiveDatasetStore], str],
+    code: rollback_preflight.RefusalCode,
+):
+    """Beside rows the floor takes back, one state past the point of no return refuses the
+    rollback with its own code and names the row."""
+    _floor_safe(store)
+    assert rollback_preflight.preflight(store) == []
+
+    named = seed(store)
+
+    assert rollback_preflight.preflight(store) == [rollback_preflight.Refusal(code, 1, [named])]
+
+
+def test_the_command_exits_1_naming_each_refusal_and_writes_nothing(
+    store: LiveDatasetStore, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+):
+    for name, value in live_params().items():
+        monkeypatch.setenv(name, value)
+    _floor_safe(store)
+    assert rollback_preflight.main([]) == 0
+    passed = [json.loads(line) for line in capsys.readouterr().out.splitlines()]
+    assert [(line["event"], line["refused"]) for line in passed] == [
+        ("datasets_rollback_preflight", [])
+    ]
+
+    held = _live_hold(store)
+    _active_job(store)
+    assert rollback_preflight.main([]) == 1
+    lines = [json.loads(line) for line in capsys.readouterr().out.splitlines()]
+    assert [(line["event"], line.get("code")) for line in lines] == [
+        ("datasets_rollback_refused", "version_held_or_kept"),
+        ("datasets_rollback_refused", "v2_jobs_active"),
+        ("datasets_rollback_preflight", None),
+    ]
+    assert lines[0]["sample"] == [held]
+    assert lines[-1]["refused"] == ["version_held_or_kept", "v2_jobs_active"]
+    with store.transaction() as tx:
+        assert v2.live_holds(tx, held)
