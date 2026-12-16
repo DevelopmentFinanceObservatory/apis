@@ -54,6 +54,7 @@ from contextlib import AbstractContextManager
 from dataclasses import dataclass, field, replace
 from typing import Any, cast
 
+import pyarrow as pa
 import pyarrow.compute as pc
 import pyarrow.parquet as pq
 from dfo_frame_grammar import Frame, stream_frame_sha256
@@ -381,7 +382,9 @@ def half_start(frame: Frame, keys: Sequence[str]) -> str | None:
         .aggregate([([], "count_all")])
     )
     reached = held.filter(pc.field("count_all") >= need)
-    return pc.min(reached[TIME_PERIOD_COLUMN]).as_py()
+    # A dictionary-encoded period column has no `min` kernel: decode it to its strings.
+    periods = reached[TIME_PERIOD_COLUMN].cast(pa.string())
+    return pc.min(periods).as_py()
 
 
 def build_derived(

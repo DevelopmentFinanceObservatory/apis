@@ -4,8 +4,10 @@ continuations a derived build reads from the versions under its inputs
 
 from __future__ import annotations
 
+from dataclasses import replace
 from types import SimpleNamespace
 
+import pyarrow.compute as pc
 import pytest
 
 from dfo_apis.datasets.analysis.builds.build import (
@@ -153,11 +155,17 @@ def _half_start_by_rows(rows: list[dict], keys: list[str]) -> str | None:
         ),
     ],
 )
-def test_half_start_counts_in_arrow_as_the_row_rule_does(rows, keys):
+@pytest.mark.parametrize("encoded", [False, True], ids=["plain", "dictionary-periods"])
+def test_half_start_counts_in_arrow_as_the_row_rule_does(rows, keys, encoded):
     frame = frame_of_rows(
         _COLUMNS,
         [("dcid:SV", recipient, year, 1.0, method, "USD") for recipient, year, method in rows],
     )
+    if encoded:
+        table = frame.table
+        index = table.schema.get_field_index("time_period")
+        periods = pc.dictionary_encode(table.column("time_period"))
+        frame = replace(frame, table=table.set_column(index, "time_period", periods))
 
     assert half_start(frame, keys) == _half_start_by_rows(frame.table.to_pylist(), keys)
 

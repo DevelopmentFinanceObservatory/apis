@@ -16,14 +16,17 @@ def _job(status: str) -> SimpleNamespace:
     return SimpleNamespace(id="job_" + "0" * 26, status=status)
 
 
-def _reads(monkeypatch: pytest.MonkeyPatch, *, status: str) -> tuple[list[float], list[str]]:
-    """Make every row read answer a job of `status`, and record any recovery; return the reads'
-    starts and the ids of the jobs a recovery was asked for."""
+def _reads(
+    monkeypatch: pytest.MonkeyPatch, *, status: str, seconds: float = 0
+) -> tuple[list[float], list[str]]:
+    """Make every row read take `seconds` and answer a job of `status`, and record any
+    recovery; return the reads' starts and the ids of the jobs a recovery was asked for."""
     started: list[float] = []
     recovered: list[str] = []
 
     def readable(_runtime, _job_id):
         started.append(time.monotonic())
+        time.sleep(seconds)
         return _job(status)
 
     def claim_and_dispatch_job(job, **_kwargs):
@@ -76,3 +79,21 @@ def test_no_read_starts_past_the_deadline(monkeypatch: pytest.MonkeyPatch):
 
     assert len(started) == 2
     assert all(start < deadline for start in started)
+
+
+def test_a_read_still_running_at_the_deadline_leaves_the_job_as_last_read(
+    monkeypatch: pytest.MonkeyPatch,
+):
+    started, _ = _reads(monkeypatch, status="succeeded", seconds=0.5)
+
+    async def wait():
+        deadline = jobs.wait_deadline(0.3)
+        job = await jobs.wait_for_job(None, _job("queued"), deadline=deadline)  # ty: ignore[invalid-argument-type]
+        return job, time.monotonic() - deadline
+
+    job, overrun = asyncio.run(wait())
+
+    assert job.status == "queued"
+    assert len(started) == 1
+    # The wait answers at the deadline, not when the read ends.
+    assert overrun < 0.15

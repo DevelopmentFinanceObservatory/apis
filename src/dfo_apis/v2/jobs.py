@@ -14,9 +14,9 @@ makes the read the one `GET` that writes.
 
 `Prefer: wait=N` (at most 60) reads the row every 250 ms until the job ends or the wait runs
 out. The wait runs to one monotonic deadline taken as the request arrives. The first read
-recovers the job once, its Cloud Tasks calls at their full timeout, before the wait starts,
-and the polls read the row alone (`wait_for_job`), so no read starts past the deadline and no
-work runs after the route answers. A recovery that ends at or past the deadline leaves no wait,
+recovers the job once, before the wait starts, bounded by the enqueue timeout
+(`task_client.ENQUEUE_TIMEOUT_SECONDS`). The polls read the row alone (`wait_for_job`): no poll starts
+past the deadline, and one still reading at it leaves the job as last read. A recovery that ends at or past the deadline leaves no wait,
 and the route answers with no `Preference-Applied`. The wait counts against the open waits of
 the caller and the instance (`runtime.OpenWaits`), as route 8's does, and finding no room it
 answers at once with no `Preference-Applied`. Without `Prefer`, or with `wait=0`, the route
@@ -151,8 +151,8 @@ def _readable(runtime: DatasetsRuntime, job_id: str) -> Job | None:
 
 
 async def read_job(runtime: DatasetsRuntime, job_id: str) -> Job | None:
-    """The job row after its recovery (`claim_and_dispatch_job`, its Cloud Tasks calls at
-    their full timeout), or `None` for an id that names no readable job (`_readable`)."""
+    """The job row after its recovery (`claim_and_dispatch_job`), which runs once, bounded by
+    the enqueue timeout, or `None` for an id that names no readable job (`_readable`)."""
     job = await asyncio.to_thread(_readable, runtime, job_id)
     if job is None:
         return None
@@ -167,7 +167,8 @@ def wait_deadline(seconds: float) -> float:
 async def wait_for_job(runtime: DatasetsRuntime, job: Job, *, deadline: float) -> Job:
     """`job` as it stands once it ends or the `time.monotonic` `deadline` passes, its row read
     every `POLL_SECONDS` with no recovery (`_readable`). No read starts at or past the
-    deadline."""
+    deadline, and a read still running at it leaves `job` as last read: the wait answers at
+    the deadline and the read's thread ends with its statement."""
     while job.status in ("queued", "running"):
         remaining = deadline - time.monotonic()
         if remaining <= 0:
@@ -175,7 +176,13 @@ async def wait_for_job(runtime: DatasetsRuntime, job: Job, *, deadline: float) -
         await asyncio.sleep(min(POLL_SECONDS, remaining))
         if deadline - time.monotonic() <= 0:
             break
-        current = await asyncio.to_thread(_readable, runtime, job.id)
+        try:
+            current = await asyncio.wait_for(
+                asyncio.to_thread(_readable, runtime, job.id),
+                timeout=deadline - time.monotonic(),
+            )
+        except TimeoutError:
+            break
         if current is not None:
             job = current
     return job
