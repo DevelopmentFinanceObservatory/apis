@@ -97,15 +97,17 @@ from typing import NamedTuple
 from pydantic import field_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
-from dfo_apis.datasets.serving.builds.expiry import WORKING_LIFECYCLE_AGE
-from dfo_apis.datasets.serving.builds.publication import VERSION_LIFETIME, fenced_withdrawal
+from dfo_apis.datasets.serving.builds.publication import (
+    VERSION_LIFETIME,
+    WORKING_OBJECT_LIFETIME,
+    fenced_withdrawal,
+)
 from dfo_apis.datasets.serving.operations.jobs import (
     FILES_REPLACED,
     KEEP_RETRY_AFTER,
     fail_live_file_jobs,
     insert_file_jobs,
 )
-from dfo_apis.datasets.serving.operations.lease import RUN_DEADLINE_SECONDS
 from dfo_apis.stores.artifacts.named import (
     CopyDiffers,
     NamedCopies,
@@ -132,9 +134,8 @@ logger = logging.getLogger(__name__)
 RECOVER_BATCH = 100
 
 # How long after a working-tier name's registration a version stored unkept from the object
-# under it may serve: the working bucket's lifecycle age less one run's deadline, the margin
-# `expiry.delete_orphaned_registrations` keeps past the same age.
-IMPORTED_OBJECT_LIFETIME = WORKING_LIFECYCLE_AGE - timedelta(seconds=RUN_DEADLINE_SECONDS)
+# under it may serve, as for a published version (`publication.WORKING_OBJECT_LIFETIME`).
+IMPORTED_OBJECT_LIFETIME = WORKING_OBJECT_LIFETIME
 
 
 class _KeepingSettings(BaseSettings):

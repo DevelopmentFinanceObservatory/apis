@@ -429,6 +429,8 @@ With `DFO_GRAPH_GENERATION_FOLLOWS_RELEASE=true` and `DFO_V2_ANSWER_MEMO=true`, 
 
 `recover` runs every five minutes once `datasets_recover_schedule_enabled` is on in `infra`. It checks each withdrawal with no purge row and writes a `datasets_withdrawals_unpurged` warning naming the versions whose objects are not yet tombstones, until an operator reruns `admin takedown` for each. The line becomes an `ERROR` listing the versions as `overdue` once one was withdrawn more than 24 hours ago. A live object under a version purged in the last 24 hours goes on a `datasets_withdrawn_objects_found` `ERROR` line, and a v1 revocation of a pair kept as a v2 version that has no withdrawal on a `datasets_revoked_pins_unwithdrawn` `ERROR` line; `admin takedown` of the version clears both.
 
+A published version's `expires_at` is 30 days after publication, capped at the earliest working-bucket registration of its file names plus the working bucket's 30-day lifecycle less a run's 25-minute deadline, so no version outlives the objects it reads. A recorded name with no registration rolls the publication back, and the build job fails with `internal_error`. An imported version takes the same cap.
+
 `age-operations` runs daily. Beside the operation and memo rows, it deletes the object name registrations (`datasets.version_write`) of every `cv_` with no version row and no withdrawal of it or an input once they are older than the working bucket's 30-day lifecycle and a run's 25-minute deadline, and the registering attempt no longer holds its job's claim.
 
 ## Workload Identity Federation & Authentication
