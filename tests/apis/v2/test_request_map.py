@@ -15,6 +15,7 @@ from dfo_apis.search.models.doors.request import (
     RawTextInput,
     ResolveRequest,
 )
+from dfo_apis.search.models.spec.scope import ChoiceOrigin
 from dfo_apis.search.reading.words.role_text import party_for_text
 from dfo_apis.v2.answer.request_map import (
     ENTITY_FIELDS,
@@ -296,6 +297,18 @@ def test_a_parts_body_context_reaches_the_engine_as_v1_parsed_input_states_it() 
     assert isinstance(v1.input, ParsedInput)
     assert request.input.user_message == v1.input.user_message
     assert request.input.carried_entries == v1.input.carried_entries
+
+
+def test_a_carried_entry_without_its_origin_reaches_the_engine_switched_on_its_member() -> None:
+    """Route 4's carried entry may omit its origin, which v1's scope entry states."""
+    bare = {key: value for key, value in CARRIED.items() if key != "origin"}
+    context = {"carried_entries": [CARRIED, bare]}
+    request = to_resolve_request({"parts": [{"text": "aid"}], "context": context})
+    assert isinstance(request.input, ParsedInput)
+    assert [entry.origin for entry in request.input.carried_entries or ()] == [
+        ChoiceOrigin(choice_id="part-0/measure_basis"),
+        ChoiceOrigin(choice_id="/context/carried_entries/1"),
+    ]
 
 
 def test_a_reask_with_conversation_context_round_trips() -> None:
