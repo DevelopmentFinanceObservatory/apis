@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import copy
 import json
+import time
 from contextlib import contextmanager
 from datetime import UTC, datetime
 from pathlib import Path
@@ -122,6 +123,13 @@ class FakeLangfuse:
         rows = [SimpleNamespace(**d) for d in self.datasets.values()]
         pages = [rows[i : i + 1] for i in range(len(rows))] or [[]]
         return SimpleNamespace(data=pages[page - 1], meta=SimpleNamespace(total_pages=len(pages)))
+
+
+@pytest.fixture(autouse=True)
+def _fresh_extension_clock(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Each test's nightly starts its extension cutoff now, not when pytest imported the
+    module, so a long session cannot cut a test's extra samples."""
+    monkeypatch.setattr(m, "_PROCESS_STARTED", time.monotonic())
 
 
 @pytest.fixture(autouse=True)
@@ -945,6 +953,7 @@ def test_main_writes_the_record_and_pushes_it_onto_the_synced_items(tmp_path, mo
         "sampling": "first sample, extended to 3 on a failure",
         "skip_cache": "true",
         "graph_release": m._open_release().release_id,
+        "extensions_cut": "0",
         "eval_commit": "c" * 40,
         # Three first samples and one more for the failing case: the stub answers one
         # sample per post, however many the extension asks for.
@@ -1363,3 +1372,65 @@ def test_the_usage_counts_each_later_sample_once(tmp_path):
     state.extra = [(repeat, {}), (extension, {})]
 
     assert m.run_usage([state]) == {"posts": 4, "input_tokens": 111}
+
+
+def test_past_the_extension_cutoff_a_failing_case_is_judged_on_its_first_round(
+    tmp_path, monkeypatch, ctx
+):
+    by_file = _write(tmp_path / "corpus", {"ken": KEN_ONLY})
+    run_cases, calls = _answers("ETH", "KEN")
+    monkeypatch.setattr(m, "run_cases", run_cases)
+
+    run = m.nightly(by_file, url="http://app", ctx=ctx, extension_deadline=float("-inf"))
+
+    assert [c["samples"] for c in calls] == [1]
+    (state,) = run.states
+    assert state.extension_cut
+    assert state.answer_passes() == [False]
+    # Unconfirmed by more samples, the first sample's failure still counts.
+    assert m.nightly_exit_code(run.states) == 1
+    markdown = _markdown(run)
+    assert "### Not resampled: past the extension cutoff" in markdown
+    assert "1 cases not resampled." in markdown
+    assert "- `ken` (ken): judged on its first round" in markdown
+    (result,) = _record(run).results
+    stability = next(c for c in result.checks if c.name == "stability")
+    # One sample is neither stable nor unstable.
+    assert stability.verdict == "n/a"
+
+
+def test_a_case_that_passes_its_first_sample_is_not_cut(tmp_path, monkeypatch, ctx):
+    by_file = _write(tmp_path / "corpus", {"ken": KEN_ONLY})
+    run_cases, calls = _answers("KEN")
+    monkeypatch.setattr(m, "run_cases", run_cases)
+
+    run = m.nightly(by_file, url="http://app", ctx=ctx, extension_deadline=float("-inf"))
+
+    assert [c["samples"] for c in calls] == [1]
+    (state,) = run.states
+    assert not state.extension_cut
+    assert "Not resampled" not in _markdown(run)
+
+
+def test_a_known_failure_passing_a_cut_case_is_not_yet_confirmed(tmp_path, monkeypatch, ctx):
+    by_file = _write(tmp_path / "corpus", {"ken": KEN_KNOWN.format(issue=1)})
+    run_cases, calls = _answers("KEN")
+    monkeypatch.setattr(m, "run_cases", run_cases)
+
+    run = m.nightly(by_file, url="http://app", ctx=ctx, extension_deadline=float("-inf"))
+
+    assert [c["samples"] for c in calls] == [1]
+    assert run.states[0].extension_cut
+    assert "not resampled past the extension cutoff, not yet confirmed" in _markdown(run)
+
+
+def test_the_default_deadline_is_the_cutoff_after_the_process_started(tmp_path, monkeypatch, ctx):
+    by_file = _write(tmp_path / "corpus", {"ken": KEN_ONLY})
+    run_cases, calls = _answers("ETH", "KEN")
+    monkeypatch.setattr(m, "run_cases", run_cases)
+    monkeypatch.setattr(m, "_PROCESS_STARTED", time.monotonic() - m.NIGHTLY_EXTENSION_CUTOFF_S - 1)
+
+    run = m.nightly(by_file, url="http://app", ctx=ctx)
+
+    assert [c["samples"] for c in calls] == [1]
+    assert run.states[0].extension_cut

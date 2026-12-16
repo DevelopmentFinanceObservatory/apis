@@ -21,10 +21,10 @@ run (exit 2). ``--no-skip-cache`` leaves the option out, and the manifest record
 ``skip_cache`` false: the nightly workflow passes it off ``dev``, where it runs as the eval
 reader, which the app does not allow to skip its caches. It scores each case's first
 sample with the gate's checks and the derived ``answer`` check. A case whose first round
-earns more samples (``search.eval.sampling``: a
-check outside its ``known_failure`` failed or went unreached, or a known failure passed)
-takes more, up to 3 in all, and the gate judges each check on every sample, so a check that
-passed on one sample is unstable rather than failing. Every sample is scored with every
+earns more samples (``search.eval.sampling``: a check outside its ``known_failure`` failed
+or went unreached, or a known failure passed) takes more, up to 3 in all, unless it would
+start them past the extension cutoff (``NIGHTLY_EXTENSION_CUTOFF_S``), and the gate judges
+each check on every sample, so a check that passed on one sample is unstable rather than failing. Every sample is scored with every
 check, so ``answer`` reads the same checks on each, and a later sample lost to
 infrastructure is left out, with a line in the summary. Unlike the
 gate, which fails ``task_outcome`` and marks every other check n/a, it scores a case with a
@@ -86,6 +86,7 @@ import contextvars
 import functools
 import os
 import sys
+import time
 import traceback
 from collections.abc import Mapping, Sequence
 from concurrent.futures import ThreadPoolExecutor
@@ -150,6 +151,7 @@ from search.eval.evaluator import ScoredAnswer, SearchChecks, answer_is_infra
 from search.eval.gate import Judgement, Observation, Outcome, exit_code, judge
 from search.eval.run_record import (
     EVAL_COMMIT_KEY,
+    EXTENSIONS_CUT_KEY,
     GRAPH_RELEASE_KEY,
     SKIP_CACHE_KEY,
     UNKNOWN_REVISION,
@@ -184,6 +186,15 @@ if TYPE_CHECKING:
 DATASET_PREFIX = "search-"
 _SOURCE_KEY = "source"
 _NIGHTLY_CONCURRENCY = 8
+# Seconds after this module was imported, at the start of the nightly's process, past which
+# no case starts its extra samples. The job's timeout is 60 minutes, and a timed-out job
+# keeps no summary, record, push or fingerprint. An extension started just before the
+# cutoff can take about 5 minutes (its samples post together, each up to three 90-second
+# attempts), the Langfuse push up to 6, and the job's setup a few before this process
+# starts. The cutoff gates extensions only: a first round slow enough
+# to overrun on its own still times out. A case cut off is judged on its first round.
+NIGHTLY_EXTENSION_CUTOFF_S: Final = 35 * 60
+_PROCESS_STARTED: Final = time.monotonic()
 _SCHEMA_TIMEOUT_S = 30.0
 # Each case is one trial, its first sample, so the record lists trial 1 of every case.
 _TRIAL: Final = 1
@@ -328,6 +339,8 @@ class NightlyCase:
     that completed, the first round's and the extension's, with every check's results.
     ``extension_error`` is the extension's infrastructure error: its
     lost samples are left out of the verdicts, which the samples that completed decide.
+    ``extension_cut`` marks a case that earned more samples after the nightly's extension
+    deadline (``NIGHTLY_EXTENSION_CUTOFF_S``) and is judged on its first round alone.
     """
 
     case: Case
@@ -336,6 +349,7 @@ class NightlyCase:
     results: dict[str, Result] | None = None
     extra: list[tuple[Sample, dict[str, Result]]] = field(default_factory=list)
     extension_error: str | None = None
+    extension_cut: bool = False
 
     @property
     def first(self) -> Sample | None:
@@ -471,7 +485,12 @@ def run_usage(states: Sequence[NightlyCase]) -> dict[str, int]:
 
 
 def nightly(
-    by_file: Mapping[str, Sequence[Case]], *, url: str, ctx: ScoreContext, skip_cache: bool = True
+    by_file: Mapping[str, Sequence[Case]],
+    *,
+    url: str,
+    ctx: ScoreContext,
+    skip_cache: bool = True,
+    extension_deadline: float | None = None,
 ) -> NightlyRun:
     """Run every eligible case of ``by_file`` on ``url`` as the corpus dataset.
 
@@ -481,13 +500,19 @@ def nightly(
     ``answer``, or, when a post failed on infrastructure, the error body
     ``{"task_error": ...}`` with every check. A case whose first round earns more samples
     (``sampling.wants_more_samples``) takes them up to ``NIGHTLY_MAX_SAMPLES``, and is judged
-    on all of them. The task returns the first sample's results with the ``stability``
-    check as a ``ScoredAnswer``, which ``SearchChecks`` labels.
+    on all of them, unless it would start them past ``extension_deadline``: then it takes
+    none, is marked ``extension_cut``, and is judged on its first round. The task returns
+    the first sample's results with the ``stability`` check as a ``ScoredAnswer``, which
+    ``SearchChecks`` labels.
 
     Args:
         by_file: Cases keyed by case file stem, as ``load_case_files`` returns them.
         url: The app's base URL.
         ctx: What the checks read beside the response.
+        skip_cache: Whether every post sets ``response_options.skip_cache``.
+        extension_deadline: The ``time.monotonic()`` reading past which no case starts its
+            extra samples; None for ``NIGHTLY_EXTENSION_CUTOFF_S`` after this process
+            started.
 
     Returns:
         The judged cases, the report, the dataset digest and each case's output.
@@ -498,6 +523,11 @@ def nightly(
             other cases are cancelled (``evaluate.evaluate_or_raise``).
         RuntimeError: The evaluator raised.
     """
+    deadline = (
+        _PROCESS_STARTED + NIGHTLY_EXTENSION_CUTOFF_S
+        if extension_deadline is None
+        else extension_deadline
+    )
     dataset = corpus_dataset(by_file, implemented_checks=CHECKS)
     dataset.add_evaluator(SearchChecks())
     by_id = {case.id: (case, stem) for stem, cases in by_file.items() for case in cases}
@@ -537,6 +567,9 @@ def nightly(
                     state.extra.append((sample, await scored(case, sample.body)))
                 more = NIGHTLY_MAX_SAMPLES - len(state.run.samples)
                 if more > 0 and wants_more_samples(state.judgements(), known=_known(case)):
+                    if time.monotonic() >= deadline:
+                        state.extension_cut = True
+                        return _scored_answer(state, first)
                     extension = await _posted(
                         case,
                         url=url,
@@ -548,11 +581,7 @@ def nightly(
                     state.extension_error = extension.infra_error
                     for sample in extension.samples:
                         state.extra.append((sample, await scored(case, sample.body)))
-            return ScoredAnswer(
-                results={**state.results, STABILITY_CHECK: state.stability()},
-                infra=answer_is_infra(state.results, run_failed=first is None),
-                trace_id=state.trace_id(),
-            )
+            return _scored_answer(state, first)
 
         with scorers:
             return await evaluate_or_raise(
@@ -568,6 +597,17 @@ def nightly(
         report=report,
         dataset_digest=corpus_digest(dataset),
         outputs=outputs,
+    )
+
+
+def _scored_answer(state: NightlyCase, first: Sample | None) -> ScoredAnswer:
+    """A judged case's task output: its first sample's results with the ``stability``
+    check."""
+    results = state.results or {}
+    return ScoredAnswer(
+        results={**results, STABILITY_CHECK: state.stability()},
+        infra=answer_is_infra(results, run_failed=first is None),
+        trace_id=state.trace_id(),
     )
 
 
@@ -676,7 +716,7 @@ def nightly_markdown(
         push_error: Why the push did not complete, or None.
     """
     tier = manifest.environment.get("tier", FULL_TIER)
-    failures, infra, unstable, lost, fixed = [], [], [], [], []
+    failures, infra, unstable, lost, fixed, cut = [], [], [], [], [], []
     for state in states:
         where = f"`{state.case.id}` ({state.file})"
         judgements = state.judgements()
@@ -686,6 +726,8 @@ def nightly_markdown(
                 f"- {where}: `answer` passed {sum(passes)} of {len(passes)} samples; "
                 f"unstable: {', '.join(f'`{c}`' for c in checks)}"
             )
+        if state.extension_cut:
+            cut.append(f"- {where}: judged on its first round")
         if state.extension_error is not None:
             lost.append(
                 f"- {where} extra samples: {state.extension_error} (judged on the samples "
@@ -696,9 +738,12 @@ def nightly_markdown(
                 marker = state.case.known_failure
                 issue = issue_label(marker.issue if marker is not None else None)
                 n = state.samples_reaching(check)
-                # Every fixed case is tried at least NIGHTLY_MAX_SAMPLES times, so fewer
-                # readings mean some were lost. The fix stays unconfirmed.
-                if n < NIGHTLY_MAX_SAMPLES:
+                # A fixed case takes NIGHTLY_MAX_SAMPLES samples unless it was cut at the
+                # extension deadline, so fewer readings mean it was cut or some were lost.
+                # The fix stays unconfirmed either way.
+                if state.extension_cut:
+                    advice = "not resampled past the extension cutoff, not yet confirmed"
+                elif n < NIGHTLY_MAX_SAMPLES:
                     advice = f"only {n} samples read it, not yet confirmed"
                 else:
                     advice = f"remove `{check}` from the case's `known_failure`"
@@ -722,7 +767,8 @@ def nightly_markdown(
         "",
         f"{len(states)} eligible cases ({tier} run); {len(failures)} unmarked failing checks; "
         f"{len(infra)} checks lost to infrastructure; {len(unstable)} unstable cases; "
-        f"{len(fixed)} fixed known failures.",
+        f"{len(fixed)} fixed known failures"
+        + (f"; {len(cut)} cases not resampled." if cut else "."),
         degradation_summary(state.modal_answer() for state in states),
         "",
         f"Sampling: {NIGHTLY_SAMPLING}. A failure counts only when it failed on every "
@@ -733,6 +779,7 @@ def nightly_markdown(
         ("Unstable", unstable),
         ("Infrastructure", infra + lost),
         ("Fixed known failures", fixed),
+        ("Not resampled: past the extension cutoff", cut),
     )
     for title, entries in sections:
         if entries:
@@ -1071,6 +1118,7 @@ def _nightly_with(
             SKIP_CACHE_KEY: str(args.skip_cache).lower(),
             GRAPH_RELEASE_KEY: release.release_id,
             EVAL_COMMIT_KEY: eval_commit(),
+            EXTENSIONS_CUT_KEY: str(sum(state.extension_cut for state in run.states)),
             **usage,
         },
         dataset_digest=run.dataset_digest,

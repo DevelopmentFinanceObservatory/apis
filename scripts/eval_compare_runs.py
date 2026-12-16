@@ -14,18 +14,17 @@ the cases whose status moved, where a case's status is ``pass`` or ``fail`` on i
 sample, or ``unstable`` when its ``stability`` check failed, such as pass -> unstable.
 
 It refuses, exiting 2 with the reason, when the records are not of the nightly's sampling
-policy, when they ran different tiers (``tier``, full when a record names none, since a
-core run takes a subset of the full run's cases), when they bypassed the app's caches
-differently, when the graph releases the
-manifests name differ or are missing, when the
-revisions differ or either is ``unknown`` (flips across a deploy are not noise) unless
-``--allow-revision-change`` is passed, when the eval commits (the eval code that scored each
-run) differ, are unknown or carry uncommitted changes unless ``--allow-eval-change`` is
-passed, since a new check moves verdicts with the app and corpus unchanged, and when the
-dataset digests differ unless
-``--allow-corpus-change`` is passed. A run record holds no per-case expectation, so two
-runs of different corpora pair cases whose expectations may have changed. It exits 0
-otherwise, whatever the flip rate.
+policy or either cut cases' extra samples at the extension cutoff (``extensions_cut``),
+when they ran different tiers (``tier``, full when a record names none, since a core run
+takes a subset of the full run's cases), when they bypassed the app's caches differently,
+when the graph releases the manifests name differ or are missing, when the revisions
+differ or either is ``unknown`` (flips across a deploy are not noise) unless
+``--allow-revision-change`` is passed, when the eval commits (the eval code that scored each run)
+differ, are unknown or carry uncommitted changes unless ``--allow-eval-change`` is passed,
+since a new check moves verdicts with the app and corpus unchanged, and when the dataset
+digests differ unless ``--allow-corpus-change`` is passed. A run record holds no per-case
+expectation, so two runs of different corpora pair cases whose expectations may have
+changed. It exits 0 otherwise, whatever the flip rate.
 
 Reading a ``gs://`` record needs Google credentials that can read the eval runs bucket.
 """
@@ -57,6 +56,7 @@ from search.eval.corpus_dataset import SUITE
 from search.eval.run_record import (
     DIRTY_SUFFIX,
     EVAL_COMMIT_KEY,
+    EXTENSIONS_CUT_KEY,
     GRAPH_RELEASE_KEY,
     SKIP_CACHE_KEY,
     UNKNOWN_COMMIT,
@@ -162,6 +162,13 @@ def check_comparable(
             raise RefusedError(
                 f"run {name} ({run.manifest.run_id}) was sampled as {sampling!r}, not by the "
                 f"nightly's policy ({NIGHTLY_SAMPLING!r}), so its trial 1 is no first sample"
+            )
+        cut = run.manifest.environment.get(EXTENSIONS_CUT_KEY, "0")
+        if cut != "0":
+            raise RefusedError(
+                f"run {name} ({run.manifest.run_id}) judged {cut} cases on their first round "
+                "past the extension cutoff, so its unstable and failing cases are not the "
+                "sampling policy's"
             )
     tier_a = a.manifest.environment.get(TIER_KEY, FULL_TIER)
     tier_b = b.manifest.environment.get(TIER_KEY, FULL_TIER)

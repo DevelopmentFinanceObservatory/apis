@@ -46,6 +46,10 @@ GRAPH_RELEASE_KEY: Final = "graph_release"
 SKIP_CACHE_KEY: Final = "skip_cache"
 """The manifest environment key saying whether every post set ``response_options.skip_cache``."""
 
+EXTENSIONS_CUT_KEY: Final = "extensions_cut"
+"""The manifest environment key counting the cases that earned more samples after the
+nightly's extension cutoff and were judged on their first round."""
+
 EVAL_COMMIT_KEY: Final = "eval_commit"
 """The manifest environment key naming the commit of the eval code that scored the run
 (``eval_commit``). The app's revision and the corpus digest stay put when only a check

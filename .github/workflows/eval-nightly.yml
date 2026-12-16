@@ -46,7 +46,9 @@ name: Eval nightly
 #
 # A case whose first sample fails takes up to two more samples, and only a
 # check that fails on every sample is an unmarked failure (1); one that passes
-# on some is listed as unstable in the summary.
+# on some is listed as unstable in the summary. Thirty-five minutes after the
+# eval starts no case starts more samples; a first round slow enough to overrun
+# timeout-minutes on its own still times out.
 #
 # A scheduled core run skips the eval unless the data the service serves has
 # changed since the last judged run (exit 0 or 1), of either tier.

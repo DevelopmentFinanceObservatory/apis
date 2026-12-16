@@ -133,6 +133,11 @@ def test_an_aa_pair_reports_flips_and_moves(tmp_path, capsys):
         ({"environment": {"url": "http://app", "samples": "1"}}, [], "nightly's policy"),
         ({"digest": "sha256:other"}, [], "dataset digests differ"),
         (
+            {"environment": {**_NIGHTLY_ENV, "extensions_cut": "2"}},
+            [],
+            "judged 2 cases on their first round past the extension cutoff",
+        ),
+        (
             {"environment": {**_NIGHTLY_ENV, "tier": "core"}, "digest": "sha256:core"},
             ["--allow-corpus-change"],
             "run A is a full run and run B a core run",
