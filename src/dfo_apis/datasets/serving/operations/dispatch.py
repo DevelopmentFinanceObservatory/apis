@@ -30,7 +30,7 @@ A v2 job (`operations.jobs`) recovers through `claim_and_dispatch_job`, which a 
 join run on the job they found. A `running` job whose lease lapsed, inline or worker, is settled
 (`LiveJobStore.settle_lapsed`) and, unless that fails it, moves to a new submission whose task
 goes to the worker queue. A settle that fails the job dispatches the jobs that wait on it
-(`dispatch_waiters`), as the job's own runner would have on its finish. A `queued` job whose
+(`dispatch_waiters`), as the job's runner would have on its finish. A `queued` job whose
 create was lost is claimed for one caller (`LiveJobStore.claim_dispatch_retry`) and dispatched
 again under the same name. The `recover` maintenance task runs the same recovery over every v2
 job due one (`recover_jobs`), so a job nobody reads is recovered too.
