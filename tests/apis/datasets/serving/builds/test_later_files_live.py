@@ -442,6 +442,8 @@ def test_an_xlsx_over_the_ceiling_fails_with_too_many_rows_before_any_download(
     assert final.status == "failed"
     assert final.problem is not None
     assert (final.problem["status"], final.problem["code"]) == (422, "too_many_rows")
+    if over == "charge":
+        assert str(later_files.XLSX_MAX_ROWS) not in str(final.problem["detail"])
     assert final.problem["next"] == [
         {
             **_PARQUET_NEXT,

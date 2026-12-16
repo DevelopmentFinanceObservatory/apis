@@ -728,6 +728,15 @@ def get_version(tx: Transaction, version_id: str) -> Version | None:
     return None if row is None else _version(row)
 
 
+def get_versions(tx: Transaction, version_ids: Sequence[str]) -> dict[str, Version]:
+    """The rows of `version_ids` that exist, by id, in one read."""
+    rows = tx.fetch_all(
+        f"SELECT {_VERSION_COLUMNS} FROM datasets.v2_version WHERE id = ANY(%s)",
+        (list(version_ids),),
+    )
+    return {version.version_id: version for version in map(_version, rows)}
+
+
 def readable_replacement(tx: Transaction, version_id: str) -> Version | None:
     """The row of `version_id`, a replacing version, while a reader can follow a replaced
     version's `next` to it: stored, with no withdrawal record and not expired on the database

@@ -19,6 +19,7 @@ from pydantic import TypeAdapter, ValidationError
 from dfo_apis.datasets.analysis.builds.build import StoredVersions
 from dfo_apis.datasets.analysis.builds.ops_decompile import classify
 from dfo_apis.datasets.analysis.builds.ops_proof import (
+    PROOF_CHECKS,
     OpsProver,
     rehearsal_outcome,
     stored_bodies,
@@ -91,7 +92,8 @@ def prove_ops(prover: OpsProver, references: Sequence[Reference]) -> dict[str, d
 def prove_ops_command(*, snapshot: Path, dry_run: bool) -> int:
     """Prove the snapshot's `ops_` references on the graph release the process serves. Prints
     the outcomes as a rehearsal report (`{"release", "snapshot_sha256", "graph_release",
-    "references"}`, `release` being the snapshot's), whose entries `scripts/identity_pilot.py`
+    "proof_checks", "references"}`, `release` being the snapshot's, `proof_checks` the version
+    of the checks run, `ops_proof.PROOF_CHECKS`), whose entries `scripts/identity_pilot.py`
     merges into its report, and writes one `datasets_ops_proved` line with the count of each
     outcome. `--dry-run` runs check 1 alone, writes nothing, and writes the counts on one
     `datasets_ops_counted` line. A recipe the runner or the grouping refuses is an unproven
@@ -148,6 +150,7 @@ def prove_ops_command(*, snapshot: Path, dry_run: bool) -> int:
             {
                 "release": rehearsed,
                 "graph_release": release,
+                "proof_checks": PROOF_CHECKS,
                 "snapshot_sha256": hashlib.sha256(data).hexdigest(),
                 "references": outcomes,
             },

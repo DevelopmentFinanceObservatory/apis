@@ -129,6 +129,7 @@ from dfo_apis.datasets.serving.builds.later_files import (
     BundleInputs,
     FileRefused,
     record_later_file,
+    too_many_bytes,
     too_many_rows,
     write_later_file,
     xlsx_rows,
@@ -996,7 +997,7 @@ def run_file_job(
                     ledger=deps.materialise_ledger,
                 )
             except CapacityOverCeiling as over:
-                raise FileRefused(too_many_rows(version, rows=rows)) from over
+                raise FileRefused(too_many_bytes(version)) from over
         except FileRefused as refused:
             job_store.fail(job.id, attempt=job.attempt_count, problem=refused.problem)
             return

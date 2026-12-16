@@ -11,7 +11,7 @@ import pytest
 from dfo_frame_grammar import Frame
 
 from dfo_analysis_engine.refusal import AnalysisRefused
-from dfo_apis.datasets.analysis.builds.ops_decompile import MappedRoot, Proven
+from dfo_apis.datasets.analysis.builds.ops_decompile import HeldReason, MappedRoot, Proven
 from dfo_apis.datasets.analysis.builds.ops_proof import (
     Inputs,
     OpsProver,
@@ -21,9 +21,11 @@ from dfo_apis.datasets.analysis.builds.ops_proof import (
     rows_digests,
 )
 from dfo_apis.datasets.analysis.builds.tree import InputVersion, derived_request
+from dfo_apis.datasets.analysis.recipes.forms import FROZEN_MARK, RECIPE_FORM
 from dfo_apis.datasets.analysis.runner.computing import compute_analysis
 from dfo_apis.datasets.analysis.runner.planning import recipe_body
 from dfo_apis.datasets.analysis.runner.requests import (
+    AnalysisTooLarge,
     DerivedRoot,
     LocatedRoot,
     RecipeFrozen,
@@ -34,8 +36,9 @@ from dfo_apis.datasets.analysis.runner.requests import (
 from dfo_apis.datasets.frames.query_options import QueryOptionsInvalid
 from dfo_apis.datasets.serving.builds.engine_query import DefinitionNotBuildable
 from dfo_apis.datasets.wire.codes.materialise import CapabilityUnavailable
-from dfo_apis.stores.database.ops_proofs import StoredRecipe
+from dfo_apis.stores.database.ops_proofs import OpsProof, StoredRecipe
 from dfo_data_tools.materialise.output.reshape import ColumnUnknownError, RollupNotSummableError
+from dfo_data_tools.materialise.vocabulary.errors import OverCeilingError
 from tests.apis.datasets.analysis.builds.test_ops_decompile import (
     _BY_RECIPIENT,
     _TWO,
@@ -182,6 +185,8 @@ def _refused(kind: type[Exception]) -> Exception:
         (ColumnUnknownError, ProofReason.RESHAPE_REFUSED),
         (QueryOptionsInvalid, ProofReason.RESHAPE_REFUSED),
         (CapabilityUnavailable, ProofReason.RESHAPE_REFUSED),
+        (AnalysisTooLarge, ProofReason.OVER_CEILING),
+        (OverCeilingError, ProofReason.OVER_CEILING),
     ],
 )
 def test_a_recipe_the_runner_or_the_grouping_refuses_is_unproven_with_its_reason(
@@ -229,3 +234,53 @@ def test_any_other_failure_of_check_2_propagates():
 
     with pytest.raises(RuntimeError):
         prover._rows_proof(recipe, Proven(definition=_proven_definition()), _INPUTS, at="x")
+
+
+_NORMAL_FORM = "rnf_" + "2" * 32
+
+
+def _sibling(change) -> StoredRecipe:
+    """A stored recipe of `_PAIR` sharing `_NORMAL_FORM`, its body `_legacy_recipe()` in the
+    canonical form, changed by `change`."""
+    body = {**_legacy_recipe(), "schema_version": RECIPE_FORM}
+    change(body)
+    return StoredRecipe(
+        subject_id=_PAIR.spec_id,
+        content_version=_PAIR.content_version,
+        normal_form_hash=_NORMAL_FORM,
+        body=body,
+    )
+
+
+def _two_versions(body: dict) -> None:
+    """Point the root of `B` at another version of `A`, the dataset the other root reads."""
+    [index] = [i for i, root in enumerate(body["roots"]) if root["dataset"]["spec_id"] == B]
+    body["roots"][index]["dataset"] = {"spec_id": A, "content_version": "cv_" + "9" * 32}
+
+
+@pytest.mark.parametrize(
+    ("change", "reason"),
+    [
+        (lambda body: body.update({FROZEN_MARK: "never replays"}), ProofReason.NOT_REPLAYABLE),
+        (_two_versions, HeldReason.SEVERAL_VERSIONS),
+    ],
+    ids=["frozen", "two-versions"],
+)
+def test_a_recipe_shares_its_normal_forms_proof_only_when_eligible(change, reason):
+    proof = OpsProof(
+        normal_form_hash=_NORMAL_FORM,
+        dataset_id=A2,
+        release="rel",
+        out_digest="out_" + "0" * 32,
+        input_versions={"in0": _HEAD},
+    )
+    prover = OpsProver(
+        store=cast(Any, None), source=cast(Any, None), release="rel", rules=cast(Any, None)
+    )
+    prover.proven[_NORMAL_FORM] = proof
+    assert prover.recipe_proof(_sibling(lambda body: None)) == proof
+
+    outcome = prover.recipe_proof(_sibling(change))
+
+    assert isinstance(outcome, Unproven)
+    assert outcome.reason == reason
