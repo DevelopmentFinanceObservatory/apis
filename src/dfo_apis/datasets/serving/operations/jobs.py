@@ -33,9 +33,11 @@ A claim whose derived build finds an input's job live in another caller's hands 
 job to `pending` (`defer`) and runs no attempt. Its claim still increments `attempt_count`,
 the fencing token every write checks, so no two claims share a token. `deferrals` counts those
 returns, and the cap reads `attempt_count - deferrals`, the attempts that ran. The deferred job
-records the input's job in `waiting_on`. When that job publishes, fails or completes, its
-runner dispatches each `pending` job that waits on it (`waiters`), and the `recover` task's
-re-dispatch of a queued job stays the fallback.
+records the input's job in `waiting_on`, which the next claim keeps and `record_inputs` clears.
+When that job publishes, fails or completes, its runner dispatches each `pending` job that
+waits on it (`waiters`), as does a settle of its lapsed lease that fails it
+(`dispatch.claim_and_dispatch_job`, the worker's claim), and the `recover` task's re-dispatch
+of a queued job stays the fallback.
 
 A worker job counts against v1's backlog cap (`DATASETS_OPERATION_BACKLOG_MAX`): its insert takes
 the v1 backlog lock and counts every live row, v1 and v2, and every v2 row, inline ones
@@ -43,14 +45,17 @@ included, is a live row in the counts v1 takes. An inline insert is not refused 
 backlog, since it runs in the API. A worker insert for a caller is also refused
 (`CallerQueueFull`) once the caller has `CALLER_QUEUED_MAX` queued jobs, counted under the same
 lock. Only an insert counts against either cap: a request that joins a live job is never refused
-by them. A queued job makes v1's move facts sweep yield (`foreground_waiting`) only at
-`foreground` priority.
+by them, and a worker request reads its key again once it has the lock, so one that lost the
+race to a same-key insert joins that job. A queued job makes v1's move facts sweep yield
+(`foreground_waiting`) only at `foreground` priority.
 
 A build asked at `background` priority goes to the background queue, which dispatches one task
 at a time (`dispatch.job_queue`). A `foreground` request that joins such a build while it is
-still queued raises it to `foreground` and moves it to a new submission with no recorded
-dispatch (`create_or_join`), so the caller dispatches it on the default queue and the
-background queue's task finds itself superseded.
+still queued raises it to `foreground` (`create_or_join`). When background builds have a separate
+queue, the raise also moves the build to a new submission with no recorded dispatch, so
+the caller dispatches it on the default queue and the background queue's task finds itself
+superseded. When both priorities share the default queue, the build keeps its submission and
+its queued task.
 
 A file job prepares one file of a published version: kind `xlsx` or `bundle`, inserted
 `pending` by the publication transaction (`insert_file_jobs`) with the fingerprint
@@ -161,8 +166,9 @@ OOM_ATTEMPTS_TO_FAIL = 2
 # How long a key whose job failed out of memory answers that job without a new build.
 OOM_REPEAT_WINDOW = timedelta(hours=24)
 
-# How long a dispatched job waits unclaimed before the `recover` task asks the queue whether its
-# task still exists (`dispatch.recover_jobs`).
+# How long a dispatched job waits unclaimed before it is re-dispatched on a new submission, or,
+# with `LiveJobStore.queue_lookup` on, before the `recover` task asks the queue whether its task
+# still exists (`dispatch.recover_jobs`).
 QUEUED_REDISPATCH_AFTER = timedelta(minutes=10)
 
 # How long a `hold` row may wait for its version's `kept_at` before the `recover` task
@@ -234,8 +240,10 @@ _LEASE_END = "claimed_at + make_interval(secs => lease_seconds)"
 _LAPSED = f"(state = 'running' AND {_LEASE_END} < {_NOW})"
 
 # `oom_attempts` once the lapsed attempt is counted, read from the row before the update.
+# `memory_fraction` is `real`, so the threshold is compared at `real` precision too: a stored 0.85
+# widened to double reads 0.8500000238, above a double 0.85.
 _OOM_COUNTED = (
-    f"(oom_attempts + CASE WHEN COALESCE(memory_fraction, 0) > {OOM_MEMORY_FRACTION} "
+    f"(oom_attempts + CASE WHEN COALESCE(memory_fraction, 0) > {OOM_MEMORY_FRACTION}::real "
     "THEN 1 ELSE 0 END)"
 )
 _OUT_OF_MEMORY = f"({_OOM_COUNTED} >= {OOM_ATTEMPTS_TO_FAIL})"
@@ -310,8 +318,9 @@ class Job:
     the current attempt resolved. `problem` is the body a failed job ends with, `INTERNAL_ERROR`
     on a job v1's abandonment failed. `result_version` is the `cv_` a
     succeeded job published. `deferrals` counts the claims `defer` returned to the queue, and
-    `waiting_on` is the job a deferred job waits on until a claim clears it. `read_at` is the store's clock at the statement that returned the
-    row."""
+    `waiting_on` is the job a deferred job waits on, kept through the next claim so the resumed
+    attempt can read that job's outcome, and cleared when the attempt records its inputs
+    (`record_inputs`). `read_at` is the store's clock at the statement that returned the row."""
 
     id: str
     kind: JobKind
@@ -848,22 +857,43 @@ class LiveJobStore:
         deadline_seconds: int | None = None,
         settings: DatasetsBuildSettings | None = None,
         kinds: Collection[str] = JOB_KINDS,
+        background_queue: bool | None = None,
+        queue_lookup: bool | None = None,
     ) -> None:
         """Uses `backlog_max` and `deadline_seconds`, else the caller's settings, else the
         environment's, the values `LiveOperationStore` reads. `kinds` are the job kinds whose
         rows the store claims, settles, re-dispatches, restarts and inserts. `now` replaces the
-        database clock in tests."""
-        if backlog_max is None or deadline_seconds is None:
-            _settings = settings if settings is not None else DatasetsBuildSettings.from_env()
+        database clock in tests.
+
+        `background_queue` says whether background builds have a separate queue
+        (`DFO_TASKS_BACKGROUND_QUEUE`), so that a foreground join moves a raised build to a new
+        submission (`create_or_join`). `queue_lookup` sets the attribute of that name. Each
+        unset one comes from the settings the store reads, and is `True` and `False`
+        respectively when the caller gives both numbers and no settings."""
+        _settings = settings
+        if _settings is None and (backlog_max is None or deadline_seconds is None):
+            _settings = DatasetsBuildSettings.from_env()
+        if _settings is not None:
             if backlog_max is None:
                 backlog_max = _settings.operation_backlog_max
             if deadline_seconds is None:
                 deadline_seconds = _settings.operation_deadline_seconds
+            if background_queue is None:
+                background_queue = _settings.tasks_background_queue is not None
+            if queue_lookup is None:
+                queue_lookup = _settings.job_queue_lookup
+        assert backlog_max is not None and deadline_seconds is not None
         self._store = store
         self._now = now
         self._backlog_max = backlog_max
         self._deadline_seconds = deadline_seconds
         self._kinds = list(kinds)
+        self._background_queue = background_queue is not False
+        # Whether a job dispatched and left unclaimed is re-dispatched only once its queue
+        # reports the task gone (`dispatch.recover_jobs`, `DATASETS_JOB_QUEUE_LOOKUP`). Off, a
+        # read, a join or the `recover` task re-dispatches it once it has waited
+        # `QUEUED_REDISPATCH_AFTER`.
+        self.queue_lookup = queue_lookup is True
 
     def _clock(self) -> datetime | None:
         return self._now() if self._now is not None else None
@@ -892,9 +922,8 @@ class LiveJobStore:
         """Returns the non-terminal job of this key, or inserts a new one, with whether this
         call wrote it for the caller to start or dispatch. An inline job starts `running` at
         attempt 1 under this call's lease. A `foreground` call that finds a queued build at
-        `background` priority raises it to `foreground` on a new submission with no recorded
-        dispatch, and counts as a write. A worker job starts `pending` with no dispatch, and
-        its insert raises
+        `background` priority raises it to `foreground` (`_raise_to_foreground`) and counts as
+        a write. A worker job starts `pending` with no dispatch, and its insert raises
         `OperationBacklogFull` when the live rows reach the backlog cap and `CallerQueueFull`
         when `caller` already has `CALLER_QUEUED_MAX` queued jobs. A key whose last job
         failed out of memory within `OOM_REPEAT_WINDOW` returns that job."""
@@ -907,9 +936,17 @@ class LiveJobStore:
                 clock = self._clock()
                 for _ in range(3):
                     found = _joined_job(tx, clock, dataset=dataset, fingerprint=fingerprint)
+                    if found is None and not inline:
+                        # Worker inserts keep the backlog lock until their commit, so a same-key
+                        # insert that took the lock first is visible to this second read,
+                        # which joins it before either cap is counted.
+                        _lock_backlog(tx)
+                        found = _joined_job(tx, clock, dataset=dataset, fingerprint=fingerprint)
                     if found is not None:
                         if priority == "foreground" and _waits_in_background(found):
-                            raised = _raise_to_foreground(tx, clock, found)
+                            raised = _raise_to_foreground(
+                                tx, clock, found, moves_queue=self._background_queue
+                            )
                             if raised is not None:
                                 return raised, True
                         return found, False
@@ -954,7 +991,8 @@ class LiveJobStore:
         )
 
     def _check_backlog(self, tx: Transaction, clock: datetime | None) -> None:
-        tx.execute("SELECT pg_advisory_xact_lock(%s)", (_BACKLOG_LOCK_KEY,))
+        """Raises `OperationBacklogFull` at the cap, under the backlog lock (`_lock_backlog`),
+        which the caller has already taken."""
         live = live_at(
             _NOW,
             now_minus(UNTRACKED_LEASE.total_seconds()),
@@ -1058,7 +1096,7 @@ class LiveJobStore:
                 set_sql="state = 'running', attempt_count = attempt_count + 1, "
                 f"claimed_at = {_CLAIM_INSTANT}, lease_seconds = {JOB_LEASE_SECONDS}, "
                 "final_delivery = FALSE, memory_fraction = NULL, rows_written = 0, "
-                "inputs = NULL, waiting_on = NULL",
+                "inputs = NULL",
                 where_sql="id = %s AND submission_count = %s AND state = 'pending'",
                 params=(_STATEMENT_CLOCK, _STATEMENT_CLOCK, id, submission_count),
                 clock=clock,
@@ -1099,13 +1137,14 @@ class LiveJobStore:
         )
 
     def record_inputs(self, id: str, *, attempt: int, inputs: Mapping[str, object]) -> Job | None:
-        """Records the input versions this attempt resolved. Returns `None` when the attempt
-        is stale or the job left `running`."""
+        """Records the input versions this attempt resolved and clears `waiting_on`, since the
+        attempt has read past the job it waited on. Returns `None` when the attempt is stale or
+        the job left `running`."""
         return self._one(
             f"recording the inputs of job {id!r}",
             lambda tx, clock: _update(
                 tx,
-                set_sql="inputs = %s",
+                set_sql="inputs = %s, waiting_on = NULL",
                 where_sql="id = %s AND state = 'running' AND attempt_count = %s",
                 params=(dict(inputs), _STATEMENT_CLOCK, id, attempt),
                 clock=clock,
@@ -1222,9 +1261,10 @@ class LiveJobStore:
         for one caller across instances: one with no recorded dispatch whose `updated_at` is
         more than `retry_after` old, whose task create was lost, keeps its submission, so the
         create repeats the task's name. With `unclaimed_after`, one dispatched more than that
-        long ago and never claimed, whose task the caller found gone from the queue
-        (`dispatch.recover_jobs`), moves to a new submission with no recorded dispatch, so its
-        next task takes a new name. Returns the row when this call claimed it, else `None`."""
+        long ago and never claimed moves to a new submission with no recorded dispatch, so its
+        next task takes a new name (`dispatch.claim_and_dispatch_job`, and with `queue_lookup`
+        on only once the caller found its task gone from the queue, `dispatch.recover_jobs`).
+        Returns the row when this call claimed it, else `None`."""
         lost = f"(dispatched_at IS NULL AND updated_at < {now_minus(retry_after.total_seconds())})"
         unclaimed = (
             "FALSE"
@@ -1377,20 +1417,34 @@ def _joined_job(
     )
 
 
+def _lock_backlog(tx: Transaction) -> None:
+    """Takes v1's backlog lock to the end of the transaction. A second take in one transaction
+    returns at once."""
+    tx.execute("SELECT pg_advisory_xact_lock(%s)", (_BACKLOG_LOCK_KEY,))
+
+
 def _waits_in_background(job: Job) -> bool:
     """Whether `job` is a queued build at `background` priority."""
     return job.kind == "build" and job.priority == "background" and job.state == "pending"
 
 
-def _raise_to_foreground(tx: Transaction, clock: datetime | None, job: Job) -> Job | None:
-    """Raises a queued background build to `foreground` on a new submission with no recorded
-    dispatch, or returns `None` when a worker claimed it or another call raised it first."""
+def _raise_to_foreground(
+    tx: Transaction, clock: datetime | None, job: Job, *, moves_queue: bool
+) -> Job | None:
+    """Raises a queued background build to `foreground`, or returns `None` when a worker
+    claimed it or another call raised it first. With `moves_queue`, the build moves to a new
+    submission with no recorded dispatch, so its task goes to the default queue and the
+    background queue's task finds itself superseded. Without it both priorities share one
+    queue, so the build keeps its submission and its dispatch, and its queued task still
+    claims it."""
+    moves = (
+        f", submission_count = submission_count + 1, submitted_at = {_NOW}, dispatched_at = NULL"
+        if moves_queue
+        else ""
+    )
     return _update(
         tx,
-        set_sql=(
-            "priority = 'foreground', submission_count = submission_count + 1, "
-            f"submitted_at = {_NOW}, dispatched_at = NULL"
-        ),
+        set_sql=f"priority = 'foreground'{moves}",
         where_sql="id = %s AND state = 'pending' AND priority = 'background'",
         params=(_STATEMENT_CLOCK, job.id),
         clock=clock,
