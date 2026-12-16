@@ -63,8 +63,7 @@ leases and lost creates, then the jobs waiting in a queue, each list under its o
 long queue never delays the other recoveries, then the file jobs no publication left live. It
 restarts the newest failed job of a file when `jobs.recover_retries` allows, and inserts one for
 a file of a live version that has no file job or whose newest job failed with action `retry` at
-the attempt cap at least `jobs.FILE_RESTART_BACKOFF` ago, then dispatches both. No route writes
-a file job. Once less than `RECOVER_CALL_FLOOR_SECONDS` of the budget is left the run starts no
+the attempt cap at least `jobs.FILE_RESTART_BACKOFF` ago, then dispatches both. Once less than `RECOVER_CALL_FLOOR_SECONDS` of the budget is left the run starts no
 further call and reports itself cut short (`RecoveredJobs.cut_short`); what it left is due again
 at the next run.
 
