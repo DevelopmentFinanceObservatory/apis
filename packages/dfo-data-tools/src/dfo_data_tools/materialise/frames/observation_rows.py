@@ -23,7 +23,9 @@ from __future__ import annotations
 
 import time
 from collections.abc import Generator, Iterable, Iterator, Mapping, Sequence
+from collections.abc import Set as AbstractSet
 from contextlib import AbstractContextManager, contextmanager
+from dataclasses import replace
 from types import MappingProxyType
 from typing import Final, Literal
 
@@ -92,6 +94,7 @@ def stream_observation_batches(
     entities: Mapping[str, EntityFilter],
     facet_ids: Sequence[str] | None = None,
     time_period: Literal["LATEST"] | Sequence[str] | None = None,
+    exact_periods: bool = False,
     roles: Sequence[str] | None = None,
     max_rows: int | None = None,
     deadline: float | None = None,
@@ -104,8 +107,11 @@ def stream_observation_batches(
 
     Variables with no UN dcid stream through `sdmx` with every argument
     passed on, `time_period` as `LATEST` or a list of exact periods. A UN read takes
-    `LATEST` alone and returns every period for a list, which its caller filters. A subject
-    place list too long for one request's URL budget is read in slices (`dfo_data_tools.datacommons.sdmx.query.place_slices`) one after another, every
+    `LATEST` alone and returns every period for a list, which its caller filters, unless
+    `exact_periods` marks the list as the periods wanted (a rebuild's pinned period): the
+    read then keeps only the observations at them, so the row cap counts the rows asked for.
+    A subject place list too long for one request's URL budget is read in slices
+    (`dfo_data_tools.datacommons.sdmx.query.place_slices`) one after another, every
     slice under the first slice's roles and the rows of all of them counted
     against one `max_rows`. UN variables are read by `un_observation_batches` from
     `graph.un_observation_reader()`, which is `None` unless `graph` is or wraps
@@ -159,6 +165,9 @@ def stream_observation_batches(
                 entities=entities,
                 facet_ids=facet_ids,
                 latest=time_period == "LATEST",
+                periods=frozenset(time_period)
+                if exact_periods and time_period is not None and time_period != "LATEST"
+                else None,
                 max_rows=max_rows,
                 deadline=deadline,
             ),
@@ -274,13 +283,15 @@ def un_observation_batches(
     latest: bool,
     max_rows: int | None,
     deadline: float | None,
+    periods: AbstractSet[str] | None = None,
 ) -> Iterator[pa.RecordBatch]:
     """Reads UN rows in one dated facet read, at once, and returns one batch per variable,
     each built as the iterator reaches it.
 
     Only facets named in `facet_ids` are kept. An empty or absent
     `facet_ids` keeps every facet, as the SDMX `facetId` filter does.
-    `latest` keeps each observation group's newest observation. The read passes through
+    `latest` keeps each observation group's newest observation. `periods` keeps the
+    observations at those exact periods, and the row cap counts only them. The read passes through
     admission, and places the UN front door refuses come back empty and are
     reported by the origin client's `un_blocked_places()`.
 
@@ -319,6 +330,11 @@ def un_observation_batches(
         variable: _kept_series(facets.get(variable, {}), wanted=wanted)
         for variable in sorted(set(variables))
     }
+    if periods is not None:
+        kept = {
+            variable: [(place, _at_periods(facet, periods)) for place, facet in series]
+            for variable, series in kept.items()
+        }
     rows = sum(
         min(len(facet.dates), 1) if latest else len(facet.dates)
         for series in kept.values()
@@ -380,6 +396,16 @@ def _kept_series(
             if wanted is None or facet.facet_id in wanted
         ),
         key=lambda pair: (pair[0], pair[1].facet_id or ""),
+    )
+
+
+def _at_periods(facet: Facet, periods: AbstractSet[str]) -> Facet:
+    """`facet` with only its observations dated in `periods`."""
+    wanted = [i for i, date in enumerate(facet.dates) if date in periods]
+    return replace(
+        facet,
+        dates=tuple(facet.dates[i] for i in wanted),
+        values=tuple(facet.values[i] for i in wanted),
     )
 
 

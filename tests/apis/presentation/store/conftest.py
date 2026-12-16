@@ -629,6 +629,13 @@ class FakeTransaction:
             (share_id,) = params
             return [{"?column?": 1}] if share_id in s.shares else []
 
+        if sql.startswith(
+            "SELECT mode, deleted_at FROM presentation.share WHERE id = %s FOR NO KEY UPDATE"
+        ):
+            (share_id,) = params
+            row = s.shares.get(share_id)
+            return [] if row is None else [{"mode": row["mode"], "deleted_at": row["deleted_at"]}]
+
         if sql.startswith("INSERT INTO presentation.served_frame ("):
             share_id, slot, component_id, revision, spec_id, cv, rendering, at, *newest_of = params
             shown = (component_id, revision, spec_id, cv)

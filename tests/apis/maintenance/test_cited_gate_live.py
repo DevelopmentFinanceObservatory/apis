@@ -12,11 +12,19 @@ from pathlib import Path
 
 import pytest
 
-from dfo_apis.maintenance.cited_gate import CitedGate, GateClass, cited_frames_gate
-from dfo_apis.maintenance.conversation_export import ConversationExport
+from dfo_apis.maintenance.cited_gate import (
+    CitedGate,
+    CitingReference,
+    GateClass,
+    Sources,
+    cited_frames_gate,
+    classify,
+)
+from dfo_apis.maintenance.conversation_export import ConversationExport, Role
 from dfo_apis.stores.database.pool import ConnectionPool
 from dfo_apis.stores.database.store import LiveDatasetStore
 from dfo_apis.stores.dataset_records.snapshot import NO_FACTS, LiveSnapshotReader
+from tests.apis.datasets.serving.builds._support import DirectoryObjects
 from tests.apis.maintenance.test_pin_migration_live import (
     _OLD,
     _migrate,
@@ -59,14 +67,18 @@ def _gate(
     rig: _Rig,
     *,
     export: ConversationExport = _NO_EXPORT,
-    references: Collection[tuple[str, str]] = (),
+    references: Collection[CitingReference | tuple[str, str]] = (),
     gone: Collection[str] = (),
+    ai: DirectoryObjects | None = None,
 ) -> CitedGate:
+    """The gate over the rig's buckets and `ai`'s frame bucket `ai`, by default the directory
+    `test_cited_frames_live._ai_copy` writes `ai`'s copy to."""
     return cited_frames_gate(
         store,
         snapshots=LiveSnapshotReader(store=store, facts_stamp=NO_FACTS),
         pinned=rig.files.pinned,
         working=rig.files.objects,
+        ai_frames=DirectoryObjects(rig.files.objects.root.parent / "ai") if ai is None else ai,
         missing_components=lambda ids: [i for i in ids if i in gone],
         references=references,
         export=export,
@@ -94,9 +106,42 @@ def test_a_kept_pin_whose_object_has_gone_fails_the_gate_naming_the_object(store
     assert f"{kept}/kept/data.csv" in failing.detail
 
 
-def test_a_kept_version_with_no_live_hold_past_its_expiry_fails_the_gate(store, tmp_path: Path):
+@pytest.mark.parametrize("withdrawn", ["own", "input"])
+def test_a_kept_pair_whose_version_or_an_input_is_withdrawn_fails_the_gate(
+    store, tmp_path: Path, withdrawn
+):
+    """A withdrawal of the kept version, or of a version in its input lineage, makes its reads
+    answer `410` while the v1 record is not revoked: the pair fails as `withdrawn`."""
+    rig = _rig(store, tmp_path)
+    old, kept = _pin(store, rig, target=_other_dataset(rig))
+    _migrate(store, rig)
+    taken = kept
+    if withdrawn == "input":
+        response = rig.post()
+        assert response.status_code in (200, 201), response.text
+        taken = response.json()["id"]
+        _sql(
+            "UPDATE datasets.v2_version SET inputs = jsonb_build_object('aid', %s::text) "
+            "WHERE id = %s",
+            taken,
+            kept,
+        )
+    assert _classes(_gate(store, rig)) == {"kept": 1}
+    _sql(
+        "INSERT INTO datasets.withdrawal (version_id, withdrawn_by, reason, withdrawn_at) "
+        "VALUES (%s, 'test', 'licence', now())",
+        taken,
+    )
+
+    gate = _gate(store, rig)
+
+    assert [(j.content_version, j.gate_class) for j in gate.failing] == [(old, GateClass.WITHDRAWN)]
+
+
+def test_a_kept_version_with_no_live_hold_fails_the_gate(store, tmp_path: Path):
     """Its holds ended and its expiry passed, so the expiry passes mark it and delete its
-    objects. A live hold, or an expiry still ahead, passes it."""
+    objects. A live hold passes it. With its expiry ahead and no live hold, it is kept for
+    no citer and fails as `kept_unheld`."""
     rig = _rig(store, tmp_path)
     old, kept = _pin(store, rig, target=_other_dataset(rig))
     _migrate(store, rig)
@@ -117,7 +162,7 @@ def test_a_kept_version_with_no_live_hold_past_its_expiry_fails_the_gate(store, 
         "UPDATE datasets.v2_version SET expires_at = now() + interval '1 day' WHERE id = %s",
         kept,
     )
-    assert _classes(_gate(store, rig)) == {"kept": 1}
+    assert _classes(_gate(store, rig)) == {"kept_unheld": 1}
 
 
 @pytest.mark.parametrize(
@@ -157,7 +202,9 @@ def test_an_inventory_pair_the_backfill_never_saw_fails_the_gate(
     assert [(j.content_version, j.gate_class) for j in gate.failing] == [(old, gate_class)]
 
 
-def test_derived_frames_and_v2_versions_pass_or_are_excluded_without_reads(store, tmp_path: Path):
+def test_a_derived_frame_is_excluded_and_an_unkept_v2_version_fails(store, tmp_path: Path):
+    """A live reference to a v2 version the backfill has not kept fails as `v2_version`, which
+    the backfill can keep: its 30-day expiry would end the citation."""
     rig = _rig(store, tmp_path)
     response = rig.post()
     assert response.status_code in (200, 201), response.text
@@ -168,4 +215,119 @@ def test_derived_frames_and_v2_versions_pass_or_are_excluded_without_reads(store
     )
 
     assert _classes(gate) == {"v2_version": 1, "derived_frame": 1}
+    assert [(j.content_version, j.gate_class) for j in gate.failing] == [
+        (built, GateClass.V2_VERSION)
+    ]
+
+
+def test_a_native_v2_version_whose_csv_has_gone_fails_the_gate(store, tmp_path: Path):
+    """A read of the lost CSV fails: the live reference to the version fails the gate, as a
+    mapped pair's would."""
+    rig = _rig(store, tmp_path)
+    response = rig.post()
+    assert response.status_code in (200, 201), response.text
+    built = response.json()["id"]
+    ((name,),) = _sql(
+        "SELECT files -> 'csv' ->> 'object' FROM datasets.v2_version WHERE id = %s", built
+    )
+    (rig.files.objects.root / name).unlink()
+
+    gate = _gate(store, rig, references=[(rig.dataset, built)])
+
+    assert [(j.content_version, j.gate_class) for j in gate.failing] == [
+        (built, GateClass.OBJECTS_MISSING)
+    ]
+
+
+@pytest.mark.parametrize("kept", [False, True], ids=["unkept", "kept-with-no-hold"])
+def test_a_native_v2_version_past_its_expiry_is_excluded_and_reported(store, tmp_path: Path, kept):
+    """Route 10 answers `410` for a version of its own dataset past its expiry, before and after
+    the cutover. It has no v1 record, so no backfill restores it: the gate excludes it as
+    `v2_expired` and reports it, and the backfill leaves it."""
+    from tests.apis.maintenance.test_cited_frames_live import _backfill, _done
+
+    rig = _rig(store, tmp_path)
+    response = rig.post()
+    assert response.status_code in (200, 201), response.text
+    built = response.json()["id"]
+    _sql(
+        "UPDATE datasets.v2_version SET expires_at = now() - interval '1 hour', "
+        "kept_at = CASE WHEN %s THEN now() END WHERE id = %s",
+        kept,
+        built,
+    )
+    gone = rig.client.get(f"/v2/datasets/{rig.dataset}/versions/{built}")
+    assert gone.status_code == 410, gone.text
+
+    gate = _gate(store, rig, references=[(rig.dataset, built)])
+
+    assert _classes(gate) == {"v2_expired": 1}
     assert gate.failed == 0
+    assert [(j.content_version, j.gate_class) for j in gate.reported] == [
+        (built, GateClass.V2_EXPIRED)
+    ]
+    backfill = _backfill(
+        store, rig, DirectoryObjects(tmp_path / "empty-ai"), inventory=[(rig.dataset, built)]
+    )
+    assert _done(backfill) == [("none", "v2_expired")]
+    assert backfill.failed == 0
+    assert _sql("SELECT count(*) FROM datasets.hold WHERE version_id = %s", built) == [(0,)]
+
+
+@pytest.mark.parametrize("kind", ["xlsx", "bundle"])
+def test_a_kept_version_whose_prepared_file_has_gone_fails_the_gate_naming_it(
+    store, tmp_path: Path, kind
+):
+    """A kept version needs every object its `files` record in the pinned bucket, so a
+    recorded xlsx or bundle missing from it fails the pair as `objects_missing`, by name."""
+    rig = _rig(store, tmp_path)
+    old, kept = _pin(store, rig, target=_other_dataset(rig))
+    _migrate(store, rig)
+    name = f"{kept}/x.1/lost.{kind}"
+    _sql(
+        "UPDATE datasets.v2_version SET files = files || jsonb_build_object(%s::text, "
+        "jsonb_build_object('object', %s::text, 'bytes', 1, 'sha256', %s::text)) WHERE id = %s",
+        kind,
+        name,
+        "0" * 64,
+        kept,
+    )
+
+    gate = _gate(store, rig)
+
+    ((failing),) = gate.failing
+    assert (failing.content_version, failing.gate_class) == (old, GateClass.OBJECTS_MISSING)
+    assert name in failing.detail
+
+
+@pytest.mark.parametrize("citer", ["orphan-pin", "requested-only"])
+def test_a_pair_no_live_citer_names_is_excluded_before_any_version_row_is_read(
+    store, tmp_path: Path, citer
+):
+    """The exclusion reads the v1 record's revocation and no version row, so the pair is
+    classed over a store that refuses every transaction."""
+
+    class NoVersionReads:
+        def transaction(self):
+            raise AssertionError("a version row was read")
+
+    rig = _rig(store, tmp_path)
+    named = (
+        Sources(orphan_pin=True)
+        if citer == "orphan-pin"
+        else Sources(roles=frozenset({Role.REQUESTED}))
+    )
+
+    judged = classify(
+        NoVersionReads(),
+        (_OLD, "cv_" + "6" * 32),
+        named,
+        snapshots=LiveSnapshotReader(store=store, facts_stamp=NO_FACTS),
+        pinned=rig.files.pinned,
+        working=rig.files.objects,
+        ai_frames=DirectoryObjects(tmp_path / "empty-ai"),
+    )
+
+    assert judged.gate_class is (
+        GateClass.HOLDER_GONE if citer == "orphan-pin" else GateClass.REQUESTED_ONLY
+    )
