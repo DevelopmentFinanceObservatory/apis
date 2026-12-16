@@ -1,0 +1,338 @@
+"""Route 6, the `308` of a moved dataset id on routes 6, 8 and 9, and versions read in place on
+routes 10 and 11 (`dfo_apis.v2.datasets`, `dfo_apis.v2.known`), in process over a migrated
+Postgres clone."""
+
+from __future__ import annotations
+
+import json
+import os
+from collections.abc import Iterator
+from pathlib import Path
+from urllib.parse import urlsplit
+
+import pytest
+
+from dfo_apis.stores.database import v2_versions as v2
+from dfo_apis.stores.database.pool import ConnectionPool
+from dfo_apis.stores.database.store import LiveDatasetStore
+from dfo_apis.stores.specs import runtime as identity_runtime
+from dfo_apis.stores.specs.v2 import prepare_definition
+from tests.apis.stores.database.live_database import (
+    SERVER_DSN,
+    connect_live,
+    connect_live_as,
+    live_database,  # noqa: F401 (fixture)
+)
+from tests.apis.v2.support import schema_errors
+from tests.apis.v2.test_versions_live import (
+    _V2_DEFINITION,
+    _built,
+    _enable_v2_identity,
+    _rig,
+    _sql,
+    _store_definition,
+)
+
+pytestmark = [
+    pytest.mark.live,
+    pytest.mark.usefixtures("live_database"),
+    pytest.mark.skipif(not SERVER_DSN, reason="set DFO_DATASET_STORE_LIVE_DSN to run live tests"),
+]
+
+_RUNTIME = os.environ.get("DATASET_STORE_RUNTIME_DB_USER")
+_JSON = {"Content-Type": "application/json"}
+_MOVED_TO = "spec_" + "e" * 32
+_SHORT = "public, max-age=0, must-revalidate, s-maxage=60"
+
+
+@pytest.fixture
+def store() -> Iterator[LiveDatasetStore]:
+    pool = ConnectionPool(connect=connect_live_as(_RUNTIME) if _RUNTIME else connect_live, size=6)
+    try:
+        yield LiveDatasetStore(connections=pool)
+    finally:
+        pool.close_all()
+
+
+def _map(
+    store: LiveDatasetStore,
+    old_id: str,
+    new_id: str = _MOVED_TO,
+    *,
+    kind: v2.MappingKind = "spec_v1",
+) -> None:
+    with store.transaction() as tx:
+        assert v2.insert_id_mapping(
+            tx, v2.IdMapping(old_id=old_id, new_id=new_id, kind=kind, support="single")
+        )
+
+
+def _v2_dataset(
+    store: LiveDatasetStore, monkeypatch: pytest.MonkeyPatch, request: pytest.FixtureRequest
+) -> tuple[str, bytes]:
+    """Turn identity version 2 on and store the definition row of `_V2_DEFINITION`, as an answer
+    naming it does. Return its id and canonical definition."""
+    _enable_v2_identity(monkeypatch, request)
+    dataset_id, canonical = prepare_definition(
+        _V2_DEFINITION, rules=identity_runtime.enabled_rules()
+    )
+    _store_definition(store, dataset_id, _V2_DEFINITION)
+    return dataset_id, canonical
+
+
+# The 308
+
+
+@pytest.mark.parametrize(
+    ("method", "suffix"),
+    [
+        ("GET", ""),
+        ("POST", "/versions?priority=background"),
+        ("GET", "/versions?page_size=1"),
+    ],
+    ids=["route-6", "route-8", "route-9"],
+)
+def test_a_mapped_old_id_answers_308_to_the_same_path_on_its_new_id(
+    store, tmp_path: Path, method, suffix
+):
+    rig = _rig(store, tmp_path)
+    # The old id stays registered and has a version, as a version 1 dataset built through
+    # route 8 before the map was loaded does.
+    _built(rig)
+    _map(store, rig.dataset)
+
+    response = rig.client.request(
+        method, f"/v2/datasets/{rig.dataset}{suffix}", content="{}", headers=_JSON
+    )
+
+    assert response.status_code == 308, response.text
+    assert response.headers["location"] == f"/v2/datasets/{_MOVED_TO}{suffix}"
+    assert response.headers["cache-control"] == _SHORT
+    assert _sql("SELECT count(*) FROM datasets.operation WHERE kind = 'build'") == [(1,)]
+
+
+@pytest.mark.parametrize(
+    ("suffix", "status"),
+    [("", 200), ("/data?format=json&page_size=2", 200), ("/data?format=csv", 302)],
+    ids=["route-10", "route-11-json", "route-11-file"],
+)
+def test_a_version_stored_under_a_moved_dataset_is_served_in_place(
+    store, tmp_path: Path, suffix, status
+):
+    rig = _rig(store, tmp_path)
+    cv = _built(rig)["id"]
+    url = f"/v2/datasets/{rig.dataset}/versions/{cv}{suffix}"
+    before = rig.client.get(url)
+    _map(store, rig.dataset)
+
+    response = rig.client.get(url)
+
+    assert response.status_code == status, response.text
+    assert response.content == before.content
+    assert response.headers.get("location") == before.headers.get("location")
+    if status == 302:
+        assert urlsplit(response.headers["location"]).path.startswith(f"/working/{cv}/")
+
+
+def test_a_cited_version_url_answers_after_its_dataset_moves_to_a_version_2_id(
+    store, tmp_path: Path, monkeypatch: pytest.MonkeyPatch, request: pytest.FixtureRequest
+):
+    rig = _rig(store, tmp_path)
+    cv = _built(rig)["id"]
+    url = f"/v2/datasets/{rig.dataset}/versions/{cv}"
+    assert rig.client.get(url).status_code == 200
+    dataset_id, _ = _v2_dataset(store, monkeypatch, request)
+    assert rig.client.get(f"/v2/datasets/{dataset_id}").status_code == 200
+    _map(store, rig.dataset, dataset_id)
+
+    response = rig.client.get(url)
+
+    assert response.status_code == 200, response.text
+    assert rig.client.get(f"/v2/datasets/{rig.dataset}").headers["location"] == (
+        f"/v2/datasets/{dataset_id}"
+    )
+
+
+@pytest.mark.parametrize(
+    "suffix",
+    ["", "/data?format=json&page_size=2"],
+    ids=["route-10", "route-11-json"],
+)
+def test_a_pinned_version_the_map_has_answers_308_to_its_kept_version_under_its_dataset(
+    store, tmp_path: Path, suffix
+):
+    rig = _rig(store, tmp_path)
+    kept = _built(rig)["id"]
+    old = "cv_" + "a" * 32
+    _map(store, old, kept, kind="pinned_cv")
+
+    response = rig.client.get(f"/v2/datasets/{_MOVED_TO}/versions/{old}{suffix}")
+
+    assert response.status_code == 308, response.text
+    location = f"/v2/datasets/{rig.dataset}/versions/{kept}{suffix}"
+    assert response.headers["location"] == location
+    assert response.headers["cache-control"] == _SHORT
+    assert rig.client.get(location).status_code == 200
+
+
+@pytest.mark.parametrize("kind", ["spec_v1", "ops"])
+def test_a_version_of_a_moved_dataset_with_no_row_answers_404_naming_the_new_dataset(
+    store, tmp_path: Path, kind
+):
+    rig = _rig(store, tmp_path)
+    old = rig.dataset if kind == "spec_v1" else "ops_" + "1" * 32
+    _map(store, old, kind=kind)
+
+    response = rig.client.get(f"/v2/datasets/{old}/versions/cv_{'0' * 32}")
+
+    assert response.status_code == 404
+    problem = response.json()
+    assert not schema_errors("Problem", problem), schema_errors("Problem", problem)
+    assert problem["code"] == "not_found"
+    assert problem["next"] == [{"method": "GET", "href": f"/v2/datasets/{_MOVED_TO}"}]
+
+
+_OPS = "ops_" + "1" * 32
+_OCV = "ocv_" + "2" * 32
+
+
+@pytest.mark.parametrize(
+    ("path", "location"),
+    [
+        ("", "/v2/datasets/{new}"),
+        ("/versions?page_size=1", "/v2/datasets/{new}/versions?page_size=1"),
+        (f"/versions/{_OCV}", "/v2/datasets/{new}"),
+        (f"/versions/{_OCV}/data?format=csv", "/v2/datasets/{new}"),
+    ],
+    ids=["route-6", "route-9", "route-10-ocv", "route-11-ocv"],
+)
+def test_a_mapped_ops_id_answers_308_and_an_ocv_under_it_to_the_dataset_alone(
+    store, tmp_path: Path, path, location
+):
+    rig = _rig(store, tmp_path)
+    _map(store, _OPS, rig.dataset, kind="ops")
+
+    response = rig.client.get(f"/v2/datasets/{_OPS}{path}")
+
+    assert response.status_code == 308, response.text
+    assert response.headers["location"] == location.format(new=rig.dataset)
+    assert rig.client.get(response.headers["location"]).status_code == 200
+
+
+@pytest.mark.parametrize(
+    "path", ["", f"/versions/{_OCV}", f"/versions/cv_{'0' * 32}"], ids=["route-6", "ocv", "cv"]
+)
+def test_an_ops_id_the_map_does_not_have_answers_not_found(store, tmp_path: Path, path):
+    rig = _rig(store, tmp_path)
+
+    response = rig.client.get(f"/v2/datasets/{_OPS}{path}")
+
+    assert response.status_code == 404
+    assert response.json()["code"] == "not_found"
+
+
+@pytest.mark.parametrize("path", ["", "/versions"], ids=["route-6", "route-9"])
+def test_an_unregistered_mapped_old_id_answers_308(store, tmp_path: Path, path):
+    rig = _rig(store, tmp_path)
+    old = "spec_" + "f" * 32
+    _map(store, old)
+
+    response = rig.client.get(f"/v2/datasets/{old}{path}")
+
+    assert response.status_code == 308
+    assert response.headers["location"] == f"/v2/datasets/{_MOVED_TO}{path}"
+
+
+# Route 6
+
+
+def test_route_6_serves_a_version_1_dataset_with_its_latest_version(store, tmp_path: Path):
+    rig = _rig(store, tmp_path)
+    empty = rig.client.get(f"/v2/datasets/{rig.dataset}")
+    assert empty.status_code == 200, empty.text
+    assert empty.json() == {
+        "id": rig.dataset,
+        "kind": "base",
+        "latest_version": None,
+        "links": {"versions": f"/v2/datasets/{rig.dataset}/versions"},
+    }
+    cv = _built(rig)["id"]
+
+    response = rig.client.get(f"/v2/datasets/{rig.dataset}")
+
+    assert response.status_code == 200
+    body = response.json()
+    assert not schema_errors("Dataset", body), schema_errors("Dataset", body)
+    [listed] = rig.client.get(f"/v2/datasets/{rig.dataset}/versions").json()["items"]
+    assert body["latest_version"] == listed
+    assert listed["version"] == cv
+    assert "definition" not in body
+    assert response.headers["cache-control"] == _SHORT
+    assert response.headers["cache-tag"] == cv
+    etag = response.headers["etag"]
+    again = rig.client.get(f"/v2/datasets/{rig.dataset}", headers={"If-None-Match": etag})
+    assert again.status_code == 304
+
+
+def test_routes_6_and_9_serve_a_definition_row_and_write_nothing(
+    store, tmp_path: Path, monkeypatch: pytest.MonkeyPatch, request: pytest.FixtureRequest
+):
+    rig = _rig(store, tmp_path)
+    dataset_id, canonical = _v2_dataset(store, monkeypatch, request)
+
+    response = rig.client.get(f"/v2/datasets/{dataset_id}")
+    listed = rig.client.get(f"/v2/datasets/{dataset_id}/versions")
+
+    assert response.status_code == 200, response.text
+    body = response.json()
+    assert not schema_errors("Dataset", body), schema_errors("Dataset", body)
+    assert body["id"] == dataset_id
+    assert body["kind"] == "base"
+    assert body["definition"] == json.loads(canonical)
+    assert body["latest_version"] is None
+    assert listed.status_code == 200, listed.text
+    assert listed.json() == {"items": []}
+    assert _sql("SELECT 1 FROM datasets.spec_registry WHERE spec_id = %s", dataset_id) == []
+    assert _sql("SELECT 1 FROM datasets.v2_dataset WHERE dataset_id = %s", dataset_id) == []
+
+
+@pytest.mark.parametrize("path", ["", "/versions"], ids=["route-6", "route-9"])
+def test_an_expired_definition_row_answers_dataset_unknown(
+    store, tmp_path: Path, monkeypatch: pytest.MonkeyPatch, request: pytest.FixtureRequest, path
+):
+    rig = _rig(store, tmp_path)
+    dataset_id, _ = _v2_dataset(store, monkeypatch, request)
+    _sql("UPDATE datasets.memo SET expires_at = now() - interval '1 second'")
+
+    response = rig.client.get(f"/v2/datasets/{dataset_id}{path}")
+
+    assert response.status_code == 404
+    assert response.json()["code"] == "dataset_unknown"
+
+
+def test_route_6_answers_an_unknown_dataset_as_dataset_unknown(store, tmp_path: Path):
+    rig = _rig(store, tmp_path)
+
+    response = rig.client.get(f"/v2/datasets/spec_{'0' * 32}")
+
+    assert response.status_code == 404
+    problem = response.json()
+    assert problem["code"] == "dataset_unknown"
+    assert problem["next"] == [{"method": "POST", "href": "/v2/datasets"}]
+    assert response.headers["cache-control"] == "no-store"
+
+
+def test_route_6_answers_a_quarantined_dataset_as_identity_quarantined(store, tmp_path: Path):
+    rig = _rig(store, tmp_path)
+    _sql(
+        "INSERT INTO datasets.identity_quarantine (id_kind, subject_id, held_bytes, "
+        "incoming_bytes) VALUES ('spec', %s, %s, %s)",
+        rig.dataset,
+        b"held",
+        b"incoming",
+    )
+
+    response = rig.client.get(f"/v2/datasets/{rig.dataset}")
+
+    assert response.status_code == 409
+    assert response.json()["code"] == "identity_quarantined"

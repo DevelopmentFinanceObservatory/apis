@@ -5,7 +5,9 @@ inserts or byte-compares canonical JCS bytes. A collision commits no registry ch
 both versions in a separate quarantine transaction, logs the stable alert marker, and raises.
 Quarantined ids remain ambiguous even when a later registration matches either version.
 `register_served_definition` registers a served definition when absent and binds it to the
-posted id it serves in `datasets.spec_alias`, in one transaction.
+posted id it serves in `datasets.spec_alias`, in one transaction. `store_v2_definition`
+registers an identity version 2 definition and writes its dataset row inside a caller's
+transaction.
 SQL is schema-qualified. Async callers use a worker thread. Reading belongs to `SpecReader`.
 """
 
@@ -20,6 +22,7 @@ from dfo_spec_kit import identity
 
 from dfo_apis.stores.database.errors import PoolTimeoutError
 from dfo_apis.stores.database.store import DatasetStore, Transaction
+from dfo_apis.stores.database.v2_versions import insert_dataset
 from dfo_apis.stores.specs.errors import (
     IdentityCollision,
     IdentityQuarantined,
@@ -172,6 +175,31 @@ def _register_in(
     return _Registration(
         inserted=inserted, held_bytes=held_bytes, already_quarantined=already_quarantined
     )
+
+
+def store_v2_definition(
+    tx: Transaction, *, dataset_id: str, canonical: bytes, schema_version: int
+) -> bool:
+    """Inside `tx`, register the canonical identity version 2 definition `canonical` under
+    `dataset_id` and write the dataset's `v2_dataset` row. Each write inserts when absent, so a
+    second call writes nothing. Return `False`, having written nothing, when the registry has
+    other bytes under `dataset_id`: `LiveSpecRegistry.register_definition` of the same
+    definition quarantines that collision and raises it.
+
+    Raises:
+        SpecIdMismatch: `canonical` does not hash to `dataset_id`.
+        IdentityQuarantined: `dataset_id` is quarantined.
+    """
+    recomputed = recompute_identity(json.loads(canonical))
+    if recomputed.spec_id != dataset_id:
+        raise SpecIdMismatch(supplied=dataset_id, computed=recomputed.spec_id)
+    registration = _register_in(tx, recomputed, schema_version=schema_version, trace_id=None)
+    if registration.held_bytes != recomputed.identity_bytes:
+        return False
+    if registration.already_quarantined:
+        raise IdentityQuarantined(subject_id=dataset_id, id_kind="spec")
+    insert_dataset(tx, dataset_id=dataset_id, identity_version="2")
+    return True
 
 
 class LiveSpecRegistry:
