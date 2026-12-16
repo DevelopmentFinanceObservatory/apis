@@ -709,6 +709,22 @@ def test_anonymous_background_is_unauthenticated_and_signed_in_background_answer
     assert signed_in.status_code == 202
     assert signed_in.json()["status"] == "queued"
     assert "preference-applied" not in signed_in.headers
+    assert rig.tasks.queues == ["background"]
+
+
+def test_a_foreground_request_joining_a_queued_background_build_moves_it_to_the_default_queue(
+    store, tmp_path
+):
+    """The joined build stays queued for the worker, inline budget or not."""
+    rig = _rig(store, tmp_path)
+    background = rig.post("?priority=background", headers=_SIGNED_IN)
+
+    joined = rig.post(headers={**_FIRST_PARTY, "Prefer": "wait=0"})
+
+    assert joined.status_code == 202, joined.text
+    assert (joined.json()["id"], joined.json()["status"]) == (background.json()["id"], "queued")
+    assert rig.tasks.queues == ["background", "default"]
+    assert [count for _id, count in rig.tasks.enqueued] == [0, 1]
 
 
 def test_the_eleventh_anonymous_build_in_a_minute_is_rate_limited_and_a_signed_in_one_passes(
@@ -1277,6 +1293,12 @@ def _data(rig: _Rig, cv: str, file_format: str):
     return rig.client.get(f"/v2/datasets/{rig.dataset}/versions/{cv}/data?format={file_format}")
 
 
+def _queue_of(rig: _Rig, job_id: str) -> str:
+    """The queue the last task of `job_id` was created on."""
+    ids = [enqueued for enqueued, _ in rig.tasks.enqueued]
+    return dict(zip(ids, rig.tasks.queues, strict=True))[job_id]
+
+
 def test_route_11_writes_no_file_job(store, tmp_path):
     rig = _rig(store, tmp_path)
     cv = _built(rig)["id"]
@@ -1306,7 +1328,8 @@ def test_recover_starts_the_file_job_of_a_version_that_has_none(store, tmp_path,
     assert (recovered.inserted, recovered.retried) == (2, 0)
     job_id, state = _newest_file_job(cv, file_format)
     assert state == "pending"
-    assert job_id in [enqueued for enqueued, _ in rig.tasks.enqueued]
+    # A file job is inserted at background priority and still takes the default queue.
+    assert _queue_of(rig, job_id) == "default"
     # Route 8 lists the file as pending once its job exists.
     assert rig.post().json()["files"][file_format] == {
         "href": f"/v2/datasets/{rig.dataset}/versions/{cv}/data?format={file_format}",
@@ -1341,6 +1364,7 @@ def test_recover_restarts_a_file_job_that_failed_with_action_retry(store, tmp_pa
     assert _file_job_count(cv, "xlsx") == 1
     submission = dict(rig.tasks.enqueued)[failed_id]
     assert submission == 1
+    assert _queue_of(rig, failed_id) == "default"
     assert rig.post().json()["files"]["xlsx"]["state"] == "pending"
     rerun = rig.runtime.job_store.claim(failed_id, submission_count=submission)
     assert rerun is not None and rerun.attempt_count == 2

@@ -37,6 +37,12 @@ It also owns the file jobs no publication left live: it restarts the newest fail
 when `jobs.recover_retries` allows, and inserts one for a file of a live version that has no
 file job or whose newest job failed with action `retry` at the attempt cap at least
 `jobs.FILE_RESTART_BACKOFF` ago, then dispatches both. No route writes a file job.
+
+Every v2 job's task goes to the queue `job_queue` names: a build at `background` priority to
+the background queue, which dispatches one task at a time, and every other job, file jobs
+included, to the default queue. The api, the `recover` task and the worker all dispatch through
+`dispatch_job_if_due`, so a background build's re-dispatch stays on its queue, and one that a
+foreground join raised (`LiveJobStore.create_or_join`) moves to the default queue.
 """
 
 from __future__ import annotations
@@ -47,7 +53,11 @@ from datetime import datetime, timedelta
 
 from dfo_apis.datasets.serving.operations.jobs import QUEUED_REDISPATCH_AFTER, Job, LiveJobStore
 from dfo_apis.datasets.serving.operations.store import Operation, OperationStore
-from dfo_apis.datasets.serving.operations.task_client import ENQUEUE_TIMEOUT_SECONDS, TaskClient
+from dfo_apis.datasets.serving.operations.task_client import (
+    ENQUEUE_TIMEOUT_SECONDS,
+    TaskClient,
+    TaskQueue,
+)
 from dfo_apis.datasets.wire.refusals.store_errors import DatasetsStoreUnavailable
 
 logger = logging.getLogger(__name__)
@@ -203,6 +213,15 @@ def _job_redispatch_due(job: Job, *, now: datetime) -> bool:
     return job.dispatched_at < now - QUEUED_REDISPATCH_AFTER
 
 
+def job_queue(job: Job) -> TaskQueue:
+    """The queue `job`'s task goes to: `background` for a build at `background` priority, and
+    `default` for every other job. A file job is inserted at `background` priority too, and
+    stays on the default queue so a prepared file never waits behind a background build."""
+    if job.kind == "build" and job.priority == "background":
+        return "background"
+    return "default"
+
+
 def dispatch_job_if_due(
     job: Job,
     *,
@@ -211,13 +230,17 @@ def dispatch_job_if_due(
     timeout: float = ENQUEUE_TIMEOUT_SECONDS,
 ) -> Job:
     """`dispatch_if_due` for a v2 job: creates the task of a queued job with no recorded
-    dispatch, named by its submission, and records it. Any other job is returned unchanged,
-    and a failed create or record is logged and left to the next caller."""
+    dispatch, named by its submission, on its queue (`job_queue`), and records it. Any other
+    job is returned unchanged, and a failed create or record is logged and left to the next
+    caller."""
     if job.state != "pending" or job.dispatched_at is not None:
         return job
     try:
         task_client.enqueue(
-            operation_id=job.id, submission_count=job.submission_count, timeout=timeout
+            operation_id=job.id,
+            submission_count=job.submission_count,
+            timeout=timeout,
+            queue=job_queue(job),
         )
     except Exception:
         logger.warning(
@@ -310,6 +333,7 @@ __all__ = [
     "claim_and_dispatch_job",
     "dispatch_if_due",
     "dispatch_job_if_due",
+    "job_queue",
     "recover_jobs",
     "retry_claimable",
 ]

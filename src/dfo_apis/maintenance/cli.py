@@ -71,11 +71,13 @@ that have no file job, or whose newest job failed with action `retry` at that ca
 `jobs.FILE_RESTART_BACKOFF` (a day) ago, and dispatches each. Then it recovers up to `dispatch.RECOVER_JOBS_BATCH`
 v2 jobs (`dispatch.recover_jobs`): a job whose lease lapsed is settled and dispatched again to
 the worker queue, and a queued job whose task create was lost or that was never claimed is
-dispatched again. v1 operations are left alone. It reads the worker queue from
-`DFO_TASKS_QUEUE`, `DFO_WORKER_URL` and `DFO_WORKER_INVOKER_SERVICE_ACCOUNT`. It writes one
-`datasets_recovered` line with the finished, expired and failed keeps, the dispatched, failed
-and undispatched jobs, and the restarted and inserted file jobs. It then lists each withdrawn
-version's `{cv}/` prefix in both buckets (`takedown.reconcile_withdrawn`) and deletes nothing, since its identity has no delete rights: an
+dispatched again. Every job goes on the queue `dispatch.job_queue` names. v1 operations are
+left alone. It reads the worker queue from `DFO_TASKS_QUEUE`, `DFO_WORKER_URL` and
+`DFO_WORKER_INVOKER_SERVICE_ACCOUNT`, and the background queue from the optional
+`DFO_TASKS_BACKGROUND_QUEUE`. It writes one `datasets_recovered` line with the finished,
+expired and failed keeps, the dispatched, failed and undispatched jobs, and the restarted and
+inserted file jobs. It then lists each withdrawn version's `{cv}/` prefix in both buckets
+(`takedown.reconcile_withdrawn`) and deletes nothing, since its identity has no delete rights: an
 upload or copy that was in flight when a takedown committed lands there after the takedown
 deleted the prefix. Each object it finds goes on one `datasets_withdrawn_objects_found` `ERROR`
 line with its version, and a rerun of `admin takedown` for that version deletes it, with or
