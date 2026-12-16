@@ -32,13 +32,31 @@ import dataclasses
 from collections.abc import Callable, Collection, Mapping, Sequence
 from typing import Protocol
 
-from search.engine.bind import SlotBindingDraft
-from search.engine.clients.graph import EngineGraphClient, Facet
-from search.engine.config import settings
-from search.engine.degraded_reads import fail_open_reads
-from search.engine.extract import DateRequest
-from search.engine.place import ConsultedPresence
-from search.engine.reading_coverage import ReadingCoverage, holds_in, observed_years
+from dfo_apis.search.families.places.place import ConsultedPresence
+from dfo_apis.search.families.series.reading_coverage import (
+    ReadingCoverage,
+    holds_in,
+    observed_years,
+)
+from dfo_apis.search.families.shape import ShapeDraft, is_role_bearing
+from dfo_apis.search.families.values.bound_values import (
+    role_classes_tie,
+)
+from dfo_apis.search.families.values.measure_election import (
+    shape_query,
+)
+from dfo_apis.search.families.values.measure_families import (
+    index_carries_shape,
+)
+from dfo_apis.search.families.values.slot_drafts import SlotBindingDraft
+from dfo_apis.search.models.terms.grammar import TimeWindow
+from dfo_apis.search.reading.model_reads.extracted import DateRequest
+from dfo_apis.search.retrieval.clients.graph import EngineGraphClient
+from dfo_apis.search.retrieval.materialise.standard_members import facet_reads
+from dfo_apis.search.runtime.config import settings
+from dfo_apis.search.runtime.degraded_reads import fail_open_reads
+from dfo_data_tools.datacommons.graph.wire.facets import Facet
+from dfo_data_tools.platform.vocabulary.roles import RoleAxis
 from search.engine.region.coverage_series import holds_series, requested_window
 from search.engine.region.place_roles import (
     PlaceAssignment,
@@ -48,14 +66,6 @@ from search.engine.region.place_roles import (
 )
 from search.engine.region.place_set import PlaceSet
 from search.engine.region.state import ResolveState
-from search.engine.retrieval.bound_values import (
-    index_carries_shape,
-    role_classes_tie,
-    shape_query,
-)
-from search.engine.retrieval.standard import _facet_reads
-from search.engine.shape import ShapeDraft, is_role_bearing
-from search.models import RoleAxis, TimeWindow
 
 type _ShapeGroupKey = tuple[str, str, str, str, str | None, str | None, bool, frozenset[str]]
 
@@ -148,7 +158,7 @@ def read_coverage(
 ) -> dict[str, ReadingCoverage] | None:
     """The places among `places` at which each of `stat_vars` has observations, each with
     the years its facets contain (`reading_coverage.observed_years`), from batched facet
-    reads in the chunks standard retrieval reads (`standard._facet_reads`), each bounded by
+    reads in the chunks standard retrieval reads (`standard_members.facet_reads`), each bounded by
     `deadline`, the fail-open budget from the first read on, shared by every chunk
     (`degraded_reads.fail_open_reads`), and the response byte
     cap (`sdmx_max_bytes`). `None` when a read fails, a slow or oversized one among them,
@@ -160,7 +170,7 @@ def read_coverage(
         about={"stat_vars": len(stat_vars), "places": len(places)},
     ):
         read_facets: dict[str, dict[str, list[Facet]]] = {}
-        for chunk in _facet_reads(stat_vars, places):
+        for chunk in facet_reads(stat_vars, places):
             read_facets.update(
                 graph.observation_facets_batch(
                     chunk,

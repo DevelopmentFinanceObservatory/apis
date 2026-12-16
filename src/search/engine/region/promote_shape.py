@@ -7,36 +7,45 @@ import json
 import logging
 from collections.abc import Mapping, Sequence
 
-from materialise.graph import UNRESOLVED_NODE
-from origin_catalogue import current_catalogue
-from origin_catalogue.families import FamilyKey
-from search.engine.config import settings
-from search.engine.envelope import now_ms
-from search.engine.errors import (
-    EngineInfraError,
-    FamilyNotResolvableError,
-    MembershipTooBroadError,
-    RoleSignatureError,
-)
-from search.engine.region.arcs import declared_props_from_arcs
-from search.engine.region.grounding import _shape_with_taxonomy, membership_unverified_warning
-from search.engine.region.promote_results import _no_data_region, _scope_too_broad_region
-from search.engine.region.promote_state import _PromoteState
-from search.engine.region.result import RegionResult
-from search.engine.retrieval.bound_values import (
-    elected_role_class_shape,
-    identity_query,
-    walked_family_label,
-)
-from search.engine.retrieval.derive import index_shape_label, member_group_class, value_labels_of
-from search.engine.retrieval.facts import (
+from dfo_apis.search.families.series.facts import (
     FiveTuple,
     group_roles,
     read_constraints,
     read_five_tuple,
 )
-from search.engine.shape import STANDARD_SHAPE_LABEL, ShapeDraft, shape_draft_from
-from statvar_members import five_tuple_arcs_match, five_tuple_reverse_filters
+from dfo_apis.search.families.shape import STANDARD_SHAPE_LABEL, ShapeDraft, shape_draft_from
+from dfo_apis.search.families.values.bound_values import (
+    elected_role_class_shape,
+)
+from dfo_apis.search.families.values.measure_election import (
+    identity_query,
+)
+from dfo_apis.search.families.values.walked_members import (
+    walked_family_label,
+)
+from dfo_apis.search.retrieval.graph_reads.derive import (
+    index_shape_label,
+    member_group_class,
+    value_labels_of,
+)
+from dfo_apis.search.runtime.config import settings
+from dfo_apis.search.runtime.errors import (
+    EngineInfraError,
+    FamilyNotResolvableError,
+    MembershipTooBroadError,
+    RoleSignatureError,
+)
+from dfo_data_tools.indexes.binding.catalogue import current_catalogue
+from dfo_data_tools.indexes.origin_catalogue.tables.families import FamilyKey
+from dfo_data_tools.indexes.statvar_members.reverse import five_tuple_reverse_filters
+from dfo_data_tools.indexes.statvar_members.role_elections import five_tuple_arcs_match
+from dfo_data_tools.platform.vocabulary.arc_markers import UNRESOLVED_NODE
+from search.engine.envelope import now_ms
+from search.engine.region.arcs import declared_props_from_arcs
+from search.engine.region.grounding import _shape_with_taxonomy, membership_unverified_warning
+from search.engine.region.promote_results import _no_data_region, _scope_too_broad_region
+from search.engine.region.promote_state import _PromoteState
+from search.engine.region.result import RegionResult
 
 logger = logging.getLogger(__name__)
 

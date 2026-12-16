@@ -28,8 +28,8 @@ indicator emits. ONE Data Climate Finance declares
 `unit` always take the ranking below.
 
 `GraphReader.default_facet_policy` reads the arc
-(`dc_graph.declared_facet_policy`). The origin client
-(`origin_catalogue.graph.OriginGraphClient`) answers a variable the
+(`dfo_data_tools.datacommons.graph.wire.facets.declared_facet_policy`). The origin client
+(`dfo_data_tools.indexes.origin_catalogue.serving.graph.OriginGraphClient`) answers a variable the
 catalogue has in its arc tables from those rows, without a graph request,
 so the arc takes effect at the first catalogue build after the graph
 has the arc. A variable the tables do not have is read from the graph. A
@@ -43,19 +43,19 @@ other candidates' coverage or observation count. The selection records `basis: d
 `default_policy: defaultMeasurementMethod`, `default_policy_version: 1`
 and `selection_reason: graph_declared`. The ranking then runs on the other
 unbound axes over the candidates with the declared method
-(`materialise.facets.fallback_pool`). A bound axis overrides the
+(`dfo_data_tools.materialise.facets.facets.fallback_pool`). A bound axis overrides the
 declaration, as it overrides the deployment policy. Under a bound
 provenance whose candidates lack the declared method, the ranking chooses
 the method among that provenance's candidates.
 
 If every probed candidate lacks the declared method, the ranking chooses one method with `basis: deployment_fallback`, and logs one line
 naming the `StatVar` and the declared method, once per indicator in a process
-(`materialise.facets.log_declared_miss`). The pipeline checks that every
+(`dfo_data_tools.materialise.facets.selection.log_declared_miss`). The pipeline checks that every
 `StatVar` has observations under its declared method. The method can still have
 no observations for an individual provider and recipient pair.
 
 A group follows the same rule over the facets its members share
-(`materialise.group_facets.select_group_facets`), when every populated
+(`dfo_data_tools.materialise.facets.group_facets.select_group_facets`), when every populated
 member declares the same method. An index-sourced group, which otherwise
 lets each member serve every method under the elected source and unit,
 then resolves the axis to one method too: the declared one where the shared
@@ -67,7 +67,7 @@ answer.
 Members declaring different methods, or some none, give the group no
 declared method, and it elects as it would without one.
 
-A facet profile (`materialise.facet_profile`) elects its `default` under
+A facet profile (`dfo_data_tools.materialise.facets.facet_profile`) elects its `default` under
 the same declarations, so the card shows the method a mint serves.
 
 ## The rule
@@ -91,17 +91,17 @@ leave the pool unchanged. The surviving candidates rank in one total order:
 1. For an indicator the origin catalogue lists under both DFO and base Data
    Commons, DFO's facets first when DFO's broadest facet covers at least as
    many bound places, or role pairs, as the broadest base facet
-   (`materialise.facets.dfo_precedence`),
+   (`dfo_data_tools.materialise.facets.facets.dfo_precedence`),
 2. Then the facet with a point in the window at the most bound places,
    or for a role-bearing indicator at the most provider and recipient pairs
-   (`materialise.facets.MemberProbe.breadth`),
+   (`dfo_data_tools.materialise.facets.candidates.MemberProbe.breadth`),
 3. then, for a year range, the most window years the facet's span covers
-   (`materialise.facets.years_in_window`),
+   (`dfo_data_tools.materialise.facets.facets.years_in_window`),
 4. then most observations (`obsCount`, summed across every bound entity),
 5. then most recent `latest_date`,
 6. Then, for a request binding one place, the most places the facet contains
    a point at across the whole variable at its default place scope
-   (`materialise.facets.MemberProbe.variable_breadth`),
+   (`dfo_data_tools.materialise.facets.candidates.MemberProbe.variable_breadth`),
 7. then `provenance_id`,
 8. then `measurementMethod`,
 9. then `unit`,
@@ -115,7 +115,7 @@ candidate covers it, so count and date decide, and facets that tie on both
 go to the one serving the variable most widely, as a request naming many
 places would elect: France alone gets the IMF's US-dollar GDP (197 places)
 over its observations in euros (25 places). The whole-variable breadth comes from the
-variable's facet profile (`materialise.facet_profile`), read only when the
+variable's facet profile (`dfo_data_tools.materialise.facets.facet_profile`), read only when the
 leading facets tie on every earlier step and differ in provenance, method,
 unit or the cadence the dispatch serves, and at most once per variable per
 request.
@@ -145,7 +145,7 @@ extra request is needed. A selection can therefore change with the window alone,
 changed selection changes `content_version`.
 
 A year range with no end year means recorded data: the request ends it at
-the current year (`materialise.window.election_window`) and both elects and
+the current year (`dfo_data_tools.materialise.vocabulary.window.election_window`) and both elects and
 reads under that range, so a projection facet that starts later does not
 lead a "since 2016" request and no later year is returned. A range starting
 after the current year asks about the future and keeps its open end, and a
@@ -155,7 +155,7 @@ its Spec select the same facet and serve the same years. The stored identity
 keeps its open end, so the selection and the years served can change when
 the year changes. Its stored head's dependency fingerprint records the window
 it read, and the first read past the recheck interval whose clock ends that
-window at another year reads the data again (`materialise.dependencies`). The applied window is judged against
+window at another year reads the data again (`dfo_data_tools.materialise.run.dependencies`). The applied window is judged against
 the years the definition states: data that ends before the current year
 answers the whole of "since 2016", so the window's origin is `query` and the
 request includes no `coverage_below_scope`. A stated start or end year the
@@ -215,7 +215,7 @@ so a window that leaves one candidate yields `sole_candidate`:
   selects nothing.
 
 Admission keeps DFO's and base facets alike at every place
-(`origin_catalogue.Catalogue.admit_series`), so the election alone picks the
+(`dfo_data_tools.indexes.origin_catalogue.serving.catalogue.Catalogue.admit_series`), so the election alone picks the
 origin and one facet group serves every bound place. DFO's facet leads when
 it covers as many places as the best base facet. A narrower DFO facet gives
 way: OECD DAC1 contains `Count_Person` at 50 countries and World Development
@@ -234,7 +234,7 @@ requests a currency only a base facet is native in, gets that base facet at
 every place it contains, DFO's places included. A spec that binds DFO's
 provenance gets DFO's facet however few places it covers.
 
-On the role-bearing path a candidate comes from the `series_coverage`
+On the role-bearing path a candidate comes from the `dfo_data_tools.indexes.series_coverage`
 index. `obsCount` is the index's observation count for the bound roles,
 and `earliest_date` and `latest_date` are its first and last covered
 years, so the window step tests both ends of the covered range.
@@ -245,14 +245,14 @@ A request whose identity binds no entity is probed and fetched over every
 entity that contains data, and the probe and the fetch read the same source.
 
 - A role-bearing indicator (one with provider and recipient roles) reads the
-  `series_coverage` index. An unbound role matches every row, so the
+  `dfo_data_tools.indexes.series_coverage` index. An unbound role matches every row, so the
   candidates count every provider and recipient pair, and the fetch sends the
   index's exhaustive filter (`CoverageIndex.exhaustive_single_axis_filter`),
   which lists every covered entity on the smaller role axis.
 - A subject-only indicator covers its default place scope: the countries
   under Earth where it contains admitted data, by dcid, and
   Earth alone, the worldwide total, when no country contains data
-  (`materialise.place_scope`, the function Search's default scope calls,
+  (`dfo_data_tools.materialise.reads.place_scope`, the function Search's default scope calls,
   so a Search answer and its dataset cover the same places). Two graph
   reads give it: Earth's countries, then where the indicator has data among
   those countries and Earth (`read_default_presence`). The presence read
@@ -273,10 +273,10 @@ companions' country rows, and a member with country data does not add any Earth
 row, whatever its companions contain.
 
 The probe groups requests by declared roles and entity scope
-(`materialise.facets.request_scope_key`), and the fetch groups by the
+(`dfo_data_tools.materialise.facets.candidates.request_scope_key`), and the fetch groups by the
 same key plus origin and window, so a role-bearing member and a
 subject-only member that both bind no entity are probed and fetched
-separately. A place list that exceeds the URL size limit is read in slices (`dc_sdmx.place_slices`), one request after another, with
+separately. A place list that exceeds the URL size limit is read in slices (`dfo_data_tools.datacommons.sdmx.query.place_slices`), one request after another, with
 the row guard counting the rows of every slice together.
 
 The places are discovered at each mint and stay outside `spec_id`, which
@@ -350,14 +350,14 @@ trace.
 
 Two enforcement points implement this policy:
 
-1. **`materialise.facets.select_facet`** resolves an axis when
+1. **`dfo_data_tools.materialise.facets.selection.select_facet`** resolves an axis when
    `GraphReader.default_facet_policy` reports either an absent graph policy for
    that indicator and axis or one that no candidate can satisfy. It narrows the
    probed candidates by bound axes and by
-   the request's window (`materialise.facets.narrow_to_window`), ranks the
-   survivors (`materialise.facets.rank_candidates`), and returns the
+   the request's window (`dfo_data_tools.materialise.facets.facets.narrow_to_window`), ranks the
+   survivors (`dfo_data_tools.materialise.facets.facets.rank_candidates`), and returns the
    selection this document describes.
-2. **`materialise.generation._generate_member`**, which evaluates every axis
+2. **`dfo_data_tools.materialise.run.generation.generate_member`**, which evaluates every axis
    for a member, aggregates any refusals into one error, and, once every
    axis has resolved, builds the row filter and facet-id dispatch set from
    the resolved selections, so the fetched and served rows match the
@@ -369,7 +369,7 @@ observation period only. The three axes leave out `observationPeriod`, and
 a source may publish one `series` at two cadences under the same provenance
 and unit: the UN graph's ILO unemployment rates come as an annual (`P1Y`)
 and a quarterly (`P3M`) facet for most countries. The election decides the
-period (`materialise.facets.dispatch_cadence`): among the facets including
+period (`dfo_data_tools.materialise.facets.selection.dispatch_cadence`): among the facets including
 every selected value, the one this policy's ranking puts first, under the
 same window and the same breadth the election used, gives its cadence, and
 only facets of that cadence dispatch. For an unbound request that facet is
@@ -377,16 +377,16 @@ the elected one. A group takes the period serving the most members
 (below). For a request binding axes the ranking still decides, so a facet
 covering more of the bound places leads one containing more points at fewer
 of them. Member selection and group selection return the period with the
-selections (`materialise.facets.FacetElection`), and the mint, a preview
+selections (`dfo_data_tools.materialise.facets.selection.FacetElection`), and the mint, a preview
 and Search's served facets
-(`materialise.group_facets.group_served`) all read it.
+(`dfo_data_tools.materialise.facets.group_facets.group_served`) all read it.
 
 Each member determines the cadence of every facet id it has
-(`materialise.facets.cadences_by_member`). A stated period applies to every member with that id. An id with no stated period reads as annual for a member
+(`dfo_data_tools.materialise.facets.facets.cadences_by_member`). A stated period applies to every member with that id. An id with no stated period reads as annual for a member
 only when every facet for that member at every place, as the graph
 reports it before any merge, dates by bare years: every date of a complete
 date list, or its first and last dates when the read does not list any complete set
-(`dc_graph.client.Facet.reads_annual`). Merging facets of one id, across
+(`dfo_data_tools.datacommons.graph.wire.facets.Facet.reads_annual`). Merging facets of one id, across
 places or blocks of one read, keeps that evidence only when every merged
 facet has it, and never judges the widened bounds. Otherwise, each id has a
 separate cadence. So one `series` split across a `P1Y`
@@ -407,7 +407,7 @@ facet falls outside the window does not count towards that facet's period.
 When the same number of members have observations in several periods, the one whose facet ranks first
 wins, under the group's ranking over the members' matching facets merged
 by facet id and each facet's `series` count across the members
-(`materialise.group_facets.group_breadth`), and then the one available to the earliest
+(`dfo_data_tools.materialise.facets.group_facets.group_breadth`), and then the one available to the earliest
 member. Every member dispatches only its facets at that period. A
 member with observations at another period alone dispatches nothing,
 and the result includes a `coverage_below_scope` warning naming it by ref
@@ -416,18 +416,18 @@ observations all fall outside a range window. The first report the
 requested years at another frequency, so the frame leaves their numbers
 out. The second report nothing in those years, and does not raise any warning when
 the served dataset reads an absent member as zero
-(`code_index.members.absent_member_reads_zero`), since they add nothing to
+(`dfo_data_tools.indexes.code_index.views.members.absent_member_reads_zero`), since they add nothing to
 a sum over the requested years. A group
 chunk fetches the union of its members' dispatch sets, and each member
-serves only the rows from that member’s dispatch set (`materialise.columnar.dispatched_rows`).
+serves only the rows from that member’s dispatch set (`dfo_data_tools.materialise.frames.columnar.dispatched_rows`).
 
 Members whose copies of an unstated facet both lack annual evidence share
 its cadence and both dispatch it, and their rows can still arrive at two
 grains. The mint refuses a frame whose periods contain two grains with
-`internal_error` (`materialise.errors.MixedGrainError`), checked on each
+`internal_error` (`dfo_data_tools.materialise.vocabulary.errors.MixedGrainError`), checked on each
 member's frame and on every group chunk as it closes, so no such frame is
 stored. The presentation assembler refuses one too
-(`assembler.frame_view`), so `2019` beside `2019-01` is refused rather
+(`dfo_data_tools.assembler.core.frame_view`), so `2019` beside `2019-01` is refused rather
 than drawn with one grain's points missing. Neither check sees two
 cadences written at one grain (a monthly and a quarterly facet, or an
 annual facet dated by month), so dispatch is where cadences are kept
@@ -466,7 +466,7 @@ Group materialisation selects one facet across every member of a
 group. It combines the members' candidate sets before making one selection. It applies the same
 window step to the merged shared candidates before ranking them in the same
 order, counting the places each facet covers across the members
-(`materialise.group_facets.select_group_facets`, `group_breadth`). The group selection is
+(`dfo_data_tools.materialise.facets.group_facets.select_group_facets`, `group_breadth`). The group selection is
 drawn from the members whose probe returns a candidate: a member whose
 bound entities publish no observations for its `StatVar` contributes no
 candidate, dispatches nothing, and adds zero rows to the frame,

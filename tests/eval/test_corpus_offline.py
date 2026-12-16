@@ -34,38 +34,53 @@ from collections.abc import Callable, Iterable
 
 import pytest
 
-from materialise.rate_tables import RateTableCache
-from search.engine import assemble
-from search.engine.errors import EngineInputError
-from search.engine.events import Event, ResponseEvent, SentenceEvent, ShapeEvent
-from search.engine.quantity import (
+from dfo_apis.search.families.shape import ShapeDraft
+from dfo_apis.search.models.doors.request import (
+    ResolveRequest,
+)
+from dfo_apis.search.models.doors.response import (
+    CandidatesPart,
+    DefinitePart,
+    NoDataPart,
+    Part,
+    Resolution,
+)
+from dfo_apis.search.models.parts.departure import (
+    Departure,
+)
+from dfo_apis.search.models.spec.spec import (
+    Spec,
+)
+from dfo_apis.search.models.terms.grammar import (
+    GraphRef,
+)
+from dfo_apis.search.reading.matches.quantity import (
     NamedDenominator,
     QuantityRequirement,
     check_denominator,
     serves_every_form,
 )
+from dfo_apis.search.render.facts.departure_fact import DepartureFact
+from dfo_apis.search.runtime.errors import EngineInputError
+from dfo_data_tools.materialise.rates.rate_tables import RateTableCache
+from search.engine import assemble
+from search.engine.events import Event, ResponseEvent, SentenceEvent, ShapeEvent
 from search.engine.region import pipeline
 from search.engine.region.result import RegionResult
 from search.engine.region.state import ResolveState
-from search.engine.shape import ShapeDraft
 from search.eval.cases import Case, load_cases
 from search.eval.runner import build_request
-from search.heading.departure_fact import DepartureFact
-from search.models import (
-    CandidatesPart,
-    DefinitePart,
-    Departure,
-    GraphRef,
-    NoDataPart,
-    Part,
-    Resolution,
-    ResolveRequest,
-    Spec,
+from tests.apis.search.support._fake_sdmx import FakeSdmxClient
+from tests.apis.search.support._harness import (
+    build_materialise_double,
+    graph_with_conversion_tables,
+    offline_events,
 )
-from tests.engine._fake_sdmx import FakeSdmxClient
-from tests.engine._harness import build_materialise_double, offline_events
 
 _CASES = load_cases()
+_GRAPH = graph_with_conversion_tables()
+"""The suite's fake graph with the conversion-table provenances, so a constant-price case
+completes to their base year."""
 
 CLOSEST_MATCH_FIRES: frozenset[str] = frozenset()
 """The corpus cases whose answer the closest-match rule flags: none. std-02 ("GDP India") binds
@@ -227,6 +242,7 @@ def _resolve(
     try:
         events = offline_events(
             request,
+            graph=_GRAPH,
             sdmx=FakeSdmxClient(),
             materialise_graph=materialise_graph,
             materialise_sdmx=materialise_sdmx,

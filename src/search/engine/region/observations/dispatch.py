@@ -6,7 +6,7 @@ A preview reads the plan resolve recorded (`plan`, see `retrieval.read_plan`). U
 `latest` the read serves one period for every `StatVar`, on every route, and serves only observation groups with data
 in that period, as a mint of the same Spec does: in the year a role-bearing plan elected over
 the pooled observation groups of every member (`ReadPlan.elected_years`), or without one the newest
-period any of its served observation groups include (`materialise.window.latest_period`). Coverage dates
+period any of its served observation groups include (`dfo_data_tools.materialise.vocabulary.window.latest_period`). Coverage dates
 each route the same way (`retrieval.coverage`):
 
 - Named observation groups within the pair cap fetch their latest rows with SDMX `LATEST`, and the
@@ -34,37 +34,51 @@ from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass
 from typing import TYPE_CHECKING
 
-from dc_sdmx import SdmxClient as MaterialiseSdmxClient
-from materialise import GraphReader
-from materialise.facets import FacetSelection
-from materialise.finish import deflator_projected_examples, deflator_projected_warning
-from materialise.rate_tables import RateTableCache
-from origin_catalogue import recording_un_blocked_places
-from search.engine.clients.graph import EngineGraphClient
-from search.engine.clients.sdmx import EngineSdmxClient
-from search.engine.concurrency import create_owned_task
-from search.engine.degraded_reads import recording_degraded_reads
+from dfo_apis.search.models.parts.envelope import (
+    Warning,
+)
+from dfo_apis.search.models.parts.warning_codes import DEFLATOR_PROJECTED
+from dfo_apis.search.models.spec.coverage import (
+    CoverageExact,
+)
+from dfo_apis.search.models.spec.observations import (
+    SpecObservations,
+)
+from dfo_apis.search.models.spec.spec import (
+    Spec,
+)
+from dfo_apis.search.models.terms.grammar import (
+    in_window,
+)
+from dfo_apis.search.models.terms.identity import (
+    IdentityUnitRequest,
+)
+from dfo_apis.search.retrieval.clients.graph import EngineGraphClient
+from dfo_apis.search.retrieval.clients.sdmx import EngineSdmxClient
+from dfo_apis.search.retrieval.plans.plan_kinds import ReadPlan
+from dfo_apis.search.runtime.budgets.concurrency import create_owned_task
+from dfo_apis.search.runtime.degraded_reads import recording_degraded_reads
+from dfo_data_tools.datacommons.sdmx.client import SdmxClient as MaterialiseSdmxClient
+from dfo_data_tools.indexes.binding.catalogue import recording_un_blocked_places
+from dfo_data_tools.materialise.facets.selection import FacetSelection
+from dfo_data_tools.materialise.rates.rate_tables import RateTableCache
+from dfo_data_tools.materialise.reads.graph import GraphReader
+from dfo_data_tools.materialise.run.finish import (
+    deflator_projected_examples,
+    deflator_projected_warning,
+)
 from search.engine.events import ObservationsEvent
-from search.engine.region.codes import DEFLATOR_PROJECTED, _ObsProbeResult
 from search.engine.region.observations.bulk_scope import BulkScope
 from search.engine.region.observations.fetch import (
     _build_observations,
 )
+from search.engine.region.probe_results import _ObsProbeResult
 from search.engine.region.result import FacetAxisFilter
 from search.engine.region.un_system import un_unavailable_warning
-from search.engine.retrieval.read_plan import ReadPlan
-from search.models import (
-    CoverageExact,
-    IdentityUnitRequest,
-    Spec,
-    SpecObservations,
-    Warning,
-    in_window,
-)
 
 if TYPE_CHECKING:
-    from search.engine.retrieval.member_facts import MemberFacts
-    from series_coverage.shared import CoverageSnapshot
+    from dfo_apis.search.families.series.member_facts import MemberFacts
+    from dfo_data_tools.indexes.series_coverage.shared import CoverageSnapshot
 
 logger = logging.getLogger(__name__)
 
@@ -315,7 +329,7 @@ def _deflator_projected_warning(spec_id: str, observations: SpecObservations) ->
 def _served_outside_planned_years(spec: Spec, observations: SpecObservations) -> int:
     """How many delivered points fall outside the years coverage states.
 
-    Coverage dates a `latest` answer from coverage-index dates (`read_plan.series_dates`),
+    Coverage dates a `latest` answer from coverage-index dates (`plan_series.series_dates`),
     and the per-observation-group preview serves each `StatVar`'s actual latest period from SDMX.
     The two agree while the index matches SDMX. A point earlier or later than the index
     states counts here."""

@@ -1,4 +1,4 @@
-"""Compose the API surfaces onto `dfo_platform`.
+"""Compose the API surfaces onto `dfo_data_tools.platform`.
 
 Search always mounts. `DFO_DATASETS_SURFACE`, `DFO_GRAPH_SURFACE`,
 `DFO_PRESENTATION_SURFACE`, and `DFO_SKILLS_SURFACE` gate the other surfaces.
@@ -11,7 +11,7 @@ as the Datasets `pg8000` driver out of engine-only installs.
 
 When Datasets and Presentation both mount, they share a `DatasetsLink`: the Datasets dependency
 cell, so a live share slot checks for newer data through Datasets' frame refresh and analysis
-runner in process (`presentation_api.newest_frames`), and the analysis keys the process is
+runner in process (`dfo_apis.presentation.reads.newest_frames`), and the analysis keys the process is
 computing, so a slot check and `POST /api/datasets/analysis` of one key compute it once.
 
 `all_surfaces()` includes every surface for platform conformance tests.
@@ -24,26 +24,27 @@ from __future__ import annotations
 
 import logging
 import time
-from collections.abc import Callable
-from dataclasses import dataclass
+from collections.abc import AsyncGenerator, Callable
+from contextlib import asynccontextmanager
+from dataclasses import dataclass, replace
 from typing import TYPE_CHECKING
 
-from fastapi import FastAPI
+from fastapi import FastAPI, Response
 from pydantic import field_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
-from dfo_platform.app import Surface
-from dfo_platform.app import create_app as platform_create_app
-from dfo_platform.cloud_logging import log_event
-from dfo_platform.config import parse_cors_origins
-from dfo_platform.flags import lenient_bool
-from materialise.rate_tables import RateTableCache
+from dfo_data_tools.materialise.rates.rate_tables import RateTableCache
+from dfo_data_tools.platform.runtime.config import parse_cors_origins
+from dfo_data_tools.platform.runtime.flags import lenient_bool
+from dfo_data_tools.platform.telemetry.cloud_logging import log_event
+from dfo_data_tools.platform.web.app import Surface
+from dfo_data_tools.platform.web.app import create_app as platform_create_app
 from search.engine.app import search_surface
 
 if TYPE_CHECKING:
-    from datasets_api.config import DatasetsBuildSettings
-    from datasets_api.deps import DepsCell
-    from datasets_api.doors.analysis import RunningAnalyses
+    from dfo_apis.datasets.doors.computed.analysis import RunningAnalyses
+    from dfo_apis.datasets.doors.deps import DepsCell
+    from dfo_apis.datasets.runtime.config import DatasetsBuildSettings
 
 logger = logging.getLogger(__name__)
 
@@ -64,6 +65,10 @@ class _SurfaceFlags(BaseSettings):
     presentation_surface: bool = False
     skills_surface: bool = False
     worker_surface: bool = False
+    graph_cold_on_missing: bool = False
+    warm_cold_fallback: bool = False
+    warm_before_ready: bool = False
+    startup_timings: bool = False
 
     @field_validator(
         "datasets_surface",
@@ -71,6 +76,10 @@ class _SurfaceFlags(BaseSettings):
         "presentation_surface",
         "skills_surface",
         "worker_surface",
+        "graph_cold_on_missing",
+        "warm_cold_fallback",
+        "warm_before_ready",
+        "startup_timings",
         mode="before",
     )
     @classmethod
@@ -90,8 +99,8 @@ class DatasetsLink:
 def datasets_link() -> DatasetsLink:
     """A new `DatasetsLink`, for one app's Datasets surface and the Presentation surface beside
     it."""
-    from datasets_api.deps import DepsCell
-    from datasets_api.doors.analysis import RunningAnalyses
+    from dfo_apis.datasets.doors.computed.analysis import RunningAnalyses
+    from dfo_apis.datasets.doors.deps import DepsCell
 
     return DatasetsLink(cell=DepsCell(), running_analyses=RunningAnalyses())
 
@@ -105,10 +114,13 @@ class _Shared:
     rate_cache: RateTableCache
     datasets: DatasetsLink | None
     datasets_settings: DatasetsBuildSettings | None = None
+    graph_cold_on_missing: bool = False
+    warm_deadline: float | None = None
+    warm_before_ready: bool = False
 
 
 def _datasets_factory(shared: _Shared) -> Surface:
-    from datasets_api.app import datasets_surface
+    from dfo_apis.datasets.doors.surface import datasets_surface
 
     link = shared.datasets
     assert link is not None  # `datasets` is set whenever the Datasets surface mounts
@@ -121,9 +133,14 @@ def _datasets_factory(shared: _Shared) -> Surface:
 
 
 def _graph_factory(shared: _Shared) -> Surface:
-    from graph_api.app import graph_surface
+    from dfo_apis.graph.app import graph_surface
 
-    return graph_surface()
+    return graph_surface(
+        warm_before_ready=shared.warm_before_ready,
+        cold_on_mixer_mismatch=shared.warm_before_ready,
+        cold_on_missing=shared.graph_cold_on_missing,
+        warm_deadline=shared.warm_deadline,
+    )
 
 
 def build_presentation_surface(
@@ -136,12 +153,12 @@ def build_presentation_surface(
     data through. Without one they serve their cards' frames as stale.
     Presentation reads no rate tables, so `rate_cache` is taken only to fit the gated-surface
     factory signature."""
-    from datasets_api.config import DatasetsBuildSettings
-    from datasets_api.live_refresh import LiveRefreshPrincipal
-    from datasets_api.principals import Principals
-    from presentation_api.app import presentation_surface
-    from presentation_api.config import PRESENTATION_COMPONENTS_TIMEOUT_SECONDS
-    from presentation_api.newest_frames import DatasetsNewestFrames
+    from dfo_apis.datasets.admission.live_refresh import LiveRefreshPrincipal
+    from dfo_apis.datasets.admission.principals import Principals
+    from dfo_apis.datasets.runtime.config import DatasetsBuildSettings
+    from dfo_apis.presentation.app import presentation_surface
+    from dfo_apis.presentation.config import PRESENTATION_COMPONENTS_TIMEOUT_SECONDS
+    from dfo_apis.presentation.reads.newest_frames import DatasetsNewestFrames
 
     # The render routes admit the principal the Datasets frame refresh admits, read from the
     # same settings, whether or not the Datasets surface is mounted.
@@ -167,7 +184,7 @@ def _presentation_factory(shared: _Shared) -> Surface:
 
 
 def _skills_factory(shared: _Shared) -> Surface:
-    from skills_api.app import skills_surface
+    from dfo_apis.skills.app import skills_surface
 
     return skills_surface()
 
@@ -205,16 +222,69 @@ def deployed_surfaces(*, datasets_settings: DatasetsBuildSettings | None = None)
     surface runs under `datasets_settings`, read from the environment when omitted."""
     rate_cache = RateTableCache()
     flags = _SurfaceFlags()
+    # Reserve the last minute of the startup probe for provisioning and required surfaces.
+    deadline = time.monotonic() + 180.0 if flags.warm_cold_fallback else None
     shared = _Shared(
         rate_cache=rate_cache,
         datasets=datasets_link() if flags.datasets_surface else None,
         datasets_settings=datasets_settings,
+        warm_before_ready=flags.warm_before_ready,
+        graph_cold_on_missing=flags.graph_cold_on_missing,
+        warm_deadline=deadline,
     )
-    surfaces = [search_surface(rate_cache=rate_cache)]
+    surfaces = [
+        search_surface(
+            rate_cache=rate_cache,
+            warm_before_ready=flags.warm_before_ready,
+            warm_deadline=deadline,
+        )
+    ]
     surfaces.extend(
         gated.factory(shared) for gated in _GATED_SURFACES if getattr(flags, gated.flag)
     )
-    return surfaces
+    return [_timed(surface) for surface in surfaces] if flags.startup_timings else surfaces
+
+
+def _timed(surface: Surface) -> Surface:
+    """Time entry only, keeping each surface's cleanup on the platform exit stack."""
+
+    @asynccontextmanager
+    async def lifespan(app: FastAPI) -> AsyncGenerator[None]:
+        assert surface.lifespan is not None
+        started = time.monotonic()
+        async with surface.lifespan(app):
+            log_event(
+                logger,
+                logging.INFO,
+                "apis_surface_started",
+                surface=surface.name,
+                duration_ms=round((time.monotonic() - started) * 1000),
+            )
+            yield
+
+    return replace(surface, lifespan=lifespan) if surface.lifespan is not None else surface
+
+
+def _install_readiness(app: FastAPI) -> None:
+    """Admit probes only inside the fully entered platform lifespan."""
+    platform_lifespan = app.router.lifespan_context
+    ready = False
+
+    @asynccontextmanager
+    async def lifespan(application: FastAPI) -> AsyncGenerator[None]:
+        nonlocal ready
+        async with platform_lifespan(application):
+            ready = True
+            try:
+                yield
+            finally:
+                ready = False
+
+    app.router.lifespan_context = lifespan
+
+    @app.get("/readyz", include_in_schema=False)
+    async def readiness() -> Response:
+        return Response(status_code=200 if ready else 503, headers={"Cache-Control": "no-store"})
 
 
 def create_app() -> FastAPI:
@@ -231,13 +301,13 @@ def create_app() -> FastAPI:
     log_event(logger, logging.INFO, "apis_startup_begin")
     flags = _SurfaceFlags()
     if flags.worker_surface:
-        from datasets_api.operations.worker_app import build_worker_app
+        from dfo_apis.datasets.doors.worker.app import build_worker_app
 
         app = build_worker_app()
     else:
         settings: DatasetsBuildSettings | None = None
         if flags.datasets_surface:
-            from datasets_api.config import DatasetsBuildSettings
+            from dfo_apis.datasets.runtime.config import DatasetsBuildSettings
 
             settings = DatasetsBuildSettings.from_env()
         app = platform_create_app(
@@ -248,6 +318,8 @@ def create_app() -> FastAPI:
             title="DFO APIs",
             version="1.0",
         )
+        if flags.warm_before_ready:
+            _install_readiness(app)
     log_event(
         logger,
         logging.INFO,

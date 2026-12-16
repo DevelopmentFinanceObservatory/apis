@@ -8,11 +8,11 @@ from pathlib import Path
 
 from pydantic import BaseModel
 
-from search.engine.bind import _UniversalBindOutput
-from search.engine.exclusion_read import ExclusionRead
-from search.engine.extract import Extraction
-from search.engine.quantity_read import QuantityOutput
-from search.engine.stated_words_read import StatedWordsOutput
+from dfo_apis.search.binding.bind import _UniversalBindOutput
+from dfo_apis.search.binding.stated_words_read import StatedWordsOutput
+from dfo_apis.search.reading.model_reads.exclusion_read import ExclusionRead
+from dfo_apis.search.reading.model_reads.extract import Extraction
+from dfo_apis.search.reading.model_reads.quantity_read import QuantityOutput
 from tests.fixtures.keys import fixture_key
 
 

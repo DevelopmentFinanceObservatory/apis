@@ -19,20 +19,20 @@ from langfuse.api import DatasetStatus, NotFoundError
 from langfuse.api.core.api_error import ApiError
 from pydantic_evals.reporting import EvaluationReport
 
-import graph_release.service as release_service
+import dfo_data_tools.release.serving.service as release_service
 import search.eval.sync as m
-from dfo_platform.app import COMMIT_HEADER
-from dfo_platform.singleton import RefCountedSingleton
-from graph_release.context import URI_ENV_VAR, current_release
-from search.engine.errors import GraphReadFailure
+from dfo_apis.search.models.doors.response import RESOLVE_RESPONSE_ADAPTER
+from dfo_apis.search.runtime.errors import GraphReadFailure
+from dfo_data_tools.indexes.binding.release import URI_ENV_VAR, current_release
+from dfo_data_tools.platform.runtime.singleton import RefCountedSingleton
+from dfo_data_tools.platform.web.app import COMMIT_HEADER
 from search.eval.cases import load_case_files
 from search.eval.checks import ScoreContext, WireSchema
 from search.eval.corpus_dataset import SUITE, case_inputs
 from search.eval.run_record import record_manifest, run_record
 from search.eval.runner import CaseRun, Sample
-from search.models import RESOLVE_RESPONSE_ADAPTER
 from tests.conftest import _build_worked_example_response
-from tests.origin_catalogue.fake_catalogue import fake_catalogue_service
+from tests.data_tools.indexes.origin_catalogue.fake_catalogue import fake_catalogue_service
 
 ETHIOPIA = """
 - id: eth
@@ -262,6 +262,19 @@ def _manifest(run: m.NightlyRun, **environment: str):
     )
 
 
+def _bare_manifest():
+    """A manifest naming no tier, sampling or release, for a summary built from states."""
+    started = datetime(2026, 11, 25, 4, 17, tzinfo=UTC)
+    return record_manifest(
+        run_id="nightly-test",
+        started_at=started,
+        finished_at=started,
+        revision="abc",
+        environment={"url": "http://app"},
+        dataset_digest="sha256:test",
+    )
+
+
 def _record(run: m.NightlyRun):
     return run_record(run.report, manifest=_manifest(run))
 
@@ -312,8 +325,8 @@ def test_the_record_holds_one_trial_per_eligible_case(tmp_path, monkeypatch, ctx
     by_case = {r.case_id: r for r in record.results}
     assert sorted(by_case) == ["eth", "ken", "ken-known"]
     assert all(r.trial == 1 for r in record.results)
-    assert by_case["ken"].tags == ("corpus/ken.yaml",)
-    assert by_case["eth"].tags == ("corpus/eth.yaml",)
+    assert by_case["ken"].tags == ("corpus/ken.yaml", "answerability:answer")
+    assert by_case["eth"].tags == ("corpus/eth.yaml", "answerability:answer")
     assert by_case["ken"].trace_id == "t-ken"
     checks = {c.name: c.verdict for c in by_case["ken"].checks}
     assert checks["entities"] == "fail" and checks["answer"] == "fail"
@@ -702,8 +715,8 @@ def fresh_release_service(monkeypatch) -> None:
     `GRAPH_RELEASE_URI` names rather than reading the session's service."""
     monkeypatch.setattr(
         release_service,
-        "_singleton",
-        RefCountedSingleton(build=release_service._build, label="graph release service"),
+        "singleton",
+        RefCountedSingleton(build=release_service.build, label="graph release service"),
     )
 
 
@@ -827,7 +840,7 @@ def test_the_nightly_runs_under_the_release_main_opened(
         lambda url, **_: httpx.Response(200, json=schema, request=httpx.Request("GET", url)),
     )
     monkeypatch.setattr(
-        "origin_catalogue.service.get_catalogue_service",
+        "dfo_data_tools.indexes.origin_catalogue.serving.service.get_catalogue_service",
         fake_catalogue_service,
     )
     monkeypatch.setattr("search.eval.live_clients.score_clients", _fake_score_clients)
@@ -928,10 +941,14 @@ def test_main_writes_the_record_and_pushes_it_onto_the_synced_items(tmp_path, mo
     assert record.manifest.revision == "abc"
     assert record.manifest.environment == {
         "url": "http://app",
+        "tier": "full",
         "sampling": "first sample, extended to 3 on a failure",
         "skip_cache": "true",
         "graph_release": m._open_release().release_id,
         "eval_commit": "c" * 40,
+        # Three first samples and one more for the failing case: the stub answers one
+        # sample per post, however many the extension asks for.
+        "usage_posts": "4",
     }
     assert pushed["refs"] == {
         "eth": DatasetItemRef(dataset="search-eth", item_id="search-eth:search-case-eth"),
@@ -946,6 +963,70 @@ def test_main_writes_the_record_and_pushes_it_onto_the_synced_items(tmp_path, mo
     assert "Run record: `apis-search/r1/`" in markdown
     assert "the next step uploads it to the eval runs bucket, its only kept copy" in markdown
     assert "artifact" not in markdown
+
+
+def test_a_core_run_scores_the_core_cases_and_syncs_every_case(tmp_path, monkeypatch):
+    corpus = tmp_path / "corpus"
+    _write(corpus, {"eth": ETHIOPIA.replace("  why:", "  tier: core\n  why:", 1), "ken": KENYA})
+    pushed: dict[str, Any] = {}
+
+    def push_run(*, run, outputs, **_):
+        pushed.update(run=run, outputs=outputs)
+        return "exp"
+
+    fake = _stub_nightly(
+        monkeypatch, run_cases=_ethiopia_run_cases, graph=AllExist(), push_run=push_run
+    )
+    records = tmp_path / "records"
+
+    code = m.main(
+        [f"--corpus-dir={corpus}", "--nightly=http://app", f"--records={records}", "--tier=core"]
+    )
+
+    assert code == 0
+    (path,) = (records / SUITE).iterdir()
+    assert path.name.startswith("nightly-core-")
+    record = read_run(path)
+    assert [result.case_id for result in record.results] == ["eth"]
+    assert record.manifest.environment["tier"] == "core"
+    assert set(pushed["outputs"]) == {("eth", 1)}
+    # The sync archives an item whose case it is not given, so it still takes every case.
+    kenya = load_case_files(corpus)["ken"]
+    assert _active(fake, "search-ken") == {f"search-ken:search-case-{c.id}" for c in kenya}
+
+
+def test_the_tier_is_the_nightly_s(tmp_path, capsys):
+    with pytest.raises(SystemExit):
+        m.main([f"--corpus-dir={tmp_path}", "--tier=core"])
+
+    assert "--tier and --no-skip-cache are the nightly's" in capsys.readouterr().err
+
+
+def test_the_usage_sums_every_sample_s_reported_tokens_and_counts_every_post(tmp_path):
+    corpus = tmp_path / "corpus"
+    _write(corpus, {"eth": ETHIOPIA, "ken": KENYA})
+    cases = [case for cases in load_case_files(corpus).values() for case in cases]
+
+    def sample(usage: object, attempts: int) -> Sample:
+        return Sample({"diagnostics": {"llm_usage": usage}}, 200, False, False, attempts, 0.1)
+
+    first = sample({"input_tokens": 100, "output_tokens": 10, "jev_input_tokens": 7}, 1)
+    second = sample({"input_tokens": 50, "output_tokens": 5, "timed_out": True}, 2)
+    # The other cases' tasks raised, so they have no run.
+    states = [m.NightlyCase(case, "f") for case in cases]
+    states[0].run = CaseRun("a", {}, (first, second), first, 1, None)
+    states[1].run = CaseRun("b", {}, (sample(None, 1),), None, 0, None)
+
+    assert m.run_usage(states) == {
+        "posts": 4,
+        "input_tokens": 150,
+        "output_tokens": 15,
+        "jev_input_tokens": 7,
+    }
+    assert (
+        "4 posts, retries included, from samples that answered; tokens the responses reported: input_tokens 150"
+        in m.nightly_markdown(states, manifest=_bare_manifest(), experiment="exp", record=None)
+    )
 
 
 def test_a_nightly_without_a_project_id_exits_2_before_any_case_runs(tmp_path, monkeypatch):
@@ -1257,3 +1338,21 @@ def test_the_nightly_skips_caches_unless_told_not_to_and_says_which(
     assert [c["skip_cache"] for c in calls] == [skip_cache]
     assert read_run(records / SUITE / "r1").manifest.environment["skip_cache"] == recorded
     assert f"- `skip_cache`: `{recorded}`" in summary.read_text()
+
+
+def test_the_usage_counts_each_later_sample_once(tmp_path):
+    corpus = tmp_path / "corpus"
+    _write(corpus, {"eth": ETHIOPIA})
+    (case,) = [case for cases in load_case_files(corpus).values() for case in cases]
+
+    def sample(tokens: int, attempts: int) -> Sample:
+        body = {"diagnostics": {"llm_usage": {"input_tokens": tokens}}}
+        return Sample(body, 200, False, False, attempts, 0.1)
+
+    first, repeat, extension = sample(100, 1), sample(10, 2), sample(1, 1)
+    state = m.NightlyCase(case, "eth")
+    state.run = CaseRun(case.id, {}, (first, repeat), first, 1, None)
+    # A repeat case's second post is both in the first round and an extra sample.
+    state.extra = [(repeat, {}), (extension, {})]
+
+    assert m.run_usage([state]) == {"posts": 4, "input_tokens": 111}

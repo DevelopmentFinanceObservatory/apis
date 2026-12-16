@@ -7,7 +7,7 @@ starts from the cells in product order and repeatedly takes the cell holding the
 t-tuples not yet held, the earliest in product order on a tie. It uses only integer
 arithmetic and list order, so its output is the same on every run and Python version.
 
-A grid test runs its committed cells (`tests/engine/_grid_cells.py`) by default and its
+A grid test runs its committed cells (`tests/apis/search/support/_grid_cells.py`) by default and its
 full product when `DFO_FULL_GRIDS=1` (`full_grids`). Regenerate the committed cells after
 changing a grid's factors, its `admits` predicate or its strength:
 
@@ -23,7 +23,7 @@ from dataclasses import dataclass
 from pathlib import Path
 
 FULL_GRIDS_ENV = "DFO_FULL_GRIDS"
-_CELLS_PATH = Path(__file__).parent / "engine" / "_grid_cells.py"
+_CELLS_PATH = Path(__file__).parent / "apis" / "search" / "support" / "_grid_cells.py"
 
 type Row = tuple[object, ...]
 
@@ -45,7 +45,7 @@ class Grid[T]:
     """A grid: its factors, the strength its committed cells cover, how a cell is built
     from one value of each factor, which cells a request can form, and each cell's id.
 
-    `name` is the constant `tests/engine/_grid_cells.py` holds the grid's cells under."""
+    `name` is the constant `tests/apis/search/support/_grid_cells.py` holds the grid's cells under."""
 
     name: str
     factors: dict[str, tuple[object, ...]]
@@ -127,7 +127,7 @@ def uncovered(grid: Grid, committed: Iterable[str]) -> list[str]:
 
 
 def render(grids: Sequence[Grid]) -> str:
-    """The text of `tests/engine/_grid_cells.py` holding each grid's covering array."""
+    """The text of `tests/apis/search/support/_grid_cells.py` holding each grid's covering array."""
     lines = [
         '"""The cells each grid test runs on a pull request: a covering array of its factors',
         "(`tests/_covering_array.py`). Generated; regenerate with",
@@ -144,7 +144,7 @@ def render(grids: Sequence[Grid]) -> str:
 
 
 def main() -> None:
-    from tests.engine import test_answer_invariants, test_read_plan_grid
+    from tests.apis.search import test_answer_invariants, test_read_plan_grid
 
     grids = [test_answer_invariants.GRID, *test_read_plan_grid.GRIDS]
     _CELLS_PATH.write_text(render(grids))

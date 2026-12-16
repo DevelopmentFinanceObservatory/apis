@@ -2,11 +2,11 @@
 
 `regions` maps resolvekit subregions and continents to graph dcids via `/v2/resolve`.
 `place-types` lists `Place` and every class below it by `subClassOf`, sorted, which
-`entity_resolution.types.entity_kind` classes as places.
+`dfo_data_tools.indexes.entity_resolution.types.entity_kind` classes as places.
 
 Every command requires `SEARCH_GRAPH_BASE` and reads the live graph. Output JSON is stable.
 The organisations and DAC aggregates the resolver names come from the served graph release's
-`entities` part (`graph_release.entities`). Maintainers author `curated_aliases.json` by hand.
+`entities` part (`dfo_data_tools.indexes.entity_resolution.pack.entities`). Maintainers author `curated_aliases.json` by hand.
 """
 
 from __future__ import annotations
@@ -19,9 +19,12 @@ from pathlib import Path
 
 import httpx
 
-from dc_graph import GraphClient
-from dfo_platform.cloud_run_auth import cloud_run_auth
-from origin_catalogue.graph import DUPLICATE_LONE_NODE_READS_ENV, duplicate_lone_node_reads_from_env
+from dfo_data_tools.datacommons.graph.client import GraphClient
+from dfo_data_tools.indexes.origin_catalogue.serving.graph_options import (
+    DUPLICATE_LONE_NODE_READS_ENV,
+    duplicate_lone_node_reads_from_env,
+)
+from dfo_data_tools.platform.cloud_run_auth import cloud_run_auth
 
 _REPO_ROOT = Path(__file__).resolve().parents[1]
 _DEFAULT_PLACE_TYPES_OUT = (
@@ -29,6 +32,8 @@ _DEFAULT_PLACE_TYPES_OUT = (
     / "packages"
     / "dfo-data-tools"
     / "src"
+    / "dfo_data_tools"
+    / "indexes"
     / "entity_resolution"
     / "data"
     / "place_types.json"
@@ -38,6 +43,8 @@ _DEFAULT_REGIONS_OUT = (
     / "packages"
     / "dfo-data-tools"
     / "src"
+    / "dfo_data_tools"
+    / "indexes"
     / "entity_resolution"
     / "data"
     / "region_ids.json"

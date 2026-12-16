@@ -9,73 +9,102 @@ from collections.abc import Callable, Collection, Iterable, Mapping, Sequence
 from dataclasses import dataclass, field
 from typing import TYPE_CHECKING, cast
 
-from dfo_platform import Cause
-from materialise.roles import axis_for_role, axis_noun
-from search.engine.clients.graph import Facet
-from search.engine.departures import (
+from dfo_apis.search.binding.source_code import SourceCodeRefusal
+from dfo_apis.search.families.series.member_facts import MemberFacts
+from dfo_apis.search.families.shape import ShapeDraft
+from dfo_apis.search.families.values.measure_election import (
+    OptionServedFact,
+)
+from dfo_apis.search.families.values.measure_families import (
+    MeasurePartition,
+    OpenAxisFact,
+)
+from dfo_apis.search.models.doors.outcomes import (
+    NoDataDenominator,
+    UnitAlternative,
+)
+from dfo_apis.search.models.doors.request import (
+    Operation,
+    ParsedPart,
+    PartOrigin,
+    ResubmitIdentityEntry,
+)
+from dfo_apis.search.models.doors.response import (
+    Unsupported,
+)
+from dfo_apis.search.models.parts.asked import (
+    AskedExclusion,
+    AskedReading,
+    PartAsked,
+)
+from dfo_apis.search.models.parts.assumption import (
+    Assumption,
+)
+from dfo_apis.search.models.parts.envelope import (
+    Warning,
+)
+from dfo_apis.search.models.parts.warning_codes import (
+    ALTERNATES_UNEVALUATED,
+    QUERY_QUALIFIER_DROPPED,
+)
+from dfo_apis.search.models.spec.options import (
+    SlotOptions,
+)
+from dfo_apis.search.models.spec.scope import (
+    PartScope,
+)
+from dfo_apis.search.models.spec.spec import (
+    NearestRealSpec,
+    Spec,
+)
+from dfo_apis.search.models.spec.trace import (
+    ResolvedQualifier,
+)
+from dfo_apis.search.models.terms.grammar import (
+    GraphRef,
+)
+from dfo_apis.search.models.terms.vocab import (
+    EntityRoleKey,
+    NoDataGate,
+    NoDataReason,
+    Ordering,
+    StatusLiteral,
+)
+from dfo_apis.search.reading.words.role_text import every_member_axis, every_member_breakdown
+from dfo_apis.search.render.facts.departure_fact import DepartureFact, StatedDirection
+from dfo_apis.search.render.parts.assumptions import NameCorrection
+from dfo_apis.search.render.parts.no_data import UnlistedPopulation
+from dfo_apis.search.retrieval.materialise.results import MemberPopulation
+from dfo_apis.search.retrieval.units.departures import (
     NO_ENTITY_WORDS,
     FactsByWarning,
     breakdown_not_applied,
     warning_key,
 )
+from dfo_apis.search.scope.sources import AmbiguousSource, SourceRefusal, SourceScope
+from dfo_data_tools.datacommons.graph.wire.facets import Facet
+from dfo_data_tools.platform.vocabulary.declared_roles import axis_noun
+from dfo_data_tools.platform.vocabulary.roles import (
+    RoleAxis,
+    axis_for_role,
+)
+from dfo_data_tools.platform.wire.problem import Cause
 from search.engine.events import PlaceOptionsEvent
-from search.engine.region.codes import (
-    ALTERNATES_UNEVALUATED,
-    QUERY_QUALIFIER_DROPPED,
+from search.engine.region.facet_probe import FacetProbe
+from search.engine.region.probe_results import (
     _ObsProbeResult,
     _OptionProbeResult,
 )
-from search.engine.region.facet_probe import FacetProbe
-from search.engine.retrieval.bound_values import (
-    MeasurePartition,
-    OpenAxisFact,
-    OptionServedFact,
-)
-from search.engine.retrieval.member_facts import MemberFacts
-from search.engine.retrieval.retrieve import MemberPopulation
-from search.engine.role_text import every_member_axis, every_member_breakdown
-from search.engine.shape import ShapeDraft
-from search.engine.source_code import SourceCodeRefusal
-from search.engine.source_scope import AmbiguousSource, SourceRefusal, SourceScope
 from search.engine.spec_build import RoleAxisFactInput
-from search.heading.departure_fact import DepartureFact, StatedDirection
-from search.models import (
-    AskedExclusion,
-    AskedReading,
-    Assumption,
-    EntityRoleKey,
-    GraphRef,
-    NearestRealSpec,
-    NoDataDenominator,
-    NoDataGate,
-    NoDataReason,
-    Operation,
-    Ordering,
-    ParsedPart,
-    PartAsked,
-    PartOrigin,
-    PartScope,
-    ResolvedQualifier,
-    ResubmitIdentityEntry,
-    RoleAxis,
-    SlotOptions,
-    Spec,
-    StatusLiteral,
-    UnitAlternative,
-    Unsupported,
-    Warning,
-)
-from search.render.assumptions import NameCorrection
-from search.render.no_data import UnlistedPopulation
 
 if TYPE_CHECKING:
-    from search.engine.bind import SlotBindingDraft
+    from dfo_apis.search.families.values.slot_drafts import SlotBindingDraft
+    from dfo_apis.search.retrieval.plans.coverage import CoverageForm
+    from dfo_apis.search.retrieval.plans.plan_kinds import ReadPlan
     from search.engine.region.observations.dispatch import PreviewRead
     from search.engine.region.option_coverage import RoleServedFilter
     from search.engine.region.promote_relaunch import PromoteRelaunch
     from search.engine.region.scope_decision import ScopeDecision
-    from search.engine.retrieval.coverage import CoverageForm
-    from search.engine.retrieval.read_plan import ReadPlan
 
 FacetPredicate = Callable[[Facet], bool]
 """Test whether a facet passes one axis's filter, including computed filters.
@@ -291,7 +320,7 @@ class RegionResult:
     # The readings of a `role_not_resolved` refusal's unstated directions, each mapping
     # every request text of every set whose direction the question leaves untold to one
     # flow axis (`place_roles.direction_readings`). Empty for every other outcome, past
-    # `search.models.request.MAX_DIRECTION_READINGS` readings, and when no reading contains data.
+    # `dfo_apis.search.models.doors.request.MAX_DIRECTION_READINGS` readings, and when no reading contains data.
     role_assignments: tuple[Mapping[str, RoleAxis], ...] = ()
     # The denominator the question named and the one the flagged match divides by, set on a
     # `denominator_not_available` refusal after election. `None` on every other outcome.
@@ -627,7 +656,7 @@ def unserved_scope_refusal(region: RegionResult) -> RegionResult | None:
     `degraded`, so the door reports a degraded leg and no cache stores the response, and
     it includes none of `region`'s trailing tasks or relaunches, so nothing streams under
     the refused spec_id once the caller cancels `region`'s tasks
-    (`deadline._cancel_trailing_tasks`)."""
+    (`deadline.cancel_trailing_tasks`)."""
     scope = region.scope_choices
     if (
         region.status != "definite"

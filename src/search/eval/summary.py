@@ -1,10 +1,12 @@
 """Render the eval driver's JSON report as a Markdown summary or terminal text.
 
-``paired_markdown`` lists the blocking verdicts first, then the checks it could not judge
-(infrastructure failures, and base-inconclusive checks, where a base pass was degraded),
-then the checks base passed on a wrong answer, then what the change did to the case set
-against base. ``single_text`` prints, case by case, every check that did not pass on every
-sample. ``single_markdown`` is its Markdown form for a job summary. All three read the
+``paired_markdown`` lists the findings to review first (regressions, failing new or changed
+cases, structural failures), then the checks it could not judge (infrastructure failures,
+and base-inconclusive checks, where a base pass was degraded), then the checks base passed
+on a wrong answer, then what the change did to the case set against base. The gate is
+advisory: a finding is for the reviewer to weigh and blocks no merge. ``single_text``
+prints, case by case, every check that did not pass on every sample. ``single_markdown``
+is its Markdown form for a job summary. All three read the
 report ``scripts/eval_paired.py`` writes. Both Markdown forms name the report's shard, and
 say so when the selection has no eligible case.
 
@@ -48,7 +50,7 @@ type Report = Mapping[str, Any]
 
 
 def paired_markdown(report: Report) -> str:
-    """The gate summary: result, blocking verdicts, infrastructure, case-set changes."""
+    """The gate summary: result, findings to review, infrastructure, case-set changes."""
     cases: Mapping[str, Any] = report["cases"]
     checks = list(_checks(cases))
     blocking = [(c, n, e) for c, n, e in checks if e["blocks"]]
@@ -75,7 +77,7 @@ def paired_markdown(report: Report) -> str:
     lines += ["", "Verdicts: " + ", ".join(f"{v} {n}" for v, n in sorted(tally.items())), ""]
 
     if blocking:
-        lines += ["### Blocking verdicts", "", "| Case | Check | Verdict | Detail |"]
+        lines += ["### Findings to review", "", "| Case | Check | Verdict | Detail |"]
         lines.append("| --- | --- | --- | --- |")
         lines += [f"| `{c}` | {n} | {e['verdict']} | {_cell(_detail(e))} |" for c, n, e in blocking]
         lines.append("")
@@ -106,6 +108,11 @@ def paired_markdown(report: Report) -> str:
     lines += _section(
         "New known failures",
         [f"`{c}`: {', '.join(checks)}" for c, checks in changes["newly_known_failure"].items()],
+    )
+    lines += _section(
+        "Moved out of the core tier",
+        [f"`{c}`" for c in changes.get("left_core", [])],
+        note="PRs run these cases only when they change them; the nightly runs them every night.",
     )
     lines += _section("Fixed known failures", [f"`{c}` {n}" for c, n, e in checks if e["fixed"]])
     lines += _section(
@@ -190,6 +197,29 @@ def _shard_suffix(report: Report) -> str:
     return f" (shard {report['shard']})" if report["shard"] else ""
 
 
+def _tier_note(report: Report) -> list[str]:
+    """The comment's line naming the case set when the run kept to one tier."""
+    if report.get("tier") != "core":
+        return []
+    # A case in a report written before cases had a tier counts as core, so not as changed.
+    changed = sum(
+        1
+        for case in report["cases"].values()
+        if (case.get("new_case") or case.get("dropped_known_failure"))
+        and case.get("tier", "core") != "core"
+    )
+    extra = (
+        f", plus {_count(changed, 'case')} outside it that this PR adds, changes or makes eligible"
+        if changed
+        else ""
+    )
+    return [
+        f"This run covers the core cases{extra}; the nightly runs every case. "
+        "Add the `run-eval-full` label to run every case on this PR.",
+        "",
+    ]
+
+
 def _no_cases(cases: Mapping[str, Any]) -> list[str]:
     return [] if cases else ["No eligible case falls in this selection, so none ran."]
 
@@ -201,8 +231,10 @@ def _checks(cases: Mapping[str, Any]) -> Iterator[tuple[str, str, Mapping[str, A
 
 
 def _result_line(code: int, blocking: Sequence, infra: Sequence, inconclusive: Sequence) -> str:
+    """The summary's first line: findings to review (exit 1), not judged (exit 3) or clean
+    (exit 0). Exit 0 and 1 block no merge. Exit 3 fails the `Eval gate` check."""
     if code == 1:
-        return f"**Blocked:** {_count(len(blocking), 'blocking verdict')} (exit 1)."
+        return f"**To review:** {_count(len(blocking), 'finding')} (exit 1)."
     if code == 3:
         why = []
         if infra or not inconclusive:
@@ -210,7 +242,7 @@ def _result_line(code: int, blocking: Sequence, infra: Sequence, inconclusive: S
         if inconclusive:
             why.append(f"{_count(len(inconclusive), 'check')} had a degraded base pass")
         return f"**Not judged:** {'; '.join(why)} (exit 3)."
-    return "**Passed:** nothing blocks (exit 0)."
+    return "**Passed:** nothing to review (exit 0)."
 
 
 def _count(n: int, noun: str) -> str:
@@ -408,11 +440,13 @@ def merge_reports(reports: Sequence[Report]) -> dict[str, Any]:
     deleted: set[str] = set()
     ineligible: dict[str, Any] = {}
     known: dict[str, Any] = {}
+    left_core: set[str] = set()
     for report in reports:
         changes = report["case_set"]
         deleted.update(changes["deleted"])
         ineligible.update(changes["newly_ineligible"])
         known.update(changes["newly_known_failure"])
+        left_core.update(changes.get("left_core", []))
 
     corpora = [r["base_corpus"] for r in reports]
     return {
@@ -429,6 +463,7 @@ def merge_reports(reports: Sequence[Report]) -> dict[str, Any]:
             "deleted": sorted(deleted),
             "newly_ineligible": ineligible,
             "newly_known_failure": known,
+            "left_core": sorted(left_core),
         },
         "cases": cases,
     }
@@ -569,6 +604,7 @@ def _render(view: _View, *, fold: bool) -> str:
         f"Commit {head_label} vs {base_label} · {_count(delta.n, 'comparable case')} · "
         f"[workflow run]({view.run_url})",
         "",
+        *_tier_note(report),
         # A rate that is not judged does not get any table. The sentence below says why.
         *(() if view.rate_problem else _rate_table(delta, base=base_label, head=head_label)),
         _rate_line(
@@ -665,6 +701,10 @@ def _render(view: _View, *, fold: bool) -> str:
         + [
             f"`{c}` no longer eligible: {'; '.join(r)}"
             for c, r in changes["newly_ineligible"].items()
+        ]
+        + [
+            f"`{c}` moved out of the core tier, so PRs run it only when they change it"
+            for c in changes.get("left_core", [])
         ],
         bodies=not fold,
     )
@@ -829,7 +869,7 @@ def _rate_line(delta: Delta, *, problem: str, probe_failures: int) -> str:
 # What each row of the findings table means, in the reviewer's terms.
 _MEANING = {
     "regressed": "Passes on base, fails on every PR sample, and a repeat agrees",
-    "new_failing": "A case this PR adds or changes fails",
+    "new_failing": "A case this PR adds, changes or makes eligible fails",
     "structural": "A response doesn't match this PR's own response models",
     "newly_known": "This PR marks some of their checks as known failures, which the eval "
     "stops scoring",

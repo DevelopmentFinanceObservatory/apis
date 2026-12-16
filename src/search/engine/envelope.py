@@ -8,7 +8,30 @@ from __future__ import annotations
 import time
 from collections.abc import Iterator, Mapping
 
-from dfo_platform.trace import get_trace_id
+from dfo_apis.search.models.doors.response import (
+    CatalogueAnswer,
+    DeclinedAnswer,
+    Part,
+    Resolution,
+    ResolveResponse,
+    Skill,
+)
+from dfo_apis.search.models.parts.envelope import (
+    Diagnostics,
+    QueryEcho,
+    Timing,
+    Warning,
+)
+from dfo_apis.search.models.spec.spec import (
+    Spec,
+)
+from dfo_apis.search.models.terms.vocab import (
+    EntryPath,
+    PipelineStepName,
+)
+from dfo_apis.search.render.parts.envelope import compose_envelope_sentence
+from dfo_data_tools.indexes.skills_index.types import SkillsIndex
+from dfo_data_tools.platform.telemetry.trace import get_trace_id
 from search.engine.events import (
     DoneEvent,
     DoneTelemetry,
@@ -17,23 +40,6 @@ from search.engine.events import (
     ResponseEvent,
     StepEvent,
 )
-from search.models import (
-    CatalogueAnswer,
-    DeclinedAnswer,
-    Diagnostics,
-    EntryPath,
-    Part,
-    PipelineStepName,
-    QueryEcho,
-    Resolution,
-    ResolveResponse,
-    Skill,
-    Spec,
-    Timing,
-    Warning,
-)
-from search.render.envelope import compose_envelope_sentence
-from skills_index import SkillsIndex
 
 
 def now_ms() -> int:
@@ -197,7 +203,7 @@ def make_response(
 
     This is the sole engine constructor, keeping the sentence and plan in sync.
     `include_skills` preserves the request option when parts have no Specs.
-    `skills_index` shares the generation used by part builders. Skill matches read from
+    `dfo_data_tools.indexes.skills_index` shares the generation used by part builders. Skill matches read from
     an index that may omit published skills add ``skills_index_incomplete`` to `diag`'s
     warnings, once for the response.
     """

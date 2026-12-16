@@ -10,14 +10,16 @@ from __future__ import annotations
 
 from typing import TYPE_CHECKING
 
-from materialise.place_scope import scope_places
-from search.engine.retrieval.coverage import scope_members
-from search.models import EntityRoleKey, ResolvedEntity, ResolvedScope
+from dfo_apis.search.models.spec.resolved_facts import ResolvedScope
+from dfo_apis.search.models.terms.entity import ResolvedEntity
+from dfo_apis.search.models.terms.vocab import EntityRoleKey
+from dfo_apis.search.retrieval.plans.coverage import scope_members
+from dfo_data_tools.materialise.reads.place_scope import scope_places
 
 if TYPE_CHECKING:
-    from search.engine.clients.graph import EngineGraphClient
-    from search.engine.retrieval.read_plan import ReadPlan
-    from search.engine.retrieval.retrieve import Materialised
+    from dfo_apis.search.retrieval.clients.graph import EngineGraphClient
+    from dfo_apis.search.retrieval.materialise.results import Materialised
+    from dfo_apis.search.retrieval.plans.plan_kinds import ReadPlan
 
 
 def scope_axis(mat_result: Materialised) -> EntityRoleKey:

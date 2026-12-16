@@ -103,7 +103,7 @@ def _patch(owner: object, name: str, value: object) -> None:
 
 def _install_spies(arm: str) -> None:
     """Patch the engine to record into `_record`. Every patch records and calls through."""
-    from search.engine.binders import jev as jev_module
+    from dfo_apis.search.binding.binders.jev import binder as jev_module
     from search.engine.region import phase_intake, phase_rank_bind
 
     derive = phase_intake._derive_pool
@@ -140,7 +140,7 @@ def _install_spies(arm: str) -> None:
 
     _patch(jev_module.JevBinder, "elect", recorded_elect)
 
-    from search.engine.binders.gemini import GeminiBinder
+    from dfo_apis.search.binding.binders.gemini.binder import GeminiBinder
 
     gemini_bind = GeminiBinder.bind
 
@@ -196,8 +196,8 @@ class _SeatLines(logging.Handler):
 
 
 def _request_body(case: dict[str, Any], corpus: Mapping[str, Any]) -> dict:
+    from dfo_apis.search.models.doors.request import ResolveRequest
     from search.eval.runner import build_request
-    from search.models import ResolveRequest
 
     if case.get("corpus"):
         return build_request(corpus[case["corpus"]])
@@ -242,13 +242,13 @@ def run(args: argparse.Namespace) -> None:
     from fastapi.testclient import TestClient
 
     from dfo_apis.app import create_app
-    from search.engine import config
+    from dfo_apis.search.runtime import config
     from search.eval.cases import load_cases
 
     if args.arm.startswith("g"):
         model = "" if args.arm == "gplain" else "gemini-decision-1"
         update = {"binder": "gemini", "move_decision_model": model}
-        _patch(config, "_SETTINGS", config.settings().model_copy(update=update))
+        _patch(config, "SETTINGS", config.settings().model_copy(update=update))
     _install_spies(args.arm)
     handler = _SeatLines(level=logging.INFO)
     logger = logging.getLogger("search.engine.region.phase_rank_bind")

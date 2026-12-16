@@ -12,7 +12,8 @@ any other error.
 ``python -m search.eval.sync --nightly URL`` loads the app's schema and the served graph
 release, syncs the datasets, then runs every eligible case on the app at URL as the corpus
 dataset (``search.eval.corpus_dataset``): one post per case, or ``repeat`` posts for a case
-that sets it. Every post sets ``response_options.skip_cache``, so the app answers each case
+that sets it. ``--tier core`` runs only the core cases. The sync and the push still read
+every case, since the sync archives an item whose case it is not given. Every post sets ``response_options.skip_cache``, so the app answers each case
 as a first-time query, past its answer caches; an app that refuses it, because the identity
 the nightly calls it as is not in its ``SEARCH_SKIP_CACHE_SERVICE_ACCOUNTS``, crashes the
 run (exit 2). ``--no-skip-cache`` leaves the option out, and the manifest records
@@ -39,11 +40,13 @@ infrastructure is a known failure on a case whose `known_failure.checks` lists
 ``GRAPH_RELEASE_URI`` or ``LANGFUSE_PROJECT_ID`` among them.
 
 The nightly's results become a ``dfo-evals`` run record (``search.eval.run_record``): one
-trial per eligible case, its first sample, scored by ``answer`` and tagged with its case
-file, with the ``stability`` check saying how its samples agreed. The manifest's environment
-names the sampling policy, the graph release's id, the cache bypass and the eval code's
-commit (``GITHUB_SHA`` in CI, else the checkout's ``HEAD``), which
-``scripts/eval_compare_runs.py`` reads to pair two nightlies as an A/A measure. With
+trial per eligible case of the run's tier, its first sample, scored by ``answer`` and tagged
+with its case file, with the ``stability`` check saying how its samples agreed. Its id is
+``nightly-<tier>-<UTC start time>``. The manifest's environment names the tier, the
+sampling policy, the graph release's id, the cache bypass, the eval code's commit
+(``GITHUB_SHA`` in CI, else the checkout's ``HEAD``), which
+``scripts/eval_compare_runs.py`` reads to pair two nightlies as an A/A measure, and the
+LLM tokens the responses reported (``run_usage``). With
 ``--records DIR`` the record is written under ``DIR/apis-search/<run id>/``. It is then
 pushed to Langfuse as one experiment in each case file's dataset, all under one run name,
 with each case's response body as its output (``dfo_evals.langfuse_sink.push_run``). Each
@@ -87,7 +90,7 @@ from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass, field
 from datetime import UTC, datetime
 from pathlib import Path
-from typing import TYPE_CHECKING, Any, Final
+from typing import TYPE_CHECKING, Any, Final, get_args
 
 import httpx
 from dfo_evals.langfuse_sink import (
@@ -107,14 +110,17 @@ from langfuse.api import DatasetStatus
 from langfuse.api.core.api_error import ApiError
 from pydantic_evals.reporting import EvaluationReport
 
-from dfo_platform.app import COMMIT_HEADER
-from graph_release.context import bound_release, release_uri
-from graph_release.service import Release, get_release_service
+from dfo_data_tools.indexes.binding.release import bound_release, release_uri
+from dfo_data_tools.platform.web.app import COMMIT_HEADER
+from dfo_data_tools.release.serving.service import Release, get_release_service
 from search.eval.apis_auth import apis_auth
 from search.eval.cases import (
     CHECK_NAMES,
     DEFAULT_CORPUS_DIR,
+    FULL_TIER,
     Case,
+    Tier,
+    cases_in_tier,
     expectation_hash,
     load_case_files,
 )
@@ -136,6 +142,7 @@ from search.eval.corpus_dataset import (
     corpus_digest,
 )
 from search.eval.dataset import item_id_for_case
+from search.eval.degradation import ModalAnswer, degradation_summary
 from search.eval.evaluate import evaluate_or_raise
 from search.eval.evaluator import ScoredAnswer, SearchChecks, answer_is_infra
 from search.eval.gate import Judgement, Observation, Outcome, exit_code, judge
@@ -335,6 +342,13 @@ class NightlyCase:
             return None
         return self.run.samples[0]
 
+    def modal_answer(self) -> ModalAnswer:
+        """Group each case once by its scored sample, the first, after its retries."""
+        first = self.first
+        if first is None or not 200 <= first.status < 300:
+            return ModalAnswer.UNANSWERED
+        return ModalAnswer.DEGRADED if first.degraded else ModalAnswer.HEALTHY
+
     def judgements(self) -> dict[str, Judgement]:
         """Each check judged as the gate judges a new case's head samples: the first sample,
         then every extra sample that reached the check's reads."""
@@ -428,10 +442,36 @@ class NightlyRun:
     outputs: dict[tuple[str, int], dict[str, Any]]
 
 
+def run_usage(states: Sequence[NightlyCase]) -> dict[str, int]:
+    """The run's posts and the LLM tokens its responses reported, summed over every sample.
+
+    Every sample counts once: the first round's and each later one (``NightlyCase.extra``).
+    Each count in a response's ``diagnostics.llm_usage`` is summed under its key, with
+    ``posts`` counting the posts of every sample that returned an answer, retries included.
+    Both are lower bounds on what the run cost: a sample lost to infrastructure does not
+    keep a count of its posts, a retried post's earlier responses are not kept, and the service
+    leaves its second samples and thinking tokens out of ``llm_usage``.
+    """
+    usage: dict[str, int] = {"posts": 0}
+    for state in states:
+        samples = list(state.run.samples) if state.run is not None else []
+        samples += [
+            sample for sample, _ in state.extra if not any(sample is seen for seen in samples)
+        ]
+        for sample in samples:
+            usage["posts"] += sample.attempts
+            diagnostics = sample.body.get("diagnostics")
+            counts = diagnostics.get("llm_usage") if isinstance(diagnostics, dict) else None
+            for key, value in counts.items() if isinstance(counts, dict) else ():
+                if isinstance(value, int) and not isinstance(value, bool):
+                    usage[key] = usage.get(key, 0) + value
+    return usage
+
+
 def nightly(
     by_file: Mapping[str, Sequence[Case]], *, url: str, ctx: ScoreContext, skip_cache: bool = True
 ) -> NightlyRun:
-    """Run every eligible case on ``url`` as the corpus dataset.
+    """Run every eligible case of ``by_file`` on ``url`` as the corpus dataset.
 
     Each case's task posts it once, or ``repeat`` times for a case that sets it, with at most
     ``_NIGHTLY_CONCURRENCY`` posts in flight across the run, and with ``skip_cache`` every
@@ -621,17 +661,19 @@ def nightly_markdown(
 ) -> str:
     """The nightly summary: what the run read, unmarked failures and infrastructure losses
     check by check, the unstable cases with how often ``answer`` passed, the known failures
-    that passed on every sample, then where the run went.
+    that passed on every sample, then where the run went and the tokens it used.
 
     Args:
         states: The nightly's judged cases.
         manifest: The run record's manifest, whose revision, eval commit, ``skip_cache``
-            and graph release head the summary.
+            and graph release head the summary, and whose ``tier`` the counts name (full
+            when it names none).
         experiment: The Langfuse experiment run name, or None when the push did not
             complete.
         record: The run record's directory, or None when none was written.
         push_error: Why the push did not complete, or None.
     """
+    tier = manifest.environment.get("tier", FULL_TIER)
     failures, infra, unstable, lost, fixed = [], [], [], [], []
     for state in states:
         where = f"`{state.case.id}` ({state.file})"
@@ -676,9 +718,10 @@ def nightly_markdown(
         "",
         *_run_header(manifest),
         "",
-        f"{len(states)} eligible cases; {len(failures)} unmarked failing checks; "
+        f"{len(states)} eligible cases ({tier} run); {len(failures)} unmarked failing checks; "
         f"{len(infra)} checks lost to infrastructure; {len(unstable)} unstable cases; "
         f"{len(fixed)} fixed known failures.",
+        degradation_summary(state.modal_answer() for state in states),
         "",
         f"Sampling: {NIGHTLY_SAMPLING}. A failure counts only when it failed on every "
         "sample; a check that passed on some is unstable.",
@@ -707,7 +750,13 @@ def nightly_markdown(
         if record is not None
         else "- Run record: not written"
     )
-    lines += ["", "### Run", "", langfuse, record_line]
+    usage = run_usage(states)
+    tokens = ", ".join(f"{key} {value:,}" for key, value in usage.items() if key != "posts")
+    usage_line = (
+        f"- Usage, lower bounds: {usage['posts']:,} posts, retries included, from samples "
+        f"that answered; tokens the responses reported: {tokens or 'none'}"
+    )
+    lines += ["", "### Run", "", langfuse, record_line, usage_line]
     return "\n".join(lines) + "\n"
 
 
@@ -853,8 +902,8 @@ def _run_nightly(
     skip_cache: bool = True,
 ) -> NightlyRun:
     """``nightly`` under the served origin catalogue and ``release``, with live clients."""
-    from origin_catalogue import bound_catalogue
-    from origin_catalogue.service import get_catalogue_service
+    from dfo_data_tools.indexes.binding.catalogue import bound_catalogue
+    from dfo_data_tools.indexes.origin_catalogue.serving.service import get_catalogue_service
     from search.eval.live_clients import score_clients
 
     # The graph client reads under a bound origin catalogue and graph release. The tasks, the
@@ -885,7 +934,13 @@ def main(argv: Sequence[str] | None = None) -> int:
     parser.add_argument(
         "--run-id",
         type=parse_run_id,
-        help="the nightly run record's id (default: nightly-<UTC start time>)",
+        help="the nightly run record's id (default: nightly-<tier>-<UTC start time>)",
+    )
+    parser.add_argument(
+        "--tier",
+        choices=get_args(Tier.__value__),
+        default=FULL_TIER,
+        help="the cases the nightly runs: core, or every eligible case (default: full)",
     )
     parser.add_argument(
         "--no-skip-cache",
@@ -896,8 +951,10 @@ def main(argv: Sequence[str] | None = None) -> int:
         "service called as the eval reader",
     )
     args = parser.parse_args(argv)
-    if (args.records or args.run_id or not args.skip_cache) and not args.nightly:
-        parser.error("--records, --run-id and --no-skip-cache are the nightly's")
+    if (
+        args.records or args.run_id or args.tier != FULL_TIER or not args.skip_cache
+    ) and not args.nightly:
+        parser.error("--records, --run-id, --tier and --no-skip-cache are the nightly's")
     # A crash must not read as an unmarked failure (1) or infrastructure (3), which the
     # nightly workflow can report and pass, so every unexpected error exits 2.
     try:
@@ -987,26 +1044,40 @@ def _nightly_with(
                     unreachable = (
                         f"the dataset sync failed, so the run was not pushed ({_describe(exc)})"
                     )
-        run = _run_nightly(by_file, args.nightly, schema, release, skip_cache=args.skip_cache)
+        # Only the tier's cases run. The sync and the push read every case.
+        run = _run_nightly(
+            cases_in_tier(by_file, args.tier),
+            args.nightly,
+            schema,
+            release,
+            skip_cache=args.skip_cache,
+        )
     except _InfraError as exc:
         print(f"eval infrastructure error: {exc}", file=sys.stderr)
         return _EXIT_INFRA
 
+    usage = {f"usage_{key}": str(value) for key, value in run_usage(run.states).items()}
     manifest = record_manifest(
-        run_id=args.run_id or started_at.strftime("nightly-%Y%m%dT%H%M%SZ"),
+        run_id=args.run_id or started_at.strftime(f"nightly-{args.tier}-%Y%m%dT%H%M%SZ"),
         started_at=started_at,
         finished_at=datetime.now(UTC),
         revision=revision,
         environment={
             "url": args.nightly,
+            "tier": args.tier,
             SAMPLING_KEY: NIGHTLY_SAMPLING,
             SKIP_CACHE_KEY: str(args.skip_cache).lower(),
             GRAPH_RELEASE_KEY: release.release_id,
             EVAL_COMMIT_KEY: eval_commit(),
+            **usage,
         },
         dataset_digest=run.dataset_digest,
     )
-    record = run_record(run.report, manifest=manifest)
+    record = run_record(
+        run.report,
+        manifest=manifest,
+        modal_answers={state.case.id: state.modal_answer() for state in run.states},
+    )
     path = write_run(root=args.records, run=record) if args.records else None
     code = nightly_exit_code(run.states)
 

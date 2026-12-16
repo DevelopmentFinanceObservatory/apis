@@ -21,15 +21,73 @@ from datetime import UTC, datetime
 from functools import partial
 from typing import Protocol
 
-import search.engine.config as config  # module-attribute access: SEARCH_ENGINE_MODEL/SEARCH_LLM_SEED are runtime-resolved
-from code_index.shared import get_index
-from dc_graph.read_tally import ReadTally, tallying_reads
-from dc_sdmx import SdmxClient as MaterialiseSdmxClient
-from dfo_platform import refusal
-from dfo_platform.build import build_commit
-from dfo_platform.caller import DeliveryIdentity, current_delivery_identity
-from dfo_platform.executor import submit_with_context
-from dfo_platform.trace import (
+import dfo_apis.search.runtime.config as config  # module-attribute access: SEARCH_ENGINE_MODEL/SEARCH_LLM_SEED are runtime-resolved
+from dfo_apis.search.binding.binder_choice import configured_binder
+from dfo_apis.search.binding.binders.base import Binder
+from dfo_apis.search.binding.binders.fallback import Fallbacks, recording_fallbacks
+from dfo_apis.search.families.values.walked_members import held_family_memo
+from dfo_apis.search.models.doors.request import (
+    DatasetResubmitInput,
+    ParsedInput,
+    RawTextInput,
+    ResolveInput,
+    ResolveRequest,
+)
+from dfo_apis.search.models.doors.response import (
+    NoDataPart,
+    Resolution,
+    ResolveResponse,
+    UnsupportedPart,
+)
+from dfo_apis.search.models.parts.envelope import (
+    QueryEcho,
+    Warning,
+)
+from dfo_apis.search.models.parts.warning_codes import ORIGIN_CATALOGUE_STALE
+from dfo_apis.search.models.terms.vocab import (
+    NoDataReason,
+)
+from dfo_apis.search.reading.model_reads.studio_router import (
+    RouteRecord,
+    asks_for_routing,
+    routing_for,
+)
+from dfo_apis.search.reading.words.normalise import normalise_query
+from dfo_apis.search.retrieval.clients.graph import EngineGraphClient
+from dfo_apis.search.retrieval.clients.graph_client import LiveGraphClient
+from dfo_apis.search.retrieval.clients.sdmx import EngineSdmxClient, LiveSdmxClient
+from dfo_apis.search.runtime.budgets.concurrency import scoped_concurrency
+from dfo_apis.search.runtime.clients.llm import (
+    LLM,
+)
+from dfo_apis.search.runtime.clients.llm_clients import (
+    Agreement,
+    SupportsLLM,
+    agreement_verdict,
+    sum_usage,
+)
+from dfo_apis.search.runtime.degraded_reads import DegradedReads, recording_degraded_reads
+from dfo_apis.search.runtime.response_cache import ResponseCache
+from dfo_data_tools.datacommons.graph.read_tally import ReadTally, tallying_reads
+from dfo_data_tools.datacommons.sdmx.client import SdmxClient as MaterialiseSdmxClient
+from dfo_data_tools.indexes.binding.catalogue import current_catalogue
+from dfo_data_tools.indexes.code_index.model.shared import get_index
+from dfo_data_tools.indexes.entity_resolution.admission import Admission
+from dfo_data_tools.indexes.entity_resolution.resolver import EntityResolver
+from dfo_data_tools.indexes.entity_resolution.shared import acquire_shared, release_shared
+from dfo_data_tools.indexes.origin_catalogue.serving.catalogue import STALE_AFTER
+from dfo_data_tools.indexes.origin_catalogue.serving.service import CatalogueSettings
+from dfo_data_tools.indexes.series_coverage.shared import CoverageSnapshot, get_coverage_service
+from dfo_data_tools.indexes.skills_index.types import SkillsIndex
+from dfo_data_tools.materialise.rates.rate_tables import RateTableCache
+from dfo_data_tools.materialise.reads import place_scope
+from dfo_data_tools.materialise.reads.graph import GraphReader
+from dfo_data_tools.platform.generation.protocol import GenerationProvider
+from dfo_data_tools.platform.generation.provider import UNKNOWN_GENERATION
+from dfo_data_tools.platform.runtime.build import build_commit
+from dfo_data_tools.platform.runtime.executor import submit_with_context
+from dfo_data_tools.platform.telemetry.request_metrics import current_metrics
+from dfo_data_tools.platform.telemetry.trace import (
     get_cloud_trace_id,
     get_trace_id,
     reset_cloud_trace_id,
@@ -37,25 +95,14 @@ from dfo_platform.trace import (
     set_cloud_trace_id,
     set_trace_id,
 )
-from entity_resolution import Admission, EntityResolver, acquire_shared, release_shared
-from graph_generation import UNKNOWN_GENERATION, GenerationProvider
-from materialise import GraphReader, place_scope
-from materialise.rate_tables import RateTableCache
-from origin_catalogue import STALE_AFTER, current_catalogue
-from origin_catalogue.service import CatalogueSettings
+from dfo_data_tools.platform.web import refusal
+from dfo_data_tools.platform.wire.caller import DeliveryIdentity, current_delivery_identity
 from search.engine.artifact_checks import index_drift_warning, pair_stale_warning, with_warning
 from search.engine.asked import noting_left_out_once
 from search.engine.assemble import (
     build_no_data_part,
     skills_index_unavailable_warning,
 )
-from search.engine.binders import Binder, Fallbacks, configured_binder, recording_fallbacks
-from search.engine.clients.graph import EngineGraphClient
-from search.engine.clients.graph_client import LiveGraphClient
-from search.engine.clients.llm import LLM, Agreement, SupportsLLM, agreement_verdict, sum_usage
-from search.engine.clients.sdmx import EngineSdmxClient, LiveSdmxClient
-from search.engine.concurrency import scoped_concurrency
-from search.engine.degraded_reads import DegradedReads, recording_degraded_reads
 from search.engine.entry import dataset_resubmit, parsed, raw_text
 from search.engine.entry.params import EntryParams
 from search.engine.envelope import (
@@ -68,7 +115,6 @@ from search.engine.envelope import (
 from search.engine.events import DoneEvent, Event, ResponseEvent
 from search.engine.options.population_memo import OptionsPopulationMemo
 from search.engine.parser_replay import ReplayRecord
-from search.engine.region.codes import ORIGIN_CATALOGUE_STALE
 from search.engine.region.place_options import PlaceOptionsPool, replayed_place_options
 from search.engine.resolve_trace import (
     TraceOutcome,
@@ -76,29 +122,9 @@ from search.engine.resolve_trace import (
     part_specs,
     queue_resolve_trace,
 )
-from search.engine.response_cache import ResponseCache
 from search.engine.response_cache_flow import CacheScope, PartMemoScope
-from search.engine.response_cache_keys import normalise_query
 from search.engine.response_cache_memo import PartMemo
-from search.engine.retrieval.bound_values import held_family_memo
 from search.engine.sources.wire import with_entry
-from search.engine.studio_router import RouteRecord, asks_for_routing, routing_for
-from search.models import (
-    DatasetResubmitInput,
-    NoDataPart,
-    NoDataReason,
-    ParsedInput,
-    QueryEcho,
-    RawTextInput,
-    Resolution,
-    ResolveInput,
-    ResolveRequest,
-    ResolveResponse,
-    UnsupportedPart,
-    Warning,
-)
-from series_coverage.shared import CoverageSnapshot, get_coverage_service
-from skills_index import SkillsIndex
 
 logger = logging.getLogger(__name__)
 
@@ -142,7 +168,7 @@ class ResolveRecord:
     for every other request. `studio_route` records a routed request's decision
     (`studio_router.RouteRecord`), None for a request that is not routed. `graph_reads`
     tallies the graph requests the pipeline sent, by the leg phase that sent them
-    (`dc_graph.read_tally`), None until `resolve_events` binds it.
+    (`dfo_data_tools.datacommons.graph.read_tally`), None until `resolve_events` binds it.
     """
 
     cache: str = "inactive"
@@ -324,7 +350,7 @@ def _log_resolve(
     its response event.
 
     `surface`, `caller_key`, `mcp_client` and `turn_id` come from the request's delivery
-    identity (`dfo_platform.caller.delivery_identity`), read on entry to `resolve_line`.
+    identity (`dfo_data_tools.platform.wire.caller.delivery_identity`), read on entry to `resolve_line`.
     `surface` is `website`, `api` or `mcp` as a vouched upstream names it in `x-dfo-surface`,
     `studio` for a vouched `conversation:` caller, `direct` with no vouching principal and
     `unknown` for a vouched request naming none. `caller_key` is the identity's caller, an
@@ -351,6 +377,18 @@ def _log_resolve(
     timed_out = done.timed_out if done is not None else None
     if record.error_code == refusal.TIMEOUT_DEFAULT.code:
         timed_out = True
+    if (metrics := current_metrics.get()) is not None:
+        metrics.fields.update(
+            cache_result=record.cache,
+            problem_code=record.error_code,
+            answered=response is not None and done is not None,
+            timed_out=timed_out,
+            degraded=done.degraded_leg if done is not None else None,
+            query_hmac=_query_hmac(inp) if record.parser_replay is None else None,
+            model_usage=sum_usage(response.diagnostics.llm_usage, record.second_sample_usage)
+            if response is not None
+            else None,
+        )
     graph_by_phase = (
         {
             phase: {"requests": reads.requests, "request_ms": round(reads.ms)}
@@ -441,7 +479,7 @@ class RequestBudget:
 
     ``soft`` is the pipeline's deadline: the fan-out stops waiting for unfinished variables
     and answers with what it has. ``hard`` caps the whole request on both transports and
-    bounds every graph and SDMX read it makes (``dfo_platform.request_deadline``), so the
+    bounds every graph and SDMX read it makes (``dfo_data_tools.platform.runtime.request_deadline``), so the
     partial answer has ``finalise_grace_s`` to land before it. Both are absolute
     ``time.monotonic()`` values.
     """
@@ -545,7 +583,7 @@ async def resolve_events(
     route's hard cap share one start. Without one the request starts here.
 
     ``binder`` reads the quantity and binds every part. ``None`` takes the one the request
-    routes to (``binders.configured_binder``). The cache key reads it.
+    routes to (``binder_choice.configured_binder``). The cache key reads it.
 
     ``extract_llm`` is a parser replay's extraction client (``parser_replay``), which both
     raw-text parses call in place of ``llm`` (``EntryParams.extract_llm``). Before ``done``,
@@ -778,7 +816,7 @@ async def _resolve_pipeline_events(
     reader. ``warn_index_drift`` is `CatalogueSettings.warn_index_drift`.
 
     The request takes one binder here: ``binder`` when the caller injects one, else the one
-    it routes to on what resolution reads of it (`_routing_text`, `binders.configured_binder`).
+    it routes to on what resolution reads of it (`_routing_text`, `binder_choice.configured_binder`).
     Every door's parts read their quantity and bind through it. The response cache keys on
     it, and ``fallbacks`` records each call it served from its fallback, which keeps the
     response out of the cache. ``request_reads`` is the request's record of the reads it lost

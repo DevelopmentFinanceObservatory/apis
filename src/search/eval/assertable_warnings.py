@@ -1,6 +1,7 @@
 """Allow warning assertions only where firing is deterministic for a case's door.
 
-A case's ``warnings`` lists codes the answer must include. The allowlist uses
+A case's ``warnings`` lists codes the answer must include, and its ``warnings_absent``
+codes it must not: an absence is as door-dependent as a presence. The allowlist uses
 ``(code, door)`` because the same warning can depend on model output for one door and on
 request or graph data for another. Tests check emission sites, and the registry check
 confirms each pair is registered for ``search.resolve`` on that door.
@@ -13,9 +14,9 @@ from typing import get_args
 
 from dfo_spec_kit.registry import load_registry
 
+from dfo_apis.search.models.terms.vocab import EntryPath
 from search.engine.codes import WARNING_CODES
 from search.eval.cases import Case
-from search.models import EntryPath
 
 CASE_DOORS: frozenset[str] = frozenset(get_args(EntryPath))
 """The doors a case may name, the request's own input kinds."""
@@ -75,10 +76,10 @@ ASSERTABLE_WARNINGS: frozenset[tuple[str, str]] = frozenset(
 )
 
 
-def _required_codes(case: Case) -> Iterator[str]:
-    """Every warning code any status block of ``case`` requires, parts included: its
-    ``warnings``, and ``query_qualifier_dropped`` where its ``exclusions`` expects an
-    organisation warning."""
+def _asserted_codes(case: Case) -> Iterator[tuple[str, str]]:
+    """Every warning code any status block of ``case`` asserts, parts included, with the
+    field asserting it: its ``warnings`` and ``warnings_absent``, and
+    ``query_qualifier_dropped`` where its ``exclusions`` expects an organisation warning."""
     expectations = case.expect.parts or [case.expect]
     for expectation in expectations:
         for status in expectation.accepted_statuses:
@@ -87,17 +88,19 @@ def _required_codes(case: Case) -> Iterator[str]:
                 continue
             for code in block.warnings or []:
                 if isinstance(code, str):
-                    yield code
+                    yield "warnings", code
+            for code in block.warnings_absent or []:
+                yield "warnings_absent", code
             if block.exclusions is not None and block.exclusions.organisation_warnings:
-                yield "query_qualifier_dropped"
+                yield "warnings", "query_qualifier_dropped"
 
 
 def warning_violations(case: Case) -> list[str]:
-    """One message per required warning code outside the allowlist for the case's door."""
+    """One message per asserted warning code outside the allowlist for the case's door."""
     return [
-        f"{case.id}: warnings names {code!r} on door {case.door!r}, "
+        f"{case.id}: {field} names {code!r} on door {case.door!r}, "
         "which is not in ASSERTABLE_WARNINGS"
-        for code in dict.fromkeys(_required_codes(case))
+        for field, code in dict.fromkeys(_asserted_codes(case))
         if (code, case.door) not in ASSERTABLE_WARNINGS
     ]
 
@@ -112,7 +115,7 @@ def _registry_resolve_doors_by_code() -> dict[str, frozenset[str] | None]:
     names for each active code, unioned across every such mapping. `None` means
     at least one matching mapping named no `doors`, which the
     registry format treats as applying to every door (the same convention
-    `tests/platform/test_registry_binding.py`'s `_registered_resolve_warning_doors`
+    `tests/apis/app/surfaces/test_registry_binding.py`'s `_registered_resolve_warning_doors`
     reads).
     """
     doors_by_code: dict[str, set[str] | None] = {}

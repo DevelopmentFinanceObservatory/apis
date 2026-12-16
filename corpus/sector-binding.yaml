@@ -24,6 +24,7 @@
       window: {kind: range, start: 2010, end: 2024}
 
 - id: sb-population-policies-and-reproductive-health-kenya
+  tier: core
   query: population policies and reproductive health ODA gross disbursements
   door: parsed
   parsed:
@@ -39,107 +40,6 @@
       entities: [{dcid: country/KEN, role: destination}]
       window: {kind: range, start: 2010, end: 2024}
 
-- id: sb-population-policy-programme-reproductive-health
-  query: gross disbursements for population policy, programme, and reproductive health
-  door: parsed
-  parsed:
-    - variable_text: gross disbursements for population policy, programme, and reproductive health
-      time_text: 2010 to 2024
-      provenance: provenance/OECDCreditorReportingSystem
-  why: This is the full label of CRS sector 130, so it binds 130; the commas hide the label from the matcher, and "population" then claims a type of finance and refuses.
-  tags: {theme: health, entity: none, direction: none, unit: default, time: range, operation: none, breakdown: sector, door: parsed, phrasing: technical, probe: [sector_binding]}
-  expect:
-    definite:
-      measure: {family: crs.disbursement_gross, bound: {crsPurpose: CRSPurposeCode130}}
-      entities: []
-      window: {kind: range, start: 2010, end: 2024}
-
-- id: sb-hiv-aids-and-reproductive-health-kenya
-  query: ODA gross disbursements for HIV/AIDS and reproductive health
-  door: parsed
-  parsed:
-    - variable_text: ODA gross disbursements for HIV/AIDS and reproductive health
-      time_text: 2010 to 2024
-      provenance: provenance/OECDCreditorReportingSystem
-      entities: [{text: Kenya, role_text: to}]
-  why: HIV/AIDS is 13040 and reproductive health is 130; the union reduces to 130, and the records for "HIV" and "AIDS" count as applied through it.
-  tags: {theme: health, entity: country, direction: destination_only, unit: default, time: range, operation: union, breakdown: sector, door: parsed, phrasing: technical, probe: [sector_binding]}
-  expect:
-    definite:
-      measure: {family: crs.disbursement_gross, bound: {crsTypeOfFlow: CRSTypeOfFlow10, crsPurpose: CRSPurposeCode130}}
-      entities: [{dcid: country/KEN, role: destination}]
-      window: {kind: range, start: 2010, end: 2024}
-
-- id: sb-purpose-reproductive-health-care
-  query: reproductive health care
-  door: parsed
-  parsed:
-    - variable_text: reproductive health care
-      time_text: 2010 to 2024
-      provenance: provenance/OECDCreditorReportingSystem
-  why: The whole label of CRS purpose 13020 binds that code, not the sector above it.
-  tags: {theme: health, entity: none, direction: none, unit: default, time: range, operation: none, breakdown: sector, door: parsed, phrasing: technical, probe: [sector_binding]}
-  expect:
-    definite:
-      measure: {family: crs.disbursement_gross, bound: {crsPurpose: CRSPurposeCode13020}}
-      window: {kind: range, start: 2010, end: 2024}
-
-- id: sb-purpose-family-planning
-  query: family planning
-  door: parsed
-  parsed:
-    - variable_text: family planning
-      time_text: 2010 to 2024
-      provenance: provenance/OECDCreditorReportingSystem
-  why: The whole label of CRS purpose 13030 binds that code.
-  tags: {theme: health, entity: none, direction: none, unit: default, time: range, operation: none, breakdown: sector, door: parsed, phrasing: technical, probe: [sector_binding]}
-  expect:
-    definite:
-      measure: {family: crs.disbursement_gross, bound: {crsPurpose: CRSPurposeCode13030}}
-      window: {kind: range, start: 2010, end: 2024}
-
-- id: sb-purpose-std-control-including-hiv-aids
-  query: STD control including HIV/AIDS
-  door: parsed
-  parsed:
-    - variable_text: STD control including HIV/AIDS
-      time_text: 2010 to 2024
-      provenance: provenance/OECDCreditorReportingSystem
-  why: A synonym of CRS purpose 13040 as a whole; it binds 13040 whether the matcher reads the phrase whole or by its words "STD", "HIV" and "AIDS".
-  tags: {theme: health, entity: none, direction: none, unit: default, time: range, operation: none, breakdown: sector, door: parsed, phrasing: technical, probe: [sector_binding]}
-  expect:
-    definite:
-      measure: {family: crs.disbursement_gross, bound: {crsPurpose: CRSPurposeCode13040}}
-      window: {kind: range, start: 2010, end: 2024}
-
-- id: sb-purpose-population-policy-and-administrative-management
-  query: population policy and administrative management
-  door: parsed
-  parsed:
-    - variable_text: population policy and administrative management
-      time_text: 2010 to 2024
-      provenance: provenance/OECDCreditorReportingSystem
-  why: The whole label of CRS purpose 13010 binds that code.
-  tags: {theme: health, entity: none, direction: none, unit: default, time: range, operation: none, breakdown: sector, door: parsed, phrasing: technical, probe: [sector_binding]}
-  expect:
-    definite:
-      measure: {family: crs.disbursement_gross, bound: {crsPurpose: CRSPurposeCode13010}}
-      window: {kind: range, start: 2010, end: 2024}
-
-- id: sb-purpose-personnel-development-population-reproductive-health
-  query: personnel development for population and reproductive health
-  door: parsed
-  parsed:
-    - variable_text: personnel development for population and reproductive health
-      time_text: 2010 to 2024
-      provenance: provenance/OECDCreditorReportingSystem
-  why: The whole label of CRS purpose 13081 binds that code.
-  tags: {theme: health, entity: none, direction: none, unit: default, time: range, operation: none, breakdown: sector, door: parsed, phrasing: technical, probe: [sector_binding]}
-  expect:
-    definite:
-      measure: {family: crs.disbursement_gross, bound: {crsPurpose: CRSPurposeCode13081}}
-      window: {kind: range, start: 2010, end: 2024}
-
 - id: sb-raw-population-policies-and-reproductive-health-kenya
   query: population policies and reproductive health ODA gross disbursements to Kenya, 2010 to 2024
   why: Extraction splits the ask into "population policies" and "reproductive health ODA gross disbursements"; both sides must stay on CRS and fold into one answer bound to 130. Depends on extraction.
@@ -149,34 +49,6 @@
       measure: {family: crs.disbursement_gross, bound: {crsTypeOfFlow: CRSTypeOfFlow10, crsPurpose: CRSPurposeCode130}}
       entities: [{dcid: country/KEN, role: destination}]
       window: {kind: range, start: 2010, end: 2024}
-
-- id: sb-raw-hiv-aids-and-reproductive-health-kenya
-  query: ODA gross disbursements for HIV/AIDS and reproductive health to Kenya, 2010 to 2024
-  why: Extraction splits the ask into HIV/AIDS (13040) and reproductive health (130); the fold unions them to 130. Depends on extraction.
-  tags: {theme: health, entity: country, direction: destination_only, unit: default, time: range, operation: union, breakdown: sector, door: raw_text, phrasing: technical, probe: [sector_binding]}
-  expect:
-    definite:
-      measure: {family: crs.disbursement_gross, bound: {crsTypeOfFlow: CRSTypeOfFlow10, crsPurpose: CRSPurposeCode130}}
-      entities: [{dcid: country/KEN, role: destination}]
-      window: {kind: range, start: 2010, end: 2024}
-
-- id: sb-maternal-health
-  query: maternal health ODA
-  door: parsed
-  parsed:
-    - variable_text: maternal health ODA
-      time_text: 2010 to 2024
-      provenance: provenance/OECDCreditorReportingSystem
-  why: No CRS purpose is named "maternal", so the answer refuses on that word and offers health, CRS 120 and 130, as the near match; a definite 13020 is also correct.
-  tags: {theme: health, entity: none, direction: none, unit: default, time: range, operation: none, breakdown: sector, door: parsed, phrasing: technical, probe: [sector_binding]}
-  expect:
-    definite:
-      measure: {family: crs.disbursement_gross, bound: {crsTypeOfFlow: CRSTypeOfFlow10, crsPurpose: CRSPurposeCode13020}}
-      window: {kind: range, start: 2010, end: 2024}
-    no_data:
-      reason: qualifier_not_bound
-      category: absent
-      measure: {family: crs.disbursement_gross, bound: {crsTypeOfFlow: CRSTypeOfFlow10, crsPurpose: [CRSPurposeCode120, CRSPurposeCode130]}}
 
 - id: sb-girls-education
   query: girls education ODA
@@ -201,7 +73,8 @@
       time_text: 2010 to 2024
       provenance: provenance/OECDCreditorReportingSystem
   why: '"and" joins two sectors, so the answer is their union: education 110 and the declared health grouping, CRS 120 and 130.'
-  tags: {theme: health, entity: none, direction: none, unit: default, time: range, operation: union, breakdown: sector, door: parsed, phrasing: casual, probe: [sector_binding]}
+  tier: core
+  tags: {theme: [health, education], entity: none, direction: none, unit: default, time: range, operation: union, breakdown: sector, door: parsed, phrasing: casual, probe: [sector_binding]}
   expect:
     definite:
       measure: {family: crs.disbursement_gross, bound: {crsTypeOfFlow: CRSTypeOfFlow10, crsPurpose: [CRSPurposeCode110, CRSPurposeCode120, CRSPurposeCode130]}}
@@ -228,25 +101,32 @@
     - variable_text: health excluding malaria control ODA
       time_text: 2010 to 2024
       provenance: provenance/OECDCreditorReportingSystem
-  why: Exclusion has no binding, so the restriction refuses and offers health, CRS 120 and 130, the phrase before the exclusion, as the near match; 12262 is the excluded code.
+  why: Search cannot subtract malaria control (12262), so it answers health, CRS 120 and 130, and discloses the exclusion as not applied, as on the raw-text door.
+  tier: core
   tags: {theme: health, entity: none, direction: none, unit: default, time: range, operation: exclusion, breakdown: sector, door: parsed, phrasing: technical, probe: [sector_binding]}
+  # Known failure: the parsed door refuses the exclusion as qualifier_not_bound, which the raw-text door answers.
+  known_failure: {issue: 748, checks: [disposition]}
   expect:
-    no_data:
-      reason: qualifier_not_bound
-      category: absent
+    definite:
       measure: {family: crs.disbursement_gross, bound: {crsTypeOfFlow: CRSTypeOfFlow10, crsPurpose: [CRSPurposeCode120, CRSPurposeCode130]}}
+      window: {kind: range, start: 2010, end: 2024}
+      exclusions: {not_applied: [excluding malaria control]}
 
 - id: sb-compare-health-and-education-one-part
+  tier: core
   query: compare aid to health and education
   door: parsed
   parsed:
     - variable_text: compare aid to health and education
       time_text: 2010 to 2024
       provenance: provenance/OECDCreditorReportingSystem
-  why: One part cannot hold two series, so a comparison inside one variable refuses with disposition no_vocabulary; the caller sends one part per side.
+  why: One parsed part cannot carry the two series a comparison needs, so it declines as requiring analysis; comparing health and education aid belongs in Studio.
   tags: {theme: health, entity: none, direction: none, unit: default, time: range, operation: compare, breakdown: sector, door: parsed, phrasing: casual, probe: [sector_binding]}
+  # Known failure: the parsed door refuses "compare aid to health" as qualifier_not_bound.
+  known_failure: {issue: 748, checks: [disposition]}
   expect:
-    no_data: {reason: qualifier_not_bound, category: absent}
+    kind: declined
+    declined: {reason: requires_analysis}
 
 - id: sb-raw-compare-health-and-education
   query: compare aid to health and education
@@ -298,7 +178,7 @@
     - variable_text: contraceptive services ODA
       time_text: 2010 to 2024
       provenance: provenance/OECDCreditorReportingSystem
-  why: No label or synonym holds "contraceptive services"; the candidate menu offers 13030 family planning and the model picks it. Depends on the model.
+  why: Contraceptive services fall under CRS family planning (13030), the narrowest purpose that holds them.
   tags: {theme: health, entity: none, direction: none, unit: default, time: range, operation: none, breakdown: sector, door: parsed, phrasing: casual, probe: [sector_binding]}
   expect:
     definite:

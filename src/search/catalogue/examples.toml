@@ -17,7 +17,7 @@
 # when every run returns a definite part whose StatVars include `stat_var`
 # and whose observations preview has points, and the answer carries no
 # departure that says it answers another question than the sentence asked
-# (`search.catalogue.check.REFUSING_DEPARTURES`). A sentence that names a
+# (`dfo_apis.search.models.parts.refusing_departures.REFUSING_DEPARTURES`). A sentence that names a
 # measure, direction or breakdown the engine drops, or a place without values,
 # does not pass; the data-describing departures (modelled values, a group read
 # as its members, a place read in the one direction holding data, a check

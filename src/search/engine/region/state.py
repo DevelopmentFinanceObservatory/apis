@@ -19,50 +19,105 @@ from typing import TYPE_CHECKING, Literal, cast
 
 from pydantic import BaseModel
 
-from code_index.members import FamilyQuery
-from code_index.scope_conventions import RolePopulation
-from code_index.shared import get_index, get_measure_index
-from code_index.tokens import word_tokens
-from code_index.types import BroadReading, summable_axes
-from dc_sdmx import SdmxClient as MaterialiseSdmxClient
-from dfo_platform import Cause
-from entity_resolution import Admission, EntityResolver, Resolution
-from materialise import GraphReader
-from materialise.facets import FacetSelection
-from materialise.rate_tables import RateTableCache
-from origin_catalogue import Catalogue, UnUnserved, unit_emptied_record
-from search.engine.bind import SlotBindingDraft, _UniversalBindOutput
-from search.engine.binders import Binder, BindResult, GeminiBinder
-from search.engine.clients.graph import EngineGraphClient
-from search.engine.clients.llm import SupportsLLM
-from search.engine.clients.sdmx import EngineSdmxClient
-from search.engine.degraded_reads import DegradedReads
-from search.engine.departures import (
-    WarningKey,
-    measure_not_applied,
-    warning_key,
-    window_gap_fact,
+from dfo_apis.search.binding.bind import _UniversalBindOutput
+from dfo_apis.search.binding.binders.base import Binder, BindResult
+from dfo_apis.search.binding.binders.gemini.binder import GeminiBinder
+from dfo_apis.search.binding.source_code import SeriesCodeMembers, not_held
+from dfo_apis.search.families.places.place import ConsultedPresence, read_default_presence
+from dfo_apis.search.families.series.facts import read_name
+from dfo_apis.search.families.shape import Pool, ShapeDraft, is_role_bearing, role_names_by_axis
+from dfo_apis.search.families.values.bound_values import (
+    RoleClassWalks,
+    held_codes,
+    query_members,
+    shape_member_facts,
+    shape_population_arcs,
 )
-from search.engine.errors import GraphInfraError
-from search.engine.events import EventSink
-from search.engine.extract import DateRequest
-from search.engine.frame import Frame, door_frame
-from search.engine.function_words import FUNCTION_WORDS
-from search.engine.interpret import Detected, PinnedResolved, Recall
-from search.engine.interpretation import Interpretation, InterpretationSet
-from search.engine.measure_verdict import Verdict
-from search.engine.place import ConsultedPresence, read_default_presence
-from search.engine.qualifier_match import (
-    CodedQualifier,
+from dfo_apis.search.families.values.measure_election import (
+    RoleKeys,
+    identity_query,
+    index_decides_membership,
+    shape_query,
+    shape_vocabulary,
+)
+from dfo_apis.search.families.values.measure_families import (
+    MeasurePartition,
+    query_bound_values,
+)
+from dfo_apis.search.families.values.slot_drafts import SlotBindingDraft
+from dfo_apis.search.families.values.walked_members import (
+    WalkedMembers,
+)
+from dfo_apis.search.models.doors.outcomes import (
+    NoDataDenominator,
+    UnitAlternative,
+)
+from dfo_apis.search.models.doors.request import (
+    Operation,
+)
+from dfo_apis.search.models.parts.envelope import (
+    Warning,
+)
+from dfo_apis.search.models.parts.warning_codes import QUERY_QUALIFIER_DROPPED
+from dfo_apis.search.models.spec.coverage import (
+    Coverage,
+    Headline,
+)
+from dfo_apis.search.models.spec.options import (
+    SlotOptions,
+)
+from dfo_apis.search.models.spec.resolved_facts import (
+    ResolvedFacet,
+)
+from dfo_apis.search.models.spec.spec import (
+    NearestRealSpec,
+    Spec,
+)
+from dfo_apis.search.models.spec.trace import (
+    ResolvedQualifier,
+    TraceDefaultReading,
+)
+from dfo_apis.search.models.terms.entity import (
+    Entity,
+)
+from dfo_apis.search.models.terms.grammar import (
+    GraphRef,
+    ProvenanceRef,
+    Shape,
+    Slot,
+)
+from dfo_apis.search.models.terms.identity import (
+    BaseIdentity,
+    IdentityFacetBinding,
+    IdentityUnitRequest,
+)
+from dfo_apis.search.models.terms.statvar import (
+    StatVar,
+)
+from dfo_apis.search.models.terms.vocab import (
+    CandidateBasis,
+    EntityRoleKey,
+    EntryPath,
+    FacetBasis,
+    NoDataGate,
+    NoDataReason,
+)
+from dfo_apis.search.reading.frame import Frame, door_frame
+from dfo_apis.search.reading.interpretation import Interpretation, InterpretationSet
+from dfo_apis.search.reading.matches.measure_verdict import Verdict
+from dfo_apis.search.reading.matches.qualifier_lookup import (
     NamedMeasure,
+    QualifierSpan,
+    normalize,
+)
+from dfo_apis.search.reading.matches.qualifier_match import (
+    CodedQualifier,
     QualifierMatch,
     QualifierReadings,
-    QualifierSpan,
     QualifierTie,
-    _normalize,
     read_qualifiers,
 )
-from search.engine.quantity import (
+from dfo_apis.search.reading.matches.quantity import (
     DenominatorKind,
     DenominatorRead,
     NamedDenominator,
@@ -72,7 +127,60 @@ from search.engine.quantity import (
     share_numerator_requirement,
     share_spans_variable,
 )
-from search.engine.region.codes import QUERY_QUALIFIER_DROPPED
+from dfo_apis.search.reading.model_reads.extracted import DateRequest
+from dfo_apis.search.reading.words.function_words import FUNCTION_WORDS
+from dfo_apis.search.reading.words.role_text import DoorRole
+from dfo_apis.search.reading.words.unit_text import BoundUnitRequest, RequestBasis
+from dfo_apis.search.render.facts.departure_fact import DepartureFact, UndirectedReading
+from dfo_apis.search.retrieval.clients.graph import EngineGraphClient
+from dfo_apis.search.retrieval.clients.sdmx import EngineSdmxClient
+from dfo_apis.search.retrieval.graph_reads.interpret import Detected, PinnedResolved, Recall
+from dfo_apis.search.retrieval.materialise.results import (
+    FamilyTotalAbsent,
+    Materialised,
+    MaterialisedCandidates,
+    NoDataDraft,
+    UnsupportedDraft,
+)
+from dfo_apis.search.retrieval.materialise.role_resolve import role_members_served
+from dfo_apis.search.retrieval.materialise.standard_members import (
+    BreakdownDecision,
+    Keep,
+    default_scope_members,
+)
+from dfo_apis.search.retrieval.plans.plan_kinds import ReadPlan
+from dfo_apis.search.retrieval.plans.read_plan import minimal_constraint_svs
+from dfo_apis.search.retrieval.units.departures import (
+    WarningKey,
+    measure_not_applied,
+    warning_key,
+    window_gap_fact,
+)
+from dfo_apis.search.runtime.clients.llm_clients import SupportsLLM
+from dfo_apis.search.runtime.degraded_reads import DegradedReads
+from dfo_apis.search.runtime.errors import GraphInfraError
+from dfo_apis.search.scope.sources import SourceScope
+from dfo_apis.search.scope.state import ScopeState
+from dfo_data_tools.datacommons.sdmx.client import SdmxClient as MaterialiseSdmxClient
+from dfo_data_tools.indexes.binding.catalogue import UnUnserved, unit_emptied_record
+from dfo_data_tools.indexes.code_index.model.scope_conventions import RolePopulation
+from dfo_data_tools.indexes.code_index.model.shared import get_index, get_measure_index
+from dfo_data_tools.indexes.code_index.model.types import BroadReading, summable_axes
+from dfo_data_tools.indexes.code_index.tokens import word_tokens
+from dfo_data_tools.indexes.code_index.views.members import FamilyQuery
+from dfo_data_tools.indexes.entity_resolution.admission import Admission
+from dfo_data_tools.indexes.entity_resolution.resolver import EntityResolver
+from dfo_data_tools.indexes.entity_resolution.types import Resolution
+from dfo_data_tools.indexes.origin_catalogue.serving.catalogue import Catalogue
+from dfo_data_tools.indexes.series_coverage.shared import CoverageSnapshot
+from dfo_data_tools.materialise.facets.selection import FacetSelection
+from dfo_data_tools.materialise.rates.rate_tables import RateTableCache
+from dfo_data_tools.materialise.reads.graph import GraphReader
+from dfo_data_tools.platform.vocabulary.roles import (
+    RoleAxis,
+)
+from dfo_data_tools.platform.wire.problem import Cause
+from search.engine.events import EventSink
 from search.engine.region.convertibility import UnitCoverage
 from search.engine.region.materialise_step import Departed, family_total_absent_departures
 from search.engine.region.observations.entities import open_role_axis
@@ -98,74 +206,12 @@ from search.engine.region.result import (
 )
 from search.engine.region.status_rule import CLOSED_AXES, OpenAxes, StatusPlan
 from search.engine.region.whole_totals import whole_total_warnings
-from search.engine.retrieval.bound_values import (
-    MeasurePartition,
-    RoleClassWalks,
-    RoleKeys,
-    WalkedMembers,
-    held_codes,
-    identity_query,
-    index_decides_membership,
-    query_bound_values,
-    query_members,
-    shape_member_facts,
-    shape_population_arcs,
-    shape_query,
-    shape_vocabulary,
-)
-from search.engine.retrieval.facts import read_name
-from search.engine.retrieval.read_plan import ReadPlan, minimal_constraint_svs
-from search.engine.retrieval.retrieve import (
-    FamilyTotalAbsent,
-    Materialised,
-    MaterialisedCandidates,
-    NoDataDraft,
-    UnsupportedDraft,
-)
-from search.engine.retrieval.role_resolve import role_members_served
-from search.engine.retrieval.standard import BreakdownDecision, Keep, default_scope_members
-from search.engine.role_text import DoorRole
-from search.engine.shape import Pool, ShapeDraft, is_role_bearing, role_names_by_axis
-from search.engine.source_code import SeriesCodeMembers, not_held
-from search.engine.source_scope import SourceScope
-from search.engine.unit.bind import BoundUnitRequest, RequestBasis
-from search.heading.departure_fact import DepartureFact, UndirectedReading
-from search.models import (
-    BaseIdentity,
-    CandidateBasis,
-    Coverage,
-    Entity,
-    EntityRoleKey,
-    EntryPath,
-    FacetBasis,
-    GraphRef,
-    Headline,
-    IdentityFacetBinding,
-    IdentityUnitRequest,
-    NearestRealSpec,
-    NoDataDenominator,
-    NoDataGate,
-    NoDataReason,
-    Operation,
-    ProvenanceRef,
-    ResolvedFacet,
-    ResolvedQualifier,
-    RoleAxis,
-    Shape,
-    Slot,
-    SlotOptions,
-    Spec,
-    StatVar,
-    TraceDefaultReading,
-    UnitAlternative,
-    Warning,
-)
-from search.scope.state import ScopeState
-from series_coverage.shared import CoverageSnapshot
 
 if TYPE_CHECKING:
     # Deferred to break the runtime cycle through `resubmit_promote` and this module.
-    from search.engine.exclusion_read import LeftOut
+    from dfo_apis.search.reading.model_reads.exclusion_read import LeftOut
+    from dfo_apis.search.scope.composite import CompositeMint
+    from dfo_data_tools.indexes.series_coverage.index import CoverageIndex
     from search.engine.options.population_memo import OptionsPopulationMemo
     from search.engine.region.alternate_guard import AlternateJudge
 
@@ -185,8 +231,6 @@ if TYPE_CHECKING:
 
     # `requirements` imports this module.
     from search.engine.region.requirements import Judgement
-    from search.scope.composite import CompositeMint
-    from series_coverage.index import CoverageIndex
 
 __all__ = [
     "EngineOptions",
@@ -198,7 +242,7 @@ __all__ = [
 ]
 
 
-# A served measure partition and its sibling partitions (`bound_values.observed_measure_family`).
+# A served measure partition and its sibling partitions (`measure_families.observed_measure_family`).
 type MeasureFamily = tuple[MeasurePartition | None, tuple[MeasurePartition, ...]]
 
 
@@ -359,7 +403,7 @@ def served_stat_vars(
     its places bound under `role_keys`, in member order.
 
     A subject-only shape's are the members `standard_resolve` reads at their default
-    place scope (`standard.default_scope_members`), the family the mint keeps and the
+    place scope (`standard_members.default_scope_members`), the family the mint keeps and the
     members the resolve answers through. A role-bearing shape's are `_served_members` over
     `shape_query`."""
     if not is_role_bearing(shape):
@@ -475,7 +519,7 @@ def _served_members(shape: ShapeDraft, query: FamilyQuery) -> list[str]:
     """The statistical variables a Datasets mint serves for `shape` under `query`.
 
     The population is the one `shape_member_facts` resolves. For a query the code index
-    decides, that is the elected dataset's family (`code_index.members.index_family`), and
+    decides, that is the elected dataset's family (`dfo_data_tools.indexes.code_index.views.members.index_family`), and
     the mint serves its antichain-minimal rows. For a shape the index does not decide, it is
     the walked family once the mint's walk settles the members, which then exactly match the shape (`elected_role_class_shape`), and the shape's members otherwise, which
     the answer flags `membership_unverified`. A shape that stands for a family the catalogue
@@ -613,7 +657,7 @@ class Requirement:
 
     @property
     def phrase(self) -> str:
-        return _normalize(self.term.text)
+        return normalize(self.term.text)
 
 
 @dataclass(frozen=True, slots=True)
@@ -1335,7 +1379,7 @@ class ResolveState:
     # Excludes dropped-only phrases, whose warning ownership belongs to raw-text entry.
     variable_matched_qualifier_phrases: frozenset[str] = frozenset()
     # The provenances the part may answer from, compiled from its source mentions
-    # (`search.engine.source_scope`), or `None` when it names and excludes none. Shape
+    # (`dfo_apis.search.scope.sources`), or `None` when it names and excludes none. Shape
     # candidacy (`phase_rank_bind._dataset_candidates`) and every election read it, and the
     # read applies it through the bound catalogue (`pipeline.resolve_variable`).
     scope: SourceScope | None = None
@@ -1344,7 +1388,7 @@ class ResolveState:
     # (`composite_answer.ComponentReads.catalogue`). `resolve_variable` captures it. A state
     # built elsewhere contains None, and its reads use the catalogue bound when they run.
     request_catalogue: Catalogue | None = None
-    # The statistical variables the part's publisher code names (`search.engine.source_code`), which recall
+    # The statistical variables the part's publisher code names (`dfo_apis.search.binding.source_code`), which recall
     # reads in place of the embedding resolve (`interpret.recall`), or `None` when the part
     # names no code.
     source_code: SeriesCodeMembers | None = None
@@ -1447,7 +1491,7 @@ class ResolveState:
     # for, as drafted (`bind.split_stray_bindings`). Bind records a requirement for each
     # (`stray_requirements`). Empty before bind and where the reply drafts none.
     stray_drafts: tuple[SlotBindingDraft, ...] = ()
-    # The binder's whole answer to the bind call (`binders.BindResult`): its reply before
+    # The binder's whole answer to the bind call (`binders.base.BindResult`): its reply before
     # `split_stray_bindings`, with what the engine reads beside it. `None` before bind.
     bind_decision: BindResult | None = None
     # Shape selected by the bind call.
@@ -1475,7 +1519,7 @@ class ResolveState:
     # One only the model read departs instead (`Requirement.refuses`).
     stray_requirements: tuple[Requirement, ...] = ()
     # Which what and how slots the elected shape's identity includes, decided once its
-    # bindings settle (`standard.breakdown_decision`, `phase_election._narrow_to_breakdown`).
+    # bindings settle (`standard_members.breakdown_decision`, `phase_election._narrow_to_breakdown`).
     # A `Narrow` decision has narrowed the elected shape's slot keys to its properties.
     breakdown: BreakdownDecision = field(default_factory=Keep)
     # The elected shape the decision read, with every slot key: the shape itself unless a
@@ -1484,10 +1528,10 @@ class ResolveState:
     # Open constraint axes the elected measure's members do not declare. Added to
     # `inapplicable_slots` because they are absent from the shape's slot keys.
     measure_dropped_axes: tuple[str, ...] = ()
-    # The bind-time measure election (`bound_values.elect_measure_family`). The
+    # The bind-time measure election (`measure_election.elect_measure_family`). The
     # materialised rows elect the served partition independently.
     measure_elected_partition: MeasurePartition | None = None
-    # The served partition and its siblings (`bound_values.observed_measure_family`), read
+    # The served partition and its siblings (`measure_families.observed_measure_family`), read
     # once grounding starts. `None` before that.
     measure_family: MeasureFamily | None = None
     # The related-measures reads started once materialisation names the elected shape's
@@ -2017,7 +2061,7 @@ class ResolveState:
         """The code rows on `prop` that the query's qualifier matches, ties and admitted
         qualifiers read `asked` as, else the rows the query term of that text names. Empty
         when neither names one (a value the request named only by its bound name)."""
-        phrase = _normalize(asked)
+        phrase = normalize(asked)
         matches = (
             *self.measure_query_matches,
             *self.all_qualifier_matches(),
@@ -2038,7 +2082,7 @@ class ResolveState:
             refs = {
                 ref.ref: ref
                 for q in self.query_qualifiers
-                if _normalize(q.text) == phrase
+                if normalize(q.text) == phrase
                 for ref in q.named
             }
         return list(refs.values())
@@ -2186,7 +2230,7 @@ class ResolveState:
     def emptied_by_unit_pin(self, candidate: _Candidate | None = None) -> bool:
         """Whether the publisher code's unit pin (`pipeline._unit_hold`) left every place the
         part reads, or `candidate` reads, without the facets present for the code's statistical variables there
-        (`origin_catalogue.unit_emptied_record`). False for a part reading no place or
+        (`dfo_data_tools.indexes.binding.catalogue.unit_emptied_record`). False for a part reading no place or
         under no pin."""
         record = unit_emptied_record()
         place = self.place if candidate is None else candidate.place

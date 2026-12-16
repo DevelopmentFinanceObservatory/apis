@@ -19,9 +19,9 @@ from __future__ import annotations
 
 import hashlib
 import json
-from collections.abc import Collection, Iterator, Mapping
+from collections.abc import Collection, Iterable, Iterator, Mapping, Sequence
 from pathlib import Path
-from typing import Annotated, Any, Literal, Self, get_args
+from typing import Annotated, Any, Literal, Self, TypedDict, get_args
 
 import yaml
 from pydantic import (
@@ -38,28 +38,42 @@ from pydantic import (
     field_validator,
     model_serializer,
     model_validator,
+    with_config,
 )
 from yaml.constructor import ConstructorError
 
-from search.models import (
-    AssumptionKind,
-    DataCommonsId,
-    DeclinedReason,
-    EntityRoleKey,
-    EntryPath,
+from dfo_apis.search.models.doors.request import (
+    ParsedPart,
+)
+from dfo_apis.search.models.terms.grammar import (
+    Slot,
+)
+from dfo_apis.search.models.terms.identity import (
     IdentityCurrency,
     IdentityFacetBinding,
     IdentityShapeSchema,
+)
+from dfo_apis.search.models.terms.vocab import (
+    AssumptionKind,
+    DataCommonsId,
+    DeclinedReason,
+    DepartureCode,
+    EntityRoleKey,
+    EntryPath,
     NoDataCategory,
     NoDataGate,
     NoDataReason,
     OperationAxis,
     OperationVerb,
-    ParsedPart,
-    Slot,
 )
 
 DEFAULT_CORPUS_DIR = Path(__file__).resolve().parents[3] / "corpus"
+
+# A case's tier. Core cases run on every eval of a pull request and on the scheduled
+# core run. The scheduled full run takes every eligible case.
+type Tier = Literal["core", "full"]
+CORE_TIER: Tier = "core"
+FULL_TIER: Tier = "full"
 
 CheckName = Literal[
     "disposition",
@@ -72,9 +86,11 @@ CheckName = Literal[
     "warnings",
     "assumptions",
     "exclusions",
+    "departures",
     "candidates",
     "parts",
     "skills",
+    "total",
     "entry_path",
     "structural",
     "groundedness",
@@ -96,10 +112,123 @@ ShapeKey = Literal[
 
 _NonEmpty = Annotated[str, StringConstraints(min_length=1)]
 _FamilyId = Annotated[str, StringConstraints(pattern=r"^[a-z0-9_]+(\.[a-z0-9_]+)*$")]
+_IntentId = Annotated[str, StringConstraints(pattern=r"^[a-z0-9]+([_-][a-z0-9]+)*$")]
+_OneLine = Annotated[str, StringConstraints(min_length=1, max_length=200, pattern=r"^[^\n]+$")]
 
 
 class _CaseModel(BaseModel):
     model_config = ConfigDict(extra="forbid")
+
+
+# The closed tag vocabulary, one Literal per axis. A tag takes one value or a list of them.
+Theme = Literal[
+    "aid",
+    "climate",
+    "climate_energy",
+    "debt",
+    "demography",
+    "education",
+    "gender",
+    "governance",
+    "health",
+    "humanitarian",
+    "macro",
+    "none",
+    "poverty",
+]
+EntityTag = Literal["country", "none", "organisation", "region_group", "two_countries", "two_roles"]
+DirectionTag = Literal["both", "destination_only", "none", "origin_only", "subject"]
+DoorTag = Literal["dataset_resubmit", "parsed", "raw_text"]
+OperationTag = Literal[
+    "aggregate", "compare", "exclusion", "forecast", "growth", "none", "rank", "share_of", "union"
+]
+TimeTag = Literal["latest", "none", "projection", "range", "year"]
+BreakdownTag = Literal[
+    "age",
+    "commitment_vs_disbursement",
+    "creditor_class",
+    "disability",
+    "flow_type",
+    "instrument",
+    "modality",
+    "none",
+    "objective",
+    "residence",
+    "sector",
+    "sex",
+    "wealth",
+]
+PhrasingTag = Literal["casual", "misspelt", "technical", "terse"]
+UnitTag = Literal["base_year", "constant", "currency", "default", "unsupported"]
+ProbeTag = Literal[
+    "constant_synonym_miss",
+    "crs_quirk",
+    "ids_projection",
+    "income_group",
+    "missing_data",
+    "mls_channel",
+    "noise",
+    "sector_binding",
+    "source_code",
+    "source_election",
+    "stability",
+    "unsupported_unit",
+    "waf_blocked",
+    "weo_unpublished",
+]
+OverlapTag = Literal[
+    "crs",
+    "dac1",
+    "dac2a",
+    "eclac",
+    "ids",
+    "iom",
+    "mls",
+    "sdg_base",
+    "sdg_un",
+    "unaids",
+    "unhcr",
+    "unicef",
+    "unodc",
+    "wb_datasets",
+    "wdi",
+    "weo",
+    "who_un",
+]
+DatasetTag = Literal["described", "excluded", "named", "none", "undeclared"]
+LanguageTag = Literal["es", "fr"]
+ConjunctionTag = Literal["cross_shape", "none", "same_shape", "two_questions", "two_variables"]
+FeatureTag = Literal["skills"]
+ProfileTag = Literal["expert", "informed", "novice"]
+"""Who asks: a domain expert, an informed user, or a novice."""
+
+type _OneOrMany[T] = T | Annotated[list[T], Field(min_length=1)]
+
+
+@with_config(ConfigDict(extra="forbid"))
+class Tags(TypedDict, total=False):
+    """A case's tags: each key a closed axis, each value from that axis's vocabulary.
+
+    Tags describe a case for reports; they never change what it asserts, so they stay out
+    of ``expectation_hash``.
+    """
+
+    theme: _OneOrMany[Theme]
+    entity: _OneOrMany[EntityTag]
+    direction: _OneOrMany[DirectionTag]
+    door: _OneOrMany[DoorTag]
+    operation: _OneOrMany[OperationTag]
+    time: _OneOrMany[TimeTag]
+    breakdown: _OneOrMany[BreakdownTag]
+    phrasing: _OneOrMany[PhrasingTag]
+    unit: _OneOrMany[UnitTag]
+    probe: _OneOrMany[ProbeTag]
+    overlap: _OneOrMany[OverlapTag]
+    dataset: _OneOrMany[DatasetTag]
+    language: _OneOrMany[LanguageTag]
+    conjunction: _OneOrMany[ConjunctionTag]
+    feature: _OneOrMany[FeatureTag]
+    profile: _OneOrMany[ProfileTag]
 
 
 class Gl(_CaseModel):
@@ -228,6 +357,13 @@ class Measure(_CaseModel):
         """The acceptable measures with families expanded. Any one matching passes."""
         return self._forms
 
+    @classmethod
+    def of_forms(cls, forms: list[MeasureForm]) -> Self:
+        """A measure whose forms are ``forms``, built without validation for scoring only."""
+        measure = cls.model_construct()
+        measure._forms = forms  # noqa: SLF001 -- its own class, on a constructed copy
+        return measure
+
     @model_validator(mode="after")
     def _expand(self, info: ValidationInfo) -> Self:
         if self.family is not None and self.shape is not None:
@@ -278,11 +414,17 @@ def _expanding(info: SerializationInfo) -> bool:
 class ExpectedEntity(_CaseModel):
     """One entity the answer binds, on one role. ``expands`` marks a group read as members.
 
-    A group the graph holds no node for (G20, the African Union) is named by ``label``
-    instead of ``dcid``, matching the label the answer's ``entity_groups`` records.
+    A group the graph has no node for (G20, the African Union) is named by its membership
+    registry id, ``group_id``, matching the ``group_id`` the answer's ``entity_groups``
+    records, or by ``label``, matching the label recorded there. The id does not depend on
+    wording, so prefer it.
     """
 
     dcid: Pending | None = None
+    group_id: Annotated[str, StringConstraints(pattern=r"^groups/\S+$")] | None = Field(
+        default=None,
+        description="an expanding group's membership registry id, for a group with no graph node",
+    )
     label: _NonEmpty | None = Field(
         default=None, description="an expanding group's name, for a group with no graph node"
     )
@@ -291,12 +433,26 @@ class ExpectedEntity(_CaseModel):
 
     @model_validator(mode="after")
     def _names_the_entity_once(self) -> Self:
+        names = [name for name in (self.dcid, self.group_id, self.label) if name is not None]
         if self.expands:
-            if (self.dcid is None) == (self.label is None):
-                raise ValueError("an expanding entity needs exactly one of dcid and label")
-        elif self.dcid is None or self.label is not None:
-            raise ValueError("an entity that does not expand needs dcid and takes no label")
+            if len(names) != 1:
+                raise ValueError(
+                    "an expanding entity needs exactly one of dcid, group_id and label"
+                )
+        elif self.dcid is None or len(names) != 1:
+            raise ValueError(
+                "an entity that does not expand needs dcid and takes no group_id or label"
+            )
         return self
+
+    @model_serializer(mode="wrap")
+    def _serialise(self, handler: SerializerFunctionWrapHandler) -> Any:
+        # An unasserted group_id stays out of the dump, so a case without one keeps the
+        # expectation hash it has without the field.
+        dumped = handler(self)
+        if self.group_id is None:
+            dumped.pop("group_id", None)
+        return dumped
 
 
 class Window(_CaseModel):
@@ -364,6 +520,23 @@ class ExpectedExclusions(_CaseModel):
         return self
 
 
+class ExpectedDepartures(_CaseModel):
+    """The departure codes the part must have (``present``, extras pass) and must not have
+    (``absent``). An omitted field is unasserted."""
+
+    present: Annotated[list[DepartureCode], Field(min_length=1)] | None = None
+    absent: Annotated[list[DepartureCode], Field(min_length=1)] | None = None
+
+    @model_validator(mode="after")
+    def _asserts_something_consistent(self) -> Self:
+        if self.present is None and self.absent is None:
+            raise ValueError("departures asserts nothing; omit it")
+        both = set(self.present or ()) & set(self.absent or ())
+        if both:
+            raise ValueError(f"departure code(s) {sorted(both)} are both present and absent")
+        return self
+
+
 class ExpectedUnit(_CaseModel):
     """The unit request the identity carries. An omitted field is unasserted."""
 
@@ -401,6 +574,9 @@ class _Assertions(_CaseModel):
     warnings: list[Pending] | None = Field(
         default=None, description="warning codes the answer must carry; extra warnings pass"
     )
+    warnings_absent: Annotated[list[_NonEmpty], Field(min_length=1)] | None = Field(
+        default=None, description="warning codes the answer must not carry"
+    )
     assumptions: list[ExpectedAssumption] | None = Field(
         default=None,
         description="the part's assumptions in clause order; [] asserts none",
@@ -409,16 +585,34 @@ class _Assertions(_CaseModel):
         default=None,
         description="the sources the part leaves out and the organisation warnings it carries",
     )
+    departures: ExpectedDepartures | None = Field(
+        default=None, description="departure codes the part must and must not carry"
+    )
 
     @field_validator("entities")
     @classmethod
     def _entities_are_a_set(
         cls, entities: list[ExpectedEntity] | None
     ) -> list[ExpectedEntity] | None:
-        keys = [e.model_dump_json(include={"dcid", "label", "role"}) for e in entities or []]
+        keys = [
+            e.model_dump_json(include={"dcid", "group_id", "label", "role"}) for e in entities or []
+        ]
         if len(set(keys)) != len(keys):
-            raise ValueError("entities repeat a (dcid or label, role) pair")
+            raise ValueError("entities repeat a (dcid, group_id or label, role) pair")
         return entities
+
+    @model_validator(mode="after")
+    def _warnings_required_or_absent(self) -> Self:
+        _refuse_warning_conflicts(self)
+        return self
+
+
+def _refuse_warning_conflicts(block: _Assertions) -> None:
+    """Raise when ``block`` both requires and forbids a warning code."""
+    required = {code for code in block.warnings or [] if isinstance(code, str)}
+    both = required & set(block.warnings_absent or ())
+    if both:
+        raise ValueError(f"warning code(s) {sorted(both)} are both required and absent")
 
 
 SHARED_FIELDS: tuple[str, ...] = tuple(_Assertions.model_fields)
@@ -426,6 +620,13 @@ SHARED_FIELDS: tuple[str, ...] = tuple(_Assertions.model_fields)
 
 class DefiniteExpect(_Assertions):
     skills: Skills | None = None
+    total: Literal[True] | None = Field(
+        default=None,
+        description=(
+            "the question asks for one total: the answer serves one StatVar, or a declared "
+            "composite summed or spliced into one, and carries no family_total_absent warning"
+        ),
+    )
 
 
 class CandidatesExpect(_Assertions):
@@ -481,6 +682,25 @@ type StatusExpect = (
 )
 
 
+_CARRIED_FROM_CANDIDATES: tuple[str, ...] = ("entities", "window")
+"""The candidates-block fields a definite answer drawn from the candidate set must meet."""
+
+
+def _one_form_per_stat_var(measure: Measure | None) -> list[MeasureForm]:
+    """``measure``'s forms, with a form pinning several indicators split into one per indicator."""
+    if measure is None:
+        return []
+    return [
+        split
+        for form in measure.forms
+        for split in (
+            [form]
+            if form.stat_vars is None
+            else [form.model_copy(update={"stat_vars": [sv]}) for sv in form.stat_vars]
+        )
+    ]
+
+
 class _StatusKeyed(_Assertions):
     definite: DefiniteExpect | None = None
     candidates: CandidatesExpect | None = None
@@ -500,6 +720,33 @@ class _StatusKeyed(_Assertions):
         shared = {name: getattr(self, name) for name in self._shared_fields_set()}
         return block.model_copy(update=shared)
 
+    def definite_from_candidates(self) -> DefiniteExpect | None:
+        """The block a definite answer meets when this expectation accepts candidates and
+        has no ``definite`` block, or None otherwise.
+
+        A definite answer drawn from the candidate set passes: its measure is any candidate
+        form, with a form pinning several indicators split into one form per indicator, so the
+        answer serves exactly one of them, and each ``include_families`` family. It has the
+        shared fields and the candidates block's ``entities`` and ``window``. The other
+        candidates-block fields describe the offering, not the answer. Built at scoring
+        time, it never enters the expectation hash.
+        """
+        if self.definite is not None or self.candidates is None:
+            return None
+        block = self.candidates
+        values: dict[str, Any] = {name: getattr(self, name) for name in self._shared_fields_set()}
+        values |= {
+            name: getattr(block, name)
+            for name in _CARRIED_FROM_CANDIDATES
+            if name in block.model_fields_set
+        }
+        measure = values.get("measure") or block.measure
+        forms = [*_one_form_per_stat_var(measure), *block.family_forms.values()]
+        values.pop("measure", None)
+        if forms:
+            values["measure"] = Measure.of_forms(forms)
+        return DefiniteExpect.model_construct(_fields_set=set(values), **values)
+
     def _shared_fields_set(self) -> set[str]:
         return self.model_fields_set & set(SHARED_FIELDS)
 
@@ -510,6 +757,9 @@ class _StatusKeyed(_Assertions):
             repeated = shared & getattr(self, status).model_fields_set
             if repeated:
                 raise ValueError(f"{status} repeats shared field(s) {sorted(repeated)}")
+            merged = self.for_status(status)
+            if merged is not None:
+                _refuse_warning_conflicts(merged)
         return self
 
 
@@ -622,9 +872,27 @@ class Case(_CaseModel):
     activation: Annotated[str, StringConstraints(pattern=r"^(live|pending_data:[a-z0-9_]+)$")] = (
         "live"
     )
+    tier: Tier = Field(
+        default=FULL_TIER,
+        description=(
+            "core cases run on every pull request's eval gate and on the scheduled core "
+            "run; every eligible case, core or full, runs in the weekly full run"
+        ),
+    )
     why: Annotated[str, StringConstraints(min_length=1, max_length=200)]
     reuse: _NonEmpty | None = Field(default=None, description="a sentence-panel id")
-    tags: dict[_NonEmpty, _NonEmpty | list[_NonEmpty]] = Field(default_factory=dict)
+    intent: _IntentId | None = Field(
+        default=None,
+        description=(
+            "the information need the case is one variant of; cases sharing it share their "
+            "expect unless they set intent_delta"
+        ),
+    )
+    intent_delta: _OneLine | None = Field(
+        default=None,
+        description="why this variant's expect differs from the rest of its intent's",
+    )
+    tags: Tags = Field(default_factory=lambda: Tags())
     known_failure: KnownFailure | None = None
     repeat: int | None = Field(
         default=None,
@@ -644,11 +912,26 @@ class Case(_CaseModel):
         return why
 
     @model_validator(mode="after")
+    def _intent_delta_needs_an_intent(self) -> Self:
+        if self.intent_delta is not None and self.intent is None:
+            raise ValueError("intent_delta needs intent")
+        return self
+
+    @model_validator(mode="after")
     def _door_payload_matches_door(self) -> Self:
         if (self.door == "parsed") != (self.parsed is not None):
             raise ValueError("parsed is required exactly when door is parsed")
         if (self.door == "dataset_resubmit") != (self.resubmit is not None):
             raise ValueError("resubmit is required exactly when door is dataset_resubmit")
+        return self
+
+    @model_validator(mode="after")
+    def _door_tag_matches_door(self) -> Self:
+        """A tagged case names its door in tags, so coverage counts it for that door."""
+        if self.tags and self.tags.get("door") != self.door:
+            raise ValueError(
+                f"tags.door must be {self.door!r}, the case's door, when the case has tags"
+            )
         return self
 
 
@@ -734,12 +1017,13 @@ def load_case_files(corpus_dir: Path = DEFAULT_CORPUS_DIR) -> dict[str, list[Cas
     """Load ``corpus_dir/*.yaml`` keyed by file stem, with ``corpus_dir/families`` expanded.
 
     Raises:
-        CorpusError: listing every parse error, schema error, unknown family, and id
-            repeated across files.
+        CorpusError: listing every parse error, schema error, unknown family, id
+            repeated across files, and intent whose variants differ (``check_intents``).
     """
     families, errors = _load_families(corpus_dir / "families")
     by_file: dict[str, list[Case]] = {}
     seen: dict[str, str] = {}
+    named: list[tuple[str, Case]] = []
     for path in sorted(corpus_dir.glob("*.yaml")):
         raw = _read_yaml(path, errors) or []
         if not isinstance(raw, list):
@@ -754,12 +1038,57 @@ def load_case_files(corpus_dir: Path = DEFAULT_CORPUS_DIR) -> dict[str, list[Cas
                     errors.append(f"{prefix}: duplicate id, first in {seen[case_id]}")
                 seen.setdefault(case_id, path.name)
             try:
-                cases.append(validate_case(item, families=families))
+                case = validate_case(item, families=families)
             except ValidationError as exc:
                 errors.extend(_validation_errors(prefix, exc))
+            else:
+                cases.append(case)
+                named.append((path.name, case))
+    errors.extend(check_intents(named))
     if errors:
         raise CorpusError(errors)
     return by_file
+
+
+def cases_in_tier(by_file: Mapping[str, Sequence[Case]], tier: Tier) -> dict[str, list[Case]]:
+    """The cases a run of ``tier`` takes, keyed as ``by_file`` is: the core cases for
+    ``core``, every case for ``full``. Every file stays, empty when it has no such case."""
+    return {
+        stem: [case for case in cases if tier == FULL_TIER or case.tier == tier]
+        for stem, cases in by_file.items()
+    }
+
+
+def _expanded_expect(case: Case) -> dict[str, Any]:
+    """The expectation as authored with every family expanded: what the hash and the
+    intent rule both read, so they cannot drift."""
+    return case.expect.model_dump(mode="json", exclude_unset=True, context={"expand": True})
+
+
+def check_intents(cases: Iterable[tuple[str, Case]]) -> list[str]:
+    """Every intent whose cases without ``intent_delta`` expect different answers.
+
+    ``cases`` pairs each case with the name of its file, which the error cites as
+    ``file: id``.
+
+    Variants of one intent ask the same question in other words, so they share the
+    expanded ``expect``; the request (query, door, payload) may differ. A variant whose
+    answer legitimately differs sets ``intent_delta`` and is left out of the comparison.
+    """
+    by_intent: dict[str, list[tuple[str, Case]]] = {}
+    for file_name, case in cases:
+        if case.intent is not None and case.intent_delta is None:
+            by_intent.setdefault(case.intent, []).append((file_name, case))
+    errors = []
+    for intent, variants in by_intent.items():
+        expects = {json.dumps(_expanded_expect(case), sort_keys=True) for _, case in variants}
+        if len(expects) > 1:
+            ids = ", ".join(f"{file_name}: {case.id}" for file_name, case in variants)
+            errors.append(
+                f"intent {intent}: cases {ids} expect different answers; make them equal or "
+                "set intent_delta on the variant that differs"
+            )
+    return errors
 
 
 def load_cases(corpus_dir: Path = DEFAULT_CORPUS_DIR) -> list[Case]:
@@ -778,7 +1107,7 @@ def _normalised(case: Case) -> dict[str, Any]:
         if case.resubmit
         else None,
         "include_observations": case.include_observations,
-        "expect": case.expect.model_dump(mode="json", exclude_unset=True, context={"expand": True}),
+        "expect": _expanded_expect(case),
     }
     if case.repeat is not None:
         normalised["repeat"] = case.repeat
@@ -789,8 +1118,8 @@ def expectation_hash(case: Case) -> str:
     """sha256 over the normalised expectation (families expanded), query, door, payload and
     ``repeat``.
 
-    Editing ``why``, ``tags``, ``slice``, ``activation``, ``reuse`` or ``known_failure``
-    leaves it unchanged. Editing a family changes it for every case citing the family.
+    Editing ``why``, ``tags``, ``intent``, ``intent_delta``, ``slice``, ``activation``,
+    ``tier``, ``reuse`` or ``known_failure`` leaves it unchanged. Editing a family changes it for every case citing the family.
     """
     canonical = json.dumps(
         _normalised(case), sort_keys=True, separators=(",", ":"), ensure_ascii=False
@@ -833,16 +1162,20 @@ def assertion_checks(block: _Assertions) -> set[CheckName]:
         checks.add("request")
     if "operations" in fields:
         checks.add("operations")
-    if "warnings" in fields:
+    if fields & {"warnings", "warnings_absent"}:
         checks.add("warnings")
     if "assumptions" in fields:
         checks.add("assumptions")
     if "exclusions" in fields:
         checks.add("exclusions")
+    if "departures" in fields:
+        checks.add("departures")
     if isinstance(block, DefiniteExpect | MixedExpect):
         checks.add("materialisation")
     if isinstance(block, DefiniteExpect) and "skills" in fields:
         checks.add("skills")
+    if isinstance(block, DefiniteExpect) and "total" in fields:
+        checks.add("total")
     if isinstance(block, CandidatesExpect) and "include_families" in fields:
         checks.add("candidates")
     if isinstance(block, NoDataExpect) and fields & {"reason", "category", "gate"}:

@@ -14,9 +14,9 @@ from __future__ import annotations
 
 from collections.abc import Sequence
 
-from search.engine.bind import SlotBindingDraft
-from search.engine.retrieval.bound_values import shape_named_source, source_binding
-from search.engine.shape import ShapeDraft
+from dfo_apis.search.families.shape import ShapeDraft
+from dfo_apis.search.families.values.measure_election import shape_named_source, source_binding
+from dfo_apis.search.families.values.slot_drafts import SlotBindingDraft
 
 
 def without_dataset_drafts(bindings: Sequence[SlotBindingDraft]) -> list[SlotBindingDraft]:

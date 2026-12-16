@@ -1,5 +1,5 @@
 {
-  "_comment": "Available dcid values for EngineSdmxClient.availability_values, keyed by _availability_key(component, variables, filters, time_period): 'component|variables=StatVar,StatVar' with variables sorted and deduplicated, plus optional '|role=dcid,dcid;role=dcid,...' (role segments sorted by role name) and '@time_period=...' segments -- see tests/engine/_fake_sdmx.py's and tests/fixtures/record.py's own _availability_key.",
+  "_comment": "Available dcid values for EngineSdmxClient.availability_values, keyed by _availability_key(component, variables, filters, time_period): 'component|variables=StatVar,StatVar' with variables sorted and deduplicated, plus optional '|role=dcid,dcid;role=dcid,...' (role segments sorted by role name) and '@time_period=...' segments -- see tests/apis/search/support/_fake_sdmx.py's and tests/fixtures/record.py's own _availability_key.",
   "provenance|variables=Amount_FinancialFlow_Gross_Disbursement_CRSTypeOfFlow10_CRSTypeOfFinance110_CRSPurposeCode99810_Nominal": [
     "provenance/OECDCreditorReportingSystem"
   ],
