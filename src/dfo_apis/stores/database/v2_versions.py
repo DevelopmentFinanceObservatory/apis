@@ -747,15 +747,15 @@ def get_id_mapping(tx: Transaction, old_id: str) -> IdMapping | None:
 
 @dataclass(frozen=True, slots=True)
 class HeldId:
-    """An old id the importer held: its `reason`, and the digest of the taxonomy and aliases
-    the import that held it ran under (`import_v1.import_digest`)."""
+    """An old id the importer set aside: its `reason`, and the digest of the taxonomy and aliases
+    the import that set it aside ran under (`import_v1.import_digest`)."""
 
     reason: HeldReason
     taxonomy_digest: str
 
 
 def put_held_id(tx: Transaction, old_id: str, held: HeldId) -> None:
-    """Record that the importer held `old_id` as `held`, in place of any record of it."""
+    """Record that the importer set `old_id` aside as `held`, in place of any record of it."""
     tx.execute(
         "INSERT INTO datasets.held_id (old_id, reason, taxonomy_digest) VALUES (%s, %s, %s) "
         "ON CONFLICT (old_id) DO UPDATE SET reason = EXCLUDED.reason, "
@@ -765,7 +765,7 @@ def put_held_id(tx: Transaction, old_id: str, held: HeldId) -> None:
 
 
 def get_held_id(tx: Transaction, old_id: str) -> HeldId | None:
-    """The record of the importer holding `old_id`, or `None` when it holds none."""
+    """The record of the importer setting `old_id` aside, or `None` when it set none aside."""
     row = tx.fetch_one(
         "SELECT reason, taxonomy_digest FROM datasets.held_id WHERE old_id = %s", (old_id,)
     )
@@ -773,7 +773,7 @@ def get_held_id(tx: Transaction, old_id: str) -> HeldId | None:
 
 
 def delete_held_id(tx: Transaction, old_id: str) -> bool:
-    """Remove the record of the importer holding `old_id`. Return whether one was removed."""
+    """Remove the record of the importer setting `old_id` aside. Return whether one was removed."""
     row = tx.fetch_one("DELETE FROM datasets.held_id WHERE old_id = %s RETURNING old_id", (old_id,))
     return row is not None
 

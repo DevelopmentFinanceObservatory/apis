@@ -48,7 +48,7 @@ class Reading:
 class PartReadings:
     """The readings of one part's ambiguous names, each run as a separate question.
 
-    `definite` holds the readings that answered, in resolver order. `total` is the number of
+    `definite` lists the readings that answered, in resolver order. `total` is the number of
     readings the names have, run or not, and `partial` is true when the deadline or a
     failed run left a reading unread.
     """

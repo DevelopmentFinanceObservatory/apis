@@ -309,7 +309,7 @@ def promote_definition(store: DatasetStore, dataset_id: str) -> str | None:
     registry then records for it, or `None` when nothing is promoted.
 
     A `spec1` row registers as the v1 mint door registers a definition
-    (`LiveSpecRegistry.register_definition`); its dataset row is written when a version of it
+    (`LiveSpecRegistry.register_definition`). Its dataset row is written when a version of it
     is published (`builds.publication`). A version 2 row registers and writes its dataset row
     (`store_definition`), and only while identity version 2 is on. A row of another identity
     version, a version 2 row while identity version 2 is off, and a row that does not hash to
@@ -317,7 +317,7 @@ def promote_definition(store: DatasetStore, dataset_id: str) -> str | None:
     so two concurrent promotions both succeed and write one row of each.
 
     Raises:
-        ProblemError: `409 identity_quarantined` for a quarantined id or one the registry holds
+        ProblemError: `409 identity_quarantined` for a quarantined id or one the registry has
             other bytes at, and a retryable `503 service_unavailable` when the registry or the
             store does not answer.
     """

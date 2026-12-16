@@ -151,7 +151,7 @@ def stored_whole(
 ) -> StoredWhole | WholeRefusal:
     """The whole of the stored definition `base` on `request.axis`, or its refusal. The part
     is `base` described as stored (`dataset_resubmit.StoredScope.compile`), and the whole
-    derives over the records, facts and held options that scope is built over. Call it with
+    derives over the records, facts and stored options that scope is built over. Call it with
     the release bound."""
     stored = read_stored_scope(base, coverage=coverage)
     part = stored.compile()
